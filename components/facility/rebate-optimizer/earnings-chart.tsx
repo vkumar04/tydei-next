@@ -25,7 +25,7 @@ export function EarningsChart({ opportunities }: EarningsChartProps) {
   const data = opportunities.map((o) => ({
     name: o.contractName,
     vendor: o.vendorName,
-    earned: (o.currentSpend * (o.currentRebatePercent || 0)) / 100,
+    earned: o.currentRebate,
     potential: o.projectedAdditionalRebate,
   }))
 

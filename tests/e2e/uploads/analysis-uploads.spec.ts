@@ -1,6 +1,6 @@
 import { test, expect } from "../../support/test"
 import type { Locator, Page } from "@playwright/test"
-import { facilityIdByName, vendorIdByName, withDb } from "../../support/db"
+import { facilityIdByName, recomputeFacilityAccruals, vendorIdByName, withDb } from "../../support/db"
 import { CONTRACT_FIXTURE, buildTextPdf, buildXlsx, contractPdfLinesFor, type Cell } from "../../support/upload-fixtures"
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -64,6 +64,7 @@ async function cleanup() {
     await c.query(`delete from upload_header_event where "fileName" like $1`, [`%${RUN}%`])
     await c.query(`delete from proposal_evaluation where "facilityId" = $1 and "vendorName" = $2`, [facilityId, PROPOSAL_VENDOR])
   })
+  recomputeFacilityAccruals()
 }
 
 async function openProposals(page: Page) {
