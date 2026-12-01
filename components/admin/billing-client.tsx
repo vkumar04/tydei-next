@@ -8,17 +8,12 @@ import { BillingOverview } from "./billing-overview"
 import { InvoiceTable } from "./invoice-table"
 import { formatCurrency } from "@/lib/formatting"
 import {
-  getSubscriptions,
   getStripeInvoices,
   getRecurringRevenue,
 } from "@/lib/actions/admin/billing"
 import { queryKeys } from "@/lib/query-keys"
 
 export function BillingClient() {
-  const subs = useQuery({
-    queryKey: queryKeys.admin.subscriptions(),
-    queryFn: () => getSubscriptions({}),
-  })
   const invoices = useQuery({
     queryKey: queryKeys.admin.invoices(),
     queryFn: () => getStripeInvoices({}),
@@ -28,23 +23,13 @@ export function BillingClient() {
     queryFn: () => getRecurringRevenue(),
   })
 
-  // Compute invoice breakdown for stat cards
-  const invoiceData = invoices.data?.invoices ?? []
-  const paidAmount = invoiceData.filter((inv) => inv.status === "paid").reduce((sum, inv) => sum + inv.amount, 0)
-  const pendingAmount = invoiceData.filter((inv) => inv.status === "open").reduce((sum, inv) => sum + inv.amount, 0)
-  const overdueAmount = invoiceData.filter((inv) => inv.status === "uncollectible" || inv.status === "void").reduce((sum, inv) => sum + inv.amount, 0)
-
   const formatRevenue = (value: number | undefined) =>
     value === undefined ? "—" : formatCurrency(value)
 
   return (
     <div className="space-y-6">
-      {subs.data ? (
-        <BillingOverview
-          paidAmount={paidAmount}
-          pendingAmount={pendingAmount}
-          overdueAmount={overdueAmount}
-        />
+      {invoices.data ? (
+        <BillingOverview summary={invoices.data.summary} />
       ) : (
         <div className="grid gap-4 md:grid-cols-4">
           <Skeleton className="h-[80px] rounded-xl" />

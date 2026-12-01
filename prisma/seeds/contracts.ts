@@ -107,7 +107,7 @@ export async function seedContracts(
       contractNumber: "STK-2025-TIE", name: "Stryker Tie-In: Joint + Capital",
       vendorId: v.stryker.id, facilityId: f.lighthouseSurgical.id, productCategoryId: c.jointReplacement.id,
       contractType: "tie_in", status: "active", effectiveDate: oneYearAgo, expirationDate: twoYearsFromNow,
-      totalValue: 4000000, annualValue: 2000000,
+      totalValue: 4000000, annualValue: 2000000, complianceRate: 92,
       description: "Tie-in agreement linking Mako capital equipment to implant usage commitments",
       tieInCapitalContractId: contracts.strykerMako.id,
     },
@@ -148,16 +148,16 @@ export async function seedContracts(
     effectiveStart: oneYearAgo, effectiveEnd: twoYearsFromNow,
     minimumPurchaseCommitment: 1_500_000,
   }, [
-    { tierNumber: 1, spendMin: 0, spendMax: 1_500_000, rebateType: "fixed_rebate", rebateValue: 10_000 },
-    { tierNumber: 2, spendMin: 1_500_000, rebateType: "fixed_rebate", rebateValue: 17_500 },
+    { tierNumber: 1, spendMin: 80, spendMax: 95, rebateType: "fixed_rebate", rebateValue: 10_000 },
+    { tierNumber: 2, spendMin: 95, rebateType: "fixed_rebate", rebateValue: 17_500 },
   ])
   await addTerm(prisma, contracts.strykerTieIn.id, {
     termName: "Capital Coverage", termType: "compliance_rebate", baselineType: "spend_based",
     effectiveStart: oneYearAgo, effectiveEnd: twoYearsFromNow,
     minimumPurchaseCommitment: 500_000,
   }, [
-    { tierNumber: 1, spendMin: 0, spendMax: 500_000, rebateType: "fixed_rebate", rebateValue: 7_500 },
-    { tierNumber: 2, spendMin: 500_000, rebateType: "fixed_rebate", rebateValue: 12_500 },
+    { tierNumber: 1, spendMin: 80, spendMax: 95, rebateType: "fixed_rebate", rebateValue: 7_500 },
+    { tierNumber: 2, spendMin: 95, rebateType: "fixed_rebate", rebateValue: 12_500 },
   ])
 
   // 4. Stryker Pricing Only (pricing_only, active)

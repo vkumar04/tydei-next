@@ -11,6 +11,7 @@ import {
 import { computeVendorCompliance } from "@/lib/contracts/vendor-compliance"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import { isContractInForce } from "@/lib/contracts/lifecycle-status"
 
 // ─── Private window/spend helpers ────────────────────────────────
 //
@@ -294,6 +295,7 @@ export async function getVendorPerformanceSummary(
       facilityId: true,
       facility: { select: { id: true, name: true } },
       status: true,
+      expirationDate: true,
       annualValue: true,
       totalValue: true,
       currentMarketShare: true,
@@ -391,7 +393,7 @@ export async function getVendorPerformanceSummary(
     acc.spend += spendForContract
     acc.earned += earnedForContract
     acc.collected += collectedForContract
-    if (c.status === "active") {
+    if (isContractInForce(c)) {
       acc.annualTargets.push(Number(c.annualValue || c.totalValue || 0))
     }
     if (c.currentMarketShare != null)

@@ -10,6 +10,7 @@ import {
 } from "@/lib/validators/purchase-orders"
 import type { POStatus, Prisma } from "@/lib/generated/prisma/client"
 import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export type { CreateVendorPOInput } from "@/lib/validators/purchase-orders"
 
@@ -145,7 +146,7 @@ export async function getVendorFacilities(_vendorId?: string): Promise<VendorFac
   // M12: include facilities attached via the ContractFacility join, not
   // just the contract's primary facility.
   const contracts = await prisma.contract.findMany({
-    where: { ...vendorContractScope(vendor.id), status: "active" },
+    where: { ...vendorContractScope(vendor.id), ...inForceContractWhere() },
     include: {
       facility: { select: { id: true, name: true } },
       contractFacilities: {

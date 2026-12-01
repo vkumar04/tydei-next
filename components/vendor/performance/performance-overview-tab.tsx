@@ -125,9 +125,8 @@ export function PerformanceOverviewTab({
           <CardHeader>
             <CardTitle className="text-base">Performance Scorecard</CardTitle>
             <CardDescription>
-              Multi-dimensional metrics. Only axes with a real data
-              source are plotted; the rest are listed below as
-              "not yet enabled".
+              Trailing 12 months. Only axes with a real data source are
+              plotted; the rest are listed below as "not yet enabled".
             </CardDescription>
           </CardHeader>
           <CardContent>

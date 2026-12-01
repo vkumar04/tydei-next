@@ -2,6 +2,7 @@ import { tool } from "ai"
 import { z } from "zod"
 import { prisma } from "@/lib/db"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
+import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 
 /**
  * AI Agent chat tools — auth-bound factory.
@@ -89,7 +90,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
         }
 
         const contracts = await prisma.contract.findMany({
-          where: { vendorId: ctx.vendorId, facilityId, status: "active" },
+          where: { vendorId: ctx.vendorId, facilityId, ...inForceContractWhere() },
           include: {
             periods: { orderBy: { periodStart: "desc" }, take: 1 },
             productCategory: { select: { name: true } },
@@ -455,7 +456,7 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
       inputSchema: z.object({}),
       execute: async () => {
         const contracts = await prisma.contract.findMany({
-          where: { facilityId: ctx.facilityId, status: "active" },
+          where: { facilityId: ctx.facilityId, ...inForceContractWhere() },
           include: {
             vendor: { select: { name: true } },
             terms: {

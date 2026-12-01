@@ -222,6 +222,13 @@ describe("synthesizer: expiring_contract", () => {
     expect(toCreate).toEqual([])
   })
 
+  it("still alerts when the stored status already says expiring", () => {
+    const input = baseInput({ contracts: [contract({ status: "expiring" })] })
+    const { toCreate } = synthesizeAlertsForFacility(input)
+    expect(toCreate).toHaveLength(1)
+    expect(toCreate[0].alertType).toBe("expiring_contract")
+  })
+
   it("skips inactive contracts", () => {
     const input = baseInput({
       contracts: [contract({ status: "draft" })],

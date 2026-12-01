@@ -14,8 +14,11 @@ export interface StripeInvoiceRow {
   customerEmail: string | null
   customerName: string | null
   amount: number
+  amountPaid: number
+  amountRemaining: number
   status: string
   date: string
+  dueDate: string | null
   period: string | null
   pdfUrl: string | null
 }
@@ -57,8 +60,11 @@ export function toStripeInvoiceRow(inv: Stripe.Invoice): StripeInvoiceRow {
     customerEmail: inv.customer_email,
     customerName: inv.customer_name ?? null,
     amount: (inv.amount_due ?? 0) / 100,
+    amountPaid: (inv.amount_paid ?? 0) / 100,
+    amountRemaining: (inv.amount_remaining ?? 0) / 100,
     status: inv.status ?? "unknown",
     date: new Date((inv.created ?? 0) * 1000).toISOString(),
+    dueDate: inv.due_date ? new Date(inv.due_date * 1000).toISOString() : null,
     period: invoicePeriodLabel(inv.period_start, inv.period_end),
     pdfUrl: inv.invoice_pdf ?? null,
   }

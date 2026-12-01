@@ -81,7 +81,7 @@ export function AdminDashboardClient() {
         ...(pending.data.trialExpirations > 0
           ? [
               {
-                message: "Trials expiring in 30 days",
+                message: "Contracts expiring in 30 days",
                 count: pending.data.trialExpirations,
               },
             ]

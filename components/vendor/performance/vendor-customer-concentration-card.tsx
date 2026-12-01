@@ -1,6 +1,7 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
@@ -11,7 +12,7 @@ const TRAILING_DAYS = 365
 
 export function VendorCustomerConcentrationCard() {
   const { data, isLoading } = useQuery({
-    queryKey: ["vendor", "customerConcentration", TRAILING_DAYS],
+    queryKey: queryKeys.vendorAnalytics.customerConcentration(TRAILING_DAYS),
     queryFn: () =>
       getVendorCustomerConcentration({ trailingDays: TRAILING_DAYS }),
     staleTime: 5 * 60_000,

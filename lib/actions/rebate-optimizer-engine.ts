@@ -45,6 +45,7 @@ import type {
   TierBoundaryRule,
   TierMethod,
 } from "@/lib/rebates/engine/types"
+import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 
 // ─── Output shape (re-exported for callers) ─────────────────────────
 
@@ -133,7 +134,7 @@ export async function getRebateOpportunities(): Promise<RebateOptimizerActionRes
   const contracts = await prisma.contract.findMany({
     where: {
       ...ownership,
-      status: { in: ["active", "expiring"] },
+      ...inForceContractWhere(),
       // Include any contract whose terms has at least one tier — the
       // unified rebate engine handles every rebate type (spend_rebate,
       // volume_rebate, market_share, locked_pricing, etc.), so we no

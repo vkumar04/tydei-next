@@ -91,6 +91,9 @@ describe("toStripeInvoiceRow", () => {
       customer_email: "a@b.co",
       customer_name: "Acme",
       amount_due: 12345,
+      amount_paid: 12345,
+      amount_remaining: 0,
+      due_date: FEB_28_2026,
       status: "paid",
       created: JAN_31_2026,
       period_start: JAN_31_2026 - 86400,
@@ -102,10 +105,18 @@ describe("toStripeInvoiceRow", () => {
       customerEmail: "a@b.co",
       customerName: "Acme",
       amount: 123.45,
+      amountPaid: 123.45,
+      amountRemaining: 0,
       status: "paid",
       date: "2026-01-31T00:00:00.000Z",
+      dueDate: "2026-02-28T00:00:00.000Z",
       period: "Jan 2026 - Feb 2026",
       pdfUrl: "https://pdf",
     })
+  })
+
+  it("keeps the due date null when Stripe has none", () => {
+    const inv = { id: "in_2", status: "open", created: JAN_31_2026, period_start: 0, period_end: 0 } as unknown as Stripe.Invoice
+    expect(toStripeInvoiceRow(inv).dueDate).toBeNull()
   })
 })
