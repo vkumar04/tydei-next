@@ -3,6 +3,11 @@
 // directive to this module.
 
 import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import {
+  noAccrualWrite,
+  type AccrualWrite,
+} from "@/lib/contracts/recompute/accrual-write"
 import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { AUTO_VOLUME_PREFIX } from "@/lib/contracts/recompute/auto-accrual-prefixes"
@@ -50,14 +55,14 @@ import {
  * picker on the form so the user doesn't have to leave cptCodes
  * blank to opt in.
  */
-export async function recomputeVolumeFromCogRecords(input: {
+export async function computeVolumeFromCogRecords(input: {
   contractId: string
   facilityId: string
   contractEffectiveDate: Date
   contractExpirationDate: Date
   isTieIn?: boolean
   term: VolumeRebateTermLike
-}): Promise<{ inserted: number; sumEarned: number }> {
+}): Promise<AccrualWrite> {
   const { contractId, facilityId, contractEffectiveDate, term, isTieIn } = input
   // bugs.rtfd 2026-06-11 A5: early-return only when the EFFECTIVE vendor
   // set is empty. The old `!term.vendorId` gate returned $0 for any term
@@ -66,7 +71,7 @@ export async function recomputeVolumeFromCogRecords(input: {
   // set, never the bare primary vendorId.
   const vendorIds = termVendorIds(term)
   if (vendorIds.length === 0) {
-    return { inserted: 0, sumEarned: 0 }
+    return noAccrualWrite()
   }
 
   const today = new Date()
@@ -84,7 +89,7 @@ export async function recomputeVolumeFromCogRecords(input: {
     ),
   )
   if (end.getTime() <= start.getTime()) {
-    return { inserted: 0, sumEarned: 0 }
+    return noAccrualWrite()
   }
 
   // Build the term's category scope. Mirrors `buildCategoryWhereClause`
@@ -188,6 +193,7 @@ export async function recomputeVolumeFromCogRecords(input: {
       sortedTiers,
       b.quantitySum,
       b.spendSum,
+      term.rebateMethod,
     )
     return {
       periodStart: b.periodStart,
@@ -198,16 +204,14 @@ export async function recomputeVolumeFromCogRecords(input: {
   })
 
   const termPrefix = `${AUTO_VOLUME_PREFIX} term:${term.id}`
-  await prisma.rebate.deleteMany({
-    where: {
-      contractId,
-      notes: { startsWith: termPrefix },
-      // Bug #16: tie-in contracts auto-stamp collectionDate, so the
-      // collectionDate=null gate would never match. Drop the gate when
-      // the parent contract is tie-in.
-      ...(isTieIn ? {} : { collectionDate: null }),
-    },
-  })
+  const wipe: Prisma.RebateWhereInput = {
+    contractId,
+    notes: { startsWith: termPrefix },
+    // Bug #16: tie-in contracts auto-stamp collectionDate, so the
+    // collectionDate=null gate would never match. Drop the gate when
+    // the parent contract is tie-in.
+    ...(isTieIn ? {} : { collectionDate: null }),
+  }
 
   // Windows already covered by a COLLECTED row. Those rows survive the delete
   // above (it spares collectionDate != null), so re-inserting their window
@@ -247,9 +251,6 @@ export async function recomputeVolumeFromCogRecords(input: {
       notes: `${termPrefix} · ${r.quantity} units · $${r.rebateEarned.toFixed(2)}`,
     })
   }
-  if (toInsert.length > 0) {
-    await prisma.rebate.createMany({ data: toInsert, skipDuplicates: true })
-  }
 
-  return { inserted: toInsert.length, sumEarned }
+  return { wipe, rows: toInsert, sumEarned }
 }

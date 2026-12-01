@@ -1,20 +1,3 @@
-/**
- * Feature 5 (uploader improvement 5, 2026-06-13): importContractPricing
- * gains `mode` + `skipPostProcessing` so a large catalog can be imported in
- * chunks (chunk 0 = replace+skipPost, middle = append+skipPost, last =
- * append+run-post).
- *
- *   - mode "replace" (default): deleteMany the contract's prior rows, insert.
- *   - mode "append": skip the deleteMany, only insert.
- *   - skipPostProcessing: none of the trailing post-processing
- *     (carve-out auto-create/populate, match recompute, metrics refresh,
- *     accrual recompute, remap persist) runs — the caller runs it once on
- *     the final chunk.
- *
- * Same action-test mock pattern as import-contract-pricing-category.test.ts,
- * extended to mock the post-processing helpers so we can assert they're NOT
- * invoked when skipped.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const contractFindUniqueOrThrow = vi.fn(async (_a?: unknown) => ({
@@ -114,15 +97,27 @@ describe("importContractPricing — mode (feature 5)", () => {
     expect(deleteManyMock).toHaveBeenCalledTimes(1)
   })
 
-  it("mode 'append' SKIPS the deleteMany but still inserts", async () => {
+  it("mode 'append' never wipes the contract, only the chunk's own SKUs, then inserts", async () => {
     const { importContractPricing } = await import("@/lib/actions/pricing-files")
     await importContractPricing({
       contractId: "c1",
       items: [item("B")],
       mode: "append",
     })
-    expect(deleteManyMock).not.toHaveBeenCalled()
+    expect(deleteManyMock).toHaveBeenCalledTimes(1)
+    expect(deleteManyMock).toHaveBeenCalledWith({
+      where: { contractId: "c1", vendorItemNo: { in: ["B"], mode: "insensitive" } },
+    })
     expect(createManyMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("a SKU repeated in a later chunk replaces the earlier row instead of colliding on the unique key", async () => {
+    const { importContractPricing } = await import("@/lib/actions/pricing-files")
+    await importContractPricing({ contractId: "c1", items: [item("A"), item("B")], mode: "replace", skipPostProcessing: true })
+    await importContractPricing({ contractId: "c1", items: [item("b"), item("C")], mode: "append", skipPostProcessing: true })
+    expect(deleteManyMock).toHaveBeenLastCalledWith({
+      where: { contractId: "c1", vendorItemNo: { in: ["b", "C"], mode: "insensitive" } },
+    })
   })
 })
 
@@ -191,8 +186,8 @@ describe("importContractPricing — chunked sequence end-to-end (feature 5)", ()
       skipPostProcessing: false,
     })
 
-    // deleteMany only on the first (replace) chunk.
-    expect(deleteManyMock).toHaveBeenCalledTimes(1)
+    expect(deleteManyMock).toHaveBeenNthCalledWith(1, { where: { contractId: "c1" } })
+    expect(deleteManyMock).toHaveBeenCalledTimes(3)
     // insert ran for all three chunks.
     expect(createManyMock).toHaveBeenCalledTimes(3)
     // post-processing ran exactly once (the last chunk).

@@ -288,6 +288,7 @@ export async function buildVolumeSeriesState(ctx: {
           sortedTiers,
           cumulativeUnits,
           cumulativeSpend,
+          term.rebateMethod,
         )
         const delta = rebateEarned - prevWindowToDate
         prevWindowToDate = rebateEarned

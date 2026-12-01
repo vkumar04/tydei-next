@@ -145,7 +145,11 @@ async function _createContractTermImpl(input: CreateTermInput) {
   // doesn't blow up on `new Date("")` → Invalid Date → Prisma reject.
   // createTermSchema.effectiveEnd was relaxed to z.string() in bdef6b2.
   const EVERGREEN = new Date(Date.UTC(9999, 11, 31))
-  const term = await prisma.contractTerm.create({
+  const normalizedScopedItemNumbers = normalizeScopedItemNumbers(
+    scopedItemNumbers,
+  )
+  const term = await prisma.$transaction(async (tx) => {
+    const created = await tx.contractTerm.create({
     data: {
       ...termDataWithCategories,
       effectiveStart: termData.effectiveStart
@@ -171,20 +175,18 @@ async function _createContractTermImpl(input: CreateTermInput) {
       }),
     },
     include: { tiers: { orderBy: { tierNumber: "asc" } } },
-  })
-
-  const normalizedScopedItemNumbers = normalizeScopedItemNumbers(
-    scopedItemNumbers,
-  )
-  if (normalizedScopedItemNumbers.length > 0) {
-    await prisma.contractTermProduct.createMany({
-      data: normalizedScopedItemNumbers.map((vendorItemNo) => ({
-        termId: term.id,
-        vendorItemNo,
-      })),
-      skipDuplicates: true,
     })
-  }
+    if (normalizedScopedItemNumbers.length > 0) {
+      await tx.contractTermProduct.createMany({
+        data: normalizedScopedItemNumbers.map((vendorItemNo) => ({
+          termId: created.id,
+          vendorItemNo,
+        })),
+        skipDuplicates: true,
+      })
+    }
+    return created
+  })
 
   // Charles R5.21 — keep auto-generated Rebate rows in sync with the
   // term's current evaluationPeriod / tier shape. Without this, the
@@ -289,27 +291,31 @@ async function _updateContractTermImpl(
     updateData.categories = await resolveCategoryIdsToNames(scopedCategoryIds)
   }
 
-  const term = await prisma.contractTerm.update({
-    where: { id },
-    data: updateData,
-    include: { tiers: { orderBy: { tierNumber: "asc" } } },
-  })
+  const term = await prisma.$transaction(async (tx) => {
+    const updated = await tx.contractTerm.update({
+      where: { id },
+      data: updateData,
+      include: { tiers: { orderBy: { tierNumber: "asc" } } },
+    })
 
-  // Replace ContractTermProduct join rows when scopedItemNumbers is provided
-  // (undefined = don't touch; [] = clear; non-empty = replace).
-  if (scopedItemNumbers !== undefined) {
-    await prisma.contractTermProduct.deleteMany({ where: { termId: id } })
-    const normalized = normalizeScopedItemNumbers(scopedItemNumbers)
-    if (normalized.length > 0) {
-      await prisma.contractTermProduct.createMany({
-        data: normalized.map((vendorItemNo) => ({
-          termId: id,
-          vendorItemNo,
-        })),
-        skipDuplicates: true,
-      })
+    // Replace ContractTermProduct join rows when scopedItemNumbers is provided
+    // (undefined = don't touch; [] = clear; non-empty = replace).
+    if (scopedItemNumbers !== undefined) {
+      await tx.contractTermProduct.deleteMany({ where: { termId: id } })
+      const normalized = normalizeScopedItemNumbers(scopedItemNumbers)
+      if (normalized.length > 0) {
+        await tx.contractTermProduct.createMany({
+          data: normalized.map((vendorItemNo) => ({
+            termId: id,
+            vendorItemNo,
+          })),
+          skipDuplicates: true,
+        })
+      }
     }
-  }
+
+    return updated
+  })
 
   // Charles R5.21 — see createContractTerm for the rationale.
   await recomputeAccrualSafe(term.contractId)
@@ -383,26 +389,29 @@ async function _upsertContractTiersImpl(
   })
   const validated = z.array(tierInputSchema).parse(tiers)
 
-  await prisma.contractTier.deleteMany({ where: { termId } })
-
-  const created = await Promise.all(
-    validated.map((tier) =>
-      prisma.contractTier.create({
-        data: {
-          termId,
-          tierNumber: tier.tierNumber,
-          spendMin: tier.spendMin,
-          spendMax: tier.spendMax,
-          volumeMin: tier.volumeMin,
-          volumeMax: tier.volumeMax,
-          marketShareMin: tier.marketShareMin,
-          marketShareMax: tier.marketShareMax,
-          rebateType: tier.rebateType,
-          rebateValue: tier.rebateValue,
-        },
-      })
-    )
-  )
+  const created = await prisma.$transaction(async (tx) => {
+    await tx.contractTier.deleteMany({ where: { termId } })
+    const rows = []
+    for (const tier of validated) {
+      rows.push(
+        await tx.contractTier.create({
+          data: {
+            termId,
+            tierNumber: tier.tierNumber,
+            spendMin: tier.spendMin,
+            spendMax: tier.spendMax,
+            volumeMin: tier.volumeMin,
+            volumeMax: tier.volumeMax,
+            marketShareMin: tier.marketShareMin,
+            marketShareMax: tier.marketShareMax,
+            rebateType: tier.rebateType,
+            rebateValue: tier.rebateValue,
+          },
+        }),
+      )
+    }
+    return rows
+  })
 
   // Charles R5.21 — tier edits reshape the accrual curve; regenerate
   // the Rebate rows so the detail-page aggregate stays in sync.

@@ -11,6 +11,9 @@ const { findManyMock, deleteManyMock, createManyMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    $executeRaw: vi.fn(async () => 0),
+    $transaction: async (fn: (tx: unknown) => unknown) =>
+      fn((await import("@/lib/db")).prisma),
     invoice: { findMany: findManyMock },
     rebate: { findMany: vi.fn().mockResolvedValue([]), /* preserved-collected read (2026-07-29) */  deleteMany: deleteManyMock, createMany: createManyMock },
   },

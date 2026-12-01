@@ -22,6 +22,7 @@ vi.mock("@/lib/audit", () => ({ logAudit: vi.fn() }))
 vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 
 import { createContractDocument } from "@/lib/actions/contracts/documents"
+import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -47,7 +48,7 @@ describe("createContractDocument", () => {
     })
     expect(findUniqueOrThrowMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ id: "c-1", facilityId: "fac-1" }),
+        where: contractOwnershipWhere("c-1", "fac-1"),
       }),
     )
     expect(createMock).toHaveBeenCalledWith(
@@ -99,6 +100,21 @@ describe("createContractDocument", () => {
         type: "main",
       }),
     ).resolves.toBeTruthy()
+  })
+
+  it("allows a contract shared with the facility via the join table", async () => {
+    await expect(
+      createContractDocument({
+        contractId: "c-shared",
+        name: "shared.pdf",
+        url: "contracts/fac-1/1785145274790-ab12cd34-shared.pdf",
+        type: "main",
+      }),
+    ).resolves.toBeTruthy()
+    const where = findUniqueOrThrowMock.mock.calls[0]![0].where as Record<string, unknown>
+    expect(where).not.toHaveProperty("facilityId")
+    expect(where.OR).toContainEqual({ contractFacilities: { some: { facilityId: "fac-1" } } })
+    expect(createMock).toHaveBeenCalled()
   })
 
   it("rejects when contract belongs to a different facility", async () => {

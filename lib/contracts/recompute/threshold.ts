@@ -23,6 +23,12 @@
  *   - Idempotent via `[auto-threshold-accrual] term:<id>` notes prefix.
  */
 import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import {
+  noAccrualWrite,
+  persistTermAccrualWrite,
+  type AccrualWrite,
+} from "@/lib/contracts/recompute/accrual-write"
 import type { RebateTier } from "@/lib/rebates/engine/types"
 import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
 import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
@@ -357,7 +363,7 @@ async function buildScopedCategoryFilter(
   }
 }
 
-export async function recomputeThresholdAccrualForTerm(input: {
+export async function computeThresholdAccrualForTerm(input: {
   contractId: string
   facilityId: string
   contractEffectiveDate: Date
@@ -373,7 +379,7 @@ export async function recomputeThresholdAccrualForTerm(input: {
    */
   isTieIn?: boolean
   term: ThresholdRebateTermLike
-}): Promise<{ inserted: number; sumEarned: number }> {
+}): Promise<AccrualWrite> {
   const { contractId, facilityId, term, isTieIn } = input
 
   // Resolve the metric value used for tier qualification.
@@ -398,7 +404,7 @@ export async function recomputeThresholdAccrualForTerm(input: {
         : null
 
   if (metricValue == null || metricValue < 0) {
-    return { inserted: 0, sumEarned: 0 }
+    return noAccrualWrite()
   }
 
   // bugs.rtfd 2026-06-13: growth baseline for market_share percent_of_spend
@@ -426,7 +432,7 @@ export async function recomputeThresholdAccrualForTerm(input: {
     evaluationPeriod: term.evaluationPeriod,
   })
   if (!grid) {
-    return { inserted: 0, sumEarned: 0 }
+    return noAccrualWrite()
   }
   const { start, end } = grid
 
@@ -464,7 +470,7 @@ export async function recomputeThresholdAccrualForTerm(input: {
       rebateValue: payoutForTier(t, contractId, LEGACY_PAYOUT_WARNED),
     }))
     .sort((a, b) => a.thresholdMin - b.thresholdMin)
-  if (tiers.length === 0) return { inserted: 0, sumEarned: 0 }
+  if (tiers.length === 0) return noAccrualWrite()
 
   // 2026-06-09 (Charles "I think it is taking the last 12 month spend rate
   // and applying that to all times for accrual" — exactly right): tier
@@ -628,16 +634,14 @@ export async function recomputeThresholdAccrualForTerm(input: {
 
   // Idempotent persist
   const termPrefix = `${AUTO_THRESHOLD_PREFIX} term:${term.id}`
-  await prisma.rebate.deleteMany({
-    where: {
-      contractId,
-      notes: { startsWith: termPrefix },
-      // Bug #16: tie-in contracts auto-stamp collectionDate, so the
-      // collectionDate=null gate would never match. Drop the gate when
-      // the parent contract is tie-in.
-      ...(isTieIn ? {} : { collectionDate: null }),
-    },
-  })
+  const wipe: Prisma.RebateWhereInput = {
+    contractId,
+    notes: { startsWith: termPrefix },
+    // Bug #16: tie-in contracts auto-stamp collectionDate, so the
+    // collectionDate=null gate would never match. Drop the gate when
+    // the parent contract is tie-in.
+    ...(isTieIn ? {} : { collectionDate: null }),
+  }
 
   // Windows already covered by a COLLECTED row. Those rows survive the delete
   // above (it spares collectionDate != null), so re-inserting their window
@@ -689,12 +693,12 @@ export async function recomputeThresholdAccrualForTerm(input: {
           : `${termPrefix} · ${noteMetric} · $${r.periodPayment.toFixed(2)}`,
     })
   }
-  if (toInsert.length > 0) {
-    await prisma.rebate.createMany({ data: toInsert, skipDuplicates: true })
-  }
 
-  return {
-    inserted: toInsert.length,
-    sumEarned: totalEarned,
-  }
+  return { wipe, rows: toInsert, sumEarned: totalEarned }
+}
+
+export async function recomputeThresholdAccrualForTerm(
+  input: Parameters<typeof computeThresholdAccrualForTerm>[0],
+): Promise<{ inserted: number; sumEarned: number }> {
+  return persistTermAccrualWrite(input.contractId, await computeThresholdAccrualForTerm(input))
 }

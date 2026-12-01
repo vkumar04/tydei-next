@@ -13,6 +13,7 @@
  * unlock next (smallest delta wins). The UI renders this as a list
  * of "you're 3% short of an extra $X/period" recommendations.
  */
+import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
@@ -157,16 +158,16 @@ export async function getThresholdOpportunities(): Promise<ThresholdOpportunity[
           .sort((a, b) => a.threshold - b.threshold)
         if (sortedTiers.length === 0) continue
 
-        let currentTier = sortedTiers[0]
-        let currentTierIdx = -1
-        for (let i = 0; i < sortedTiers.length; i++) {
-          if (metricValue >= sortedTiers[i].threshold) {
-            currentTier = sortedTiers[i]
-            currentTierIdx = i
-          } else {
-            break
-          }
-        }
+        const resolvedTier = resolveTierBy(
+          metricValue,
+          sortedTiers,
+          (tier) => tier.threshold,
+          "EXCLUSIVE",
+        )
+        const currentTierIdx = resolvedTier
+          ? sortedTiers.indexOf(resolvedTier)
+          : -1
+        const currentTier = resolvedTier ?? sortedTiers[0]
         const nextTier =
           currentTierIdx + 1 < sortedTiers.length
             ? sortedTiers[currentTierIdx + 1]

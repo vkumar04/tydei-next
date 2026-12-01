@@ -18,8 +18,8 @@ const {
   recomputeAccrualMock: vi.fn(),
 }))
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const prisma = {
     contract: {
       // Charles audit round-9 BLOCKER: contract-terms actions now
       // verify ownership via prisma.contract.findUniqueOrThrow before
@@ -47,8 +47,14 @@ vi.mock("@/lib/db", () => ({
     productCategory: {
       findMany: vi.fn().mockResolvedValue([]),
     },
-  },
-}))
+  }
+  return {
+    prisma: {
+      ...prisma,
+      $transaction: <T,>(fn: (tx: typeof prisma) => Promise<T>) => fn(prisma),
+    },
+  }
+})
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn().mockResolvedValue({
     facility: { id: "fac-1" },

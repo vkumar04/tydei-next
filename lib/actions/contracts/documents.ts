@@ -8,7 +8,7 @@ import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { keyBelongsToTenant } from "@/lib/uploads/key-policy"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
-import type { Prisma, DocumentType } from "@/lib/generated/prisma/client"
+import type { DocumentType } from "@/lib/generated/prisma/client"
 
 export interface CreateContractDocumentInput {
   contractId: string
@@ -46,15 +46,8 @@ export async function createContractDocument(
   if (/^[a-z][a-z0-9+.-]*:/i.test(input.url)) {
     throw new Error("Document url must be a storage key, not a URL")
   }
-  // Ownership gate — throws if the contract isn't on this facility (primary
-  // or via join table). `facilityId` is kept as a top-level predicate so
-  // Prisma can narrow on the primary owner in addition to the OR fallback.
-  const ownershipWhere: Prisma.ContractWhereUniqueInput = {
-    ...contractOwnershipWhere(input.contractId, facility.id),
-    facilityId: facility.id,
-  }
   await prisma.contract.findUniqueOrThrow({
-    where: ownershipWhere,
+    where: contractOwnershipWhere(input.contractId, facility.id),
     select: { id: true },
   })
 

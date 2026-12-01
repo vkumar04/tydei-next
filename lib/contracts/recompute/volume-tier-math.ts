@@ -5,6 +5,7 @@
 // registered as server actions).
 
 import type { VolumeRebateTermLike } from "@/lib/contracts/recompute/volume-shared"
+import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
 import {
   addMonthsUTC,
   endOfDay,
@@ -68,44 +69,52 @@ export function normalizeVolumeTiers(
     .sort((a, b) => a.thresholdMin - b.thresholdMin)
 }
 
-/**
- * Cumulative tier pick: highest tier whose thresholdMin is met by `count`
- * (EXCLUSIVE upper bound — the canonical engine convention). When the
- * count overshoots every ceiling without qualifying for a higher tier,
- * keep the lowest qualifying tier (the writer's pre-existing fallback).
- * Extracted verbatim from the COG-fallback writer (F2, 2026-06-11).
- */
 export function selectAchievedVolumeTier(
   sortedTiers: NormalizedVolumeTier[],
   count: number,
 ): NormalizedVolumeTier | null {
-  let achieved: NormalizedVolumeTier | null = null
-  for (const t of sortedTiers) {
-    if (count >= t.thresholdMin) {
-      const ceilingOk = t.thresholdMax == null || count < t.thresholdMax
-      if (ceilingOk) achieved = t
-      else if (achieved == null) achieved = t
-    }
-  }
-  return achieved
+  return resolveTier(count, sortedTiers, "EXCLUSIVE")
 }
 
-/**
- * Reward math per the achieved tier's `rebateType` — the identical switch
- * the writer persists (F2, 2026-06-11). `spendSum` only matters for
- * `percent_of_spend` tiers (rebateValue stored as fraction, 0.02 = 2%).
- * Cumulative semantics: the WHOLE count is rewarded at the achieved
- * tier's rate (recompute-on-window-total), which is why the timeline's
- * mid-window delta attribution stays exactly consistent with what this
- * writer will persist at window close.
- */
+export function computeMarginalVolumeRebate(
+  sortedTiers: readonly Pick<NormalizedVolumeTier, "thresholdMin" | "rebateValue" | "rebateType">[],
+  count: number,
+  spendSum: number,
+): number {
+  if (count <= 0) return 0
+  let total = 0
+  for (const [i, tier] of sortedTiers.entries()) {
+    const upper = sortedTiers[i + 1]?.thresholdMin ?? Infinity
+    const slice = Math.max(0, Math.min(count, upper) - tier.thresholdMin)
+    if (slice <= 0) continue
+    switch (tier.rebateType) {
+      case "percent_of_spend":
+        total += (slice / count) * spendSum * tier.rebateValue
+        break
+      case "fixed_rebate":
+        total += tier.rebateValue
+        break
+      case "fixed_rebate_per_unit":
+      case "per_procedure_rebate":
+      default:
+        total += slice * tier.rebateValue
+        break
+    }
+  }
+  return total
+}
+
 export function computeVolumeTierRebate(
   sortedTiers: NormalizedVolumeTier[],
   count: number,
   spendSum: number,
+  method: string | null = "cumulative",
 ): { achieved: NormalizedVolumeTier | null; rebateEarned: number } {
   const achieved = selectAchievedVolumeTier(sortedTiers, count)
   if (!achieved) return { achieved: null, rebateEarned: 0 }
+  if (method === "marginal") {
+    return { achieved, rebateEarned: computeMarginalVolumeRebate(sortedTiers, count, spendSum) }
+  }
   let rebate = 0
   switch (achieved.rebateType) {
     case "percent_of_spend":

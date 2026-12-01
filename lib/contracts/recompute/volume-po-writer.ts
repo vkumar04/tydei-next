@@ -3,6 +3,11 @@
 // directive to this module.
 
 import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import {
+  noAccrualWrite,
+  type AccrualWrite,
+} from "@/lib/contracts/recompute/accrual-write"
 import { AUTO_VOLUME_PREFIX } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 import {
   loadPreservedCollectedPeriods,
@@ -15,6 +20,8 @@ import {
   termVendorIds,
   widthMonths,
 } from "@/lib/contracts/recompute/volume-shared"
+import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
+import { computeMarginalVolumeRebate } from "@/lib/contracts/recompute/volume-tier-math"
 
 /**
  * Bug 2026-05-20 (Vick): purchase_order baseline writer.
@@ -30,20 +37,20 @@ import {
  *   - fixed_rebate     → flat rebateValue dollars per qualifying period
  *   - fixed_rebate_per_unit / per_procedure_rebate → poCount × rebateValue
  */
-export async function recomputeVolumeFromPurchaseOrders(input: {
+export async function computeVolumeFromPurchaseOrders(input: {
   contractId: string
   facilityId: string
   contractEffectiveDate: Date
   contractExpirationDate: Date
   isTieIn?: boolean
   term: VolumeRebateTermLike
-}): Promise<{ inserted: number; sumEarned: number }> {
+}): Promise<AccrualWrite> {
   const { contractId, facilityId, contractEffectiveDate, term, isTieIn } = input
   // bugs.rtfd 2026-06-11 A5: same group-vendor-drift gate fix as the COG
   // fallback — bail only when the effective vendor set is empty.
   const vendorIds = termVendorIds(term)
   if (vendorIds.length === 0) {
-    return { inserted: 0, sumEarned: 0 }
+    return noAccrualWrite()
   }
 
   const today = new Date()
@@ -61,7 +68,7 @@ export async function recomputeVolumeFromPurchaseOrders(input: {
     ),
   )
   if (end.getTime() <= start.getTime()) {
-    return { inserted: 0, sumEarned: 0 }
+    return noAccrualWrite()
   }
 
   const pos = await prisma.purchaseOrder.findMany({
@@ -154,21 +161,21 @@ export async function recomputeVolumeFromPurchaseOrders(input: {
     rebateEarned: number
   }
   const results: BucketResult[] = buckets.map((b) => {
-    let achieved: SortedTier | null = null
-    for (const t of sortedTiers) {
-      if (b.poCount >= t.thresholdMin) {
-        const ceilingOk =
-          t.thresholdMax == null || b.poCount < t.thresholdMax
-        if (ceilingOk) achieved = t
-        else if (achieved == null) achieved = t
-      }
-    }
+    const achieved: SortedTier | null = resolveTier(b.poCount, sortedTiers, "EXCLUSIVE")
     if (!achieved) {
       return {
         periodStart: b.periodStart,
         periodEnd: b.periodEnd,
         poCount: b.poCount,
         rebateEarned: 0,
+      }
+    }
+    if (term.rebateMethod === "marginal") {
+      return {
+        periodStart: b.periodStart,
+        periodEnd: b.periodEnd,
+        poCount: b.poCount,
+        rebateEarned: computeMarginalVolumeRebate(sortedTiers, b.poCount, b.spendSum),
       }
     }
     let rebate = 0
@@ -194,16 +201,14 @@ export async function recomputeVolumeFromPurchaseOrders(input: {
   })
 
   const termPrefix = `${AUTO_VOLUME_PREFIX} term:${term.id}`
-  await prisma.rebate.deleteMany({
-    where: {
-      contractId,
-      notes: { startsWith: termPrefix },
-      // Bug #16: tie-in contracts auto-stamp collectionDate, so the
-      // collectionDate=null gate would never match. Drop the gate when
-      // the parent contract is tie-in.
-      ...(isTieIn ? {} : { collectionDate: null }),
-    },
-  })
+  const wipe: Prisma.RebateWhereInput = {
+    contractId,
+    notes: { startsWith: termPrefix },
+    // Bug #16: tie-in contracts auto-stamp collectionDate, so the
+    // collectionDate=null gate would never match. Drop the gate when
+    // the parent contract is tie-in.
+    ...(isTieIn ? {} : { collectionDate: null }),
+  }
 
   // Windows already covered by a COLLECTED row. Those rows survive the delete
   // above (it spares collectionDate != null), so re-inserting their window
@@ -243,9 +248,6 @@ export async function recomputeVolumeFromPurchaseOrders(input: {
       notes: `${termPrefix} · ${r.poCount} POs · $${r.rebateEarned.toFixed(2)}`,
     })
   }
-  if (toInsert.length > 0) {
-    await prisma.rebate.createMany({ data: toInsert, skipDuplicates: true })
-  }
 
-  return { inserted: toInsert.length, sumEarned }
+  return { wipe, rows: toInsert, sumEarned }
 }

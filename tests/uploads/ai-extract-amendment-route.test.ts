@@ -7,12 +7,14 @@ const ai = vi.hoisted(() => ({
   streamObject: vi.fn<(opts: ModelCall) => unknown>(),
 }))
 const db = vi.hoisted(() => ({
+  user: { findUnique: vi.fn() },
   member: { findFirst: vi.fn() },
   contract: { findFirst: vi.fn() },
 }))
 const uploadFile = vi.hoisted(() => vi.fn<(key: string, body: Uint8Array, type: string) => Promise<void>>())
 const recordClaudeUsage = vi.hoisted(() => vi.fn())
 const getSession = vi.hoisted(() => vi.fn())
+const requireCanMutate = vi.hoisted(() => vi.fn<() => Promise<void>>())
 
 vi.mock("ai", async (importActual) => ({
   ...(await importActual<typeof import("ai")>()),
@@ -26,10 +28,12 @@ vi.mock("@/lib/ai/record-usage", () => ({ recordClaudeUsage }))
 vi.mock("@/lib/auth-server", () => ({
   auth: { api: { getSession: (args: unknown) => getSession(args) } },
 }))
+vi.mock("@/lib/actions/auth-permissions", () => ({ requireCanMutate }))
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }))
 
 import { POST, type ExtractedAmendment } from "@/app/api/ai/extract-amendment/route"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import { AccessDeniedError } from "@/lib/auth/access-error"
 import { buildTextPdf } from "../support/upload-fixtures"
 import {
   MB,
@@ -121,9 +125,12 @@ beforeEach(() => {
   ai.generateText.mockReset()
   ai.generateObject.mockReset()
   ai.streamObject.mockReset()
+  db.user.findUnique.mockReset().mockResolvedValue({ role: "facility" })
   db.member.findFirst.mockReset().mockResolvedValue({
+    id: "mem-1",
     organization: { facility: { id: FACILITY_ID } },
   })
+  requireCanMutate.mockReset().mockResolvedValue(undefined)
   db.contract.findFirst.mockReset().mockResolvedValue(ownedContract())
   uploadFile.mockReset().mockResolvedValue(undefined)
   recordClaudeUsage.mockReset().mockResolvedValue({ recorded: true, creditsUsed: 25, remaining: null })
@@ -165,6 +172,22 @@ describe("POST /api/ai/extract-amendment — guards", () => {
     const res = await POST(oversizeFileRequest(URL, "huge.pdf", "application/pdf", 40 * MB, { contractId: CONTRACT_ID }))
     expect(res.status).toBe(413)
     expect(uploadFile).not.toHaveBeenCalled()
+  })
+
+  it("returns 403 for a read-only member before archiving or calling the model", async () => {
+    requireCanMutate.mockRejectedValue(new AccessDeniedError("read-only"))
+    const { status, body } = await upload(pdfFile())
+    expect(status).toBe(403)
+    expect(body.error).toBe("Your access is read-only")
+    expect(db.contract.findFirst).not.toHaveBeenCalled()
+    expect(uploadFile).not.toHaveBeenCalled()
+    expect(ai.generateText).not.toHaveBeenCalled()
+  })
+
+  it("returns 403 for a vendor-role caller", async () => {
+    db.user.findUnique.mockResolvedValue({ role: "vendor" })
+    expect((await upload(pdfFile())).status).toBe(403)
+    expect(db.contract.findFirst).not.toHaveBeenCalled()
   })
 
   it("rejects a request with no contractId", async () => {

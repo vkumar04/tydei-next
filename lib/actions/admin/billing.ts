@@ -152,10 +152,9 @@ export async function createBillingPortalSession(input: {
 
   // Search for a customer by metadata or create one
   const stripe = getStripe()
-  const customers = await stripe.customers.list({
+  const customers = await stripe.customers.search({
+    query: `metadata["organizationId"]:"${orgId.replace(/["\\]/g, "\\$&")}"`,
     limit: 1,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ...({ query: `metadata["organizationId"]:"${orgId}"` } as any),
   })
 
   let customerId: string

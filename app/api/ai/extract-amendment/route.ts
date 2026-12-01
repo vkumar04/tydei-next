@@ -13,6 +13,7 @@ import { rateLimit } from "@/lib/rate-limit"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
+import { denyUnlessPortalWriter } from "@/lib/api/import-route-auth"
 
 const MAX_BYTES = 25 * 1024 * 1024
 
@@ -43,6 +44,9 @@ export async function POST(request: Request) {
     if (!session) {
       return Response.json({ error: "Unauthorized" }, { status: 401 })
     }
+
+    const denied = await denyUnlessPortalWriter(session.user.id, "facility")
+    if (denied) return denied
 
     const { success, retryAfterMs } = rateLimit(
       `ai-amendment:${session.user.id}`,

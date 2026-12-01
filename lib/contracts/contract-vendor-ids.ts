@@ -1,3 +1,5 @@
+import type { Prisma } from "@/lib/generated/prisma/client"
+
 /**
  * The contract's full participating vendor set (#2, Vick 2026-05-31).
  *
@@ -22,4 +24,13 @@ export function contractVendorIds(contract: {
     if (v) ids.add(v)
   }
   return Array.from(ids)
+}
+
+export function contractsCoveringVendorsWhere(
+  vendorIds: Iterable<string>,
+): Prisma.ContractWhereInput {
+  const ids = [...new Set(vendorIds)].filter((v) => !!v)
+  return {
+    OR: [{ vendorId: { in: ids } }, { additionalVendorIds: { hasSome: ids } }],
+  }
 }

@@ -34,36 +34,49 @@ import type {
 } from "./types"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 
+type PurchaseTotalsByKey = Map<string, { totalSpend: number; totalUnits: number }>
+
+// Bug 2026-06-08 ("carve out is not calculating any transaction"): COG and
+// pricing-file SKUs drift in case/whitespace, and the COG→contract matcher
+// already keys on `normalizeSku`. Matching the carve-out line to its
+// purchases by RAW string equality meant an on-contract COG row whose
+// vendorItemNo differed from the pricing SKU only by case/whitespace
+// contributed $0. Match on the canonical SKU key so carve-out agrees with
+// the rest of the matching pipeline. (normalizeSku is conservative — it
+// folds only case + whitespace, never separators, so distinct SKUs stay
+// distinct.)
+function indexPurchasesBySku(purchases: PurchaseRecord[]): PurchaseTotalsByKey {
+  const index: PurchaseTotalsByKey = new Map()
+  for (const p of purchases) {
+    const key = normalizeSku(p.referenceNumber)
+    if (!key) continue
+    const totals = index.get(key)
+    if (totals) {
+      totals.totalSpend += p.extendedPrice
+      totals.totalUnits += p.quantity
+    } else {
+      index.set(key, { totalSpend: p.extendedPrice, totalUnits: p.quantity })
+    }
+  }
+  return index
+}
+
 function aggregateLinePurchases(
   line: CarveOutLineConfig,
-  purchases: PurchaseRecord[],
+  index: PurchaseTotalsByKey,
 ): { totalSpend: number; totalUnits: number } {
-  let totalSpend = 0
-  let totalUnits = 0
-  // Bug 2026-06-08 ("carve out is not calculating any transaction"): COG and
-  // pricing-file SKUs drift in case/whitespace, and the COG→contract matcher
-  // already keys on `normalizeSku`. Matching the carve-out line to its
-  // purchases by RAW string equality meant an on-contract COG row whose
-  // vendorItemNo differed from the pricing SKU only by case/whitespace
-  // contributed $0. Match on the canonical SKU key so carve-out agrees with
-  // the rest of the matching pipeline. (normalizeSku is conservative — it
-  // folds only case + whitespace, never separators, so distinct SKUs stay
-  // distinct.)
   const lineKey = normalizeSku(line.referenceNumber)
-  if (!lineKey) return { totalSpend, totalUnits }
-  for (const p of purchases) {
-    if (normalizeSku(p.referenceNumber) !== lineKey) continue
-    totalSpend += p.extendedPrice
-    totalUnits += p.quantity
-  }
-  return { totalSpend, totalUnits }
+  const totals = lineKey ? index.get(lineKey) : undefined
+  return totals
+    ? { totalSpend: totals.totalSpend, totalUnits: totals.totalUnits }
+    : { totalSpend: 0, totalUnits: 0 }
 }
 
 function evaluateLine(
   line: CarveOutLineConfig,
-  purchases: PurchaseRecord[],
+  index: PurchaseTotalsByKey,
 ): CarveOutLineResult {
-  const { totalSpend, totalUnits } = aggregateLinePurchases(line, purchases)
+  const { totalSpend, totalUnits } = aggregateLinePurchases(line, index)
 
   // Type-narrowed dispatch on rateType.
   switch (line.rateType) {
@@ -133,8 +146,9 @@ export function calculateCarveOut(
   let rebateEarned = 0
   let eligibleSpend = 0
 
+  const index = indexPurchasesBySku(periodData.purchases)
   for (const line of config.lines) {
-    const lineResult = evaluateLine(line, periodData.purchases)
+    const lineResult = evaluateLine(line, index)
     carveOutLines.push(lineResult)
     rebateEarned += lineResult.lineRebate
     eligibleSpend += lineResult.totalSpend

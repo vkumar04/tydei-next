@@ -26,8 +26,8 @@ const {
   recomputeAccrualMock: vi.fn(),
 }))
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const prisma = {
     contract: {
       // Round-9 BLOCKER: ownership check before mutate.
       findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "c-1" }),
@@ -49,8 +49,14 @@ vi.mock("@/lib/db", () => ({
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       createMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
-  },
-}))
+  }
+  return {
+    prisma: {
+      ...prisma,
+      $transaction: <T,>(fn: (tx: typeof prisma) => Promise<T>) => fn(prisma),
+    },
+  }
+})
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn().mockResolvedValue({
     facility: { id: "fac-1" },

@@ -28,6 +28,8 @@
  *     discount % × spend), NOT rebate.
  */
 
+import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
+
 export type ProposalRebateType = "percent" | "fixed" | "per_unit"
 
 export type ProposalTargetType = "spend" | "volume" | "market_share"
@@ -175,11 +177,8 @@ function estimateTerm(
   let note: string
 
   if (tiers.length > 0) {
-    // Ladder walk: highest tier whose min the metric reaches wins.
-    let achievedIdx = -1
-    for (let i = 0; i < tiers.length; i++) {
-      if (metric >= tiers[i]!.min) achievedIdx = i
-    }
+    const achievedTier = resolveTierBy(metric, tiers, (t) => t.min, "EXCLUSIVE")
+    const achievedIdx = achievedTier ? tiers.indexOf(achievedTier) : -1
     if (achievedIdx >= 0) {
       const tier = tiers[achievedIdx]!
       amount = payout(rebateType, tier.value, projectedSpend, projectedVolume)

@@ -14,6 +14,9 @@ import {
   seasonalDecompose,
 } from "@/lib/analysis/forecasting"
 import { roundToCents } from "@/lib/money/round"
+import type { RebateType } from "@/lib/generated/prisma/client"
+import { toEngineRebateUnits } from "@/lib/rebates/calculate"
+import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
 
 export interface RebateForecastPoint {
   period: string
@@ -39,6 +42,7 @@ export interface ForecastTermLike {
     tierNumber: number
     spendMin: number | string | { toString(): string }
     rebateValue: number | string | { toString(): string }
+    rebateType: RebateType
   }>
 }
 
@@ -107,31 +111,37 @@ export function computeRebateForecast(
   const carveOutRate = input.carveOutEffectiveRate ?? 0
   const isCarveOut = carveOutRate > 0
 
-  const projectRate = (
+  const ladder = tiers.map((t) => ({
+    tierNumber: t.tierNumber,
+    thresholdMin: Number(t.spendMin),
+    units: toEngineRebateUnits(t.rebateValue, t.rebateType),
+  }))
+
+  const projectTier = (
     cumulativeYtd: number,
-  ): { achievedTier: number; rate: number } => {
+  ): { achievedTier: number; rate: number; fixedAmount: number } => {
     if (isCarveOut) {
-      // Flat per-reference rate — no tier ladder for carve-outs.
-      return { achievedTier: 0, rate: carveOutRate }
+      return { achievedTier: 0, rate: carveOutRate, fixedAmount: 0 }
     }
-    let achievedTier = 0
-    let rate = 0
-    for (const t of tiers) {
-      if (cumulativeYtd >= Number(t.spendMin)) {
-        achievedTier = t.tierNumber
-        rate = Number(t.rebateValue)
-      }
+    const achieved = resolveTier(cumulativeYtd, ladder, "EXCLUSIVE")
+    if (!achieved) return { achievedTier: 0, rate: 0, fixedAmount: 0 }
+    return {
+      achievedTier: achieved.tierNumber,
+      rate: achieved.units.rebateValue / 100,
+      fixedAmount: achieved.units.fixedRebateAmount ?? 0,
     }
-    return { achievedTier, rate }
   }
 
+  let fixedBookedYtd = 0
   const buildPoint = (
     key: string,
     spend: number,
     isForecast: boolean,
     cumulative: number,
   ): RebateForecastPoint => {
-    const { achievedTier, rate } = projectRate(cumulative)
+    const { achievedTier, rate, fixedAmount } = projectTier(cumulative)
+    const fixedDelta = Math.max(0, fixedAmount - fixedBookedYtd)
+    fixedBookedYtd += fixedDelta
     return {
       period: key,
       spend: roundToCents(spend),
@@ -139,7 +149,7 @@ export function computeRebateForecast(
       cumulativeYtdSpend: roundToCents(cumulative),
       achievedTier,
       achievedRatePct: Math.round(rate * 10000) / 100,
-      rebateForPeriod: roundToCents(spend * rate),
+      rebateForPeriod: roundToCents(spend * rate + fixedDelta),
     }
   }
 
@@ -151,6 +161,7 @@ export function computeRebateForecast(
     const year = key.slice(0, 4)
     if (year !== lastYear) {
       cumYtd = 0
+      fixedBookedYtd = 0
       lastYear = year
     }
     cumYtd += values[i]
@@ -159,8 +170,9 @@ export function computeRebateForecast(
 
   const forecast: RebateForecastPoint[] = []
   const lastDate = new Date(sortedKeys[sortedKeys.length - 1] + "-01")
-  let fcCumYtd = lastDate.getMonth() === 11 ? 0 : cumYtd
-  let fcLastYear = lastDate.getFullYear()
+  let fcCumYtd = lastDate.getUTCMonth() === 11 ? 0 : cumYtd
+  if (lastDate.getUTCMonth() === 11) fixedBookedYtd = 0
+  let fcLastYear = lastDate.getUTCFullYear()
   for (let i = 1; i <= forecastMonths; i++) {
     const idx = values.length + i - 1
     const baseValue = slope * idx + intercept
@@ -169,13 +181,14 @@ export function computeRebateForecast(
     const spend = Math.max(0, baseValue * multiplier)
 
     const fcDate = new Date(lastDate)
-    fcDate.setMonth(fcDate.getMonth() + i)
-    if (fcDate.getFullYear() !== fcLastYear) {
+    fcDate.setUTCMonth(fcDate.getUTCMonth() + i)
+    if (fcDate.getUTCFullYear() !== fcLastYear) {
       fcCumYtd = 0
-      fcLastYear = fcDate.getFullYear()
+      fixedBookedYtd = 0
+      fcLastYear = fcDate.getUTCFullYear()
     }
     fcCumYtd += spend
-    const fcKey = `${fcDate.getFullYear()}-${String(fcDate.getMonth() + 1).padStart(2, "0")}`
+    const fcKey = `${fcDate.getUTCFullYear()}-${String(fcDate.getUTCMonth() + 1).padStart(2, "0")}`
     forecast.push(buildPoint(fcKey, spend, true, fcCumYtd))
   }
 

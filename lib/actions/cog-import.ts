@@ -21,6 +21,7 @@ import { resolveVendorIdsBulk } from "@/lib/vendors/resolve"
 import { resolveCategoryNamesBulk, isPlaceholderCategory } from "@/lib/categories/resolve"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { contractsCoveringVendorsWhere } from "@/lib/contracts/contract-vendor-ids"
 
 // How far back (ms) to look when scoping "this import" stats without a
 // FileImport row. Matches the plan's interim approximation — replace with
@@ -380,8 +381,8 @@ async function runBulkImport(
         const contractsWithCategory = await prisma.contract.findMany({
           where: {
             facilityId: session.facility.id,
-            vendorId: { in: [...vendorIds] },
             productCategoryId: { not: null },
+            AND: [contractsCoveringVendorsWhere(vendorIds)],
           },
           select: { id: true, productCategory: { select: { name: true } } },
         })
@@ -480,8 +481,8 @@ async function runBulkImport(
         affectedContracts = await prisma.contract.findMany({
           where: {
             facilityId: session.facility.id,
-            vendorId: { in: [...vendorIds] },
             ...engineEligibleContractWhere(),
+            AND: [contractsCoveringVendorsWhere(vendorIds)],
           },
           select: { id: true, name: true },
         })

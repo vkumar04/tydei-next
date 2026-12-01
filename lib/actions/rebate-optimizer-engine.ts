@@ -20,12 +20,10 @@
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
-import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
-import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
-import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { serialize } from "@/lib/serialize"
-import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
-import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import { loadOptimizerSpendMap } from "@/lib/rebate-optimizer/load-spend-map"
+import { toEngineRebateUnits } from "@/lib/rebates/calculate"
+import type { RebateType } from "@/lib/generated/prisma/client"
 import {
   buildRebateOpportunities,
   type DroppedContract,
@@ -33,7 +31,6 @@ import {
   type RebateOpportunityContract,
   type RebateOpportunityTerm,
   type RebateTermKind,
-  type VendorSpendMap,
 } from "@/lib/rebate-optimizer/engine"
 import {
   generateRebateAlerts,
@@ -94,28 +91,22 @@ interface PrismaTier {
   tierName: string | null
   spendMin: unknown
   spendMax: unknown
-  rebateValue: unknown
-  rebateType?: unknown
+  rebateValue: { toString(): string }
+  rebateType: RebateType
 }
 
 function mapTier(row: PrismaTier): RebateTier {
   const max = row.spendMax === null || row.spendMax === undefined
     ? null
     : Number(row.spendMax)
+  const units = toEngineRebateUnits(row.rebateValue, row.rebateType)
   return {
     tierNumber: row.tierNumber,
     tierName: row.tierName,
     thresholdMin: Number(row.spendMin),
     thresholdMax: max,
-    // Charles 2026-04-25: scale fraction → percent at the boundary so
-    // the optimizer's downstream consumers (alert payloads, AI tool
-    // outputs, optimizer-hero "+X% rebate" labels) see display-percent.
-    // Without this every recommendation shows "+0.005% rebate" when it
-    // should show "+0.5%".
-    rebateValue: toDisplayRebateValue(
-      String(row.rebateType ?? "percent_of_spend"),
-      Number(row.rebateValue),
-    ),
+    rebateValue: units.rebateValue,
+    fixedRebateAmount: units.fixedRebateAmount,
   }
 }
 
@@ -153,118 +144,7 @@ export async function getRebateOpportunities(): Promise<RebateOptimizerActionRes
     },
   })
 
-  // ── Vendor spend aggregates (COG) keyed by vendorId ──────────────
-  //
-  // 2026-06-09 audit (two HIGHs):
-  //  1. WINDOW: the previous query summed LIFETIME COG. Tier ladders
-  //     evaluate over a period (typically annual), so multi-year data
-  //     overstated tier position and understated "spend $X to unlock"
-  //     gaps. Trailing 12 months matches the contracts-list canonical
-  //     currentSpend window.
-  //  2. GROUP-VENDOR DRIFT: grouped contracts earn on the whole vendor
-  //     set (additionalVendorIds), not just the primary vendorId —
-  //     bare-vendorId aggregation undercounted their spend. Each
-  //     contract's primary vendorId entry now carries the SUM over its
-  //     full contractVendorIds() set. (Two grouped contracts sharing a
-  //     primary vendor but different member sets would collide here —
-  //     last write wins; acceptable until the engine keys by contract.)
-  const now = new Date()
-  const { start: trailing12MoStart } = getTrailing12MonthWindow(now)
-
-  const allVendorIds = Array.from(
-    new Set(contracts.flatMap((c) => contractVendorIds(c))),
-  )
-  const spendByVendor = new Map<string, number>()
-  if (allVendorIds.length > 0) {
-    const spendRows = await prisma.cOGRecord.groupBy({
-      by: ["vendorId"],
-      where: {
-        facilityId: facility.id,
-        vendorId: { in: allVendorIds },
-        transactionDate: { gte: trailing12MoStart, lte: now },
-      },
-      _sum: { extendedPrice: true },
-    })
-    for (const row of spendRows) {
-      if (!row.vendorId) continue
-      spendByVendor.set(row.vendorId, Number(row._sum.extendedPrice ?? 0))
-    }
-  }
-  const vendorSpendEntries: Array<[string, number]> = []
-  for (const c of contracts) {
-    if (!c.vendorId) continue
-    const groupSpend = contractVendorIds(c).reduce(
-      (sum, vid) => sum + (spendByVendor.get(vid) ?? 0),
-      0,
-    )
-    vendorSpendEntries.push([c.vendorId, groupSpend])
-  }
-
-  // ── Category-scoped contracts (2026-06-09 audit, cog-in-term-scope) ──
-  //
-  // A contract whose terms are category-scoped earns only on COG in
-  // those categories; counting the vendor's WHOLE spend overstated tier
-  // position. Mirror the contracts-list cascade: expand selected
-  // categories to the facility's drifted variants, sum per
-  // (vendor, category), and write a per-contract override the engine
-  // prefers over the vendor-level entry.
-  const cogUniverse = await facilityCogCategoryUniverse(facility.id)
-  const scopedContracts: Array<{
-    id: string
-    vendorIds: string[]
-    categories: Set<string>
-  }> = []
-  for (const c of contracts) {
-    if (!c.vendorId) continue
-    const termScopes = (c.terms ?? []).map((t) => ({
-      appliesTo: t.appliesTo,
-      categories: t.categories,
-    }))
-    const unionWhere = buildUnionCategoryWhereClause(termScopes, cogUniverse)
-    const cats = unionWhere.category?.in
-    if (!cats || cats.length === 0) continue
-    scopedContracts.push({
-      id: c.id,
-      vendorIds: contractVendorIds(c),
-      categories: new Set(cats),
-    })
-  }
-  if (scopedContracts.length > 0) {
-    const scopedVendorIds = Array.from(
-      new Set(scopedContracts.flatMap((s) => s.vendorIds)),
-    )
-    const scopedCategories = Array.from(
-      new Set(scopedContracts.flatMap((s) => Array.from(s.categories))),
-    )
-    const scopedRows = await prisma.cOGRecord.groupBy({
-      by: ["vendorId", "category"],
-      where: {
-        facilityId: facility.id,
-        vendorId: { in: scopedVendorIds },
-        category: { in: scopedCategories },
-        transactionDate: { gte: trailing12MoStart, lte: now },
-      },
-      _sum: { extendedPrice: true },
-    })
-    const byVendorCategory = new Map<string, number>()
-    for (const r of scopedRows) {
-      if (!r.vendorId || !r.category) continue
-      byVendorCategory.set(
-        `${r.vendorId}::${r.category}`,
-        Number(r._sum.extendedPrice ?? 0),
-      )
-    }
-    for (const s of scopedContracts) {
-      let sum = 0
-      for (const vid of s.vendorIds) {
-        for (const cat of s.categories) {
-          sum += byVendorCategory.get(`${vid}::${cat}`) ?? 0
-        }
-      }
-      vendorSpendEntries.push([`contract:${s.id}`, sum])
-    }
-  }
-  const vendorSpendMap: VendorSpendMap = new Map(vendorSpendEntries)
+  const vendorSpendMap = await loadOptimizerSpendMap(facility.id, contracts)
 
   // ── Shape contracts for the engine ───────────────────────────────
   const engineContracts: RebateOpportunityContract[] = contracts.map((c) => {
