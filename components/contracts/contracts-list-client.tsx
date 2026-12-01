@@ -21,6 +21,7 @@ import {
 } from "@/hooks/use-contracts"
 import { useFacilityPendingContracts } from "@/hooks/use-pending-contracts"
 import { filterAwaitingReview } from "@/lib/contracts/pending-awaiting-review"
+import { effectiveContractStatus } from "@/lib/contracts/lifecycle-status"
 import { getContractColumns } from "@/components/contracts/contract-columns"
 import { ReadOnlyGuard } from "@/components/shared/auth/can"
 import { useCanMutate } from "@/components/shared/auth/access-context"
@@ -229,7 +230,7 @@ export function ContractsListClient({
           name: c.name,
           vendorName: c.vendor.name,
           contractType: c.contractType,
-          status: c.status,
+          status: effectiveContractStatus(c),
           effectiveDate: new Date(c.effectiveDate),
           expirationDate: new Date(c.expirationDate),
           totalValue: Number(c.totalValue),
@@ -323,7 +324,7 @@ export function ContractsListClient({
         name: c.name,
         vendorName: c.vendor.name,
         contractType: c.contractType,
-        status: c.status,
+        status: effectiveContractStatus(c),
         effectiveDate: new Date(c.effectiveDate).toISOString().slice(0, 10),
         expirationDate: new Date(c.expirationDate).toISOString().slice(0, 10),
         totalValue: Number(c.totalValue),

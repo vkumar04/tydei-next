@@ -5,6 +5,7 @@ import { formatCurrency, formatDate, formatCalendarDate, formatDateRange } from 
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { deriveContractCadence } from "@/lib/contracts/contract-cadence"
 import { contractStatusConfig } from "@/lib/constants"
+import { displayContractStatus } from "@/lib/contracts/lifecycle-status"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -110,7 +111,10 @@ export function VendorContractOverview({
             <div className="space-y-1">
               <div className="flex items-center gap-3">
                 <h2 className="text-xl font-semibold">{contract.name}</h2>
-                <StatusBadge status={contract.status} config={contractStatusConfig} />
+                <StatusBadge
+                  status={displayContractStatus(contract)}
+                  config={contractStatusConfig}
+                />
               </div>
               {contract.contractNumber && (
                 <p className="text-sm font-mono text-muted-foreground">{contract.contractNumber}</p>

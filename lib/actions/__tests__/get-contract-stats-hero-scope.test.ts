@@ -8,22 +8,23 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
  * `prisma.contract.count()` in `getContractStats` while "Active" and
  * "Expiring Soon" were counted client-side from `getContracts`'s first
  * page (`pageSize` defaults to 20). A 45-contract facility rendered
- * "45 Total / 20 Active" — Active could not structurally exceed the page
- * size — and "expiring soon" moved with whatever had been edited most
- * recently, because the page is ordered `updatedAt desc`.
+ * "45 Total / 20 Active".
+ *
+ * 2026-12-01: "Active" came from the stored `status` column, which never
+ * flips to "expired" when a contract's end date passes, so the hero read
+ * "Active 5" while the dashboard (date-derived) read "4 of 5".
  *
  * Invariants:
  *   1. `activeContracts` is unbounded by any page size.
- *   2. `totalContracts` and `activeContracts` come from the SAME query, so
- *      the two numbers on that hero row cannot describe different sets.
- *   3. Per-status counting is ONE `groupBy`, not one `count` per status.
- *   4. `expiringSoon` is a scoped, date-filtered DB count, and the window
- *      it used is echoed back so the pill's label can't drift from it.
+ *   2. Total, Active and Expiring Soon come from ONE scoped row set.
+ *   3. Active / Expiring Soon are bucketed by the canonical lifecycle
+ *      helper, so a past-dated `status: "active"` row is not Active.
+ *   4. The expiring-soon window is echoed back for the pill's label.
  */
 
-const { groupByMock, countMock, aggregateMock, rebateAggregateMock } =
+const { findManyMock, countMock, aggregateMock, rebateAggregateMock } =
   vi.hoisted(() => ({
-    groupByMock: vi.fn(),
+    findManyMock: vi.fn(),
     countMock: vi.fn().mockResolvedValue(0),
     aggregateMock: vi
       .fn()
@@ -36,7 +37,7 @@ const { groupByMock, countMock, aggregateMock, rebateAggregateMock } =
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
-      groupBy: groupByMock,
+      findMany: findManyMock,
       count: countMock,
       aggregate: aggregateMock,
     },
@@ -52,18 +53,27 @@ vi.mock("@/lib/actions/auth", () => ({
 
 import { getContractStats } from "@/lib/actions/contracts/stats"
 
-/** 45 contracts, 31 of them active — both well past a 20-row page. */
+const DAY = 24 * 60 * 60 * 1000
+const inDays = (n: number) => new Date(Date.now() + n * DAY)
+const row = (status: string, expiresInDays: number, effectiveInDays = -365) => ({
+  status,
+  effectiveDate: inDays(effectiveInDays),
+  expirationDate: inDays(expiresInDays),
+})
+const many = (n: number, make: () => ReturnType<typeof row>) =>
+  Array.from({ length: n }, make)
+
 const BIG_PORTFOLIO = [
-  { status: "active", _count: 31 },
-  { status: "expiring", _count: 6 },
-  { status: "expired", _count: 5 },
-  { status: "draft", _count: 2 },
-  { status: "pending", _count: 1 },
+  ...many(31, () => row("active", 400)),
+  ...many(6, () => row("expiring", 60)),
+  ...many(5, () => row("expired", -30)),
+  ...many(2, () => row("draft", 400, 30)),
+  ...many(1, () => row("pending", 400, 30)),
 ]
 
 beforeEach(() => {
   vi.clearAllMocks()
-  groupByMock.mockResolvedValue(BIG_PORTFOLIO)
+  findManyMock.mockResolvedValue(BIG_PORTFOLIO)
   countMock.mockResolvedValue(0)
   aggregateMock.mockResolvedValue({
     _sum: { totalValue: 0, annualValue: 0 },
@@ -74,73 +84,54 @@ beforeEach(() => {
 describe("getContractStats — hero numbers are scope-wide", () => {
   it("counts every active contract, not just the first page", async () => {
     const stats = await getContractStats({})
-    // 31 > any page size the list query uses (20 before the fix, 100 now).
     expect(stats.activeContracts).toBe(31)
     expect(stats.totalContracts).toBe(45)
   })
 
-  it("derives total and active from ONE query so they share a scope", async () => {
+  it("derives total, active and expiring-soon from ONE scoped query", async () => {
     await getContractStats({})
-    expect(groupByMock).toHaveBeenCalledTimes(1)
-    const call = groupByMock.mock.calls[0][0]
-    expect(call.by).toEqual(["status"])
-    // One grouped round trip — never one count per status.
-    expect(countMock).toHaveBeenCalledTimes(1)
+    expect(findManyMock).toHaveBeenCalledTimes(1)
+    expect(countMock).not.toHaveBeenCalled()
+    const call = findManyMock.mock.calls[0][0]
+    expect(call.select).toEqual({
+      status: true,
+      effectiveDate: true,
+      expirationDate: true,
+    })
+    expect(JSON.stringify(call.where)).toContain("fac-1")
   })
 
-  it("totalContracts is exactly the sum of the status buckets", async () => {
-    groupByMock.mockResolvedValueOnce([
-      { status: "active", _count: 4 },
-      { status: "expired", _count: 3 },
+  it("does not count a stored-active contract past its expiration date as Active", async () => {
+    findManyMock.mockResolvedValueOnce([
+      ...many(4, () => row("active", 400)),
+      row("active", -49),
     ])
     const stats = await getContractStats({})
-    expect(stats.totalContracts).toBe(7)
+    expect(stats.totalContracts).toBe(5)
     expect(stats.activeContracts).toBe(4)
+    expect(stats.expiringSoon).toBe(0)
   })
 
-  it("counts expiring-soon in the DB over the same scope", async () => {
-    countMock.mockResolvedValueOnce(9)
-    const stats = await getContractStats({})
-    expect(stats.expiringSoon).toBe(9)
-
-    const where = countMock.mock.calls[0][0].where
-    const serialized = JSON.stringify(where)
-    // Tenant scope survives into the expiring predicate.
-    expect(serialized).toContain("fac-1")
-    // Date-window predicate, not a page scan.
-    expect(serialized).toContain("expirationDate")
-    expect(serialized).toContain("expired")
-  })
-
-  it("filters expiring-soon to a forward window matching the reported label", async () => {
+  it("counts expiring-soon inside the reported window only", async () => {
+    findManyMock.mockResolvedValueOnce([
+      row("active", 10),
+      row("expiring", 25),
+      row("active", 45),
+      row("active", -3),
+      row("expired", 10),
+    ])
     const stats = await getContractStats({})
     expect(stats.expiringSoonWindowDays).toBe(30)
-
-    const clauses = countMock.mock.calls[0][0].where.AND as Array<
-      Record<string, unknown>
-    >
-    const dateClause = clauses.find((c) => "expirationDate" in c) as {
-      expirationDate: { gt: Date; lte: Date }
-      status: { not: string }
-    }
-    expect(dateClause.status).toEqual({ not: "expired" })
-    const spanDays =
-      (dateClause.expirationDate.lte.getTime() -
-        dateClause.expirationDate.gt.getTime()) /
-      (24 * 60 * 60 * 1000)
-    expect(Math.round(spanDays)).toBe(stats.expiringSoonWindowDays)
+    expect(stats.expiringSoon).toBe(2)
   })
 
   it("applies the requested facilityScope to every hero number", async () => {
     await getContractStats({ facilityScope: "shared" })
-    for (const mock of [groupByMock, aggregateMock]) {
+    for (const mock of [findManyMock, aggregateMock]) {
       expect(JSON.stringify(mock.mock.calls[0][0].where)).toContain(
         "isMultiFacility",
       )
     }
-    expect(JSON.stringify(countMock.mock.calls[0][0].where)).toContain(
-      "isMultiFacility",
-    )
   })
 
   it("sums the YTD rebate ledger over the SAME contracts the counts describe", async () => {
@@ -151,7 +142,7 @@ describe("getContractStats — hero numbers are scope-wide", () => {
     await getContractStats({ facilityScope: "shared" })
     const rebateWhere = rebateAggregateMock.mock.calls[0][0].where
     expect(JSON.stringify(rebateWhere.contract)).toBe(
-      JSON.stringify(groupByMock.mock.calls[0][0].where),
+      JSON.stringify(findManyMock.mock.calls[0][0].where),
     )
     // …and the facility clause stays on top, so a shared contract's
     // peer-facility rebate rows never land in this facility's total.
@@ -201,7 +192,7 @@ describe("getContractStats — hero numbers are scope-wide", () => {
     })
     const stats = await getContractStats({ facilityScope: "all" })
     expect(stats.totalValue).toBe(1234)
-    for (const mock of [groupByMock, aggregateMock, countMock]) {
+    for (const mock of [findManyMock, aggregateMock]) {
       expect(JSON.stringify(mock.mock.calls[0][0].where)).not.toContain(
         '"facilityId":"fac-1"',
       )

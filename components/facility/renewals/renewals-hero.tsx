@@ -20,6 +20,7 @@
 import { CalendarRange } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
+import { renewalsHeadline } from "@/lib/renewals/hero-summary"
 
 export interface RenewalsHeroStats {
   /**
@@ -57,8 +58,6 @@ export function RenewalsHero({ stats }: RenewalsHeroProps) {
     criticalUnstarted,
   } = stats
 
-  const totalExpiringSoon = expiring30 + expiring60 + expiring90
-
   const statusLabel =
     criticalUnstarted > 0
       ? `${criticalUnstarted} need${criticalUnstarted === 1 ? "s" : ""} action`
@@ -76,12 +75,13 @@ export function RenewalsHero({ stats }: RenewalsHeroProps) {
           ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100"
           : "bg-muted text-muted-foreground"
 
-  const headline =
-    totalContracts === 0
-      ? "No contracts on file yet."
-      : totalExpiringSoon === 0
-        ? `All ${totalContracts} contracts are more than 90 days from expiration.`
-        : `${totalExpiringSoon} contract${totalExpiringSoon === 1 ? "" : "s"} expire in the next 90 days.`
+  const headline = renewalsHeadline({
+    totalContracts,
+    overdue,
+    expiring30,
+    expiring60,
+    expiring90,
+  })
 
   return (
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
