@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
-import { assertFacilitiesInHealthSystem } from "@/lib/contracts/health-system-facilities"
+import { assertFacilitiesLinkableByCaller } from "@/lib/contracts/health-system-facilities"
 import {
   createContractSchema,
   type CreateContractInput,
@@ -14,7 +14,7 @@ import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
 import {
   invalidateContractAnalytics,
-  invalidateFacilityAnalytics,
+  invalidateFacilitiesAnalytics,
   invalidateVendorAnalytics,
 } from "@/lib/actions/analytics/_cache"
 import { idempotencyGet, idempotencyPut } from "@/lib/idempotency"
@@ -79,7 +79,7 @@ async function _createContractImpl(
   const session = await requireFacility()
   await requireCanMutate()
   const data = createContractSchema.parse(input)
-  await assertFacilitiesInHealthSystem(session.facility, [
+  await assertFacilitiesLinkableByCaller(session.facility, [
     ...(data.facilityIds ?? []),
     ...(data.additionalFacilityIds ?? []),
   ])
@@ -314,9 +314,7 @@ async function _createContractImpl(
   revalidatePath("/dashboard/cog-data")
   revalidatePath("/dashboard/contracts")
   revalidatePath("/dashboard")
-  if (contract.facilityId) {
-    await invalidateFacilityAnalytics(contract.facilityId)
-  }
+  await invalidateFacilitiesAnalytics(facilityIds)
   await invalidateContractAnalytics(contract.id)
   await invalidateVendorAnalytics(contract.vendorId)
 

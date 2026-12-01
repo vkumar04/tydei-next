@@ -162,6 +162,7 @@ vi.mock("@/lib/actions/auth-permissions", () => ({
 }))
 vi.mock("@/lib/contracts/health-system-facilities", () => ({
   assertFacilitiesInHealthSystem: vi.fn(async () => undefined),
+  assertFacilitiesLinkableByCaller: vi.fn(async () => undefined),
 }))
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn(async () => undefined) }))
 vi.mock("@/lib/cog/recompute", () => ({
@@ -183,6 +184,7 @@ vi.mock("@/lib/case-costing/recompute-supply", () => ({
 vi.mock("@/lib/actions/analytics/_cache", () => ({
   invalidateContractAnalytics: vi.fn(async () => undefined),
   invalidateFacilityAnalytics: vi.fn(async () => undefined),
+  invalidateFacilitiesAnalytics: vi.fn(async () => undefined),
   invalidateVendorAnalytics: vi.fn(async () => undefined),
 }))
 vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))

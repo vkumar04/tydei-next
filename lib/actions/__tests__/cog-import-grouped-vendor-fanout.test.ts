@@ -118,6 +118,7 @@ vi.mock("@/lib/actions/auth-permissions", () => ({ requireCanMutate: async () =>
 vi.mock("@/lib/audit", () => ({ logAudit: async () => undefined }))
 vi.mock("@/lib/actions/analytics/_cache", () => ({
   invalidateFacilityAnalytics: async () => undefined,
+  invalidateFacilitiesAnalytics: async () => undefined,
 }))
 vi.mock("@/lib/vendors/resolve", () => ({ resolveVendorIdsBulk: async () => new Map() }))
 vi.mock("@/lib/cog/recompute", () => ({ recomputeMatchStatusesForVendor: async () => undefined }))

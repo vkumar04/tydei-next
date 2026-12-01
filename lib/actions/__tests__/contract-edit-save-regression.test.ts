@@ -68,6 +68,7 @@ const {
 
 vi.mock("@/lib/contracts/health-system-facilities", () => ({
   assertFacilitiesInHealthSystem: vi.fn(async () => {}),
+  assertFacilitiesLinkableByCaller: vi.fn(async () => {}),
 }))
 vi.mock("@/lib/db", () => {
   const prisma = {

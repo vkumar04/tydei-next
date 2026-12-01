@@ -705,7 +705,7 @@ describe("overlap reconcile nets collected periods by overlap group", () => {
     expect(Number(shrunk.rows[0].rebateEarned)).toBeCloseTo(-400, 2)
   })
 
-  it("a legacy null-term collected quarter blocks only the windows it covers when two terms overlap it", () => {
+  it("a legacy null-term collected quarter overlapping two terms is netted once at contract level", () => {
     const ledger = collectedLedgerFromRows([
       { termId: null, payPeriodStart: new Date("2025-01-01T00:00:00Z"), payPeriodEnd: new Date("2025-03-31T00:00:00Z"), rebateEarned: 100 },
     ])
@@ -719,27 +719,51 @@ describe("overlap reconcile nets collected periods by overlap group", () => {
       ],
       ledger,
     )
-    const byTerm = (t: string) =>
+    const byTerm = (t: string | null) =>
       out.rows
-        .filter((r) => r.termId === t)
+        .filter((r) => (r.termId ?? null) === t)
         .map((r) => [(r.payPeriodStart as Date).toISOString().slice(0, 10), Number(r.rebateEarned)])
-    expect(byTerm("t-b")).toEqual([["2025-01-01", 400]])
+    expect(byTerm("t-b")).toEqual([])
     expect(byTerm("t-a")).toEqual([
       ["2025-04-01", 120],
       ["2025-07-01", 130],
       ["2025-10-01", 140],
     ])
+    expect(byTerm(null)).toEqual([["2025-01-01", 400]])
     expect(out.rows.some((r) => String(r.notes).startsWith("[auto-true-up]"))).toBe(false)
     expect(out.sumEarned).toBeCloseTo(790, 2)
   })
 
-  it("a legacy null-term collected quarter that exactly matches two terms' windows blocks both and nothing else", () => {
+  it("a January null-term collected row nets against both terms' Q1 candidates as one null-term remainder", () => {
+    const ledger = collectedLedgerFromRows([
+      { termId: null, payPeriodStart: new Date("2025-01-01T00:00:00Z"), payPeriodEnd: new Date("2025-01-31T00:00:00Z"), rebateEarned: 100 },
+    ])
+    const out = reconcileWithCollected(
+      [
+        candidate("t-a", "2025-01-01", "2025-03-31", 300),
+        candidate("t-b", "2025-01-01", "2025-03-31", 60),
+      ],
+      ledger,
+    )
+    expect(out.rows).toHaveLength(1)
+    const [row] = out.rows
+    expect(row.termId).toBeNull()
+    expect(Number(row.rebateEarned)).toBeCloseTo(260, 2)
+    expect(String(row.notes)).toMatch(/^\[auto-accrual\] contract-level/)
+    expect(row.collectionDate).toBeNull()
+    expect((row.payPeriodStart as Date).toISOString().slice(0, 10)).toBe("2025-01-01")
+    expect((row.payPeriodEnd as Date).toISOString().slice(0, 10)).toBe("2025-03-31")
+    expect(out.trueUps).toBe(0)
+    expect(out.sumEarned + 100).toBeCloseTo(360, 2)
+  })
+
+  it("an exact-quarter legacy null-term collected row against two terms emits one contract-level true-up", () => {
     const ledger = collectedLedgerFromRows([
       { termId: null, payPeriodStart: new Date("2025-01-01T00:00:00Z"), payPeriodEnd: new Date("2025-03-31T00:00:00Z"), rebateEarned: 100 },
     ])
     const out = reconcileWithCollected(
       [
-        candidate("t-a", "2025-01-01", "2025-03-31", 100),
+        candidate("t-a", "2025-01-01", "2025-03-31", 500),
         candidate("t-b", "2025-01-01", "2025-03-31", 60),
         candidate("t-a", "2025-04-01", "2025-06-30", 120),
         candidate("t-b", "2025-04-01", "2025-06-30", 70),
@@ -747,11 +771,28 @@ describe("overlap reconcile nets collected periods by overlap group", () => {
       ledger,
     )
     expect(
-      out.rows.map((r) => [r.termId, (r.payPeriodStart as Date).toISOString().slice(0, 10)]),
+      out.rows.map((r) => [r.termId ?? null, (r.payPeriodStart as Date).toISOString().slice(0, 10)]),
     ).toEqual([
+      [null, "2025-01-01"],
       ["t-a", "2025-04-01"],
       ["t-b", "2025-04-01"],
     ])
+    const trueUp = out.rows[0]
+    expect(String(trueUp.notes)).toMatch(/^\[auto-true-up\] · recomputed \$560\.00 vs collected \$100\.00/)
+    expect(Number(trueUp.rebateEarned)).toBeCloseTo(460, 2)
+    expect(out.trueUps).toBe(1)
+
+    const afterCollecting = reconcileWithCollected(
+      [
+        candidate("t-a", "2025-01-01", "2025-03-31", 500),
+        candidate("t-b", "2025-01-01", "2025-03-31", 60),
+      ],
+      collectedLedgerFromRows([
+        { termId: null, payPeriodStart: new Date("2025-01-01T00:00:00Z"), payPeriodEnd: new Date("2025-03-31T00:00:00Z"), rebateEarned: 100 },
+        { termId: null, payPeriodStart: trueUp.payPeriodStart as Date, payPeriodEnd: trueUp.payPeriodEnd as Date, rebateEarned: 460 },
+      ]),
+    )
+    expect(afterCollecting.rows).toEqual([])
   })
 
   it("reruns are idempotent, including after the emitted true-up is itself collected", () => {

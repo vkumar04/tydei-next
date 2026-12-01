@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
-import { assertFacilitiesInHealthSystem } from "@/lib/contracts/health-system-facilities"
+import { assertFacilitiesLinkableByCaller } from "@/lib/contracts/health-system-facilities"
 import {
   updateContractSchema,
   type UpdateContractInput,
@@ -14,7 +14,7 @@ import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
 import {
   invalidateContractAnalytics,
-  invalidateFacilityAnalytics,
+  invalidateFacilitiesAnalytics,
   invalidateVendorAnalytics,
 } from "@/lib/actions/analytics/_cache"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
@@ -24,6 +24,7 @@ import {
 } from "@/lib/contracts/recompute/after-cog-change"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 import { statusAfterExpirationChange } from "@/lib/contracts/lifecycle-status"
 
@@ -91,15 +92,16 @@ async function _updateContractImpl(
   const { facility } = session
   await requireCanMutate()
   const data = updateContractSchema.parse(input)
-  await assertFacilitiesInHealthSystem(facility, [
-    ...(data.facilityIds ?? []),
-    ...(data.additionalFacilityIds ?? []),
-  ])
 
   const existing = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(id, facility.id),
     select: ACCRUAL_RELEVANT_SELECT,
   })
+  await assertFacilitiesLinkableByCaller(
+    facility,
+    [...(data.facilityIds ?? []), ...(data.additionalFacilityIds ?? [])],
+    contractParticipatingFacilityIds(existing),
+  )
 
   const updateData: Prisma.ContractUpdateInput = {}
 
@@ -214,6 +216,10 @@ async function _updateContractImpl(
     after === null || accrualRelevanceKey(after) !== accrualRelevanceKey(existing)
 
   let recomputeFailures: { step: string; reason: string }[] = []
+  const participatingFacilityIds = new Set<string>([
+    ...contractParticipatingFacilityIds(existing),
+    ...(after ? contractParticipatingFacilityIds(after) : []),
+  ])
   if (accrualRelevant) {
     const vendorsToRecompute = new Set<string>(
       [existing.vendorId, contract.vendorId].filter((v): v is string => !!v),
@@ -262,9 +268,7 @@ async function _updateContractImpl(
   revalidatePath("/dashboard")
   await invalidateContractAnalytics(id)
   await invalidateVendorAnalytics(contract.vendorId)
-  if (contract.facilityId) {
-    await invalidateFacilityAnalytics(contract.facilityId)
-  }
+  await invalidateFacilitiesAnalytics([contract.facilityId, ...participatingFacilityIds])
 
   return { ...serialize(contract), recomputeFailures }
 }

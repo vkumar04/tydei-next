@@ -27,8 +27,8 @@ vi.mock("@/lib/db", () => ({
 }))
 
 const computeContractMetricsMock = vi.fn()
-vi.mock("@/lib/actions/contracts/derived-metrics", () => ({
-  computeContractMetrics: computeContractMetricsMock,
+vi.mock("@/lib/contracts/contract-metrics", () => ({
+  computeContractMetricsWithFacility: computeContractMetricsMock,
 }))
 
 beforeEach(() => {
@@ -71,7 +71,7 @@ describe("refreshContractMetrics", () => {
     expect(result.annualValue).toBeLessThanOrEqual(201_000)
 
     expect(update).toHaveBeenCalledWith({
-      where: { id: "c1" },
+      where: { id: "c1", facilityId: "f1" },
       data: expect.objectContaining({
         complianceRate: 87.5,
         currentMarketShare: 42.0,

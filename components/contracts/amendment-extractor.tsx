@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/table"
 import { updateContract } from "@/lib/actions/contracts/update"
 import { toast } from "sonner"
+import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 import { cn } from "@/lib/utils"
 import type { AmendmentChange } from "@/app/api/ai/extract-amendment/route"
 
@@ -440,7 +441,8 @@ export function AmendmentExtractor({
       }
 
       if (Object.keys(updatePayload).length > 0) {
-        await updateContract(contractId, updatePayload)
+        const updated = await updateContract(contractId, updatePayload)
+        warnRecomputeFailures("Amendment apply", updated)
       }
 
       // Count detected changes the flow does NOT auto-apply (term/tier/

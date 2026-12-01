@@ -1,8 +1,14 @@
 "use server"
 
+import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
-import { invalidateContractAnalytics, invalidateFacilityAnalytics } from "@/lib/actions/analytics/_cache"
+import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import {
+  invalidateContractAnalytics,
+  invalidateFacilitiesAnalytics,
+} from "@/lib/actions/analytics/_cache"
+import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import {
   recomputeAccrualForContractWithFacility,
   type RecomputeAccrualResult,
@@ -16,7 +22,14 @@ export async function recomputeAccrualForContract(
   const { facility } = await requireFacility()
   await requireCanMutate()
   const result = await recomputeAccrualForContractWithFacility(contractId, facility.id)
+  const links = await prisma.contract.findUnique({
+    where: contractOwnershipWhere(contractId, facility.id),
+    select: { facilityId: true, contractFacilities: { select: { facilityId: true } } },
+  })
   await invalidateContractAnalytics(contractId)
-  await invalidateFacilityAnalytics(facility.id)
+  await invalidateFacilitiesAnalytics([
+    facility.id,
+    ...(links ? contractParticipatingFacilityIds(links) : []),
+  ])
   return result
 }

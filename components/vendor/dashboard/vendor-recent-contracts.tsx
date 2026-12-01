@@ -1,6 +1,6 @@
 "use client"
 
-import { FileText, ArrowUpRight, Plus } from "lucide-react"
+import { FileText, ArrowUpRight, Plus, Lock } from "lucide-react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
@@ -10,12 +10,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { RESTRICTED_CONTRACT_TOOLTIP } from "@/components/vendor/contracts/vendor-contract-columns"
 
 interface RecentContract {
   id: string
   name: string
   status: string
   facilityName: string
+  financialsRestricted?: boolean
 }
 
 interface VendorRecentContractsProps {
@@ -45,16 +47,30 @@ export function VendorRecentContracts({ data }: VendorRecentContractsProps) {
                 className="flex items-center justify-between p-3 rounded-lg border"
               >
                 <div>
-                  <p className="font-medium">{contract.name}</p>
+                  <p className="flex items-center gap-1.5 font-medium">
+                    {contract.name}
+                    {contract.financialsRestricted && (
+                      <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                    )}
+                  </p>
                   <p className="text-sm text-muted-foreground">
                     {contract.facilityName} - {contract.status}
                   </p>
                 </div>
-                <Link href={`/vendor/contracts/${contract.id}`}>
-                  <Button variant="ghost" size="sm">
-                    <ArrowUpRight className="h-4 w-4" />
-                  </Button>
-                </Link>
+                {contract.financialsRestricted ? (
+                  <span
+                    className="text-xs text-muted-foreground"
+                    title={RESTRICTED_CONTRACT_TOOLTIP}
+                  >
+                    {RESTRICTED_CONTRACT_TOOLTIP}
+                  </span>
+                ) : (
+                  <Link href={`/vendor/contracts/${contract.id}`}>
+                    <Button variant="ghost" size="sm">
+                      <ArrowUpRight className="h-4 w-4" />
+                    </Button>
+                  </Link>
+                )}
               </div>
             ))}
           </div>

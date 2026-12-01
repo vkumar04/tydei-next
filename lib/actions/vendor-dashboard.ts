@@ -229,12 +229,30 @@ export async function getVendorRecentContracts(_vendorId?: string) {
     },
   })
 
+  const primaryIds =
+    contracts.length === 0
+      ? new Set<string>()
+      : new Set(
+          (
+            await prisma.contract.findMany({
+              where: {
+                AND: [
+                  { id: { in: contracts.map((c) => c.id) } },
+                  contractsPrimaryOwnedByVendor(sessionVendor.id, divisionIds),
+                ],
+              },
+              select: { id: true },
+            })
+          ).map((c) => c.id),
+        )
+
   return serialize(
     contracts.map((c) => ({
       id: c.id,
       name: c.name,
       status: c.status,
       facilityName: c.facility?.name ?? "Multiple Facilities",
+      financialsRestricted: !primaryIds.has(c.id),
     }))
   )
 }

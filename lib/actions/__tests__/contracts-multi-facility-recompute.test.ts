@@ -33,6 +33,7 @@ const {
 
 vi.mock("@/lib/contracts/health-system-facilities", () => ({
   assertFacilitiesInHealthSystem: vi.fn(async () => {}),
+  assertFacilitiesLinkableByCaller: vi.fn(async () => {}),
 }))
 vi.mock("@/lib/db", () => {
   const prisma: Record<string, unknown> = {
@@ -92,6 +93,7 @@ vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 import { createContract } from "@/lib/actions/contracts/create"
 import { updateContract } from "@/lib/actions/contracts/update"
 import { deleteContract } from "@/lib/actions/contracts/delete"
+import { assertFacilitiesLinkableByCaller } from "@/lib/contracts/health-system-facilities"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -239,5 +241,35 @@ describe("deleteContract — multi-facility recompute (W2.A.1 H-B)", () => {
       ]),
     )
     expect(recomputeMock.mock.calls.length).toBe(invokedPairs.size)
+  })
+})
+
+describe("contract facility links go through the caller-assignment gate", () => {
+  it("createContract checks every requested facility and writes nothing when one is not assigned", async () => {
+    vi.mocked(assertFacilitiesLinkableByCaller).mockRejectedValueOnce(
+      new Error("A contract can only be shared with facilities you are assigned to"),
+    )
+    await expect(createContract(baseCreateInput)).rejects.toThrow(/assigned to/)
+    expect(vi.mocked(assertFacilitiesLinkableByCaller).mock.calls[0][1]).toEqual(["fac-B", "fac-C"])
+    expect(createMock).not.toHaveBeenCalled()
+  })
+
+  it("updateContract passes the contract's existing links so they are left alone", async () => {
+    findUniqueOrThrowMock.mockResolvedValue({
+      id: "c-1",
+      facilityId: "fac-A",
+      contractFacilities: [{ facilityId: "fac-Z" }],
+    })
+    vi.mocked(assertFacilitiesLinkableByCaller).mockRejectedValueOnce(
+      new Error("A contract can only be shared with facilities you are assigned to"),
+    )
+    await expect(
+      updateContract("c-1", { additionalFacilityIds: ["fac-Q"] }),
+    ).rejects.toThrow(/assigned to/)
+    const [, requested, alreadyLinked] = vi.mocked(assertFacilitiesLinkableByCaller).mock.calls[0]
+    expect(requested).toEqual(["fac-Q"])
+    expect(alreadyLinked).toEqual(["fac-A", "fac-Z"])
+    expect(updateMock).not.toHaveBeenCalled()
+    expect(contractFacilityCreateManyMock).not.toHaveBeenCalled()
   })
 })

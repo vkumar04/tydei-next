@@ -22,6 +22,14 @@ export async function invalidateFacilityAnalytics(facilityId: string): Promise<v
   bust(facilityAnalyticsTag(facilityId))
 }
 
+export async function invalidateFacilitiesAnalytics(
+  facilityIds: Iterable<string | null | undefined>,
+): Promise<void> {
+  for (const id of new Set(facilityIds)) {
+    if (id) bust(facilityAnalyticsTag(id))
+  }
+}
+
 export async function invalidateVendorAnalytics(vendorId: string): Promise<void> {
   bust(vendorAnalyticsTag(vendorId))
 }
