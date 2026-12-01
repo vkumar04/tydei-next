@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useMemo, useCallback } from "react"
-import type { UseFormReturn } from "react-hook-form"
+import { useWatch, type UseFormReturn } from "react-hook-form"
 import type { CreateContractInput } from "@/lib/validators/contracts"
 import { getVendors } from "@/lib/actions/vendors"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -135,11 +135,13 @@ export function BasicInformationCard({
   const {
     register,
     setValue,
-    watch,
+    control,
     formState: { errors },
   } = form
 
-  const selectedCategoryIds = watch("categoryIds") ?? []
+  const selectedCategoryIds = useWatch({ control, name: "categoryIds" }) ?? []
+  const vendorId = useWatch({ control, name: "vendorId" })
+  const contractType = useWatch({ control, name: "contractType" })
 
   // Live vendor list — kept in sync via React Query.
   const queryClient = useQueryClient()
@@ -179,7 +181,7 @@ export function BasicInformationCard({
   const [newVendorContactEmail, setNewVendorContactEmail] = useState("")
   const [newVendorError, setNewVendorError] = useState<string | null>(null)
 
-  const handleCreateVendor = useCallback(async () => {
+  const handleCreateVendor = async () => {
     setNewVendorError(null)
     const name = newVendorName.trim()
     if (!name) {
@@ -211,16 +213,7 @@ export function BasicInformationCard({
     } catch (err) {
       setNewVendorError(err instanceof Error ? err.message : "Failed to create vendor")
     }
-  }, [
-    createVendorMutation,
-    liveVendors,
-    newVendorContactEmail,
-    newVendorContactName,
-    newVendorDisplayName,
-    newVendorName,
-    queryClient,
-    setValue,
-  ])
+  }
 
   const selectCategoryId = useCallback(
     (id: string) => {
@@ -287,7 +280,7 @@ export function BasicInformationCard({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Vendor" error={errors.vendorId?.message} required>
               <Select
-                value={watch("vendorId")}
+                value={vendorId}
                 onValueChange={(v) => {
                   if (v === "__add_new__") {
                     setAddVendorOpen(true)
@@ -322,7 +315,7 @@ export function BasicInformationCard({
               required
             >
               <Select
-                value={watch("contractType")}
+                value={contractType}
                 onValueChange={(v) =>
                   setValue(
                     "contractType",

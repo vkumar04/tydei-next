@@ -522,7 +522,7 @@ export async function recomputeMatchStatusesForVendor(
       await flush()
     }
     if (processedSinceLog >= 1000) {
-      console.log(
+      console.info(
         `[recompute] vendor=${vendorId} facility=${facilityId} processed=${processedTotal}/${records.length}`,
       )
       processedSinceLog = 0
@@ -531,7 +531,7 @@ export async function recomputeMatchStatusesForVendor(
 
   await flush()
   if (records.length > 0) {
-    console.log(
+    console.info(
       `[recompute] vendor=${vendorId} facility=${facilityId} done — ${updated} updated (on_contract=${onContract}, price_variance=${priceVariance}, off_contract=${offContract}, out_of_scope=${outOfScope}, unknown_vendor=${unknownVendor})`,
     )
   }

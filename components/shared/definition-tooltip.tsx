@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedStrings } from "@/lib/utils/keyed-list"
 import type { ReactNode } from "react"
 import {
   Tooltip,
@@ -135,8 +136,8 @@ export function PerformancePeriodInfo({ period }: { period: string }) {
               <div>
                 <p className="font-medium text-green-600 dark:text-green-400">Pros</p>
                 <ul className="text-muted-foreground list-disc list-inside">
-                  {def.pros.map((p, i) => (
-                    <li key={i}>{p}</li>
+                  {keyedStrings(def.pros).map(({ key, item: p }) => (
+                    <li key={key}>{p}</li>
                   ))}
                 </ul>
               </div>
@@ -145,8 +146,8 @@ export function PerformancePeriodInfo({ period }: { period: string }) {
               <div>
                 <p className="font-medium text-amber-600 dark:text-amber-400">Cons</p>
                 <ul className="text-muted-foreground list-disc list-inside">
-                  {def.cons.map((c, i) => (
-                    <li key={i}>{c}</li>
+                  {keyedStrings(def.cons).map(({ key, item: c }) => (
+                    <li key={key}>{c}</li>
                   ))}
                 </ul>
               </div>

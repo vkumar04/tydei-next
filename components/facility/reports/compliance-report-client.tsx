@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
@@ -425,9 +426,9 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
                         <span className="text-xs text-muted-foreground">—</span>
                       ) : (
                         <div className="flex flex-col gap-1">
-                          {a.violations.map((v, i) => (
+                          {keyedBy(a.violations, (v) => `${v.severity}-${v.message}`).map(({ key, item: v }) => (
                             <div
-                              key={i}
+                              key={key}
                               className="flex items-center gap-2 text-xs"
                             >
                               {severityBadge(v.severity)}

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   Card,
@@ -177,8 +177,11 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
   // instead of leaving them "uncategorized"; the vendor can retarget any
   // construct via the category datalist.
   const firstCategory = effectiveCategories[0]
-  useEffect(() => {
-    if (!firstCategory) return
+  const [backfilledCategory, setBackfilledCategory] = useState<
+    string | undefined
+  >(undefined)
+  if (firstCategory && firstCategory !== backfilledCategory) {
+    setBackfilledCategory(firstCategory)
     setConstructs((prev) =>
       prev.some((c) => !c.category.trim())
         ? prev.map((c) =>
@@ -186,7 +189,7 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
           )
         : prev,
     )
-  }, [firstCategory])
+  }
   const analyzeSeqRef = useRef(0)
   // Reference data: usage gives the VOLUME each construct is compared against;
   // the price file gives the CURRENT price. Keyed by normalized SKU; they
@@ -229,18 +232,25 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
   // Coming from a builder save (or a reopened proposal) just SELECTS the
   // proposal in the picker; the load below keys on that selection, so choosing
   // a proposal manually behaves identically.
-  useEffect(() => {
-    if (!preselectedProposalId) return
-    setProposalRowId(preselectedProposalId)
-    setDetachRequested(false)
-  }, [preselectedProposalId])
+  const [lastPreselectedId, setLastPreselectedId] = useState<
+    typeof preselectedProposalId
+  >(undefined)
+  if (preselectedProposalId !== lastPreselectedId) {
+    setLastPreselectedId(preselectedProposalId)
+    if (preselectedProposalId) {
+      setProposalRowId(preselectedProposalId)
+      setDetachRequested(false)
+    }
+  }
 
   // Report the attached proposal up to the workspace so the Opportunity Engine
   // below can restore ITS saved run for the same proposal. Ref-hold the
   // callback (same idiom as onDraftChange in the builder) so identity churn
   // doesn't re-fire it.
   const onProposalAttachedRef = useRef(onProposalAttached)
-  onProposalAttachedRef.current = onProposalAttached
+  useLayoutEffect(() => {
+    onProposalAttachedRef.current = onProposalAttached
+  })
   useEffect(() => {
     onProposalAttachedRef.current?.(
       proposalRowId === NO_PROPOSAL ? null : proposalRowId,

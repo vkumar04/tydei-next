@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Building2,
@@ -220,6 +220,7 @@ export function FinancialAssumptionsCard({
   spendEditable?: boolean
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const annualCasesId = useId()
 
   const set = <K extends keyof FacilityModelAssumptions>(
     key: K,
@@ -265,9 +266,13 @@ export function FinancialAssumptionsCard({
               <span className="text-xs">{spendSourceNote}</span>
             </span>
           )}
-          <label className="flex items-center gap-2 text-muted-foreground">
+          <label
+            htmlFor={annualCasesId}
+            className="flex items-center gap-2 text-muted-foreground"
+          >
             Annual cases
             <Input
+              id={annualCasesId}
               type="number"
               min={0}
               step={1}

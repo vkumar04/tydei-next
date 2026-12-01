@@ -123,7 +123,7 @@ describe("expireContracts", () => {
       "pending-lapsed": "pending",
       "pending-in-window": "pending",
     })
-    for (const r of rows) expect(r.status, r.id).toBe(expected.get(r.id))
+    for (const r of rows) expect(r.status, `${r.id}`).toBe(expected.get(r.id))
   })
 
   it("is idempotent on a second run", async () => {

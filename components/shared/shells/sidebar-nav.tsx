@@ -3,11 +3,56 @@
 import { usePathname } from "next/navigation"
 import Link from "next/link"
 import { motion } from "motion/react"
-import * as Icons from "lucide-react"
+import {
+  AlertTriangle,
+  BarChart3,
+  Bot,
+  Building2,
+  CreditCard,
+  DollarSign,
+  FileCheck,
+  FileSignature,
+  FileText,
+  LayoutDashboard,
+  PieChart,
+  Receipt,
+  RefreshCw,
+  Settings,
+  ShoppingCart,
+  Stethoscope,
+  Target,
+  TrendingUp,
+  Truck,
+  Users,
+  type LucideIcon,
+} from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { NavItem, BadgeCounts } from "@/lib/types"
 import { Badge } from "@/components/ui/badge"
 import { staggerContainer, fadeInUp } from "@/lib/animations"
+
+const NAV_ICONS: Record<string, LucideIcon> = {
+  AlertTriangle,
+  BarChart3,
+  Bot,
+  Building2,
+  CreditCard,
+  DollarSign,
+  FileCheck,
+  FileSignature,
+  FileText,
+  LayoutDashboard,
+  PieChart,
+  Receipt,
+  RefreshCw,
+  Settings,
+  ShoppingCart,
+  Stethoscope,
+  Target,
+  TrendingUp,
+  Truck,
+  Users,
+}
 
 interface SidebarNavProps {
   items: NavItem[]
@@ -41,9 +86,7 @@ export function SidebarNavList({
               item.href !== "/admin/dashboard" &&
               pathname.startsWith(item.href)))
 
-          const IconComponent = Icons[
-            item.icon as keyof typeof Icons
-          ] as Icons.LucideIcon | undefined
+          const IconComponent: LucideIcon | undefined = NAV_ICONS[item.icon]
 
           const badgeCount = item.badgeKey
             ? badgeCounts?.[item.badgeKey as keyof BadgeCounts]

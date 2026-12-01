@@ -72,14 +72,12 @@ describe("cumulative engine invariants (50 randomized scenarios)", () => {
       expect(r.rebateEarned).toBeGreaterThanOrEqual(0)
     })
 
-    it(`seed #${i + 1}: below-baseline returns zeros`, () => {
-      const lowestMin = Math.min(...tiers.map((t) => Number(t.spendMin)))
-      if (lowestMin > 0) {
-        const r = calculateCumulative(lowestMin - 1, tiers)
-        expect(r.tierAchieved).toBe(0)
-        expect(r.rebateEarned).toBe(0)
-        expect(r.rebatePercent).toBe(0)
-      }
+    const lowestMin = Math.min(...tiers.map((t) => Number(t.spendMin)))
+    it.skipIf(lowestMin <= 0)(`seed #${i + 1}: below-baseline returns zeros`, () => {
+      const r = calculateCumulative(lowestMin - 1, tiers)
+      expect(r.tierAchieved).toBe(0)
+      expect(r.rebateEarned).toBe(0)
+      expect(r.rebatePercent).toBe(0)
     })
 
     it(`seed #${i + 1}: monotonic in spend within the top tier`, () => {

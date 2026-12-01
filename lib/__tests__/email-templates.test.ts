@@ -157,9 +157,7 @@ describe("invitation delivery stays wired", () => {
     const src = readFileSync(join(ROOT, "lib", "auth-server.ts"), "utf8")
     expect(
       /sendInvitationEmail\s*:/.test(src),
-      "lib/auth-server.ts no longer configures sendInvitationEmail on the " +
-        "organization plugin. Without it better-auth writes the Invitation " +
-        "row and sends NOTHING — invites silently never arrive.",
+      `lib/auth-server.ts no longer configures sendInvitationEmail on the organization plugin. Without it better-auth writes the Invitation row and sends NOTHING — invites silently never arrive.`,
     ).toBe(true)
     expect(src).toContain("teamInviteEmail")
   })

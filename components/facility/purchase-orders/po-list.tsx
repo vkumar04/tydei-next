@@ -53,7 +53,10 @@ export function POList({ facilityId }: POListProps) {
   const { data: vendors } = useFacilityVendors(facilityId)
   const updateStatus = useUpdatePOStatus()
 
-  const orders = (data?.orders ?? []) as POTableRow[]
+  const orders = useMemo(
+    () => (data?.orders ?? []) as POTableRow[],
+    [data],
+  )
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 

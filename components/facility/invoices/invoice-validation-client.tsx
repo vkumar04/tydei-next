@@ -84,7 +84,10 @@ export function InvoiceValidationClient({
     pageSize: 200,
   })
 
-  const invoices = (data?.invoices ?? []) as InvoiceRow[]
+  const invoices = useMemo(
+    () => (data?.invoices ?? []) as InvoiceRow[],
+    [data],
+  )
 
   const variancePercent = summary?.variancePercent ?? 0
 

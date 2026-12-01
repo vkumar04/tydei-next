@@ -41,8 +41,8 @@ describe("GET route handlers are not prerendered into static responses", () => {
       const envIdx = getBody.search(/process\.env\./)
       const tryIdx = getBody.search(/\btry\s*\{/)
       expect(connIdx, "connection() must be inside GET").toBeGreaterThan(-1)
-      if (envIdx > -1) expect(connIdx, "connection() must precede the first process.env read in GET").toBeLessThan(envIdx)
-      if (tryIdx > -1) expect(connIdx, "connection() must precede the first try block in GET").toBeLessThan(tryIdx)
+      expect(envIdx === -1 || connIdx < envIdx, "connection() must precede the first process.env read in GET").toBe(true)
+      expect(tryIdx === -1 || connIdx < tryIdx, "connection() must precede the first try block in GET").toBe(true)
     })
   }
 })

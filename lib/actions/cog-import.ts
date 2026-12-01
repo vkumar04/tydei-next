@@ -40,14 +40,14 @@ export async function bulkImportCOGRecords(input: BulkImportInput) {
   // 10mb body cap was rejecting before the action ran (now bumped to
   // 50mb). Log the count up-front so future large-import diagnostics
   // (timing, where it died) are traceable in server logs.
-  console.log(
+  console.info(
     `[bulkImportCOGRecords] start: ${data.records.length} records, facility=${session.facility.id}`,
   )
 
   try {
     const result = await runBulkImport(session, data)
     await invalidateFacilityAnalytics(session.facility.id)
-    console.log(
+    console.info(
       `[bulkImportCOGRecords] done in ${Date.now() - t0}ms — imported=${"imported" in result ? result.imported : "?"}`,
     )
     return result

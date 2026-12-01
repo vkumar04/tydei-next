@@ -17,6 +17,7 @@
  * (Notes, Settings) is isolated in its own child.
  */
 
+import { keyedStrings } from "@/lib/utils/keyed-list"
 import { useMemo } from "react"
 import {
   Tabs,
@@ -98,11 +99,17 @@ const statusLabel: Record<RenewalStatus, string> = {
   ok: "On Track",
 }
 
-function statusIcon(status: RenewalStatus) {
-  if (status === "critical") return AlertTriangle
-  if (status === "warning") return Clock
-  if (status === "upcoming") return Info
-  return CheckCircle2
+function StatusIcon({
+  status,
+  className,
+}: {
+  status: RenewalStatus
+  className?: string
+}) {
+  if (status === "critical") return <AlertTriangle className={className} />
+  if (status === "warning") return <Clock className={className} />
+  if (status === "upcoming") return <Info className={className} />
+  return <CheckCircle2 className={className} />
 }
 
 export function RenewalDetailTabs({
@@ -131,7 +138,6 @@ export function RenewalDetailTabs({
     ],
   )
 
-  const StatusIcon = statusIcon(status)
   const commitmentText =
     detail.commitmentProgressPercent === null
       ? "—"
@@ -149,7 +155,7 @@ export function RenewalDetailTabs({
 
       <TabsContent value="overview" className="space-y-4 pt-4">
         <Alert className={statusBannerClass[status]}>
-          <StatusIcon className="h-4 w-4" />
+          <StatusIcon status={status} className="h-4 w-4" />
           <AlertTitle>{statusLabel[status]}</AlertTitle>
           <AlertDescription>
             {detail.daysUntilExpiry < 0
@@ -261,8 +267,8 @@ export function RenewalDetailTabs({
           </p>
         </div>
         <ol className="list-decimal space-y-2 pl-6 text-sm">
-          {negotiationPoints.map((point, i) => (
-            <li key={i}>{point}</li>
+          {keyedStrings(negotiationPoints).map(({ key, item: point }) => (
+            <li key={key}>{point}</li>
           ))}
         </ol>
         <div className="flex flex-wrap gap-2 pt-2">

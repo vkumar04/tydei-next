@@ -222,5 +222,26 @@ export function useProposalHydration(
       .catch(() => {
         /* non-fatal: leave the grid as-is */
       })
-  }, [proposalRowId])
+  }, [
+    proposalRowId,
+    setFacilityId,
+    setProposalCategories,
+    setCategorySpends,
+    setUsageVolumeBySku,
+    setUsageLoadedCount,
+    setCurrentPriceBySku,
+    setPriceLoadedCount,
+    setTargetMargin,
+    setFloorMargin,
+    setCurrentShare,
+    setInternalUnitCost,
+    setContractVariant,
+    setEquipmentCost,
+    setMaintenanceCost,
+    setTermMonths,
+    setInterestRate,
+    setDiscountRate,
+    setTargetShare,
+    setConstructs,
+  ])
 }

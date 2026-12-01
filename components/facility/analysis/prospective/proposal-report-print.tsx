@@ -15,6 +15,8 @@
  * prints a clean light document.
  */
 
+import { useMountTime } from "@/hooks/use-mount-time"
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { formatCurrency, formatDate } from "@/lib/formatting"
 import type { ProposalVerdict } from "@/lib/prospective-analysis/proposal-verdict"
 import type { PricingFileAnalysis } from "@/lib/prospective-analysis/pricing-file-analysis"
@@ -80,6 +82,7 @@ export function ProposalReportPrint({
   pricing,
   legal,
 }: ProposalReportPrintProps) {
+  const mountTime = useMountTime()
   const predicted = lookback?.predicted ?? null
   const narrative =
     verdict || scored || pricing || lookback || legal
@@ -103,7 +106,7 @@ export function ProposalReportPrint({
         {pricingFileName ? <p>Price file: {pricingFileName}</p> : null}
         <p>
           Analyzed:{" "}
-          {formatDate(scored?.createdAt ?? new Date().toISOString())}
+          {formatDate(scored?.createdAt ?? mountTime.toISOString())}
         </p>
       </div>
 
@@ -126,8 +129,8 @@ export function ProposalReportPrint({
             </span>
           </p>
           <ul className="mt-1 space-y-0.5 text-sm">
-            {verdict.reasons.map((r, i) => (
-              <li key={i}>
+            {keyedBy(verdict.reasons, (r) => r.text).map(({ key, item: r }) => (
+              <li key={key}>
                 <span className="mr-1.5 inline-block w-3 text-center font-mono font-bold">
                   {TONE_MARKERS[r.tone]}
                 </span>
@@ -293,8 +296,8 @@ export function ProposalReportPrint({
           </div>
           {legal.criticalFlags.length > 0 ? (
             <ul className="mt-1 space-y-1 text-sm">
-              {legal.criticalFlags.map((f, i) => (
-                <li key={i}>
+              {keyedBy(legal.criticalFlags, (f) => `${f.category}-${f.message}`).map(({ key, item: f }) => (
+                <li key={key}>
                   <span className="font-bold">
                     [{f.riskLevel}] {humanizeToken(f.category)}:
                   </span>{" "}

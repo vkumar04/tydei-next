@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedStrings } from "@/lib/utils/keyed-list"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Sparkles, Loader2, AlertTriangle } from "lucide-react"
@@ -68,8 +69,8 @@ export function AiInsightsPanel({
             {insights.conversionTargets.narrative}
             {insights.conversionTargets.recommendations.length > 0 && (
               <ul className="mt-2 list-disc space-y-1 pl-5">
-                {insights.conversionTargets.recommendations.map((r, i) => (
-                  <li key={i}>{r}</li>
+                {keyedStrings(insights.conversionTargets.recommendations).map(({ key, item: r }) => (
+                  <li key={key}>{r}</li>
                 ))}
               </ul>
             )}

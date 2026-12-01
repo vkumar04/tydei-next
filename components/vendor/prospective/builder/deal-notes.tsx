@@ -1,3 +1,4 @@
+import { keyedBy, keyedStrings } from "@/lib/utils/keyed-list"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -108,8 +109,8 @@ export function DealNotes({
                 Negotiation Tactics
               </p>
               <ul className="text-xs text-blue-600 dark:text-blue-300 space-y-1">
-                {termSuggestions.data.negotiationAdvice.map((advice: string, i: number) => (
-                  <li key={i} className="flex items-start gap-2">
+                {keyedStrings(termSuggestions.data.negotiationAdvice).map(({ key, item: advice }) => (
+                  <li key={key} className="flex items-start gap-2">
                     <span className="text-blue-400">&bull;</span>
                     <span>{advice}</span>
                   </li>
@@ -126,8 +127,8 @@ export function DealNotes({
                 Suggested Terms (rule-based)
               </p>
               <div className="space-y-2">
-                {termSuggestions.data.suggestedTerms.map((term, i) => (
-                  <div key={i} className="text-xs">
+                {keyedBy(termSuggestions.data.suggestedTerms, (t) => `${t.type}-${t.description}`).map(({ key, item: term }) => (
+                  <div key={key} className="text-xs">
                     <p className="font-medium text-green-700 dark:text-green-300">{term.type}</p>
                     <p className="text-green-600 dark:text-green-400">{term.description}</p>
                     <p className="text-green-500 dark:text-green-500 italic text-[10px]">{term.rationale}</p>
@@ -167,8 +168,8 @@ export function DealNotes({
                 Risk Factors
               </p>
               <ul className="text-xs text-red-600 dark:text-red-300 space-y-1">
-                {termSuggestions.data.riskFactors.map((risk: string, i: number) => (
-                  <li key={i}>&bull; {risk}</li>
+                {keyedStrings(termSuggestions.data.riskFactors).map(({ key, item: risk }) => (
+                  <li key={key}>&bull; {risk}</li>
                 ))}
               </ul>
             </div>

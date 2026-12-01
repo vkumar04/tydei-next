@@ -1,5 +1,6 @@
 "use client"
 
+import { newRowKey } from "@/hooks/use-row-keys"
 import { useState, useTransition } from "react"
 import { Plus, Trash2 } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -17,6 +18,7 @@ import { Field } from "@/components/shared/forms/field"
 import type { CreateChangeProposalInput } from "@/lib/validators/change-proposals"
 
 interface Change {
+  _uid: string
   field: string
   currentValue: string
   proposedValue: string
@@ -59,13 +61,17 @@ interface ChangeProposalFormProps {
   onSubmit: (proposal: CreateChangeProposalInput) => Promise<void>
 }
 
+function emptyChange(): Change {
+  return { _uid: newRowKey("change"), field: "", currentValue: "", proposedValue: "" }
+}
+
 export function ChangeProposalForm({ contract, onSubmit }: ChangeProposalFormProps) {
   const [proposalType, setProposalType] = useState<"term_change" | "new_term" | "remove_term" | "contract_edit">("term_change")
-  const [changes, setChanges] = useState<Change[]>([{ field: "", currentValue: "", proposedValue: "" }])
+  const [changes, setChanges] = useState<Change[]>(() => [emptyChange()])
   const [message, setMessage] = useState("")
   const [isPending, startTransition] = useTransition()
 
-  const addChange = () => setChanges([...changes, { field: "", currentValue: "", proposedValue: "" }])
+  const addChange = () => setChanges([...changes, emptyChange()])
 
   const updateChange = (index: number, key: keyof Change, value: string) => {
     setChanges(changes.map((c, i) => (i === index ? { ...c, [key]: value } : c)))
@@ -82,7 +88,7 @@ export function ChangeProposalForm({ contract, onSubmit }: ChangeProposalFormPro
         facilityId: contract.facilityId,
         facilityName: contract.facilityName,
         proposalType,
-        changes,
+        changes: changes.map(({ _uid, ...c }) => c),
         vendorMessage: message || undefined,
       })
     })
@@ -114,7 +120,7 @@ export function ChangeProposalForm({ contract, onSubmit }: ChangeProposalFormPro
             </Button>
           </div>
           {changes.map((change, i) => (
-            <div key={i} className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2">
+            <div key={change._uid} className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2">
               {proposalType === "contract_edit" ? (
                 <Select
                   value={change.field}

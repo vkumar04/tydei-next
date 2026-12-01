@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
 import {
   Card,
@@ -51,6 +52,8 @@ export function BundleImpactAnalysisCard({
     },
   ])
 
+  const memberKeys = keyedBy(members, (m) => m.label).map((k) => k.key)
+
   const results = useMemo(
     () =>
       runTieInImpactAnalysis(
@@ -95,8 +98,8 @@ export function BundleImpactAnalysisCard({
             <thead className="text-xs text-muted-foreground">
               <tr className="border-b">
                 <th className="py-2 pr-3 text-left font-medium">Scenario</th>
-                {members.map((m, i) => (
-                  <th key={i} className="py-2 pr-3 text-left font-medium">
+                {keyedBy(members, (m) => m.label).map(({ key, item: m }) => (
+                  <th key={key} className="py-2 pr-3 text-left font-medium">
                     {m.label}
                     <div className="text-[10px] font-normal text-muted-foreground">
                       min {formatCurrency(m.minimumSpend)}
@@ -112,10 +115,10 @@ export function BundleImpactAnalysisCard({
               {scenarios.map((s, si) => {
                 const r = results[si]
                 return (
-                  <tr key={si} className="border-b last:border-0">
+                  <tr key={s.name} className="border-b last:border-0">
                     <td className="py-2 pr-3 font-medium">{s.name}</td>
                     {s.spends.map((spend, mi) => (
-                      <td key={mi} className="py-2 pr-3">
+                      <td key={memberKeys[mi]} className="py-2 pr-3">
                         <Input
                           className="h-8 w-28 tabular-nums"
                           type="number"

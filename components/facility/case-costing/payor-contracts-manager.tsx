@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useCallback } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -754,8 +755,8 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {previewContract.cptRates.map((rate, i) => (
-                        <TableRow key={i}>
+                      {keyedBy(previewContract.cptRates, (r) => r.cptCode).map(({ key, item: rate }) => (
+                        <TableRow key={key}>
                           <TableCell className="font-mono">{rate.cptCode}</TableCell>
                           <TableCell>{rate.description ?? "—"}</TableCell>
                           <TableCell className="text-right">

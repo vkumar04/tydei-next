@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Check, ChevronDown, Loader2, X } from "lucide-react"
 import { toast } from "sonner"
@@ -175,10 +175,13 @@ function MappingRow({
   // out as a dedicated icon button (and resetting pending state
   // when the row prop refreshes after Apply) makes the mapping
   // verb-explicit + bug-resistant.
-  useEffect(() => {
+  const rowVendorKey = `${row.currentVendorId ?? ""}|${row.currentVendorName ?? ""}`
+  const [syncedVendorKey, setSyncedVendorKey] = useState(rowVendorKey)
+  if (syncedVendorKey !== rowVendorKey) {
+    setSyncedVendorKey(rowVendorKey)
     setPendingVendorId(row.currentVendorId)
     setPendingLabel(row.currentVendorName)
-  }, [row.currentVendorId, row.currentVendorName])
+  }
 
   const dirty = pendingVendorId !== row.currentVendorId
 

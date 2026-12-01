@@ -1,5 +1,6 @@
 "use client"
 
+import { useMountTime } from "@/hooks/use-mount-time"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { cogRecordInputSchema, type COGRecordInput } from "@/lib/validators/cog-records"
@@ -23,6 +24,7 @@ export function COGManualEntry({
   onComplete,
 }: COGManualEntryProps) {
   const createMutation = useCreateCOGRecord()
+  const mountTime = useMountTime()
   const form = useForm<COGRecordInput>({
     resolver: zodResolver(cogRecordInputSchema),
     defaultValues: {
@@ -30,7 +32,7 @@ export function COGManualEntry({
       inventoryDescription: "",
       unitCost: 0,
       quantity: 1,
-      transactionDate: new Date().toISOString().slice(0, 10),
+      transactionDate: mountTime.toISOString().slice(0, 10),
     },
   })
 

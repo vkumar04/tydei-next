@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { Loader2, Sparkles, AlertTriangle, CheckCircle2 } from "lucide-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -204,15 +205,28 @@ export function COGImportDialog({
     }
   }, [parser.error])
 
-  // Run duplicate check when entering the duplicate_check step
+  const shouldPreviewDuplicates =
+    importState.duplicateStrategy !== "keep_both" &&
+    importState.duplicateStrategy !== "skip" &&
+    importState.mappedRecords.length <= 10_000
+  const [prevStep, setPrevStep] = useState(importState.step)
+  if (prevStep !== importState.step) {
+    setPrevStep(importState.step)
+    if (
+      importState.step === "duplicate_check" &&
+      importState.mappedRecords.length > 0
+    ) {
+      setDuplicates([])
+      setExcludedIndices(new Set())
+      setDuplicateChecking(shouldPreviewDuplicates)
+    }
+  }
+
   useEffect(() => {
     if (importState.step !== "duplicate_check") return
     if (importState.mappedRecords.length === 0) return
 
     let cancelled = false
-    setDuplicateChecking(true)
-    setDuplicates([])
-    setExcludedIndices(new Set())
 
     // Bug 2026-05-18 (Vick "XLS still not working"): the pre-import
     // dupe check is purely informational — bulkImportCOGRecords itself
@@ -230,16 +244,12 @@ export function COGImportDialog({
       importState.duplicateStrategy === "keep_both" ||
       importState.duplicateStrategy === "skip"
     ) {
-      setDuplicates([])
-      setDuplicateChecking(false)
       return
     }
     // Same skip on any very large import regardless of strategy —
     // even overwrite users can't realistically click through 50k+
     // dupes one-by-one; trust the server-side strategy.
     if (importState.mappedRecords.length > 10_000) {
-      setDuplicates([])
-      setDuplicateChecking(false)
       toast.info(
         `${importState.mappedRecords.length.toLocaleString()} rows — duplicate preview skipped for performance. Duplicates will be handled at import time per the selected strategy.`,
       )
@@ -579,8 +589,8 @@ export function COGImportDialog({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {duplicates.map((dup, idx) => (
-                        <TableRow key={`${dup.existingId}-${idx}`}>
+                      {keyedBy(duplicates, (d) => d.existingId).map(({ key, item: dup }, idx) => (
+                        <TableRow key={key}>
                           <TableCell>
                             <input
                               type="checkbox"

@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedStrings } from "@/lib/utils/keyed-list"
 import {
   Card,
   CardContent,
@@ -39,8 +40,8 @@ export function ResultsView({ result }: { result: VendorProspectiveAnalysisResul
           <CardContent className="flex gap-3 py-4">
             <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" />
             <ul className="space-y-1 text-sm">
-              {result.warnings.map((w, i) => (
-                <li key={i}>{w}</li>
+              {keyedStrings(result.warnings).map(({ key, item: w }) => (
+                <li key={key}>{w}</li>
               ))}
             </ul>
           </CardContent>

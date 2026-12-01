@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -333,8 +334,8 @@ export function PriceVarianceDashboard({
     return (
       <div className="space-y-6">
         <div className="grid gap-4 md:grid-cols-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-28 rounded-xl" />
+          {placeholderKeys(3).map((k) => (
+            <Skeleton key={k} className="h-28 rounded-xl" />
           ))}
         </div>
         <Skeleton className="h-[280px] rounded-xl" />

@@ -1,5 +1,6 @@
 "use client"
 
+import { useMountTime } from "@/hooks/use-mount-time"
 import { useMemo, useState } from "react"
 import {
   AlertTriangle,
@@ -352,8 +353,9 @@ export function VendorReportsClient({
     })
   }
 
+  const mountTime = useMountTime()
   const heroStats = useMemo(() => {
-    const now = new Date()
+    const now = mountTime
     const year = now.getFullYear()
     const month = now.getMonth()
     const generatedThisMonth = generatedReports.filter((r) => {
@@ -369,7 +371,7 @@ export function VendorReportsClient({
       lastSentAt: sorted[0]?.date ?? null,
       facilitiesReached: 0,
     }
-  }, [generatedReports])
+  }, [generatedReports, mountTime])
 
   const filteredReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()

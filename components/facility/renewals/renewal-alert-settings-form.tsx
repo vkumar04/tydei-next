@@ -19,7 +19,7 @@
  * perf-filter toggles, and three channel toggles.
  */
 
-import { useMemo, useState, useEffect } from "react"
+import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { Button } from "@/components/ui/button"
@@ -84,11 +84,9 @@ export function RenewalAlertSettingsForm() {
 
   const [form, setForm] = useState<FormState | null>(null)
 
-  useEffect(() => {
-    if (data && form === null) {
-      setForm(toFormState(data))
-    }
-  }, [data, form])
+  if (data && form === null) {
+    setForm(toFormState(data))
+  }
 
   const saveMutation = useMutation({
     mutationFn: (input: {

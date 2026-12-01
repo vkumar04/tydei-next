@@ -131,16 +131,13 @@ describe("cumulative and marginal share one bracket definition", () => {
       const atBracketStart = spendLadder.some(
         (tier) => tier.thresholdMin === value && tier.tierNumber > 1,
       )
-      if (value === 0) {
-        expect(marginal.brackets).toHaveLength(0)
-        return
-      }
-      expect(cumulative.tier).not.toBeNull()
-      if (atBracketStart) {
-        expect(lastBracket?.tierNumber).toBe(cumulative.tier!.tierNumber - 1)
-      } else {
-        expect(lastBracket?.tierNumber).toBe(cumulative.tier!.tierNumber)
-      }
+      const expectedTier =
+        value === 0
+          ? undefined
+          : (cumulative.tier?.tierNumber ?? Number.NaN) - (atBracketStart ? 1 : 0)
+      expect(marginal.brackets.length === 0).toBe(value === 0)
+      expect(value === 0 || cumulative.tier !== null).toBe(true)
+      expect(lastBracket?.tierNumber).toBe(expectedTier)
     })
   }
 

@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedStrings, placeholderKeys } from "@/lib/utils/keyed-list"
 import { ChevronDown, Loader2, RefreshCw, Sparkles, X } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -148,8 +149,8 @@ export function AiInsightsPanel({
 
             {insightsLoading && (
               <div className="space-y-3">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <Skeleton key={i} className="h-[120px] rounded-xl" />
+                {placeholderKeys(3).map((k) => (
+                  <Skeleton key={k} className="h-[120px] rounded-xl" />
                 ))}
               </div>
             )}
@@ -202,8 +203,8 @@ export function AiInsightsPanel({
                       <div className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
                         <p className="font-medium">Observations</p>
                         <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                          {insightsData.observations.map((obs, i) => (
-                            <li key={i}>{obs}</li>
+                          {keyedStrings(insightsData.observations).map(({ key, item: obs }) => (
+                            <li key={key}>{obs}</li>
                           ))}
                         </ul>
                       </div>

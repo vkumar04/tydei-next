@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -130,18 +131,14 @@ export function ProposalCards({
           {dividendProposals.map((d) => (
             <Card
               key={d.id}
-              role="button"
-              tabIndex={0}
-              aria-label={`Open ${d.name} in the Dividend / DCF tab`}
-              onClick={() => onOpenDividendProposal?.(d.id)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault()
-                  onOpenDividendProposal?.(d.id)
-                }
-              }}
-              className="cursor-pointer transition-colors hover:border-foreground/30"
+              className="relative cursor-pointer transition-colors hover:border-foreground/30"
             >
+              <button
+                type="button"
+                aria-label={`Open ${d.name} in the Dividend / DCF tab`}
+                onClick={() => onOpenDividendProposal?.(d.id)}
+                className="absolute inset-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
               <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -200,8 +197,8 @@ export function ProposalCards({
 
       {isLoading ? (
         <div className="space-y-4">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-48 rounded-lg" />
+          {placeholderKeys(3).map((k) => (
+            <Skeleton key={k} className="h-48 rounded-lg" />
           ))}
         </div>
       ) : enrichedProposals.length > 0 ? (

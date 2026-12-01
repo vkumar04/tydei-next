@@ -1,13 +1,7 @@
 "use client"
 
-import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { keyedStrings } from "@/lib/utils/keyed-list"
+import { forwardRef, useImperativeHandle, useMemo, useState } from "react"
 import { clamp } from "@/lib/math/clamp"
 import {
   Card,
@@ -272,10 +266,9 @@ export const OpportunityEngineSection = forwardRef<
   // not a derived mirror) — pre-fills the facility label + price/share sliders
   // so the just-scored deal drives the Opportunity Engine. User tweaks after
   // are preserved (the ref guards re-application).
-  const appliedDealRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (!initialDeal || appliedDealRef.current === initialDeal.proposalId) return
-    appliedDealRef.current = initialDeal.proposalId
+  const [appliedDealId, setAppliedDealId] = useState<string | null>(null)
+  if (initialDeal && appliedDealId !== initialDeal.proposalId) {
+    setAppliedDealId(initialDeal.proposalId)
     setDealConstructs(initialDeal.constructs ?? [])
     setCapitalRevenue(initialDeal.capitalRevenue ?? 0)
     setDealSupplySpend(initialDeal.facilitySupplySpend ?? null)
@@ -296,7 +289,7 @@ export const OpportunityEngineSection = forwardRef<
         clamp(Math.round(initialDeal.targetSharePct), 0, 100),
       )
     }
-  }, [initialDeal, facilities])
+  }
 
   // The real proposal THIS run belongs to — it enables "Save opportunity to
   // proposal" and keys the re-entry restore below. Derived, never mirrored into
@@ -316,14 +309,16 @@ export const OpportunityEngineSection = forwardRef<
   // refetch doesn't undo it). Division and facility are deliberately NOT
   // restored: the workspace above owns them (locked from the builder), and
   // re-seeding them here would fight it.
-  const restoredProposalRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (!attachedDetail) return
-    if (restoredProposalRef.current === attachedDetail.id) return
-    // A deal analyzed in THIS session OWNS the engine — a fresh run always
-    // beats the stored one.
-    if (appliedDealRef.current !== null) return
-    restoredProposalRef.current = attachedDetail.id
+  const [restoredProposalId, setRestoredProposalId] = useState<string | null>(
+    null,
+  )
+  if (
+    attachedDetail &&
+    restoredProposalId !== attachedDetail.id &&
+    appliedDealId === null &&
+    !initialDeal
+  ) {
+    setRestoredProposalId(attachedDetail.id)
     // Restore the DEAL before its levers. Restoring the sliders alone would
     // move them against the book-of-business/default seeds, so the six stat
     // cards would render a scenario that was never actually run — the exact
@@ -366,17 +361,18 @@ export const OpportunityEngineSection = forwardRef<
         clamp(Math.round(saved.expectedVolumeGrowthPct * 100), -10, 30),
       )
     }
-  }, [attachedDetail])
+  }
 
   // One-page workspace: mirror the builder's LIVE facility into the field so
   // scoping, the Facility Current State panel, and the export all follow it —
   // and both facility controls render read-only (Charles 2026-07-06 "entering
   // facility twice"). Follows changes as the vendor re-picks up top.
-  useEffect(() => {
-    if (!lockedFacilityId) return
-    const name = facilities.find((x) => x.id === lockedFacilityId)?.name
-    if (name) setFacility((prev) => (prev === name ? prev : name))
-  }, [lockedFacilityId, facilities])
+  const lockedFacilityName = lockedFacilityId
+    ? facilities.find((x) => x.id === lockedFacilityId)?.name
+    : undefined
+  if (lockedFacilityName && facility !== lockedFacilityName) {
+    setFacility(lockedFacilityName)
+  }
   const facilityLocked = Boolean(lockedFacilityId) || Boolean(initialDeal?.facilityId)
 
   const priceChangePct = priceChangePctInt / 100
@@ -487,7 +483,7 @@ export const OpportunityEngineSection = forwardRef<
   // slider, or whether a slider still sits at its default seed.
   const explains = useMemo(() => {
     const handoffApplied =
-      initialDeal != null && appliedDealRef.current === initialDeal.proposalId
+      initialDeal != null && appliedDealId === initialDeal.proposalId
     const priceFromHandoff =
       handoffApplied &&
       priceChangePctInt ===
@@ -538,6 +534,7 @@ export const OpportunityEngineSection = forwardRef<
     seeds,
     dbData,
     initialDeal,
+    appliedDealId,
     priceChangePctInt,
     targetSharePctInt,
     volumeGrowthPctInt,
@@ -736,7 +733,7 @@ export const OpportunityEngineSection = forwardRef<
                   />
                   <datalist id="oe-facility-options">
                     {facilities.map((f) => (
-                      <option key={f.id} value={f.name} />
+                      <option key={f.id} value={f.name}>{f.name}</option>
                     ))}
                   </datalist>
                   <p className="text-xs text-muted-foreground">
@@ -946,9 +943,9 @@ export const OpportunityEngineSection = forwardRef<
               % likelihood of conversion, recommend:
             </p>
             <ul className="mt-3 space-y-1.5 text-sm">
-              {(ai ? ai.recommendedOffer.items : score.recommendedOffer.items).map(
-                (item, i) => (
-                  <li key={i} className="flex items-start gap-2">
+              {keyedStrings(ai ? ai.recommendedOffer.items : score.recommendedOffer.items).map(
+                ({ key, item }) => (
+                  <li key={key} className="flex items-start gap-2">
                     <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
                     <span>{item}</span>
                   </li>

@@ -55,7 +55,7 @@ describe("contract queries use the lifecycle helpers, not the stored status alon
 
   it("every allowlisted file still exists", () => {
     for (const rel of Object.keys(ALLOWED)) {
-      expect(() => statSync(join(ROOT, rel)), rel).not.toThrow()
+      expect(() => statSync(join(ROOT, rel)), `${rel}`).not.toThrow()
     }
   })
 })

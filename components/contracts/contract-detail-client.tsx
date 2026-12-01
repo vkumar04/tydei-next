@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -25,6 +26,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useContract, useDeleteContract } from "@/hooks/use-contracts"
+import { useMountTime } from "@/hooks/use-mount-time"
 import type { getContract } from "@/lib/actions/contracts/get-contract"
 import { getContractPeriods } from "@/lib/actions/contract-periods"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
@@ -222,6 +224,7 @@ export function ContractDetailClient({
     }
   }
 
+  const mountTime = useMountTime()
   const stats = useMemo(() => {
     if (!contract) return null
 
@@ -296,7 +299,7 @@ export function ContractDetailClient({
     const commitmentPct =
       totalValue > 0 ? Math.round((totalSpend / totalValue) * 100) : 0
 
-    const now = new Date()
+    const now = mountTime
     const expDate = new Date(contract.expirationDate)
     const daysUntilExpiration = Math.max(
       0,
@@ -352,7 +355,7 @@ export function ContractDetailClient({
             })
           : null,
     }
-  }, [contract])
+  }, [contract, mountTime])
 
   // Build a deduped, ordered list of product categories: primary first,
   // then remaining join-table categories alphabetically. Dedupe by id AND
@@ -400,8 +403,8 @@ export function ContractDetailClient({
       <div className="space-y-6">
         <Skeleton className="h-8 w-64" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-[120px] w-full" />
+          {placeholderKeys(4).map((k) => (
+            <Skeleton key={k} className="h-[120px] w-full" />
           ))}
         </div>
         <Skeleton className="h-[400px] w-full" />

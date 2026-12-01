@@ -1,6 +1,6 @@
 "use client"
 
-import { useForm } from "react-hook-form"
+import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -45,6 +45,7 @@ export function ProfileForm({ facility, onSave, isPending }: ProfileFormProps) {
       beds: facility.beds ?? undefined,
     },
   })
+  const facilityType = useWatch({ control: form.control, name: "type" })
 
   return (
     <Card>
@@ -64,7 +65,7 @@ export function ProfileForm({ facility, onSave, isPending }: ProfileFormProps) {
             <div className="space-y-2">
               <Label>Facility Type</Label>
               <Select
-                value={form.watch("type")}
+                value={facilityType}
                 onValueChange={(v) => form.setValue("type", v as UpdateFacilityProfileInput["type"])}
               >
                 <SelectTrigger>

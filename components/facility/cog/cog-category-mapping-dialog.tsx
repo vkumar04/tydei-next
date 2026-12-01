@@ -8,7 +8,7 @@
  * rows + persists a confirmed rule the import resolver applies going
  * forward.
  */
-import { useMemo, useState, useEffect } from "react"
+import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Check, ChevronDown, Loader2, X } from "lucide-react"
 import { toast } from "sonner"
@@ -176,10 +176,11 @@ function MappingRow({
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState<string | null>(row.mappedTo)
-
-  useEffect(() => {
+  const [syncedMappedTo, setSyncedMappedTo] = useState(row.mappedTo)
+  if (syncedMappedTo !== row.mappedTo) {
+    setSyncedMappedTo(row.mappedTo)
     setPending(row.mappedTo)
-  }, [row.mappedTo])
+  }
 
   const dirty = pending !== row.mappedTo
 

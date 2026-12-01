@@ -88,15 +88,17 @@ describe("validateRenewalNote", () => {
   })
 
   it("throws with RenewalNoteValidationError carrying field + reason", () => {
+    let caught: unknown = null
     try {
       validateRenewalNote({ contractId: "c-1", note: "" })
-      expect.fail("expected throw")
     } catch (err) {
-      expect(err).toBeInstanceOf(RenewalNoteValidationError)
-      const rvErr = err as RenewalNoteValidationError
-      expect(rvErr.field).toBe("note")
-      expect(rvErr.reason).toContain("cannot be empty")
+      caught = err
     }
+    expect(caught).toBeInstanceOf(RenewalNoteValidationError)
+    expect(caught).toMatchObject({
+      field: "note",
+      reason: expect.stringContaining("cannot be empty"),
+    })
   })
 })
 

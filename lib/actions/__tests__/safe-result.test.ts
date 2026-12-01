@@ -6,9 +6,8 @@ describe("humanizeActionError", () => {
   it("formats a ZodError as path: message", () => {
     const err = z.object({ name: z.string() }).safeParse({})
     expect(err.success).toBe(false)
-    if (!err.success) {
-      expect(humanizeActionError(err.error)).toMatch(/name:/)
-    }
+    if (err.success) throw new Error("expected !err.success")
+    expect(humanizeActionError(err.error)).toMatch(/name:/)
   })
 
   it("returns the real Error.message (the value Next.js would otherwise redact)", () => {
@@ -41,7 +40,8 @@ describe("toSafeResult", () => {
       throw new Error("the real reason")
     })
     expect(res.ok).toBe(false)
-    if (!res.ok) expect(res.error).toBe("the real reason")
+    if (res.ok) throw new Error("expected !res.ok")
+    expect(res.error).toBe("the real reason")
   })
 
   it("surfaces a Prisma-style error code when present", async () => {
@@ -51,7 +51,8 @@ describe("toSafeResult", () => {
       throw e
     })
     expect(res.ok).toBe(false)
-    if (!res.ok) expect(res.code).toBe("P2002")
+    if (res.ok) throw new Error("expected !res.ok")
+    expect(res.code).toBe("P2002")
   })
 
   it("logs the failure with its label + context for production debugging", async () => {

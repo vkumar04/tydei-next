@@ -27,6 +27,7 @@
  */
 
 import { useMemo, useState } from "react"
+import { useMountTime } from "@/hooks/use-mount-time"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import {
   Collapsible,
@@ -104,6 +105,7 @@ export function TieInAmortizationPreview({
 }: TieInAmortizationPreviewProps) {
   const [open, setOpen] = useState(true)
   const cadence = paymentCadence ?? "monthly"
+  const mountTime = useMountTime()
 
   // Build a live symmetrical schedule — used both as the read-only
   // preview and as the seed for custom-mode rows when the user flips.
@@ -116,7 +118,7 @@ export function TieInAmortizationPreview({
       paymentCadence: cadence,
     })
     if (entries.length === 0) return []
-    const start = effectiveStart ? new Date(effectiveStart) : new Date()
+    const start = effectiveStart ? new Date(effectiveStart) : mountTime
     const step = monthsPerPeriod(cadence)
     return entries.map((e) => ({
       ...e,
@@ -129,6 +131,7 @@ export function TieInAmortizationPreview({
     termMonths,
     cadence,
     effectiveStart,
+    mountTime,
   ])
 
   const isIncomplete =
@@ -144,7 +147,7 @@ export function TieInAmortizationPreview({
   //     empty the moment the user flips modes
   const customDisplayRows = useMemo(() => {
     if (symmetricalSchedule.length === 0) return []
-    const start = effectiveStart ? new Date(effectiveStart) : new Date()
+    const start = effectiveStart ? new Date(effectiveStart) : mountTime
     const step = monthsPerPeriod(cadence)
     // 2026-06-08: derive the per-period interest from `step` (months per
     // period) instead of a parallel cadence→divisor list that omitted
@@ -156,7 +159,8 @@ export function TieInAmortizationPreview({
       0,
       Number(capitalCost ?? 0) - Number(downPayment ?? 0),
     )
-    return symmetricalSchedule.map((sym, idx) => {
+    const rows = []
+    for (const [idx, sym] of symmetricalSchedule.entries()) {
       const periodNumber = sym.periodNumber
       const override = customRows?.find(
         (r) => r.periodNumber === periodNumber,
@@ -182,8 +186,9 @@ export function TieInAmortizationPreview({
         index: idx,
       }
       opening = closingBalance
-      return row
-    })
+      rows.push(row)
+    }
+    return rows
   }, [
     symmetricalSchedule,
     customRows,
@@ -192,6 +197,7 @@ export function TieInAmortizationPreview({
     interestRate,
     cadence,
     effectiveStart,
+    mountTime,
   ])
 
   // Target sum: engine-PMT total across all periods, which already

@@ -15,7 +15,7 @@
  * handles scenario evaluation and accumulation.
  */
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import {
   Card,
   CardContent,
@@ -94,17 +94,13 @@ export function ScenarioBuilder({
   const [tierOverride, setTierOverride] = useState<string>("")
 
   // Default to the first opportunity when the list first loads.
-  useEffect(() => {
-    if (!contractId && opportunities.length > 0) {
-      const first = opportunities[0]
-      if (first) {
-        setContractId(first.contractId)
-        setProjectedSpend(
-          (first.currentSpend + first.spendNeeded).toFixed(0),
-        )
-      }
+  if (!contractId && opportunities.length > 0) {
+    const first = opportunities[0]
+    if (first && first.contractId) {
+      setContractId(first.contractId)
+      setProjectedSpend((first.currentSpend + first.spendNeeded).toFixed(0))
     }
-  }, [opportunities, contractId])
+  }
 
   const selected = useMemo<RebateOpportunity | null>(() => {
     return (

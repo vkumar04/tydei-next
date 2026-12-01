@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { COGRecordsTable } from "@/components/facility/cog/cog-records-table"
@@ -44,12 +44,12 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
   const searchParams = useSearchParams()
   const [cogImportOpen, setCogImportOpen] = useState(false)
 
-  // Auto-open import dialog when navigating from Import Data button
-  useEffect(() => {
-    if (searchParams.get("autoImport") === "true") {
-      setCogImportOpen(true)
-    }
-  }, [searchParams])
+  const autoImport = searchParams.get("autoImport") === "true"
+  const [seenAutoImport, setSeenAutoImport] = useState(false)
+  if (seenAutoImport !== autoImport) {
+    setSeenAutoImport(autoImport)
+    if (autoImport) setCogImportOpen(true)
+  }
   const [pricingImportOpen, setPricingImportOpen] = useState(false)
   const [manualEntryOpen, setManualEntryOpen] = useState(false)
   const [massUploadOpen, setMassUploadOpen] = useState(false)

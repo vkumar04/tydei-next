@@ -116,9 +116,9 @@ export function AITextExtract({ onExtracted }: AITextExtractProps) {
                 Example descriptions:
               </p>
               <div className="flex flex-wrap gap-2">
-                {EXAMPLE_PROMPTS.map((prompt, i) => (
+                {EXAMPLE_PROMPTS.map((prompt) => (
                   <Badge
-                    key={i}
+                    key={prompt}
                     variant="outline"
                     className="cursor-pointer hover:bg-muted/50 text-xs font-normal max-w-full"
                     onClick={() => setText(prompt)}

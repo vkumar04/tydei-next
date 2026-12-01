@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { ArrowRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { formatCurrency } from "@/lib/formatting"
@@ -33,9 +34,9 @@ export function OpportunitiesRecommendations({
 
   return (
     <div className="space-y-3">
-      {top.map((opp, idx) => (
+      {keyedBy(top, (o) => o.contractId).map(({ key, item: opp }, idx) => (
         <div
-          key={`${opp.contractId}-rec-${idx}`}
+          key={key}
           className="flex items-start gap-4 p-4 rounded-lg border bg-card"
         >
           <div className="flex h-8 w-8 items-center justify-center rounded-full bg-muted text-sm font-semibold tabular-nums text-muted-foreground">

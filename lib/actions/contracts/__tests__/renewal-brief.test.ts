@@ -313,15 +313,3 @@ describe("generateRenewalBrief server action", () => {
     expect(where.OR.length).toBeGreaterThanOrEqual(1)
   })
 })
-
-/**
- * Integration test placeholder — real Anthropic API call tagged `@ai`, skipped
- * by default. To run: `bunx vitest run -t '@ai'` with `ANTHROPIC_API_KEY` set.
- */
-describe.skip("@ai integration — live Claude call", () => {
-  it("returns a schema-valid response for a real contract fixture", async () => {
-    // Intentionally skipped. Unskip locally when you want to burn tokens to
-    // validate the prompt + schema against the live API.
-    expect(true).toBe(true)
-  })
-})

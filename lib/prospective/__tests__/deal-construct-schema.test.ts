@@ -51,9 +51,8 @@ describe("dealConstructSchema", () => {
       .array(dealConstructSchema)
       .safeParse([{ ...base, category: "Ortho" }, { ...base }])
     expect(clean.success).toBe(true)
-    if (clean.success) {
-      expect(clean.data[0]!.category).toBe("Ortho")
-      expect(clean.data[1]!.category).toBeUndefined()
-    }
+    if (!clean.success) throw new Error("expected clean.success")
+    expect(clean.data[0]!.category).toBe("Ortho")
+    expect(clean.data[1]!.category).toBeUndefined()
   })
 })

@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useCallback, useMemo, useRef, useState } from "react"
 import {
   Card,
@@ -258,7 +259,7 @@ export function BenchmarksSection({ vendorId }: Props) {
       />
       <datalist id="benchmark-default-categories">
         {PRODUCT_CATEGORIES.map((c) => (
-          <option key={c} value={c} />
+          <option key={c} value={c}>{c}</option>
         ))}
       </datalist>
       <span className="text-[11px] text-muted-foreground">
@@ -319,8 +320,8 @@ export function BenchmarksSection({ vendorId }: Props) {
       <CardContent>
         {isLoading ? (
           <div className="space-y-2">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-12 rounded-md" />
+            {placeholderKeys(4).map((k) => (
+              <Skeleton key={k} className="h-12 rounded-md" />
             ))}
           </div>
         ) : !benchmarks || benchmarks.length === 0 ? (

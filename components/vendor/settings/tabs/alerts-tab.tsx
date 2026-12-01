@@ -22,7 +22,7 @@
  *   notifyChannels: ("email" | "in_app" | "slack")[]  (non-empty, deduped)
  */
 
-import { useMemo, useState, useEffect } from "react"
+import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSession } from "@/lib/auth"
 import { queryKeys } from "@/lib/query-keys"
@@ -102,11 +102,9 @@ export function AlertsTab() {
 
   const [form, setForm] = useState<FormState | null>(null)
 
-  useEffect(() => {
-    if (data && form === null) {
-      setForm(toFormState(data))
-    }
-  }, [data, form])
+  if (data && form === null) {
+    setForm(toFormState(data))
+  }
 
   const saveMutation = useMutation({
     mutationFn: (input: {

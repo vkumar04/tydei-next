@@ -172,7 +172,10 @@ export function DividendImpactSection({
   const activeDataset =
     facilityOptions.find((d) => d.facilityKey === facilityKeySel) ??
     facilityOptions[0]
-  const payorGroups: PayorProcedureGroup[] = activeDataset?.groups ?? []
+  const payorGroups = useMemo<PayorProcedureGroup[]>(
+    () => activeDataset?.groups ?? [],
+    [activeDataset],
+  )
 
   const selectedPayors = useMemo(
     () => payorGroups.filter((g) => payorGroupNames.includes(g.group)),
