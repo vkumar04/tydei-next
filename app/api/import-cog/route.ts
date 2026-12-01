@@ -1,27 +1,93 @@
 import { NextResponse } from "next/server"
 import { headers as getHeaders } from "next/headers"
 import { unstable_rethrow } from "next/navigation"
+import { ZodError } from "zod"
 import { auth } from "@/lib/auth-server"
 import { rateLimit } from "@/lib/rate-limit"
 import { denyUnlessPortalWriter } from "@/lib/api/import-route-auth"
+import {
+  MB,
+  MULTIPART_OVERHEAD_BYTES,
+  MalformedBodyError,
+  malformedBodyResponse,
+  readFormDataWithin,
+  readJsonWithin,
+} from "@/lib/api/bounded-body"
+import { bulkImportCOGRecords } from "@/lib/actions/cog-import"
 import { ingestCOGRecordsRows } from "@/lib/actions/imports/cog-csv-import"
 import { parseXlsxBufferToRows } from "@/lib/actions/imports/shared"
+import { bulkImportSchema } from "@/lib/validators/cog-records"
 import { XlsxLimitError } from "@/lib/xlsx/parse-xlsx-bounded"
 import { CsvLimitError, parseCsvTextBounded } from "@/lib/csv/parse-csv-bounded"
 
-/**
- * Bug 2026-05-18 (Vick "Primary full COG.xlsx" via MassUpload):
- * MassUpload's cogDocs loop did `await file.text()` on an .xlsx file
- * (binary garbage as a string), then passed it to ingestCOGRecordsCSV
- * as a Server Action argument. Two problems:
- *   1. CSV parser can't parse xlsx binary; rows came out empty/garbage.
- *   2. Large Server Action payloads trip RSC's array-nesting cap.
- *
- * Following the same pattern as /api/import-pricing (Bug fix earlier
- * today): accept the raw file via multipart formData, parse server-side
- * with ExcelJS (xlsx) or an inline CSV splitter (csv), then hand the
- * row objects to ingestCOGRecordsRows. Rows never cross the wire as RSC.
- */
+const MAX_FILE_SIZE = 100 * MB
+const MAX_RECORDS_JSON_BYTES = 100 * MB
+
+async function importMappedRecords(request: Request) {
+  const body = await readJsonWithin(request, MAX_RECORDS_JSON_BYTES)
+  if (!body.ok) return body.response
+  const parsed = bulkImportSchema.safeParse(body.value)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid COG import payload", issues: parsed.error.issues.slice(0, 5) },
+      { status: 400 },
+    )
+  }
+  const result = await bulkImportCOGRecords(parsed.data)
+  return NextResponse.json(result)
+}
+
+async function importFile(request: Request) {
+  const body = await readFormDataWithin(request, MAX_FILE_SIZE + MULTIPART_OVERHEAD_BYTES)
+  if (!body.ok) return body.response
+  const file = body.value.get("file")
+
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "No file provided" }, { status: 400 })
+  }
+
+  if (file.size > MAX_FILE_SIZE) {
+    const mb = (file.size / MB).toFixed(1)
+    return NextResponse.json(
+      {
+        error: `File is ${mb}MB; max is 100MB. Split the workbook into multiple sheets/files, or export each tab as a separate .csv.`,
+      },
+      { status: 400 },
+    )
+  }
+
+  const lowerName = file.name.toLowerCase()
+  let rows: Record<string, string>[] = []
+
+  if (lowerName.endsWith(".xlsx")) {
+    const arrayBuffer = await file.arrayBuffer()
+    const parsed = await parseXlsxBufferToRows(Buffer.from(arrayBuffer))
+    if (parsed.headers.length === 0) {
+      return NextResponse.json({ error: "No sheets found in file" }, { status: 400 })
+    }
+    rows = parsed.rows
+  } else if (lowerName.endsWith(".csv")) {
+    const text = await file.text()
+    const parsed = parseCsvTextBounded(text)
+    if (parsed.rows.length === 0) {
+      return NextResponse.json({ error: "CSV has no data rows" }, { status: 400 })
+    }
+    rows = parsed.rows
+  } else {
+    return NextResponse.json(
+      { error: "Only .xlsx and .csv files are supported" },
+      { status: 400 },
+    )
+  }
+
+  if (rows.length === 0) {
+    return NextResponse.json({ error: "File contains no data rows" }, { status: 400 })
+  }
+
+  const result = await ingestCOGRecordsRows(rows, file.name)
+  return NextResponse.json(result)
+}
+
 export async function POST(request: Request) {
   try {
     const session = await auth.api.getSession({ headers: await getHeaders() })
@@ -29,10 +95,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    // Role + write-tier gate runs BEFORE any parse work. It was previously
-    // reached only inside bulkImportCOGRecords, so a vendor-portal or
-    // read-only user could drive a full server-side parse of an arbitrary
-    // file they could never actually import.
     const denied = await denyUnlessPortalWriter(session.user.id, "facility")
     if (denied) return denied
 
@@ -48,68 +110,20 @@ export async function POST(request: Request) {
       )
     }
 
-    const formData = await request.formData()
-    const file = formData.get("file") as File | null
-
-    if (!file) {
-      return NextResponse.json({ error: "No file provided" }, { status: 400 })
+    const contentType = request.headers.get("content-type") ?? ""
+    if (contentType.includes("application/json")) {
+      return await importMappedRecords(request)
     }
-
-    const MAX_FILE_SIZE = 100 * 1024 * 1024
-    if (file.size > MAX_FILE_SIZE) {
-      const mb = (file.size / (1024 * 1024)).toFixed(1)
-      return NextResponse.json(
-        {
-          error: `File is ${mb}MB; max is 100MB. Split the workbook into multiple sheets/files, or export each tab as a separate .csv.`,
-        },
-        { status: 400 },
-      )
-    }
-
-    const lowerName = file.name.toLowerCase()
-    let rows: Record<string, string>[] = []
-
-    if (lowerName.endsWith(".xlsx")) {
-      const arrayBuffer = await file.arrayBuffer()
-      const parsed = await parseXlsxBufferToRows(Buffer.from(arrayBuffer))
-      if (parsed.headers.length === 0) {
-        return NextResponse.json(
-          { error: "No sheets found in file" },
-          { status: 400 },
-        )
-      }
-      rows = parsed.rows
-    } else if (lowerName.endsWith(".csv")) {
-      const text = await file.text()
-      const parsed = parseCsvTextBounded(text)
-      if (parsed.rows.length === 0) {
-        return NextResponse.json(
-          { error: "CSV has no data rows" },
-          { status: 400 },
-        )
-      }
-      rows = parsed.rows
-    } else {
-      return NextResponse.json(
-        { error: "Only .xlsx and .csv files are supported" },
-        { status: 400 },
-      )
-    }
-
-    if (rows.length === 0) {
-      return NextResponse.json(
-        { error: "File contains no data rows" },
-        { status: 400 },
-      )
-    }
-
-    const result = await ingestCOGRecordsRows(rows, file.name)
-    return NextResponse.json(result)
+    return await importFile(request)
   } catch (error) {
     unstable_rethrow(error)
+    if (error instanceof MalformedBodyError) return malformedBodyResponse(error)
     console.error("[/api/import-cog]", error)
     if (error instanceof XlsxLimitError || error instanceof CsvLimitError) {
       return NextResponse.json({ error: error.message }, { status: 400 })
+    }
+    if (error instanceof ZodError) {
+      return NextResponse.json({ error: "Invalid COG import payload" }, { status: 400 })
     }
     const message = error instanceof Error ? error.message : "Failed to import"
     if (message.includes("end of central directory")) {

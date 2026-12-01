@@ -23,18 +23,10 @@ import {
   FALLBACK_PAGES_PER_CHUNK,
 } from "@/lib/ai/contract-extract-chunked"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
+import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin, readJsonWithin } from "@/lib/api/bounded-body"
 
-// Chunked extraction can fan a large PDF into dozens of Anthropic
-// calls — same budget as the stream route.
 export const maxDuration = 300
 
-// Bug A 2026-05-25 (Charles Bugs.rtfd): "Mako Tie in carve out file
-// not working PDF." Larger contract PDFs (capital tie-ins with
-// attached schedules, signed Acrobat Sign envelopes with embedded
-// images) routinely run 15-25MB, well under Anthropic's 32MB PDF
-// limit but over the prior 10MB cap. Bumped to 25MB — gives headroom
-// under the upstream API limit while still rejecting truly oversize
-// uploads.
 const MAX_BYTES = 25 * 1024 * 1024
 
 export async function POST(request: Request) {
@@ -55,7 +47,6 @@ export async function POST(request: Request) {
       )
     }
 
-    // Check content length before parsing
     const contentLength = request.headers.get("content-length")
     if (contentLength && parseInt(contentLength) > MAX_BYTES) {
       return Response.json(
@@ -70,10 +61,14 @@ export async function POST(request: Request) {
 
     const contentType = request.headers.get("content-type") ?? ""
 
-    // ── Text-based extraction (JSON body) — kept for AITextExtract ──
     if (contentType.includes("application/json")) {
-      const body = await request.json()
-      const text = body.text as string | undefined
+      const jsonUpload = await readJsonWithin(request, MAX_BYTES)
+      if (!jsonUpload.ok) return jsonUpload.response
+      const body = jsonUpload.value
+      const text =
+        body && typeof body === "object" && "text" in body && typeof body.text === "string"
+          ? body.text
+          : undefined
       if (!text || !text.trim()) {
         return Response.json({ error: "No text provided" }, { status: 400 })
       }
@@ -151,10 +146,11 @@ ${text.trim()}`,
       })
     }
 
-    // ── File-based extraction ──────────────────────────────────────
     let formData: FormData
     try {
-      formData = await request.formData()
+      const upload = await readFormDataWithin(request, MAX_BYTES + MULTIPART_OVERHEAD_BYTES)
+      if (!upload.ok) return upload.response
+      formData = upload.value
     } catch (err) {
       console.error("[extract-contract] FormData parsing error:", err)
       return Response.json(
@@ -183,8 +179,6 @@ ${text.trim()}`,
       )
     }
 
-    // Read file bytes — fail loudly so the user can retry, instead of
-    // returning placeholder content that looks like a real extraction.
     let bytes: ArrayBuffer
     try {
       bytes = await file.arrayBuffer()
@@ -201,17 +195,8 @@ ${text.trim()}`,
     const fileData = new Uint8Array(bytes)
     const userId = session.user.id
 
-    // Best-effort plain-text extraction so downstream features (e.g.
-    // the canonical clause analyzer) can run a second pass without a
-    // re-upload. Failure here never blocks the AI extraction; we just
-    // omit pdfText from the response.
     let pdfTextLayer = ""
     let pdfPageCount = 0
-    // 2026-06-15: scanned PDFs (no text layer) must go through the chunked
-    // path even when small — it's the only one that runs the OCR pass that
-    // reads scanned financing/capital tables (the single-call path below is
-    // vision-only). Default true so a text-extraction failure doesn't force
-    // every file into chunking.
     let pdfHasTextLayer = true
     try {
       const { extractPdfText } = await import("@/lib/ai/pdf-text-helper")
@@ -223,13 +208,6 @@ ${text.trim()}`,
       console.warn("[extract-contract] pdf-text-layer extraction failed:", pdfErr)
     }
 
-    // 2026-04-26 cache: SHA-256 the file bytes, look up a per-user
-    // cache row. Same PDF re-uploaded → return the previous extract
-    // in <50ms instead of re-spending a 20-30s Claude round-trip.
-    // Per-user scoping prevents cross-tenant leakage even on
-    // identical PDFs (two facilities could both have the same
-    // standard contract template, but their extracted vendor /
-    // facility-specific numbers shouldn't cross).
     const fileHash = createHash("sha256").update(fileData).digest("hex")
     const cached = await prisma.contractExtractionCache.findUnique({
       where: { userId_fileHash: { userId, fileHash } },
@@ -238,9 +216,6 @@ ${text.trim()}`,
       console.info(
         `[extract-contract] cache HIT for ${file.name} (hash=${fileHash.slice(0, 12)})`,
       )
-      // Re-extract the text layer so cached responses still expose
-      // pdfText for clause-analysis follow-ups; the cache row itself
-      // doesn't store text. Done above as `pdfTextLayer`.
       return Response.json({
         success: true,
         extracted: cached.extracted,
@@ -251,10 +226,6 @@ ${text.trim()}`,
       })
     }
 
-    // 2026-04-26: contracts are PDF-only. The previous DOCX (mammoth)
-    // and TXT paths have been removed — they were rarely used and the
-    // dual-input branching obscured the main code path. Any other
-    // format is rejected with a clear pointer to convert to PDF.
     const lowerName = file.name.toLowerCase()
     const isPdf = lowerName.endsWith(".pdf") || file.type === "application/pdf"
     if (!isPdf) {
@@ -268,7 +239,6 @@ ${text.trim()}`,
       )
     }
 
-    // Archive original file to S3 (best-effort).
     let s3Key: string | undefined
     const timestamp = Date.now()
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_")
@@ -286,20 +256,7 @@ ${text.trim()}`,
       ? `\n\nAdditional user instructions:\n${userInstructions}`
       : ""
 
-    // ── Chunked path: large PDFs ─────────────────────────────────────
-    //
-    // 2026-06-09 (Charles "Analysis is still broken"): the Analysis
-    // page's Upload Proposal tab posts HERE, not to the stream route —
-    // and this route sent the whole PDF to one Opus call, which 400s
-    // ("prompt is too long") on big files and flakes to an empty `{}`
-    // jsonTool payload on scanned ones (his 12-page "mako COGS.pdf"
-    // 502'd every attempt while the SAME file chunked fine through AI
-    // Assist). Mirror the stream route: chunk large PDFs up front, and
-    // fall back to small-chunk extraction when the single call fails.
     let extracted: ExtractedContractData | undefined
-    // Scanned PDFs (no text layer) → chunked path even when small, so the
-    // OCR pass runs and the financing/capital table is read (Vick 2026-06-15
-    // "still can't get the AI to see the capital").
     if (pdfPageCount > MAX_PAGES_PER_CHUNK || !pdfHasTextLayer) {
       try {
         const { merged } = await runChunkedExtraction({
@@ -335,9 +292,6 @@ ${text.trim()}`,
       }
     }
 
-    // Route PDF through the simpler legacy schema — the rich schema has
-    // >16 union-typed fields which Anthropic's tool-input JSON Schema
-    // validator rejects.
     if (!extracted) try {
       const single = await extractContractSingle({
         fileData,
@@ -356,19 +310,11 @@ ${text.trim()}`,
       }
       const errorMessage =
         aiError instanceof Error ? aiError.message : "Unknown error"
-      // AGENTS.md AI-action error path: log full context server-side
-      // before returning a sanitized envelope to the client. console.error
-      // (not warn) so prod log search picks it up.
       console.error("[extract-contract] AI extraction failed:", aiError, {
         fileSize: file.size,
         mediaType,
         s3Key,
       })
-      // ── Chunked fallback ───────────────────────────────────────────
-      // Scanned small PDFs trip Anthropic's jsonTool flakiness (empty
-      // `{}` tool input → NoObjectGeneratedError) on the single Opus
-      // pass; the small-chunk Haiku path recovers them reliably. Same
-      // fallback the stream route has had since 2026-06-07.
       if (pdfPageCount > 0) {
         try {
           console.info(
@@ -423,11 +369,9 @@ ${text.trim()}`,
       "[extract-contract]",
     )
 
-    // Cache the successful extract (best-effort — failure here
-    // never blocks the user from getting the result).
     try {
       const expiresAt = new Date()
-      expiresAt.setDate(expiresAt.getDate() + 30) // 30-day TTL
+      expiresAt.setDate(expiresAt.getDate() + 30)
       await prisma.contractExtractionCache.upsert({
         where: { userId_fileHash: { userId, fileHash } },
         create: {

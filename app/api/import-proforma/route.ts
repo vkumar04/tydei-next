@@ -15,17 +15,8 @@ import {
   CsvLimitError,
   parseCsvTextToMatrixBounded,
 } from "@/lib/csv/parse-csv-bounded"
+import { MB, MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
-/**
- * Steady State Proforma upload for the vendor Dividend/DCF tab.
- *
- * Unlike the other import routes this hands the action a raw CELL MATRIX
- * rather than header-keyed records: a P&L is a label/value sheet with no
- * reliable header row, so row 0 is data like any other. The xlsx path uses
- * `parseXlsxMatrixBounded` directly for the same reason.
- *
- * A statement is small (tens of rows), so the caps here are tight.
- */
 const MAX_ROWS = 5_000
 const MAX_COLUMNS = 32
 
@@ -51,7 +42,9 @@ export async function POST(request: Request) {
       )
     }
 
-    const formData = await request.formData()
+    const upload = await readFormDataWithin(request, 10 * MB + MULTIPART_OVERHEAD_BYTES)
+    if (!upload.ok) return upload.response
+    const formData = upload.value
     const file = formData.get("file") as File | null
     const facilityId = formData.get("facilityId")
     const adhocName = formData.get("adhocName")
@@ -80,11 +73,6 @@ export async function POST(request: Request) {
       )
     } else if (lowerName.endsWith(".csv")) {
       const text = await file.text()
-      // POSITIONAL, not header-keyed: a P&L has no header row, and rebuilding
-      // a matrix from header-name keys silently swaps columns whenever two
-      // headers share a name — which an Excel-exported title row guarantees
-      // (`Steady State Proforma,,` → two blank keys collapse, and the
-      // per-case column overwrites the amount column).
       matrix = parseCsvTextToMatrixBounded(text, {
         maxRows: MAX_ROWS,
         maxColumns: MAX_COLUMNS,

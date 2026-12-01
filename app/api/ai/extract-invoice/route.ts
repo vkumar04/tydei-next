@@ -1,18 +1,3 @@
-/**
- * AI invoice extraction (OCR path of the invoice import dialog).
- *
- * 2026-06-10 invoices batch: replaces the dialog's "OCR Scan — coming
- * soon" stub. Upload a PDF invoice → Claude vision extracts header +
- * line items via the established `generateStructured` pattern → the
- * dialog prefills the manual-entry form for user review before import.
- *
- * Conventions mirror `app/api/ai/extract-contract/route.ts`:
- * auth → rate limit → 25MB cap → PDF-only → AGENTS.md AI-action error
- * path (console.error with context server-side; named, sanitized error
- * client-side). Multi-page PDFs over MAX_PAGES_PER_CHUNK are split via
- * the same pdf-chunker and merged (header from first chunk that has it,
- * line items concatenated).
- */
 import { headers } from "next/headers"
 import { auth } from "@/lib/auth-server"
 import { rateLimit } from "@/lib/rate-limit"
@@ -32,11 +17,10 @@ import { MAX_PAGES_PER_CHUNK } from "@/lib/ai/contract-extract-chunked"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { prisma } from "@/lib/db"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
+import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
 export const maxDuration = 300
 
-// Same cap as extract-contract — comfortably under Anthropic's 32MB
-// PDF limit while rejecting truly oversize uploads.
 const MAX_BYTES = 25 * 1024 * 1024
 
 const EXTRACT_PROMPT = `Extract structured data from this vendor invoice (medical/surgical supply invoice).
@@ -83,8 +67,6 @@ async function extractChunk(
       },
     ],
     actionName: "extract-invoice",
-    // Invoices are mechanical extraction — start at Sonnet, fall back
-    // to Haiku (cheaper than the contract route's Opus default).
     primary: claudeSonnet,
     fallback: claudeHaiku,
     abortSignal,
@@ -124,7 +106,9 @@ export async function POST(request: Request) {
 
     let formData: FormData
     try {
-      formData = await request.formData()
+      const upload = await readFormDataWithin(request, MAX_BYTES + MULTIPART_OVERHEAD_BYTES)
+      if (!upload.ok) return upload.response
+      formData = upload.value
     } catch (err) {
       console.error("[extract-invoice] FormData parsing error:", err)
       return Response.json(
@@ -162,7 +146,6 @@ export async function POST(request: Request) {
 
     const fileData = new Uint8Array(await file.arrayBuffer())
 
-    // Page count (best-effort) decides single-call vs chunked.
     let pageCount = 0
     try {
       const pdfRes = await extractPdfText(fileData)
@@ -181,7 +164,6 @@ export async function POST(request: Request) {
           `[extract-invoice] chunking ${file.name} (${pageCount} pages) into ${chunks.length} sub-PDFs`
         )
         const results: ExtractedInvoiceData[] = []
-        // Sequential — multi-chunk invoices are rare; avoids burst 429s.
         for (let i = 0; i < chunks.length; i++) {
           results.push(
             await extractChunk(
@@ -202,8 +184,6 @@ export async function POST(request: Request) {
       if (aiError instanceof Error && aiError.name === "AbortError") {
         return new Response(null, { status: 499 })
       }
-      // AGENTS.md AI-action error path: full context server-side,
-      // named + sanitized message client-side.
       console.error("[extract-invoice] AI extraction failed:", aiError, {
         userId: session.user.id,
         file: file.name,
