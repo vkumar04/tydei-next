@@ -1,26 +1,11 @@
 "use server"
 
-/**
- * Vendor Opportunity Engine — real DB seed.
- *
- * Derives the deal-scenario starting point from the vendor's own data:
- *   - currentAsp / currentRevenue  → the vendor's trailing-12mo COG sales
- *     (rows in facility COGRecord attributed to this vendor)
- *   - addressableSpend             → total facility spend in the categories
- *     the vendor competes in, across the facilities it sells to — FACILITY
- *     data, so only facilities with an accepted `two_way` Connection count
- *   - currentShare                 → currentRevenue ÷ addressableSpend
- *
- * Categories are matched canonically (AGENTS.md invariant). When the vendor
- * has no sales yet, the caller falls back to the engine defaults.
- */
-
 import { requireVendor } from "@/lib/actions/auth"
 import { prisma } from "@/lib/db"
 import { serialize } from "@/lib/serialize"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
-import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 import {
   divisionCategoryKeySet,
@@ -33,77 +18,37 @@ export interface VendorOpportunityData {
   currentAsp: number
   currentRevenue: number
   addressableSpend: number
-  /** 0–1. */
   currentShare: number
-  // ── Real strategic signals (replace the previously-hardcoded score inputs).
-  /**
-   * Top competing vendor by spend in the vendor's categories, or null.
-   * FACILITY-side data — derived only from facilities with an accepted
-   * `two_way` connection; a one-way-only vendor always gets null.
-   */
   competitiveThreat: string | null
-  /**
-   * That competitor's share of the addressable market, 0–1 (incumbent
-   * strength). Null when competitor data is unavailable (no two-way
-   * connections, or no competitor rows) — never a fabricated 0.
-   */
   topCompetitorSharePct: number | null
-  /** Vendor's trailing-12mo earned rebates ÷ revenue, 0–1 (rebate cost). */
   rebateCostPct: number
-  /** Distinct active ContractType the vendor holds (0–6) — multi-BU breadth. */
   contractTypeCount: number
-  /** Whether the vendor holds a capital/tie_in contract (equipment/tech presence). */
   hasCapitalContract: boolean
-  /**
-   * Per-category benchmark position for the Deal Scenario: the vendor's actual
-   * trailing-12mo ASP vs the UPLOADED benchmark average (Vick 2026-06-22 — see
-   * where actuals/assumptions sit vs benchmark). `benchmarkAvg` is null when the
-   * vendor has uploaded no benchmark for that category.
-   */
   categoryBenchmarks: VendorCategoryBenchmark[]
   hasData: boolean
 }
 
 export interface VendorCategoryBenchmark {
   category: string
-  /** Actual: trailing-12mo COG ASP (spend ÷ qty) for the category. */
   currentAsp: number
-  /** Uploaded benchmark average unit price for the category, or null. */
   benchmarkAvg: number | null
 }
 
-/**
- * @param facilityId — optional facility scope. When provided (non-empty), the
- * vendor-rows query, the addressable/competitor market query, and the facility
- * set are all restricted to that ONE facility, so the Opportunity Engine
- * models "this facility" instead of the vendor's whole book of business.
- * Tenant-safe narrowing (mirrors `scopeContractWhereToFacility`'s philosophy):
- * every query stays vendor-scoped first, so a bad/foreign facilityId simply
- * returns empty — never another vendor's data. Division scoping is unchanged.
- */
 export async function getVendorOpportunityData(
   facilityId?: string,
 ): Promise<VendorOpportunityData> {
   const { vendor, user } = await requireVendor()
   const scopedFacilityId = facilityId?.trim() || undefined
-  // Division isolation: contract-derived inputs scope by vendorDivisionId;
-  // facility COGRecord rows carry no division column, so the revenue/ASP
-  // figures scope by the caller's division CATEGORIES instead
-  // (lib/divisions/category-scope.ts — divisions with no categories declared
-  // fall back to vendor-wide).
   const divisionIds = await callerVendorDivisionIds(user.id, vendor.id)
   const divisionCategoryKeys = await divisionCategoryKeySet(divisionIds)
 
   const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow()
 
-  // The vendor's own sales (trailing 12mo) across every facility, plus the
-  // contract mix + earned rebates that drive the real strategic-score inputs.
   const [vendorRows, vendorContracts, vendorRebates] = await Promise.all([
     prisma.cOGRecord.findMany({
       where: {
         vendorId: vendor.id,
         transactionDate: { gte: windowStart, lte: windowEnd },
-        // Facility narrowing — vendor-scoped first, so this only NARROWS.
         ...(scopedFacilityId ? { facilityId: scopedFacilityId } : {}),
       },
       select: {
@@ -115,14 +60,14 @@ export async function getVendorOpportunityData(
     }),
     prisma.contract.findMany({
       where: {
-        ...contractsOwnedByVendor(vendor.id, divisionIds),
+        ...contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
         ...inForceContractWhere(),
       },
       select: { contractType: true },
     }),
     prisma.rebate.findMany({
       where: {
-        contract: contractsOwnedByVendor(vendor.id, divisionIds),
+        contract: contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
         payPeriodEnd: { gte: windowStart, lte: windowEnd },
       },
       select: { rebateEarned: true },
@@ -133,7 +78,6 @@ export async function getVendorOpportunityData(
   let vendorQty = 0
   const canonicalCats = new Set<string>()
   const facilityIds = new Set<string>()
-  // Per-category actuals (spend + qty → ASP) for the benchmark-position card.
   const catAgg = new Map<string, { label: string; spend: number; qty: number }>()
   const scopedVendorRows = vendorRows.filter((r) =>
     categoryInDivisionScope(r.category, divisionCategoryKeys),
@@ -153,8 +97,6 @@ export async function getVendorOpportunityData(
     facilityIds.add(r.facilityId)
   }
 
-  // Uploaded benchmarks only (vendorId = vendor.id) → per-category average unit
-  // price. Seeded/national rows (vendorId = null) are excluded by design.
   const uploadedBenchmarks = await prisma.productBenchmark.findMany({
     where: { vendorId: vendor.id },
     select: { category: true, nationalAvgPrice: true },
@@ -179,19 +121,6 @@ export async function getVendorOpportunityData(
     })
     .sort((a, b) => b.currentAsp - a.currentAsp)
 
-  // Total facility spend in those categories + facilities = addressable market.
-  // Also aggregate spend by the OTHER vendors competing in those categories so
-  // we can name the real top competitor + their share (incumbent strength).
-  //
-  // MODE GATE: the addressable market / competitor mix is FACILITY-side data
-  // (COG rows across ALL vendors), so it flows only for facilities with an
-  // accepted `two_way` Connection — the same gate as
-  // `getFacilityActualsForVendor` (Charles 2026-06-30: "Where is it getting
-  // the competitive threat from? … Is it in 2 way mode for some things?").
-  // The vendor's OWN sales rows above (vendorId = self) stay regardless of
-  // mode. A one-way-only vendor gets addressableSpend 0 → the engine falls
-  // back to its own scoped revenue path, exactly as when `hasData` is false
-  // for those pieces.
   let addressableSpend = 0
   const competitorSpend = new Map<string, { name: string; spend: number }>()
   if (canonicalCats.size > 0 && facilityIds.size > 0) {
@@ -208,10 +137,6 @@ export async function getVendorOpportunityData(
     if (twoWayFacilityIds.length > 0) {
       const marketRows = await prisma.cOGRecord.findMany({
         where: {
-          // twoWayFacilityIds ⊆ facilityIds, and when facility-scoped the
-          // vendor-rows query was already narrowed to scopedFacilityId — so
-          // this can only NARROW (drops non-two-way facilities), never widen
-          // the addressable/competitor market past the scope.
           facilityId: { in: twoWayFacilityIds },
           transactionDate: { gte: windowStart, lte: windowEnd },
           category: { not: null },
@@ -231,7 +156,6 @@ export async function getVendorOpportunityData(
           continue
         const spend = Number(r.extendedPrice ?? 0)
         addressableSpend += spend
-        // Tally competitors (every vendor in the category EXCEPT the caller).
         if (r.vendorId && r.vendorId !== vendor.id) {
           const name =
             r.vendor?.displayName ?? r.vendor?.name ?? "Unknown vendor"
@@ -251,7 +175,6 @@ export async function getVendorOpportunityData(
   const currentShare =
     addressableSpend > 0 ? Math.min(1, currentRevenue / addressableSpend) : 0
 
-  // ── Real strategic signals ─────────────────────────────────────
   const competitiveThreat = topCompetitor?.name ?? null
   const topCompetitorSharePct =
     addressableSpend > 0 && topCompetitor

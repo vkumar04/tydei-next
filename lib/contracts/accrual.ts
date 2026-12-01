@@ -5,6 +5,11 @@ import {
   type RebateMethodName,
 } from "@/lib/rebates/calculate"
 import { calculateRebate } from "@/lib/rebates/engine"
+import {
+  buildWindowGrid,
+  monthsSpanned,
+  type AccrualWindow,
+} from "@/lib/contracts/recompute/accrual-windows"
 import type {
   RebateTier,
   SpendRebateConfig,
@@ -342,6 +347,7 @@ export interface CadenceBucket {
   tierAchieved: number
   rebatePercent: number
   termCount: number
+  termIndices: number[]
 }
 
 function bucketKey(month: string, cadence: PaymentCadence): string {
@@ -458,6 +464,7 @@ export function bucketAccrualsByCadence(
       tierAchieved: bucket.tierAchieved,
       rebatePercent: bucket.rebatePercent,
       termCount: bucket.termIndices.size,
+      termIndices: Array.from(bucket.termIndices).sort((x, y) => x - y),
     })
   }
   return result
@@ -470,22 +477,47 @@ function monthsInEvaluationPeriod(evaluationPeriod: EvaluationPeriod): number {
   return 12
 }
 
+export function paidShare(qualifying: number, paying: number): number {
+  if (qualifying <= 0) return 0
+  return Math.min(1, Math.max(0, paying / qualifying))
+}
+
+export function payableTierRebate(input: {
+  earned: number
+  tiers: readonly TierLike[]
+  method: RebateMethodName
+  tierSpend: number
+  tierAchieved: number
+  share: number
+}): number {
+  if (input.share >= 1) return input.earned
+  const isFixed = (t: TierLike) =>
+    t.fixedRebateAmount !== null && t.fixedRebateAmount !== undefined
+  const fixed =
+    input.method === "marginal"
+      ? input.tiers
+          .filter((t) => isFixed(t) && input.tierSpend > Number(t.spendMin))
+          .reduce((sum, t) => sum + Number(t.fixedRebateAmount), 0)
+      : input.tiers.some((t) => t.tierNumber === input.tierAchieved && isFixed(t))
+        ? input.earned
+        : 0
+  const fixedPart = Math.max(0, Math.min(input.earned, fixed))
+  return fixedPart + (input.earned - fixedPart) * input.share
+}
+
 export interface EvaluationPeriodBucket {
   periodStart: Date
   periodEnd: Date
   totalSpend: number
+  paidSpend: number
   qualifyingSpend: number
   growthBaselineApplied: number
   rebateEarned: number
   tierAchieved: number
   rebatePercent: number
   label: string
-}
-
-function addMonthsUTC(d: Date, months: number): Date {
-  return new Date(
-    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, d.getUTCDate()),
-  )
+  coverage: number
+  isStub: boolean
 }
 
 function monthKey(d: Date): string {
@@ -527,86 +559,167 @@ export function buildEvaluationPeriodAccruals(
   effectiveStart: Date,
   options?: {
     boundedUntil?: Date
+    finalEnd?: Date | null
+    windows?: readonly AccrualWindow[]
+    spendForWindow?: (w: AccrualWindow) => number
+    paidSpendForWindow?: (w: AccrualWindow) => number
     spendBaseline?: number | null
     growthBased?: boolean
   },
 ): EvaluationPeriodBucket[] {
-  if (series.length === 0 || tiers.length === 0) return []
+  if (tiers.length === 0) return []
+  if (series.length === 0 && !(options?.windows && options.spendForWindow)) return []
 
   const fn = engine(method)
 
   const byMonth = new Map<string, number>()
   for (const s of series) byMonth.set(s.month, s.spend)
 
-  const firstWindowStart = new Date(
-    Date.UTC(
-      effectiveStart.getUTCFullYear(),
-      effectiveStart.getUTCMonth(),
-      1,
-    ),
-  )
-  const lastSeriesMonthKey = series[series.length - 1].month
-  const [lsY, lsM] = lastSeriesMonthKey.split("-").map((n) => Number(n))
-  const seriesLastMonthEnd = new Date(Date.UTC(lsY, lsM, 0, 23, 59, 59, 999))
+  const lastSeriesMonthKey = series[series.length - 1]?.month
+  const seriesLastMonthEnd = lastSeriesMonthKey
+    ? (() => {
+        const [lsY, lsM] = lastSeriesMonthKey.split("-").map((n) => Number(n))
+        return new Date(Date.UTC(lsY, lsM, 0, 23, 59, 59, 999))
+      })()
+    : effectiveStart
   const boundedUntil = options?.boundedUntil ?? seriesLastMonthEnd
 
-  const width =
-    evaluationPeriod === "lifetime"
-      ? Math.max(
-          1,
-          (boundedUntil.getUTCFullYear() - firstWindowStart.getUTCFullYear()) *
-            12 +
-            (boundedUntil.getUTCMonth() - firstWindowStart.getUTCMonth()) +
-            1,
-        )
-      : monthsInEvaluationPeriod(evaluationPeriod)
-  const proRatedBaseline =
+  const windows =
+    options?.windows ??
+    buildWindowGrid({
+      start: effectiveStart,
+      finalEnd: options?.finalEnd ?? null,
+      asOf: boundedUntil,
+      evaluationPeriod,
+    })?.windows ??
+    []
+
+  const growthBaseline =
     options?.growthBased && options.spendBaseline && options.spendBaseline > 0
-      ? options.spendBaseline * (width / 12)
+      ? options.spendBaseline
       : 0
 
   const buckets: EvaluationPeriodBucket[] = []
-  let cursorStart = firstWindowStart
-  const maxIterations = Math.max(1, Math.ceil((40 * 12) / width))
-  for (let iter = 0; iter < maxIterations; iter++) {
-    const nextStart = addMonthsUTC(cursorStart, width)
-    const periodEnd = new Date(nextStart.getTime() - 1)
-
-    if (periodEnd.getTime() > boundedUntil.getTime()) break
+  for (const w of windows) {
+    const width =
+      evaluationPeriod === "lifetime"
+        ? monthsSpanned(w.periodStart, w.periodEnd)
+        : monthsInEvaluationPeriod(evaluationPeriod)
+    const proRatedBaseline = growthBaseline * (width / 12) * w.coverage
 
     let totalSpend = 0
-    const monthCursor = new Date(cursorStart)
-    while (monthCursor.getTime() < nextStart.getTime()) {
-      const key = monthKey(monthCursor)
-      totalSpend += byMonth.get(key) ?? 0
-      monthCursor.setUTCMonth(monthCursor.getUTCMonth() + 1)
+    if (options?.spendForWindow) {
+      totalSpend = options.spendForWindow(w)
+    } else {
+      const monthCursor = new Date(
+        Date.UTC(w.periodStart.getUTCFullYear(), w.periodStart.getUTCMonth(), 1),
+      )
+      while (monthCursor.getTime() <= w.periodEnd.getTime()) {
+        totalSpend += byMonth.get(monthKey(monthCursor)) ?? 0
+        monthCursor.setUTCMonth(monthCursor.getUTCMonth() + 1)
+      }
     }
+
+    const paidSpend = options?.paidSpendForWindow
+      ? options.paidSpendForWindow(w)
+      : totalSpend
+    const share = options?.paidSpendForWindow ? paidShare(totalSpend, paidSpend) : 1
 
     const tierSpend =
       proRatedBaseline > 0 ? Math.max(0, totalSpend - proRatedBaseline) : totalSpend
 
-    const config = toSpendRebateConfig(tiers, method)
+    const windowTiers = prorateTierLikes(tiers, w.coverage)
+    const config = toSpendRebateConfig(windowTiers, method)
     const engineResult = calculateRebate(config, {
       purchases: [],
       totalSpend: tierSpend,
     })
-    const fallback = fn(tierSpend, tiers)
+    const fallback = fn(tierSpend, windowTiers)
+    const tierAchieved =
+      engineResult.tierResult?.tier.tierNumber ?? fallback.tierAchieved
+    const label = formatPeriodLabel(w.periodStart, evaluationPeriod)
     buckets.push({
-      periodStart: cursorStart,
-      periodEnd,
+      periodStart: w.periodStart,
+      periodEnd: w.periodEnd,
       totalSpend,
+      paidSpend,
       qualifyingSpend: tierSpend,
       growthBaselineApplied: Math.max(0, totalSpend - tierSpend),
-      rebateEarned: engineResult.rebateEarned,
-      tierAchieved: engineResult.tierResult?.tier.tierNumber ?? fallback.tierAchieved,
+      rebateEarned: payableTierRebate({
+        earned: engineResult.rebateEarned,
+        tiers: windowTiers,
+        method,
+        tierSpend,
+        tierAchieved,
+        share,
+      }),
+      tierAchieved,
       rebatePercent: engineResult.tierResult?.tier.rebateValue ?? fallback.rebatePercent,
-      label: formatPeriodLabel(cursorStart, evaluationPeriod),
+      label: w.isStub
+        ? `${label} (to ${w.periodEnd.toISOString().slice(0, 10)})`
+        : label,
+      coverage: w.coverage,
+      isStub: w.isStub,
     })
-
-    cursorStart = nextStart
   }
 
   return buckets
+}
+
+export function buildWindowedMonthlyAccruals(
+  windows: readonly AccrualWindow[],
+  spend: {
+    qualifying: (w: AccrualWindow) => number
+    paying: (w: AccrualWindow) => number
+  },
+  tiers: TierLike[],
+  method: RebateMethodName,
+  options?: { spendBaseline?: number | null; growthBased?: boolean },
+): TimelineRow[] {
+  let cumulative = 0
+  const rows: TimelineRow[] = []
+  for (const w of windows) {
+    const qualifying = spend.qualifying(w)
+    const share = paidShare(qualifying, spend.paying(w))
+    cumulative += qualifying
+    const growth =
+      options?.growthBased && options.spendBaseline != null
+        ? { spendBaseline: options.spendBaseline * w.coverage, growthBased: true }
+        : options
+    const windowTiers = prorateTierLikes(tiers, w.coverage)
+    const [row] = buildMonthlyAccruals(
+      [{ month: monthKey(w.periodStart), spend: qualifying }],
+      windowTiers,
+      method,
+      "monthly",
+      growth,
+    )
+    rows.push({
+      ...row,
+      accruedAmount: payableTierRebate({
+        earned: row.accruedAmount,
+        tiers: windowTiers,
+        method,
+        tierSpend: Math.max(0, qualifying - (row.growthBaselineApplied ?? 0)),
+        tierAchieved: row.tierAchieved,
+        share,
+      }),
+      cumulativeSpend: cumulative,
+    })
+  }
+  return rows
+}
+
+export function prorateTierLikes(tiers: TierLike[], coverage: number): TierLike[] {
+  if (coverage >= 1) return tiers
+  return tiers.map((t) => ({
+    ...t,
+    spendMin: Number(t.spendMin) * coverage,
+    spendMax:
+      t.spendMax === null || t.spendMax === undefined
+        ? t.spendMax
+        : Number(t.spendMax) * coverage,
+  }))
 }
 
 export function buildMultiTermMonthlyAccruals(

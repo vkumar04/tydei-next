@@ -1,25 +1,4 @@
-/**
- * Shape test for the vendor-scoped report-data mirror.
- *
- * `getVendorReportData` is the vendor-side mirror of `getReportData`
- * (`lib/actions/reports.ts`). The shared presentational components depend
- * on a BYTE-IDENTICAL payload shape, so this test asserts:
- *   1. the export exists and is an async function,
- *   2. the top-level payload keys match the facility original
- *      (facilityName + contracts + reportType + dateFrom + dateTo),
- *   3. `facilityName` is the vendor-report sentinel "All Facilities",
- *   4. each per-contract row carries the exact key set the facility
- *      original returns (including canonical rebate totals), and
- *   5. contracts are scoped via `contractsOwnedByVendor(vendor.id)` —
- *      i.e. the Prisma `where` carries the grouped-membership OR so a
- *      vendor that only appears in `additionalVendorIds` is covered.
- *
- * Strategy mirrors `lib/actions/__tests__/reports-server.test.ts`:
- * hand-rolled prisma + auth mocks via module-scoped fixtures.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-
-// ─── Fixtures (mutable per test) ─────────────────────────────────
 
 let findManyWhere: unknown = null
 
@@ -60,8 +39,6 @@ const contractFixture = {
   ],
 }
 
-// ─── Prisma + auth mocks ─────────────────────────────────────────
-
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
@@ -81,14 +58,12 @@ vi.mock("@/lib/actions/auth", () => ({
 }))
 
 import { getVendorReportData } from "@/lib/actions/vendor-reports/report-data"
-import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 
 beforeEach(() => {
   vi.clearAllMocks()
   findManyWhere = null
 })
 
-// The exact per-contract key set the facility original returns.
 const EXPECTED_CONTRACT_KEYS = [
   "id",
   "name",
@@ -102,8 +77,6 @@ const EXPECTED_CONTRACT_KEYS = [
   "rebateEarnedCanonical",
   "rebateCollectedCanonical",
   "marginCanonical",
-  // Capital balance trio — ported 2026-06-21 to match the facility original
-  // (lib/actions/reports.ts), which has surfaced these since 2026-06-20.
   "capitalCost",
   "capitalPaidToDate",
   "capitalRemainingBalance",
@@ -153,14 +126,11 @@ describe("getVendorReportData", () => {
     })
     const row = result.contracts[0]
     expect(Object.keys(row).sort()).toEqual(EXPECTED_CONTRACT_KEYS)
-    // Canonical totals come from the Rebate table (sumEarnedRebatesLifetime
-    // / sumCollectedRebates), not raw ContractPeriod.
     expect(row.rebateEarnedCanonical).toBe(1_000)
     expect(row.rebateCollectedCanonical).toBe(500)
-    expect(row.marginCanonical).toBe(1_000) // earned − 0 payments
+    expect(row.marginCanonical).toBe(1_000)
     expect(row.vendor).toBe("Arthrex")
     expect(row.vendorId).toBe("v-1")
-    // Dates serialized to ISO strings.
     expect(typeof row.effectiveDate).toBe("string")
     expect(typeof row.expirationDate).toBe("string")
   })
@@ -177,21 +147,16 @@ describe("getVendorReportData", () => {
     expect(period.tierAchieved).toBe(1)
   })
 
-  it("scopes contracts via contractsOwnedByVendor (grouped additionalVendorIds covered)", async () => {
+  it("scopes contracts to the primary vendor only", async () => {
     await getVendorReportData({
       reportType: "usage",
       dateFrom: "2026-01-01",
       dateTo: "2026-12-31",
     })
     const where = findManyWhere as Record<string, unknown>
-    // The OR membership predicate from contractsOwnedByVendor must be
-    // present, so a vendor appearing only in additionalVendorIds is
-    // included — not just the primary vendorId.
-    expect(where.OR).toEqual(contractsOwnedByVendor("v-1").OR)
-    expect(where.OR).toContainEqual({
-      additionalVendorIds: { has: "v-1" },
-    })
-    // Same contractType + status filters as the facility original.
+    expect(where.vendorId).toBe("v-1")
+    expect(where.OR).toBeUndefined()
+    expect(JSON.stringify(where)).not.toContain("additionalVendorIds")
     expect(where.contractType).toBe("usage")
     expect(where.status).toEqual({ in: ["active", "expiring", "expired"] })
   })

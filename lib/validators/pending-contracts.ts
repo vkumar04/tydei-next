@@ -155,12 +155,15 @@ export const createPendingContractSchema = z.object({
   pricingData: z.any().optional(),
   notes: z.string().optional(),
   division: z.string().optional(),
+  vendorDivisionId: z.string().min(1).nullable().optional(),
   tieInContractId: z.string().optional(),
 })
 
 export type CreatePendingContractInput = z.infer<typeof createPendingContractSchema>
 
-export const updatePendingContractSchema = createPendingContractSchema.partial()
+export const updatePendingContractSchema = createPendingContractSchema
+  .omit({ vendorDivisionId: true })
+  .partial()
 
 export type UpdatePendingContractInput = z.infer<typeof updatePendingContractSchema>
 

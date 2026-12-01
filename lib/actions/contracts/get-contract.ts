@@ -217,15 +217,7 @@ export async function getContract(
         })
       : []
 
-  // Charles 2026-06-10 ("still showing categories I mapped away" / "the
-  // categories here should reflect the names of what was mapped"): apply the
-  // confirmed CategoryMapping at read time so term chips, market-share rows,
-  // and category badges can never display a superseded name — even when the
-  // stored rows predate the mapping (the retro-rewrite in remapCOGCategory
-  // only reaches rows that exist at confirm time).
-  // Defensive: the mapping is a display concern — a read failure must not
-  // take down the whole contract detail. Fall back to pass-through names.
-  const confirmedCategoryMap = await loadConfirmedCategoryMap().catch((err) => {
+  const confirmedCategoryMap = await loadConfirmedCategoryMap(facility.id).catch((err) => {
     console.warn(`[getContract] loadConfirmedCategoryMap failed:`, err)
     return new Map<string, string>()
   })

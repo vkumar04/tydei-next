@@ -44,19 +44,11 @@ interface DataTableProps<TData extends RowData> {
   pagination?: boolean
   pageSize?: number
   onRowClick?: (row: TData) => void
+  isRowClickable?: (row: TData) => boolean
   isLoading?: boolean
-  /**
-   * Opt-in per-column filter row (uniform table filtering). Each column's
-   * control is chosen from its `meta.filterVariant` ("text" | "select" |
-   * "range" | "none"); accessor columns default to "text". The matching
-   * built-in filterFn is auto-assigned, so column defs only declare the
-   * variant.
-   */
   enableColumnFilters?: boolean
-  /** Optional controlled row selection state (TanStack rowSelection API). */
   rowSelection?: RowSelectionState
   onRowSelectionChange?: OnChangeFn<RowSelectionState>
-  /** When provided, TanStack keys selection by this id (e.g. row.id). */
   getRowId?: (row: TData) => string
 }
 
@@ -69,6 +61,7 @@ export function DataTable<TData extends RowData>({
   pagination = true,
   pageSize = 20,
   onRowClick,
+  isRowClickable,
   isLoading,
   rowSelection,
   onRowSelectionChange,
@@ -78,9 +71,6 @@ export function DataTable<TData extends RowData>({
   const [sorting, setSorting] = useState<SortingState>([])
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
 
-  // When per-column filters are enabled, auto-assign the built-in filterFn
-  // that matches each column's variant so callers only declare the variant.
-  // ("select" → array membership; "range" → numeric range; else contains.)
   const resolvedColumns = useMemo(() => {
     if (!enableColumnFilters) return columns
     return columns.map((col) => {
@@ -93,17 +83,10 @@ export function DataTable<TData extends RowData>({
     })
   }, [columns, enableColumnFilters])
 
-  // v9 registers row models on the shared `features` object, so pagination
-  // is always registered. A `pagination={false}` table instead pins a single
-  // page sized to the data (controlled pagination state), which reproduces
-  // the v8 "no pagination row model" behavior — every row renders.
   const table = useTable({
     features: dataTableFeatures,
     data,
     columns: resolvedColumns,
-    // v8 handlers pass through unchanged; the range-select behavior v9
-    // turned on by default is disabled to keep selection semantics
-    // byte-identical to the v8 tables.
     enableRowRangeSelection: false,
     enableSorting: sortingEnabledFor(data.length),
     onSortingChange: setSorting,
@@ -235,13 +218,17 @@ export function DataTable<TData extends RowData>({
                 </TableRow>
               ))
             ) : table.getRowModel().rows.length ? (
-              table.getRowModel().rows.map((row) => (
+              table.getRowModel().rows.map((row) => {
+                const rowClick =
+                  onRowClick && (isRowClickable?.(row.original) ?? true) ? onRowClick : undefined
+                return (
                 <TableRow
                   key={row.id}
-                  onClick={() => onRowClick?.(row.original)}
+                  onClick={rowClick ? () => rowClick(row.original) : undefined}
+                  aria-disabled={onRowClick && !rowClick ? true : undefined}
                   className={cn(
                     "transition-[color,background-color,border-color,scale] duration-150 hover:scale-[1.005]",
-                    onRowClick && "cursor-pointer",
+                    rowClick && "cursor-pointer",
                   )}
                 >
                   {row.getVisibleCells().map((cell) => (
@@ -253,7 +240,8 @@ export function DataTable<TData extends RowData>({
                     </TableCell>
                   ))}
                 </TableRow>
-              ))
+                )
+              })
             ) : (
               <TableRow>
                 <TableCell

@@ -2,8 +2,10 @@
 
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
-import { requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { invoiceDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
 import {
   importInvoiceSchema,
   invoiceFiltersSchema,
@@ -18,13 +20,14 @@ import { roundToCents } from "@/lib/money/round"
 import { engineEligibleContractOnDateWhere } from "@/lib/contracts/lifecycle-status"
 import { recomputeAccrualsAfterInvoiceChange } from "@/lib/contracts/recompute/after-invoice-change"
 
-// ─── Vendor-scoped: list invoices owned by the authed vendor ────
-
 export async function getInvoicesForVendor(input?: Partial<InvoiceFilters>) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const filters = invoiceFiltersSchema.partial().parse(input ?? {})
 
-  const conditions: Prisma.InvoiceWhereInput[] = [{ vendorId: vendor.id }]
+  const conditions: Prisma.InvoiceWhereInput[] = [
+    { vendorId: vendor.id },
+    invoiceDivisionVisibleWhere(vendor.id, divisionIds),
+  ]
   if (filters.status) conditions.push({ status: filters.status })
 
   const where: Prisma.InvoiceWhereInput = conditions.length > 0 ? { AND: conditions } : {}

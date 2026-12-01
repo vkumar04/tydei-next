@@ -1,18 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Global ⌘K search (`globalSearch`) regression guards.
- *
- * 1. Group-vendor drift: a vendor-scoped contract search must include
- *    grouped contracts where the vendor only appears in
- *    `additionalVendorIds` — i.e. it must route through
- *    `contractsOwnedByVendor`, never a bare `{ vendorId }`. (AGENTS.md
- *    invariant: "Contract ownership (vendor) … NEVER bare vendorId".)
- * 2. Invoice deep-link: facility hits link to the invoice detail route
- *    `/dashboard/invoice-validation/{id}` (not the bare list), and vendor
- *    hits route to the vendor invoices surface.
- */
-
 const {
   memberFindFirstMock,
   contractFindManyMock,
@@ -24,7 +11,9 @@ const {
   categoryFindManyMock,
   cogFindManyMock,
   requireAuthMock,
+  divisionState,
 } = vi.hoisted(() => ({
+  divisionState: { ids: undefined as string[] | undefined },
   memberFindFirstMock: vi.fn(),
   contractFindManyMock: vi.fn(),
   vendorFindManyMock: vi.fn(),
@@ -55,13 +44,22 @@ vi.mock("@/lib/actions/auth", () => ({
   requireAuth: requireAuthMock,
 }))
 vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
+vi.mock("@/lib/divisions/caller-divisions", () => ({
+  callerVendorDivisionIds: vi.fn(async () => divisionState.ids),
+}))
 
 import { globalSearch } from "@/lib/actions/search"
+import {
+  contractsOwnedByVendor,
+  contractsPrimaryOwnedByVendor,
+  optionalContractVisibleWhere,
+} from "@/lib/actions/contracts-vendor-auth"
+import { vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
 
 beforeEach(() => {
   vi.clearAllMocks()
+  divisionState.ids = undefined
   requireAuthMock.mockResolvedValue({ user: { id: "u-1" } })
-  // Empty result sets by default; individual tests override what they assert on.
   for (const m of [
     contractFindManyMock,
     vendorFindManyMock,
@@ -93,18 +91,19 @@ describe("globalSearch — contract ownership scope (group-vendor drift)", () =>
     await globalSearch("knee")
 
     const where = contractFindManyMock.mock.calls[0][0].where
-    // Ownership scope is AND-combined with the text-search OR.
     expect(Array.isArray(where.AND)).toBe(true)
     const ownership = where.AND[0]
-    // Must carry BOTH branches — primary vendorId AND grouped membership.
     expect(ownership.OR).toContainEqual({ vendorId: "v-9" })
     expect(ownership.OR).toContainEqual({ additionalVendorIds: { has: "v-9" } })
-    // The text search OR is the second AND clause, kept separate so the two
-    // OR predicates don't collide.
     expect(where.AND[1].OR).toEqual([
       { name: { contains: "knee", mode: "insensitive" } },
       { contractNumber: { contains: "knee", mode: "insensitive" } },
-      { description: { contains: "knee", mode: "insensitive" } },
+      {
+        AND: [
+          contractsPrimaryOwnedByVendor("v-9", undefined),
+          { description: { contains: "knee", mode: "insensitive" } },
+        ],
+      },
     ])
   })
 
@@ -112,10 +111,20 @@ describe("globalSearch — contract ownership scope (group-vendor drift)", () =>
     asVendor("v-1")
     await globalSearch("hip")
     const where = contractFindManyMock.mock.calls[0][0].where
-    // The bare-vendorId bug would put { vendorId } directly on `where` with no
-    // grouped branch. Assert the grouped branch is always present.
     const ownership = where.AND[0]
     expect(ownership.OR).toContainEqual({ additionalVendorIds: { has: "v-1" } })
+  })
+
+  it("a division-restricted vendor search is division-scoped for contracts, alerts and POs", async () => {
+    asVendor("v-1")
+    divisionState.ids = ["d-1"]
+    await globalSearch("knee")
+    const where = contractFindManyMock.mock.calls[0][0].where
+    expect(where.AND[0]).toEqual(contractsOwnedByVendor("v-1", ["d-1"]))
+    const childScope = optionalContractVisibleWhere("v-1", ["d-1"])
+    const alertAnd = alertFindManyMock.mock.calls[0][0].where.AND
+    expect(alertAnd.slice(0, -1)).toEqual(vendorAlertScope("v-1", ["d-1"]))
+    expect(poFindManyMock.mock.calls[0][0].where.AND).toEqual([childScope])
   })
 
   it("facility search scopes by facilityId", async () => {
@@ -123,6 +132,19 @@ describe("globalSearch — contract ownership scope (group-vendor drift)", () =>
     await globalSearch("stryker")
     const where = contractFindManyMock.mock.calls[0][0].where
     expect(where.AND[0]).toEqual({ facilityId: "fac-1" })
+    expect(where.AND[1].OR).toContainEqual({ description: { contains: "stryker", mode: "insensitive" } })
+  })
+
+  it("vendor alert search is limited to vendor-portal alerts on primary-owned or contract-less rows", async () => {
+    asVendor("v-1")
+    await globalSearch("rebate")
+    const alertAnd = alertFindManyMock.mock.calls[0][0].where.AND
+    expect(alertAnd).toContainEqual({ portalType: "vendor" })
+    expect(alertAnd).toContainEqual({ vendorId: "v-1" })
+    expect(alertAnd).toContainEqual({
+      OR: [{ contractId: null }, { contract: contractsPrimaryOwnedByVendor("v-1", undefined) }],
+    })
+    expect(JSON.stringify(alertAnd)).not.toContain("additionalVendorIds")
   })
 })
 
@@ -132,8 +154,6 @@ describe("globalSearch — COG query fields", () => {
     await globalSearch("12345")
     const where = cogFindManyMock.mock.calls[0][0].where
     const orFields = where.OR.map((c: Record<string, unknown>) => Object.keys(c)[0])
-    // The bad `sku` field threw `Unknown argument 'sku'` at runtime and
-    // rejected the whole Promise.all → blanked every result group.
     expect(orFields).not.toContain("sku")
     expect(orFields).toEqual(
       expect.arrayContaining([
@@ -149,13 +169,11 @@ describe("globalSearch — COG query fields", () => {
 describe("globalSearch — per-source resilience", () => {
   it("one failing source degrades to [] without rejecting the whole search", async () => {
     asFacility("fac-1")
-    // Simulate the COG-style failure: one source throws.
     contractFindManyMock.mockRejectedValue(new Error("Unknown argument `sku`"))
     vendorFindManyMock.mockResolvedValue([
       { id: "v-1", name: "Stryker", displayName: null, division: null },
     ])
 
-    // Must NOT throw — and other groups still populate.
     const res = await globalSearch("stryker")
     expect(res.contracts).toEqual([])
     expect(res.vendors).toHaveLength(1)
@@ -193,18 +211,22 @@ describe("globalSearch — tenant scope on every source", () => {
   it("scopes vendor PO, alert and invoice searches to the caller's vendor", async () => {
     asVendor("v-1")
     await globalSearch("PO-1")
-    for (const m of [poFindManyMock, alertFindManyMock, invoiceFindManyMock]) {
+    for (const m of [poFindManyMock, invoiceFindManyMock]) {
       expect(m.mock.calls[0][0].where).toMatchObject({ vendorId: "v-1" })
       expect(m.mock.calls[0][0].where).not.toHaveProperty("facilityId")
     }
+    const alertWhere = alertFindManyMock.mock.calls[0][0].where
+    expect(alertWhere.AND).toContainEqual({ vendorId: "v-1" })
+    expect(JSON.stringify(alertWhere)).not.toContain("facilityId")
   })
 
   it("scopes facility PO, alert and invoice searches to the caller's facility", async () => {
     asFacility("f-1")
     await globalSearch("PO-1")
-    for (const m of [poFindManyMock, alertFindManyMock, invoiceFindManyMock]) {
+    for (const m of [poFindManyMock, invoiceFindManyMock]) {
       expect(m.mock.calls[0][0].where).toMatchObject({ facilityId: "f-1" })
     }
+    expect(alertFindManyMock.mock.calls[0][0].where.AND).toContainEqual({ facilityId: "f-1" })
   })
 
   it("returns nothing and runs no query for a caller with no facility or vendor", async () => {

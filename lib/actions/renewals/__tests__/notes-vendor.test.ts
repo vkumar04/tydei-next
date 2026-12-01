@@ -1,20 +1,11 @@
-/**
- * Tests for `listRenewalNotesForVendor` — vendor-gated READ of
- * RenewalNote rows for contracts the vendor owns (W1.8).
- *
- * Covers:
- *   - Ownership guard: contract belongs to another vendor → []
- *   - Happy path: returns notes with `authorName` derived from the
- *     `author` relation, newest-first
- *   - Empty contract: returns []
- *   - Author with null name: `authorName` is null (UI uses fallback)
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { matchesWhere } from "@/tests/helpers/match-where"
 
 interface ContractRow {
   id: string
   vendorId: string
   additionalVendorIds?: string[]
+  vendorDivisionId?: string | null
 }
 interface NoteRow {
   id: string
@@ -27,34 +18,25 @@ interface NoteRow {
 
 let contractRows: ContractRow[] = []
 let noteRows: NoteRow[] = []
+let callerDivisionIds: string[] | undefined = undefined
 
-// Ownership where shape (2026-06-09 audit M9): findFirst with
-// `{ id, OR: [{ vendorId }, { additionalVendorIds: { has } }] }` —
-// group-vendor aware.
-type VendorOrClause =
-  | { vendorId: string }
-  | { additionalVendorIds: { has: string } }
-
+vi.mock("@/lib/divisions/caller-divisions", async () => {
+  const auth = await import("@/lib/actions/auth")
+  return {
+    callerVendorDivisionIds: vi.fn(async () => undefined),
+    divisionScopeWhere: vi.fn(async () => ({})),
+    requireVendorDivisionScope: vi.fn(async () => ({
+      ...(await auth.requireVendor()),
+      divisionIds: callerDivisionIds,
+    })),
+  }
+})
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
       findFirst: vi.fn(
-        async ({
-          where,
-        }: {
-          where: { id: string; OR?: VendorOrClause[] }
-        }) =>
-          contractRows.find((c) => {
-            if (c.id !== where.id) return false
-            if (!where.OR) return true
-            return where.OR.some((clause) =>
-              "vendorId" in clause
-                ? c.vendorId === clause.vendorId
-                : (c.additionalVendorIds ?? []).includes(
-                    clause.additionalVendorIds.has,
-                  ),
-            )
-          }) ?? null,
+        async ({ where }: { where: Record<string, unknown> }) =>
+          contractRows.find((c) => matchesWhere({ ...c }, where)) ?? null,
       ),
     },
     renewalNote: {
@@ -79,8 +61,6 @@ vi.mock("@/lib/audit", () => ({
   logAudit: vi.fn(async () => {}),
 }))
 
-// `serialize` on the boundary — in unit tests we bypass it to keep
-// Date objects round-trippable via the action's re-hydration step.
 vi.mock("@/lib/serialize", () => ({
   serialize: (v: unknown) => v,
 }))
@@ -91,6 +71,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   contractRows = []
   noteRows = []
+  callerDivisionIds = undefined
   requireVendorMock.mockResolvedValue({
     vendor: { id: "ven-1" },
     user: { id: "user-v1" },
@@ -170,10 +151,7 @@ describe("listRenewalNotesForVendor", () => {
     expect(result[0].authorName).toBeNull()
   })
 
-  // 2026-06-09 audit M9 (group-vendor drift class): a vendor listed in
-  // additionalVendorIds participates in the grouped contract and must
-  // see its renewal notes.
-  it("grants access via additionalVendorIds (grouped contracts)", async () => {
+  it("hides notes from a grouped secondary vendor listed in additionalVendorIds", async () => {
     contractRows = [
       {
         id: "c-1",
@@ -185,14 +163,30 @@ describe("listRenewalNotesForVendor", () => {
       {
         id: "n-1",
         contractId: "c-1",
-        note: "visible to group member",
+        note: "primary-only renewal strategy",
         authorId: "u-1",
         createdAt: new Date("2026-04-01"),
         author: { name: "Alice" },
       },
     ]
-    const result = await listRenewalNotesForVendor("c-1")
-    expect(result).toHaveLength(1)
-    expect(result[0].note).toBe("visible to group member")
+    expect(await listRenewalNotesForVendor("c-1")).toEqual([])
+  })
+
+  it("hides notes on the caller's own contract when it belongs to another division", async () => {
+    callerDivisionIds = ["div-own"]
+    contractRows = [{ id: "c-1", vendorId: "ven-1", vendorDivisionId: "div-other" }]
+    noteRows = [
+      {
+        id: "n-1",
+        contractId: "c-1",
+        note: "other division",
+        authorId: "u-1",
+        createdAt: new Date("2026-04-01"),
+        author: { name: "Alice" },
+      },
+    ]
+    expect(await listRenewalNotesForVendor("c-1")).toEqual([])
+    contractRows = [{ id: "c-1", vendorId: "ven-1", vendorDivisionId: "div-own" }]
+    expect(await listRenewalNotesForVendor("c-1")).toHaveLength(1)
   })
 })

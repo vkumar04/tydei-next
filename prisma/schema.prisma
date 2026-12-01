@@ -503,6 +503,7 @@ model Facility {
   rebateInsightFlags  RebateInsightFlag[]
   crossVendorTieIns  CrossVendorTieIn[]
   vendorNameMappings VendorNameMapping[]
+  categoryMappings   CategoryMapping[]
   facilityAssignments FacilityAssignment[]
   proposalEvaluations ProposalEvaluation[]
   payorVolumeDatasets PayorVolumeDataset[]
@@ -958,6 +959,7 @@ model ContractTerm {
   tiers             ContractTier[]
   products          ContractTermProduct[]
   procedures        ContractTermProcedure[]
+  rebates           Rebate[]
 
   @@index([contractId])
   @@map("contract_term")
@@ -1670,6 +1672,7 @@ model Rebate {
   contractId      String
   facilityId      String
   periodId        String?
+  termId          String?
   rebateEarned    Decimal   @db.Decimal(14, 2)
   rebateCollected Decimal   @default(0) @db.Decimal(14, 2)
   rebateUnearned  Decimal   @default(0) @db.Decimal(14, 2)
@@ -1685,9 +1688,11 @@ model Rebate {
   contract Contract        @relation(fields: [contractId], references: [id], onDelete: Cascade)
   facility Facility        @relation(fields: [facilityId], references: [id])
   period   ContractPeriod? @relation(fields: [periodId], references: [id])
+  term     ContractTerm?   @relation(fields: [termId], references: [id], onDelete: SetNull)
 
   @@index([contractId])
   @@index([periodId])
+  @@index([termId])
   @@map("rebate")
 }
 
@@ -1782,13 +1787,16 @@ model VendorAlias {
 }
 
 model CategoryMapping {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
+  facilityId       String?
   cogCategory      String
   contractCategory String?
-  similarityScore  Decimal? @db.Decimal(5, 2)
-  isConfirmed      Boolean  @default(false)
-  createdAt        DateTime @default(now())
+  similarityScore  Decimal?  @db.Decimal(5, 2)
+  isConfirmed      Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  facility         Facility? @relation(fields: [facilityId], references: [id], onDelete: Cascade)
 
+  @@unique([facilityId, cogCategory])
   @@map("category_mapping")
 }
 

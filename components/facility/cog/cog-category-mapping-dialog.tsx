@@ -12,6 +12,7 @@ import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Check, ChevronDown, Loader2, X } from "lucide-react"
 import { toast } from "sonner"
+import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 import {
   Dialog,
   DialogContent,
@@ -19,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -190,6 +192,7 @@ function MappingRow({
       toast.success(
         `Re-mapped ${res.recordsUpdated} record${res.recordsUpdated === 1 ? "" : "s"}`,
       )
+      warnRecomputeFailures("Category remap", res)
       for (const key of COG_INVALIDATE) {
         queryClient.invalidateQueries({ queryKey: key })
       }
@@ -330,7 +333,16 @@ function MappingRow({
               </Command>
             </PopoverContent>
           </Popover>
-          {pending !== null && (
+          {row.mappedToIsGlobal && pending === row.mappedTo && (
+            <Badge
+              variant="outline"
+              className="shrink-0"
+              title="Set by an administrator for every facility. Pick another category or Keep as-is to override it here."
+            >
+              Global default
+            </Badge>
+          )}
+          {pending !== null && !(row.mappedToIsGlobal && pending === row.mappedTo) && (
             <Button
               variant="ghost"
               size="icon"

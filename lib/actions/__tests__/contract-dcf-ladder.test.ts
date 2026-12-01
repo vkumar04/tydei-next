@@ -29,6 +29,17 @@ const { contractFindFirstMock, requireVendorMock } = vi.hoisted(() => ({
   requireVendorMock: vi.fn(),
 }))
 
+vi.mock("@/lib/divisions/caller-divisions", async () => {
+  const auth = await import("@/lib/actions/auth")
+  return {
+    callerVendorDivisionIds: vi.fn(async () => undefined),
+    divisionScopeWhere: vi.fn(async () => ({})),
+    requireVendorDivisionScope: vi.fn(async () => ({
+      ...(await auth.requireVendor()),
+      divisionIds: undefined,
+    })),
+  }
+})
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findFirst: contractFindFirstMock },

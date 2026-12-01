@@ -1,9 +1,5 @@
 "use server"
 
-// Split from lib/actions/contracts.ts (subsystem F5 decomposition,
-// 2026-08-05). No barrel at the old path — Next.js disallows
-// non-async-function re-exports from "use server" modules.
-
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
@@ -22,23 +18,66 @@ import {
   invalidateVendorAnalytics,
 } from "@/lib/actions/analytics/_cache"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 import { statusAfterExpirationChange } from "@/lib/contracts/lifecycle-status"
 
-// ─── Update Contract ─────────────────────────────────────────────
+const ACCRUAL_RELEVANT_SELECT = {
+  id: true,
+  status: true,
+  effectiveDate: true,
+  expirationDate: true,
+  vendorId: true,
+  additionalVendorIds: true,
+  contractType: true,
+  productCategoryId: true,
+  complianceRate: true,
+  currentMarketShare: true,
+  marketShareCommitment: true,
+  marketShareCommitmentByCategory: true,
+  amortizationShape: true,
+  facilityId: true,
+  contractFacilities: { select: { facilityId: true } },
+  contractCategories: { select: { productCategoryId: true } },
+} as const satisfies Prisma.ContractSelect
+
+type AccrualRelevantSnapshot = Prisma.ContractGetPayload<{
+  select: typeof ACCRUAL_RELEVANT_SELECT
+}>
+
+function sortedIds(ids: readonly string[] | undefined): string[] {
+  return [...(ids ?? [])].sort()
+}
+
+function accrualRelevanceKey(c: AccrualRelevantSnapshot): string {
+  return JSON.stringify([
+    c.status,
+    c.effectiveDate,
+    c.expirationDate,
+    c.vendorId,
+    sortedIds(c.additionalVendorIds),
+    c.contractType,
+    c.productCategoryId,
+    c.complianceRate,
+    c.currentMarketShare,
+    c.marketShareCommitment,
+    c.marketShareCommitmentByCategory,
+    c.amortizationShape,
+    c.facilityId,
+    sortedIds(c.contractFacilities?.map((f) => f.facilityId)),
+    sortedIds(c.contractCategories?.map((cc) => cc.productCategoryId)),
+  ])
+}
 
 export async function updateContract(id: string, input: UpdateContractInput) {
   try {
     return await _updateContractImpl(id, input)
   } catch (err) {
-    // Per AGENTS.md "AI-action error path" — every server action that can
-    // throw should `console.error` with enough breadcrumbs to debug in
-    // production logs, because the client only sees a redacted digest
-    // ("An error occurred in the Server Components render"). Without
-    // this, a Save-failed toast is unactionable — which is exactly the
-    // scenario the user hit on 2026-04-23 while editing a tie-in.
     console.error("[updateContract]", err, { contractId: id })
     throw err
   }
@@ -57,10 +96,9 @@ async function _updateContractImpl(
     ...(data.additionalFacilityIds ?? []),
   ])
 
-  // Verify ownership before updating
   const existing = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(id, facility.id),
-    select: { id: true, status: true, expirationDate: true },
+    select: ACCRUAL_RELEVANT_SELECT,
   })
 
   const updateData: Prisma.ContractUpdateInput = {}
@@ -99,17 +137,8 @@ async function _updateContractImpl(
   if (data.additionalVendorIds !== undefined)
     updateData.additionalVendorIds = data.additionalVendorIds
 
-  // Charles audit suggestion #4 (v0-port): legacy contract-level
-  // capital fields removed — capital lives in ContractCapitalLineItem
-  // rows now, managed via lib/actions/contracts/capital-line-items.ts.
-  // amortizationShape is the only contract-level capital field that
-  // survives.
   if (data.amortizationShape !== undefined)
     updateData.amortizationShape = data.amortizationShape
-  // Charles 2026-04-25 (audit follow-up): contract-level metrics for
-  // compliance + market-share rebate engines. Use undefined-vs-null
-  // discipline so the form can explicitly clear a value (set to null)
-  // without confusing it with "field not in payload" (undefined).
   if (data.complianceRate !== undefined)
     updateData.complianceRate = data.complianceRate
   if (data.currentMarketShare !== undefined)
@@ -135,16 +164,6 @@ async function _updateContractImpl(
       }
     }
 
-    // Charles W1.Y-A — `additionalFacilityIds` is the companion array for
-    // the FacilityMultiSelect picker (contract-form.tsx:790-795). On CREATE
-    // these land in the ContractFacility join table (line 703 in this
-    // file) with skipDuplicates. On UPDATE the handler was missing
-    // entirely, so any facility the user added to a multi-facility
-    // contract via that picker silently reverted to the "beginning" on
-    // reload. Mirror the create path: run after the facilityIds rewrite
-    // above so skipDuplicates protects against a facility appearing in
-    // both arrays (the unique index on (contractId, facilityId) would
-    // otherwise throw).
     if (data.additionalFacilityIds?.length) {
       await tx.contractFacility.createMany({
         data: data.additionalFacilityIds.map((fid) => ({
@@ -170,12 +189,6 @@ async function _updateContractImpl(
       data: updateData,
     })
 
-    // Charles W1.T — persist (or clear) ContractAmortizationSchedule rows
-    // when the shape field is in the payload. Symmetrical clears the
-    // table so the read path falls back to the live PMT compute; custom
-    // replaces every row with the caller-supplied amortizationDue values,
-    // rebuilding opening/interest/principal/closing from the running
-    // opening balance.
     if (data.amortizationShape === "symmetrical") {
       await tx.contractAmortizationSchedule.deleteMany({
         where: { contractId: id },
@@ -185,13 +198,6 @@ async function _updateContractImpl(
     return updated
   })
 
-  // Charles audit suggestion #4 (v0-port): customAmortizationRows
-  // payload is no longer accepted on updateContract — per-asset
-  // payment schedules now live on ContractCapitalLineItem rows
-  // (paymentType="variable"). The custom-shape persisted rows are
-  // either pre-existing legacy data (read-only) or built by the
-  // per-item engine downstream.
-
   await logAudit({
     userId: session.user.id,
     action: "contract.updated",
@@ -200,72 +206,56 @@ async function _updateContractImpl(
     metadata: { updatedFields: Object.keys(updateData) },
   })
 
-  // Recompute COG match-statuses for this contract's vendor. If the vendor
-  // changed, recompute for both the old and new vendor so COG rows flip
-  // off the old contract and onto (or off of) the new one.
-  //
-  // W2.A.1 H-B: fan out across every facility the contract touches —
-  // {contract.facilityId} ∪ contractFacilities[].facilityId — not just
-  // the acting session's facility. Without this, COG at peer facilities
-  // in a multi-facility contract stayed pending after an edit.
-  const vendorsToRecompute = new Set<string>()
-  vendorsToRecompute.add(contract.vendorId)
-  if (data.vendorId !== undefined && data.vendorId !== contract.vendorId) {
-    vendorsToRecompute.add(data.vendorId)
-  }
-  // #2 (Vick 2026-05-31): grouped contracts — recompute every participating
-  // vendor (old set so removed members get cleared, new set so added members
-  // get matched). Without this, editing a group contract leaves the
-  // additional vendors' COG at its stale match status → no group spend.
-  for (const v of contract.additionalVendorIds ?? []) vendorsToRecompute.add(v)
-  for (const v of data.additionalVendorIds ?? []) vendorsToRecompute.add(v)
-
-  // Re-read the contract with its facility join so the recompute set
-  // reflects the post-update multi-facility membership (data.facilityIds
-  // may have just replaced the whole join table).
-  const contractWithFacilities = await prisma.contract.findUnique({
+  const after = await prisma.contract.findUnique({
     where: { id },
-    select: {
-      facilityId: true,
-      contractFacilities: { select: { facilityId: true } },
-    },
+    select: ACCRUAL_RELEVANT_SELECT,
   })
-  const facilityIds = new Set<string>()
-  if (contractWithFacilities?.facilityId) {
-    facilityIds.add(contractWithFacilities.facilityId)
-  }
-  for (const cf of contractWithFacilities?.contractFacilities ?? []) {
-    facilityIds.add(cf.facilityId)
-  }
-  // Fall back to the session facility if the contract somehow has no
-  // facility linkage (shouldn't happen, but keep the old behavior as a
-  // safety net rather than skipping recompute entirely).
-  if (facilityIds.size === 0) facilityIds.add(facility.id)
+  const accrualRelevant =
+    after === null || accrualRelevanceKey(after) !== accrualRelevanceKey(existing)
 
-  for (const vendorId of vendorsToRecompute) {
+  let recomputeFailures: { step: string; reason: string }[] = []
+  if (accrualRelevant) {
+    const vendorsToRecompute = new Set<string>(
+      [existing.vendorId, contract.vendorId].filter((v): v is string => !!v),
+    )
+    for (const v of existing.additionalVendorIds ?? []) vendorsToRecompute.add(v)
+    for (const v of contract.additionalVendorIds ?? []) vendorsToRecompute.add(v)
+
+    const facilityIds = new Set<string>()
+    for (const snapshot of [existing, after]) {
+      if (!snapshot) continue
+      if (snapshot.facilityId) facilityIds.add(snapshot.facilityId)
+      for (const cf of snapshot.contractFacilities ?? []) facilityIds.add(cf.facilityId)
+    }
+    if (facilityIds.size === 0) facilityIds.add(facility.id)
+
+    for (const vendorId of vendorsToRecompute) {
+      for (const facilityId of facilityIds) {
+        await recomputeMatchStatusesForVendor(prisma, {
+          vendorId,
+          facilityId,
+        })
+      }
+    }
+    const accrualReport = await recomputeAccrualsAfterCogChange(
+      [...facilityIds],
+      vendorsToRecompute,
+      { includeContractIds: [id] },
+    )
+    recomputeFailures = accrualRecomputeWarnings(accrualReport)
+
     for (const facilityId of facilityIds) {
-      await recomputeMatchStatusesForVendor(prisma, {
-        vendorId,
-        facilityId,
-      })
+      try {
+        await recomputeCaseSupplyContractStatus(prisma, facilityId)
+      } catch (err) {
+        console.warn(
+          `[updateContract] recomputeCaseSupplyContractStatus(${facilityId}) failed:`,
+          err,
+        )
+      }
     }
   }
 
-  // Charles 2026-04-25 (Bug 27 part 2): same case-supply recompute as
-  // createContract — done once per facility (not per vendor) since the
-  // case-supply join doesn't filter by vendor.
-  for (const facilityId of facilityIds) {
-    try {
-      await recomputeCaseSupplyContractStatus(prisma, facilityId)
-    } catch (err) {
-      console.warn(
-        `[updateContract] recomputeCaseSupplyContractStatus(${facilityId}) failed:`,
-        err,
-      )
-    }
-  }
-
-  // Contract health-score feature removed 2026-04-23 (Bug 15).
   revalidatePath("/dashboard/cog-data")
   revalidatePath("/dashboard/contracts")
   revalidatePath(`/dashboard/contracts/${id}`)
@@ -276,5 +266,5 @@ async function _updateContractImpl(
     await invalidateFacilityAnalytics(contract.facilityId)
   }
 
-  return serialize(contract)
+  return { ...serialize(contract), recomputeFailures }
 }

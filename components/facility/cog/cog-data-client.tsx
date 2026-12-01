@@ -15,6 +15,7 @@ import { PricingImportHistoryCard } from "@/components/facility/cog/pricing-impo
 import { CogHero } from "@/components/facility/cog/cog-hero"
 import { CogControlBar } from "@/components/facility/cog/cog-control-bar"
 import { toast } from "sonner"
+import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 import { useCOGStats, useClearAllCOGRecords } from "@/hooks/use-cog"
 import { matchCOGToContracts } from "@/lib/actions/cog-match"
 import { backfillCOGEnrichment } from "@/lib/actions/cog-import/backfill"
@@ -93,6 +94,7 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
           `${result.onContractAfter.toLocaleString()} now on-contract. ` +
           `${result.vendorsUnmatched} vendor(s) unmatched.`,
       )
+      warnRecomputeFailures("COG match", result)
       refetchStats()
       qc.invalidateQueries({ queryKey: queryKeys.cogRecords.all })
       // Rematch flips matchStatus on COGRecord rows, which changes the
@@ -126,6 +128,7 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
         `Enriched ${r.enriched.toLocaleString()} records — ${summary}`,
         { duration: 8000 },
       )
+      warnRecomputeFailures("COG enrichment backfill", r)
       refetchStats()
       qc.invalidateQueries({ queryKey: queryKeys.cogRecords.all })
       // Backfill enrichment also flips matchStatus and contractId on

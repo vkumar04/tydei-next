@@ -13,9 +13,8 @@ import { queryKeys } from "@/lib/query-keys"
 import { getVendorDivisions, setVendorDivisions } from "@/lib/actions/vendor-divisions"
 import type { VendorDivisionRow } from "@/lib/actions/vendor-divisions"
 
-// ─── Local draft type (mirrors VendorDivisionRow but id is optional for new rows) ─
-
 interface DivisionDraft {
+  key: string
   id?: string
   name: string
   code: string
@@ -24,6 +23,7 @@ interface DivisionDraft {
 
 function rowToDraft(row: VendorDivisionRow): DivisionDraft {
   return {
+    key: row.id,
     id: row.id,
     name: row.name,
     code: row.code,
@@ -32,10 +32,8 @@ function rowToDraft(row: VendorDivisionRow): DivisionDraft {
 }
 
 function blankDraft(): DivisionDraft {
-  return { name: "", code: "", categories: "" }
+  return { key: `new-${crypto.randomUUID()}`, name: "", code: "", categories: "" }
 }
-
-// ─── Component ────────────────────────────────────────────────────
 
 export function VendorDivisionsCard() {
   const qc = useQueryClient()
@@ -61,6 +59,7 @@ export function VendorDivisionsCard() {
     mutationFn: () =>
       setVendorDivisions(
         drafts.map((d) => ({
+          ...(d.id && { id: d.id }),
           name: d.name.trim(),
           code: d.code.trim(),
           categories: d.categories
@@ -85,15 +84,13 @@ export function VendorDivisionsCard() {
     setDirty(true)
   }
 
-  function removeRow(index: number) {
-    setDrafts((prev) => prev.filter((_, i) => i !== index))
+  function removeRow(key: string) {
+    setDrafts((prev) => prev.filter((d) => d.key !== key))
     setDirty(true)
   }
 
-  function updateRow(index: number, field: keyof DivisionDraft, value: string) {
-    setDrafts((prev) =>
-      prev.map((d, i) => (i === index ? { ...d, [field]: value } : d)),
-    )
+  function updateRow(key: string, field: "name" | "code" | "categories", value: string) {
+    setDrafts((prev) => prev.map((d) => (d.key === key ? { ...d, [field]: value } : d)))
     setDirty(true)
   }
 
@@ -119,7 +116,6 @@ export function VendorDivisionsCard() {
 
         {drafts.length > 0 && (
           <div className="space-y-3">
-            {/* Header row */}
             <div className="grid grid-cols-[1fr_1fr_2fr_auto] gap-3">
               <Label className="text-xs text-muted-foreground">Name</Label>
               <Label className="text-xs text-muted-foreground">Code</Label>
@@ -127,30 +123,30 @@ export function VendorDivisionsCard() {
               <span />
             </div>
 
-            {drafts.map((draft, index) => (
-              <div key={draft.id ?? `new-${index}`} className="grid grid-cols-[1fr_1fr_2fr_auto] items-center gap-3">
+            {drafts.map((draft) => (
+              <div key={draft.key} className="grid grid-cols-[1fr_1fr_2fr_auto] items-center gap-3">
                 <Input
                   value={draft.name}
-                  onChange={(e) => updateRow(index, "name", e.target.value)}
+                  onChange={(e) => updateRow(draft.key, "name", e.target.value)}
                   placeholder="e.g. Orthopedics"
                   maxLength={100}
                 />
                 <Input
                   value={draft.code}
-                  onChange={(e) => updateRow(index, "code", e.target.value)}
+                  onChange={(e) => updateRow(draft.key, "code", e.target.value)}
                   placeholder="e.g. ORTHO"
                   maxLength={50}
                 />
                 <Input
                   value={draft.categories}
-                  onChange={(e) => updateRow(index, "categories", e.target.value)}
+                  onChange={(e) => updateRow(draft.key, "categories", e.target.value)}
                   placeholder="e.g. Implants, Instruments"
                 />
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  onClick={() => removeRow(index)}
+                  onClick={() => removeRow(draft.key)}
                   aria-label="Remove division"
                 >
                   <Trash2 className="h-4 w-4 text-destructive" />

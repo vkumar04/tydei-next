@@ -47,6 +47,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { toast } from "sonner"
+import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 import type { ExtractedContractData } from "@/lib/ai/schemas"
 import { roundToCents } from "@/lib/money/round"
 
@@ -819,6 +820,7 @@ export function NewContractClient({
           )
           break
         }
+        if (isLast) warnRecomputeFailures("Pricing import", res.data)
         const done = Math.min(total, (index + 1) * PRICING_CHUNK_SIZE)
         setPricingPercent(Math.round((done / total) * 100))
       }

@@ -8,8 +8,15 @@ import {
   effectiveCategoryOf,
 } from "@/lib/contracts/market-share-filter"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
-import { loadConfirmedCategoryMap } from "@/lib/categories/resolve"
+import {
+  applyFacilityCategoryMaps,
+  loadConfirmedCategoryMapsForFacilities,
+} from "@/lib/categories/resolve"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 
 export interface ContractMetricsInput {
   contractId?: string
@@ -39,11 +46,14 @@ export async function computeContractMetrics(
   let categories = input.productCategories ?? []
   let windowStart: Date
   let windowEnd: Date
+  let scopeFacilityIds: string[] = [facility.id]
 
   if (input.contractId) {
     const contract = await prisma.contract.findFirstOrThrow({
       where: contractOwnershipWhere(input.contractId, facility.id),
       select: {
+        facilityId: true,
+        contractFacilities: { select: { facilityId: true } },
         vendorId: true,
         additionalVendorIds: true,
         effectiveDate: true,
@@ -56,6 +66,7 @@ export async function computeContractMetrics(
       },
     })
     vendorIds = contractVendorIds(contract)
+    scopeFacilityIds = contractAccrualFacilityIds(contract, facility.id)
     const cats = new Set<string>()
     if (contract.productCategory?.name) cats.add(contract.productCategory.name)
     for (const cc of contract.contractCategories) {
@@ -87,7 +98,7 @@ export async function computeContractMetrics(
   if (windowStart < fiveYearsAgo) windowStart = fiveYearsAgo
 
   const baseWhere = {
-    facilityId: facility.id,
+    ...cogFacilityWhere(scopeFacilityIds),
     transactionDate: { gte: windowStart, lte: windowEnd },
   }
   const categoryClause =
@@ -111,6 +122,7 @@ export async function computeContractMetrics(
   const cogRowsForMetrics = await prisma.cOGRecord.findMany({
     where: baseWhere,
     select: {
+      facilityId: true,
       vendorId: true,
       category: true,
       extendedPrice: true,
@@ -140,12 +152,16 @@ export async function computeContractMetrics(
     contractCategoryRows.map((c) => [c.id, c.productCategory?.name ?? null]),
   )
 
-  const confirmedCategoryMap = await loadConfirmedCategoryMap()
+  const categoryMaps = await loadConfirmedCategoryMapsForFacilities(scopeFacilityIds)
+  const mappedRows = applyFacilityCategoryMaps(
+    cogRowsForMetrics,
+    contractCategoryMap,
+    categoryMaps,
+  )
   const msComputed = computeCategoryMarketShare({
-    rows: cogRowsForMetrics,
+    rows: mappedRows,
     contractCategoryMap,
     vendorId: vendorIds,
-    confirmedCategoryMap,
   })
   const vendorIdSet = new Set(vendorIds)
   const canonicalScopeSet = new Set(categories.map(canonicalizeCategoryName))
@@ -159,9 +175,9 @@ export async function computeContractMetrics(
 
   let cogRowsTotal = 0
   let cogRowsOnContract = 0
-  for (const row of cogRowsForMetrics) {
+  for (const row of mappedRows) {
     if (!row.vendorId || !vendorIdSet.has(row.vendorId)) continue
-    const cat = effectiveCategoryOf(row, contractCategoryMap, confirmedCategoryMap)
+    const cat = effectiveCategoryOf(row, contractCategoryMap)
     if (!cat || !canonicalScopeSet.has(canonicalizeCategoryName(cat))) continue
     cogRowsTotal++
     if (row.matchStatus === "on_contract") cogRowsOnContract++

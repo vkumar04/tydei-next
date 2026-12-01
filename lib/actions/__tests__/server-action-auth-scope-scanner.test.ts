@@ -306,16 +306,9 @@ const BASELINE_HITS = new Set<string>([
   // NOT exist and hid a real IDOR — these entries are the genuine fix.)
   "lib/actions/bundles.ts:312",
   "lib/actions/bundles.ts:358",
-  // categories.ts: requireAdmin gates via admin-only UI; scanner
-  // already exempts requireAdmin functions but these are public
-  // reads / user-create paths
-  // bumped 2026-06-09 after removeInverseCategoryMapping import + the
-  // confirm-mapping cycle guard added lines; bumped again after the
-  // normalizeCategoryKey import (DRY cleanup) shifted both by one line.
-  "lib/actions/categories.ts:151",
-  "lib/actions/categories.ts:196",
+  "lib/actions/categories.ts:146",
   // change-proposals.ts: post-mutation re-read
-  "lib/actions/change-proposals.ts:175",
+  "lib/actions/change-proposals.ts:147",
   // contracts/proposals.ts: every read is followed by explicit
   // proposal.contract.facilityId !== facility.id throw
   "lib/actions/contracts/proposals.ts:96",
@@ -385,8 +378,7 @@ const BASELINE_HITS = new Set<string>([
   // renewals: post-fetch facility ownership equality check
   // (bumped 2026-06-09 after the M9 group-vendor OR clauses in
   // listRenewalNotesForVendor / submitRenewalProposal shifted lines)
-  "lib/actions/renewals/notes.ts:185",
-  "lib/actions/renewals/proposals.ts:221",
+  "lib/actions/renewals/proposals.ts:177",
   // report-scheduling.ts: DELETED 2026-06-17 (was a duplicate, vulnerable
   // ReportSchedule CRUD module with unscoped where:{id} IDORs + a
   // client-trusted facilityId on create — the allowlist comment claimed an

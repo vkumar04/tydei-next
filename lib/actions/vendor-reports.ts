@@ -1,7 +1,8 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
 import {
@@ -13,24 +14,12 @@ import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import { isContractInForce } from "@/lib/contracts/lifecycle-status"
 
-// ─── Private window/spend helpers ────────────────────────────────
-//
-// 2026-06-09 audit (canonical-reducer unification): window-scoping
-// happens HERE (filter the rows into the window) and the SUMMING
-// happens in the canonical helpers (`sumEarnedRebatesLifetime` /
-// `sumCollectedRebates`) — the established pattern from
-// `getVendorPerformance` in vendor-analytics.ts. Never hand-roll the
-// earned ("payPeriodEnd <= today") or collected ("collectionDate is
-// set") filters in this file; those rules live in the helpers
-// (AGENTS.md invariants table).
-
 function coerceDate(value: Date | string | null | undefined): Date | null {
   if (value == null) return null
   const d = value instanceof Date ? value : new Date(value)
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-/** Rows whose `payPeriodEnd` falls inside [start, end]. */
 function windowByPayPeriodEnd<
   T extends { payPeriodEnd: Date | string | null },
 >(rows: readonly T[], start: Date, end: Date): T[] {
@@ -40,7 +29,6 @@ function windowByPayPeriodEnd<
   })
 }
 
-/** Rows whose `collectionDate` falls inside [start, end]. */
 function windowByCollectionDate<
   T extends { collectionDate: Date | string | null },
 >(rows: readonly T[], start: Date, end: Date): T[] {
@@ -50,13 +38,6 @@ function windowByCollectionDate<
   })
 }
 
-/**
- * Per-contract COG spend (Σ extendedPrice), optionally windowed by
- * transactionDate. contractIds passed in are already vendor-owned
- * (every caller filters contracts by vendorId first), so no extra
- * vendorId filter — it would drop grouped-member rows (the
- * contractVendorIds() drift class, 2026-06-09 vendor audit).
- */
 async function sumCogSpendByContract(
   contractIds: readonly string[],
   window?: { start: Date; end: Date },
@@ -80,8 +61,6 @@ async function sumCogSpendByContract(
   return map
 }
 
-// ─── Existing: per-contract list rollup ──────────────────────────
-
 export interface VendorContractReport {
   id: string
   name: string
@@ -91,26 +70,11 @@ export interface VendorContractReport {
   status: string
 }
 
-/**
- * Backwards-compatible per-contract rollup used by the vendor reports
- * surface. Pre-fix this read `c.periods[0]?.rebateEarned` — the most
- * recent ContractPeriod row only — which silently under-reported any
- * contract with multiple rebate rows or with a populated Rebate ledger
- * but sparse periods (Charles W1.U-B / 2026-04-26 Bug 3 cases).
- *
- * Now routed through canonical helpers per the AGENTS.md invariants
- * table:
- *   - Spend: ContractPeriod._sum(totalSpend) preferred when populated;
- *     fall back to cOGRecord.extendedPrice (mirrors
- *     getVendorContractDetail). Never read ContractPeriod as the sole
- *     spend source.
- *   - Earned: sumEarnedRebatesLifetime over the contract's Rebate rows.
- */
 export async function getVendorReportData(_vendorId?: string): Promise<VendorContractReport[]> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId: vendor.id },
+    where: contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
     include: {
       facility: { select: { name: true } },
       periods: {
@@ -129,8 +93,6 @@ export async function getVendorReportData(_vendorId?: string): Promise<VendorCon
     take: 50,
   })
 
-  // Single-batch COG fallback for contracts with no ContractPeriod rows
-  // (lifetime — no window).
   const contractIds = contracts.map((c) => c.id)
   const cogSpendByContract = await sumCogSpendByContract(contractIds)
 
@@ -153,8 +115,6 @@ export async function getVendorReportData(_vendorId?: string): Promise<VendorCon
   )
 }
 
-// ─── New canonical report-data actions ──────────────────────────
-
 export interface VendorRebateStatementRow {
   contractId: string
   contractName: string
@@ -165,24 +125,11 @@ export interface VendorRebateStatementRow {
   [key: string]: unknown
 }
 
-/**
- * Per-contract rebate statement for a billing window.
- *
- * - "earnedThisPeriod" sums Rebate.rebateEarned for rows whose
- *   payPeriodEnd falls inside [periodStart, periodEnd] AND is on/before
- *   today (engaging the canonical "earned = closed period" filter).
- * - "collectedThisPeriod" sums Rebate.rebateCollected for rows whose
- *   collectionDate falls inside the window (canonical "collected =
- *   collectionDate is set" filter, narrowed to the window).
- * - "outstanding" = lifetime earned − lifetime collected for the
- *   contract (the running balance, NOT period-scoped — that's the
- *   number a finance team actually chases).
- */
 export async function getVendorRebateStatement(
   periodStart: string,
   periodEnd: string,
 ): Promise<VendorRebateStatementRow[]> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const start = new Date(periodStart)
   const end = new Date(periodEnd)
@@ -191,7 +138,7 @@ export async function getVendorRebateStatement(
   }
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId: vendor.id },
+    where: contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
     select: {
       id: true,
       name: true,
@@ -211,21 +158,15 @@ export async function getVendorRebateStatement(
   const today = new Date()
 
   const rows = contracts.map((c) => {
-    // Earned this period: window the rows, then let the canonical
-    // helper apply the "closed period" (payPeriodEnd <= today) rule.
     const earnedThisPeriod = sumEarnedRebatesLifetime(
       windowByPayPeriodEnd(c.rebates, start, end),
       today,
     )
 
-    // Collected this period: window by collectionDate, then the
-    // canonical helper applies the "collectionDate is set" rule.
     const collectedThisPeriod = sumCollectedRebates(
       windowByCollectionDate(c.rebates, start, end),
     )
 
-    // Outstanding (lifetime) — uses canonical helpers so the running
-    // balance can never disagree with the contract-detail header card.
     const lifetimeEarned = sumEarnedRebatesLifetime(c.rebates, today)
     const lifetimeCollected = sumCollectedRebates(c.rebates)
 
@@ -253,34 +194,11 @@ export interface VendorPerformanceSummaryRow {
   [key: string]: unknown
 }
 
-/**
- * Per-facility roll-up across all this vendor's contracts inside the
- * given window.
- *
- * Spend uses the COG cascade (ContractPeriod _sum when present, else
- * cOGRecord.extendedPrice) consistent with `getVendorContractDetail`.
- * Earned/collected route through the canonical helpers but narrowed to
- * the window.
- *
- * Compliance (2026-06-09 unification) is the canonical vendor spend
- * compliance — trailing-12mo vendor COG spend at the facility ÷ Σ
- * active-contract annual targets — via `computeVendorCompliance`
- * (lib/contracts/vendor-compliance.ts, AGENTS.md invariants table).
- * It is ALWAYS trailing-12mo, independent of the report window, so it
- * matches the vendor /performance page for the same vendor+facility.
- * (Previously this averaged the persisted `Contract.complianceRate`,
- * a *match*-compliance metric — % of COG rows on-contract — which
- * disagreed with both other vendor compliance surfaces.)
- *
- * Market share stays the simple average of
- * `Contract.currentMarketShare` across the facility's contracts (the
- * persisted-derived "Strategic-direction Plan #1" canonical source).
- */
 export async function getVendorPerformanceSummary(
   periodStart: string,
   periodEnd: string,
 ): Promise<VendorPerformanceSummaryRow[]> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const start = new Date(periodStart)
   const end = new Date(periodEnd)
@@ -289,7 +207,7 @@ export async function getVendorPerformanceSummary(
   }
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId: vendor.id },
+    where: contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
     select: {
       id: true,
       facilityId: true,
@@ -319,8 +237,6 @@ export async function getVendorPerformanceSummary(
     },
   })
 
-  // Window-scoped COG fallback (per-contract; contractIds are already
-  // vendor-owned — see sumCogSpendByContract).
   const contractIds = contracts.map((c) => c.id)
   const cogSpendByContract = await sumCogSpendByContract(contractIds, {
     start,
@@ -329,9 +245,6 @@ export async function getVendorPerformanceSummary(
 
   const today = new Date()
 
-  // Trailing-12mo vendor COG per facility — the numerator of the
-  // canonical compliance definition (independent of the report window).
-  // Bare vendorId here mirrors getVendorPerformance's numerator.
   const { start: trailing12MoStart } = getTrailing12MonthWindow(today)
   const spend12ByFacilityRows = await prisma.cOGRecord.groupBy({
     by: ["facilityId"],
@@ -348,14 +261,12 @@ export async function getVendorPerformanceSummary(
     ]),
   )
 
-  // Group contract-level metrics by facility.
   type Acc = {
     facilityId: string
     facilityName: string
     spend: number
     earned: number
     collected: number
-    /** annualValue || totalValue per ACTIVE contract at this facility. */
     annualTargets: number[]
     marketShareSamples: number[]
   }
@@ -371,8 +282,6 @@ export async function getVendorPerformanceSummary(
     const cogSpend = cogSpendByContract.get(c.id) ?? 0
     const spendForContract = periodSpend > 0 ? periodSpend : cogSpend
 
-    // Window the rows, then the canonical helpers apply the earned /
-    // collected rules (never hand-rolled here — AGENTS.md invariants).
     const earnedForContract = sumEarnedRebatesLifetime(
       windowByPayPeriodEnd(c.rebates, start, end),
       today,
@@ -437,24 +346,13 @@ export interface VendorContractRosterRow {
   [key: string]: unknown
 }
 
-/**
- * All this vendor's contracts (any status) with key terms + a
- * lifetime/YTD earned roll-up. "Last activity" is the latest
- * `payPeriodEnd` across the contract's Rebate rows — the closest proxy
- * for "when did money last move on this paper".
- *
- * `rebateMethod` is taken from the FIRST ContractTerm (most contracts
- * have a single term; multi-term contracts surface the primary one
- * with a "+N more" hint left to the UI). This matches the v0
- * "Contract Roster" shape.
- */
 export async function getVendorContractRoster(): Promise<
   VendorContractRosterRow[]
 > {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId: vendor.id },
+    where: contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
     select: {
       id: true,
       name: true,

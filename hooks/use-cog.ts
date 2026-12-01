@@ -18,6 +18,7 @@ import { postImportJson } from "@/lib/api/post-import"
 import { backfillCOGEnrichment } from "@/lib/actions/cog-import/backfill"
 import type { BulkImportInput, COGFilters } from "@/lib/validators/cog-records"
 import { cogQueries } from "@/hooks/cog-queries"
+import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 
 export const COG_INVALIDATE = [
   queryKeys.cogRecords.all,
@@ -48,6 +49,7 @@ export function useCOGStats(facilityId: string) {
 export function useCreateCOGRecord() {
   return useToastMutation(createCOGRecord, {
     invalidate: COG_INVALIDATE,
+    onSuccess: (r) => warnRecomputeFailures("COG record create", r),
     success: "COG record created",
     error: "Failed to create record",
   })
@@ -63,13 +65,7 @@ export function useImportCOGRecords() {
       toast.success(
         `Imported ${result.imported} records (${result.skipped} skipped, ${result.errors} errors)`
       )
-      const failures = result.recomputeFailures ?? []
-      if (failures.length > 0) {
-        toast.warning(
-          `Import succeeded but ${failures.length} recompute step${failures.length === 1 ? "" : "s"} failed. Contract-detail numbers may be stale — open each affected contract and click Recompute Earned Rebates. Failures: ${failures.slice(0, 3).map((f) => f.step).join("; ")}${failures.length > 3 ? `; …+${failures.length - 3} more` : ""}`,
-          { duration: 12_000 },
-        )
-      }
+      warnRecomputeFailures("COG import", result)
     },
     onError: (err) => toast.error(err.message || "Import failed"),
   })
@@ -78,6 +74,7 @@ export function useImportCOGRecords() {
 export function useDeleteCOGRecord() {
   return useToastMutation(deleteCOGRecord, {
     invalidate: COG_INVALIDATE,
+    onSuccess: (r) => warnRecomputeFailures("COG record delete", r),
     success: "Record deleted",
     error: "Failed to delete record",
   })
@@ -86,6 +83,7 @@ export function useDeleteCOGRecord() {
 export function useBulkDeleteCOGRecords() {
   return useToastMutation(bulkDeleteCOGRecords, {
     invalidate: COG_INVALIDATE,
+    onSuccess: (r) => warnRecomputeFailures("COG bulk delete", r),
     success: (result) => `Deleted ${result.deleted} records`,
     error: "Failed to delete records",
   })
@@ -123,6 +121,7 @@ export function useUpdateCOGRecord() {
 export function useBackfillCOGEnrichment() {
   return useToastMutation(backfillCOGEnrichment, {
     invalidate: COG_INVALIDATE,
+    onSuccess: (r) => warnRecomputeFailures("COG enrichment backfill", r),
     success: (r) =>
       `Enriched ${r.enriched} records (${r.pendingAfter} still pending)`,
     error: "Backfill failed",

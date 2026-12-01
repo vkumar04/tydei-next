@@ -5,6 +5,17 @@ const mocks = vi.hoisted(() => ({
   findManyRebateMock: vi.fn().mockResolvedValue([]),
 }))
 
+vi.mock("@/lib/divisions/caller-divisions", async () => {
+  const auth = await import("@/lib/actions/auth")
+  return {
+    callerVendorDivisionIds: vi.fn(async () => undefined),
+    divisionScopeWhere: vi.fn(async () => ({})),
+    requireVendorDivisionScope: vi.fn(async () => ({
+      ...(await auth.requireVendor()),
+      divisionIds: undefined,
+    })),
+  }
+})
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findFirst: mocks.findFirstMock },
@@ -77,7 +88,12 @@ describe("getVendorContractCapitalSchedule (Charles audit suggestion #3)", () =>
     expect(result.schedule.length).toBe(60)
     expect(findFirstMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "c-1", vendorId: "v-test" },
+        where: {
+          AND: [
+            { id: "c-1" },
+            { vendorId: "v-test" },
+          ],
+        },
       }),
     )
   })

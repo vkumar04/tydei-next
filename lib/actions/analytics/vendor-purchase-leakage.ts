@@ -25,7 +25,8 @@
 
 import { Prisma } from "@/lib/generated/prisma/client"
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { contractDivisionVisibleSql } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { type CogVarianceBand } from "@/lib/contracts/cog-variance-band"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
@@ -91,7 +92,8 @@ async function _getVendorPurchaseLeakageImpl(input: {
   toDate: string
   rowLimit?: number
 }): Promise<VendorPurchaseLeakageReport> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  const ctrVisible = contractDivisionVisibleSql("ctr", vendor.id, divisionIds)
   const from = new Date(input.fromDate)
   const to = new Date(input.toDate)
   const rowLimit = input.rowLimit ?? 250
@@ -148,6 +150,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
         SELECT 1 AS has_any
         FROM contract ctr
         WHERE ctr."vendorId" = ${vendor.id}
+          AND ${ctrVisible}
           AND ctr."facilityId" = cog.facility_id
           AND ctr.status IN ('active', 'expiring')
           AND ctr."expirationDate" >= CURRENT_DATE
@@ -158,6 +161,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
         SELECT 1 AS has_any
         FROM contract ctr
         WHERE ctr."vendorId" = ${vendor.id}
+          AND ${ctrVisible}
           AND ctr."facilityId" = cog.facility_id
           AND ctr.status IN ('active', 'expiring')
           AND ctr."effectiveDate"  <= cog.transaction_date
@@ -170,6 +174,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
         FROM contract ctr
         JOIN contract_pricing cp ON cp."contractId" = ctr.id
         WHERE ctr."vendorId" = ${vendor.id}
+          AND ${ctrVisible}
           AND ctr."facilityId" = cog.facility_id
           AND ctr.status IN ('active', 'expiring')
           AND ctr."effectiveDate"  <= cog.transaction_date
@@ -231,6 +236,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
       LEFT JOIN LATERAL (
         SELECT 1 AS has_any FROM contract ctr
         WHERE ctr."vendorId" = ${vendor.id}
+          AND ${ctrVisible}
           AND ctr."facilityId" = cog."facilityId"
           AND ctr.status IN ('active', 'expiring')
           AND ctr."expirationDate" >= CURRENT_DATE
@@ -239,6 +245,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
       LEFT JOIN LATERAL (
         SELECT 1 AS has_any FROM contract ctr
         WHERE ctr."vendorId" = ${vendor.id}
+          AND ${ctrVisible}
           AND ctr."facilityId" = cog."facilityId"
           AND ctr.status IN ('active', 'expiring')
           AND ctr."effectiveDate"  <= cog."transactionDate"
@@ -250,6 +257,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
         FROM contract ctr
         JOIN contract_pricing cp ON cp."contractId" = ctr.id
         WHERE ctr."vendorId" = ${vendor.id}
+          AND ${ctrVisible}
           AND ctr."facilityId" = cog."facilityId"
           AND ctr.status IN ('active', 'expiring')
           AND ctr."effectiveDate"  <= cog."transactionDate"

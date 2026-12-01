@@ -1,16 +1,16 @@
-/**
- * The `termsWithTiers.length === 0` (overlay-only) timeline pipeline.
- * Moved verbatim from `lib/actions/contracts/accrual.ts` (2026-08-05
- * decomposition). The orchestrator delegates here when the contract has
- * no walkable spend-dollar / volume tier terms.
- */
 import { prisma } from "@/lib/db"
+import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import { serialize } from "@/lib/serialize"
 import type { RebateMethodName } from "@/lib/rebates/calculate"
 import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
-import { normalizeSku } from "@/lib/contracts/normalize-sku"
+import {
+  accrualSpendWhere,
+  carveOutBasisWhere,
+  isCarvedOutSpendRow,
+  type CarveOutSpendExclusion,
+} from "@/lib/contracts/accrual-spend-filter"
 import { resolveOverlayTierRate } from "@/lib/contracts/tier-rebate-label"
 import {
   buildMonthlySpendSeriesFromCogRows,
@@ -21,54 +21,25 @@ import type { AccrualContract, OverlayRebateRow } from "./types"
 
 export async function buildOverlayOnlyTimeline(ctx: {
   contract: AccrualContract
-  facilityId: string
+  facilityIds: readonly string[]
   isVolumeRebate: boolean
   OVERLAY_TERM_TYPES: ReadonlySet<string>
   overlayRebateRows: OverlayRebateRow[]
   end: Date
   marketShareDisplay: MarketShareDisplayData | null
+  carveOutExclusion: CarveOutSpendExclusion | null
 }) {
   const {
     contract,
-    facilityId,
+    facilityIds,
     isVolumeRebate,
     OVERLAY_TERM_TYPES,
     overlayRebateRows,
     end,
     marketShareDisplay,
+    carveOutExclusion,
   } = ctx
 
-  // No spend-dollar tier terms — but overlay rows (carve-out /
-  // market-share / compliance / dispatcher accrual) may still exist.
-  //
-  // bugs.rtfd 2026-06-11 A4 ("STILL not showing"): pre-fix this path
-  // rendered ONLY the months that happened to carry ledger rows, with
-  // hardcoded spend 0 / cumulativeSpend 0 / tier 0 / rate 0 / empty
-  // termLabels / "monthly" reset — so a contract whose ONLY term is
-  // market_share showed 2 bare annual rows with $0 spend everywhere
-  // while its hero market-share was correct. Three prior fixes
-  // (3e24e201, 02081997, 59333750) all repaired the NORMAL walk path;
-  // this early return was never updated.
-  //
-  // The threshold family (market_share / compliance_rebate) accrues on
-  // category-scoped COG spend, so this path now runs the SAME scoped
-  // monthly bucketing the normal walk uses and merges the overlay
-  // accrual into those months.
-  //
-  // bugs.rtfd 2026-06-12 R3 ("Carve out performance is unchanged here
-  // in accruals"): A4 deliberately left carve_out overlay-only — wrong
-  // call. A Stryker Mako tie-in carve-out still showed only its 4
-  // semi-annual ledger rows, Spend $0 everywhere, "Latest cumulative
-  // spend: $0". Carve-outs now get a real monthly Spend series too,
-  // mirroring the WRITER's own basis (`recomputeCarveOutAccrualForTerm`
-  // in lib/contracts/recompute/carve-out.ts): COG rows whose
-  // vendorItemNo matches a ContractPricing line with a carveOutPercent
-  // (normalizeSku on BOTH sides — never raw ===), contract-pinned OR
-  // vendor-pinned-unmatched (group-aware vendor set), matchStatus
-  // on_contract / price_variance, clamped to the term's effective
-  // window. Tier / Rate stay 0 ("—"): the ladder is a placeholder and
-  // carve-outs earn per-SKU — never resolve tier rates for them.
-  // po / payment (count basis) terms keep overlay-only rows.
   const overlayTerms = contract.terms.filter((t) =>
     OVERLAY_TERM_TYPES.has(t.termType),
   )
@@ -96,10 +67,8 @@ export async function buildOverlayOnlyTimeline(ctx: {
     volume: number
     achievedRebateType: string | null
     achievedRebateValue: number
-    /** bugs.rtfd 2026-06-13 M: the market share (%) of the evaluation
-     * window this month belongs to; null when the contract has no
-     * market_share term. */
     marketSharePercent: number | null
+    projectedAmount: number
   }
   const emptyRow = (month: string): EarlyTimelineRow => ({
     month,
@@ -113,14 +82,13 @@ export async function buildOverlayOnlyTimeline(ctx: {
     achievedRebateType: null,
     achievedRebateValue: 0,
     marketSharePercent: null,
+    projectedAmount: 0,
   })
   const rowByMonth = new Map<string, EarlyTimelineRow>()
+  const countedRowIds = new Set<string>()
 
   if (thresholdSpendTerms.length > 0) {
-    // Same canonical scoping as the normal walk (A4): union-of-categories
-    // pre-filter expanded to drifted COG variants + group-aware vendor
-    // set — never raw category `in` or bare vendorId.
-    const cogCategoryUniverse = await facilityCogCategoryUniverse(facilityId)
+    const cogCategoryUniverse = await facilityCogCategoryUniverse(facilityIds)
     const unionCategoryWhere = buildUnionCategoryWhereClause(
       thresholdSpendTerms.map((t) => ({
         appliesTo: t.appliesTo,
@@ -130,21 +98,26 @@ export async function buildOverlayOnlyTimeline(ctx: {
     )
     const cogRows = await prisma.cOGRecord.findMany({
       where: {
-        facilityId,
-        vendorId: { in: contractVendorIds(contract) },
+        ...cogFacilityWhere(facilityIds),
+        ...accrualSpendWhere(contract.id),
         transactionDate: { gte: contract.effectiveDate, lte: end },
         ...unionCategoryWhere,
       },
-      select: { transactionDate: true, extendedPrice: true, category: true },
+      select: {
+        id: true,
+        transactionDate: true,
+        extendedPrice: true,
+        category: true,
+        vendorItemNo: true,
+      },
     })
+    for (const r of cogRows) countedRowIds.add(r.id)
     const series = buildMonthlySpendSeriesFromCogRows(
       cogRows,
       unionCategoryWhere,
       contract.effectiveDate,
       end,
     )
-    // Don't render a wall of all-$0 months on a contract with neither
-    // in-scope spend nor persisted accrual — keep the blank state.
     const hasAnySpend = series.some((s) => s.spend > 0)
     if (hasAnySpend || overlayRebateRows.length > 0) {
       for (const s of series) {
@@ -155,101 +128,45 @@ export async function buildOverlayOnlyTimeline(ctx: {
     }
   }
 
-  if (carveOutTerms.length > 0) {
-    // bugs.rtfd 2026-06-12 R3: writer-basis spend series for carve-out
-    // terms. Step 1 — the carved SKU set, exactly the writer's pricing
-    // query (`carveOutPercent: { not: null }`).
-    const carvedPricingLines = await prisma.contractPricing.findMany({
-      where: { contractId: contract.id, carveOutPercent: { not: null } },
-      select: { vendorItemNo: true },
+  if (carveOutTerms.length > 0 && carveOutExclusion) {
+    const vendorIds = contractVendorIds(contract)
+    const carveCogRows = await prisma.cOGRecord.findMany({
+      where: {
+        ...cogFacilityWhere(facilityIds),
+        transactionDate: { gte: contract.effectiveDate, lte: end },
+        ...carveOutBasisWhere(contract.id, vendorIds),
+      },
+      select: {
+        id: true,
+        vendorItemNo: true,
+        transactionDate: true,
+        extendedPrice: true,
+      },
     })
-    const carvedSkuKeys = new Set(
-      carvedPricingLines
-        .map((p) => normalizeSku(p.vendorItemNo))
-        .filter((k) => k !== ""),
+    const carvedRows = carveCogRows.filter(
+      (r) => !countedRowIds.has(r.id) && isCarvedOutSpendRow(r, carveOutExclusion),
     )
-    // No carved lines → the writer earns on nothing; keep overlay-only
-    // rows (pre-R3 shape) and skip the COG query entirely.
-    if (carvedSkuKeys.size > 0) {
-      const vendorIds = contractVendorIds(contract)
-      // Step 2 — the writer's COG selection: rows pinned to THIS
-      // contract, plus vendor-pinned rows not yet contract-matched
-      // (group-aware vendor set — recurring drift class), matched
-      // statuses only.
-      const carveCogRows = await prisma.cOGRecord.findMany({
-        where: {
-          facilityId,
-          transactionDate: { gte: contract.effectiveDate, lte: end },
-          OR: [
-            { contractId: contract.id },
-            ...(vendorIds.length
-              ? [{ contractId: null, vendorId: { in: vendorIds } }]
-              : []),
-          ],
-          matchStatus: { in: ["on_contract", "price_variance"] },
-        },
-        select: {
-          vendorItemNo: true,
-          transactionDate: true,
-          extendedPrice: true,
-        },
-      })
-      // Step 3 — carved-SKU match (normalizeSku, never raw ===) +
-      // per-term effective-window clamp (union across carve-out terms).
-      // The writer treats effectiveEnd as INCLUSIVE of its whole day
-      // (`endOfDay()` in recompute/carve-out.ts) — mirror that, or a
-      // transaction later on the end date would show $0 here while the
-      // writer earned on it.
-      const endOfDayUTC = (d: Date): number =>
-        Date.UTC(
-          d.getUTCFullYear(),
-          d.getUTCMonth(),
-          d.getUTCDate(),
-          23,
-          59,
-          59,
-          999,
-        )
-      const inAnyCarveTermWindow = (d: Date): boolean =>
-        carveOutTerms.some(
-          (t) =>
-            (!t.effectiveStart || d >= t.effectiveStart) &&
-            (!t.effectiveEnd || d.getTime() <= endOfDayUTC(t.effectiveEnd)),
-        )
-      const carvedRows = carveCogRows.filter(
-        (r) =>
-          r.transactionDate != null &&
-          carvedSkuKeys.has(normalizeSku(r.vendorItemNo)) &&
-          inAnyCarveTermWindow(r.transactionDate),
-      )
-      const carveSeries = buildMonthlySpendSeriesFromCogRows(
-        carvedRows,
-        {}, // SKU scoping already applied — no category filter
-        contract.effectiveDate,
-        end,
-      )
-      const hasAnyCarveSpend = carveSeries.some((s) => s.spend > 0)
-      if (hasAnyCarveSpend || overlayRebateRows.length > 0) {
-        for (const s of carveSeries) {
-          // ADD into any month the threshold branch already created so
-          // mixed threshold + carve-out contracts don't lose either
-          // basis.
-          const existing = rowByMonth.get(s.month)
-          if (existing) {
-            existing.spend += s.spend
-          } else {
-            const row = emptyRow(s.month)
-            row.spend = s.spend
-            rowByMonth.set(s.month, row)
-          }
+    const carveSeries = buildMonthlySpendSeriesFromCogRows(
+      carvedRows,
+      {},
+      contract.effectiveDate,
+      end,
+    )
+    const hasAnyCarveSpend = carveSeries.some((s) => s.spend > 0)
+    if (hasAnyCarveSpend || overlayRebateRows.length > 0) {
+      for (const s of carveSeries) {
+        const existing = rowByMonth.get(s.month)
+        if (existing) {
+          existing.spend += s.spend
+        } else {
+          const row = emptyRow(s.month)
+          row.spend = s.spend
+          rowByMonth.set(s.month, row)
         }
       }
     }
   }
 
-  // Term attribution mirrors the normal path's overlay labels: every
-  // overlay term gets a stable index (contract order) so contributions
-  // and labels line up in the per-term breakout.
   const overlayIndexByTermId = new Map(
     overlayTerms.map((t, i) => [t.id, i] as const),
   )
@@ -259,6 +176,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
     evaluationPeriod: t.evaluationPeriod ?? "annual",
   }))
 
+  const asOf = new Date()
   for (const cr of overlayRebateRows) {
     if (!cr.payPeriodEnd) continue
     const monthKey = `${cr.payPeriodEnd.getUTCFullYear()}-${String(
@@ -270,21 +188,20 @@ export async function buildOverlayOnlyTimeline(ctx: {
     const overlayTerm = termId
       ? contract.terms.find((t) => t.id === termId)
       : undefined
-    // A2 helper: percent tiers scale fraction→percent; dollar tier types
-    // stay 0 (never render $ as %).
     const overlayRate = resolveOverlayTierRate(overlayTerm, tierAchieved)
     const termIndex = termId
       ? (overlayIndexByTermId.get(termId) ?? null)
       : null
 
-    // Keep accrual months with no spend: append a row outside the COG
-    // series range instead of dropping the dollars.
     let target = rowByMonth.get(monthKey)
     if (!target) {
       target = emptyRow(monthKey)
       rowByMonth.set(monthKey, target)
     }
     target.accruedAmount += earned
+    if (cr.payPeriodEnd.getTime() > asOf.getTime()) {
+      target.projectedAmount += earned
+    }
     if (termIndex !== null && earned > 0) {
       const existing = target.termContributions.find(
         (c) => c.termIndex === termIndex,
@@ -304,9 +221,6 @@ export async function buildOverlayOnlyTimeline(ctx: {
         })
       }
     }
-    // Row headline: best achieved tier wins (same tiebreak the walk
-    // uses — higher tier, then higher rate). Carve-out / po / payment
-    // notes carry no `tier N`, so their rows keep tier 0 / rate 0 (A1).
     if (
       tierAchieved > target.tierAchieved ||
       (tierAchieved === target.tierAchieved &&
@@ -324,12 +238,6 @@ export async function buildOverlayOnlyTimeline(ctx: {
     }
   }
 
-  // bugs.rtfd 2026-06-13 M: market-share visibility on the early path.
-  // Persisted overlay rows above stay authoritative; this only (1)
-  // stamps each month with its window's share for the Market Share
-  // column and (2) keeps the term visible on windows the writer never
-  // persisted (below-threshold → $0 payment → no row): the window-end
-  // month gets a $0 contribution carrying the share-derived tier/rate.
   if (marketShareDisplay) {
     for (const [m, share] of marketShareDisplay.shareByMonth) {
       const row = rowByMonth.get(m)
@@ -348,8 +256,6 @@ export async function buildOverlayOnlyTimeline(ctx: {
       const existing = target.termContributions.find(
         (c) => c.termIndex === termIndex,
       )
-      // A persisted writer row already represents this window — never
-      // second-guess the ledger with the display recompute.
       if (existing) continue
       target.termContributions.push({
         termIndex,
@@ -357,9 +263,6 @@ export async function buildOverlayOnlyTimeline(ctx: {
         tierAchieved: we.tierAchieved,
         rebatePercent: we.rebatePercent,
       })
-      // Single-term early-path UIs render the HEADLINE columns, not
-      // the per-term breakdown — surface the window's tier/rate there
-      // too (tier 0 keeps the "—" rate by construction).
       if (
         we.tierAchieved > target.tierAchieved ||
         (we.tierAchieved === target.tierAchieved &&
@@ -383,7 +286,6 @@ export async function buildOverlayOnlyTimeline(ctx: {
     a.month < b.month ? -1 : 1,
   )
   if (earlyRows.length === 0) {
-    // Nothing to show — keep the exact pre-A4 blank shape.
     return serialize({
       rows: [],
       method: "cumulative" as RebateMethodName,
@@ -397,10 +299,6 @@ export async function buildOverlayOnlyTimeline(ctx: {
     })
   }
 
-  // Cadence: copy the normal path's mapping exactly — a single term
-  // keeps its evaluation period (monthly / quarterly / semi_annual pass
-  // through; anything else is annual); multi-term falls back to
-  // lifetime. Do NOT drop semi_annual (recurring regression class).
   const earlyEval: "monthly" | "quarterly" | "semi_annual" | "annual" | "lifetime" =
     overlayTerms.length === 1
       ? overlayTerms[0].evaluationPeriod === "monthly" ||

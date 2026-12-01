@@ -16,6 +16,7 @@ import { deleteContract } from "@/lib/actions/contracts/delete"
 import type { ContractFilters } from "@/lib/validators/contracts"
 import type { FacilityScope } from "@/lib/actions/contracts-auth"
 import { toast } from "sonner"
+import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 
 export function useContracts(facilityId: string, filters?: Partial<ContractFilters>) {
   return useQuery({
@@ -208,9 +209,10 @@ export function useCreateContract() {
       }
       return result.contract
     },
-    onSuccess: () => {
+    onSuccess: (contract) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
       toast.success("Contract created successfully")
+      warnRecomputeFailures("Contract create", contract)
     },
     onError: (error) => {
       toast.error(humanizeServerActionError(error, "Failed to create contract"))
@@ -266,12 +268,13 @@ export function useUpdateContract() {
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: Parameters<typeof updateContract>[1] }) =>
       updateContract(id, data),
-    onSuccess: (_data, variables) => {
+    onSuccess: (data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
       queryClient.invalidateQueries({
         queryKey: queryKeys.contracts.detail(variables.id),
       })
       toast.success("Contract updated successfully")
+      warnRecomputeFailures("Contract update", data)
     },
     onError: (error) => {
       toast.error(humanizeServerActionError(error, "Failed to update contract"))
@@ -284,9 +287,10 @@ export function useDeleteContract() {
 
   return useMutation({
     mutationFn: deleteContract,
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
       toast.success("Contract deleted successfully")
+      warnRecomputeFailures("Contract delete", result)
     },
     onError: (error) => {
       toast.error(humanizeServerActionError(error, "Failed to delete contract"))

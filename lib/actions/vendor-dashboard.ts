@@ -4,32 +4,43 @@ import { prisma } from "@/lib/db"
 import { cacheLife, cacheTag } from "next/cache"
 import { vendorAnalyticsTag } from "@/lib/actions/analytics/_cached"
 import { floorToHour } from "@/lib/dates/floor-to-hour"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import {
+  contractsOwnedByVendor,
+  contractsPrimaryOwnedByVendor,
+  pendingContractDivisionVisibleWhere,
+} from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { computeCategoryMarketShare } from "@/lib/contracts/market-share-filter"
-import { loadConfirmedCategoryMap } from "@/lib/categories/resolve"
+import {
+  applyFacilityCategoryMaps,
+  loadConfirmedCategoryMapsForFacilities,
+} from "@/lib/categories/resolve"
+import { loadContractCategoryMap } from "@/lib/categories/contract-category-map"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { effectiveStatusWhere } from "@/lib/contracts/lifecycle-status"
 
-// ─── Vendor Dashboard Stats ─────────────────────────────────────
-
 export async function getVendorDashboardStats(_vendorId?: string) {
-  const { vendor: sessionVendor } = await requireVendor()
-  return computeVendorDashboardStats(sessionVendor.id, floorToHour(new Date()))
+  const { vendor: sessionVendor, divisionIds } = await requireVendorDivisionScope()
+  return computeVendorDashboardStats(
+    sessionVendor.id,
+    divisionIds,
+    floorToHour(new Date()),
+  )
 }
 
-async function computeVendorDashboardStats(vendorId: string, now: Date) {
+async function computeVendorDashboardStats(
+  vendorId: string,
+  divisionIds: string[] | undefined,
+  now: Date,
+) {
   "use cache"
   cacheTag(vendorAnalyticsTag(vendorId))
   cacheLife("minutes")
+  const owned = contractsOwnedByVendor(vendorId, divisionIds)
+  const primary = contractsPrimaryOwnedByVendor(vendorId, divisionIds)
 
-  // 2026-06-09 audit: the dashboard's primary sales figure was LIFETIME
-  // COG while the facility side's "Current Spend" is trailing-12mo — the
-  // two sides of the same relationship disagreed by whole years of
-  // history. Primary is now trailing-12mo (same window/pattern as
-  // getVendorPerformance in vendor-analytics.ts); lifetime is kept as a
-  // sublabel so no information is lost.
   const { start: trailing12MoStart } = getTrailing12MonthWindow(now)
 
   const [
@@ -42,25 +53,22 @@ async function computeVendorDashboardStats(vendorId: string, now: Date) {
     vendorSpend12MoAgg,
     totalSpendAgg,
   ] = await Promise.all([
-    prisma.contract.count({ where: { AND: [{ vendorId }, effectiveStatusWhere("active", now)] } }),
-    prisma.contract.count({ where: { vendorId } }),
+    prisma.contract.count({ where: { AND: [owned, effectiveStatusWhere("active", now)] } }),
+    prisma.contract.count({ where: owned }),
     prisma.contract.aggregate({
-      where: { vendorId },
+      where: primary,
       _sum: { totalValue: true },
     }),
-    // Charles 2026-05-04 DRIFT-1: route through canonical helper instead of
-    // ContractPeriod._sum(rebateEarned) — sparse on prod, drifts from the
-    // explicit `Rebate` rows that drive every other "Earned" surface
-    // (AGENTS.md "Rebates Earned (lifetime)" invariant).
     prisma.rebate.findMany({
-      where: { contract: { vendorId } },
+      where: { contract: primary },
       select: { rebateEarned: true, payPeriodEnd: true },
     }),
     prisma.contract.groupBy({
       by: ["facilityId"],
       where: {
         AND: [
-          { vendorId, facilityId: { not: null } },
+          owned,
+          { facilityId: { not: null } },
           { OR: [effectiveStatusWhere("active", now), effectiveStatusWhere("expiring", now)] },
         ],
       },
@@ -87,16 +95,15 @@ async function computeVendorDashboardStats(vendorId: string, now: Date) {
   const marketSharePercent =
     totalCogSpend > 0 ? (vendorCogSpend / totalCogSpend) * 100 : 0
 
-  // Include pending contracts in the total count
   const pendingCount = await prisma.pendingContract.count({
-    where: { vendorId, status: "submitted" },
+    where: {
+      AND: [
+        { vendorId, status: "submitted" },
+        pendingContractDivisionVisibleWhere(divisionIds),
+      ],
+    },
   }).catch(() => 0)
 
-  // Lifetime sales keep the legacy contract-value fallback for vendors
-  // with no recorded COG at all. The trailing-12mo primary follows the
-  // same fallback in that no-COG case (so primary + sublabel agree on
-  // the data source); when COG exists, a genuinely quiet last 12 months
-  // shows $0 truthfully.
   const lifetimeSales =
     vendorCogSpend > 0
       ? vendorCogSpend
@@ -107,17 +114,13 @@ async function computeVendorDashboardStats(vendorId: string, now: Date) {
   return serialize({
     activeContracts,
     totalContracts: totalContracts + pendingCount,
-    /** Primary dashboard sales figure — trailing 12 months. */
     salesTrailing12Mo,
-    /** Lifetime sales — rendered as the sublabel under the primary. */
     totalSpend: lifetimeSales,
     totalRebates: sumEarnedRebatesLifetime(rebateRows),
     activeFacilities: activeFacilities.length,
     marketSharePercent,
   })
 }
-
-// ─── Vendor Market Share by Category ────────────────────────────
 
 export interface VendorMarketShareCategoryRow {
   category: string
@@ -126,36 +129,16 @@ export interface VendorMarketShareCategoryRow {
 
 export interface VendorMarketShareByCategoryResult {
   rows: VendorMarketShareCategoryRow[]
-  /** Vendor spend (any category) where `category IS NULL` — surfaced
-   *  so the UI can explain why a vendor with real spend has no per-
-   *  category breakdown (parallels `getCategoryMarketShareForVendor`). */
   uncategorizedSpend: number
-  /** Sum of all vendor COG (categorized + un-categorized). Tells
-   *  "no spend" apart from "all uncategorized" in the empty-state UI. */
   totalVendorSpend: number
 }
 
-/**
- * Charles 2026-04-26: matches the facility-side fix in commit 42604e1.
- * Previously this returned a bare `rows[]` and `[]` whenever the
- * vendor had no categorized COG, so the dashboard widget rendered
- * "No market share data" with no explanation. Now mirrors the
- * `{ rows, uncategorizedSpend, totalVendorSpend }` shape from
- * `getCategoryMarketShareForVendor` so the chart can distinguish
- * (a) no spend, (b) spend exists but un-categorized, and (c) mixed.
- */
 export async function getVendorMarketShareByCategory(
   _vendorId?: string,
 ): Promise<VendorMarketShareByCategoryResult> {
-  const { vendor: sessionVendor } = await requireVendor()
+  const { vendor: sessionVendor } = await requireVendorDivisionScope()
   const vendorId = sessionVendor.id
 
-  // Pull the vendor's facility set so we can compute correct category
-  // totals (denominator) at every facility this vendor sells into.
-  // Previously this action sliced facility-wide COG with `category IN
-  // (...)` which (a) lost the contract-category fallback for the
-  // denominator and (b) leaked spend across facilities the vendor
-  // doesn't actually sell at.
   const vendorFacilityRows = await prisma.cOGRecord.findMany({
     where: { vendorId },
     select: { facilityId: true },
@@ -170,6 +153,7 @@ export async function getVendorMarketShareByCategory(
   const cogRows = await prisma.cOGRecord.findMany({
     where: { facilityId: { in: facilityIds } },
     select: {
+      facilityId: true,
       vendorId: true,
       category: true,
       extendedPrice: true,
@@ -180,34 +164,16 @@ export async function getVendorMarketShareByCategory(
   const contractIds = Array.from(
     new Set(cogRows.map((r) => r.contractId).filter((v): v is string => !!v)),
   )
-  const contractCategoryRows =
-    contractIds.length > 0
-      ? await prisma.contract.findMany({
-          where: { id: { in: contractIds } },
-          select: {
-            id: true,
-            productCategory: { select: { name: true } },
-          },
-        })
-      : []
-  const contractCategoryMap = new Map<string, string | null>(
-    contractCategoryRows.map((c) => [c.id, c.productCategory?.name ?? null]),
-  )
+  const contractCategoryMap = await loadContractCategoryMap(contractIds)
 
-  // Charles 2026-06-07: apply the user's confirmed CategoryMapping remaps
-  // (same source the import path uses) so market share matches the facility
-  // action and a remapped source category collapses into its target.
-  const confirmedCategoryMap = await loadConfirmedCategoryMap()
+  const categoryMaps = await loadConfirmedCategoryMapsForFacilities(facilityIds)
 
   const computed = computeCategoryMarketShare({
-    rows: cogRows,
+    rows: applyFacilityCategoryMaps(cogRows, contractCategoryMap, categoryMaps),
     contractCategoryMap,
     vendorId,
-    confirmedCategoryMap,
   })
 
-  // Map to the existing UI-compatible row shape. The chart uses `share`
-  // (0–100 percentage), so map from `sharePct` (same semantics, different name).
   const rows: VendorMarketShareCategoryRow[] = computed.rows
     .slice(0, 5)
     .map((r) => ({
@@ -223,24 +189,22 @@ export async function getVendorMarketShareByCategory(
   })
 }
 
-// ─── Vendor Contract Status Breakdown ───────────────────────────
-
 export async function getVendorContractStatusBreakdown(_vendorId?: string) {
-  const { vendor: sessionVendor } = await requireVendor()
-  const vendorId = sessionVendor.id
+  const { vendor: sessionVendor, divisionIds } = await requireVendorDivisionScope()
+  const owned = contractsOwnedByVendor(sessionVendor.id, divisionIds)
 
   const now = new Date()
   const [active, pending, expired] = await Promise.all([
     prisma.contract.count({
-      where: { AND: [{ vendorId }, effectiveStatusWhere("active", now)] },
+      where: { AND: [owned, effectiveStatusWhere("active", now)] },
     }),
     prisma.contract.count({
-      where: { vendorId, status: { in: ["pending", "draft"] } },
+      where: { AND: [owned, { status: { in: ["pending", "draft"] } }] },
     }),
     prisma.contract.count({
       where: {
         AND: [
-          { vendorId },
+          owned,
           { OR: [effectiveStatusWhere("expired", now), effectiveStatusWhere("expiring", now)] },
         ],
       },
@@ -250,14 +214,11 @@ export async function getVendorContractStatusBreakdown(_vendorId?: string) {
   return serialize({ active, pending, expired })
 }
 
-// ─── Vendor Recent Contracts ────────────────────────────────────
-
 export async function getVendorRecentContracts(_vendorId?: string) {
-  const { vendor: sessionVendor } = await requireVendor()
-  const vendorId = sessionVendor.id
+  const { vendor: sessionVendor, divisionIds } = await requireVendorDivisionScope()
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId },
+    where: contractsOwnedByVendor(sessionVendor.id, divisionIds),
     orderBy: { updatedAt: "desc" },
     take: 3,
     select: {
@@ -278,25 +239,12 @@ export async function getVendorRecentContracts(_vendorId?: string) {
   )
 }
 
-// ─── Vendor Spend Trend ─────────────────────────────────────────
-
-/**
- * Charles 2026-04-26: prod showed "Aggregate Spend Trend: No spend
- * data available" for Stryker at Lighthouse despite $1.7M+ of
- * categorized COG, because the trend was sourced from `ContractPeriod`
- * rollups — and Stryker has zero rows there. ContractPeriod is sparse
- * on prod; the canonical source for vendor spend (per AGENTS.md and
- * `getVendorDashboardStats` above) is `cOGRecord.extendedPrice`
- * filtered by `vendorId`. Switched the trend to bucket COG rows by
- * `transactionDate` year-month and pull rebate from `Rebate` rows on
- * the same vendor's contracts.
- */
 export async function getVendorSpendTrend(input: {
   vendorId?: string
   dateFrom: string
   dateTo: string
 }) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = vendor.id
   const { dateFrom, dateTo } = input
   const from = new Date(dateFrom)
@@ -312,7 +260,7 @@ export async function getVendorSpendTrend(input: {
     }),
     prisma.rebate.findMany({
       where: {
-        contract: { vendorId },
+        contract: contractsPrimaryOwnedByVendor(vendorId, divisionIds),
         payPeriodEnd: { gte: from, lte: to },
       },
       select: { payPeriodEnd: true, rebateEarned: true },
