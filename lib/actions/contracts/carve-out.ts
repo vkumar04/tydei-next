@@ -20,6 +20,7 @@ import { requireFacility, requireVendor } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { calculateCarveOut } from "@/lib/rebates/engine/carve-out"
+import { buildCarveOutLines } from "@/lib/contracts/carve-out-lines"
 import { zeroResult } from "@/lib/rebates/engine/types"
 import type {
   CarveOutConfig,
@@ -160,8 +161,10 @@ async function _buildCarveOutRebate(
         carveOutPercent: { not: null },
       },
       select: {
+        id: true,
         vendorItemNo: true,
         carveOutPercent: true,
+        createdAt: true,
       },
     }),
     prisma.cOGRecord.findMany({
@@ -186,13 +189,7 @@ async function _buildCarveOutRebate(
     }),
   ])
 
-  const lines: CarveOutConfig["lines"] = pricingItems
-    .filter((p) => p.carveOutPercent !== null)
-    .map((p) => ({
-      referenceNumber: p.vendorItemNo,
-      rateType: "PERCENT_OF_SPEND" as const,
-      rebatePercent: Number(p.carveOutPercent),
-    }))
+  const lines = buildCarveOutLines(pricingItems)
 
   // No per-SKU carveOutPercent rows. Before returning empty, handle the
   // SPEND-REBATE carve-out shape Charles flagged 2026-06-20 ("a Carve out

@@ -40,6 +40,12 @@
  *   - Baseline support (PRIOR_YEAR_ACTUAL on procedure counts).
  */
 import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import {
+  noAccrualWrite,
+  persistTermAccrualWrite,
+  type AccrualWrite,
+} from "@/lib/contracts/recompute/accrual-write"
 import { calculateRebate } from "@/lib/rebates/engine"
 import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
@@ -66,8 +72,8 @@ import {
   termVendorIds,
   widthMonths,
 } from "@/lib/contracts/recompute/volume-shared"
-import { recomputeVolumeFromCogRecords } from "@/lib/contracts/recompute/volume-cog-writer"
-import { recomputeVolumeFromPurchaseOrders } from "@/lib/contracts/recompute/volume-po-writer"
+import { computeVolumeFromCogRecords } from "@/lib/contracts/recompute/volume-cog-writer"
+import { computeVolumeFromPurchaseOrders } from "@/lib/contracts/recompute/volume-po-writer"
 
 /**
  * Persist Volume Rebate accrual rows for a single term. Returns the
@@ -77,7 +83,7 @@ import { recomputeVolumeFromPurchaseOrders } from "@/lib/contracts/recompute/vol
  * and supplying the term shape (load via Prisma with the fields
  * declared on `VolumeRebateTermLike`).
  */
-export async function recomputeVolumeAccrualForTerm(input: {
+export async function computeVolumeAccrualForTerm(input: {
   contractId: string
   facilityId: string
   contractEffectiveDate: Date
@@ -91,7 +97,7 @@ export async function recomputeVolumeAccrualForTerm(input: {
    */
   isTieIn?: boolean
   term: VolumeRebateTermLike
-}): Promise<{ inserted: number; sumEarned: number }> {
+}): Promise<AccrualWrite> {
   const { contractId, facilityId, contractEffectiveDate, term, isTieIn } = input
 
   // Bug #17 (2026-05-08, Vick): two volume-rebate basis modes.
@@ -99,17 +105,17 @@ export async function recomputeVolumeAccrualForTerm(input: {
   //   procedure occurrences (existing behavior; no change below).
   // - When empty, qualification = line-item quantity summed across
   //   in-scope COG records (vendor + category filter). This branch
-  //   delegates to `recomputeVolumeFromCogRecords` and returns early
+  //   delegates to `computeVolumeFromCogRecords` and returns early
   //   so we don't hit the CPT-only path.
   // Bug 2026-05-20 (Vick): purchase_order baseline path. Counts
   // distinct POs for the contract's vendor in the window and feeds
   // the count through the same tier ladder.
   if (term.volumeType === "purchase_order") {
-    return recomputeVolumeFromPurchaseOrders(input)
+    return computeVolumeFromPurchaseOrders(input)
   }
   const isCptMode = term.cptCodes && term.cptCodes.length > 0
   if (!isCptMode) {
-    return recomputeVolumeFromCogRecords(input)
+    return computeVolumeFromCogRecords(input)
   }
 
   // Window: bound by contract effective range AND term effective range
@@ -131,7 +137,7 @@ export async function recomputeVolumeAccrualForTerm(input: {
   ]
   const end = new Date(Math.min(...endCandidates))
   if (end.getTime() <= start.getTime()) {
-    return { inserted: 0, sumEarned: 0 }
+    return noAccrualWrite()
   }
 
   // Load every Case + procedure at the facility within the window.
@@ -493,16 +499,14 @@ export async function recomputeVolumeAccrualForTerm(input: {
   // prefix carries the term id so multi-term contracts don't clobber
   // each other.
   const termPrefix = `${AUTO_VOLUME_PREFIX} term:${term.id}`
-  await prisma.rebate.deleteMany({
-    where: {
-      contractId,
-      notes: { startsWith: termPrefix },
-      // Bug #16: tie-in contracts auto-stamp collectionDate, so the
-      // collectionDate=null gate would never match. Drop the gate when
-      // the parent contract is tie-in.
-      ...(isTieIn ? {} : { collectionDate: null }),
-    },
-  })
+  const wipe: Prisma.RebateWhereInput = {
+    contractId,
+    notes: { startsWith: termPrefix },
+    // Bug #16: tie-in contracts auto-stamp collectionDate, so the
+    // collectionDate=null gate would never match. Drop the gate when
+    // the parent contract is tie-in.
+    ...(isTieIn ? {} : { collectionDate: null }),
+  }
 
   // Windows already covered by a COLLECTED row. Those rows survive the delete
   // above (it spares collectionDate != null), so re-inserting their window
@@ -544,9 +548,12 @@ export async function recomputeVolumeAccrualForTerm(input: {
         : `${termPrefix} · ${r.occurrences} occurrences · $${r.rebateEarned.toFixed(2)}`,
     })
   }
-  if (toInsert.length > 0) {
-    await prisma.rebate.createMany({ data: toInsert, skipDuplicates: true })
-  }
 
-  return { inserted: toInsert.length, sumEarned }
+  return { wipe, rows: toInsert, sumEarned }
+}
+
+export async function recomputeVolumeAccrualForTerm(
+  input: Parameters<typeof computeVolumeAccrualForTerm>[0],
+): Promise<{ inserted: number; sumEarned: number }> {
+  return persistTermAccrualWrite(input.contractId, await computeVolumeAccrualForTerm(input))
 }

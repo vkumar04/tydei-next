@@ -28,6 +28,12 @@
  *   - Multi-vendor / GPO PO aggregation.
  */
 import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import {
+  noAccrualWrite,
+  persistTermAccrualWrite,
+  type AccrualWrite,
+} from "@/lib/contracts/recompute/accrual-write"
 import type { RebateTier } from "@/lib/rebates/engine/types"
 import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
 
@@ -104,7 +110,7 @@ function computePoRebate(
   return count * achieved.rebateValue
 }
 
-export async function recomputePoAccrualForTerm(input: {
+export async function computePoAccrualForTerm(input: {
   contractId: string
   vendorId: string
   /**
@@ -125,7 +131,7 @@ export async function recomputePoAccrualForTerm(input: {
    */
   isTieIn?: boolean
   term: PoRebateTermLike
-}): Promise<{ inserted: number; sumEarned: number }> {
+}): Promise<AccrualWrite> {
   const { contractId, vendorId, facilityId, term, isTieIn } = input
   const vendorIds = input.vendorIds ?? (vendorId ? [vendorId] : [])
 
@@ -160,7 +166,7 @@ export async function recomputePoAccrualForTerm(input: {
     ),
   )
   if (end.getTime() <= start.getTime()) {
-    return { inserted: 0, sumEarned: 0 }
+    return noAccrualWrite()
   }
 
   // Load every qualifying PO: matching vendor + facility + within
@@ -226,16 +232,14 @@ export async function recomputePoAccrualForTerm(input: {
   // Idempotent persist: delete prior auto-po rows for THIS term
   // (preserve user-collected rows via collectionDate filter).
   const termPrefix = `${AUTO_PO_PREFIX} term:${term.id}`
-  await prisma.rebate.deleteMany({
-    where: {
-      contractId,
-      notes: { startsWith: termPrefix },
-      // Bug #16: tie-in contracts auto-stamp collectionDate, so the
-      // collectionDate=null gate would never match. Drop the gate when
-      // the parent contract is tie-in.
-      ...(isTieIn ? {} : { collectionDate: null }),
-    },
-  })
+  const wipe: Prisma.RebateWhereInput = {
+    contractId,
+    notes: { startsWith: termPrefix },
+    // Bug #16: tie-in contracts auto-stamp collectionDate, so the
+    // collectionDate=null gate would never match. Drop the gate when
+    // the parent contract is tie-in.
+    ...(isTieIn ? {} : { collectionDate: null }),
+  }
 
   // Windows already covered by a COLLECTED row. Those rows survive the delete
   // above (it spares collectionDate != null), so re-inserting their window
@@ -276,9 +280,12 @@ export async function recomputePoAccrualForTerm(input: {
       notes: `${termPrefix} · ${r.count} POs · $${r.rebateEarned.toFixed(2)}`,
     })
   }
-  if (toInsert.length > 0) {
-    await prisma.rebate.createMany({ data: toInsert, skipDuplicates: true })
-  }
 
-  return { inserted: toInsert.length, sumEarned }
+  return { wipe, rows: toInsert, sumEarned }
+}
+
+export async function recomputePoAccrualForTerm(
+  input: Parameters<typeof computePoAccrualForTerm>[0],
+): Promise<{ inserted: number; sumEarned: number }> {
+  return persistTermAccrualWrite(input.contractId, await computePoAccrualForTerm(input))
 }

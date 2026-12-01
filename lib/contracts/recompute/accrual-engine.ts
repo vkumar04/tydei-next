@@ -27,10 +27,21 @@
  *      one Rebate row per month with a non-zero accrual, tagging each
  *      with the `[auto-accrual]` prefix.
  *
+ * Every row is computed before anything is written; the wipes and
+ * inserts then run in one transaction under a per-contract advisory
+ * lock (`withContractAccrualLock`).
+ *
  * Called automatically at the end of every term save — create, update,
  * delete, and tier upsert — in `lib/actions/contract-terms.ts`.
  */
 import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import {
+  applyAccrualWrites,
+  withContractAccrualLock,
+  type AccrualTx,
+  type AccrualWrite,
+} from "@/lib/contracts/recompute/accrual-write"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
@@ -102,7 +113,46 @@ export interface RecomputeAccrualResult {
  * a session. Production code should call `recomputeAccrualForContract`
  * (the auth-gated entry point) instead.
  */
+export class CollectedRowsChangedError extends Error {
+  constructor(contractId: string) {
+    super(
+      `[recomputeAccrualForContract] collected rebate rows for ${contractId} changed while the accrual was computing`,
+    )
+    this.name = "CollectedRowsChangedError"
+  }
+}
+
+const MAX_RECOMPUTE_ATTEMPTS = 3
+
 export async function recomputeAccrualForContractWithFacility(
+  contractId: string,
+  facilityId: string,
+): Promise<RecomputeAccrualResult> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await recomputeAccrualOnce(contractId, facilityId)
+    } catch (err) {
+      if (
+        err instanceof CollectedRowsChangedError &&
+        attempt < MAX_RECOMPUTE_ATTEMPTS
+      ) {
+        continue
+      }
+      throw err
+    }
+  }
+}
+
+function collectedSnapshotKey(
+  rows: readonly { id: string; collectionDate: Date | null }[],
+): string {
+  return rows
+    .map((r) => `${r.id}@${r.collectionDate?.toISOString() ?? ""}`)
+    .sort()
+    .join(",")
+}
+
+async function recomputeAccrualOnce(
   contractId: string,
   facilityId: string,
 ): Promise<RecomputeAccrualResult> {
@@ -221,18 +271,16 @@ export async function recomputeAccrualForContractWithFacility(
     notes: { startsWith: p },
   }))
   const now = new Date()
-  await prisma.rebate.deleteMany({
-    where: {
-      contractId,
-      OR: autoAccrualFamilyOr,
-      payPeriodEnd: { gt: now },
-      // Charles W1.W-C1: never wipe a row the user has already marked
-      // collected — that stamp is the only record of money received.
-      // Bug #16: drop the collectionDate gate on tie-in so auto-
-      // stamped future rows actually get purged.
-      ...(preserveUserCollections ? { collectionDate: null } : {}),
-    },
-  })
+  const futureWipe: Prisma.RebateWhereInput = {
+    contractId,
+    OR: autoAccrualFamilyOr,
+    payPeriodEnd: { gt: now },
+    // Charles W1.W-C1: never wipe a row the user has already marked
+    // collected — that stamp is the only record of money received.
+    // Bug #16: drop the collectionDate gate on tie-in so auto-
+    // stamped future rows actually get purged.
+    ...(preserveUserCollections ? { collectionDate: null } : {}),
+  }
 
   // Always wipe the previous auto-accrual rows first so a term edit
   // that shrinks the accrual window (e.g. fewer months qualify) drops
@@ -247,13 +295,53 @@ export async function recomputeAccrualForContractWithFacility(
   // bugs.rtfd 2026-06-12 R1: covers the full prefix family (see the
   // comment on the future-dated purge above) so stale rows from a
   // writer the term no longer routes to are wiped too.
-  const deleteResult = await prisma.rebate.deleteMany({
-    where: {
-      contractId,
-      OR: autoAccrualFamilyOr,
-      ...(preserveUserCollections ? { collectionDate: null } : {}),
-    },
-  })
+  const familyWipe: Prisma.RebateWhereInput = {
+    contractId,
+    OR: autoAccrualFamilyOr,
+    ...(preserveUserCollections ? { collectionDate: null } : {}),
+  }
+
+  const collectedFamilyWhere: Prisma.RebateWhereInput = {
+    contractId,
+    OR: AUTO_ACCRUAL_PREFIXES.map((p) => ({ notes: { startsWith: p } })),
+    collectionDate: { not: null },
+  }
+  const collectedSelect = { id: true, collectionDate: true } as const
+  const collectedBefore = preserveUserCollections
+    ? collectedSnapshotKey(
+        await prisma.rebate.findMany({
+          where: collectedFamilyWhere,
+          select: collectedSelect,
+        }),
+      )
+    : ""
+
+  const persist = (
+    writes: readonly AccrualWrite[],
+    afterWrite?: (tx: AccrualTx) => Promise<number>,
+  ) =>
+    withContractAccrualLock(contractId, async (tx) => {
+      await tx.rebate.deleteMany({ where: futureWipe })
+      const deleted = await tx.rebate.deleteMany({ where: familyWipe })
+      for (const w of writes) {
+        if (w.wipe) await tx.rebate.deleteMany({ where: w.wipe })
+      }
+      if (preserveUserCollections) {
+        const collectedNow = await tx.rebate.findMany({
+          where: collectedFamilyWhere,
+          select: collectedSelect,
+        })
+        if (collectedSnapshotKey(collectedNow) !== collectedBefore) {
+          throw new CollectedRowsChangedError(contractId)
+        }
+      }
+      const inserted = await applyAccrualWrites(
+        tx,
+        writes.map((w) => ({ ...w, wipe: null })),
+      )
+      const spendSum = afterWrite ? await afterWrite(tx) : 0
+      return { deleted: deleted.count, inserted, spendSum }
+    })
 
   // Charles R5.29: iterate ALL terms, not just terms[0]. Multi-term
   // contracts (e.g. "Qualified Annual Spend Rebate" + "Distal Extremities
@@ -306,9 +394,10 @@ export async function recomputeAccrualForContractWithFacility(
   // Early-return ONLY when there are no terms in either the spend
   // writer's domain OR any dispatcher's domain. A contract with only
   // a volume_rebate term still needs the volume dispatcher to fire.
-  if (allTermsWithTiers.length === 0) {
+  if (allTermsWithTiers.length === 0 && carveOutTerms.length === 0) {
+    const { deleted } = await persist([])
     return {
-      deleted: deleteResult.count,
+      deleted,
       inserted: 0,
       sumEarned: 0,
       volumeTermsMissingCpt,
@@ -336,7 +425,10 @@ export async function recomputeAccrualForContractWithFacility(
   // 2026-06-08: expand category scope to the facility's drifted COG variants
   // (canonical match) so accrual doesn't drop case/word-order-different rows
   // — both the union SQL fetch below and the per-term in-memory partition.
-  const cogCategoryUniverse = await facilityCogCategoryUniverse(facilityId)
+  const hasSpendTerms = termsWithTiers.length > 0
+  const cogCategoryUniverse = hasSpendTerms
+    ? await facilityCogCategoryUniverse(facilityId)
+    : []
   const unionCategoryWhere = buildUnionCategoryWhereClause(
     termScopes,
     cogCategoryUniverse,
@@ -421,24 +513,26 @@ export async function recomputeAccrualForContractWithFacility(
   // Charles W1.U-A — spread `unionCategoryWhere` so the narrow set of
   // COG rows we ever need to consider is fetched in one round-trip;
   // per-term filtering happens below, in memory.
-  const cogRecords = await prisma.cOGRecord.findMany({
-    where: {
-      facilityId: facilityId,
-      // #2 (Vick 2026-05-31): group-aware spend basis — the main
-      // spend_rebate / threshold accrual sums COG across the contract's
-      // full vendor set. (Per-term sub-writers — volume, po, carve-out,
-      // invoice — still scope to the primary vendor; threading the set
-      // through those writers is a tracked follow-up.)
-      vendorId: { in: vendorIds },
-      transactionDate: { gte: contract.effectiveDate, lte: end },
-      ...unionCategoryWhere,
-    },
-    select: {
-      transactionDate: true,
-      extendedPrice: true,
-      category: true,
-    },
-  })
+  const cogRecords = hasSpendTerms
+    ? await prisma.cOGRecord.findMany({
+        where: {
+          facilityId: facilityId,
+          // #2 (Vick 2026-05-31): group-aware spend basis — the main
+          // spend_rebate / threshold accrual sums COG across the contract's
+          // full vendor set. (Per-term sub-writers — volume, po, carve-out,
+          // invoice — still scope to the primary vendor; threading the set
+          // through those writers is a tracked follow-up.)
+          vendorId: { in: vendorIds },
+          transactionDate: { gte: contract.effectiveDate, lte: end },
+          ...unionCategoryWhere,
+        },
+        select: {
+          transactionDate: true,
+          extendedPrice: true,
+          category: true,
+        },
+      })
+    : []
 
   // Helper: build a YYYY-MM-keyed monthly spend series from a subset of
   // COG rows. We run it once per term with the term's category filter
@@ -588,17 +682,19 @@ export async function recomputeAccrualForContractWithFacility(
   // the accrual (rebateEarned is preserved in-place when the user logs
   // a collection), so we trust it as the final ledger entry for that
   // period.
-  const preservedCollected = await prisma.rebate.findMany({
-    where: {
-      contractId,
-      collectionDate: { not: null },
-      notes: { startsWith: AUTO_ACCRUAL_PREFIX },
-    },
-    // `notes` carries the rate the engine recorded ("… tier 2 @ 5% on $…").
-    // On a multi-term contract that is the only thing distinguishing one
-    // term's row for a period from another's — see the term-aware keying below.
-    select: { payPeriodStart: true, payPeriodEnd: true, notes: true },
-  })
+  const preservedCollected = preserveUserCollections
+    ? await prisma.rebate.findMany({
+        where: {
+          contractId,
+          collectionDate: { not: null },
+          notes: { startsWith: AUTO_ACCRUAL_PREFIX },
+        },
+        // `notes` carries the rate the engine recorded ("… tier 2 @ 5% on $…").
+        // On a multi-term contract that is the only thing distinguishing one
+        // term's row for a period from another's — see the term-aware keying below.
+        select: { payPeriodStart: true, payPeriodEnd: true, notes: true },
+      })
+    : []
   // 2026-06-09 prod audit (Bug 3): key on DATE-ONLY, not full ISO strings.
   // The engine emits periodEnd = nextStart − 1ms (…T23:59:59.999Z), but
   // Rebate.payPeriodStart/End are @db.Date — stored truncated to midnight —
@@ -830,6 +926,7 @@ export async function recomputeAccrualForContractWithFacility(
   // path uses its own AUTO_*_PREFIX so they don't clobber each
   // other on re-run. Best-effort: a failure here doesn't block the
   // spend rows from persisting.
+  const termWrites: AccrualWrite[] = []
   let volumeInserted = 0
   let volumeEarned = 0
   // Charles 2026-04-25: volume bridge family — all CPT-occurrence
@@ -855,12 +952,12 @@ export async function recomputeAccrualForContractWithFacility(
       t.tiers.length > 0,
   )
   if (volumeTerms.length > 0) {
-    const { recomputeVolumeAccrualForTerm } = await import(
+    const { computeVolumeAccrualForTerm } = await import(
       "@/lib/contracts/recompute/volume"
     )
     for (const term of volumeTerms) {
       try {
-        const r = await recomputeVolumeAccrualForTerm({
+        const r = await computeVolumeAccrualForTerm({
           contractId,
           facilityId: facilityId,
           contractEffectiveDate: contract.effectiveDate,
@@ -886,7 +983,8 @@ export async function recomputeAccrualForContractWithFacility(
             tiers: term.tiers,
           },
         })
-        volumeInserted += r.inserted
+        termWrites.push(r)
+        volumeInserted += r.rows.length
         volumeEarned += r.sumEarned
       } catch (err) {
         console.warn(
@@ -905,12 +1003,12 @@ export async function recomputeAccrualForContractWithFacility(
     (t) => t.termType === "po_rebate" && t.tiers.length > 0,
   )
   if (poTerms.length > 0) {
-    const { recomputePoAccrualForTerm } = await import(
+    const { computePoAccrualForTerm } = await import(
       "@/lib/contracts/recompute/po"
     )
     for (const term of poTerms) {
       try {
-        const r = await recomputePoAccrualForTerm({
+        const r = await computePoAccrualForTerm({
           contractId,
           vendorId: contract.vendorId,
           vendorIds,
@@ -927,7 +1025,8 @@ export async function recomputeAccrualForContractWithFacility(
             tiers: term.tiers,
           },
         })
-        poInserted += r.inserted
+        termWrites.push(r)
+        poInserted += r.rows.length
         poEarned += r.sumEarned
       } catch (err) {
         console.warn(
@@ -949,12 +1048,12 @@ export async function recomputeAccrualForContractWithFacility(
     (t) => t.termType === "carve_out",
   )
   if (carveOutDispatcherTerms.length > 0) {
-    const { recomputeCarveOutAccrualForTerm } = await import(
+    const { computeCarveOutAccrualForTerm } = await import(
       "@/lib/contracts/recompute/carve-out"
     )
     for (const term of carveOutDispatcherTerms) {
       try {
-        const r = await recomputeCarveOutAccrualForTerm({
+        const r = await computeCarveOutAccrualForTerm({
           contractId,
           vendorId: contract.vendorId,
           vendorIds,
@@ -969,7 +1068,8 @@ export async function recomputeAccrualForContractWithFacility(
             effectiveEnd: term.effectiveEnd ?? null,
           },
         })
-        carveOutInserted += r.inserted
+        termWrites.push(r)
+        carveOutInserted += r.rows.length
         carveOutEarned += r.sumEarned
       } catch (err) {
         console.warn(
@@ -991,12 +1091,12 @@ export async function recomputeAccrualForContractWithFacility(
     (t) => t.termType === "payment_rebate" && t.tiers.length > 0,
   )
   if (invoiceTerms.length > 0) {
-    const { recomputeInvoiceAccrualForTerm } = await import(
+    const { computeInvoiceAccrualForTerm } = await import(
       "@/lib/contracts/recompute/invoice"
     )
     for (const term of invoiceTerms) {
       try {
-        const r = await recomputeInvoiceAccrualForTerm({
+        const r = await computeInvoiceAccrualForTerm({
           contractId,
           vendorId: contract.vendorId,
           vendorIds,
@@ -1013,7 +1113,8 @@ export async function recomputeAccrualForContractWithFacility(
             tiers: term.tiers,
           },
         })
-        invoiceInserted += r.inserted
+        termWrites.push(r)
+        invoiceInserted += r.rows.length
         invoiceEarned += r.sumEarned
       } catch (err) {
         console.warn(
@@ -1036,7 +1137,7 @@ export async function recomputeAccrualForContractWithFacility(
       t.tiers.length > 0,
   )
   if (thresholdTerms.length > 0) {
-    const { recomputeThresholdAccrualForTerm } = await import(
+    const { computeThresholdAccrualForTerm } = await import(
       "@/lib/contracts/recompute/threshold"
     )
     // Perf: the full-facility trailing-12mo COG fetch and the
@@ -1149,7 +1250,7 @@ export async function recomputeAccrualForContractWithFacility(
         }
       }
       try {
-        const r = await recomputeThresholdAccrualForTerm({
+        const r = await computeThresholdAccrualForTerm({
           contractId,
           facilityId: facilityId,
           contractEffectiveDate: contract.effectiveDate,
@@ -1183,7 +1284,8 @@ export async function recomputeAccrualForContractWithFacility(
                 : Number(term.spendBaseline),
           },
         })
-        thresholdInserted += r.inserted
+        termWrites.push(r)
+        thresholdInserted += r.rows.length
         thresholdEarned += r.sumEarned
       } catch (err) {
         console.warn(
@@ -1202,8 +1304,9 @@ export async function recomputeAccrualForContractWithFacility(
     invoiceInserted === 0 &&
     carveOutInserted === 0
   ) {
+    const { deleted } = await persist(termWrites)
     return {
-      deleted: deleteResult.count,
+      deleted,
       inserted: 0,
       sumEarned:
         volumeEarned +
@@ -1216,23 +1319,22 @@ export async function recomputeAccrualForContractWithFacility(
     }
   }
 
-  const createResult =
-    toInsert.length > 0
-      ? await prisma.rebate.createMany({ data: toInsert })
-      : { count: 0 }
-
   // Re-read the auto-accrual total so the caller can render a real $
   // figure in a toast. Filtering on the notes prefix matches the same
   // set we delete/re-create above.
-  const sumAgg = await prisma.rebate.aggregate({
-    where: {
-      contractId,
-      notes: { startsWith: AUTO_ACCRUAL_PREFIX },
-    },
-    _sum: { rebateEarned: true },
+  const spendWrite: AccrualWrite = { wipe: null, rows: toInsert, sumEarned: 0 }
+  const persisted = await persist([...termWrites, spendWrite], async (tx) => {
+    const sumAgg = await tx.rebate.aggregate({
+      where: {
+        contractId,
+        notes: { startsWith: AUTO_ACCRUAL_PREFIX },
+      },
+      _sum: { rebateEarned: true },
+    })
+    return Number(sumAgg._sum.rebateEarned ?? 0)
   })
   const sumEarned =
-    Number(sumAgg._sum.rebateEarned ?? 0) +
+    persisted.spendSum +
     volumeEarned +
     poEarned +
     thresholdEarned +
@@ -1240,14 +1342,8 @@ export async function recomputeAccrualForContractWithFacility(
     carveOutEarned
 
   return {
-    deleted: deleteResult.count,
-    inserted:
-      createResult.count +
-      volumeInserted +
-      poInserted +
-      thresholdInserted +
-      invoiceInserted +
-      carveOutInserted,
+    deleted: persisted.deleted,
+    inserted: persisted.inserted,
     sumEarned,
     volumeTermsMissingCpt,
     carveOutTermsMissingPricing,
