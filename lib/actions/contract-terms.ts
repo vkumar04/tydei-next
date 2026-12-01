@@ -145,7 +145,11 @@ async function _createContractTermImpl(input: CreateTermInput) {
   // doesn't blow up on `new Date("")` → Invalid Date → Prisma reject.
   // createTermSchema.effectiveEnd was relaxed to z.string() in bdef6b2.
   const EVERGREEN = new Date(Date.UTC(9999, 11, 31))
-  const term = await prisma.contractTerm.create({
+  const normalizedScopedItemNumbers = normalizeScopedItemNumbers(
+    scopedItemNumbers,
+  )
+  const term = await prisma.$transaction(async (tx) => {
+    const created = await tx.contractTerm.create({
     data: {
       ...termDataWithCategories,
       effectiveStart: termData.effectiveStart
@@ -171,20 +175,18 @@ async function _createContractTermImpl(input: CreateTermInput) {
       }),
     },
     include: { tiers: { orderBy: { tierNumber: "asc" } } },
-  })
-
-  const normalizedScopedItemNumbers = normalizeScopedItemNumbers(
-    scopedItemNumbers,
-  )
-  if (normalizedScopedItemNumbers.length > 0) {
-    await prisma.contractTermProduct.createMany({
-      data: normalizedScopedItemNumbers.map((vendorItemNo) => ({
-        termId: term.id,
-        vendorItemNo,
-      })),
-      skipDuplicates: true,
     })
-  }
+    if (normalizedScopedItemNumbers.length > 0) {
+      await tx.contractTermProduct.createMany({
+        data: normalizedScopedItemNumbers.map((vendorItemNo) => ({
+          termId: created.id,
+          vendorItemNo,
+        })),
+        skipDuplicates: true,
+      })
+    }
+    return created
+  })
 
   // Charles R5.21 — keep auto-generated Rebate rows in sync with the
   // term's current evaluationPeriod / tier shape. Without this, the
