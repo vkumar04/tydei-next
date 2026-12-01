@@ -89,7 +89,9 @@ async function _createContractImpl(
 
   const CREATE_DEDUPE_WINDOW_MS = 180_000
 
-  type CachedContract = Awaited<ReturnType<typeof prisma.contract.create>>
+  type CachedContract = Awaited<ReturnType<typeof prisma.contract.create>> & {
+    recomputeFailures: { step: string; reason: string }[]
+  }
   const idempotencyScope = `create-contract:${session.user.id}:${session.facility.id}`
   if (data.idempotencyKey) {
     const cached = idempotencyGet<CachedContract>(
@@ -109,7 +111,7 @@ async function _createContractImpl(
     },
   })
   if (recentDup) {
-    const replay = serialize(recentDup)
+    const replay = { ...serialize(recentDup), recomputeFailures: [] }
     if (data.idempotencyKey) {
       idempotencyPut(
         idempotencyScope,

@@ -22,7 +22,7 @@ export type AccrualContract = Prisma.ContractGetPayload<{
     terms: { include: { tiers: true } }
     productCategory: { select: { name: true } }
   }
-}>
+}> & { contractFacilities?: { facilityId: string }[] }
 
 export type OverlayRebateRow = Prisma.RebateGetPayload<{
   select: { rebateEarned: true; payPeriodEnd: true; notes: true }

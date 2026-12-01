@@ -705,6 +705,55 @@ describe("overlap reconcile nets collected periods by overlap group", () => {
     expect(Number(shrunk.rows[0].rebateEarned)).toBeCloseTo(-400, 2)
   })
 
+  it("a legacy null-term collected quarter blocks only the windows it covers when two terms overlap it", () => {
+    const ledger = collectedLedgerFromRows([
+      { termId: null, payPeriodStart: new Date("2025-01-01T00:00:00Z"), payPeriodEnd: new Date("2025-03-31T00:00:00Z"), rebateEarned: 100 },
+    ])
+    const out = reconcileWithCollected(
+      [
+        candidate("t-a", "2025-01-01", "2025-03-31", 100),
+        candidate("t-a", "2025-04-01", "2025-06-30", 120),
+        candidate("t-a", "2025-07-01", "2025-09-30", 130),
+        candidate("t-a", "2025-10-01", "2025-12-31", 140),
+        candidate("t-b", "2025-01-01", "2025-12-31", 400),
+      ],
+      ledger,
+    )
+    const byTerm = (t: string) =>
+      out.rows
+        .filter((r) => r.termId === t)
+        .map((r) => [(r.payPeriodStart as Date).toISOString().slice(0, 10), Number(r.rebateEarned)])
+    expect(byTerm("t-b")).toEqual([["2025-01-01", 400]])
+    expect(byTerm("t-a")).toEqual([
+      ["2025-04-01", 120],
+      ["2025-07-01", 130],
+      ["2025-10-01", 140],
+    ])
+    expect(out.rows.some((r) => String(r.notes).startsWith("[auto-true-up]"))).toBe(false)
+    expect(out.sumEarned).toBeCloseTo(790, 2)
+  })
+
+  it("a legacy null-term collected quarter that exactly matches two terms' windows blocks both and nothing else", () => {
+    const ledger = collectedLedgerFromRows([
+      { termId: null, payPeriodStart: new Date("2025-01-01T00:00:00Z"), payPeriodEnd: new Date("2025-03-31T00:00:00Z"), rebateEarned: 100 },
+    ])
+    const out = reconcileWithCollected(
+      [
+        candidate("t-a", "2025-01-01", "2025-03-31", 100),
+        candidate("t-b", "2025-01-01", "2025-03-31", 60),
+        candidate("t-a", "2025-04-01", "2025-06-30", 120),
+        candidate("t-b", "2025-04-01", "2025-06-30", 70),
+      ],
+      ledger,
+    )
+    expect(
+      out.rows.map((r) => [r.termId, (r.payPeriodStart as Date).toISOString().slice(0, 10)]),
+    ).toEqual([
+      ["t-a", "2025-04-01"],
+      ["t-b", "2025-04-01"],
+    ])
+  })
+
   it("reruns are idempotent, including after the emitted true-up is itself collected", () => {
     const candidates = [
       candidate("t-1", "2025-02-01", "2025-04-30", 200),

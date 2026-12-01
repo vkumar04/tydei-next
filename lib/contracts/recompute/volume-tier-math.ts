@@ -75,7 +75,7 @@ export function computeMarginalVolumeRebate(
         total += (slice / count) * paid.spend * tier.rebateValue
         break
       case "fixed_rebate":
-        total += tier.rebateValue * share
+        total += tier.rebateValue
         break
       case "fixed_rebate_per_unit":
       case "per_procedure_rebate":
@@ -108,7 +108,7 @@ export function computeVolumeTierRebate(
       rebate = paid.spend * achieved.rebateValue
       break
     case "fixed_rebate":
-      rebate = achieved.rebateValue * unitShare(count, paid)
+      rebate = achieved.rebateValue
       break
     case "fixed_rebate_per_unit":
     case "per_procedure_rebate":

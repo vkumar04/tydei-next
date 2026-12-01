@@ -3,6 +3,7 @@ import {
   buildWindowedMonthlyAccruals,
   growthBaselineOptions,
   paidShare,
+  payableTierRebate,
   prorateTierLikes,
 } from "@/lib/contracts/accrual"
 import { calculateCumulative, calculateMarginal } from "@/lib/rebates/calculate"
@@ -152,7 +153,14 @@ export function applyEvaluationRebudget(ctx: {
         r.config.method === "marginal"
           ? calculateMarginal(tailTierSpend, tailTiers)
           : calculateCumulative(tailTierSpend, tailTiers)
-      const tailEarned = res.rebateEarned * paidShare(tailSpend, tailPaidSpend)
+      const tailEarned = payableTierRebate({
+        earned: res.rebateEarned,
+        tiers: tailTiers,
+        method: r.config.method,
+        tierSpend: tailTierSpend,
+        tierAchieved: res.tierAchieved,
+        share: paidShare(tailSpend, tailPaidSpend),
+      })
       if (tailEarned > 0) {
         const last = r.rows.length - 1
         const lastMonth = r.rows[last].month

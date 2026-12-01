@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import {
   noAccrualWrite,
   type AccrualWrite,
@@ -32,6 +33,7 @@ import {
 export async function computeVolumeFromCogRecords(input: {
   contractId: string
   facilityId: string
+  facilityIds?: readonly string[]
   contractEffectiveDate: Date
   contractExpirationDate: Date
   isTieIn?: boolean
@@ -39,6 +41,7 @@ export async function computeVolumeFromCogRecords(input: {
   carveOutExclusion?: CarveOutSpendExclusion | null
 }): Promise<AccrualWrite> {
   const { contractId, facilityId, term, isTieIn } = input
+  const scopeFacilityIds = input.facilityIds ?? [facilityId]
   if (termVendorIds(term).length === 0) {
     return noAccrualWrite()
   }
@@ -64,7 +67,7 @@ export async function computeVolumeFromCogRecords(input: {
         category: {
           in: expandCategoriesToCogVariants(
             Array.from(new Set(term.categories ?? [])),
-            await facilityCogCategoryUniverse(facilityId),
+            await facilityCogCategoryUniverse(scopeFacilityIds),
           ),
         },
       }
@@ -72,7 +75,7 @@ export async function computeVolumeFromCogRecords(input: {
 
   const cogRecords = await prisma.cOGRecord.findMany({
     where: {
-      facilityId,
+      ...cogFacilityWhere(scopeFacilityIds),
       ...accrualSpendWhere(contractId),
       transactionDate: { gte: start, lte: end },
       ...categoryFilter,

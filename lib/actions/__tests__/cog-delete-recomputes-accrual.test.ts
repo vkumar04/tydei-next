@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const recomputeAccrual = vi.fn(async (_contractId: string, _facilityId: string) => ({}))
-const refreshMetrics = vi.fn(async (_input: { vendorId: string; facilityId: string }) => ({ refreshed: 0 }))
+const refreshMetrics = vi.fn(async (_input: { vendorId: string; facilityId: string }) => ({
+  refreshed: 0,
+  changed: 0,
+  errored: 0,
+  changedContractIds: [] as string[],
+  failures: [] as { step: string; reason: string; contractId: string }[],
+}))
 const shortfallLedgers = vi.fn(
-  async (_contracts: { id: string; contractType: string }[], _facilityId: string) => undefined,
+  async (_contracts: { id: string; contractType: string }[], _facilityId: string) =>
+    [] as { step: string; reason: string; contractId: string }[],
 )
 const contractFindMany = vi.fn(async (_args: unknown) => [
   { id: "contract-art", contractType: "tie_in" },
@@ -54,8 +61,17 @@ describe("COG deletes re-run the accrual ledger", () => {
     expect(contractFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          facilityId: "fac-1",
-          OR: [{ vendorId: { in: ["v-art"] } }, { additionalVendorIds: { hasSome: ["v-art"] } }],
+          AND: [
+            {
+              OR: [
+                { facilityId: "fac-1" },
+                { contractFacilities: { some: { facilityId: "fac-1" } } },
+              ],
+            },
+            {
+              OR: [{ vendorId: { in: ["v-art"] } }, { additionalVendorIds: { hasSome: ["v-art"] } }],
+            },
+          ],
         }),
       }),
     )

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import {
   noAccrualWrite,
   persistTermAccrualWrite,
@@ -36,12 +37,14 @@ export async function computeCarveOutAccrualForTerm(input: {
   vendorId: string | null
   vendorIds?: string[]
   facilityId: string
+  facilityIds?: readonly string[]
   contractEffectiveDate: Date
   contractExpirationDate: Date
   isTieIn?: boolean
   term: CarveOutTermLike
 }): Promise<AccrualWrite> {
   const { contractId, vendorId, facilityId, term, isTieIn } = input
+  const scopeFacilityIds = input.facilityIds ?? [facilityId]
   const vendorIds = input.vendorIds ?? (vendorId ? [vendorId] : [])
 
   const grid = buildAccrualWindows({
@@ -73,7 +76,7 @@ export async function computeCarveOutAccrualForTerm(input: {
 
   const cogRecords = await prisma.cOGRecord.findMany({
     where: {
-      facilityId,
+      ...cogFacilityWhere(scopeFacilityIds),
       transactionDate: { gte: start, lte: end },
       ...carveOutBasisWhere(contractId, vendorIds),
     },

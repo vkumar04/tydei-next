@@ -37,7 +37,7 @@ export async function recomputeAccrualsAfterCogChange(
   const ids = [...new Set([...vendorIds].filter((v): v is string => !!v))]
   const includeIds = [...new Set(options.includeContractIds ?? [])]
   const excludeIds = new Set(options.excludeContractIds ?? [])
-  const onlyIds = options.onlyContractIds ? [...new Set(options.onlyContractIds)] : null
+  const onlyIdSet = options.onlyContractIds ? new Set(options.onlyContractIds) : null
   const report: AccrualRecomputeReport = { recomputedContractIds: [], failures: [] }
   if (facilityIds.length === 0) return report
   if (ids.length === 0 && includeIds.length === 0) return report
@@ -50,11 +50,19 @@ export async function recomputeAccrualsAfterCogChange(
       for (const facilityId of facilityIds) {
         for (const vendorId of ids) {
           try {
-            await refreshContractMetricsForVendor({
+            const refresh = await refreshContractMetricsForVendor({
               vendorId,
               facilityId,
               shortfallLedger: false,
             })
+            for (const id of refresh.changedContractIds) onlyIdSet?.add(id)
+            for (const f of refresh.failures) {
+              report.failures.push({
+                step: `${f.step} (vendor ${vendorId})`,
+                reason: f.reason,
+                contractId: f.contractId,
+              })
+            }
           } catch (err) {
             console.error("[recomputeAccrualsAfterCogChange] refresh-metrics failed", err, {
               facilityId,
@@ -75,6 +83,7 @@ export async function recomputeAccrualsAfterCogChange(
     }
   }
 
+  const onlyIds = onlyIdSet ? [...onlyIdSet] : null
   let contracts: {
     id: string
     contractType: string
@@ -85,9 +94,13 @@ export async function recomputeAccrualsAfterCogChange(
     const branches: Prisma.ContractWhereInput[] = []
     if (ids.length > 0 && (onlyIds === null || onlyIds.length > 0)) {
       branches.push({
-        facilityId: facilityIds.length === 1 ? facilityIds[0] : { in: facilityIds },
         ...engineEligibleContractWhere(),
-        OR: [{ vendorId: { in: ids } }, { additionalVendorIds: { hasSome: ids } }],
+        AND: [
+          facilityIds.length === 1
+            ? contractsOwnedByFacility(facilityIds[0])
+            : contractsOwnedByFacilities(facilityIds),
+          { OR: [{ vendorId: { in: ids } }, { additionalVendorIds: { hasSome: ids } }] },
+        ],
         ...(onlyIds ? { id: { in: onlyIds } } : {}),
       })
     }
@@ -158,7 +171,9 @@ export async function recomputeAccrualsAfterCogChange(
       "@/lib/contracts/refresh-metrics-for-vendor"
     )
     for (const [facilityId, list] of byFacility) {
-      await recomputeShortfallLedgersForContracts(list, facilityId)
+      for (const f of await recomputeShortfallLedgersForContracts(list, facilityId)) {
+        report.failures.push(f)
+      }
     }
   } catch (err) {
     console.error("[recomputeAccrualsAfterCogChange] shortfall ledger failed", err, {

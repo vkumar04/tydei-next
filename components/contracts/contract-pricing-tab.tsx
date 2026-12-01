@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Upload, Loader2, Download } from "lucide-react"
 import { toast } from "sonner"
+import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 import {
   getContractPricing,
   type ContractPricingItem,
@@ -86,6 +87,7 @@ export function ContractPricingTab({
       return
     }
     toast.success(`Imported ${result.data.imported} pricing records`)
+    warnRecomputeFailures("Pricing import", result.data)
     await queryClient.invalidateQueries({ queryKey: pricingQueryKey })
   }
 

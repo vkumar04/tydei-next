@@ -168,6 +168,13 @@ function overlaps(
   return a.start <= b.end && b.start <= a.end
 }
 
+function covers(
+  outer: { start: string; end: string },
+  inner: { start: string; end: string },
+): boolean {
+  return outer.start <= inner.start && inner.end <= outer.end
+}
+
 export function reconcileWithCollected(
   candidates: readonly AccrualCandidate[],
   ledger: CollectedLedger,
@@ -196,17 +203,24 @@ export function reconcileWithCollected(
     return root
   }
   const linked = entries.map(() => false)
+  const touched = entries.map(() => false)
+  const ambiguous = entries.map(() => false)
   entries.forEach((e, j) => {
-    keyed.forEach((k, i) => {
-      if (e.termId !== null && e.termId !== k.c.termId) return
-      if (!overlaps(e, k)) return
+    const overlapping = keyed.flatMap((k, i) =>
+      (e.termId === null || e.termId === k.c.termId) && overlaps(e, k) ? [i] : [],
+    )
+    touched[j] = overlapping.length > 0
+    ambiguous[j] =
+      e.termId === null && new Set(overlapping.map((i) => keyed[i].c.termId)).size > 1
+    for (const i of overlapping) {
+      if (ambiguous[j] && !covers(e, keyed[i])) continue
       parent[find(entryNode(j))] = find(i)
       linked[j] = true
-    })
+    }
   })
 
   entries.forEach((e, j) => {
-    if (linked[j]) return
+    if (touched[j]) return
     console.error("[reconcileWithCollected] collected entry overlaps no recomputed period", {
       contractId: ledger.contractId ?? keyed[0]?.c.row.contractId ?? null,
       termId: e.termId,
@@ -241,6 +255,7 @@ export function reconcileWithCollected(
       }
       continue
     }
+    if (ents.some((j) => ambiguous[j])) continue
     if (new Set(cands.map((i) => keyed[i].c.termId)).size > 1) continue
 
     const first = keyed[cands[0]]

@@ -86,11 +86,21 @@ const h = vi.hoisted(() => {
       }
       return { ...state.contract }
     },
+    findFirstOrThrow: async (args: { where: { id: string; OR?: Row[] } }) => {
+      const found = await contract.findUnique(args)
+      if (!found) throw new Error("not found")
+      return found
+    },
     findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
       if (!state.contract || state.contract.id !== where.id) throw new Error("not found")
       return { ...state.contract }
     },
-    findMany: async () => (state.contract ? [{ ...state.contract }] : []),
+    findMany: async (args?: { where?: Row }) => {
+      if (!state.contract) return []
+      const idCond = args?.where?.id as { in?: string[] } | undefined
+      if (idCond?.in && !idCond.in.includes(String(state.contract.id))) return []
+      return [{ ...state.contract }]
+    },
     update: async ({ data }: { data: Row }) => {
       const next: Row = { ...state.contract }
       for (const [k, v] of Object.entries(data)) {
@@ -131,6 +141,7 @@ const h = vi.hoisted(() => {
     ...tx,
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
     contractPricing: { count: async () => 0, findMany: async () => [] },
+    categoryMapping: { findMany: async () => [] },
     cOGRecord: {
       findMany: async ({ where }: { where: Row }) => state.cog.filter((r) => matches(r, where)),
       groupBy: async () => [],
@@ -157,8 +168,14 @@ vi.mock("@/lib/cog/recompute", () => ({
   recomputeMatchStatusesForVendor: vi.fn(async () => ({ updated: 0, changedContractIds: [] })),
 }))
 vi.mock("@/lib/contracts/refresh-metrics-for-vendor", () => ({
-  refreshContractMetricsForVendor: vi.fn(async () => ({ refreshed: 0, changed: 0, errored: 0 })),
-  recomputeShortfallLedgersForContracts: vi.fn(async () => undefined),
+  refreshContractMetricsForVendor: vi.fn(async () => ({
+    refreshed: 0,
+    changed: 0,
+    errored: 0,
+    changedContractIds: [],
+    failures: [],
+  })),
+  recomputeShortfallLedgersForContracts: vi.fn(async () => []),
 }))
 vi.mock("@/lib/case-costing/recompute-supply", () => ({
   recomputeCaseSupplyContractStatus: vi.fn(async () => undefined),
@@ -172,9 +189,16 @@ vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
 vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 
 import * as engine from "@/lib/contracts/recompute/accrual-engine"
-import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { updateContract } from "@/lib/actions/contracts/update"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
+import { refreshContractMetricsForVendor } from "@/lib/contracts/refresh-metrics-for-vendor"
+import { requireFacility } from "@/lib/actions/auth"
+import { refreshContractMetrics } from "@/lib/actions/contracts/refresh-metrics"
+import { getAccrualTimeline } from "@/lib/actions/contracts/accrual"
 
 function baseContract(): Row {
   return {
@@ -264,7 +288,7 @@ describe("multi-facility contracts keep one canonical ledger", () => {
     const normal = ledger()
     expect(normal).toHaveLength(1)
     expect(normal[0].facilityId).toBe("f-1")
-    expect(normal[0].rebateEarned).toBeCloseTo(4_000, 2)
+    expect(normal[0].rebateEarned).toBeCloseTo(0.04 * 140_000, 2)
 
     h.state.rebates = []
     h.state.contract = baseContract()
@@ -295,8 +319,97 @@ describe("multi-facility contracts keep one canonical ledger", () => {
     })
     expect(spy).toHaveBeenCalledTimes(1)
     expect(report.recomputedContractIds).toEqual(["c-1"])
-    expect(ledger()[0].rebateEarned).toBeCloseTo(4_000, 2)
+    expect(ledger()[0].rebateEarned).toBeCloseTo(0.04 * 140_000, 2)
     spy.mockRestore()
+  })
+})
+
+const asFacility = (facilityId: string) => {
+  vi.mocked(requireFacility).mockResolvedValue({
+    facility: { id: facilityId, healthSystemId: null },
+    user: { id: "u-1" },
+  } as unknown as Awaited<ReturnType<typeof requireFacility>>)
+}
+
+const twoFacilityContract = (tiers: Row[]): Row => {
+  const base = baseContract()
+  const [term] = base.terms as Row[]
+  return {
+    ...base,
+    contractFacilities: [{ facilityId: "f-2" }],
+    productCategory: { name: "Spine" },
+    terms: [{ ...term, tiers }],
+  }
+}
+
+const spendTiers: Row[] = [
+  { tierNumber: 1, tierName: null, spendMin: 0, spendMax: null, rebateValue: 0.01, rebateType: "percent_of_spend" },
+  { tierNumber: 2, tierName: null, spendMin: 120_000, spendMax: null, rebateValue: 0.05, rebateType: "percent_of_spend" },
+]
+
+describe("multi-facility contracts read matched COG from every participating facility", () => {
+  it("reaches the higher tier only when the secondary facility's spend is counted", async () => {
+    h.state.contract = { ...twoFacilityContract(spendTiers), contractFacilities: [] }
+    await engine.recomputeAccrualForContractWithFacility("c-1", "f-1")
+    const primaryOnly = ledger()
+    expect(primaryOnly).toHaveLength(1)
+    expect(primaryOnly[0].rebateEarned).toBeCloseTo(0.01 * 100_000, 2)
+
+    h.state.rebates = []
+    h.state.contract = twoFacilityContract(spendTiers)
+    await engine.recomputeAccrualForContractWithFacility("c-1", "f-1")
+    const both = ledger()
+    expect(both).toHaveLength(1)
+    expect(both[0].rebateEarned).toBeCloseTo(0.05 * 140_000, 2)
+  })
+
+  it("saving from either facility yields an identical ledger and identical persisted metrics", async () => {
+    h.state.cog = [
+      { ...cog("f-1", "2025-03-10", 100_000), category: "Spine" },
+      { ...cog("f-2", "2025-05-10", 40_000), category: "Spine" },
+      { ...cog("f-2", "2025-06-10", 20_000), category: "Spine", contractId: null, matchStatus: "off_contract_item" },
+      { ...cog("f-2", "2025-06-12", 40_000), category: "Spine", vendorId: "v-other", contractId: null, matchStatus: "off_contract_item" },
+    ]
+    const now = new Date()
+    for (const r of h.state.cog) r.transactionDate = new Date(now.getTime() - 30 * 24 * 3600 * 1000)
+    const run = async (facilityId: string) => {
+      h.state.rebates = []
+      h.state.contract = {
+        ...twoFacilityContract(spendTiers),
+        effectiveDate: new Date(now.getTime() - 365 * 24 * 3600 * 1000),
+        expirationDate: new Date(now.getTime() + 365 * 24 * 3600 * 1000),
+      }
+      asFacility(facilityId)
+      await refreshContractMetrics("c-1")
+      await engine.recomputeAccrualForContractWithFacility("c-1", facilityId)
+      return {
+        ledger: ledger(),
+        complianceRate: h.state.contract?.complianceRate,
+        currentMarketShare: h.state.contract?.currentMarketShare,
+      }
+    }
+    const fromPrimary = await run("f-1")
+    const fromSecondary = await run("f-2")
+    expect(fromPrimary.complianceRate).toBeCloseTo(66.7, 1)
+    expect(fromPrimary.currentMarketShare).toBeCloseTo(80, 1)
+    expect(fromSecondary).toEqual(fromPrimary)
+    expect(fromPrimary.ledger.reduce((sum, r) => sum + r.rebateEarned, 0)).toBeCloseTo(
+      0.05 * 140_000,
+      2,
+    )
+  })
+
+  it("the secondary facility user's timeline equals the primary's, and both report the contract-wide earned total", async () => {
+    h.state.contract = twoFacilityContract(spendTiers)
+    await engine.recomputeAccrualForContractWithFacility("c-1", "f-1")
+    asFacility("f-1")
+    const primary = await getAccrualTimeline("c-1")
+    asFacility("f-2")
+    const secondary = await getAccrualTimeline("c-1")
+    expect(secondary).toEqual(primary)
+    expect(primary.totals.earned).toBeCloseTo(0.05 * 140_000, 2)
+    const monthRows = primary.rows.filter((r) => !("isPeriodSubtotal" in r && r.isPeriodSubtotal))
+    expect(monthRows.reduce((sum, r) => sum + Number(r.spend), 0)).toBeCloseTo(140_000, 2)
   })
 })
 
@@ -345,5 +458,53 @@ describe("recomputeAccrualsAfterCogChange reports failures instead of swallowing
     expect(result.status).toBe("expired")
     spy.mockRestore()
     errorSpy.mockRestore()
+  })
+})
+
+describe("a metrics refresh that changes a sibling contract recomputes it too", () => {
+  it("adds the contract whose persisted metrics changed to the targeted recompute", async () => {
+    vi.mocked(refreshContractMetricsForVendor).mockResolvedValueOnce({
+      refreshed: 2,
+      changed: 1,
+      errored: 0,
+      changedContractIds: ["c-1"],
+      failures: [],
+    })
+    const spy = vi.spyOn(engine, "recomputeAccrualForContractWithFacility")
+    const report = await recomputeAccrualsAfterCogChange("f-1", ["v-1"], {
+      onlyContractIds: ["c-flipped"],
+    })
+    expect(spy).toHaveBeenCalledWith("c-1", "f-1")
+    expect(report.recomputedContractIds).toEqual(["c-1"])
+    spy.mockRestore()
+  })
+
+  it("leaves a sibling alone when its metrics did not change", async () => {
+    const spy = vi.spyOn(engine, "recomputeAccrualForContractWithFacility")
+    const report = await recomputeAccrualsAfterCogChange("f-1", ["v-1"], {
+      onlyContractIds: ["c-flipped"],
+    })
+    expect(spy).not.toHaveBeenCalled()
+    expect(report.recomputedContractIds).toEqual([])
+    spy.mockRestore()
+  })
+
+  it("reports per-contract metric refresh failures instead of dropping them", async () => {
+    vi.mocked(refreshContractMetricsForVendor).mockResolvedValueOnce({
+      refreshed: 0,
+      changed: 0,
+      errored: 1,
+      changedContractIds: [],
+      failures: [{ step: "refresh-metrics", reason: "deadlock", contractId: "c-1" }],
+    })
+    const report = await recomputeAccrualsAfterCogChange("f-1", ["v-1"], {
+      onlyContractIds: [],
+    })
+    expect(report.failures).toEqual([
+      { step: "refresh-metrics (vendor v-1)", reason: "deadlock", contractId: "c-1" },
+    ])
+    expect(accrualRecomputeWarnings(report)).toEqual([
+      { step: "refresh-metrics (vendor v-1) (c-1)", reason: "deadlock" },
+    ])
   })
 })

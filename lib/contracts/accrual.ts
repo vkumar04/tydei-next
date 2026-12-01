@@ -482,6 +482,29 @@ export function paidShare(qualifying: number, paying: number): number {
   return Math.min(1, Math.max(0, paying / qualifying))
 }
 
+export function payableTierRebate(input: {
+  earned: number
+  tiers: readonly TierLike[]
+  method: RebateMethodName
+  tierSpend: number
+  tierAchieved: number
+  share: number
+}): number {
+  if (input.share >= 1) return input.earned
+  const isFixed = (t: TierLike) =>
+    t.fixedRebateAmount !== null && t.fixedRebateAmount !== undefined
+  const fixed =
+    input.method === "marginal"
+      ? input.tiers
+          .filter((t) => isFixed(t) && input.tierSpend > Number(t.spendMin))
+          .reduce((sum, t) => sum + Number(t.fixedRebateAmount), 0)
+      : input.tiers.some((t) => t.tierNumber === input.tierAchieved && isFixed(t))
+        ? input.earned
+        : 0
+  const fixedPart = Math.max(0, Math.min(input.earned, fixed))
+  return fixedPart + (input.earned - fixedPart) * input.share
+}
+
 export interface EvaluationPeriodBucket {
   periodStart: Date
   periodEnd: Date
@@ -612,6 +635,8 @@ export function buildEvaluationPeriodAccruals(
       totalSpend: tierSpend,
     })
     const fallback = fn(tierSpend, windowTiers)
+    const tierAchieved =
+      engineResult.tierResult?.tier.tierNumber ?? fallback.tierAchieved
     const label = formatPeriodLabel(w.periodStart, evaluationPeriod)
     buckets.push({
       periodStart: w.periodStart,
@@ -620,8 +645,15 @@ export function buildEvaluationPeriodAccruals(
       paidSpend,
       qualifyingSpend: tierSpend,
       growthBaselineApplied: Math.max(0, totalSpend - tierSpend),
-      rebateEarned: engineResult.rebateEarned * share,
-      tierAchieved: engineResult.tierResult?.tier.tierNumber ?? fallback.tierAchieved,
+      rebateEarned: payableTierRebate({
+        earned: engineResult.rebateEarned,
+        tiers: windowTiers,
+        method,
+        tierSpend,
+        tierAchieved,
+        share,
+      }),
+      tierAchieved,
       rebatePercent: engineResult.tierResult?.tier.rebateValue ?? fallback.rebatePercent,
       label: w.isStub
         ? `${label} (to ${w.periodEnd.toISOString().slice(0, 10)})`
@@ -654,16 +686,24 @@ export function buildWindowedMonthlyAccruals(
       options?.growthBased && options.spendBaseline != null
         ? { spendBaseline: options.spendBaseline * w.coverage, growthBased: true }
         : options
+    const windowTiers = prorateTierLikes(tiers, w.coverage)
     const [row] = buildMonthlyAccruals(
       [{ month: monthKey(w.periodStart), spend: qualifying }],
-      prorateTierLikes(tiers, w.coverage),
+      windowTiers,
       method,
       "monthly",
       growth,
     )
     rows.push({
       ...row,
-      accruedAmount: row.accruedAmount * share,
+      accruedAmount: payableTierRebate({
+        earned: row.accruedAmount,
+        tiers: windowTiers,
+        method,
+        tierSpend: Math.max(0, qualifying - (row.growthBaselineApplied ?? 0)),
+        tierAchieved: row.tierAchieved,
+        share,
+      }),
       cumulativeSpend: cumulative,
     })
   }

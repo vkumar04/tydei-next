@@ -1,4 +1,9 @@
 import { prisma } from "@/lib/db"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+  contractParticipatingFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 import { buildMonthlyAccruals, growthBaselineOptions } from "@/lib/contracts/accrual"
 import type { RebateMethodName } from "@/lib/rebates/calculate"
 import { contractTypeEarnsRebates } from "@/lib/contract-definitions"
@@ -33,10 +38,13 @@ import type { AccrualContract } from "./types"
 
 export async function buildAccrualTimelineForContract(
   contract: AccrualContract,
-  facilityId: string | null,
+  callerFacilityId: string | null,
 ) {
-  const result = await buildAccrualTimelineRows(contract, facilityId)
-  if (!facilityId || !contractTypeEarnsRebates(contract.contractType)) {
+  const facilityIds = callerFacilityId
+    ? contractAccrualFacilityIds(contract, callerFacilityId)
+    : contractParticipatingFacilityIds(contract)
+  const result = await buildAccrualTimelineRows(contract, facilityIds)
+  if (facilityIds.length === 0 || !contractTypeEarnsRebates(contract.contractType)) {
     return withTimelineTotals(result, [])
   }
   const ledger = await prisma.rebate.findMany({
@@ -48,13 +56,13 @@ export async function buildAccrualTimelineForContract(
 
 async function buildAccrualTimelineRows(
   contract: AccrualContract,
-  facilityId: string | null,
+  facilityIds: readonly string[],
 ) {
   const isVolumeRebate = contract.terms.some(
     (t) => t.termType === "volume_rebate",
   )
 
-  if (!facilityId) {
+  if (facilityIds.length === 0) {
     return serialize({
       rows: [],
       method: "cumulative" as RebateMethodName,
@@ -131,13 +139,13 @@ async function buildAccrualTimelineRows(
 
   const marketShareDisplay = await computeMarketShareDisplayForContract(
     contract,
-    facilityId,
+    facilityIds,
   )
 
   if (termsWithTiers.length === 0) {
     return buildOverlayOnlyTimeline({
       contract,
-      facilityId,
+      facilityIds,
       isVolumeRebate,
       OVERLAY_TERM_TYPES,
       overlayRebateRows,
@@ -156,7 +164,7 @@ async function buildAccrualTimelineRows(
     appliesTo: term.appliesTo,
     categories: term.categories,
   }))
-  const cogCategoryUniverse = await facilityCogCategoryUniverse(facilityId)
+  const cogCategoryUniverse = await facilityCogCategoryUniverse(facilityIds)
   const unionCategoryWhere = buildUnionCategoryWhereClause(
     termScopes,
     cogCategoryUniverse,
@@ -164,7 +172,7 @@ async function buildAccrualTimelineRows(
 
   const cogRecords = await prisma.cOGRecord.findMany({
     where: {
-      facilityId,
+      ...cogFacilityWhere(facilityIds),
       ...accrualSpendWhere(contract.id),
       transactionDate: {
         gte: contract.effectiveDate,
@@ -237,7 +245,7 @@ async function buildAccrualTimelineRows(
     volumeDisplayByTermMonth,
   } = await buildVolumeSeriesState({
     contract,
-    facilityId,
+    facilityIds,
     end,
     isVolumeRebate,
     termsWithTiers,

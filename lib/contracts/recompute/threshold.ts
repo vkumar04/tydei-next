@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import {
   noAccrualWrite,
   persistTermAccrualWrite,
@@ -113,7 +114,7 @@ export function buildThresholdEvaluationWindows(input: {
 }
 
 export async function computePerPeriodMarketShare(input: {
-  facilityId: string
+  facilityId: string | readonly string[]
   vendorIds: string[]
   scopedCategoryNames: string[]
   windows: ReadonlyArray<{ periodStart: Date; periodEnd: Date }>
@@ -148,7 +149,7 @@ export async function computePerPeriodMarketShare(input: {
   const [vendorRows, facilityRows, contractRows] = await Promise.all([
     prisma.cOGRecord.findMany({
       where: {
-        facilityId,
+        ...cogFacilityWhere(facilityId),
         vendorId: { in: vendorIds },
         transactionDate: { gte: queryStart, lte: queryEnd },
         ...categoryFilter,
@@ -157,7 +158,7 @@ export async function computePerPeriodMarketShare(input: {
     }),
     prisma.cOGRecord.findMany({
       where: {
-        facilityId,
+        ...cogFacilityWhere(facilityId),
         transactionDate: { gte: queryStart, lte: queryEnd },
         ...categoryFilter,
       },
@@ -166,7 +167,7 @@ export async function computePerPeriodMarketShare(input: {
     input.contractId
       ? prisma.cOGRecord.findMany({
           where: {
-            facilityId,
+            ...cogFacilityWhere(facilityId),
             ...accrualSpendWhere(input.contractId),
             transactionDate: { gte: queryStart, lte: queryEnd },
             ...categoryFilter,
@@ -223,7 +224,7 @@ export async function computePerPeriodMarketShare(input: {
 }
 
 async function buildScopedCategoryFilter(
-  facilityId: string,
+  facilityId: string | readonly string[],
   scopedCategoryNames: string[],
 ): Promise<Record<string, never> | { category: { in: string[] } }> {
   if (scopedCategoryNames.length === 0) return {}
@@ -238,6 +239,7 @@ async function buildScopedCategoryFilter(
 export async function computeThresholdAccrualForTerm(input: {
   contractId: string
   facilityId: string
+  facilityIds?: readonly string[]
   contractEffectiveDate: Date
   contractExpirationDate: Date
   metric: ThresholdMetric
@@ -247,6 +249,7 @@ export async function computeThresholdAccrualForTerm(input: {
   carveOutExclusion?: CarveOutSpendExclusion | null
 }): Promise<AccrualWrite> {
   const { contractId, facilityId, term, isTieIn } = input
+  const scopeFacilityIds = input.facilityIds ?? [facilityId]
 
   const metricValue =
     input.metricValue != null
@@ -346,7 +349,7 @@ export async function computeThresholdAccrualForTerm(input: {
   if (isPerPeriodMarketShare && results.length > 0) {
     const vendorIdSet = term.vendorIds ?? (term.vendorId ? [term.vendorId] : [])
     const windowShares = await computePerPeriodMarketShare({
-      facilityId,
+      facilityId: scopeFacilityIds,
       vendorIds: vendorIdSet,
       scopedCategoryNames,
       windows: grid.windows,
@@ -390,12 +393,12 @@ export async function computeThresholdAccrualForTerm(input: {
     }
   } else if (isMarketSharePercentOfSpend && term.vendorId && results.length > 0) {
     const categoryFilter = await buildScopedCategoryFilter(
-      facilityId,
+      scopeFacilityIds,
       scopedCategoryNames,
     )
     const cogRows = await prisma.cOGRecord.findMany({
       where: {
-        facilityId,
+        ...cogFacilityWhere(scopeFacilityIds),
         ...accrualSpendWhere(contractId),
         transactionDate: { gte: start, lte: end },
         ...categoryFilter,

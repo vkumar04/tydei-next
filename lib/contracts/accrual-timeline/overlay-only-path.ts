@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import { serialize } from "@/lib/serialize"
 import type { RebateMethodName } from "@/lib/rebates/calculate"
 import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
@@ -20,7 +21,7 @@ import type { AccrualContract, OverlayRebateRow } from "./types"
 
 export async function buildOverlayOnlyTimeline(ctx: {
   contract: AccrualContract
-  facilityId: string
+  facilityIds: readonly string[]
   isVolumeRebate: boolean
   OVERLAY_TERM_TYPES: ReadonlySet<string>
   overlayRebateRows: OverlayRebateRow[]
@@ -30,7 +31,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
 }) {
   const {
     contract,
-    facilityId,
+    facilityIds,
     isVolumeRebate,
     OVERLAY_TERM_TYPES,
     overlayRebateRows,
@@ -87,7 +88,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
   const countedRowIds = new Set<string>()
 
   if (thresholdSpendTerms.length > 0) {
-    const cogCategoryUniverse = await facilityCogCategoryUniverse(facilityId)
+    const cogCategoryUniverse = await facilityCogCategoryUniverse(facilityIds)
     const unionCategoryWhere = buildUnionCategoryWhereClause(
       thresholdSpendTerms.map((t) => ({
         appliesTo: t.appliesTo,
@@ -97,7 +98,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
     )
     const cogRows = await prisma.cOGRecord.findMany({
       where: {
-        facilityId,
+        ...cogFacilityWhere(facilityIds),
         ...accrualSpendWhere(contract.id),
         transactionDate: { gte: contract.effectiveDate, lte: end },
         ...unionCategoryWhere,
@@ -131,7 +132,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
     const vendorIds = contractVendorIds(contract)
     const carveCogRows = await prisma.cOGRecord.findMany({
       where: {
-        facilityId,
+        ...cogFacilityWhere(facilityIds),
         transactionDate: { gte: contract.effectiveDate, lte: end },
         ...carveOutBasisWhere(contract.id, vendorIds),
       },

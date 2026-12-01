@@ -10,6 +10,10 @@ import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
+import {
   bucketAccrualsByCadence,
   buildEvaluationPeriodAccruals,
   buildWindowedMonthlyAccruals,
@@ -72,13 +76,6 @@ export class CollectedRowsChangedError extends Error {
 
 const MAX_RECOMPUTE_ATTEMPTS = 3
 
-export function accrualScopeFacilityId(
-  contract: { facilityId: string | null },
-  callerFacilityId: string,
-): string {
-  return contract.facilityId ?? callerFacilityId
-}
-
 export async function recomputeAccrualForContractWithFacility(
   contractId: string,
   facilityId: string,
@@ -123,6 +120,7 @@ async function recomputeAccrualOnce(
         orderBy: { createdAt: "asc" },
       },
       productCategory: { select: { name: true } },
+      contractFacilities: { select: { facilityId: true } },
     },
   })
 
@@ -136,7 +134,8 @@ async function recomputeAccrualOnce(
     }
   }
 
-  const facilityId = accrualScopeFacilityId(contract, callerFacilityId)
+  const facilityIds = contractAccrualFacilityIds(contract, callerFacilityId)
+  const facilityId = facilityIds[0]
   const vendorIds = contractVendorIds(contract)
 
   const isTieIn = contract.contractType === "tie_in"
@@ -261,7 +260,7 @@ async function recomputeAccrualOnce(
   }))
   const hasSpendTerms = termsWithTiers.length > 0
   const cogCategoryUniverse = hasSpendTerms
-    ? await facilityCogCategoryUniverse(facilityId)
+    ? await facilityCogCategoryUniverse(facilityIds)
     : []
   const unionCategoryWhere = buildUnionCategoryWhereClause(
     termScopes,
@@ -316,7 +315,7 @@ async function recomputeAccrualOnce(
   const cogRecords = hasSpendTerms
     ? await prisma.cOGRecord.findMany({
         where: {
-          facilityId: facilityId,
+          ...cogFacilityWhere(facilityIds),
           ...accrualSpendWhere(contractId),
           transactionDate: { gte: contract.effectiveDate, lte: end },
           ...unionCategoryWhere,
@@ -499,7 +498,8 @@ async function recomputeAccrualOnce(
       try {
         const r = await computeVolumeAccrualForTerm({
           contractId,
-          facilityId: facilityId,
+          facilityId,
+          facilityIds,
           contractEffectiveDate: contract.effectiveDate,
           contractExpirationDate: contract.expirationDate,
           isTieIn,
@@ -547,7 +547,8 @@ async function recomputeAccrualOnce(
           contractId,
           vendorId: contract.vendorId,
           vendorIds,
-          facilityId: facilityId,
+          facilityId,
+          facilityIds,
           contractEffectiveDate: contract.effectiveDate,
           contractExpirationDate: contract.expirationDate,
           isTieIn,
@@ -588,7 +589,8 @@ async function recomputeAccrualOnce(
           contractId,
           vendorId: contract.vendorId,
           vendorIds,
-          facilityId: facilityId,
+          facilityId,
+          facilityIds,
           contractEffectiveDate: contract.effectiveDate,
           contractExpirationDate: contract.expirationDate,
           isTieIn,
@@ -627,7 +629,8 @@ async function recomputeAccrualOnce(
           contractId,
           vendorId: contract.vendorId,
           vendorIds,
-          facilityId: facilityId,
+          facilityId,
+          facilityIds,
           contractEffectiveDate: contract.effectiveDate,
           contractExpirationDate: contract.expirationDate,
           isTieIn,
@@ -676,7 +679,7 @@ async function recomputeAccrualOnce(
           const { start: since } = getTrailing12MonthWindow()
           const cogRows = await prisma.cOGRecord.findMany({
             where: {
-              facilityId,
+              ...cogFacilityWhere(facilityIds),
               transactionDate: { gte: since },
             },
             select: {
@@ -756,7 +759,8 @@ async function recomputeAccrualOnce(
       try {
         const r = await computeThresholdAccrualForTerm({
           contractId,
-          facilityId: facilityId,
+          facilityId,
+          facilityIds,
           contractEffectiveDate: contract.effectiveDate,
           contractExpirationDate: contract.expirationDate,
           metric,

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import {
   noAccrualWrite,
   persistTermAccrualWrite,
@@ -38,6 +39,7 @@ import {
 export async function computeVolumeAccrualForTerm(input: {
   contractId: string
   facilityId: string
+  facilityIds?: readonly string[]
   contractEffectiveDate: Date
   contractExpirationDate: Date
   isTieIn?: boolean
@@ -45,6 +47,7 @@ export async function computeVolumeAccrualForTerm(input: {
   carveOutExclusion?: CarveOutSpendExclusion | null
 }): Promise<AccrualWrite> {
   const { contractId, facilityId, term, isTieIn } = input
+  const scopeFacilityIds = input.facilityIds ?? [facilityId]
 
   if (term.volumeType === "purchase_order") {
     return computeVolumeFromPurchaseOrders(input)
@@ -68,7 +71,7 @@ export async function computeVolumeAccrualForTerm(input: {
 
   const cases = await prisma.case.findMany({
     where: {
-      facilityId,
+      ...cogFacilityWhere(scopeFacilityIds),
       dateOfSurgery: { gte: start, lte: end },
     },
     select: {
@@ -136,7 +139,7 @@ export async function computeVolumeAccrualForTerm(input: {
           category: {
             in: expandCategoriesToCogVariants(
               Array.from(new Set(term.categories ?? [])),
-              await facilityCogCategoryUniverse(facilityId),
+              await facilityCogCategoryUniverse(scopeFacilityIds),
             ),
           },
         }
@@ -144,7 +147,7 @@ export async function computeVolumeAccrualForTerm(input: {
     const cogForSpend = excludeCarvedOutSpend(
       await prisma.cOGRecord.findMany({
         where: {
-          facilityId,
+          ...cogFacilityWhere(scopeFacilityIds),
           ...accrualSpendWhere(contractId),
           transactionDate: { gte: start, lte: end },
           ...categoryFilter,

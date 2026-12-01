@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import {
   noAccrualWrite,
   persistTermAccrualWrite,
@@ -62,12 +63,14 @@ export async function computePoAccrualForTerm(input: {
   vendorId: string
   vendorIds?: string[]
   facilityId: string
+  facilityIds?: readonly string[]
   contractEffectiveDate: Date
   contractExpirationDate: Date
   isTieIn?: boolean
   term: PoRebateTermLike
 }): Promise<AccrualWrite> {
   const { contractId, vendorId, facilityId, term, isTieIn } = input
+  const scopeFacilityIds = input.facilityIds ?? [facilityId]
   const vendorIds = input.vendorIds ?? (vendorId ? [vendorId] : [])
 
   const grid = buildAccrualWindows({
@@ -85,7 +88,7 @@ export async function computePoAccrualForTerm(input: {
   const purchaseOrders = await prisma.purchaseOrder.findMany({
     where: {
       vendorId: { in: vendorIds },
-      facilityId,
+      ...cogFacilityWhere(scopeFacilityIds),
       orderDate: { gte: start, lte: end },
       status: { in: ["pending", "approved", "sent", "completed"] },
     },

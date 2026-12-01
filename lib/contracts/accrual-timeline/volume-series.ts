@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import {
   buildCategoryWhereClause,
   buildUnionCategoryWhereClause,
@@ -24,7 +25,7 @@ import type {
 
 export async function buildVolumeSeriesState(ctx: {
   contract: AccrualContract
-  facilityId: string
+  facilityIds: readonly string[]
   end: Date
   isVolumeRebate: boolean
   termsWithTiers: AccrualContract["terms"]
@@ -41,7 +42,7 @@ export async function buildVolumeSeriesState(ctx: {
 }> {
   const {
     contract,
-    facilityId,
+    facilityIds,
     end,
     isVolumeRebate,
     termsWithTiers,
@@ -70,7 +71,7 @@ export async function buildVolumeSeriesState(ctx: {
     if (cptVolumeTerms.length > 0) {
       const cases = await prisma.case.findMany({
         where: {
-          facilityId,
+          ...cogFacilityWhere(facilityIds),
           dateOfSurgery: { gte: contract.effectiveDate, lte: end },
         },
         select: {
@@ -117,7 +118,7 @@ export async function buildVolumeSeriesState(ctx: {
       )
       const cogVolRows = await prisma.cOGRecord.findMany({
         where: {
-          facilityId,
+          ...cogFacilityWhere(facilityIds),
           ...accrualSpendWhere(contract.id),
           transactionDate: { gte: contract.effectiveDate, lte: end },
           ...unionWhereForVolume,

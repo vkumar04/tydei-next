@@ -12,6 +12,7 @@ import {
   requestRevision,
 } from "@/lib/actions/pending-contracts"
 import { toast } from "sonner"
+import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 import { renewalsQueries } from "@/hooks/vendor-renewals-queries"
 import { contractQueries } from "@/hooks/contracts-queries"
 import { postImportJson } from "@/lib/api/post-import"
@@ -97,9 +98,10 @@ export function useApprovePendingContract() {
   return useMutation({
     mutationFn: ({ id, reviewedBy }: { id: string; reviewedBy: string }) =>
       approvePendingContract(id, reviewedBy),
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       await invalidateAllContractDownstream(qc)
       toast.success("Contract approved")
+      warnRecomputeFailures("Contract approval", result)
     },
     onError: (e) => toast.error(e.message || "Failed to approve"),
   })
