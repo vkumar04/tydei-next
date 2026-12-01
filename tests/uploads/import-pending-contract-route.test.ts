@@ -129,4 +129,12 @@ describe("POST /api/import-pending-contract", () => {
       { status: "rejected", reason: "Contract submission failed" },
     ])
   })
+
+  it("answers a repeated facility with a duplicate result in its own slot", async () => {
+    const res = await postJson(submission(1, ["fac-a", "fac-a", "fac-b"]))
+    const body = (await res.json()) as { results: { status: string; reason?: string }[] }
+    expect(body.results.map((r) => r.status)).toEqual(["fulfilled", "rejected", "fulfilled"])
+    expect(body.results[1]?.reason).toBe("Duplicate facility in this submission")
+    expect(createPendingContract).toHaveBeenCalledTimes(2)
+  })
 })

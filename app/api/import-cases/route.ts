@@ -19,7 +19,9 @@ const MAX_BODY_BYTES = 50 * MB
 
 const payloadSchema = z.object({
   facilityId: z.string().optional(),
-  cases: z.array(caseInputSchema).min(1),
+  cases: z
+    .array(caseInputSchema.extend({ totalSpend: z.number(), totalReimbursement: z.number().optional() }))
+    .min(1),
 })
 
 export async function POST(request: Request) {
@@ -49,7 +51,12 @@ export async function POST(request: Request) {
     if (!body.ok) return body.response
     const parsed = payloadSchema.safeParse(body.value)
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid case import payload" }, { status: 400 })
+      const issue = parsed.error.issues[0]
+      const where = issue ? issue.path.join(".") : ""
+      return NextResponse.json(
+        { error: `Invalid case import payload${where ? ` at ${where}` : ""}: ${issue?.message ?? "unknown"}` },
+        { status: 400 },
+      )
     }
 
     const result = await importCases(parsed.data)

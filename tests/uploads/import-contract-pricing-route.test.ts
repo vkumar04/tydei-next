@@ -74,4 +74,16 @@ describe("POST /api/import-contract-pricing", () => {
     expect(importContractPricingSafe).toHaveBeenCalledTimes(1)
     expect(importContractPricingSafe).toHaveBeenCalledWith({ ...payload, mode: "replace" })
   })
+
+  it("keeps a blank price cell instead of rejecting the whole catalog", async () => {
+    const res = await postJson({
+      contractId: "c-1",
+      items: [{ vendorItemNo: "SKU-1", unitPrice: null, listPrice: null }, { vendorItemNo: "SKU-2", unitPrice: 12 }],
+    })
+    expect(res.status).toBe(200)
+    const call = importContractPricingSafe.mock.calls[0]?.[0] as { items: { unitPrice: number; listPrice?: number }[] }
+    expect(Number.isNaN(call.items[0]?.unitPrice)).toBe(true)
+    expect(call.items[0]?.listPrice).toBeUndefined()
+    expect(call.items[1]?.unitPrice).toBe(12)
+  })
 })

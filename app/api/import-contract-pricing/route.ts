@@ -16,16 +16,25 @@ import { denyCrossOrigin, denyUnlessJson } from "@/lib/api/request-guards"
 
 const MAX_BODY_BYTES = 100 * MB
 
+const optionalNumber = z
+  .number()
+  .nullable()
+  .optional()
+  .transform((v) => (v === null ? undefined : v))
+
 const itemSchema = z.object({
   vendorItemNo: z.string(),
   description: z.string().optional(),
   category: z.string().optional(),
-  unitPrice: z.number(),
-  listPrice: z.number().optional(),
+  unitPrice: z
+    .number()
+    .nullable()
+    .transform((v) => (v === null ? Number.NaN : v)),
+  listPrice: optionalNumber,
   uom: z.string().optional(),
   effectiveDate: z.string().optional(),
   expirationDate: z.string().optional(),
-  carveOutPercent: z.number().optional(),
+  carveOutPercent: optionalNumber,
 })
 
 const payloadSchema = z.object({

@@ -735,7 +735,9 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       })
       throw new Error(
         `Contract was saved but could not be activated automatically — ${
-          err instanceof Error ? err.message : "unknown error"
+          err instanceof Error && Object.getPrototypeOf(err) === Error.prototype
+            ? err.message
+            : "unknown error"
         }. It is still listed as a pending submission.`,
       )
     }

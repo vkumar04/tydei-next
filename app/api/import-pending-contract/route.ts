@@ -16,7 +16,7 @@ import { createPendingContractSchema } from "@/lib/validators/pending-contracts"
 import { denyCrossOrigin, denyUnlessJson } from "@/lib/api/request-guards"
 
 const MAX_BODY_BYTES = 50 * MB
-const MAX_TARGETS = 200
+const MAX_TARGETS = 50
 
 const payloadSchema = z.object({
   submission: createPendingContractSchema,
@@ -75,8 +75,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid contract submission" }, { status: 400 })
     }
 
+    const seen = new Set<string>()
     const results: TargetResult[] = []
     for (const target of parsed.data.targets) {
+      const key = target.facilityId ?? ""
+      if (seen.has(key)) {
+        results.push({ status: "rejected", reason: "Duplicate facility in this submission" })
+        continue
+      }
+      seen.add(key)
       try {
         const value = await createPendingContract({
           ...parsed.data.submission,

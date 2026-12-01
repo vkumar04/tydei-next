@@ -6,9 +6,9 @@ import { Upload, Loader2, Download } from "lucide-react"
 import { toast } from "sonner"
 import {
   getContractPricing,
-  importContractPricingSafe,
   type ContractPricingItem,
 } from "@/lib/actions/pricing-files"
+import type { importContractPricingSafe } from "@/lib/actions/pricing-files"
 import {
   parsePricingFile,
   buildPricingItems,
