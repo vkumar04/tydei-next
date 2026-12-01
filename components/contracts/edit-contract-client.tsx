@@ -379,14 +379,13 @@ function EditContractForm({
     // mutation's onSuccess) and land on a page that still showed stale
     // term/tier values, because the partially-completed save threw
     // before `router.push` ran and there was no visible error.
+    let headerSaved = false
     try {
-      // Charles W1.T — include tie-in capital in the contract update
-      // payload. updateContract is the one that writes the 6 capital
-      // columns + ContractAmortizationSchedule rows on the contract.
       await updateMutation.mutateAsync({
         id: contractId,
         data: values,
       })
+      headerSaved = true
 
       // Sync terms: delete removed, create new, update existing tiers
       if (contract) {
@@ -447,11 +446,6 @@ function EditContractForm({
         }
       }
 
-      // Invalidate every consumer of tier-derived math (Charles
-      // iMessage 2026-04-20 R3/N16: term-type and tier edits now
-      // trigger recompute server-side but the client was caching stale
-      // ledger/detail queries, so the UI looked frozen after save).
-
       // Charles audit suggestion #4 (v0-port): persist capital line
       // item changes. Diff against the snapshot loaded on init:
       //   - new items (no `id`) → createCapitalLineItem
@@ -490,11 +484,10 @@ function EditContractForm({
         }
       }
 
-
       await refreshAccrualsAfterSave()
       router.push(`/dashboard/contracts/${contractId}`)
     } catch (err) {
-      await refreshAccrualsAfterSave()
+      if (headerSaved) await refreshAccrualsAfterSave()
       const message =
         err instanceof Error ? err.message : "Failed to save contract changes"
       toast.error(`Save failed: ${message}`)

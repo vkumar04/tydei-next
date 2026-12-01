@@ -15,22 +15,34 @@ export interface RowKeys {
   removeAt: (index: number) => void
 }
 
+export function alignRowKeys(
+  keys: readonly string[],
+  length: number,
+  extensionSeq: number,
+): { aligned: string[]; extended: boolean; nextSeq: number } {
+  if (keys.length < length) {
+    const missing = length - keys.length
+    return {
+      aligned: [
+        ...keys,
+        ...Array.from({ length: missing }, (_, n) => `row-ext-${extensionSeq + n}`),
+      ],
+      extended: true,
+      nextSeq: extensionSeq + missing,
+    }
+  }
+  return { aligned: keys.slice(0, length), extended: false, nextSeq: extensionSeq }
+}
+
 export function useRowKeys(length: number): RowKeys {
   const [keys, setKeys] = useState<string[]>(() =>
     Array.from({ length }, () => newRowKey()),
   )
   const [extensionSeq, setExtensionSeq] = useState(0)
-  let aligned = keys
-  if (keys.length < length) {
-    const missing = length - keys.length
-    aligned = [
-      ...keys,
-      ...Array.from({ length: missing }, (_, n) => `row-ext-${extensionSeq + n}`),
-    ]
+  const { aligned, extended, nextSeq } = alignRowKeys(keys, length, extensionSeq)
+  if (extended) {
     setKeys(aligned)
-    setExtensionSeq(extensionSeq + missing)
-  } else if (keys.length > length) {
-    aligned = keys.slice(0, length)
+    setExtensionSeq(nextSeq)
   }
   return {
     keys: aligned,

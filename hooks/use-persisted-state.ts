@@ -1,10 +1,10 @@
 "use client"
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react"
+import { createPersistedStorage } from "@/lib/utils/persisted-storage"
 
 const listeners = new Set<() => void>()
-const memoryFallback = new Map<string, string>()
-const memoryOnlyKeys = new Set<string>()
+const storage = createPersistedStorage(() => window.localStorage)
 
 function notify() {
   for (const listener of listeners) listener()
@@ -16,25 +16,6 @@ function subscribe(listener: () => void) {
   return () => {
     listeners.delete(listener)
     window.removeEventListener("storage", listener)
-  }
-}
-
-function readRaw(key: string): string | null {
-  if (memoryOnlyKeys.has(key)) return memoryFallback.get(key) ?? null
-  try {
-    return window.localStorage.getItem(key)
-  } catch {
-    return memoryFallback.get(key) ?? null
-  }
-}
-
-function writeRaw(key: string, raw: string) {
-  memoryFallback.set(key, raw)
-  try {
-    window.localStorage.setItem(key, raw)
-    memoryOnlyKeys.delete(key)
-  } catch {
-    memoryOnlyKeys.add(key)
   }
 }
 
@@ -54,19 +35,19 @@ export function usePersistedState<T>(
   const [fallback] = useState(initial)
   const raw = useSyncExternalStore(
     subscribe,
-    () => readRaw(key),
+    () => storage.read(key),
     () => null,
   )
   const state = useMemo(() => parseOr(raw, fallback), [raw, fallback])
 
   const setState = useCallback<React.Dispatch<React.SetStateAction<T>>>(
     (action) => {
-      const prev = parseOr(readRaw(key), fallback)
+      const prev = parseOr(storage.read(key), fallback)
       const next =
         typeof action === "function"
           ? (action as (p: T) => T)(prev)
           : action
-      writeRaw(key, JSON.stringify(next))
+      storage.write(key, JSON.stringify(next))
       notify()
     },
     [key, fallback],
