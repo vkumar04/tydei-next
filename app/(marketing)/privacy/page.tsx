@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { LegalPage } from "@/components/marketing/legal-page"
 
 export const metadata: Metadata = {
@@ -130,7 +131,7 @@ export default function PrivacyPage() {
       <p>
         Questions about this policy or your data? Reach us at{" "}
         <a href="mailto:privacy@tydei.com">privacy@tydei.com</a> or through our{" "}
-        <a href="/contact">contact page</a>.
+        <Link href="/contact">contact page</Link>.
       </p>
     </LegalPage>
   )

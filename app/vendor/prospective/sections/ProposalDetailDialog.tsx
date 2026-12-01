@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy, placeholderKeys } from "@/lib/utils/keyed-list"
 import { useMemo } from "react"
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import {
@@ -272,8 +273,8 @@ function PricingTab({
     <TabsContent value="pricing" className="mt-0 space-y-3">
       {isLoading ? (
         <div className="space-y-2">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-10 rounded" />
+          {placeholderKeys(6).map((k) => (
+            <Skeleton key={k} className="h-10 rounded" />
           ))}
         </div>
       ) : items.length === 0 ? (
@@ -361,8 +362,8 @@ function TermsTab({
         <div>
           <p className="mb-2 text-xs text-muted-foreground">Rebate Terms</p>
           <div className="space-y-2">
-            {proposal.terms.map((t, i) => (
-              <div key={i} className="rounded-md border p-3 text-xs">
+            {keyedBy(proposal.terms, (t) => `${t.name ?? ""}-${t.termType}`).map(({ key, item: t }) => (
+              <div key={key} className="rounded-md border p-3 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium">
                     {t.name || t.termType.replace(/_/g, " ")}
@@ -488,8 +489,8 @@ function DealTab({
               </tr>
             </thead>
             <tbody>
-              {constructs.map((c, i) => (
-                <tr key={`${c.productName}-${i}`} className="border-t">
+              {keyedBy(constructs, (c) => c.productName).map(({ key, item: c }) => (
+                <tr key={key} className="border-t">
                   <td className="px-3 py-2">{c.productName || "(unnamed)"}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{c.current ? formatCurrency(c.current) : "—"}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{c.floor ? formatCurrency(c.floor) : "—"}</td>
@@ -571,8 +572,8 @@ function FacilitiesTab({
     <TabsContent value="facilities" className="mt-0 space-y-5">
       {isLoading ? (
         <div className="space-y-2">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-9 rounded" />
+          {placeholderKeys(3).map((k) => (
+            <Skeleton key={k} className="h-9 rounded" />
           ))}
         </div>
       ) : (

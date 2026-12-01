@@ -40,6 +40,7 @@ const CSV_HEADERS = [
   "variancePercent",
   "matchStatus",
   "isOnContract",
+  "uomMismatch",
   "category",
   "notes",
 ] as const
@@ -144,6 +145,7 @@ export async function GET(request: Request) {
       csvEscape(r.variancePercent?.toString() ?? ""),
       csvEscape(r.matchStatus),
       csvEscape(r.isOnContract ? "true" : "false"),
+      csvEscape(r.uomMismatch ? "true" : "false"),
       csvEscape(r.category),
       csvEscape(r.notes),
     ]

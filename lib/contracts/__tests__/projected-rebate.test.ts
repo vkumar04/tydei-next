@@ -62,11 +62,10 @@ describe("computeProjectedRebate (Charles N14)", () => {
       spendHistory: history,
     })
     expect(r.confidence).not.toBeNull()
-    if (r.confidence) {
-      expect(r.confidence.low).toBeLessThanOrEqual(r.confidence.high)
-      expect(r.confidence.r2).toBeGreaterThanOrEqual(0)
-      expect(r.confidence.r2).toBeLessThanOrEqual(1)
-    }
+    if (!r.confidence) throw new Error("expected r.confidence")
+    expect(r.confidence.low).toBeLessThanOrEqual(r.confidence.high)
+    expect(r.confidence.r2).toBeGreaterThanOrEqual(0)
+    expect(r.confidence.r2).toBeLessThanOrEqual(1)
   })
 
   it("no spend history → confidence is null", () => {

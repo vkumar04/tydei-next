@@ -1,7 +1,3 @@
-/**
- * Tests for the pure alert synthesizer (lib/alerts/synthesizer.ts).
- * Covers each rule's create + resolve lifecycle and idempotency.
- */
 
 import { describe, it, expect } from "vitest"
 import {
@@ -31,8 +27,6 @@ function baseInput(partial: Partial<SynthInput> = {}): SynthInput {
     ...partial,
   }
 }
-
-// ─── off_contract ─────────────────────────────────────────────────
 
 describe("synthesizer: off_contract", () => {
   const offRow = (overrides: Partial<SynthCogRecord> = {}): SynthCogRecord => ({
@@ -70,7 +64,6 @@ describe("synthesizer: off_contract", () => {
       ],
     })
     const { toCreate } = synthesizeAlertsForFacility(input)
-    // One alert per vendor, NOT one per PO.
     expect(toCreate).toHaveLength(1)
     const meta = toCreate[0].metadata as {
       po_id: string
@@ -78,7 +71,7 @@ describe("synthesizer: off_contract", () => {
       total_amount: number
       dedupeKey: string
     }
-    expect(meta.po_id).toBe("") // rollup, not PO-scoped
+    expect(meta.po_id).toBe("")
     expect(meta.item_count).toBe(2)
     expect(meta.total_amount).toBe(4000)
     expect(meta.dedupeKey).toBe("off_contract:vend-1:rollup")
@@ -86,13 +79,13 @@ describe("synthesizer: off_contract", () => {
 
   it("skips vendors below both thresholds", () => {
     const input = baseInput({
-      cogRecords: [offRow({ extendedPrice: 100 })], // 1 item, $100 → under both thresholds
+      cogRecords: [offRow({ extendedPrice: 100 })],
     })
     const { toCreate } = synthesizeAlertsForFacility(input)
     expect(toCreate).toEqual([])
   })
 
-  it("is idempotent when a vendor rollup alert already exists", () => {
+  it("does not create a second alert when a vendor rollup alert already exists", () => {
     const input = baseInput({
       cogRecords: [offRow({ extendedPrice: 5000 })],
       existingAlerts: [
@@ -106,9 +99,81 @@ describe("synthesizer: off_contract", () => {
         },
       ],
     })
-    const { toCreate, toResolve } = synthesizeAlertsForFacility(input)
+    const { toCreate, toResolve, toUpdate } = synthesizeAlertsForFacility(input)
     expect(toCreate).toEqual([])
     expect(toResolve).toEqual([])
+    expect(toUpdate.map((u) => u.id)).toEqual(["existing-1"])
+  })
+
+  it("updates an open rollup alert whose amount changed, keeping its id", () => {
+    const first = synthesizeAlertsForFacility(
+      baseInput({ cogRecords: [offRow({ extendedPrice: 13534960 })] }),
+    )
+    const stale = first.toCreate[0]!
+    const second = synthesizeAlertsForFacility(
+      baseInput({
+        cogRecords: [offRow({ extendedPrice: 3550487.65 })],
+        existingAlerts: [
+          {
+            id: "open-1",
+            alertType: stale.alertType,
+            contractId: null,
+            vendorId: "vend-1",
+            metadata: stale.metadata,
+            status: "read",
+            title: stale.title,
+            description: stale.description,
+            severity: stale.severity,
+          },
+        ],
+      }),
+    )
+    expect(second.toCreate).toEqual([])
+    expect(second.toResolve).toEqual([])
+    expect(second.toUpdate).toHaveLength(1)
+    expect(second.toUpdate[0]!.id).toBe("open-1")
+    expect(second.toUpdate[0]!.title).toBe(
+      "$3,550,488 off-contract spend from Acme in the last 12 months",
+    )
+    expect(
+      (second.toUpdate[0]!.metadata as { total_amount: number }).total_amount,
+    ).toBe(3550487.65)
+  })
+
+  it("never updates a dismissed alert", () => {
+    const { toUpdate, toCreate } = synthesizeAlertsForFacility(
+      baseInput({
+        cogRecords: [offRow({ extendedPrice: 9000 })],
+        existingAlerts: [
+          {
+            id: "dismissed-2",
+            alertType: "off_contract",
+            contractId: null,
+            vendorId: "vend-1",
+            metadata: { dedupeKey: "off_contract:vend-1:rollup", total_amount: 1 },
+            status: "dismissed",
+          },
+        ],
+      }),
+    )
+    expect(toUpdate).toEqual([])
+    expect(toCreate).toEqual([])
+  })
+
+  it("only counts off-contract rows from the trailing 12 months", () => {
+    const { toCreate } = synthesizeAlertsForFacility(
+      baseInput({
+        cogRecords: [
+          offRow({ id: "old", extendedPrice: 900000, transactionDate: new Date("2025-03-01") }),
+          offRow({ id: "future", extendedPrice: 800000, transactionDate: new Date("2026-06-01") }),
+          offRow({ id: "recent", extendedPrice: 5000, transactionDate: new Date("2025-06-01") }),
+        ],
+      }),
+    )
+    expect(toCreate).toHaveLength(1)
+    const meta = toCreate[0]!.metadata as { total_amount: number; item_count: number }
+    expect(meta.total_amount).toBe(5000)
+    expect(meta.item_count).toBe(1)
   })
 
   it("auto-resolves a legacy per-PO alert, replacing it with the vendor rollup", () => {
@@ -120,14 +185,12 @@ describe("synthesizer: off_contract", () => {
           alertType: "off_contract",
           contractId: null,
           vendorId: "vend-1",
-          metadata: { dedupeKey: "off_contract:vend-1:PO-100" }, // old per-PO key
+          metadata: { dedupeKey: "off_contract:vend-1:PO-100" },
           status: "new_alert",
         },
       ],
     })
     const { toCreate, toResolve } = synthesizeAlertsForFacility(input)
-    // The legacy per-PO row resolves (its key is no longer kept) and ONE
-    // vendor rollup is created in its place.
     expect(toResolve).toEqual(["legacy-po"])
     expect(toCreate).toHaveLength(1)
     expect((toCreate[0].metadata as { dedupeKey: string }).dedupeKey).toBe(
@@ -150,13 +213,13 @@ describe("synthesizer: off_contract", () => {
       ],
     })
     const { toCreate, toResolve } = synthesizeAlertsForFacility(input)
-    expect(toCreate).toEqual([]) // suppressed by the dismissed row
-    expect(toResolve).toEqual([]) // dismissed rows are never flipped to resolved
+    expect(toCreate).toEqual([])
+    expect(toResolve).toEqual([])
   })
 
   it("resolves an existing off_contract alert when the PO no longer appears", () => {
     const input = baseInput({
-      cogRecords: [], // nothing off-contract anymore
+      cogRecords: [],
       existingAlerts: [
         {
           id: "stale-1",
@@ -173,8 +236,6 @@ describe("synthesizer: off_contract", () => {
     expect(toResolve).toEqual(["stale-1"])
   })
 })
-
-// ─── expiring_contract ────────────────────────────────────────────
 
 describe("synthesizer: expiring_contract", () => {
   const contract = (overrides: Partial<SynthContract> = {}): SynthContract => ({
@@ -238,7 +299,6 @@ describe("synthesizer: expiring_contract", () => {
   })
 
   it("honors a wider expiringWindowDays from facility settings", () => {
-    // ~257 days out — far outside the default 90-day window.
     const input = baseInput({
       contracts: [contract({ expirationDate: new Date("2026-12-31") })],
       expiringWindowDays: 365,
@@ -246,13 +306,10 @@ describe("synthesizer: expiring_contract", () => {
     const { toCreate } = synthesizeAlertsForFacility(input)
     expect(toCreate).toHaveLength(1)
     expect(toCreate[0].alertType).toBe("expiring_contract")
-    // Far-out alerts stay low severity (>30 days).
     expect(toCreate[0].severity).toBe("low")
   })
 
   it("honors a narrower expiringWindowDays from facility settings", () => {
-    // ~44 days out — inside the default 90-day window, outside a
-    // configured 30-day window.
     const input = baseInput({
       contracts: [contract()],
       expiringWindowDays: 30,
@@ -280,8 +337,6 @@ describe("synthesizer: expiring_contract", () => {
   })
 })
 
-// ─── tier_threshold ──────────────────────────────────────────────
-
 describe("synthesizer: tier_threshold", () => {
   const c = (overrides: Partial<SynthContract> = {}): SynthContract => ({
     id: "c-2",
@@ -300,7 +355,6 @@ describe("synthesizer: tier_threshold", () => {
   })
 
   it("creates when within the configured percent of the next tier", () => {
-    // 85k of 100k → 15% gap — within 20%
     const input = baseInput({ contracts: [c()] })
     const { toCreate } = synthesizeAlertsForFacility(input)
     expect(toCreate).toHaveLength(1)
@@ -311,10 +365,8 @@ describe("synthesizer: tier_threshold", () => {
   })
 
   it("skips when the gap exceeds the threshold percent", () => {
-    // 50k of 100k = 50% gap
     const input = baseInput({ contracts: [c({ currentSpend: 50000 })] })
     const { toCreate } = synthesizeAlertsForFacility(input)
-    // The configured threshold must NOT treat this as "close enough".
     expect(TIER_THRESHOLD_PERCENT).toBeLessThan(0.5)
     expect(toCreate).toEqual([])
   })
@@ -329,7 +381,7 @@ describe("synthesizer: tier_threshold", () => {
 
   it("resolves an existing tier alert when spend now exceeds the tier", () => {
     const input = baseInput({
-      contracts: [c({ currentSpend: 110000 })], // already past tier 2
+      contracts: [c({ currentSpend: 110000 })],
       existingAlerts: [
         {
           id: "tier-1",
@@ -346,8 +398,6 @@ describe("synthesizer: tier_threshold", () => {
     expect(toResolve).toEqual(["tier-1"])
   })
 })
-
-// ─── rebate_due ──────────────────────────────────────────────────
 
 describe("synthesizer: rebate_due", () => {
   const rebate = (overrides: Partial<SynthRebate> = {}): SynthRebate => ({
@@ -433,8 +483,6 @@ describe("synthesizer: rebate_due", () => {
   })
 })
 
-// ─── payment_due ─────────────────────────────────────────────────
-
 describe("synthesizer: payment_due", () => {
   const sched = (overrides: Partial<SynthPaymentSchedule> = {}): SynthPaymentSchedule => ({
     id: "s-1",
@@ -443,7 +491,7 @@ describe("synthesizer: payment_due", () => {
     vendorId: "vend-4",
     vendorName: "Imaging Corp",
     amount: 25000,
-    dueDate: new Date("2026-04-25"), // 7 days from NOW
+    dueDate: new Date("2026-04-25"),
     paidAt: null,
     ...overrides,
   })
@@ -480,8 +528,6 @@ describe("synthesizer: payment_due", () => {
     expect(toCreate).toEqual([])
   })
 })
-
-// ─── Whole-engine behavior ───────────────────────────────────────
 
 describe("synthesizer: whole engine", () => {
   it("is idempotent — running twice with the same state produces the same deltas", () => {
@@ -520,7 +566,6 @@ describe("synthesizer: whole engine", () => {
     const first = synthesizeAlertsForFacility(input)
     expect(first.toCreate.length).toBeGreaterThan(0)
 
-    // Simulate those alerts now being persisted → pass them back in.
     const existingAlerts: SynthExistingAlert[] = first.toCreate.map((a, i) => ({
       id: `new-${i}`,
       alertType: a.alertType,
@@ -532,6 +577,21 @@ describe("synthesizer: whole engine", () => {
     const second = synthesizeAlertsForFacility({ ...input, existingAlerts })
     expect(second.toCreate).toEqual([])
     expect(second.toResolve).toEqual([])
+    expect(second.toUpdate).toEqual([])
+
+    const roundTripped: SynthExistingAlert[] = first.toCreate.map((a, i) => ({
+      id: `new-${i}`,
+      alertType: a.alertType,
+      contractId: a.contractId ?? null,
+      vendorId: a.vendorId ?? null,
+      metadata: JSON.parse(JSON.stringify(a.metadata)) as Record<string, unknown>,
+      status: "read",
+      title: a.title,
+      description: a.description,
+      severity: a.severity,
+    }))
+    const third = synthesizeAlertsForFacility({ ...input, existingAlerts: roundTripped })
+    expect(third.toUpdate).toEqual([])
   })
 
   it("ignores existing alerts that don't carry a dedupeKey (legacy)", () => {

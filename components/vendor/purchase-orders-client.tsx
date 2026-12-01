@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import { toast } from "sonner"
 
 import {
@@ -78,14 +79,14 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
   // take:50 + client-side reduces over the truncated rows.
 
   const { data, isLoading } = useQuery({
-    queryKey: ["vendorPOs", vendorId, page],
+    queryKey: queryKeys.vendorPurchaseOrders.list(vendorId, page),
     queryFn: () => getVendorPurchaseOrders({ page, pageSize: PAGE_SIZE }),
   })
 
   const createMutation = useMutation({
     mutationFn: createVendorPurchaseOrder,
     onSuccess: (result) => {
-      qc.invalidateQueries({ queryKey: ["vendorPOs", vendorId] })
+      qc.invalidateQueries({ queryKey: queryKeys.vendorPurchaseOrders.listBase(vendorId) })
       toast.success("Purchase Order Submitted", {
         description: `${result.poNumber} sent to ${result.facilityName} for approval`,
       })
@@ -101,7 +102,7 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
 
   // ─── Derived data ─────────────────────────────────────────────
 
-  const orders = data?.orders ?? []
+  const orders = useMemo(() => data?.orders ?? [], [data])
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const statusCounts = data?.statusCounts

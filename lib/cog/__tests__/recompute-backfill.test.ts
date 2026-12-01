@@ -31,9 +31,9 @@ beforeEach(() => {
 describe("backfillCOGEnrichment", () => {
   it("calls recomputeMatchStatusesForVendor once per distinct vendor on facility's active contracts", async () => {
     ;(prisma.contract.findMany as any).mockResolvedValue([
-      { id: "c1", vendorId: "v1" },
-      { id: "c2", vendorId: "v1" },
-      { id: "c3", vendorId: "v2" },
+      { id: "c1", vendorId: "v1", additionalVendorIds: [] },
+      { id: "c2", vendorId: "v1", additionalVendorIds: [] },
+      { id: "c3", vendorId: "v2", additionalVendorIds: [] },
     ])
     ;(prisma.cOGRecord.count as any)
       .mockResolvedValueOnce(571) // before

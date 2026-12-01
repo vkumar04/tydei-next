@@ -11,14 +11,14 @@ import { toast } from "sonner"
 import type { PortalRole } from "@/lib/types"
 
 interface AlertBellProps {
-  role: PortalRole
+  portal: PortalRole
   facilityId?: string
   vendorId?: string
   initialCount?: number
 }
 
 export function AlertBell({
-  role,
+  portal,
   facilityId,
   vendorId,
   initialCount = 0,
@@ -30,9 +30,9 @@ export function AlertBell({
   // facilityId, leaving entityId empty and the query disabled — an accident,
   // not a guard. Make it explicit: the operator console has no alert scope.
   // (Same root cause as the NotificationBell bug, audit 2026-07-26.)
-  const portalType = role === "vendor" ? "vendor" : "facility"
-  const entityId = (role === "vendor" ? vendorId : facilityId) ?? ""
-  const scopedToAnEntity = role !== "admin" && !!entityId
+  const portalType = portal === "vendor" ? "vendor" : "facility"
+  const entityId = (portal === "vendor" ? vendorId : facilityId) ?? ""
+  const scopedToAnEntity = portal !== "admin" && !!entityId
   const { data: session, isPending: sessionPending } = useSession()
   const signedIn = sessionPending || !!session
 
@@ -71,16 +71,16 @@ export function AlertBell({
             label: "View",
             onClick: () => {
               window.location.href =
-                role === "vendor" ? "/vendor/alerts" : "/dashboard/alerts"
+                portal === "vendor" ? "/vendor/alerts" : "/dashboard/alerts"
             },
           },
         }
       )
     }
-  }, [count, role])
+  }, [count, portal])
 
   const displayCount = count ?? 0
-  const alertsHref = role === "vendor" ? "/vendor/alerts" : "/dashboard/alerts"
+  const alertsHref = portal === "vendor" ? "/vendor/alerts" : "/dashboard/alerts"
 
   return (
     <Link href={alertsHref} aria-label={`${displayCount} alerts`}>
@@ -96,8 +96,8 @@ export function AlertBell({
   )
 }
 
-export function AlertBellPlaceholder({ role }: { role: PortalRole }) {
-  const alertsHref = role === "vendor" ? "/vendor/alerts" : "/dashboard/alerts"
+export function AlertBellPlaceholder({ portal }: { portal: PortalRole }) {
+  const alertsHref = portal === "vendor" ? "/vendor/alerts" : "/dashboard/alerts"
   return (
     <Link href={alertsHref} aria-label="Alerts">
       <Button variant="ghost" size="icon" className="relative h-9 w-9">

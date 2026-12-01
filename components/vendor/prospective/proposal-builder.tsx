@@ -243,7 +243,7 @@ export const ProposalBuilder = forwardRef<
         })),
       })),
     }))
-  }, [editingProposalId, editDetail])
+  }, [editingProposalId, editDetail, editDetailFetching])
 
   const addTerm = () => {
     const newTerm: ProspectiveTerm = {

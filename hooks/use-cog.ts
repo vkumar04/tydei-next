@@ -24,9 +24,12 @@ import type { COGFilters } from "@/lib/validators/cog-records"
 // change the per-category share denominator, and the contract-detail
 // Performance tab + vendor dashboard widget have no refetchInterval, so they'd
 // stay stale otherwise (Charles 2026-04-28 #H follow-up).
-const COG_INVALIDATE = [
+export const COG_INVALIDATE = [
   queryKeys.cogRecords.all,
   queryKeys.contracts.categoryMarketShareBase,
+  queryKeys.dashboard.all,
+  queryKeys.rebateOptimizer.opportunitiesBase,
+  queryKeys.rebateOptimizer.cogDerivedBase,
 ]
 
 export function useCOGRecords(

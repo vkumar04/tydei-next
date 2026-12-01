@@ -54,7 +54,10 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
   // 200) since this surface doesn't paginate yet.
   const { data, isLoading } = useVendorInvoices(vendorId, { pageSize: 200 })
 
-  const allInvoices = (data?.invoices as unknown as InvoiceRow[]) ?? []
+  const allInvoices = useMemo(
+    () => (data?.invoices as unknown as InvoiceRow[]) ?? [],
+    [data],
+  )
 
   // Facility options derived from current result set.
   const facilities = useMemo(() => {
@@ -369,6 +372,7 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
       />
 
       <VendorInvoiceSubmitDialog
+        vendorId={vendorId}
         open={submitDialogOpen}
         onOpenChange={setSubmitDialogOpen}
       />

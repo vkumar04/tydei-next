@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { LegalPage } from "@/components/marketing/legal-page"
 
 export const metadata: Metadata = {
@@ -129,7 +130,7 @@ export default function TermsPage() {
       <p>
         Questions about these Terms? Reach us at{" "}
         <a href="mailto:legal@tydei.com">legal@tydei.com</a> or through our{" "}
-        <a href="/contact">contact page</a>.
+        <Link href="/contact">contact page</Link>.
       </p>
     </LegalPage>
   )

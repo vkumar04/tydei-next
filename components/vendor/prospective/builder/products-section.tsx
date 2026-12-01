@@ -1,3 +1,4 @@
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -186,7 +187,7 @@ export function ProductsSection({
                 <p className="text-xs font-medium text-muted-foreground mb-2">
                   Proposed Pricing ({pricingProducts.length} products)
                 </p>
-                {[...pricingProducts]
+                {keyedBy([...pricingProducts]
                   .sort((a, b) => {
                     const aSpend = a.projectedVolume > 0 ? a.proposedPrice * a.projectedVolume : 0
                     const bSpend = b.projectedVolume > 0 ? b.proposedPrice * b.projectedVolume : 0
@@ -194,9 +195,9 @@ export function ProductsSection({
                     if (aSpend > 0 && bSpend === 0) return -1
                     if (aSpend === 0 && bSpend > 0) return 1
                     return b.proposedPrice - a.proposedPrice
-                  })
-                  .map((product, idx) => (
-                    <div key={`${product.benchmarkId}-${idx}`} className="flex items-center justify-between p-3 border rounded-lg bg-muted/30">
+                  }), (p) => p.benchmarkId)
+                  .map(({ key, item: product }) => (
+                    <div key={key} className="flex items-center justify-between p-3 border rounded-lg bg-muted/30">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           {product.refNumber && (
@@ -250,8 +251,8 @@ export function ProductsSection({
                     View {usageOnlyProducts.length} unmatched products
                   </summary>
                   <div className="mt-2 space-y-1 max-h-32 overflow-y-auto">
-                    {usageOnlyProducts.slice(0, 20).map((product, idx) => (
-                      <div key={`usage-${product.benchmarkId}-${idx}`} className="flex justify-between text-amber-600 dark:text-amber-500">
+                    {keyedBy(usageOnlyProducts.slice(0, 20), (p) => `usage-${p.benchmarkId}`).map(({ key, item: product }) => (
+                      <div key={key} className="flex justify-between text-amber-600 dark:text-amber-500">
                         <span className="truncate">{product.refNumber || product.productName}</span>
                         <span>{product.projectedVolume.toLocaleString()} units</span>
                       </div>

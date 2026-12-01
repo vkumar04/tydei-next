@@ -1,3 +1,4 @@
+import { keyedBy } from "@/lib/utils/keyed-list"
 import type { CreateContractInput } from "@/lib/validators/contracts"
 import type { TermFormValues } from "@/lib/validators/contract-terms"
 import { formatCurrency } from "@/lib/formatting"
@@ -74,8 +75,8 @@ export function ContractFormReview({
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {terms.map((term, i) => (
-              <div key={i}>
+            {keyedBy(terms, (t) => t.id ?? `${t.termName}-${t.termType}`).map(({ key, item: term }, i) => (
+              <div key={key}>
                 {i > 0 && <Separator className="mb-3" />}
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">

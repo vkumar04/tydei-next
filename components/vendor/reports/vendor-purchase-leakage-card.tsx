@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -57,12 +58,12 @@ function reasonBadge(reason: string) {
  * Aimed at sales / contract-management teams who want to pursue
  * under-utilized contracts.
  */
-export function VendorPurchaseLeakageCard() {
+export function VendorPurchaseLeakageCard({ vendorId }: { vendorId: string }) {
   const [from, setFrom] = useState(NINETY_DAYS_AGO_ISO())
   const [to, setTo] = useState(TODAY_ISO())
 
   const { data, isLoading } = useQuery({
-    queryKey: ["vendor", "purchaseLeakage", { from, to }],
+    queryKey: queryKeys.vendorReports.purchaseLeakage(vendorId, { from, to }),
     queryFn: () =>
       getVendorPurchaseLeakage({ fromDate: from, toDate: to, rowLimit: 250 }),
     staleTime: 5 * 60_000,

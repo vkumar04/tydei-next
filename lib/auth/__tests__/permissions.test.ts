@@ -44,9 +44,8 @@ describe("access-tier permission matrix", () => {
       const s = can(p, ctx("super"))
       const a = can(p, ctx("advanced"))
       const u = can(p, ctx("user"))
-      // if advanced has it, super must; if user has it, advanced must.
-      if (a) expect(s).toBe(true)
-      if (u) expect(a).toBe(true)
+      expect(!a || s).toBe(true)
+      expect(!u || a).toBe(true)
     }
   })
 

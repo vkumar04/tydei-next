@@ -46,10 +46,9 @@ describe("login form pre-hydration safety", () => {
 
   it("tracks hydration", () => {
     expect(
-      /const \[hydrated, setHydrated\] = useState\(false\)/.test(src),
+      /const hydrated = useSyncExternalStore\(\s*subscribeToNothing,\s*\(\) => true,\s*\(\) => false,?\s*\)/.test(src),
       "the form no longer tracks hydration",
     ).toBe(true)
-    expect(/useEffect\(\(\) => setHydrated\(true\), \[\]\)/.test(src)).toBe(true)
   })
 
   it("keeps the submit button disabled until hydrated", () => {
@@ -57,9 +56,7 @@ describe("login form pre-hydration safety", () => {
     expect(button, "submit button not found").toBeTruthy()
     expect(
       /disabled=\{!hydrated \|\| isPending\}/.test(button![0]),
-      "Sign in must be disabled until hydration. Without it a pre-hydration " +
-        "click native-POSTs to /login, which returns the login page with an " +
-        "empty form — the 'click Sign in twice' bug.",
+      `Sign in must be disabled until hydration. Without it a pre-hydration click native-POSTs to /login, which returns the login page with an empty form — the 'click Sign in twice' bug.`,
     ).toBe(true)
   })
 
@@ -69,8 +66,7 @@ describe("login form pre-hydration safety", () => {
     // form-level attributes still apply if the button guard ever regresses.
     expect(
       /method="post"/.test(src),
-      "method=\"post\" removed — a pre-hydration submit would put the " +
-        "password in the query string, and thus in access logs and history.",
+      `method="post" removed — a pre-hydration submit would put the password in the query string, and thus in access logs and history.`,
     ).toBe(true)
   })
 

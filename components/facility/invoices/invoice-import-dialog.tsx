@@ -1,5 +1,7 @@
 "use client"
 
+import { keyedBy, keyedStrings } from "@/lib/utils/keyed-list"
+import { newRowKey } from "@/hooks/use-row-keys"
 import { useRef, useState } from "react"
 import {
   Dialog,
@@ -80,6 +82,7 @@ type ImportMethod = "manual" | "edi" | "ocr" | null
 const MAX_OCR_BYTES = 25 * 1024 * 1024
 
 interface ManualLineItem {
+  _uid: string
   lineNumber: number
   itemNumber: string
   description: string
@@ -238,6 +241,7 @@ export function InvoiceImportDialog({
     if (currentLineItem.itemNumber && currentLineItem.unitPrice > 0) {
       const extendedPrice = currentLineItem.quantity * currentLineItem.unitPrice
       const newLineItem: ManualLineItem = {
+        _uid: newRowKey("line"),
         lineNumber: manualInvoice.lineItems.length + 1,
         itemNumber: currentLineItem.itemNumber,
         description: currentLineItem.description,
@@ -306,6 +310,7 @@ export function InvoiceImportDialog({
         const quantity = Math.max(1, Math.round(li.quantity ?? 1))
         const unitPrice = li.unitPrice ?? 0
         return {
+          _uid: newRowKey("line"),
           lineNumber: i + 1,
           itemNumber: li.vendorItemNo ?? "",
           description: li.description ?? "",
@@ -642,8 +647,8 @@ export function InvoiceImportDialog({
                     <div className="space-y-1 text-amber-900 dark:text-amber-100">
                       <p className="font-medium">Parsed with warnings</p>
                       <ul className="list-disc pl-4 text-xs">
-                        {ediResult.errors.slice(0, 5).map((err, i) => (
-                          <li key={i}>{err}</li>
+                        {keyedStrings(ediResult.errors.slice(0, 5)).map(({ key, item: err }) => (
+                          <li key={key}>{err}</li>
                         ))}
                         {ediResult.errors.length > 5 && (
                           <li>…and {ediResult.errors.length - 5} more</li>
@@ -654,13 +659,13 @@ export function InvoiceImportDialog({
                 )}
 
                 <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-2">
-                  {ediResult.invoices.map((inv, i) => {
+                  {keyedBy(ediResult.invoices, (inv) => inv.invoiceNumber).map(({ key: invKey, item: inv }, i) => {
                     const lineSum = inv.lineItems.reduce(
                       (sum, li) => sum + li.quantity * li.unitPrice,
                       0
                     )
                     return (
-                      <div key={i} className="rounded-lg border p-4 space-y-3">
+                      <div key={invKey} className="rounded-lg border p-4 space-y-3">
                         <div className="flex flex-wrap items-center gap-3">
                           <span className="font-medium">
                             {inv.invoiceNumber}
@@ -722,8 +727,8 @@ export function InvoiceImportDialog({
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {inv.lineItems.map((li, n) => (
-                              <TableRow key={n}>
+                            {keyedBy(inv.lineItems, (li) => JSON.stringify(li)).map(({ key: lineKey, item: li }) => (
+                              <TableRow key={lineKey}>
                                 <TableCell className="font-mono text-sm">
                                   {li.vendorItemNo ?? "-"}
                                 </TableCell>
@@ -942,7 +947,7 @@ export function InvoiceImportDialog({
                         </TableHeader>
                         <TableBody>
                           {manualInvoice.lineItems.map((item, idx) => (
-                            <TableRow key={idx}>
+                            <TableRow key={item._uid}>
                               <TableCell>{item.lineNumber}</TableCell>
                               <TableCell className="font-mono text-sm">
                                 {item.itemNumber}

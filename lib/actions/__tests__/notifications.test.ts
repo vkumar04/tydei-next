@@ -55,21 +55,10 @@ vi.mock("@/lib/email", () => ({
 vi.mock("@/lib/emails/render", () => {
   const rendered = async () => ({ subject: "", html: "", text: "" })
   return {
-    alertNotificationEmail: rendered,
-    renewalReminderEmail: rendered,
-    weeklyDigestEmail: rendered,
     pendingContractSubmittedEmail: rendered,
     pendingContractDecisionEmail: rendered,
   }
 })
-// 2026-06-09 settings audit: shouldSendEmail now reads prefs through the
-// server-internal lib/notifications/prefs helper (the settings.ts RPC is
-// session-scoped and no longer accepts foreign entity ids).
-vi.mock("@/lib/notifications/prefs", () => ({
-  readNotificationPrefsForEntity: vi
-    .fn()
-    .mockResolvedValue({ emailEnabled: false }),
-}))
 
 import { notifyVendorOfPendingDecision } from "@/lib/actions/notifications"
 

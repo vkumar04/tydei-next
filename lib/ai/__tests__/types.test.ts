@@ -41,9 +41,9 @@ describe("AiReviewPanelState", () => {
       { status: "error", message: "boom" },
       { status: "ready", proposals: [] },
     ]
-    for (const s of states) {
-      if (s.status === "error") expect(s.message).toBe("boom")
-      if (s.status === "ready") expect(Array.isArray(s.proposals)).toBe(true)
-    }
+    const messages = states.flatMap((s) => (s.status === "error" ? [s.message] : []))
+    const proposals = states.flatMap((s) => (s.status === "ready" ? [s.proposals] : []))
+    expect(messages).toEqual(["boom"])
+    expect(proposals).toEqual([[]])
   })
 })

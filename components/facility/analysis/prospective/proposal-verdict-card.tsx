@@ -7,6 +7,7 @@
  * below it.
  */
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import {
   Card,
   CardContent,
@@ -78,8 +79,8 @@ export function ProposalVerdictCard({
       </CardHeader>
       <CardContent className="space-y-3">
         <ul className="space-y-1.5">
-          {verdict.reasons.map((r, i) => (
-            <li key={i} className="flex items-start gap-2 text-sm">
+          {keyedBy(verdict.reasons, (r) => r.text).map(({ key, item: r }) => (
+            <li key={key} className="flex items-start gap-2 text-sm">
               {TONE_ICON[r.tone]}
               <span>{r.text}</span>
             </li>

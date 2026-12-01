@@ -16,6 +16,7 @@
  * and must not recompute.
  */
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Progress } from "@/components/ui/progress"
@@ -45,8 +46,8 @@ export function CogEnrichmentStatsPanel({
           </CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-16 w-full" />
+          {placeholderKeys(4).map((k) => (
+            <Skeleton key={k} className="h-16 w-full" />
           ))}
         </CardContent>
       </Card>

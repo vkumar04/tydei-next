@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
 import { Copy, RefreshCw, Sparkles } from "lucide-react"
@@ -54,6 +55,12 @@ export function RenewalBriefDialog({
 
   const isPending = query.isFetching || regenerate.isPending
   const brief = query.data
+  const {
+    data: briefData,
+    isFetching: briefFetching,
+    error: briefError,
+    refetch: refetchBrief,
+  } = query
 
   // Guard: only fire the auto-regen once per dialog open to prevent a
   // re-render loop. The `query` object is not referentially stable, so
@@ -66,14 +73,14 @@ export function RenewalBriefDialog({
     }
     if (
       !autoRegenFiredRef.current &&
-      !query.data &&
-      !query.isFetching &&
-      !query.error
+      !briefData &&
+      !briefFetching &&
+      !briefError
     ) {
       autoRegenFiredRef.current = true
-      void query.refetch()
+      void refetchBrief()
     }
-  }, [open, query.data, query.isFetching, query.error, query.refetch])
+  }, [open, briefData, briefFetching, briefError, refetchBrief])
 
   async function copyMarkdown() {
     if (!brief) return
@@ -189,8 +196,8 @@ function BriefBody({ brief }: { brief: RenewalBrief }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {brief.performanceSummary.missedTiers.map((m, i) => (
-                  <TableRow key={`${m.quarter}-${m.tierMissed}-${i}`}>
+                {keyedBy(brief.performanceSummary.missedTiers, (m) => `${m.quarter}-${m.tierMissed}`).map(({ key, item: m }) => (
+                  <TableRow key={key}>
                     <TableCell className="font-mono text-xs">
                       {m.quarter}
                     </TableCell>
@@ -252,9 +259,9 @@ function BriefBody({ brief }: { brief: RenewalBrief }) {
           </p>
         ) : (
           <ul className="space-y-2">
-            {brief.concessionsOnTable.map((c, i) => (
+            {keyedBy(brief.concessionsOnTable, (c) => c.concession).map(({ key, item: c }) => (
               <li
-                key={`concession-${i}`}
+                key={key}
                 className="flex items-start justify-between gap-3 rounded-md border p-3"
               >
                 <span className="leading-snug">{c.concession}</span>

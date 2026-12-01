@@ -1,5 +1,7 @@
 "use client"
 
+import { useMountTime } from "@/hooks/use-mount-time"
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Check, Copy } from "lucide-react"
@@ -107,6 +109,7 @@ function CalculationsForContract({
     queryFn: () => getVendorRebateCalculationAudit(contractId),
   })
 
+  const mountTime = useMountTime()
   const projection = useMemo(() => {
     if (!data) return null
     const tiers: TierRow[] = data.tiers.map((t, idx) => ({
@@ -117,7 +120,7 @@ function CalculationsForContract({
       rebateValue: t.rebateRate,
     }))
 
-    const now = new Date()
+    const now = mountTime
     const threeMonthsAgo = new Date(
       now.getFullYear(),
       now.getMonth() - 3,
@@ -133,7 +136,7 @@ function CalculationsForContract({
       tiers,
       monthlySpendRate,
     })
-  }, [data])
+  }, [data, mountTime])
 
   if (isLoading || !data) {
     return <Skeleton className="h-[600px] rounded-xl" />
@@ -259,9 +262,9 @@ function CalculationsForContract({
             <div className="rounded-lg border p-3 text-sm">
               <p className="mb-2 font-medium">Adjustments</p>
               <ul className="space-y-1">
-                {data.calc.adjustments.map((a, i) => (
+                {keyedBy(data.calc.adjustments, (a) => `${a.description}-${a.amount}`).map(({ key, item: a }) => (
                   <li
-                    key={i}
+                    key={key}
                     className="flex justify-between text-muted-foreground"
                   >
                     <span>{a.description}</span>
@@ -347,8 +350,8 @@ function CalculationsForContract({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.inclusions.map((p, i) => (
-                    <tr key={`${p.poNumber}-${i}`} className="border-t">
+                  {keyedBy(data.inclusions, (p) => p.poNumber).map(({ key, item: p }) => (
+                    <tr key={key} className="border-t">
                       <td className="px-4 py-3">{p.poNumber}</td>
                       <td className="px-4 py-3">{formatDate(p.date)}</td>
                       <td className="px-4 py-3 text-right">
@@ -419,8 +422,8 @@ function CalculationsForContract({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.excludedPOs.map((p, i) => (
-                    <tr key={`${p.poNumber}-${i}`} className="border-t">
+                  {keyedBy(data.excludedPOs, (p) => p.poNumber).map(({ key, item: p }) => (
+                    <tr key={key} className="border-t">
                       <td className="px-4 py-3">{p.poNumber}</td>
                       <td className="px-4 py-3">{formatDate(p.date)}</td>
                       <td className="px-4 py-3 text-right">

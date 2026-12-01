@@ -106,7 +106,11 @@ async function expectAccruals(s: Scenario) {
   const expected = s.expected.map((e) => ({ start: quarters[e.quarter]!.iso, earned: round2(e.earned), tier: e.tier }))
   for (const e of expected) {
     const match = actual.filter((a) => a.start === e.start)
-    expect(match, `${s.key}: one accrual row for the period starting ${e.start} (actual ${JSON.stringify(actual)})`).toHaveLength(1)
+    if (e.earned === 0) {
+      expect(match, `${s.key}: no $0 accrual row for the period starting ${e.start}`).toEqual([])
+      continue
+    }
+    expect(match,`${s.key}: one accrual row for the period starting ${e.start} (actual ${JSON.stringify(actual)})`).toHaveLength(1)
     expect(match[0]!.earned, `${s.key}: earned for ${e.start}`).toBeCloseTo(e.earned, 2)
     if (e.tier !== null && match[0]!.tier !== null) {
       expect(match[0]!.tier, `${s.key}: tier for ${e.start}`).toBe(e.tier)

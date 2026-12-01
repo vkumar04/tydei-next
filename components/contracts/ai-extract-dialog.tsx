@@ -422,7 +422,7 @@ export function AIExtractDialog({
                 const isActive = i === stepIndex
                 const isDone = i < stepIndex
                 return (
-                  <div key={i} className={`flex items-center gap-3 text-sm transition-opacity ${isActive ? "opacity-100" : isDone ? "opacity-50" : "opacity-30"}`}>
+                  <div key={step.label} className={`flex items-center gap-3 text-sm transition-opacity ${isActive ? "opacity-100" : isDone ? "opacity-50" : "opacity-30"}`}>
                     {isActive ? (
                       <Loader2 className="size-4 animate-spin text-primary shrink-0" />
                     ) : isDone ? (

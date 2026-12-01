@@ -13,6 +13,7 @@
 
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import { formatDistanceToNow } from "date-fns"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -33,9 +34,6 @@ interface RenewalNotesSectionProps {
   currentUserId: string
 }
 
-const notesQueryKey = (contractId: string) =>
-  ["renewals", "notes", contractId] as const
-
 export function RenewalNotesSection({
   contractId,
   currentUserId,
@@ -45,7 +43,7 @@ export function RenewalNotesSection({
   const [draft, setDraft] = useState("")
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: notesQueryKey(contractId),
+    queryKey: queryKeys.renewals.notes(contractId),
     queryFn: () => listRenewalNotes(contractId),
     enabled: contractId.length > 0,
   })
@@ -54,7 +52,7 @@ export function RenewalNotesSection({
     mutationFn: (note: string) => createRenewalNote({ contractId, note }),
     onSuccess: () => {
       setDraft("")
-      void qc.invalidateQueries({ queryKey: notesQueryKey(contractId) })
+      void qc.invalidateQueries({ queryKey: queryKeys.renewals.notes(contractId) })
       toast.success("Note added")
     },
     onError: (err: unknown) => {
@@ -66,7 +64,7 @@ export function RenewalNotesSection({
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteRenewalNote(id),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: notesQueryKey(contractId) })
+      void qc.invalidateQueries({ queryKey: queryKeys.renewals.notes(contractId) })
       toast.success("Note deleted")
     },
     onError: (err: unknown) => {

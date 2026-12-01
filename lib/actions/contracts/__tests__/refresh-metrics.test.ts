@@ -1,10 +1,3 @@
-/**
- * Parity test for refresh-metrics — strategic-direction Plan #1.
- *
- * The action must write back EXACTLY what computeContractMetrics
- * returns (within rounding); any drift between the two means a future
- * "the number doesn't match" PO bug.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 vi.mock("@/lib/actions/auth", () => ({
@@ -74,7 +67,6 @@ describe("refreshContractMetrics", () => {
     expect(result.complianceRate).toBe(87.5)
     expect(result.currentMarketShare).toBe(42.0)
     expect(result.changed).toBe(true)
-    // 600K / 3 years (calendar math via 365.25 days) ≈ 200K.
     expect(result.annualValue).toBeGreaterThanOrEqual(199_000)
     expect(result.annualValue).toBeLessThanOrEqual(201_000)
 
@@ -88,8 +80,6 @@ describe("refreshContractMetrics", () => {
   })
 
   it("preserves non-uniform annualValue when within 25% of derived", async () => {
-    // Total $1M over 3 years = derived annual $333K.
-    // Stored $400K is +20%, within band — preserve.
     findFirstOrThrow.mockResolvedValue({
       id: "c1",
       totalValue: 1_000_000,
@@ -114,13 +104,11 @@ describe("refreshContractMetrics", () => {
     const result = await refreshContractMetrics("c1")
 
     expect(result.annualValue).toBe(400_000)
-    // Nothing changed — no update.
     expect(result.changed).toBe(false)
     expect(update).not.toHaveBeenCalled()
   })
 
   it("overwrites annualValue when stored value drifts >25% from derived", async () => {
-    // $1M / 3 = $333K derived. Stored $800K = +140% — way past 25% band.
     findFirstOrThrow.mockResolvedValue({
       id: "c1",
       totalValue: 1_000_000,
@@ -175,5 +163,34 @@ describe("refreshContractMetrics", () => {
 
     expect(result.annualValue).toBe(null)
     expect(result.complianceRate).toBe(null)
+  })
+
+  it("keeps stored metrics when nothing could be computed", async () => {
+    findFirstOrThrow.mockResolvedValue({
+      id: "c1",
+      totalValue: 0,
+      annualValue: 0,
+      effectiveDate: new Date("2024-01-01"),
+      expirationDate: new Date("2026-12-31"),
+      complianceRate: 82.5,
+      currentMarketShare: 31.4,
+    })
+    computeContractMetricsMock.mockResolvedValue({
+      complianceRate: null,
+      currentMarketShare: null,
+      cogRowsTotal: 0,
+      cogRowsOnContract: 0,
+      vendorSpendInCategories: 0,
+      totalSpendInCategories: 0,
+      windowStart: "x",
+      windowEnd: "y",
+    })
+
+    const { refreshContractMetrics } = await import("../refresh-metrics")
+    const result = await refreshContractMetrics("c1")
+
+    expect(result.complianceRate).toBe(82.5)
+    expect(result.currentMarketShare).toBe(31.4)
+    expect(update).not.toHaveBeenCalled()
   })
 })

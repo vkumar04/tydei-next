@@ -23,12 +23,12 @@
   },
   "settings": {
     "react": {
-      "version": "detect"
+      "version": "19.3"
     }
   },
   "rules": {
     "no-unused-vars": "warn",
-    "no-console": "warn",
+    "no-console": ["warn", { "allow": ["error", "warn", "info"] }],
 
     "react/react-in-jsx-scope": "off",
     "react/no-children-prop": "warn",
@@ -41,11 +41,12 @@
     "typescript/prefer-as-const": "warn",
 
     "vitest/require-mock-type-parameters": "off",
-    "vitest/require-to-throw-message": "off"
+    "vitest/require-to-throw-message": "off",
+    "vitest/expect-expect": ["error", { "assertFunctionNames": ["expect", "expect*", "assert*"] }]
   },
   "overrides": [
     {
-      "files": ["scripts/**", "**/*.config.{ts,js,mjs}", "prisma/**"],
+      "files": ["scripts/**", "test-fixtures/**", "**/*.config.{ts,js,mjs}", "prisma/**"],
       "rules": {
         "no-console": "off",
         "no-unused-expressions": "off"
@@ -58,6 +59,12 @@
         "no-unused-vars": "off",
         "no-unsafe-optional-chaining": "off",
         "vitest/no-conditional-expect": "warn"
+      }
+    },
+    {
+      "files": ["app/**/loading.tsx"],
+      "rules": {
+        "react/no-array-index-key": "off"
       }
     }
   ]

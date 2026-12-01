@@ -95,6 +95,16 @@ export function useFacilityActualsSync(
       .catch(() => {
         /* non-fatal: stay in manual mode, no badge */
       })
-  }, [facilityId, benchmarks])
+  }, [
+    facilityId,
+    benchmarks,
+    setCurrentPriceBySku,
+    setPriceLoadedCount,
+    setUsageVolumeBySku,
+    setUsageLoadedCount,
+    backfillFromReference,
+    setCurrentShare,
+    setCategorySpends,
+  ])
   return actualsSyncMode
 }

@@ -20,7 +20,7 @@ import { CommandSearch } from "@/components/shared/shells/command-search"
 import { NotificationBell, NotificationBellPlaceholder } from "@/components/shared/notification-bell"
 
 interface PortalShellProps {
-  role: PortalRole
+  portal: PortalRole
   nav: ReactNode
   sidebarHeader?: ReactNode
   userMenu: ReactNode
@@ -29,7 +29,7 @@ interface PortalShellProps {
 }
 
 export function PortalShell({
-  role,
+  portal,
   nav,
   sidebarHeader,
   userMenu,
@@ -63,7 +63,7 @@ export function PortalShell({
               (Vick 2026-06-18); admin keeps its portal badge. The block only
               renders when there's something to show, so there's no empty
               bordered strip below the logo. */}
-          {(sidebarHeader || role === "admin") && (
+          {(sidebarHeader || portal === "admin") && (
             <div className="border-b border-sidebar-border px-4 py-3">
               {sidebarHeader ?? (
                 <Badge

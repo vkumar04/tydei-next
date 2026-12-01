@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState, useSyncExternalStore } from "react"
 import {
   HelpCircle,
   DollarSign,
@@ -17,6 +17,19 @@ import {
 import { Button } from "@/components/ui/button"
 
 const STORAGE_KEY = "tydei:explainer:case-costing"
+
+function subscribeToStorage(onChange: () => void) {
+  window.addEventListener("storage", onChange)
+  return () => window.removeEventListener("storage", onChange)
+}
+
+function readStoredOpen(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEY) === "open"
+  } catch {
+    return false
+  }
+}
 
 interface Section {
   icon: React.ComponentType<{ className?: string }>
@@ -52,15 +65,16 @@ const sections: Section[] = [
 ]
 
 export function CaseCostingExplainer() {
-  const [isOpen, setIsOpen] = useState(false)
-
-  useEffect(() => {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored === "open") setIsOpen(true)
-  }, [])
+  const storedOpen = useSyncExternalStore(
+    subscribeToStorage,
+    readStoredOpen,
+    () => false,
+  )
+  const [toggledOpen, setToggledOpen] = useState<boolean | null>(null)
+  const isOpen = toggledOpen ?? storedOpen
 
   function handleToggle(open: boolean) {
-    setIsOpen(open)
+    setToggledOpen(open)
     localStorage.setItem(STORAGE_KEY, open ? "open" : "closed")
   }
 

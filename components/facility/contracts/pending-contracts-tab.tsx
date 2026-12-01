@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -41,8 +42,8 @@ export function PendingContractsTab({ facilityId, userId }: PendingContractsTabP
   if (isLoading) {
     return (
       <div className="space-y-3">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="h-20 rounded-xl" />
+        {placeholderKeys(3).map((k) => (
+          <Skeleton key={k} className="h-20 rounded-xl" />
         ))}
       </div>
     )

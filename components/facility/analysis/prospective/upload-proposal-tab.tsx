@@ -215,7 +215,7 @@ export function UploadProposalTab({
   // bump comes FIRST so in-flight promises bail; the two pipeline resets
   // together cover every atom the old inline clear did.
   const handleStartOver = useCallback(() => {
-    session.resetGenRef.current += 1
+    session.bumpResetGeneration()
     resetPdfAnalysis()
     resetPricingAnalysis()
     onReset?.()

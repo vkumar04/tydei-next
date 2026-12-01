@@ -50,7 +50,7 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
   // Contract's pricing-file items — passed into the SpecificItemsPicker
   // so users can scope a term to specific vendor item numbers.
   const { data: pricingItems } = useQuery({
-    queryKey: queryKeys.contracts.pricingItems(contractId),
+    queryKey: queryKeys.contracts.pricing(contractId),
     queryFn: () => getContractPricing(contractId),
     enabled: !!contractId,
   })

@@ -52,7 +52,7 @@ describe("getUploadUrl key provenance", () => {
       size: 2048,
     })
     const match = KEY_SHAPE.exec(key)
-    expect(match, key).not.toBeNull()
+    expect(match, `${key}`).not.toBeNull()
     expect(match![1]).toBe("fac-1")
     // Unsafe filename characters are sanitized.
     expect(match![2]).toBe("Q1_Report__final_.pdf")

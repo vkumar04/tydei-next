@@ -183,7 +183,7 @@ describe("recomputeMatchStatusesForVendor", () => {
           vendorId: "v-1",
           vendorName: "Acme",
           vendorItemNo: "ITEM-A",
-          unitCost: 115, // 15% overpay
+          unitCost: 115,
           quantity: 10,
           transactionDate: new Date("2026-06-15"),
         },
@@ -199,19 +199,14 @@ describe("recomputeMatchStatusesForVendor", () => {
     expect(summary.priceVariance).toBe(1)
     expect(updates[0]!.data).toMatchObject({
       matchStatus: "price_variance",
-      isOnContract: false,
+      isOnContract: true,
+      savingsAmount: -150,
+      uomMismatch: false,
     })
-    // variancePercent should be 15
     expect(Number(updates[0]!.data.variancePercent)).toBeCloseTo(15, 2)
   })
 
   it("flips records to on_contract via the cascade vendor+date fallback when the contract has zero pricing rows (regression: Charles round-3 task 3)", async () => {
-    // Regression: in seeded DBs, contracts may exist but ContractPricing
-    // rows can be empty (pricing lives in PricingFile instead). Before the
-    // cascade-override fix, every record here would flip to
-    // off_contract_item because matchCOGRecordToContract couldn't find an
-    // item-level match. The cascade's vendorAndDate step must still yield
-    // on_contract linkage.
     const { db, updates } = makeDb({
       contracts: [
         {
@@ -222,7 +217,7 @@ describe("recomputeMatchStatusesForVendor", () => {
           expirationDate: new Date("2026-12-31"),
           facilityId: "fac-1",
           contractFacilities: [],
-          pricingItems: [], // ← empty ContractPricing
+          pricingItems: [],
         },
       ],
       records: [
@@ -251,20 +246,12 @@ describe("recomputeMatchStatusesForVendor", () => {
       matchStatus: "on_contract",
       contractId: "c-empty-pricing",
       isOnContract: true,
-      // No authoritative price without a ContractPricing row.
       contractPrice: null,
       savingsAmount: null,
     })
   })
 
   it("does NOT fire the cascade override when the contract has a priced catalog and the item isn't on it (oracle-parity fix)", async () => {
-    // Regression from the 2026-04-23 oracle re-run: the cascade override
-    // was firing for Arthrex POs whose vendorItemNo wasn't on the
-    // contract's pricing sheet, inflating on_contract by 3,221 rows
-    // (4,258 actual vs 1,037 oracle ground truth). The override should
-    // ONLY fire when the contract has NO pricing catalog (the
-    // zero-pricing-rows scenario above). When a catalog IS present and
-    // the item simply isn't on it, that's genuinely off-contract.
     const { db, updates } = makeDb({
       contracts: [
         {
@@ -315,7 +302,7 @@ describe("recomputeMatchStatusesForVendor", () => {
           id: "c-1",
           vendorId: "v-1",
           status: "active",
-          effectiveDate: new Date("2027-01-01"), // future
+          effectiveDate: new Date("2027-01-01"),
           expirationDate: new Date("2027-12-31"),
           facilityId: "fac-1",
           contractFacilities: [],

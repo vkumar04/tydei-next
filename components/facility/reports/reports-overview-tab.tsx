@@ -2,6 +2,7 @@
 
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import {
   BarChart,
   Bar,
@@ -43,13 +44,7 @@ export function ReportsOverviewTab({
   dateRange,
 }: ReportsOverviewTabProps) {
   const { data, isLoading } = useQuery({
-    queryKey: [
-      "reports",
-      "overview",
-      facilityId,
-      dateRange.from,
-      dateRange.to,
-    ] as const,
+    queryKey: queryKeys.reports.overview(facilityId, dateRange.from, dateRange.to),
     queryFn: () =>
       getReportsOverview({
         dateFrom: new Date(dateRange.from),

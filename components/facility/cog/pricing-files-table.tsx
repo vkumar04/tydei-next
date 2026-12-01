@@ -81,7 +81,7 @@ export function PricingFilesTable({ facilityId }: PricingFilesTableProps) {
     [pendingDeleteId],
   )
 
-  const files = data?.files ?? []
+  const files = useMemo(() => data?.files ?? [], [data])
 
   // Derive unique categories from data
   const categories = useMemo(() => {

@@ -12,7 +12,7 @@
  * (`getFacilityCurrentStateForVendor` → measurable seeds, no competitor mix).
  */
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
   Select,
@@ -112,14 +112,15 @@ export function FacilityCurrentStatePanel({
   )
   // One-shot follow per scenario-facility change (external command, not a
   // derived mirror — manual re-selection afterwards is preserved).
-  const lastSyncRef = useRef<string | null>(syncFacilityId ?? null)
-  useEffect(() => {
-    if (!syncFacilityId || lastSyncRef.current === syncFacilityId) return
-    lastSyncRef.current = syncFacilityId
+  const [lastSyncedFacilityId, setLastSyncedFacilityId] = useState<
+    string | null
+  >(syncFacilityId ?? null)
+  if (syncFacilityId && lastSyncedFacilityId !== syncFacilityId) {
+    setLastSyncedFacilityId(syncFacilityId)
     if (facilities.some((f) => f.id === syncFacilityId)) {
       setFacilityId(syncFacilityId)
     }
-  }, [syncFacilityId, facilities])
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.prospectiveAnalysis.vendorFacilityCurrentState(

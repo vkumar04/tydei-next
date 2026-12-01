@@ -9,7 +9,7 @@
  * the point of subsystem-5.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import type {
   AnalysisPhase,
@@ -75,7 +75,10 @@ export function ProspectiveClient({
   // refresh / device and can be reopened + re-run (2026-06-26 — was
   // localStorage). Pricing-file analyses stay localStorage for now.
   const { data: evaluations } = useProposalEvaluations()
-  const scoredProposals: ScoredProposal[] = evaluations ?? []
+  const scoredProposals = useMemo<ScoredProposal[]>(
+    () => evaluations ?? [],
+    [evaluations],
+  )
   const { mutateAsync: saveEvaluationAsync } = useSaveProposalEvaluation()
   const { mutate: updateEvaluation } = useUpdateProposalEvaluation()
   const { mutate: deleteEvaluation } = useDeleteProposalEvaluation()
@@ -235,7 +238,7 @@ export function ProspectiveClient({
     (record: PricingFileAnalysisRecord) => {
       setPricingAnalyses((prev) => [record, ...prev])
     },
-    [],
+    [setPricingAnalyses],
   )
 
   const handleToggleCompare = useCallback((id: string) => {

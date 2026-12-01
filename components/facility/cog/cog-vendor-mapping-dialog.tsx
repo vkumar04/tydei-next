@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Check, ChevronDown, Loader2, X } from "lucide-react"
 import { toast } from "sonner"
@@ -43,24 +43,30 @@ import {
   type VendorOption,
 } from "@/lib/actions/cog-vendor-mapping"
 import { queryKeys } from "@/lib/query-keys"
+import { COG_INVALIDATE } from "@/hooks/use-cog"
 import { cn } from "@/lib/utils"
 import { formatCurrency } from "@/lib/formatting"
 
 interface Props {
+  facilityId: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-export function CogVendorMappingDialog({ open, onOpenChange }: Props) {
+export function CogVendorMappingDialog({
+  facilityId,
+  open,
+  onOpenChange,
+}: Props) {
   const [filter, setFilter] = useState("")
 
   const mappingsQuery = useQuery({
-    queryKey: ["cog-vendor-mappings"],
+    queryKey: queryKeys.cogRecords.vendorMappings(facilityId),
     queryFn: getCOGVendorMappings,
     enabled: open,
   })
   const vendorsQuery = useQuery({
-    queryKey: ["cog-vendor-mapping-targets"],
+    queryKey: queryKeys.vendors.remapTargets(facilityId),
     queryFn: listVendorsForRemap,
     enabled: open,
   })
@@ -169,10 +175,13 @@ function MappingRow({
   // out as a dedicated icon button (and resetting pending state
   // when the row prop refreshes after Apply) makes the mapping
   // verb-explicit + bug-resistant.
-  useEffect(() => {
+  const rowVendorKey = `${row.currentVendorId ?? ""}|${row.currentVendorName ?? ""}`
+  const [syncedVendorKey, setSyncedVendorKey] = useState(rowVendorKey)
+  if (syncedVendorKey !== rowVendorKey) {
+    setSyncedVendorKey(rowVendorKey)
     setPendingVendorId(row.currentVendorId)
     setPendingLabel(row.currentVendorName)
-  }, [row.currentVendorId, row.currentVendorName])
+  }
 
   const dirty = pendingVendorId !== row.currentVendorId
 
@@ -182,8 +191,9 @@ function MappingRow({
       toast.success(
         `Re-mapped ${res.recordsUpdated} record${res.recordsUpdated === 1 ? "" : "s"}`,
       )
-      queryClient.invalidateQueries({ queryKey: ["cog-vendor-mappings"] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.cogRecords.all })
+      for (const key of COG_INVALIDATE) {
+        queryClient.invalidateQueries({ queryKey: key })
+      }
       // Kept broad: a vendor remap reassigns spend across every contract
       // for the old/new vendor — affected ids unknown here.
       queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })

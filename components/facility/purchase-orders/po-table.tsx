@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useRouter } from "next/navigation"
 import { useCanMutate } from "@/components/shared/auth/access-context"
 import {
@@ -71,8 +72,8 @@ export function POTable({ orders, isLoading, onUpdateStatus }: POTableProps) {
   if (isLoading) {
     return (
       <div className="space-y-3">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <Skeleton key={i} className="h-12 w-full" />
+        {placeholderKeys(5).map((k) => (
+          <Skeleton key={k} className="h-12 w-full" />
         ))}
       </div>
     )

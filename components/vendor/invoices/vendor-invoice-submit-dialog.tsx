@@ -28,6 +28,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { getVendorFacilities } from "@/lib/actions/vendor-purchase-orders"
 
 export interface VendorInvoiceSubmitDialogProps {
+  vendorId: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }
@@ -47,6 +48,7 @@ const EMPTY_FORM: SubmitForm = {
 }
 
 export function VendorInvoiceSubmitDialog({
+  vendorId,
   open,
   onOpenChange,
 }: VendorInvoiceSubmitDialogProps) {
@@ -56,8 +58,8 @@ export function VendorInvoiceSubmitDialog({
   // Pull the vendor's facilities — server-scoped to the caller's vendor
   // so the dropdown can't expose other vendors' relationships.
   const { data: facilities = [] } = useQuery({
-    queryKey: ["vendor-facilities"],
-    queryFn: () => getVendorFacilities(),
+    queryKey: queryKeys.vendorPurchaseOrders.facilities(vendorId),
+    queryFn: () => getVendorFacilities(vendorId),
     enabled: open,
   })
 

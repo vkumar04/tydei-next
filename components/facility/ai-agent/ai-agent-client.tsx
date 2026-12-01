@@ -42,6 +42,7 @@ export interface AIAgentClientProps {
 }
 
 export function AIAgentClient({
+  facilityId,
   enabled,
   contracts,
 }: AIAgentClientProps) {
@@ -131,7 +132,7 @@ export function AIAgentClient({
         </TabsContent>
 
         <TabsContent value="documents" className="flex-1 overflow-auto mt-0">
-          <DocumentsTab contracts={contracts} />
+          <DocumentsTab facilityId={facilityId} contracts={contracts} />
         </TabsContent>
 
         <TabsContent value="reports" className="flex-1 overflow-auto mt-0">

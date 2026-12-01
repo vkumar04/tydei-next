@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import { toast } from "sonner"
 import {
   getVendorFacilities,
@@ -37,20 +38,24 @@ export function useNewPOForm(vendorId: string) {
   })
 
   const { data: facilities = [] } = useQuery({
-    queryKey: ["vendorFacilities", vendorId],
+    queryKey: queryKeys.vendorPurchaseOrders.facilities(vendorId),
     queryFn: () => getVendorFacilities(vendorId),
   })
 
   const selectedFacilityObj = facilities.find((f) => f.id === newPOFacility)
 
   const { data: facilityProducts = [] } = useQuery({
-    queryKey: ["vendorFacilityProducts", vendorId, newPOFacility],
+    queryKey: queryKeys.vendorPurchaseOrders.facilityProducts(vendorId, newPOFacility),
     queryFn: () => getVendorFacilityProducts({ vendorId, facilityId: newPOFacility }),
     enabled: !!newPOFacility,
   })
 
   const { data: searchResults = [] } = useQuery({
-    queryKey: ["vendorProductSearch", vendorId, newPOFacility, productSearch],
+    queryKey: queryKeys.vendorPurchaseOrders.productSearch(
+      vendorId,
+      newPOFacility,
+      productSearch,
+    ),
     queryFn: () =>
       searchVendorProducts({
         vendorId,

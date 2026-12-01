@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import {
   Table,
   TableBody,
@@ -78,8 +79,8 @@ export function COGImportPreview({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {preview.map((r, i) => (
-              <TableRow key={i}>
+            {keyedBy(preview, (r) => JSON.stringify(r)).map(({ key, item: r }) => (
+              <TableRow key={key}>
                 <TableCell className="font-mono text-xs">
                   {r.inventoryNumber}
                 </TableCell>

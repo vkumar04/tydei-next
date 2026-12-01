@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useMemo, useRef, useState } from "react"
 import {
   AlertTriangle,
@@ -46,6 +47,89 @@ interface AIExtractReviewProps {
    */
   lockedVendorName?: string
   reviewWarnings?: ContractWarning[]
+}
+
+function EditableField({
+  field,
+  label,
+  value,
+  multiline,
+  editField,
+  fieldConfidences,
+  onEdit,
+  onCommit,
+}: {
+  field: string
+  label: string
+  value: string
+  multiline?: boolean
+  editField: string | null
+  fieldConfidences: Record<string, number> | null | undefined
+  onEdit: (field: string) => void
+  onCommit: (field: string, value: string) => void
+}) {
+  const isEditing = editField === field
+  const fc = fieldConfidences ?? {}
+  const confidenceForField = fc[field]
+  const dotClass =
+    confidenceForField == null
+      ? null
+      : confidenceForField >= 0.8
+        ? "bg-emerald-500"
+        : confidenceForField >= 0.5
+          ? "bg-amber-500"
+          : "bg-red-500"
+  return (
+    <div className="space-y-1">
+      <p className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
+        {label}
+        {dotClass ? (
+          <span
+            className={`inline-block h-1.5 w-1.5 rounded-full ${dotClass}`}
+            title={`AI confidence: ${(confidenceForField! * 100).toFixed(0)}%`}
+          />
+        ) : null}
+      </p>
+      {isEditing ? (
+        multiline ? (
+          <Textarea
+            defaultValue={value}
+            rows={4}
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- click-to-edit: focus the field the user just chose to edit
+            autoFocus
+            onBlur={(e) => onCommit(field, e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && e.metaKey)
+                onCommit(field, e.currentTarget.value)
+            }}
+          />
+        ) : (
+          <Input
+            defaultValue={value}
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- click-to-edit: focus the field the user just chose to edit
+            autoFocus
+            onBlur={(e) => onCommit(field, e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter")
+                onCommit(field, e.currentTarget.value)
+            }}
+          />
+        )
+      ) : (
+        <button
+          type="button"
+          className="flex items-start gap-1.5 group cursor-pointer text-left"
+          onClick={() => onEdit(field)}
+          aria-label={`Edit ${label}`}
+        >
+          <p className="font-semibold text-sm leading-snug">
+            {value || "Not detected"}
+          </p>
+          <Pencil aria-hidden="true" className="h-3 w-3 shrink-0 mt-0.5 opacity-0 group-hover:opacity-60 transition-opacity" />
+        </button>
+      )}
+    </div>
+  )
 }
 
 export function AIExtractReview({
@@ -113,84 +197,6 @@ export function AIExtractReview({
     setEditField(null)
   }
 
-  function EditableField({
-    field,
-    label,
-    value,
-    multiline,
-  }: {
-    field: string
-    label: string
-    value: string
-    multiline?: boolean
-  }) {
-    const isEditing = editField === field
-    // 2026-04-26: per-field confidence surfaced as a small dot.
-    // Red <0.5, amber <0.8, green ≥0.8. No dot = no rating from
-    // the model (older extracts).
-    const fc = (data.fieldConfidences ?? {}) as Record<string, number>
-    const confidenceForField = fc[field]
-    const dotClass =
-      confidenceForField == null
-        ? null
-        : confidenceForField >= 0.8
-          ? "bg-emerald-500"
-          : confidenceForField >= 0.5
-            ? "bg-amber-500"
-            : "bg-red-500"
-    return (
-      <div className="space-y-1">
-        <p className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
-          {label}
-          {dotClass ? (
-            <span
-              className={`inline-block h-1.5 w-1.5 rounded-full ${dotClass}`}
-              title={`AI confidence: ${(confidenceForField! * 100).toFixed(0)}%`}
-            />
-          ) : null}
-        </p>
-        {isEditing ? (
-          multiline ? (
-            <Textarea
-              defaultValue={value}
-              rows={4}
-              // oxlint-disable-next-line jsx-a11y/no-autofocus -- click-to-edit: focus the field the user just chose to edit
-              autoFocus
-              onBlur={(e) => updateField(field, e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && e.metaKey)
-                  updateField(field, e.currentTarget.value)
-              }}
-            />
-          ) : (
-            <Input
-              defaultValue={value}
-              // oxlint-disable-next-line jsx-a11y/no-autofocus -- click-to-edit: focus the field the user just chose to edit
-              autoFocus
-              onBlur={(e) => updateField(field, e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter")
-                  updateField(field, e.currentTarget.value)
-              }}
-            />
-          )
-        ) : (
-          <button
-            type="button"
-            className="flex items-start gap-1.5 group cursor-pointer text-left"
-            onClick={() => setEditField(field)}
-            aria-label={`Edit ${label}`}
-          >
-            <p className="font-semibold text-sm leading-snug">
-              {value || "Not detected"}
-            </p>
-            <Pencil aria-hidden="true" className="h-3 w-3 shrink-0 mt-0.5 opacity-0 group-hover:opacity-60 transition-opacity" />
-          </button>
-        )}
-      </div>
-    )
-  }
-
   // 2026-04-26: cross-field warnings re-evaluate as the user edits
   // (date typo gets flagged; fixing it makes the warning disappear).
   const warnings = useMemo(() => [...(reviewWarnings ?? []), ...findContractWarnings(data)], [data, reviewWarnings])
@@ -223,8 +229,8 @@ export function AIExtractReview({
             {warnings.length} {warnings.length === 1 ? "thing to review" : "things to review"}
           </div>
           <ul className="space-y-1.5 text-xs">
-            {warnings.map((w, i) => (
-              <li key={i} className="flex items-start gap-2">
+            {keyedBy(warnings, (w) => `${w.path.join(".")}-${w.message}`).map(({ key, item: w }) => (
+              <li key={key} className="flex items-start gap-2">
                 {w.severity === "warning" ? (
                   <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0 text-amber-600 dark:text-amber-500" />
                 ) : (
@@ -244,6 +250,10 @@ export function AIExtractReview({
         <div className="grid gap-4 sm:grid-cols-3">
           <EditableField
             field="contractName"
+            editField={editField}
+            fieldConfidences={data.fieldConfidences as Record<string, number> | undefined}
+            onEdit={setEditField}
+            onCommit={updateField}
             label="Contract Name"
             value={data.contractName}
           />
@@ -258,6 +268,10 @@ export function AIExtractReview({
           ) : (
             <EditableField
               field="vendorName"
+              editField={editField}
+              fieldConfidences={data.fieldConfidences as Record<string, number> | undefined}
+              onEdit={setEditField}
+              onCommit={updateField}
               label="Vendor"
               value={data.vendorName}
             />
@@ -374,6 +388,10 @@ export function AIExtractReview({
         <div className="space-y-1.5">
           <EditableField
             field="description"
+            editField={editField}
+            fieldConfidences={data.fieldConfidences as Record<string, number> | undefined}
+            onEdit={setEditField}
+            onCommit={updateField}
             label="Description"
             value={data.description}
             multiline
@@ -412,8 +430,8 @@ export function AIExtractReview({
           </div>
 
           <div className="space-y-2">
-            {terms.map((term, i) => (
-              <div key={i} className="p-3 rounded-lg border bg-card">
+            {keyedBy(terms, (t) => `${t.termName}-${t.termType}`).map(({ key, item: term }) => (
+              <div key={key} className="p-3 rounded-lg border bg-card">
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="font-semibold text-sm">{term.termName}</p>
@@ -451,9 +469,9 @@ export function AIExtractReview({
 
                 {showTerms && (term.tiers?.length ?? 0) > 0 && (
                   <div className="mt-3 pt-3 border-t grid gap-1.5">
-                    {term.tiers.map((tier, ti) => (
+                    {keyedBy(term.tiers, (tier) => `tier-${tier.tierNumber}`).map(({ key: tierKey, item: tier }) => (
                       <div
-                        key={ti}
+                        key={tierKey}
                         className="flex items-center justify-between p-2 rounded bg-muted/50 text-sm"
                       >
                         <div className="flex items-center gap-3">

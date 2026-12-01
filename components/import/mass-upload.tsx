@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useCallback, useRef } from "react"
+import React, { useState, useCallback, useLayoutEffect, useRef } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { toRichExtractedContract } from "@/lib/ai/contract-extract-mapper"
@@ -65,7 +65,9 @@ export function MassUpload({
   // Ref for async status tracking (avoids stale-closure issues)
   const documentStatusRef = useRef<Map<string, QueuedDocument["status"]>>(new Map())
   const documentsRef = useRef<QueuedDocument[]>([])
-  documentsRef.current = documents
+  useLayoutEffect(() => {
+    documentsRef.current = documents
+  }, [documents])
 
   // ── File input handling ────────────────────────────────────────
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -326,9 +328,8 @@ export function MassUpload({
     queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all })
     queryClient.invalidateQueries({ queryKey: queryKeys.vendors.all })
     queryClient.invalidateQueries({ queryKey: queryKeys.cases.all })
-    // case-costing reads aren't on the factory yet; keep the literal so it
-    // stays prefix-aligned with case-costing-client's queries.
-    queryClient.invalidateQueries({ queryKey: ["case-costing"] })
+    queryClient.invalidateQueries({ queryKey: queryKeys.cases.payorMarginOptions() })
+    queryClient.invalidateQueries({ queryKey: queryKeys.cases.payorMarginSummaryBase })
 
     // Reset + close the dialog
     onOpenChange(false)

@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import Link from "next/link"
 import { Calculator, ChevronRight, Sparkles } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -35,7 +36,7 @@ export function ContractsTierProgress({
 
   return (
     <div className="space-y-6">
-      {contracts.map((contract, idx) => {
+      {keyedBy(contracts, (c) => c.contractId).map(({ key, item: contract }) => {
         const progressToNext = contract.percentToNextTier
         const urgency =
           contract.percentToNextTier >= 70
@@ -46,7 +47,7 @@ export function ContractsTierProgress({
 
         return (
           <div
-            key={`${contract.contractId}-${idx}`}
+            key={key}
             className="p-4 rounded-lg border bg-card"
           >
             <div className="flex items-start justify-between mb-4">

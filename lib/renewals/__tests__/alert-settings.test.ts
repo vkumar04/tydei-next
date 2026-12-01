@@ -179,18 +179,19 @@ describe("validateRenewalAlertSettings", () => {
   })
 
   it("attaches the offending field on RenewalAlertSettingsValidationError", () => {
+    let caught: unknown = null
     try {
       validateRenewalAlertSettings({
         ...baseInput(),
         expirationAlertDays: 500,
       })
-      expect.fail("should have thrown")
     } catch (err) {
-      expect(err).toBeInstanceOf(RenewalAlertSettingsValidationError)
-      if (err instanceof RenewalAlertSettingsValidationError) {
-        expect(err.field).toBe("expirationAlertDays")
-        expect(err.reason).toMatch(/<= 365/)
-      }
+      caught = err
     }
+    expect(caught).toBeInstanceOf(RenewalAlertSettingsValidationError)
+    expect(caught).toMatchObject({
+      field: "expirationAlertDays",
+      reason: expect.stringMatching(/<= 365/),
+    })
   })
 })

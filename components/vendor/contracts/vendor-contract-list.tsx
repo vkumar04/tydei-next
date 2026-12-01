@@ -60,7 +60,7 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
   // Fetch pending contracts from the PendingContract table
   const { data: pendingData, isLoading: pendingLoading } =
     useVendorPendingContracts(vendorId)
-  const pendingContracts = pendingData ?? []
+  const pendingContracts = useMemo(() => pendingData ?? [], [pendingData])
 
   // Map pending contracts to match the Contract table row shape.
   // Charles 2026-06-10 ("pending, active, rejected tabs not populating"):
@@ -125,7 +125,7 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
   })
 
   const portfolio = data?.portfolio
-  const rawContractRows = data?.contracts ?? []
+  const rawContractRows = useMemo(() => data?.contracts ?? [], [data])
 
   // bugs.rtfd 2026-06-11 B4: real Contract rows carry no persisted
   // status-change timestamp, so "Last Action" is Prisma's @updatedAt —

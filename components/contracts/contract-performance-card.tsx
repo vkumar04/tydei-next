@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useQuery } from "@tanstack/react-query"
 import {
   Card,
@@ -294,9 +295,11 @@ export function ContractPerformanceCard({
               </div>
             ) : (
               <>
-                {shareRows
-                  .filter(({ row }) => row !== null)
-                  .map(({ target, row }, idx) => {
+                {keyedBy(
+                  shareRows.filter(({ row }) => row !== null),
+                  (s) => s.target,
+                )
+                  .map(({ key, item: { target, row } }) => {
                 const label =
                   row?.category ??
                   productCategories?.find(
@@ -306,7 +309,7 @@ export function ContractPerformanceCard({
                   ""
                 return (
                   <div
-                    key={`${target}-${idx}`}
+                    key={key}
                     className="space-y-2 rounded-md border bg-card p-3"
                   >
                     <div className="flex items-center justify-between">

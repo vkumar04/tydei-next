@@ -10,6 +10,7 @@
  *   - Dynamic rebate tier table
  */
 
+import { keyedStrings } from "@/lib/utils/keyed-list"
 import {
   Card,
   CardContent,
@@ -105,8 +106,8 @@ export function ScoredProposalCard({ proposal }: ScoredProposalCardProps) {
               </p>
             ) : (
               <ul className="space-y-2">
-                {result.recommendation.negotiationPoints.map((p, i) => (
-                  <li key={i} className="flex gap-2 text-sm">
+                {keyedStrings(result.recommendation.negotiationPoints).map(({ key, item: p }) => (
+                  <li key={key} className="flex gap-2 text-sm">
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
                     <span>{p}</span>
                   </li>
@@ -130,8 +131,8 @@ export function ScoredProposalCard({ proposal }: ScoredProposalCardProps) {
               </p>
             ) : (
               <ul className="space-y-2">
-                {result.recommendation.risks.map((r, i) => (
-                  <li key={i} className="flex gap-2 text-sm">
+                {keyedStrings(result.recommendation.risks).map(({ key, item: r }) => (
+                  <li key={key} className="flex gap-2 text-sm">
                     <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                     <span>{r}</span>
                   </li>

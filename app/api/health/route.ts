@@ -31,7 +31,7 @@ export async function GET() {
       const v = h.get(name)
       if (v !== null) seen[name] = v
     }
-    console.log("[proxy-headers]", JSON.stringify(seen))
+    console.info("[proxy-headers]", JSON.stringify(seen))
   }
   return new Response("ok", {
     status: 200,

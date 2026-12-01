@@ -134,9 +134,16 @@ export function ProposalStepper({
   // section is already mounted (the tab is forceMounted). A bumped session
   // nonce is such a command too — "New proposal" must re-open step 1 even when
   // the vendor had collapsed it.
-  useEffect(() => {
+  const builderCommand = { editingProposalId, showBuilderInitially, builderSessionId }
+  const [lastBuilderCommand, setLastBuilderCommand] = useState(builderCommand)
+  if (
+    lastBuilderCommand.editingProposalId !== editingProposalId ||
+    lastBuilderCommand.showBuilderInitially !== showBuilderInitially ||
+    lastBuilderCommand.builderSessionId !== builderSessionId
+  ) {
+    setLastBuilderCommand(builderCommand)
     if (editingProposalId || showBuilderInitially) setBuilderOpen(true)
-  }, [editingProposalId, showBuilderInitially, builderSessionId])
+  }
 
   // Top-of-page Export ("Export button should be at the top not in the
   // middle", bugs.rtfd 2026-07-07): the live engine/score state stays in the

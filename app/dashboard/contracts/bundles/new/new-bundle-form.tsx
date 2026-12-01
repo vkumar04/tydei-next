@@ -1,5 +1,6 @@
 "use client"
 
+import { newRowKey } from "@/hooks/use-row-keys"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -26,6 +27,7 @@ import { createBundle } from "@/lib/actions/bundles"
 type Mode = "all_or_nothing" | "proportional" | "cross_vendor"
 
 interface MemberRow {
+  _uid: string
   contractId: string
   vendorId: string
   minimumSpend: string
@@ -35,6 +37,7 @@ interface MemberRow {
 
 function emptyMember(): MemberRow {
   return {
+    _uid: newRowKey("member"),
     contractId: "",
     vendorId: "",
     minimumSpend: "",
@@ -59,7 +62,7 @@ export function NewBundleForm({
   const [facilityBonusRate, setFacilityBonusRate] = useState("")
   const [effectiveStart, setEffectiveStart] = useState("")
   const [effectiveEnd, setEffectiveEnd] = useState("")
-  const [members, setMembers] = useState<MemberRow[]>([emptyMember()])
+  const [members, setMembers] = useState<MemberRow[]>(() => [emptyMember()])
   const [submitting, setSubmitting] = useState(false)
 
   const isCrossVendor = mode === "cross_vendor"
@@ -238,7 +241,7 @@ export function NewBundleForm({
         <CardContent className="space-y-3">
           {members.map((m, i) => (
             <div
-              key={i}
+              key={m._uid}
               className="grid gap-2 sm:grid-cols-6 rounded border p-3"
             >
               {isCrossVendor ? (

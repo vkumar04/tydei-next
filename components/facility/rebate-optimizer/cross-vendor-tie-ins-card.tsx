@@ -8,10 +8,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 import { getCrossVendorTieIns } from "@/lib/actions/analytics/cross-vendor-tie-in"
 import { toneValueClass } from "@/lib/ui/tone-colors"
+import { queryKeys } from "@/lib/query-keys"
 
-export function CrossVendorTieInsCard() {
+export function CrossVendorTieInsCard({ facilityId }: { facilityId: string }) {
   const { data, isLoading } = useQuery({
-    queryKey: ["analytics", "crossVendorTieIns"],
+    queryKey: queryKeys.rebateOptimizer.crossVendorTieIns(facilityId),
     queryFn: () => getCrossVendorTieIns(),
     staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,

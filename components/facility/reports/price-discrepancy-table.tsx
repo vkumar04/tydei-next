@@ -579,10 +579,7 @@ export function PriceDiscrepancyTable({
   // the rows (prefix match) refreshes these totals too — the two must
   // never describe different snapshots.
   const { data: summary, isLoading: summaryLoading } = useQuery({
-    queryKey: [
-      ...queryKeys.reports.priceDiscrepancies(facilityId),
-      "summary",
-    ] as const,
+    queryKey: queryKeys.reports.priceDiscrepancySummary(facilityId),
     queryFn: () => getPriceDiscrepancySummary(facilityId),
   })
 

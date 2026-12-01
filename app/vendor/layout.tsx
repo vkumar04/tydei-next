@@ -11,17 +11,16 @@ import Loading from "./loading"
 export default function VendorLayout({ children }: { children: React.ReactNode }) {
   return (
     <PortalShell
-      // oxlint-disable-next-line jsx-a11y/aria-role -- `role` is a typed PortalShell prop (PortalRole), not an HTML ARIA attribute; it never reaches the DOM.
-      role="vendor"
+      portal="vendor"
       nav={<PortalNav items={vendorNav} />}
       userMenu={
         <Suspense fallback={<UserMenuSkeleton />}>
-          <PortalUserMenu role="vendor" />
+          <PortalUserMenu portal="vendor" />
         </Suspense>
       }
       alertBell={
-        <Suspense fallback={<AlertBellPlaceholder role="vendor" />}>
-          <PortalAlertBell role="vendor" />
+        <Suspense fallback={<AlertBellPlaceholder portal="vendor" />}>
+          <PortalAlertBell portal="vendor" />
         </Suspense>
       }
     >

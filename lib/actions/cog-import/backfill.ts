@@ -39,14 +39,16 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
       ...contractsOwnedByFacility(facility.id),
       ...engineEligibleContractWhere(),
     },
-    select: { id: true, vendorId: true },
+    select: { id: true, vendorId: true, additionalVendorIds: true },
   })
 
   const pendingBefore = await prisma.cOGRecord.count({
     where: { facilityId: facility.id, matchStatus: "pending" },
   })
 
-  const distinctVendors = Array.from(new Set(contracts.map((c) => c.vendorId)))
+  const distinctVendors = Array.from(
+    new Set(contracts.flatMap((c) => [c.vendorId, ...c.additionalVendorIds])),
+  )
   for (const vendorId of distinctVendors) {
     await recomputeMatchStatusesForVendor(vendorId, facility.id)
   }

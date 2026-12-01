@@ -1,0 +1,3 @@
+ALTER TABLE "cog_record" ADD COLUMN IF NOT EXISTS "uomMismatch" BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE "vendor_cog_record" ADD COLUMN IF NOT EXISTS "uomMismatch" BOOLEAN NOT NULL DEFAULT false;

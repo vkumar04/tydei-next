@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -440,7 +441,10 @@ export function PayorContractTable() {
     }
   }
 
-  const contracts = (data?.contracts ?? []) as unknown as PayorContractRow[]
+  const contracts = useMemo(
+    () => (data?.contracts ?? []) as unknown as PayorContractRow[],
+    [data],
+  )
   const facilities = facilityOptions ?? []
 
   /**
@@ -979,8 +983,8 @@ export function PayorContractTable() {
                           </TableCell>
                         </TableRow>
                       )}
-                      {(selectedContract.cptRates ?? []).map((rate, idx) => (
-                        <TableRow key={idx}>
+                      {keyedBy(selectedContract.cptRates ?? [], (r) => r.cptCode).map(({ key, item: rate }) => (
+                        <TableRow key={key}>
                           <TableCell className="font-mono font-medium">
                             {rate.cptCode}
                           </TableCell>
@@ -1027,9 +1031,9 @@ export function PayorContractTable() {
                           </TableCell>
                         </TableRow>
                       )}
-                      {(selectedContract.grouperRates ?? []).map(
-                        (grouper, idx) => (
-                          <TableRow key={idx}>
+                      {keyedBy(selectedContract.grouperRates ?? [], (g) => g.grouperName).map(
+                        ({ key, item: grouper }) => (
+                          <TableRow key={key}>
                             <TableCell className="font-medium">
                               {grouper.grouperName}
                             </TableCell>

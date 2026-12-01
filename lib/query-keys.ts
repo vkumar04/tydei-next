@@ -78,8 +78,6 @@ export const queryKeys = {
       ["bundle-memberships", contractId] as const,
     perfHistory: (contractId: string) =>
       ["contracts", "perf-history", contractId] as const,
-    pricingItems: (contractId: string) =>
-      ["contracts", contractId, "pricing-items"] as const,
     // Change proposals for a contract (read + invalidated by the proposals
     // card and the counter-propose dialog).
     proposals: (contractId: string) =>
@@ -136,6 +134,8 @@ export const queryKeys = {
     list: (filters?: Record<string, unknown>) => ["vendors", "list", filters] as const,
     detail: (id: string) => ["vendors", "detail", id] as const,
     mappings: () => ["vendors", "mappings"] as const,
+    remapTargets: (facilityId: string) =>
+      ["vendors", "remapTargets", facilityId] as const,
   },
   cogRecords: {
     all: ["cogRecords"] as const,
@@ -145,11 +145,17 @@ export const queryKeys = {
       ["cogRecords", "importHistory", facilityId] as const,
     stats: (facilityId: string) =>
       ["cogRecords", "stats", facilityId] as const,
+    vendorMappings: (facilityId: string) =>
+      ["cogRecords", "vendorMappings", facilityId] as const,
+    categoryMappings: (facilityId: string) =>
+      ["cogRecords", "categoryMappings", facilityId] as const,
   },
   pricingFiles: {
     all: ["pricingFiles"] as const,
     list: (facilityId: string, vendorId?: string) =>
       ["pricingFiles", "list", facilityId, vendorId] as const,
+    importHistory: (facilityId: string) =>
+      ["pricingFiles", "importHistory", facilityId] as const,
   },
   facilities: {
     all: ["facilities"] as const,
@@ -186,6 +192,10 @@ export const queryKeys = {
       ["dashboard", "charts", facilityId, months] as const,
     contractStats: (facilityId: string) =>
       ["dashboard", "contractStats", facilityId] as const,
+    categorySpend: (facilityId: string) =>
+      ["dashboard", "categorySpend", facilityId] as const,
+    bundleShortfalls: (facilityId: string) =>
+      ["dashboard", "bundleShortfalls", facilityId] as const,
   },
   reports: {
     data: (facilityId: string, reportType: string, dateRange: DateRange) =>
@@ -194,6 +204,12 @@ export const queryKeys = {
       ["reports", "periodData", contractId, dateRange] as const,
     priceDiscrepancies: (facilityId: string) =>
       ["reports", "priceDiscrepancies", facilityId] as const,
+    priceDiscrepancySummary: (facilityId: string) =>
+      ["reports", "priceDiscrepancies", facilityId, "summary"] as const,
+    priceVarianceSeverity: (facilityId: string) =>
+      ["reports", "priceDiscrepancies", facilityId, "severity-breakdown"] as const,
+    overview: (facilityId: string, dateFrom: string, dateTo: string) =>
+      ["reports", "overview", facilityId, dateFrom, dateTo] as const,
     // Rebate-calculation audit trail for a contract (Calculations tab).
     audit: (contractId: string) =>
       ["reports", "audit", contractId] as const,
@@ -218,6 +234,8 @@ export const queryKeys = {
       ["vendorReports", "byRebateType", vendorId, facilityId] as const,
     audit: (vendorId: string, contractId: string) =>
       ["vendorReports", "audit", vendorId, contractId] as const,
+    purchaseLeakage: (vendorId: string, dateRange: DateRange) =>
+      ["vendorReports", "purchaseLeakage", vendorId, dateRange] as const,
   },
   vendorContracts: {
     all: ["vendorContracts"] as const,
@@ -256,6 +274,19 @@ export const queryKeys = {
       ["purchaseOrders", "stats", facilityId] as const,
     vendors: (facilityId: string) =>
       ["purchaseOrders", "vendors", facilityId] as const,
+  },
+  vendorPurchaseOrders: {
+    all: ["vendorPurchaseOrders"] as const,
+    listBase: (vendorId: string) =>
+      ["vendorPurchaseOrders", "list", vendorId] as const,
+    list: (vendorId: string, page: number) =>
+      ["vendorPurchaseOrders", "list", vendorId, page] as const,
+    facilities: (vendorId: string) =>
+      ["vendorPurchaseOrders", "facilities", vendorId] as const,
+    facilityProducts: (vendorId: string, facilityId: string) =>
+      ["vendorPurchaseOrders", "facilityProducts", vendorId, facilityId] as const,
+    productSearch: (vendorId: string, facilityId: string, query: string) =>
+      ["vendorPurchaseOrders", "productSearch", vendorId, facilityId, query] as const,
   },
   invoices: {
     all: ["invoices"] as const,
@@ -307,8 +338,19 @@ export const queryKeys = {
       periodStart: string,
       periodEnd: string,
     ) => ["cases", "trueMargin", facilityId, periodStart, periodEnd] as const,
+    costingCases: (facilityId: string, filters?: object) =>
+      ["cases", "costing", "cases", facilityId, filters] as const,
+    costingSurgeonScorecards: (facilityId: string) =>
+      ["cases", "costing", "surgeonScorecards", facilityId] as const,
+    costingFacilityAverages: (facilityId: string) =>
+      ["cases", "costing", "facilityAverages", facilityId] as const,
+    costingCompliance: (facilityId: string) =>
+      ["cases", "costing", "compliance", facilityId] as const,
+    costingPayorMix: (facilityId: string) =>
+      ["cases", "costing", "payorMix", facilityId] as const,
   },
   renewals: {
+    all: ["renewals"] as const,
     expiring: (entityId: string, windowDays: number) =>
       ["renewals", "expiring", entityId, windowDays] as const,
     summary: (contractId: string) => ["renewals", "summary", contractId] as const,
@@ -316,6 +358,8 @@ export const queryKeys = {
       ["renewals", "performanceHistory", contractId] as const,
     notes: (contractId: string) =>
       ["renewals", "notes", contractId] as const,
+    tasks: (contractId: string) =>
+      ["renewals", "tasks", contractId] as const,
   },
   rebateOptimizer: {
     // Family prefix the set-spend-target mutation invalidates — prefix-matches
@@ -330,6 +374,12 @@ export const queryKeys = {
       ["rebateOptimizer", "insights", facilityId] as const,
     insightFlags: (facilityId: string) =>
       ["rebateOptimizer", "insightFlags", facilityId] as const,
+    opportunitiesBase: ["rebateOptimizer", "opportunities"] as const,
+    cogDerivedBase: ["rebateOptimizer", "cogDerived"] as const,
+    thresholdOpportunities: (facilityId: string) =>
+      ["rebateOptimizer", "cogDerived", "thresholdOpportunities", facilityId] as const,
+    crossVendorTieIns: (facilityId: string) =>
+      ["rebateOptimizer", "cogDerived", "crossVendorTieIns", facilityId] as const,
   },
   analysis: {
     depreciation: (contractId: string, input?: Record<string, unknown>) =>
@@ -449,6 +499,15 @@ export const queryKeys = {
     // Pre-flight credit availability check, keyed by entity + action.
     check: (entityId: string, action: string) =>
       ["ai", "check", entityId, action] as const,
+    documents: (facilityId: string) =>
+      ["ai", "documents", facilityId] as const,
+    documentSearch: (
+      facilityId: string,
+      query: string | null,
+      typeFilter: string,
+      vendorFilter: string,
+    ) =>
+      ["ai", "documents", facilityId, "search", query, typeFilter, vendorFilter] as const,
   },
   admin: {
     stats: () => ["admin", "stats"] as const,
@@ -574,6 +633,8 @@ export const queryKeys = {
       ["analytics", "spendConcentration", facilityId, trailingDays] as const,
     purchaseCompliance: (facilityId: string, range: DateRange) =>
       ["analytics", "purchaseCompliance", facilityId, range] as const,
+    vendorRenewalRiskBatch: (vendorId: string, contractIds: string[]) =>
+      ["analytics", "vendorRenewalRiskBatch", vendorId, contractIds] as const,
   },
   notifications: {
     // In-app notification bell (Notification table, scoped by userId). The bell

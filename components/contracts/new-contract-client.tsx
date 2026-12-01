@@ -1,7 +1,9 @@
 "use client"
 
-import { useState, useCallback, useMemo, useRef, useEffect } from "react"
+import { useState, useCallback, useMemo, useRef } from "react"
+import { useWatch } from "react-hook-form"
 import { useRouter } from "next/navigation"
+import { newRowKey } from "@/hooks/use-row-keys"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { ArrowLeft, Loader2, Save } from "lucide-react"
@@ -122,7 +124,7 @@ export function NewContractClient({
   const [contractS3Key, setContractS3Key] = useState<string | null>(null)
   const [contractFileName, setContractFileName] = useState<string | null>(null)
   const [additionalDocs, setAdditionalDocs] = useState<
-    { file: File; type: string; name: string }[]
+    { _uid: string; file: File; type: string; name: string }[]
   >([])
   const {
     form,
@@ -163,17 +165,22 @@ export function NewContractClient({
   // same shared builder. Fires only on an actual transition (prev-type ref),
   // not on mount or on capitalItems changes. Vick "AI not grabbing the capital
   // again on the Tie in" 2026-06-22.
-  const watchedContractType = form.watch("contractType")
-  const prevContractTypeRef = useRef(watchedContractType)
-  useEffect(() => {
-    const prev = prevContractTypeRef.current
-    prevContractTypeRef.current = watchedContractType
-    if (prev === watchedContractType) return
-    if (watchedContractType !== "tie_in" && watchedContractType !== "capital")
-      return
-    setCapitalItems((items) => {
-      if (items.length > 0) return items
-      return [
+  const watchedContractType = useWatch({
+    control: form.control,
+    name: "contractType",
+  })
+  const watchedCategoryIds = useWatch({
+    control: form.control,
+    name: "categoryIds",
+  })
+  const [prevContractType, setPrevContractType] = useState(watchedContractType)
+  if (prevContractType !== watchedContractType) {
+    setPrevContractType(watchedContractType)
+    if (
+      (watchedContractType === "tie_in" || watchedContractType === "capital") &&
+      capitalItems.length === 0
+    ) {
+      setCapitalItems([
         buildSeededCapitalLineItem({
           financedTotal: resolveSeededFinancedTotal({
             totalValue: form.getValues("totalValue"),
@@ -182,9 +189,9 @@ export function NewContractClient({
           contractName: form.getValues("name"),
           description: form.getValues("description"),
         }),
-      ]
-    })
-  }, [watchedContractType, form])
+      ])
+    }
+  }
 
   // Charles W1.W-E1 — one idempotency key per form session.
   const idempotencyKeyRef = useRef<string>(
@@ -197,9 +204,15 @@ export function NewContractClient({
   // changes. Guarded by dirtyFields so a user-typed value (Charles's
   // 5.3M prod regression) is never clobbered. See
   // hooks/use-auto-fill-when-pristine.ts.
-  const watchedVendorId = form.watch("vendorId")
-  const watchedEffective = form.watch("effectiveDate")
-  const watchedExpiration = form.watch("expirationDate")
+  const watchedVendorId = useWatch({ control: form.control, name: "vendorId" })
+  const watchedEffective = useWatch({
+    control: form.control,
+    name: "effectiveDate",
+  })
+  const watchedExpiration = useWatch({
+    control: form.control,
+    name: "expirationDate",
+  })
   useAutoFillWhenPristine(
     form,
     async () => {
@@ -949,7 +962,7 @@ export function NewContractClient({
           }
           additionalDocs={additionalDocs}
           onAddDoc={(file, type) =>
-            setAdditionalDocs((prev) => [...prev, { file, type, name: file.name }])
+            setAdditionalDocs((prev) => [...prev, { _uid: newRowKey("doc"), file, type, name: file.name }])
           }
           onRemoveDoc={(i) =>
             setAdditionalDocs((prev) => prev.filter((_, idx) => idx !== i))
@@ -995,8 +1008,8 @@ export function NewContractClient({
             editor was tie_in-only, so a `capital`-type contract hid its
             Capital/Leased Items and you couldn't add items (Vick "capital
             items not adding still"). Matches the vendor-submission gate. */}
-        {(form.watch("contractType") === "tie_in" ||
-          form.watch("contractType") === "capital") && (
+        {(watchedContractType === "tie_in" ||
+          watchedContractType === "capital") && (
           <CapitalLineItemsEditor
             items={capitalItems}
             onChange={setCapitalItems}
@@ -1004,7 +1017,7 @@ export function NewContractClient({
         )}
 
         {/* Contract Terms */}
-        {form.watch("contractType") !== "pricing_only" && (
+        {watchedContractType !== "pricing_only" && (
           <Card>
             <CardHeader>
               <CardTitle>Contract Terms</CardTitle>
@@ -1017,7 +1030,7 @@ export function NewContractClient({
               <ContractTermsEntry
                 terms={terms}
                 onChange={setTerms}
-                contractType={form.watch("contractType")}
+                contractType={watchedContractType}
                 availableItems={pricingItems.map((p) => ({
                   vendorItemNo: p.vendorItemNo,
                   description: p.description ?? null,
@@ -1032,7 +1045,7 @@ export function NewContractClient({
                 availableCategories={selectScopeableCategories(
                   liveCategories,
                   [...liveMappedCategories, ...pricingCategories],
-                  form.watch("categoryIds") ?? [],
+                  watchedCategoryIds ?? [],
                 )}
               />
             </CardContent>

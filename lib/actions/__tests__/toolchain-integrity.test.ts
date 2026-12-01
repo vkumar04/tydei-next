@@ -35,10 +35,7 @@ describe("toolchain integrity", () => {
     const target = readlinkSync(shim)
     expect(
       target,
-      `.bin/tsc points at "${target}" — the @typescript/old (TS6) alias is ` +
-        "shadowing typescript@7, so `bunx tsc` and `next build` typecheck " +
-        "with different compiler majors. Run `node scripts/fix-tsc-bin.mjs` " +
-        "(or `bun install`, which runs it as postinstall).",
+      `.bin/tsc points at "${target}" — the @typescript/old (TS6) alias is shadowing typescript@7, so \`bunx tsc\` and \`next build\` typecheck with different compiler majors. Run \`node scripts/fix-tsc-bin.mjs\` (or \`bun install\`, which runs it as postinstall).`,
     ).toMatch(/^\.\.[/\\]typescript[/\\]/)
   })
 
@@ -52,9 +49,7 @@ describe("toolchain integrity", () => {
     )
     expect(
       existsSync(pkgPath),
-      "@typescript/typescript6 is missing. scripts/lint-ai-action-error-paths.ts " +
-        "imports its classic compiler API (removed from typescript@7) and fails " +
-        "at RUNTIME only — do not remove this devDependency.",
+      `@typescript/typescript6 is missing. scripts/lint-ai-action-error-paths.ts imports its classic compiler API (removed from typescript@7) and fails at RUNTIME only — do not remove this devDependency.`,
     ).toBe(true)
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { version: string }
     expect(pkg.version).toMatch(/^6\./)

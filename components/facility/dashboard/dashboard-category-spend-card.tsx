@@ -14,6 +14,7 @@ import { formatCurrency } from "@/lib/formatting"
 import { PieChart } from "lucide-react"
 import { getFacilityCategorySpend } from "@/lib/actions/cog/facility-category-spend"
 import { getContractStats } from "@/lib/actions/contracts/stats"
+import { queryKeys } from "@/lib/query-keys"
 
 const UNCATEGORIZED_FOOTNOTE_THRESHOLD = 0.05
 
@@ -31,9 +32,9 @@ const UNCATEGORIZED_FOOTNOTE_THRESHOLD = 0.05
  * with footnote) so users get a consistent explanation when data
  * is missing.
  */
-export function DashboardCategorySpendCard() {
+export function DashboardCategorySpendCard({ facilityId }: { facilityId: string }) {
   const { data, isLoading } = useQuery({
-    queryKey: ["facility-category-spend"],
+    queryKey: queryKeys.dashboard.categorySpend(facilityId),
     queryFn: () => getFacilityCategorySpend(),
   })
   // Vick screenshot 2026-05-27: the card was showing per-category
@@ -42,7 +43,7 @@ export function DashboardCategorySpendCard() {
   // next step. When no contracts exist we show a single empty-state
   // pointing the user at /dashboard/contracts/new instead.
   const { data: contractStats } = useQuery({
-    queryKey: ["dashboard-contract-count"],
+    queryKey: queryKeys.dashboard.contractStats(facilityId),
     queryFn: () => getContractStats(),
   })
 

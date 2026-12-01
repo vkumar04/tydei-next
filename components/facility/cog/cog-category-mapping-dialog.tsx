@@ -8,7 +8,7 @@
  * rows + persists a confirmed rule the import resolver applies going
  * forward.
  */
-import { useMemo, useState, useEffect } from "react"
+import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Check, ChevronDown, Loader2, X } from "lucide-react"
 import { toast } from "sonner"
@@ -50,6 +50,7 @@ import {
 import { getCategories } from "@/lib/actions/categories"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { queryKeys } from "@/lib/query-keys"
+import { COG_INVALIDATE } from "@/hooks/use-cog"
 import { cn } from "@/lib/utils"
 import { formatCurrency } from "@/lib/formatting"
 
@@ -59,15 +60,20 @@ import { formatCurrency } from "@/lib/formatting"
 const KEEP_AS_IS = "__keep__"
 
 interface Props {
+  facilityId: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-export function CogCategoryMappingDialog({ open, onOpenChange }: Props) {
+export function CogCategoryMappingDialog({
+  facilityId,
+  open,
+  onOpenChange,
+}: Props) {
   const [filter, setFilter] = useState("")
 
   const mappingsQuery = useQuery({
-    queryKey: ["cog-category-mappings"],
+    queryKey: queryKeys.cogRecords.categoryMappings(facilityId),
     queryFn: getCOGCategoryMappings,
     enabled: open,
   })
@@ -170,10 +176,11 @@ function MappingRow({
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState<string | null>(row.mappedTo)
-
-  useEffect(() => {
+  const [syncedMappedTo, setSyncedMappedTo] = useState(row.mappedTo)
+  if (syncedMappedTo !== row.mappedTo) {
+    setSyncedMappedTo(row.mappedTo)
     setPending(row.mappedTo)
-  }, [row.mappedTo])
+  }
 
   const dirty = pending !== row.mappedTo
 
@@ -183,8 +190,9 @@ function MappingRow({
       toast.success(
         `Re-mapped ${res.recordsUpdated} record${res.recordsUpdated === 1 ? "" : "s"}`,
       )
-      queryClient.invalidateQueries({ queryKey: ["cog-category-mappings"] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.cogRecords.all })
+      for (const key of COG_INVALIDATE) {
+        queryClient.invalidateQueries({ queryKey: key })
+      }
       // Kept broad: a category remap retro-rewrites scoped spend across
       // every contract carrying that category — the affected contract ids
       // aren't known here, so refresh the whole contracts family.

@@ -19,11 +19,11 @@ import {
 
 interface UserMenuProps {
   user: { name: string; email: string; image?: string | null }
-  role?: PortalRole
+  portal?: PortalRole
   canViewSettings?: boolean
 }
 
-export function UserMenu({ user, role, canViewSettings = false }: UserMenuProps) {
+export function UserMenu({ user, portal, canViewSettings = false }: UserMenuProps) {
   const router = useRouter()
   const queryClient = useQueryClient()
 
@@ -35,9 +35,9 @@ export function UserMenu({ user, role, canViewSettings = false }: UserMenuProps)
     .slice(0, 2)
 
   const settingsHref =
-    role === "vendor"
+    portal === "vendor"
       ? "/vendor/settings"
-      : role === "admin"
+      : portal === "admin"
         ? null
         : "/dashboard/settings"
 

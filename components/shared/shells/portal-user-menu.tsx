@@ -5,13 +5,13 @@ import type { PortalRole } from "@/lib/types"
 import { Skeleton } from "@/components/ui/skeleton"
 import { UserMenu } from "@/components/shared/shells/user-menu"
 
-export async function PortalUserMenu({ role }: { role: PortalRole }) {
+export async function PortalUserMenu({ portal }: { portal: PortalRole }) {
   const [principal, ctx] = await Promise.all([getPrincipal(), getCurrentAccessContext()])
   if (!principal) return null
   const { name, email, image } = principal.session.user
   return <UserMenu
       user={{ name, email, image }}
-      role={role}
+      portal={portal}
       canViewSettings={ctx !== null && can("settings.view", ctx)}
     />
 }

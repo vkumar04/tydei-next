@@ -78,8 +78,8 @@ export function ScoreBars({ scores, height = 240 }: ScoreBarsProps) {
           }}
         />
         <Bar dataKey="score" radius={[0, 4, 4, 0]}>
-          {data.map((entry, idx) => (
-            <Cell key={`cell-${idx}`} fill={barColor(entry.score)} />
+          {data.map((entry) => (
+            <Cell key={entry.dimension} fill={barColor(entry.score)} />
           ))}
         </Bar>
       </BarChart>

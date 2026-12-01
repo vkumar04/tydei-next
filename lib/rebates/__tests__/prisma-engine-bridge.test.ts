@@ -14,6 +14,7 @@ import type {
   ContractTier as PrismaContractTier,
 } from "@/lib/generated/prisma/client"
 import { buildRebateConfigFromPrisma } from "@/lib/rebates/prisma-engine-bridge"
+import type { RebateConfig } from "@/lib/rebates/engine/types"
 
 function tier(
   partial: Partial<PrismaContractTier> & { tierNumber: number },
@@ -78,6 +79,16 @@ function term(
     updatedAt: new Date(),
   } as PrismaContractTerm
   return { ...base, tiers }
+}
+
+function narrow<T extends RebateConfig["type"]>(
+  cfg: RebateConfig | null,
+  type: T,
+): Extract<RebateConfig, { type: T }> {
+  if (cfg === null || cfg.type !== type) {
+    throw new Error(`expected a ${type} config, got ${cfg === null ? "null" : cfg.type}`)
+  }
+  return cfg as Extract<RebateConfig, { type: T }>
 }
 
 describe("buildRebateConfigFromPrisma — type routing", () => {
@@ -174,9 +185,8 @@ describe("buildRebateConfigFromPrisma — unit scaling", () => {
       ]),
     )
     expect(cfg!.type).toBe("SPEND_REBATE")
-    if (cfg!.type === "SPEND_REBATE") {
-      expect(cfg!.tiers[0]!.rebateValue).toBe(2)
-    }
+    const narrowed = narrow(cfg, "SPEND_REBATE")
+    expect(narrowed.tiers[0]!.rebateValue).toBe(2)
   })
 
   it("threads fixed_rebate dollars onto fixedRebateAmount", () => {
@@ -189,10 +199,9 @@ describe("buildRebateConfigFromPrisma — unit scaling", () => {
         }),
       ]),
     )
-    if (cfg!.type === "SPEND_REBATE") {
-      expect(cfg!.tiers[0]!.rebateValue).toBe(0)
-      expect(cfg!.tiers[0]!.fixedRebateAmount).toBe(30_000)
-    }
+    const narrowed = narrow(cfg, "SPEND_REBATE")
+    expect(narrowed.tiers[0]!.rebateValue).toBe(0)
+    expect(narrowed.tiers[0]!.fixedRebateAmount).toBe(30_000)
   })
 
   it("scales fixed_rebate_per_unit dollar value by 100 (engine's /100 yields count × $X)", () => {
@@ -209,10 +218,9 @@ describe("buildRebateConfigFromPrisma — unit scaling", () => {
       ]),
     )
     expect(cfg!.type).toBe("VOLUME_REBATE")
-    if (cfg!.type === "VOLUME_REBATE") {
-      expect(cfg!.tiers[0]!.rebateValue).toBe(5000)
-      expect(cfg!.tiers[0]!.fixedRebateAmount).toBeNull()
-    }
+    const narrowed = narrow(cfg, "VOLUME_REBATE")
+    expect(narrowed.tiers[0]!.rebateValue).toBe(5000)
+    expect(narrowed.tiers[0]!.fixedRebateAmount).toBeNull()
   })
 
   it("scales per_procedure_rebate dollar value by 100", () => {
@@ -225,9 +233,8 @@ describe("buildRebateConfigFromPrisma — unit scaling", () => {
         }),
       ]),
     )
-    if (cfg!.type === "VOLUME_REBATE") {
-      expect(cfg!.tiers[0]!.rebateValue).toBe(7500)
-    }
+    const narrowed = narrow(cfg, "VOLUME_REBATE")
+    expect(narrowed.tiers[0]!.rebateValue).toBe(7500)
   })
 })
 
@@ -276,9 +283,8 @@ describe("buildRebateConfigFromPrisma — spendBasis routing", () => {
         tier({ tierNumber: 1 }),
       ]),
     )
-    if (cfg!.type === "SPEND_REBATE") {
-      expect(cfg!.spendBasis).toBe("ALL_SPEND")
-    }
+    const narrowed = narrow(cfg, "SPEND_REBATE")
+    expect(narrowed.spendBasis).toBe("ALL_SPEND")
   })
 
   it("PRODUCT_CATEGORY when appliesTo=specific_category with one category", () => {
@@ -292,10 +298,9 @@ describe("buildRebateConfigFromPrisma — spendBasis routing", () => {
         [tier({ tierNumber: 1 })],
       ),
     )
-    if (cfg!.type === "SPEND_REBATE") {
-      expect(cfg!.spendBasis).toBe("PRODUCT_CATEGORY")
-      expect(cfg!.productCategory).toBe("Spine")
-    }
+    const narrowed = narrow(cfg, "SPEND_REBATE")
+    expect(narrowed.spendBasis).toBe("PRODUCT_CATEGORY")
+    expect(narrowed.productCategory).toBe("Spine")
   })
 
   it("MULTI_CATEGORY when specific_category with multiple categories", () => {
@@ -309,10 +314,9 @@ describe("buildRebateConfigFromPrisma — spendBasis routing", () => {
         [tier({ tierNumber: 1 })],
       ),
     )
-    if (cfg!.type === "SPEND_REBATE") {
-      expect(cfg!.spendBasis).toBe("MULTI_CATEGORY")
-      expect(cfg!.categories).toEqual(["Spine", "Cardio"])
-    }
+    const narrowed = narrow(cfg, "SPEND_REBATE")
+    expect(narrowed.spendBasis).toBe("MULTI_CATEGORY")
+    expect(narrowed.categories).toEqual(["Spine", "Cardio"])
   })
 })
 
@@ -328,10 +332,9 @@ describe("buildRebateConfigFromPrisma — baseline + method", () => {
         [tier({ tierNumber: 1 })],
       ),
     )
-    if (cfg!.type === "SPEND_REBATE") {
-      expect(cfg!.baselineType).toBe("PRIOR_YEAR_ACTUAL")
-      expect(cfg!.growthOnly).toBe(true)
-    }
+    const narrowed = narrow(cfg, "SPEND_REBATE")
+    expect(narrowed.baselineType).toBe("PRIOR_YEAR_ACTUAL")
+    expect(narrowed.growthOnly).toBe(true)
   })
 
   it("maps NEGOTIATED_FIXED when negotiatedBaseline set", () => {
@@ -344,10 +347,9 @@ describe("buildRebateConfigFromPrisma — baseline + method", () => {
         [tier({ tierNumber: 1 })],
       ),
     )
-    if (cfg!.type === "SPEND_REBATE") {
-      expect(cfg!.baselineType).toBe("NEGOTIATED_FIXED")
-      expect(cfg!.negotiatedBaseline).toBe(1_000_000)
-    }
+    const narrowed = narrow(cfg, "SPEND_REBATE")
+    expect(narrowed.baselineType).toBe("NEGOTIATED_FIXED")
+    expect(narrowed.negotiatedBaseline).toBe(1_000_000)
   })
 
   it("maps marginal rebateMethod to MARGINAL", () => {
@@ -356,8 +358,7 @@ describe("buildRebateConfigFromPrisma — baseline + method", () => {
         tier({ tierNumber: 1 }),
       ]),
     )
-    if (cfg!.type === "SPEND_REBATE") {
-      expect(cfg!.method).toBe("MARGINAL")
-    }
+    const narrowed = narrow(cfg, "SPEND_REBATE")
+    expect(narrowed.method).toBe("MARGINAL")
   })
 })

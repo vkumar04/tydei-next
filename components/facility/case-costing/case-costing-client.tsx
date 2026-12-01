@@ -46,6 +46,7 @@ import {
 import { getFacilityCaseCompliance } from "@/lib/actions/case-costing/compliance"
 import { getFacilityPayorMix } from "@/lib/actions/case-costing/payor-mix"
 import type { GetCasesForFacilityFilters } from "@/lib/actions/case-costing/cases-list"
+import { queryKeys } from "@/lib/query-keys"
 import type { CaseRow } from "./case-costing-types"
 
 interface CaseCostingClientProps {
@@ -67,39 +68,30 @@ export function CaseCostingClient({
   const [caseFilters, setCaseFilters] = useState<GetCasesForFacilityFilters>({})
 
   const casesQuery = useQuery({
-    queryKey: [
-      "case-costing",
-      "cases",
-      facilityId,
-      caseFilters,
-    ] as const,
+    queryKey: queryKeys.cases.costingCases(facilityId, caseFilters),
     queryFn: () => getCasesForFacility(caseFilters),
   })
 
   const scorecardsQuery = useQuery({
-    queryKey: ["case-costing", "surgeon-scorecards", facilityId] as const,
+    queryKey: queryKeys.cases.costingSurgeonScorecards(facilityId),
     queryFn: () => getSurgeonScorecardsForFacility(),
   })
 
   const averagesQuery = useQuery({
-    queryKey: ["case-costing", "facility-averages", facilityId] as const,
+    queryKey: queryKeys.cases.costingFacilityAverages(facilityId),
     queryFn: () => getFacilityAveragesForFacility(),
   })
 
   const complianceQuery = useQuery({
-    queryKey: ["case-costing", "compliance", facilityId] as const,
+    queryKey: queryKeys.cases.costingCompliance(facilityId),
     queryFn: () => getFacilityCaseCompliance(),
   })
 
   const payorMixQuery = useQuery({
-    queryKey: ["case-costing", "payor-mix", facilityId] as const,
+    queryKey: queryKeys.cases.costingPayorMix(facilityId),
     queryFn: () => getFacilityPayorMix(),
   })
 
-  // Refetch every case-costing surface. These queries use the
-  // ["case-costing", …] key namespace (not queryKeys.cases.*), so the
-  // mutation hooks' invalidate(["cases"]) doesn't reach them — refetch
-  // explicitly after an import or a delete-all.
   function refetchAll() {
     casesQuery.refetch()
     scorecardsQuery.refetch()

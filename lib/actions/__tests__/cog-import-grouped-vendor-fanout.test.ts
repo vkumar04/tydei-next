@@ -110,6 +110,7 @@ vi.mock("@/lib/case-costing/recompute-supply", () => ({
 }))
 vi.mock("@/lib/contracts/refresh-metrics-for-vendor", () => ({
   refreshContractMetricsForVendor: async () => undefined,
+  recomputeShortfallLedgersForContracts: async () => undefined,
 }))
 vi.mock("@/lib/contracts/recompute/accrual-engine", () => ({
   recomputeAccrualForContractWithFacility: recomputeAccrual,
@@ -137,7 +138,7 @@ const input: BulkImportInput = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.spyOn(console, "log").mockImplementation(() => {})
+  vi.spyOn(console, "info").mockImplementation(() => {})
   db.contractFindMany.mockImplementation(async (args: { where: Where }) =>
     fixtures.filter((c) => matches(c, args.where)),
   )

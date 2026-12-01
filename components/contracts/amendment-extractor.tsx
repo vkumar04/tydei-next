@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useRef, useEffect, useCallback } from "react"
 import {
   Upload,
@@ -603,7 +604,7 @@ export function AmendmentExtractor({
                 const isDone = i < stepIndex
                 return (
                   <div
-                    key={i}
+                    key={step.label}
                     className={`flex items-center gap-3 text-sm transition-opacity ${isActive ? "opacity-100" : isDone ? "opacity-50" : "opacity-30"}`}
                   >
                     {isActive ? (
@@ -691,9 +692,9 @@ export function AmendmentExtractor({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {changes.map((change, i) => (
+                      {keyedBy(changes, (c) => `${c.field}-${c.type}`).map(({ key, item: change }) => (
                         <TableRow
-                          key={i}
+                          key={key}
                           className={
                             change.type === "modified"
                               ? "bg-amber-50 dark:bg-amber-950/20"
@@ -754,8 +755,8 @@ export function AmendmentExtractor({
                       timing automatically.
                     </p>
                     <ul className="mt-2 space-y-1 text-xs">
-                      {payPeriodFlags.map((c, i) => (
-                        <li key={i} className="flex items-start gap-2">
+                      {keyedBy(payPeriodFlags, (c) => `${c.field}-${c.type}`).map(({ key, item: c }) => (
+                        <li key={key} className="flex items-start gap-2">
                           <span className="font-medium shrink-0">{c.label}:</span>
                           <span className="text-muted-foreground break-words">
                             {c.oldValue || "—"} {"→"}{" "}
@@ -789,9 +790,9 @@ export function AmendmentExtractor({
                     </CardHeader>
                     <CardContent>
                       <ul className="space-y-2 text-sm">
-                        {notAutoApplied.map((c, i) => (
+                        {keyedBy(notAutoApplied, (c) => `${c.field}-${c.type}`).map(({ key, item: c }) => (
                           <li
-                            key={i}
+                            key={key}
                             className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
                           >
                             <Badge

@@ -61,7 +61,9 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
 
   // ── Form state ──
   const [vendorId, setVendorId] = useState("")
-  const [orderDate, setOrderDate] = useState(new Date().toISOString().split("T")[0])
+  const [orderDate, setOrderDate] = useState(
+    () => new Date().toISOString().split("T")[0],
+  )
   const [procedureDate, setProcedureDate] = useState("")
   const [patientMRN, setPatientMRN] = useState("")
   const [patientInitials, setPatientInitials] = useState("")

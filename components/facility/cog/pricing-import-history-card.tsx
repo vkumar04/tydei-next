@@ -16,10 +16,11 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { getPricingImportHistory } from "@/lib/actions/imports/pricing-history"
+import { queryKeys } from "@/lib/query-keys"
 
-export function PricingImportHistoryCard() {
+export function PricingImportHistoryCard({ facilityId }: { facilityId: string }) {
   const { data, isLoading } = useQuery({
-    queryKey: ["pricing-import-history"] as const,
+    queryKey: queryKeys.pricingFiles.importHistory(facilityId),
     queryFn: () => getPricingImportHistory(),
   })
 

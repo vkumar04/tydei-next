@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
 import {
   type RowData,
@@ -226,10 +227,10 @@ export function DataTable<TData extends RowData>({
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              Array.from({ length: 5 }).map((_, i) => (
-                <TableRow key={i}>
-                  {columns.map((_, j) => (
-                    <TableCell key={j}>
+              placeholderKeys(5).map((k) => (
+                <TableRow key={k}>
+                  {placeholderKeys(columns.length, "col").map((colKey) => (
+                    <TableCell key={colKey}>
                       <Skeleton className="h-4 w-full" />
                     </TableCell>
                   ))}

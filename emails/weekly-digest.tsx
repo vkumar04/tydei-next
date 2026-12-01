@@ -21,9 +21,11 @@ export function subject({ facilityName }: WeeklyDigestProps): string {
 const fmt = (n: number) =>
   `$${n.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
 
+const spacerCell = { fontSize: "1px", lineHeight: "1px" }
+
 const spacerRow = (
   <tr>
-    <td colSpan={3} height={8} />
+    <td colSpan={3} height={8} style={spacerCell}>&nbsp;</td>
   </tr>
 )
 
@@ -54,19 +56,19 @@ export default function WeeklyDigest({
           <tbody>
             <tr>
               <StatTile label="New alerts" value={newAlerts} />
-              <td width={8} />
+              <td width={8} style={spacerCell}>&nbsp;</td>
               <StatTile label="Active contracts" value={activeContracts} />
             </tr>
             {spacerRow}
             <tr>
               <StatTile label="Expiring soon" value={expiringContracts} />
-              <td width={8} />
+              <td width={8} style={spacerCell}>&nbsp;</td>
               <StatTile label="Rebates earned" value={fmt(rebatesEarned)} />
             </tr>
             {spacerRow}
             <tr>
               <StatTile label="Total spend" value={fmt(totalSpend)} />
-              <td width={8} />
+              <td width={8} style={spacerCell}>&nbsp;</td>
               <StatTile
                 label="Off-contract spend"
                 value={fmt(offContractSpend)}

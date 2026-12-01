@@ -1,25 +1,6 @@
-/**
- * Alert synthesis + persistence core (subsystem-4 pipeline, extracted
- * 2026-06-09 renewals+alerts audit H4).
- *
- * Loads the synthesizer inputs for ONE facility, applies the pure rules
- * engine (`synthesizeAlertsForFacility`), and persists the delta
- * (create new / resolve stale) atomically.
- *
- * Lives outside `lib/actions/` (NOT a "use server" file) so it can be
- * invoked from three trust contexts without exposing a facilityId-taking
- * server action to the client RPC surface:
- *   1. The facility server action `synthesizeAndPersistAlerts()`
- *      (lib/actions/alerts.ts) — session-scoped, audit-logged.
- *   2. The COG import pipeline (lib/actions/cog-import.ts) — fired
- *      fire-and-forget after recompute, same pattern as
- *      refreshContractMetricsForVendor.
- *   3. The cron sweep (app/api/cron/synthesize-alerts/route.ts) —
- *      CRON_SECRET-gated, runs every facility.
- */
 
 import { prisma } from "@/lib/db"
-import type { Prisma } from "@/lib/generated/prisma/client"
+import type { AlertStatus, Prisma } from "@/lib/generated/prisma/client"
 import { logAudit } from "@/lib/audit"
 import {
   synthesizeAlertsForFacility,
@@ -35,26 +16,23 @@ import { computeBundleStatus } from "@/lib/contracts/bundle-compute"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { deriveBundleShortfalls } from "@/lib/contracts/bundle-shortfalls"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
+import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
+import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import { termScopedSpendWhere } from "@/lib/contracts/term-scoped-spend-filter"
+import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 
 export interface SynthesizePersistResult {
   created: number
+  updated: number
   resolved: number
 }
 
-/**
- * Synthesize fresh alerts from live contract + COG + accrual state for
- * `facilityId`, persist new alerts, and resolve any alerts whose
- * underlying condition has cleared.
- *
- * @param opts.auditUserId — when present (session contexts), an audit
- *   row is written. System contexts (cron) omit it: `AuditLog.userId`
- *   is a required user reference, so there's no honest value to write.
- */
+const OPEN_ALERT_STATUSES: AlertStatus[] = ["new_alert", "read"]
+
 export async function runAlertSynthesisForFacility(
   facilityId: string,
   opts?: { auditUserId?: string },
 ): Promise<SynthesizePersistResult> {
-  // Load the minimal columns each input shape needs.
   const [
     cogRows,
     contractRows,
@@ -81,18 +59,26 @@ export async function runAlertSynthesisForFacility(
       },
     }),
     prisma.contract.findMany({
-      where: { facilityId },
+      where: contractsOwnedByFacility(facilityId),
       select: {
         id: true,
         name: true,
         status: true,
+        effectiveDate: true,
         expirationDate: true,
         annualValue: true,
         vendorId: true,
+        additionalVendorIds: true,
         vendor: { select: { name: true } },
         terms: {
+          orderBy: { createdAt: "asc" },
           select: {
             termType: true,
+            appliesTo: true,
+            categories: true,
+            evaluationPeriod: true,
+            effectiveStart: true,
+            effectiveEnd: true,
             tiers: {
               select: {
                 tierNumber: true,
@@ -103,11 +89,6 @@ export async function runAlertSynthesisForFacility(
               },
             },
           },
-        },
-        periods: {
-          orderBy: { periodEnd: "desc" },
-          take: 1,
-          select: { totalSpend: true },
         },
       },
     }),
@@ -142,10 +123,6 @@ export async function runAlertSynthesisForFacility(
     prisma.alert.findMany({
       where: {
         facilityId,
-        // Include `dismissed` so a condition the user dismissed is NOT
-        // re-created on the next run (findExistingByDedupe sees it). The
-        // resolver explicitly skips dismissed rows, so they are never flipped
-        // to resolved — dismiss sticks. (2026-06-21 alerts refactor.)
         status: { in: ["new_alert", "read", "dismissed"] },
       },
       select: {
@@ -155,6 +132,9 @@ export async function runAlertSynthesisForFacility(
         vendorId: true,
         metadata: true,
         status: true,
+        title: true,
+        description: true,
+        severity: true,
       },
     }),
     prisma.tieInBundle.findMany({
@@ -177,10 +157,6 @@ export async function runAlertSynthesisForFacility(
         },
       },
     }),
-    // RenewalAlertSettings is user-scoped; synthesis is facility-scoped.
-    // Load every facility-org member's settings row and fold them into
-    // one effective expiring_contract window (see
-    // lib/alerts/expiring-window.ts for the union semantics).
     prisma.renewalAlertSettings.findMany({
       where: {
         user: {
@@ -211,36 +187,46 @@ export async function runAlertSynthesisForFacility(
     transactionDate: r.transactionDate,
   }))
 
-  const contracts: SynthContract[] = contractRows.map((c) => {
-    // Audit M7: the synthesizer consumes ONE tier ladder per contract
-    // (SynthContract.tiers), and that ladder is compared against
-    // CURRENT SPEND (dollars). Flat-mapping every term's tiers mixed
-    // term types (market_share % thresholds, volume counts, carve-out
-    // placeholder tiers) into one bogus dollar ladder. Gate with the
-    // canonical `hasSpendDollarTierLadder` (AGENTS.md invariants table)
-    // and pick the FIRST qualifying term — contracts with multiple
-    // spend-dollar ladders are rare, and a single coherent ladder beats
-    // a merged incoherent one.
-    const ladderTerm = c.terms.find((t) => hasSpendDollarTierLadder(t))
+  const now = new Date()
+  const ladderTerms = contractRows.map((c) =>
+    c.terms.find((t) => hasSpendDollarTierLadder(t)),
+  )
+  const cogCategoryUniverse = ladderTerms.some((t) => t !== undefined)
+    ? await facilityCogCategoryUniverse(facilityId)
+    : []
+  const ladderSpend = await Promise.all(
+    contractRows.map(async (c, i) => {
+      const term = ladderTerms[i]
+      if (!term) return 0
+      const agg = await prisma.cOGRecord.aggregate({
+        where: termScopedSpendWhere({
+          facilityId,
+          vendorIds: contractVendorIds(c),
+          term,
+          contract: c,
+          cogCategoryUniverse,
+          asOf: now,
+        }),
+        _sum: { extendedPrice: true },
+      })
+      return Number(agg._sum.extendedPrice ?? 0)
+    }),
+  )
+
+  const contracts: SynthContract[] = contractRows.map((c, i) => {
+    const ladderTerm = ladderTerms[i]
     const tiers: SynthTier[] = ladderTerm
       ? ladderTerm.tiers.map((tier) => ({
           tierNumber: tier.tierNumber,
           spendMin: Number(tier.spendMin),
           spendMax: tier.spendMax === null ? null : Number(tier.spendMax),
-          // Charles 2026-04-25: scale at the boundary so alert payloads
-          // carry display-percent (3 = 3%), not raw fraction (0.03). The
-          // synthesizer ships `tier_rebate` in alert metadata that's
-          // rendered directly as "X%" in the UI.
           rebateValue: toDisplayRebateValue(
             String(tier.rebateType ?? "percent_of_spend"),
             Number(tier.rebateValue),
           ),
-          // Audit M8: rendering hint for the alert detail UI (% vs $).
           rebateType: String(tier.rebateType ?? "percent_of_spend"),
         }))
       : []
-    const currentSpend =
-      c.periods.length > 0 ? Number(c.periods[0].totalSpend) : 0
     return {
       id: c.id,
       name: c.name,
@@ -249,7 +235,7 @@ export async function runAlertSynthesisForFacility(
       annualValue: Number(c.annualValue),
       vendorId: c.vendorId,
       vendorName: c.vendor?.name ?? "Unknown vendor",
-      currentSpend,
+      currentSpend: ladderSpend[i] ?? 0,
       tiers,
     }
   })
@@ -274,19 +260,11 @@ export async function runAlertSynthesisForFacility(
     vendorId: a.vendorId,
     metadata: (a.metadata ?? {}) as Record<string, unknown>,
     status: a.status,
+    title: a.title,
+    description: a.description,
+    severity: a.severity,
   }))
 
-  // Resolve each bundle's shortfall summary via the canonical reducer
-  // — same code path the dashboard shortfall card uses, so
-  // tie_in_at_risk alerts and the card can never disagree on who's
-  // below minimum.
-  //
-  // Short-circuit: skip the compute call for bundles whose members
-  // have no minimum spend configured. The at-risk rule requires a
-  // non-zero minimum to fire, so computing their status would be
-  // wasted work — this scales linearly with bundle count and used to
-  // be the slowest part of alert generation on facilities with 50+
-  // bundles.
   const bundles: SynthBundle[] = []
   for (const b of bundleRows) {
     const anyMinimum = b.members.some(
@@ -323,6 +301,7 @@ export async function runAlertSynthesisForFacility(
 
   const result = synthesizeAlertsForFacility({
     facilityId,
+    now,
     cogRecords,
     contracts,
     rebates,
@@ -332,14 +311,11 @@ export async function runAlertSynthesisForFacility(
     expiringWindowDays: resolveExpiringWindowDays(alertSettingsRows),
   })
 
-  const now = new Date()
-
-  if (result.toCreate.length > 0 || result.toResolve.length > 0) {
-    // 2026-06-09 prod backfill failure: the previous per-row create/update
-    // array transaction (~258 networked statements on first run) blew
-    // Prisma's 5s default transaction timeout against the prod DB.
-    // createMany + updateMany are two statements regardless of volume;
-    // the bumped timeout is belt-and-braces for very large facilities.
+  if (
+    result.toCreate.length > 0 ||
+    result.toUpdate.length > 0 ||
+    result.toResolve.length > 0
+  ) {
     await prisma.$transaction(
       [
         prisma.alert.createMany({
@@ -356,10 +332,27 @@ export async function runAlertSynthesisForFacility(
             metadata: a.metadata as Prisma.InputJsonValue,
           })),
         }),
+        ...result.toUpdate.map((u) =>
+          prisma.alert.updateMany({
+            where: {
+              id: u.id,
+              facilityId,
+              status: { in: OPEN_ALERT_STATUSES },
+            },
+            data: {
+              title: u.title,
+              description: u.description,
+              severity: u.severity,
+              metadata: u.metadata as Prisma.InputJsonValue,
+            },
+          }),
+        ),
         prisma.alert.updateMany({
-          // Resolve targets come from the existing-alert load above,
-          // which is already scoped to this facility.
-          where: { id: { in: result.toResolve } },
+          where: {
+            id: { in: result.toResolve },
+            facilityId,
+            status: { in: OPEN_ALERT_STATUSES },
+          },
           data: { status: "resolved", resolvedAt: now },
         }),
       ],
@@ -374,6 +367,7 @@ export async function runAlertSynthesisForFacility(
       entityType: "alert",
       metadata: {
         created: result.toCreate.length,
+        updated: result.toUpdate.length,
         resolved: result.toResolve.length,
       },
     })
@@ -381,6 +375,7 @@ export async function runAlertSynthesisForFacility(
 
   return {
     created: result.toCreate.length,
+    updated: result.toUpdate.length,
     resolved: result.toResolve.length,
   }
 }

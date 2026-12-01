@@ -1,45 +1,57 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react"
+import { createPersistedStorage } from "@/lib/utils/persisted-storage"
 
-/**
- * useState that persists to localStorage under `key`, so client-only artifacts
- * (e.g. scored proposals on the Analysis › Evaluate Proposals tab) survive
- * navigation and reloads instead of vanishing when you leave the page.
- *
- * SSR-safe: the initial render uses `initial` (no localStorage access during
- * SSR / first paint), then a mount effect hydrates from storage to avoid a
- * hydration mismatch. Writes are JSON; pass JSON-serializable state.
- */
+const listeners = new Set<() => void>()
+const storage = createPersistedStorage(() => window.localStorage)
+
+function notify() {
+  for (const listener of listeners) listener()
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  window.addEventListener("storage", listener)
+  return () => {
+    listeners.delete(listener)
+    window.removeEventListener("storage", listener)
+  }
+}
+
+function parseOr<T>(raw: string | null, fallback: T): T {
+  if (raw == null) return fallback
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return fallback
+  }
+}
+
 export function usePersistedState<T>(
   key: string,
   initial: T,
 ): [T, React.Dispatch<React.SetStateAction<T>>] {
-  const [state, setState] = useState<T>(initial)
-  const hydrated = useRef(false)
+  const [fallback] = useState(initial)
+  const raw = useSyncExternalStore(
+    subscribe,
+    () => storage.read(key),
+    () => null,
+  )
+  const state = useMemo(() => parseOr(raw, fallback), [raw, fallback])
 
-  // Hydrate once on mount (client only).
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(key)
-      if (raw != null) setState(JSON.parse(raw) as T)
-    } catch {
-      // ignore corrupt/unavailable storage
-    }
-    hydrated.current = true
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-
-  // Persist on change, but only after the initial hydrate so we don't clobber
-  // stored data with the `initial` value on first render.
-  useEffect(() => {
-    if (!hydrated.current) return
-    try {
-      window.localStorage.setItem(key, JSON.stringify(state))
-    } catch {
-      // ignore quota / unavailable storage
-    }
-  }, [key, state])
+  const setState = useCallback<React.Dispatch<React.SetStateAction<T>>>(
+    (action) => {
+      const prev = parseOr(storage.read(key), fallback)
+      const next =
+        typeof action === "function"
+          ? (action as (p: T) => T)(prev)
+          : action
+      storage.write(key, JSON.stringify(next))
+      notify()
+    },
+    [key, fallback],
+  )
 
   return [state, setState]
 }

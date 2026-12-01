@@ -11,17 +11,16 @@ import Loading from "./loading"
 export default function FacilityLayout({ children }: { children: React.ReactNode }) {
   return (
     <PortalShell
-      // oxlint-disable-next-line jsx-a11y/aria-role -- `role` is a typed PortalShell prop (PortalRole), not an HTML ARIA attribute; it never reaches the DOM.
-      role="facility"
+      portal="facility"
       nav={<PortalNav items={facilityNav} />}
       userMenu={
         <Suspense fallback={<UserMenuSkeleton />}>
-          <PortalUserMenu role="facility" />
+          <PortalUserMenu portal="facility" />
         </Suspense>
       }
       alertBell={
-        <Suspense fallback={<AlertBellPlaceholder role="facility" />}>
-          <PortalAlertBell role="facility" />
+        <Suspense fallback={<AlertBellPlaceholder portal="facility" />}>
+          <PortalAlertBell portal="facility" />
         </Suspense>
       }
     >
