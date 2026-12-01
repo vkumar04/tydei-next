@@ -23,7 +23,7 @@ set -euo pipefail
 
 CONTAINER=tydei-prod-snapshot
 HOST_PORT=5436
-PG_IMAGE=postgres:18-alpine   # must be >= the prod server major (18.x as of 2026-07)
+PG_IMAGE=postgres:18.7-alpine   # must be >= the prod server major (18.x as of 2026-07)
 SNAP_USER=snap
 SNAP_DB=tydei_snapshot
 MAX_AGE_HOURS=24
