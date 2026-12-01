@@ -193,7 +193,34 @@ beforeEach(() => {
 })
 
 describe("createPendingContract — division stamping", () => {
-  it("stamps a restricted creator's division and carries it onto the activated Contract", async () => {
+  it("refuses a multi-division creator who did not pick a division", async () => {
+    divisionState.ids = ["div-recon", "div-instr"]
+    await expect(createPendingContract(payload({ facilityId: "fac-1" }))).rejects.toThrow(
+      /Choose which of your divisions/,
+    )
+    await expect(
+      createPendingContract({ ...payload({ facilityId: "fac-1" }), vendorDivisionId: "div-spine" }),
+    ).rejects.toThrow(/not a member/)
+    expect(pendingCreateMock).not.toHaveBeenCalled()
+    divisionState.ids = undefined
+  })
+
+  it("stamps a single-division creator's only division without asking", async () => {
+    divisionState.ids = ["div-recon"]
+    pendingCreateMock.mockResolvedValue(pendingRow({ vendorDivisionId: "div-recon" }))
+    resolveOperatingModeMock.mockResolvedValue({
+      mode: "two_way",
+      source: "default",
+      hasConnectionForFacility: false,
+      connectionStatus: null,
+    })
+    canAutoActivateMock.mockReturnValue(false)
+    await createPendingContract(payload({}))
+    expect(pendingCreateMock.mock.calls[0][0].data.vendorDivisionId).toBe("div-recon")
+    divisionState.ids = undefined
+  })
+
+  it("stamps a multi-division creator's chosen division and carries it onto the activated Contract", async () => {
     divisionState.ids = ["div-recon", "div-instr"]
     pendingCreateMock.mockResolvedValue(
       pendingRow({ facilityId: "fac-1", vendorDivisionId: "div-recon" }),
@@ -209,7 +236,7 @@ describe("createPendingContract — division stamping", () => {
       pendingRow({ facilityId: "fac-1", status: "approved", approvedContractId: "contract-1" }),
     )
 
-    await createPendingContract(payload({ facilityId: "fac-1" }))
+    await createPendingContract({ ...payload({ facilityId: "fac-1" }), vendorDivisionId: "div-recon" })
 
     expect(pendingCreateMock.mock.calls[0][0].data.vendorDivisionId).toBe("div-recon")
     expect(contractCreateMock.mock.calls[0][0].data.vendorDivisionId).toBe("div-recon")

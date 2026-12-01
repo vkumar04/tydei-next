@@ -10,6 +10,7 @@ import {
   categoryMappingScopeWhere,
   loadConfirmedCategoryMap,
   removeInverseCategoryMapping,
+  upsertConfirmedCategoryMapping,
 } from "@/lib/categories/resolve"
 import { mappedCategoryUniverse } from "@/lib/contracts/mapped-category-universe"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
@@ -192,10 +193,18 @@ export async function confirmCategoryMapping(
 
   await prisma.$transaction(async (tx) => {
     const row = await tx.categoryMapping.findFirst({
-      where: { id, facilityId: facility.id },
-      select: { id: true, cogCategory: true },
+      where: { id, OR: [{ facilityId: facility.id }, { facilityId: null }] },
+      select: { id: true, cogCategory: true, facilityId: true },
     })
     if (!row) throw new Error("Category mapping not found")
+    if (row.facilityId === null) {
+      await upsertConfirmedCategoryMapping(tx, {
+        facilityId: facility.id,
+        from: row.cogCategory,
+        to: contractCategory,
+      })
+      return
+    }
     await tx.categoryMapping.update({
       where: { id: row.id, facilityId: facility.id },
       data: { contractCategory, isConfirmed: true },

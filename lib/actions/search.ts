@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db"
 import { requireAuth } from "@/lib/actions/auth"
 import {
   contractsOwnedByVendor,
+  invoiceDivisionVisibleWhere,
   optionalContractVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
@@ -81,6 +82,8 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
     "facilityId" in scope ? scope : contractsOwnedByVendor(scope.vendorId, vendorDivisionIds)
   const childContractScope =
     "facilityId" in scope ? {} : optionalContractVisibleWhere(scope.vendorId, vendorDivisionIds)
+  const invoiceScope =
+    "facilityId" in scope ? {} : invoiceDivisionVisibleWhere(scope.vendorId, vendorDivisionIds)
 
   const search = { contains: trimmed, mode: "insensitive" as const }
 
@@ -175,6 +178,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
         OR: [
           { invoiceNumber: search },
         ],
+        AND: [invoiceScope],
       },
       select: {
         id: true,

@@ -14,7 +14,7 @@ import {
 import { useCan } from "@/components/shared/auth/access-context"
 import { queryKeys } from "@/lib/query-keys"
 import {
-  getVendorDivisions,
+  getAssignableVendorDivisions,
   setContractVendorDivision,
 } from "@/lib/actions/vendor-divisions"
 
@@ -33,17 +33,21 @@ export function ContractDivisionControl({
   const qc = useQueryClient()
   const canManage = useCan("settings.manage") && isPrimaryVendor
 
-  const { data: divisions } = useQuery({
-    queryKey: queryKeys.settings.vendorDivisions(),
-    queryFn: () => getVendorDivisions(),
+  const { data: assignable } = useQuery({
+    queryKey: queryKeys.settings.assignableVendorDivisions(),
+    queryFn: () => getAssignableVendorDivisions(),
     enabled: canManage,
   })
+  const divisions = assignable?.divisions
+  const canClear = assignable ? !assignable.restricted : false
 
   const save = useMutation({
     mutationFn: (vendorDivisionId: string | null) =>
       setContractVendorDivision({ contractId, vendorDivisionId }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.settings.vendorDivisions() })
+      void qc.invalidateQueries({ queryKey: queryKeys.vendorContracts.detail(contractId) })
+      void qc.invalidateQueries({ queryKey: queryKeys.vendorContracts.all })
       toast.success("Contract division updated")
       router.refresh()
     },
@@ -66,7 +70,7 @@ export function ContractDivisionControl({
     <div className="flex items-center gap-2">
       <span className="text-sm text-muted-foreground">Division</span>
       <Select
-        value={division?.id ?? NO_DIVISION}
+        value={division?.id ?? (canClear ? NO_DIVISION : "")}
         disabled={save.isPending}
         onValueChange={(value) =>
           save.mutate(value === NO_DIVISION ? null : value)
@@ -80,7 +84,7 @@ export function ContractDivisionControl({
           <SelectValue placeholder="All divisions" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={NO_DIVISION}>All divisions</SelectItem>
+          {canClear && <SelectItem value={NO_DIVISION}>All divisions</SelectItem>}
           {divisions.map((d) => (
             <SelectItem key={d.id} value={d.id}>
               {d.name}

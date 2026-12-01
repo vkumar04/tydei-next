@@ -11,14 +11,34 @@ const READ_OPS =
   "findMany|findFirst|findFirstOrThrow|findUnique|findUniqueOrThrow|count|aggregate|groupBy"
 
 const MODEL_HELPERS: Record<string, string[]> = {
-  contract: ["contractsOwnedByVendor", "contractOwnershipWhereVendor"],
+  contract: [
+    "contractsOwnedByVendor",
+    "contractOwnershipWhereVendor",
+    "contractsPrimaryOwnedByVendor",
+    "primaryContractOwnershipWhereVendor",
+  ],
   pendingContract: ["pendingContractDivisionVisibleWhere", "divisionScopeWhere"],
   vendorCogRecord: ["vendorCogScopedByDivisions", "divisionScopeWhere"],
 }
 
+const DIVISION_ARG_HELPERS: Record<string, number> = {
+  contractsOwnedByVendor: 2,
+  contractOwnershipWhereVendor: 3,
+  contractsPrimaryOwnedByVendor: 2,
+  primaryContractOwnershipWhereVendor: 3,
+  invoiceDivisionVisibleWhere: 2,
+  contractDivisionVisibleSql: 3,
+}
+
+const INVOICE_HELPERS = ["invoiceDivisionVisibleWhere"]
+const RAW_SQL_HELPERS = ["contractDivisionVisibleSql"]
+
 const OWNERSHIP_HELPERS = [
   "contractsOwnedByVendor",
   "contractOwnershipWhereVendor",
+  "contractsPrimaryOwnedByVendor",
+  "primaryContractOwnershipWhereVendor",
+  "invoiceDivisionVisibleWhere",
   "contractsOwnedByFacility",
   "contractOwnershipWhere",
   "vendorOwnershipWhere",
@@ -145,20 +165,47 @@ function scopeIdentifiers(src: string, helpers: string[]): Set<string> {
   return known
 }
 
+function vendorKeyedIdentifiers(src: string): Set<string> {
+  const out = new Set<string>()
+  const decls: { name: string; init: string }[] = []
+  const re = /\b(?:const|let)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::[^=\n]+)?=\s*([^\n]*)/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(src))) decls.push({ name: m[1], init: m[2] })
+  const direct = /\{\s*vendorId\s*[},]|\bvendorId:\s*(?:vendor\.id|vendorId|ctx\.vendorId)\b/
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const d of decls) {
+      if (out.has(d.name)) continue
+      const keyed =
+        direct.test(d.init) ||
+        Array.from(out).some((k) => new RegExp(`\\b${k}\\b`).test(d.init))
+      if (keyed) {
+        out.add(d.name)
+        changed = true
+      }
+    }
+  }
+  return out
+}
+
 export function scanSource(file: string, src: string): Violation[] {
   const out: Violation[] = []
   const push = (index: number, rule: string, snippet: string) =>
     out.push({ file, line: lineOf(src, index), rule, snippet: snippet.slice(0, 160) })
 
   if (file !== HELPER_FILE) {
-    const callRe = /(?<![A-Za-z0-9_$.])(contractsOwnedByVendor|contractOwnershipWhereVendor)\s*\(/g
+    const callRe = new RegExp(
+      `(?<![A-Za-z0-9_$.])(${Object.keys(DIVISION_ARG_HELPERS).join("|")})\\s*\\(`,
+      "g",
+    )
     let m: RegExpExecArray | null
     while ((m = callRe.exec(src))) {
       const pre = src.slice(Math.max(0, m.index - 20), m.index)
       if (/function\s+$/.test(pre)) continue
       const open = m.index + m[0].length - 1
       const args = splitTopLevel(src.slice(open + 1, matchClose(src, open)))
-      const expected = m[1] === "contractsOwnedByVendor" ? 2 : 3
+      const expected = DIVISION_ARG_HELPERS[m[1]]
       if (args.length !== expected || args[expected - 1] === "undefined") {
         push(m.index, "division-arg", src.slice(m.index, matchClose(src, open) + 1))
       }
@@ -229,6 +276,44 @@ export function scanSource(file: string, src: string): Violation[] {
       if (handRolled || vendorOnlyFile || model !== "contract") {
         push(m.index, `unscoped-vendor-${model}-read`, src.slice(m.index, m.index + 160))
       }
+    }
+  }
+
+  const vendorKeyed = vendorKeyedIdentifiers(src)
+  const invoiceScopeVars = scopeIdentifiers(src, INVOICE_HELPERS)
+  const invoiceRe = new RegExp(`\\b(?:prisma|tx)\\.invoice\\.(?:${READ_OPS})\\s*\\(`, "g")
+  let iv: RegExpExecArray | null
+  while ((iv = invoiceRe.exec(src))) {
+    const region = enclosingFunctionRegion(src, iv.index)
+    if (!vendorOnlyFile && !VENDOR_SIDE_MARKERS.some((re) => re.test(region))) continue
+    const open = iv.index + iv[0].length - 1
+    const args = src.slice(open + 1, matchClose(src, open))
+    const keyedByVendor =
+      /\bvendorId\b|\bvendor\.id\b/.test(args) ||
+      Array.from(vendorKeyed).some((v) => new RegExp(`\\b${v}\\b`).test(args))
+    if (!keyedByVendor) continue
+    const viaHelper = INVOICE_HELPERS.some((h) => args.includes(`${h}(`))
+    const viaVar = Array.from(invoiceScopeVars).some((v) => new RegExp(`\\b${v}\\b`).test(args))
+    if (!viaHelper && !viaVar) {
+      push(iv.index, "unscoped-vendor-invoice-read", src.slice(iv.index, iv.index + 160))
+    }
+  }
+
+  const rawRe = /\$(?:queryRaw|queryRawUnsafe|executeRaw|executeRawUnsafe)\s*(?:<[^`]*?>)?\s*(`|\()/g
+  const rawScopeVars = scopeIdentifiers(src, RAW_SQL_HELPERS)
+  let rq: RegExpExecArray | null
+  while ((rq = rawRe.exec(src))) {
+    const region = enclosingFunctionRegion(src, rq.index)
+    if (!vendorOnlyFile && !VENDOR_SIDE_MARKERS.some((re) => re.test(region))) continue
+    const start = rq.index + rq[0].length - 1
+    const end = rq[1] === "`" ? src.indexOf("`", start + 1) : matchClose(src, start)
+    const body = src.slice(start, end < 0 ? src.length : end + 1)
+    const readsContracts = /\b(?:FROM|JOIN)\s+"?contract"?(?![_A-Za-z0-9])/i.test(body)
+    if (!readsContracts || !/"vendorId"/.test(body)) continue
+    const viaHelper = RAW_SQL_HELPERS.some((h) => body.includes(`${h}(`))
+    const viaVar = Array.from(rawScopeVars).some((v) => new RegExp(`\\$\\{\\s*${v}\\s*\\}`).test(body))
+    if (!viaHelper && !viaVar) {
+      push(rq.index, "unscoped-vendor-contract-raw-sql", body.slice(0, 160))
     }
   }
 
@@ -351,6 +436,92 @@ describe("vendor division-scope scanner", () => {
 }`,
       )
       expect(v.map((x) => x.rule)).toContain("unscoped-vendor-contract-read")
+    })
+
+    it("flags a vendor-keyed invoice list read without the invoice division helper", () => {
+      const v = scanSource(
+        "lib/actions/invoices.ts",
+        fixture(`export async function getInvoicesForVendor() {
+  const { vendor } = await requireVendor()
+  const conditions: Prisma.InvoiceWhereInput[] = [{ vendorId: vendor.id }]
+  const where: Prisma.InvoiceWhereInput = conditions.length > 0 ? { AND: conditions } : {}
+  return Promise.all([prisma.invoice.findMany({ where }), prisma.invoice.count({ where })])
+}`),
+      )
+      expect(v.filter((x) => x.rule === "unscoped-vendor-invoice-read")).toHaveLength(2)
+    })
+
+    it("flags an invoice search that spreads a vendor-keyed scope object", () => {
+      const v = scanSource(
+        "lib/actions/search.ts",
+        fixture(`export async function globalSearch(q: string) {
+  const member = await prisma.member.findFirst({ include: { organization: { include: { vendor: true } } } })
+  const vendorId = member?.organization?.vendor?.id
+  const scope = vendorId ? { vendorId } : null
+  return prisma.invoice.findMany({ where: { ...scope, OR: [{ invoiceNumber: q }] } })
+}`),
+      )
+      expect(v.map((x) => x.rule)).toContain("unscoped-vendor-invoice-read")
+    })
+
+    it("accepts vendor invoice reads scoped through invoiceDivisionVisibleWhere", () => {
+      const v = scanSource(
+        "lib/actions/vendor-x.ts",
+        fixture(`export async function f() {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  const visible = invoiceDivisionVisibleWhere(vendor.id, divisionIds)
+  await prisma.invoice.findMany({ where: { AND: [{ vendorId: vendor.id }, visible] } })
+  await prisma.invoice.findFirst({
+    where: { AND: [{ vendorId: vendor.id }, invoiceDivisionVisibleWhere(vendor.id, divisionIds)] },
+  })
+}`),
+      )
+      expect(v).toEqual([])
+    })
+
+    it("flags vendor-side raw SQL that reads contracts by vendorId without the division predicate", () => {
+      const src = fixture(`export async function f() {
+  const { vendor } = await requireVendor()
+  return prisma.$queryRaw<Row[]>\`
+    SELECT cp."unitPrice" FROM contract ctr
+    JOIN contract_pricing cp ON cp."contractId" = ctr.id
+    WHERE ctr."vendorId" = \${vendor.id}
+  \`
+}`)
+      expect(scanSource("lib/actions/analytics/x.ts", src).map((x) => x.rule)).toContain(
+        "unscoped-vendor-contract-raw-sql",
+      )
+    })
+
+    it("accepts raw SQL that interpolates contractDivisionVisibleSql, directly or via a variable", () => {
+      const direct = fixture(`export async function f() {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  return prisma.$queryRaw<Row[]>\`
+    SELECT 1 FROM contract ctr
+    WHERE ctr."vendorId" = \${vendor.id} AND \${contractDivisionVisibleSql("ctr", vendor.id, divisionIds)}
+  \`
+}`)
+      const viaVar = fixture(`export async function f() {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  const visible = contractDivisionVisibleSql("ctr", vendor.id, divisionIds)
+  return prisma.$queryRaw<Array<{ n: bigint }>>\`
+    SELECT COUNT(*) FROM contract ctr WHERE ctr."vendorId" = \${vendor.id} AND \${visible}
+  \`
+}`)
+      expect(scanSource("lib/actions/analytics/x.ts", direct)).toEqual([])
+      expect(scanSource("lib/actions/analytics/x.ts", viaVar)).toEqual([])
+    })
+
+    it("flags primary-vendor helpers called without the divisions", () => {
+      const v = scanSource(
+        "lib/actions/x.ts",
+        fixture(`export async function f() {
+  const { vendor } = await requireVendor()
+  await prisma.contract.findFirst({ where: primaryContractOwnershipWhereVendor("c", vendor.id) })
+  await prisma.contract.findMany({ where: contractsPrimaryOwnedByVendor(vendor.id, undefined) })
+}`),
+      )
+      expect(v.filter((x) => x.rule === "division-arg")).toHaveLength(2)
     })
 
     it("accepts helper-scoped reads, helper-derived variables, and AND composition", () => {

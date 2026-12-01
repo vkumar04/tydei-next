@@ -7,6 +7,7 @@ import type { Prisma, PendingContract } from "@/lib/generated/prisma/client"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { pendingContractDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
+import { resolveSubmissionDivision } from "@/lib/divisions/submission-division"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import {
   resolveOperatingMode,
@@ -622,6 +623,11 @@ export async function createPendingContract(input: CreatePendingContractInput) {
   // forge a facilityName independent of facilityId.
   // New submissions may only attach keys this caller minted.
   assertDocumentKeysOwned(data.documents, [vendor.id, user.id])
+  const vendorDivisionId = await resolveSubmissionDivision(
+    vendor.id,
+    divisionIds,
+    data.vendorDivisionId,
+  )
 
   let resolvedFacilityName: string | null | undefined = data.facilityName
   if (data.facilityId) {
@@ -694,7 +700,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       pricingData: data.pricingData,
       notes: data.notes,
       status: "submitted",
-      vendorDivisionId: divisionIds?.[0] ?? null,
+      vendorDivisionId,
     },
   })
   } catch (err) {

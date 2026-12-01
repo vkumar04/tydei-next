@@ -4,8 +4,9 @@ import { prisma } from "@/lib/db"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 import {
-  contractOwnershipWhereVendor,
   contractsOwnedByVendor,
+  contractsPrimaryOwnedByVendor,
+  primaryContractOwnershipWhereVendor,
   optionalContractVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
@@ -56,7 +57,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
       }),
       execute: async ({ contractId }) => {
         const contract = await prisma.contract.findFirst({
-          where: contractOwnershipWhereVendor(contractId, ctx.vendorId, ctx.divisionIds),
+          where: primaryContractOwnershipWhereVendor(contractId, ctx.vendorId, ctx.divisionIds),
           include: {
             vendor: { select: { name: true } },
             terms: { include: { tiers: true } },
@@ -157,7 +158,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
         const latestPeriod = await prisma.contractPeriod.findFirst({
           where: {
             contractId,
-            contract: contractsOwnedByVendor(ctx.vendorId, ctx.divisionIds),
+            contract: contractsPrimaryOwnedByVendor(ctx.vendorId, ctx.divisionIds),
           },
           orderBy: { periodStart: "desc" },
           include: {

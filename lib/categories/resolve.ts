@@ -159,11 +159,16 @@ export async function removeInverseCategoryMapping(
   return res.count
 }
 
+export function categoryMappingLockKey(facilityId: string | null, cogCategory: string): string {
+  return `category_mapping:${facilityId ?? "global"}:${normalize(cogCategory)}`
+}
+
 export async function upsertConfirmedCategoryMapping(
-  client: PrismaClientOrTx,
+  client: Prisma.TransactionClient,
   input: { facilityId: string | null; from: string; to: string },
 ): Promise<void> {
   const { facilityId, from, to } = input
+  await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${categoryMappingLockKey(facilityId, from)}, 0))`
   const existing = await client.categoryMapping.findFirst({
     where: { facilityId, cogCategory: { equals: from, mode: "insensitive" } },
     select: { id: true },

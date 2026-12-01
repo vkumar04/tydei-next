@@ -10,7 +10,10 @@
 
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
-import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import {
+  contractsOwnedByVendor,
+  invoiceDivisionVisibleWhere,
+} from "@/lib/actions/contracts-vendor-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
@@ -43,11 +46,13 @@ export async function submitVendorInvoice(input: SubmitVendorInvoiceInput) {
     )
   }
 
-  // Idempotency on (vendorId, invoiceNumber): one vendor's invoice
-  // numbers should be unique across their submissions, so a
-  // double-submit doesn't create duplicate rows.
   const existing = await prisma.invoice.findFirst({
-    where: { vendorId: vendor.id, invoiceNumber: data.invoiceNumber },
+    where: {
+      AND: [
+        { vendorId: vendor.id, invoiceNumber: data.invoiceNumber },
+        invoiceDivisionVisibleWhere(vendor.id, divisionIds),
+      ],
+    },
     select: { id: true },
   })
   if (existing) {

@@ -19,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -330,7 +331,16 @@ function MappingRow({
               </Command>
             </PopoverContent>
           </Popover>
-          {pending !== null && (
+          {row.mappedToIsGlobal && pending === row.mappedTo && (
+            <Badge
+              variant="outline"
+              className="shrink-0"
+              title="Set by an administrator for every facility. Pick another category or Keep as-is to override it here."
+            >
+              Global default
+            </Badge>
+          )}
+          {pending !== null && !(row.mappedToIsGlobal && pending === row.mappedTo) && (
             <Button
               variant="ghost"
               size="icon"

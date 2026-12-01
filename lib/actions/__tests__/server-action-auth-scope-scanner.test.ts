@@ -306,7 +306,7 @@ const BASELINE_HITS = new Set<string>([
   // NOT exist and hid a real IDOR — these entries are the genuine fix.)
   "lib/actions/bundles.ts:312",
   "lib/actions/bundles.ts:358",
-  "lib/actions/categories.ts:145",
+  "lib/actions/categories.ts:146",
   // change-proposals.ts: post-mutation re-read
   "lib/actions/change-proposals.ts:198",
   // contracts/proposals.ts: every read is followed by explicit

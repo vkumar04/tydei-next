@@ -25,11 +25,13 @@ const {
   divisionDeleteManyMock,
   divisionFindFirstOrThrowMock,
   txDivisionFindFirstMock,
+  txDivisionFindManyMock,
   txMemberFindFirstMock,
   txDivisionMemberUpsertMock,
   txDivisionMemberDeleteManyMock,
   transactionMock,
 } = vi.hoisted(() => ({
+  txDivisionFindManyMock: vi.fn(),
   divisionCreateMock: vi.fn(),
   divisionUpdateManyMock: vi.fn(),
   divisionDeleteManyMock: vi.fn(),
@@ -82,7 +84,11 @@ import {
 // A `tx` object exposing exactly the models the source reaches for inside
 // `$transaction`. `transactionMock` invokes its callback with this object.
 const tx = {
-  vendorDivision: { findFirst: txDivisionFindFirstMock },
+  vendorDivision: {
+    findFirst: txDivisionFindFirstMock,
+    findMany: txDivisionFindManyMock,
+    deleteMany: divisionDeleteManyMock,
+  },
   member: { findFirst: txMemberFindFirstMock },
   divisionMember: {
     upsert: txDivisionMemberUpsertMock,
@@ -96,6 +102,7 @@ beforeEach(() => {
     vendor: { id: "vendor-caller", organizationId: "org-caller" },
   })
   requireCanMock.mockResolvedValue(undefined)
+  txDivisionFindManyMock.mockResolvedValue([])
   transactionMock.mockImplementation(
     async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx),
   )
@@ -227,6 +234,17 @@ describe("deleteVendorDivision", () => {
       unknown
     >
     expect(where).toEqual({ id: "div-1", vendorId: "vendor-caller" })
+  })
+
+  it("refuses to delete a division that still has contracts assigned", async () => {
+    txDivisionFindManyMock.mockResolvedValue([
+      { name: "Recon", _count: { contracts: 2, pendingContracts: 0 } },
+    ])
+
+    await expect(deleteVendorDivision("div-1")).rejects.toThrow(
+      /still has contracts assigned: "Recon" \(2 contract\(s\)\)/,
+    )
+    expect(divisionDeleteManyMock).not.toHaveBeenCalled()
   })
 
   it("throws 'Division not found' on a foreign id (count 0)", async () => {
