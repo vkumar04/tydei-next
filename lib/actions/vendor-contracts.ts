@@ -10,6 +10,12 @@ import {
   contractsOwnedByVendor,
   scopeContractWhereToFacility,
 } from "@/lib/actions/contracts-vendor-auth"
+import {
+  countContractLifecycle,
+  isExpiringWithin,
+  effectiveContractStatus,
+  effectiveStatusWhere,
+} from "@/lib/contracts/lifecycle-status"
 
 // ─── Vendor Contracts List ──────────────────────────────────────
 
@@ -17,7 +23,6 @@ const DEFAULT_PAGE_SIZE = 20
 /** Hard ceiling on rows a single call will return. */
 const MAX_PAGE_SIZE = 500
 const EXPIRING_SOON_WINDOW_DAYS = 30
-const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 /** Every ContractStatus present, so a missing groupBy row reads as 0. */
 const ZERO_STATUS_COUNTS: Record<ContractStatus, number> = {
@@ -87,7 +92,10 @@ export async function getVendorContracts(input: {
     scopeContractWhereToFacility(portfolioWhere, facilityId),
   ]
 
-  if (status && status !== "all") conditions.push({ status })
+  const now = new Date()
+  if (status && status !== "all") {
+    conditions.push(effectiveStatusWhere(status, now))
+  }
   if (search) {
     conditions.push({
       OR: [
@@ -100,18 +108,12 @@ export async function getVendorContracts(input: {
 
   const where: Prisma.ContractWhereInput = { AND: conditions }
 
-  const now = new Date()
-  const expiringCutoff = new Date(
-    now.getTime() + EXPIRING_SOON_WINDOW_DAYS * MS_PER_DAY,
-  )
-
   const [
     contracts,
     total,
     portfolioAgg,
-    statusGroups,
+    lifecycleRows,
     portfolioFacilities,
-    expiringSoonCount,
   ] = await Promise.all([
     prisma.contract.findMany({
       where,
@@ -131,11 +133,9 @@ export async function getVendorContracts(input: {
       _count: { id: true },
       _sum: { totalValue: true },
     }),
-    // One groupBy instead of five `count()` calls for the status splits.
-    prisma.contract.groupBy({
-      by: ["status"],
-      _count: true,
+    prisma.contract.findMany({
       where: portfolioWhere,
+      select: { status: true, effectiveDate: true, expirationDate: true },
     }),
     // Distinct facilities across the WHOLE portfolio — this is both the
     // "Facilities Served" number and the facility-filter option list, so
@@ -145,35 +145,23 @@ export async function getVendorContracts(input: {
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
-    // Same predicate the facility hero's badge is counted by
-    // (`getContractStats`, lib/actions/contracts.ts): everything not
-    // already expired whose expirationDate lands inside the window.
-    // Filtering on `status: "active"` instead dropped every contract
-    // already flagged `expiring` — literally the population the badge
-    // names — so the pill under-reported against its own label. The rest
-    // of the codebase treats in-effect as `["active", "expiring"]`; the
-    // badge must not disagree.
-    prisma.contract.count({
-      where: {
-        AND: [
-          portfolioWhere,
-          {
-            status: { not: "expired" },
-            expirationDate: { gt: now, lte: expiringCutoff },
-          },
-        ],
-      },
-    }),
   ])
 
+  const portfolioRows = lifecycleRows ?? []
   const statusCounts: Record<ContractStatus, number> = { ...ZERO_STATUS_COUNTS }
-  for (const group of statusGroups) statusCounts[group.status] = group._count
+  for (const row of portfolioRows) {
+    statusCounts[effectiveContractStatus(row, now)] += 1
+  }
+  const lifecycle = countContractLifecycle(portfolioRows, now)
+  const expiringSoonCount = portfolioRows.filter((row) =>
+    isExpiringWithin(row, EXPIRING_SOON_WINDOW_DAYS, now),
+  ).length
 
   const portfolio = {
     contractCount: portfolioAgg._count.id,
     // `_sum` is null when the vendor owns no contracts — coalesce.
     totalValue: Number(portfolioAgg._sum.totalValue ?? 0),
-    activeCount: statusCounts.active,
+    activeCount: lifecycle.active,
     statusCounts,
     facilities: portfolioFacilities,
     facilitiesServed: portfolioFacilities.length,

@@ -28,6 +28,7 @@ import {
   formatExportDollars,
   formatExportPercent,
 } from "@/lib/reports/export-formatters"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 const REPORT_PERF_TYPES: ReportPerfType[] = [
   "usage",
@@ -248,7 +249,7 @@ export async function POST(request: NextRequest) {
         ]
         rows = data.map((r) => [
           r.contractName,
-          r.contractNumber ?? "",
+          displayContractNumber({ id: r.contractId, contractNumber: r.contractNumber }) ?? "",
           r.facilityName,
           r.status,
           formatExportDate(new Date(r.effectiveDate)),

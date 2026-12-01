@@ -5,8 +5,10 @@ import type { Contract, Facility, ProductCategory } from "@/lib/generated/prisma
 import { Eye, FileText, Building2, Trash2 } from "lucide-react"
 import { formatCurrency, formatDate } from "@/lib/formatting"
 import { contractStatusConfig } from "@/lib/constants"
+import { displayContractStatus } from "@/lib/contracts/lifecycle-status"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
 import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 export type ContractWithFacility = Contract & {
   facility: Pick<Facility, "id" | "name"> | null
@@ -40,8 +42,10 @@ export function getVendorContractColumns(
       cell: ({ row }) => (
         <div>
           <p className="font-medium">{row.original.name}</p>
-          {row.original.contractNumber && (
-            <p className="text-xs text-muted-foreground">{row.original.contractNumber}</p>
+          {displayContractNumber(row.original) && (
+            <p className="text-xs text-muted-foreground">
+              {displayContractNumber(row.original)}
+            </p>
           )}
         </div>
       ),
@@ -70,8 +74,12 @@ export function getVendorContractColumns(
       accessorKey: "status",
       header: "Status",
       meta: { filterVariant: "select", filterLabel: "Status" },
+      accessorFn: (row) => displayContractStatus(row),
       cell: ({ row }) => (
-        <StatusBadge status={row.original.status} config={contractStatusConfig} />
+        <StatusBadge
+          status={displayContractStatus(row.original)}
+          config={contractStatusConfig}
+        />
       ),
     },
     {

@@ -29,8 +29,9 @@ export interface DashboardHeroProps {
   totalContractValue: number
   totalSpendYTD: number
   onContractSpendYTD: number
-  totalRebatesEarned: number
-  totalRebatesCollected: number
+  totalRebatesEarnedYTD: number
+  totalRebatesCollectedYTD: number
+  totalRebatesEarnedLifetime: number
   pendingAlerts: number
 }
 
@@ -46,12 +47,13 @@ export function DashboardHero({
   totalContractValue,
   totalSpendYTD,
   onContractSpendYTD,
-  totalRebatesEarned,
-  totalRebatesCollected,
+  totalRebatesEarnedYTD,
+  totalRebatesCollectedYTD,
+  totalRebatesEarnedLifetime,
   pendingAlerts,
 }: DashboardHeroProps) {
   const onContractPct = percent(onContractSpendYTD, totalSpendYTD)
-  const collectionRate = percent(totalRebatesCollected, totalRebatesEarned)
+  const collectionRate = percent(totalRebatesCollectedYTD, totalRebatesEarnedYTD)
 
   return (
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
@@ -103,12 +105,12 @@ export function DashboardHero({
         />
         <HeroStat
           label="Rebates"
-          value={formatCurrency(totalRebatesEarned)}
-          sublabel={`${formatCurrency(totalRebatesCollected)} Collected · ${collectionRate} collection rate`}
+          value={formatCurrency(totalRebatesEarnedYTD)}
+          sublabel={`Earned YTD · ${formatCurrency(totalRebatesCollectedYTD)} Collected · ${collectionRate} collection rate · ${formatCurrency(totalRebatesEarnedLifetime)} earned lifetime`}
           tone={
-            totalRebatesEarned === 0
+            totalRebatesEarnedYTD === 0
               ? "muted"
-              : totalRebatesCollected / Math.max(totalRebatesEarned, 1) >= 0.8
+              : totalRebatesCollectedYTD / Math.max(totalRebatesEarnedYTD, 1) >= 0.8
                 ? "positive"
                 : "negative"
           }

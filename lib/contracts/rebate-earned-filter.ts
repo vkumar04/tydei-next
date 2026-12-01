@@ -26,6 +26,8 @@
  * can both exercise it.
  */
 
+import { getPeriodRangeStart } from "@/lib/dates/period-range"
+
 /**
  * Anything with a numeric `toString()` — covers JS `number`, `string`,
  * and Prisma's `Decimal` without pulling `@prisma/client/runtime` into
@@ -68,12 +70,7 @@ export function sumEarnedRebatesLifetime(
   rebates: readonly EarnedRebateLike[],
   today: Date = new Date(),
 ): number {
-  return rebates.reduce((sum, r) => {
-    const end = coercePayPeriodEnd(r.payPeriodEnd)
-    if (end === null) return sum
-    if (end > today) return sum
-    return sum + Number(r.rebateEarned ?? 0)
-  }, 0)
+  return sumEarnedRebatesInWindow(rebates, null, today)
 }
 
 /**
@@ -88,12 +85,23 @@ export function sumEarnedRebatesYTD(
   rebates: readonly EarnedRebateLike[],
   today: Date = new Date(),
 ): number {
-  const startOfYear = new Date(today.getFullYear(), 0, 1)
+  return sumEarnedRebatesInWindow(
+    rebates,
+    getPeriodRangeStart("ytd", today),
+    today,
+  )
+}
+
+export function sumEarnedRebatesInWindow(
+  rebates: readonly EarnedRebateLike[],
+  start: Date | null,
+  today: Date = new Date(),
+): number {
   return rebates.reduce((sum, r) => {
     const end = coercePayPeriodEnd(r.payPeriodEnd)
     if (end === null) return sum
     if (end > today) return sum
-    if (end < startOfYear) return sum
+    if (start !== null && end < start) return sum
     return sum + Number(r.rebateEarned ?? 0)
   }, 0)
 }

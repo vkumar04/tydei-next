@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import { contractStatusConfig } from "@/lib/constants"
+import { effectiveContractStatus } from "@/lib/contracts/lifecycle-status"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
 import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
 import { Badge } from "@/components/ui/badge"
@@ -22,6 +23,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 type ContractWithVendor = Contract & {
   vendor: Pick<Vendor, "id" | "name" | "logoUrl">
@@ -168,7 +170,7 @@ export function getContractColumns(
         >
           <div className="font-semibold">{row.original.name}</div>
           <div className="text-xs text-muted-foreground">
-            {row.original.contractNumber || row.original.id}
+            {displayContractNumber(row.original)}
           </div>
         </Link>
       ),
@@ -245,9 +247,10 @@ export function getContractColumns(
       ),
       enableSorting: true,
       meta: { filterVariant: "select" },
+      accessorFn: (row) => effectiveContractStatus(row),
       cell: ({ row }) => (
         <StatusBadge
-          status={row.original.status}
+          status={effectiveContractStatus(row.original)}
           config={contractStatusConfig}
         />
       ),

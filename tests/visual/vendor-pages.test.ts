@@ -164,7 +164,7 @@ test("vendor performance page loads", async ({ page }) => {
   await page.goto("/vendor/performance")
   await expectHeroStats(page, [
     "Total Spend",
-    "Rebates Paid",
+    "Rebates Earned",
     "Avg Compliance",
     "Active Contracts",
   ])

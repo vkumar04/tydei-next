@@ -7,7 +7,6 @@ import {
   Truck,
   Users,
   DollarSign,
-  TrendingUp,
   Plus,
   ArrowRight,
   AlertCircle,
@@ -209,12 +208,15 @@ export function AdminDashboardClient() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">
-                ${(stats.data.mrr / 1000).toFixed(1)}K
+                {stats.data.mrr === null
+                  ? "—"
+                  : `$${(stats.data.mrr / 1000).toFixed(1)}K`}
               </div>
-              <div className="flex items-center text-xs text-green-600 dark:text-green-400">
-                <TrendingUp className="h-3 w-3 mr-1" />
-                +12.4% from last month
-              </div>
+              <p className="text-xs text-muted-foreground">
+                {stats.data.activeSubscriptions === null
+                  ? "Stripe unavailable"
+                  : `MRR from ${stats.data.activeSubscriptions} active subscription${stats.data.activeSubscriptions === 1 ? "" : "s"}`}
+              </p>
             </CardContent>
           </Card>
         </div>

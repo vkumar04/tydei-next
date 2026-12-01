@@ -3,7 +3,15 @@
 import { prisma } from "@/lib/db"
 import { requireVendor } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
-import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
+import {
+  sumEarnedRebatesInWindow,
+  sumEarnedRebatesLifetime,
+} from "@/lib/contracts/rebate-earned-filter"
+import {
+  getPeriodRangeStart,
+  isPeriodRange,
+  type PeriodRange,
+} from "@/lib/dates/period-range"
 import { scaleRebateValueForEngine } from "@/lib/rebates/calculate"
 import { computeCategoryMarketShare } from "@/lib/contracts/market-share-filter"
 import {
@@ -86,7 +94,7 @@ export interface VendorPerformanceContractRow {
   targetSpend: number
   actualSpend: number
   rebateRate: number
-  rebatePaid: number
+  rebateEarned: number
   compliance: number
   status: "on-track" | "exceeding" | "at-risk"
 }
@@ -563,22 +571,17 @@ export async function getVendorPerformanceTiers(
 
 // ─── Vendor Performance: Per-Contract Rows ──────────────────────
 
-/**
- * Per-contract performance rows used by the Contracts and Rebate
- * Progress tabs. Spend is trailing-12mo vendor-scoped COG (per
- * AGENTS.md). Rebate paid is the canonical lifetime earned figure
- * (`sumEarnedRebatesLifetime`). Replaces the in-component mock
- * fallback that mixed in `MOCK_CONTRACT_PERFORMANCE` whenever the
- * server returned an empty list.
- */
 export async function getVendorPerformanceContracts(
   _vendorId?: string,
+  range: PeriodRange = "ytd",
 ): Promise<VendorPerformanceContractRow[]> {
   const { vendor: sessionVendor } = await requireVendor()
   const vendorId = sessionVendor.id
+  const scope: PeriodRange = isPeriodRange(range) ? range : "ytd"
 
   const now = new Date()
   const { start: trailing12MoStart } = getTrailing12MonthWindow(now)
+  const rangeStart = getPeriodRangeStart(scope, now)
 
   const contracts = await prisma.contract.findMany({
     where: { vendorId, status: "active" },
@@ -594,28 +597,46 @@ export async function getVendorPerformanceContracts(
 
   const contractIds = contracts.map((c) => c.id)
 
-  const [cogByContract, rebateRows] = await Promise.all([
-    prisma.cOGRecord.groupBy({
-      by: ["contractId"],
-      where: {
-        vendorId,
-        contractId: { in: contractIds },
-        transactionDate: { gte: trailing12MoStart, lte: now },
-      },
-      _sum: { extendedPrice: true },
-    }),
-    prisma.rebate.findMany({
-      where: { contractId: { in: contractIds } },
-      select: {
-        contractId: true,
-        payPeriodEnd: true,
-        rebateEarned: true,
-      },
-    }),
-  ])
+  const [cog12MoByContract, cogRangeByContract, rebateRows] =
+    await Promise.all([
+      prisma.cOGRecord.groupBy({
+        by: ["contractId"],
+        where: {
+          vendorId,
+          contractId: { in: contractIds },
+          transactionDate: { gte: trailing12MoStart, lte: now },
+        },
+        _sum: { extendedPrice: true },
+      }),
+      prisma.cOGRecord.groupBy({
+        by: ["contractId"],
+        where: {
+          vendorId,
+          contractId: { in: contractIds },
+          transactionDate: rangeStart
+            ? { gte: rangeStart, lte: now }
+            : { lte: now },
+        },
+        _sum: { extendedPrice: true },
+      }),
+      prisma.rebate.findMany({
+        where: { contractId: { in: contractIds } },
+        select: {
+          contractId: true,
+          payPeriodEnd: true,
+          rebateEarned: true,
+        },
+      }),
+    ])
 
-  const spendMap = new Map(
-    cogByContract.map((r) => [
+  const spend12MoMap = new Map(
+    cog12MoByContract.map((r) => [
+      r.contractId ?? "",
+      Number(r._sum.extendedPrice ?? 0),
+    ]),
+  )
+  const spendRangeMap = new Map(
+    cogRangeByContract.map((r) => [
       r.contractId ?? "",
       Number(r._sum.extendedPrice ?? 0),
     ]),
@@ -636,32 +657,21 @@ export async function getVendorPerformanceContracts(
   }
 
   const rows: VendorPerformanceContractRow[] = contracts.map((c) => {
-    const actualSpend = spendMap.get(c.id) ?? 0
+    const actualSpend = spendRangeMap.get(c.id) ?? 0
     const targetSpend = Number(c.annualValue || c.totalValue || 0)
-    // Canonical per-contract compliance (lib/contracts/vendor-compliance.ts):
-    // trailing-12mo spend ÷ annual target, capped + rounded in ONE place.
-    // null (no target) renders as 0 to keep the row type numeric.
     const compliance =
       computeContractCompliance({
-        spend12Mo: actualSpend,
+        spend12Mo: spend12MoMap.get(c.id) ?? 0,
         annualTarget: targetSpend,
       }) ?? 0
     const status: "on-track" | "exceeding" | "at-risk" =
       compliance >= 100 ? "exceeding" : compliance >= 90 ? "on-track" : "at-risk"
-    const contractRebates = rebatesByContract.get(c.id) ?? []
-    const rebatePaid = sumEarnedRebatesLifetime(contractRebates, now)
-    // 2026-06-09 audit: rate must compare LIKE windows — lifetime rebate
-    // over trailing-12mo spend overstated the effective rate (same mixed-
-    // window class fixed in getVendorPerformance). Numerator windowed to
-    // the same trailing 12 months as actualSpend; rebatePaid stays
-    // lifetime (it's the "paid to date" column).
-    const rebate12Mo = sumEarnedRebatesLifetime(
-      contractRebates.filter(
-        (r) => r.payPeriodEnd && r.payPeriodEnd >= trailing12MoStart,
-      ),
+    const rebateEarned = sumEarnedRebatesInWindow(
+      rebatesByContract.get(c.id) ?? [],
+      rangeStart,
       now,
     )
-    const rebateRate = actualSpend > 0 ? (rebate12Mo / actualSpend) * 100 : 0
+    const rebateRate = actualSpend > 0 ? (rebateEarned / actualSpend) * 100 : 0
     return {
       id: c.id,
       name: c.name,
@@ -669,7 +679,7 @@ export async function getVendorPerformanceContracts(
       targetSpend,
       actualSpend,
       rebateRate: Math.round(rebateRate * 100) / 100,
-      rebatePaid,
+      rebateEarned,
       compliance,
       status,
     }

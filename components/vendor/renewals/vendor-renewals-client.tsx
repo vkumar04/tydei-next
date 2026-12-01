@@ -20,6 +20,7 @@ import { useExpiringContracts } from "@/hooks/use-renewals"
 import { useVendorContracts } from "@/hooks/use-vendor-contracts"
 import { useVendorPendingContracts } from "@/hooks/use-pending-contracts"
 import type { ExpiringContract } from "@/lib/actions/renewals"
+import { bucketRenewalWindows } from "@/lib/renewals/hero-summary"
 import { PageHeader } from "@/components/shared/page-header"
 import { VendorRenewalPipeline } from "./vendor-renewal-pipeline"
 import {
@@ -34,8 +35,6 @@ import {
 interface VendorRenewalsClientProps {
   vendorId: string
 }
-
-const CRITICAL_UNSTARTED_DAYS = 14
 
 const STAGE_TABS: { value: VendorRenewalStage; label: string }[] = [
   { value: "upcoming", label: "Upcoming" },
@@ -152,30 +151,12 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
   }, [contracts, contractStages])
 
   const heroStats = useMemo<VendorRenewalsHeroStats>(() => {
-    let e30 = 0
-    let e60 = 0
-    let e90 = 0
-    let atRisk = 0
-    let criticalUnstarted = 0
-    // Audit L20: d < 0 = overdue/expired (excluded — it lives in the
-    // Expired stage), 0–30 = the 30-day bucket. Aligned with the
-    // facility hero's bucket definitions.
-    for (const c of contracts) {
-      const d = c.daysUntilExpiry
-      if (d >= 0 && d <= 30) {
-        e30 += 1
-        if (d <= CRITICAL_UNSTARTED_DAYS) criticalUnstarted += 1
-      } else if (d > 30 && d <= 60) {
-        e60 += 1
-      } else if (d > 60 && d <= 90) {
-        e90 += 1
-      }
-      if (d >= 0 && d <= 90) atRisk += 1
-    }
+    const windows = bucketRenewalWindows(contracts.map((c) => c.daysUntilExpiry))
+    const atRisk = contracts.filter(
+      (c) => c.daysUntilExpiry >= 0 && c.daysUntilExpiry <= 90,
+    ).length
     return {
-      expiring30: e30,
-      expiring60: e60,
-      expiring90: e90,
+      ...windows,
       atRisk,
       // Portfolio-wide. The expiring buckets above stay window-scoped, which is
       // correct — they describe the window. Only this one names the portfolio.
@@ -198,7 +179,6 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
         portfolioData?.portfolio?.contractCount === undefined
           ? null
           : portfolioData.portfolio.contractCount + inFlightPendingCount,
-      criticalUnstarted,
     }
   }, [contracts, portfolioData?.portfolio?.contractCount, inFlightPendingCount])
 

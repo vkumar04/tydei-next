@@ -12,8 +12,13 @@ import {
   type StripeInvoiceRow,
   type SubscriptionRow,
 } from "@/lib/billing/stripe-rows"
+import {
+  loadRecurringRevenue,
+  type RecurringRevenueSummary,
+} from "@/lib/billing/recurring-revenue"
 
 export type { SubscriptionRow, StripeInvoiceRow } from "@/lib/billing/stripe-rows"
+export type { RecurringRevenueSummary } from "@/lib/billing/recurring-revenue"
 
 // ─── Get Subscriptions ──────────────────────────────────────────
 
@@ -60,31 +65,11 @@ export async function getStripeInvoices(input: {
   })
 }
 
-// ─── Get MRR Data ───────────────────────────────────────────────
+// ─── Get Recurring Revenue ──────────────────────────────────────
 
-export async function getMRRData(
-  months: number
-): Promise<{ month: string; mrr: number }[]> {
+export async function getRecurringRevenue(): Promise<RecurringRevenueSummary> {
   await requireAdmin()
-
-  const now = new Date()
-  const results: { month: string; mrr: number }[] = []
-
-  for (let i = months - 1; i >= 0; i--) {
-    const date = new Date(now.getFullYear(), now.getMonth() - i, 1)
-    const month = date.toISOString().slice(0, 7)
-
-    const activeFacilities = await prisma.facility.count({
-      where: {
-        status: "active",
-        createdAt: { lte: new Date(date.getFullYear(), date.getMonth() + 1, 0) },
-      },
-    })
-
-    results.push({ month, mrr: activeFacilities * 499 })
-  }
-
-  return serialize(results)
+  return serialize(await loadRecurringRevenue(getStripe()))
 }
 
 // ─── Update AI Credit Tier ──────────────────────────────────────

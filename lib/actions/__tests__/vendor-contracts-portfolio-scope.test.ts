@@ -23,29 +23,40 @@ const PAGE_ROWS = [
   { id: "c-2", status: "active", totalValue: 1, facility: { id: "f-1", name: "Lighthouse Surgical Center" } },
 ]
 
+const DAY = 24 * 60 * 60 * 1000
+const lifecycleRow = (
+  status: string,
+  expiresInDays: number,
+  effectiveInDays = -365,
+) => ({
+  status,
+  effectiveDate: new Date(Date.now() + effectiveInDays * DAY),
+  expirationDate: new Date(Date.now() + expiresInDays * DAY),
+})
+const times = (n: number, make: () => ReturnType<typeof lifecycleRow>) =>
+  Array.from({ length: n }, make)
+
+const PORTFOLIO_ROWS = [
+  ...times(37, () => lifecycleRow("active", 400)),
+  ...times(4, () => lifecycleRow("active", 20)),
+  ...times(3, () => lifecycleRow("active", -49)),
+  ...times(12, () => lifecycleRow("expired", -100)),
+  ...times(4, () => lifecycleRow("draft", 400, 30)),
+]
+
 const {
   findManyMock,
+  lifecycleFindManyMock,
   countMock,
   aggregateMock,
-  groupByMock,
   facilityFindManyMock,
 } = vi.hoisted(() => ({
   findManyMock: vi.fn().mockResolvedValue([]),
-  // The action issues two counts: the filtered pagination total, and the
-  // expiring-soon count. Discriminate on the where-clause rather than on
-  // call order so the test doesn't depend on Promise.all ordering.
-  countMock: vi.fn(async (args: { where?: unknown }) => {
-    const where = JSON.stringify(args?.where ?? {})
-    return where.includes("expirationDate") ? 4 : 60
-  }),
+  lifecycleFindManyMock: vi.fn(),
+  countMock: vi.fn().mockResolvedValue(60),
   aggregateMock: vi
     .fn()
     .mockResolvedValue({ _count: { id: 60 }, _sum: { totalValue: 30_000_000 } }),
-  groupByMock: vi.fn().mockResolvedValue([
-    { status: "active", _count: 41 },
-    { status: "expired", _count: 15 },
-    { status: "draft", _count: 4 },
-  ]),
   facilityFindManyMock: vi.fn().mockResolvedValue([
     { id: "f-1", name: "Lighthouse Surgical Center" },
     { id: "f-2", name: "Lighthouse Community Hospital" },
@@ -56,10 +67,10 @@ const {
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
-      findMany: findManyMock,
+      findMany: (args: { select?: unknown }) =>
+        args?.select ? lifecycleFindManyMock(args) : findManyMock(args),
       count: countMock,
       aggregate: aggregateMock,
-      groupBy: groupByMock,
     },
     facility: { findMany: facilityFindManyMock },
   },
@@ -76,6 +87,7 @@ import { getVendorContracts } from "@/lib/actions/vendor-contracts"
 beforeEach(() => {
   vi.clearAllMocks()
   findManyMock.mockResolvedValue(PAGE_ROWS)
+  lifecycleFindManyMock.mockResolvedValue(PORTFOLIO_ROWS)
 })
 
 describe("getVendorContracts — portfolio rollup is not the page", () => {
@@ -102,18 +114,18 @@ describe("getVendorContracts — portfolio rollup is not the page", () => {
     expect(JSON.stringify(args.where)).toContain("ven-1")
   })
 
-  it("status splits come from ONE groupBy, not N counts", async () => {
+  it("status splits come from ONE scoped query, bucketed by effective lifecycle", async () => {
     const res = await getVendorContracts({})
-    expect(groupByMock).toHaveBeenCalledTimes(1)
-    expect(groupByMock.mock.calls[0][0].by).toEqual(["status"])
-    expect(res.portfolio.activeCount).toBe(41)
-    expect(res.portfolio.statusCounts.expired).toBe(15)
-    // Statuses absent from the groupBy result read as 0, never undefined.
-    expect(res.portfolio.statusCounts.expiring).toBe(0)
-    expect(res.portfolio.statusCounts.pending).toBe(0)
-    // Two counts is the pagination total + expiring-soon; the five status
-    // splits must NOT each be their own count() call.
-    expect(countMock).toHaveBeenCalledTimes(2)
+    expect(lifecycleFindManyMock).toHaveBeenCalledTimes(1)
+    expect(res.portfolio.statusCounts).toEqual({
+      active: 37,
+      expiring: 4,
+      expired: 15,
+      draft: 4,
+      pending: 0,
+    })
+    expect(res.portfolio.activeCount).toBe(37)
+    expect(countMock).toHaveBeenCalledTimes(1)
   })
 
   it("facilities served is the distinct portfolio list, not the page's facilities", async () => {
@@ -131,33 +143,21 @@ describe("getVendorContracts — portfolio rollup is not the page", () => {
     const res = await getVendorContracts({})
     expect(res.portfolio.expiringSoonCount).toBe(4)
     expect(res.portfolio.expiringSoonWindowDays).toBe(30)
-    const expiringCall = countMock.mock.calls.find((c) =>
-      JSON.stringify(c[0].where).includes("expirationDate"),
-    )
-    expect(expiringCall).toBeDefined()
-    expect(JSON.stringify(expiringCall?.[0].where)).toContain("ven-1")
+    expect(
+      JSON.stringify(lifecycleFindManyMock.mock.calls[0][0].where),
+    ).toContain("ven-1")
   })
 
-  it("expiring-soon counts every non-expired contract in the window, including status `expiring`", async () => {
-    await getVendorContracts({})
-    const expiringWhere = countMock.mock.calls.find((c) =>
-      JSON.stringify(c[0].where).includes("expirationDate"),
-    )?.[0].where as { AND: Record<string, unknown>[] }
-    const predicate = expiringWhere.AND.find((clause) => "status" in clause) as {
-      status: { not: string }
-      expirationDate: { gt: Date; lte: Date }
-    }
-    // The badge says "expiring in 30 days"; a contract already flagged
-    // `expiring` is exactly that, so the count must not require `active`
-    // (parity with getContractStats' predicate on the facility side).
-    expect(predicate.status).toEqual({ not: "expired" })
-    expect(JSON.stringify(expiringWhere)).not.toContain('"status":"active"')
-    // …and the window it filters by is the window the label echoes.
-    const spanDays =
-      (predicate.expirationDate.lte.getTime() -
-        predicate.expirationDate.gt.getTime()) /
-      (24 * 60 * 60 * 1000)
-    expect(Math.round(spanDays)).toBe(30)
+  it("expiring-soon counts in-window `active` and `expiring` contracts, never past-dated or expired ones", async () => {
+    lifecycleFindManyMock.mockResolvedValueOnce([
+      lifecycleRow("expiring", 10),
+      lifecycleRow("active", 25),
+      lifecycleRow("active", 45),
+      lifecycleRow("active", -5),
+      lifecycleRow("expired", 10),
+    ])
+    const res = await getVendorContracts({})
+    expect(res.portfolio.expiringSoonCount).toBe(2)
   })
 
   it("_sum null (vendor with no contracts) coalesces to 0", async () => {
@@ -175,7 +175,7 @@ describe("getVendorContracts — portfolio scope vs page scope", () => {
     await getVendorContracts({ status: "active" })
     for (const call of [
       aggregateMock.mock.calls[0][0].where,
-      groupByMock.mock.calls[0][0].where,
+      lifecycleFindManyMock.mock.calls[0][0].where,
       facilityFindManyMock.mock.calls[0][0].where,
     ]) {
       const where = JSON.stringify(call)
@@ -193,7 +193,9 @@ describe("getVendorContracts — portfolio scope vs page scope", () => {
     expect(JSON.stringify(aggregateMock.mock.calls[0][0].where)).not.toContain(
       '"status":"draft"',
     )
-    expect(JSON.stringify(groupByMock.mock.calls[0][0].where)).not.toContain(
+    expect(
+      JSON.stringify(lifecycleFindManyMock.mock.calls[0][0].where),
+    ).not.toContain(
       '"status":"draft"',
     )
     expect(
@@ -210,15 +212,12 @@ describe("getVendorContracts — portfolio scope vs page scope", () => {
     expect(JSON.stringify(findManyMock.mock.calls[0][0].where)).toContain(
       '"facilityId":"f-3"',
     )
-    // `total` / `hasMore` are counted over the same narrowed set as the
-    // rows (pick the pagination count, not the expiring-soon one).
-    const pageCount = countMock.mock.calls.find(
-      (c) => !JSON.stringify(c[0].where).includes("expirationDate"),
+    expect(JSON.stringify(countMock.mock.calls[0][0].where)).toContain(
+      '"facilityId":"f-3"',
     )
-    expect(JSON.stringify(pageCount?.[0].where)).toContain('"facilityId":"f-3"')
     for (const where of [
       aggregateMock.mock.calls[0][0].where,
-      groupByMock.mock.calls[0][0].where,
+      lifecycleFindManyMock.mock.calls[0][0].where,
       facilityFindManyMock.mock.calls[0][0].where,
     ]) {
       expect(JSON.stringify(where)).not.toContain("f-3")

@@ -5,15 +5,12 @@ import { Card, CardContent } from "@/components/ui/card"
 import { formatCurrency } from "@/lib/formatting"
 
 interface BillingOverviewProps {
-  mrr: number
-  subscriptions: number
   paidAmount?: number
   pendingAmount?: number
   overdueAmount?: number
 }
 
 export function BillingOverview({
-  mrr,
   paidAmount = 0,
   pendingAmount = 0,
   overdueAmount = 0,
@@ -29,7 +26,7 @@ export function BillingOverview({
               <DollarSign className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{formatCurrency(totalRevenue || mrr * 12)}</p>
+              <p className="text-2xl font-bold">{formatCurrency(totalRevenue)}</p>
               <p className="text-xs text-muted-foreground">Total Revenue</p>
             </div>
           </div>
@@ -42,7 +39,7 @@ export function BillingOverview({
               <CheckCircle className="h-5 w-5 text-green-700 dark:text-green-400" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{formatCurrency(paidAmount || mrr * 10)}</p>
+              <p className="text-2xl font-bold">{formatCurrency(paidAmount)}</p>
               <p className="text-xs text-muted-foreground">Paid</p>
             </div>
           </div>
@@ -55,7 +52,7 @@ export function BillingOverview({
               <Receipt className="h-5 w-5 text-yellow-700 dark:text-yellow-400" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{formatCurrency(pendingAmount || mrr)}</p>
+              <p className="text-2xl font-bold">{formatCurrency(pendingAmount)}</p>
               <p className="text-xs text-muted-foreground">Pending</p>
             </div>
           </div>

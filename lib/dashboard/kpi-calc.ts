@@ -9,6 +9,7 @@
  */
 
 import { clamp01 } from "@/lib/math/clamp"
+import { contractLifecycleBucket } from "@/lib/contracts/lifecycle-status"
 
 export interface DashboardKPIs {
   totalContractValue: number
@@ -19,10 +20,11 @@ export interface DashboardKPIs {
   onContractSpendYTD: number
   /** 0-1 ratio of YTD spend / total contract value (clamped). */
   spendProgress: number
-  totalRebatesEarned: number
-  totalRebatesCollected: number
-  /** 0-1 ratio (collected / earned). */
-  rebateCollectionRate: number
+  totalRebatesEarnedYTD: number
+  totalRebatesCollectedYTD: number
+  rebateCollectionRateYTD: number
+  totalRebatesEarnedLifetime: number
+  totalRebatesCollectedLifetime: number
   activeContractsCount: number
   expiringContractsCount: number
   pendingAlerts: number
@@ -46,8 +48,10 @@ export interface KPIInput {
   /** Subset of totalSpendYTD scoped to matchStatus IN (on_contract, price_variance). */
   onContractSpendYTD: number
   rebateAgg: {
-    earned: number
-    collected: number
+    earnedYTD: number
+    collectedYTD: number
+    earnedLifetime: number
+    collectedLifetime: number
   }
   /**
    * Count of "pending" alerts — expiring soon + commitment <80%
@@ -58,15 +62,12 @@ export interface KPIInput {
   referenceDate?: Date
 }
 
-const EXPIRING_WINDOW_DAYS = 90
-const MS_PER_DAY = 24 * 60 * 60 * 1000
-
 /**
  * Compute canonical dashboard KPIs from pre-aggregated inputs.
  *
- * Active/expiring bucket rules mirror lifecycle.ts:
- *   - active: status === "active" AND (no expirationDate OR > 90 days out)
- *   - expiring: status === "expiring" OR (active AND within 90 days)
+ * Active/expiring buckets come from `contractLifecycleBucket`
+ * (lib/contracts/lifecycle-status.ts), the same helper the lifecycle
+ * chart and the contracts hero use.
  *
  * totalContractValue sums ALL contracts the caller passed in. The caller
  * is responsible for pre-filtering the input to the "portfolio" set —
@@ -84,51 +85,14 @@ export function computeDashboardKPIs(input: KPIInput): DashboardKPIs {
     referenceDate = new Date(),
   } = input
 
-  const refMs = referenceDate.getTime()
-  const windowMs = EXPIRING_WINDOW_DAYS * MS_PER_DAY
-
   let activeContractsCount = 0
   let expiringContractsCount = 0
   let totalContractValue = 0
 
   for (const c of contracts) {
-    const hasExpiration = c.expirationDate !== null
-    const expMs = hasExpiration ? (c.expirationDate as Date).getTime() : null
-    const isPastExpiration = expMs !== null && expMs < refMs
-    const withinExpiringWindow =
-      expMs !== null && !isPastExpiration && expMs - refMs <= windowMs
-
-    let isActive = false
-    let isExpiring = false
-
-    // Charles W1.X-A2 — mirror lifecycle chart: status="active" AND
-    // date-live draft/pending bucket together. The facility's ACTIVE card
-    // was showing 0 because the 5 contracts had live effective dates but
-    // status=draft/pending. Approval flow still owns the status column;
-    // the KPI display heuristic is "is this contract in force today".
-    const effMs = c.effectiveDate ? c.effectiveDate.getTime() : null
-    const dateLive =
-      effMs !== null &&
-      effMs <= refMs &&
-      (expMs === null || expMs >= refMs)
-    const liveByIntent =
-      c.status === "active" ||
-      ((c.status === "draft" || c.status === "pending") && dateLive)
-
-    if (c.status === "expiring") {
-      isExpiring = true
-    } else if (liveByIntent) {
-      if (isPastExpiration) {
-        // Past expirationDate — neither active nor expiring for KPI purposes.
-      } else if (withinExpiringWindow) {
-        isExpiring = true
-      } else {
-        isActive = true
-      }
-    }
-
-    if (isActive) activeContractsCount += 1
-    if (isExpiring) expiringContractsCount += 1
+    const bucket = contractLifecycleBucket(c, referenceDate)
+    if (bucket === "active") activeContractsCount += 1
+    if (bucket === "expiring") expiringContractsCount += 1
 
     // Portfolio-wide total: sum every contract the caller passed in,
     // regardless of active/expiring bucket. Excludes only `expired` (the
@@ -143,9 +107,9 @@ export function computeDashboardKPIs(input: KPIInput): DashboardKPIs {
       ? clamp01(totalSpendYTD / totalContractValue)
       : 0
 
-  const rebateCollectionRate =
-    rebateAgg.earned > 0
-      ? clamp01(rebateAgg.collected / rebateAgg.earned)
+  const rebateCollectionRateYTD =
+    rebateAgg.earnedYTD > 0
+      ? clamp01(rebateAgg.collectedYTD / rebateAgg.earnedYTD)
       : 0
 
   return {
@@ -153,9 +117,11 @@ export function computeDashboardKPIs(input: KPIInput): DashboardKPIs {
     totalSpendYTD,
     onContractSpendYTD,
     spendProgress,
-    totalRebatesEarned: rebateAgg.earned,
-    totalRebatesCollected: rebateAgg.collected,
-    rebateCollectionRate,
+    totalRebatesEarnedYTD: rebateAgg.earnedYTD,
+    totalRebatesCollectedYTD: rebateAgg.collectedYTD,
+    rebateCollectionRateYTD,
+    totalRebatesEarnedLifetime: rebateAgg.earnedLifetime,
+    totalRebatesCollectedLifetime: rebateAgg.collectedLifetime,
     activeContractsCount,
     expiringContractsCount,
     pendingAlerts,

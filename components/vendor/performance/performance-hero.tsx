@@ -11,15 +11,17 @@ import { formatPerfCurrency } from "./performance-types"
  *
  *   1. Label + headline + status pill based on average compliance band
  *   2. Four hero KPIs separated by `border-y py-6` (Total Spend,
- *      Rebates Paid, Avg Compliance, Active Contracts)
+ *      Rebates Earned, Avg Compliance, Active Contracts)
  *   3. Narrative bullets left, "Best performing contract" callout right
  *
  * Replaces the four inline summary Cards at the top of the old layout.
  */
 export interface PerformanceHeroProps {
+  rangeLabel: string
   totalActualSpend: number
   totalTargetSpend: number
-  totalRebatesPaid: number
+  totalRebatesEarned: number
+  effectiveRatePct: number
   avgCompliance: number
   contractsExceeding: number
   contractsAtRisk: number
@@ -54,9 +56,11 @@ const bandTone: Record<ComplianceBand, string> = {
 }
 
 export function PerformanceHero({
+  rangeLabel,
   totalActualSpend,
   totalTargetSpend,
-  totalRebatesPaid,
+  totalRebatesEarned,
+  effectiveRatePct,
   avgCompliance,
   contractsExceeding,
   contractsAtRisk,
@@ -69,8 +73,6 @@ export function PerformanceHero({
   const band = toBand(avgCompliance, contractsAtRisk)
   const spendPct =
     totalTargetSpend > 0 ? (totalActualSpend / totalTargetSpend) * 100 : 0
-  const effectiveRate =
-    totalActualSpend > 0 ? (totalRebatesPaid / totalActualSpend) * 100 : 0
 
   const headline =
     contractCount > 0
@@ -101,14 +103,14 @@ export function PerformanceHero({
         <HeroStat
           label="Total Spend"
           value={formatPerfCurrency(totalActualSpend)}
-          sublabel={`${spendPct.toFixed(0)}% of ${formatPerfCurrency(totalTargetSpend)} target`}
+          sublabel={`${rangeLabel} · ${spendPct.toFixed(0)}% of ${formatPerfCurrency(totalTargetSpend)} annual target`}
           tone={spendPct >= 90 ? "positive" : "muted"}
         />
         <HeroStat
-          label="Rebates Paid"
-          value={formatPerfCurrency(totalRebatesPaid)}
-          sublabel={`${effectiveRate.toFixed(1)}% effective rate`}
-          tone={totalRebatesPaid > 0 ? "positive" : "muted"}
+          label="Rebates Earned"
+          value={formatPerfCurrency(totalRebatesEarned)}
+          sublabel={`${rangeLabel} · ${effectiveRatePct.toFixed(1)}% effective rate`}
+          tone={totalRebatesEarned > 0 ? "positive" : "muted"}
         />
         <HeroStat
           label="Avg Compliance"
@@ -161,7 +163,9 @@ export function PerformanceHero({
                 <span className="font-semibold tabular-nums">
                   {formatPerfCurrency(topContractRebate)}
                 </span>{" "}
-                <span className="text-muted-foreground">rebates paid</span>
+                <span className="text-muted-foreground">
+                  rebates earned · {rangeLabel}
+                </span>
               </p>
             </>
           ) : (

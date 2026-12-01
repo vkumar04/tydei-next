@@ -42,8 +42,9 @@ export interface PerformanceRebatesTabProps {
   onContractFilterChange: (next: string) => void
   onFacilityFilterChange: (next: string) => void
   onClearFilters: () => void
-  totalRebatesPaid: number
-  totalActualSpend: number
+  rangeLabel: string
+  totalRebatesEarned: number
+  effectiveRatePct: number
 }
 
 export function PerformanceRebatesTab({
@@ -56,8 +57,9 @@ export function PerformanceRebatesTab({
   onContractFilterChange,
   onFacilityFilterChange,
   onClearFilters,
-  totalRebatesPaid,
-  totalActualSpend,
+  rangeLabel,
+  totalRebatesEarned,
+  effectiveRatePct,
 }: PerformanceRebatesTabProps) {
   const tierContext =
     rebateContractFilter !== "all"
@@ -131,7 +133,7 @@ export function PerformanceRebatesTab({
                 <TableHead className="text-right">Target Spend</TableHead>
                 <TableHead className="text-right">Actual Spend</TableHead>
                 <TableHead className="text-right">Rebate Rate</TableHead>
-                <TableHead className="text-right">Rebate Paid</TableHead>
+                <TableHead className="text-right">Rebate Earned</TableHead>
                 <TableHead className="text-right">Progress</TableHead>
               </TableRow>
             </TableHeader>
@@ -149,7 +151,7 @@ export function PerformanceRebatesTab({
                   <TableCell className="text-right">{formatPerfCurrency(contract.actualSpend)}</TableCell>
                   <TableCell className="text-right">{contract.rebateRate}%</TableCell>
                   <TableCell className="text-right font-medium text-emerald-600 dark:text-emerald-400">
-                    {formatPerfCurrency(contract.rebatePaid)}
+                    {formatPerfCurrency(contract.rebateEarned)}
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-2">
@@ -186,7 +188,7 @@ export function PerformanceRebatesTab({
               <div>
                 <div className="text-sm text-muted-foreground">Total Rebates</div>
                 <div className="font-bold text-emerald-600 dark:text-emerald-400">
-                  {formatPerfCurrency(filteredContracts.reduce((s, c) => s + c.rebatePaid, 0))}
+                  {formatPerfCurrency(filteredContracts.reduce((s, c) => s + c.rebateEarned, 0))}
                 </div>
               </div>
               <div>
@@ -257,19 +259,19 @@ export function PerformanceRebatesTab({
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Rebate Summary</CardTitle>
-            <CardDescription>Year-to-date rebate performance</CardDescription>
+            <CardDescription>{rangeLabel} rebate performance</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="rounded-lg border p-4 text-center">
                 <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                  {formatPerfCurrency(totalRebatesPaid)}
+                  {formatPerfCurrency(totalRebatesEarned)}
                 </div>
-                <div className="text-sm text-muted-foreground">Total Paid (Lifetime)</div>
+                <div className="text-sm text-muted-foreground">Total Earned ({rangeLabel})</div>
               </div>
               <div className="rounded-lg border p-4 text-center">
                 <div className="text-2xl font-bold">
-                  {((totalRebatesPaid / (totalActualSpend || 1)) * 100).toFixed(1)}%
+                  {effectiveRatePct.toFixed(1)}%
                 </div>
                 <div className="text-sm text-muted-foreground">Effective Rate</div>
               </div>
