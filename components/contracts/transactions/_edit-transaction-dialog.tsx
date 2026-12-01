@@ -17,6 +17,7 @@ import { updateContractTransaction } from "@/lib/actions/contract-periods"
 import { queryKeys } from "@/lib/query-keys"
 import { toast } from "sonner"
 import { type PeriodRow } from "@/lib/contracts/transactions-display"
+import { isEngineAccrualNotes } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 
 // Charles W1.X-A: edit dialog seeded from an existing ledger row. Only
 // the collection side (amount / date / notes) is editable — rebateEarned
@@ -81,7 +82,7 @@ function EditTransactionForm({
   // amounts. Engine-generated rows carry `[auto-accrual]` in notes and
   // stay locked — no amount of UI convenience is worth letting a manual
   // typo overwrite a recompute result the user will regenerate anyway.
-  const isManualRow = !row.notes?.includes("[auto-accrual]")
+  const isManualRow = !isEngineAccrualNotes(row.notes)
 
   async function handleSubmit() {
     const parsedAmount = parseFloat(amount.replace(/[^0-9.]/g, ""))
