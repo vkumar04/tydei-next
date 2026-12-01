@@ -19,6 +19,10 @@ import Link from "next/link"
 import { useExpiringContracts } from "@/hooks/use-renewals"
 import { useVendorContracts } from "@/hooks/use-vendor-contracts"
 import { useVendorPendingContracts } from "@/hooks/use-pending-contracts"
+import {
+  VENDOR_RENEWALS_PORTFOLIO_FILTERS,
+  VENDOR_RENEWALS_WINDOW_DAYS,
+} from "@/hooks/vendor-renewals-queries"
 import type { ExpiringContract } from "@/lib/actions/renewals"
 import { bucketRenewalWindows } from "@/lib/renewals/hero-summary"
 import { PageHeader } from "@/components/shared/page-header"
@@ -83,7 +87,7 @@ function getStage(c: ExpiringContract): Exclude<VendorRenewalStage, "all"> {
 }
 
 export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
-  const { data, isLoading } = useExpiringContracts(vendorId, 365, "vendor")
+  const { data, isLoading } = useExpiringContracts(vendorId, VENDOR_RENEWALS_WINDOW_DAYS, "vendor")
   // The portfolio total, NOT the size of the 365-day window. `contracts` is the
   // expiring-window query; using its length as "totalContracts" made the hero
   // announce "All 1 contracts are more than 90 days from expiration" to a vendor
@@ -96,7 +100,7 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
   // contract rows this component discards. It is a distinct query key from the
   // contracts page's (keys include the filter object), so it would otherwise be
   // a second full fetch rather than a cache hit.
-  const { data: portfolioData } = useVendorContracts(vendorId, { pageSize: 1 })
+  const { data: portfolioData } = useVendorContracts(vendorId, VENDOR_RENEWALS_PORTFOLIO_FILTERS)
   // Same population /vendor/contracts counts: the server portfolio rollup PLUS
   // in-flight submissions (vendor-contract-list.tsx:236-253). Counting only the
   // rollup here meant the two surfaces disagreed whenever a submission was in

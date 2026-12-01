@@ -5,19 +5,18 @@ import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import { toast } from "sonner"
 import {
-  getCOGRecords,
   createCOGRecord,
   deleteCOGRecord,
   bulkDeleteCOGRecords,
   clearAllCOGRecords,
   getCOGImportHistory,
-  getCOGStats,
   deleteCOGFileByDate,
   updateCOGRecord,
 } from "@/lib/actions/cog-records"
 import { bulkImportCOGRecords } from "@/lib/actions/cog-import"
 import { backfillCOGEnrichment } from "@/lib/actions/cog-import/backfill"
 import type { COGFilters } from "@/lib/validators/cog-records"
+import { cogQueries } from "@/hooks/cog-queries"
 
 // Every COG mutation refreshes the COG list/stats (`cogRecords.all`) AND the
 // per-category market-share card (`categoryMarketShareBase`) — COG mutations
@@ -36,10 +35,7 @@ export function useCOGRecords(
   facilityId: string,
   filters?: Partial<COGFilters>
 ) {
-  return useQuery({
-    queryKey: queryKeys.cogRecords.list(facilityId, filters),
-    queryFn: () => getCOGRecords({ ...filters, facilityId }),
-  })
+  return useQuery(cogQueries.records(facilityId, filters))
 }
 
 export function useCOGImportHistory(facilityId: string) {
@@ -50,10 +46,7 @@ export function useCOGImportHistory(facilityId: string) {
 }
 
 export function useCOGStats(facilityId: string) {
-  return useQuery({
-    queryKey: queryKeys.cogRecords.stats(facilityId),
-    queryFn: () => getCOGStats(),
-  })
+  return useQuery(cogQueries.stats(facilityId))
 }
 
 export function useCreateCOGRecord() {

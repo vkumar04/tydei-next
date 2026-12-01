@@ -6,17 +6,13 @@ import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
-import { getCrossVendorTieIns } from "@/lib/actions/analytics/cross-vendor-tie-in"
+import { rebateOptimizerQueries } from "@/hooks/rebate-optimizer-queries"
 import { toneValueClass } from "@/lib/ui/tone-colors"
-import { queryKeys } from "@/lib/query-keys"
 
 export function CrossVendorTieInsCard({ facilityId }: { facilityId: string }) {
-  const { data, isLoading } = useQuery({
-    queryKey: queryKeys.rebateOptimizer.crossVendorTieIns(facilityId),
-    queryFn: () => getCrossVendorTieIns(),
-    staleTime: 5 * 60_000,
-    gcTime: 30 * 60_000,
-  })
+  const { data, isLoading } = useQuery(
+    rebateOptimizerQueries.crossVendorTieIns(facilityId),
+  )
 
   if (isLoading) {
     return (

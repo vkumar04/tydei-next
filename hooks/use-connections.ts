@@ -3,8 +3,9 @@
 import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
+import { settingsQueries } from "@/hooks/settings-queries"
+import { vendorSettingsQueries } from "@/hooks/vendor-settings-queries"
 import {
-  getConnections,
   sendConnectionInvite,
   acceptConnection,
   rejectConnection,
@@ -13,7 +14,6 @@ import {
 import {
   setConnectionMode,
   setConnectionAutoActivate,
-  getVendorOperatingMode,
   setVendorOperatingMode,
 } from "@/lib/actions/connection-mode"
 import type { ConnectionStatus, ConnectionMode } from "@/lib/generated/prisma/client"
@@ -23,14 +23,7 @@ export function useConnections(
   type: "facility" | "vendor",
   status?: ConnectionStatus
 ) {
-  return useQuery({
-    queryKey: queryKeys.settings.connections(entityId),
-    queryFn: () =>
-      getConnections({
-        ...(type === "facility" ? { facilityId: entityId } : { vendorId: entityId }),
-        status,
-      }),
-  })
+  return useQuery(settingsQueries.connections(entityId, type, status))
 }
 
 export function useSendConnectionInvite(entityId: string) {
@@ -76,10 +69,7 @@ export function useSetConnectionMode(entityId: string) {
 // Vendor-level operating mode (the standalone-vendor choice). Distinct from the
 // per-connection toggle above.
 export function useVendorOperatingMode(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.settings.vendorOperatingMode(vendorId),
-    queryFn: () => getVendorOperatingMode(),
-  })
+  return useQuery(vendorSettingsQueries.vendorOperatingMode(vendorId))
 }
 
 export function useSetVendorOperatingMode(vendorId: string) {

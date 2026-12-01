@@ -53,6 +53,7 @@ export function PricingImportDialog({
   const { data: vendorData } = useQuery({
     queryKey: queryKeys.vendors.all,
     queryFn: () => getVendors(),
+    enabled: open,
   })
   const forwarded = useRef(false)
 

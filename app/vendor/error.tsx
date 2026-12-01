@@ -9,5 +9,5 @@ export default function VendorError({
   error: Error & { digest?: string }
   retry: () => void
 }) {
-  return <ErrorBoundaryCard error={error} reset={retry} segment="vendor" />
+  return <ErrorBoundaryCard error={error} retry={retry} segment="vendor" />
 }

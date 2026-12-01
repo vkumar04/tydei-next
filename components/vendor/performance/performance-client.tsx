@@ -6,13 +6,9 @@ import { PERIOD_RANGE_LABELS, type PeriodRange } from "@/lib/dates/period-range"
 import { summarizeVendorPerformance } from "@/lib/vendor/performance-summary"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
-  getVendorPerformance,
-  getVendorPerformanceCategoryBreakdown,
-  getVendorPerformanceContracts,
-  getVendorPerformanceMonthlyTrend,
-  getVendorPerformanceTiers,
-} from "@/lib/actions/vendor-analytics"
-import { queryKeys } from "@/lib/query-keys"
+  DEFAULT_PERFORMANCE_RANGE,
+  vendorPerformanceQueries,
+} from "./performance-queries"
 import { PerformanceHero } from "./performance-hero"
 import { PerformanceControlBar } from "./performance-control-bar"
 import { PerformanceOverviewTab } from "./performance-overview-tab"
@@ -33,7 +29,7 @@ interface PerformanceClientProps {
 }
 
 export function PerformanceClient({ vendorId }: PerformanceClientProps) {
-  const [timeRange, setTimeRange] = useState<PeriodRange>("ytd")
+  const [timeRange, setTimeRange] = useState<PeriodRange>(DEFAULT_PERFORMANCE_RANGE)
   const [rebateContractFilter, setRebateContractFilter] = useState("all")
   const [rebateFacilityFilter, setRebateFacilityFilter] = useState("all")
 
@@ -43,27 +39,22 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
   // ContractTier. The previous version mixed in MOCK_* constants
   // (radar 92/88/96/94/89, MOCK_CATEGORY_BREAKDOWN, etc.) which made
   // it impossible to tell which numbers were real.
-  const { data: perfData, isLoading: perfLoading } = useQuery({
-    queryKey: queryKeys.vendorAnalytics.performance(vendorId),
-    queryFn: () => getVendorPerformance(vendorId),
-  })
+  const { data: perfData, isLoading: perfLoading } = useQuery(
+    vendorPerformanceQueries.performance(vendorId),
+  )
   const { data: contractRows, isLoading: contractRowsLoading } = useQuery({
-    queryKey: queryKeys.vendorAnalytics.performanceContracts(vendorId, timeRange),
-    queryFn: () => getVendorPerformanceContracts(vendorId, timeRange),
+    ...vendorPerformanceQueries.contracts(vendorId, timeRange),
     placeholderData: keepPreviousData,
   })
-  const { data: monthlyTrend, isLoading: trendLoading } = useQuery({
-    queryKey: queryKeys.vendorAnalytics.performanceMonthlyTrend(vendorId),
-    queryFn: () => getVendorPerformanceMonthlyTrend(vendorId),
-  })
-  const { data: categories, isLoading: categoriesLoading } = useQuery({
-    queryKey: queryKeys.vendorAnalytics.performanceCategories(vendorId),
-    queryFn: () => getVendorPerformanceCategoryBreakdown(vendorId),
-  })
-  const { data: tierRows, isLoading: tiersLoading } = useQuery({
-    queryKey: queryKeys.vendorAnalytics.performanceTiers(vendorId),
-    queryFn: () => getVendorPerformanceTiers(vendorId),
-  })
+  const { data: monthlyTrend, isLoading: trendLoading } = useQuery(
+    vendorPerformanceQueries.monthlyTrend(vendorId),
+  )
+  const { data: categories, isLoading: categoriesLoading } = useQuery(
+    vendorPerformanceQueries.categories(vendorId),
+  )
+  const { data: tierRows, isLoading: tiersLoading } = useQuery(
+    vendorPerformanceQueries.tiers(vendorId),
+  )
 
   // ─── Per-contract perf rows (server-derived) ────────────────────
   const contractPerformance: ContractPerf[] = useMemo(() => {

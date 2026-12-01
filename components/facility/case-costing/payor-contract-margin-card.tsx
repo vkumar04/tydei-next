@@ -25,18 +25,13 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 import { queryKeys } from "@/lib/query-keys"
-import {
-  getPayorContractsForFacility,
-  getPayorContractMarginSummary,
-} from "@/lib/actions/case-costing/payor-margin"
+import { getPayorContractMarginSummary } from "@/lib/actions/case-costing/payor-margin"
+import { caseCostingQueries } from "./case-costing-queries"
 
 export function PayorContractMarginCard() {
   const [selected, setSelected] = useState<string | undefined>(undefined)
 
-  const contractsQuery = useQuery({
-    queryKey: queryKeys.cases.payorMarginOptions(),
-    queryFn: () => getPayorContractsForFacility(),
-  })
+  const contractsQuery = useQuery(caseCostingQueries.payorMarginOptions())
 
   const summaryQuery = useQuery({
     queryKey: queryKeys.cases.payorMarginSummary(selected),

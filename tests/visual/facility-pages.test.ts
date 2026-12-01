@@ -110,7 +110,7 @@ test("dashboard has stat cards + charts", async ({ page }) => {
 
 test("contracts list has table + filters", async ({ page }) => {
   await page.goto("/dashboard/contracts")
-  await expect(page.getByRole("heading", { name: "Contracts" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Contracts", exact: true })).toBeVisible({
     timeout: 15_000,
   })
   await expectTabs(page, [

@@ -1,37 +1,21 @@
-import { Suspense } from "react"
+import { HydrationBoundary, dehydrate } from "@tanstack/react-query"
 import { requireFacility } from "@/lib/actions/auth"
+import { getQueryClient } from "@/lib/query/get-query-client"
 import { ReportsClient } from "@/components/facility/reports/reports-client"
-import { Skeleton } from "@/components/ui/skeleton"
+import { reportsHubQueries } from "@/components/facility/reports/reports-queries"
 
-/**
- * Reports Hub — server component shell.
- *
- * Scopes to the active facility, then hands off to the client
- * orchestrator. The hub itself is streamed with a Suspense fallback
- * so initial paint is responsive while the per-tab server actions
- * resolve on the client via TanStack Query.
- */
 export default async function ReportsPage() {
   const { facility } = await requireFacility()
+  const queryClient = getQueryClient()
+  await Promise.all([
+    queryClient.prefetchQuery(reportsHubQueries.contracts(facility.id)),
+    queryClient.prefetchQuery(reportsHubQueries.vendors()),
+    queryClient.prefetchQuery(reportsHubQueries.schedules(facility.id)),
+  ])
 
   return (
-    <Suspense fallback={<ReportsHubSkeleton />}>
+    <HydrationBoundary state={dehydrate(queryClient)}>
       <ReportsClient facilityId={facility.id} />
-    </Suspense>
-  )
-}
-
-function ReportsHubSkeleton() {
-  return (
-    <div className="space-y-6">
-      <Skeleton className="h-10 w-48" />
-      <div className="grid gap-4 md:grid-cols-3">
-        <Skeleton className="h-32 rounded-xl" />
-        <Skeleton className="h-32 rounded-xl" />
-        <Skeleton className="h-32 rounded-xl" />
-      </div>
-      <Skeleton className="h-24 rounded-xl" />
-      <Skeleton className="h-[500px] rounded-xl" />
-    </div>
+    </HydrationBoundary>
   )
 }

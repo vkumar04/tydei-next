@@ -1,9 +1,12 @@
 "use client"
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
-import { getVendorContracts, getVendorContractDetail } from "@/lib/actions/vendor-contracts"
-import type { ContractStatus } from "@/lib/generated/prisma/client"
+import {
+  renewalsQueries,
+  type VendorContractsFilters,
+} from "@/hooks/vendor-renewals-queries"
+import { getVendorContractDetail } from "@/lib/actions/vendor-contracts"
 
 /**
  * Vendor contracts list. The result carries BOTH the requested page
@@ -24,26 +27,9 @@ import type { ContractStatus } from "@/lib/generated/prisma/client"
  */
 export function useVendorContracts(
   vendorId: string,
-  filters?: {
-    status?: ContractStatus | "all"
-    search?: string
-    facilityId?: string
-    pageSize?: number
-  }
+  filters?: VendorContractsFilters,
 ) {
-  return useQuery({
-    queryKey: queryKeys.vendorContracts.list(vendorId, filters),
-    queryFn: () => getVendorContracts({ vendorId, ...filters }),
-    // The portfolio rollup is identical for every status tab, so hold the
-    // previous result while a tab switch refetches rather than blanking
-    // the hero back to skeletons on each click.
-    placeholderData: keepPreviousData,
-    // Bug #14 (2026-05-24): short staleTime so a vendor returning from
-    // the facility-approval flow sees the newly-created Contract row
-    // rather than a stale "0 contracts" result from before approval.
-    staleTime: 30_000, // 30s
-    refetchOnWindowFocus: true,
-  })
+  return useQuery(renewalsQueries.vendorContracts(vendorId, filters))
 }
 
 export function useVendorContractDetail(id: string, vendorId: string) {

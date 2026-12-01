@@ -18,8 +18,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
-import { queryKeys } from "@/lib/query-keys"
-import { getVendorReportsOverview } from "@/lib/actions/vendor-reports/overview"
+import { vendorReportsQueries } from "../vendor-reports-queries"
 import { StatCard } from "@/components/shared/stats/stat-card"
 import type { ReportsDateRange } from "./vendor-reports-types"
 
@@ -48,15 +47,9 @@ export function VendorReportsOverviewTab({
   dateRange,
   facilityId,
 }: VendorReportsOverviewTabProps) {
-  const { data, isLoading } = useQuery({
-    queryKey: queryKeys.vendorReports.overview(vendorId, facilityId, dateRange),
-    queryFn: () =>
-      getVendorReportsOverview({
-        dateFrom: new Date(dateRange.from),
-        dateTo: new Date(dateRange.to),
-        facilityId: facilityId === "all" ? undefined : facilityId,
-      }),
-  })
+  const { data, isLoading } = useQuery(
+    vendorReportsQueries.overview(vendorId, facilityId, dateRange),
+  )
 
   const pieData = useMemo(() => {
     if (!data) return []

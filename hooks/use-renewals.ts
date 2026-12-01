@@ -5,9 +5,9 @@ import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
   getContractPerformanceHistory,
-  getExpiringContracts,
   getRenewalSummary,
 } from "@/lib/actions/renewals"
+import { renewalsQueries } from "@/hooks/vendor-renewals-queries"
 import { submitRenewalProposal } from "@/lib/actions/renewals/proposals"
 
 export function useExpiringContracts(
@@ -15,14 +15,7 @@ export function useExpiringContracts(
   windowDays: number,
   type: "facility" | "vendor"
 ) {
-  return useQuery({
-    queryKey: queryKeys.renewals.expiring(entityId, windowDays),
-    queryFn: () =>
-      getExpiringContracts({
-        ...(type === "facility" ? { facilityId: entityId } : { vendorId: entityId }),
-        windowDays,
-      }),
-  })
+  return useQuery(renewalsQueries.expiring(entityId, windowDays, type))
 }
 
 export function useRenewalSummary(contractId: string) {

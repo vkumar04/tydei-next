@@ -2,7 +2,6 @@
 
 import { usePathname } from "next/navigation"
 import Link from "next/link"
-import { motion } from "motion/react"
 import {
   AlertTriangle,
   BarChart3,
@@ -29,7 +28,6 @@ import {
 import { cn } from "@/lib/utils"
 import type { NavItem, BadgeCounts } from "@/lib/types"
 import { Badge } from "@/components/ui/badge"
-import { staggerContainer, fadeInUp } from "@/lib/animations"
 
 const NAV_ICONS: Record<string, LucideIcon> = {
   AlertTriangle,
@@ -71,13 +69,8 @@ export function SidebarNavList({
 }: SidebarNavProps & { pathname: string | null }) {
   return (
     <nav className="flex flex-col gap-1">
-      <motion.div
-        variants={staggerContainer}
-        initial="hidden"
-        animate="show"
-        className="flex flex-col gap-1"
-      >
-        {items.map((item) => {
+      <div className="flex flex-col gap-1">
+        {items.map((item, index) => {
           const isActive =
             pathname !== null &&
             (pathname === item.href ||
@@ -93,7 +86,11 @@ export function SidebarNavList({
             : undefined
 
           return (
-            <motion.div key={item.href} variants={fadeInUp}>
+            <div
+              key={item.href}
+              className="animate-fade-in-up"
+              style={{ animationDelay: `${index * 70}ms` }}
+            >
               <Link
                 href={item.href}
                 className={cn(
@@ -111,10 +108,10 @@ export function SidebarNavList({
                   </Badge>
                 )}
               </Link>
-            </motion.div>
+            </div>
           )
         })}
-      </motion.div>
+      </div>
     </nav>
   )
 }

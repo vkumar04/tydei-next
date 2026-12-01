@@ -10,8 +10,7 @@ import {
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
-import { getVendorConcentration } from "@/lib/actions/cog/concentration"
-import { queryKeys } from "@/lib/query-keys"
+import { cogQueries } from "@/hooks/cog-queries"
 
 /**
  * Surfaces `calculateSpendConcentration` (Herfindahl-Hirschman Index)
@@ -24,17 +23,7 @@ export function CogVendorConcentrationCard({
 }: {
   facilityId: string
 }) {
-  const { data, isLoading } = useQuery({
-    // Bug 2026-05-18 (Vick "still hardcoded"): nested under the
-    // canonical `queryKeys.cogRecords.all` root so existing COG-CRUD
-    // invalidations in hooks/use-cog.ts (importCOG, deleteMany, etc.)
-    // actually bust this cache. Prior key was the hyphenated literal
-    // `["cog-records", ...]` which never matched the camelCase
-    // `["cogRecords"]` root the mutations invalidate — so the card
-    // froze on its first-mount fetch and looked hardcoded forever.
-    queryKey: [...queryKeys.cogRecords.all, "vendor-concentration", facilityId],
-    queryFn: () => getVendorConcentration(facilityId),
-  })
+  const { data, isLoading } = useQuery(cogQueries.vendorConcentration(facilityId))
 
   if (isLoading) {
     return (

@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
-  getVendorDivisionsWithMembers,
   getAttachableVendorUsers,
   createVendorDivision,
   updateVendorDivision,
@@ -13,6 +12,7 @@ import {
   detachUserFromDivision,
 } from "@/lib/actions/division-members"
 import { getMyVendorDivisions } from "@/lib/actions/division-auth"
+import { vendorProspectiveQueries } from "@/hooks/vendor-prospective-queries"
 
 /**
  * TanStack Query hooks for vendor division membership (Settings/Users).
@@ -22,10 +22,7 @@ import { getMyVendorDivisions } from "@/lib/actions/division-auth"
  */
 
 export function useVendorDivisionsWithMembers(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.divisionMembers.byVendor(vendorId),
-    queryFn: () => getVendorDivisionsWithMembers(),
-  })
+  return useQuery(vendorProspectiveQueries.divisionsWithMembers(vendorId))
 }
 
 export function useAttachableVendorUsers(vendorId: string) {

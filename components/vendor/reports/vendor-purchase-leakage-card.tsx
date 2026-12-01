@@ -2,7 +2,6 @@
 
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { queryKeys } from "@/lib/query-keys"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -17,14 +16,11 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { formatCurrency } from "@/lib/formatting"
-import { getVendorPurchaseLeakage } from "@/lib/actions/analytics/vendor-purchase-leakage"
-
-const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
-const NINETY_DAYS_AGO_ISO = () => {
-  const d = new Date()
-  d.setDate(d.getDate() - 90)
-  return d.toISOString().slice(0, 10)
-}
+import {
+  ninetyDaysAgoIso,
+  todayIso,
+  vendorReportsQueries,
+} from "./vendor-reports-queries"
 
 const REASON_LABEL: Record<string, string> = {
   OFF_CONTRACT: "Off contract",
@@ -59,16 +55,12 @@ function reasonBadge(reason: string) {
  * under-utilized contracts.
  */
 export function VendorPurchaseLeakageCard({ vendorId }: { vendorId: string }) {
-  const [from, setFrom] = useState(NINETY_DAYS_AGO_ISO())
-  const [to, setTo] = useState(TODAY_ISO())
+  const [from, setFrom] = useState(ninetyDaysAgoIso)
+  const [to, setTo] = useState(todayIso)
 
-  const { data, isLoading } = useQuery({
-    queryKey: queryKeys.vendorReports.purchaseLeakage(vendorId, { from, to }),
-    queryFn: () =>
-      getVendorPurchaseLeakage({ fromDate: from, toDate: to, rowLimit: 250 }),
-    staleTime: 5 * 60_000,
-    gcTime: 30 * 60_000,
-  })
+  const { data, isLoading } = useQuery(
+    vendorReportsQueries.purchaseLeakage(vendorId, { from, to }),
+  )
 
   return (
     <Card>
