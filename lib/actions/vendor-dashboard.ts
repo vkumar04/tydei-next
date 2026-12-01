@@ -10,6 +10,7 @@ import { computeCategoryMarketShare } from "@/lib/contracts/market-share-filter"
 import { loadConfirmedCategoryMap } from "@/lib/categories/resolve"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import { effectiveStatusWhere } from "@/lib/contracts/lifecycle-status"
 
 // ─── Vendor Dashboard Stats ─────────────────────────────────────
 
@@ -41,7 +42,7 @@ async function computeVendorDashboardStats(vendorId: string, now: Date) {
     vendorSpend12MoAgg,
     totalSpendAgg,
   ] = await Promise.all([
-    prisma.contract.count({ where: { vendorId, status: "active" } }),
+    prisma.contract.count({ where: { AND: [{ vendorId }, effectiveStatusWhere("active", now)] } }),
     prisma.contract.count({ where: { vendorId } }),
     prisma.contract.aggregate({
       where: { vendorId },
@@ -57,7 +58,12 @@ async function computeVendorDashboardStats(vendorId: string, now: Date) {
     }),
     prisma.contract.groupBy({
       by: ["facilityId"],
-      where: { vendorId, status: "active", facilityId: { not: null } },
+      where: {
+        AND: [
+          { vendorId, facilityId: { not: null } },
+          { OR: [effectiveStatusWhere("active", now), effectiveStatusWhere("expiring", now)] },
+        ],
+      },
     }),
     prisma.cOGRecord.aggregate({
       where: { vendorId },
@@ -223,15 +229,21 @@ export async function getVendorContractStatusBreakdown(_vendorId?: string) {
   const { vendor: sessionVendor } = await requireVendor()
   const vendorId = sessionVendor.id
 
+  const now = new Date()
   const [active, pending, expired] = await Promise.all([
     prisma.contract.count({
-      where: { vendorId, status: "active" },
+      where: { AND: [{ vendorId }, effectiveStatusWhere("active", now)] },
     }),
     prisma.contract.count({
       where: { vendorId, status: { in: ["pending", "draft"] } },
     }),
     prisma.contract.count({
-      where: { vendorId, status: { in: ["expired", "expiring"] } },
+      where: {
+        AND: [
+          { vendorId },
+          { OR: [effectiveStatusWhere("expired", now), effectiveStatusWhere("expiring", now)] },
+        ],
+      },
     }),
   ])
 
