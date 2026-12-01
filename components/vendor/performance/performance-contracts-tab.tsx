@@ -27,16 +27,21 @@ import { formatPerfCurrency, type ContractPerf } from "./performance-types"
 
 export interface PerformanceContractsTabProps {
   contracts: ContractPerf[]
+  rangeLabel: string
 }
 
 export function PerformanceContractsTab({
   contracts,
+  rangeLabel,
 }: PerformanceContractsTabProps) {
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Contract Performance Details</CardTitle>
-        <CardDescription>Individual contract compliance and metrics</CardDescription>
+        <CardDescription>
+          Actual spend and rebates earned: {rangeLabel}. Compliance: trailing
+          12 months vs annual target.
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <Table>
@@ -47,7 +52,7 @@ export function PerformanceContractsTab({
               <TableHead className="text-right">Target</TableHead>
               <TableHead className="text-right">Actual</TableHead>
               <TableHead className="text-right">Compliance</TableHead>
-              <TableHead className="text-right">Rebate Paid</TableHead>
+              <TableHead className="text-right">Rebate Earned</TableHead>
               <TableHead>Status</TableHead>
             </TableRow>
           </TableHeader>
@@ -70,7 +75,7 @@ export function PerformanceContractsTab({
                   </div>
                 </TableCell>
                 <TableCell className="text-right text-emerald-600 dark:text-emerald-400">
-                  {formatPerfCurrency(contract.rebatePaid)}
+                  {formatPerfCurrency(contract.rebateEarned)}
                 </TableCell>
                 <TableCell>
                   <Badge

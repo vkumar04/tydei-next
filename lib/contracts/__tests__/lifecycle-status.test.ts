@@ -1,0 +1,217 @@
+import { describe, it, expect } from "vitest"
+import {
+  contractLifecycleBucket,
+  countContractLifecycle,
+  daysUntilExpiration,
+  displayContractStatus,
+  effectiveContractStatus,
+  effectiveStatusWhere,
+  isExpiringWithin,
+  type ContractLifecycleInput,
+  type EffectiveContractStatus,
+} from "../lifecycle-status"
+import { EVERGREEN_DATE } from "../evergreen"
+import { computeDashboardKPIs } from "@/lib/dashboard/kpi-calc"
+import { computeContractLifecycleDistribution } from "@/lib/reports/lifecycle"
+
+const ref = new Date("2026-12-01T15:00:00Z")
+const DAY = 24 * 60 * 60 * 1000
+const utcDay = (iso: string) => new Date(`${iso}T00:00:00Z`)
+const inDays = (n: number) => new Date(ref.getTime() + n * DAY)
+
+const c = (
+  status: string,
+  expirationDate: Date | null,
+  effectiveDate: Date | null = utcDay("2024-01-01"),
+): ContractLifecycleInput => ({ status, expirationDate, effectiveDate })
+
+describe("daysUntilExpiration", () => {
+  it("matches the renewals table for the MAKO contract", () => {
+    expect(daysUntilExpiration(utcDay("2026-10-13"), ref)).toBe(-49)
+  })
+
+  it("keeps a contract in force through its expiration date", () => {
+    expect(daysUntilExpiration(utcDay("2026-12-01"), ref)).toBe(0)
+    expect(daysUntilExpiration(utcDay("2026-11-30"), ref)).toBe(-1)
+  })
+
+  it("accepts serialized ISO strings", () => {
+    expect(daysUntilExpiration("2026-10-13T00:00:00.000Z", ref)).toBe(-49)
+  })
+})
+
+describe("effectiveContractStatus", () => {
+  it("reports a stored-active contract past its expiration date as expired", () => {
+    expect(effectiveContractStatus(c("active", utcDay("2026-10-13")), ref)).toBe(
+      "expired",
+    )
+  })
+
+  it("is still active/expiring on the expiration date itself", () => {
+    expect(effectiveContractStatus(c("active", utcDay("2026-12-01")), ref)).toBe(
+      "expiring",
+    )
+  })
+
+  it("flips active to expiring inside the 90-day window", () => {
+    expect(effectiveContractStatus(c("active", inDays(90)), ref)).toBe("expiring")
+    expect(effectiveContractStatus(c("active", inDays(91)), ref)).toBe("active")
+  })
+
+  it("keeps a stored expiring contract expiring until it lapses", () => {
+    expect(effectiveContractStatus(c("expiring", inDays(200)), ref)).toBe(
+      "expiring",
+    )
+    expect(effectiveContractStatus(c("expiring", inDays(-2)), ref)).toBe("expired")
+  })
+
+  it("never resurrects a stored expired contract", () => {
+    expect(effectiveContractStatus(c("expired", inDays(400)), ref)).toBe("expired")
+  })
+
+  it("leaves draft and pending alone whatever the dates say", () => {
+    expect(effectiveContractStatus(c("draft", inDays(-30)), ref)).toBe("draft")
+    expect(effectiveContractStatus(c("pending", inDays(400)), ref)).toBe("pending")
+  })
+
+  it("treats evergreen and missing expiration as active", () => {
+    expect(effectiveContractStatus(c("active", EVERGREEN_DATE), ref)).toBe("active")
+    expect(effectiveContractStatus(c("active", null), ref)).toBe("active")
+  })
+})
+
+describe("displayContractStatus", () => {
+  it("derives contract statuses and passes submission statuses through", () => {
+    expect(displayContractStatus(c("active", inDays(-1)), ref)).toBe("expired")
+    expect(displayContractStatus(c("revision_requested", inDays(-1)), ref)).toBe(
+      "revision_requested",
+    )
+  })
+})
+
+describe("contractLifecycleBucket", () => {
+  it("promotes date-live draft/pending to active or expiring", () => {
+    expect(contractLifecycleBucket(c("draft", inDays(400)), ref)).toBe("active")
+    expect(contractLifecycleBucket(c("pending", inDays(30)), ref)).toBe("expiring")
+  })
+
+  it("buckets not-yet-effective draft/pending as other", () => {
+    expect(contractLifecycleBucket(c("draft", inDays(400), inDays(10)), ref)).toBe(
+      "other",
+    )
+    expect(contractLifecycleBucket(c("pending", null, null), ref)).toBe("other")
+  })
+
+  it("buckets a lapsed draft as expired", () => {
+    expect(contractLifecycleBucket(c("draft", inDays(-10)), ref)).toBe("expired")
+  })
+
+  it("buckets unknown statuses as other", () => {
+    expect(contractLifecycleBucket(c("terminated", inDays(400)), ref)).toBe("other")
+  })
+})
+
+describe("isExpiringWithin", () => {
+  it("counts only in-force contracts inside the window", () => {
+    expect(isExpiringWithin(c("active", inDays(0)), 30, ref)).toBe(true)
+    expect(isExpiringWithin(c("expiring", inDays(30)), 30, ref)).toBe(true)
+    expect(isExpiringWithin(c("active", inDays(31)), 30, ref)).toBe(false)
+    expect(isExpiringWithin(c("active", inDays(-1)), 30, ref)).toBe(false)
+    expect(isExpiringWithin(c("expired", inDays(10)), 30, ref)).toBe(false)
+    expect(isExpiringWithin(c("draft", inDays(10), inDays(5)), 30, ref)).toBe(false)
+  })
+})
+
+describe("effectiveStatusWhere agrees with effectiveContractStatus", () => {
+  type Row = { status: string; expirationDate: Date }
+  type Clause = Record<string, unknown>
+
+  function matches(row: Row, where: Clause): boolean {
+    return Object.entries(where).every(([key, cond]) => {
+      if (key === "OR") return (cond as Clause[]).some((w) => matches(row, w))
+      if (key === "status") {
+        if (typeof cond === "string") return row.status === cond
+        return ((cond as { in: string[] }).in).includes(row.status)
+      }
+      if (key === "expirationDate") {
+        const { lte, gt } = cond as { lte?: Date; gt?: Date }
+        const t = row.expirationDate.getTime()
+        if (lte && t > lte.getTime()) return false
+        if (gt && t <= gt.getTime()) return false
+        return true
+      }
+      throw new Error(`unexpected key ${key}`)
+    })
+  }
+
+  const statuses = ["active", "expiring", "expired", "draft", "pending"]
+  const offsets = [-400, -49, -2, -1, 0, 1, 30, 89, 90, 91, 400]
+  const rows: Row[] = statuses.flatMap((status) =>
+    offsets.map((d) => ({
+      status,
+      expirationDate: new Date(utcDay("2026-12-01").getTime() + d * DAY),
+    })),
+  )
+  const effective: EffectiveContractStatus[] = [
+    "active",
+    "expiring",
+    "expired",
+    "draft",
+    "pending",
+  ]
+
+  for (const target of effective) {
+    it(`selects exactly the rows displayed as ${target}`, () => {
+      const where = effectiveStatusWhere(target, ref) as Clause
+      for (const row of rows) {
+        expect(matches(row, where)).toBe(
+          effectiveContractStatus(row, ref) === target,
+        )
+      }
+    })
+  }
+})
+
+describe("prod regression: MAKO expired 2026-10-13, seen 2026-12-01", () => {
+  const portfolio = [
+    c("active", utcDay("2026-10-13")),
+    c("active", utcDay("2027-09-30")),
+    c("active", utcDay("2028-01-31")),
+    c("active", utcDay("2028-06-30")),
+    c("active", EVERGREEN_DATE),
+  ]
+
+  it("the list badge, hero, dashboard KPI and lifecycle chart agree", () => {
+    const badges = portfolio.map((p) => effectiveContractStatus(p, ref))
+    expect(badges.filter((b) => b === "active")).toHaveLength(4)
+    expect(badges[0]).toBe("expired")
+
+    const counts = countContractLifecycle(portfolio, ref)
+    expect(counts).toEqual({ active: 4, expiring: 0, expired: 1, other: 0 })
+
+    const kpi = computeDashboardKPIs({
+      contracts: portfolio.map((p) => ({
+        status: p.status,
+        totalValue: 0,
+        expirationDate: p.expirationDate as Date,
+        effectiveDate: p.effectiveDate as Date,
+      })),
+      totalSpendYTD: 0,
+      onContractSpendYTD: 0,
+      rebateAgg: { earnedYTD: 0, collectedYTD: 0, earnedLifetime: 0, collectedLifetime: 0 },
+      pendingAlerts: 0,
+      referenceDate: ref,
+    })
+    expect(kpi.activeContractsCount).toBe(counts.active)
+
+    const pie = computeContractLifecycleDistribution(
+      portfolio.map((p) => ({
+        status: "active",
+        expirationDate: p.expirationDate as Date,
+        effectiveDate: p.effectiveDate as Date,
+      })),
+      ref,
+    )
+    expect(pie).toEqual(counts)
+  })
+})

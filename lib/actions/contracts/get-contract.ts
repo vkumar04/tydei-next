@@ -13,7 +13,8 @@ import {
   sumEarnedRebatesLifetime,
   sumEarnedRebatesYTD,
 } from "@/lib/contracts/rebate-earned-filter"
-import { buildUnionCategoryWhereClause, buildCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
+import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
+import { termScopedSpendWhere } from "@/lib/contracts/term-scoped-spend-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
   applyConfirmedCategoryMapToNames,
@@ -179,62 +180,30 @@ export async function getContract(
   const cogSpend = Number(cogAgg._sum.extendedPrice ?? 0)
   const cogVendorSpend = Number(cogVendorAgg._sum.extendedPrice ?? 0)
   const periodSpend = Number(periodAgg._sum.totalSpend ?? 0)
+  const currentSpendSource: "periods" | "contract" | "vendor" =
+    periodSpend > 0 ? "periods" : cogSpend > 0 ? "contract" : "vendor"
   const currentSpend =
     periodSpend > 0 ? periodSpend : cogSpend > 0 ? cogSpend : cogVendorSpend
 
-  // Per-term scoped spend — for the Terms & Tiers display. Terms whose
-  // `appliesTo === "specific_category"` should show tier progress based
-  // on the spend that falls inside their category scope, not the
-  // contract-wide aggregate. Terms with `appliesTo === "all_products"`
-  // fall back to the contract-wide currentSpend. User-reported bug
-  // 2026-04-23: the Distal Extremities Rebate term showed identical
-  // projections to the Qualified Annual Spend Rebate term because both
-  // were multiplying contract-wide spend by their tier rate.
   const termScopedSpend: Record<string, number> = {}
-  // detailCogUniverse hoisted above the currentSpend cascade (audit #4).
-  for (const t of contract.terms ?? []) {
-    // bugs.rtfd 2026-06-13 ("OrthoJoints ... not being picked up with the
-    // rebate"): a `lifetime` term's tier qualifies on spend accumulated over
-    // the WHOLE contract, so its progress display must aggregate the full
-    // contract window — not the trailing-12-month window the periodic terms
-    // use. Without this a lifetime term whose yearly spend never clears the
-    // threshold (but whose cumulative does) would render $0/Tier 0.
-    const isLifetimeTerm =
-      (t as { evaluationPeriod?: string }).evaluationPeriod === "lifetime"
-    const termWindowStart = isLifetimeTerm ? contract.effectiveDate : windowStart
-    const termWindowEnd = isLifetimeTerm
-      ? new Date(
-          Math.min(windowEnd.getTime(), contract.expirationDate.getTime()),
-        )
-      : windowEnd
-    const catWhere = buildCategoryWhereClause(
-      {
-        appliesTo: t.appliesTo,
-        categories: t.categories,
-      },
-      detailCogUniverse,
-    )
-    // Short-circuit: all_products (empty where) → reuse currentSpend, except
-    // a lifetime all-products term still needs its cumulative window summed.
-    if (Object.keys(catWhere).length === 0 && !isLifetimeTerm) {
-      termScopedSpend[t.id] = currentSpend
-      continue
-    }
-    const termAgg = await prisma.cOGRecord.aggregate({
-      where: {
-        facilityId: facility.id,
-        OR: [
-          { contractId: contract.id },
-          { contractId: null, vendorId: { in: detailVendorIds } },
-        ],
-        matchStatus: { in: ["on_contract", "price_variance"] },
-        transactionDate: { gte: termWindowStart, lte: termWindowEnd },
-        ...catWhere,
-      },
-      _sum: { extendedPrice: true },
-    })
-    termScopedSpend[t.id] = Number(termAgg._sum.extendedPrice ?? 0)
-  }
+  const termSpendAggs = await Promise.all(
+    (contract.terms ?? []).map((t) =>
+      prisma.cOGRecord.aggregate({
+        where: termScopedSpendWhere({
+          facilityId: facility.id,
+          vendorIds: detailVendorIds,
+          term: t,
+          contract,
+          cogCategoryUniverse: detailCogUniverse,
+          asOf: today,
+        }),
+        _sum: { extendedPrice: true },
+      }),
+    ),
+  )
+  ;(contract.terms ?? []).forEach((t, i) => {
+    termScopedSpend[t.id] = Number(termSpendAggs[i]?._sum.extendedPrice ?? 0)
+  })
 
   // Vick 2026-05-31 bug doc ("there is not where to see in the
   // overview who the grouped vendors are"): contract.additionalVendorIds
@@ -291,6 +260,7 @@ export async function getContract(
     rebateEarnedYTD,
     rebateCollected,
     currentSpend,
+    currentSpendSource,
     termScopedSpend,
     additionalVendors,
   })

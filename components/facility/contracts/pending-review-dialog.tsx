@@ -14,6 +14,7 @@ import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { Loader2, ExternalLink, FileText, FileSpreadsheet } from "lucide-react"
 import { toast } from "sonner"
 import { getDownloadUrl } from "@/lib/actions/uploads"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 type PendingContractWithVendor = PendingContract & {
   vendor: Pick<Vendor, "id" | "name" | "logoUrl">
@@ -252,8 +253,8 @@ export function PendingReviewDialog({
              * on the field being set so the dialog doesn't bloat
              * with empty rows on legacy submissions.
              */}
-            {contract.contractNumber && (
-              <div className="flex justify-between"><span className="text-muted-foreground">Contract #</span><span>{contract.contractNumber}</span></div>
+            {displayContractNumber(contract) && (
+              <div className="flex justify-between"><span className="text-muted-foreground">Contract #</span><span>{displayContractNumber(contract)}</span></div>
             )}
             {contract.annualValue != null && (
               <div className="flex justify-between"><span className="text-muted-foreground">Annual Value</span><span>{formatCurrency(Number(contract.annualValue))}</span></div>

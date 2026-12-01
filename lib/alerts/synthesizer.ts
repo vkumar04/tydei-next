@@ -13,7 +13,7 @@
  *   - off_contract      (COG rows with matchStatus='off_contract_item')
  *   - expiring_contract (contracts within 90 days of expiration)
  *   - tier_threshold    (within 20% of the next tier — spec §subsystem-1)
- *   - rebate_due        (ContractPeriod with rebateEarned>0, rebateCollected==0, past due)
+ *   - rebate_due        (closed-period earned Rebate rows with no collectionDate)
  *   - payment_due       (capital payment schedules, optional input shape)
  */
 
@@ -24,6 +24,7 @@ import type {
   RebateDueMeta,
   TierThresholdMeta,
 } from "./metadata"
+import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 
 // ─── Input shapes ────────────────────────────────────────────────
 
@@ -77,16 +78,17 @@ export interface SynthContract {
   tiers: SynthTier[]
 }
 
-export interface SynthContractPeriod {
+export interface SynthRebate {
   id: string
   contractId: string
   contractName: string
   vendorId: string
   vendorName: string
-  periodStart: Date
-  periodEnd: Date
+  payPeriodStart: Date
+  payPeriodEnd: Date
   rebateEarned: number
   rebateCollected: number
+  collectionDate: Date | null
 }
 
 export interface SynthPaymentSchedule {
@@ -132,7 +134,7 @@ export interface SynthInput {
   now?: Date
   cogRecords: SynthCogRecord[]
   contracts: SynthContract[]
-  contractPeriods: SynthContractPeriod[]
+  rebates: SynthRebate[]
   paymentSchedules?: SynthPaymentSchedule[]
   /** Tie-in bundles with current member spend — drives tie_in_at_risk. */
   bundles?: SynthBundle[]
@@ -487,16 +489,13 @@ function synthRebateDue(input: SynthInput, now: Date): {
     }
   >()
 
-  for (const p of input.contractPeriods) {
-    if (p.rebateEarned <= 0) continue
-    if (p.rebateCollected >= p.rebateEarned) continue
-    // Past-due: the period has ended on or before `now`.
-    if (p.periodEnd.getTime() > now.getTime()) continue
-
-    const outstanding = p.rebateEarned - p.rebateCollected
+  for (const p of input.rebates) {
+    if (p.collectionDate !== null) continue
+    const outstanding = sumEarnedRebatesLifetime([p], now)
+    if (outstanding <= 0) continue
     const bucket = byContract.get(p.contractId)
     const periodEntry = {
-      period: `${isoDate(p.periodStart)}..${isoDate(p.periodEnd)}`,
+      period: `${isoDate(p.payPeriodStart)}..${isoDate(p.payPeriodEnd)}`,
       period_id: p.id,
       amount: outstanding,
     }

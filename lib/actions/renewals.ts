@@ -7,6 +7,10 @@ import {
   contractsOwnedByFacility,
 } from "@/lib/actions/contracts-auth"
 import { EVERGREEN_DATE } from "@/lib/contracts/evergreen"
+import {
+  daysUntilExpiration,
+  effectiveContractStatus,
+} from "@/lib/contracts/lifecycle-status"
 import { addDays } from "date-fns"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
@@ -16,6 +20,7 @@ import {
 } from "@/lib/renewals/performance-history"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 export interface ExpiringContract {
   id: string
@@ -206,21 +211,19 @@ export async function getExpiringContracts(input: {
     const totalSpend = spendByContract.get(c.id) ?? 0
     const totalRebate = sumEarnedRebatesLifetime(c.rebates)
     const latestTier = c.periods[0]?.tierAchieved ?? null
-    const daysUntilExpiry = Math.ceil(
-      (c.expirationDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
-    )
+    const daysUntilExpiry = daysUntilExpiration(c.expirationDate, now)
 
     return {
       id: c.id,
       name: c.name,
-      contractNumber: c.contractNumber,
+      contractNumber: displayContractNumber(c),
       vendorName: c.vendor.name,
       vendorId: c.vendor.id,
       facilityName: c.facility?.name ?? null,
       facilityId: c.facility?.id ?? null,
       expirationDate: c.expirationDate.toISOString(),
       daysUntilExpiry,
-      status: c.status,
+      status: effectiveContractStatus(c, now),
       contractType: c.contractType,
       totalSpend,
       totalRebate,
@@ -273,9 +276,7 @@ export async function getRenewalSummary(contractId: string): Promise<RenewalSumm
   })
 
   const now = new Date()
-  const daysUntilExpiry = Math.ceil(
-    (contract.expirationDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
-  )
+  const daysUntilExpiry = daysUntilExpiration(contract.expirationDate, now)
   const spendByContract = await trailing12moSpendByContract([contract.id])
   const totalSpend = spendByContract.get(contract.id) ?? 0
   const totalRebate = sumEarnedRebatesLifetime(contract.rebates)
@@ -292,7 +293,7 @@ export async function getRenewalSummary(contractId: string): Promise<RenewalSumm
     contract: {
       id: contract.id,
       name: contract.name,
-      contractNumber: contract.contractNumber,
+      contractNumber: displayContractNumber(contract),
       vendorName: contract.vendor.name,
       effectiveDate: contract.effectiveDate.toISOString(),
       expirationDate: contract.expirationDate.toISOString(),

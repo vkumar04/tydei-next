@@ -45,14 +45,17 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import {
+  sumEarnedRebatesInWindow,
   sumEarnedRebatesLifetime,
   sumEarnedRebatesYTD,
   type EarnedRebateLike,
 } from "@/lib/contracts/rebate-earned-filter"
 import {
   sumCollectedRebates,
+  sumCollectedRebatesInWindow,
   type CollectedRebateLike,
 } from "@/lib/contracts/rebate-collected-filter"
+import { getPeriodRangeStart } from "@/lib/dates/period-range"
 import {
   sumDisplayedCollected,
   type PeriodRow,
@@ -164,6 +167,17 @@ let contractRow: {
   periods: Array<{ id: string }>
 } | null = null
 
+function withinPayPeriod(
+  row: Row,
+  window: { gte?: Date; lte?: Date } | undefined,
+): boolean {
+  if (!window) return true
+  if (row.payPeriodEnd === null) return false
+  if (window.gte && row.payPeriodEnd < window.gte) return false
+  if (window.lte && row.payPeriodEnd > window.lte) return false
+  return true
+}
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
@@ -171,6 +185,12 @@ vi.mock("@/lib/db", () => ({
         if (!contractRow) throw new Error("not found")
         return contractRow
       }),
+      findMany: vi.fn(async () => []),
+      groupBy: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+      aggregate: vi.fn(async () => ({
+        _sum: { totalValue: 0, annualValue: 0 },
+      })),
     },
     contractPeriod: {
       findFirst: vi.fn(async () => null),
@@ -178,6 +198,24 @@ vi.mock("@/lib/db", () => ({
     },
     cOGRecord: {
       aggregate: vi.fn(async () => ({ _sum: { extendedPrice: 0 } })),
+      findMany: vi.fn(async () => []),
+    },
+    rebate: {
+      findMany: vi.fn(async () => FIXTURE),
+      aggregate: vi.fn(
+        async (args: {
+          where?: { payPeriodEnd?: { gte?: Date; lte?: Date } }
+        }) => ({
+          _sum: {
+            rebateEarned: FIXTURE.filter((r) =>
+              withinPayPeriod(r, args.where?.payPeriodEnd),
+            ).reduce((s, r) => s + r.rebateEarned, 0),
+          },
+        }),
+      ),
+    },
+    alert: {
+      findMany: vi.fn(async () => []),
     },
   },
 }))
@@ -211,6 +249,22 @@ describe("parity: canonical reducer sanity", () => {
     )
     expect(sumEarnedRebatesYTD(FIXTURE, TODAY)).toBe(EXPECTED_EARNED_YTD)
     expect(sumCollectedRebates(FIXTURE)).toBe(EXPECTED_COLLECTED)
+  })
+
+  it("windowed helpers reduce to lifetime / YTD at their bounds", () => {
+    expect(sumEarnedRebatesInWindow(FIXTURE, null, TODAY)).toBe(
+      EXPECTED_EARNED_LIFETIME,
+    )
+    expect(
+      sumEarnedRebatesInWindow(
+        FIXTURE,
+        getPeriodRangeStart("ytd", TODAY),
+        TODAY,
+      ),
+    ).toBe(EXPECTED_EARNED_YTD)
+    expect(sumCollectedRebatesInWindow(FIXTURE, null, TODAY)).toBe(
+      EXPECTED_COLLECTED,
+    )
   })
 })
 
@@ -283,6 +337,30 @@ describe("parity: Earned YTD across surfaces", () => {
       runtimeToday,
     )
     expect(result.rebateEarnedYTD).toBe(expected)
+  })
+
+  it("surface: facility dashboard Rebates KPI equals the contracts-page Rebates Earned (YTD)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(TODAY)
+    try {
+      const { getDashboardKPISummary } = await import(
+        "@/lib/actions/dashboard/kpi"
+      )
+      const { getContractStats } = await import(
+        "@/lib/actions/contracts/stats"
+      )
+      const kpi = await getDashboardKPISummary()
+      const stats = await getContractStats()
+      expect(kpi.totalRebatesEarnedYTD).toBe(EXPECTED_EARNED_YTD)
+      expect(stats.totalRebates).toBe(EXPECTED_EARNED_YTD)
+      expect(kpi.totalRebatesEarnedYTD).toBe(stats.totalRebates)
+      expect(kpi.totalRebatesEarnedLifetime).toBe(EXPECTED_EARNED_LIFETIME)
+      expect(kpi.totalRebatesCollectedLifetime).toBe(EXPECTED_COLLECTED)
+      expect(kpi.totalRebatesCollectedYTD).toBe(175)
+      expect(kpi.rebateCollectionRateYTD).toBeCloseTo(175 / 500, 6)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   // When the contracts-list "earned" column is extracted into a

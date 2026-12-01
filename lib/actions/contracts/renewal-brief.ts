@@ -33,6 +33,7 @@ import {
   type RenewalBrief,
   type RenewalBriefInput,
 } from "@/lib/ai/renewal-brief-schemas"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 const MODEL_ID = claudeModel.modelId
 const CACHE_TTL_MS = 60 * 60 * 1000 // 1 hour
@@ -132,7 +133,7 @@ export async function generateRenewalBrief(
     contract: {
       id: contract.id,
       name: contract.name,
-      contractNumber: contract.contractNumber ?? null,
+      contractNumber: displayContractNumber(contract),
       vendorId: contract.vendorId,
       vendorName: contract.vendor.name,
       effectiveDate: contract.effectiveDate.toISOString(),

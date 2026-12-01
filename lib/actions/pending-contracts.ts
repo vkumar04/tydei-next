@@ -32,6 +32,7 @@ import {
 import { excludeProspectiveProposalRows } from "@/lib/prospective/proposal-rows"
 import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
+import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 
 // The pure JSON extractors (coerceNumber / coerceString / parseDateOr,
 // extractPendingPricingItems, buildCapitalLineItemsFromPending,
@@ -149,8 +150,8 @@ async function materializePending(
           // this the vendor's submitted values would still drop on the
           // floor at the approve boundary even though Phase 2 added the
           // columns to PendingContract.
-          ...(pending.contractNumber != null && {
-            contractNumber: pending.contractNumber,
+          ...(normalizeContractNumber(pending.contractNumber, pending.id) && {
+            contractNumber: normalizeContractNumber(pending.contractNumber, pending.id),
           }),
           ...(pending.annualValue != null && {
             annualValue: pending.annualValue,
@@ -636,7 +637,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       // floor at the server boundary even when the vendor UI sent
       // them.
       ...(data.contractNumber !== undefined && {
-        contractNumber: data.contractNumber,
+        contractNumber: normalizeContractNumber(data.contractNumber),
       }),
       ...(data.annualValue !== undefined && {
         annualValue: data.annualValue,
@@ -800,7 +801,7 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
       // path's field-parity columns on update so vendor edits to the
       // pending submission preserve them through the revision loop.
       ...(data.contractNumber !== undefined && {
-        contractNumber: data.contractNumber,
+        contractNumber: normalizeContractNumber(data.contractNumber),
       }),
       ...(data.annualValue !== undefined && {
         annualValue: data.annualValue,

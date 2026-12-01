@@ -57,6 +57,7 @@ import { useCanMutate } from "@/components/shared/auth/access-context"
 import type { ExpiringContract } from "@/lib/actions/renewals"
 import { VendorRenewalNotesTimeline } from "./vendor-renewal-notes-timeline"
 import { getVendorRenewalRiskBatch } from "@/lib/actions/analytics/vendor-renewal-risk-batch"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 type UrgencyKey = "critical" | "warning" | "upcoming" | "ok"
 
@@ -391,7 +392,7 @@ export function VendorRenewalPipeline({
                       <div>
                         <p className="text-muted-foreground">Contract Number</p>
                         <p className="font-medium">
-                          {selectedRenewal.contractNumber ?? "N/A"}
+                          {displayContractNumber(selectedRenewal) ?? "—"}
                         </p>
                       </div>
                       <div>

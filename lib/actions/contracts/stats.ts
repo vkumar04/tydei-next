@@ -16,6 +16,10 @@ import {
   type FacilityScope,
 } from "@/lib/actions/contracts-auth"
 import { getCallerFacilityIds } from "@/lib/actions/facility-assignment"
+import {
+  countContractLifecycle,
+  isExpiringWithin,
+} from "@/lib/contracts/lifecycle-status"
 
 // ─── Contract Stats ──────────────────────────────────────────────
 
@@ -74,9 +78,6 @@ async function computeContractStats(
   // The DB-side aggregation below is the Prisma equivalent of the
   // in-memory `sumEarnedRebatesYTD` helper — keep them in sync (W1.U-B).
   const startOfYear = new Date(today.getFullYear(), 0, 1)
-  const expiringCutoff = new Date(
-    today.getTime() + EXPIRING_SOON_WINDOW_DAYS * 24 * 60 * 60 * 1000,
-  )
 
   // 2026-07-28 (same wrong-scope sweep): "Rebates Earned (YTD)" sits on the
   // same hero row as the contract counts, so it has to describe the SAME
@@ -115,56 +116,29 @@ async function computeContractStats(
       : facilityId,
   }
 
-  // 2026-07-28 (wrong-scope bug class): `activeContracts` and
-  // `expiringSoon` used to be counted CLIENT-side in
-  // contracts-list-client from `getContracts`'s FIRST PAGE (pageSize 20,
-  // ordered `updatedAt desc`) while `totalContracts` came from a real DB
-  // count over the whole scope. A facility with 45 contracts therefore
-  // read "45 Total / 20 Active" on one hero row, and "expiring soon"
-  // silently depended on which contracts had been edited most recently.
-  // All four hero numbers now come from this one action, over this one
-  // `where`, in one round trip.
-  //
-  // `groupBy(['status'])` supplies BOTH the total and the active bucket —
-  // `totalContracts` is the sum of its buckets — so the two numbers sat
-  // side by side on the hero literally cannot be computed over different
-  // row sets. `expiringSoon` needs a date predicate the grouping can't
-  // express, so it's one extra scoped `count` (not one count per status).
-  const [statusGroups, expiringSoon, aggregates, rebateResult] =
-    await Promise.all([
-      prisma.contract.groupBy({
-        by: ["status"],
-        _count: true,
-        where,
-      }),
-      prisma.contract.count({
-        where: {
-          AND: [
-            where,
-            {
-              status: { not: "expired" },
-              expirationDate: { gt: today, lte: expiringCutoff },
-            },
-          ],
-        },
-      }),
-      prisma.contract.aggregate({
-        where,
-        _sum: { totalValue: true, annualValue: true },
-      }),
-      prisma.rebate.aggregate({
-        where: rebateWhere,
-        _sum: { rebateEarned: true },
-      }),
-    ])
+  const [lifecycleRows, aggregates, rebateResult] = await Promise.all([
+    prisma.contract.findMany({
+      where,
+      select: { status: true, effectiveDate: true, expirationDate: true },
+    }),
+    prisma.contract.aggregate({
+      where,
+      _sum: { totalValue: true, annualValue: true },
+    }),
+    prisma.rebate.aggregate({
+      where: rebateWhere,
+      _sum: { rebateEarned: true },
+    }),
+  ])
 
-  let totalContracts = 0
-  let activeContracts = 0
-  for (const group of statusGroups ?? []) {
-    const bucket = typeof group._count === "number" ? group._count : 0
-    totalContracts += bucket
-    if (group.status === "active") activeContracts += bucket
-  }
+  const rows = lifecycleRows ?? []
+  const lifecycle = countContractLifecycle(rows, today)
+  const expiringSoon = rows.filter((row) =>
+    isExpiringWithin(row, EXPIRING_SOON_WINDOW_DAYS, today),
+  ).length
+
+  const totalContracts = rows.length
+  const activeContracts = lifecycle.active
 
   return serialize({
     totalContracts,

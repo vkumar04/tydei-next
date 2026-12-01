@@ -48,6 +48,7 @@ import { ContractPerformanceCharts } from "@/components/contracts/contract-perfo
 // heaviest single dep on this page. Dynamic-import keeps them out
 // of the initial bundle when users land on Overview / Transactions.
 import dynamic from "next/dynamic"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 const RebateForecastCard = dynamic(
   () =>
     import("@/components/contracts/analytics/rebate-forecast-card").then(
@@ -99,6 +100,21 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs"
+
+const CURRENT_SPEND_SOURCE_LABEL = {
+  periods: "Recorded contract periods",
+  contract: "On-contract purchases only",
+  vendor: "All vendor spend",
+} as const
+
+const CURRENT_SPEND_SOURCE_HELP = {
+  periods:
+    "Spend recorded on this contract's periods that ended in the trailing 12 calendar months.",
+  contract:
+    "Purchases matched to this contract over the trailing 12 calendar months. Off-contract purchases from the same vendor are not included.",
+  vendor:
+    "No purchases are matched to this contract yet, so this is all spend with the contract's vendor (within its categories) over the trailing 12 calendar months.",
+} as const
 
 interface ContractDetailClientProps {
   contractId: string
@@ -253,9 +269,16 @@ export function ContractDetailClient({
     const tierMethod: RebateMethodName =
       (firstTermWithTiers?.rebateMethod as RebateMethodName | undefined) ??
       "cumulative"
+    const termScopedSpendMap = (
+      contract as { termScopedSpend?: Record<string, number> }
+    ).termScopedSpend
+    const tierSpend =
+      firstTermWithTiers && termScopedSpendMap?.[firstTermWithTiers.id] !== undefined
+        ? termScopedSpendMap[firstTermWithTiers.id]
+        : totalSpend
     const tierProgress =
       tiersForEngine && tiersForEngine.length > 0
-        ? calculateTierProgress(totalSpend, tiersForEngine, tierMethod)
+        ? calculateTierProgress(tierSpend, tiersForEngine, tierMethod)
         : null
     const currentTierSourceTier = firstTermWithTiers && tierProgress?.currentTier
       ? firstTermWithTiers.tiers.find(
@@ -280,9 +303,14 @@ export function ContractDetailClient({
       ),
     )
 
+    const spendSource =
+      (contract as { currentSpendSource?: "periods" | "contract" | "vendor" })
+        .currentSpendSource ?? "contract"
+
     return {
       totalValue,
       totalSpend,
+      spendSource,
       commitmentPct,
       rebateEarned,
       rebateEarnedYTD,
@@ -304,7 +332,7 @@ export function ContractDetailClient({
       projectedYearEnd:
         firstTermWithTiers && tiersForEngine && tiersForEngine.length > 0
           ? computeProjectedRebate({
-              rolling12Spend: totalSpend,
+              rolling12Spend: tierSpend,
               rebateEarnedYTD,
               tiers: tiersForEngine.map((t) => ({
                 ...t,
@@ -400,7 +428,8 @@ export function ContractDetailClient({
             </h1>
             <p className="mt-0.5 text-sm text-muted-foreground">
               {contract.vendor.name}
-              {contract.contractNumber && ` \u00b7 ${contract.contractNumber}`}
+              {displayContractNumber(contract) &&
+                ` \u00b7 ${displayContractNumber(contract)}`}
             </p>
             {/* Vick 2026-05-31 bug doc ("not where to see in the
                 overview who the grouped vendors are"): when this is
@@ -614,11 +643,13 @@ export function ContractDetailClient({
                         </span>
                       </TooltipTrigger>
                       <TooltipContent className="max-w-[320px] p-3 text-xs">
-                        <p>
-                          Total spend on this contract&apos;s vendor over the
-                          trailing 12 calendar months. Includes all purchase
-                          activity whether or not a contract pricing file is
-                          linked.
+                        <p>{CURRENT_SPEND_SOURCE_HELP[stats.spendSource]}</p>
+                        <p className="mt-2">
+                          Rebate tiers and projections on the Rebates &amp;
+                          Tiers and Overview tabs measure each term against
+                          all of the vendor&apos;s spend in that term&apos;s
+                          scope, the same basis the rebate accrual uses, so
+                          they can be higher than this figure.
                         </p>
                       </TooltipContent>
                     </Tooltip>
@@ -628,6 +659,7 @@ export function ContractDetailClient({
                   {formatCurrency(stats.totalSpend)}
                 </p>
                 <p className="text-xs text-muted-foreground">
+                  {CURRENT_SPEND_SOURCE_LABEL[stats.spendSource]} ·{" "}
                   {stats.commitmentPct}% of commitment
                 </p>
               </div>

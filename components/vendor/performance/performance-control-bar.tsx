@@ -11,6 +11,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  PERIOD_RANGES,
+  PERIOD_RANGE_LABELS,
+  isPeriodRange,
+  type PeriodRange,
+} from "@/lib/dates/period-range"
 
 /**
  * Horizontal control bar for the vendor Performance page. Houses the
@@ -18,8 +24,8 @@ import {
  * uncluttered.
  */
 export interface PerformanceControlBarProps {
-  timeRange: string
-  onTimeRangeChange: (next: string) => void
+  timeRange: PeriodRange
+  onTimeRangeChange: (next: PeriodRange) => void
   contractCount: number
   facilityCount: number
 }
@@ -40,7 +46,12 @@ export function PerformanceControlBar({
           <Calendar className="mr-1 inline h-3.5 w-3.5" />
           Range
         </Label>
-        <Select value={timeRange} onValueChange={onTimeRangeChange}>
+        <Select
+          value={timeRange}
+          onValueChange={(next) => {
+            if (isPeriodRange(next)) onTimeRangeChange(next)
+          }}
+        >
           <SelectTrigger
             id="perf-time-range"
             className="border-0 shadow-none focus-visible:ring-0"
@@ -48,10 +59,11 @@ export function PerformanceControlBar({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="mtd">Month to Date</SelectItem>
-            <SelectItem value="qtd">Quarter to Date</SelectItem>
-            <SelectItem value="ytd">Year to Date</SelectItem>
-            <SelectItem value="all">All Time</SelectItem>
+            {PERIOD_RANGES.map((range) => (
+              <SelectItem key={range} value={range}>
+                {PERIOD_RANGE_LABELS[range]}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>

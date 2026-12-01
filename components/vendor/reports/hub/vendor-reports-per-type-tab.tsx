@@ -19,6 +19,7 @@ import { ReportPeriodTable } from "@/components/facility/reports/report-period-t
 import { ReportTrendChart } from "@/components/facility/reports/report-trend-chart"
 import type { ContractPeriodRow } from "@/components/facility/reports/report-columns"
 import type { ReportsDateRange, VendorReportsContract } from "./vendor-reports-types"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 /**
  * Vendor per-contract-type tab — mirror of the facility
@@ -189,7 +190,7 @@ export function VendorReportsPerTypeTab({
       <div>
         <ReportContractHeader
           facilityName={facilityName}
-          contractId={drillDownContract.contractNumber ?? drillDownContract.name}
+          contractId={displayContractNumber(drillDownContract) ?? drillDownContract.name}
           contractType={drillDownContract.contractType}
           effectiveDate={drillDownContract.effectiveDate}
           expirationDate={drillDownContract.expirationDate}

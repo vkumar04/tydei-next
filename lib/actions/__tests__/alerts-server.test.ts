@@ -33,7 +33,7 @@ type AlertRow = {
 let alertRows: AlertRow[] = []
 let cogRows: Array<Record<string, unknown>> = []
 let contractRows: Array<Record<string, unknown>> = []
-let periodRows: Array<Record<string, unknown>> = []
+let rebateRows: Array<Record<string, unknown>> = []
 let renewalAlertSettingsRows: Array<{
   expirationAlertDays: number
   renewalReminderDaysBefore: number[]
@@ -178,8 +178,8 @@ vi.mock("@/lib/db", () => ({
     contract: {
       findMany: vi.fn(async () => contractRows),
     },
-    contractPeriod: {
-      findMany: vi.fn(async () => periodRows),
+    rebate: {
+      findMany: vi.fn(async () => rebateRows),
     },
     tieInBundle: {
       findMany: vi.fn(async () => []),
@@ -254,7 +254,7 @@ beforeEach(() => {
   alertRows = []
   cogRows = []
   contractRows = []
-  periodRows = []
+  rebateRows = []
   renewalAlertSettingsRows = []
   createdAlerts.length = 0
   updatedAlerts.length = 0
@@ -498,7 +498,7 @@ describe("synthesizeAndPersistAlerts", () => {
       },
     ]
     cogRows = []
-    periodRows = []
+    rebateRows = []
     // A stale existing alert whose dedupeKey will NOT be in keepKeys →
     // should get resolved.
     alertRows = [
@@ -557,10 +557,48 @@ describe("synthesizeAndPersistAlerts", () => {
     expect(created?.contractId).toBe("c-far")
   })
 
+  it("raises one rebate_due alert from uncollected closed-period Rebate rows", async () => {
+    contractRows = []
+    cogRows = []
+    alertRows = []
+    const contract = {
+      name: "Smith & Nephew Ortho",
+      vendorId: "v-sn",
+      vendor: { name: "Smith & Nephew" },
+    }
+    rebateRows = [
+      {
+        id: "r-1",
+        contractId: "c-sn",
+        payPeriodStart: new Date("2025-01-01"),
+        payPeriodEnd: new Date("2025-03-31"),
+        rebateEarned: 250_000,
+        rebateCollected: 0,
+        collectionDate: null,
+        contract,
+      },
+      {
+        id: "r-2",
+        contractId: "c-sn",
+        payPeriodStart: new Date("2025-04-01"),
+        payPeriodEnd: new Date("2025-06-30"),
+        rebateEarned: 285_078,
+        rebateCollected: 0,
+        collectionDate: null,
+        contract,
+      },
+    ]
+    const result = await synthesizeAndPersistAlerts()
+    expect(result.created).toBe(1)
+    const created = alertRows.find((r) => r.alertType === "rebate_due")
+    expect(created?.contractId).toBe("c-sn")
+    expect(created?.metadata).toMatchObject({ amount: 535_078 })
+  })
+
   it("is a no-op when state matches existing alerts", async () => {
     contractRows = []
     cogRows = []
-    periodRows = []
+    rebateRows = []
     alertRows = []
     const result = await synthesizeAndPersistAlerts()
     expect(result).toEqual({ created: 0, resolved: 0 })
@@ -570,7 +608,7 @@ describe("synthesizeAndPersistAlerts", () => {
     const { prisma } = await import("@/lib/db")
     contractRows = []
     cogRows = []
-    periodRows = []
+    rebateRows = []
     alertRows = []
     await synthesizeAndPersistAlerts()
     // Confirm every query filter used facilityId = fac-1.
@@ -580,10 +618,14 @@ describe("synthesizeAndPersistAlerts", () => {
     const cogCall = (prisma.cOGRecord.findMany as ReturnType<typeof vi.fn>)
       .mock.calls[0][0]
     expect(cogCall.where.facilityId).toBe("fac-1")
-    const periodCall = (
-      prisma.contractPeriod.findMany as ReturnType<typeof vi.fn>
+    const rebateCall = (
+      prisma.rebate.findMany as ReturnType<typeof vi.fn>
     ).mock.calls[0][0]
-    expect(periodCall.where.facilityId).toBe("fac-1")
+    expect(rebateCall.where.contract.OR).toEqual([
+      { facilityId: "fac-1" },
+      { contractFacilities: { some: { facilityId: "fac-1" } } },
+    ])
+    expect(rebateCall.where.collectionDate).toBeNull()
     const alertCall = (prisma.alert.findMany as ReturnType<typeof vi.fn>)
       .mock.calls[0][0]
     expect(alertCall.where.facilityId).toBe("fac-1")

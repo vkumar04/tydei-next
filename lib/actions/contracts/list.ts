@@ -28,6 +28,7 @@ import {
 } from "@/lib/categories/resolve"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import { effectiveStatusWhere } from "@/lib/contracts/lifecycle-status"
 
 // ─── List Contracts ──────────────────────────────────────────────
 
@@ -72,7 +73,9 @@ export async function getContracts(input: ContractFilters) {
 
   const conditions: Prisma.ContractWhereInput[] = [facilityClause]
 
-  if (filters.status) conditions.push({ status: filters.status })
+  if (filters.status) {
+    conditions.push(effectiveStatusWhere(filters.status, new Date()))
+  }
   if (filters.type) conditions.push({ contractType: filters.type })
   if (filters.search) {
     conditions.push({

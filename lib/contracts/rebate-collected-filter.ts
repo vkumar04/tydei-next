@@ -49,3 +49,22 @@ export function sumCollectedRebates(
     0,
   )
 }
+
+export function sumCollectedRebatesInWindow(
+  rebates: readonly CollectedRebateLike[],
+  start: Date | null,
+  end: Date,
+): number {
+  return sumCollectedRebates(
+    rebates.filter((r) => {
+      if (r.collectionDate == null) return false
+      const d =
+        r.collectionDate instanceof Date
+          ? r.collectionDate
+          : new Date(r.collectionDate)
+      if (Number.isNaN(d.getTime())) return false
+      if (d > end) return false
+      return start === null || d >= start
+    }),
+  )
+}

@@ -12,6 +12,7 @@ import { uploadFile } from "@/lib/storage"
 import { rateLimit } from "@/lib/rate-limit"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 
 const MAX_BYTES = 25 * 1024 * 1024
 
@@ -276,6 +277,7 @@ Return valid JSON only — no markdown fences.`,
 // ─── Helpers ────────────────────────────────────────────────────
 
 function buildContractSummary(contract: {
+  id: string
   name: string
   contractNumber: string | null
   contractType: string
@@ -315,7 +317,7 @@ function buildContractSummary(contract: {
 }): string {
   const lines: string[] = [
     `Contract Name: ${contract.name}`,
-    `Contract Number: ${contract.contractNumber ?? "N/A"}`,
+    `Contract Number: ${normalizeContractNumber(contract.contractNumber, contract.id) ?? "N/A"}`,
     `Vendor: ${contract.vendor.name}`,
     `Category: ${contract.productCategory?.name ?? "N/A"}`,
     `Type: ${contract.contractType}`,
