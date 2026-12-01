@@ -1,7 +1,6 @@
 import { test, expect, type Page } from "@playwright/test"
 import { Client } from "pg"
-import { readFileSync } from "node:fs"
-import path from "node:path"
+import { databaseUrl } from "../support/db"
 
 /**
  * 2026-07-27: this used to `import { prisma } from "@/lib/db"` to resolve the
@@ -25,21 +24,6 @@ import path from "node:path"
  * on a dev machine is very likely a DIFFERENT project's database. Failing loudly
  * beats silently asserting against the wrong data.
  */
-function databaseUrl(): string {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-  const envPath = path.resolve(process.cwd(), ".env")
-  const line = readFileSync(envPath, "utf8")
-    .split("\n")
-    .find((l) => l.trimStart().startsWith("DATABASE_URL="))
-  const value = line?.slice(line.indexOf("=") + 1).trim().replace(/^["']|["']$/g, "")
-  if (!value) {
-    throw new Error(
-      `DATABASE_URL is not set and could not be read from ${envPath} — the visual smoke needs it to resolve seeded ids.`,
-    )
-  }
-  return value
-}
-
 async function lookupIds(): Promise<Record<string, string | null>> {
   const client = new Client({ connectionString: databaseUrl() })
   await client.connect()
