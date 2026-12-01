@@ -11,6 +11,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import { formatDistanceToNow } from "date-fns"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -27,9 +28,6 @@ interface RenewalTaskChecklistProps {
   commitmentMet: number
 }
 
-const tasksQueryKey = (contractId: string) =>
-  ["renewals", "tasks", contractId] as const
-
 export function RenewalTaskChecklist({
   contractId,
   commitmentMet,
@@ -37,7 +35,7 @@ export function RenewalTaskChecklist({
   const qc = useQueryClient()
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: tasksQueryKey(contractId),
+    queryKey: queryKeys.renewals.tasks(contractId),
     queryFn: () => getRenewalTasks(contractId, commitmentMet),
     enabled: contractId.length > 0,
   })
@@ -50,7 +48,7 @@ export function RenewalTaskChecklist({
         completed: args.completed,
       }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: tasksQueryKey(contractId) })
+      void qc.invalidateQueries({ queryKey: queryKeys.renewals.tasks(contractId) })
     },
     onError: (err: unknown) => {
       const msg = err instanceof Error ? err.message : "Failed to update task"

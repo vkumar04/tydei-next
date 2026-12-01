@@ -15,6 +15,7 @@ import { serialize } from "@/lib/serialize"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { cogRecordsOrderBy } from "@/lib/cog/cog-records-order-by"
 
 // ─── List COG Records ───────────────────────────────────────────
 
@@ -30,9 +31,7 @@ export async function getCOGRecords(input: COGFilters) {
   const page = filters.page ?? 1
   const pageSize = filters.pageSize ?? 20
 
-  const orderBy = filters.sortBy
-    ? { [filters.sortBy]: filters.sortOrder ?? "desc" }
-    : { transactionDate: "desc" as const }
+  const orderBy = cogRecordsOrderBy(filters.sortBy, filters.sortOrder)
 
   const [records, total] = await Promise.all([
     prisma.cOGRecord.findMany({

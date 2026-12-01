@@ -21,6 +21,7 @@
 
 import { useMemo, useState, useEffect } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -73,13 +74,11 @@ function toFormState(settings: RenewalAlertSettings): FormState {
   }
 }
 
-const settingsQueryKey = ["renewals", "alert-settings"] as const
-
 export function RenewalAlertSettingsForm() {
   const qc = useQueryClient()
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: settingsQueryKey,
+    queryKey: queryKeys.renewalAlertSettings.base,
     queryFn: getRenewalAlertSettings,
   })
 
@@ -100,7 +99,7 @@ export function RenewalAlertSettingsForm() {
       notifyChannels: Channel[]
     }) => saveRenewalAlertSettings(input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: settingsQueryKey })
+      void qc.invalidateQueries({ queryKey: queryKeys.renewalAlertSettings.base })
       toast.success("Alert settings saved")
     },
     onError: (err: unknown) => {

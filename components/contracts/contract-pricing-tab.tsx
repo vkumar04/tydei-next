@@ -34,14 +34,17 @@ import { PricingColumnMapper } from "@/components/contracts/pricing-column-mappe
 import { CogCategoryMappingDialog } from "@/components/facility/cog/cog-category-mapping-dialog"
 import { PricingCategoryRemapDialog } from "@/components/pricing/pricing-category-remap-dialog"
 import { Tags } from "lucide-react"
+import { queryKeys } from "@/lib/query-keys"
 
 interface ContractPricingTabProps {
   contractId: string
   vendorId: string
+  facilityId: string
 }
 
 export function ContractPricingTab({
   contractId,
+  facilityId,
 }: ContractPricingTabProps) {
   const queryClient = useQueryClient()
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -62,7 +65,7 @@ export function ContractPricingTab({
   const [pendingItems, setPendingItems] = useState<ContractPricingItem[]>([])
   const [detectedCategories, setDetectedCategories] = useState<string[]>([])
 
-  const pricingQueryKey = ["contract-pricing", contractId] as const
+  const pricingQueryKey = queryKeys.contracts.pricing(contractId)
   const { data: pricing, isLoading } = useQuery({
     queryKey: pricingQueryKey,
     queryFn: () => getContractPricing(contractId),
@@ -350,6 +353,7 @@ export function ContractPricingTab({
         onApply={handleMappingApply}
       />
       <CogCategoryMappingDialog
+        facilityId={facilityId}
         open={categoryMapOpen}
         onOpenChange={(o) => {
           setCategoryMapOpen(o)

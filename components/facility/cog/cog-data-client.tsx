@@ -156,10 +156,12 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
       />
 
       <CogVendorMappingDialog
+        facilityId={facilityId}
         open={vendorMappingOpen}
         onOpenChange={setVendorMappingOpen}
       />
       <CogCategoryMappingDialog
+        facilityId={facilityId}
         open={categoryMappingOpen}
         onOpenChange={setCategoryMappingOpen}
       />
@@ -176,7 +178,7 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
       </div>
 
       {/* Pricing-file import history (Subsystem 10.3) */}
-      <PricingImportHistoryCard />
+      <PricingImportHistoryCard facilityId={facilityId} />
 
       <Tabs defaultValue="cog" className="space-y-4">
         <TabsList>

@@ -78,6 +78,6 @@ export function useSubmitRenewalProposal() {
           narrative: null,
         },
       }),
-    { invalidate: [["renewals"], queryKeys.contracts.all] },
+    { invalidate: [queryKeys.renewals.all, queryKeys.contracts.all] },
   )
 }

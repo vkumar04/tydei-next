@@ -51,6 +51,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { useQuery } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import { formatCurrency, formatDate } from "@/lib/formatting"
 import { useSubmitRenewalProposal } from "@/hooks/use-renewals"
 import { useCanMutate } from "@/components/shared/auth/access-context"
@@ -99,11 +100,13 @@ function getUrgency(daysUntilExpiry: number): UrgencyKey {
 }
 
 interface VendorRenewalPipelineProps {
+  vendorId: string
   contracts: ExpiringContract[]
   emptyMessage?: string
 }
 
 export function VendorRenewalPipeline({
+  vendorId,
   contracts,
   emptyMessage = "No contracts in this stage",
 }: VendorRenewalPipelineProps) {
@@ -123,7 +126,7 @@ export function VendorRenewalPipeline({
     [contracts],
   )
   const { data: riskByContract } = useQuery({
-    queryKey: ["vendor", "renewalRiskBatch", contractIds],
+    queryKey: queryKeys.analytics.vendorRenewalRiskBatch(vendorId, contractIds),
     queryFn: () => getVendorRenewalRiskBatch(contractIds),
     enabled: contractIds.length > 0,
     staleTime: 5 * 60_000,

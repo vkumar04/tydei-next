@@ -449,7 +449,7 @@ export function VendorReportsClient({
           product). The Purchase Leakage card on the type grid scrolls
           here. */}
       <div id="vendor-purchase-leakage">
-        <VendorPurchaseLeakageCard />
+        <VendorPurchaseLeakageCard vendorId={vendorId} />
       </div>
     </div>
   )

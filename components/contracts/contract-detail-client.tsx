@@ -118,6 +118,7 @@ const CURRENT_SPEND_SOURCE_HELP = {
 
 interface ContractDetailClientProps {
   contractId: string
+  facilityId: string
   // W2.A.5 — server-rendered contract payload threaded in from the
   // server component so the first client render already has the full
   // header-card numbers (currentSpend, rebateEarnedYTD, …). Prevents
@@ -139,6 +140,7 @@ interface ContractDetailClientProps {
 
 export function ContractDetailClient({
   contractId,
+  facilityId,
   initialContract,
   initialPerformanceBundle,
 }: ContractDetailClientProps) {
@@ -891,6 +893,7 @@ export function ContractDetailClient({
         <TabsContent value="pricing" className="mt-6">
           <ContractPricingTab
             contractId={contractId}
+            facilityId={facilityId}
             vendorId={contract.vendorId}
           />
         </TabsContent>

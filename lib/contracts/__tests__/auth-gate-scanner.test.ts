@@ -46,13 +46,6 @@ const GATES: Gate[] = [
 
 // Files allowed to skip the gate. Each entry MUST carry a "why".
 const ALLOWLIST = new Set<string>([
-  // Pure server-side redirects (no rendering) — the destination page
-  // gates. Adding requireFacility here would just add an extra round-
-  // trip with no security benefit since redirect() exits before
-  // anything renders.
-  "app/admin/page.tsx",
-  "app/vendor/page.tsx",
-  "app/dashboard/purchase-orders/new/page.tsx",
   // Client-only ("use client") page — a server-side `await` guard
   // can't go here. The role gate must wrap this in a server layout
   // or the page must be split into a server shell + client child.

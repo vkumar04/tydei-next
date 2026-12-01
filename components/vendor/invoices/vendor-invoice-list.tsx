@@ -369,6 +369,7 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
       />
 
       <VendorInvoiceSubmitDialog
+        vendorId={vendorId}
         open={submitDialogOpen}
         onOpenChange={setSubmitDialogOpen}
       />

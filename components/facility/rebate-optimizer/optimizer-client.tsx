@@ -301,7 +301,7 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
       {/* v0 doc §4 cross-vendor tie-in (facility GPO bundle). Renders
           only when at least one active CrossVendorTieIn row exists for
           the facility — empty result returns null inside the card. */}
-      <CrossVendorTieInsCard />
+      <CrossVendorTieInsCard facilityId={facilityId} />
       {/* Tabs — Contracts / Earnings / Scenarios / Opportunities / Sensitivity */}
       {isLoading && isEngineLoading ? (
         <Skeleton className="h-[480px] rounded-xl" />
@@ -409,7 +409,7 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
               </TabPanel>
               {/* Charles 2026-04-25: companion to the spend optimizer
                   for compliance_rebate + market_share term types. */}
-              <ThresholdOpportunitiesCard />
+              <ThresholdOpportunitiesCard facilityId={facilityId} />
             </TabsContent>
           )}
 

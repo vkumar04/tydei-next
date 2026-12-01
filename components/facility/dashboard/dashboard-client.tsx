@@ -163,12 +163,12 @@ export function DashboardClient({
               spend-focused summary strip (On-contract %, rebate yield,
               off-contract gap) so Spend has content Overview doesn't. */}
           <DashboardSpendSummaryStrip kpi={kpi} />
-          <DashboardCategorySpendCard />
+          <DashboardCategorySpendCard facilityId={facilityId} />
           <DashboardSpendConcentrationCard facilityId={facilityId} />
         </TabsContent>
 
         <TabsContent value="alerts" className="mt-4 space-y-6">
-          <DashboardBundleShortfallsCard />
+          <DashboardBundleShortfallsCard facilityId={facilityId} />
           <DashboardTopAlerts
             alerts={kpi.topAlerts}
             totalUnresolved={kpi.alertSummary.totalUnresolved}

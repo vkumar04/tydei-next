@@ -48,6 +48,24 @@ export const cogMatchFilterSchema = z.enum([
 
 export type COGMatchFilter = z.infer<typeof cogMatchFilterSchema>
 
+export const cogSortableColumns = [
+  "transactionDate",
+  "createdAt",
+  "vendorName",
+  "inventoryNumber",
+  "inventoryDescription",
+  "vendorItemNo",
+  "poNumber",
+  "category",
+  "unitCost",
+  "extendedPrice",
+  "quantity",
+  "variancePercent",
+  "savingsAmount",
+] as const
+
+export type COGSortableColumn = (typeof cogSortableColumns)[number]
+
 export const cogFiltersSchema = z.object({
   facilityId: z.string().optional(),
   search: z.string().optional(),
@@ -55,7 +73,7 @@ export const cogFiltersSchema = z.object({
   matchStatus: cogMatchFilterSchema.optional(),
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),
-  sortBy: z.string().optional(),
+  sortBy: z.enum(cogSortableColumns).optional(),
   sortOrder: z.enum(["asc", "desc"]).optional(),
   ...createPaginationSchema(100),
 })

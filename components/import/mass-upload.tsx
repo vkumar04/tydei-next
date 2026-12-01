@@ -326,9 +326,8 @@ export function MassUpload({
     queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all })
     queryClient.invalidateQueries({ queryKey: queryKeys.vendors.all })
     queryClient.invalidateQueries({ queryKey: queryKeys.cases.all })
-    // case-costing reads aren't on the factory yet; keep the literal so it
-    // stays prefix-aligned with case-costing-client's queries.
-    queryClient.invalidateQueries({ queryKey: ["case-costing"] })
+    queryClient.invalidateQueries({ queryKey: queryKeys.cases.payorMarginOptions() })
+    queryClient.invalidateQueries({ queryKey: queryKeys.cases.payorMarginSummaryBase })
 
     // Reset + close the dialog
     onOpenChange(false)

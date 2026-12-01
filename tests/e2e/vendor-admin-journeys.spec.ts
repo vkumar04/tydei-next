@@ -258,7 +258,6 @@ test.describe("admin portal", () => {
   test("/admin lands on the dashboard and renders its stat cards", async ({
     page,
   }) => {
-    // app/admin/page.tsx is a bare redirect() to /admin/dashboard.
     await page.goto("/admin")
     await expect(page).toHaveURL(/\/admin\/dashboard/, { timeout: 20_000 })
 

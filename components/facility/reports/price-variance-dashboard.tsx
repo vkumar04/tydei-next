@@ -304,10 +304,7 @@ export function PriceVarianceDashboard({
   // rows (prefix match) refreshes this breakdown too — the severity tab
   // and the line-item tab must never describe different snapshots.
   const { data, isLoading } = useQuery({
-    queryKey: [
-      ...queryKeys.reports.priceDiscrepancies(facilityId),
-      "severity-breakdown",
-    ] as const,
+    queryKey: queryKeys.reports.priceVarianceSeverity(facilityId),
     queryFn: () => getPriceVarianceSeverityBreakdown(facilityId),
   })
 

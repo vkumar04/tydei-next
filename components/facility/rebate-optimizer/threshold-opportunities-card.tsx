@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 import { getThresholdOpportunities } from "@/lib/actions/contracts/threshold-optimizer"
 import Link from "next/link"
+import { queryKeys } from "@/lib/query-keys"
 
 /**
  * Charles 2026-04-25 (audit follow-up — per-rebate-type optimizer).
@@ -27,9 +28,9 @@ import Link from "next/link"
  * you Z annual uplift" with a deep-link to the contract's detail
  * page where the metric can be updated.
  */
-export function ThresholdOpportunitiesCard() {
+export function ThresholdOpportunitiesCard({ facilityId }: { facilityId: string }) {
   const { data, isLoading } = useQuery({
-    queryKey: ["threshold-opportunities"],
+    queryKey: queryKeys.rebateOptimizer.thresholdOpportunities(facilityId),
     queryFn: () => getThresholdOpportunities(),
   })
 

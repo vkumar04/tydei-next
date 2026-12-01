@@ -271,6 +271,7 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
           {STAGE_TABS.map((t) => (
             <TabsContent key={t.value} value={t.value} className="mt-4">
               <VendorRenewalPipeline
+                vendorId={vendorId}
                 contracts={contractsForStage(t.value)}
                 emptyMessage={`No contracts in the ${t.label.toLowerCase()} stage`}
               />

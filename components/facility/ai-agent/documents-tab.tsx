@@ -14,6 +14,7 @@
 
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import {
   Search,
   Filter,
@@ -81,15 +82,9 @@ interface SearchHit {
 }
 
 interface DocumentsTabProps {
+  facilityId: string
   contracts: ContractOption[]
 }
-
-// ---------------------------------------------------------------------------
-// Query keys — local to the AI Agent surface; not added to `lib/query-keys`
-// because the UI-only scope forbids modifying non-AI files. We keep these
-// stable strings here.
-// ---------------------------------------------------------------------------
-const AI_DOCS_KEY = ["ai", "documents"] as const
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—"
@@ -133,8 +128,9 @@ function IndexStatusBadge({ status }: { status: string }) {
   )
 }
 
-export function DocumentsTab({ contracts }: DocumentsTabProps) {
+export function DocumentsTab({ facilityId, contracts }: DocumentsTabProps) {
   const qc = useQueryClient()
+  const docsKey = queryKeys.ai.documents(facilityId)
   const canMutate = useCanMutate()
   const [search, setSearch] = useState("")
   const [submittedQuery, setSubmittedQuery] = useState<string | null>(null)
@@ -144,7 +140,7 @@ export function DocumentsTab({ contracts }: DocumentsTabProps) {
   const [previewHit, setPreviewHit] = useState<SearchHit | null>(null)
 
   const docsQuery = useQuery({
-    queryKey: AI_DOCS_KEY,
+    queryKey: docsKey,
     queryFn: async (): Promise<AiDocumentListItem[]> => {
       const res = await fetch("/api/ai/documents")
       if (!res.ok) throw new Error("Failed to load documents")
@@ -155,7 +151,12 @@ export function DocumentsTab({ contracts }: DocumentsTabProps) {
 
   const searchQuery = useQuery({
     enabled: submittedQuery !== null && submittedQuery.trim().length > 0,
-    queryKey: ["ai", "documents", "search", submittedQuery, typeFilter, vendorFilter] as const,
+    queryKey: queryKeys.ai.documentSearch(
+      facilityId,
+      submittedQuery,
+      typeFilter,
+      vendorFilter,
+    ),
     queryFn: async (): Promise<SearchHit[]> => {
       const res = await fetch("/api/ai/documents/search", {
         method: "POST",
@@ -186,7 +187,7 @@ export function DocumentsTab({ contracts }: DocumentsTabProps) {
       if (!res.ok) throw new Error("Re-index failed")
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: AI_DOCS_KEY })
+      void qc.invalidateQueries({ queryKey: docsKey })
     },
   })
 
@@ -195,7 +196,7 @@ export function DocumentsTab({ contracts }: DocumentsTabProps) {
       await deleteContractDocument(documentId)
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: AI_DOCS_KEY })
+      void qc.invalidateQueries({ queryKey: docsKey })
     },
   })
 
@@ -484,7 +485,7 @@ export function DocumentsTab({ contracts }: DocumentsTabProps) {
         onOpenChange={setUploadOpen}
         contracts={contracts}
         onUploaded={() => {
-          void qc.invalidateQueries({ queryKey: AI_DOCS_KEY })
+          void qc.invalidateQueries({ queryKey: docsKey })
         }}
       />
 

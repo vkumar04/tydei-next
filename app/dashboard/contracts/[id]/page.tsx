@@ -25,7 +25,7 @@ export default async function ContractDetailPage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
-  await requireFacility()
+  const { facility } = await requireFacility()
 
   let initialContract: Awaited<ReturnType<typeof getContract>> | null = null
   try {
@@ -52,6 +52,7 @@ export default async function ContractDetailPage({
   return (
     <ContractDetailClient
       contractId={id}
+      facilityId={facility.id}
       initialContract={initialContract}
       initialPerformanceBundle={initialPerformanceBundle ?? undefined}
     />

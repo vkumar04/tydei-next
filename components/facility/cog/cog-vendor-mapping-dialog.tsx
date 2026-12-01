@@ -43,24 +43,30 @@ import {
   type VendorOption,
 } from "@/lib/actions/cog-vendor-mapping"
 import { queryKeys } from "@/lib/query-keys"
+import { COG_INVALIDATE } from "@/hooks/use-cog"
 import { cn } from "@/lib/utils"
 import { formatCurrency } from "@/lib/formatting"
 
 interface Props {
+  facilityId: string
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-export function CogVendorMappingDialog({ open, onOpenChange }: Props) {
+export function CogVendorMappingDialog({
+  facilityId,
+  open,
+  onOpenChange,
+}: Props) {
   const [filter, setFilter] = useState("")
 
   const mappingsQuery = useQuery({
-    queryKey: ["cog-vendor-mappings"],
+    queryKey: queryKeys.cogRecords.vendorMappings(facilityId),
     queryFn: getCOGVendorMappings,
     enabled: open,
   })
   const vendorsQuery = useQuery({
-    queryKey: ["cog-vendor-mapping-targets"],
+    queryKey: queryKeys.vendors.remapTargets(facilityId),
     queryFn: listVendorsForRemap,
     enabled: open,
   })
@@ -182,8 +188,9 @@ function MappingRow({
       toast.success(
         `Re-mapped ${res.recordsUpdated} record${res.recordsUpdated === 1 ? "" : "s"}`,
       )
-      queryClient.invalidateQueries({ queryKey: ["cog-vendor-mappings"] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.cogRecords.all })
+      for (const key of COG_INVALIDATE) {
+        queryClient.invalidateQueries({ queryKey: key })
+      }
       // Kept broad: a vendor remap reassigns spend across every contract
       // for the old/new vendor — affected ids unknown here.
       queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
