@@ -7,8 +7,6 @@ import { COGRecordsTable } from "@/components/facility/cog/cog-records-table"
 import { PricingFilesTable } from "@/components/facility/cog/pricing-files-table"
 import { COGUploadHistory } from "@/components/facility/cog/cog-upload-history"
 import { UploadedPricingFilesCard } from "@/components/facility/cog/uploaded-pricing-files-card"
-import { COGImportDialog } from "@/components/facility/cog/cog-import-dialog"
-import { PricingImportDialog } from "@/components/facility/cog/pricing-import-dialog"
 import { COGManualEntry } from "@/components/facility/cog/cog-manual-entry"
 import { CogEnrichmentStatsPanel } from "@/components/facility/cog/cog-enrichment-stats-panel"
 import { CogVendorConcentrationCard } from "@/components/facility/cog/cog-vendor-concentration-card"
@@ -16,9 +14,6 @@ import { CogSpendTrendCard } from "@/components/facility/cog/cog-spend-trend-car
 import { PricingImportHistoryCard } from "@/components/facility/cog/pricing-import-history-card"
 import { CogHero } from "@/components/facility/cog/cog-hero"
 import { CogControlBar } from "@/components/facility/cog/cog-control-bar"
-import { CogVendorMappingDialog } from "@/components/facility/cog/cog-vendor-mapping-dialog"
-import { CogCategoryMappingDialog } from "@/components/facility/cog/cog-category-mapping-dialog"
-import { MassUpload } from "@/components/import/mass-upload"
 import { toast } from "sonner"
 import { useCOGStats, useClearAllCOGRecords } from "@/hooks/use-cog"
 import { matchCOGToContracts } from "@/lib/actions/cog-match"
@@ -35,6 +30,32 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import dynamic from "next/dynamic"
+
+const COGImportDialog = dynamic(
+  () => import("@/components/facility/cog/cog-import-dialog").then((m) => m.COGImportDialog),
+  { ssr: false },
+)
+
+const PricingImportDialog = dynamic(
+  () => import("@/components/facility/cog/pricing-import-dialog").then((m) => m.PricingImportDialog),
+  { ssr: false },
+)
+
+const CogVendorMappingDialog = dynamic(
+  () => import("@/components/facility/cog/cog-vendor-mapping-dialog").then((m) => m.CogVendorMappingDialog),
+  { ssr: false },
+)
+
+const CogCategoryMappingDialog = dynamic(
+  () => import("@/components/facility/cog/cog-category-mapping-dialog").then((m) => m.CogCategoryMappingDialog),
+  { ssr: false },
+)
+
+const MassUpload = dynamic(
+  () => import("@/components/import/mass-upload").then((m) => m.MassUpload),
+  { ssr: false },
+)
 
 interface COGDataClientProps {
   facilityId: string

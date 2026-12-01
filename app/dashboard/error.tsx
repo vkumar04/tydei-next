@@ -9,5 +9,5 @@ export default function DashboardError({
   error: Error & { digest?: string }
   retry: () => void
 }) {
-  return <ErrorBoundaryCard error={error} reset={retry} segment="dashboard" />
+  return <ErrorBoundaryCard error={error} retry={retry} segment="dashboard" />
 }

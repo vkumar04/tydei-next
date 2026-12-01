@@ -350,6 +350,7 @@ export function PayorContractTable() {
   const { data: facilityOptions } = useQuery({
     queryKey: queryKeys.admin.facilityOptions(),
     queryFn: () => adminGetFacilityOptions(),
+    enabled: showUploadDialog,
   })
 
   /**

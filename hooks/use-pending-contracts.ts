@@ -4,24 +4,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
-  getVendorPendingContracts,
   createPendingContract,
   withdrawPendingContract,
   deletePendingContract,
-  getFacilityPendingContracts,
   approvePendingContract,
   rejectPendingContract,
   requestRevision,
 } from "@/lib/actions/pending-contracts"
 import { toast } from "sonner"
+import { renewalsQueries } from "@/hooks/vendor-renewals-queries"
+import { contractQueries } from "@/hooks/contracts-queries"
 
 // ─── Vendor Hooks ───────────────────────────────────────────────
 
 export function useVendorPendingContracts(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.pendingContracts.vendor(vendorId),
-    queryFn: () => getVendorPendingContracts(vendorId),
-  })
+  return useQuery(renewalsQueries.vendorPendingContracts(vendorId))
 }
 
 export function useCreatePendingContract() {
@@ -65,10 +62,7 @@ export function useDeletePendingContract() {
 // ─── Facility Hooks ─────────────────────────────────────────────
 
 export function useFacilityPendingContracts(facilityId: string) {
-  return useQuery({
-    queryKey: queryKeys.pendingContracts.facility(facilityId),
-    queryFn: () => getFacilityPendingContracts(facilityId),
-  })
+  return useQuery(contractQueries.facilityPending(facilityId))
 }
 
 /**

@@ -11,8 +11,7 @@ import {
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
-import { getCogSpendTrend } from "@/lib/actions/cog/spend-trend"
-import { queryKeys } from "@/lib/query-keys"
+import { cogQueries } from "@/hooks/cog-queries"
 
 /**
  * Surfaces `classifySpendTrend` (v0 cogs-functionality.md §30) on the
@@ -21,14 +20,7 @@ import { queryKeys } from "@/lib/query-keys"
  * prior 3-month avg. Only renders when there's enough data.
  */
 export function CogSpendTrendCard({ facilityId }: { facilityId: string }) {
-  const { data, isLoading } = useQuery({
-    // Bug 2026-05-18 (Vick "still hardcoded"): same key-mismatch fix
-    // as the vendor-concentration card — invalidations target
-    // `queryKeys.cogRecords.all` (camelCase) so this key must nest
-    // under that root, not the hyphenated literal it used before.
-    queryKey: [...queryKeys.cogRecords.all, "spend-trend", facilityId],
-    queryFn: () => getCogSpendTrend(facilityId),
-  })
+  const { data, isLoading } = useQuery(cogQueries.spendTrend(facilityId))
 
   if (isLoading) {
     return (

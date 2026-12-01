@@ -16,11 +16,11 @@ import { Button } from "@/components/ui/button"
 
 export function ErrorBoundaryCard({
   error,
-  reset,
+  retry,
   segment,
 }: {
   error: Error & { digest?: string }
-  reset: () => void
+  retry: () => void
   /** Logged with the digest so multi-segment apps can be triaged. */
   segment: string
 }) {
@@ -66,7 +66,7 @@ export function ErrorBoundaryCard({
           </div>
         </div>
       )}
-      <Button onClick={reset}>Try Again</Button>
+      <Button onClick={retry}>Try Again</Button>
     </div>
   )
 }

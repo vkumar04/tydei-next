@@ -4,17 +4,13 @@ import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
-  getRebateOpportunities,
   setSpendTarget,
   getSpendTargets,
 } from "@/lib/actions/rebate-optimizer"
-import { getRebateOpportunities as getRebateOpportunitiesEngine } from "@/lib/actions/rebate-optimizer-engine"
+import { rebateOptimizerQueries } from "@/hooks/rebate-optimizer-queries"
 
 export function useRebateOpportunities(facilityId: string) {
-  return useQuery({
-    queryKey: queryKeys.rebateOptimizer.opportunities(facilityId),
-    queryFn: () => getRebateOpportunities(facilityId),
-  })
+  return useQuery(rebateOptimizerQueries.opportunities(facilityId))
 }
 
 /**
@@ -25,12 +21,7 @@ export function useRebateOpportunities(facilityId: string) {
  * + ranked alerts via the pure engines in `lib/rebate-optimizer/`.
  */
 export function useRebateOptimizerEngine(facilityId: string) {
-  return useQuery({
-    queryKey: [...queryKeys.rebateOptimizer.opportunities(facilityId), "engine"] as const,
-    queryFn: () => getRebateOpportunitiesEngine(),
-    staleTime: 30_000,
-    enabled: Boolean(facilityId),
-  })
+  return useQuery(rebateOptimizerQueries.engine(facilityId))
 }
 
 export function useSpendTargets(facilityId: string) {

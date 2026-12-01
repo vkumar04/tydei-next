@@ -15,14 +15,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { getPricingImportHistory } from "@/lib/actions/imports/pricing-history"
-import { queryKeys } from "@/lib/query-keys"
+import { cogQueries } from "@/hooks/cog-queries"
 
 export function PricingImportHistoryCard({ facilityId }: { facilityId: string }) {
-  const { data, isLoading } = useQuery({
-    queryKey: queryKeys.pricingFiles.importHistory(facilityId),
-    queryFn: () => getPricingImportHistory(),
-  })
+  const { data, isLoading } = useQuery(cogQueries.pricingImportHistory(facilityId))
 
   if (isLoading) {
     return <div className="h-32 animate-pulse rounded-md bg-muted" />

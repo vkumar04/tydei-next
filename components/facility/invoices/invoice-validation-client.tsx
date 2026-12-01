@@ -14,8 +14,6 @@ import {
   formatExportDollars,
   formatExportPercent,
 } from "@/lib/reports/export-formatters"
-import { InvoiceImportDialog } from "./invoice-import-dialog"
-import { InvoiceDisputeDialog } from "./invoice-dispute-dialog"
 import { InvoiceDetailsDialog } from "./invoice-details-dialog"
 import {
   InvoiceValidationHero,
@@ -26,6 +24,17 @@ import {
   InvoiceDiscrepancyTable,
   type InvoiceRow,
 } from "./invoice-discrepancy-table"
+import dynamic from "next/dynamic"
+
+const InvoiceImportDialog = dynamic(
+  () => import("./invoice-import-dialog").then((m) => m.InvoiceImportDialog),
+  { ssr: false },
+)
+
+const InvoiceDisputeDialog = dynamic(
+  () => import("./invoice-dispute-dialog").then((m) => m.InvoiceDisputeDialog),
+  { ssr: false },
+)
 
 /**
  * Invoice Validation page orchestrator — hero + tabbed details.

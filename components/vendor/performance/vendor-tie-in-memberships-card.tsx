@@ -1,14 +1,13 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { queryKeys } from "@/lib/query-keys"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CheckCircle2, XCircle } from "lucide-react"
 import { formatCurrency } from "@/lib/formatting"
-import { getVendorCrossVendorTieInMemberships } from "@/lib/actions/analytics/cross-vendor-tie-in"
+import { vendorPerformanceQueries } from "./performance-queries"
 
 /**
  * Vendor view of cross-vendor tie-in bundles they're a member of.
@@ -18,12 +17,9 @@ import { getVendorCrossVendorTieInMemberships } from "@/lib/actions/analytics/cr
  * facility bonus % is shown for context but it's a facility payout.
  */
 export function VendorTieInMembershipsCard() {
-  const { data, isLoading } = useQuery({
-    queryKey: queryKeys.vendorAnalytics.tieInMemberships(),
-    queryFn: () => getVendorCrossVendorTieInMemberships(),
-    staleTime: 5 * 60_000,
-    gcTime: 30 * 60_000,
-  })
+  const { data, isLoading } = useQuery(
+    vendorPerformanceQueries.tieInMemberships(),
+  )
 
   if (isLoading) {
     return (

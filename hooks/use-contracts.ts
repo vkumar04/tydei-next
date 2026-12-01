@@ -8,8 +8,8 @@ import {
 } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { getContracts } from "@/lib/actions/contracts/list"
+import { contractQueries } from "@/hooks/contracts-queries"
 import { getContract } from "@/lib/actions/contracts/get-contract"
-import { getContractStats } from "@/lib/actions/contracts/stats"
 import { createContractSafe } from "@/lib/actions/contracts/create"
 import { updateContract } from "@/lib/actions/contracts/update"
 import { deleteContract } from "@/lib/actions/contracts/delete"
@@ -19,8 +19,7 @@ import { toast } from "sonner"
 
 export function useContracts(facilityId: string, filters?: Partial<ContractFilters>) {
   return useQuery({
-    queryKey: queryKeys.contracts.list(facilityId, filters),
-    queryFn: () => getContracts({ ...filters, facilityId }),
+    ...contractQueries.list(facilityId, filters),
     // `filters.search` is now server-side (it used to be a client-side
     // pass over whatever page happened to be loaded), so the query re-keys
     // as the user types. Keeping the previous page mounted stops the table
@@ -179,10 +178,7 @@ export function useContractStats(
   facilityId: string,
   scope: FacilityScope = "this",
 ) {
-  return useQuery({
-    queryKey: queryKeys.contracts.stats(facilityId, scope),
-    queryFn: () => getContractStats({ facilityScope: scope }),
-  })
+  return useQuery(contractQueries.stats(facilityId, scope))
 }
 
 // Charles W1.X-D: `useContractMetricsBatch` + `getContractMetricsBatch`

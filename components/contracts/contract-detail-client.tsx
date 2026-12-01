@@ -83,8 +83,6 @@ import { TieInRebateSplit } from "@/components/contracts/tie-in-rebate-split"
 import { OverviewTab } from "@/components/contracts/tabs/overview-tab"
 import { PerformanceSummary } from "@/components/contracts/tabs/_performance-summary"
 import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
-import { AmendmentExtractor } from "@/components/contracts/amendment-extractor"
-import { RenewalBriefDialog } from "@/components/contracts/renewal-brief-dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import {
@@ -102,6 +100,16 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs"
+
+const AmendmentExtractor = dynamic(
+  () => import("@/components/contracts/amendment-extractor").then((m) => m.AmendmentExtractor),
+  { ssr: false },
+)
+
+const RenewalBriefDialog = dynamic(
+  () => import("@/components/contracts/renewal-brief-dialog").then((m) => m.RenewalBriefDialog),
+  { ssr: false },
+)
 
 const CURRENT_SPEND_SOURCE_LABEL = {
   periods: "Recorded contract periods",

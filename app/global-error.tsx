@@ -11,10 +11,10 @@ import { useEffect } from "react"
 
 export default function GlobalError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string }
-  reset: () => void
+  retry: () => void
 }) {
   useEffect(() => {
     // Surface client-visible context; the server already logged via
@@ -51,7 +51,7 @@ export default function GlobalError({
           </p>
           <button
             type="button"
-            onClick={() => reset()}
+            onClick={() => retry()}
             style={{
               padding: "8px 16px",
               borderRadius: 8,

@@ -4,19 +4,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
-  listDividendProposals,
   saveDividendProposal,
   deleteDividendProposal,
 } from "@/lib/actions/dividend-proposals"
-import { listPayorVolumeDatasets } from "@/lib/actions/payor-volume"
-import { listProformaStatements } from "@/lib/actions/proforma-statements"
-import { listMedicareRateSets } from "@/lib/actions/medicare-rate-sets"
+import { vendorProspectiveQueries } from "@/hooks/vendor-prospective-queries"
 import {
   linkDcfProposalToContract,
   unlinkDcfProposalFromContract,
 } from "@/lib/actions/contract-dcf-links"
 import {
-  listMedicareRateOverrides,
   saveMedicareRateOverrides,
   removeMedicareRateOverride,
   resetMedicareRateOverrides,
@@ -26,33 +22,21 @@ import {
 // query-keys factory; mutations invalidate the shared `prospective` prefix.
 
 export function useDividendProposals(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.prospective.dividendProposals(vendorId),
-    queryFn: () => listDividendProposals(),
-  })
+  return useQuery(vendorProspectiveQueries.dividendProposals(vendorId))
 }
 
 export function usePayorVolumeDatasets(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.prospective.payorVolumeDatasets(vendorId),
-    queryFn: () => listPayorVolumeDatasets(),
-  })
+  return useQuery(vendorProspectiveQueries.payorVolumeDatasets(vendorId))
 }
 
 /** Uploaded facility P&L statements, keyed by the payor-volume facilityKey. */
 export function useProformaStatements(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.prospective.proformaStatements(vendorId),
-    queryFn: () => listProformaStatements(),
-  })
+  return useQuery(vendorProspectiveQueries.proformaStatements(vendorId))
 }
 
 /** Uploaded CMS ASC rate tables that shadow the built-in snapshot. */
 export function useMedicareRateSets(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.prospective.medicareRateSets(vendorId),
-    queryFn: () => listMedicareRateSets(),
-  })
+  return useQuery(vendorProspectiveQueries.medicareRateSets(vendorId))
 }
 
 export function useSaveDividendProposal() {
@@ -73,10 +57,7 @@ export function useDeleteDividendProposal() {
 
 /** Hand-entered authoritative rates; these beat uploaded sets and built-ins. */
 export function useMedicareRateOverrides(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.prospective.medicareRateOverrides(vendorId),
-    queryFn: () => listMedicareRateOverrides(),
-  })
+  return useQuery(vendorProspectiveQueries.medicareRateOverrides(vendorId))
 }
 
 export function useSaveMedicareRateOverrides() {

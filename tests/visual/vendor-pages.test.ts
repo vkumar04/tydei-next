@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test"
+import { waitForStreamedSegments } from "../support/test"
 
 /**
  * Vendor portal visual content tests.
@@ -288,6 +289,7 @@ test(
     expect(Number(portfolioTotal.replace(/,/g, ""))).toBeGreaterThan(0)
 
     await page.goto("/vendor/renewals")
+    await waitForStreamedSegments(page)
     // Wait out the loading skeleton — the hero only mounts once the
     // expiring-contracts query settles.
     await expect(

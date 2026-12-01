@@ -5,13 +5,11 @@ import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import { toast } from "sonner"
 import {
-  getCOGRecords,
   createCOGRecord,
   deleteCOGRecord,
   bulkDeleteCOGRecords,
   clearAllCOGRecords,
   getCOGImportHistory,
-  getCOGStats,
   deleteCOGFileByDate,
   updateCOGRecord,
 } from "@/lib/actions/cog-records"
@@ -19,6 +17,7 @@ import type { bulkImportCOGRecords } from "@/lib/actions/cog-import"
 import { postImportJson } from "@/lib/api/post-import"
 import { backfillCOGEnrichment } from "@/lib/actions/cog-import/backfill"
 import type { BulkImportInput, COGFilters } from "@/lib/validators/cog-records"
+import { cogQueries } from "@/hooks/cog-queries"
 
 export const COG_INVALIDATE = [
   queryKeys.cogRecords.all,
@@ -32,10 +31,7 @@ export function useCOGRecords(
   facilityId: string,
   filters?: Partial<COGFilters>
 ) {
-  return useQuery({
-    queryKey: queryKeys.cogRecords.list(facilityId, filters),
-    queryFn: () => getCOGRecords({ ...filters, facilityId }),
-  })
+  return useQuery(cogQueries.records(facilityId, filters))
 }
 
 export function useCOGImportHistory(facilityId: string) {
@@ -46,10 +42,7 @@ export function useCOGImportHistory(facilityId: string) {
 }
 
 export function useCOGStats(facilityId: string) {
-  return useQuery({
-    queryKey: queryKeys.cogRecords.stats(facilityId),
-    queryFn: () => getCOGStats(),
-  })
+  return useQuery(cogQueries.stats(facilityId))
 }
 
 export function useCreateCOGRecord() {

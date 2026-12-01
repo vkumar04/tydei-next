@@ -1,11 +1,10 @@
 "use client"
 
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { queryKeys } from "@/lib/query-keys"
 import { generateFacilityAnalysisInsights } from "@/lib/actions/ai/facility-analysis-insights"
 import type { AnalysisDataScope } from "@/lib/actions/facility-analysis-data"
 import { generateVendorOpportunityInsights } from "@/lib/actions/ai/vendor-opportunity-insights"
-import { getVendorOpportunityData } from "@/lib/actions/vendor-opportunity-data"
+import { vendorProspectiveQueries } from "@/hooks/vendor-prospective-queries"
 import type {
   FacilityAnalysisInsights,
   FacilityInsightSnapshot,
@@ -45,13 +44,5 @@ export function useVendorOpportunityInsights() {
  * so existing prefix invalidations refresh scoped variants too).
  */
 export function useVendorOpportunityData(vendorId: string, facilityId?: string) {
-  return useQuery({
-    queryKey: queryKeys.prospectiveAnalysis.vendorOpportunityData(
-      vendorId,
-      facilityId,
-    ),
-    queryFn: () => getVendorOpportunityData(facilityId),
-    staleTime: 5 * 60 * 1000,
-    refetchOnWindowFocus: false,
-  })
+  return useQuery(vendorProspectiveQueries.opportunityData(vendorId, facilityId))
 }

@@ -33,21 +33,23 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { useDeleteAllCases } from "@/hooks/use-case-costing"
-import { CaseImportDialog } from "./case-import-dialog"
-import { ManualCaseEntryDialog } from "./manual-case-entry-dialog"
 import { CaseCostingHero } from "./case-costing-hero"
 import { CaseCostingTabs } from "./case-costing-tabs"
 import { PayorContractMarginCard } from "./payor-contract-margin-card"
-import { getCasesForFacility } from "@/lib/actions/case-costing/cases-list"
-import {
-  getSurgeonScorecardsForFacility,
-  getFacilityAveragesForFacility,
-} from "@/lib/actions/case-costing/surgeons"
-import { getFacilityCaseCompliance } from "@/lib/actions/case-costing/compliance"
-import { getFacilityPayorMix } from "@/lib/actions/case-costing/payor-mix"
 import type { GetCasesForFacilityFilters } from "@/lib/actions/case-costing/cases-list"
-import { queryKeys } from "@/lib/query-keys"
+import { caseCostingQueries } from "./case-costing-queries"
 import type { CaseRow } from "./case-costing-types"
+import dynamic from "next/dynamic"
+
+const CaseImportDialog = dynamic(
+  () => import("./case-import-dialog").then((m) => m.CaseImportDialog),
+  { ssr: false },
+)
+
+const ManualCaseEntryDialog = dynamic(
+  () => import("./manual-case-entry-dialog").then((m) => m.ManualCaseEntryDialog),
+  { ssr: false },
+)
 
 interface CaseCostingClientProps {
   facilityId: string
@@ -67,30 +69,15 @@ export function CaseCostingClient({
   // can read/mutate the same object.
   const [caseFilters, setCaseFilters] = useState<GetCasesForFacilityFilters>({})
 
-  const casesQuery = useQuery({
-    queryKey: queryKeys.cases.costingCases(facilityId, caseFilters),
-    queryFn: () => getCasesForFacility(caseFilters),
-  })
+  const casesQuery = useQuery(caseCostingQueries.cases(facilityId, caseFilters))
 
-  const scorecardsQuery = useQuery({
-    queryKey: queryKeys.cases.costingSurgeonScorecards(facilityId),
-    queryFn: () => getSurgeonScorecardsForFacility(),
-  })
+  const scorecardsQuery = useQuery(caseCostingQueries.surgeonScorecards(facilityId))
 
-  const averagesQuery = useQuery({
-    queryKey: queryKeys.cases.costingFacilityAverages(facilityId),
-    queryFn: () => getFacilityAveragesForFacility(),
-  })
+  const averagesQuery = useQuery(caseCostingQueries.facilityAverages(facilityId))
 
-  const complianceQuery = useQuery({
-    queryKey: queryKeys.cases.costingCompliance(facilityId),
-    queryFn: () => getFacilityCaseCompliance(),
-  })
+  const complianceQuery = useQuery(caseCostingQueries.compliance(facilityId))
 
-  const payorMixQuery = useQuery({
-    queryKey: queryKeys.cases.costingPayorMix(facilityId),
-    queryFn: () => getFacilityPayorMix(),
-  })
+  const payorMixQuery = useQuery(caseCostingQueries.payorMix(facilityId))
 
   function refetchAll() {
     casesQuery.refetch()
