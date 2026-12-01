@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   AUTO_ACCRUAL_PREFIXES,
+  MANUAL_ADJUSTMENT_PREFIX,
   engineAccrualPrefixOf,
   isEngineAccrualNotes,
   preserveEngineAccrualPrefix,
@@ -13,7 +14,7 @@ describe("engine accrual notes helpers", () => {
 
   it("treats manual, adjustment and empty notes as not engine-owned", () => {
     expect(isEngineAccrualNotes("manual")).toBe(false)
-    expect(isEngineAccrualNotes("[adjustment] added")).toBe(false)
+    expect(isEngineAccrualNotes(`${MANUAL_ADJUSTMENT_PREFIX} added`)).toBe(false)
     expect(isEngineAccrualNotes(null)).toBe(false)
     expect(isEngineAccrualNotes("note mentioning [auto-accrual] later")).toBe(false)
   })

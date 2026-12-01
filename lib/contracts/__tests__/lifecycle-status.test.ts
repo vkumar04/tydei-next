@@ -8,6 +8,7 @@ import {
   effectiveStatusWhere,
   inForceContractWhere,
   isContractInForce,
+  statusAfterExpirationChange,
   isExpiringWithin,
   type ContractLifecycleInput,
   type EffectiveContractStatus,
@@ -238,4 +239,40 @@ describe("inForceContractWhere / isContractInForce", () => {
       expect(statuses.includes(contract.status) && exp.getTime() > gt.getTime()).toBe(expected)
     })
   }
+})
+
+describe("statusAfterExpirationChange", () => {
+  const prev = inDays(-10)
+
+  it("reactivates a stored-expired contract whose end date moves out past the window", () => {
+    expect(
+      statusAfterExpirationChange({ storedStatus: "expired", requestedStatus: "expired", previousExpiration: prev, nextExpiration: inDays(400), referenceDate: ref }),
+    ).toBe("active")
+  })
+
+  it("moves a stored-expired contract to expiring when the new end date is inside the window", () => {
+    expect(
+      statusAfterExpirationChange({ storedStatus: "expired", requestedStatus: undefined, previousExpiration: prev, nextExpiration: inDays(30), referenceDate: ref }),
+    ).toBe("expiring")
+  })
+
+  it("respects an explicit status change in the same save", () => {
+    expect(
+      statusAfterExpirationChange({ storedStatus: "expired", requestedStatus: "draft", previousExpiration: prev, nextExpiration: inDays(400), referenceDate: ref }),
+    ).toBeUndefined()
+  })
+
+  it("leaves active, draft and pending contracts alone", () => {
+    for (const storedStatus of ["active", "draft", "pending"]) {
+      expect(
+        statusAfterExpirationChange({ storedStatus, requestedStatus: undefined, previousExpiration: prev, nextExpiration: inDays(400), referenceDate: ref }),
+      ).toBeUndefined()
+    }
+  })
+
+  it("does nothing when the end date is unchanged", () => {
+    expect(
+      statusAfterExpirationChange({ storedStatus: "expired", requestedStatus: undefined, previousExpiration: prev, nextExpiration: new Date(prev), referenceDate: ref }),
+    ).toBeUndefined()
+  })
 })

@@ -15,13 +15,13 @@ describe("getCategorySuggestions", () => {
 
     expect(findMany).toHaveBeenCalledTimes(1)
     const args = findMany.mock.calls[0]?.[0] as {
-      where: { AND: unknown[]; OR: unknown[]; status: unknown }
+      where: { AND: unknown[]; OR: unknown[] }
     }
     const { where } = args
     expect(where.AND).toEqual([
       { OR: [{ facilityId: "fac-1" }, { contractFacilities: { some: { facilityId: "fac-1" } } }] },
+      { status: { in: ["active", "expiring", "expired"] } },
     ])
-    expect(where.status).toEqual({ in: ["active", "expiring"] })
     expect(where.OR).toEqual([
       { terms: { some: { appliesTo: "specific_category", categories: { has: "Spine" } } } },
       { productCategory: { name: "Spine" } },

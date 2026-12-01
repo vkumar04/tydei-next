@@ -24,6 +24,7 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { resolveVendorIdsBulk } from "@/lib/vendors/resolve"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export async function matchCOGToContracts(): Promise<{
   totalRecords: number
@@ -66,7 +67,7 @@ export async function matchCOGToContracts(): Promise<{
   const contractedVendorIds = new Set<string>()
   for (const c of await prisma.contract.findMany({
     where: {
-      status: { in: ["active", "expiring"] },
+      ...engineEligibleContractWhere(),
       ...contractsOwnedByFacility(facility.id),
     },
     select: { vendorId: true, additionalVendorIds: true },

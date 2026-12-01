@@ -162,7 +162,7 @@ const baseline = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  contractFindUniqueOrThrowMock.mockResolvedValue({ id: baseline.id })
+  contractFindUniqueOrThrowMock.mockResolvedValue({ id: baseline.id, status: "active", expirationDate: new Date("2027-12-31") })
   contractUpdateMock.mockImplementation(({ data }) =>
     Promise.resolve({ ...baseline, ...data }),
   )

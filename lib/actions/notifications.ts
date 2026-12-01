@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import { sumEarnedRebatesInWindow } from "@/lib/contracts/rebate-earned-filter"
 import { requireAuth, requireFacility } from "@/lib/actions/auth"
 import { createInAppNotificationsInternal } from "@/lib/notifications/in-app-helper"
 import { sendEmail } from "@/lib/email"
@@ -276,7 +277,7 @@ export async function sendWeeklyDigest(
     expiringContracts,
     recentCOG,
     recentOffContract,
-    recentPeriods,
+    recentRebates,
   ] = await Promise.all([
     prisma.alert.count({
       where: {
@@ -307,9 +308,9 @@ export async function sendWeeklyDigest(
       },
       _sum: { totalCost: true },
     }),
-    prisma.contractPeriod.aggregate({
-      where: { facilityId, periodEnd: { gte: oneWeekAgo } },
-      _sum: { rebateEarned: true },
+    prisma.rebate.findMany({
+      where: { facilityId, payPeriodEnd: { gte: oneWeekAgo, lte: now } },
+      select: { payPeriodEnd: true, rebateEarned: true },
     }),
   ])
 
@@ -319,7 +320,7 @@ export async function sendWeeklyDigest(
     activeContracts,
     expiringContracts,
     totalSpend: Number(recentCOG._sum.extendedPrice ?? 0),
-    rebatesEarned: Number(recentPeriods._sum.rebateEarned ?? 0),
+    rebatesEarned: sumEarnedRebatesInWindow(recentRebates, oneWeekAgo, now),
     offContractSpend: Number(recentOffContract._sum.totalCost ?? 0),
   })
 

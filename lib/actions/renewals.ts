@@ -19,6 +19,7 @@ import {
   type PerformanceHistoryRow,
 } from "@/lib/renewals/performance-history"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
+import { withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 
@@ -312,7 +313,7 @@ export async function getRenewalSummary(contractId: string): Promise<RenewalSumm
 /**
  * Real per-year performance history for the renewals detail modal.
  *
- * Loads the contract's `ContractPeriod` rows and hands them to
+ * Loads the contract's `ContractPeriod` spend rows and hands them to
  * `buildRealPerformanceHistory` (pure aggregator). Returns `[]` when no
  * closed periods exist — the UI renders the "insufficient history"
  * empty state in that case. NO SYNTHESIS.
@@ -320,9 +321,9 @@ export async function getRenewalSummary(contractId: string): Promise<RenewalSumm
  * NOTE: `ContractPeriod` does not persist a per-period compliance rate
  * today (spec §13 leaves the door open), so we pass `compliance: null`
  * for every period. The aggregator preserves null through to the UI.
- * Rebate values come from `ContractPeriod.rebateEarned` — the same
- * rollup that drives the contracts list / dashboard surfaces (AGENTS.md
- * rule: rebates are never auto-synthesized for display).
+ * Rebate values come from `Rebate` rows bucketed per calendar year through
+ * the canonical earned reducer (AGENTS.md rule: rebates are never
+ * auto-synthesized for display).
  */
 export async function getContractPerformanceHistory(
   contractId: string,
@@ -354,16 +355,34 @@ export async function getContractPerformanceHistory(
   })
   if (!owned) return []
 
-  const periods = await prisma.contractPeriod.findMany({
-    where: { contractId },
-    select: {
-      periodStart: true,
-      periodEnd: true,
-      totalSpend: true,
-      rebateEarned: true,
-    },
-    orderBy: { periodStart: "asc" },
-  })
+  const [periods, rebates] = await Promise.all([
+    prisma.contractPeriod.findMany({
+      where: { contractId },
+      select: {
+        periodStart: true,
+        periodEnd: true,
+        totalSpend: true,
+      },
+      orderBy: { periodStart: "asc" },
+    }),
+    prisma.rebate.findMany({
+      where: { contractId: owned.id },
+      select: {
+        payPeriodEnd: true,
+        rebateEarned: true,
+        collectionDate: true,
+        rebateCollected: true,
+      },
+    }),
+  ])
+
+  const rebateYears = [
+    ...new Set(rebates.map((r) => r.payPeriodEnd.getUTCFullYear())),
+  ]
+  const yearWindows = rebateYears.map((year) => ({
+    periodStart: new Date(Date.UTC(year, 0, 1)),
+    periodEnd: new Date(Date.UTC(year, 11, 31)),
+  }))
 
   return buildRealPerformanceHistory({
     periods: periods.map((p) => ({
@@ -372,10 +391,10 @@ export async function getContractPerformanceHistory(
       totalSpend: Number(p.totalSpend),
       compliance: null,
     })),
-    accruals: periods.map((p) => ({
-      periodStart: p.periodStart,
-      periodEnd: p.periodEnd,
-      rebateEarned: Number(p.rebateEarned),
+    accruals: withBucketedRebates(yearWindows, rebates).map((w) => ({
+      periodStart: w.periodStart,
+      periodEnd: w.periodEnd,
+      rebateEarned: w.rebateEarned,
     })),
   })
 }

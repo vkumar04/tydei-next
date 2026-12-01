@@ -1,7 +1,7 @@
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { prisma } from "@/lib/db"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
-import { computeRebateFromPrismaTiers, DEFAULT_COLLECTION_RATE } from "@/lib/rebates/calculate"
+import { computeRebateFromPrismaTiers } from "@/lib/rebates/calculate"
 
 export const PERIODS_CONTRACT_SELECT = {
   id: true,
@@ -139,45 +139,7 @@ export async function computeSyntheticContractPeriods(
     // spendMin was sized for annual totals never trigger.
     const tierSpend =
       evaluationPeriod === "monthly" ? bucket.spend : cumulative
-    // Charles R5.7: use the facade's `rebateEarned` directly instead of
-    // re-deriving it from `rebatePercent`. The facade is rebateType-aware
-    // — for `percent_of_spend` it returns a percent-of-tierSpend number,
-    // for `fixed_rebate` it returns the flat dollar value, and for
-    // unit-based tiers it short-circuits to 0 (those need
-    // `computeRebateFromPrismaTerm` and unit counts). The old code
-    // multiplied `bucket.spend * rebatePercent / 100` which (a) re-applied
-    // the percent to the bucket instead of the tier-qualification spend,
-    // and (b) zeroed out all non-percent rebate types because
-    // `rebatePercent` is 0 for fixed/per-unit tiers.
-    const facade = computeRebateFromPrismaTiers(tierSpend, tiers)
-    const tierAchieved = facade.tierAchieved
-    // Charles 2026-04-25 (drift fix): the prior implementation read
-    // `Number(applicableTier.rebateValue)` raw and multiplied by
-    // `bucket.spend`, which only worked because rebateValue is stored
-    // as a fraction. Any future change to that storage convention
-    // (or the addition of a non-fraction rebateType to the same
-    // branch) would silently break this path. Use the facade's
-    // canonical effective rate (`facade.rebateEarned / tierSpend`)
-    // and re-apply to the month's own spend, so the unit convention
-    // is owned exclusively by `computeRebateFromPrismaTiers`.
-    const applicableTier = [...tiers]
-      .sort((a, b) => Number(a.spendMin) - Number(b.spendMin))
-      .reduce<(typeof tiers)[number] | null>(
-        (best, t) => (tierSpend >= Number(t.spendMin) ? t : best),
-        null,
-      )
-    let rebateEarned = 0
-    if (applicableTier?.rebateType === "percent_of_spend") {
-      const effectiveRate =
-        tierSpend > 0 ? facade.rebateEarned / tierSpend : 0
-      rebateEarned = bucket.spend * effectiveRate
-    } else {
-      // Fixed / per-unit / per-procedure — trust the facade (which
-      // short-circuits unit-based types to 0 since we don't have unit
-      // counts here). Fixed-rebate yields the flat tier value per period.
-      rebateEarned = facade.rebateEarned
-    }
-    const rebateCollected = rebateEarned * DEFAULT_COLLECTION_RATE
+    const tierAchieved = computeRebateFromPrismaTiers(tierSpend, tiers).tierAchieved
 
     return {
       id: `synthetic-${contract.id}-${key}`,
@@ -187,8 +149,8 @@ export async function computeSyntheticContractPeriods(
       periodEnd: bucket.end,
       totalSpend: bucket.spend,
       totalVolume: 0,
-      rebateEarned,
-      rebateCollected,
+      rebateEarned: 0,
+      rebateCollected: 0,
       paymentExpected: 0,
       paymentActual: 0,
       balanceExpected: 0,

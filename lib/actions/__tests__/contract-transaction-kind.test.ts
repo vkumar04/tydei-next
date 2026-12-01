@@ -29,17 +29,20 @@ const {
   contractFindMock: vi.fn(),
 }))
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const prisma = {
     contract: { findUniqueOrThrow: contractFindMock },
     rebate: {
       create: rebateCreateMock,
       findFirst: rebateFindFirstMock,
+      findMany: vi.fn(async () => []),
       update: rebateUpdateMock,
     },
     contractPeriod: { create: periodCreateMock },
-  },
-}))
+    $transaction: async <T,>(fn: (tx: unknown) => Promise<T>) => fn(prisma),
+  }
+  return { prisma }
+})
 
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn(async () => ({
@@ -219,7 +222,9 @@ describe("createContractTransaction — earned vs collected split (Charles R5.34
     })
 
     expect(rebateUpdateMock).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "r-picked", contractId: "c-1" } }),
+      expect.objectContaining({
+        where: { id: "r-picked", contractId: "c-1" },
+      }),
     )
   })
 

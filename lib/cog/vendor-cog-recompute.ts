@@ -28,6 +28,7 @@ import { vendorCogScopedByDivisions } from "@/lib/contracts/vendor-cog-scope"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import type { COGMatchStatus, Prisma } from "@/lib/generated/prisma/client"
 import { roundToCents } from "@/lib/money/round"
+import { isEngineEligibleStatus } from "@/lib/contracts/lifecycle-status"
 
 export interface VendorCogMatchSummary {
   total: number
@@ -166,7 +167,7 @@ export async function recomputeMatchStatusesForVendorCog(
   const priceBySkuContract = new Map<string, number>()
   for (const c of contracts) {
     if (c.expirationDate === null) continue
-    if (c.status !== "active" && c.status !== "expiring") continue
+    if (!isEngineEligibleStatus(c.status)) continue
     const candidate: ContractCandidate = {
       id: c.id,
       effectiveDate: c.effectiveDate,

@@ -305,6 +305,7 @@ describe("deleteContractTransaction", () => {
   })
 })
 
+
 describe("engine lock covers every auto-accrual writer", () => {
   const ENGINE_NOTES = [
     "[auto-accrual] Q1 2025",

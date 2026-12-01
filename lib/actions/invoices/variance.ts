@@ -8,6 +8,7 @@ import {
   type InvoiceLineForVariance,
 } from "@/lib/data-pipeline/invoice-variance"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
+import { engineEligibleContractOnDateWhere } from "@/lib/contracts/lifecycle-status"
 
 // ─── Invoice variance population — data-pipeline subsystem 1 ────
 //
@@ -55,6 +56,7 @@ export async function recomputeInvoiceVariance(invoiceId: string): Promise<{
     select: {
       id: true,
       vendorId: true,
+      invoiceDate: true,
       lineItems: {
         select: {
           id: true,
@@ -101,7 +103,7 @@ export async function recomputeInvoiceVariance(invoiceId: string): Promise<{
           { vendorId: invoice.vendorId },
           { additionalVendorIds: { has: invoice.vendorId } },
         ],
-        status: "active",
+        ...engineEligibleContractOnDateWhere(invoice.invoiceDate),
         facilityId: facility.id,
       },
     },

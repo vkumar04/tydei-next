@@ -46,6 +46,8 @@ export const AUTO_ACCRUAL_PREFIXES = [
   AUTO_INVOICE_PREFIX,
 ] as const
 
+export const MANUAL_ADJUSTMENT_PREFIX = "[adjustment]"
+
 export function engineAccrualPrefixOf(notes: string | null | undefined): string | null {
   if (!notes) return null
   return AUTO_ACCRUAL_PREFIXES.find((p) => notes.startsWith(p)) ?? null

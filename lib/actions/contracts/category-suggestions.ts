@@ -21,6 +21,7 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export interface CategorySuggestionRow {
   contractId: string
@@ -68,8 +69,7 @@ export async function getCategorySuggestions(input: {
     // single-category contracts.
     const contracts = await prisma.contract.findMany({
       where: {
-        AND: [contractsOwnedByFacility(facility.id)],
-        status: { in: ["active", "expiring"] },
+        AND: [contractsOwnedByFacility(facility.id), engineEligibleContractWhere()],
         ...(input.excludeVendorId && {
           vendorId: { not: input.excludeVendorId },
         }),

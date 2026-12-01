@@ -5,6 +5,7 @@ import { requireVendor } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
 import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import type { VendorReportsContract } from "@/components/vendor/reports/hub/vendor-reports-types"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 // ─── Vendor Report Contracts List (for the hub selector) ─────────
 //
@@ -30,7 +31,7 @@ export async function getVendorReportContracts(): Promise<
   const contracts = await prisma.contract.findMany({
     where: {
       ...contractsOwnedByVendor(vendor.id),
-      status: { in: ["active", "expiring"] },
+      ...engineEligibleContractWhere(),
     },
     include: {
       vendor: { select: { id: true, name: true } },

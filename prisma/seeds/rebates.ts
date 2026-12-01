@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@/lib/generated/prisma/client"
 import { AUTO_ACCRUAL_PREFIX } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 import { recomputeAccrualForContractWithFacility } from "@/lib/contracts/recompute/accrual-engine"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 function rand(min: number, max: number) {
   return Math.round((Math.random() * (max - min) + min) * 100) / 100
@@ -12,7 +13,7 @@ export async function seedRebateAccruals(
 ) {
   const contracts = await prisma.contract.findMany({
     where: {
-      status: { in: ["active", "expiring"] },
+      ...engineEligibleContractWhere(),
       facilityId: opts.facilityIds ? { in: opts.facilityIds } : { not: null },
     },
     select: { id: true, facilityId: true },

@@ -15,6 +15,7 @@ import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { roundToCents } from "@/lib/money/round"
+import { engineEligibleContractOnDateWhere } from "@/lib/contracts/lifecycle-status"
 
 // ─── Vendor-scoped: list invoices owned by the authed vendor ────
 
@@ -396,7 +397,7 @@ async function computeInvoiceValidation(id: string, facilityId: string) {
             { vendorId: invoice.vendorId },
             { additionalVendorIds: { has: invoice.vendorId } },
           ],
-          status: "active",
+          ...engineEligibleContractOnDateWhere(invoice.invoiceDate),
           facilityId,
         },
       },

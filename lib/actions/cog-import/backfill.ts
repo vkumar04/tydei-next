@@ -6,6 +6,7 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
 import { logAudit } from "@/lib/audit"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export interface BackfillResult {
   vendorsProcessed: number
@@ -36,7 +37,7 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
   const contracts = await prisma.contract.findMany({
     where: {
       ...contractsOwnedByFacility(facility.id),
-      status: { in: ["active", "expiring"] },
+      ...engineEligibleContractWhere(),
     },
     select: { id: true, vendorId: true },
   })

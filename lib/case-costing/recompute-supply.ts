@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@/lib/generated/prisma/client"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 /**
  * Recompute `CaseSupply.isOnContract` + `CaseSupply.contractId` for a
@@ -44,7 +45,7 @@ export async function recomputeCaseSupplyContractStatus(
   // (vendorItemNo); contract date window bounds the validity period.
   const contracts = await db.contract.findMany({
     where: {
-      status: { in: ["active", "expiring"] },
+      ...engineEligibleContractWhere(),
       OR: [
         { facilityId },
         { contractFacilities: { some: { facilityId } } },

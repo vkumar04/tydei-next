@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export async function recomputeAccrualsAfterCogChange(
   facilityId: string,
@@ -29,7 +30,7 @@ export async function recomputeAccrualsAfterCogChange(
     contracts = await prisma.contract.findMany({
       where: {
         facilityId,
-        status: { in: ["active", "expiring"] },
+        ...engineEligibleContractWhere(),
         OR: [{ vendorId: { in: ids } }, { additionalVendorIds: { hasSome: ids } }],
       },
       select: { id: true },

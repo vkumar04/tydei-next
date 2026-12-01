@@ -193,7 +193,7 @@ describe("getVendorReportData", () => {
     })
     // Same contractType + status filters as the facility original.
     expect(where.contractType).toBe("usage")
-    expect(where.status).toEqual({ in: ["active", "expiring"] })
+    expect(where.status).toEqual({ in: ["active", "expiring", "expired"] })
   })
 
   it("maps grouped reportType to the 'grouped' contractType", async () => {
