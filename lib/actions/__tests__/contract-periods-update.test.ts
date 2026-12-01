@@ -305,3 +305,44 @@ describe("deleteContractTransaction", () => {
   })
 })
 
+
+describe("engine lock covers every auto-accrual writer", () => {
+  const ENGINE_NOTES = [
+    "[auto-accrual] Q1 2025",
+    "[auto-threshold-accrual] term:t1 · compliance",
+    "[auto-volume-accrual] term:t2",
+    "[auto-carve-out-accrual] term:t3",
+    "[auto-po-accrual] term:t4",
+    "[auto-invoice-accrual] term:t5",
+  ]
+
+  for (const notes of ENGINE_NOTES) {
+    const label = notes.split(" ")[0]
+
+    it(`refuses to delete ${label} rows`, async () => {
+      const { contractId, rebateId } = await seedCollectedRebate({ earned: 500, collected: 0, notes })
+      await expect(deleteContractTransaction({ id: rebateId, contractId })).rejects.toThrow(/auto-accrual/i)
+      expect(rebates.find((r) => r.id === rebateId)).toBeDefined()
+    })
+
+    it(`refuses to edit the earned amount on ${label} rows`, async () => {
+      const { contractId, rebateId } = await seedCollectedRebate({ earned: 500, collected: 0, notes })
+      await expect(
+        updateContractTransaction({ id: rebateId, contractId, rebateEarned: 900 }),
+      ).rejects.toThrow(/engine-owned/i)
+      expect(Number(rebates.find((r) => r.id === rebateId)!.rebateEarned)).toBe(500)
+    })
+
+    it(`keeps the ${label} marker when notes are edited`, async () => {
+      const { contractId, rebateId } = await seedCollectedRebate({ earned: 500, collected: 0, notes })
+      await updateContractTransaction({ id: rebateId, contractId, notes: "vendor confirmed by phone" })
+      expect(rebates.find((r) => r.id === rebateId)!.notes).toBe(`${label} vendor confirmed by phone`)
+    })
+  }
+
+  it("still lets a manual row's notes change freely", async () => {
+    const { contractId, rebateId } = await seedCollectedRebate({ earned: 300, collected: 0, notes: "manual entry" })
+    await updateContractTransaction({ id: rebateId, contractId, notes: "corrected note" })
+    expect(rebates.find((r) => r.id === rebateId)!.notes).toBe("corrected note")
+  })
+})

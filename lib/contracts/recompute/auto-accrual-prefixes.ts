@@ -47,3 +47,21 @@ export const AUTO_ACCRUAL_PREFIXES = [
 ] as const
 
 export const MANUAL_ADJUSTMENT_PREFIX = "[adjustment]"
+
+export function engineAccrualPrefixOf(notes: string | null | undefined): string | null {
+  if (!notes) return null
+  return AUTO_ACCRUAL_PREFIXES.find((p) => notes.startsWith(p)) ?? null
+}
+
+export function isEngineAccrualNotes(notes: string | null | undefined): boolean {
+  return engineAccrualPrefixOf(notes) !== null
+}
+
+export function preserveEngineAccrualPrefix(
+  previousNotes: string | null | undefined,
+  nextNotes: string,
+): string {
+  const prefix = engineAccrualPrefixOf(previousNotes)
+  if (!prefix || nextNotes.startsWith(prefix)) return nextNotes
+  return `${prefix} ${nextNotes}`.trimEnd()
+}
