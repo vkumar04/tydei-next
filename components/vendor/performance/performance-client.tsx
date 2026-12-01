@@ -26,6 +26,7 @@ import type {
   ContractPerfTier,
   PerformanceRadarPoint,
 } from "./performance-types"
+import { aggregateTiersByName } from "@/lib/vendor/performance-tiers"
 
 interface PerformanceClientProps {
   vendorId: string
@@ -275,39 +276,4 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
       </Tabs>
     </div>
   )
-}
-
-/**
- * Aggregate ContractTier rows by tierName so the "all contracts" /
- * multi-contract-facility view of the rebate ladder shows real summed
- * thresholds and current spend, not a hand-picked $1M / $2M / $3.5M
- * MOCK_DEFAULT_REBATE_TIERS placeholder. rebateRate is computed as a
- * weighted average using each tier's threshold as the weight.
- */
-function aggregateTiersByName(tiers: ContractPerfTier[]): ContractPerfTier[] {
-  if (tiers.length === 0) return []
-  const grouped = new Map<
-    string,
-    { threshold: number; current: number; rateNum: number; rateDen: number }
-  >()
-  for (const t of tiers) {
-    const entry = grouped.get(t.tier) ?? {
-      threshold: 0,
-      current: 0,
-      rateNum: 0,
-      rateDen: 0,
-    }
-    entry.threshold += t.threshold
-    entry.current += t.current
-    entry.rateNum += t.rebateRate * (t.threshold || 1)
-    entry.rateDen += t.threshold || 1
-    grouped.set(t.tier, entry)
-  }
-  return Array.from(grouped.entries()).map(([tier, v]) => ({
-    tier,
-    threshold: v.threshold,
-    current: v.current,
-    rebateRate: v.rateDen > 0 ? Math.round((v.rateNum / v.rateDen) * 100) / 100 : 0,
-    achieved: v.threshold > 0 && v.current >= v.threshold,
-  }))
 }
