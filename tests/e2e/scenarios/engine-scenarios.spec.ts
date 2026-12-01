@@ -24,7 +24,6 @@ import {
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 const XLSX_SCENARIOS = ["spend-cumulative", "spend-marginal", "fixed", "volume-cumulative", "volume-marginal", "carve-out", "grouped"]
 const CSV_SCENARIOS = ["market-share"]
-const KNOWN_BUGS: Record<string, string> = {}
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 0 })
 
@@ -125,11 +124,6 @@ async function expectHeaderEarned(page: Page, s: Scenario) {
   await expect(card.getByText(usd.format(expectedTotal(s)), { exact: true })).toBeVisible({ timeout: 30_000 })
 }
 
-for (const key of XLSX_SCENARIOS) {
-  const known = KNOWN_BUGS[key]
-  if (known) test.fixme(`${key}: ${known}`, () => undefined)
-}
-
 test("styled COG .xlsx for seven scenario vendors persists exactly and re-accrues every covering contract", async ({ page }) => {
   test.setTimeout(300_000)
   const scenarios = XLSX_SCENARIOS.map(scenario)
@@ -148,7 +142,6 @@ test("styled COG .xlsx for seven scenario vendors persists exactly and re-accrue
   }
 
   for (const s of scenarios) {
-    if (KNOWN_BUGS[s.key]) continue
     await expectAccruals(s)
   }
 })
@@ -234,7 +227,6 @@ test("payment_rebate: EDI 810 invoices drive per-invoice tier dollars", async ({
 
 for (const s of SCENARIOS) {
   test(`contract header Rebates Earned shows the hand-computed lifetime total: ${s.key}`, async ({ page }) => {
-    test.skip(!!KNOWN_BUGS[s.key], KNOWN_BUGS[s.key])
     test.setTimeout(90_000)
     await expectHeaderEarned(page, s)
   })
