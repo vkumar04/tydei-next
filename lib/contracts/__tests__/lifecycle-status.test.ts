@@ -198,7 +198,7 @@ describe("prod regression: MAKO expired 2026-10-13, seen 2026-12-01", () => {
       })),
       totalSpendYTD: 0,
       onContractSpendYTD: 0,
-      rebateAgg: { earned: 0, collected: 0 },
+      rebateAgg: { earnedYTD: 0, collectedYTD: 0, earnedLifetime: 0, collectedLifetime: 0 },
       pendingAlerts: 0,
       referenceDate: ref,
     })
