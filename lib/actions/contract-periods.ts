@@ -16,6 +16,10 @@ import {
   PERIODS_CONTRACT_SELECT,
   type PeriodsContract,
 } from "@/lib/contracts/synthetic-periods"
+import {
+  isEngineAccrualNotes,
+  preserveEngineAccrualPrefix,
+} from "@/lib/contracts/recompute/auto-accrual-prefixes"
 
 /**
  * Charles audit pass-4 round-5 NIT: capital schedule cache invalidation.
@@ -288,7 +292,7 @@ export async function createContractTransaction(input: {
           .filter((s) => s.length > 0)
           .join(" — ")
         const updated = await prisma.rebate.update({
-          where: { id: target.id },
+          where: { id: target.id, contractId: input.contractId },
           data: {
             rebateCollected: nextCollected,
             collectionDate: txnDate,
@@ -540,7 +544,7 @@ export async function updateContractTransaction(
     // Engine-lock: auto-accrual rows carry the `[auto-accrual]` marker in
     // notes and must not have their earned amount mutated by hand — the
     // next recompute would just overwrite it anyway.
-    if (rebate.notes?.includes("[auto-accrual]")) {
+    if (isEngineAccrualNotes(rebate.notes)) {
       throw new Error(
         "Earned amount on auto-accrual rows is engine-owned. Edit the term's tiers or click Recompute instead.",
       )
@@ -555,7 +559,7 @@ export async function updateContractTransaction(
       input.collectionDate === null ? null : new Date(input.collectionDate)
   }
   if (input.notes !== undefined) {
-    data.notes = input.notes
+    data.notes = preserveEngineAccrualPrefix(rebate.notes, input.notes)
   }
   // `quantity` is not a first-class Rebate column — the existing
   // create path folds it into `notes` as a "(Qty: N)" suffix. We
@@ -588,11 +592,11 @@ export async function deleteContractTransaction(input: {
     where: { id: input.id, contractId: input.contractId },
     select: { contractId: true, notes: true },
   })
-  if (rebate.notes && rebate.notes.includes("[auto-accrual]")) {
+  if (isEngineAccrualNotes(rebate.notes)) {
     throw new Error(
       "Cannot delete an auto-accrual row. Uncollect instead, or run Recompute Earned Rebates.",
     )
   }
-  await prisma.rebate.delete({ where: { id: input.id } })
+  await prisma.rebate.delete({ where: { id: input.id, contractId: input.contractId } })
   await revalidateCapitalRoutes(input.contractId)
 }

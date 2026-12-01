@@ -66,10 +66,9 @@ export async function getCategorySuggestions(input: {
     // `categories[]` containing the picked category. We also include
     // matches via `Contract.productCategory.name` for the legacy
     // single-category contracts.
-    const baseWhere = contractsOwnedByFacility(facility.id)
     const contracts = await prisma.contract.findMany({
       where: {
-        ...baseWhere,
+        AND: [contractsOwnedByFacility(facility.id)],
         status: { in: ["active", "expiring"] },
         ...(input.excludeVendorId && {
           vendorId: { not: input.excludeVendorId },

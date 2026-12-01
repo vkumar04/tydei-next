@@ -69,6 +69,7 @@ import {
 import { EditTransactionDialog } from "@/components/contracts/transactions/_edit-transaction-dialog"
 import { ReadOnlyGuard } from "@/components/shared/auth/can"
 import { useCanMutate } from "@/components/shared/auth/access-context"
+import { isEngineAccrualNotes } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 
 interface ContractTransactionsProps {
   contractId: string
@@ -410,7 +411,7 @@ function TransactionTable({
                             Uncollect
                           </DropdownMenuItem>
                         ) : null}
-                        {!row.notes?.includes("[auto-accrual]") ? (
+                        {!isEngineAccrualNotes(row.notes) ? (
                           <>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem

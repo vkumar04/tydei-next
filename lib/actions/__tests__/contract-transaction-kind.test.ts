@@ -157,7 +157,7 @@ describe("createContractTransaction — earned vs collected split (Charles R5.34
     expect(rebateCreateMock).not.toHaveBeenCalled()
     expect(rebateUpdateMock).toHaveBeenCalledTimes(1)
     const call = rebateUpdateMock.mock.calls[0][0]
-    expect(call.where).toEqual({ id: "r-earned-1" })
+    expect(call.where).toEqual({ id: "r-earned-1", contractId: "c-1" })
     expect(call.data.rebateCollected).toBe(90000)
     expect(call.data.collectionDate).toBeInstanceOf(Date)
     expect((call.data.collectionDate as Date).toISOString()).toBe(
@@ -219,7 +219,7 @@ describe("createContractTransaction — earned vs collected split (Charles R5.34
     })
 
     expect(rebateUpdateMock).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "r-picked" } }),
+      expect.objectContaining({ where: { id: "r-picked", contractId: "c-1" } }),
     )
   })
 
