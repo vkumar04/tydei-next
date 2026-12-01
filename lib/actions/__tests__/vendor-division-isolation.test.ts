@@ -99,6 +99,7 @@ const rebates: Row[] = [
   { contractId: "c-recon", rebateEarned: 7, payPeriodEnd: new Date("2025-06-30") },
   { contractId: "c-instr", rebateEarned: 700, payPeriodEnd: new Date("2025-06-30") },
   { contractId: "c-none", rebateEarned: 3, payPeriodEnd: new Date("2025-06-30") },
+  { contractId: "c-grouped", rebateEarned: 50000, payPeriodEnd: new Date("2025-06-30") },
 ].map((r) => ({ ...r, contract: byId.get(r.contractId as string) }))
 
 const facilities: Row[] = ["f1", "f2", "f3"].map((id) => ({
@@ -123,6 +124,7 @@ function withRelations(c: Row): Row {
     periods: [],
     changeProposals: [],
     rebates: [],
+    pricingItems: [],
   }
 }
 
@@ -182,6 +184,8 @@ vi.mock("@/lib/db", () => ({
       findFirst: vi.fn(async () => null),
     },
     alert: { findMany: vi.fn(async () => []) },
+    contractTerm: { findMany: vi.fn(async () => []) },
+    pOLineItem: { findMany: vi.fn(async () => []) },
   },
 }))
 
@@ -217,6 +221,13 @@ import { getVendorContractPeriods } from "@/lib/actions/contract-periods"
 import { getVendorAccrualTimeline } from "@/lib/actions/contracts/accrual"
 import { getVendorCarveOutRebate } from "@/lib/actions/contracts/carve-out"
 import { getVendorContractPerformanceHistory } from "@/lib/actions/contracts/performance-history"
+import { getVendorRebateCalculationAudit } from "@/lib/actions/vendor-reports/audit-trail"
+import { getContractDcfBundle } from "@/lib/actions/contract-dcf-links"
+import { getVendorReportData as getVendorTypedReportData } from "@/lib/actions/vendor-reports/report-data"
+import { getVendorContractRoster, getVendorRebateStatement } from "@/lib/actions/vendor-reports"
+import { getVendorRebateBreakdownByType } from "@/lib/actions/vendor-reports/by-rebate-type"
+import { getVendorSpendTrend } from "@/lib/actions/vendor-dashboard"
+import { getVendorRenewalRiskBatch } from "@/lib/actions/analytics/vendor-renewal-risk-batch"
 
 const RESTRICTED = ["d-recon"]
 
@@ -239,7 +250,7 @@ describe("vendor division isolation", () => {
     expect(await listIds()).toEqual(["c-grouped", "c-none", "c-recon"])
     const res = await getVendorContracts({})
     expect(res.portfolio.contractCount).toBe(3)
-    expect(res.portfolio.totalValue).toBe(111)
+    expect(res.portfolio.totalValue).toBe(110)
     expect(res.portfolio.facilities.map((f: { id: string }) => f.id).sort()).toEqual([
       "f1",
       "f3",
@@ -297,7 +308,7 @@ describe("vendor division isolation", () => {
     expect(stats.totalContracts).toBe(3)
     expect(stats.activeContracts).toBe(3)
     expect(stats.totalRebates).toBe(10)
-    expect(stats.totalSpend).toBe(111)
+    expect(stats.totalSpend).toBe(110)
 
     state.divisionIds = undefined
     const all = await getVendorDashboardStats()
@@ -345,5 +356,56 @@ describe("vendor division isolation", () => {
       contractCount: number
     }
     expect(f1.contractCount).toBe(2)
+  })
+
+  describe("a grouped secondary vendor", () => {
+    it("gets 404 on the rebate audit, DCF bundle and renewal-risk detail", async () => {
+      await expect(getVendorRebateCalculationAudit("c-grouped")).rejects.toThrow("Contract not found")
+      await expect(getContractDcfBundle("c-grouped")).rejects.toThrow("Contract not found")
+      await expect(getVendorRenewalRiskBatch(["c-grouped"])).rejects.toThrow("not accessible")
+    })
+
+    it("still reads the audit for its own contract", async () => {
+      const audit = await getVendorRebateCalculationAudit("c-recon")
+      expect(audit).toBeTruthy()
+    })
+
+    it("keeps the grouped row in the contract list with its values redacted", async () => {
+      const res = await getVendorContracts({})
+      const rows = res.contracts as unknown as { id: string; totalValue: number; financialsRestricted: boolean }[]
+      const grouped = rows.find((r) => r.id === "c-grouped")
+      expect(grouped).toMatchObject({ totalValue: 0, financialsRestricted: true })
+      expect(rows.find((r) => r.id === "c-recon")).toMatchObject({
+        totalValue: 100,
+        financialsRestricted: false,
+      })
+      expect(res.portfolio.contractCount).toBe(4)
+      expect(res.portfolio.totalValue).toBe(1110)
+    })
+
+    it("is excluded from dashboard money while still counted", async () => {
+      const stats = await getVendorDashboardStats()
+      expect(stats.totalContracts).toBe(4)
+      expect(stats.totalRebates).toBe(710)
+      expect(stats.totalSpend).toBe(1110)
+      const trend = await getVendorSpendTrend({ dateFrom: "2025-01-01", dateTo: "2025-12-31" })
+      const rebateTotal = (trend as { rebate: number }[]).reduce((s, r) => s + r.rebate, 0)
+      expect(rebateTotal).toBe(710)
+    })
+
+    it("is omitted from report rows and rebate aggregates", async () => {
+      const typed = await getVendorTypedReportData({
+        reportType: "grouped",
+        dateFrom: "2025-01-01",
+        dateTo: "2025-12-31",
+      })
+      expect(typed.contracts).toEqual([])
+      const roster = await getVendorContractRoster()
+      expect(roster.map((r) => r.id)).not.toContain("c-grouped")
+      const statement = await getVendorRebateStatement("2025-01-01", "2025-12-31")
+      expect(JSON.stringify(statement)).not.toContain("c-grouped")
+      const byType = await getVendorRebateBreakdownByType()
+      expect(JSON.stringify(byType)).not.toContain("50000")
+    })
   })
 })

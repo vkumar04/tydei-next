@@ -5,7 +5,7 @@ WHERE "id" IN (
   SELECT "id" FROM (
     SELECT "id", ROW_NUMBER() OVER (
       PARTITION BY lower(btrim("cogCategory"))
-      ORDER BY "createdAt" DESC, "id" DESC
+      ORDER BY "isConfirmed" DESC, ("contractCategory" IS NULL) ASC, "createdAt" DESC, "id" DESC
     ) AS rn
     FROM "category_mapping"
     WHERE "facilityId" IS NULL

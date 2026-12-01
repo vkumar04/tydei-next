@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
+import ts from "@typescript/typescript6"
 
 const ROOT = join(import.meta.dirname, "..", "..", "..")
 const SCAN_DIRS = ["lib", "app"].map((d) => join(ROOT, d))
@@ -47,6 +48,34 @@ const OWNERSHIP_HELPERS = [
   "optionalContractVisibleWhere",
   "scopeContractWhereToFacility",
 ]
+
+const WIDE_HELPERS = new Set(["contractsOwnedByVendor", "contractOwnershipWhereVendor"])
+
+const WIDE_HELPER_ALLOWLIST: Record<string, string> = {
+  "lib/actions/search.ts#globalSearch": "contract search hits show name, number and status only",
+  "lib/actions/vendor-contracts.ts#getVendorContracts":
+    "contract list and counts; money is summed over the primary scope and non-primary rows are redacted",
+  "lib/actions/vendor-dashboard.ts#computeVendorDashboardStats":
+    "contract and facility counts; value and rebate sums use the primary scope",
+  "lib/actions/vendor-dashboard.ts#getVendorContractStatusBreakdown": "status counts only",
+  "lib/actions/vendor-dashboard.ts#getVendorRecentContracts": "name, status and facility list",
+  "lib/actions/vendor-analytics.ts#getVendorMarketShare": "active contract count only",
+  "lib/actions/vendor-analytics.ts#getVendorPerformance":
+    "contract and facility counts; rebate and target sums use the primary scope",
+  "lib/actions/vendor-purchase-orders.ts#getVendorFacilities": "facility picker list",
+  "lib/actions/vendor-purchase-orders.ts#createVendorPurchaseOrder":
+    "relationship check before a vendor writes its own PO; returns facility ids only",
+  "lib/actions/vendor-invoices.ts#submitVendorInvoice": "relationship count before a vendor writes its own invoice",
+  "lib/actions/change-proposals.ts#getChangeProposal": "the vendor's own proposal, gated on contract visibility",
+  "lib/actions/change-proposals.ts#getVendorChangeProposals": "the vendor's own proposals, gated on contract visibility",
+  "lib/actions/change-proposals.ts#withdrawChangeProposal": "withdraws the vendor's own proposal",
+  "lib/actions/renewals/notes.ts#listRenewalNotesForVendor": "renewal notes timeline, no financial fields",
+  "lib/actions/vendor-reports/contracts-list.ts#getVendorReportContracts": "report contract picker list",
+  "lib/ai/tools.ts#getMarketShareAnalysis": "relationship count before the primary-scoped spend read",
+  "lib/ai/tools.ts#getAlertsSummary": "alert counts by type and severity",
+  "lib/cog/vendor-cog-recompute.ts#recomputeMatchStatusesForVendorCog":
+    "matches the vendor's own COG lines against contract SKUs it sells under",
+}
 
 const VENDOR_SIDE_MARKERS = [
   /\brequireVendor\s*\(/,
@@ -299,21 +328,22 @@ export function scanSource(file: string, src: string): Violation[] {
     }
   }
 
-  const rawRe = /\$(?:queryRaw|queryRawUnsafe|executeRaw|executeRawUnsafe)\s*(?:<[^`]*?>)?\s*(`|\()/g
   const rawScopeVars = scopeIdentifiers(src, RAW_SQL_HELPERS)
-  let rq: RegExpExecArray | null
-  while ((rq = rawRe.exec(src))) {
-    const region = enclosingFunctionRegion(src, rq.index)
+  for (const raw of rawSqlTemplates(file, src)) {
+    const region = enclosingFunctionRegion(src, raw.index)
     if (!vendorOnlyFile && !VENDOR_SIDE_MARKERS.some((re) => re.test(region))) continue
-    const start = rq.index + rq[0].length - 1
-    const end = rq[1] === "`" ? src.indexOf("`", start + 1) : matchClose(src, start)
-    const body = src.slice(start, end < 0 ? src.length : end + 1)
-    const readsContracts = /\b(?:FROM|JOIN)\s+"?contract"?(?![_A-Za-z0-9])/i.test(body)
-    if (!readsContracts || !/"vendorId"/.test(body)) continue
+    const body = raw.text
+    const keyedByVendor = VENDOR_KEY_SQL.test(body)
+    if (!keyedByVendor) continue
     const viaHelper = RAW_SQL_HELPERS.some((h) => body.includes(`${h}(`))
-    const viaVar = Array.from(rawScopeVars).some((v) => new RegExp(`\\$\\{\\s*${v}\\s*\\}`).test(body))
-    if (!viaHelper && !viaVar) {
-      push(rq.index, "unscoped-vendor-contract-raw-sql", body.slice(0, 160))
+    const viaVar = Array.from(rawScopeVars).some((v) =>
+      new RegExp(`\\$\\{\\s*${v}\\s*\\}`).test(body),
+    )
+    if (viaHelper || viaVar) continue
+    if (CONTRACT_TABLE_SQL.test(body)) {
+      push(raw.index, "unscoped-vendor-contract-raw-sql", body.slice(0, 160))
+    } else if (PRICING_TABLE_SQL.test(body)) {
+      push(raw.index, "unscoped-vendor-pricing-raw-sql", body.slice(0, 160))
     }
   }
 
@@ -337,6 +367,124 @@ export function scanSource(file: string, src: string): Violation[] {
     }
   }
 
+  if (file !== HELPER_FILE) {
+    for (const call of wideHelperCalls(file, src)) {
+      if (WIDE_HELPER_ALLOWLIST[call.key]) continue
+      push(call.index, "wide-helper-not-allowlisted", `${call.key} ${call.helper}`)
+    }
+  }
+
+  return out
+}
+
+const CONTRACT_TABLE_SQL = /\b(?:FROM|JOIN)\s+"?contract"?(?![_A-Za-z0-9])/i
+const PRICING_TABLE_SQL = /\b(?:FROM|JOIN)\s+"?(?:contract_pricing|pricing_file)"?(?![_A-Za-z0-9])/i
+const VENDOR_KEY_SQL =
+  /"(?:vendorId|additionalVendorIds)"|\$\{\s*(?:vendor\.id|vendorId|ctx\.vendorId|sessionVendor\.id)\s*\}/
+
+function parse(file: string, src: string): ts.SourceFile {
+  return ts.createSourceFile(
+    file,
+    src,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  )
+}
+
+const RAW_TAGS = new Set(["$queryRaw", "$executeRaw"])
+const RAW_CALLS = new Set(["$queryRaw", "$executeRaw", "$queryRawUnsafe", "$executeRawUnsafe"])
+
+function calleeName(expr: ts.Expression): string | null {
+  if (ts.isIdentifier(expr)) return expr.text
+  if (ts.isPropertyAccessExpression(expr)) return expr.name.text
+  return null
+}
+
+function isPrismaSqlTag(expr: ts.Expression): boolean {
+  return (
+    ts.isPropertyAccessExpression(expr) &&
+    expr.name.text === "sql" &&
+    ts.isIdentifier(expr.expression) &&
+    expr.expression.text === "Prisma"
+  )
+}
+
+export function rawSqlTemplates(file: string, src: string): { index: number; text: string }[] {
+  const sf = parse(file, src)
+  const out: { index: number; text: string }[] = []
+  const visit = (node: ts.Node, insideRaw: boolean) => {
+    if (ts.isTaggedTemplateExpression(node)) {
+      const name = calleeName(node.tag)
+      const isRaw = name !== null && RAW_TAGS.has(name)
+      if ((isRaw || isPrismaSqlTag(node.tag)) && !insideRaw) {
+        out.push({ index: node.getStart(sf), text: node.template.getText(sf) })
+        ts.forEachChild(node, (c) => visit(c, true))
+        return
+      }
+    }
+    if (ts.isCallExpression(node) && !insideRaw) {
+      const name = calleeName(node.expression)
+      if (name !== null && RAW_CALLS.has(name) && ts.isPropertyAccessExpression(node.expression)) {
+        out.push({
+          index: node.getStart(sf),
+          text: node.arguments.map((a) => a.getText(sf)).join(", "),
+        })
+        ts.forEachChild(node, (c) => visit(c, true))
+        return
+      }
+    }
+    ts.forEachChild(node, (c) => visit(c, insideRaw))
+  }
+  visit(sf, false)
+  return out
+}
+
+function propertyName(name: ts.PropertyName): string | null {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text
+  return null
+}
+
+function enclosingFunctionName(node: ts.Node): string {
+  for (let cur: ts.Node | undefined = node.parent; cur; cur = cur.parent) {
+    if ((ts.isFunctionDeclaration(cur) || ts.isMethodDeclaration(cur)) && cur.name) {
+      return cur.name.getText()
+    }
+    if (ts.isPropertyAssignment(cur)) {
+      const init = cur.initializer
+      if (ts.isCallExpression(init) && calleeName(init.expression) === "tool") {
+        return propertyName(cur.name) ?? "<anonymous>"
+      }
+    }
+    if ((ts.isArrowFunction(cur) || ts.isFunctionExpression(cur)) && cur.parent) {
+      const parent = cur.parent
+      if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) return parent.name.text
+    }
+  }
+  return "<module>"
+}
+
+export function wideHelperCalls(
+  file: string,
+  src: string,
+): { key: string; helper: string; index: number }[] {
+  if (!/contractsOwnedByVendor|contractOwnershipWhereVendor/.test(src)) return []
+  const sf = parse(file, src)
+  const out: { key: string; helper: string; index: number }[] = []
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const helper = node.expression.text
+      if (WIDE_HELPERS.has(helper)) {
+        out.push({
+          key: `${file}#${enclosingFunctionName(node)}`,
+          helper,
+          index: node.getStart(sf),
+        })
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
   return out
 }
 
@@ -351,6 +499,16 @@ describe("vendor division-scope scanner", () => {
     expect(
       violations.map((v) => `${v.file}:${v.line} [${v.rule}] ${v.snippet.replace(/\s+/g, " ")}`),
     ).toEqual([])
+  })
+
+  it("every wide-helper allowlist entry still matches a call site", () => {
+    const used = new Set(
+      files.flatMap((full) => {
+        const rel = relative(ROOT, full)
+        return wideHelperCalls(rel, readFileSync(full, "utf8")).map((c) => c.key)
+      }),
+    )
+    expect(Object.keys(WIDE_HELPER_ALLOWLIST).filter((k) => !used.has(k))).toEqual([])
   })
 
   describe("rule fixtures", () => {
@@ -538,7 +696,132 @@ describe("vendor division-scope scanner", () => {
   })
 }`),
       )
-      expect(v).toEqual([])
+      expect(v.filter((x) => x.rule !== "wide-helper-not-allowlisted")).toEqual([])
+    })
+
+    it("flags a wide-helper call in a function missing from the allowlist", () => {
+      const v = scanSource(
+        "lib/actions/vendor-x.ts",
+        fixture(`export async function getVendorRebateTotals() {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  return prisma.rebate.findMany({ where: { contract: contractsOwnedByVendor(vendor.id, divisionIds) } })
+}
+export async function getVendorContractValue(id: string) {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  return prisma.contract.findFirst({ where: contractOwnershipWhereVendor(id, vendor.id, divisionIds) })
+}`),
+      )
+      expect(
+        v.filter((x) => x.rule === "wide-helper-not-allowlisted").map((x) => x.snippet),
+      ).toEqual([
+        "lib/actions/vendor-x.ts#getVendorRebateTotals contractsOwnedByVendor",
+        "lib/actions/vendor-x.ts#getVendorContractValue contractOwnershipWhereVendor",
+      ])
+    })
+
+    it("accepts the primary helpers anywhere and the wide helper in an allowlisted function", () => {
+      const primary = scanSource(
+        "lib/actions/vendor-x.ts",
+        fixture(`export async function getVendorRebateTotals() {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  await prisma.contract.findFirst({ where: primaryContractOwnershipWhereVendor("c", vendor.id, divisionIds) })
+  return prisma.rebate.findMany({ where: { contract: contractsPrimaryOwnedByVendor(vendor.id, divisionIds) } })
+}`),
+      )
+      const allowed = scanSource(
+        "lib/actions/search.ts",
+        fixture(`export async function globalSearch(q: string) {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  return prisma.contract.findMany({ where: { AND: [contractsOwnedByVendor(vendor.id, divisionIds), { name: q }] } })
+}`),
+      )
+      expect(primary).toEqual([])
+      expect(allowed).toEqual([])
+    })
+
+    it("names an AI tool's execute block after the tool for the allowlist", () => {
+      const calls = wideHelperCalls(
+        "lib/ai/tools.ts",
+        `export function buildVendorChatTools(ctx: Ctx) {
+  return {
+    getRebateLedger: tool({
+      execute: async () => prisma.rebate.findMany({ where: { contract: contractsOwnedByVendor(ctx.vendorId, ctx.divisionIds) } }),
+    }),
+  }
+}`,
+      )
+      expect(calls.map((c) => c.key)).toEqual(["lib/ai/tools.ts#getRebateLedger"])
+    })
+
+    it("reads the whole raw SQL template, including nested Prisma.sql fragments", () => {
+      const src = fixture(`export async function f() {
+  const { vendor } = await requireVendor()
+  return prisma.$queryRaw<Row[]>\`
+    SELECT 1 \${Prisma.sql\`FROM cog_record c\`}
+    WHERE c.id IN (\${Prisma.sql\`SELECT ctr.id FROM contract ctr WHERE ctr."vendorId" = \${vendor.id}\`})
+  \`
+}`)
+      expect(scanSource("lib/actions/analytics/x.ts", src).map((x) => x.rule)).toContain(
+        "unscoped-vendor-contract-raw-sql",
+      )
+    })
+
+    it("flags raw SQL keyed only by additionalVendorIds", () => {
+      const src = fixture(`export async function f() {
+  const { vendor } = await requireVendor()
+  return prisma.$queryRaw<Row[]>\`
+    SELECT 1 FROM contract ctr WHERE \${vendor.id} = ANY(ctr."additionalVendorIds")
+  \`
+}`)
+      expect(scanSource("lib/actions/analytics/x.ts", src).map((x) => x.rule)).toContain(
+        "unscoped-vendor-contract-raw-sql",
+      )
+    })
+
+    it("flags SQL built in a Prisma.sql variable and passed to $queryRaw", () => {
+      const src = fixture(`export async function f() {
+  const { vendor } = await requireVendor()
+  const q = Prisma.sql\`SELECT 1 FROM contract ctr WHERE ctr."vendorId" = \${vendor.id}\`
+  return prisma.$queryRaw(q)
+}`)
+      expect(scanSource("lib/actions/analytics/x.ts", src).map((x) => x.rule)).toContain(
+        "unscoped-vendor-contract-raw-sql",
+      )
+    })
+
+    it("flags vendor-keyed raw SQL over contract_pricing or pricing_file without the division predicate", () => {
+      const pricing = fixture(`export async function f() {
+  const { vendor } = await requireVendor()
+  return prisma.$queryRaw<Row[]>\`
+    SELECT cp."unitPrice" FROM contract_pricing cp WHERE cp."contractId" IN (\${ids}) AND \${vendor.id} IS NOT NULL
+  \`
+}`)
+      const file = fixture(`export async function f() {
+  const { vendor } = await requireVendorDivisionScope()
+  return prisma.$queryRaw<Row[]>\`
+    SELECT pf.id FROM pricing_file pf WHERE pf."vendorId" = \${vendor.id} LIMIT 10
+  \`
+}`)
+      expect(scanSource("lib/divisions/x.ts", pricing).map((x) => x.rule)).toContain(
+        "unscoped-vendor-pricing-raw-sql",
+      )
+      expect(scanSource("lib/divisions/x.ts", file).map((x) => x.rule)).toContain(
+        "unscoped-vendor-pricing-raw-sql",
+      )
+    })
+
+    it("accepts vendor pricing raw SQL that interpolates the division predicate", () => {
+      const src = fixture(`export async function f() {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  const visible = contractDivisionVisibleSql("c", vendor.id, divisionIds)
+  return prisma.$queryRaw<Row[]>\`
+    SELECT pf.id FROM pricing_file pf
+    JOIN contract_pricing cp ON cp."vendorItemNo" = pf."vendorItemNo"
+    JOIN contract c ON c.id = cp."contractId"
+    WHERE pf."vendorId" = \${vendor.id} AND \${visible}
+  \`
+}`)
+      expect(scanSource("lib/divisions/x.ts", src)).toEqual([])
     })
   })
 })

@@ -1,19 +1,8 @@
 "use server"
 
-/**
- * Batched renewal-risk lookup for the vendor portal. The single-
- * contract `getRenewalRisk` is fine for the contract-detail view
- * but renewals lists need risk-per-row across many contracts; this
- * helper does it in one pass.
- *
- * Vendor-only: gates via `requireVendor` and bounds the query to
- * the caller's `vendorId`. No cross-tenant leak risk because every
- * read is filtered by `vendorId = vendor.id`.
- */
-
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
-import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { renewalRisk } from "@/lib/contracts/performance-metrics"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
@@ -42,13 +31,8 @@ async function _getVendorRenewalRiskBatchImpl(
   const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contracts = await prisma.contract.findMany({
-    // 2026-06-09 audit M9 (group-vendor drift class): grouped contracts
-    // list the caller in `additionalVendorIds`, not `vendorId` — the
-    // bare vendorId filter made every grouped row throw the "not
-    // accessible" rejection below for a vendor who legitimately
-    // participates in the contract.
     where: {
-      AND: [{ id: { in: contractIds } }, contractsOwnedByVendor(vendor.id, divisionIds)],
+      AND: [{ id: { in: contractIds } }, contractsPrimaryOwnedByVendor(vendor.id, divisionIds)],
     },
     select: {
       id: true,
@@ -71,12 +55,6 @@ async function _getVendorRenewalRiskBatchImpl(
     },
   })
 
-  // Reject explicitly when any caller-supplied id isn't owned by this
-  // vendor. Silent omission means a UI that loops the original
-  // contractIds array would hit `undefined` for unauthorized rows;
-  // failing loud catches client mistakes (and surface-level probing)
-  // early. Security audit Info finding 2026-04-26 — silent-drop
-  // hardening.
   const ownedIds = new Set(contracts.map((c) => c.id))
   const unowned = contractIds.filter((id) => !ownedIds.has(id))
   if (unowned.length > 0) {
@@ -85,8 +63,6 @@ async function _getVendorRenewalRiskBatchImpl(
     )
   }
 
-  // Per-contract open-issue + price-variance pulls. Batched to avoid
-  // N round-trips across the 20-row renewals page.
   const facilityIds = Array.from(
     new Set(
       contracts
@@ -113,19 +89,6 @@ async function _getVendorRenewalRiskBatchImpl(
           }>,
         )
       : (async () => {
-          // Aggregated over EVERY matching line, not a sample of 500.
-          //
-          // This was `findMany({ take: 500 })` with NO orderBy, reduced into a
-          // per-facility AVERAGE variance % — a rate over a capped denominator
-          // whose membership Postgres was free to choose differently on each
-          // call, so the same facility could score differently run to run.
-          //
-          // InvoiceLineItem reaches facilityId through the `invoice` relation and
-          // Prisma cannot group by a relation field, so group by invoiceId and
-          // fold up. `_count` makes the fold a WEIGHTED mean — averaging the
-          // per-invoice averages unweighted would over-count small invoices.
-          // `_avg` is null when a group has no non-null values (verified against
-          // prisma.io/docs 2026-07-28), hence the ?? 0.
           const byInvoice = await prisma.invoiceLineItem.groupBy({
             by: ["invoiceId"],
             where: {

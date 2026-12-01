@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db"
 import { requireVendor } from "@/lib/actions/auth"
 import { requireCan, requireCanMutate } from "@/lib/actions/auth-permissions"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
-import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { invalidateVendorAnalytics } from "@/lib/actions/analytics/_cache"
 import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
@@ -180,12 +180,7 @@ export async function setContractVendorDivision(input: {
     contractId = parsed.contractId
 
     const contract = await prisma.contract.findFirst({
-      where: {
-        AND: [
-          contractOwnershipWhereVendor(parsed.contractId, vendor.id, divisionIds),
-          { vendorId: vendor.id },
-        ],
-      },
+      where: primaryContractOwnershipWhereVendor(parsed.contractId, vendor.id, divisionIds),
       select: { id: true, vendorDivisionId: true },
     })
     if (!contract) throw new Error("Contract not found")

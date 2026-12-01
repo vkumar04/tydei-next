@@ -15,30 +15,6 @@ import {
   withBucketedRebates,
 } from "@/lib/reports/rebate-period-buckets"
 
-/**
- * AI Agent chat tools — auth-bound factory.
- *
- * SECURITY: These tools are exposed to a Claude model that obeys
- * user-supplied prompts. A naive static export of tools whose input
- * schemas accept `vendorId` / `facilityId` / `contractId` lets a user
- * social-engineer the model into reading another tenant's data
- * (confirmed exploited live during the 2026-04-26 audit).
- *
- * The fix: each tool's auth scope is bound at construction time via
- * `buildVendorChatTools(ctx)` / `buildFacilityChatTools(ctx)`. The
- * caller (the chat route) derives the tenant id from the session, NEVER
- * from the request body. Tools then use compound `where` clauses
- * (`{ id: contractId, vendorId: ctx.vendorId }`) so a foreign id silently
- * misses, returning `{ error: "Contract not found" }` instead of leaking.
- *
- * Tools that accept a `facilityId` (vendor side) verify the vendor has
- * an existing relationship with that facility before returning data —
- * vendors should not be able to enumerate facilities they don't sell to.
- *
- * Per `docs/architecture/role-model.md`:
- *   "Identity comes from requireX(), not from input."
- */
-
 export type VendorChatToolContext = {
   vendorId: string
   userId: string
@@ -46,7 +22,6 @@ export type VendorChatToolContext = {
 }
 export type FacilityChatToolContext = { facilityId: string; userId: string }
 
-// ─── Vendor-side tools ───────────────────────────────────────────
 export function buildVendorChatTools(ctx: VendorChatToolContext) {
   return {
     getContractPerformance: tool({
@@ -105,9 +80,6 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
           .describe("The facility ID where you have an existing contract"),
       }),
       execute: async ({ facilityId }) => {
-        // Defense-in-depth: confirm the vendor actually has a contract at
-        // this facility before returning any data. Without this, a vendor
-        // could enumerate facilities they have no business relationship with.
         const hasRel = await prisma.contract.count({
           where: {
             AND: [contractsOwnedByVendor(ctx.vendorId, ctx.divisionIds), { facilityId }],
@@ -120,7 +92,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
         const contracts = await prisma.contract.findMany({
           where: {
             AND: [
-              contractsOwnedByVendor(ctx.vendorId, ctx.divisionIds),
+              contractsPrimaryOwnedByVendor(ctx.vendorId, ctx.divisionIds),
               { facilityId },
               inForceContractWhere(),
             ],
@@ -269,7 +241,6 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
   }
 }
 
-// ─── Facility-side tools ─────────────────────────────────────────
 export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
   return {
     getContractPerformance: tool({
@@ -576,8 +547,6 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
   }
 }
 
-// ─── Pure-math tool (shared) ─────────────────────────────────────
-// No DB access, no auth context needed. Shared between vendor + facility.
 function prospectiveRebateTool() {
   return tool({
     description:

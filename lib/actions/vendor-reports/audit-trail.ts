@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
-import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { buildRebateCalcAudit } from "@/lib/reports/coverage"
 import type { RebateCalcAudit } from "@/lib/reports/audit-trail"
@@ -13,7 +13,7 @@ export async function getVendorRebateCalculationAudit(
   const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contract = await prisma.contract.findFirst({
-    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
+    where: primaryContractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     include: {
       vendor: { select: { id: true, name: true } },
       terms: {
