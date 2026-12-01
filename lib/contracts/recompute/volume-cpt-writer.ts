@@ -100,16 +100,6 @@ export async function computeVolumeAccrualForTerm(input: {
 }): Promise<AccrualWrite> {
   const { contractId, facilityId, contractEffectiveDate, term, isTieIn } = input
 
-  // Bug #17 (2026-05-08, Vick): two volume-rebate basis modes.
-  // - When `term.cptCodes` is non-empty, qualification = CPT-coded
-  //   procedure occurrences (existing behavior; no change below).
-  // - When empty, qualification = line-item quantity summed across
-  //   in-scope COG records (vendor + category filter). This branch
-  //   delegates to `computeVolumeFromCogRecords` and returns early
-  //   so we don't hit the CPT-only path.
-  // Bug 2026-05-20 (Vick): purchase_order baseline path. Counts
-  // distinct POs for the contract's vendor in the window and feeds
-  // the count through the same tier ladder.
   if (term.volumeType === "purchase_order") {
     return computeVolumeFromPurchaseOrders(input)
   }

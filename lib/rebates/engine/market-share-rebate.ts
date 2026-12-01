@@ -54,19 +54,6 @@ import type {
 } from "./types"
 import { zeroResult } from "./types"
 
-/**
- * [A6] Marginal bucketed calculation across share % brackets.
- *
- * For each tier bracket:
- *   bracketSharePoints = min(nextTier.thresholdMin, marketSharePercent) - thresholdMin
- *   bracketSpend        = (bracketSharePoints / 100) × vendorCategorySpend
- *   bracketRebate       = bracketSpend × (rebateValue / 100)
- *
- * Only brackets up to and including the achieved marketSharePercent
- * contribute. The top tier is treated as open at the top; its cap is
- * taken from `marketSharePercent` itself (bounded to 100 for sanity when
- * the caller supplies a >100% data error).
- */
 function calculateMarginalMarketShareRebate(
   marketSharePercent: number,
   vendorCategorySpend: number,

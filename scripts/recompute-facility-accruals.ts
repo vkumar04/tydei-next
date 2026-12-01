@@ -31,6 +31,7 @@ async function main() {
         await recomputeAccrualForContractWithFacility(c.id, facility.id)
       } catch (err) {
         console.error(`[recompute-facility-accruals] ${c.contractNumber ?? c.id} failed`, err)
+        process.exitCode = 1
       }
     }
   }

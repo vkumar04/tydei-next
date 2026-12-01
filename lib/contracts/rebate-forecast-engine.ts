@@ -170,9 +170,9 @@ export function computeRebateForecast(
 
   const forecast: RebateForecastPoint[] = []
   const lastDate = new Date(sortedKeys[sortedKeys.length - 1] + "-01")
-  let fcCumYtd = lastDate.getMonth() === 11 ? 0 : cumYtd
-  if (lastDate.getMonth() === 11) fixedBookedYtd = 0
-  let fcLastYear = lastDate.getFullYear()
+  let fcCumYtd = lastDate.getUTCMonth() === 11 ? 0 : cumYtd
+  if (lastDate.getUTCMonth() === 11) fixedBookedYtd = 0
+  let fcLastYear = lastDate.getUTCFullYear()
   for (let i = 1; i <= forecastMonths; i++) {
     const idx = values.length + i - 1
     const baseValue = slope * idx + intercept
@@ -181,14 +181,14 @@ export function computeRebateForecast(
     const spend = Math.max(0, baseValue * multiplier)
 
     const fcDate = new Date(lastDate)
-    fcDate.setMonth(fcDate.getMonth() + i)
-    if (fcDate.getFullYear() !== fcLastYear) {
+    fcDate.setUTCMonth(fcDate.getUTCMonth() + i)
+    if (fcDate.getUTCFullYear() !== fcLastYear) {
       fcCumYtd = 0
       fixedBookedYtd = 0
-      fcLastYear = fcDate.getFullYear()
+      fcLastYear = fcDate.getUTCFullYear()
     }
     fcCumYtd += spend
-    const fcKey = `${fcDate.getFullYear()}-${String(fcDate.getMonth() + 1).padStart(2, "0")}`
+    const fcKey = `${fcDate.getUTCFullYear()}-${String(fcDate.getUTCMonth() + 1).padStart(2, "0")}`
     forecast.push(buildPoint(fcKey, spend, true, fcCumYtd))
   }
 

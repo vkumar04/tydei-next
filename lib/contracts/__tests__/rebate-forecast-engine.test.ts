@@ -132,6 +132,25 @@ describe("computeRebateForecast — rebate units per rebateType", () => {
     expect(forecastTotal).toBe(0)
   })
 
+  it("keys December-ending history into January forecasts and resets fixed tiers for the new year", () => {
+    const monthlySpend = new Map<string, number>(
+      Array.from({ length: 12 }, (_, i) => [`2026-${String(i + 1).padStart(2, "0")}`, 100_000] as const),
+    )
+    const result = computeRebateForecast({
+      monthlySpend,
+      terms: [
+        {
+          termType: "spend_rebate",
+          tiers: [{ tierNumber: 1, spendMin: 0, rebateValue: 10_000, rebateType: "fixed_rebate" }],
+        },
+      ],
+      forecastMonths: 2,
+    })
+    expect(result.forecast.map((p) => p.period)).toEqual(["2027-01", "2027-02"])
+    expect(result.forecast[0]!.rebateForPeriod).toBeGreaterThanOrEqual(10_000)
+    expect(result.forecast.reduce((s, p) => s + p.rebateForPeriod - p.spend * (p.achievedRatePct / 100), 0)).toBe(10_000)
+  })
+
   it("projects no spend-basis dollars for fixed_rebate_per_unit and per_procedure_rebate tiers", () => {
     for (const rebateType of ["fixed_rebate_per_unit", "per_procedure_rebate"] as const) {
       const result = computeRebateForecast({
