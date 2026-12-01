@@ -79,6 +79,28 @@ export function cogCategoryCoveredByContract(
   return covered.has(canonicalizeCategoryName(cogCategory))
 }
 
+const pricingIndexCache = new WeakMap<
+  ContractPricingItemForMatch[],
+  { size: number; bySku: Map<string, ContractPricingItemForMatch> }
+>()
+
+function findPricingItem(
+  items: ContractPricingItemForMatch[],
+  skuKey: string,
+): ContractPricingItemForMatch | undefined {
+  let index = pricingIndexCache.get(items)
+  if (!index || index.size !== items.length) {
+    const bySku = new Map<string, ContractPricingItemForMatch>()
+    for (const p of items) {
+      const key = normalizeSku(p.vendorItemNo)
+      if (!bySku.has(key)) bySku.set(key, p)
+    }
+    index = { size: items.length, bySku }
+    pricingIndexCache.set(items, index)
+  }
+  return index.bySku.get(skuKey)
+}
+
 function priceResultFor(
   contract: ContractForMatch,
   item: ContractPricingItemForMatch,
@@ -166,9 +188,7 @@ export function matchCOGRecordToContract(
 
   if (skuKey) {
     for (const contract of byCategory) {
-      const item = contract.pricingItems.find(
-        (p) => normalizeSku(p.vendorItemNo) === skuKey,
-      )
+      const item = findPricingItem(contract.pricingItems, skuKey)
       if (item) return priceResultFor(contract, item, record)
     }
   }

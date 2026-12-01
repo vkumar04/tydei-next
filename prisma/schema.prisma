@@ -360,6 +360,7 @@ model Session {
   updatedAt            DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
 
   @@map("session")
 }
@@ -380,6 +381,7 @@ model Account {
   updatedAt             DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
 
   @@map("account")
 }
@@ -422,6 +424,8 @@ model Member {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([organizationId])
+  @@index([userId])
 
   @@map("member")
 }
@@ -898,6 +902,7 @@ model ContractProductCategory {
   productCategory ProductCategory @relation(fields: [productCategoryId], references: [id], onDelete: Cascade)
 
   @@unique([contractId, productCategoryId])
+  @@index([productCategoryId])
   @@map("contract_product_category")
 }
 
@@ -910,6 +915,7 @@ model ContractFacility {
   facility Facility @relation(fields: [facilityId], references: [id], onDelete: Cascade)
 
   @@unique([contractId, facilityId])
+  @@index([facilityId])
   @@map("contract_facility")
 }
 
@@ -1008,6 +1014,7 @@ model ContractTermProduct {
   createdAt          DateTime @default(now())
 
   term ContractTerm @relation(fields: [termId], references: [id], onDelete: Cascade)
+  @@index([termId])
 
   @@map("contract_term_product")
 }
@@ -1021,6 +1028,7 @@ model ContractTermProcedure {
   createdAt            DateTime @default(now())
 
   term ContractTerm @relation(fields: [termId], references: [id], onDelete: Cascade)
+  @@index([termId])
 
   @@map("contract_term_procedure")
 }
@@ -1386,17 +1394,16 @@ model COGRecord {
   vendor     Vendor?     @relation(fields: [vendorId], references: [id])
   fileImport FileImport? @relation(fields: [fileImportId], references: [id])
 
-  @@index([facilityId])
-  @@index([vendorId])
   @@index([transactionDate])
   @@index([vendorItemNo])
   @@index([matchStatus])
   @@index([facilityId, matchStatus])
   @@index([facilityId, transactionDate])
-  @@index([contractId])
   @@index([contractId, transactionDate])
   @@index([facilityId, isOnContract])
   @@index([fileImportId])
+  @@index([facilityId, vendorId, transactionDate])
+  @@index([vendorId, transactionDate])
   @@map("cog_record")
 }
 
@@ -1584,6 +1591,7 @@ model POLineItem {
   createdAt            DateTime @default(now())
 
   purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  @@index([purchaseOrderId])
 
   @@map("po_line_item")
 }
@@ -1632,6 +1640,7 @@ model InvoiceLineItem {
 
   invoice       Invoice               @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   priceVariance InvoicePriceVariance?
+  @@index([invoiceId])
 
   @@map("invoice_line_item")
 }
@@ -1678,6 +1687,7 @@ model Rebate {
   period   ContractPeriod? @relation(fields: [periodId], references: [id])
 
   @@index([contractId])
+  @@index([periodId])
   @@map("rebate")
 }
 
@@ -1714,6 +1724,7 @@ model Payment {
   contract  Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
   facility  Facility @relation(fields: [facilityId], references: [id])
   createdBy User?    @relation(fields: [createdById], references: [id])
+  @@index([contractId])
 
   @@map("payment")
 }
@@ -1732,6 +1743,7 @@ model Credit {
   contract  Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
   facility  Facility @relation(fields: [facilityId], references: [id])
   createdBy User?    @relation(fields: [createdById], references: [id])
+  @@index([contractId])
 
   @@map("credit")
 }
@@ -1863,6 +1875,7 @@ model CaseProcedure {
   createdAt            DateTime @default(now())
 
   caseRecord Case @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  @@index([caseId])
 
   @@map("case_procedure")
 }

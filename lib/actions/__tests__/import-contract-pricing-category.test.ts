@@ -29,6 +29,7 @@ vi.mock("@/lib/db", () => ({
       cb: (tx: unknown) => Promise<unknown>,
     ) =>
       cb({
+        $executeRaw: async () => 0,
         contractPricing: {
           deleteMany: (a: unknown) => deleteManyMock(a),
           createMany: (a: { data: unknown[] }) => createManyMock(a),

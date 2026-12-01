@@ -2,6 +2,7 @@
 
 import { roundToCents } from "@/lib/money/round"
 import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { CaseInput, CaseSupplyInput } from "@/lib/validators/cases"
@@ -483,6 +484,7 @@ export async function importCaseSupplies(input: {
     ),
   )
 
+  const data: Prisma.CaseSupplyCreateManyInput[] = []
   for (const supply of input.supplies) {
     const extCost = roundToCents(
       supply.extendedCost ?? supply.usedCost * (supply.quantity ?? 1),
@@ -490,20 +492,23 @@ export async function importCaseSupplies(input: {
     if (existingKeys.has(`${supply.vendorItemNo ?? ""}|${extCost}`)) {
       continue
     }
-    await prisma.caseSupply.create({
-      data: {
-        caseId: input.caseId,
-        materialName: supply.materialName,
-        vendorItemNo: supply.vendorItemNo,
-        usedCost: roundToCents(supply.usedCost),
-        quantity: supply.quantity ?? 1,
-        extendedCost: extCost,
-        isOnContract: supply.isOnContract ?? false,
-        contractId: supply.contractId,
-      },
+    data.push({
+      caseId: input.caseId,
+      materialName: supply.materialName,
+      vendorItemNo: supply.vendorItemNo,
+      usedCost: roundToCents(supply.usedCost),
+      quantity: supply.quantity ?? 1,
+      extendedCost: extCost,
+      isOnContract: supply.isOnContract ?? false,
+      contractId: supply.contractId,
     })
     imported++
     if (supply.isOnContract) matched++
+  }
+
+  const CHUNK = 1000
+  for (let i = 0; i < data.length; i += CHUNK) {
+    await prisma.caseSupply.createMany({ data: data.slice(i, i + CHUNK) })
   }
 
   return { imported, matched }

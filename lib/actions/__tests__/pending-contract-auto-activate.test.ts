@@ -169,6 +169,7 @@ beforeEach(() => {
   transactionMock.mockImplementation(
     async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
+        $executeRaw: async () => 0,
         contract: { create: contractCreateMock },
         contractDocument: { createMany: vi.fn() },
         productCategory: { findMany: vi.fn().mockResolvedValue([]) },

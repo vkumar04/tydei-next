@@ -10,7 +10,12 @@ import {
 import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { vendorCogScopedByDivisions } from "@/lib/contracts/vendor-cog-scope"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
-import type { COGMatchStatus, Prisma } from "@/lib/generated/prisma/client"
+import type { COGMatchStatus } from "@/lib/generated/prisma/client"
+import {
+  enrichmentChanged,
+  writeCogEnrichment,
+  type CogEnrichmentWrite,
+} from "@/lib/cog/enrichment-write"
 import { computeCogSavings } from "@/lib/cog/savings"
 import { isEngineEligibleStatus } from "@/lib/contracts/lifecycle-status"
 
@@ -180,20 +185,20 @@ export async function recomputeMatchStatusesForVendorCog(
       transactionDate: true,
       unitCost: true,
       quantity: true,
+      matchStatus: true,
+      contractId: true,
+      contractPrice: true,
+      isOnContract: true,
+      savingsAmount: true,
+      variancePercent: true,
+      uomMismatch: true,
     },
   })
 
   let onContract = 0
   let priceVariance = 0
   let offContract = 0
-  let updated = 0
-  const BATCH_SIZE = 500
-  const pending: Prisma.PrismaPromise<unknown>[] = []
-  const flush = async () => {
-    if (pending.length === 0) return
-    await Promise.all(pending)
-    pending.length = 0
-  }
+  const writes: CogEnrichmentWrite[] = []
 
   for (const r of records) {
     const c = classifyVendorCogRow(
@@ -214,28 +219,15 @@ export async function recomputeMatchStatusesForVendorCog(
     if (c.matchStatus === "price_variance") priceVariance++
     else if (c.isOnContract) onContract++
     else offContract++
-    pending.push(
-      prisma.vendorCogRecord.update({
-        where: { id: r.id },
-        data: {
-          matchStatus: c.matchStatus,
-          isOnContract: c.isOnContract,
-          contractId: c.contractId,
-          contractPrice: c.contractPrice,
-          savingsAmount: c.savingsAmount,
-          variancePercent: c.variancePercent,
-          uomMismatch: c.uomMismatch,
-        },
-      }),
-    )
-    updated++
-    if (pending.length >= BATCH_SIZE) await flush()
+    if (enrichmentChanged(r, c)) {
+      writes.push({ id: r.id, ...c, fillCategory: null })
+    }
   }
-  await flush()
+  await writeCogEnrichment(prisma, "vendor_cog_record", writes)
 
   return {
     total: records.length,
-    updated,
+    updated: writes.length,
     onContract: onContract + priceVariance,
     priceVariance,
     offContract,

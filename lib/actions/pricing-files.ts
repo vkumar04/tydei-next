@@ -31,6 +31,7 @@ import { refreshContractMetricsForVendor } from "@/lib/contracts/refresh-metrics
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import type { ContractPricingItem } from "./pricing-files-types"
+import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
 
 // ─── Persist user-chosen category remaps ────────────────────────
 //
@@ -585,6 +586,7 @@ export async function importContractPricing(input: {
 
   await prisma.$transaction(
     async (tx) => {
+      await raiseStatementTimeout(tx)
       if (mode === "replace") {
         await tx.contractPricing.deleteMany({
           where: { contractId: input.contractId },
