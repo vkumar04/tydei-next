@@ -170,3 +170,5 @@ export const reviewPendingContractSchema = z.object({
 })
 
 export type ReviewPendingContractInput = z.infer<typeof reviewPendingContractSchema>
+
+export const MAX_SUBMISSION_FACILITIES = 50

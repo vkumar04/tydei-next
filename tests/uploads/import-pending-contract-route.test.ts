@@ -137,4 +137,21 @@ describe("POST /api/import-pending-contract", () => {
     expect(body.results[1]?.reason).toBe("Duplicate facility in this submission")
     expect(createPendingContract).toHaveBeenCalledTimes(2)
   })
+
+  it("treats facility-less targets with different names as distinct", async () => {
+    const res = await postJson({
+      submission: contract(1),
+      targets: [{ facilityName: "North Clinic" }, { facilityName: "South Clinic" }, { facilityName: "north clinic " }],
+    })
+    const body = (await res.json()) as { results: { status: string }[] }
+    expect(body.results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled", "rejected"])
+    expect(createPendingContract).toHaveBeenCalledTimes(2)
+  })
+
+  it("rejects more than the shared facility cap before creating anything", async () => {
+    const ids = Array.from({ length: 51 }, (_, i) => `fac-${i}`)
+    const res = await postJson(submission(1, ids))
+    expect(res.status).toBe(400)
+    expect(createPendingContract).not.toHaveBeenCalled()
+  })
 })

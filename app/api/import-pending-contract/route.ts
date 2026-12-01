@@ -12,11 +12,13 @@ import {
 } from "@/lib/api/bounded-body"
 import { z } from "zod"
 import { createPendingContract } from "@/lib/actions/pending-contracts"
-import { createPendingContractSchema } from "@/lib/validators/pending-contracts"
+import {
+  MAX_SUBMISSION_FACILITIES,
+  createPendingContractSchema,
+} from "@/lib/validators/pending-contracts"
 import { denyCrossOrigin, denyUnlessJson } from "@/lib/api/request-guards"
 
 const MAX_BODY_BYTES = 50 * MB
-const MAX_TARGETS = 50
 
 const payloadSchema = z.object({
   submission: createPendingContractSchema,
@@ -28,7 +30,7 @@ const payloadSchema = z.object({
       }),
     )
     .min(1)
-    .max(MAX_TARGETS),
+    .max(MAX_SUBMISSION_FACILITIES),
 })
 
 type TargetResult =
@@ -78,7 +80,9 @@ export async function POST(request: Request) {
     const seen = new Set<string>()
     const results: TargetResult[] = []
     for (const target of parsed.data.targets) {
-      const key = target.facilityId ?? ""
+      const key = target.facilityId
+        ? `facility:${target.facilityId}`
+        : `standalone:${target.facilityName?.trim().toLowerCase() ?? ""}`
       if (seen.has(key)) {
         results.push({ status: "rejected", reason: "Duplicate facility in this submission" })
         continue

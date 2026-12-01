@@ -5,7 +5,10 @@ import { useState, useCallback, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { getUploadUrl } from "@/lib/actions/uploads"
 import { useCreatePendingContract } from "@/hooks/use-pending-contracts"
-import type { CreatePendingContractInput } from "@/lib/validators/pending-contracts"
+import {
+  MAX_SUBMISSION_FACILITIES,
+  type CreatePendingContractInput,
+} from "@/lib/validators/pending-contracts"
 import type { TermFormValues } from "@/lib/validators/contract-terms"
 import type { ContractPricingItem } from "@/lib/actions/pricing-files"
 import type { ExtractedContractData } from "@/lib/ai/schemas"
@@ -654,6 +657,13 @@ export function VendorContractSubmission({
     const submitTargets: (string | undefined)[] = standalone
       ? [undefined]
       : facilityIdsToSubmit
+
+    if (submitTargets.length > MAX_SUBMISSION_FACILITIES) {
+      toast.error(
+        `You can submit to at most ${MAX_SUBMISSION_FACILITIES} facilities at once. You selected ${submitTargets.length}; submit them in smaller groups.`,
+      )
+      return
+    }
 
     if (
       !contractName ||
