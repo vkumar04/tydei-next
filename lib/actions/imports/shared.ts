@@ -16,7 +16,6 @@
 import { detectHeaderRowIndex } from "@/lib/utils/tabular/detect-headers"
 import { parseXlsxMatrixBounded } from "@/lib/xlsx/parse-xlsx-bounded"
 import { parseCsvTextBounded } from "@/lib/csv/parse-csv-bounded"
-import { prisma } from "@/lib/db"
 import { resolveVendorId } from "@/lib/vendors/resolve"
 import { JevNotConfiguredError, mapColumnsWithJev } from "@/lib/ai/jev-column-mapping"
 import type { RichContractExtractData } from "@/lib/ai/schemas"
@@ -334,27 +333,11 @@ export function toSafeDate(
   return Number.isNaN(d.getTime()) ? fallback : d
 }
 
-/**
- * Resolve an incoming vendor name to a Vendor row id. Thin wrapper over
- * the shared resolver (exact → alias → fuzzy → create) that additionally
- * patches a `division` field on the row when provided.
- */
 export async function findOrCreateVendorByName(
   name: string | null | undefined,
-  division?: string | null,
-  // #1 (Vick 2026-05-31): when the caller knows the facility, the resolver
-  // applies that facility's confirmed vendor-name mappings (Pass 0).
   opts?: { facilityId?: string },
 ): Promise<string> {
   const id = await resolveVendorId(name, { facilityId: opts?.facilityId })
-  if (id && division?.trim()) {
-    await prisma.vendor
-      .update({
-        where: { id },
-        data: { division: division.trim() },
-      })
-      .catch(() => {})
-  }
   return id!
 }
 

@@ -306,14 +306,7 @@ const BASELINE_HITS = new Set<string>([
   // NOT exist and hid a real IDOR — these entries are the genuine fix.)
   "lib/actions/bundles.ts:312",
   "lib/actions/bundles.ts:358",
-  // categories.ts: requireAdmin gates via admin-only UI; scanner
-  // already exempts requireAdmin functions but these are public
-  // reads / user-create paths
-  // bumped 2026-06-09 after removeInverseCategoryMapping import + the
-  // confirm-mapping cycle guard added lines; bumped again after the
-  // normalizeCategoryKey import (DRY cleanup) shifted both by one line.
-  "lib/actions/categories.ts:151",
-  "lib/actions/categories.ts:196",
+  "lib/actions/categories.ts:145",
   // change-proposals.ts: post-mutation re-read
   "lib/actions/change-proposals.ts:175",
   // contracts/proposals.ts: every read is followed by explicit

@@ -15,7 +15,8 @@ import {
 import { scaleRebateValueForEngine } from "@/lib/rebates/calculate"
 import { computeCategoryMarketShare } from "@/lib/contracts/market-share-filter"
 import {
-  loadConfirmedCategoryMap,
+  applyFacilityCategoryMaps,
+  loadConfirmedCategoryMapsForFacilities,
   normalizeCategoryKey,
 } from "@/lib/categories/resolve"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
@@ -158,6 +159,7 @@ export async function getVendorMarketShare(input: {
       ? await prisma.cOGRecord.findMany({
           where: { facilityId: { in: scopeFacilityIds }, ...dateWindow },
           select: {
+            facilityId: true,
             vendorId: true,
             category: true,
             extendedPrice: true,
@@ -179,13 +181,12 @@ export async function getVendorMarketShare(input: {
   const shareContractCategoryMap = new Map<string, string | null>(
     shareContractRows.map((c) => [c.id, c.productCategory?.name ?? null]),
   )
-  const confirmedCategoryMap = await loadConfirmedCategoryMap()
+  const categoryMaps = await loadConfirmedCategoryMapsForFacilities(scopeFacilityIds)
 
   const computed = computeCategoryMarketShare({
-    rows: cogRows,
+    rows: applyFacilityCategoryMaps(cogRows, shareContractCategoryMap, categoryMaps),
     contractCategoryMap: shareContractCategoryMap,
     vendorId,
-    confirmedCategoryMap,
   })
 
   const byCategory = computed.rows.map((r) => ({
@@ -367,22 +368,16 @@ export async function getVendorPerformanceCategoryBreakdown(
   const prior12MoStart = new Date(trailing12MoStart)
   prior12MoStart.setMonth(prior12MoStart.getMonth() - 12)
 
-  // 2026-06-09 audit: the raw `groupBy(category)` split buckets across
-  // name variants ("Joints-Ortho" vs "Ortho-Joints") — the exact class
-  // the canonical-category invariant exists for, and the same fix the
-  // /vendor/market-share page already got. Apply the confirmed
-  // CategoryMapping remap first, then bucket by canonicalizeCategoryName,
-  // keeping the first-seen display label.
-  const [cogRows, confirmedMap] = await Promise.all([
-    prisma.cOGRecord.findMany({
-      where: {
-        vendorId,
-        transactionDate: { gte: prior12MoStart, lte: now },
-      },
-      select: { category: true, extendedPrice: true, transactionDate: true },
-    }),
-    loadConfirmedCategoryMap(),
-  ])
+  const cogRows = await prisma.cOGRecord.findMany({
+    where: {
+      vendorId,
+      transactionDate: { gte: prior12MoStart, lte: now },
+    },
+    select: { facilityId: true, category: true, extendedPrice: true, transactionDate: true },
+  })
+  const categoryMaps = await loadConfirmedCategoryMapsForFacilities(
+    cogRows.map((r) => r.facilityId),
+  )
 
   const buckets = new Map<
     string,
@@ -390,7 +385,7 @@ export async function getVendorPerformanceCategoryBreakdown(
   >()
   for (const r of cogRows) {
     const raw = (r.category ?? "").trim() || "Uncategorized"
-    const mapped = confirmedMap.get(normalizeCategoryKey(raw)) ?? raw
+    const mapped = categoryMaps.forFacility(r.facilityId).get(normalizeCategoryKey(raw)) ?? raw
     const key = canonicalizeCategoryName(mapped) || "uncategorized"
     const bucket = buckets.get(key) ?? { label: mapped, spend: 0, priorSpend: 0 }
     const amount = Number(r.extendedPrice ?? 0)

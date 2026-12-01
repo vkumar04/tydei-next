@@ -1,17 +1,5 @@
 "use server"
 
-/**
- * COG category mapping — the category twin of cog-vendor-mapping.ts (#1).
- *
- * Vick 2026-05-31 (#4): "When price files are loaded, especially for
- * categories, the system should do mapping for categories the same way it
- * does for vendor names with COGs." COG categories ("JOINT",
- * "CONSTRUCTS-JOINT-Hip") and the price file's ("Ortho-Joints") are
- * different names for the same thing; nothing unified them. These actions
- * let the user map them, retag existing rows, and persist a confirmed
- * CategoryMapping rule that the resolver (lib/categories/resolve.ts)
- * applies to every future import.
- */
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
@@ -21,7 +9,10 @@ import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
 import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-accrual"
 import { refreshContractMetricsForVendor } from "@/lib/contracts/refresh-metrics-for-vendor"
 import { suggestTarget } from "@/lib/categories/category-suggest"
-import { removeInverseCategoryMapping } from "@/lib/categories/resolve"
+import {
+  loadConfirmedCategoryMap,
+  upsertConfirmedCategoryMapping,
+} from "@/lib/categories/resolve"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
 import { serialize } from "@/lib/serialize"
@@ -43,18 +34,6 @@ export interface CogCategoryMapping {
   suggestedTarget: string | null
 }
 
-/**
- * Distinct categories at this facility + their current confirmed mapping
- * target (if any). Drives the Category Mapping dialog.
- *
- * Bug 1/10 (Vick 2026-06-02): "when you upload a price file it needs to map
- * categories ... like Cogs." The dialog previously listed only COGRecord
- * categories, so a category that lives only in a price file
- * (`ContractPricing.category`, e.g. "Joints-Ortho") never showed up to be
- * mapped. Union both sources so the price-file flow gets the same
- * category-value mapping COG has. CategoryMapping is global, so a rule made
- * here applies to every future COG AND price-file import via the resolver.
- */
 export async function getCOGCategoryMappings(): Promise<CogCategoryMapping[]> {
   const { facility } = await requireFacility()
 
@@ -72,23 +51,11 @@ export async function getCOGCategoryMappings(): Promise<CogCategoryMapping[]> {
     }),
   ])
 
-  const [confirmed, productCategories] = await Promise.all([
-    prisma.categoryMapping.findMany({
-      where: { isConfirmed: true, contractCategory: { not: null } },
-      select: { cogCategory: true, contractCategory: true },
-    }),
+  const [byName, productCategories] = await Promise.all([
+    loadConfirmedCategoryMap(facility.id),
     prisma.productCategory.findMany({ select: { name: true } }),
   ])
-  const byName = new Map<string, string>()
-  for (const m of confirmed) {
-    if (m.contractCategory) byName.set(normalize(m.cogCategory), m.contractCategory)
-  }
-  // 2026-06-09: never auto-suggest a name that is itself the SOURCE of a
-  // confirmed mapping — a dead/superseded name proposed as a target would
-  // re-fragment the data the mapping just merged.
-  const confirmedSourceKeys = new Set(
-    confirmed.map((m) => normalize(m.cogCategory)),
-  )
+  const confirmedSourceKeys = new Set(byName.keys())
   const canonicalNames = productCategories
     .map((p) => p.name)
     .filter((n) => !confirmedSourceKeys.has(normalize(n)))
@@ -164,7 +131,7 @@ export async function getContractCategoryHealth(
   if (vendorIds.length === 0)
     return { unmappedCount: 0, unmappedExamples: [], unmappedSpend: 0 }
 
-  const [grouped, productCategories, confirmed] = await Promise.all([
+  const [grouped, productCategories, confirmedMap] = await Promise.all([
     prisma.cOGRecord.groupBy({
       by: ["category"],
       where: {
@@ -175,13 +142,10 @@ export async function getContractCategoryHealth(
       _sum: { extendedPrice: true },
     }),
     prisma.productCategory.findMany({ select: { name: true } }),
-    prisma.categoryMapping.findMany({
-      where: { isConfirmed: true, contractCategory: { not: null } },
-      select: { cogCategory: true },
-    }),
+    loadConfirmedCategoryMap(facility.id),
   ])
   const canonical = new Set(productCategories.map((p) => normalize(p.name)))
-  const mapped = new Set(confirmed.map((m) => normalize(m.cogCategory)))
+  const mapped = new Set(confirmedMap.keys())
 
   const unmapped = grouped
     .map((g) => ({
@@ -338,63 +302,26 @@ export async function remapCOGCategory(input: {
           ),
         ),
       )
-      // auth-scope-scanner-skip: term ids come from the facility-scoped findMany above.
       await tx.contractTerm.update({
-        where: { id: t.id },
+        where: { id: t.id, contract: { facilityId: facility.id } },
         data: { categories: next },
       })
       rewrittenTermContractIds.add(t.contractId)
     }
 
-    // Persist the confirmed rule (upsert on cogCategory).
-    // auth-scope-scanner-skip: CategoryMapping is global taxonomy (no
-    // facilityId column, same as ProductCategory) — it cannot be
-    // tenant-scoped. Looked up by cogCategory; the action is gated by
-    // requireFacility above.
-    const existing = await tx.categoryMapping.findFirst({
-      where: { cogCategory: { equals: from, mode: "insensitive" } },
-      select: { id: true },
-    })
-    if (existing) {
-      // auth-scope-scanner-skip: CategoryMapping is global taxonomy (no
-      // facilityId) — updating the row found by cogCategory above.
-      await tx.categoryMapping.update({
-        where: { id: existing.id },
-        data: { contractCategory: to, isConfirmed: true },
-      })
-    } else {
-      await tx.categoryMapping.create({
-        data: { cogCategory: from, contractCategory: to, isConfirmed: true },
-      })
-    }
-    // 2026-06-09 audit: saving from→to supersedes any confirmed inverse
-    // (to→from). Leaving both creates a swap cycle that flips the two
-    // names between buckets instead of merging them.
-    await removeInverseCategoryMapping(from, to, tx)
+    await upsertConfirmedCategoryMapping(tx, { facilityId: facility.id, from, to })
 
-    // 2026-06-09 (Charles "it shows the old ones with no spend, they can be
-    // removed"): the remap retagged the DATA but left the old name's
-    // ProductCategory row in the global taxonomy — so it lingered in every
-    // category picker, could be auto-suggested as a mapping target, and
-    // showed as a dead $0 row. Retarget its taxonomy references to the new
-    // category, then delete it once NOTHING anywhere (any facility — the
-    // taxonomy is tenant-shared) still references the old name.
     const oldCat = await tx.productCategory.findFirst({
       where: { name: { equals: from, mode: "insensitive" } },
     })
-    // auth-scope-scanner-skip: lookup by NAME on global taxonomy (no facilityId column).
     const newCat = await tx.productCategory.findFirst({
       where: { name: { equals: to, mode: "insensitive" } },
     })
     if (oldCat && newCat && oldCat.id !== newCat.id) {
-      // Primary-category pointers move to the new category — only on
-      // contracts this facility owns; other tenants keep theirs.
       await tx.contract.updateMany({
         where: { productCategoryId: oldCat.id, ...contractsOwnedByFacility(facility.id) },
         data: { productCategoryId: newCat.id },
       })
-      // Join rows: drop would-be duplicates first (@@unique on
-      // [contractId, productCategoryId]), then retarget the rest.
       const haveNew = await tx.contractProductCategory.findMany({
         where: { productCategoryId: newCat.id, contract: contractsOwnedByFacility(facility.id) },
         select: { contractId: true },
@@ -403,63 +330,19 @@ export async function remapCOGCategory(input: {
         where: {
           productCategoryId: oldCat.id,
           contractId: { in: haveNew.map((h) => h.contractId) },
+          contract: contractsOwnedByFacility(facility.id),
         },
       })
       await tx.contractProductCategory.updateMany({
         where: { productCategoryId: oldCat.id, contract: contractsOwnedByFacility(facility.id) },
         data: { productCategoryId: newCat.id },
       })
-      // Global zero-reference check before touching the taxonomy row.
-      const [cogN, cpN, pfN, pbN, termN, contractN, joinN] = await Promise.all([
-        tx.cOGRecord.count({
-          where: { category: { equals: oldCat.name, mode: "insensitive" } },
-        }),
-        tx.contractPricing.count({
-          where: { category: { equals: oldCat.name, mode: "insensitive" } },
-        }),
-        tx.pricingFile.count({
-          where: { category: { equals: oldCat.name, mode: "insensitive" } },
-        }),
-        tx.productBenchmark.count({
-          where: { category: { equals: oldCat.name, mode: "insensitive" } },
-        }),
-        tx.contractTerm.count({
-          where: { categories: { has: oldCat.name } },
-        }),
-        tx.contract.count({ where: { productCategoryId: oldCat.id } }),
-        tx.contractProductCategory.count({ where: { productCategoryId: oldCat.id } }),
-      ])
-      if (cogN + cpN + pfN + pbN + termN + contractN + joinN === 0) {
-        // Reparent children (guard the degenerate cycle where the new
-        // category is itself a child of the old one).
-        if (newCat.parentId === oldCat.id) {
-          // auth-scope-scanner-skip: ProductCategory is global taxonomy (no
-          // facilityId column); row was resolved by name above.
-          await tx.productCategory.update({
-            where: { id: newCat.id },
-            data: { parentId: oldCat.parentId ?? null },
-          })
-        }
-        // auth-scope-scanner-skip: ProductCategory is global taxonomy (no
-        // facilityId column); reparented only once the old row is unreferenced.
-        await tx.productCategory.updateMany({
-          where: { parentId: oldCat.id },
-          data: { parentId: newCat.id },
-        })
-        // auth-scope-scanner-skip: global taxonomy row, resolved by name
-        // above and verified unreferenced everywhere.
-        await tx.productCategory.delete({ where: { id: oldCat.id } })
-        console.info(
-          `[remapCOGCategory] deleted unreferenced taxonomy row "${oldCat.name}" after remap → "${to}"`,
-        )
-      }
     }
     return recordsUpdatedInner
     }, { timeout: 30_000 })
   } else {
-    // Unmap — drop any rule for this category.
     await prisma.categoryMapping.deleteMany({
-      where: { cogCategory: { equals: from, mode: "insensitive" } },
+      where: { facilityId: facility.id, cogCategory: { equals: from, mode: "insensitive" } },
     })
   }
 
@@ -531,8 +414,6 @@ export async function remapCOGCategory(input: {
 
   revalidatePath("/dashboard/cog-data")
   revalidatePath("/dashboard/contracts")
-  // 2026-06-09: the Settings → Categories tab + pickers read the taxonomy
-  // the remap may have just pruned.
   revalidatePath("/dashboard/settings")
   return { recordsUpdated }
 }

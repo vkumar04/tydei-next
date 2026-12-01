@@ -2,10 +2,15 @@
 
 import { prisma } from "@/lib/db"
 import { requireAdmin, requireAuth, requireFacility } from "@/lib/actions/auth"
+import { getPrincipal } from "@/lib/auth/principal"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { ProductCategory } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
-import { removeInverseCategoryMapping } from "@/lib/categories/resolve"
+import {
+  categoryMappingScopeWhere,
+  loadConfirmedCategoryMap,
+  removeInverseCategoryMapping,
+} from "@/lib/categories/resolve"
 import { mappedCategoryUniverse } from "@/lib/contracts/mapped-category-universe"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
 
@@ -41,27 +46,16 @@ export async function getCategories(opts?: { includeSuperseded?: boolean }) {
   if (opts?.includeSuperseded) {
     return serialize(categories)
   }
-  // Charles 2026-06-10 ("the categories here should reflect the names of
-  // what was mapped not what was on the price file"): a name that is the
-  // SOURCE of a confirmed mapping is superseded — remapCOGCategory deletes
-  // its taxonomy row only when nothing references it anymore, so it can
-  // linger here and reappear in every term/category picker. Hide it from
-  // option lists — but ONLY when the mapping target exists as a pickable
-  // row (review F9: when the target has no taxonomy row, remap could not
-  // retarget the contract's categoryIds, so hiding the source would strand
-  // an invisible, unremovable selection in the pickers).
-  const confirmedSources = await prisma.categoryMapping.findMany({
-    where: { isConfirmed: true, contractCategory: { not: null } },
-    select: { cogCategory: true, contractCategory: true },
-  })
+  const principal = await getPrincipal()
+  const scopeFacilityId =
+    principal?.role === "facility" ? (principal.facility?.id ?? null) : null
+  const confirmedMap = await loadConfirmedCategoryMap(scopeFacilityId)
   const normKey = normalizeCategoryKey
   const presentNames = new Set(categories.map((c) => normKey(c.name)))
   const superseded = new Set(
-    confirmedSources
-      .filter(
-        (m) => m.contractCategory && presentNames.has(normKey(m.contractCategory)),
-      )
-      .map((m) => normKey(m.cogCategory)),
+    [...confirmedMap.entries()]
+      .filter(([, target]) => presentNames.has(normKey(target)))
+      .map(([source]) => source),
   )
   return serialize(
     categories.filter((c) => !superseded.has(normKey(c.name))),
@@ -178,27 +172,34 @@ export async function deleteCategory(id: string) {
 // ─── Category Mappings ──────────────────────────────────────────
 
 export async function getCategoryMappings() {
-  await requireFacility()
+  const { facility } = await requireFacility()
 
   const mappings = await prisma.categoryMapping.findMany({
+    where: categoryMappingScopeWhere(facility.id),
     orderBy: { createdAt: "desc" },
   })
-  return serialize(mappings)
+  return serialize(
+    mappings.map((m) => ({ ...m, isGlobal: m.facilityId === null })),
+  )
 }
 
 export async function confirmCategoryMapping(
   id: string,
   contractCategory: string
 ) {
-  await requireFacility()
+  const { facility } = await requireFacility()
   await requireCanMutate()
 
-  const row = await prisma.categoryMapping.update({
-    where: { id },
-    data: { contractCategory, isConfirmed: true },
-    select: { cogCategory: true },
+  await prisma.$transaction(async (tx) => {
+    const row = await tx.categoryMapping.findFirst({
+      where: { id, facilityId: facility.id },
+      select: { id: true, cogCategory: true },
+    })
+    if (!row) throw new Error("Category mapping not found")
+    await tx.categoryMapping.update({
+      where: { id: row.id, facilityId: facility.id },
+      data: { contractCategory, isConfirmed: true },
+    })
+    await removeInverseCategoryMapping(row.cogCategory, contractCategory, facility.id, tx)
   })
-  // 2026-06-09 audit: drop any confirmed inverse (to→from) so a swap cycle
-  // can never form — see removeInverseCategoryMapping.
-  await removeInverseCategoryMapping(row.cogCategory, contractCategory)
 }

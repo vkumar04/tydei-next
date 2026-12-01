@@ -52,7 +52,7 @@ export async function ingestPricingFile(input: {
   const explicitVendor = input.vendorHint?.trim()
   const hint = input.fileName ?? ""
   let vendorId: string | null = explicitVendor
-    ? await findOrCreateVendorByName(explicitVendor, undefined, { facilityId })
+    ? await findOrCreateVendorByName(explicitVendor, { facilityId })
     : null
 
   if (!vendorId && hint) {
@@ -98,14 +98,14 @@ export async function ingestPricingFile(input: {
       ""
     if (maybeVendor.trim()) {
       // #1: apply this facility's confirmed vendor-name mappings.
-      vendorId = await findOrCreateVendorByName(maybeVendor.trim(), undefined, {
+      vendorId = await findOrCreateVendorByName(maybeVendor.trim(), {
         facilityId,
       })
     }
   }
 
   if (!vendorId) {
-    vendorId = await findOrCreateVendorByName(null, undefined, { facilityId })
+    vendorId = await findOrCreateVendorByName(null, { facilityId })
   }
 
   let imported = 0

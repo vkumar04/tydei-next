@@ -7,7 +7,7 @@ import { contractOwnershipWhere, contractsOwnedByFacility } from "@/lib/actions/
 import {
   resolveCategoryNamesBulk,
   isPlaceholderCategory,
-  removeInverseCategoryMapping,
+  upsertConfirmedCategoryMapping,
 } from "@/lib/categories/resolve"
 import { applyCategoryRemap } from "@/lib/categories/apply-category-remap"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
@@ -33,21 +33,8 @@ import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import type { ContractPricingItem } from "./pricing-files-types"
 import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
 
-// ─── Persist user-chosen category remaps ────────────────────────
-//
-// Charles 2026-06-06: when the user realigns detected pricing categories to
-// canonical ones during upload, persist each pick as a confirmed
-// CategoryMapping rule so future imports auto-apply it (Pass 0 of
-// resolveCategoryNamesBulk reads these). Mirrors remapCOGCategory's upsert.
-// Non-exported (the file is `"use server"`, but only EXPORTS must be async
-// fns) so it never crosses the action boundary on its own.
-//
-// auth-scope-scanner-skip: CategoryMapping is global taxonomy (no facilityId
-// column, same as ProductCategory) — cannot be tenant-scoped. Callers gate
-// with requireFacility before reaching here. Failures are swallowed: a
-// mapping-persist hiccup must never roll back the pricing import the user is
-// waiting on (the in-import remap already applied).
 async function persistConfirmedCategoryRemap(
+  facilityId: string,
   categoryRemap: Record<string, string> | undefined,
 ): Promise<void> {
   if (!categoryRemap) return
@@ -56,33 +43,15 @@ async function persistConfirmedCategoryRemap(
     const to = canonical.trim()
     if (!from || !to || from.toLowerCase() === to.toLowerCase()) continue
     try {
-      // auth-scope-scanner-skip: CategoryMapping is global taxonomy (no
-      // facilityId column, same as ProductCategory) — cannot be tenant-scoped.
-      const existing = await prisma.categoryMapping.findFirst({
-        where: { cogCategory: { equals: from, mode: "insensitive" } },
-        select: { id: true },
-      })
-      if (existing) {
-        // auth-scope-scanner-skip: global taxonomy; updating the row found by
-        // cogCategory above (action gated by requireFacility upstream).
-        await prisma.categoryMapping.update({
-          where: { id: existing.id },
-          data: { contractCategory: to, isConfirmed: true },
-        })
-      } else {
-        await prisma.categoryMapping.create({
-          data: { cogCategory: from, contractCategory: to, isConfirmed: true },
-        })
-      }
-      // 2026-06-09 audit: drop any confirmed inverse (to→from) so a swap
-      // cycle can never form — see removeInverseCategoryMapping.
-      await removeInverseCategoryMapping(from, to)
-    } catch (err) {
-      console.warn(
-        "[pricing-import] persist category remap failed:",
-        err,
-        { rawDetected: from, canonical: to },
+      await prisma.$transaction((tx) =>
+        upsertConfirmedCategoryMapping(tx, { facilityId, from, to }),
       )
+    } catch (err) {
+      console.error("[pricing-import] persist category remap failed:", err, {
+        facilityId,
+        rawDetected: from,
+        canonical: to,
+      })
     }
   }
 }
@@ -191,24 +160,13 @@ export async function bulkImportPricingFiles(input: BulkImportPricingInput) {
   let imported = 0
   let errors = 0
 
-  // 2026-04-26 (Charles prod feedback): "When you enter a price file
-  // the categories need to be validated like when you do COGs and it
-  // validates the vendor names." Canonicalize every category string
-  // against the ProductCategory table so two imports of "Ortho-
-  // Extremity" / "ortho-extremity" / "Ortho Extremity " collapse
-  // to one canonical name. Mirror of the cog-import.ts wiring.
-  // Charles 2026-06-06: the user may have realigned detected categories to
-  // canonical ones in the upload's remap step. Apply that explicit choice
-  // FIRST (the user's pick wins), then run the existing canonicalize pass on
-  // the remapped value so the chosen canonical name is matched/registered.
   const remap = data.categoryRemap ?? {}
   const canonicalCategoryMap = await resolveCategoryNamesBulk(
     data.records.map((r) => applyCategoryRemap(r.category, remap)),
-    { createMissing: true, source: "pricing_file" },
+    { facilityId: facility.id },
   )
   const canonicalize = (raw: string | null | undefined): string | null => {
     const effective = applyCategoryRemap(raw, remap)
-    // Bug 5: "0" / numeric / placeholder is not a category.
     if (!effective || isPlaceholderCategory(effective)) return null
     const key = normalizeCategoryKey(effective)
     return canonicalCategoryMap.get(key) ?? (effective.trim() || null)
@@ -240,8 +198,7 @@ export async function bulkImportPricingFiles(input: BulkImportPricingInput) {
     }
   }
 
-  // Charles 2026-06-06: persist the realign picks so future imports auto-apply.
-  await persistConfirmedCategoryRemap(data.categoryRemap)
+  await persistConfirmedCategoryRemap(facility.id, data.categoryRemap)
 
   await logAudit({
     userId: user.id,
@@ -556,26 +513,13 @@ export async function importContractPricing(input: {
   // Bumped maxWait + timeout so realistic vendor pricing exports
   // (10k-50k rows on Stryker / DePuy / Zimmer files) complete.
   // Larger batch size halves the round-trip count too.
-  // Vick 2026-05-31 (#4b): canonicalize category VALUES the same way COG
-  // import does (lib/actions/cog-import.ts:138-146). Pre-fix, the
-  // contract-linked pricing path stored `category` raw, so a file saying
-  // "Ortho Extremity" while COG canonicalized to "Ortho-Extremity" made
-  // cogCategoryCoveredByContract (match.ts) silently drop COG rows from
-  // this contract's coverage / market-share. createMissing mirrors COG so
-  // a new pricing category is registered (source="pricing_file") for
-  // admin audit. The closure key matches resolveCategoryNamesBulk's
-  // normalize(): trim → lowercase → collapse whitespace.
-  // Charles 2026-06-06: apply the user's realign choice (detected → canonical)
-  // BEFORE canonicalization, then feed the remapped value through the existing
-  // resolver so the chosen canonical name is matched/registered.
   const remap = input.categoryRemap ?? {}
   const categoryMap = await resolveCategoryNamesBulk(
     dedupedItems.map((it) => applyCategoryRemap(it.category, remap)),
-    { createMissing: true, source: "pricing_file" },
+    { facilityId: facility.id },
   )
   const canonicalizeCategory = (raw: string | undefined): string | undefined => {
     const effective = applyCategoryRemap(raw, remap)
-    // Bug 5: "0" / numeric / placeholder is not a category.
     if (!effective || isPlaceholderCategory(effective)) return undefined
     const key = normalizeCategoryKey(effective)
     return categoryMap.get(key) ?? (effective.trim() || undefined)
@@ -657,8 +601,7 @@ export async function importContractPricing(input: {
   // the pricing rows whose carveOutPercent > 0, so the engine
   // applies the carve-out math only to SKUs the pricing file
   // flagged. Skipped silently when no carve_out terms exist.
-  // Charles 2026-06-06: persist the realign picks so future imports auto-apply.
-  await persistConfirmedCategoryRemap(input.categoryRemap)
+  await persistConfirmedCategoryRemap(facility.id, input.categoryRemap)
 
   let carveOutLinked = 0
   let carveOutTermCreated = false
