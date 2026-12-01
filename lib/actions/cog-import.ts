@@ -99,7 +99,7 @@ async function runBulkImport(
   ]
   const canonicalCategoryMap = await resolveCategoryNamesBulk(
     allRawCategories,
-    { createMissing: true, source: "cog" },
+    { facilityId: session.facility.id },
   )
   const canonicalize = (raw: string | null | undefined): string | null => {
     if (!raw || isPlaceholderCategory(raw)) return null

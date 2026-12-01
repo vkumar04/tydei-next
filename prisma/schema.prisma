@@ -503,6 +503,7 @@ model Facility {
   rebateInsightFlags  RebateInsightFlag[]
   crossVendorTieIns  CrossVendorTieIn[]
   vendorNameMappings VendorNameMapping[]
+  categoryMappings   CategoryMapping[]
   facilityAssignments FacilityAssignment[]
   proposalEvaluations ProposalEvaluation[]
   payorVolumeDatasets PayorVolumeDataset[]
@@ -1782,13 +1783,16 @@ model VendorAlias {
 }
 
 model CategoryMapping {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
+  facilityId       String?
   cogCategory      String
   contractCategory String?
-  similarityScore  Decimal? @db.Decimal(5, 2)
-  isConfirmed      Boolean  @default(false)
-  createdAt        DateTime @default(now())
+  similarityScore  Decimal?  @db.Decimal(5, 2)
+  isConfirmed      Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  facility         Facility? @relation(fields: [facilityId], references: [id], onDelete: Cascade)
 
+  @@unique([facilityId, cogCategory])
   @@map("category_mapping")
 }
 

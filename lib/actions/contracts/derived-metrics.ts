@@ -140,7 +140,7 @@ export async function computeContractMetrics(
     contractCategoryRows.map((c) => [c.id, c.productCategory?.name ?? null]),
   )
 
-  const confirmedCategoryMap = await loadConfirmedCategoryMap()
+  const confirmedCategoryMap = await loadConfirmedCategoryMap(facility.id)
   const msComputed = computeCategoryMarketShare({
     rows: cogRowsForMetrics,
     contractCategoryMap,

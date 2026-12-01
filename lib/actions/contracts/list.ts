@@ -388,11 +388,7 @@ export async function getContracts(input: ContractFilters) {
     return { ...scalar, rebateEarned, rebateCollected, currentSpend }
   })
 
-  // Review F11 (2026-06-10): apply the confirmed category mapping to the
-  // list's Category column too — the detail page maps at read time, and the
-  // list showing the superseded name one click away re-creates Charles's
-  // "still showing categories I mapped away".
-  const listCategoryMap = await loadConfirmedCategoryMap().catch(() => {
+  const listCategoryMap = await loadConfirmedCategoryMap(facility.id).catch(() => {
     return new Map<string, string>()
   })
   const mappedList =

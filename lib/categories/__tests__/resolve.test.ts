@@ -1,12 +1,3 @@
-/**
- * Tests for the ProductCategory canonical-name resolver. Mirrors the
- * shape of lib/vendors/__tests__/resolve.test.ts at the function-level.
- *
- * Charles prod feedback: pricing-file + COG imports were storing
- * free-form category strings ("Ortho-Extremity", "ortho-extremity",
- * "Ortho Extremity ") which split downstream Market Share queries.
- * The resolver canonicalizes them to a single existing-row name.
- */
 import { describe, expect, it, vi, beforeEach } from "vitest"
 
 const findManyMock = vi.fn()
@@ -20,8 +11,6 @@ vi.mock("@/lib/db", () => ({
       findFirst: (a: unknown) => findFirstMock(a as never),
       create: (a: unknown) => createMock(a as never),
     },
-    // #4: resolver consults confirmed CategoryMapping (Pass 0); default to
-    // no mappings so these tests exercise the ProductCategory path.
     categoryMapping: { findMany: async () => [] },
   },
 }))
@@ -32,6 +21,8 @@ beforeEach(() => {
   createMock.mockReset()
 })
 
+const scope = { facilityId: "fac-1" }
+
 describe("resolveCategoryName", () => {
   it("trims + case-insensitive matches against existing names", async () => {
     findManyMock.mockResolvedValue([
@@ -39,11 +30,11 @@ describe("resolveCategoryName", () => {
       { id: "2", name: "Ortho-Sports Med" },
     ])
     const { resolveCategoryName } = await import("../resolve")
-    expect(await resolveCategoryName("ortho-extremity")).toBe("Ortho-Extremity")
-    expect(await resolveCategoryName("  Ortho-Extremity  ")).toBe(
+    expect(await resolveCategoryName("ortho-extremity", scope)).toBe("Ortho-Extremity")
+    expect(await resolveCategoryName("  Ortho-Extremity  ", scope)).toBe(
       "Ortho-Extremity",
     )
-    expect(await resolveCategoryName("ORTHO-SPORTS MED")).toBe(
+    expect(await resolveCategoryName("ORTHO-SPORTS MED", scope)).toBe(
       "Ortho-Sports Med",
     )
   })
@@ -51,40 +42,26 @@ describe("resolveCategoryName", () => {
   it("collapses whitespace mismatches", async () => {
     findManyMock.mockResolvedValue([{ id: "1", name: "Ortho Extremity" }])
     const { resolveCategoryName } = await import("../resolve")
-    expect(await resolveCategoryName("Ortho  Extremity")).toBe(
+    expect(await resolveCategoryName("Ortho  Extremity", scope)).toBe(
       "Ortho Extremity",
     )
-    expect(await resolveCategoryName("ortho   extremity")).toBe(
+    expect(await resolveCategoryName("ortho   extremity", scope)).toBe(
       "Ortho Extremity",
     )
   })
 
-  it("returns null for un-matched input when createMissing=false", async () => {
+  it("returns null for un-matched input and never coins a taxonomy row", async () => {
     findManyMock.mockResolvedValue([{ id: "1", name: "Ortho-Extremity" }])
     const { resolveCategoryName } = await import("../resolve")
-    expect(await resolveCategoryName("Unknown Category")).toBeNull()
-  })
-
-  it("creates new row tagged with source when createMissing=true", async () => {
-    findManyMock.mockResolvedValue([])
-    createMock.mockResolvedValue({ name: "New Category" })
-    const { resolveCategoryName } = await import("../resolve")
-    const result = await resolveCategoryName("New Category", {
-      createMissing: true,
-      source: "pricing_file",
-    })
-    expect(result).toBe("New Category")
-    expect(createMock).toHaveBeenCalledWith({
-      data: { name: "New Category", source: "pricing_file" },
-      select: { name: true },
-    })
+    expect(await resolveCategoryName("Unknown Category", scope)).toBeNull()
+    expect(createMock).not.toHaveBeenCalled()
   })
 
   it("returns null on empty / nullish input", async () => {
     const { resolveCategoryName } = await import("../resolve")
-    expect(await resolveCategoryName(null)).toBeNull()
-    expect(await resolveCategoryName("")).toBeNull()
-    expect(await resolveCategoryName("   ")).toBeNull()
+    expect(await resolveCategoryName(null, scope)).toBeNull()
+    expect(await resolveCategoryName("", scope)).toBeNull()
+    expect(await resolveCategoryName("   ", scope)).toBeNull()
   })
 })
 
@@ -95,32 +72,19 @@ describe("resolveCategoryNamesBulk", () => {
       { id: "2", name: "Ortho-Sports Med" },
     ])
     const { resolveCategoryNamesBulk } = await import("../resolve")
-    const result = await resolveCategoryNamesBulk([
-      "ortho-extremity",
-      "Ortho-Extremity ",
-      "ORTHO-SPORTS MED",
-      null,
-    ])
+    const result = await resolveCategoryNamesBulk(
+      ["ortho-extremity", "Ortho-Extremity ", "ORTHO-SPORTS MED", null],
+      scope,
+    )
     expect(result.get("ortho-extremity")).toBe("Ortho-Extremity")
     expect(result.get("ortho-sports med")).toBe("Ortho-Sports Med")
   })
 
-  it("creates missing categories tagged with source when enabled", async () => {
+  it("omits unmatched names instead of creating global ProductCategory rows", async () => {
     findManyMock.mockResolvedValue([])
-    createMock.mockImplementation(async ({ data }: { data: { name: string } }) => ({
-      name: data.name,
-    }))
     const { resolveCategoryNamesBulk } = await import("../resolve")
-    const result = await resolveCategoryNamesBulk(["Brand New", "Other"], {
-      createMissing: true,
-      source: "cog",
-    })
-    expect(result.get("brand new")).toBe("Brand New")
-    expect(result.get("other")).toBe("Other")
-    expect(createMock).toHaveBeenCalledTimes(2)
-    expect(createMock).toHaveBeenCalledWith({
-      data: { name: "Brand New", source: "cog" },
-      select: { name: true },
-    })
+    const result = await resolveCategoryNamesBulk(["Brand New", "Other"], scope)
+    expect(result.size).toBe(0)
+    expect(createMock).not.toHaveBeenCalled()
   })
 })

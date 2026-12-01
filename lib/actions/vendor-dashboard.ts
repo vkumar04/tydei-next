@@ -7,7 +7,10 @@ import { floorToHour } from "@/lib/dates/floor-to-hour"
 import { requireVendor } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
 import { computeCategoryMarketShare } from "@/lib/contracts/market-share-filter"
-import { loadConfirmedCategoryMap } from "@/lib/categories/resolve"
+import {
+  applyFacilityCategoryMaps,
+  loadConfirmedCategoryMapsForFacilities,
+} from "@/lib/categories/resolve"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { effectiveStatusWhere } from "@/lib/contracts/lifecycle-status"
@@ -170,6 +173,7 @@ export async function getVendorMarketShareByCategory(
   const cogRows = await prisma.cOGRecord.findMany({
     where: { facilityId: { in: facilityIds } },
     select: {
+      facilityId: true,
       vendorId: true,
       category: true,
       extendedPrice: true,
@@ -194,16 +198,12 @@ export async function getVendorMarketShareByCategory(
     contractCategoryRows.map((c) => [c.id, c.productCategory?.name ?? null]),
   )
 
-  // Charles 2026-06-07: apply the user's confirmed CategoryMapping remaps
-  // (same source the import path uses) so market share matches the facility
-  // action and a remapped source category collapses into its target.
-  const confirmedCategoryMap = await loadConfirmedCategoryMap()
+  const categoryMaps = await loadConfirmedCategoryMapsForFacilities(facilityIds)
 
   const computed = computeCategoryMarketShare({
-    rows: cogRows,
+    rows: applyFacilityCategoryMaps(cogRows, contractCategoryMap, categoryMaps),
     contractCategoryMap,
     vendorId,
-    confirmedCategoryMap,
   })
 
   // Map to the existing UI-compatible row shape. The chart uses `share`
