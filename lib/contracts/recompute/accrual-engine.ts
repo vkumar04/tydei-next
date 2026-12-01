@@ -35,7 +35,15 @@ import { ENGINE_VERSION } from "@/lib/rebates/engine-version"
 import {
   AUTO_ACCRUAL_PREFIX,
   AUTO_ACCRUAL_PREFIXES,
+  AUTO_TRUE_UP_PREFIX,
 } from "@/lib/contracts/recompute/auto-accrual-prefixes"
+import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import {
+  loadPreservedCollectedPeriods,
+  reconcileWithCollected,
+  type AccrualCandidate,
+} from "@/lib/contracts/recompute/preserved-collected"
+import { buildAccrualWindows } from "@/lib/contracts/recompute/accrual-windows"
 
 export interface RecomputeAccrualResult {
   deleted: number
@@ -283,14 +291,25 @@ async function recomputeAccrualOnce(
   })
 
   const end = new Date(
-    Math.min(new Date().getTime(), contract.expirationDate.getTime()),
+    Math.min(
+      new Date().getTime(),
+      Date.UTC(
+        contract.expirationDate.getUTCFullYear(),
+        contract.expirationDate.getUTCMonth(),
+        contract.expirationDate.getUTCDate(),
+        23,
+        59,
+        59,
+        999,
+      ),
+    ),
   )
 
   const cogRecords = hasSpendTerms
     ? await prisma.cOGRecord.findMany({
         where: {
           facilityId: facilityId,
-          vendorId: { in: vendorIds },
+          ...accrualSpendWhere(contractId),
           transactionDate: { gte: contract.effectiveDate, lte: end },
           ...unionCategoryWhere,
         },
@@ -428,82 +447,49 @@ async function recomputeAccrualOnce(
       : cadences[0] ?? "monthly"
   const cadenceBuckets = bucketAccrualsByCadence(multiRows, primaryCadence)
 
-  const preservedCollected = preserveUserCollections
-    ? await prisma.rebate.findMany({
-        where: {
-          contractId,
-          collectionDate: { not: null },
-          notes: { startsWith: AUTO_ACCRUAL_PREFIX },
-        },
-        select: { payPeriodStart: true, payPeriodEnd: true, notes: true },
-      })
-    : []
-  const dateKey = (d: Date | string): string =>
-    new Date(d).toISOString().slice(0, 10)
-  const preservedKeys = new Set(
-    preservedCollected.map(
-      (r) => `${dateKey(r.payPeriodStart)}|${dateKey(r.payPeriodEnd)}`,
-    ),
-  )
-  const periodKey = (start: Date, end: Date): string =>
-    `${dateKey(start)}|${dateKey(end)}`
+  const spendTermIds = termsWithTiers.map((t) => t.id)
+  const preservedCollected = await loadPreservedCollectedPeriods({
+    contractId,
+    termIds: spendTermIds,
+    legacyNotesPrefix: AUTO_ACCRUAL_PREFIX,
+    isTieIn: !preserveUserCollections,
+  })
 
-  const RATE_IN_NOTE = /@\s*(-?\d+(?:\.\d+)?)\s*%/
-  const rateFromNote = (notes: string | null): number | null => {
-    const m = notes ? RATE_IN_NOTE.exec(notes) : null
-    if (!m) return null
-    const n = Number(m[1])
-    return Number.isFinite(n) ? n : null
-  }
-  const preservedTermKeys = new Set<string>()
-  const preservedPeriodWide = new Set<string>()
-  for (const r of preservedCollected) {
-    const pk = `${dateKey(r.payPeriodStart)}|${dateKey(r.payPeriodEnd)}`
-    const rate = rateFromNote(r.notes)
-    if (rate === null) preservedPeriodWide.add(pk)
-    else preservedTermKeys.add(`${pk}|${rate}`)
-  }
-  const isPreservedForTerm = (
-    start: Date,
-    end: Date,
-    rebatePercent: number,
-  ): boolean => {
-    const pk = periodKey(start, end)
-    if (preservedPeriodWide.has(pk)) return true
-    return preservedTermKeys.has(`${pk}|${Number(rebatePercent)}`)
-  }
+  const spendRow = (
+    termId: string | null,
+    rebateEarned: number,
+    periodStart: Date,
+    periodEnd: Date,
+    noteBody: string,
+  ): AccrualCandidate => ({
+    termId,
+    periodStart,
+    periodEnd,
+    rebateEarned,
+    emit: true,
+    row: {
+      contractId,
+      facilityId,
+      rebateEarned,
+      rebateCollected: isTieIn ? rebateEarned : 0,
+      payPeriodStart: periodStart,
+      payPeriodEnd: periodEnd,
+      collectionDate: isTieIn ? periodEnd : null,
+      notes: `${AUTO_ACCRUAL_PREFIX} ${noteBody}`,
+      engineVersion: ENGINE_VERSION,
+      engineWarnings: null,
+    },
+  })
 
-  const toInsert: {
-    contractId: string
-    facilityId: string
-    rebateEarned: number
-    rebateCollected: number
-    payPeriodStart: Date
-    payPeriodEnd: Date
-    collectionDate: Date | null
-    notes: string
-    engineVersion: string
-    engineWarnings: string | null
-  }[] = cadenceBuckets
-    .filter((b) => !preservedKeys.has(periodKey(b.periodStart, b.periodEnd)))
-    .map((b) => {
-      const noteBody =
-        b.termCount > 1
-          ? `${b.termCount} terms combined on $${b.totalSpend.toFixed(2)} (${b.label})`
-          : `${b.label} · tier ${b.tierAchieved} @ ${b.rebatePercent}% on $${b.totalSpend.toFixed(2)}`
-      return {
-        contractId,
-        facilityId: facilityId,
-        rebateEarned: b.rebateEarned,
-        rebateCollected: isTieIn ? b.rebateEarned : 0,
-        payPeriodStart: b.periodStart,
-        payPeriodEnd: b.periodEnd,
-        collectionDate: isTieIn ? b.periodEnd : null,
-        notes: `${AUTO_ACCRUAL_PREFIX} ${noteBody}`,
-        engineVersion: ENGINE_VERSION,
-        engineWarnings: null,
-      }
-    })
+  const spendCandidates: AccrualCandidate[] = cadenceBuckets.map((b) => {
+    const noteBody =
+      b.termCount > 1
+        ? `${b.termCount} terms combined on $${b.totalSpend.toFixed(2)} (${b.label})`
+        : `${b.label} · tier ${b.tierAchieved} @ ${b.rebatePercent}% on $${b.totalSpend.toFixed(2)}`
+    const termId =
+      b.termIndices.length === 1 ? termsWithTiers[b.termIndices[0]]?.id ?? null : null
+    return spendRow(termId, b.rebateEarned, b.periodStart, b.periodEnd, noteBody)
+  })
 
   for (const origIdx of periodEvalIdx) {
     const term = termsWithTiers[origIdx]
@@ -515,50 +501,43 @@ async function recomputeAccrualOnce(
     )
     const series = buildSeries(cogRecords, termCategoryWhere)
 
-    const windowAnchor = term.effectiveStart ?? contract.effectiveDate
-    const endOfDayUTC = (d: Date) =>
-      Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999)
-    const termWindowEnd = term.effectiveEnd
-      ? new Date(
-          Math.min(now.getTime(), endOfDayUTC(term.effectiveEnd), endOfDayUTC(end)),
-        )
-      : new Date(Math.min(now.getTime(), endOfDayUTC(end)))
+    const grid = buildAccrualWindows({
+      contractEffectiveDate: contract.effectiveDate,
+      contractExpirationDate: contract.expirationDate,
+      effectiveStart: term.effectiveStart,
+      effectiveEnd: term.effectiveEnd,
+      evaluationPeriod: config.evaluationPeriod,
+      asOf: now,
+    })
+    if (!grid) continue
 
     const periodBuckets = buildEvaluationPeriodAccruals(
       series,
       config.tiers,
       config.method,
       config.evaluationPeriod,
-      windowAnchor,
+      grid.start,
       {
-        boundedUntil: termWindowEnd,
+        windows: grid.windows,
         ...growthBaselineOptions(config),
       },
     )
 
     for (const b of periodBuckets) {
-      if (b.rebateEarned <= 0) continue
-      if (isPreservedForTerm(b.periodStart, b.periodEnd, b.rebatePercent))
-        continue
       const baseClause =
         b.growthBaselineApplied > 0
           ? `$${b.qualifyingSpend.toFixed(2)} (gross $${b.totalSpend.toFixed(2)} − $${b.growthBaselineApplied.toFixed(2)} growth baseline)`
           : `$${b.totalSpend.toFixed(2)}`
-      const noteBody = `${b.label} · tier ${b.tierAchieved} @ ${b.rebatePercent}% on ${baseClause} (${config.evaluationPeriod}-eval)`
-      toInsert.push({
-        contractId,
-        facilityId: facilityId,
-        rebateEarned: b.rebateEarned,
-        rebateCollected: isTieIn ? b.rebateEarned : 0,
-        payPeriodStart: b.periodStart,
-        payPeriodEnd: b.periodEnd,
-        collectionDate: isTieIn ? b.periodEnd : null,
-        notes: `${AUTO_ACCRUAL_PREFIX} ${noteBody}`,
-        engineVersion: ENGINE_VERSION,
-        engineWarnings: null,
+      const stubClause = b.isStub ? `, thresholds × ${b.coverage.toFixed(4)}` : ""
+      const noteBody = `${b.label} · tier ${b.tierAchieved} @ ${b.rebatePercent}% on ${baseClause} (${config.evaluationPeriod}-eval${stubClause})`
+      spendCandidates.push({
+        ...spendRow(term.id, b.rebateEarned, b.periodStart, b.periodEnd, noteBody),
+        emit: b.rebateEarned > 0,
       })
     }
   }
+
+  const toInsert = reconcileWithCollected(spendCandidates, preservedCollected).rows
 
   const termWrites: AccrualWrite[] = []
   let volumeInserted = 0
@@ -900,7 +879,13 @@ async function recomputeAccrualOnce(
     const sumAgg = await tx.rebate.aggregate({
       where: {
         contractId,
-        notes: { startsWith: AUTO_ACCRUAL_PREFIX },
+        OR: [
+          { notes: { startsWith: AUTO_ACCRUAL_PREFIX } },
+          {
+            notes: { startsWith: AUTO_TRUE_UP_PREFIX },
+            OR: [{ termId: { in: spendTermIds } }, { termId: null }],
+          },
+        ],
       },
       _sum: { rebateEarned: true },
     })

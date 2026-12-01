@@ -8,7 +8,7 @@ import {
   buildUnionCategoryWhereClause,
 } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
-import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import { applyEvaluationRebudget } from "./evaluation-rebudget"
 import { computeMarketShareDisplayForContract } from "./market-share-display"
@@ -132,7 +132,7 @@ export async function buildAccrualTimelineForContract(
   const cogRecords = await prisma.cOGRecord.findMany({
     where: {
       facilityId,
-      vendorId: { in: contractVendorIds(contract) },
+      ...accrualSpendWhere(contract.id),
       transactionDate: {
         gte: contract.effectiveDate,
         lte: end,

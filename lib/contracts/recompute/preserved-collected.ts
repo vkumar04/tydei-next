@@ -1,83 +1,168 @@
-/**
- * Preserved-collected guard for the specialty accrual writers
- * (2026-07-29 math audit — DOUBLE COUNTING, HIGH).
- *
- * THE BUG. The five dispatcher writers (carve-out, threshold, volume, PO,
- * invoice) each delete their own rows with `collectionDate: null` and then
- * insert a fresh row for every window — unconditionally. But
- * `createContractTransaction(rebateKind: "collected")` stamps `collectionDate`
- * on the SAME row and preserves its notes prefix
- * (lib/actions/contract-periods.ts:478-491), so a collected row survives both
- * the family-wide wipe AND the writer's own delete, and the writer then adds a
- * SECOND row for the identical window.
- *
- * Reproduced on the production snapshot. Smith & Nephew carve-out term
- * cms31qbw31phs0iqv7ak1oa1s, after stamping a collection on the
- * 2023-06-01..2024-05-31 row ($33,106.19):
- *
- *     baseline      6 rows   $1,535,078.45
- *     recompute #1  7 rows   $1,568,184.64   <- two identical $33,106.19 rows
- *     recompute #2  7 rows   $1,568,184.64   <- permanent
- *
- * The over-count is exactly the collected row's earned amount, and it is
- * permanent. Worse, the toast reports `sumEarned` computed from the rows the
- * writer just built — $1,535,078.446 — so the UI shows the RIGHT number while
- * the ledger holds the wrong one, which is how this survived.
- *
- * The spend writer already had this guard
- * (lib/actions/contracts/recompute-accrual.ts). This is the same protection,
- * factored out so the five writers cannot drift from it again.
- */
-
 import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import {
+  AUTO_ACCRUAL_PREFIXES,
+  AUTO_TRUE_UP_PREFIX,
+} from "@/lib/contracts/recompute/auto-accrual-prefixes"
+import { ENGINE_VERSION } from "@/lib/rebates/engine-version"
 
-/**
- * `Rebate.payPeriodStart/End` are `@db.Date` — stored truncated to midnight —
- * while engines emit period ends as `…T23:59:59.999Z`. Comparing full ISO
- * strings NEVER matches, which is the 2026-06-09 "Bug 3" that let a
- * $391,846.83 row duplicate on production 8 minutes apart. Key on the date
- * only, which is what the database actually stores.
- */
 const dateKey = (d: Date | string): string =>
   new Date(d).toISOString().slice(0, 10)
 
-/** Stable key for one accrual window. */
 export function periodKey(start: Date | string, end: Date | string): string {
   return `${dateKey(start)}|${dateKey(end)}`
 }
 
-/**
- * Periods already covered by a COLLECTED row that will survive this writer's
- * delete, and which must therefore not be re-inserted.
- *
- * Call this BEFORE the writer's `deleteMany` — afterwards is equally correct
- * (the delete cannot touch collected rows) but reading first keeps the
- * intent obvious and is one fewer ordering assumption to get wrong.
- *
- * `isTieIn` mirrors the writers' own delete gate: on a tie-in contract the
- * accrual IS the collection (rows auto-stamp `collectionDate = payPeriodEnd`),
- * so the writer drops the `collectionDate: null` filter and wipes everything
- * including collected rows. Nothing survives, so nothing needs preserving —
- * returning an empty set keeps those contracts fully recomputable rather than
- * freezing their history the first time a row is written.
- */
-export async function loadPreservedCollectedPeriods(
-  contractId: string,
-  notesPrefix: string,
-  isTieIn: boolean | undefined,
-): Promise<Set<string>> {
-  if (isTieIn) return new Set()
+export function termPeriodKey(
+  termId: string | null,
+  start: Date | string,
+  end: Date | string,
+): string {
+  return `${termId ?? ""}#${periodKey(start, end)}`
+}
 
+export interface CollectedLedger {
+  totals: Map<string, number>
+}
+
+export function emptyCollectedLedger(): CollectedLedger {
+  return { totals: new Map() }
+}
+
+export function collectedLedgerFromRows(
+  rows: readonly {
+    termId: string | null
+    payPeriodStart: Date | string
+    payPeriodEnd: Date | string
+    rebateEarned: unknown
+  }[],
+  legacyTermId: string | null = null,
+): CollectedLedger {
+  const totals = new Map<string, number>()
+  for (const r of rows) {
+    const key = termPeriodKey(r.termId ?? legacyTermId, r.payPeriodStart, r.payPeriodEnd)
+    totals.set(key, round2((totals.get(key) ?? 0) + Number(r.rebateEarned ?? 0)))
+  }
+  return { totals }
+}
+
+export async function loadPreservedCollectedPeriods(input: {
+  contractId: string
+  termIds: readonly string[]
+  legacyNotesPrefix: string
+  legacyTermId?: string | null
+  isTieIn?: boolean
+}): Promise<CollectedLedger> {
+  if (input.isTieIn) return emptyCollectedLedger()
+  const legacyTermId = input.legacyTermId ?? null
   const collected = await prisma.rebate.findMany({
     where: {
-      contractId,
+      contractId: input.contractId,
       collectionDate: { not: null },
-      notes: { startsWith: notesPrefix },
+      OR: [
+        ...(input.termIds.length > 0
+          ? [
+              {
+                termId: { in: [...input.termIds] },
+                OR: AUTO_ACCRUAL_PREFIXES.map((p) => ({ notes: { startsWith: p } })),
+              },
+            ]
+          : []),
+        { termId: null, notes: { startsWith: input.legacyNotesPrefix } },
+        ...(legacyTermId === null
+          ? [{ termId: null, notes: { startsWith: AUTO_TRUE_UP_PREFIX } }]
+          : []),
+      ],
     },
-    select: { payPeriodStart: true, payPeriodEnd: true },
+    select: {
+      termId: true,
+      payPeriodStart: true,
+      payPeriodEnd: true,
+      rebateEarned: true,
+    },
   })
+  return collectedLedgerFromRows(collected, legacyTermId)
+}
 
-  return new Set(
-    collected.map((r) => periodKey(r.payPeriodStart, r.payPeriodEnd)),
-  )
+export interface AccrualCandidate {
+  termId: string | null
+  periodStart: Date
+  periodEnd: Date
+  rebateEarned: number
+  emit: boolean
+  row: Prisma.RebateCreateManyInput
+}
+
+export interface ReconciledAccrual {
+  rows: Prisma.RebateCreateManyInput[]
+  sumEarned: number
+  trueUps: number
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
+function money(n: number): string {
+  return `$${Math.abs(n).toFixed(2)}`
+}
+
+export function reconcileWithCollected(
+  candidates: readonly AccrualCandidate[],
+  ledger: CollectedLedger,
+): ReconciledAccrual {
+  const rows: Prisma.RebateCreateManyInput[] = []
+  let sumEarned = 0
+  let trueUps = 0
+  for (const c of candidates) {
+    const collected = ledger.totals.get(termPeriodKey(c.termId, c.periodStart, c.periodEnd))
+    if (collected !== undefined) {
+      const recomputed = round2(c.rebateEarned)
+      const delta = round2(recomputed - collected)
+      if (Math.abs(delta) >= 0.005) {
+        rows.push({
+          contractId: c.row.contractId,
+          facilityId: c.row.facilityId,
+          termId: c.termId,
+          rebateEarned: delta,
+          rebateCollected: 0,
+          payPeriodStart: c.periodStart,
+          payPeriodEnd: c.periodEnd,
+          collectionDate: null,
+          notes: `${AUTO_TRUE_UP_PREFIX}${c.termId ? ` term:${c.termId}` : ""} · recomputed ${money(recomputed)} vs collected ${money(collected)} → ${delta < 0 ? "−" : "+"}${money(delta)}`,
+          engineVersion: ENGINE_VERSION,
+          engineWarnings: null,
+        })
+        sumEarned += delta
+        trueUps += 1
+      }
+      continue
+    }
+    if (
+      c.termId !== null &&
+      ledger.totals.has(termPeriodKey(null, c.periodStart, c.periodEnd))
+    ) {
+      continue
+    }
+    if (!c.emit) continue
+    rows.push({ ...c.row, termId: c.termId })
+    sumEarned += c.rebateEarned
+  }
+  return { rows, sumEarned, trueUps }
+}
+
+export function termAccrualWipe(input: {
+  contractId: string
+  termPrefix: string
+  termId: string
+  isTieIn?: boolean
+}): Prisma.RebateWhereInput {
+  return {
+    contractId: input.contractId,
+    ...(input.isTieIn ? {} : { collectionDate: null }),
+    OR: [
+      { notes: { startsWith: input.termPrefix } },
+      { termId: input.termId, notes: { startsWith: AUTO_TRUE_UP_PREFIX } },
+    ],
+  }
 }

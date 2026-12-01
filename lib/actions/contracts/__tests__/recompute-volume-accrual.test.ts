@@ -1,16 +1,5 @@
-/**
- * Charles 2026-04-25: volume rebate dispatcher tests.
- *
- * Covers the Prisma → engine bridge that the audit doc 2026-04-19
- * said was missing. We mock prisma.case.findMany + the rebate
- * delete/createMany pair so the test exercises the bridge logic
- * without a DB.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// vi.mock factories are hoisted above the surrounding `const`
-// declarations, so use `vi.hoisted` to declare the mocks in a
-// region that runs first.
 const { findManyMock, deleteManyMock, createManyMock } = vi.hoisted(() => {
   return {
     findManyMock: vi.fn(),
@@ -25,7 +14,7 @@ vi.mock("@/lib/db", () => ({
     $transaction: async (fn: (tx: unknown) => unknown) =>
       fn((await import("@/lib/db")).prisma),
     case: { findMany: findManyMock },
-    rebate: { findMany: vi.fn().mockResolvedValue([]), /* preserved-collected read (2026-07-29) */  deleteMany: deleteManyMock, createMany: createManyMock },
+    rebate: { findMany: vi.fn().mockResolvedValue([]), deleteMany: deleteManyMock, createMany: createManyMock },
   },
 }))
 
@@ -33,13 +22,11 @@ import { recomputeVolumeAccrualForTerm } from "@/lib/contracts/recompute/volume"
 
 const TERM_BASE = {
   id: "term-1",
-  cptCodes: ["27447"], // Total Knee Arthroplasty
+  cptCodes: ["27447"],
   rebateMethod: "cumulative",
   evaluationPeriod: "annual",
   effectiveStart: new Date(Date.UTC(2025, 0, 1)),
   effectiveEnd: new Date(Date.UTC(2026, 11, 31)),
-  // Volume tiers: spendMin/spendMax are interpreted as OCCURRENCE counts
-  // for volume rebates. rebateValue is dollars per occurrence at this tier.
   tiers: [
     {
       tierNumber: 1,
@@ -79,8 +66,6 @@ describe("recomputeVolumeAccrualForTerm", () => {
   })
 
   it("counts CPT occurrences and persists at top-tier rate", async () => {
-    // 60 cases, each with the matching CPT once → 60 occurrences →
-    // tier 2 (≥50) → 60 × $250 = $15,000.
     findManyMock.mockResolvedValue(
       Array.from({ length: 60 }, (_, i) => ({
         id: `case-${i}`,
@@ -104,8 +89,6 @@ describe("recomputeVolumeAccrualForTerm", () => {
   })
 
   it("dedupes occurrences by caseId+cptCode (one per case)", async () => {
-    // Same case, CPT recorded twice (e.g. two billing rows) → counts as 1.
-    // Two cases each with the CPT twice → 2 occurrences total, tier 1 ($100).
     findManyMock.mockResolvedValue([
       {
         id: "case-A",
@@ -125,7 +108,6 @@ describe("recomputeVolumeAccrualForTerm", () => {
       contractExpirationDate: new Date(Date.UTC(2026, 11, 31)),
       term: TERM_BASE,
     })
-    // 2 occurrences × $100/occurrence (tier 1) = $200.
     expect(r.sumEarned).toBe(200)
   })
 
@@ -144,16 +126,12 @@ describe("recomputeVolumeAccrualForTerm", () => {
       contractExpirationDate: new Date(Date.UTC(2026, 11, 31)),
       term: TERM_BASE,
     })
-    // 1 occurrence × $100 = $100. The OTHER CPT shouldn't bump us
-    // to tier 2 even though there's a second procedure on the case.
     expect(r.sumEarned).toBe(100)
   })
 
   it("respects the term's effective window when filtering cases", async () => {
-    // Two cases — one inside the window, one before.
     findManyMock.mockImplementation(
       async ({ where }: { where: { dateOfSurgery: { gte: Date } } }) => {
-        // Honor the date filter so we only return the in-window one.
         const inWindow = {
           id: "case-in",
           dateOfSurgery: new Date(Date.UTC(2025, 5, 1)),
@@ -171,7 +149,7 @@ describe("recomputeVolumeAccrualForTerm", () => {
       contractExpirationDate: new Date(Date.UTC(2026, 11, 31)),
       term: TERM_BASE,
     })
-    expect(r.sumEarned).toBe(100) // 1 occurrence × $100 (tier 1)
+    expect(r.sumEarned).toBe(100)
   })
 
   it("idempotent: prior auto-volume rows for the term are deleted before insert", async () => {
@@ -187,7 +165,10 @@ describe("recomputeVolumeAccrualForTerm", () => {
       where: {
         contractId: "c-1",
         collectionDate: null,
-        notes: { startsWith: "[auto-volume-accrual] term:term-1" },
+        OR: [
+          { notes: { startsWith: "[auto-volume-accrual] term:term-1" } },
+          { termId: "term-1", notes: { startsWith: "[auto-true-up]" } },
+        ],
       },
     })
   })

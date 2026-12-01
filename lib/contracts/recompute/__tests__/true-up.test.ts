@@ -1,0 +1,203 @@
+import { describe, it, expect, vi, beforeEach } from "vitest"
+
+const h = vi.hoisted(() => ({
+  invoices: [] as { id: string; invoiceDate: Date }[],
+  collected: [] as {
+    termId: string | null
+    notes: string
+    payPeriodStart: Date
+    payPeriodEnd: Date
+    rebateEarned: number
+  }[],
+  rebateFindMany: vi.fn(),
+}))
+
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    invoice: { findMany: vi.fn(async () => h.invoices) },
+    rebate: { findMany: h.rebateFindMany },
+  },
+}))
+
+import { computeInvoiceAccrualForTerm } from "@/lib/contracts/recompute/invoice"
+import {
+  collectedLedgerFromRows,
+  reconcileWithCollected,
+  type AccrualCandidate,
+} from "@/lib/contracts/recompute/preserved-collected"
+import { AUTO_TRUE_UP_PREFIX } from "@/lib/contracts/recompute/auto-accrual-prefixes"
+
+const TERM = {
+  id: "term-inv",
+  rebateMethod: "cumulative",
+  evaluationPeriod: "annual",
+  effectiveStart: new Date(Date.UTC(2025, 0, 1)),
+  effectiveEnd: new Date(Date.UTC(2025, 11, 31)),
+  tiers: [
+    { tierNumber: 1, tierName: "T1", spendMin: 0, spendMax: 1, rebateValue: 30 },
+    { tierNumber: 2, tierName: "T2", spendMin: 2, spendMax: null, rebateValue: 50 },
+  ],
+}
+
+const INPUT = {
+  contractId: "c-inv",
+  vendorId: "v-1",
+  facilityId: "f-1",
+  contractEffectiveDate: new Date(Date.UTC(2025, 0, 1)),
+  contractExpirationDate: new Date(Date.UTC(2025, 11, 31)),
+  term: TERM,
+}
+
+const invoicesIn2025 = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `inv-${i}`,
+    invoiceDate: new Date(Date.UTC(2025, 3, 1 + i)),
+  }))
+
+const collectedTwoInvoices = {
+  termId: "term-inv",
+  notes: "[auto-invoice-accrual] term:term-inv · 2 invoices · $100.00",
+  payPeriodStart: new Date("2025-01-01"),
+  payPeriodEnd: new Date("2025-12-31"),
+  rebateEarned: 100,
+}
+
+beforeEach(() => {
+  h.invoices = []
+  h.collected = []
+  h.rebateFindMany.mockReset().mockImplementation(async () => h.collected)
+})
+
+describe("E5 — late data after a collected period writes a separate true-up row", () => {
+  it("positive delta: a late third invoice lifts 2 × $50 = $100 to 3 × $50 = $150 → +$50.00 true-up", async () => {
+    h.collected = [collectedTwoInvoices]
+    h.invoices = invoicesIn2025(3)
+    const w = await computeInvoiceAccrualForTerm(INPUT)
+    expect(w.rows).toHaveLength(1)
+    const row = w.rows[0]
+    expect(row.notes?.startsWith(`${AUTO_TRUE_UP_PREFIX} term:term-inv`)).toBe(true)
+    expect(row.termId).toBe("term-inv")
+    expect(Number(row.rebateEarned)).toBe(50)
+    expect(row.collectionDate).toBeNull()
+    expect(Number(row.rebateCollected)).toBe(0)
+    expect((row.payPeriodStart as Date).toISOString().slice(0, 10)).toBe("2025-01-01")
+    expect(w.sumEarned).toBe(50)
+  })
+
+  it("negative delta: one invoice cancelled drops it to 1 × $30 = $30 → −$70.00 true-up", async () => {
+    h.collected = [collectedTwoInvoices]
+    h.invoices = invoicesIn2025(1)
+    const w = await computeInvoiceAccrualForTerm(INPUT)
+    expect(w.rows).toHaveLength(1)
+    expect(Number(w.rows[0].rebateEarned)).toBe(-70)
+    expect(w.rows[0].notes).toContain("recomputed $30.00 vs collected $100.00 → −$70.00")
+    expect(w.sumEarned).toBe(-70)
+  })
+
+  it("no delta: the collected row stands alone and no true-up is written", async () => {
+    h.collected = [collectedTwoInvoices]
+    h.invoices = invoicesIn2025(2)
+    const w = await computeInvoiceAccrualForTerm(INPUT)
+    expect(w.rows).toEqual([])
+    expect(w.sumEarned).toBe(0)
+  })
+
+  it("idempotent: a re-run against the same collected ledger writes the same single true-up, and the wipe owns it", async () => {
+    h.collected = [collectedTwoInvoices]
+    h.invoices = invoicesIn2025(3)
+    const first = await computeInvoiceAccrualForTerm(INPUT)
+    const second = await computeInvoiceAccrualForTerm(INPUT)
+    expect(second.rows).toEqual(first.rows)
+    expect(second.rows).toHaveLength(1)
+    expect(first.wipe).toEqual({
+      contractId: "c-inv",
+      collectionDate: null,
+      OR: [
+        { notes: { startsWith: "[auto-invoice-accrual] term:term-inv" } },
+        { termId: "term-inv", notes: { startsWith: AUTO_TRUE_UP_PREFIX } },
+      ],
+    })
+  })
+
+  it("the collected-ledger read only sees collected rows", async () => {
+    h.invoices = invoicesIn2025(3)
+    await computeInvoiceAccrualForTerm(INPUT)
+    const where = h.rebateFindMany.mock.calls[0][0].where
+    expect(where.collectionDate).toEqual({ not: null })
+    expect(where.contractId).toBe("c-inv")
+  })
+
+  it("a collected true-up counts toward the period total, so the next run nets to zero", async () => {
+    h.collected = [
+      collectedTwoInvoices,
+      {
+        termId: "term-inv",
+        notes: `${AUTO_TRUE_UP_PREFIX} term:term-inv · recomputed $150.00 vs collected $100.00 → +$50.00`,
+        payPeriodStart: new Date("2025-01-01"),
+        payPeriodEnd: new Date("2025-12-31"),
+        rebateEarned: 50,
+      },
+    ]
+    h.invoices = invoicesIn2025(3)
+    const w = await computeInvoiceAccrualForTerm(INPUT)
+    expect(w.rows).toEqual([])
+  })
+
+  it("a legacy collected row without termId is attributed by its term prefix", async () => {
+    h.collected = [{ ...collectedTwoInvoices, termId: null }]
+    h.invoices = invoicesIn2025(3)
+    const w = await computeInvoiceAccrualForTerm(INPUT)
+    expect(w.rows).toHaveLength(1)
+    expect(Number(w.rows[0].rebateEarned)).toBe(50)
+  })
+
+  it("tie-in contracts never preserve, so they never write a true-up", async () => {
+    h.collected = [collectedTwoInvoices]
+    h.invoices = invoicesIn2025(3)
+    const w = await computeInvoiceAccrualForTerm({ ...INPUT, isTieIn: true })
+    expect(w.rows).toHaveLength(1)
+    expect(w.rows[0].notes?.startsWith("[auto-invoice-accrual]")).toBe(true)
+    expect(Number(w.rows[0].rebateEarned)).toBe(150)
+    expect(h.rebateFindMany).not.toHaveBeenCalled()
+  })
+})
+
+describe("reconcileWithCollected", () => {
+  const P = { start: new Date("2024-06-01T00:00:00Z"), end: new Date("2025-05-31T23:59:59.999Z") }
+  const cand = (termId: string | null, earned: number): AccrualCandidate => ({
+    termId,
+    periodStart: P.start,
+    periodEnd: P.end,
+    rebateEarned: earned,
+    emit: earned > 0,
+    row: {
+      contractId: "c-1",
+      facilityId: "f-1",
+      rebateEarned: earned,
+      payPeriodStart: P.start,
+      payPeriodEnd: P.end,
+      notes: "[auto-accrual] x",
+    },
+  })
+
+  it("rounds to cents before comparing, so sub-cent drift writes nothing", () => {
+    const ledger = collectedLedgerFromRows([
+      { termId: "t", payPeriodStart: P.start, payPeriodEnd: P.end, rebateEarned: "427441.81" },
+    ])
+    expect(reconcileWithCollected([cand("t", 427_441.808)], ledger).rows).toEqual([])
+  })
+
+  it("a period recomputed to $0 still trues up the full collected amount", () => {
+    const ledger = collectedLedgerFromRows([
+      { termId: "t", payPeriodStart: P.start, payPeriodEnd: P.end, rebateEarned: "1200.00" },
+    ])
+    const out = reconcileWithCollected([cand("t", 0)], ledger)
+    expect(out.rows).toHaveLength(1)
+    expect(Number(out.rows[0].rebateEarned)).toBe(-1200)
+  })
+
+  it("stamps termId on fresh rows", () => {
+    const out = reconcileWithCollected([cand("t-9", 10)], collectedLedgerFromRows([]))
+    expect(out.rows[0].termId).toBe("t-9")
+  })
+})

@@ -1,6 +1,3 @@
-/**
- * Charles 2026-04-25: invoice rebate dispatcher tests.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const { findManyMock, deleteManyMock, createManyMock } = vi.hoisted(() => ({
@@ -15,7 +12,7 @@ vi.mock("@/lib/db", () => ({
     $transaction: async (fn: (tx: unknown) => unknown) =>
       fn((await import("@/lib/db")).prisma),
     invoice: { findMany: findManyMock },
-    rebate: { findMany: vi.fn().mockResolvedValue([]), /* preserved-collected read (2026-07-29) */  deleteMany: deleteManyMock, createMany: createManyMock },
+    rebate: { findMany: vi.fn().mockResolvedValue([]), deleteMany: deleteManyMock, createMany: createManyMock },
   },
 }))
 
@@ -27,7 +24,6 @@ const TERM = {
   evaluationPeriod: "annual",
   effectiveStart: new Date(Date.UTC(2025, 0, 1)),
   effectiveEnd: new Date(Date.UTC(2026, 11, 31)),
-  // Tier 1: 0-19 invoices → $25 each. Tier 2: 20+ → $75 each.
   tiers: [
     { tierNumber: 1, tierName: "T1", spendMin: 0, spendMax: 19, rebateValue: 25 },
     { tierNumber: 2, tierName: "T2", spendMin: 20, spendMax: null, rebateValue: 75 },
@@ -42,7 +38,6 @@ beforeEach(() => {
 
 describe("recomputeInvoiceAccrualForTerm", () => {
   it("counts invoices and applies cumulative tier rate", async () => {
-    // 25 invoices in year 1 → tier 2 (≥20) → 25 × $75 = $1,875.
     findManyMock.mockResolvedValue(
       Array.from({ length: 25 }, (_, i) => ({
         id: `inv-${i}`,
@@ -88,7 +83,10 @@ describe("recomputeInvoiceAccrualForTerm", () => {
       where: {
         contractId: "c-1",
         collectionDate: null,
-        notes: { startsWith: "[auto-invoice-accrual] term:term-1" },
+        OR: [
+          { notes: { startsWith: "[auto-invoice-accrual] term:term-1" } },
+          { termId: "term-1", notes: { startsWith: "[auto-true-up]" } },
+        ],
       },
     })
   })
@@ -110,7 +108,6 @@ describe("recomputeInvoiceAccrualForTerm", () => {
     })
     expect(createManyMock).toHaveBeenCalledOnce()
     const data = createManyMock.mock.calls[0][0].data
-    // 5 invoices × $25/inv (tier 1) = $125.
     expect(data[0].notes).toContain("5 invoices")
     expect(data[0].notes).toContain("$125.00")
   })
