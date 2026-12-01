@@ -458,10 +458,10 @@ export async function computeVolumeAccrualForTerm(input: {
             .sort((a, b) => a.volumeMin - b.volumeMin)
           let percentContribution = 0
           let engineDoubleCount = 0
-          for (const t of sortedTermTiers) {
+          for (const [i, t] of sortedTermTiers.entries()) {
             if (occurrences <= t.volumeMin) continue
-            const sliceTop =
-              t.volumeMax == null ? occurrences : Math.min(occurrences, t.volumeMax)
+            const bracketTop = sortedTermTiers[i + 1]?.volumeMin ?? Infinity
+            const sliceTop = Math.min(occurrences, bracketTop)
             const slice = Math.max(0, sliceTop - t.volumeMin)
             if (slice <= 0) continue
             if (t.rebateType === "percent_of_spend") {

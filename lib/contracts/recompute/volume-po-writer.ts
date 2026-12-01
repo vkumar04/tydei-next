@@ -20,6 +20,7 @@ import {
   termVendorIds,
   widthMonths,
 } from "@/lib/contracts/recompute/volume-shared"
+import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
 
 /**
  * Bug 2026-05-20 (Vick): purchase_order baseline writer.
@@ -159,15 +160,7 @@ export async function computeVolumeFromPurchaseOrders(input: {
     rebateEarned: number
   }
   const results: BucketResult[] = buckets.map((b) => {
-    let achieved: SortedTier | null = null
-    for (const t of sortedTiers) {
-      if (b.poCount >= t.thresholdMin) {
-        const ceilingOk =
-          t.thresholdMax == null || b.poCount < t.thresholdMax
-        if (ceilingOk) achieved = t
-        else if (achieved == null) achieved = t
-      }
-    }
+    const achieved: SortedTier | null = resolveTier(b.poCount, sortedTiers, "EXCLUSIVE")
     if (!achieved) {
       return {
         periodStart: b.periodStart,
