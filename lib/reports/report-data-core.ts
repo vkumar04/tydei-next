@@ -24,6 +24,7 @@
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import { reportAsOf, withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
 
 // Per-period shape the report tabs (reports-per-type-tab /
 // report-period-table → ContractPeriodRow) consume. Built from persisted
@@ -131,16 +132,15 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
   windowEnd: Date
   computeSynthetic: (contract: T) => Promise<SyntheticPeriod[] | null>
   resolveCapital: (contract: T) => Promise<CapitalBalance | null>
+  now?: Date
 }): Promise<ReportDataRow[]> {
   const { contracts, windowStart, windowEnd, computeSynthetic, resolveCapital } =
     input
+  const asOf = reportAsOf(windowEnd, input.now)
 
   return Promise.all(
     contracts.map(async (c) => {
-      const rebateEarnedCanonical = sumEarnedRebatesLifetime(
-        c.rebates,
-        windowEnd,
-      )
+      const rebateEarnedCanonical = sumEarnedRebatesLifetime(c.rebates, asOf)
       // Margin = canonical earned rebate − payments actually made over
       // the returned periods. For usage/pricing/grouped contracts (no
       // payment ledger) the payment sum is 0, so margin === earned.
@@ -175,8 +175,8 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
           periodEnd: p.periodEnd.toISOString(),
           totalSpend: Number(p.totalSpend),
           totalVolume: p.totalVolume,
-          rebateEarned: Number(p.rebateEarned),
-          rebateCollected: Number(p.rebateCollected),
+          rebateEarned: 0,
+          rebateCollected: 0,
           paymentExpected: Number(p.paymentExpected),
           paymentActual: Number(p.paymentActual),
           tierAchieved: p.tierAchieved,
@@ -192,13 +192,9 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
               id: p.id,
               periodStart: p.periodStart.toISOString(),
               periodEnd: p.periodEnd.toISOString(),
-              // Synthetic rows carry real per-month spend, rebate earned,
-              // and tier; fields they cannot derive (volume, collected,
-              // payments) are 0 — the canonical Rebate-table totals below
-              // remain the source of truth for earned/collected aggregates.
               totalSpend: p.totalSpend,
               totalVolume: 0,
-              rebateEarned: p.rebateEarned,
+              rebateEarned: 0,
               rebateCollected: 0,
               paymentExpected: 0,
               paymentActual: 0,
@@ -206,6 +202,8 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
             }))
         }
       }
+
+      periodRows = withBucketedRebates(periodRows, c.rebates, asOf)
 
       // Capital balance for capital/tie-in contracts (Charles 2026-06-20
       // "the balances are not coming in"). Best-effort: a failure leaves
