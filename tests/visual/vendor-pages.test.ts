@@ -94,7 +94,7 @@ test("vendor dashboard has stat cards", async ({ page }) => {
     "Active Contracts",
     "Active Facilities",
     "Sales (Trailing 12 Mo)",
-    "Rebates Paid",
+    "Rebates Earned",
   ])
   await expectTabs(page, ["Overview", "Performance", "Contracts"])
 })
