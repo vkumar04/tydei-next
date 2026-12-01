@@ -29,7 +29,7 @@ interface TestDbContext {
 }
 
 /** Postgres image the container runs; Ryuk is testcontainers' own reaper. */
-const POSTGRES_IMAGE = "postgres:16-alpine"
+const POSTGRES_IMAGE = "postgres:18-alpine"
 const RYUK_IMAGE = "testcontainers/ryuk:0.14.0"
 
 /**
@@ -48,7 +48,7 @@ const RYUK_IMAGE = "testcontainers/ryuk:0.14.0"
  *     Error: Hook timed out in 90000ms
  *
  * which names neither Docker, nor Ryuk, nor credentials, and cost a long
- * debugging session to trace. Worse, `postgres:16-alpine` was already
+ * debugging session to trace. Worse, the Postgres image was already
  * cached, so plain `docker run` worked fine and made Docker look healthy.
  *
  * The first version of this guard only CHECKED the cache and threw when an
