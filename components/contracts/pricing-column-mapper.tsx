@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -185,8 +186,8 @@ export function PricingColumnMapper({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {sampleRows.slice(0, 3).map((row, i) => (
-                        <TableRow key={i}>
+                      {keyedBy(sampleRows.slice(0, 3), (row) => JSON.stringify(row)).map(({ key, item: row }) => (
+                        <TableRow key={key}>
                           {headers.map((h) => (
                             <TableCell
                               key={h}

@@ -234,7 +234,6 @@ export function DividendProposalActions({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Acme knee system — Q3 proposal"
-              autoFocus
               onKeyDown={(e) => {
                 // isPending guard: a held Enter must not double-submit and
                 // mint duplicate proposals.

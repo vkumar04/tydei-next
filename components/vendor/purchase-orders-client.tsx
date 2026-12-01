@@ -101,7 +101,7 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
 
   // ─── Derived data ─────────────────────────────────────────────
 
-  const orders = data?.orders ?? []
+  const orders = useMemo(() => data?.orders ?? [], [data])
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const statusCounts = data?.statusCounts

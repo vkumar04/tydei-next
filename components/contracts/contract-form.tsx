@@ -1,7 +1,7 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo } from "react"
-import type { UseFormReturn } from "react-hook-form"
+import { useId, useState, useEffect, useMemo } from "react"
+import { useWatch, type UseFormReturn } from "react-hook-form"
 import type { CreateContractInput } from "@/lib/validators/contracts"
 import { getVendorCOGSpend } from "@/lib/actions/cog-records"
 import { getContracts } from "@/lib/actions/contracts/list"
@@ -68,6 +68,8 @@ interface CategoryOption {
  * contract validator strips it on save). Rows hydrated from stored JSON on
  * the edit page arrive without `_uid`, so it is backfilled on read.
  */
+const NO_CATEGORY_IDS: string[] = []
+
 interface MsbcUiRow {
   _uid: string
   category: string
@@ -211,15 +213,21 @@ export function ContractFormBasicInfo({
   categories,
   onCreateCategory,
 }: ContractFormProps) {
-  const {
-    setValue,
-    watch,
-  } = form
+  const { setValue, control } = form
+  const multiFacilitySwitchId = useId()
+  const groupedSwitchId = useId()
 
-  const vendorId = watch("vendorId")
-  const totalValue = watch("totalValue")
-  const contractType = watch("contractType")
-  const selectedCategoryIds = watch("categoryIds") ?? []
+  const vendorId = useWatch({ control, name: "vendorId" })
+  const totalValue = useWatch({ control, name: "totalValue" })
+  const contractType = useWatch({ control, name: "contractType" })
+  const selectedCategoryIds =
+    useWatch({ control, name: "categoryIds" }) ?? NO_CATEGORY_IDS
+  const isMultiFacility = useWatch({ control, name: "isMultiFacility" })
+  const isGrouped = useWatch({ control, name: "isGrouped" })
+  const facilityId = useWatch({ control, name: "facilityId" })
+  const additionalFacilityIds =
+    useWatch({ control, name: "additionalFacilityIds" }) ?? []
+  const annualValue = useWatch({ control, name: "annualValue" })
   // Charles 2026-04-25 audit facility C1: per-category market-share
   // commitment overlay (validator + engine already accept this).
   //
@@ -231,7 +239,8 @@ export function ContractFormBasicInfo({
   // drop unknown keys), so it never reaches the stored JSON. The local
   // `MsbcUiRow` type + casts exist only because `CreateContractInput`'s
   // inferred element type has no `_uid`.
-  const rawMsbcRows = watch("marketShareCommitmentByCategory") ?? []
+  const rawMsbcRows =
+    useWatch({ control, name: "marketShareCommitmentByCategory" }) ?? []
   // Backfill a stable `_uid` for any row missing one (rows hydrated from
   // stored JSON on the edit page arrive without it). Done in an effect so
   // the generated uid is written back to the form value and stays stable
@@ -279,7 +288,8 @@ export function ContractFormBasicInfo({
   const removeMsbcRow = (uid: string) => {
     setMsbcRows(msbcRows.filter((row) => row._uid !== uid))
   }
-  const [cogAutoFilled, setCogAutoFilled] = useState(false)
+  const [cogAutoFilledFor, setCogAutoFilledFor] = useState<string | null>(null)
+  const cogAutoFilled = !!vendorId && cogAutoFilledFor === vendorId
   // The selected candidate is held as {id, name} because the picker's list is
   // a server page: search away from the selection and the chosen row is no
   // longer in `contractsData`, so its label has to travel with the id.
@@ -294,7 +304,8 @@ export function ContractFormBasicInfo({
   // the create/update action. Previously this was local-only state and
   // the selections were silently dropped on save (Vick screenshot
   // 2026-05-26: "grouped contract vendors aren't being picked up").
-  const additionalVendorIds = watch("additionalVendorIds") ?? []
+  const additionalVendorIds =
+    useWatch({ control, name: "additionalVendorIds" }) ?? []
   const setAdditionalVendorIds = (next: string[]) =>
     setValue("additionalVendorIds", next, { shouldDirty: true })
 
@@ -312,7 +323,7 @@ export function ContractFormBasicInfo({
   const { data: allFacilities } = useQuery({
     queryKey: queryKeys.facilities.all,
     queryFn: getFacilities,
-    enabled: watch("isMultiFacility") === true,
+    enabled: isMultiFacility === true,
   })
   const liveVendors = useMemo<VendorOption[]>(
     () => (liveVendorsData ?? vendors) as VendorOption[],
@@ -339,33 +350,26 @@ export function ContractFormBasicInfo({
     linkSearchTerm,
   )
 
-  // Auto-populate contract total from vendor COG spend when vendor changes
-  const lookupCOGSpend = useCallback(
-    async (vid: string) => {
-      try {
-        const spend = await getVendorCOGSpend(vid)
-        // Only auto-fill if totalValue is currently 0/empty
+  useEffect(() => {
+    if (!vendorId) return
+    let cancelled = false
+    getVendorCOGSpend(vendorId)
+      .then((spend) => {
+        if (cancelled) return
         const current = form.getValues("totalValue")
         if ((!current || current === 0) && spend > 0) {
           setValue("totalValue", spend)
-          setCogAutoFilled(true)
+          setCogAutoFilledFor(vendorId)
         }
-      } catch {
-        // Silently ignore — user can still enter manually
-      }
-    },
-    [form, setValue]
-  )
-
-  useEffect(() => {
-    setCogAutoFilled(false)
-    if (vendorId) {
-      lookupCOGSpend(vendorId)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
     }
-  }, [vendorId, lookupCOGSpend])
+  }, [vendorId, form, setValue])
 
-  const effectiveDateStr = watch("effectiveDate")
-  const expirationDateStr = watch("expirationDate")
+  const effectiveDateStr = useWatch({ control, name: "effectiveDate" })
+  const expirationDateStr = useWatch({ control, name: "expirationDate" })
 
   // Charles 2026-04-26: complianceRate + currentMarketShare are
   // ALWAYS computed from live COG + pricing data — never user-edited.
@@ -449,7 +453,7 @@ export function ContractFormBasicInfo({
       <ContractDatesCard form={form} />
 
       {/* Group Contract Settings — only the GPO field is grouped-specific */}
-      {watch("contractType") === "grouped" && (
+      {contractType === "grouped" && (
         <Card className="border-primary/20 bg-primary/5">
           <CardHeader>
             <CardTitle className="text-sm">Group Contract Settings</CardTitle>
@@ -477,18 +481,19 @@ export function ContractFormBasicInfo({
         <CardContent className="space-y-4">
           <div className="flex items-center gap-3">
             <Switch
-              checked={watch("isMultiFacility") ?? false}
+              id={multiFacilitySwitchId}
+              checked={isMultiFacility ?? false}
               onCheckedChange={(v) => setValue("isMultiFacility", v)}
             />
-            <Label>Multi-facility contract</Label>
+            <Label htmlFor={multiFacilitySwitchId}>Multi-facility contract</Label>
           </div>
-          {watch("isMultiFacility") && (
+          {isMultiFacility && (
             <Field label="Additional facilities">
               <FacilityMultiSelect
                 facilities={(allFacilities ?? []).filter(
-                  (f) => f.id !== watch("facilityId"),
+                  (f) => f.id !== facilityId,
                 )}
-                selected={watch("additionalFacilityIds") ?? []}
+                selected={additionalFacilityIds}
                 onChange={(ids) =>
                   setValue("additionalFacilityIds", ids)
                 }
@@ -510,13 +515,14 @@ export function ContractFormBasicInfo({
         <CardContent className="space-y-4">
           <div className="flex items-center gap-3">
             <Switch
-              checked={watch("isGrouped") ?? false}
+              id={groupedSwitchId}
+              checked={isGrouped ?? false}
               onCheckedChange={(v) => setValue("isGrouped", v)}
             />
-            <Label>Grouped contract</Label>
+            <Label htmlFor={groupedSwitchId}>Grouped contract</Label>
           </div>
 
-          {watch("isGrouped") && (
+          {isGrouped && (
             <Field label="Additional vendors in this group">
               <GroupedVendorPicker
                 availableVendors={liveVendors.filter(
@@ -687,8 +693,8 @@ export function ContractFormBasicInfo({
               />
               <div className="flex h-10 items-center justify-between rounded-md border border-input bg-muted/30 px-3 text-sm">
                 <span className="font-medium">
-                  {watch("annualValue")
-                    ? `$${Number(watch("annualValue")).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                  {annualValue
+                    ? `$${Number(annualValue).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
                     : "—"}
                 </span>
                 <span className="text-xs text-muted-foreground">

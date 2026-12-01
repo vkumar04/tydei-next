@@ -1,5 +1,6 @@
 "use client"
 
+import { useMountTime } from "@/hooks/use-mount-time"
 import { useState, useMemo } from "react"
 import { formatCurrency, formatDate, formatCalendarDate, formatDateRange } from "@/lib/formatting"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
@@ -87,6 +88,7 @@ export function VendorContractOverview({
   // server-side aggregate over the FULL period table — reducing
   // over `contract.periods` was capped at the most-recent 4 rows
   // (the ledger slice) and silently under-reported lifetime numbers.
+  const mountTime = useMountTime()
   const summary = useMemo(() => {
     const lifetime = contract.lifetimeTotals ?? {
       spend: 0,
@@ -97,12 +99,12 @@ export function VendorContractOverview({
     const rebateEarned = lifetime.rebateEarned
     const rebateCollected = lifetime.rebateCollected
 
-    const now = new Date()
+    const now = mountTime
     const expiration = new Date(contract.expirationDate)
     const daysRemaining = Math.max(0, Math.ceil((expiration.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)))
 
     return { spendToDate, rebateEarned, rebateCollected, daysRemaining }
-  }, [contract])
+  }, [contract, mountTime])
 
   return (
     <div className="space-y-6">

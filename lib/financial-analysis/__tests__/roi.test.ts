@@ -90,12 +90,8 @@ describe("computeCapitalROI (end-to-end)", () => {
   it("IRR matches computeIRR on the returned cashflows (when defined)", () => {
     const result = computeCapitalROI(BASE_INPUT)
     const irr = computeIRR(result.cashflows)
-    if (result.irr === null) {
-      expect(irr).toBeNull()
-    } else {
-      expect(irr).not.toBeNull()
-      expect(result.irr).toBeCloseTo(irr as number, 6)
-    }
+    expect(irr === null).toBe(result.irr === null)
+    expect(result.irr ?? 0).toBeCloseTo(irr ?? 0, 6)
   })
 
   it("payUpfront=false amortizes capital cost linearly across the term", () => {

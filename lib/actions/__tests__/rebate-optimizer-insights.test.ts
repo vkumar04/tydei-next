@@ -296,15 +296,3 @@ describe("rebate-optimizer-insights server action", () => {
     expect(flagRows).toHaveLength(0)
   })
 })
-
-/**
- * Integration test placeholder — real Anthropic API call tagged `@ai`, skipped
- * by default. To run: `bunx vitest run -t '@ai'` with `ANTHROPIC_API_KEY` set.
- */
-describe.skip("@ai integration — live Claude call", () => {
-  it("returns a schema-valid response for a fixture facility", async () => {
-    // Intentionally skipped. Unskip locally when you want to burn tokens to
-    // validate prompt structure against the live API.
-    expect(true).toBe(true)
-  })
-})

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { queryKeys } from "@/lib/query-keys"
@@ -227,71 +227,60 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
   const [contractTerms, setContractTerms] = useState<TermFormValues[]>([])
   const [saving, setSaving] = useState(false)
 
-  // Populate form when contract loads
-  useEffect(() => {
-    if (contract) {
-      setContractName(contract.contractName ?? "")
-      setContractType(contract.contractType ?? "")
-      setEffectiveDate(
-        contract.effectiveDate
-          ? String(contract.effectiveDate).slice(0, 10)
-          : ""
-      )
-      setExpirationDate(
-        contract.expirationDate
-          ? String(contract.expirationDate).slice(0, 10)
-          : ""
-      )
-      setTotalValue(contract.totalValue != null ? String(contract.totalValue) : "")
-      setNotes(contract.notes ?? "")
-      // Phase-2 hydration — preserve every value the vendor sent on
-      // initial submission so a "revision" round-trip doesn't silently
-      // erase fields the reviewer didn't ask about.
-      setContractNumber(contract.contractNumber ?? "")
-      setAnnualValue(
-        contract.annualValue != null ? String(contract.annualValue) : "",
-      )
-      setAutoRenewal(Boolean(contract.autoRenewal))
-      setTerminationNoticeDays(
-        contract.terminationNoticeDays != null
-          ? String(contract.terminationNoticeDays)
-          : "90",
-      )
-      setGpoAffiliation(contract.gpoAffiliation ?? "")
-      setPerformancePeriod(contract.performancePeriod ?? "")
-      setRebatePayPeriod(contract.rebatePayPeriod ?? "")
-      setCapitalCost(
-        contract.capitalCost != null ? String(contract.capitalCost) : "",
-      )
-      setInterestRate(
-        contract.interestRate != null
-          ? String(Number(contract.interestRate) * 100) // schema = fraction; UI = %
-          : "",
-      )
-      setTermMonths(
-        contract.termMonths != null ? String(contract.termMonths) : "",
-      )
-      setDownPayment(
-        contract.downPayment != null ? String(contract.downPayment) : "",
-      )
-      setPaymentCadence(
-        (contract.paymentCadence as "monthly" | "quarterly" | "semi_annual" | "annual") ??
-          "monthly",
-      )
-      setAmortizationShape(
-        (contract.amortizationShape as "symmetrical" | "custom") ??
-          "symmetrical",
-      )
-      // Charles 2026-04-25 (audit C3): hydrate the JSON `terms` blob
-      // into TermFormValues so ContractTermsEntry can edit it. The
-      // submission UI persists this exact shape, so a round-trip
-      // through the revision form preserves what the vendor sent.
-      // Defensive — we walk the array element-by-element and fall
-      // back to schema defaults rather than throwing on malformed
-      // entries (mirrors extractPendingTerms server-side).
-      setContractTerms(hydrateTermsForForm(contract.terms))
-    }
-  }, [contract])
+  const [hydratedFrom, setHydratedFrom] = useState<typeof contract>(undefined)
+  if (contract && contract !== hydratedFrom) {
+    setHydratedFrom(contract)
+    setContractName(contract.contractName ?? "")
+    setContractType(contract.contractType ?? "")
+    setEffectiveDate(
+      contract.effectiveDate
+        ? String(contract.effectiveDate).slice(0, 10)
+        : ""
+    )
+    setExpirationDate(
+      contract.expirationDate
+        ? String(contract.expirationDate).slice(0, 10)
+        : ""
+    )
+    setTotalValue(contract.totalValue != null ? String(contract.totalValue) : "")
+    setNotes(contract.notes ?? "")
+    setContractNumber(contract.contractNumber ?? "")
+    setAnnualValue(
+      contract.annualValue != null ? String(contract.annualValue) : "",
+    )
+    setAutoRenewal(Boolean(contract.autoRenewal))
+    setTerminationNoticeDays(
+      contract.terminationNoticeDays != null
+        ? String(contract.terminationNoticeDays)
+        : "90",
+    )
+    setGpoAffiliation(contract.gpoAffiliation ?? "")
+    setPerformancePeriod(contract.performancePeriod ?? "")
+    setRebatePayPeriod(contract.rebatePayPeriod ?? "")
+    setCapitalCost(
+      contract.capitalCost != null ? String(contract.capitalCost) : "",
+    )
+    setInterestRate(
+      contract.interestRate != null
+        ? String(Number(contract.interestRate) * 100)
+        : "",
+    )
+    setTermMonths(
+      contract.termMonths != null ? String(contract.termMonths) : "",
+    )
+    setDownPayment(
+      contract.downPayment != null ? String(contract.downPayment) : "",
+    )
+    setPaymentCadence(
+      (contract.paymentCadence as "monthly" | "quarterly" | "semi_annual" | "annual") ??
+        "monthly",
+    )
+    setAmortizationShape(
+      (contract.amortizationShape as "symmetrical" | "custom") ??
+        "symmetrical",
+    )
+    setContractTerms(hydrateTermsForForm(contract.terms))
+  }
 
   // Charles 2026-06-10: rejected submissions are editable too — the whole
   // point of the facility's review notes is that the vendor fixes the

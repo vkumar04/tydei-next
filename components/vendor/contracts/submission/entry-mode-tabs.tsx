@@ -48,7 +48,7 @@ export interface EntryModeTabsProps {
   onPDFUpload: (file: File) => void
   onClearPDF: () => void
   onAIExtracted?: (data: ExtractedContractData, s3Key?: string, fileName?: string) => void
-  additionalDocs?: { file: File; type: string; name: string }[]
+  additionalDocs?: { _uid: string; file: File; type: string; name: string }[]
   onAddDoc?: (file: File, type: string) => void
   onRemoveDoc?: (index: number) => void
   onChangeDocType?: (index: number, type: string) => void
@@ -203,7 +203,7 @@ export function EntryModeTabs({
               {additionalDocs.length > 0 && (
                 <div className="space-y-2">
                   {additionalDocs.map((doc, i) => (
-                    <div key={i} className="flex items-center justify-between p-2 rounded-lg border">
+                    <div key={doc._uid} className="flex items-center justify-between p-2 rounded-lg border">
                       <div className="flex items-center gap-2 min-w-0">
                         <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
                         <span className="text-sm truncate">{doc.name}</span>

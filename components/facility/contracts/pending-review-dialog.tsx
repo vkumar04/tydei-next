@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState } from "react"
 import type { PendingContract, Vendor } from "@/lib/generated/prisma/client"
 import {
@@ -144,8 +145,8 @@ function PendingTermsSection({ terms }: { terms: unknown }) {
     <div className="space-y-2 border-t pt-3">
       <p className="text-sm font-medium">Rebate Terms ({rows.length})</p>
       <div className="space-y-3">
-        {rows.map((t, i) => (
-          <div key={i} className="rounded-md border p-3">
+        {keyedBy(rows, (t) => `${t.termName ?? ""}-${t.termType ?? ""}`).map(({ key, item: t }, i) => (
+          <div key={key} className="rounded-md border p-3">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-medium text-sm">
                 {t.termName || `Term ${i + 1}`}
@@ -170,9 +171,9 @@ function PendingTermsSection({ terms }: { terms: unknown }) {
             )}
             {Array.isArray(t.tiers) && t.tiers.length > 0 && (
               <div className="mt-2 space-y-1">
-                {t.tiers.map((tier, j) => (
+                {keyedBy(t.tiers, (tier) => `tier-${tier.tierNumber ?? ""}`).map(({ key: tierKey, item: tier }, j) => (
                   <div
-                    key={j}
+                    key={tierKey}
                     className="flex items-baseline justify-between gap-2 text-xs tabular-nums"
                   >
                     <span className="text-muted-foreground">
@@ -423,9 +424,9 @@ function PendingDocumentsSection({
         <div className="space-y-2">
           <h3 className="font-medium">Contract documents ({docs.length})</h3>
           <ul className="space-y-1.5">
-            {docs.map((d, i) => (
+            {keyedBy(docs, (d) => d.url ?? d.name ?? "document").map(({ key, item: d }) => (
               <li
-                key={`${d.url}-${i}`}
+                key={key}
                 className="flex items-center justify-between rounded-md border bg-card p-3"
               >
                 <div className="flex items-center gap-2 min-w-0">

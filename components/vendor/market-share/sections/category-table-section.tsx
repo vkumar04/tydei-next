@@ -45,8 +45,8 @@ export function CategoryTableSection({ categoryRows, stats, mergedCount }: Props
                     return `${label.length > 12 ? label.slice(0, 12) + "..." : label}: ${(pct * 100).toFixed(0)}%`
                   }}
                 >
-                  {pieData.map((_, i) => (
-                    <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                  {pieData.map((entry, i) => (
+                    <Cell key={entry.name} fill={CHART_COLORS[i % CHART_COLORS.length]} />
                   ))}
                 </Pie>
                 <Tooltip contentStyle={chartTooltipStyle} formatter={(v) => formatCurrency(Number(v))} />

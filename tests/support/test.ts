@@ -12,14 +12,14 @@ export async function waitForStreamedSegments(page: Page): Promise<void> {
 }
 
 export const test = base.extend({
-  page: async ({ page }, use) => {
+  page: async ({ page }, provide) => {
     const goto = page.goto.bind(page)
     page.goto = async (url, options) => {
       const response = await goto(url, options)
       await waitForStreamedSegments(page)
       return response
     }
-    await use(page)
+    await provide(page)
   },
 })
 

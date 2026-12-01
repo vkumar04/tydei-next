@@ -1,4 +1,4 @@
-import { describe, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 
@@ -225,15 +225,13 @@ describe('use-server async-export scanner', () => {
       }
     }
 
-    if (allViolations.length > 0) {
-      const lines = allViolations.map(
-        (v) =>
-          `  ${v.file}:${v.line}\n    [${v.kind}] ${v.name}\n    ${v.snippet}`,
-      )
-      throw new Error(
-        `Found ${allViolations.length} export(s) from "use server" files that violate Next 16's "Server Actions must be async functions" rule.\n\n${lines.join("\n\n")}\n\n` +
-          `Fix: convert sync exports to async functions, or move them to a sibling non-server module. Re-exports flagged as (manual) need to be hand-audited and added to REEXPORT_BASELINE in this test file once verified.`,
-      )
-    }
+    const lines = allViolations.map(
+      (v) =>
+        `  ${v.file}:${v.line}\n    [${v.kind}] ${v.name}\n    ${v.snippet}`,
+    )
+    expect(
+      allViolations,
+      `Found ${allViolations.length} export(s) from "use server" files that violate Next 16's "Server Actions must be async functions" rule.\n\n${lines.join("\n\n")}\n\nFix: convert sync exports to async functions, or move them to a sibling non-server module. Re-exports flagged as (manual) need to be hand-audited and added to REEXPORT_BASELINE in this test file once verified.`,
+    ).toEqual([])
   })
 })

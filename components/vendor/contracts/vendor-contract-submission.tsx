@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useCallback, useEffect, useRef, useTransition } from "react"
+import { newRowKey } from "@/hooks/use-row-keys"
+import { useState, useCallback, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { getUploadUrl } from "@/lib/actions/uploads"
 import { useCreatePendingContract } from "@/hooks/use-pending-contracts"
@@ -111,7 +112,7 @@ export function VendorContractSubmission({
   const [droppedFile, setDroppedFile] = useState<File | null>(null)
   const [extractionComplete, setExtractionComplete] = useState(false)
 
-  const [additionalDocs, setAdditionalDocs] = useState<{ file: File; type: string; name: string; key?: string }[]>([])
+  const [additionalDocs, setAdditionalDocs] = useState<{ _uid: string; file: File; type: string; name: string; key?: string }[]>([])
   const [pricingFile, setPricingFile] = useState<File | null>(null)
   const [pricingFileData, setPricingFileData] = useState<PricingFileData | null>(null)
   const [pricingItems, setPricingItems] = useState<ContractPricingItem[]>([])
@@ -313,14 +314,12 @@ export function VendorContractSubmission({
   // processPricingFile callback; this effect fires whenever capitalItems
   // changes (add, edit, remove). Only fills if contractTotal is empty
   // so a vendor who manually typed a number doesn't get overwritten.
-  useEffect(() => {
-    if (capitalItems.length === 0) return
-    if (contractTotal) return
+  if (capitalItems.length > 0 && !contractTotal) {
     const sum = capitalItems.reduce((acc, item) => acc + Math.max(0, item.contractTotal), 0)
     if (sum > 0) {
       setContractTotal(sum.toFixed(2))
     }
-  }, [capitalItems, contractTotal])
+  }
 
   // Safety net: seed a Capital / Leased Items row whenever contractType
   // TRANSITIONS into capital/tie_in while the editor is empty — e.g. the AI
@@ -328,24 +327,22 @@ export function VendorContractSubmission({
   // corrects the type, or the type is picked manually. Mirrors the facility
   // new-contract path via the shared builder so capital always "comes up".
   // Ref-guarded → fires only on an actual type change, not on every edit.
-  const prevContractTypeRef = useRef(contractType)
-  useEffect(() => {
-    const prev = prevContractTypeRef.current
-    prevContractTypeRef.current = contractType
-    if (prev === contractType) return
-    if (contractType !== "tie_in" && contractType !== "capital") return
-    setCapitalItems((items) => {
-      if (items.length > 0) return items
-      const financed = Number(capitalCost) || Number(contractTotal) || 0
-      return [
+  const [prevContractType, setPrevContractType] = useState(contractType)
+  if (prevContractType !== contractType) {
+    setPrevContractType(contractType)
+    if (
+      (contractType === "tie_in" || contractType === "capital") &&
+      capitalItems.length === 0
+    ) {
+      setCapitalItems([
         buildSeededCapitalLineItem({
-          financedTotal: financed,
+          financedTotal: Number(capitalCost) || Number(contractTotal) || 0,
           contractName,
           description,
         }),
-      ]
-    })
-  }, [contractType, capitalCost, contractTotal, contractName, description])
+      ])
+    }
+  }
 
   function handleAIExtract(
     data: ExtractedContractData,
@@ -893,7 +890,7 @@ export function VendorContractSubmission({
         onAIExtracted={handleAIExtract}
         additionalDocs={additionalDocs}
         onAddDoc={(file, type) => {
-          setAdditionalDocs((prev) => [...prev, { file, type, name: file.name }])
+          setAdditionalDocs((prev) => [...prev, { _uid: newRowKey("doc"), file, type, name: file.name }])
           handleDocUpload(file)
             .then((key) =>
               setAdditionalDocs((prev) => prev.map((d) => (d.file === file ? { ...d, key } : d))),

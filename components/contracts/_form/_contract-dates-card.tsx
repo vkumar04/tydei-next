@@ -1,6 +1,6 @@
 "use client"
 
-import type { UseFormReturn } from "react-hook-form"
+import { useWatch, type UseFormReturn } from "react-hook-form"
 import type { CreateContractInput } from "@/lib/validators/contracts"
 import { Field } from "@/components/shared/forms/field"
 import { Input } from "@/components/ui/input"
@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/popover"
 import { CalendarIcon } from "lucide-react"
 import { format, parseISO } from "date-fns"
-import { useEffect, useRef } from "react"
+import { useEffect, useState } from "react"
 import { cn } from "@/lib/utils"
 
 function parseDateString(dateStr: string | undefined): Date | undefined {
@@ -54,12 +54,13 @@ export function ContractDatesCard({ form }: ContractDatesCardProps) {
   const {
     register,
     setValue,
-    watch,
+    control,
     formState: { errors },
   } = form
 
-  const effectiveDateStr = watch("effectiveDate")
-  const expirationDateStr = watch("expirationDate")
+  const effectiveDateStr = useWatch({ control, name: "effectiveDate" })
+  const expirationDateStr = useWatch({ control, name: "expirationDate" })
+  const autoRenewal = useWatch({ control, name: "autoRenewal" })
   const effectiveDate = parseDateString(effectiveDateStr)
   const expirationDate = parseDateString(expirationDateStr)
 
@@ -69,11 +70,15 @@ export function ContractDatesCard({ form }: ContractDatesCardProps) {
   // both columns; a stored mismatch is aligned on mount so saving the form
   // converges legacy rows. (Schema keeps both columns; display surfaces
   // already prefer term-level cadence via deriveContractCadence.)
-  const performancePeriod = watch("performancePeriod") ?? "monthly"
-  const storedPayPeriod = watch("rebatePayPeriod") ?? performancePeriod
-  const hadMismatch = useRef(storedPayPeriod !== performancePeriod)
+  const performancePeriod =
+    useWatch({ control, name: "performancePeriod" }) ?? "monthly"
+  const storedPayPeriod =
+    useWatch({ control, name: "rebatePayPeriod" }) ?? performancePeriod
+  const [mismatchedPayPeriod] = useState(() =>
+    storedPayPeriod !== performancePeriod ? storedPayPeriod : null,
+  )
   useEffect(() => {
-    if (hadMismatch.current) {
+    if (mismatchedPayPeriod) {
       setValue("rebatePayPeriod", performancePeriod)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -186,10 +191,10 @@ export function ContractDatesCard({ form }: ContractDatesCardProps) {
                 <SelectItem value="annual">Annual - Evaluated &amp; paid yearly</SelectItem>
               </SelectContent>
             </Select>
-            {hadMismatch.current ? (
+            {mismatchedPayPeriod ? (
               <p className="text-xs text-muted-foreground">
                 This contract had a different pay period (
-                {storedPayPeriod.replace("_", "-")}) — saving aligns it to the
+                {mismatchedPayPeriod.replace("_", "-")}) — saving aligns it to the
                 performance period.
               </p>
             ) : null}
@@ -198,13 +203,13 @@ export function ContractDatesCard({ form }: ContractDatesCardProps) {
 
         <div className="flex items-center gap-3">
           <Switch
-            checked={watch("autoRenewal") ?? false}
+            checked={autoRenewal ?? false}
             onCheckedChange={(checked) => setValue("autoRenewal", checked)}
           />
           <Label>Auto-renewal</Label>
         </div>
 
-        {watch("autoRenewal") && (
+        {autoRenewal && (
           <Field label="Termination Notice (days)">
             <Input
               type="number"

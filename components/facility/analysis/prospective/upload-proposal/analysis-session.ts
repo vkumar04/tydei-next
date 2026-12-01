@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react"
+import { useLayoutEffect, useMemo, useRef } from "react"
 import type { PricingFileAnalysis } from "@/lib/prospective-analysis/pricing-file-analysis"
 import type { ScoredProposal } from "../types"
 
@@ -43,6 +43,7 @@ export interface AnalysisSessionRefs {
    * fire only when the analysis vendor actually changed.
    */
   lastPricingJoinVendorRef: { current: string | null }
+  bumpResetGeneration: () => void
 }
 
 /** Creates the ONE shared refs instance; call exactly once, in the tab. */
@@ -56,7 +57,6 @@ export function useAnalysisSessionRefs({
   onProposalScored: (proposal: ScoredProposal) => void
 }): AnalysisSessionRefs {
   const selectedVendorIdRef = useRef(selectedVendorId)
-  selectedVendorIdRef.current = selectedVendorId
 
   const resetGenRef = useRef(0)
 
@@ -64,9 +64,12 @@ export function useAnalysisSessionRefs({
 
   const pricingAnalysisRef = useRef<PricingFileAnalysis | null>(null)
   const lastScoredRef = useRef(lastScored)
-  lastScoredRef.current = lastScored
   const onProposalScoredRef = useRef(onProposalScored)
-  onProposalScoredRef.current = onProposalScored
+  useLayoutEffect(() => {
+    selectedVendorIdRef.current = selectedVendorId
+    lastScoredRef.current = lastScored
+    onProposalScoredRef.current = onProposalScored
+  })
 
   const lastPricingJoinVendorRef = useRef<string | null>(null)
 
@@ -81,6 +84,9 @@ export function useAnalysisSessionRefs({
       lastScoredRef,
       onProposalScoredRef,
       lastPricingJoinVendorRef,
+      bumpResetGeneration: () => {
+        resetGenRef.current += 1
+      },
     }),
     [
       resetGenRef,

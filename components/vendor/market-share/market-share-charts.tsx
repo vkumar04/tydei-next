@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useMemo } from "react"
 import {
   PieChart,
@@ -183,8 +184,8 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
                 outerRadius={100}
                 label={({ name, value }) => `${name ?? ""}: ${value ?? 0}%`}
               >
-                {pieData.map((_, i) => (
-                  <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                {keyedBy(pieData, (d) => d.name).map(({ key }, i) => (
+                  <Cell key={key} fill={CHART_COLORS[i % CHART_COLORS.length]} />
                 ))}
               </Pie>
               <Tooltip contentStyle={chartTooltipStyle} formatter={(v) => [`${Number(v)}%`, "Share"]} />

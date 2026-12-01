@@ -94,7 +94,7 @@ export function ConstructsTable({
           the per-construct category inputs — free text still allowed. */}
       <datalist id="deal-construct-categories">
         {benchmarkCategories.map((c) => (
-          <option key={c} value={c} />
+          <option key={c} value={c}>{c}</option>
         ))}
       </datalist>
       <div className="overflow-x-auto rounded-md border">
@@ -109,7 +109,7 @@ export function ConstructsTable({
               <th className="w-[92px] px-2 py-2 text-right font-medium">Volume</th>
               <th className="w-[88px] px-2 py-2 text-right font-medium">Rebate %</th>
               <th className="w-[120px] px-2 py-2 text-right font-medium">Benchmark</th>
-              <th className="w-10 px-2 py-2"></th>
+              <th className="w-10 px-2 py-2"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>

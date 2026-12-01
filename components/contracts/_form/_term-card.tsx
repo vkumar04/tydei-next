@@ -26,6 +26,7 @@ import { baselineTypes } from "./_term-type-config"
 import { TermTypeSelect } from "./_term-type-select"
 import { TermVolumeTypeField, TermScopeFields } from "./_term-scope-fields"
 import { TermTieInFields } from "./_term-tie-in-fields"
+import { useRowKeys } from "@/hooks/use-row-keys"
 
 interface TermCardProps {
   term: TermFormValues
@@ -55,6 +56,7 @@ export function TermCard({
   onUpdateTier,
   onRemoveTier,
 }: TermCardProps) {
+  const tierKeys = useRowKeys(term.tiers.length)
   return (
     <Card>
       <CardHeader className="flex-row items-center justify-between">
@@ -343,7 +345,10 @@ export function TermCard({
                 type="button"
                 variant="outline"
                 size="xs"
-                onClick={onAddTier}
+                onClick={() => {
+                  tierKeys.append()
+                  onAddTier()
+                }}
               >
                 <Plus className="size-3" /> Add Tier
               </Button>
@@ -356,12 +361,15 @@ export function TermCard({
               <div className="space-y-2">
                 {term.tiers.map((tier, tierIdx) => (
                   <ContractTierRow
-                    key={tierIdx}
+                    key={tierKeys.keys[tierIdx]}
                     tier={tier}
                     index={tierIdx}
                     termType={term.termType}
                     onChange={(t) => onUpdateTier(tierIdx, t)}
-                    onRemove={() => onRemoveTier(tierIdx)}
+                    onRemove={() => {
+                      tierKeys.removeAt(tierIdx)
+                      onRemoveTier(tierIdx)
+                    }}
                   />
                 ))}
               </div>

@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -47,6 +48,7 @@ import {
 } from "recharts"
 import { ChartCard } from "@/components/shared/charts/chart-card"
 import { chartTooltipStyle } from "@/lib/chart-config"
+import { useMountTime } from "@/hooks/use-mount-time"
 import {
   ArrowLeft,
   TrendingUp,
@@ -87,9 +89,9 @@ type DateRange =
   | "ytd"
   | "all"
 
-function getDateFrom(range: DateRange): string | undefined {
+function getDateFrom(range: DateRange, now: Date): string | undefined {
   if (range === "all") return undefined
-  const d = new Date()
+  const d = new Date(now)
   if (range === "1month") d.setMonth(d.getMonth() - 1)
   else if (range === "3months") d.setMonth(d.getMonth() - 3)
   else if (range === "6months") d.setMonth(d.getMonth() - 6)
@@ -110,8 +112,9 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
   const [selectedProcedure, setSelectedProcedure] = useState<string>("all")
   const [activeTab, setActiveTab] = useState<ReportTab>("surgeon-comparison")
 
-  const dateFrom = getDateFrom(dateRange)
-  const todayIso = new Date().toISOString().slice(0, 10)
+  const now = useMountTime()
+  const dateFrom = getDateFrom(dateRange, now)
+  const todayIso = now.toISOString().slice(0, 10)
   // True-margin needs an explicit window. When the user picks
   // "All Time" we still need a lower bound — fall back to a wide
   // 5-year window so stale rebates don't get pulled into the
@@ -119,7 +122,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
   const trueMarginPeriodStart =
     dateFrom ??
     (() => {
-      const d = new Date()
+      const d = new Date(now)
       d.setFullYear(d.getFullYear() - 5)
       return d.toISOString().slice(0, 10)
     })()
@@ -160,7 +163,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
   const { data: surgeonVendorSpend, isLoading: svsLoading } =
     useSurgeonVendorSpend(facilityId, dateFrom ? { dateFrom } : undefined)
 
-  const cases = casesData?.cases ?? []
+  const cases = useMemo(() => casesData?.cases ?? [], [casesData])
 
   // surgeonName -> attributed rebate dollars. The surgeon FILTER below
   // narrows this by name; the PROCEDURE filter can't apply here because
@@ -336,8 +339,8 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
       <div className="space-y-6">
         <Skeleton className="h-8 w-48" />
         <div className="grid gap-4 sm:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-[100px] rounded-xl" />
+          {placeholderKeys(6).map((k) => (
+            <Skeleton key={k} className="h-[100px] rounded-xl" />
           ))}
         </div>
         <Skeleton className="h-[300px] rounded-xl" />

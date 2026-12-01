@@ -53,9 +53,8 @@ describe("refineProductCategoryScope — createTermSchemaWithTierCheck", () => {
       appliesTo: "all_products",
     })
     expect(result.success).toBe(false)
-    if (!result.success) {
-      expect(hasScopeIssue(result.error.issues)).toBe(true)
-    }
+    if (result.success) throw new Error("expected !result.success")
+    expect(hasScopeIssue(result.error.issues)).toBe(true)
   })
 
   it("rejects product_category + specific_category with empty categories", () => {
@@ -66,9 +65,8 @@ describe("refineProductCategoryScope — createTermSchemaWithTierCheck", () => {
       scopedCategoryIds: [],
     })
     expect(result.success).toBe(false)
-    if (!result.success) {
-      expect(hasScopeIssue(result.error.issues)).toBe(true)
-    }
+    if (result.success) throw new Error("expected !result.success")
+    expect(hasScopeIssue(result.error.issues)).toBe(true)
   })
 
   it("passes product_category + specific_category with ≥1 category", () => {
@@ -109,9 +107,8 @@ describe("refineProductCategoryScope — termFormSchemaWithTierCheck", () => {
       appliesTo: "all_products",
     })
     expect(result.success).toBe(false)
-    if (!result.success) {
-      expect(hasScopeIssue(result.error.issues)).toBe(true)
-    }
+    if (result.success) throw new Error("expected !result.success")
+    expect(hasScopeIssue(result.error.issues)).toBe(true)
   })
 
   it("rejects product_category + specific_category with empty categories", () => {

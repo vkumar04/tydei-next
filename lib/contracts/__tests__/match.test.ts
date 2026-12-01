@@ -72,9 +72,8 @@ describe("matchCOGRecordToContract", () => {
     })
     const result = matchCOGRecordToContract(record, [grouped])
     expect(result.status).toBe("on_contract")
-    if (result.status === "on_contract") {
-      expect(result.contractId).toBe("c-1")
-    }
+    if (result.status !== "on_contract") throw new Error("expected result.status === \"on_contract\"")
+    expect(result.contractId).toBe("c-1")
   })
 
   it("does NOT match a vendor that is not in the group", () => {
@@ -109,12 +108,10 @@ describe("matchCOGRecordToContract", () => {
       }),
     ])
     expect(result.status).toBe("on_contract")
-    if (result.status === "on_contract") {
-      expect(result.contractId).toBe("c-1")
-      expect(result.contractPrice).toBe(100)
-      // (listPrice - unitPrice) × quantity = (120 - 100) × 10 = 200
-      expect(result.savings).toBe(200)
-    }
+    if (result.status !== "on_contract") throw new Error("expected result.status === \"on_contract\"")
+    expect(result.contractId).toBe("c-1")
+    expect(result.contractPrice).toBe(100)
+    expect(result.savings).toBe(200)
   })
 
   it("surfaces matchedCategory from the pricing item (Charles N15)", () => {
@@ -137,12 +134,10 @@ describe("matchCOGRecordToContract", () => {
     const r = { ...baseRecord, unitCost: 110 } // 10% overpay
     const result = matchCOGRecordToContract(r, [baseContract()])
     expect(result.status).toBe("price_variance")
-    if (result.status === "price_variance") {
-      expect(result.contractId).toBe("c-1")
-      expect(result.contractPrice).toBe(100)
-      // (110 - 100) / 100 × 100 = 10%
-      expect(result.variancePercent).toBeCloseTo(10, 2)
-    }
+    if (result.status !== "price_variance") throw new Error("expected result.status === \"price_variance\"")
+    expect(result.contractId).toBe("c-1")
+    expect(result.contractPrice).toBe(100)
+    expect(result.variancePercent).toBeCloseTo(10, 2)
   })
 
   it("returns on_contract when actual is within 2% of contract (edge)", () => {
@@ -264,10 +259,9 @@ describe("matchCOGRecordToContract — reference-number fallback", () => {
     }
     const result = matchCOGRecordToContract(record, [contract])
     expect(result.status).toBe("on_contract")
-    if (result.status === "on_contract") {
-      expect(result.contractId).toBe("c1")
-      expect(result.savings).toBe(0)
-    }
+    if (result.status !== "on_contract") throw new Error("expected result.status === \"on_contract\"")
+    expect(result.contractId).toBe("c1")
+    expect(result.savings).toBe(0)
   })
 
   it("resolves when COG row has no vendorItemNo but a manufacturerNo in the reference set", () => {
@@ -308,9 +302,8 @@ describe("matchCOGRecordToContract — reference-number fallback", () => {
     }
     const result = matchCOGRecordToContract(record, [contract])
     expect(result.status).toBe("on_contract")
-    if (result.status === "on_contract") {
-      expect(result.savings).toBe((120 - 100) * 3)
-    }
+    if (result.status !== "on_contract") throw new Error("expected result.status === \"on_contract\"")
+    expect(result.savings).toBe((120 - 100) * 3)
   })
 
   // Charles 2026-06-06 — ref-number matching is now normalized with
@@ -339,9 +332,8 @@ describe("matchCOGRecordToContract — reference-number fallback", () => {
     }
     const result = matchCOGRecordToContract(record, [contract])
     expect(result.status).toBe("on_contract")
-    if (result.status === "on_contract") {
-      expect(result.contractId).toBe("c1")
-    }
+    if (result.status !== "on_contract") throw new Error("expected result.status === \"on_contract\"")
+    expect(result.contractId).toBe("c1")
   })
 
   // Conservative-by-design: normalizeSku preserves hyphens, so a ref with

@@ -12,6 +12,7 @@
  * action already computes the canonical filename.
  */
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
 import {
@@ -447,8 +448,8 @@ export function ReportsTab({ contracts }: ReportsTabProps) {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {report.data.map((row, i) => (
-                          <TableRow key={i}>
+                        {keyedBy(report.data, (row) => JSON.stringify(row)).map(({ key, item: row }) => (
+                          <TableRow key={key}>
                             {report.columns.map((col) => (
                               <TableCell key={col}>
                                 {row[col] === undefined || row[col] === null

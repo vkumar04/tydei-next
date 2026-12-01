@@ -161,9 +161,7 @@ describe("getAccrualTimeline — bucket by transactionDate, not createdAt", () =
     expect(jul?.spend).toBe(300)
     // The seed month (April 2026) should NOT contain these dollars.
     const apr2026 = result.rows.find((r) => r.month === "2026-04")
-    // It may or may not appear in the series window, but if it does it
-    // must be zero (no transactionDate landed there).
-    if (apr2026) expect(apr2026.spend).toBe(0)
+    expect(apr2026?.spend ?? 0).toBe(0)
   })
 })
 

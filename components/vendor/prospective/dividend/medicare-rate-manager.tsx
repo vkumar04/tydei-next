@@ -1,6 +1,6 @@
 "use client"
 
-import { memo, useCallback, useEffect, useMemo, useState } from "react"
+import { memo, useCallback, useMemo, useState } from "react"
 import {
   Plus,
   RotateCcw,
@@ -224,22 +224,30 @@ export function MedicareRateManager({
   // Reseed on OPEN, and on server changes MERGE rather than replace: a
   // refetch (triggered by Add / Revert / Reset, or a window-focus refetch)
   // used to wipe every unsaved edit in the table.
-  useEffect(() => {
-    if (!open) return
-    setRows((prev) => {
-      const fresh = toDraft(effective)
-      if (prev.length === 0) return fresh
-      const byGroup = new Map(prev.map((r) => [r.group, r]))
-      return fresh.map((f) => {
-        const old = byGroup.get(f.group)
-        // Keep the user's in-progress edits; take the new server baseline so
-        // the row stops reading dirty once its value actually landed.
-        return old && isDirty(old)
-          ? { ...f, label: old.label, note: old.note, code: old.code, medicareRate: old.medicareRate }
-          : f
+  const [seededFor, setSeededFor] = useState<{
+    open: boolean
+    effective: typeof effective
+  } | null>(null)
+  if (
+    !seededFor ||
+    seededFor.open !== open ||
+    seededFor.effective !== effective
+  ) {
+    setSeededFor({ open, effective })
+    if (open) {
+      setRows((prev) => {
+        const fresh = toDraft(effective)
+        if (prev.length === 0) return fresh
+        const byGroup = new Map(prev.map((r) => [r.group, r]))
+        return fresh.map((f) => {
+          const old = byGroup.get(f.group)
+          return old && isDirty(old)
+            ? { ...f, label: old.label, note: old.note, code: old.code, medicareRate: old.medicareRate }
+            : f
+        })
       })
-    })
-  }, [open, effective])
+    }
+  }
 
   const dirtyRows = useMemo(() => rows.filter(isDirty), [rows])
   const overrideCount = overrides.length

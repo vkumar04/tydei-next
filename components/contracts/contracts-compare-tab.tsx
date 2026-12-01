@@ -195,11 +195,13 @@ function CompareSection({
 
 function CompareRow({
   label,
-  children,
+  contracts,
+  cell,
   style,
 }: {
   label: string
-  children: React.ReactNode[]
+  contracts: ContractRow[]
+  cell: (contract: ContractRow) => React.ReactNode
   style: React.CSSProperties
 }) {
   return (
@@ -208,9 +210,9 @@ function CompareRow({
       style={style}
     >
       <div className="font-medium text-muted-foreground">{label}</div>
-      {children.map((cell, i) => (
-        <div key={i} className="pr-4">
-          {cell}
+      {contracts.map((c) => (
+        <div key={c.id} className="pr-4">
+          {cell(c)}
         </div>
       ))}
     </div>
@@ -255,74 +257,81 @@ function CompareOverviewCard({ contracts }: { contracts: ContractRow[] }) {
       <CompareRow
         label="Vendor"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>{c.vendor.name}</span>
-        ))}
+        contracts={contracts}
+        cell={(c) => (
+          <span>{c.vendor.name}</span>
+        )}
       />
       <CompareRow
         label="Type"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id} className="capitalize">
+        contracts={contracts}
+        cell={(c) => (
+          <span className="capitalize">
             {c.contractType.replace("_", " ")}
           </span>
-        ))}
+        )}
       />
       <CompareRow
         label="Status"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>{statusBadge(effectiveContractStatus(c))}</span>
-        ))}
+        contracts={contracts}
+        cell={(c) => (
+          <span>{statusBadge(effectiveContractStatus(c))}</span>
+        )}
       />
       <CompareRow
         label="Effective"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>
+        contracts={contracts}
+        cell={(c) => (
+          <span>
             {c.effectiveDate ? formatCalendarDate(c.effectiveDate) : "—"}
           </span>
-        ))}
+        )}
       />
       <CompareRow
         label="Expiration"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>
+        contracts={contracts}
+        cell={(c) => (
+          <span>
             {c.expirationDate ? formatCalendarDate(c.expirationDate) : "—"}
           </span>
-        ))}
+        )}
       />
       <CompareRow
         label="Total Value"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id} className="font-medium">
+        contracts={contracts}
+        cell={(c) => (
+          <span className="font-medium">
             {formatCurrency(Number(c.totalValue))}
           </span>
-        ))}
+        )}
       />
       <CompareRow
         label="Rebates Earned"
         style={style}
-        children={contracts.map((c) => {
+        contracts={contracts}
+        cell={(c) => {
           const v = getRebateEarned(c)
           return (
             <span
-              key={c.id}
               className="font-medium text-green-600 dark:text-green-400"
             >
               {formatCurrency(v)}
             </span>
           )
-        })}
+        }}
       />
       <CompareRow
         label="Facility"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>{c.facility?.name ?? "All Facilities"}</span>
-        ))}
+        contracts={contracts}
+        cell={(c) => (
+          <span>{c.facility?.name ?? "All Facilities"}</span>
+        )}
       />
     </CompareSection>
   )
@@ -401,41 +410,43 @@ function CompareFinancialCard({ contracts }: { contracts: ContractRow[] }) {
       <CompareRow
         label="Total Spend"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id} className="font-medium">
+        contracts={contracts}
+        cell={(c) => (
+          <span className="font-medium">
             {formatCurrency(getCurrentSpend(c) ?? 0)}
           </span>
-        ))}
+        )}
       />
       <CompareRow
         label="Rebates Earned"
         style={style}
-        children={contracts.map((c) => (
+        contracts={contracts}
+        cell={(c) => (
           <span
-            key={c.id}
             className="font-medium text-green-600 dark:text-green-400"
           >
             {formatCurrency(getRebateEarned(c))}
           </span>
-        ))}
+        )}
       />
       <CompareRow
         label="Rebates Collected"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>{formatCurrency(Number(c.rebateCollected ?? 0))}</span>
-        ))}
+        contracts={contracts}
+        cell={(c) => (
+          <span>{formatCurrency(Number(c.rebateCollected ?? 0))}</span>
+        )}
       />
       <CompareRow
         label="Outstanding"
         style={style}
-        children={contracts.map((c) => {
+        contracts={contracts}
+        cell={(c) => {
           const earned = getRebateEarned(c)
           const collected = Number(c.rebateCollected ?? 0)
           const outstanding = Math.max(earned - collected, 0)
           return (
             <span
-              key={c.id}
               className={
                 outstanding > 0
                   ? "font-medium text-amber-600 dark:text-amber-400"
@@ -445,12 +456,13 @@ function CompareFinancialCard({ contracts }: { contracts: ContractRow[] }) {
               {formatCurrency(outstanding)}
             </span>
           )
-        })}
+        }}
       />
       <CompareRow
         label="Effective Rate"
         style={style}
-        children={contracts.map((c) => {
+        contracts={contracts}
+        cell={(c) => {
           const spend = getCurrentSpend(c) ?? 0
           const earned = getRebateEarned(c)
           const rate = spend > 0 ? (earned / spend) * 100 : 0
@@ -461,11 +473,11 @@ function CompareFinancialCard({ contracts }: { contracts: ContractRow[] }) {
                 ? "text-blue-600 dark:text-blue-400"
                 : "text-muted-foreground"
           return (
-            <span key={c.id} className={`font-medium ${cls}`}>
+            <span className={`font-medium ${cls}`}>
               {spend > 0 ? `${rate.toFixed(2)}%` : "—"}
             </span>
           )
-        })}
+        }}
       />
     </CompareSection>
   )
@@ -492,35 +504,39 @@ function ComparePricingItemsCard({ contracts }: { contracts: ContractRow[] }) {
       <CompareRow
         label="Primary Category"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>{c.productCategory?.name ?? "—"}</span>
-        ))}
+        contracts={contracts}
+        cell={(c) => (
+          <span>{c.productCategory?.name ?? "—"}</span>
+        )}
       />
       <CompareRow
         label="Annual Value"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>{formatCurrency(Number(c.annualValue ?? 0))}</span>
-        ))}
+        contracts={contracts}
+        cell={(c) => (
+          <span>{formatCurrency(Number(c.annualValue ?? 0))}</span>
+        )}
       />
       <CompareRow
         label="Total Value"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id} className="font-medium">
+        contracts={contracts}
+        cell={(c) => (
+          <span className="font-medium">
             {formatCurrency(Number(c.totalValue))}
           </span>
-        ))}
+        )}
       />
       <CompareRow
         label="Avg Monthly Value"
         style={style}
-        children={contracts.map((c) => {
+        contracts={contracts}
+        cell={(c) => {
           const months = monthsBetween(c.effectiveDate, c.expirationDate)
           const avg =
             months > 0 ? Number(c.totalValue) / months : Number(c.totalValue)
-          return <span key={c.id}>{formatCurrency(avg)}</span>
-        })}
+          return <span>{formatCurrency(avg)}</span>
+        }}
       />
     </CompareSection>
   )
@@ -547,15 +563,17 @@ function CompareContractTermsCard({ contracts }: { contracts: ContractRow[] }) {
       <CompareRow
         label="Duration"
         style={style}
-        children={contracts.map((c) => {
+        contracts={contracts}
+        cell={(c) => {
           const months = monthsBetween(c.effectiveDate, c.expirationDate)
-          return <span key={c.id}>{months > 0 ? `${months} months` : "—"}</span>
-        })}
+          return <span>{months > 0 ? `${months} months` : "—"}</span>
+        }}
       />
       <CompareRow
         label="Days Remaining"
         style={style}
-        children={contracts.map((c) => {
+        contracts={contracts}
+        cell={(c) => {
           const days = daysUntil(c.expirationDate)
           const cls =
             days < 0
@@ -566,21 +584,21 @@ function CompareContractTermsCard({ contracts }: { contracts: ContractRow[] }) {
                   ? "text-yellow-600 dark:text-yellow-400"
                   : "text-foreground"
           return (
-            <span key={c.id} className={`font-medium ${cls}`}>
+            <span className={`font-medium ${cls}`}>
               {Number.isFinite(days) ? `${days} days` : "—"}
             </span>
           )
-        })}
+        }}
       />
       <CompareRow
         label="Expiring Soon"
         style={style}
-        children={contracts.map((c) => {
+        contracts={contracts}
+        cell={(c) => {
           const days = daysUntil(c.expirationDate)
           if (days > 0 && days < 180) {
             return (
               <Badge
-                key={c.id}
                 variant="secondary"
                 className="bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300"
               >
@@ -588,58 +606,63 @@ function CompareContractTermsCard({ contracts }: { contracts: ContractRow[] }) {
               </Badge>
             )
           }
-          return <span key={c.id}>—</span>
-        })}
+          return <span>—</span>
+        }}
       />
       <CompareRow
         label="Auto Renewal"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>{c.autoRenewal ? "Yes" : "No"}</span>
-        ))}
+        contracts={contracts}
+        cell={(c) => (
+          <span>{c.autoRenewal ? "Yes" : "No"}</span>
+        )}
       />
       <CompareRow
         label="Scope"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id} className="capitalize">
+        contracts={contracts}
+        cell={(c) => (
+          <span className="capitalize">
             {c.isMultiFacility ? "Multi-facility" : "Single facility"}
           </span>
-        ))}
+        )}
       />
       <CompareRow
         label="Termination Notice"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>
+        contracts={contracts}
+        cell={(c) => (
+          <span>
             {c.terminationNoticeDays
               ? `${c.terminationNoticeDays} days`
               : "—"}
           </span>
-        ))}
+        )}
       />
       <CompareRow
         label="Market Share Commit"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>
+        contracts={contracts}
+        cell={(c) => (
+          <span>
             {c.marketShareCommitment !== null &&
             c.marketShareCommitment !== undefined
               ? `${Number(c.marketShareCommitment).toFixed(1)}%`
               : "—"}
           </span>
-        ))}
+        )}
       />
       <CompareRow
         label="Compliance Rate"
         style={style}
-        children={contracts.map((c) => (
-          <span key={c.id}>
+        contracts={contracts}
+        cell={(c) => (
+          <span>
             {c.complianceRate !== null && c.complianceRate !== undefined
               ? `${Number(c.complianceRate).toFixed(1)}%`
               : "—"}
           </span>
-        ))}
+        )}
       />
     </CompareSection>
   )

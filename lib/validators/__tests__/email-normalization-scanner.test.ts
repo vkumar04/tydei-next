@@ -54,11 +54,7 @@ describe("email normalization", () => {
     }
     expect(
       offenders,
-      "Use emailSchema() / optionalEmailSchema() from lib/validators/email.ts.\n" +
-        "A raw z.email() stores the address as typed, and a mixed-case row is " +
-        "invisible to every better-auth lookup — including password reset, " +
-        "which fails silently.\nOffenders:\n" +
-        offenders.join("\n"),
+      `Use emailSchema() / optionalEmailSchema() from lib/validators/email.ts.\nA raw z.email() stores the address as typed, and a mixed-case row is invisible to every better-auth lookup — including password reset, which fails silently.\nOffenders:\n${offenders.join("\n")}`,
     ).toEqual([])
   })
 

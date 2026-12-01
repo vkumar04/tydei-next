@@ -19,6 +19,7 @@ import {
   useTieInTermDefaults,
 } from "./_form/_use-term-form-state"
 import { TermCard } from "./_form/_term-card"
+import { useRowKeys } from "@/hooks/use-row-keys"
 
 interface ContractTermsEntryProps {
   terms: TermFormValues[]
@@ -47,12 +48,15 @@ export function ContractTermsEntry({
   const resolvedCategories = useResolvedCategories(availableCategories)
   useTieInTermDefaults(contractType, terms, onChange)
   useTermShapeSelfHeal(terms, onChange)
+  const termKeys = useRowKeys(terms.length)
 
   function addTerm() {
+    termKeys.append()
     onChange([...terms, createEmptyTerm()])
   }
 
   function removeTerm(index: number) {
+    termKeys.removeAt(index)
     onChange(terms.filter((_, i) => i !== index))
   }
 
@@ -101,9 +105,9 @@ export function ContractTermsEntry({
 
   return (
     <div className="space-y-4">
-      <Accordion type="multiple" defaultValue={terms.map((_, i) => `term-${i}`)}>
+      <Accordion type="multiple" defaultValue={termKeys.keys}>
         {terms.map((term, termIdx) => (
-          <AccordionItem key={termIdx} value={`term-${termIdx}`}>
+          <AccordionItem key={termKeys.keys[termIdx]} value={termKeys.keys[termIdx]}>
             <AccordionTrigger>
               <span className="flex items-center gap-2">
                 <DollarSign className="h-4 w-4" />

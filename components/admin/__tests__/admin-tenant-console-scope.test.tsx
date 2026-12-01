@@ -466,7 +466,7 @@ describe("queryKeys.admin tenant families", () => {
       // …and it must actually be a PREFIX of the filtered form, which is the
       // whole point of collapsing it.
       const filtered = factory({ status: "active" })
-      expect(filtered.slice(0, base.length), name).toEqual([...base])
+      expect(filtered.slice(0, base.length), `${name}`).toEqual([...base])
     }
   })
 

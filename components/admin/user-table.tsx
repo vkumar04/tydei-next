@@ -390,8 +390,12 @@ export function UserTable() {
                     className="h-8 max-w-xs"
                     aria-label={`Search ${isVendorRole ? "vendors" : "facilities"}`}
                   />
-                  <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                  <label
+                    htmlFor="access-assignable-only"
+                    className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"
+                  >
                     <Checkbox
+                      id="access-assignable-only"
                       checked={assignableOnly}
                       onCheckedChange={(v) => setAssignableOnly(v === true)}
                     />

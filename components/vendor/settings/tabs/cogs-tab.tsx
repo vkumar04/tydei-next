@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useCallback, useRef } from "react"
 import {
   Card,
@@ -312,8 +313,8 @@ export function CogsTab({ vendorId, isOneWay, activeDivisionId }: CogsTabProps) 
         <CardContent>
           {isLoading ? (
             <div className="space-y-2">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-12 rounded-md" />
+              {placeholderKeys(4).map((k) => (
+                <Skeleton key={k} className="h-12 rounded-md" />
               ))}
             </div>
           ) : !records || records.length === 0 ? (

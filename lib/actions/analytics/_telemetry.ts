@@ -43,7 +43,7 @@ export async function withTelemetry<T>(
       .join(" ")
     // One structured line. Don't break on logging itself.
     try {
-      console.log(
+      console.info(
         `[analytics] ${actionName} ok=${ok} ms=${ms}${ctxParts ? " " + ctxParts : ""}`,
       )
     } catch {

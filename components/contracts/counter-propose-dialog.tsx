@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -48,13 +48,14 @@ export function CounterProposeDialog({
   const [counterTerms, setCounterTerms] = useState("")
   const [message, setMessage] = useState("")
 
-  // Reset form whenever the dialog closes so reopening is a clean slate.
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (prevOpen !== open) {
+    setPrevOpen(open)
     if (!open) {
       setCounterTerms("")
       setMessage("")
     }
-  }, [open])
+  }
 
   const mutation = useMutation({
     mutationFn: async ({ id, notes }: { id: string; notes: string }) => {

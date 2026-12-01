@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useTransition } from "react"
+import { useState, useSyncExternalStore, useTransition } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import Link from "next/link"
@@ -34,6 +34,10 @@ import { staggerContainer, fadeInUp } from "@/lib/animations"
  * role-aware server-side — it 307s an admin on to /admin/dashboard — so the
  * client doesn't need to know the caller's role.
  */
+function subscribeToNothing() {
+  return () => {}
+}
+
 function safeDestination(callbackUrl: string | null): string {
   if (!callbackUrl) return "/dashboard"
   // Must be a root-relative path, and not protocol-relative ("//evil.com").
@@ -66,8 +70,11 @@ export function LoginForm({ demoAccounts }: LoginFormProps) {
    * genuinely "has the client taken over yet", which cannot be derived from
    * props or state.
    */
-  const [hydrated, setHydrated] = useState(false)
-  useEffect(() => setHydrated(true), [])
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  )
   /** Set when sign-in is refused for an unverified address — drives the
    *  "resend verification" affordance below. */
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null)

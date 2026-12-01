@@ -16,7 +16,7 @@
  * combobox + one-click suggested chip).
  */
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Check, ChevronDown, Loader2 } from "lucide-react"
 import {
@@ -91,9 +91,14 @@ export function PricingCategoryRemapDialog({
   const [choices, setChoices] = useState<Record<string, string>>({})
 
   // Reset choices whenever the dialog (re)opens with a new file's categories.
-  useEffect(() => {
+  const [choicesFor, setChoicesFor] = useState({ open, detectedCategories })
+  if (
+    choicesFor.open !== open ||
+    choicesFor.detectedCategories !== detectedCategories
+  ) {
+    setChoicesFor({ open, detectedCategories })
     if (open) setChoices({})
-  }, [open, detectedCategories])
+  }
 
   function handleApply() {
     const remap: Record<string, string> = {}

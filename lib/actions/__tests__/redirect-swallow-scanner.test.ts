@@ -161,10 +161,7 @@ describe("redirect() is never swallowed by a catch", () => {
 
     expect(
       offenders,
-      "These catch blocks sit around a requireX() guard and neither re-throw " +
-        "the original error nor call unstable_rethrow(err) first, so they " +
-        "swallow redirect()'s NEXT_REDIRECT and turn an intended navigation " +
-        "into a silent wrong result.\nOffenders:\n" + offenders.join("\n"),
+      `These catch blocks sit around a requireX() guard and neither re-throw the original error nor call unstable_rethrow(err) first, so they swallow redirect()'s NEXT_REDIRECT and turn an intended navigation into a silent wrong result.\nOffenders:\n${offenders.join("\n")}`,
     ).toEqual([])
   })
 })

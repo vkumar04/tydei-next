@@ -31,7 +31,7 @@ export async function handleStripeWebhook(event: Stripe.Event) {
           })
         }
       }
-      console.log(`[Stripe Webhook] Subscription ${event.type}: ${sub.id} (${sub.status})`)
+      console.info(`[Stripe Webhook] Subscription ${event.type}: ${sub.id} (${sub.status})`)
       break
     }
     case "customer.subscription.deleted": {
@@ -48,20 +48,20 @@ export async function handleStripeWebhook(event: Stripe.Event) {
           })
         }
       }
-      console.log(`[Stripe Webhook] Subscription cancelled: ${sub.id}`)
+      console.info(`[Stripe Webhook] Subscription cancelled: ${sub.id}`)
       break
     }
     case "invoice.paid": {
       const invoice = event.data.object as Stripe.Invoice
-      console.log(`[Stripe Webhook] Invoice paid: ${invoice.id}`)
+      console.info(`[Stripe Webhook] Invoice paid: ${invoice.id}`)
       break
     }
     case "invoice.payment_failed": {
       const invoice = event.data.object as Stripe.Invoice
-      console.log(`[Stripe Webhook] Payment failed: ${invoice.id}`)
+      console.info(`[Stripe Webhook] Payment failed: ${invoice.id}`)
       break
     }
     default:
-      console.log(`[Stripe Webhook] Unhandled event: ${event.type}`)
+      console.info(`[Stripe Webhook] Unhandled event: ${event.type}`)
   }
 }

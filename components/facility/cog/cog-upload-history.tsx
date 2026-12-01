@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy, placeholderKeys } from "@/lib/utils/keyed-list"
 import { useState } from "react"
 import { History, FileSpreadsheet, Upload, Trash2, Loader2 } from "lucide-react"
 import { useCOGImportHistory, useDeleteCOGFile } from "@/hooks/use-cog"
@@ -44,8 +45,8 @@ export function COGUploadHistory({ facilityId, onImport }: COGUploadHistoryProps
   if (isLoading) {
     return (
       <div className="space-y-2">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <Skeleton key={i} className="h-10 w-full" />
+        {placeholderKeys(5).map((k) => (
+          <Skeleton key={k} className="h-10 w-full" />
         ))}
       </div>
     )
@@ -99,8 +100,8 @@ export function COGUploadHistory({ facilityId, onImport }: COGUploadHistoryProps
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.map((entry, i) => (
-                <TableRow key={i}>
+              {keyedBy(data, (e) => `${String(e.date)}-${e.recordCount}`).map(({ key, item: entry }) => (
+                <TableRow key={key}>
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <FileSpreadsheet className="h-4 w-4 text-muted-foreground" />

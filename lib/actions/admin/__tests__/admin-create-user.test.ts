@@ -158,8 +158,7 @@ describe("the Access step actually grants access", () => {
     await adminCreateUser({ ...FACILITY_USER })
     expect(
       memberCreateMany,
-      "without a Member row requireFacility finds no org and the account " +
-        "cannot load a portal at all",
+      `without a Member row requireFacility finds no org and the account cannot load a portal at all`,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         // accessTier is written EXPLICITLY as least-privilege. Member.accessTier

@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { RefObject } from "react"
 import { Plus, Search, ScanLine, CheckCircle2, XCircle, Clock, FileText, Package } from "lucide-react"
 import { Input } from "@/components/ui/input"
@@ -185,9 +186,9 @@ export function ProductAddMethods({
                     ref={searchResultsRef}
                     className="absolute z-50 top-full left-0 right-0 mt-1 max-h-64 overflow-auto bg-background border rounded-lg shadow-lg"
                   >
-                    {(searchResults ?? []).map((result, idx) => (
+                    {keyedBy(searchResults ?? [], (r) => r.id).map(({ key, item: result }) => (
                       <button
-                        key={`${result.id}-${idx}`}
+                        key={key}
                         type="button"
                         aria-label={`Select ${result.vendorItemNo} ${result.description}`}
                         className="w-full px-3 py-2 text-left hover:bg-muted flex items-center justify-between gap-2 border-b last:border-b-0"

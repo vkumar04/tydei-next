@@ -137,7 +137,7 @@ const input: BulkImportInput = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.spyOn(console, "log").mockImplementation(() => {})
+  vi.spyOn(console, "info").mockImplementation(() => {})
   db.contractFindMany.mockImplementation(async (args: { where: Where }) =>
     fixtures.filter((c) => matches(c, args.where)),
   )

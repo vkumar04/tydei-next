@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useMemo, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
 import Link from "next/link"
@@ -80,7 +81,7 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
   const { data: casesData, isLoading } = useCases(facilityId, {
     pageSize: 1000,
   })
-  const cases = casesData?.cases ?? []
+  const cases = useMemo(() => casesData?.cases ?? [], [casesData])
 
   const [selectedProcedure, setSelectedProcedure] = useState(
     searchParams.get("procedure") ?? ""
@@ -501,9 +502,9 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                         fill="#3b82f6"
                         radius={[0, 4, 4, 0]}
                       >
-                        {spendChartData.map((_, idx) => (
+                        {keyedBy(spendChartData, (d) => d.name).map(({ key }, idx) => (
                           <Cell
-                            key={idx}
+                            key={key}
                             fill={COLORS[idx % COLORS.length]}
                           />
                         ))}
@@ -553,9 +554,9 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                         fill="#10b981"
                         radius={[0, 4, 4, 0]}
                       >
-                        {marginChartData.map((_, idx) => (
+                        {keyedBy(marginChartData, (d) => d.name).map(({ key }, idx) => (
                           <Cell
-                            key={idx}
+                            key={key}
                             fill={COLORS[idx % COLORS.length]}
                           />
                         ))}

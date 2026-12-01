@@ -235,7 +235,7 @@ ${text.trim()}`,
       where: { userId_fileHash: { userId, fileHash } },
     })
     if (cached && cached.expiresAt > new Date()) {
-      console.log(
+      console.info(
         `[extract-contract] cache HIT for ${file.name} (hash=${fileHash.slice(0, 12)})`,
       )
       // Re-extract the text layer so cached responses still expose

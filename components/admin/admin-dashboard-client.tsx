@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import {
@@ -134,8 +135,8 @@ export function AdminDashboardClient() {
           </CardHeader>
           <CardContent>
             <div className="flex flex-wrap gap-4">
-              {pendingItems.map((action, i) => (
-                <div key={i} className="flex items-center gap-2">
+              {pendingItems.map((action) => (
+                <div key={action.message} className="flex items-center gap-2">
                   <Badge
                     variant="secondary"
                     className="bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300"
@@ -223,8 +224,8 @@ export function AdminDashboardClient() {
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-[120px] rounded-xl" />
+          {placeholderKeys(4).map((k) => (
+            <Skeleton key={k} className="h-[120px] rounded-xl" />
           ))}
         </div>
       )}

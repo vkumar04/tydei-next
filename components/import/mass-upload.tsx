@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useCallback, useRef } from "react"
+import React, { useState, useCallback, useEffect, useRef } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { toRichExtractedContract } from "@/lib/ai/contract-extract-mapper"
@@ -65,7 +65,9 @@ export function MassUpload({
   // Ref for async status tracking (avoids stale-closure issues)
   const documentStatusRef = useRef<Map<string, QueuedDocument["status"]>>(new Map())
   const documentsRef = useRef<QueuedDocument[]>([])
-  documentsRef.current = documents
+  useEffect(() => {
+    documentsRef.current = documents
+  }, [documents])
 
   // ── File input handling ────────────────────────────────────────
   const handleDragOver = useCallback((e: React.DragEvent) => {

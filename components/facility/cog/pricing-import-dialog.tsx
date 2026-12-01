@@ -1,5 +1,6 @@
 "use client"
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useEffect, useRef } from "react"
 import { Loader2, Sparkles } from "lucide-react"
 import {
@@ -244,8 +245,8 @@ export function PricingImportDialog({
                         </tr>
                       </thead>
                       <tbody>
-                        {importState.mappedRecords.slice(0, 10).map((r, i) => (
-                          <tr key={i} className="border-b last:border-0">
+                        {keyedBy(importState.mappedRecords.slice(0, 10), (r) => JSON.stringify(r)).map(({ key, item: r }) => (
+                          <tr key={key} className="border-b last:border-0">
                             <td className="py-1 pr-3 font-mono">
                               {r.vendorItemNo}
                             </td>

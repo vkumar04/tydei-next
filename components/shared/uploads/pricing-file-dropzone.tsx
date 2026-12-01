@@ -19,6 +19,7 @@
  * imports are NOT logged (noise).
  */
 
+import { keyedBy } from "@/lib/utils/keyed-list"
 import {
   useCallback,
   useMemo,
@@ -621,8 +622,8 @@ export function PricingFileDropzone({
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {pending.rows.slice(0, PREVIEW_ROWS).map((row, i) => (
-                          <TableRow key={i}>
+                        {keyedBy(pending.rows.slice(0, PREVIEW_ROWS), (row) => JSON.stringify(row)).map(({ key, item: row }) => (
+                          <TableRow key={key}>
                             {mappedSpecs.map((spec) => (
                               <TableCell
                                 key={spec.key}

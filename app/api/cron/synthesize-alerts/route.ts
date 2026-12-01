@@ -41,7 +41,7 @@ export async function GET(request: Request) {
   let lifecycle: ExpireContractsResult | null = null
   try {
     lifecycle = await expireContracts()
-    console.log("[expire-contracts]", lifecycle)
+    console.info("[expire-contracts]", lifecycle)
   } catch (err) {
     console.error("[expire-contracts]", err)
   }

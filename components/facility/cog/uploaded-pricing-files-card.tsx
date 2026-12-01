@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useState } from "react"
 import { FileText, Loader2, Trash2, Upload } from "lucide-react"
 import { formatDate, formatCalendarDate } from "@/lib/formatting"
@@ -60,8 +61,8 @@ export function UploadedPricingFilesCard({
   if (isLoading) {
     return (
       <div className="space-y-2">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="h-10 w-full" />
+        {placeholderKeys(3).map((k) => (
+          <Skeleton key={k} className="h-10 w-full" />
         ))}
       </div>
     )

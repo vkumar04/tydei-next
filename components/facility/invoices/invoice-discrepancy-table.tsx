@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { Check, Eye, FileText, Flag } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -108,10 +109,10 @@ export function InvoiceDiscrepancyTable({
         </TableHeader>
         <TableBody>
           {loading ? (
-            Array.from({ length: 5 }).map((_, i) => (
-              <TableRow key={i}>
-                {Array.from({ length: colCount }).map((_, j) => (
-                  <TableCell key={j}>
+            placeholderKeys(5).map((k) => (
+              <TableRow key={k}>
+                {placeholderKeys(colCount, "col").map((colKey) => (
+                  <TableCell key={colKey}>
                     <Skeleton className="h-4 w-full" />
                   </TableCell>
                 ))}

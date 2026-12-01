@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { queryKeys } from "@/lib/query-keys"
@@ -100,24 +100,24 @@ export function VendorReportsHubClient({
   // Fires ONLY when the contract SELECTION changes (by id), not on every
   // activeTab change — otherwise Overview/Calculations snap back to the type
   // tab and are unreachable while a contract is selected.
-  const lastRoutedContractId = useRef<string | null>(null)
-  useEffect(() => {
-    const available = new Set(computeAvailableVendorTabs(selectedContract))
-    const currentId = selectedContract?.id ?? null
-    if (currentId !== lastRoutedContractId.current) {
-      lastRoutedContractId.current = currentId
-      if (selectedContract) {
-        const typeTab = TYPE_TO_TAB[selectedContract.contractType]
-        if (typeTab && available.has(typeTab)) {
-          setActiveTab(typeTab)
-          return
-        }
-      }
-    }
-    if (!available.has(activeTab)) {
+  const [routedContractId, setRoutedContractId] = useState<string | null>(
+    null,
+  )
+  const availableTabs = computeAvailableVendorTabs(selectedContract)
+  const currentContractId = selectedContract?.id ?? null
+  if (currentContractId !== routedContractId) {
+    setRoutedContractId(currentContractId)
+    const typeTab = selectedContract
+      ? TYPE_TO_TAB[selectedContract.contractType]
+      : undefined
+    if (typeTab && availableTabs.includes(typeTab)) {
+      setActiveTab(typeTab)
+    } else if (!availableTabs.includes(activeTab)) {
       setActiveTab("overview")
     }
-  }, [selectedContract, activeTab])
+  } else if (!availableTabs.includes(activeTab)) {
+    setActiveTab("overview")
+  }
 
   function handleFacilityChange(facilityId: string) {
     setSelectedFacilityId(facilityId)

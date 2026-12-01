@@ -1,5 +1,6 @@
 "use client"
 
+import { placeholderKeys } from "@/lib/utils/keyed-list"
 import type { RowSelectionState } from "@tanstack/react-table"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams, usePathname } from "next/navigation"
@@ -218,7 +219,7 @@ export function ContractsListClient({
   const { data: pendingSubmissions } = useFacilityPendingContracts(facilityId)
   const awaitingReviewCount = filterAwaitingReview(pendingSubmissions).length
 
-  const allContracts = data?.contracts ?? []
+  const allContracts = useMemo(() => data?.contracts ?? [], [data])
 
   // Charles W1.X-D: `getContracts` populates canonical reducers directly.
   const compareContracts = useMemo<CompareContract[]>(
@@ -441,8 +442,8 @@ export function ContractsListClient({
 
           {isLoading && !hasAnyContracts ? (
             <div className="space-y-3 rounded-lg border bg-card p-6 shadow-xs">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <Skeleton key={i} className="h-10 w-full" />
+              {placeholderKeys(6).map((k) => (
+                <Skeleton key={k} className="h-10 w-full" />
               ))}
             </div>
           ) : isEmpty ? (

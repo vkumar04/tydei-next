@@ -47,8 +47,7 @@ describe("changeEmail is enabled and double-gated", () => {
     const o = await options()
     expect(
       o.user?.changeEmail?.enabled,
-      "user.changeEmail.enabled is not true — the Change email button in " +
-        "Settings → Profile will fail with CHANGE_EMAIL_DISABLED.",
+      `user.changeEmail.enabled is not true — the Change email button in Settings → Profile will fail with CHANGE_EMAIL_DISABLED.`,
     ).toBe(true)
   })
 
@@ -58,8 +57,7 @@ describe("changeEmail is enabled and double-gated", () => {
     const o = await options()
     expect(
       typeof o.user?.changeEmail?.sendChangeEmailConfirmation,
-      "sendChangeEmailConfirmation is missing — an email change would only " +
-        "require access to a live session, not to the current inbox.",
+      `sendChangeEmailConfirmation is missing — an email change would only require access to a live session, not to the current inbox.`,
     ).toBe("function")
   })
 })
@@ -72,8 +70,7 @@ describe("verification lockout has an escape hatch", () => {
     const o = await options()
     expect(
       o.emailVerification?.sendOnSignIn,
-      "emailVerification.sendOnSignIn is not true — a user who loses the " +
-        "verification email can never sign in again.",
+      `emailVerification.sendOnSignIn is not true — a user who loses the verification email can never sign in again.`,
     ).toBe(true)
     expect(typeof o.emailVerification?.sendVerificationEmail).toBe("function")
   })
@@ -89,8 +86,7 @@ describe("invitation delivery stays wired", () => {
     const authServerSrc = readFileSync(join(ROOT, "lib", "auth-server.ts"), "utf8")
     expect(
       /sendInvitationEmail\s*:/.test(authServerSrc),
-      "better-auth only mails invitations when this option is present. " +
-        "Without it, createInvitation writes a row and sends NOTHING.",
+      `better-auth only mails invitations when this option is present. Without it, createInvitation writes a row and sends NOTHING.`,
     ).toBe(true)
   })
 

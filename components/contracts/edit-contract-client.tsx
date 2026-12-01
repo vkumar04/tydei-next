@@ -33,6 +33,9 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "sonner"
+import { useWatch } from "react-hook-form"
+import type { CreateContractInput } from "@/lib/validators/contracts"
+import type { TermFormValues } from "@/lib/validators/contract-terms"
 
 interface EditContractClientProps {
   contractId: string
@@ -44,17 +47,118 @@ interface EditContractClientProps {
   mappedCategories?: string[]
 }
 
-export function EditContractClient({
+type LoadedContract = NonNullable<ReturnType<typeof useContract>["data"]>
+
+function contractToFormValues(
+  contract: LoadedContract,
+): Partial<CreateContractInput> {
+  return {
+    name: contract.name,
+    contractNumber: contract.contractNumber ?? "",
+    vendorId: contract.vendorId,
+    facilityId: contract.facilityId ?? undefined,
+    productCategoryId: contract.productCategoryId ?? undefined,
+    contractType: contract.contractType,
+    status: contract.status,
+    effectiveDate: new Date(contract.effectiveDate).toISOString().split("T")[0],
+    expirationDate: new Date(contract.expirationDate).toISOString().split("T")[0],
+    autoRenewal: contract.autoRenewal,
+    terminationNoticeDays: contract.terminationNoticeDays,
+    totalValue: Number(contract.totalValue),
+    annualValue: Number(contract.annualValue),
+    description: contract.description ?? "",
+    notes: contract.notes ?? "",
+    gpoAffiliation: contract.gpoAffiliation ?? "",
+    performancePeriod: contract.performancePeriod,
+    rebatePayPeriod: contract.rebatePayPeriod,
+    isMultiFacility: contract.isMultiFacility,
+    facilityIds: contract.contractFacilities.map((cf) => cf.facilityId),
+    categoryIds: contract.contractCategories?.map((cc: { productCategoryId: string }) => cc.productCategoryId) ?? (contract.productCategoryId ? [contract.productCategoryId] : []),
+    complianceRate:
+      contract.complianceRate != null
+        ? Number(contract.complianceRate)
+        : null,
+    currentMarketShare:
+      contract.currentMarketShare != null
+        ? Number(contract.currentMarketShare)
+        : null,
+    marketShareCommitment:
+      contract.marketShareCommitment != null
+        ? Number(contract.marketShareCommitment)
+        : null,
+    isGrouped: undefined,
+    additionalFacilityIds: undefined,
+  }
+}
+
+function contractToTerms(contract: LoadedContract): TermFormValues[] {
+  return contract.terms.map((t) => ({
+      id: t.id,
+      termName: t.termName,
+      termType: t.termType,
+      baselineType: t.baselineType,
+      evaluationPeriod: t.evaluationPeriod,
+      paymentTiming: t.paymentTiming,
+      appliesTo: t.appliesTo,
+      volumeType: t.volumeType ?? undefined,
+      rebateMethod: t.rebateMethod ?? "cumulative",
+      effectiveStart: new Date(t.effectiveStart).toISOString().split("T")[0],
+      effectiveEnd: new Date(t.effectiveEnd).toISOString().split("T")[0],
+      spendBaseline: t.spendBaseline ? Number(t.spendBaseline) : undefined,
+      volumeBaseline: t.volumeBaseline ?? undefined,
+      growthOnly: t.growthOnly ?? false,
+      growthBaselinePercent: t.growthBaselinePercent ? Number(t.growthBaselinePercent) : undefined,
+      desiredMarketShare: t.desiredMarketShare ? Number(t.desiredMarketShare) : undefined,
+      scopedCategoryIds: t.categories ?? [],
+      cptCodes: t.cptCodes ?? [],
+      referenceNumbers: t.referenceNumbers ?? [],
+      minimumPurchaseCommitment:
+        t.minimumPurchaseCommitment != null
+          ? Number(t.minimumPurchaseCommitment)
+          : undefined,
+      tiers: t.tiers.map((tier) => ({
+        id: tier.id,
+        tierNumber: tier.tierNumber,
+        spendMin: Number(tier.spendMin),
+        spendMax: tier.spendMax ? Number(tier.spendMax) : undefined,
+        volumeMin: tier.volumeMin ?? undefined,
+        volumeMax: tier.volumeMax ?? undefined,
+        marketShareMin: tier.marketShareMin ? Number(tier.marketShareMin) : undefined,
+        marketShareMax: tier.marketShareMax ? Number(tier.marketShareMax) : undefined,
+        rebateType: tier.rebateType,
+        rebateValue: Number(tier.rebateValue),
+      })),
+    }))
+}
+
+export function EditContractClient(props: EditContractClientProps) {
+  const { data: contract, isLoading } = useContract(props.contractId)
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-[400px] w-full" />
+      </div>
+    )
+  }
+
+  if (!contract) return null
+
+  return <EditContractForm key={contract.id} {...props} contract={contract} />
+}
+
+function EditContractForm({
   contractId,
   vendors,
   categories,
   mappedCategories = [],
-}: EditContractClientProps) {
+  contract,
+}: EditContractClientProps & { contract: LoadedContract }) {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { data: contract, isLoading } = useContract(contractId)
   const updateMutation = useUpdateContract()
-  const [initialized, setInitialized] = useState(false)
+  const contractKey = contract.id
   const { data: liveCategories } = useQuery({
     queryKey: queryKeys.categories.all,
     queryFn: () => getCategories(),
@@ -101,7 +205,12 @@ export function EditContractClient({
     [pricingItems],
   )
 
-  const { form, terms, setTerms } = useContractForm()
+  const [initialFormValues] = useState(() => contractToFormValues(contract))
+  const [initialTerms] = useState(() => contractToTerms(contract))
+  const { form, terms, setTerms } = useContractForm({
+    defaultValues: initialFormValues,
+    defaultTerms: initialTerms,
+  })
 
   // Charles W1.T — contract-level tie-in capital state. Lifted out of
   // per-term state so all rebate terms pay down one balance.
@@ -113,160 +222,67 @@ export function EditContractClient({
   const [capitalItems, setCapitalItems] = useState<CapitalLineItemDraft[]>([])
   const initialCapitalItemsRef = useRef<CapitalLineItemDraft[]>([])
 
-  // Initialize form when contract data loads
   useEffect(() => {
-    if (contract && !initialized) {
-      form.reset({
-        name: contract.name,
-        contractNumber: contract.contractNumber ?? "",
-        vendorId: contract.vendorId,
-        facilityId: contract.facilityId ?? undefined,
-        productCategoryId: contract.productCategoryId ?? undefined,
-        contractType: contract.contractType,
-        status: contract.status,
-        effectiveDate: new Date(contract.effectiveDate).toISOString().split("T")[0],
-        expirationDate: new Date(contract.expirationDate).toISOString().split("T")[0],
-        autoRenewal: contract.autoRenewal,
-        terminationNoticeDays: contract.terminationNoticeDays,
-        totalValue: Number(contract.totalValue),
-        annualValue: Number(contract.annualValue),
-        description: contract.description ?? "",
-        notes: contract.notes ?? "",
-        gpoAffiliation: contract.gpoAffiliation ?? "",
-        performancePeriod: contract.performancePeriod,
-        rebatePayPeriod: contract.rebatePayPeriod,
-        isMultiFacility: contract.isMultiFacility,
-        facilityIds: contract.contractFacilities.map((cf) => cf.facilityId),
-        categoryIds: contract.contractCategories?.map((cc: { productCategoryId: string }) => cc.productCategoryId) ?? (contract.productCategoryId ? [contract.productCategoryId] : []),
-        // Charles 2026-04-25 (audit follow-up): hydrate the
-        // contract-level metric inputs that drive compliance +
-        // market-share rebate engines. Pre-fix these were not in
-        // the form reset payload, so editing a contract that had
-        // metric values would silently zero them on save.
-        complianceRate:
-          contract.complianceRate != null
-            ? Number(contract.complianceRate)
-            : null,
-        currentMarketShare:
-          contract.currentMarketShare != null
-            ? Number(contract.currentMarketShare)
-            : null,
-        marketShareCommitment:
-          contract.marketShareCommitment != null
-            ? Number(contract.marketShareCommitment)
-            : null,
-      })
-
-      setTerms(
-        contract.terms.map((t) => ({
-          id: t.id,
-          termName: t.termName,
-          termType: t.termType,
-          baselineType: t.baselineType,
-          evaluationPeriod: t.evaluationPeriod,
-          paymentTiming: t.paymentTiming,
-          appliesTo: t.appliesTo,
-          // Review F7 (2026-06-10): volumeType was never hydrated, so a
-          // stored all_products volume term rendered as the form default
-          // ("Procedure code") and the scope lock never engaged on edit.
-          volumeType: t.volumeType ?? undefined,
-          rebateMethod: t.rebateMethod ?? "cumulative",
-          effectiveStart: new Date(t.effectiveStart).toISOString().split("T")[0],
-          effectiveEnd: new Date(t.effectiveEnd).toISOString().split("T")[0],
-          spendBaseline: t.spendBaseline ? Number(t.spendBaseline) : undefined,
-          volumeBaseline: t.volumeBaseline ?? undefined,
-          // bugs.rtfd 2026-06-13 #4 (live-test finding): the edit LOAD
-          // never hydrated growthOnly, so the "From dollar one / Growth"
-          // dropdown always opened at the default — a saved Growth term
-          // showed "From dollar one", and saving it untouched reverted
-          // growthOnly to false. Hydrate it like every other term field.
-          growthOnly: t.growthOnly ?? false,
-          growthBaselinePercent: t.growthBaselinePercent ? Number(t.growthBaselinePercent) : undefined,
-          desiredMarketShare: t.desiredMarketShare ? Number(t.desiredMarketShare) : undefined,
-          // Previously missing — the ContractTerm.categories String[]
-          // column round-trips through `scopedCategoryIds` on the form
-          // (see updateContractTerm in lib/actions/contract-terms.ts),
-          // but the edit hydrate wasn't mapping it back on load. That
-          // made the Categories picker render empty after save and the
-          // user saw "category doesn't save" when the value was actually
-          // in the DB (2026-04-23).
-          scopedCategoryIds: t.categories ?? [],
-          cptCodes: t.cptCodes ?? [],
-          // Charles 2026-06-06 — round-trip cross-vendor reference numbers
-          // so the chip input renders the saved set on edit.
-          referenceNumbers: t.referenceNumbers ?? [],
-          minimumPurchaseCommitment:
-            t.minimumPurchaseCommitment != null
-              ? Number(t.minimumPurchaseCommitment)
-              : undefined,
-          tiers: t.tiers.map((tier) => ({
-            id: tier.id,
-            tierNumber: tier.tierNumber,
-            spendMin: Number(tier.spendMin),
-            spendMax: tier.spendMax ? Number(tier.spendMax) : undefined,
-            volumeMin: tier.volumeMin ?? undefined,
-            volumeMax: tier.volumeMax ?? undefined,
-            marketShareMin: tier.marketShareMin ? Number(tier.marketShareMin) : undefined,
-            marketShareMax: tier.marketShareMax ? Number(tier.marketShareMax) : undefined,
-            rebateType: tier.rebateType,
-            rebateValue: Number(tier.rebateValue),
-          })),
-        }))
-      )
-
-      setInitialized(true)
-
-      // Charles audit suggestion #4 (v0-port): hydrate capital line
-      // items if any exist; left empty when this contract uses the
-      // legacy single-item shape (backward compat — display layer
-      // synthesizes one row from contract-level fields when needed).
-      void getCapitalLineItems(contract.id).then((rows) => {
-        const drafts: CapitalLineItemDraft[] = rows.map((r) => ({
-          _uid: crypto.randomUUID(),
-          id: r.id,
-          description: r.description,
-          itemNumber: r.itemNumber ?? "",
-          serialNumber: r.serialNumber ?? "",
-          contractTotal: Number(r.contractTotal),
-          initialSales: Number(r.initialSales ?? 0),
-          interestRatePercent:
-            r.interestRate != null
-              ? Math.round(Number(r.interestRate) * 10000) / 100
-              : 0,
-          termMonths: r.termMonths ?? 60,
-          paymentType: (r.paymentType === "variable"
-            ? "variable"
-            : "fixed") as "fixed" | "variable",
-          // 2026-06-08 (Charles "monthly amortization going back to monthly
-          // again — I selected semi annual"): this hydration allow-list
-          // dropped `semi_annual` → it downgraded to monthly, and on save
-          // overwrote ContractCapitalLineItem.paymentCadence in the DB.
-          // Route through the canonical normalizeCadence so this can't drift.
-          paymentCadence: normalizeCadence(r.paymentCadence),
-        }))
-        setCapitalItems(drafts)
-        initialCapitalItemsRef.current = drafts
-      })
+    let cancelled = false
+    void getCapitalLineItems(contractKey).then((rows) => {
+      if (cancelled) return
+      const drafts: CapitalLineItemDraft[] = rows.map((r) => ({
+        _uid: crypto.randomUUID(),
+        id: r.id,
+        description: r.description,
+        itemNumber: r.itemNumber ?? "",
+        serialNumber: r.serialNumber ?? "",
+        contractTotal: Number(r.contractTotal),
+        initialSales: Number(r.initialSales ?? 0),
+        interestRatePercent:
+          r.interestRate != null
+            ? Math.round(Number(r.interestRate) * 10000) / 100
+            : 0,
+        termMonths: r.termMonths ?? 60,
+        paymentType: (r.paymentType === "variable"
+          ? "variable"
+          : "fixed") as "fixed" | "variable",
+        paymentCadence: normalizeCadence(r.paymentCadence),
+      }))
+      setCapitalItems(drafts)
+      initialCapitalItemsRef.current = drafts
+    })
+    return () => {
+      cancelled = true
     }
-  }, [contract, initialized, form, setTerms])
+  }, [contractKey])
 
   // Auto-derive Total/Annual from COG when vendor/date changes — but
   // ONLY after initial hydrate (so the page doesn't mutate on open)
   // and ONLY when the user hasn't manually typed a value. The
   // `enabled` flag + the dirtyFields guard inside the hook together
   // preserve both invariants.
-  const watchedVendorId = form.watch("vendorId")
-  const watchedEffective = form.watch("effectiveDate")
-  const watchedExpiration = form.watch("expirationDate")
-  const firstFillRef = useRef(false)
+  const watchedVendorId = useWatch({ control: form.control, name: "vendorId" })
+  const watchedEffective = useWatch({
+    control: form.control,
+    name: "effectiveDate",
+  })
+  const watchedExpiration = useWatch({
+    control: form.control,
+    name: "expirationDate",
+  })
+  const watchedContractType = useWatch({
+    control: form.control,
+    name: "contractType",
+  })
+  const watchedCategoryIds = useWatch({
+    control: form.control,
+    name: "categoryIds",
+  })
   useAutoFillWhenPristine(
     form,
     async () => {
       if (!watchedVendorId) return {}
-      // Skip the very first call after hydrate — stored values should
-      // render as-is on open. Subsequent vendor/date changes auto-fill.
-      if (!firstFillRef.current) {
-        firstFillRef.current = true
+      if (
+        watchedVendorId === initialFormValues.vendorId &&
+        watchedEffective === initialFormValues.effectiveDate &&
+        watchedExpiration === initialFormValues.expirationDate
+      ) {
         return {}
       }
       const r = await deriveContractTotalFromCOG(watchedVendorId, {
@@ -276,7 +292,7 @@ export function EditContractClient({
       return { totalValue: r.totalValue, annualValue: r.annualValue }
     },
     [watchedVendorId, watchedEffective, watchedExpiration],
-    initialized,
+    true,
   )
 
   async function handleSave() {
@@ -486,17 +502,6 @@ export function EditContractClient({
     }
   }
 
-  if (isLoading) {
-    return (
-      <div className="space-y-6">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-[400px] w-full" />
-      </div>
-    )
-  }
-
-  if (!contract) return null
-
   return (
     <div className="flex flex-col gap-6">
       {/* Page Header */}
@@ -563,8 +568,8 @@ export function EditContractClient({
               contractType prop, so the tie-in capital auto-fill effect
               (and any future contractType-dependent behavior) sees a
               stale value. */}
-          {(form.watch("contractType") === "tie_in" ||
-            form.watch("contractType") === "capital") && (
+          {(watchedContractType === "tie_in" ||
+            watchedContractType === "capital") && (
             // Charles audit suggestion #4 (v0-port): per-asset capital
             // line items are the only way to express tie-in capital.
             // Legacy single-row Contract.capitalCost/etc fields were
@@ -582,7 +587,7 @@ export function EditContractClient({
           <ContractTermsEntry
             terms={terms}
             onChange={setTerms}
-            contractType={form.watch("contractType")}
+            contractType={watchedContractType}
             availableItems={availableItems}
             // bugs.rtfd 2026-06-13 ("cog and pricing file mapped categories
             // should be the only ones displayed"): the mapped-category
@@ -593,7 +598,7 @@ export function EditContractClient({
             availableCategories={selectScopeableCategories(
               (liveCategories ?? categories) ?? [],
               [...liveMappedCategories, ...priceFileCategories],
-              form.watch("categoryIds") ?? [],
+              watchedCategoryIds ?? [],
             )}
           />
         </TabsContent>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Plus, Trash2 } from "lucide-react"
@@ -48,12 +48,14 @@ export function VendorDivisionsCard() {
   const [drafts, setDrafts] = useState<DivisionDraft[]>([])
   const [dirty, setDirty] = useState(false)
 
-  // Sync server data → local drafts (only when not dirty to avoid overwriting edits)
-  useEffect(() => {
-    if (data && !dirty) {
-      setDrafts(data.map(rowToDraft))
-    }
-  }, [data, dirty])
+  const [syncedFrom, setSyncedFrom] = useState<{
+    data: typeof data
+    dirty: boolean
+  }>({ data: undefined, dirty: false })
+  if (syncedFrom.data !== data || syncedFrom.dirty !== dirty) {
+    setSyncedFrom({ data, dirty })
+    if (data && !dirty) setDrafts(data.map(rowToDraft))
+  }
 
   const save = useMutation({
     mutationFn: () =>

@@ -150,6 +150,7 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
     return base
   }, [contracts, contractStages])
 
+  const portfolioContractCount = portfolioData?.portfolio?.contractCount
   const heroStats = useMemo<VendorRenewalsHeroStats>(() => {
     const windows = bucketRenewalWindows(contracts.map((c) => c.daysUntilExpiry))
     const atRisk = contracts.filter(
@@ -176,11 +177,11 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
       // fallback made a portfolio claim out of window data. The hero renders a
       // neutral headline until the real count arrives.
       totalContracts:
-        portfolioData?.portfolio?.contractCount === undefined
+        portfolioContractCount === undefined
           ? null
-          : portfolioData.portfolio.contractCount + inFlightPendingCount,
+          : portfolioContractCount + inFlightPendingCount,
     }
-  }, [contracts, portfolioData?.portfolio?.contractCount, inFlightPendingCount])
+  }, [contracts, portfolioContractCount, inFlightPendingCount])
 
   const filteredByChrome = useMemo(() => {
     const needle = search.trim().toLowerCase()

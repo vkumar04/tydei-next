@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Upload, Loader2, Download } from "lucide-react"
 import { toast } from "sonner"
@@ -186,10 +186,11 @@ export function ContractPricingTab({
   const PAGE_SIZE = 50
   const [page, setPage] = useState(1)
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
-  // Reset to page 1 when the underlying data changes (e.g. after import).
-  useEffect(() => {
+  const [pagedRowCount, setPagedRowCount] = useState(rows.length)
+  if (pagedRowCount !== rows.length) {
+    setPagedRowCount(rows.length)
     setPage(1)
-  }, [rows.length])
+  }
   const safePage = Math.min(page, pageCount)
   const pagedRows = useMemo(
     () => rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
