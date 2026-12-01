@@ -21,6 +21,7 @@ import {
   widthMonths,
 } from "@/lib/contracts/recompute/volume-shared"
 import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
+import { computeMarginalVolumeRebate } from "@/lib/contracts/recompute/volume-tier-math"
 
 /**
  * Bug 2026-05-20 (Vick): purchase_order baseline writer.
@@ -167,6 +168,14 @@ export async function computeVolumeFromPurchaseOrders(input: {
         periodEnd: b.periodEnd,
         poCount: b.poCount,
         rebateEarned: 0,
+      }
+    }
+    if (term.rebateMethod === "marginal") {
+      return {
+        periodStart: b.periodStart,
+        periodEnd: b.periodEnd,
+        poCount: b.poCount,
+        rebateEarned: computeMarginalVolumeRebate(sortedTiers, b.poCount, b.spendSum),
       }
     }
     let rebate = 0

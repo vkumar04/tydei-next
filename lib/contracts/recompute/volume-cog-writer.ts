@@ -193,6 +193,7 @@ export async function computeVolumeFromCogRecords(input: {
       sortedTiers,
       b.quantitySum,
       b.spendSum,
+      term.rebateMethod,
     )
     return {
       periodStart: b.periodStart,

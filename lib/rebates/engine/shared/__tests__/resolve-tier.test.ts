@@ -14,6 +14,7 @@ import type {
   TierBoundaryRule,
 } from "../../types"
 import {
+  computeMarginalVolumeRebate,
   computeVolumeTierRebate,
   selectAchievedVolumeTier,
   type NormalizedVolumeTier,
@@ -250,5 +251,29 @@ describe("computeRebateFromPrismaTiers uses the shared resolver", () => {
     )
     expect(r.tierAchieved).toBe(3)
     expect(r.rebateEarned).toBe(0)
+  })
+})
+
+describe("marginal volume rebates pay each unit at its own bracket rate", () => {
+  const ladder: NormalizedVolumeTier[] = [
+    { tierNumber: 1, tierName: null, thresholdMin: 0, thresholdMax: 9, rebateValue: 10, rebateType: "fixed_rebate_per_unit" },
+    { tierNumber: 2, tierName: null, thresholdMin: 10, thresholdMax: 24, rebateValue: 15, rebateType: "fixed_rebate_per_unit" },
+    { tierNumber: 3, tierName: null, thresholdMin: 25, thresholdMax: null, rebateValue: 20, rebateType: "fixed_rebate_per_unit" },
+  ]
+
+  it("30 units on 0-9/10-24/25+ earns 10x$10 + 15x$15 + 5x$20 = $425, not 30x$20", () => {
+    const { achieved, rebateEarned } = computeVolumeTierRebate(ladder, 30, 3_000, "marginal")
+    expect(achieved?.tierNumber).toBe(3)
+    expect(rebateEarned).toBe(425)
+    expect(computeVolumeTierRebate(ladder, 30, 3_000, "cumulative").rebateEarned).toBe(600)
+  })
+
+  it("prorates bucket spend across brackets for percent tiers", () => {
+    const pctLadder = ladder.map((t, i) => ({ ...t, rebateType: "percent_of_spend", rebateValue: [0.01, 0.02, 0.04][i]! }))
+    expect(computeMarginalVolumeRebate(pctLadder, 30, 3_000)).toBeCloseTo(1_000 * 0.01 + 1_500 * 0.02 + 500 * 0.04, 10)
+  })
+
+  it("matches cumulative inside the first bracket", () => {
+    expect(computeVolumeTierRebate(ladder, 7, 700, "marginal").rebateEarned).toBe(70)
   })
 })

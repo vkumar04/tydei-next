@@ -16,6 +16,7 @@ import { logAudit } from "@/lib/audit"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { roundToCents } from "@/lib/money/round"
 import { engineEligibleContractOnDateWhere } from "@/lib/contracts/lifecycle-status"
+import { recomputeAccrualsAfterInvoiceChange } from "@/lib/contracts/recompute/after-invoice-change"
 
 // ─── Vendor-scoped: list invoices owned by the authed vendor ────
 
@@ -358,6 +359,8 @@ export async function importInvoice(input: ImportInvoiceInput) {
     console.warn("[importInvoice] line-item validation persist failed:", err)
   })
 
+  await recomputeAccrualsAfterInvoiceChange(facility.id, [invoice.vendorId])
+
   return serialize(invoice)
 }
 
@@ -565,7 +568,7 @@ export async function deleteInvoice(id: string) {
 
   const invoice = await prisma.invoice.findUniqueOrThrow({
     where: { id, facilityId: facility.id },
-    select: { id: true, invoiceNumber: true, status: true },
+    select: { id: true, invoiceNumber: true, status: true, vendorId: true },
   })
 
   if (invoice.status !== "draft") {
@@ -583,6 +586,8 @@ export async function deleteInvoice(id: string) {
     entityId: id,
     metadata: { invoiceNumber: invoice.invoiceNumber },
   })
+
+  await recomputeAccrualsAfterInvoiceChange(facility.id, [invoice.vendorId])
 }
 
 // ─── Resolve Flagged Item ───────────────────────────────────────

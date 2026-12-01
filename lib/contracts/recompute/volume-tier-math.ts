@@ -85,13 +85,45 @@ export function selectAchievedVolumeTier(
  * mid-window delta attribution stays exactly consistent with what this
  * writer will persist at window close.
  */
+export function computeMarginalVolumeRebate(
+  sortedTiers: readonly Pick<NormalizedVolumeTier, "thresholdMin" | "rebateValue" | "rebateType">[],
+  count: number,
+  spendSum: number,
+): number {
+  if (count <= 0) return 0
+  let total = 0
+  for (const [i, tier] of sortedTiers.entries()) {
+    const upper = sortedTiers[i + 1]?.thresholdMin ?? Infinity
+    const slice = Math.max(0, Math.min(count, upper) - tier.thresholdMin)
+    if (slice <= 0) continue
+    switch (tier.rebateType) {
+      case "percent_of_spend":
+        total += (slice / count) * spendSum * tier.rebateValue
+        break
+      case "fixed_rebate":
+        total += tier.rebateValue
+        break
+      case "fixed_rebate_per_unit":
+      case "per_procedure_rebate":
+      default:
+        total += slice * tier.rebateValue
+        break
+    }
+  }
+  return total
+}
+
 export function computeVolumeTierRebate(
   sortedTiers: NormalizedVolumeTier[],
   count: number,
   spendSum: number,
+  method: string | null = "cumulative",
 ): { achieved: NormalizedVolumeTier | null; rebateEarned: number } {
   const achieved = selectAchievedVolumeTier(sortedTiers, count)
   if (!achieved) return { achieved: null, rebateEarned: 0 }
+  if (method === "marginal") {
+    return { achieved, rebateEarned: computeMarginalVolumeRebate(sortedTiers, count, spendSum) }
+  }
   let rebate = 0
   switch (achieved.rebateType) {
     case "percent_of_spend":

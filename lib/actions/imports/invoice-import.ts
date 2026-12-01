@@ -12,6 +12,7 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
 import { findOrCreateVendorByName, toSafeDate } from "./shared"
+import { recomputeAccrualsAfterInvoiceChange } from "@/lib/contracts/recompute/after-invoice-change"
 
 export type IngestInvoiceInput = {
   invoiceNumber: string | null
@@ -38,6 +39,7 @@ export async function ingestExtractedInvoices(
   const userId = session.user.id
 
   const results: IngestInvoiceResult[] = []
+  const touchedVendorIds = new Set<string>()
 
   for (const item of items) {
     const displayNumber =
@@ -79,6 +81,7 @@ export async function ingestExtractedInvoices(
         },
       })
 
+      touchedVendorIds.add(vendorId)
       results.push({
         ok: true,
         invoiceId: invoice.id,
@@ -93,6 +96,8 @@ export async function ingestExtractedInvoices(
       })
     }
   }
+
+  await recomputeAccrualsAfterInvoiceChange(facilityId, touchedVendorIds)
 
   revalidatePath("/dashboard/invoice-validation")
   revalidatePath("/dashboard")
