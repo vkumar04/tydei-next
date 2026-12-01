@@ -55,10 +55,11 @@ describe("renewalsHeadline", () => {
     )
   })
 
-  it("makes no portfolio-wide claim when nothing is due", () => {
+  it("names the whole portfolio only when nothing is expired or due", () => {
     expect(renewalsHeadline({ totalContracts: 5, ...zero })).toBe(
-      "No contracts expire in the next 90 days.",
+      "All 5 contracts are more than 90 days from expiration.",
     )
+    expect(renewalsHeadline({ totalContracts: 5, ...zero, overdue: 1 })).not.toMatch(/^All /)
   })
 
   it("handles empty and still-loading portfolios", () => {

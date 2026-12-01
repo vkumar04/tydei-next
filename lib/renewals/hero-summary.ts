@@ -67,7 +67,7 @@ export function renewalsHeadline(input: RenewalsHeadlineInput): string {
   }
   if (totalContracts === null) return "Reviewing your renewal pipeline…"
   if (totalContracts === 0) return "No contracts on file yet."
-  return "No contracts expire in the next 90 days."
+  return `All ${totalContracts} contracts are more than 90 days from expiration.`
 }
 
 export function renewalsScopeNote(input: RenewalsScopeNoteInput): string | null {
