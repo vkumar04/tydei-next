@@ -13,11 +13,23 @@ const daysFromRef = (days: number): Date => {
   return d
 }
 
+const agg = (
+  earnedYTD: number,
+  collectedYTD: number,
+  earnedLifetime = earnedYTD,
+  collectedLifetime = collectedYTD,
+): KPIInput["rebateAgg"] => ({
+  earnedYTD,
+  collectedYTD,
+  earnedLifetime,
+  collectedLifetime,
+})
+
 const baseInput = (overrides: Partial<KPIInput> = {}): KPIInput => ({
   contracts: [],
   totalSpendYTD: 0,
   onContractSpendYTD: 0,
-  rebateAgg: { earned: 0, collected: 0 },
+  rebateAgg: agg(0, 0),
   pendingAlerts: 0,
   referenceDate: ref,
   ...overrides,
@@ -31,9 +43,11 @@ describe("computeDashboardKPIs", () => {
       totalSpendYTD: 0,
       onContractSpendYTD: 0,
       spendProgress: 0,
-      totalRebatesEarned: 0,
-      totalRebatesCollected: 0,
-      rebateCollectionRate: 0,
+      totalRebatesEarnedYTD: 0,
+      totalRebatesCollectedYTD: 0,
+      rebateCollectionRateYTD: 0,
+      totalRebatesEarnedLifetime: 0,
+      totalRebatesCollectedLifetime: 0,
       activeContractsCount: 0,
       expiringContractsCount: 0,
       pendingAlerts: 0,
@@ -92,36 +106,39 @@ describe("computeDashboardKPIs", () => {
     expect(k.spendProgress).toBe(0)
   })
 
-  it("computes rebateCollectionRate and clamps", () => {
+  it("computes rebateCollectionRateYTD and clamps", () => {
     const k = computeDashboardKPIs(
-      baseInput({ rebateAgg: { earned: 1000, collected: 250 } }),
+      baseInput({ rebateAgg: agg(1000, 250) }),
     )
-    expect(k.rebateCollectionRate).toBeCloseTo(0.25)
+    expect(k.rebateCollectionRateYTD).toBeCloseTo(0.25)
 
     const over = computeDashboardKPIs(
-      baseInput({ rebateAgg: { earned: 100, collected: 500 } }),
+      baseInput({ rebateAgg: agg(100, 500) }),
     )
-    expect(over.rebateCollectionRate).toBe(1)
+    expect(over.rebateCollectionRateYTD).toBe(1)
   })
 
-  it("returns rebateCollectionRate=0 when earned is 0", () => {
+  it("returns rebateCollectionRateYTD=0 when earned is 0", () => {
     const k = computeDashboardKPIs(
-      baseInput({ rebateAgg: { earned: 0, collected: 50 } }),
+      baseInput({ rebateAgg: agg(0, 50) }),
     )
-    expect(k.rebateCollectionRate).toBe(0)
+    expect(k.rebateCollectionRateYTD).toBe(0)
   })
 
   it("passes through totals and pendingAlerts", () => {
     const k = computeDashboardKPIs(
       baseInput({
         totalSpendYTD: 123,
-        rebateAgg: { earned: 1000, collected: 400 },
+        rebateAgg: agg(1000, 400, 3000, 900),
         pendingAlerts: 7,
       }),
     )
     expect(k.totalSpendYTD).toBe(123)
-    expect(k.totalRebatesEarned).toBe(1000)
-    expect(k.totalRebatesCollected).toBe(400)
+    expect(k.totalRebatesEarnedYTD).toBe(1000)
+    expect(k.totalRebatesCollectedYTD).toBe(400)
+    expect(k.rebateCollectionRateYTD).toBeCloseTo(0.4)
+    expect(k.totalRebatesEarnedLifetime).toBe(3000)
+    expect(k.totalRebatesCollectedLifetime).toBe(900)
     expect(k.pendingAlerts).toBe(7)
   })
 
@@ -137,7 +154,7 @@ describe("computeDashboardKPIs", () => {
       baseInput({
         contracts,
         totalSpendYTD: 600,
-        rebateAgg: { earned: 100, collected: 50 },
+        rebateAgg: agg(100, 50),
         pendingAlerts: 3,
       }),
     )
@@ -146,7 +163,7 @@ describe("computeDashboardKPIs", () => {
     // Portfolio-wide: 1000 + 500 + 700 + 999 = 3199 (expired 250 excluded)
     expect(k.totalContractValue).toBe(3199)
     expect(k.spendProgress).toBeCloseTo(600 / 3199)
-    expect(k.rebateCollectionRate).toBeCloseTo(0.5)
+    expect(k.rebateCollectionRateYTD).toBeCloseTo(0.5)
     expect(k.pendingAlerts).toBe(3)
   })
 
@@ -175,7 +192,7 @@ describe("computeDashboardKPIs", () => {
       contracts,
       totalSpendYTD: 0,
       onContractSpendYTD: 0,
-      rebateAgg: { earned: 0, collected: 0 },
+      rebateAgg: agg(0, 0),
       pendingAlerts: 0,
     })
     expect(k.activeContractsCount).toBe(1)

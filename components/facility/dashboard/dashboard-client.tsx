@@ -129,8 +129,9 @@ export function DashboardClient({
         totalContractValue={kpi.totalContractValue}
         totalSpendYTD={kpi.totalSpendYTD}
         onContractSpendYTD={kpi.onContractSpendYTD}
-        totalRebatesEarned={kpi.totalRebatesEarned}
-        totalRebatesCollected={kpi.totalRebatesCollected}
+        totalRebatesEarnedYTD={kpi.totalRebatesEarnedYTD}
+        totalRebatesCollectedYTD={kpi.totalRebatesCollectedYTD}
+        totalRebatesEarnedLifetime={kpi.totalRebatesEarnedLifetime}
         pendingAlerts={kpi.pendingAlerts}
       />
 
@@ -198,7 +199,7 @@ function DashboardSpendSummaryStrip({
   const onContract = kpi.onContractSpendYTD ?? 0
   const offContract = Math.max(0, total - onContract)
   const onContractPct = total > 0 ? (onContract / total) * 100 : 0
-  const earned = kpi.totalRebatesEarned ?? 0
+  const earned = kpi.totalRebatesEarnedYTD ?? 0
   const rebateYield = onContract > 0 ? (earned / onContract) * 100 : 0
   const fmt = formatCurrency
   return (
@@ -227,7 +228,7 @@ function DashboardSpendSummaryStrip({
           {rebateYield.toFixed(2)}%
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          Rebates earned ÷ on-contract spend
+          Rebates earned YTD ÷ on-contract spend YTD
         </p>
       </div>
     </div>

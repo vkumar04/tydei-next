@@ -1,7 +1,9 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { PERIOD_RANGE_LABELS, type PeriodRange } from "@/lib/dates/period-range"
+import { summarizeVendorPerformance } from "@/lib/vendor/performance-summary"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   getVendorPerformance,
@@ -30,7 +32,7 @@ interface PerformanceClientProps {
 }
 
 export function PerformanceClient({ vendorId }: PerformanceClientProps) {
-  const [timeRange, setTimeRange] = useState("ytd")
+  const [timeRange, setTimeRange] = useState<PeriodRange>("ytd")
   const [rebateContractFilter, setRebateContractFilter] = useState("all")
   const [rebateFacilityFilter, setRebateFacilityFilter] = useState("all")
 
@@ -45,8 +47,9 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
     queryFn: () => getVendorPerformance(vendorId),
   })
   const { data: contractRows, isLoading: contractRowsLoading } = useQuery({
-    queryKey: queryKeys.vendorAnalytics.performanceContracts(vendorId),
-    queryFn: () => getVendorPerformanceContracts(vendorId),
+    queryKey: queryKeys.vendorAnalytics.performanceContracts(vendorId, timeRange),
+    queryFn: () => getVendorPerformanceContracts(vendorId, timeRange),
+    placeholderData: keepPreviousData,
   })
   const { data: monthlyTrend, isLoading: trendLoading } = useQuery({
     queryKey: queryKeys.vendorAnalytics.performanceMonthlyTrend(vendorId),
@@ -77,7 +80,7 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
         targetVolume: 0,
         actualVolume: 0,
         rebateRate: c.rebateRate,
-        rebatePaid: c.rebatePaid,
+        rebateEarned: c.rebateEarned,
         compliance: c.compliance,
         status: c.status,
         rebateTiers: tiersForContract.map((t) => ({
@@ -172,10 +175,11 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
     )
   }, [tierRows, contractPerformance, rebateContractFilter, rebateFacilityFilter])
 
-  const totalTargetSpend =
-    contractPerformance.reduce((sum, c) => sum + c.targetSpend, 0) || 1
-  const totalActualSpend = contractPerformance.reduce((sum, c) => sum + c.actualSpend, 0)
-  const totalRebatesPaid = contractPerformance.reduce((sum, c) => sum + c.rebatePaid, 0)
+  const summary = useMemo(
+    () => summarizeVendorPerformance(contractPerformance),
+    [contractPerformance],
+  )
+  const rangeLabel = PERIOD_RANGE_LABELS[timeRange]
   const avgCompliance =
     contractPerformance.length > 0
       ? contractPerformance.reduce((sum, c) => sum + c.compliance, 0) / contractPerformance.length
@@ -183,20 +187,10 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
   const contractsAtRisk = contractPerformance.filter((c) => c.status === "at-risk").length
   const contractsExceeding = contractPerformance.filter((c) => c.status === "exceeding").length
 
-  const topContract = useMemo(() => {
-    if (contractPerformance.length === 0) return null
-    return [...contractPerformance].sort((a, b) => b.rebatePaid - a.rebatePaid)[0]
-  }, [contractPerformance])
-
   const handleClearFilters = () => {
     setRebateContractFilter("all")
     setRebateFacilityFilter("all")
   }
-
-  // `timeRange` is retained in state so the control bar can round-trip the
-  // selection; the underlying analytics queries will consume it once the
-  // server actions accept a range filter.
-  void timeRange
 
   const isLoading =
     perfLoading || contractRowsLoading || trendLoading || categoriesLoading || tiersLoading
@@ -204,17 +198,19 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
   return (
     <div className="flex flex-col gap-6">
       <PerformanceHero
-        totalActualSpend={totalActualSpend}
-        totalTargetSpend={totalTargetSpend}
-        totalRebatesPaid={totalRebatesPaid}
+        rangeLabel={rangeLabel}
+        totalActualSpend={summary.totalActualSpend}
+        totalTargetSpend={summary.totalTargetSpend}
+        totalRebatesEarned={summary.totalRebatesEarned}
+        effectiveRatePct={summary.effectiveRatePct}
         avgCompliance={avgCompliance}
         contractsExceeding={contractsExceeding}
         contractsAtRisk={contractsAtRisk}
         contractCount={contractPerformance.length}
         facilityCount={uniqueFacilities.length}
-        topContractName={topContract?.name ?? null}
-        topContractFacility={topContract?.facility ?? null}
-        topContractRebate={topContract?.rebatePaid ?? 0}
+        topContractName={summary.topContract?.name ?? null}
+        topContractFacility={summary.topContract?.facility ?? null}
+        topContractRebate={summary.topContract?.rebateEarned ?? 0}
       />
 
       <PerformanceControlBar
@@ -247,7 +243,10 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
         </TabsContent>
 
         <TabsContent value="contracts" className="space-y-4">
-          <PerformanceContractsTab contracts={contractPerformance} />
+          <PerformanceContractsTab
+            contracts={contractPerformance}
+            rangeLabel={rangeLabel}
+          />
         </TabsContent>
 
         <TabsContent value="rebates" className="space-y-4">
@@ -261,8 +260,9 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
             onContractFilterChange={setRebateContractFilter}
             onFacilityFilterChange={setRebateFacilityFilter}
             onClearFilters={handleClearFilters}
-            totalRebatesPaid={totalRebatesPaid}
-            totalActualSpend={totalActualSpend}
+            rangeLabel={rangeLabel}
+            totalRebatesEarned={summary.totalRebatesEarned}
+            effectiveRatePct={summary.effectiveRatePct}
           />
         </TabsContent>
 

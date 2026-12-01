@@ -17,7 +17,7 @@ export interface ContractPerf {
   targetVolume: number
   actualVolume: number
   rebateRate: number
-  rebatePaid: number
+  rebateEarned: number
   compliance: number
   status: ContractPerfStatus
   rebateTiers: ContractPerfTier[]

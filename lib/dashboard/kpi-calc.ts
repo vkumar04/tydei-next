@@ -19,10 +19,11 @@ export interface DashboardKPIs {
   onContractSpendYTD: number
   /** 0-1 ratio of YTD spend / total contract value (clamped). */
   spendProgress: number
-  totalRebatesEarned: number
-  totalRebatesCollected: number
-  /** 0-1 ratio (collected / earned). */
-  rebateCollectionRate: number
+  totalRebatesEarnedYTD: number
+  totalRebatesCollectedYTD: number
+  rebateCollectionRateYTD: number
+  totalRebatesEarnedLifetime: number
+  totalRebatesCollectedLifetime: number
   activeContractsCount: number
   expiringContractsCount: number
   pendingAlerts: number
@@ -46,8 +47,10 @@ export interface KPIInput {
   /** Subset of totalSpendYTD scoped to matchStatus IN (on_contract, price_variance). */
   onContractSpendYTD: number
   rebateAgg: {
-    earned: number
-    collected: number
+    earnedYTD: number
+    collectedYTD: number
+    earnedLifetime: number
+    collectedLifetime: number
   }
   /**
    * Count of "pending" alerts — expiring soon + commitment <80%
@@ -143,9 +146,9 @@ export function computeDashboardKPIs(input: KPIInput): DashboardKPIs {
       ? clamp01(totalSpendYTD / totalContractValue)
       : 0
 
-  const rebateCollectionRate =
-    rebateAgg.earned > 0
-      ? clamp01(rebateAgg.collected / rebateAgg.earned)
+  const rebateCollectionRateYTD =
+    rebateAgg.earnedYTD > 0
+      ? clamp01(rebateAgg.collectedYTD / rebateAgg.earnedYTD)
       : 0
 
   return {
@@ -153,9 +156,11 @@ export function computeDashboardKPIs(input: KPIInput): DashboardKPIs {
     totalSpendYTD,
     onContractSpendYTD,
     spendProgress,
-    totalRebatesEarned: rebateAgg.earned,
-    totalRebatesCollected: rebateAgg.collected,
-    rebateCollectionRate,
+    totalRebatesEarnedYTD: rebateAgg.earnedYTD,
+    totalRebatesCollectedYTD: rebateAgg.collectedYTD,
+    rebateCollectionRateYTD,
+    totalRebatesEarnedLifetime: rebateAgg.earnedLifetime,
+    totalRebatesCollectedLifetime: rebateAgg.collectedLifetime,
     activeContractsCount,
     expiringContractsCount,
     pendingAlerts,
