@@ -120,6 +120,9 @@ const rowMatchesWhere = (r: RebateRow, where: WhereClause): boolean => {
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    $executeRaw: vi.fn(async () => 0),
+    $transaction: async (fn: (tx: unknown) => unknown) =>
+      fn((await import("@/lib/db")).prisma),
     contract: {
       findUnique: vi.fn(async () => contractRow),
       findMany: vi.fn(async () => []),

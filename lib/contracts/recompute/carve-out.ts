@@ -24,7 +24,14 @@
  * delete just like every other dispatcher.
  */
 import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import {
+  noAccrualWrite,
+  persistTermAccrualWrite,
+  type AccrualWrite,
+} from "@/lib/contracts/recompute/accrual-write"
 import { calculateCarveOut } from "@/lib/rebates/engine/carve-out"
+import { buildCarveOutLines } from "@/lib/contracts/carve-out-lines"
 import type {
   CarveOutConfig,
   PeriodData,
@@ -80,7 +87,7 @@ function endOfDay(d: Date): Date {
   )
 }
 
-export async function recomputeCarveOutAccrualForTerm(input: {
+export async function computeCarveOutAccrualForTerm(input: {
   contractId: string
   vendorId: string | null
   /** #2: full vendor set for grouped contracts; falls back to [vendorId]. */
@@ -97,7 +104,7 @@ export async function recomputeCarveOutAccrualForTerm(input: {
    */
   isTieIn?: boolean
   term: CarveOutTermLike
-}): Promise<{ inserted: number; sumEarned: number }> {
+}): Promise<AccrualWrite> {
   const { contractId, vendorId, facilityId, term, isTieIn } = input
   const vendorIds = input.vendorIds ?? (vendorId ? [vendorId] : [])
 
@@ -116,7 +123,7 @@ export async function recomputeCarveOutAccrualForTerm(input: {
     ),
   )
   if (end.getTime() <= start.getTime()) {
-    return { inserted: 0, sumEarned: 0 }
+    return noAccrualWrite()
   }
 
   // Pull the per-SKU carve-out rates from ContractPricing. Lines with
@@ -124,31 +131,25 @@ export async function recomputeCarveOutAccrualForTerm(input: {
   // not carve-outs.
   const pricingItems = await prisma.contractPricing.findMany({
     where: { contractId, carveOutPercent: { not: null } },
-    select: { vendorItemNo: true, carveOutPercent: true },
+    select: { id: true, vendorItemNo: true, carveOutPercent: true, createdAt: true },
   })
 
   if (pricingItems.length === 0) {
     // Nothing to carve out. Still wipe any prior auto-carve rows so
     // a contract that had carve-out lines and then removed them
     // doesn't keep stale rebates.
-    await prisma.rebate.deleteMany({
-      where: {
-        contractId,
-        notes: { startsWith: `${AUTO_CARVE_OUT_PREFIX} term:${term.id}` },
-        // Bug #16: tie-in contracts auto-stamp collectionDate, so the
-        // collectionDate=null gate would never match. Drop the gate when
-        // the parent contract is tie-in.
-        ...(isTieIn ? {} : { collectionDate: null }),
-      },
-    })
-    return { inserted: 0, sumEarned: 0 }
+    const wipe: Prisma.RebateWhereInput = {
+      contractId,
+      notes: { startsWith: `${AUTO_CARVE_OUT_PREFIX} term:${term.id}` },
+      // Bug #16: tie-in contracts auto-stamp collectionDate, so the
+      // collectionDate=null gate would never match. Drop the gate when
+      // the parent contract is tie-in.
+      ...(isTieIn ? {} : { collectionDate: null }),
+    }
+    return { wipe, rows: [], sumEarned: 0 }
   }
 
-  const lines: CarveOutConfig["lines"] = pricingItems.map((p) => ({
-    referenceNumber: p.vendorItemNo,
-    rateType: "PERCENT_OF_SPEND" as const,
-    rebatePercent: Number(p.carveOutPercent),
-  }))
+  const lines = buildCarveOutLines(pricingItems)
   const config: CarveOutConfig = { type: "CARVE_OUT", lines }
 
   // Pull every matched COG record for the contract within the window.
@@ -233,16 +234,14 @@ export async function recomputeCarveOutAccrualForTerm(input: {
 
   // Idempotent persist.
   const termPrefix = `${AUTO_CARVE_OUT_PREFIX} term:${term.id}`
-  await prisma.rebate.deleteMany({
-    where: {
-      contractId,
-      notes: { startsWith: termPrefix },
-      // Bug #16: tie-in contracts auto-stamp collectionDate, so the
-      // collectionDate=null gate would never match. Drop the gate when
-      // the parent contract is tie-in.
-      ...(isTieIn ? {} : { collectionDate: null }),
-    },
-  })
+  const wipe: Prisma.RebateWhereInput = {
+    contractId,
+    notes: { startsWith: termPrefix },
+    // Bug #16: tie-in contracts auto-stamp collectionDate, so the
+    // collectionDate=null gate would never match. Drop the gate when
+    // the parent contract is tie-in.
+    ...(isTieIn ? {} : { collectionDate: null }),
+  }
 
   // Windows already covered by a COLLECTED row. Those rows survive the delete
   // above (it spares collectionDate != null), so re-inserting their window
@@ -290,9 +289,12 @@ export async function recomputeCarveOutAccrualForTerm(input: {
       notes: `${termPrefix} · ${r.lineCount} carve lines · $${r.rebateEarned.toFixed(2)}`,
     })
   }
-  if (toInsert.length > 0) {
-    await prisma.rebate.createMany({ data: toInsert, skipDuplicates: true })
-  }
 
-  return { inserted: toInsert.length, sumEarned }
+  return { wipe, rows: toInsert, sumEarned }
+}
+
+export async function recomputeCarveOutAccrualForTerm(
+  input: Parameters<typeof computeCarveOutAccrualForTerm>[0],
+): Promise<{ inserted: number; sumEarned: number }> {
+  return persistTermAccrualWrite(input.contractId, await computeCarveOutAccrualForTerm(input))
 }

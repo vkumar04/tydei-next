@@ -29,4 +29,7 @@ export {
   normalizeVolumeTiers,
   selectAchievedVolumeTier,
 } from "@/lib/contracts/recompute/volume-tier-math"
-export { recomputeVolumeAccrualForTerm } from "@/lib/contracts/recompute/volume-cpt-writer"
+export {
+  computeVolumeAccrualForTerm,
+  recomputeVolumeAccrualForTerm,
+} from "@/lib/contracts/recompute/volume-cpt-writer"
