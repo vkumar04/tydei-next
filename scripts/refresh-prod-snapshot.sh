@@ -22,7 +22,7 @@
 set -euo pipefail
 
 CONTAINER=tydei-prod-snapshot
-HOST_PORT=5436
+HOST_PORT="${SNAPSHOT_PORT:-5437}"
 PG_IMAGE=postgres:18.7-alpine   # must be >= the prod server major (18.x as of 2026-07)
 SNAP_USER=snap
 SNAP_DB=tydei_snapshot
@@ -80,7 +80,7 @@ fi
 # postgres.railway.internal, which only exists inside Railway's network.
 command -v railway >/dev/null || die "railway CLI not found (npm i -g @railway/cli)"
 note "reading prod connection string from Railway…"
-PROD_URL=$(railway variables --service Postgres --json 2>/dev/null \
+PROD_URL=$(railway variables --environment production --service Postgres --json 2>/dev/null \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["DATABASE_PUBLIC_URL"])') \
   || die "could not read DATABASE_PUBLIC_URL — are you linked? try: railway link"
 [ -n "$PROD_URL" ] || die "DATABASE_PUBLIC_URL was empty"
