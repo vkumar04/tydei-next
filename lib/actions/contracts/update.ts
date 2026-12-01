@@ -25,6 +25,7 @@ import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
+import { statusAfterExpirationChange } from "@/lib/contracts/lifecycle-status"
 
 // ─── Update Contract ─────────────────────────────────────────────
 
@@ -57,9 +58,9 @@ async function _updateContractImpl(
   ])
 
   // Verify ownership before updating
-  await prisma.contract.findUniqueOrThrow({
+  const existing = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(id, facility.id),
-    select: { id: true },
+    select: { id: true, status: true, expirationDate: true },
   })
 
   const updateData: Prisma.ContractUpdateInput = {}
@@ -77,6 +78,13 @@ async function _updateContractImpl(
     updateData.expirationDate = data.expirationDate
       ? new Date(data.expirationDate)
       : new Date(Date.UTC(9999, 11, 31))
+  const derivedStatus = statusAfterExpirationChange({
+    storedStatus: existing.status,
+    requestedStatus: data.status,
+    previousExpiration: existing.expirationDate,
+    nextExpiration: updateData.expirationDate instanceof Date ? updateData.expirationDate : undefined,
+  })
+  if (derivedStatus) updateData.status = derivedStatus
   if (data.autoRenewal !== undefined) updateData.autoRenewal = data.autoRenewal
   if (data.terminationNoticeDays !== undefined) updateData.terminationNoticeDays = data.terminationNoticeDays
   if (data.totalValue !== undefined) updateData.totalValue = data.totalValue

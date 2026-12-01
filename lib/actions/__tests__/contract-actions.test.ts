@@ -86,7 +86,7 @@ beforeEach(() => {
   findFirstMock.mockResolvedValue(null)
   createMock.mockResolvedValue({ id: "c-1", vendorId: "v-1" })
   updateMock.mockResolvedValue({ id: "c-1", vendorId: "v-1" })
-  findUniqueOrThrowMock.mockResolvedValue({ id: "c-1" })
+  findUniqueOrThrowMock.mockResolvedValue({ id: "c-1", status: "active", expirationDate: new Date("2027-12-31") })
   contractFacilityDeleteManyMock.mockResolvedValue({ count: 0 })
   contractFacilityCreateManyMock.mockResolvedValue({ count: 0 })
 })

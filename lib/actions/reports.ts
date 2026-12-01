@@ -9,6 +9,7 @@ import { computeSyntheticContractPeriods } from "@/lib/contracts/synthetic-perio
 import { getContractCapitalSchedule } from "@/lib/actions/contracts/tie-in"
 import { buildReportDataRows } from "@/lib/reports/report-data-core"
 import { reportAsOf, withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 // ─── Contracts List (for report selector) ───────────────────────
 
@@ -18,7 +19,7 @@ export async function getContracts(_facilityId?: string) {
   const contracts = await prisma.contract.findMany({
     where: {
       facilityId: facility.id,
-      status: { in: ["active", "expiring"] },
+      ...engineEligibleContractWhere(),
     },
     include: {
       vendor: { select: { id: true, name: true } },
@@ -54,7 +55,7 @@ export async function getReportData(input: {
     where: {
       facilityId,
       contractType: reportType === "grouped" ? "grouped" : reportType,
-      status: { in: ["active", "expiring"] },
+      ...engineEligibleContractWhere(),
     },
     include: {
       vendor: { select: { id: true, name: true } },

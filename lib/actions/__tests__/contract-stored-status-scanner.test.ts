@@ -7,9 +7,6 @@ const SCAN_ROOTS = ["lib", "app"]
 
 const ALLOWED: Record<string, string> = {
   "lib/actions/notifications.ts": "expiry emails are bounded by expirationDate >= now",
-  "lib/actions/reports.ts": "report contract set: pending product decision on lapsed contracts",
-  "lib/actions/vendor-reports/contracts-list.ts": "report contract set: pending product decision on lapsed contracts",
-  "lib/actions/vendor-reports/report-data.ts": "report contract set: pending product decision on lapsed contracts",
 }
 
 const CALL = /(?:prisma|tx)\.contract\.(?:findMany|findFirst|findFirstOrThrow|count|groupBy|aggregate)\(/g

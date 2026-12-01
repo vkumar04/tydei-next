@@ -16,6 +16,7 @@ import {
   sumFinancedPrincipal,
 } from "@/lib/contracts/capital-line-items"
 import { sumRebateAppliedToCapital } from "@/lib/contracts/rebate-capital-filter"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 // Vendor-scoped capital balance for capital/tie_in contracts. Mirrors the
 // capitalCost / paidToDate / remainingBalance trio that `getReportData`
@@ -155,7 +156,7 @@ export async function getVendorReportData(input: {
         facilityId,
       ),
       contractType: reportType === "grouped" ? "grouped" : reportType,
-      status: { in: ["active", "expiring"] },
+      ...engineEligibleContractWhere(),
     },
     include: {
       vendor: { select: { id: true, name: true } },

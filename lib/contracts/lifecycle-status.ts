@@ -235,3 +235,24 @@ export function engineEligibleContractOnDateWhere(date: Date): Prisma.ContractWh
     expirationDate: { gte: date },
   }
 }
+
+export function storedStatusForExpiration(
+  expirationDate: Date,
+  referenceDate: Date = new Date(),
+): "active" | "expiring" | "expired" {
+  return classifyLive(daysUntilExpiration(expirationDate, referenceDate))
+}
+
+export function statusAfterExpirationChange(input: {
+  storedStatus: string
+  requestedStatus: string | undefined
+  previousExpiration: Date
+  nextExpiration: Date | undefined
+  referenceDate?: Date
+}): "active" | "expiring" | "expired" | undefined {
+  const { storedStatus, requestedStatus, previousExpiration, nextExpiration } = input
+  if (!nextExpiration || nextExpiration.getTime() === previousExpiration.getTime()) return undefined
+  if (requestedStatus !== undefined && requestedStatus !== storedStatus) return undefined
+  if (storedStatus !== "expiring" && storedStatus !== "expired") return undefined
+  return storedStatusForExpiration(nextExpiration, input.referenceDate)
+}
