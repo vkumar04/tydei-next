@@ -33,6 +33,7 @@ import { EmptyState } from "@/components/shared/empty-state"
 import { FileText, Eye } from "lucide-react"
 import type { RenewalStatus } from "@/lib/renewals/engine"
 import { formatCalendarDate } from "@/lib/formatting"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 export interface RenewalRow {
   id: string
@@ -145,9 +146,9 @@ export function RenewalsList({ rows, selectedId, onSelect }: RenewalsListProps) 
                 </TableCell>
                 <TableCell>
                   <div className="font-medium">{row.name}</div>
-                  {row.contractNumber ? (
+                  {displayContractNumber(row) ? (
                     <div className="text-xs text-muted-foreground">
-                      {row.contractNumber}
+                      {displayContractNumber(row)}
                     </div>
                   ) : null}
                 </TableCell>

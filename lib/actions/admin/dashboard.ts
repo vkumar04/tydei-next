@@ -3,6 +3,17 @@
 import { prisma } from "@/lib/db"
 import { requireAdmin } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
+import { getStripe } from "@/lib/stripe"
+import { loadRecurringRevenue } from "@/lib/billing/recurring-revenue"
+
+async function recurringRevenueOrNull() {
+  try {
+    return await loadRecurringRevenue(getStripe())
+  } catch (err) {
+    console.error("[getAdminDashboardStats] recurring revenue unavailable", err)
+    return null
+  }
+}
 
 // ─── Admin Dashboard Stats ──────────────────────────────────────
 
@@ -17,7 +28,7 @@ export async function getAdminDashboardStats() {
     totalVendors,
     totalUsers,
     totalContracts,
-    activeSubscriptions,
+    recurringRevenue,
     activeFacilities,
     activeVendors,
     activeUsers,
@@ -27,7 +38,7 @@ export async function getAdminDashboardStats() {
     prisma.vendor.count(),
     prisma.user.count(),
     prisma.contract.count({ where: { status: "active" } }),
-    prisma.facility.count({ where: { status: "active" } }),
+    recurringRevenueOrNull(),
     prisma.facility.count({ where: { status: "active" } }),
     prisma.vendor.count({ where: { status: "active" } }),
     prisma.user.count({ where: { lastLoginAt: { gte: thirtyDaysAgo } } }),
@@ -39,8 +50,8 @@ export async function getAdminDashboardStats() {
     totalVendors,
     totalUsers,
     totalContracts,
-    mrr: activeSubscriptions * 499, // placeholder MRR calc
-    activeSubscriptions,
+    mrr: recurringRevenue?.mrr ?? null,
+    activeSubscriptions: recurringRevenue?.activeSubscriptions ?? null,
     activeFacilities,
     activeVendors,
     activeUsers,

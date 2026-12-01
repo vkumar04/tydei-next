@@ -11,7 +11,7 @@ import {
   type SynthInput,
   type SynthCogRecord,
   type SynthContract,
-  type SynthContractPeriod,
+  type SynthRebate,
   type SynthPaymentSchedule,
   type SynthExistingAlert,
 } from "../synthesizer"
@@ -25,7 +25,7 @@ function baseInput(partial: Partial<SynthInput> = {}): SynthInput {
     now: NOW,
     cogRecords: [],
     contracts: [],
-    contractPeriods: [],
+    rebates: [],
     paymentSchedules: [],
     existingAlerts: [],
     ...partial,
@@ -343,30 +343,51 @@ describe("synthesizer: tier_threshold", () => {
 // ─── rebate_due ──────────────────────────────────────────────────
 
 describe("synthesizer: rebate_due", () => {
-  const period = (overrides: Partial<SynthContractPeriod> = {}): SynthContractPeriod => ({
+  const rebate = (overrides: Partial<SynthRebate> = {}): SynthRebate => ({
     id: "p-1",
     contractId: "c-3",
     contractName: "Acme Q1",
     vendorId: "vend-3",
     vendorName: "Acme",
-    periodStart: new Date("2026-01-01"),
-    periodEnd: new Date("2026-03-31"),
+    payPeriodStart: new Date("2026-01-01"),
+    payPeriodEnd: new Date("2026-03-31"),
     rebateEarned: 5000,
     rebateCollected: 0,
+    collectionDate: null,
     ...overrides,
   })
 
-  it("creates when a closed period has unpaid rebate", () => {
-    const input = baseInput({ contractPeriods: [period()] })
+  it("creates when a closed period has an uncollected earned rebate", () => {
+    const input = baseInput({ rebates: [rebate()] })
     const { toCreate } = synthesizeAlertsForFacility(input)
     expect(toCreate).toHaveLength(1)
     expect(toCreate[0].alertType).toBe("rebate_due")
     expect((toCreate[0].metadata as { amount: number }).amount).toBe(5000)
   })
 
-  it("skips when rebateCollected >= rebateEarned", () => {
+  it("surfaces periods closed long ago, rolled up per contract", () => {
     const input = baseInput({
-      contractPeriods: [period({ rebateCollected: 5000 })],
+      rebates: [
+        rebate({ id: "r-a", payPeriodStart: new Date("2023-01-01"), payPeriodEnd: new Date("2023-06-30"), rebateEarned: 300_000 }),
+        rebate({ id: "r-b", payPeriodStart: new Date("2023-07-01"), payPeriodEnd: new Date("2023-12-31"), rebateEarned: 235_078 }),
+        rebate({ id: "r-c", payPeriodStart: new Date("2024-01-01"), payPeriodEnd: new Date("2024-12-31"), rebateEarned: 1_000_000 }),
+      ],
+    })
+    const { toCreate } = synthesizeAlertsForFacility(input)
+    expect(toCreate).toHaveLength(1)
+    expect((toCreate[0].metadata as { amount: number }).amount).toBe(1_535_078)
+    expect(toCreate[0].description).toContain("across 3 periods")
+  })
+
+  it("counts rebateCollected without a collectionDate as uncollected, like the canonical collected reducer", () => {
+    const input = baseInput({ rebates: [rebate({ rebateCollected: 1200 })] })
+    const { toCreate } = synthesizeAlertsForFacility(input)
+    expect((toCreate[0].metadata as { amount: number }).amount).toBe(5000)
+  })
+
+  it("skips rows that carry a collectionDate", () => {
+    const input = baseInput({
+      rebates: [rebate({ rebateCollected: 5000, collectionDate: new Date("2026-04-10") })],
     })
     const { toCreate } = synthesizeAlertsForFacility(input)
     expect(toCreate).toEqual([])
@@ -374,24 +395,28 @@ describe("synthesizer: rebate_due", () => {
 
   it("skips when the period has not ended yet", () => {
     const input = baseInput({
-      contractPeriods: [
-        period({ periodEnd: new Date("2026-12-31") }),
-      ],
+      rebates: [rebate({ payPeriodEnd: new Date("2026-12-31") })],
     })
+    const { toCreate } = synthesizeAlertsForFacility(input)
+    expect(toCreate).toEqual([])
+  })
+
+  it("skips zero-earned rows", () => {
+    const input = baseInput({ rebates: [rebate({ rebateEarned: 0 })] })
     const { toCreate } = synthesizeAlertsForFacility(input)
     expect(toCreate).toEqual([])
   })
 
   it("resolves when the rebate is now collected", () => {
     const input = baseInput({
-      contractPeriods: [period({ rebateCollected: 5000 })],
+      rebates: [rebate({ rebateCollected: 5000, collectionDate: new Date("2026-04-10") })],
       existingAlerts: [
         {
           id: "reb-1",
           alertType: "rebate_due",
           contractId: "c-3",
           vendorId: "vend-3",
-          metadata: { dedupeKey: "rebate_due:c-3:p-1" },
+          metadata: { dedupeKey: "rebate_due:c-3" },
           status: "new_alert",
         },
       ],

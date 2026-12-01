@@ -23,6 +23,7 @@
  */
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 // Per-period shape the report tabs (reports-per-type-tab /
 // report-period-table → ContractPeriodRow) consume. Built from persisted
@@ -228,9 +229,7 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
       return {
         id: c.id,
         name: c.name,
-        // Contract identifier for display — may be null, callers fall
-        // back to `name`.
-        contractNumber: c.contractNumber,
+        contractNumber: displayContractNumber(c),
         vendor: c.vendor.name,
         vendorId: c.vendor.id,
         contractType: c.contractType,

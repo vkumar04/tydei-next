@@ -10,6 +10,7 @@ import {
 } from "@/lib/contracts/rebate-earned-filter"
 import { computeVendorCompliance } from "@/lib/contracts/vendor-compliance"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 // ─── Private window/spend helpers ────────────────────────────────
 //
@@ -490,7 +491,7 @@ export async function getVendorContractRoster(): Promise<
     return {
       contractId: c.id,
       contractName: c.name,
-      contractNumber: c.contractNumber,
+      contractNumber: displayContractNumber(c),
       facilityName: c.facility?.name ?? "Unattributed",
       status: c.status,
       effectiveDate: c.effectiveDate,

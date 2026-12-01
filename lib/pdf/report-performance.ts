@@ -9,6 +9,7 @@ import {
   getFinalY,
   toBytes,
 } from "./shared"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 // ─── Contract Performance Details (Reports Hub: facility + vendor) ──
 //
@@ -154,7 +155,7 @@ export function generateReportPerformancePDF(
     autoTable(doc, {
       startY: y,
       body: [
-        ["Contract ID", c.contractNumber ?? c.name],
+        ["Contract ID", displayContractNumber(c) ?? c.name],
         ["Vendor", c.vendor],
         ["Type", c.contractType],
         ["Effective", fmtDate(c.effectiveDate)],

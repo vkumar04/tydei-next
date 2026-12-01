@@ -22,6 +22,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 type ContractWithVendor = Contract & {
   vendor: Pick<Vendor, "id" | "name" | "logoUrl">
@@ -168,7 +169,7 @@ export function getContractColumns(
         >
           <div className="font-semibold">{row.original.name}</div>
           <div className="text-xs text-muted-foreground">
-            {row.original.contractNumber || row.original.id}
+            {displayContractNumber(row.original)}
           </div>
         </Link>
       ),

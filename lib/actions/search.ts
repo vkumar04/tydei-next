@@ -5,6 +5,7 @@ import { requireAuth } from "@/lib/actions/auth"
 import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { rateLimit } from "@/lib/rate-limit"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 export interface SearchResult {
   id: string
@@ -224,8 +225,8 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
     contracts: contracts.map((c) => ({
       id: c.id,
       name: c.name,
-      description: c.contractNumber
-        ? `${c.vendor.name} - ${c.contractNumber}`
+      description: displayContractNumber(c)
+        ? `${c.vendor.name} - ${displayContractNumber(c)}`
         : c.vendor.name,
       href: isVendorPortal ? `/vendor/contracts/${c.id}` : `/dashboard/contracts/${c.id}`,
       type: "contract" as const,

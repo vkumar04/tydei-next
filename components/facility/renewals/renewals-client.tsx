@@ -33,6 +33,7 @@ import { RenewalsList } from "./renewals-list"
 import { RenewalDetailTabs } from "./renewal-detail-tabs"
 import { RenewalAlertSettingsForm } from "./renewal-alert-settings-form"
 import { toDetail, toRow, toSummaryInput } from "./renewals-mappers"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 interface RenewalsClientProps {
   facilityId: string
@@ -234,8 +235,8 @@ export function RenewalsClient({
                 <DialogTitle>{selectedDetail.name}</DialogTitle>
                 <DialogDescription>
                   {selectedDetail.vendorName}
-                  {selectedDetail.contractNumber
-                    ? ` • ${selectedDetail.contractNumber}`
+                  {displayContractNumber(selectedDetail)
+                    ? ` • ${displayContractNumber(selectedDetail)}`
                     : null}
                 </DialogDescription>
               </DialogHeader>

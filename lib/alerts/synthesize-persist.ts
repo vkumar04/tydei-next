@@ -26,7 +26,7 @@ import {
   type SynthBundle,
   type SynthCogRecord,
   type SynthContract,
-  type SynthContractPeriod,
+  type SynthRebate,
   type SynthExistingAlert,
   type SynthTier,
 } from "@/lib/alerts/synthesizer"
@@ -58,7 +58,7 @@ export async function runAlertSynthesisForFacility(
   const [
     cogRows,
     contractRows,
-    periodRows,
+    rebateRows,
     existingRows,
     bundleRows,
     alertSettingsRows,
@@ -111,15 +111,25 @@ export async function runAlertSynthesisForFacility(
         },
       },
     }),
-    prisma.contractPeriod.findMany({
-      where: { facilityId },
+    prisma.rebate.findMany({
+      where: {
+        collectionDate: null,
+        payPeriodEnd: { lte: new Date() },
+        contract: {
+          OR: [
+            { facilityId },
+            { contractFacilities: { some: { facilityId } } },
+          ],
+        },
+      },
       select: {
         id: true,
         contractId: true,
-        periodStart: true,
-        periodEnd: true,
+        payPeriodStart: true,
+        payPeriodEnd: true,
         rebateEarned: true,
         rebateCollected: true,
+        collectionDate: true,
         contract: {
           select: {
             name: true,
@@ -244,16 +254,17 @@ export async function runAlertSynthesisForFacility(
     }
   })
 
-  const contractPeriods: SynthContractPeriod[] = periodRows.map((p) => ({
-    id: p.id,
-    contractId: p.contractId,
-    contractName: p.contract?.name ?? "Unknown contract",
-    vendorId: p.contract?.vendorId ?? "",
-    vendorName: p.contract?.vendor?.name ?? "Unknown vendor",
-    periodStart: p.periodStart,
-    periodEnd: p.periodEnd,
-    rebateEarned: Number(p.rebateEarned),
-    rebateCollected: Number(p.rebateCollected),
+  const rebates: SynthRebate[] = rebateRows.map((r) => ({
+    id: r.id,
+    contractId: r.contractId,
+    contractName: r.contract?.name ?? "Unknown contract",
+    vendorId: r.contract?.vendorId ?? "",
+    vendorName: r.contract?.vendor?.name ?? "Unknown vendor",
+    payPeriodStart: r.payPeriodStart,
+    payPeriodEnd: r.payPeriodEnd,
+    rebateEarned: Number(r.rebateEarned),
+    rebateCollected: Number(r.rebateCollected),
+    collectionDate: r.collectionDate,
   }))
 
   const existingAlerts: SynthExistingAlert[] = existingRows.map((a) => ({
@@ -314,7 +325,7 @@ export async function runAlertSynthesisForFacility(
     facilityId,
     cogRecords,
     contracts,
-    contractPeriods,
+    rebates,
     paymentSchedules: [],
     bundles,
     existingAlerts,
