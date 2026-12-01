@@ -76,7 +76,6 @@ export async function seedCOGForContracts(prisma: PrismaClient) {
   const RECORDS_PER_CONTRACT = 160
   let totalCogCreated = 0
   let totalPeriodsCreated = 0
-  let totalRebatesCreated = 0
 
   // W2.A.1 H-F — track every (vendor, facility) pair we insert COG for,
   // so after the bulk seed we can call recompute once per pair. Without
@@ -181,7 +180,7 @@ export async function seedCOGForContracts(prisma: PrismaClient) {
         const rebateCollected = round2(rebateEarned * DEFAULT_COLLECTION_RATE)
 
         if (primaryTerm && accruesRebates) {
-          const period = await prisma.contractPeriod.create({
+          await prisma.contractPeriod.create({
             data: {
               contractId: contract.id,
               facilityId: fId,
@@ -194,22 +193,6 @@ export async function seedCOGForContracts(prisma: PrismaClient) {
             },
           })
           totalPeriodsCreated++
-
-          if (rebateEarned > 0) {
-            await prisma.rebate.create({
-              data: {
-                contractId: contract.id,
-                facilityId: fId,
-                periodId: period.id,
-                rebateEarned,
-                rebateCollected,
-                payPeriodStart: ps,
-                payPeriodEnd: pe,
-                collectionDate: rebateCollected > 0 ? pe : null,
-              },
-            })
-            totalRebatesCreated++
-          }
         }
       }
     }
@@ -220,7 +203,7 @@ export async function seedCOGForContracts(prisma: PrismaClient) {
   }
 
   console.log(
-    `  COG-for-Contracts total: ${totalCogCreated} COG records, ${totalPeriodsCreated} periods, ${totalRebatesCreated} rebates`,
+    `  COG-for-Contracts total: ${totalCogCreated} COG records, ${totalPeriodsCreated} periods`,
   )
 
   // ─── W2.A.1 H-F — post-seed recompute ───────────────────────────

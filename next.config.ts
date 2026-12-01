@@ -10,6 +10,7 @@ const config: NextConfig = {
   // serverExternalPackages (prisma adapter, pdf-parse/pdfjs-dist) are traced
   // into .next/standalone/node_modules by Next's file tracing.
   output: "standalone",
+  poweredByHeader: false,
   serverExternalPackages: [
     "@prisma/client",
     "@prisma/adapter-pg",

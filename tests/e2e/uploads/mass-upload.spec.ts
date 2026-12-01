@@ -1,6 +1,6 @@
 import { test, expect } from "../../support/test"
 import type { Locator, Page } from "@playwright/test"
-import { facilityIdByName, vendorIdByName, withDb } from "../../support/db"
+import { facilityIdByName, recomputeFacilityAccruals, vendorIdByName, withDb } from "../../support/db"
 import {
   CONTRACT_FIXTURE,
   buildCsv,
@@ -60,6 +60,7 @@ async function cleanup() {
     }
   })
   await deleteContractsForVendor(MASS_CONTRACT.vendor)
+  recomputeFacilityAccruals()
 }
 
 async function openMassUpload(page: Page): Promise<Locator> {

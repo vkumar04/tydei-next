@@ -29,8 +29,8 @@ export function RebateUtilizationSummary({
     let maxPossibleRebate = 0
     let spendToReachCeiling = 0
     for (const o of opportunities) {
-      actualRebate += (o.currentSpend * o.currentRebatePercent) / 100
-      maxPossibleRebate += (o.currentSpend * o.topTierRebatePercent) / 100
+      actualRebate += o.currentRebate
+      maxPossibleRebate += Math.max(o.currentRebate, (o.currentSpend * o.topTierRebatePercent) / 100)
       spendToReachCeiling += Math.max(0, o.topTierThreshold - o.currentSpend)
     }
     const utilizationPct =

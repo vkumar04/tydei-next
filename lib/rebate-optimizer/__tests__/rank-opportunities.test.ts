@@ -13,6 +13,7 @@ function opp(overrides: Partial<RebateOpportunity>): RebateOpportunity {
     nextTierThreshold: 100_000,
     spendGap: 100_000,
     projectedAdditionalRebate: 0,
+    currentRebate: 0,
     percentToNextTier: 0,
     currentRebatePercent: 0,
     nextRebatePercent: 0,
