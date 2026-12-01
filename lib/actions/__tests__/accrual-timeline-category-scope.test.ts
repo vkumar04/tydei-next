@@ -13,6 +13,9 @@ vi.mock("@/lib/db", () => ({
     cOGRecord: {
       findMany: cogFindManyMock,
     },
+    rebate: {
+      findMany: async () => [],
+    },
   },
 }))
 

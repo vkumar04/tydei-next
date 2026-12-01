@@ -28,9 +28,25 @@ import { buildOverlayOnlyTimeline } from "./overlay-only-path"
 import { assembleTimelineRows } from "./assemble-rows"
 import { buildTermConfigs } from "./term-configs"
 import { buildVolumeSeriesState } from "./volume-series"
+import { withTimelineTotals } from "./timeline-totals"
 import type { AccrualContract } from "./types"
 
 export async function buildAccrualTimelineForContract(
+  contract: AccrualContract,
+  facilityId: string | null,
+) {
+  const result = await buildAccrualTimelineRows(contract, facilityId)
+  if (!facilityId || !contractTypeEarnsRebates(contract.contractType)) {
+    return withTimelineTotals(result, [])
+  }
+  const ledger = await prisma.rebate.findMany({
+    where: { contractId: contract.id },
+    select: { rebateEarned: true, payPeriodEnd: true },
+  })
+  return withTimelineTotals(result, ledger)
+}
+
+async function buildAccrualTimelineRows(
   contract: AccrualContract,
   facilityId: string | null,
 ) {

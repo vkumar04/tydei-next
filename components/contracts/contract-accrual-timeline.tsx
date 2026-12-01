@@ -68,10 +68,10 @@ export function ContractAccrualTimeline({
   const isSubtotal = (r: (typeof data.rows)[number]): boolean =>
     Boolean((r as unknown as { isPeriodSubtotal?: boolean }).isPeriodSubtotal)
   const monthRows = data.rows.filter((r) => !isSubtotal(r))
-  const totalAccrued = monthRows.reduce(
-    (s, r) => s + Number(r.accruedAmount),
-    0,
-  )
+  const earnedTotal = Number(data.totals.earned)
+  const projectedTotal = Number(data.totals.projected)
+  const rowProjected = (row: (typeof data.rows)[number]): number =>
+    Number((row as unknown as { projectedAmount?: number }).projectedAmount ?? 0)
   const latest = data.rows[data.rows.length - 1]
   const termLabels = data.termLabels ?? []
   const isMultiTerm = termLabels.length > 1
@@ -139,7 +139,10 @@ export function ContractAccrualTimeline({
           <CardTitle>Accrual Timeline</CardTitle>
           <p className="text-xs text-muted-foreground pt-1">
             Method: {formatRebateMethodLabel(data.method, { short: true })}{" "}
-            · Total accrued: {formatCurrency(totalAccrued)}
+            · Earned: {formatCurrency(earnedTotal)}
+            {projectedTotal !== 0 && (
+              <> · Projected (open period): {formatCurrency(projectedTotal)}</>
+            )}
           </p>
           {isMultiTerm && (
             <p className="text-[11px] text-muted-foreground pt-0.5">
@@ -308,6 +311,11 @@ export function ContractAccrualTimeline({
                       ) : (
                         <>{formatCurrency(Number(row.accruedAmount))}</>
                       )}
+                      {rowProjected(row) !== 0 && (
+                        <div className="text-[10px] font-normal text-muted-foreground">
+                          incl. {formatCurrency(rowProjected(row))} projected
+                        </div>
+                      )}
                     </td>
                   </tr>
                 )
@@ -322,7 +330,15 @@ export function ContractAccrualTimeline({
                   Latest cumulative spend: {formatCurrency(Number(latest.cumulativeSpend))}
                 </td>
                 <td className="py-2 text-right tabular-nums">
-                  {formatCurrency(totalAccrued)}
+                  {formatCurrency(earnedTotal)}
+                  <div className="text-[10px] font-normal text-muted-foreground">
+                    earned
+                  </div>
+                  {projectedTotal !== 0 && (
+                    <div className="text-[10px] font-normal text-muted-foreground">
+                      + {formatCurrency(projectedTotal)} projected
+                    </div>
+                  )}
                 </td>
               </tr>
             </tfoot>

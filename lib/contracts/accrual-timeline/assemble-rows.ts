@@ -64,12 +64,14 @@ export function assembleTimelineRows(ctx: AssembleRowsContext) {
   }
   let runningCumulative = 0
   let currentPeriodKey: string | null = null
+  const asOf = new Date()
   // `TimelineRowWithVolume` (the UI row contract) lives in ./types.
   const rows: TimelineRowWithVolume[] = monthsTimeline.map((month, i) => {
     // bugs.rtfd 2026-06-13: union spend for the month, counted ONCE (no
     // cross-term double-count). Accrual still sums per term below.
     const totalSpend = unionSpendByMonth.get(month) ?? 0
     let totalAccrued = 0
+    let totalProjected = 0
     // bugs.rtfd 2026-06-13: sum the growth-baseline cut the per-term
     // evaluation-period walk stamped on this month (only the period-end
     // month of a growth term is non-zero).
@@ -84,7 +86,13 @@ export function assembleTimelineRows(ctx: AssembleRowsContext) {
     const monthStart = monthKeyToDate(month)
     const monthEnd = monthKeyEndOfMonth(month)
 
-    for (const { termIndex, rows: tRows, config, series } of perTermResults) {
+    for (const {
+      termIndex,
+      rows: tRows,
+      config,
+      series,
+      projectedByMonth,
+    } of perTermResults) {
       const sourceTerm = termsWithTiers[termIndex]
       const startOk =
         config.effectiveStart == null || config.effectiveStart <= monthEnd
@@ -135,6 +143,9 @@ export function assembleTimelineRows(ctx: AssembleRowsContext) {
         ? (inProgressVolume?.accrued ?? 0)
         : row.accruedAmount
       totalAccrued += walkAccrual
+      totalProjected += isVolumeWalkTerm
+        ? walkAccrual
+        : (projectedByMonth?.get(month) ?? 0)
       totalGrowthBaseline += Number(row.growthBaselineApplied ?? 0)
       if (walkAccrual > 0) {
         contributions.push({
@@ -216,6 +227,7 @@ export function assembleTimelineRows(ctx: AssembleRowsContext) {
       // contributing terms; the period-end month carries the window's full
       // cut, which the subtotal merge rolls up.
       growthBaselineApplied: totalGrowthBaseline,
+      projectedAmount: totalProjected,
     }
   })
 
@@ -318,11 +330,15 @@ export function assembleTimelineRows(ctx: AssembleRowsContext) {
         achievedRebateValue: 0,
         marketSharePercent: null,
         growthBaselineApplied: 0,
+        projectedAmount: 0,
       }
       byKey.set(monthKey, target)
       rows.push(target)
     }
     target.accruedAmount += earned
+    if (cr.payPeriodEnd.getTime() > asOf.getTime()) {
+      target.projectedAmount += earned
+    }
     if (termIndex !== null && earned > 0) {
       const existing = target.termContributions.find(
         (c) => c.termIndex === termIndex,
@@ -371,6 +387,7 @@ export function assembleTimelineRows(ctx: AssembleRowsContext) {
           achievedRebateValue: 0,
           marketSharePercent: null,
           growthBaselineApplied: 0,
+          projectedAmount: 0,
         }
         byKey.set(we.month, target)
         rows.push(target)
@@ -437,6 +454,7 @@ export function assembleTimelineRows(ctx: AssembleRowsContext) {
               // month is non-zero, but sum to be cadence-agnostic).
               growthBaselineApplied:
                 cur.growthBaselineApplied + r.growthBaselineApplied,
+              projectedAmount: cur.projectedAmount + r.projectedAmount,
               volume: cur.volume + r.volume,
               tierAchieved: better ? r.tierAchieved : cur.tierAchieved,
               rebatePercent: better ? r.rebatePercent : cur.rebatePercent,

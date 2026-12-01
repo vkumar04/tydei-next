@@ -27,6 +27,8 @@ export function applyEvaluationRebudget(ctx: {
   const nowForBudget = new Date()
   for (const r of perTermResults) {
     if (r.rows.length === 0) continue
+    const projectedByMonth = new Map<string, number>()
+    r.projectedByMonth = projectedByMonth
     const term = termsWithTiers[r.termIndex]
     const grid = buildAccrualWindows({
       contractEffectiveDate: contract.effectiveDate,
@@ -66,6 +68,11 @@ export function applyEvaluationRebudget(ctx: {
         growthBaselineOptions(r.config),
       )
       const byMonth = new Map(windowRows.map((row) => [row.month, row]))
+      const openTailMonth = grid?.openTail ? monthKeyOf(grid.openTail.periodStart) : null
+      const openTailRow = openTailMonth ? byMonth.get(openTailMonth) : undefined
+      if (openTailMonth && openTailRow && openTailRow.accruedAmount !== 0) {
+        projectedByMonth.set(openTailMonth, openTailRow.accruedAmount)
+      }
       for (let i = 0; i < r.rows.length; i++) {
         const w = byMonth.get(r.rows[i].month)
         r.rows[i] = w
@@ -148,6 +155,11 @@ export function applyEvaluationRebudget(ctx: {
       const tailEarned = res.rebateEarned * paidShare(tailSpend, tailPaidSpend)
       if (tailEarned > 0) {
         const last = r.rows.length - 1
+        const lastMonth = r.rows[last].month
+        projectedByMonth.set(
+          lastMonth,
+          (projectedByMonth.get(lastMonth) ?? 0) + tailEarned,
+        )
         r.rows[last] = {
           ...r.rows[last],
           accruedAmount: r.rows[last].accruedAmount + tailEarned,

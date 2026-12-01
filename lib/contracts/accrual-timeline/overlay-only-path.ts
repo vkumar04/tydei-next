@@ -67,6 +67,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
     achievedRebateType: string | null
     achievedRebateValue: number
     marketSharePercent: number | null
+    projectedAmount: number
   }
   const emptyRow = (month: string): EarlyTimelineRow => ({
     month,
@@ -80,6 +81,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
     achievedRebateType: null,
     achievedRebateValue: 0,
     marketSharePercent: null,
+    projectedAmount: 0,
   })
   const rowByMonth = new Map<string, EarlyTimelineRow>()
   const countedRowIds = new Set<string>()
@@ -173,6 +175,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
     evaluationPeriod: t.evaluationPeriod ?? "annual",
   }))
 
+  const asOf = new Date()
   for (const cr of overlayRebateRows) {
     if (!cr.payPeriodEnd) continue
     const monthKey = `${cr.payPeriodEnd.getUTCFullYear()}-${String(
@@ -195,6 +198,9 @@ export async function buildOverlayOnlyTimeline(ctx: {
       rowByMonth.set(monthKey, target)
     }
     target.accruedAmount += earned
+    if (cr.payPeriodEnd.getTime() > asOf.getTime()) {
+      target.projectedAmount += earned
+    }
     if (termIndex !== null && earned > 0) {
       const existing = target.termContributions.find(
         (c) => c.termIndex === termIndex,

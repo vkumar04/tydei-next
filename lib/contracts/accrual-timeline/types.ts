@@ -35,6 +35,7 @@ export type PerTermResult = {
   config: TermAccrualConfig
   spendInRange?: (from: Date, to: Date) => number
   paidSpendInRange?: (from: Date, to: Date) => number
+  projectedByMonth?: Map<string, number>
 }
 
 export type InProgressVolumeByTermMonth = Map<
@@ -62,6 +63,7 @@ export type TimelineRowWithVolume = MultiTermTimelineRow & {
   isPeriodSubtotal?: boolean
   marketSharePercent: number | null
   growthBaselineApplied: number
+  projectedAmount: number
 }
 
 export type AssembleRowsContext = {
