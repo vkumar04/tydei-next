@@ -28,6 +28,7 @@ import {
   getAdminPendingActions,
 } from "@/lib/actions/admin/dashboard"
 import { queryKeys } from "@/lib/query-keys"
+import { formatCurrency } from "@/lib/formatting"
 
 type DashboardPayload = {
   stats: Awaited<ReturnType<typeof getAdminDashboardStats>>
@@ -210,7 +211,7 @@ export function AdminDashboardClient() {
               <div className="text-2xl font-bold">
                 {stats.data.mrr === null
                   ? "—"
-                  : `$${(stats.data.mrr / 1000).toFixed(1)}K`}
+                  : formatCurrency(stats.data.mrr)}
               </div>
               <p className="text-xs text-muted-foreground">
                 {stats.data.activeSubscriptions === null

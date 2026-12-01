@@ -100,7 +100,7 @@ export function VendorDashboardHero({
           skeleton={<Skeleton className="h-9 w-28" />}
         />
         <HeroStat
-          label="Rebates Paid"
+          label="Rebates Earned"
           value={isLoading ? null : formatCurrency(totalRebates)}
           sublabel="Lifetime across facilities"
           tone="positive"
