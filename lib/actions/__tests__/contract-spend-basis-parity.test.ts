@@ -1,0 +1,222 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { formatTierDollarAnnotation } from "@/lib/contracts/tier-rebate-label"
+import { formatCurrency } from "@/lib/formatting"
+
+type CogRow = {
+  facilityId: string
+  vendorId: string
+  contractId: string | null
+  category: string
+  transactionDate: Date
+  extendedPrice: number
+}
+
+type DateRange = { gte?: Date; lte?: Date }
+type CogWhere = {
+  facilityId?: string
+  contractId?: string
+  vendorId?: { in: string[] }
+  transactionDate?: DateRange
+  category?: { in: string[] }
+}
+
+const NOW = new Date("2026-12-01T12:00:00Z")
+let cogRows: CogRow[] = []
+
+function sumWhere(where: CogWhere): number {
+  return cogRows
+    .filter((r) => {
+      if (where.facilityId && r.facilityId !== where.facilityId) return false
+      if (where.contractId && r.contractId !== where.contractId) return false
+      if (where.vendorId && !where.vendorId.in.includes(r.vendorId)) return false
+      if (where.category && !where.category.in.includes(r.category)) return false
+      const d = where.transactionDate
+      if (d?.gte && r.transactionDate < d.gte) return false
+      if (d?.lte && r.transactionDate > d.lte) return false
+      return true
+    })
+    .reduce((s, r) => s + r.extendedPrice, 0)
+}
+
+const spendTier = (n: number, spendMin: number, rebateValue: number) => ({
+  id: `tier-${n}`,
+  tierNumber: n,
+  tierName: null,
+  spendMin,
+  spendMax: null,
+  rebateType: "percent_of_spend",
+  rebateValue,
+})
+
+const spendTerm = {
+  id: "term-spend",
+  termName: "Spend Rebate",
+  termType: "spend_rebate",
+  appliesTo: "all_products",
+  categories: [] as string[],
+  evaluationPeriod: "annual",
+  rebateMethod: "cumulative",
+  effectiveStart: null,
+  effectiveEnd: null,
+  createdAt: new Date("2022-01-01"),
+  tiers: [
+    spendTier(1, 0, 0.1),
+    spendTier(2, 1_500_000, 0.15),
+    spendTier(3, 2_000_000, 0.2),
+  ],
+}
+
+const carveOutTerm = {
+  id: "term-carve",
+  termName: "Carve Out",
+  termType: "carve_out",
+  appliesTo: "specific_category",
+  categories: ["Biologics"],
+  evaluationPeriod: "annual",
+  rebateMethod: "cumulative",
+  effectiveStart: null,
+  effectiveEnd: null,
+  createdAt: new Date("2022-01-02"),
+  tiers: [spendTier(1, 0, 0)],
+}
+
+const contractRow = {
+  id: "c-1",
+  facilityId: "fac-1",
+  vendorId: "v-sn",
+  additionalVendorIds: [] as string[],
+  effectiveDate: new Date("2022-01-01T00:00:00Z"),
+  expirationDate: new Date("2027-12-31T00:00:00Z"),
+  totalValue: 12_000_000,
+  complianceRate: null,
+  productCategory: null,
+  contractCategories: [],
+  rebates: [],
+  periods: [],
+  terms: [spendTerm, carveOutTerm],
+}
+
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    contract: {
+      findUniqueOrThrow: vi.fn(async () => contractRow),
+      findFirst: vi.fn(async () => contractRow),
+    },
+    contractPeriod: {
+      findFirst: vi.fn(async () => null),
+      aggregate: vi.fn(async () => ({ _sum: { totalSpend: null } })),
+    },
+    cOGRecord: {
+      aggregate: vi.fn(async ({ where }: { where: CogWhere }) => ({
+        _sum: { extendedPrice: sumWhere(where) },
+      })),
+      groupBy: vi.fn(async () => [
+        { category: "Joint Replacement" },
+        { category: "Biologics" },
+      ]),
+    },
+    vendor: { findMany: vi.fn(async () => []) },
+  },
+}))
+
+vi.mock("@/lib/actions/auth", () => ({
+  requireFacility: vi.fn(async () => ({
+    facility: { id: "fac-1" },
+    user: { id: "user-1" },
+  })),
+}))
+
+vi.mock("@/lib/categories/resolve", () => ({
+  loadConfirmedCategoryMap: vi.fn(async () => new Map<string, string>()),
+  applyConfirmedCategoryMapToNames: (names: string[]) => names,
+}))
+
+vi.mock("@/lib/serialize", () => ({ serialize: <T,>(x: T) => x }))
+
+import { getContract } from "@/lib/actions/contracts/get-contract"
+import { getContractPerformance } from "@/lib/actions/contracts/performance-read"
+
+function row(
+  overrides: Partial<CogRow> & Pick<CogRow, "extendedPrice" | "transactionDate">,
+): CogRow {
+  return {
+    facilityId: "fac-1",
+    vendorId: "v-sn",
+    contractId: null,
+    category: "Joint Replacement",
+    ...overrides,
+  }
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(NOW)
+  cogRows = [
+    row({ contractId: "c-1", extendedPrice: 243_972, transactionDate: new Date("2026-06-15") }),
+    row({ extendedPrice: 1_556_028, transactionDate: new Date("2026-04-10") }),
+    row({ extendedPrice: 3_910_000, transactionDate: new Date("2024-06-10") }),
+    row({ extendedPrice: 2_140_000, transactionDate: new Date("2023-06-10") }),
+    row({ extendedPrice: 900_000, transactionDate: new Date("2027-03-01") }),
+    row({ vendorId: "v-other", extendedPrice: 5_000_000, transactionDate: new Date("2026-05-01") }),
+    row({ facilityId: "fac-2", extendedPrice: 7_000_000, transactionDate: new Date("2026-05-01") }),
+  ]
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe("contract detail spend basis — header, Rebates & Tiers, Overview utilization", () => {
+  it("measures the Rebates & Tiers projection and the utilization panel on the same term-scoped trailing spend", async () => {
+    const detail = (await getContract("c-1")) as unknown as {
+      currentSpend: number
+      currentSpendSource: string
+      termScopedSpend: Record<string, number>
+    }
+    const perf = await getContractPerformance("c-1")
+
+    const termSpend = detail.termScopedSpend["term-spend"]
+    expect(termSpend).toBe(1_800_000)
+
+    expect(perf.utilization).not.toBeNull()
+    const utilization = perf.utilization!
+    const tier2Rate = 0.15
+    expect(utilization.actualRebate).toBeCloseTo(tier2Rate * termSpend, 2)
+    expect(utilization.maxPossibleRebate).toBeCloseTo(0.2 * termSpend, 2)
+
+    const projection = formatTierDollarAnnotation(
+      {
+        tierNumber: 2,
+        spendMin: 1_500_000,
+        spendMax: null,
+        rebateType: "percent_of_spend",
+        rebateValue: tier2Rate,
+      },
+      termSpend,
+      2,
+      false,
+      "cumulative",
+    )
+    expect(projection).toContain(formatCurrency(utilization.actualRebate))
+  })
+
+  it("keeps the header card on on-contract spend and reports that as its source", async () => {
+    const detail = (await getContract("c-1")) as unknown as {
+      currentSpend: number
+      currentSpendSource: string
+    }
+    expect(detail.currentSpend).toBe(243_972)
+    expect(detail.currentSpendSource).toBe("contract")
+  })
+
+  it("scopes a category term to its categories on both surfaces", async () => {
+    cogRows.push(
+      row({ category: "Biologics", extendedPrice: 806_162, transactionDate: new Date("2026-02-01") }),
+    )
+    const detail = (await getContract("c-1")) as unknown as {
+      termScopedSpend: Record<string, number>
+    }
+    expect(detail.termScopedSpend["term-carve"]).toBe(806_162)
+    expect(detail.termScopedSpend["term-spend"]).toBe(1_800_000 + 806_162)
+  })
+})
