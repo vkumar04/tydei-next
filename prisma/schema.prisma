@@ -7,8 +7,6 @@ datasource db {
   provider = "postgresql"
 }
 
-// ─── Enums ────────────────────────────────────────────────────────
-
 enum UserRole {
   facility
   vendor
@@ -49,11 +47,6 @@ enum TermType {
   po_rebate
   carve_out
   payment_rebate
-  // `growth_rebate` removed 2026-05-25 (Charles Bugs.rtfd). Growth is now
-  // expressed as `growthOnly: true` on any spend-basis term — the engine
-  // already routes both shapes through SPEND_REBATE in
-  // lib/rebates/prisma-engine-bridge.ts. See migration
-  // 20260525120000_drop_growth_rebate_term_type for the data conversion.
   compliance_rebate
   fixed_fee
   locked_pricing
@@ -96,10 +89,6 @@ enum AlertType {
   payment_due
   pricing_error
   compliance
-  // Charles 2026-04-23 — v0 §10 alertTriggers ported as first-class
-  // enum values. The synthesizer fires these from
-  // `lib/alerts/severity.ts` helpers (compliance-drop, vendor-
-  // inactive, tie-in-at-risk).
   compliance_drop
   vendor_inactive
   tie_in_at_risk
@@ -172,35 +161,12 @@ enum ConnectionInviteType {
   vendor_to_facility
 }
 
-// Per-user access tier (Settings/Users feature). Orthogonal to the
-// better-auth org role on Member.role (owner/admin/member): this axis
-// gates WHAT a user can do (write / settings), not the org-plugin role.
-//   super    — full access incl. Settings
-//   advanced — all access EXCEPT Settings
-//   user     — read-only everywhere (can see, cannot mutate)
 enum AccessTier {
   super
   advanced
   user
 }
 
-// Vendor's interaction mode with a facility, set per facility–vendor
-// connection. This axis is about whether the FACILITY'S DATA flows to the
-// vendor — nothing else.
-//
-//   two_way  = the facility's actuals (COG/purchasing) are shared with the vendor.
-//   one_way  = they are not; the vendor self-serves from its OWN COG.
-//
-// 2026-07-28: the previous comment also claimed one_way meant "no facility
-// approval ... nothing flows to the facility". Those two clauses can only both
-// hold when a contract names NO facility, and both contradicted this enum's own
-// field comment on Connection.mode ("the facility's actuals do NOT flow to the
-// vendor") and the settings UI ("facility data is not used"). Worse, code briefly
-// keyed contract AUTO-ACTIVATION off one_way — which is the FAIL-SECURE default
-// for a brand-new connection, so the most restrictive setting silently became the
-// most permissive one on a different axis. Whether a vendor may publish a live
-// contract into a facility's tenant is now its own facility-granted permission:
-// Connection.autoActivateContracts.
 enum ConnectionMode {
   one_way
   two_way
@@ -276,9 +242,6 @@ enum AccrualStatus {
 enum TieInMode {
   all_or_nothing
   proportional
-  // Charles 2026-04-23 — cross-vendor bundle per v0 spec (§4). Each
-  // member brings its own rebate rate; facility-level bonus fires when
-  // all members are compliant.
   cross_vendor
 }
 
@@ -292,8 +255,6 @@ enum VarianceSeverity {
   acceptable
   warning
   critical
-  // Charles 2026-04-23 aligned labels to v0 spec (§6). Legacy values
-  // kept so existing DB rows don't error during the transition.
   minor
   moderate
   major
@@ -320,8 +281,6 @@ enum FileImportStatus {
   failed
 }
 
-// ─── Unified rebate engine additions ──────────────────────────────
-
 enum TierBoundaryRule {
   exclusive
   inclusive
@@ -343,10 +302,6 @@ enum PaymentCadence {
   annual
 }
 
-// Wave D — tie-in amortization schedule shape. `symmetrical` uses the
-// engine's PMT formula so every period is the same; `custom` lets the
-// user enter a different amortizationDue for each period, persisted as
-// ContractAmortizationSchedule rows for the owning term.
 enum AmortizationShape {
   symmetrical
   custom
@@ -359,9 +314,6 @@ enum InvoiceDisputeStatus {
   rejected
 }
 
-
-// ─── Better Auth managed tables ───────────────────────────────────
-
 model User {
   id            String   @id @default(cuid())
   name          String
@@ -370,16 +322,7 @@ model User {
   image         String?
   role          UserRole @default(facility)
   lastLoginAt   DateTime?
-  // Offboarding without destroying provenance. A user who has performed
-  // audited actions must not be hard-deleted: audit_log.userId is RESTRICT,
-  // so the delete throws, and losing the actor behind a financial/PHI audit
-  // trail is the opposite of what this system is for. Deactivating blocks
-  // sign-in and revokes live sessions while leaving history intact.
   deactivatedAt DateTime?
-  // Surfaced via the @better-auth/stripe plugin. Lets the plugin
-  // join the Stripe customer when reading user state (e.g. inside
-  // findUserByEmail) so the experimental.joins fast path doesn't
-  // throw "Unknown field stripeCustomerId" on every sign-in.
   stripeCustomerId String? @unique
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -452,8 +395,6 @@ model Verification {
   @@map("verification")
 }
 
-// ─── Better Auth Organization plugin tables ───────────────────────
-
 model Organization {
   id        String   @id @default(cuid())
   name      String
@@ -476,9 +417,6 @@ model Member {
   organizationId String
   userId         String
   role           String   @default("member")
-  // Settings/Users access tier — see enum AccessTier. Orthogonal to
-  // `role` (org-plugin owner/admin/member). Defaults to `super` so
-  // existing members keep full access until explicitly demoted.
   accessTier     AccessTier @default(super)
   createdAt      DateTime @default(now())
 
@@ -502,8 +440,6 @@ model Invitation {
 
   @@map("invitation")
 }
-
-// ─── Domain Models ────────────────────────────────────────────────
 
 model HealthSystem {
   id                  String   @id @default(cuid())
@@ -572,24 +508,13 @@ model Facility {
   @@map("facility")
 }
 
-/// A facility's saved evaluation of a vendor proposal (the "Evaluate Proposals"
-/// flow). Replaces the prior localStorage-only store so evaluations survive
-/// refresh / device and can be reopened + re-run. The rich engine payload
-/// (input / result / clauseAnalysis — the `ScoredProposal` shape) lives in the
-/// `payload` JSON column, mirroring how the vendor side stores proposal data in
-/// `PendingContract.pricingData`. `overallScore` + `verdict` are denormalized
-/// for the list/sort without parsing JSON per row.
 model ProposalEvaluation {
   id             String   @id @default(cuid())
   facilityId     String
   vendorName     String
-  /// "upload" | "manual"
   source         String   @default("manual")
-  /// result.scores.overall (0–100, one decimal)
   overallScore   Float?
-  /// result.recommendation.verdict — "accept" | "negotiate" | "decline"
   verdict        String?
-  /// { input: AnalyzeProposalInput, result: AnalyzeProposalResult, clauseAnalysis }
   payload        Json
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -601,22 +526,6 @@ model ProposalEvaluation {
 
 model Vendor {
   id             String     @id @default(cuid())
-  /// Unique. Charles 2026-07-28: the vendor catalog had no uniqueness at all, so
-  /// two rows could carry the identical name — and the Settings → Vendors tab
-  /// (which showed only the first 100 of 200) sat directly under an "Add Vendor"
-  /// button, so a user who scrolled for Stryker, failed to find it, and clicked
-  /// Add minted a second Stryker. Every COG/PO/invoice row then split across the
-  /// two, which is the fragmentation the alias system exists to undo.
-  ///
-  /// Deliberately a plain unique, NOT case-insensitive: Prisma cannot express a
-  /// functional index (`lower(name)`) — "Indexes using a function ... are not yet
-  /// supported by Prisma ORM" and are invisible to `db pull`, so a raw one would
-  /// read as drift and a later `migrate dev` could drop it silently. Case
-  /// variants are already caught above the DB, by `createVendor`'s
-  /// case-insensitive check across BOTH name and displayName
-  /// (lib/actions/vendors.ts) and by resolve.ts Pass 1's case-insensitive exact
-  /// match. This constraint is the backstop those two cannot provide: races, and
-  /// any future path that skips them.
   name           String     @unique
   code           String?
   displayName    String?
@@ -633,10 +542,6 @@ model Vendor {
   zip            String?
   status         String     @default("active")
   tier           VendorTier @default(standard)
-  // Vendor-level operating mode (Charles 2026-06-20). Lets a STANDALONE
-  // vendor (no facility connections) explicitly choose 1-way (own contracts +
-  // own COGs) vs 2-way (facility connection). Nullable: when null the mode is
-  // derived from connections as before (byte-identical pre-feature behavior).
   defaultMode    ConnectionMode?
   organizationId String?    @unique
   createdAt      DateTime   @default(now())
@@ -672,13 +577,6 @@ model Vendor {
   @@map("vendor")
 }
 
-/// Links a vendor contract to a saved Dividend/DCF proposal (Charles
-/// 2026-08-13). A contract is tied to a facility, so linking a proposal lets
-/// the rep see how THAT contract's rebate ladder feeds THAT proposal's
-/// projected owner dividend — see lib/financial-analysis/contract-dcf-projection.ts.
-///
-/// Vendor-scoped: both sides already belong to the vendor, and the link is the
-/// rep's own analysis, never surfaced to the facility portal.
 model ContractDcfLink {
   id         String   @id @default(cuid())
   vendorId   String
@@ -696,17 +594,6 @@ model ContractDcfLink {
   @@map("contract_dcf_link")
 }
 
-/// A hand-entered AUTHORITATIVE Medicare rate for one procedure group
-/// (Charles 2026-08-11: "need to be able to adjust these"). The built-in
-/// table is an estimate — only the total-knee and total-hip anchors are
-/// verified CMS figures — so a rep must be able to correct a single group
-/// without uploading a whole table.
-///
-/// Precedence, resolved by `resolveMedicareAscRate`:
-///   this override  >  the selected MedicareRateSet  >  the built-in estimate
-///
-/// `group` is the join key against payor-volume procedure groups; `label` is
-/// a display-only rename that must NOT affect matching.
 model MedicareRateOverride {
   id           String   @id @default(cuid())
   vendorId     String
@@ -714,11 +601,6 @@ model MedicareRateOverride {
   label        String?
   code         String
   medicareRate Float
-  /// TRUE only when a human actually entered the rate. A label/note-only edit
-  /// stores an override for presentation but must NOT promote the built-in
-  /// ESTIMATE to "Authoritative" — that badge is a trust signal, and painting
-  /// it on an unverified placeholder because someone renamed the row is worse
-  /// than showing no badge at all.
   rateEntered  Boolean  @default(true)
   note         String?
   updatedBy    String?
@@ -731,12 +613,6 @@ model MedicareRateOverride {
   @@map("medicare_rate_override")
 }
 
-/// A facility's uploaded Steady State Proforma P&L, so the Dividend/DCF tab
-/// runs on the real statement instead of 22 hand-typed fields (Charles
-/// 2026-08-10). Shares the `facilityKey` space with PayorVolumeDataset —
-/// `facility:<id>` | `adhoc:<normalized label>` — so selecting a facility in
-/// the tab picks up both its volume and its P&L. VENDOR-owned: the rep's own
-/// copy of a statement the facility shared with them.
 model ProformaStatement {
   id            String   @id @default(cuid())
   vendorId      String
@@ -744,10 +620,7 @@ model ProformaStatement {
   facilityId    String?
   facilityLabel String
   fileName      String
-  /// ProformaLineItems — the 22-field shape owned by
-  /// lib/financial-analysis/proforma-pnl.ts. Validated on write.
   lineItems     Json
-  /// Field names the upload actually matched; the rest defaulted to 0.
   matchedFields Json     @default("[]")
   uploadedBy    String?
   createdAt     DateTime @default(now())
@@ -760,17 +633,11 @@ model ProformaStatement {
   @@map("proforma_statement")
 }
 
-/// An uploaded CMS ASC rate table that shadows the built-in CY2025 national
-/// snapshot in lib/financial-analysis/medicare-asc-rates.ts. Named sets, so a
-/// rep can hold a publication year and a locality-adjusted table side by side
-/// and pick which applies. Absent = the built-in table.
 model MedicareRateSet {
   id         String   @id @default(cuid())
   vendorId   String
-  /// User-given, e.g. "CY2026 National" or "CY2026 Boston locality".
   name       String
   fileName   String
-  /// MedicareAscRate[] — { group, code, medicareRate, note? }.
   rates      Json
   uploadedBy String?
   createdAt  DateTime @default(now())
@@ -782,25 +649,14 @@ model MedicareRateSet {
   @@map("medicare_rate_set")
 }
 
-/// Vendor-uploaded payor-reported procedure volume for one facility —
-/// connected (facilityId set) or an ad-hoc prospect (facilityId null,
-/// identified by label). One row per (vendor, facilityKey); re-uploading
-/// replaces the dataset. VENDOR-owned: this is the vendor rep's own copy of a
-/// payor report used to ground Dividend/DCF scenarios — it is never surfaced
-/// to the facility portal, so no Connection-mode gate applies to reads.
 model PayorVolumeDataset {
   id                    String   @id @default(cuid())
   vendorId              String
-  /// `facility:<facilityId>` | `adhoc:<normalized label>` — the picker key.
   facilityKey           String
   facilityId            String?
   facilityLabel         String
   fileName              String
-  /// string[] of `YYYY-Qn` period keys covered by the upload.
   periods               Json     @default("[]")
-  /// PayorProcedureGroup[]: { group, quarters[{year,quarter,volume}],
-  /// totalVolume, annualizedVolume } — shape owned by
-  /// lib/payor-volume/parse-payor-volume-rows.ts.
   groups                Json     @default("[]")
   totalAnnualizedVolume Int      @default(0)
   uploadedBy            String?
@@ -814,18 +670,12 @@ model PayorVolumeDataset {
   @@map("payor_volume_dataset")
 }
 
-/// Vendor-side saved Dividend/DCF proposal — the ProposalEvaluation pattern
-/// (full engine snapshot in one `payload` Json, headline figures denormalized
-/// for the list). Payload: { lineItems, purchase, payorGroupNames,
-/// quarterEdits, percentOfMedicare, medicareRateOverride, facilityKey }.
 model DividendProposal {
   id                   String   @id @default(cuid())
   vendorId             String
   name                 String
-  /// Same key space as PayorVolumeDataset.facilityKey (incl. the sample).
   facilityKey          String?
   facilityLabel        String
-  /// "accretive" | "dilutive" | "neutral"
   verdict              String?
   annualDividendImpact Float?
   netPresentValue      Float?
@@ -841,15 +691,6 @@ model DividendProposal {
   @@map("dividend_proposal")
 }
 
-// ─── Cross-Vendor Tie-In (v0 doc §4 — facility GPO bundle) ─────────
-//
-// A facility-level bundle that spans multiple vendors. Each member
-// vendor commits to a minimum spend in exchange for an extra rebate
-// percentage; if every member hits its minimum the facility unlocks
-// an additional bonus on the bundle's total spend. Math lives in
-// `lib/v0-spec/tie-in.ts::v0CrossVendorTieIn` — this model is just
-// persistence.
-
 model CrossVendorTieIn {
   id                       String   @id @default(cuid())
   facilityId               String
@@ -858,7 +699,7 @@ model CrossVendorTieIn {
   facilityBonusRate        Decimal  @default(0) @db.Decimal(5, 2)
   /** "all_compliant" or "none". v0 supports more bands; tydei carries the two it actually uses. */
   facilityBonusRequirement String   @default("all_compliant")
-  status                   String   @default("active") // active | paused | closed
+  status                   String   @default("active")
   effectiveDate            DateTime
   expirationDate           DateTime
   createdAt                DateTime @default(now())
@@ -895,8 +736,6 @@ model VendorDivision {
   name       String
   code       String
   categories String[] @default([])
-  // The catch-all "All Products" division created by the backfill so
-  // existing un-divisioned rows have a home. A vendor has at most one.
   isDefault  Boolean  @default(false)
   createdAt  DateTime @default(now())
 
@@ -912,10 +751,6 @@ model VendorDivision {
   @@map("vendor_division")
 }
 
-// User ↔ vendor-division attachment (Settings/Users feature). A user
-// may belong to many divisions within one vendor org; visibility is
-// hard-scoped to the divisions they are attached to. Kept separate from
-// the better-auth Member table (which is one row per user↔organization).
 model DivisionMember {
   id         String   @id @default(cuid())
   divisionId String
@@ -931,10 +766,6 @@ model DivisionMember {
   @@map("division_member")
 }
 
-// User ↔ facility assignment (facility enterprise scoping). A scoped
-// facility user sees only the facilities assigned here; an enterprise
-// user (by access tier / membership) sees every facility in their
-// HealthSystem and needs no rows.
 model FacilityAssignment {
   id         String   @id @default(cuid())
   userId     String
@@ -955,8 +786,8 @@ model ProductCategory {
   name        String
   description String?
   parentId    String?
-  source      String?  // 'manual' | 'contract' | 'pricing_file' | 'cog'
-  sourceId    String?  // FK back to the originating entity
+  source      String?
+  sourceId    String?
   spendTotal  Decimal  @default(0) @db.Decimal(14, 2)
   itemCount   Int      @default(0)
   createdAt   DateTime @default(now())
@@ -969,8 +800,6 @@ model ProductCategory {
 
   @@map("product_category")
 }
-
-// ─── Contract Models ──────────────────────────────────────────────
 
 model Contract {
   id                     String            @id @default(cuid())
@@ -993,34 +822,11 @@ model Contract {
   performancePeriod      PerformancePeriod @default(monthly)
   rebatePayPeriod        PerformancePeriod @default(quarterly)
   isGrouped              Boolean           @default(false)
-  // Vendor IDs participating in a grouped (multi-vendor) contract
-  // *in addition to* the primary `vendorId`. The matcher in
-  // lib/cog/recompute.ts registers the contract under each of these
-  // vendor IDs so COG rows for additional vendors resolve to the
-  // grouped contract via the cascade's vendorId+date path, and
-  // pricing-file REFs from any included vendor count as on-contract.
   additionalVendorIds    String[]          @default([])
   isMultiFacility        Boolean           @default(false)
   tieInCapitalContractId String?
-  // Charles audit deferred-fix: vendor's organizational division
-  // (e.g. "Surgical", "Cardiology"). Persists from PendingContract
-  // on approve so contracts list / search can group by it. Pre-fix
-  // the approve path tried to write this column but it didn't
-  // exist on Contract, which silently dropped the value.
   division               String?
-  // Settings/Users feature: FK to the vendor's division for hard data
-  // isolation ("each division behaves like a separate company"). Nullable
-  // — facility-only and grouped multi-vendor contracts have no single
-  // vendor division. Distinct from the free-string `division` above
-  // (which is a display label persisted from PendingContract).
   vendorDivisionId       String?
-  // Charles audit suggestion #4 (v0-port): legacy single-item capital
-  // fields removed. Capital lives in ContractCapitalLineItem rows
-  // (1:N), which support multi-asset financing per v0's
-  // LeasedServiceItem[] shape. amortizationShape is the only
-  // contract-level capital field that survives — it gates the
-  // schedule-source choice (custom rows vs computed PMT) for ALL
-  // line items uniformly.
   amortizationShape      AmortizationShape @default(symmetrical)
   complianceRate         Decimal?          @db.Decimal(5, 2)
   currentMarketShare     Decimal?          @db.Decimal(5, 2)
@@ -1071,7 +877,6 @@ model Contract {
   accruals             RebateAccrual[]
   renewalBriefCaches   RenewalBriefCache[]
   tieInShortfallLedger ContractTieInShortfallLedger[]
-  // 2026-06-09: back-relation for PendingContract.approvedContractId.
   approvedFromPending  PendingContract[]              @relation("ApprovedFromPending")
 
   @@index([vendorId])
@@ -1125,31 +930,14 @@ model ContractTerm {
   volumeBaseline       Int?
   growthBaselinePercent Decimal?    @db.Decimal(5, 2)
   desiredMarketShare   Decimal?     @db.Decimal(5, 2)
-  // Unified rebate engine additions (all nullable / defaulted) —
-  // used by engine config builders to express the full 8-type matrix.
   boundaryRule             TierBoundaryRule?
   priceReductionTrigger    PriceReductionTrigger?
-  // Wave C — tie-in shortfall handling policy. Existing enum is reused
-  // (TrueUpShortfallHandling has the same two values). Default carry_forward
-  // so tie-in terms that omit the field behave per the safer policy; non-
-  // tie-in terms are unaffected since the column is ignored by their engines.
   shortfallHandling        TrueUpShortfallHandling? @default(carry_forward)
   negotiatedBaseline       Decimal?        @db.Decimal(14, 2)
   growthOnly               Boolean         @default(false)
   periodCap                Decimal?        @db.Decimal(14, 2)
   fixedRebatePerOccurrence Decimal?        @db.Decimal(12, 2)
-  // Charles W1.T — Wave B tie-in capital fields moved to Contract. A
-  // contract-level `minimumPurchaseCommitment` stays on the term because
-  // per-term consumable spend commitments are a real concept (e.g., a
-  // "Qualified Annual Spend Rebate" term has its own minimum purchase
-  // separate from the capital balance).
   minimumPurchaseCommitment Decimal?       @db.Decimal(14, 2)
-  // Roadmap track 4 (2026-04-20): GPO admin fee taken off the top of
-  // rebate earnings. Stored as a fraction (0.03 = 3%). Null = no admin
-  // fee on this term. Drives `computeNetRebate(gross, adminFee)` which
-  // every rebate-display surface routes through so "net rebate" is
-  // consistent with "gross rebate − admin fee". See
-  // `lib/contracts/admin-fee.ts`.
   adminFeePercent          Decimal?        @db.Decimal(5, 4)
   cptCodes                 String[]        @default([])
   groupedReferenceNumbers  String[]        @default([])
@@ -1182,7 +970,6 @@ model ContractTier {
   marketShareMax Decimal?   @db.Decimal(5, 2)
   rebateType     RebateType @default(percent_of_spend)
   rebateValue    Decimal    @default(0) @db.Decimal(10, 4)
-  // Unified engine additions
   fixedRebateAmount     Decimal? @db.Decimal(14, 2)
   reducedPrice          Decimal? @db.Decimal(12, 4)
   priceReductionPercent Decimal? @db.Decimal(5, 4)
@@ -1248,14 +1035,7 @@ model ContractPricing {
   uom                String    @default("EA")
   listPrice          Decimal?  @db.Decimal(12, 2)
   discountPercentage Decimal?  @db.Decimal(5, 2)
-  // Charles iMessage 2026-04-20 N17: per-SKU carve-out rate as a
-  // fraction (0.03 = 3%). Drives the CARVE_OUT engine when wired.
   carveOutPercent    Decimal?  @db.Decimal(5, 4)
-  // Roadmap track 10 (2026-04-20): annual price-escalator rate.
-  // Stored as a fraction (0.03 = 3% annual increase). Null = fixed
-  // price for the contract term. Applied by `escalatePrice()` in
-  // lib/contracts/price-escalator.ts so display + variance math see
-  // the time-adjusted contract price instead of the base unitPrice.
   escalatorPercent   Decimal?  @db.Decimal(5, 4)
   effectiveDate      DateTime? @db.Date
   expirationDate     DateTime? @db.Date
@@ -1297,14 +1077,6 @@ model ContractCapitalLineItem {
   @@map("contract_capital_line_item")
 }
 
-// E2 (Charles 2026-06-06): persist the tie-in CAPITAL shortfall
-// carry-forward per period. The engine (lib/rebates/engine/tie-in-capital.ts)
-// computes this at runtime via `options.carriedForwardShortfall`; persisting
-// the waterfall makes it tracked + auditable. One row per
-// (contract, lineItem, period). `runningBalance` is the carry-forward AFTER
-// the period (>=0; only positive shortfall carries when
-// shortfallHandling = carry_forward). See
-// lib/contracts/tie-in-shortfall-waterfall.ts for the pure logic.
 model ContractTieInShortfallLedger {
   id                    String   @id @default(cuid())
   contractId            String
@@ -1350,8 +1122,6 @@ model ContractDocumentPage {
   documentId String
   pageNumber Int
   text       String
-  // Optional embedding for vector search (pgvector ships later; stored as
-  // nullable JSON for now — each row carries exactly one text chunk per page).
   embedding  Json?
   createdAt  DateTime @default(now())
 
@@ -1378,9 +1148,6 @@ model RenewalNote {
   @@map("renewal_note")
 }
 
-/// Persistent state for the 5-item renewal prep checklist rendered in
-/// the renewal detail drawer. Keyed by stable `taskKey` strings emitted
-/// by `generateRenewalTasks` in `lib/renewals/engine.ts`.
 model RenewalTask {
   id          String    @id @default(cuid())
   contractId  String
@@ -1441,30 +1208,16 @@ model ContractPeriod {
   @@map("contract_period")
 }
 
-// ─── Tie-In Bundles ───────────────────────────────────────────────
-
 model TieInBundle {
   id                String    @id @default(cuid())
   primaryContractId String    @unique
   complianceMode   TieInMode @default(all_or_nothing)
-  // Charles 2026-04-23 — v0 spec bundle rebate structure.
-  //   baseRate: integer percent applied when all members are compliant.
-  //   bonusRate: added when every member is ≥120% of its minimum.
-  //   acceleratorMultiplier: multiplies (base+bonus) when every member
-  //     is ≥150%. Existing `bonusMultiplier` column is retained for
-  //     back-compat with pre-spec bundles and maps to acceleratorMultiplier
-  //     if non-null and acceleratorMultiplier is null.
   baseRate              Decimal? @db.Decimal(5, 2)
   bonusRate             Decimal? @db.Decimal(5, 2)
   acceleratorMultiplier Decimal? @db.Decimal(4, 2)
   bonusMultiplier       Decimal? @db.Decimal(5, 4)
-  // Bundle active window. Nullable so migrations don't require a
-  // default; server compute falls back to min/max of member contracts.
   effectiveStart        DateTime?
   effectiveEnd          DateTime?
-  // Cross-vendor bundle's facility-level bonus (e.g. from GPO). Applies
-  // the rate to total spend when every member is compliant. complianceMode
-  // = cross_vendor is the only mode that reads this pair.
   facilityBonusRate     Decimal? @db.Decimal(5, 2)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
@@ -1478,29 +1231,19 @@ model TieInBundle {
 model TieInBundleMember {
   id            String   @id @default(cuid())
   bundleId      String
-  // Charles 2026-04-23 — contractId now nullable. Cross-vendor members
-  // may reference a vendor directly without a full contract row. For
-  // all-or-nothing / proportional bundles contractId must be set.
   contractId    String?
   vendorId      String?
   weightPercent Decimal  @db.Decimal(5, 2)
   minimumSpend  Decimal? @db.Decimal(14, 2)
-  // Integer percent applied to this member's spend on cross_vendor
-  // bundles (e.g. Suture Co contributes 2% on its own spend).
   rebateContribution Decimal? @db.Decimal(5, 2)
   createdAt     DateTime @default(now())
 
   bundle   TieInBundle @relation(fields: [bundleId], references: [id], onDelete: Cascade)
   contract Contract?   @relation(fields: [contractId], references: [id], onDelete: Cascade)
 
-  // `@@unique([bundleId, contractId])` was dropped to allow null
-  // contractId on cross-vendor members. Uniqueness is now enforced in
-  // the server action that writes the member.
   @@index([bundleId])
   @@map("tie_in_bundle_member")
 }
-
-// ─── Pending Contracts (Vendor Submissions) ───────────────────────
 
 /**
  * Charles 2026-04-25 (audit follow-up): in-app notifications
@@ -1547,12 +1290,6 @@ model PendingContract {
   effectiveDate  DateTime?             @db.Date
   expirationDate DateTime?             @db.Date
   totalValue     Decimal?              @db.Decimal(14, 2)
-  // Charles 2026-04-25 (vendor-mirror Phase 2): field-parity columns
-  // so vendor submissions don't drop data on the floor. The vendor
-  // submission UI already collected most of these in local state;
-  // they were silently dropped at the server boundary because no
-  // column existed. All optional/nullable so existing rows in older
-  // databases stay valid.
   contractNumber        String?
   annualValue           Decimal?              @db.Decimal(14, 2)
   gpoAffiliation        String?
@@ -1560,34 +1297,15 @@ model PendingContract {
   rebatePayPeriod       String?
   autoRenewal           Boolean               @default(false)
   terminationNoticeDays Int?
-  // Charles 2026-04-25 (vendor-mirror Phase 2 cont.): capital tie-in
-  // fields so vendors can submit capital + tie-in contracts without
-  // the financial structure dropping at approval. Mirror the names
-  // on the real Contract model so approve can copy through cleanly.
   capitalCost       Decimal? @db.Decimal(14, 2)
   interestRate      Decimal? @db.Decimal(6, 4)
   termMonths        Int?
   downPayment       Decimal? @db.Decimal(14, 2)
   paymentCadence    String?
   amortizationShape String?
-  // Charles audit suggestion #4 (v0-port): multi-item capital on
-  // vendor submission. JSON blob of CapitalLineItemDraft[]. Approve
-  // path drains this into ContractCapitalLineItem rows on the
-  // approved Contract. The single-block capital fields above stay
-  // for backward compat with older clients.
   capitalLineItems  Json?
-  // Charles 2026-04-25 audit pass-3 C1: vendor selects a parent
-  // contract for tie-in submissions; the validator already accepts
-  // the field but it was being silently dropped because no column
-  // existed. Approve copies it onto Contract.tieInContractId so the
-  // capital amortization tie-in math is wired post-approve.
   tieInContractId   String?
-  // Vendor's organizational division (e.g. "Surgical", "Cardiology").
   division          String?
-  // Hard division-isolation FK (Settings/Users feature; additive, nullable —
-  // legacy rows stay null and are hidden from division-restricted members,
-  // mirroring Contract.vendorDivisionId semantics). Stamped on create when
-  // the creator is attached to exactly one division.
   vendorDivisionId  String?
   terms          Json                  @default("[]")
   documents      Json                  @default("[]")
@@ -1597,13 +1315,6 @@ model PendingContract {
   reviewedAt     DateTime?
   reviewedBy     String?
   reviewNotes    String?
-  // 2026-06-09 audit: link the approved submission to the Contract it
-  // created. Pre-fix the link existed only in a console.info, so when an
-  // approved contract was later deleted (7 such orphans on prod) the
-  // pending row still claimed "approved" with no way to detect it.
-  // onDelete: SetNull → deleting the Contract nulls this out, so an
-  // approved row with a null approvedContractId after approval is the
-  // "contract was deleted" signal.
   approvedContractId String?
   approvedContract   Contract? @relation("ApprovedFromPending", fields: [approvedContractId], references: [id], onDelete: SetNull)
 
@@ -1618,8 +1329,6 @@ model PendingContract {
   @@index([vendorDivisionId])
   @@map("pending_contract")
 }
-
-// ─── Contract Change Proposals ────────────────────────────────────
 
 model ContractChangeProposal {
   id            String         @id @default(cuid())
@@ -1645,8 +1354,6 @@ model ContractChangeProposal {
   @@map("contract_change_proposal")
 }
 
-// ─── COG Data ─────────────────────────────────────────────────────
-
 model COGRecord {
   id                   String   @id @default(cuid())
   facilityId           String
@@ -1670,6 +1377,7 @@ model COGRecord {
   isOnContract         Boolean  @default(false)
   savingsAmount        Decimal? @db.Decimal(14, 2)
   variancePercent      Decimal? @db.Decimal(6, 2)
+  uomMismatch          Boolean  @default(false)
   fileImportId         String?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
@@ -1686,25 +1394,16 @@ model COGRecord {
   @@index([facilityId, matchStatus])
   @@index([facilityId, transactionDate])
   @@index([contractId])
-  // 2026-06-18 perf audit: per-contract windowed groupBys (contracts-list
-  // trailing-12mo cascade, vendor-performance) range on (contractId, date).
   @@index([contractId, transactionDate])
   @@index([facilityId, isOnContract])
   @@index([fileImportId])
   @@map("cog_record")
 }
 
-// Vendor-owned COG (Settings/Users feature, 1-way mode). Mirrors
-// COGRecord but is owned by a VENDOR, not a facility — `facilityId` is
-// OPTIONAL here (a 1-way vendor enters its own purchasing data not tied
-// to any facility). NEVER merged into facility COGRecord reads; keeps the
-// "COG is always facility-scoped" invariant on COGRecord intact.
 model VendorCogRecord {
   id                   String   @id @default(cuid())
   vendorId             String
-  // Hard-isolation axis: null = vendor-wide, set = division-scoped.
   vendorDivisionId     String?
-  // Optional facility context (a vendor may tag a row to a facility).
   facilityId           String?
   vendorName           String?
   inventoryNumber      String
@@ -1724,7 +1423,7 @@ model VendorCogRecord {
   isOnContract         Boolean  @default(false)
   savingsAmount        Decimal? @db.Decimal(14, 2)
   variancePercent      Decimal? @db.Decimal(6, 2)
-  // Loose import-batch tag (no FK — FileImport requires a facility).
+  uomMismatch          Boolean  @default(false)
   fileImportId         String?
   createdBy            String?
   createdAt            DateTime @default(now())
@@ -1751,11 +1450,6 @@ model PricingFile {
   productDescription String
   listPrice          Decimal?  @db.Decimal(12, 2)
   contractPrice      Decimal?  @db.Decimal(12, 2)
-  // Charles iMessage 2026-04-20 N17: "Carve out is something that
-  // requires a column to be on the price file that shows the carve
-  // out %." Stored as a fraction (0.03 = 3%). Feeds the existing
-  // CARVE_OUT engine at lib/rebates/engine/carve-out.ts when wired.
-  // Null = no carve-out rate for this SKU.
   carveOutPercent    Decimal?  @db.Decimal(5, 4)
   effectiveDate      DateTime  @db.Date
   expirationDate     DateTime? @db.Date
@@ -1808,8 +1502,6 @@ model FileImport {
   @@map("file_import")
 }
 
-// ─── Alerts ───────────────────────────────────────────────────────
-
 model Alert {
   id          String        @id @default(cuid())
   portalType  String
@@ -1839,8 +1531,6 @@ model Alert {
   @@map("alert")
 }
 
-// ─── Purchase Orders ──────────────────────────────────────────────
-
 model PurchaseOrder {
   id            String   @id @default(cuid())
   poNumber      String
@@ -1851,10 +1541,6 @@ model PurchaseOrder {
   totalCost     Decimal? @db.Decimal(14, 2)
   status        POStatus @default(draft)
   isOffContract Boolean  @default(false)
-  // Bill-only PO context (2026-06-10): the create form collected these and
-  // silently discarded them. patientMrn/patientInitials/procedureDate are
-  // PHI-adjacent — facility-side surfaces only; vendor reads MUST use an
-  // explicit select that excludes them (see getVendorPurchaseOrders).
   procedureDate       DateTime? @db.Date
   patientMrn          String?
   patientInitials     String?
@@ -1873,8 +1559,6 @@ model PurchaseOrder {
   lineItems POLineItem[]
   invoices  Invoice[]
 
-  // M7 (2026-06-09 audit): poNumber is unique per facility. Both create
-  // paths number per-facility and retry on P2002 collisions.
   @@unique([facilityId, poNumber])
   @@index([facilityId])
   @@index([vendorId])
@@ -1895,8 +1579,6 @@ model POLineItem {
   uom                  String   @default("EA")
   isOffContract        Boolean  @default(false)
   contractId           String?
-  // Bill-only traceability (2026-06-10): collected per-line in the create
-  // form's Lot #/Serial # inputs, previously stripped on submit.
   lotNumber            String?
   serialNumber         String?
   createdAt            DateTime @default(now())
@@ -1906,8 +1588,6 @@ model POLineItem {
   @@map("po_line_item")
 }
 
-// ─── Invoices ─────────────────────────────────────────────────────
-
 model Invoice {
   id               String   @id @default(cuid())
   invoiceNumber    String
@@ -1916,13 +1596,9 @@ model Invoice {
   purchaseOrderId  String?
   invoiceDate      DateTime @db.Date
   totalInvoiceCost Decimal? @db.Decimal(14, 2)
-  // 2026-06-10 invoices batch: header-level adjustments captured by the
-  // manual-entry dialog (and OCR/EDI extracts). totalInvoiceCost =
-  // sum(lineItems.totalLineCost) + taxAmount + shippingAmount − discountAmount.
   taxAmount        Decimal  @default(0) @db.Decimal(12, 2)
   shippingAmount   Decimal  @default(0) @db.Decimal(12, 2)
   discountAmount   Decimal  @default(0) @db.Decimal(12, 2)
-  // Free-form notes / special instructions (manual entry + vendor submit).
   notes            String?
   status           String   @default("pending")
   disputeStatus    InvoiceDisputeStatus @default(none)
@@ -1951,8 +1627,6 @@ model InvoiceLineItem {
   contractPrice        Decimal? @db.Decimal(12, 2)
   variancePercent      Decimal? @db.Decimal(5, 2)
   isFlagged            Boolean  @default(false)
-  // 2026-06-10 invoices batch: dispute notes from the line-item
-  // DisputeDialog — previously collected in the UI and dropped.
   notes                String?
   createdAt            DateTime @default(now())
 
@@ -1982,8 +1656,6 @@ model InvoicePriceVariance {
   @@map("invoice_price_variance")
 }
 
-// ─── Rebates / Payments / Credits ─────────────────────────────────
-
 model Rebate {
   id              String    @id @default(cuid())
   contractId      String
@@ -1996,18 +1668,7 @@ model Rebate {
   payPeriodEnd    DateTime  @db.Date
   collectionDate  DateTime? @db.Date
   notes           String?
-  // Roadmap track 2: engine version stamping. Rebate rows written by
-  // the accrual engine carry the engine version that computed them —
-  // when the engine's math changes (e.g. 2026-04-20's below-baseline
-  // fix), old rows stay stamped with the old version so a targeted
-  // recompute can upgrade them deterministically. Null = manual-entry
-  // row or pre-2026-04-20 row that predates version tracking.
   engineVersion   String?
-  // Roadmap track 2: warnings channel. When the canonical engine
-  // returns `warnings[]` on a RebateResult (e.g. "PRIOR_YEAR_ACTUAL
-  // baseline missing, defaulted to 0"), the recompute pipeline
-  // serializes them into this column as a newline-joined string.
-  // Surfaced on the ledger UI as a yellow banner.
   engineWarnings  String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -2075,14 +1736,8 @@ model Credit {
   @@map("credit")
 }
 
-// ─── Vendor Name / Category Mappings ──────────────────────────────
-
 model VendorNameMapping {
   id               String   @id @default(cuid())
-  // #1 (Vick 2026-05-31): mappings are per-facility — a confirmed
-  // "Howmedica → Stryker" rule for one facility must not change another
-  // facility's vendor resolution. The import resolver consults
-  // confirmed rows WHERE facilityId = current facility.
   facilityId       String
   cogVendorName    String
   mappedVendorId   String?
@@ -2094,42 +1749,21 @@ model VendorNameMapping {
   facility Facility @relation(fields: [facilityId], references: [id], onDelete: Cascade)
   vendor   Vendor?  @relation(fields: [mappedVendorId], references: [id])
 
-  // One rule per (facility, cogVendorName) so the resolver lookup is
-  // deterministic and remap upserts are idempotent.
   @@unique([facilityId, cogVendorName])
   @@index([cogVendorName])
   @@map("vendor_name_mapping")
 }
 
-/// Vendor "also known as" — the spellings a vendor's own name appears under in
-/// facility-side COG / PO / invoice / contract files.
-///
-/// Charles 2026-07-27: the vendor workspace is named "Stryker", but facility
-/// files carry "STRYKER SALES CORP", "Howmedica Osteonics" (Stryker's legal
-/// manufacturing entity), "Stryker Flex Financial", "MAKO Surgical Corp"...
-/// Ingestion resolved names through an 11-company hardcoded literal plus a 0.7
-/// Levenshtein fallback; every spelling above MISSED and silently minted a new
-/// global Vendor row, splitting the vendor's spend into unrelated silos.
-///
-/// Distinct from VendorNameMapping, which is a per-FACILITY override a facility
-/// admin sets on their own COG page. This table is the VENDOR's own global
-/// declaration of its identities, managed from vendor settings.
 model VendorAlias {
   id       String @id @default(cuid())
   vendorId String
-  /// As typed, preserved for display.
   alias    String
-  /// `vendorNameKey(alias)` — the exact lookup key. See lib/vendors/normalize.ts.
   normalizedAlias String
-  /// vendor | admin | seed — who asserted this alias.
   source   String @default("vendor")
   createdAt DateTime @default(now())
 
   vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
 
-  /// GLOBAL uniqueness is the over-merge guard: an alias resolves to exactly one
-  /// vendor, so two companies can never both claim "Howmedica Osteonics" and
-  /// quietly cross-attribute each other's spend.
   @@unique([normalizedAlias])
   @@index([vendorId])
   @@map("vendor_alias")
@@ -2145,8 +1779,6 @@ model CategoryMapping {
 
   @@map("category_mapping")
 }
-
-// ─── Product Benchmarks ───────────────────────────────────────────
 
 model ProductBenchmark {
   id               String    @id @default(cuid())
@@ -2185,14 +1817,8 @@ model ProductBenchmark {
   @@map("product_benchmark")
 }
 
-// ─── Case Costing ─────────────────────────────────────────────────
-
 model Case {
   id                 String    @id @default(cuid())
-  // 2026-06-09 audit BLOCKER: was globally `@unique` — case numbers are
-  // EHR-local ("CASE-0001"), so facility B importing a colliding number
-  // hijacked/merged facility A's case. Uniqueness is per-facility (see
-  // @@unique below).
   caseNumber         String
   facilityId         String
   surgeonName        String?
@@ -2225,8 +1851,6 @@ model Case {
   @@index([surgeonName])
   @@index([dateOfSurgery])
   @@index([facilityId, payorClass])
-  // 2026-06-18 perf audit: cases list + surgeon-vendor-spend filter
-  // { facilityId, dateOfSurgery range } ordered by dateOfSurgery.
   @@index([facilityId, dateOfSurgery])
   @@map("case_record")
 }
@@ -2292,8 +1916,6 @@ model SurgeonUsage {
   @@map("surgeon_usage")
 }
 
-// ─── Payor Contracts ──────────────────────────────────────────────
-
 model PayorContract {
   id                 String    @id @default(cuid())
   payorName          String
@@ -2311,9 +1933,6 @@ model PayorContract {
   uploadedAt         DateTime  @default(now())
   uploadedBy         String?
   fileName           String?
-  /// Storage key of the archived source document. The extract route uploads
-  /// the original file; without persisting the key here every payor upload
-  /// orphaned its object immediately (storage audit 2026-08-05).
   s3Key              String?
   notes              String?
 
@@ -2323,8 +1942,6 @@ model PayorContract {
   @@unique([facilityId, payorName, contractNumber])
   @@map("payor_contract")
 }
-
-// ─── Connections ──────────────────────────────────────────────────
 
 model Connection {
   id             String               @id @default(cuid())
@@ -2341,27 +1958,8 @@ model Connection {
   respondedBy    String?
   expiresAt      DateTime
   message        String?
-  // Settings/Users feature: vendor sets the interaction mode per facility
-  // connection. FAIL-SECURE default (2026-07-06 launch hardening): a new
-  // connection is one_way — the facility's actuals do NOT flow to the vendor
-  // until someone explicitly opts into two_way (via setConnectionMode). Was
-  // two_way, which auto-shared facility purchasing actuals the moment a
-  // connection was accepted. Existing rows are unaffected (a @default only
-  // applies at INSERT); no connections are seeded, so nothing to backfill.
   mode           ConnectionMode @default(one_way)
-  /// May this vendor publish a contract straight into this facility's tenant —
-  /// live, with no per-contract review?
-  ///
-  /// Granted by the FACILITY, never the vendor: it is the facility that carries
-  /// the risk (a live Contract row on its tenant, and a COG match-status
-  /// recompute against its records), so the facility owns the switch and can
-  /// revoke it. `mode` deliberately does NOT gate this — that axis is about the
-  /// facility's data flowing outward, and reusing it here meant every newly
-  /// accepted connection auto-granted publish rights via its fail-secure
-  /// default. Accepting an invite means "let's do business", not "auto-approve
-  /// everything you send me from now on". Charles 2026-07-28.
   autoActivateContracts Boolean @default(false)
-  // Optional division scope for the connection (vendor-wide when null).
   vendorDivisionId String?
 
   facility       Facility        @relation("FacilityConnections", fields: [facilityId], references: [id])
@@ -2374,8 +1972,6 @@ model Connection {
   @@index([vendorDivisionId])
   @@map("connection")
 }
-
-// ─── Feature Flags ────────────────────────────────────────────────
 
 model FeatureFlag {
   id                     String  @id @default(cuid())
@@ -2391,8 +1987,6 @@ model FeatureFlag {
   @@unique([facilityId])
   @@map("feature_flag")
 }
-
-// ─── AI Credits ───────────────────────────────────────────────────
 
 model AICredit {
   id                 String       @id @default(cuid())
@@ -2433,15 +2027,13 @@ model AIUsageRecord {
   @@map("ai_usage_record")
 }
 
-// ─── Audit Logging ───────────────────────────────────────────────
-
 model AuditLog {
   id         String   @id @default(cuid())
   userId     String
-  action     String // "contract.created", "alert.resolved", "cog.imported", etc.
-  entityType String // "contract", "alert", "cogRecord", etc.
+  action     String
+  entityType String
   entityId   String?
-  metadata   Json? // Additional context
+  metadata   Json?
   ipAddress  String?
   createdAt  DateTime @default(now())
 
@@ -2452,8 +2044,6 @@ model AuditLog {
   @@index([createdAt])
   @@map("audit_log")
 }
-
-// ─── Report Scheduling ────────────────────────────────────────────
 
 model ReportSchedule {
   id              String          @id @default(cuid())
@@ -2473,15 +2063,6 @@ model ReportSchedule {
   @@map("report_schedule")
 }
 
-// ─── Rebate Optimizer AI Smart Recommendations ─────────────────────
-
-// ─── Contract Extraction Cache (2026-04-26) ─────────────────────
-//
-// SHA256(file bytes) → cached AI extraction result. Re-uploads of
-// the same PDF skip the 20-30s Claude round-trip + credit cost.
-// Scoped per-user so two users can't see each other's extracted
-// data even on identical PDFs (defensive — extracted JSON has
-// vendor/contract identifiers a competitor shouldn't see).
 model ContractExtractionCache {
   id         String   @id @default(cuid())
   /** SHA-256 hex digest of the uploaded file bytes. */
@@ -2541,12 +2122,6 @@ model RebateInsightFlag {
   @@map("rebate_insight_flag")
 }
 
-// ─── Renewal Brief AI Cache (Tier 4) ────────────────────────────────
-//
-// Per-contract 1-hour cache for generateRenewalBrief. Briefs change less
-// frequently than Tier 1 rebate insights (contract-level history, not
-// daily spend), so a longer TTL is cheaper without hurting freshness.
-
 model RenewalBriefCache {
   id         String   @id @default(cuid())
   contractId String
@@ -2564,15 +2139,6 @@ model RenewalBriefCache {
   @@map("renewal_brief_cache")
 }
 
-// ─── Upload header telemetry (uploader improvements 2, 2026-06-13) ──
-//
-// Fire-and-forget log of upload header rows whose columns did NOT all
-// auto-resolve (or where the user manually remapped/abandoned), written
-// by the shared <PricingFileDropzone>. Lets us mine real-world header
-// vocabularies and grow the canonical alias lists in
-// lib/utils/parse-pricing-file.ts instead of waiting for bug reports.
-// Fully-clean auto imports are NOT logged (noise).
-
 model UploadHeaderEvent {
   id              String   @id @default(cuid())
   surface         String
@@ -2581,7 +2147,7 @@ model UploadHeaderEvent {
   autoMapping     Json
   finalMapping    Json?
   missingRequired Json?
-  outcome         String // "auto" | "manual_fix" | "abandoned"
+  outcome         String
   createdAt       DateTime @default(now())
 
   @@index([surface, createdAt])

@@ -110,6 +110,7 @@ vi.mock("@/lib/case-costing/recompute-supply", () => ({
 }))
 vi.mock("@/lib/contracts/refresh-metrics-for-vendor", () => ({
   refreshContractMetricsForVendor: async () => undefined,
+  recomputeShortfallLedgersForContracts: async () => undefined,
 }))
 vi.mock("@/lib/contracts/recompute/accrual-engine", () => ({
   recomputeAccrualForContractWithFacility: recomputeAccrual,

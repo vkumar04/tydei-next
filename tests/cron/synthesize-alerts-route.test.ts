@@ -36,7 +36,7 @@ beforeEach(() => {
   facilityFindMany.mockResolvedValue([{ id: "fac-1", name: "Facility One" }])
   runAlertSynthesisForFacility.mockImplementation(async () => {
     callOrder.push("synthesize")
-    return { created: 1, resolved: 0 }
+    return { created: 1, updated: 2, resolved: 0 }
   })
 })
 
@@ -68,6 +68,7 @@ describe("GET /api/cron/synthesize-alerts", () => {
     expect(await res.json()).toEqual({
       facilities: 1,
       created: 1,
+      updated: 2,
       resolved: 0,
       failures: [],
       lifecycle: { expiring: 2, expired: 5 },

@@ -62,12 +62,10 @@ describe("matchCOGRecordToContract", () => {
     expect(result.status).toBe("out_of_scope")
   })
 
-  // #2 (Vick 2026-05-31): grouped contracts must match COG from ANY
-  // participating vendor against the contract's price-file ref numbers.
   it("matches a COG row from an ADDITIONAL group vendor by ref number", () => {
-    const record = { ...baseRecord, vendorId: "vendor-2" } // a group member, not primary
+    const record = { ...baseRecord, vendorId: "vendor-2" }
     const grouped = baseContract({
-      vendorId: "vendor-1", // primary
+      vendorId: "vendor-1",
       additionalVendorIds: ["vendor-2", "vendor-3"],
     })
     const result = matchCOGRecordToContract(record, [grouped])
@@ -77,7 +75,7 @@ describe("matchCOGRecordToContract", () => {
   })
 
   it("does NOT match a vendor that is not in the group", () => {
-    const record = { ...baseRecord, vendorId: "vendor-99" } // not primary, not additional
+    const record = { ...baseRecord, vendorId: "vendor-99" }
     const grouped = baseContract({
       vendorId: "vendor-1",
       additionalVendorIds: ["vendor-2"],
@@ -111,14 +109,9 @@ describe("matchCOGRecordToContract", () => {
     if (result.status !== "on_contract") throw new Error("expected result.status === \"on_contract\"")
     expect(result.contractId).toBe("c-1")
     expect(result.contractPrice).toBe(100)
-    expect(result.savings).toBe(200)
   })
 
   it("surfaces matchedCategory from the pricing item (Charles N15)", () => {
-    // Charles iMessage 2026-04-20 N15: "category from that pricing
-    // file needs to map to the COG data." The matcher returns the
-    // pricing-row's category on the result so recompute-cog can copy
-    // it onto COG rows that came in without their own category.
     const result = matchCOGRecordToContract(baseRecord, [
       baseContract({
         pricingItems: [
@@ -131,7 +124,7 @@ describe("matchCOGRecordToContract", () => {
   })
 
   it("returns price_variance when actual is >2% above contract price", () => {
-    const r = { ...baseRecord, unitCost: 110 } // 10% overpay
+    const r = { ...baseRecord, unitCost: 110 }
     const result = matchCOGRecordToContract(r, [baseContract()])
     expect(result.status).toBe("price_variance")
     if (result.status !== "price_variance") throw new Error("expected result.status === \"price_variance\"")
@@ -141,7 +134,7 @@ describe("matchCOGRecordToContract", () => {
   })
 
   it("returns on_contract when actual is within 2% of contract (edge)", () => {
-    const r = { ...baseRecord, unitCost: 101.5 } // 1.5% — within threshold
+    const r = { ...baseRecord, unitCost: 101.5 }
     const result = matchCOGRecordToContract(r, [baseContract()])
     expect(result.status).toBe("on_contract")
   })
@@ -167,7 +160,6 @@ describe("matchCOGRecordToContract", () => {
     expect(PRICE_VARIANCE_THRESHOLD).toBe(2)
   })
 
-  // ─── Charles W1.W-C4: category-scope filter ──────────────────────
   describe("category scope (W1.W-C4)", () => {
     it("returns out_of_scope when a specific_category term doesn't cover the COG row", () => {
       const r: CogRecordForMatch = { ...baseRecord, category: "Arthroscopy" }
@@ -261,7 +253,7 @@ describe("matchCOGRecordToContract — reference-number fallback", () => {
     expect(result.status).toBe("on_contract")
     if (result.status !== "on_contract") throw new Error("expected result.status === \"on_contract\"")
     expect(result.contractId).toBe("c1")
-    expect(result.savings).toBe(0)
+    expect(result.contractPrice).toBe(record.unitCost)
   })
 
   it("resolves when COG row has no vendorItemNo but a manufacturerNo in the reference set", () => {
@@ -303,28 +295,20 @@ describe("matchCOGRecordToContract — reference-number fallback", () => {
     const result = matchCOGRecordToContract(record, [contract])
     expect(result.status).toBe("on_contract")
     if (result.status !== "on_contract") throw new Error("expected result.status === \"on_contract\"")
-    expect(result.savings).toBe((120 - 100) * 3)
+    expect(result.contractPrice).toBe(100)
   })
 
-  // Charles 2026-06-06 — ref-number matching is now normalized with
-  // normalizeSku (case + whitespace fold) like SKUs, so a grouped vendor's
-  // COG row whose manufacturerNo differs only by case/whitespace from the
-  // contract term's referenceNumbers still resolves on_contract.
   it("normalizes case + whitespace on the reference-number key (grouped vendor)", () => {
     const contract: ContractForMatch = {
       ...base,
-      // Stored on the term as a human-entered ref; recompute pre-normalizes,
-      // but the matcher must also tolerate raw/mixed-format contract-side refs.
       pricingItems: [{ vendorItemNo: "SKU-A", unitPrice: 100, listPrice: 120 }],
       referenceNumbers: ["REF 6-820-00"],
     }
     const record: CogRecordForMatch = {
       facilityId: "f1",
-      // Purchased by the group's SECONDARY vendor with a totally different SKU.
       vendorId: "v-secondary",
       vendorName: "Different Vendor Name LLC",
       vendorItemNo: "VENDOR-B-SKU",
-      // Same reference number, drifted by case + internal whitespace.
       manufacturerNo: "ref 6-820-00",
       unitCost: 100,
       quantity: 1,
@@ -336,8 +320,6 @@ describe("matchCOGRecordToContract — reference-number fallback", () => {
     expect(result.contractId).toBe("c1")
   })
 
-  // Conservative-by-design: normalizeSku preserves hyphens, so a ref with
-  // separators must NOT collapse onto a separator-stripped variant.
   it("keeps hyphenated reference numbers distinct (does not strip separators)", () => {
     const contract: ContractForMatch = {
       ...base,
@@ -359,12 +341,6 @@ describe("matchCOGRecordToContract — reference-number fallback", () => {
   })
 })
 
-// 2026-06-09 (Charles "I selected every category … not all the spend is
-// brought in. The category check must be off"): the eligibility gate must
-// compare category names canonically (case / separator / word-order / plural
-// insensitive), not by raw string equality — else a COG row stored as "Joint
-// replacement" gets tagged out_of_scope against the selected "Joint
-// Replacement", under-counting eligible spend and inflating "Pre-Match".
 describe("cogCategoryCoveredByContract — canonical category match", () => {
   const term = (categories: string[]) => [
     { appliesTo: "specific_category" as const, categories },

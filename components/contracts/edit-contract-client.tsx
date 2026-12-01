@@ -7,6 +7,7 @@ import { ArrowLeft, Loader2, Save, X } from "lucide-react"
 import { useContract, useUpdateContract } from "@/hooks/use-contracts"
 import { useContractForm } from "@/hooks/use-contract-form"
 import { upsertContractTiers, createContractTerm, deleteContractTerm, updateContractTerm } from "@/lib/actions/contract-terms"
+import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-accrual"
 import { createCategory, getCategories, getMappedCategoryUniverse } from "@/lib/actions/categories"
 import { getContractPricing } from "@/lib/actions/pricing-files"
 import { deriveContractTotalFromCOG } from "@/lib/actions/contracts/derive-from-cog"
@@ -46,6 +47,8 @@ interface EditContractClientProps {
    *  contract's persisted ContractPricing categories for the term picker. */
   mappedCategories?: string[]
 }
+
+const TERM_WRITE_DEFERRED = { skipRecompute: true } as const
 
 type LoadedContract = NonNullable<ReturnType<typeof useContract>["data"]>
 
@@ -377,7 +380,7 @@ function EditContractForm({
         // Delete removed terms
         for (const existingId of existingIds) {
           if (!currentIds.includes(existingId)) {
-            await deleteContractTerm(existingId)
+            await deleteContractTerm(existingId, TERM_WRITE_DEFERRED)
           }
         }
 
@@ -412,13 +415,16 @@ function EditContractForm({
               cptCodes: term.cptCodes,
               referenceNumbers: term.referenceNumbers,
               minimumPurchaseCommitment: term.minimumPurchaseCommitment,
-            })
-            await upsertContractTiers(term.id, term.tiers)
+            }, TERM_WRITE_DEFERRED)
+            await upsertContractTiers(term.id, term.tiers, TERM_WRITE_DEFERRED)
           } else {
-            await createContractTerm({
-              ...term,
-              contractId,
-            })
+            await createContractTerm(
+              {
+                ...term,
+                contractId,
+              },
+              TERM_WRITE_DEFERRED,
+            )
           }
         }
       }
@@ -427,34 +433,6 @@ function EditContractForm({
       // iMessage 2026-04-20 R3/N16: term-type and tier edits now
       // trigger recompute server-side but the client was caching stale
       // ledger/detail queries, so the UI looked frozen after save).
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.detail(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.all,
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contractTerms.list(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.rebates(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.periods(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.accrualTimeline(contractId),
-        }),
-        // best-practices sweep 2026-06-17: the capital-schedule READ key is
-        // ["contract-capital-schedule", scope, contractId] — this site used
-        // ["contract-capital-schedule", contractId] (omitting scope), so it
-        // only prefix-matched by luck on the family namespace. Invalidate the
-        // whole family explicitly so every scope variant refetches.
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.capitalScheduleBase,
-        }),
-      ])
 
       // Charles audit suggestion #4 (v0-port): persist capital line
       // item changes. Diff against the snapshot loaded on init:
@@ -493,6 +471,42 @@ function EditContractForm({
           await createCapitalLineItem(contractId, payload)
         }
       }
+
+      try {
+        await recomputeAccrualForContract(contractId)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        toast.error(`Saved, but the rebate recompute failed: ${message}`)
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.detail(contractId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.all,
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contractTerms.list(contractId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.rebates(contractId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.periods(contractId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.accrualTimeline(contractId),
+        }),
+        // best-practices sweep 2026-06-17: the capital-schedule READ key is
+        // ["contract-capital-schedule", scope, contractId] — this site used
+        // ["contract-capital-schedule", contractId] (omitting scope), so it
+        // only prefix-matched by luck on the family namespace. Invalidate the
+        // whole family explicitly so every scope variant refetches.
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.capitalScheduleBase,
+        }),
+      ])
 
       router.push(`/dashboard/contracts/${contractId}`)
     } catch (err) {

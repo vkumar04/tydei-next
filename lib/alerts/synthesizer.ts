@@ -1,21 +1,3 @@
-/**
- * Alert synthesizer — pure rules engine (spec §subsystem-1,
- *
- * PURE FUNCTION: takes all data shapes as params, returns un-persisted
- * alert rows + a `toResolve` list of existing-alert ids whose underlying
- * condition no longer applies. NO prisma imports.
- *
- * Persistence (create + resolve) is wired in a later subsystem (4) by a
- * server action that loads the inputs, calls this function, and applies
- * the delta atomically.
- *
- * Covers the 5 canonical alert types from spec §2:
- *   - off_contract      (COG rows with matchStatus='off_contract_item')
- *   - expiring_contract (contracts within 90 days of expiration)
- *   - tier_threshold    (within 20% of the next tier — spec §subsystem-1)
- *   - rebate_due        (closed-period earned Rebate rows with no collectionDate)
- *   - payment_due       (capital payment schedules, optional input shape)
- */
 
 import type {
   ExpiringContractMeta,
@@ -26,8 +8,7 @@ import type {
 } from "./metadata"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { isContractInForce } from "@/lib/contracts/lifecycle-status"
-
-// ─── Input shapes ────────────────────────────────────────────────
+import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 
 export interface SynthCogRecord {
   id: string
@@ -40,7 +21,7 @@ export interface SynthCogRecord {
   quantity: number
   extendedPrice: number | null
   contractPrice: number | null
-  matchStatus: string // 'off_contract_item' | 'on_contract' | ...
+  matchStatus: string
   transactionDate: Date
 }
 
@@ -48,20 +29,7 @@ export interface SynthTier {
   tierNumber: number
   spendMin: number
   spendMax: number | null
-  /**
-   * DISPLAY-scaled rebate value: display-percent (3 = 3%) for
-   * percent_of_spend, dollars for fixed/per-unit/per-procedure types.
-   * Callers scale at the Prisma boundary via `toDisplayRebateValue`.
-   */
   rebateValue: number
-  /**
-   * Prisma `RebateType` string (e.g. "percent_of_spend",
-   * "fixed_rebate"). Optional for back-compat with older callers/tests;
-   * the metadata payload defaults to "percent_of_spend" when absent
-   * (matches the historical display convention). Audit M8: the alert
-   * detail UI needs this to know whether `tier_rebate` renders as "X%"
-   * or as currency.
-   */
   rebateType?: string
 }
 
@@ -73,9 +41,7 @@ export interface SynthContract {
   annualValue: number
   vendorId: string
   vendorName: string
-  /** Flattened cumulative spend from the most recent ContractPeriod. */
   currentSpend: number
-  /** All tiers from this contract's active term, sorted or not. */
   tiers: SynthTier[]
 }
 
@@ -108,13 +74,14 @@ export interface SynthExistingAlert {
   alertType: string
   contractId: string | null
   vendorId: string | null
-  /** Metadata as stored in the DB (Json). */
   metadata: Record<string, unknown>
-  status: string // 'new_alert' | 'read' | 'resolved' | 'dismissed'
+  status: string
+  title?: string
+  description?: string | null
+  severity?: string
 }
 
 export interface SynthBundleMember {
-  /** contractId for all_or_nothing / proportional, vendorId for cross_vendor. */
   entityId: string
   entityName: string
   currentSpend: number
@@ -131,31 +98,16 @@ export interface SynthBundle {
 
 export interface SynthInput {
   facilityId: string
-  /** `now` override — tests pass a fixed date. */
   now?: Date
   cogRecords: SynthCogRecord[]
   contracts: SynthContract[]
   rebates: SynthRebate[]
   paymentSchedules?: SynthPaymentSchedule[]
-  /** Tie-in bundles with current member spend — drives tie_in_at_risk. */
   bundles?: SynthBundle[]
-  /** Currently-active (non-dismissed, non-resolved) alerts. */
   existingAlerts: SynthExistingAlert[]
-  /**
-   * Per-facility override for the expiring_contract window (days).
-   * Derived from the facility users' RenewalAlertSettings rows via
-   * `resolveExpiringWindowDays` (lib/alerts/expiring-window.ts).
-   * Falls back to EXPIRING_CONTRACT_WINDOW_DAYS when absent.
-   */
   expiringWindowDays?: number
 }
 
-// ─── Output shapes ───────────────────────────────────────────────
-
-/**
- * An un-persisted alert ready for prisma.alert.create().
- * The caller is responsible for coercing `metadata` to a Prisma.InputJsonValue.
- */
 export interface SynthAlert {
   portalType: "facility"
   alertType:
@@ -175,37 +127,29 @@ export interface SynthAlert {
   vendorId?: string
   actionLink?: string
   metadata: Record<string, unknown>
-  /**
-   * A stable de-duplication key so the caller can diff against existing
-   * alerts without re-implementing the matching logic. Format:
-   * `<alertType>:<primaryEntityId>[:<sub-key>]`.
-   */
   dedupeKey: string
+}
+
+export interface SynthAlertUpdate {
+  id: string
+  title: string
+  description: string
+  severity: SynthAlert["severity"]
+  metadata: Record<string, unknown>
 }
 
 export interface SynthResult {
   toCreate: SynthAlert[]
-  toResolve: string[] // existing alert ids whose condition is no longer true
+  toUpdate: SynthAlertUpdate[]
+  toResolve: string[]
 }
 
-// ─── Thresholds (spec §subsystem-1) ──────────────────────────────
-
-/** Off-contract vendor must exceed this total to raise an alert. */
 export const OFF_CONTRACT_DOLLAR_THRESHOLD = 1000
-/** Cap on line items embedded in alert metadata (top by value). 2026-06-21:
- * off_contract now ALWAYS rolls up to one alert per vendor (no per-PO rows),
- * so the old per-vendor PO cap is gone. */
 export const OFF_CONTRACT_MAX_METADATA_ITEMS = 20
-/** Or meet this item count. */
 export const OFF_CONTRACT_COUNT_THRESHOLD = 3
-/** Contracts within N days of expiration raise an alert. */
 export const EXPIRING_CONTRACT_WINDOW_DAYS = 90
-/** Raise a tier_threshold alert when spend is within this fraction of the next tier. */
 export const TIER_THRESHOLD_PERCENT = 0.2
-/** Raise payment_due alert this many days before the scheduled date. */
 export const PAYMENT_DUE_LEAD_DAYS = 14
-
-// ─── Helpers ─────────────────────────────────────────────────────
 
 function daysBetween(a: Date, b: Date): number {
   return Math.ceil((a.getTime() - b.getTime()) / (24 * 60 * 60 * 1000))
@@ -225,26 +169,53 @@ function dedupeKeyFor(
     : `${alertType}:${primary}:${sub}`
 }
 
-function findExistingByDedupe(
+function existingByDedupe(
   existing: SynthExistingAlert[],
   key: string,
-): SynthExistingAlert | undefined {
-  return existing.find((a) => {
+): { open: SynthExistingAlert | undefined; dismissed: boolean } {
+  const matches = existing.filter((a) => {
     const meta = a.metadata as { dedupeKey?: unknown }
     return typeof meta?.dedupeKey === "string" && meta.dedupeKey === key
   })
+  return {
+    open: matches.find((a) => a.status !== "dismissed"),
+    dismissed: matches.some((a) => a.status === "dismissed"),
+  }
 }
 
-// ─── Rule 1: off_contract ────────────────────────────────────────
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value ?? null)
+  }
+  if (value instanceof Date) return JSON.stringify(value.toISOString())
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(",")}}`
+}
 
-function synthOffContract(input: SynthInput): {
+function alertChanged(existing: SynthExistingAlert, next: SynthAlert): boolean {
+  if (existing.title !== undefined && existing.title !== next.title) return true
+  if (
+    existing.description !== undefined &&
+    (existing.description ?? "") !== next.description
+  ) {
+    return true
+  }
+  if (existing.severity !== undefined && existing.severity !== next.severity) {
+    return true
+  }
+  return stableJson(existing.metadata) !== stableJson(next.metadata)
+}
+
+function synthOffContract(input: SynthInput, now: Date): {
   create: SynthAlert[]
   keepKeys: Set<string>
 } {
   const create: SynthAlert[] = []
   const keepKeys = new Set<string>()
 
-  // Group off-contract rows by vendor.
   const byVendor = new Map<
     string,
     {
@@ -253,9 +224,13 @@ function synthOffContract(input: SynthInput): {
     }
   >()
 
+  const window = getTrailing12MonthWindow(now)
   for (const r of input.cogRecords) {
     if (r.matchStatus !== "off_contract_item") continue
     if (!r.vendorId) continue
+    if (r.transactionDate < window.start || r.transactionDate > window.end) {
+      continue
+    }
     const bucket = byVendor.get(r.vendorId)
     if (bucket) {
       bucket.items.push(r)
@@ -281,18 +256,9 @@ function synthOffContract(input: SynthInput): {
       continue
     }
 
-    // 2026-06-21 alerts refactor: ALWAYS roll up to ONE alert per vendor.
-    // The old per-PO granularity (with a per-vendor >5-PO rollup cap) let a
-    // facility with many off-contract POs spread thinly across vendors bypass
-    // the cap and accumulate one alert per PO — 168 rows on the demo facility.
-    // One actionable "off-contract spend from <vendor>" alert per vendor, with
-    // the PO count + top items in metadata, is what a buyer acts on. Stale
-    // per-PO rows (key `off_contract:<vendor>:<poId>`) are no longer in
-    // keepKeys, so the next synthesis run auto-resolves them.
     const poCount = new Set(items.map((i) => i.poNumber ?? "_")).size
     const dedupeKey = dedupeKeyFor("off_contract", vendorId, "rollup")
     keepKeys.add(dedupeKey)
-    if (findExistingByDedupe(input.existingAlerts, dedupeKey)) continue
 
     const topItems = [...items]
       .sort(
@@ -305,7 +271,7 @@ function synthOffContract(input: SynthInput): {
       po_id: "",
       vendor_name: vendorName,
       item_count: count,
-      total_amount: total,
+      total_amount: Math.round(total * 100) / 100,
       items: topItems.map((i) => ({
         sku: i.inventoryNumber,
         name: i.inventoryDescription,
@@ -318,8 +284,8 @@ function synthOffContract(input: SynthInput): {
     create.push({
       portalType: "facility",
       alertType: "off_contract",
-      title: `$${Math.round(total).toLocaleString()} off-contract spend from ${vendorName}`,
-      description: `${count.toLocaleString()} off-contract line item${count > 1 ? "s" : ""}${poCount > 1 ? ` across ${poCount.toLocaleString()} POs` : ""}. Top items by value attached.`,
+      title: `$${Math.round(total).toLocaleString()} off-contract spend from ${vendorName} in the last 12 months`,
+      description: `${count.toLocaleString()} off-contract line item${count > 1 ? "s" : ""}${poCount > 1 ? ` across ${poCount.toLocaleString()} POs` : ""} in the trailing 12 months. Top items by value attached.`,
       severity: total > 50000 ? "high" : total > 10000 ? "medium" : "low",
       facilityId: input.facilityId,
       vendorId,
@@ -332,22 +298,6 @@ function synthOffContract(input: SynthInput): {
   return { create, keepKeys }
 }
 
-// ─── Rule 2: expiring_contract ───────────────────────────────────
-
-/**
- * Classify an expiring-contract alert's severity by days remaining.
- *
- * Aligned to v0 spec (docs/contract-calculations.md §10
- * `CONTRACT_EXPIRING`):
- *   v0 critical ≤ 7   → tydei "high"
- *   v0 high     ≤ 14  → tydei "high" (tydei has no "critical" level)
- *   v0 warning  ≤ 30  → tydei "medium"
- *   v0 none     > 30  → tydei "low" (within the 90-day alert window)
- *
- * Pre-2026-04-23 this bucket used 30/60 thresholds ("high" up to 30,
- * "medium" up to 60) which disagreed with v0 and over-weighted mid-
- * range alerts. Oracle parity check in e2e-synthetic-test.ts pins this.
- */
 export function classifyExpirationSeverity(
   daysRemaining: number,
 ): SynthAlert["severity"] {
@@ -363,8 +313,6 @@ function synthExpiringContract(input: SynthInput, now: Date): {
   const create: SynthAlert[] = []
   const keepKeys = new Set<string>()
 
-  // Configured per facility from RenewalAlertSettings; the constant is
-  // the fallback for facilities whose users never saved settings.
   const windowDays = input.expiringWindowDays ?? EXPIRING_CONTRACT_WINDOW_DAYS
 
   for (const c of input.contracts) {
@@ -374,7 +322,6 @@ function synthExpiringContract(input: SynthInput, now: Date): {
 
     const dedupeKey = dedupeKeyFor("expiring_contract", c.id)
     keepKeys.add(dedupeKey)
-    if (findExistingByDedupe(input.existingAlerts, dedupeKey)) continue
 
     const severity = classifyExpirationSeverity(days)
 
@@ -406,8 +353,6 @@ function synthExpiringContract(input: SynthInput, now: Date): {
   return { create, keepKeys }
 }
 
-// ─── Rule 3: tier_threshold ──────────────────────────────────────
-
 function synthTierThreshold(input: SynthInput, now: Date): {
   create: SynthAlert[]
   keepKeys: Set<string>
@@ -420,7 +365,6 @@ function synthTierThreshold(input: SynthInput, now: Date): {
     if (c.tiers.length === 0) continue
 
     const sorted = [...c.tiers].sort((a, b) => a.spendMin - b.spendMin)
-    // Identify the next tier above currentSpend.
     const nextTier = sorted.find((t) => c.currentSpend < t.spendMin)
     if (!nextTier) continue
 
@@ -430,7 +374,6 @@ function synthTierThreshold(input: SynthInput, now: Date): {
 
     const dedupeKey = dedupeKeyFor("tier_threshold", c.id, nextTier.tierNumber)
     keepKeys.add(dedupeKey)
-    if (findExistingByDedupe(input.existingAlerts, dedupeKey)) continue
 
     const meta: TierThresholdMeta & { dedupeKey: string } = {
       contract_name: c.name,
@@ -440,9 +383,6 @@ function synthTierThreshold(input: SynthInput, now: Date): {
       amount_needed: gap,
       target_tier: nextTier.tierNumber,
       tier_rebate: nextTier.rebateValue,
-      // Audit M8: lets the detail UI render "3%" for percent types vs
-      // formatCurrency for dollar types. Default mirrors the historical
-      // assumption (tier_rebate was always display-percent).
       tier_rebate_type: nextTier.rebateType ?? "percent_of_spend",
       dedupeKey,
     }
@@ -465,8 +405,6 @@ function synthTierThreshold(input: SynthInput, now: Date): {
   return { create, keepKeys }
 }
 
-// ─── Rule 4: rebate_due ──────────────────────────────────────────
-
 function synthRebateDue(input: SynthInput, now: Date): {
   create: SynthAlert[]
   keepKeys: Set<string>
@@ -474,11 +412,6 @@ function synthRebateDue(input: SynthInput, now: Date): {
   const create: SynthAlert[] = []
   const keepKeys = new Set<string>()
 
-  // 2026-06-21 alerts refactor: roll up to ONE alert per CONTRACT, not one per
-  // past-due period (100 rows on the demo facility). A buyer collects rebates
-  // per contract, so the alert carries total outstanding + the period list in
-  // metadata. Stale per-period rows (key `rebate_due:<contract>:<period>`)
-  // leave keepKeys and auto-resolve next run.
   const byContract = new Map<
     string,
     {
@@ -517,7 +450,6 @@ function synthRebateDue(input: SynthInput, now: Date): {
   for (const [contractId, c] of byContract) {
     const dedupeKey = dedupeKeyFor("rebate_due", contractId)
     keepKeys.add(dedupeKey)
-    if (findExistingByDedupe(input.existingAlerts, dedupeKey)) continue
 
     const n = c.periods.length
     const meta: RebateDueMeta & { dedupeKey: string } = {
@@ -548,8 +480,6 @@ function synthRebateDue(input: SynthInput, now: Date): {
   return { create, keepKeys }
 }
 
-// ─── Rule 5: payment_due ─────────────────────────────────────────
-
 function synthPaymentDue(input: SynthInput, now: Date): {
   create: SynthAlert[]
   keepKeys: Set<string>
@@ -561,11 +491,10 @@ function synthPaymentDue(input: SynthInput, now: Date): {
   for (const s of schedules) {
     if (s.paidAt !== null) continue
     const days = daysBetween(s.dueDate, now)
-    if (days > PAYMENT_DUE_LEAD_DAYS) continue // too far out yet
+    if (days > PAYMENT_DUE_LEAD_DAYS) continue
 
     const dedupeKey = dedupeKeyFor("payment_due", s.contractId, s.id)
     keepKeys.add(dedupeKey)
-    if (findExistingByDedupe(input.existingAlerts, dedupeKey)) continue
 
     const severity: SynthAlert["severity"] =
       days <= 0 ? "high" : days <= 3 ? "high" : days <= 7 ? "medium" : "low"
@@ -600,20 +529,10 @@ function synthPaymentDue(input: SynthInput, now: Date): {
   return { create, keepKeys }
 }
 
-// ─── Public entrypoint ───────────────────────────────────────────
-
-/**
- * Scan live contract / COG / rebate state and return the alert deltas
- * that should be applied to the DB.
- *
- * @param input.existingAlerts — currently-active (status in ('new_alert','read')) alerts
- *   scoped to this facility. Dismissed + resolved alerts must be EXCLUDED or the
- *   resolver will incorrectly flag them.
- */
 export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
   const now = input.now ?? new Date()
 
-  const off = synthOffContract(input)
+  const off = synthOffContract(input, now)
   const exp = synthExpiringContract(input, now)
   const tier = synthTierThreshold(input, now)
   const rebate = synthRebateDue(input, now)
@@ -633,20 +552,15 @@ export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
     ...compliance.keepKeys,
   ])
 
-  // Any existing alert whose dedupeKey is NOT in keepKeys has no active condition.
   const toResolve: string[] = []
   for (const a of input.existingAlerts) {
-    // Dismissed rows are loaded ONLY so findExistingByDedupe suppresses
-    // re-creating a condition the user dismissed (dismiss must stick). Never
-    // transition a dismissed alert to resolved here. (2026-06-21 refactor.)
     if (a.status === "dismissed") continue
     const meta = a.metadata as { dedupeKey?: unknown }
-    // Only consider alerts we ourselves synthesize (have a dedupeKey).
     if (typeof meta?.dedupeKey !== "string") continue
     if (!keepKeys.has(meta.dedupeKey)) toResolve.push(a.id)
   }
 
-  const toCreate: SynthAlert[] = [
+  const candidates: SynthAlert[] = [
     ...off.create,
     ...exp.create,
     ...tier.create,
@@ -657,26 +571,33 @@ export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
     ...compliance.create,
   ]
 
-  return { toCreate, toResolve }
+  const toCreate: SynthAlert[] = []
+  const toUpdate: SynthAlertUpdate[] = []
+  for (const alert of candidates) {
+    const { open, dismissed } = existingByDedupe(
+      input.existingAlerts,
+      alert.dedupeKey,
+    )
+    if (open) {
+      if (alertChanged(open, alert)) {
+        toUpdate.push({
+          id: open.id,
+          title: alert.title,
+          description: alert.description,
+          severity: alert.severity,
+          metadata: alert.metadata,
+        })
+      }
+      continue
+    }
+    if (dismissed) continue
+    toCreate.push(alert)
+  }
+
+  return { toCreate, toUpdate, toResolve }
 }
 
-// ─── Rule 6: vendor_inactive (v0 §10) ────────────────────────────
-//
-// Fires when a vendor that has any active contract has had no COG
-// activity in the last 90 days. Derived from SynthInput.cogRecords +
-// SynthInput.contracts — no new input needed.
-
-/** Default activity window — mirrors v0 `alertTriggers.VENDOR_INACTIVE`. */
 export const VENDOR_INACTIVE_THRESHOLD_DAYS = 90
-
-// ─── Rule 7: tie_in_at_risk ──────────────────────────────────────
-//
-// Fires when a tie-in bundle has at least one member whose current
-// spend is below the committed minimum. For all_or_nothing bundles
-// this means the entire rebate is at risk; for cross_vendor it means
-// the facility bonus is at risk; for proportional it means the
-// weighted compliance (and therefore effective rate) is degraded.
-// Fed by `SynthInput.bundles` — the caller aggregates member spend.
 
 function synthTieInAtRisk(input: SynthInput): {
   create: SynthAlert[]
@@ -697,7 +618,6 @@ function synthTieInAtRisk(input: SynthInput): {
     )
     const dedupeKey = dedupeKeyFor("tie_in_at_risk", b.bundleId)
     keepKeys.add(dedupeKey)
-    if (findExistingByDedupe(input.existingAlerts, dedupeKey)) continue
 
     const severity: "high" | "medium" = b.complianceMode === "all_or_nothing"
       ? "high"
@@ -733,21 +653,8 @@ function synthTieInAtRisk(input: SynthInput): {
   return { create, keepKeys }
 }
 
-// ─── Rule 8: compliance_drop ─────────────────────────────────────
-//
-// Fires when facility on-contract % has dropped by at least
-// COMPLIANCE_DROP_THRESHOLD over the COMPLIANCE_DROP_WINDOW_DAYS
-// comparison window vs the prior window of equal length. Uses
-// existing SynthInput.cogRecords — no new input needed.
-//
-// Suppressed when the prior window had fewer than N rows (we can't
-// claim a meaningful drop without a stable baseline).
-
-/** On-contract share must fall by at least this many percentage points. */
 export const COMPLIANCE_DROP_THRESHOLD = 0.1
-/** Recent and prior windows are each this many days long. */
 export const COMPLIANCE_DROP_WINDOW_DAYS = 30
-/** Prior-window minimum row count before we'll claim a drop. */
 export const COMPLIANCE_DROP_MIN_BASELINE_ROWS = 20
 
 function synthComplianceDrop(input: SynthInput, now: Date): {
@@ -798,9 +705,6 @@ function synthComplianceDrop(input: SynthInput, now: Date): {
 
   const dedupeKey = dedupeKeyFor("compliance_drop", input.facilityId)
   keepKeys.add(dedupeKey)
-  if (findExistingByDedupe(input.existingAlerts, dedupeKey)) {
-    return { create, keepKeys }
-  }
 
   const severity: "high" | "medium" = drop >= 0.2 ? "high" : "medium"
 
@@ -832,7 +736,6 @@ function synthVendorInactive(input: SynthInput, now: Date): {
   const create: SynthAlert[] = []
   const keepKeys = new Set<string>()
 
-  // Map vendorId → most-recent COG transactionDate.
   const lastByVendor = new Map<string, Date>()
   for (const r of input.cogRecords) {
     if (!r.vendorId || !r.transactionDate) continue
@@ -842,10 +745,6 @@ function synthVendorInactive(input: SynthInput, now: Date): {
     }
   }
 
-  // One alert per vendor that has an active contract AND at least one
-  // prior purchase AND no recent COG. Vendors with ZERO COG are
-  // excluded — without an activity baseline we can't claim they've
-  // gone quiet.
   const seenVendors = new Set<string>()
   for (const c of input.contracts) {
     if (!isContractInForce(c, now)) continue
@@ -860,7 +759,6 @@ function synthVendorInactive(input: SynthInput, now: Date): {
 
     const dedupeKey = dedupeKeyFor("vendor_inactive", c.vendorId)
     keepKeys.add(dedupeKey)
-    if (findExistingByDedupe(input.existingAlerts, dedupeKey)) continue
 
     const displayDays = Number.isFinite(days) ? days : null
     create.push({

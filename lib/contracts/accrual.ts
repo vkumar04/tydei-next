@@ -1,16 +1,3 @@
-/**
- * Rebate accrual schedule engines.
- *
- * Spec section 2.2 of contract-calculations.md. Three concepts:
- * - Monthly accrual: each month's spend × currently-achieved rebate rate,
- *   recorded as it happens.
- * - Quarterly true-up: compare cumulative actual rebate at quarter-end to
- *   the sum of accruals so far; emit a positive/negative adjustment.
- * - Annual settlement: final rebate vs total accruals across the year.
- *
- * All three build on the subsystem-1 rebate engine so cumulative and
- * marginal methods stay consistent.
- */
 import {
   calculateCumulative,
   calculateMarginal,
@@ -28,19 +15,6 @@ function engine(method: RebateMethodName) {
   return method === "marginal" ? calculateMarginal : calculateCumulative
 }
 
-/**
- * Convert flat-shaped TierLike rows + RebateMethodName into the
- * canonical engine's SpendRebateConfig so production callers can route
- * through `calculateRebate(config, periodData)` (the canonical
- * dispatcher) instead of bypassing the engine via the flat-tier facade.
- *
- * Provenance: Charles canonical engine wiring 2026-05-05. Wires
- * SPEND_REBATE engine into the per-evaluation-period accrual path
- * (audit gap #1: "7 of 8 per-type rebate engines are unreachable from
- * production"). Math is identical to the flat-tier path because both
- * routes converge on `calculateCumulativeRebate` /
- * `calculateMarginalRebate` from `lib/rebates/engine/shared`.
- */
 function toSpendRebateConfig(
   tiers: TierLike[],
   method: RebateMethodName,
@@ -70,37 +44,12 @@ function toSpendRebateConfig(
   }
 }
 
-/**
- * Contract evaluation cadence for tier qualification.
- *
- * - `annual` (default): tier is determined by cumulative-year spend. A
- *   facility must reach tier 1's spendMin in total spend before the
- *   first dollar of rebate accrues.
- * - `monthly`: tier is determined by THIS MONTH'S spend. Each month the
- *   facility earns the rebate at whichever tier its monthly spend
- *   qualifies for — small facilities can earn tier 1 rebates every
- *   month without waiting a year to cross an annual threshold.
- * - `quarterly`: tier is determined by a rolling 3-month spend window.
- *
- * Charles (R4.6): "I made the evaluation period monthly and still no
- * rebate calculated" — before this fix the accrual engine ignored
- * `ContractTerm.evaluationPeriod` entirely and always tier-matched on
- * cumulative annual spend, so a monthly-eval contract with tier 1 at
- * spendMin=$300k and monthly spend of $30k never qualified for any
- * rebate even though each individual month was supposed to stand alone.
- */
 export type EvaluationPeriod =
   | "annual"
   | "monthly"
   | "quarterly"
   | "semi_annual"
-  // bugs.rtfd 2026-06-13 ("OrthoJoints ... not being picked up with the
-  // rebate"): a threshold the user means to apply over the WHOLE contract,
-  // not reset each calendar period. One evaluation window spans the entire
-  // contract term, so tier qualification accumulates across all years.
   | "lifetime"
-
-// ─── Monthly accrual ────────────────────────────────────────────────
 
 export interface MonthlyAccrualResult {
   accruedAmount: number
@@ -108,14 +57,6 @@ export interface MonthlyAccrualResult {
   rebatePercent: number
 }
 
-/**
- * Accrue a single month's rebate. For cumulative method: monthlySpend at
- * the tier rate the contract has reached *by end-of-month* (cumulativeSpend
- * includes this month). For marginal method: rebate is the delta between
- * marginal rebate at the end cumulative spend vs at the prior cumulative
- * spend — i.e. the rebate earned on *this month's* spend, correctly split
- * across any bracket boundaries it may have crossed.
- */
 export function calculateMonthlyAccrual(
   monthlySpend: number,
   cumulativeSpendEndOfMonth: number,
@@ -130,13 +71,6 @@ export function calculateMonthlyAccrual(
 
   const fn = engine(method)
 
-  // ─── Monthly evaluation period (Charles R4.6) ────────────────────
-  // Tier is determined by THIS month's spend alone — each month stands
-  // on its own. Use the engine's rebateEarned directly for both
-  // cumulative and marginal methods. Charles 2026-04-21: previously
-  // the cumulative branch recomputed accruedAmount as (spend × percent
-  // / 100), which zeroes fixed_rebate tiers (their rebatePercent is 0
-  // but rebateEarned is the flat dollar amount). Trust the engine.
   if (evaluationPeriod === "monthly") {
     const result = fn(monthlySpend, tiers)
     return {
@@ -146,13 +80,6 @@ export function calculateMonthlyAccrual(
     }
   }
 
-  // ─── Quarterly + semi-annual evaluation period ───────────────────
-  // Vick rule (2026-04-20): tier qualification resets at every
-  // evaluation-period boundary. The caller
-  // (`buildMonthlyAccruals` / callers that do their own windowing)
-  // supplies the accumulated in-period spend via `rollingWindowSpend`
-  // so this function stays pure; the engine just runs the engine on
-  // that window and attributes THIS month's slice of the rebate.
   if (evaluationPeriod === "quarterly" || evaluationPeriod === "semi_annual") {
     const windowSpend = rollingWindowSpend ?? monthlySpend
     if (method === "marginal") {
@@ -165,12 +92,6 @@ export function calculateMonthlyAccrual(
         rebatePercent: end.rebatePercent,
       }
     }
-    // Cumulative: attribute THIS month's slice of the period's rebate.
-    // For percent-of-spend tiers: (monthlySpend × percent / 100) is
-    // exactly the slice. For fixed_rebate tiers: rebatePercent is 0 but
-    // the flat amount was already earned at qualification — prefer the
-    // engine's rebateEarned, and attribute the slice proportional to
-    // how much of the window this month represents.
     const result = fn(windowSpend, tiers)
     const percentSlice = (monthlySpend * result.rebatePercent) / 100
     const windowShare = windowSpend > 0 ? monthlySpend / windowSpend : 0
@@ -184,7 +105,6 @@ export function calculateMonthlyAccrual(
     }
   }
 
-  // ─── Annual evaluation period (default) ──────────────────────────
   if (method === "marginal") {
     const prior = Math.max(0, cumulativeSpendEndOfMonth - monthlySpend)
     const end = fn(cumulativeSpendEndOfMonth, tiers)
@@ -196,11 +116,6 @@ export function calculateMonthlyAccrual(
     }
   }
 
-  // Cumulative: month's spend earns the end-of-month tier rate.
-  // Mirrors the quarterly/semi-annual branch: percent math is the
-  // month × percent slice; fixed_rebate tiers have rebatePercent = 0
-  // but rebateEarned holds the flat dollars — attribute
-  // proportionally to the month's share of in-period spend.
   const result = fn(cumulativeSpendEndOfMonth, tiers)
   const percentSlice = (monthlySpend * result.rebatePercent) / 100
   const windowShare =
@@ -213,8 +128,6 @@ export function calculateMonthlyAccrual(
     rebatePercent: result.rebatePercent,
   }
 }
-
-// ─── Quarterly true-up ──────────────────────────────────────────────
 
 export interface QuarterlyTrueUpResult {
   actualRebate: number
@@ -239,8 +152,6 @@ export function calculateQuarterlyTrueUp(
   }
 }
 
-// ─── Annual settlement ──────────────────────────────────────────────
-
 export interface AnnualSettlementResult {
   finalRebate: number
   totalAccrued: number
@@ -264,10 +175,8 @@ export function calculateAnnualSettlement(
   }
 }
 
-// ─── Timeline builder (convenience) ─────────────────────────────────
-
 export interface MonthlySpend {
-  month: string // YYYY-MM
+  month: string
   spend: number
 }
 
@@ -278,43 +187,26 @@ export interface TimelineRow {
   accruedAmount: number
   tierAchieved: number
   rebatePercent: number
-  /** bugs.rtfd 2026-06-13 ("not taking the 500K growth baseline into
-   *  account"): dollars the growth baseline removed before the rate applied,
-   *  stamped on the period-end month by the evaluation-period walk. Optional
-   *  on the base row (most walks don't set it); the display layer aggregates
-   *  it onto the period-subtotal so `rate × (spend − baseline) = accrued`
-   *  reads honestly. */
   growthBaselineApplied?: number
 }
 
-/**
- * Walk a monthly-spend series and return a running accrual timeline.
- * Each row carries the cumulative-spend-to-date so UIs can render the
- * tier journey without recomputing it.
- */
 export function buildMonthlyAccruals(
   series: MonthlySpend[],
   tiers: TierLike[],
   method: RebateMethodName = "cumulative",
   evaluationPeriod: EvaluationPeriod = "annual",
+  options?: { spendBaseline?: number | null; growthBased?: boolean },
 ): TimelineRow[] {
   const rows: TimelineRow[] = []
+  const proRatedBaseline =
+    options?.growthBased &&
+    options.spendBaseline != null &&
+    options.spendBaseline > 0 &&
+    evaluationPeriod !== "lifetime"
+      ? options.spendBaseline *
+        (monthsInEvaluationPeriod(evaluationPeriod) / 12)
+      : 0
 
-  // Vick rule (2026-04-20): tier qualification RESETS at every
-  // evaluation-period boundary. If the contract evaluates quarterly
-  // and tiers are 0-100 / 101-200, Q1 spend of $150 qualifies tier 2,
-  // then Q2 starts fresh at $0 — a Q2 spend of $50 qualifies tier 1,
-  // not a tier-2 holdover from Q1.
-  //
-  // `cumulative` therefore resets at the start of each period:
-  //   monthly    — resets every month (= this month's spend only)
-  //   quarterly  — resets at calendar quarters (Jan-Mar, Apr-Jun, …)
-  //   semi_annual— resets at H1/H2 (Jan-Jun, Jul-Dec)
-  //   annual     — resets at calendar-year boundaries (Jan 1)
-  //
-  // Previously this function ran a lifetime cumulative across the
-  // whole series AND used a rolling-3-month window for quarterly,
-  // both of which carried spend across periods and violated the rule.
   function periodKeyFor(month: string): string {
     const [y, m] = month.split("-").map((n) => Number(n))
     if (evaluationPeriod === "monthly") return month
@@ -329,12 +221,6 @@ export function buildMonthlyAccruals(
     return `${y}`
   }
 
-  // Two trackers:
-  //   `windowSpend` — period-scoped, RESETS at each period boundary.
-  //      Feeds the rebate engine (tier qualification per Vick rule).
-  //   `displayCumulative` — lifetime running total across the whole
-  //      series. Feeds the timeline `cumulativeSpend` column so the UI
-  //      shows a clean running line (Charles W1.X-B).
   let currentPeriod: string | null = null
   let windowSpend = 0
   let displayCumulative = 0
@@ -348,20 +234,40 @@ export function buildMonthlyAccruals(
     windowSpend += entry.spend
     displayCumulative += entry.spend
 
-    // For calculateMonthlyAccrual:
-    //   - quarterly/semi-annual branches read `rollingWindowSpend` —
-    //     pass the current period's accumulated spend so the engine
-    //     evaluates against the reset window.
-    //   - annual branch reads `cumulativeSpendEndOfMonth` — pass the
-    //     in-year window (resets Jan 1 via periodKeyFor).
     const rollingWindowSpend =
       evaluationPeriod === "quarterly" || evaluationPeriod === "semi_annual"
         ? windowSpend
         : undefined
 
+    if (proRatedBaseline > 0) {
+      const qualifying = Math.max(0, windowSpend - proRatedBaseline)
+      const priorQualifying = Math.max(
+        0,
+        windowSpend - entry.spend - proRatedBaseline,
+      )
+      const fn = engine(method)
+      const endResult =
+        qualifying > 0 && tiers.length > 0 ? fn(qualifying, tiers) : null
+      const startResult =
+        priorQualifying > 0 && tiers.length > 0
+          ? fn(priorQualifying, tiers)
+          : null
+      rows.push({
+        month: entry.month,
+        spend: entry.spend,
+        cumulativeSpend: displayCumulative,
+        accruedAmount:
+          (endResult?.rebateEarned ?? 0) - (startResult?.rebateEarned ?? 0),
+        tierAchieved: endResult?.tierAchieved ?? 0,
+        rebatePercent: endResult?.rebatePercent ?? 0,
+        growthBaselineApplied: entry.spend - (qualifying - priorQualifying),
+      })
+      continue
+    }
+
     const accrual = calculateMonthlyAccrual(
       entry.spend,
-      windowSpend, // in-period cumulative, NOT lifetime
+      windowSpend,
       tiers,
       method,
       evaluationPeriod,
@@ -380,73 +286,32 @@ export function buildMonthlyAccruals(
   return rows
 }
 
-// ─── Multi-term aggregation (Charles R5.29) ─────────────────────────
-
-/**
- * One term's config, used by `buildMultiTermMonthlyAccruals` to compute
- * its own accrual series before summing across terms.
- *
- * `effectiveStart` / `effectiveEnd` (if provided) bound which months
- * this term contributes to. A null/undefined bound is treated as open
- * (−∞ for start, +∞ for end).
- */
 export interface TermAccrualConfig {
   tiers: TierLike[]
   method: RebateMethodName
   evaluationPeriod: EvaluationPeriod
   effectiveStart?: Date | null
   effectiveEnd?: Date | null
-  /**
-   * Charles 2026-04-25: growth-baseline support. When `baselineType`
-   * is "growth_based" AND `spendBaseline` is set, tier evaluation runs
-   * against `max(0, periodSpend − proRatedBaseline)`. The baseline is
-   * understood as ANNUAL dollars and pro-rated to the evaluation
-   * period (annual=full, quarterly=÷4, semi_annual=÷2, monthly=÷12).
-   *
-   * Charles 2026-05-25: the legacy `growth_rebate` termType was
-   * retired in favor of `growthOnly: true` on a spend_rebate. The
-   * `termType` field here remains accepted for legacy callers but
-   * is no longer load-bearing for the math.
-   *
-   * Both fields are optional so existing callers that don't supply
-   * them keep the prior "evaluate on full spend" behavior.
-   */
   spendBaseline?: number | null
   baselineType?: string | null
   termType?: string | null
-  /**
-   * bugs.rtfd 2026-06-13 #1: baseline subtraction is GROWTH-only. When
-   * `growthOnly` is true AND a baseline is set, tiers evaluate against
-   * `max(0, periodSpend − proRatedBaseline)` (rebate on growth above the
-   * baseline). When false ("From dollar one"), the baseline does NOT
-   * reduce the rebate base — the full eligible spend earns once the tier
-   * threshold is crossed. Supersedes the earlier "spendBaseline > 0 →
-   * subtract" rule, which subtracted regardless of the user's choice.
-   */
   growthOnly?: boolean
 }
 
-/**
- * Charles R5.29: contracts with multiple terms (e.g. "Qualified Annual
- * Spend Rebate" + "Distal Extremities Rebate") were under-reporting
- * because the accrual engine iterated only `contract.terms[0]`. Every
- * additional term's rebates silently dropped on the floor.
- *
- * This helper runs the existing per-term accrual pipeline for EACH
- * term, then sums the per-month accrued amounts across terms. The
- * returned rows have:
- *   - `accruedAmount`: SUM of every contributing term's accrual for
- *     the month.
- *   - `tierAchieved` / `rebatePercent`: pulled from the term with the
- *     largest accrual contribution in that month (primarily for the
- *     `[auto-accrual]` notes label — aggregates don't rely on these).
- *   - `termContributions`: which term ids fed the total, used to shape
- *     the notes string.
- *
- * A term only contributes to a month whose `YYYY-MM` falls inside the
- * term's `[effectiveStart, effectiveEnd]` window (inclusive). Terms
- * with no bounds contribute to every month in `series`.
- */
+export function growthBaselineOptions(config: {
+  growthOnly?: boolean
+  spendBaseline?: number | null
+}): { spendBaseline: number | null; growthBased: boolean } {
+  const growthBased =
+    config.growthOnly === true &&
+    config.spendBaseline != null &&
+    config.spendBaseline > 0
+  return {
+    spendBaseline: growthBased ? (config.spendBaseline ?? null) : null,
+    growthBased,
+  }
+}
+
 export interface MultiTermTimelineRow extends TimelineRow {
   termContributions: {
     termIndex: number
@@ -466,32 +331,16 @@ function monthKeyEndOfMonth(key: string): Date {
   return new Date(Date.UTC(year, month, 0))
 }
 
-// ─── Cadence-aware bucketing (Charles W1.O) ─────────────────────────
-
-/**
- * Rebate ledger cadence — matches the `PaymentCadence` enum on
- * `ContractTerm`. Used to group monthly accrual rows into cadence-sized
- * buckets before writing Rebate rows. `getAccrualTimeline` still returns
- * monthly rows; only the persisted Rebate ledger honors this bucket.
- */
 export type PaymentCadence = "monthly" | "quarterly" | "semi_annual" | "annual"
 
 export interface CadenceBucket {
-  /** Period start at UTC midnight. */
   periodStart: Date
-  /** Period end at UTC last-moment-of-day. */
   periodEnd: Date
-  /** Sum of `accruedAmount` across all months in this bucket. */
   rebateEarned: number
-  /** Sum of `spend` across all months in this bucket. */
   totalSpend: number
-  /** Label shaped like "Q2 2025" / "May 2025" / "2025" for notes. */
   label: string
-  /** Representative tier (from the largest-contribution month). */
   tierAchieved: number
-  /** Representative rebate percent (from the largest-contribution month). */
   rebatePercent: number
-  /** Distinct term indices that contributed any accrual in this bucket. */
   termCount: number
 }
 
@@ -502,6 +351,7 @@ function bucketKey(month: string, cadence: PaymentCadence): string {
     const quarter = Math.floor((mm - 1) / 3) + 1
     return `${year}-Q${quarter}`
   }
+  if (cadence === "semi_annual") return `${year}-H${mm <= 6 ? 1 : 2}`
   return month
 }
 
@@ -523,13 +373,22 @@ function bucketBounds(
     const q = Number(qStr)
     const startMonth = (q - 1) * 3
     return {
-      // Last day of quarter = day 0 of month after the quarter's last month.
       periodStart: new Date(Date.UTC(year, startMonth, 1)),
       periodEnd: new Date(Date.UTC(year, startMonth + 3, 0, 23, 59, 59, 999)),
       label: `Q${q} ${year}`,
     }
   }
-  // Monthly: key is "YYYY-MM".
+  if (cadence === "semi_annual") {
+    const [yearStr, hStr] = key.split("-H")
+    const year = Number(yearStr)
+    const half = Number(hStr)
+    const startMonth = half === 1 ? 0 : 6
+    return {
+      periodStart: new Date(Date.UTC(year, startMonth, 1)),
+      periodEnd: new Date(Date.UTC(year, startMonth + 6, 0, 23, 59, 59, 999)),
+      label: `H${half} ${year}`,
+    }
+  }
   const [year, mm] = key.split("-").map((n) => Number(n))
   const monthNames = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -542,20 +401,6 @@ function bucketBounds(
   }
 }
 
-/**
- * Charles W1.O: collapse the monthly accrual rows produced by
- * `buildMultiTermMonthlyAccruals` into cadence-sized buckets (monthly,
- * quarterly, annual) before the caller persists them to the Rebate
- * ledger. For monthly cadence this is effectively a passthrough — one
- * bucket per non-zero month. For quarterly, months collapse into
- * calendar quarters (Jan-Mar, Apr-Jun, Jul-Sep, Oct-Dec). For annual,
- * into calendar years.
- *
- * Zero-spend buckets are dropped. Representative tier/percent are
- * pulled from the month with the largest `accruedAmount` in the bucket
- * so the notes label reads naturally for single-term contracts; the
- * notes string itself is shaped by the caller.
- */
 export function bucketAccrualsByCadence(
   rows: MultiTermTimelineRow[],
   cadence: PaymentCadence,
@@ -592,8 +437,6 @@ export function bucketAccrualsByCadence(
     for (const c of row.termContributions) {
       bucket.termIndices.add(c.termIndex)
     }
-    // Use the month with the largest per-month accrual as the
-    // "representative" for tier/percent labeling.
     if (row.accruedAmount > bucket.topContribution) {
       bucket.topContribution = row.accruedAmount
       bucket.tierAchieved = row.tierAchieved
@@ -602,8 +445,6 @@ export function bucketAccrualsByCadence(
   }
 
   const result: CadenceBucket[] = []
-  // Sort keys chronologically. For "YYYY" or "YYYY-MM" or "YYYY-QN" the
-  // lexicographic order coincides with chronological order.
   const sortedKeys = Array.from(byKey.keys()).sort()
   for (const key of sortedKeys) {
     const bucket = byKey.get(key)!
@@ -622,13 +463,6 @@ export function bucketAccrualsByCadence(
   return result
 }
 
-// ─── Evaluation-period aggregation (Charles W1.W-B1) ────────────────
-
-/**
- * Number of months in one evaluation-period window. Annual = 12,
- * semi-annual = 6, quarterly = 3, monthly = 1. Anything outside the
- * known enum values falls back to annual (safest: one big bucket).
- */
 function monthsInEvaluationPeriod(evaluationPeriod: EvaluationPeriod): number {
   if (evaluationPeriod === "monthly") return 1
   if (evaluationPeriod === "quarterly") return 3
@@ -637,28 +471,14 @@ function monthsInEvaluationPeriod(evaluationPeriod: EvaluationPeriod): number {
 }
 
 export interface EvaluationPeriodBucket {
-  /** Period start at UTC midnight (aligned to `effectiveStart`'s month). */
   periodStart: Date
-  /** Period end at UTC last-moment-of-day. periodStart + N months − 1 day. */
   periodEnd: Date
-  /** Aggregate COG spend across every month in this window. */
   totalSpend: number
-  /** Growth-baseline mode only: the spend the rate actually applied to,
-   *  `max(0, totalSpend − proRatedBaseline)`. Equals `totalSpend` when no
-   *  baseline. Surfaced so display/notes can show why `rate × totalSpend`
-   *  ≠ `rebateEarned` (bugs.rtfd 2026-06-13 "not taking the 500K growth
-   *  baseline into account" — the basis was hidden). */
   qualifyingSpend: number
-  /** Dollars removed by the pro-rated growth baseline this window
-   *  (`totalSpend − qualifyingSpend`); 0 when not growth-based. */
   growthBaselineApplied: number
-  /** Aggregate rebate earned: engine run once on `qualifyingSpend`. */
   rebateEarned: number
-  /** Tier hit by `qualifyingSpend`. */
   tierAchieved: number
-  /** Rate at the achieved tier. */
   rebatePercent: number
-  /** "2025" / "Q2 2025" / "H1 2025" / "May 2025" — for notes. */
   label: string
 }
 
@@ -677,7 +497,7 @@ function formatPeriodLabel(
   evaluationPeriod: EvaluationPeriod,
 ): string {
   const year = start.getUTCFullYear()
-  const month = start.getUTCMonth() // 0-indexed
+  const month = start.getUTCMonth()
   if (evaluationPeriod === "lifetime") {
     return "Contract total"
   }
@@ -699,35 +519,6 @@ function formatPeriodLabel(
   return `${monthNames[month]} ${year}`
 }
 
-/**
- * Charles W1.W-B1: for terms whose `evaluationPeriod` is longer than a
- * month (annual / semi-annual / quarterly), tier qualification is
- * determined by AGGREGATE spend over the full evaluation window, not by
- * per-month deltas. The ledger must emit ONE Rebate row at period-end,
- * carrying the full-period spend and the full-period earned value.
- *
- * Prior to this helper the recompute pipeline iterated monthly rows and
- * accrued a sliver every month, which Charles reported as "annual-eval
- * contracts accruing monthly with $0 spend and non-zero earned" — the
- * per-month accruals clocked in as scattered non-zero rows instead of
- * one clean year-end row.
- *
- * Semantics:
- *   - Windows are ALIGNED to `effectiveStart.month`: an annual term
- *     starting 2025-03-15 produces windows 2025-03-01→2026-02-28,
- *     2026-03-01→2027-02-28, etc. Windows align to month boundaries so
- *     YYYY-MM spend buckets fall cleanly in/out.
- *   - A window is only emitted when its LAST day ≤ `boundedUntil`
- *     (defaults to the last month of the series). Windows whose
- *     period-end has not yet completed are DROPPED — the "earned ≤
- *     today" ledger filter expects no auto-accrual rows past today, and
- *     a 2025-01-01 annual term on 2025-06-12 should not show a year-end
- *     $0 row yet.
- *   - For `monthly` evaluation period, this helper is a passthrough —
- *     one bucket per input month (no aggregation). The caller should
- *     continue to use `bucketAccrualsByCadence` for monthly-eval
- *     contracts, which honors the contract's paymentCadence.
- */
 export function buildEvaluationPeriodAccruals(
   series: MonthlySpend[],
   tiers: TierLike[],
@@ -736,12 +527,6 @@ export function buildEvaluationPeriodAccruals(
   effectiveStart: Date,
   options?: {
     boundedUntil?: Date
-    /**
-     * Charles 2026-04-25: growth-baseline mode. When set, the engine
-     * evaluates tiers against `max(0, periodSpend − proRatedBaseline)`
-     * instead of full periodSpend. `spendBaseline` is annual dollars
-     * pro-rated to the evaluation period. See `TermAccrualConfig`.
-     */
     spendBaseline?: number | null
     growthBased?: boolean
   },
@@ -765,10 +550,6 @@ export function buildEvaluationPeriodAccruals(
   const seriesLastMonthEnd = new Date(Date.UTC(lsY, lsM, 0, 23, 59, 59, 999))
   const boundedUntil = options?.boundedUntil ?? seriesLastMonthEnd
 
-  // bugs.rtfd 2026-06-13: a "lifetime" term is one window spanning the whole
-  // contract — width = the full month span from the first window start
-  // through boundedUntil, so the loop emits exactly one bucket whose tier
-  // qualifies on cumulative spend. Fixed-cadence periods keep their width.
   const width =
     evaluationPeriod === "lifetime"
       ? Math.max(
@@ -779,8 +560,6 @@ export function buildEvaluationPeriodAccruals(
             1,
         )
       : monthsInEvaluationPeriod(evaluationPeriod)
-  // Pro-rate the annual baseline to the evaluation period. Annual eval
-  // = full baseline; quarterly = baseline/4; lifetime = baseline × years.
   const proRatedBaseline =
     options?.growthBased && options.spendBaseline && options.spendBaseline > 0
       ? options.spendBaseline * (width / 12)
@@ -803,28 +582,14 @@ export function buildEvaluationPeriodAccruals(
       monthCursor.setUTCMonth(monthCursor.getUTCMonth() + 1)
     }
 
-    // Charles 2026-04-25: under growth-based math, only spend ABOVE
-    // the pro-rated baseline counts toward tier qualification. The
-    // bucket's reported `totalSpend` stays at gross spend (so display
-    // surfaces show "we spent $X this period"), but tier evaluation
-    // uses the growth slice.
     const tierSpend =
       proRatedBaseline > 0 ? Math.max(0, totalSpend - proRatedBaseline) : totalSpend
 
-    // Charles canonical engine wiring 2026-05-05: route the per-period
-    // rebate through `calculateRebate(SPEND_REBATE)` so the per-type
-    // engine is reachable from production (audit gap #1). Math is
-    // identical to the prior `fn(tierSpend, tiers)` call because both
-    // paths terminate at `calculateCumulativeRebate` / `calculateMarginalRebate`.
     const config = toSpendRebateConfig(tiers, method)
     const engineResult = calculateRebate(config, {
       purchases: [],
       totalSpend: tierSpend,
     })
-    // Preserve the existing return shape — pull tierAchieved /
-    // rebatePercent from the engine's TierResult, falling back to the
-    // flat-tier facade for the no-tier-qualified case so we keep
-    // bit-compat with prior buckets.
     const fallback = fn(tierSpend, tiers)
     buckets.push({
       periodStart: cursorStart,
@@ -862,9 +627,6 @@ export function buildMultiTermMonthlyAccruals(
     }))
   }
 
-  // Compute each term's full accrual series, then index by month for
-  // aggregation. Each term sees the SAME spend series — per-term spend
-  // splits would require product-level attribution we don't track.
   const perTermRows: TimelineRow[][] = terms.map((t) =>
     buildMonthlyAccruals(series, t.tiers, t.method, t.evaluationPeriod),
   )
@@ -884,7 +646,6 @@ export function buildMultiTermMonthlyAccruals(
 
     for (let t = 0; t < terms.length; t++) {
       const term = terms[t]
-      // Term window check — treat null bounds as open.
       const startOk =
         term.effectiveStart == null || term.effectiveStart <= monthEnd
       const endOk =
@@ -893,8 +654,6 @@ export function buildMultiTermMonthlyAccruals(
 
       const row = perTermRows[t][i]
       if (!row || row.accruedAmount <= 0) {
-        // Still record zero-contributions so the caller can see which
-        // terms were considered. Skip for now to keep the list tight.
         continue
       }
       total += row.accruedAmount
