@@ -69,8 +69,8 @@ const {
 vi.mock("@/lib/contracts/health-system-facilities", () => ({
   assertFacilitiesInHealthSystem: vi.fn(async () => {}),
 }))
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const prisma = {
     contract: {
       findUniqueOrThrow: contractFindUniqueOrThrowMock,
       findUnique: contractFindUniqueMock,
@@ -109,8 +109,14 @@ vi.mock("@/lib/db", () => ({
       // the resolver falls through to pass-through when nothing matches.
       findMany: vi.fn().mockResolvedValue([]),
     },
-  },
-}))
+  }
+  return {
+    prisma: {
+      ...prisma,
+      $transaction: <T,>(fn: (tx: typeof prisma) => Promise<T>) => fn(prisma),
+    },
+  }
+})
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn().mockResolvedValue({
     facility: { id: "fac-1" },

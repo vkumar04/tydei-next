@@ -122,62 +122,69 @@ async function _updateContractImpl(
         ? Prisma.JsonNull
         : (data.marketShareCommitmentByCategory as Prisma.InputJsonValue)
 
-  if (data.facilityIds !== undefined) {
-    await prisma.contractFacility.deleteMany({ where: { contractId: id } })
-    if (data.facilityIds.length > 0) {
-      updateData.isMultiFacility = true
-      await prisma.contractFacility.createMany({
-        data: data.facilityIds.map((fId) => ({ contractId: id, facilityId: fId })),
+  const contract = await prisma.$transaction(async (tx) => {
+    if (data.facilityIds !== undefined) {
+      await tx.contractFacility.deleteMany({ where: { contractId: id } })
+      if (data.facilityIds.length > 0) {
+        updateData.isMultiFacility = true
+        await tx.contractFacility.createMany({
+          data: data.facilityIds.map((fId) => ({ contractId: id, facilityId: fId })),
+        })
+      } else if (!data.additionalFacilityIds?.length && data.isMultiFacility !== true) {
+        updateData.isMultiFacility = false
+      }
+    }
+
+    // Charles W1.Y-A — `additionalFacilityIds` is the companion array for
+    // the FacilityMultiSelect picker (contract-form.tsx:790-795). On CREATE
+    // these land in the ContractFacility join table (line 703 in this
+    // file) with skipDuplicates. On UPDATE the handler was missing
+    // entirely, so any facility the user added to a multi-facility
+    // contract via that picker silently reverted to the "beginning" on
+    // reload. Mirror the create path: run after the facilityIds rewrite
+    // above so skipDuplicates protects against a facility appearing in
+    // both arrays (the unique index on (contractId, facilityId) would
+    // otherwise throw).
+    if (data.additionalFacilityIds?.length) {
+      await tx.contractFacility.createMany({
+        data: data.additionalFacilityIds.map((fid) => ({
+          contractId: id,
+          facilityId: fid,
+        })),
+        skipDuplicates: true,
       })
     }
-  }
 
-  // Charles W1.Y-A — `additionalFacilityIds` is the companion array for
-  // the FacilityMultiSelect picker (contract-form.tsx:790-795). On CREATE
-  // these land in the ContractFacility join table (line 703 in this
-  // file) with skipDuplicates. On UPDATE the handler was missing
-  // entirely, so any facility the user added to a multi-facility
-  // contract via that picker silently reverted to the "beginning" on
-  // reload. Mirror the create path: run after the facilityIds rewrite
-  // above so skipDuplicates protects against a facility appearing in
-  // both arrays (the unique index on (contractId, facilityId) would
-  // otherwise throw).
-  if (data.additionalFacilityIds?.length) {
-    await prisma.contractFacility.createMany({
-      data: data.additionalFacilityIds.map((fid) => ({
-        contractId: id,
-        facilityId: fid,
-      })),
-      skipDuplicates: true,
+    if (data.categoryIds !== undefined) {
+      await tx.contractProductCategory.deleteMany({ where: { contractId: id } })
+      if (data.categoryIds.length > 0) {
+        updateData.productCategory = { connect: { id: data.categoryIds[0] } }
+        await tx.contractProductCategory.createMany({
+          data: data.categoryIds.map((cId) => ({ contractId: id, productCategoryId: cId })),
+        })
+      }
+    }
+
+    const updated = await tx.contract.update({
+      where: { id },
+      data: updateData,
     })
-  }
 
-  if (data.categoryIds !== undefined) {
-    await prisma.contractProductCategory.deleteMany({ where: { contractId: id } })
-    if (data.categoryIds.length > 0) {
-      updateData.productCategory = { connect: { id: data.categoryIds[0] } }
-      await prisma.contractProductCategory.createMany({
-        data: data.categoryIds.map((cId) => ({ contractId: id, productCategoryId: cId })),
+    // Charles W1.T — persist (or clear) ContractAmortizationSchedule rows
+    // when the shape field is in the payload. Symmetrical clears the
+    // table so the read path falls back to the live PMT compute; custom
+    // replaces every row with the caller-supplied amortizationDue values,
+    // rebuilding opening/interest/principal/closing from the running
+    // opening balance.
+    if (data.amortizationShape === "symmetrical") {
+      await tx.contractAmortizationSchedule.deleteMany({
+        where: { contractId: id },
       })
     }
-  }
 
-  const contract = await prisma.contract.update({
-    where: { id },
-    data: updateData,
+    return updated
   })
 
-  // Charles W1.T — persist (or clear) ContractAmortizationSchedule rows
-  // when the shape field is in the payload. Symmetrical clears the
-  // table so the read path falls back to the live PMT compute; custom
-  // replaces every row with the caller-supplied amortizationDue values,
-  // rebuilding opening/interest/principal/closing from the running
-  // opening balance.
-  if (data.amortizationShape === "symmetrical") {
-    await prisma.contractAmortizationSchedule.deleteMany({
-      where: { contractId: id },
-    })
-  }
   // Charles audit suggestion #4 (v0-port): customAmortizationRows
   // payload is no longer accepted on updateContract — per-asset
   // payment schedules now live on ContractCapitalLineItem rows

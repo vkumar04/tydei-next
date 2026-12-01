@@ -10,6 +10,10 @@ import { pickThresholdMetric } from "@/lib/contracts/tier-metric"
 import { onlySpendTargetAlerts } from "@/lib/alerts/spend-target-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import {
+  contractOwnershipWhere,
+  contractsOwnedByFacility,
+} from "@/lib/actions/contracts-auth"
 
 export interface RebateOpportunity {
   contractId: string
@@ -251,6 +255,12 @@ export async function setSpendTarget(input: {
   const { facility } = await requireFacility()
   await requireCanMutate()
 
+  const owned = await prisma.contract.findUnique({
+    where: contractOwnershipWhere(input.contractId, facility.id),
+    select: { id: true },
+  })
+  if (!owned) throw new Error("Contract not found")
+
   // Use Alert model to persist spend target as metadata (avoids schema migration)
   await prisma.alert.create({
     data: {
@@ -260,7 +270,7 @@ export async function setSpendTarget(input: {
       description: `Target: $${input.targetSpend.toLocaleString()} by ${input.targetDate}`,
       severity: "low",
       status: "new_alert",
-      contractId: input.contractId,
+      contractId: owned.id,
       facilityId: facility.id,
       metadata: {
         type: "spend_target",
@@ -288,6 +298,7 @@ export async function getSpendTargets(_facilityId?: string): Promise<SpendTarget
       facilityId: facility.id,
       alertType: "tier_threshold",
       ...onlySpendTargetAlerts(),
+      contract: contractsOwnedByFacility(facility.id),
     },
     include: {
       contract: {

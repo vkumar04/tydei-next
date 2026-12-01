@@ -27,8 +27,8 @@ const {
   recomputeVendorMock: vi.fn(),
 }))
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const prisma = {
     contract: {
       update: updateContractMock,
       findUniqueOrThrow: findUniqueOrThrowMock,
@@ -59,8 +59,14 @@ vi.mock("@/lib/db", () => ({
       createMany: vi.fn().mockResolvedValue({ count: 0 }),
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
-  },
-}))
+  }
+  return {
+    prisma: {
+      ...prisma,
+      $transaction: <T,>(fn: (tx: typeof prisma) => Promise<T>) => fn(prisma),
+    },
+  }
+})
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn().mockResolvedValue({
     facility: { id: "fac-1" },
