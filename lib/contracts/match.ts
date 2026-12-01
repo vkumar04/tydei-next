@@ -16,6 +16,7 @@
 
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
+import { isEngineEligibleStatus } from "@/lib/contracts/lifecycle-status"
 
 /** Match threshold: any |variancePercent| strictly above this is `price_variance`. */
 export const PRICE_VARIANCE_THRESHOLD = 2 // percent
@@ -217,7 +218,7 @@ export function matchCOGRecordToContract(
     (c) =>
       (c.vendorId === recordVendorId ||
         (c.additionalVendorIds ?? []).includes(recordVendorId)) &&
-      (c.status === "active" || c.status === "expiring"),
+      isEngineEligibleStatus(c.status),
   )
   if (activeContracts.length === 0) {
     return { status: "off_contract_item", reason: "no active contract for vendor" }

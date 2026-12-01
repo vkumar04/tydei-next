@@ -6,13 +6,6 @@ const ROOT = join(__dirname, "..", "..", "..")
 const SCAN_ROOTS = ["lib", "app"]
 
 const ALLOWED: Record<string, string> = {
-  "lib/contracts/recompute/after-cog-change.ts": "engine: matching and accrual select by stored status",
-  "lib/contracts/refresh-metrics-for-vendor.ts": "engine: metric refresh",
-  "lib/actions/cog-match.ts": "engine: COG matching",
-  "lib/actions/cog-import.ts": "engine: import matching",
-  "lib/actions/cog-import/backfill.ts": "engine: import backfill",
-  "lib/actions/cog-category-mapping.ts": "engine: category remap recompute",
-  "lib/actions/contracts/category-suggestions.ts": "engine: category suggestions",
   "lib/actions/notifications.ts": "expiry emails are bounded by expirationDate >= now",
   "lib/actions/reports.ts": "report contract set: pending product decision on lapsed contracts",
   "lib/actions/vendor-reports/contracts-list.ts": "report contract set: pending product decision on lapsed contracts",

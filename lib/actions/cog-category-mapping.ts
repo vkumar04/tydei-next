@@ -26,6 +26,7 @@ import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
 import { serialize } from "@/lib/serialize"
 import { revalidatePath } from "next/cache"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 const normalize = normalizeCategoryKey
 
@@ -494,15 +495,14 @@ export async function remapCOGCategory(input: {
     }
     // Review R1: group-aware — a grouped contract whose MEMBER vendor's COG
     // was retagged carries that vendor in additionalVendorIds, not vendorId
-    // (the recurring group-vendor drift class). Review R2: only live
-    // contracts accrue — match the cog-import fan-out's status filter so a
-    // broad category remap doesn't recompute every expired contract.
+    // (the recurring group-vendor drift class). Review R2: match the
+    // cog-import fan-out's status filter.
     const vendorContracts =
       vendorIds.length > 0
         ? await prisma.contract.findMany({
             where: {
               facilityId: facility.id,
-              status: { in: ["active", "expiring"] },
+              ...engineEligibleContractWhere(),
               OR: [
                 { vendorId: { in: vendorIds } },
                 ...vendorIds.map((v) => ({

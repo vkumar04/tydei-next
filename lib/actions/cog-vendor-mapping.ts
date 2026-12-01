@@ -6,6 +6,7 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
 import { refreshContractMetricsForVendor } from "@/lib/contracts/refresh-metrics-for-vendor"
 import { revalidatePath } from "next/cache"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export interface CogVendorMapping {
   vendorName: string
@@ -40,7 +41,7 @@ export async function getCOGVendorMappings(): Promise<CogVendorMapping[]> {
           contracts: {
             where: {
               facilityId: facility.id,
-              status: { in: ["active", "expiring"] },
+              ...engineEligibleContractWhere(),
             },
             select: { id: true },
             take: 1,
@@ -103,7 +104,7 @@ export async function listVendorsForRemap(): Promise<VendorOption[]> {
       contracts: {
         where: {
           facilityId: facility.id,
-          status: { in: ["active", "expiring"] },
+          ...engineEligibleContractWhere(),
         },
         select: { id: true },
         take: 1,

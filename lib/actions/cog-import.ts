@@ -20,6 +20,7 @@ import { serialize } from "@/lib/serialize"
 import { resolveVendorIdsBulk } from "@/lib/vendors/resolve"
 import { resolveCategoryNamesBulk, isPlaceholderCategory } from "@/lib/categories/resolve"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 // How far back (ms) to look when scoping "this import" stats without a
 // FileImport row. Matches the plan's interim approximation — replace with
@@ -480,7 +481,7 @@ async function runBulkImport(
           where: {
             facilityId: session.facility.id,
             vendorId: { in: [...vendorIds] },
-            status: { in: ["active", "expiring"] },
+            ...engineEligibleContractWhere(),
           },
           select: { id: true, name: true },
         })

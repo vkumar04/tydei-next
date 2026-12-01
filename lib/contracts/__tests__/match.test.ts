@@ -47,9 +47,10 @@ describe("matchCOGRecordToContract", () => {
     expect(result.status).toBe("unknown_vendor")
   })
 
-  it("returns off_contract_item when vendor has no active contracts", () => {
+  it("returns off_contract_item when vendor has no engine-eligible contracts", () => {
     const result = matchCOGRecordToContract(baseRecord, [
-      baseContract({ status: "expired" }),
+      baseContract({ status: "pending" }),
+      baseContract({ id: "c-2", status: "draft" }),
     ])
     expect(result.status).toBe("off_contract_item")
   })
