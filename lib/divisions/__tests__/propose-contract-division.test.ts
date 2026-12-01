@@ -15,14 +15,35 @@ const base = {
 }
 
 describe("proposeContractDivision", () => {
-  it("prefers the approved submission's stamp", () => {
+  it("prefers the approved submission's stamp when no other evidence contradicts it", () => {
+    expect(
+      proposeContractDivision({ ...base, pendingDivisionIds: ["d-instr"] }),
+    ).toMatchObject({ divisionId: "d-instr", source: "pending_contract" })
+    expect(
+      proposeContractDivision({
+        ...base,
+        pendingDivisionIds: ["d-instr"],
+        cogDivisionCounts: { "d-recon": 2, "d-instr": 9 },
+        contractCategories: ["Power Tools"],
+      }),
+    ).toMatchObject({ divisionId: "d-instr", source: "pending_contract" })
+  })
+
+  it("never lets a lone submission stamp override contradicting COG or category evidence", () => {
     expect(
       proposeContractDivision({
         ...base,
         pendingDivisionIds: ["d-instr"],
         cogDivisionCounts: { "d-recon": 50 },
       }),
-    ).toMatchObject({ divisionId: "d-instr", source: "pending_contract" })
+    ).toEqual({ divisionId: null, reason: "submission stamp disagrees with vendor COG rows" })
+    expect(
+      proposeContractDivision({
+        ...base,
+        pendingDivisionIds: ["d-instr"],
+        contractCategories: ["Ortho-Joints"],
+      }),
+    ).toEqual({ divisionId: null, reason: "submission stamp disagrees with contract categories" })
   })
 
   it("falls back to unanimous vendor COG stamps", () => {

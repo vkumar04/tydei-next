@@ -72,7 +72,6 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
   const tools = buildVendorChatTools(ctx)
 
   it("getContractPerformance: returns error for a contract owned by a different vendor", async () => {
-    // Compound where { id, vendorId } silently misses → null.
     pr.contract.findFirst.mockResolvedValue(null)
 
     const result = await callTool(tools.getContractPerformance, {
@@ -80,10 +79,9 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
     })
 
     expect(result).toEqual({ error: "Contract not found" })
-    // Critical assertion: the where clause MUST include vendorId from ctx.
     expect(pr.contract.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { AND: [{ id: "medtronic-contract-cuid" }, OWN] },
+        where: { AND: [{ id: "medtronic-contract-cuid" }, { vendorId: "vendor-stryker" }] },
       }),
     )
   })
@@ -185,7 +183,7 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           contractId: "medtronic-contract-cuid",
-          contract: OWN,
+          contract: { vendorId: "vendor-stryker" },
         }),
       }),
     )

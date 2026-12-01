@@ -28,6 +28,7 @@ export interface CogCategoryMapping {
   totalSpend: number
   /** Confirmed canonical target, if a mapping exists. */
   mappedTo: string | null
+  mappedToIsGlobal: boolean
   /** Bug 1/10 follow-up: best-guess canonical target for unmapped rows,
    *  so the dialog can pre-propose it (the user confirms instead of
    *  typing). null when already mapped or no confident match. */
@@ -51,10 +52,15 @@ export async function getCOGCategoryMappings(): Promise<CogCategoryMapping[]> {
     }),
   ])
 
-  const [byName, productCategories] = await Promise.all([
+  const [byName, productCategories, facilityRules] = await Promise.all([
     loadConfirmedCategoryMap(facility.id),
     prisma.productCategory.findMany({ select: { name: true } }),
+    prisma.categoryMapping.findMany({
+      where: { facilityId: facility.id, isConfirmed: true, contractCategory: { not: null } },
+      select: { cogCategory: true },
+    }),
   ])
+  const facilityRuleKeys = new Set(facilityRules.map((r) => normalize(r.cogCategory)))
   const confirmedSourceKeys = new Set(byName.keys())
   const canonicalNames = productCategories
     .map((p) => p.name)
@@ -90,6 +96,7 @@ export async function getCOGCategoryMappings(): Promise<CogCategoryMapping[]> {
       return {
         ...r,
         mappedTo,
+        mappedToIsGlobal: mappedTo !== null && !facilityRuleKeys.has(normalize(r.category)),
         // Only suggest when not already mapped and not already an exact
         // canonical name (those resolve on their own).
         suggestedTarget:
@@ -341,9 +348,25 @@ export async function remapCOGCategory(input: {
     return recordsUpdatedInner
     }, { timeout: 30_000 })
   } else {
-    await prisma.categoryMapping.deleteMany({
+    const removed = await prisma.categoryMapping.deleteMany({
       where: { facilityId: facility.id, cogCategory: { equals: from, mode: "insensitive" } },
     })
+    if (removed.count === 0) {
+      const globalDefault = await prisma.categoryMapping.findFirst({
+        where: {
+          facilityId: null,
+          cogCategory: { equals: from, mode: "insensitive" },
+          isConfirmed: true,
+          contractCategory: { not: null },
+        },
+        select: { contractCategory: true },
+      })
+      if (globalDefault) {
+        throw new Error(
+          `"${from}" → "${globalDefault.contractCategory}" is a global default mapping and can't be removed here. Pick another category or "Keep as-is" to override it for your facility.`,
+        )
+      }
+    }
   }
 
   for (const vendorId of vendorIds) {

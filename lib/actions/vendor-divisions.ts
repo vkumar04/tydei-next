@@ -1,6 +1,7 @@
 "use server"
 
 import { z } from "zod"
+import { Prisma } from "@/lib/generated/prisma/client"
 import { prisma } from "@/lib/db"
 import { requireVendor } from "@/lib/actions/auth"
 import { requireCan, requireCanMutate } from "@/lib/actions/auth-permissions"
@@ -11,8 +12,7 @@ import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
 import { serialize } from "@/lib/serialize"
 import { divisionInputSchema } from "@/lib/validators/divisions"
-
-// ─── Types ───────────────────────────────────────────────────────
+import { assertDivisionsDeletable } from "@/lib/divisions/delete-guard"
 
 export interface VendorDivisionRow {
   id: string
@@ -21,16 +21,33 @@ export interface VendorDivisionRow {
   categories: string[]
 }
 
-// ─── Validators ──────────────────────────────────────────────────
+export interface AssignableVendorDivisions {
+  divisions: VendorDivisionRow[]
+  restricted: boolean
+}
 
-const setVendorDivisionsSchema = z.array(divisionInputSchema)
+const setVendorDivisionsSchema = z
+  .array(divisionInputSchema.extend({ id: z.string().min(1).optional() }))
+  .superRefine((rows, ctx) => {
+    const codes = new Set<string>()
+    const ids = new Set<string>()
+    for (const r of rows) {
+      const code = r.code.trim().toLowerCase()
+      if (codes.has(code)) {
+        ctx.addIssue({ code: "custom", message: `Division code "${r.code}" is used more than once` })
+      }
+      codes.add(code)
+      if (r.id) {
+        if (ids.has(r.id)) ctx.addIssue({ code: "custom", message: "A division is listed more than once" })
+        ids.add(r.id)
+      }
+    }
+  })
 
 const setContractVendorDivisionSchema = z.object({
   contractId: z.string().min(1),
   vendorDivisionId: z.string().min(1).nullable(),
 })
-
-// ─── Actions ─────────────────────────────────────────────────────
 
 export async function getVendorDivisions(): Promise<VendorDivisionRow[]> {
   let vendorId: string | undefined
@@ -51,23 +68,81 @@ export async function getVendorDivisions(): Promise<VendorDivisionRow[]> {
   }
 }
 
+export async function getAssignableVendorDivisions(): Promise<AssignableVendorDivisions> {
+  let vendorId: string | undefined
+  try {
+    const { vendor, divisionIds } = await requireVendorDivisionScope()
+    vendorId = vendor.id
+
+    const divisions = await prisma.vendorDivision.findMany({
+      where: {
+        vendorId: vendor.id,
+        ...(divisionIds !== undefined && { id: { in: divisionIds } }),
+      },
+      select: { id: true, name: true, code: true, categories: true },
+      orderBy: { name: "asc" },
+    })
+
+    return serialize({ divisions, restricted: divisionIds !== undefined })
+  } catch (err) {
+    console.error("[getAssignableVendorDivisions]", err, { vendorId })
+    throw err
+  }
+}
+
 export async function setVendorDivisions(
-  divisions: { name: string; code: string; categories?: string[] }[],
+  divisions: { id?: string; name: string; code: string; categories?: string[] }[],
 ): Promise<void> {
   let vendorId: string | undefined
   try {
     const { vendor } = await requireVendor()
     vendorId = vendor.id
     await requireCan("settings.manage")
+    await requireCanMutate()
 
     const parsed = setVendorDivisionsSchema.parse(divisions)
 
-    const keepCodes = parsed.map((d) => d.code)
     await prisma.$transaction(async (tx) => {
-      await tx.vendorDivision.deleteMany({
-        where: { vendorId: vendor.id, code: { notIn: keepCodes } },
+      const existing = await tx.vendorDivision.findMany({
+        where: { vendorId: vendor.id },
+        select: { id: true, code: true },
       })
+      const existingIds = new Set(existing.map((d) => d.id))
+      const keepIds = new Set<string>()
       for (const d of parsed) {
+        if (!d.id) continue
+        if (!existingIds.has(d.id)) throw new Error("Division not found")
+        keepIds.add(d.id)
+      }
+      const newCodes = new Set(parsed.filter((d) => !d.id).map((d) => d.code))
+      const removed = existing
+        .filter((d) => !keepIds.has(d.id) && !newCodes.has(d.code))
+        .map((d) => d.id)
+
+      await assertDivisionsDeletable(tx, vendor.id, removed)
+      if (removed.length > 0) {
+        await tx.vendorDivision.deleteMany({
+          where: { vendorId: vendor.id, id: { in: removed } },
+        })
+      }
+
+      const codeById = new Map(existing.map((d) => [d.id, d.code]))
+      const kept = parsed.filter((d): d is typeof d & { id: string } => Boolean(d.id))
+      for (const d of kept) {
+        if (codeById.get(d.id) === d.code) continue
+        await tx.vendorDivision.update({
+          where: { id: d.id, vendorId: vendor.id },
+          data: { code: `__renaming_${d.id}` },
+        })
+      }
+      for (const d of kept) {
+        await tx.vendorDivision.update({
+          where: { id: d.id, vendorId: vendor.id },
+          data: { name: d.name, code: d.code, categories: d.categories ?? [] },
+        })
+      }
+      for (const d of parsed) {
+        if (d.id) continue
         await tx.vendorDivision.upsert({
           where: { vendorId_code: { vendorId: vendor.id, code: d.code } },
           update: { name: d.name, categories: d.categories ?? [] },
@@ -82,6 +157,9 @@ export async function setVendorDivisions(
     })
   } catch (err) {
     console.error("[setVendorDivisions]", err, { vendorId })
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      throw new Error("Division codes must be unique within your organization")
+    }
     throw err
   }
 }
@@ -112,7 +190,16 @@ export async function setContractVendorDivision(input: {
     })
     if (!contract) throw new Error("Contract not found")
 
-    if (parsed.vendorDivisionId !== null) {
+    if (parsed.vendorDivisionId === null) {
+      if (divisionIds !== undefined) {
+        throw new Error(
+          "Only users with access to every division can make a contract visible to all divisions",
+        )
+      }
+    } else {
+      if (divisionIds !== undefined && !divisionIds.includes(parsed.vendorDivisionId)) {
+        throw new Error("You can only assign a contract to one of your own divisions")
+      }
       const division = await prisma.vendorDivision.findFirst({
         where: { id: parsed.vendorDivisionId, vendorId: vendor.id },
         select: { id: true },

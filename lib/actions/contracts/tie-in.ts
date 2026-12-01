@@ -6,7 +6,7 @@
  * Extracted from lib/actions/contracts.ts during subsystem F5 (tech
  * debt split). Re-exported from there for backward-compat.
  */
-import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { prisma } from "@/lib/db"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
@@ -678,7 +678,7 @@ export async function getVendorContractCapitalSchedule(
   const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contract = await prisma.contract.findFirst({
-    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
+    where: primaryContractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: {
       id: true,
       name: true,
@@ -930,7 +930,7 @@ export async function getVendorContractCapitalProjection(
 ): Promise<ContractCapitalProjection> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   const contract = await prisma.contract.findFirst({
-    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
+    where: primaryContractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: PROJECTION_SELECT,
   })
   if (!contract || !contract.facilityId) return EMPTY_PROJECTION

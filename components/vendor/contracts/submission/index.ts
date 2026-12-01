@@ -18,3 +18,6 @@ export type { ContractTermsCardProps } from "./contract-terms-card"
 
 export { SubmissionSidebar } from "./submission-sidebar"
 export type { SubmissionSidebarProps, PricingFileData, UploadedDoc } from "./submission-sidebar"
+
+export { VisibilityDivisionCard } from "./visibility-division-card"
+export type { VisibilityDivisionCardProps } from "./visibility-division-card"

@@ -1,4 +1,4 @@
-import type { Prisma } from "@/lib/generated/prisma/client"
+import { Prisma } from "@/lib/generated/prisma/client"
 
 export function vendorOwnershipWhere(vendorId: string): Prisma.ContractWhereInput {
   return { OR: [{ vendorId }, { additionalVendorIds: { has: vendorId } }] }
@@ -27,6 +27,57 @@ export function contractsOwnedByVendor(
   const division = contractDivisionVisibleWhere(vendorId, divisionIds)
   if (!division) return ownership
   return { AND: [ownership, division] }
+}
+
+function ownDivisionWhere(divisionIds: string[]): Prisma.ContractWhereInput {
+  if (divisionIds.length === 0) return { vendorDivisionId: null }
+  return { OR: [{ vendorDivisionId: null }, { vendorDivisionId: { in: divisionIds } }] }
+}
+
+export function contractsPrimaryOwnedByVendor(
+  vendorId: string,
+  divisionIds: string[] | undefined,
+): Prisma.ContractWhereInput {
+  if (divisionIds === undefined) return { vendorId }
+  return { AND: [{ vendorId }, ownDivisionWhere(divisionIds)] }
+}
+
+export function primaryContractOwnershipWhereVendor(
+  id: string,
+  vendorId: string,
+  divisionIds: string[] | undefined,
+): Prisma.ContractWhereInput {
+  return { AND: [{ id }, contractsPrimaryOwnedByVendor(vendorId, divisionIds)] }
+}
+
+export function invoiceDivisionVisibleWhere(
+  vendorId: string,
+  divisionIds: string[] | undefined,
+): Prisma.InvoiceWhereInput {
+  if (divisionIds === undefined) return {}
+  return {
+    OR: [
+      { purchaseOrderId: null },
+      { purchaseOrder: optionalContractVisibleWhere(vendorId, divisionIds) },
+    ],
+  }
+}
+
+const SQL_ALIAS = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+export function contractDivisionVisibleSql(
+  alias: string,
+  vendorId: string,
+  divisionIds: string[] | undefined,
+): Prisma.Sql {
+  if (!SQL_ALIAS.test(alias)) throw new Error(`Invalid SQL alias: ${alias}`)
+  if (divisionIds === undefined) return Prisma.sql`TRUE`
+  const ref = Prisma.raw(`"${alias}"`)
+  const own =
+    divisionIds.length > 0
+      ? Prisma.sql` OR ${ref}."vendorDivisionId" IN (${Prisma.join(divisionIds)})`
+      : Prisma.empty
+  return Prisma.sql`(${ref}."vendorDivisionId" IS NULL${own} OR ${ref}."vendorId" <> ${vendorId})`
 }
 
 export function scopeContractWhereToFacility(

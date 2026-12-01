@@ -3,6 +3,9 @@
 import { newRowKey } from "@/hooks/use-row-keys"
 import { useState, useCallback, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import { useQuery } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
+import { getAssignableVendorDivisions } from "@/lib/actions/vendor-divisions"
 import { getUploadUrl } from "@/lib/actions/uploads"
 import { useCreatePendingContract } from "@/hooks/use-pending-contracts"
 import {
@@ -31,6 +34,7 @@ import {
   FinancialDetailsCard,
   ContractTermsCard,
   SubmissionSidebar,
+  VisibilityDivisionCard,
 } from "./submission"
 import type { FacilityOption, PricingFileData, UploadedDoc } from "./submission"
 import { VendorPhase2FieldsCard } from "./submission/vendor-phase2-fields-card"
@@ -71,6 +75,14 @@ export function VendorContractSubmission({
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([])
   const [gpoAffiliation, setGpoAffiliation] = useState("")
   const [division, setDivision] = useState("")
+  const [vendorDivisionId, setVendorDivisionId] = useState("")
+  const { data: assignableDivisions } = useQuery({
+    queryKey: queryKeys.settings.assignableVendorDivisions(),
+    queryFn: () => getAssignableVendorDivisions(),
+  })
+  const divisionChoices = assignableDivisions?.divisions ?? []
+  const showDivisionSelect = divisionChoices.length > 1
+  const divisionRequired = showDivisionSelect && (assignableDivisions?.restricted ?? false)
   const [capitalTieIn, setCapitalTieIn] = useState(false)
   const [tieInRef, setTieInRef] = useState("")
   const [contractTerms, setContractTerms] = useState<TermFormValues[]>([])
@@ -676,6 +688,11 @@ export function VendorContractSubmission({
       return
     }
 
+    if (divisionRequired && !vendorDivisionId) {
+      toast.error("Choose which of your divisions this contract belongs to")
+      return
+    }
+
     // The server schema requires every rebate term to carry at least one
     // tier (a term with an empty rebate ladder can't be approved into a
     // working contract). AI extraction can populate a term's name without
@@ -713,6 +730,7 @@ export function VendorContractSubmission({
       documents: uploadedDocs.length > 0 ? uploadedDocs : undefined,
       notes: description || undefined,
       division: division || undefined,
+      ...(showDivisionSelect && { vendorDivisionId: vendorDivisionId || null }),
       // Charles audit deferred-fix: tieInContractId is facility-scoped
       // (the parent capital contract belongs to ONE facility). On
       // multi-facility fan-out, only the facility whose contract was
@@ -944,6 +962,15 @@ export function VendorContractSubmission({
               description={description}
               onDescriptionChange={setDescription}
             />
+
+            {showDivisionSelect && (
+              <VisibilityDivisionCard
+                divisions={divisionChoices}
+                required={divisionRequired}
+                value={vendorDivisionId}
+                onChange={setVendorDivisionId}
+              />
+            )}
 
             {contractType === "grouped" && (
               <GroupContractSettingsCard

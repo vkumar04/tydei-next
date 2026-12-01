@@ -263,14 +263,13 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
     }
     expect(call.where.contractId).toBe("c-1")
     expect(call.where.vendorId).toBeUndefined()
-    // The tenant gate lives on the contract lookup, not the aggregate.
     const lookup = prisma.contract.findFirstOrThrow.mock.calls[0][0] as {
       where: unknown
     }
     expect(lookup.where).toEqual({
       AND: [
         { id: "c-1" },
-        { OR: [{ vendorId: "v-stryker" }, { additionalVendorIds: { has: "v-stryker" } }] },
+        { vendorId: "v-stryker" },
       ],
     })
   })

@@ -25,22 +25,12 @@ export function proposeContractDivision(
 
   const pending = evidence.pendingDivisionIds.filter((id) => validIds.has(id))
   const pendingPick = single(pending)
-  if (pendingPick) {
-    return {
-      divisionId: pendingPick,
-      source: "pending_contract",
-      detail: `${pending.length} approved submission stamp(s)`,
-    }
-  }
   const pendingConflict = new Set(pending).size > 1
 
   const cogEntries = Object.entries(evidence.cogDivisionCounts).filter(
     ([id, n]) => validIds.has(id) && n > 0,
   )
-  if (!pendingConflict && cogEntries.length === 1) {
-    const [id, n] = cogEntries[0]
-    return { divisionId: id, source: "vendor_cog", detail: `${n} stamped vendor COG row(s)` }
-  }
+  const cogPick = cogEntries.length === 1 ? cogEntries[0][0] : undefined
 
   const contractKeys = new Set(
     evidence.contractCategories.map(canonicalizeCategoryName).filter((k) => k !== ""),
@@ -48,6 +38,26 @@ export function proposeContractDivision(
   const categoryMatches = evidence.divisions.filter((d) =>
     d.categories.some((c) => contractKeys.has(canonicalizeCategoryName(c))),
   )
+
+  if (pendingPick) {
+    if (cogPick !== undefined && cogPick !== pendingPick) {
+      return { divisionId: null, reason: "submission stamp disagrees with vendor COG rows" }
+    }
+    if (categoryMatches.length > 0 && !categoryMatches.some((d) => d.id === pendingPick)) {
+      return { divisionId: null, reason: "submission stamp disagrees with contract categories" }
+    }
+    return {
+      divisionId: pendingPick,
+      source: "pending_contract",
+      detail: `${pending.length} approved submission stamp(s)`,
+    }
+  }
+
+  if (!pendingConflict && cogPick !== undefined) {
+    const n = evidence.cogDivisionCounts[cogPick]
+    return { divisionId: cogPick, source: "vendor_cog", detail: `${n} stamped vendor COG row(s)` }
+  }
+
   const candidateIds = new Set<string>([
     ...pending,
     ...cogEntries.map(([id]) => id),

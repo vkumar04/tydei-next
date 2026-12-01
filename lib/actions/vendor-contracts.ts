@@ -7,7 +7,7 @@ import { serialize } from "@/lib/serialize"
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import {
-  contractOwnershipWhereVendor,
+  primaryContractOwnershipWhereVendor,
   contractsOwnedByVendor,
   scopeContractWhereToFacility,
 } from "@/lib/actions/contracts-vendor-auth"
@@ -199,7 +199,7 @@ export async function getVendorContractDetail(id: string, _vendorId?: string) {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contract = await prisma.contract.findFirstOrThrow({
-    where: contractOwnershipWhereVendor(id, vendor.id, divisionIds),
+    where: primaryContractOwnershipWhereVendor(id, vendor.id, divisionIds),
     include: {
       vendor: { select: { id: true, name: true, logoUrl: true } },
       vendorDivision: { select: { id: true, name: true } },

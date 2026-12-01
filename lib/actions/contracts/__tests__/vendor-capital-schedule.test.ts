@@ -91,7 +91,7 @@ describe("getVendorContractCapitalSchedule (Charles audit suggestion #3)", () =>
         where: {
           AND: [
             { id: "c-1" },
-            { OR: [{ vendorId: "v-test" }, { additionalVendorIds: { has: "v-test" } }] },
+            { vendorId: "v-test" },
           ],
         },
       }),

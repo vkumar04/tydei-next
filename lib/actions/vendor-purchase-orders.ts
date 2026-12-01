@@ -15,6 +15,7 @@ import {
   optionalContractVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import { filterPricingItemsToVisibleContracts } from "@/lib/divisions/visible-pricing-items"
 
 export type { CreateVendorPOInput } from "@/lib/validators/purchase-orders"
 
@@ -180,7 +181,9 @@ export async function getVendorFacilities(_vendorId?: string): Promise<VendorFac
   return serialize(results)
 }
 
-// ─── Search Vendor Products (from pricing file) ────────────────────
+const SEARCH_LIMIT = 30
+const FACILITY_LIMIT = 200
+const DIVISION_OVERFETCH = 3
 
 export interface VendorProductRow {
   id: string
@@ -197,7 +200,7 @@ export async function searchVendorProducts(input: {
   facilityId?: string
   query: string
 }): Promise<VendorProductRow[]> {
-  const { vendor } = await requireVendorDivisionScope()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = vendor.id
   const { facilityId, query } = input
 
@@ -214,11 +217,14 @@ export async function searchVendorProducts(input: {
   ]
   if (facilityId) conditions.push({ facilityId })
 
-  const results = await prisma.pricingFile.findMany({
+  const candidates = await prisma.pricingFile.findMany({
     where: { AND: conditions },
-    take: 30,
+    take: divisionIds === undefined ? SEARCH_LIMIT : SEARCH_LIMIT * DIVISION_OVERFETCH,
     orderBy: { productDescription: "asc" },
   })
+  const results = (
+    await filterPricingItemsToVisibleContracts(candidates, vendorId, divisionIds)
+  ).slice(0, SEARCH_LIMIT)
 
   return serialize(
     results.map((r) => ({
@@ -233,21 +239,22 @@ export async function searchVendorProducts(input: {
   )
 }
 
-// ─── Get Facility Products (load all for a facility+vendor) ────────
-
 export async function getVendorFacilityProducts(input: {
   vendorId?: string
   facilityId: string
 }): Promise<VendorProductRow[]> {
-  const { vendor } = await requireVendorDivisionScope()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = vendor.id
   const { facilityId } = input
 
-  const results = await prisma.pricingFile.findMany({
+  const candidates = await prisma.pricingFile.findMany({
     where: { vendorId, facilityId },
-    take: 200,
+    take: divisionIds === undefined ? FACILITY_LIMIT : FACILITY_LIMIT * DIVISION_OVERFETCH,
     orderBy: { productDescription: "asc" },
   })
+  const results = (
+    await filterPricingItemsToVisibleContracts(candidates, vendorId, divisionIds)
+  ).slice(0, FACILITY_LIMIT)
 
   return serialize(
     results.map((r) => ({

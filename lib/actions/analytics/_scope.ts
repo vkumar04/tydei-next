@@ -4,7 +4,7 @@ import { cache } from "react"
 import { prisma } from "@/lib/db"
 import { requireAuth } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
-import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 
 /**
@@ -80,7 +80,7 @@ async function _requireContractScopeImpl(
 
   if (vendor) {
     const contract = await prisma.contract.findFirst({
-      where: contractOwnershipWhereVendor(
+      where: primaryContractOwnershipWhereVendor(
         contractId,
         vendor.id,
         await callerVendorDivisionIds(session.user.id, vendor.id),

@@ -212,6 +212,11 @@ import {
 } from "@/lib/actions/vendor-dashboard"
 import { getVendorReportContracts } from "@/lib/actions/vendor-reports/contracts-list"
 import { buildVendorChatTools } from "@/lib/ai/tools"
+import { getVendorContractPricing } from "@/lib/actions/pricing-files"
+import { getVendorContractPeriods } from "@/lib/actions/contract-periods"
+import { getVendorAccrualTimeline } from "@/lib/actions/contracts/accrual"
+import { getVendorCarveOutRebate } from "@/lib/actions/contracts/carve-out"
+import { getVendorContractPerformanceHistory } from "@/lib/actions/contracts/performance-history"
 
 const RESTRICTED = ["d-recon"]
 
@@ -255,9 +260,34 @@ describe("vendor division isolation", () => {
     expect(shared.id).toBe("c-none")
   })
 
-  it("detail is group-aware and never leaks a foreign vendor's contract", async () => {
-    const grouped = await getVendorContractDetail("c-grouped")
-    expect(grouped.id).toBe("c-grouped")
+  it("a secondary vendor on a grouped contract keeps the list row but gets 404 on financial detail", async () => {
+    expect(await listIds()).toContain("c-grouped")
+    await expect(getVendorContractDetail("c-grouped")).rejects.toMatchObject({ code: "P2025" })
+    await expect(getVendorContractPricing("c-grouped")).rejects.toMatchObject({ code: "P2025" })
+    await expect(getVendorContractPeriods("c-grouped")).rejects.toMatchObject({ code: "P2025" })
+    await expect(getVendorAccrualTimeline("c-grouped")).rejects.toMatchObject({ code: "P2025" })
+    await expect(getVendorCarveOutRebate("c-grouped")).rejects.toMatchObject({ code: "P2025" })
+    await expect(getVendorContractPerformanceHistory("c-grouped")).rejects.toMatchObject({
+      code: "P2025",
+    })
+    const tools = buildVendorChatTools({ vendorId: "v1", userId: "u1", divisionIds: undefined })
+    const exec = (tools.getContractPerformance as unknown as {
+      execute: (a: Record<string, unknown>, o: Record<string, unknown>) => Promise<unknown>
+    }).execute
+    expect(await exec({ contractId: "c-grouped" }, { toolCallId: "t", messages: [] })).toEqual({
+      error: "Contract not found",
+    })
+  })
+
+  it("financial detail still 404s for another division's contract of the primary vendor", async () => {
+    state.divisionIds = RESTRICTED
+    await expect(getVendorContractPricing("c-instr")).rejects.toMatchObject({ code: "P2025" })
+    await expect(getVendorContractPeriods("c-instr")).rejects.toMatchObject({ code: "P2025" })
+    await expect(getVendorAccrualTimeline("c-instr")).rejects.toMatchObject({ code: "P2025" })
+    await expect(getVendorCarveOutRebate("c-instr")).rejects.toMatchObject({ code: "P2025" })
+  })
+
+  it("detail never leaks a foreign vendor's contract", async () => {
     await expect(getVendorContractDetail("c-foreign")).rejects.toMatchObject({ code: "P2025" })
   })
 

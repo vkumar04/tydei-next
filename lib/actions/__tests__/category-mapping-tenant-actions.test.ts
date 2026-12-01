@@ -18,7 +18,7 @@ type Where = {
 }
 
 const { db, auth } = vi.hoisted(() => ({
-  db: { rows: [] as Row[], nextId: 1 },
+  db: { rows: [] as Row[], nextId: 1, locks: [] as unknown[][] },
   auth: {
     role: "facility" as "facility" | "admin",
     facilityId: "fac-a",
@@ -59,7 +59,14 @@ vi.mock("@/lib/db", () => {
       return { count: before - db.rows.length }
     },
   }
-  const client = { categoryMapping, auditLog: { create: async () => ({}) } }
+  const client = {
+    categoryMapping,
+    auditLog: { create: async () => ({}) },
+    $executeRaw: async (_sql: TemplateStringsArray, ...values: unknown[]) => {
+      db.locks.push(values)
+      return 1
+    },
+  }
   return {
     prisma: {
       ...client,
@@ -90,6 +97,7 @@ function seed(): void {
     { id: "b1", facilityId: "fac-b", cogCategory: "Knee", contractCategory: null, isConfirmed: false, createdAt: new Date() },
   ]
   db.nextId = 1
+  db.locks = []
 }
 
 beforeEach(() => {
@@ -119,10 +127,13 @@ describe("facility category-mapping actions", () => {
     expect(db.rows.find((r) => r.id === "b1")).toMatchObject({ contractCategory: null, isConfirmed: false })
   })
 
-  it("confirmCategoryMapping refuses a global row", async () => {
+  it("confirmCategoryMapping on a global row writes a facility override and leaves the global untouched", async () => {
     const { confirmCategoryMapping } = await import("@/lib/actions/categories")
-    await expect(confirmCategoryMapping("g1", "Spine")).rejects.toThrow(/not found/)
+    await confirmCategoryMapping("g1", "Spine")
     expect(db.rows.find((r) => r.id === "g1")?.contractCategory).toBe("Ortho-Joints")
+    const override = db.rows.find((r) => r.facilityId === "fac-a" && r.cogCategory === "JOINT")
+    expect(override).toMatchObject({ contractCategory: "Spine", isConfirmed: true })
+    expect(db.rows.some((r) => r.facilityId === "fac-b" && r.cogCategory === "JOINT")).toBe(false)
   })
 
   it("confirming a facility rule only drops the caller's own inverse rule", async () => {
@@ -169,6 +180,14 @@ describe("admin global category-mapping actions", () => {
     const hipGlobal = db.rows.find((r) => r.facilityId === null && r.cogCategory === "Hip")
     expect(hipGlobal).toMatchObject({ contractCategory: "Ortho-Joints", isConfirmed: true })
     expect(db.rows.find((r) => r.id === "a1")).toMatchObject({ contractCategory: null })
+  })
+
+  it("serialises global upserts on a per-category advisory lock instead of relying on the unique index", async () => {
+    const { adminUpsertGlobalCategoryMapping } = await import("@/lib/actions/admin/category-mappings")
+    await adminUpsertGlobalCategoryMapping({ cogCategory: "  Hip ", contractCategory: "Ortho-Joints" })
+    expect(db.locks).toEqual([["category_mapping:global:hip"]])
+    await adminUpsertGlobalCategoryMapping({ cogCategory: "HIP", contractCategory: "Spine" })
+    expect(db.rows.filter((r) => r.facilityId === null && r.cogCategory.toLowerCase().trim() === "hip")).toHaveLength(1)
   })
 
   it("deletes a global rule but never a facility rule", async () => {

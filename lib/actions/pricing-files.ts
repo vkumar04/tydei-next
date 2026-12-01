@@ -1,6 +1,6 @@
 "use server"
 
-import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
@@ -636,7 +636,7 @@ export async function getContractPricing(contractId: string) {
 export async function getVendorContractPricing(contractId: string) {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   await prisma.contract.findFirstOrThrow({
-    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
+    where: primaryContractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: { id: true },
   })
   const records = await prisma.contractPricing.findMany({
