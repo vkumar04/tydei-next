@@ -72,7 +72,9 @@ const contracts: Row[] = [
     totalValue: 1,
     contractType: "grouped",
     contractNumber: "G-1",
-    description: null,
+    description: "primary vendor negotiating notes",
+    notes: "renewal strategy",
+    annualValue: 999,
     updatedAt: new Date("2025-12-31"),
   },
   {
@@ -374,7 +376,10 @@ describe("vendor division isolation", () => {
       const res = await getVendorContracts({})
       const rows = res.contracts as unknown as { id: string; totalValue: number; financialsRestricted: boolean }[]
       const grouped = rows.find((r) => r.id === "c-grouped")
-      expect(grouped).toMatchObject({ totalValue: 0, financialsRestricted: true })
+      expect(grouped).toMatchObject({ totalValue: null, financialsRestricted: true })
+      expect(grouped).not.toHaveProperty("description")
+      expect(grouped).not.toHaveProperty("notes")
+      expect(grouped).not.toHaveProperty("annualValue")
       expect(rows.find((r) => r.id === "c-recon")).toMatchObject({
         totalValue: 100,
         financialsRestricted: false,

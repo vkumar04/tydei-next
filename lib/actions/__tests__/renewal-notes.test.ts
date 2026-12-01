@@ -1,10 +1,3 @@
-/**
- * Tests for listRenewalNotes / createRenewalNote / deleteRenewalNote —
- * facility-side renewal note actions (renewals-rewrite spec §4.2).
- *
- * Exercises ownership scoping via contractOwnershipWhere, note
- * validation, author-only delete guard, audit emission, and sort.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 interface ContractRow {
@@ -28,8 +21,6 @@ vi.mock("@/lib/db", () => ({
     contract: {
       findFirst: vi.fn(
         async ({ where }: { where: { id: string; OR?: unknown } }) => {
-          // Caller passes contractOwnershipWhere(id, facilityId) which
-          // includes an `id` key — we just filter by id for test.
           return contractRows.find((c) => c.id === where.id) ?? null
         },
       ),
@@ -39,13 +30,14 @@ vi.mock("@/lib/db", () => ({
         async ({ where }: { where: { contractId: string } }) =>
           noteRows.filter((n) => n.contractId === where.contractId),
       ),
-      findUnique: vi.fn(
-        async ({ where }: { where: { id: string } }) =>
-          noteRows.find((n) => n.id === where.id) ?? null,
+      findFirst: vi.fn(
+        async ({ where }: { where: { id: string; contract?: unknown } }) =>
+          where.contract === undefined
+            ? null
+            : (noteRows.find((n) => n.id === where.id) ?? null),
       ),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         lastCreateData = data
-        // Mirror the DB NOT NULL constraint — reject null authorId.
         if (typeof data.authorId !== "string" || data.authorId.length === 0) {
           throw new Error(
             "null value in column \"authorId\" violates not-null constraint",
@@ -103,7 +95,7 @@ beforeEach(() => {
 
 describe("listRenewalNotes", () => {
   it("returns [] when the facility doesn't own the contract", async () => {
-    contractRows = [] // ownership check yields null
+    contractRows = []
     noteRows = [
       {
         id: "n-1",
@@ -173,7 +165,7 @@ describe("createRenewalNote", () => {
   })
 
   it("throws when contract is not owned by facility", async () => {
-    contractRows = [] // no ownership
+    contractRows = []
 
     await expect(
       createRenewalNote({ contractId: "c-other", note: "hi there" }),
@@ -208,7 +200,6 @@ describe("createRenewalNote", () => {
       note: "hi",
     })
 
-    // authorId must be a non-empty string, matching the NOT NULL column.
     expect(typeof lastCreateData?.authorId).toBe("string")
     expect((lastCreateData!.authorId as string).length).toBeGreaterThan(0)
     expect(lastCreateData?.authorId).toBe("user-1")
@@ -216,8 +207,6 @@ describe("createRenewalNote", () => {
 
   it("rejects create when session has no user id (null authorId)", async () => {
     contractRows = [{ id: "c-1" }]
-    // Simulate a session that somehow has an empty user id. The DB
-    // NOT NULL constraint (mirrored in the prisma mock) must reject.
     requireFacilityMock.mockResolvedValueOnce({
       facility: { id: "fac-1" },
       user: { id: "" },
@@ -267,7 +256,7 @@ describe("deleteRenewalNote", () => {
   })
 
   it("throws when the note's contract isn't owned by the facility", async () => {
-    contractRows = [] // ownership check fails
+    contractRows = []
     noteRows = [
       {
         id: "n-1",

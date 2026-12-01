@@ -15,8 +15,13 @@ function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
 }
 
+export const SKU_WHITESPACE_PATTERN =
+  "[\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+"
+
+const SKU_WHITESPACE_SQL = Prisma.raw(`'${SKU_WHITESPACE_PATTERN}'`)
+
 function skuKeySql(column: Prisma.Sql): Prisma.Sql {
-  return Prisma.sql`lower(regexp_replace(${column}, '[[:space:]]+', '', 'g'))`
+  return Prisma.sql`lower(regexp_replace(${column}, ${SKU_WHITESPACE_SQL}, '', 'g'))`
 }
 
 export async function findVisiblePricingFiles(

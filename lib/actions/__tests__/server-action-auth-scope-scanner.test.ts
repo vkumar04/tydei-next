@@ -378,7 +378,6 @@ const BASELINE_HITS = new Set<string>([
   // renewals: post-fetch facility ownership equality check
   // (bumped 2026-06-09 after the M9 group-vendor OR clauses in
   // listRenewalNotesForVendor / submitRenewalProposal shifted lines)
-  "lib/actions/renewals/notes.ts:181",
   "lib/actions/renewals/proposals.ts:177",
   // report-scheduling.ts: DELETED 2026-06-17 (was a duplicate, vulnerable
   // ReportSchedule CRUD module with unscoped where:{id} IDORs + a

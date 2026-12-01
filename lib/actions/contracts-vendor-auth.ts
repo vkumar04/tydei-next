@@ -115,3 +115,12 @@ export function optionalContractVisibleWhere(
     OR: [{ contractId: null }, { contract: contractsOwnedByVendor(vendorId, divisionIds) }],
   }
 }
+
+export function optionalPrimaryContractVisibleWhere(
+  vendorId: string,
+  divisionIds: string[] | undefined,
+): { OR: [{ contractId: null }, { contract: Prisma.ContractWhereInput }] } {
+  return {
+    OR: [{ contractId: null }, { contract: contractsPrimaryOwnedByVendor(vendorId, divisionIds) }],
+  }
+}

@@ -7,8 +7,8 @@ import {
   contractsOwnedByVendor,
   contractsPrimaryOwnedByVendor,
   primaryContractOwnershipWhereVendor,
-  optionalContractVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
+import { vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
 import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import {
   bucketRebatesByPeriod,
@@ -194,16 +194,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
       execute: async () => {
         const alerts = await prisma.alert.findMany({
           where: {
-            AND: [
-              {
-                OR: [
-                  { vendorId: ctx.vendorId },
-                  { contract: contractsOwnedByVendor(ctx.vendorId, ctx.divisionIds) },
-                ],
-              },
-              optionalContractVisibleWhere(ctx.vendorId, ctx.divisionIds),
-            ],
-            status: "new_alert",
+            AND: [...vendorAlertScope(ctx.vendorId, ctx.divisionIds), { status: "new_alert" }],
           },
           orderBy: { createdAt: "desc" },
           take: 50,

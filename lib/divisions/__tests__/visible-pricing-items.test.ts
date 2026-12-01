@@ -14,7 +14,11 @@ vi.mock("@/lib/db", () => ({
   },
 }))
 
-import { findVisiblePricingFiles } from "@/lib/divisions/visible-pricing-items"
+import {
+  findVisiblePricingFiles,
+  SKU_WHITESPACE_PATTERN,
+} from "@/lib/divisions/visible-pricing-items"
+import { normalizeSku } from "@/lib/contracts/normalize-sku"
 
 function sqlText(call: unknown): string {
   const { strings, values } = call as { strings: TemplateStringsArray; values: unknown[] }
@@ -61,5 +65,18 @@ describe("findVisiblePricingFiles", () => {
       await findVisiblePricingFiles({ vendorId: "v1", divisionIds: undefined, facilityId, limit: 30 }),
     ).toEqual([])
     expect(mocks.findMany).not.toHaveBeenCalled()
+  })
+
+  it("the SQL SKU key strips exactly the characters normalizeSku strips", () => {
+    const re = new RegExp(SKU_WHITESPACE_PATTERN, "g")
+    const mismatches: number[] = []
+    for (let code = 0; code <= 0xffff; code++) {
+      if (code >= 0xd800 && code <= 0xdfff) continue
+      const raw = `A${String.fromCharCode(code)}b`
+      if (normalizeSku(raw) !== raw.replace(re, "").toLowerCase()) mismatches.push(code)
+    }
+    expect(mismatches).toEqual([])
+    expect(normalizeSku("\u00a0Ab\u2003-1\ufeff")).toBe("ab-1")
+    expect("\u00a0Ab\u2003-1\ufeff".replace(re, "").toLowerCase()).toBe("ab-1")
   })
 })
