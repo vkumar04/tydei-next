@@ -7,6 +7,7 @@
  *
  * Spec section 3 of contract-calculations.md.
  */
+import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import {
   calculateCumulative,
   calculateMarginal,
@@ -91,10 +92,13 @@ export function calculateTierProgress(
   }
 
   // Find highest tier whose spendMin is met.
-  let currentIdx = 0
-  for (let i = 0; i < sorted.length; i++) {
-    if (currentSpend >= n(sorted[i].spendMin)) currentIdx = i
-  }
+  const resolved = resolveTierBy(
+    currentSpend,
+    sorted,
+    (t) => n(t.spendMin),
+    "EXCLUSIVE",
+  )
+  const currentIdx = resolved ? sorted.indexOf(resolved) : 0
 
   const currentTier = toInfo(sorted[currentIdx])
   const nextTier =

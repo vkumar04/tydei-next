@@ -3,6 +3,7 @@ import { z } from "zod"
 import { prisma } from "@/lib/db"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import {
   bucketRebatesByPeriod,
   withBucketedRebates,
@@ -163,10 +164,11 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
         const currentSpend = Number(latestPeriod.totalSpend)
         const term = latestPeriod.contract.terms[0]
         const tiers = term?.tiers ?? []
-        const currentTier = tiers.find(
-          (t) =>
-            currentSpend >= Number(t.spendMin ?? 0) &&
-            (t.spendMax === null || currentSpend <= Number(t.spendMax))
+        const currentTier = resolveTierBy(
+          currentSpend,
+          tiers,
+          (t) => Number(t.spendMin ?? 0),
+          "EXCLUSIVE",
         )
         const nextTier = tiers.find(
           (t) => Number(t.spendMin ?? 0) > currentSpend
@@ -369,10 +371,11 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
         const currentSpend = Number(latestPeriod.totalSpend)
         const term = latestPeriod.contract.terms[0]
         const tiers = term?.tiers ?? []
-        const currentTier = tiers.find(
-          (t) =>
-            currentSpend >= Number(t.spendMin ?? 0) &&
-            (t.spendMax === null || currentSpend <= Number(t.spendMax))
+        const currentTier = resolveTierBy(
+          currentSpend,
+          tiers,
+          (t) => Number(t.spendMin ?? 0),
+          "EXCLUSIVE",
         )
         const nextTier = tiers.find(
           (t) => Number(t.spendMin ?? 0) > currentSpend

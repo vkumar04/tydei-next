@@ -1,4 +1,5 @@
 import type { RebateTier } from "../types"
+import { tierBracketUpperBound } from "./determine-tier"
 import { sortTiersAscending } from "./sort-tiers"
 
 /**
@@ -63,11 +64,7 @@ export function calculateMarginalRebate(
   // marginal-bracket math in real tier ladders.
   for (let i = 0; i < sorted.length; i++) {
     const tier = sorted[i]!
-    const nextTier = sorted[i + 1]
-    const upperBound =
-      nextTier === null || nextTier === undefined
-        ? Infinity
-        : nextTier.thresholdMin
+    const upperBound = tierBracketUpperBound(sorted, i)
 
     const bracketSpend = Math.max(
       0,

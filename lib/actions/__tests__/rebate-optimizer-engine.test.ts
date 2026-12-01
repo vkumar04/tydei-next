@@ -19,6 +19,7 @@ type Tier = {
   spendMin: number
   spendMax: number | null
   rebateValue: number
+  rebateType: string
 }
 
 type Term = {
@@ -88,6 +89,7 @@ function makeTier(
   tierNumber: number,
   spendMin: number,
   rebateValue: number,
+  rebateType = "percent_of_spend",
 ): Tier {
   return {
     tierNumber,
@@ -95,6 +97,7 @@ function makeTier(
     spendMin,
     spendMax: null,
     rebateValue,
+    rebateType,
   }
 }
 
@@ -135,9 +138,9 @@ describe("getRebateOpportunities (engine-wired)", () => {
             rebateMethod: "cumulative",
             boundaryRule: "exclusive",
             tiers: [
-              makeTier(1, 0, 2),
-              makeTier(2, 100_000, 3),
-              makeTier(3, 250_000, 5),
+              makeTier(1, 0, 0.02),
+              makeTier(2, 100_000, 0.03),
+              makeTier(3, 250_000, 0.05),
             ],
           },
         ],
@@ -152,8 +155,111 @@ describe("getRebateOpportunities (engine-wired)", () => {
     expect(opp.contractId).toBe("c-1")
     expect(opp.currentSpend).toBe(150_000)
     expect(opp.nextTierNumber).toBe(3)
-    expect(opp.additionalRebate).toBeGreaterThan(0)
+    expect(opp.currentRebateRate).toBeCloseTo(3, 9)
+    expect(opp.currentRebate).toBeCloseTo(4_500, 6)
+    expect(opp.projectedRebate).toBeCloseTo(12_500, 6)
+    expect(opp.additionalRebate).toBeCloseTo(8_000, 6)
     expect(result.droppedContracts).toEqual([])
+  })
+
+  it("values fixed_rebate tiers as flat dollars, not as a percent of spend", async () => {
+    contractRows = [
+      {
+        id: "c-fixed",
+        name: "Fixed Ladder",
+        vendorId: "v-f",
+        facilityId: "fac-1",
+        status: "active",
+        expirationDate: new Date("2027-01-01"),
+        vendor: { id: "v-f", name: "FixedCo" },
+        terms: [
+          {
+            id: "t-f",
+            termType: "spend_rebate",
+            rebateMethod: "cumulative",
+            boundaryRule: "exclusive",
+            tiers: [
+              makeTier(1, 0, 10_000, "fixed_rebate"),
+              makeTier(2, 3_000_000, 25_000, "fixed_rebate"),
+            ],
+          },
+        ],
+      },
+    ]
+    cogAggRows = [{ vendorId: "v-f", _sum: { extendedPrice: 2_500_000 } }]
+
+    const result = await getRebateOpportunities()
+    const opp = result.opportunities[0]!
+    expect(opp.currentRebate).toBe(10_000)
+    expect(opp.projectedRebate).toBe(25_000)
+    expect(opp.additionalRebate).toBe(15_000)
+    expect(opp.currentRebateRate).toBe(0)
+  })
+
+  it("projects no spend-basis dollars for fixed_rebate_per_unit tiers", async () => {
+    contractRows = [
+      {
+        id: "c-unit",
+        name: "Per Unit",
+        vendorId: "v-u",
+        facilityId: "fac-1",
+        status: "active",
+        expirationDate: new Date("2027-01-01"),
+        vendor: { id: "v-u", name: "UnitCo" },
+        terms: [
+          {
+            id: "t-u",
+            termType: "spend_rebate",
+            rebateMethod: "cumulative",
+            boundaryRule: "exclusive",
+            tiers: [
+              makeTier(1, 0, 100, "fixed_rebate_per_unit"),
+              makeTier(2, 3_000_000, 150, "fixed_rebate_per_unit"),
+            ],
+          },
+        ],
+      },
+    ]
+    cogAggRows = [{ vendorId: "v-u", _sum: { extendedPrice: 2_500_000 } }]
+
+    const result = await getRebateOpportunities()
+    const opp = result.opportunities[0]!
+    expect(opp.currentRebate).toBe(0)
+    expect(opp.additionalRebate).toBe(0)
+  })
+
+  it("keeps a spend in the gap between a stored spendMax and the next spendMin in the lower tier", async () => {
+    contractRows = [
+      {
+        id: "c-gap",
+        name: "Gap Ladder",
+        vendorId: "v-g",
+        facilityId: "fac-1",
+        status: "active",
+        expirationDate: new Date("2027-01-01"),
+        vendor: { id: "v-g", name: "GapCo" },
+        terms: [
+          {
+            id: "t-g",
+            termType: "spend_rebate",
+            rebateMethod: "cumulative",
+            boundaryRule: "exclusive",
+            tiers: [
+              { ...makeTier(1, 0, 0.02), spendMax: 5_499_999 },
+              { ...makeTier(2, 5_500_000, 0.03), spendMax: 5_999_999 },
+              makeTier(3, 6_000_000, 0.04),
+            ],
+          },
+        ],
+      },
+    ]
+    cogAggRows = [{ vendorId: "v-g", _sum: { extendedPrice: 5_499_999.5 } }]
+
+    const result = await getRebateOpportunities()
+    const opp = result.opportunities[0]!
+    expect(opp.currentTierNumber).toBe(1)
+    expect(opp.currentRebate).toBeCloseTo(109_999.99, 6)
+    expect(opp.nextTierNumber).toBe(2)
   })
 
   it("drops contracts with no rebate terms as NO_REBATE_TERMS", async () => {
@@ -302,9 +408,9 @@ describe("getRebateOpportunities (engine-wired)", () => {
             rebateMethod: "cumulative",
             boundaryRule: "exclusive",
             tiers: [
-              makeTier(1, 0, 2),
-              makeTier(2, 100_000, 3),
-              makeTier(3, 250_000, 5),
+              makeTier(1, 0, 0.02),
+              makeTier(2, 100_000, 0.03),
+              makeTier(3, 250_000, 0.05),
             ],
           },
         ],

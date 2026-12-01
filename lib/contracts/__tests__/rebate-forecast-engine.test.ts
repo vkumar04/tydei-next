@@ -37,12 +37,96 @@ describe("computeRebateForecast — carve-out flat rate", () => {
       terms: [
         {
           termType: "spend_rebate",
-          tiers: [{ tierNumber: 1, spendMin: 0, rebateValue: 0.02 }],
+          tiers: [
+            {
+              tierNumber: 1,
+              spendMin: 0,
+              rebateValue: 0.02,
+              rebateType: "percent_of_spend",
+            },
+          ],
         },
       ],
       forecastMonths: 3,
     })
     expect(result.history[0].achievedTier).toBe(1)
     expect(result.history[0].achievedRatePct).toBe(2)
+  })
+})
+
+describe("computeRebateForecast — rebate units per rebateType", () => {
+  const flatMonths = (amount: number): Map<string, number> => {
+    const m = new Map<string, number>()
+    for (let i = 1; i <= 12; i++) {
+      m.set(`2026-${String(i).padStart(2, "0")}`, amount)
+    }
+    return m
+  }
+
+  it("books a fixed_rebate tier once when YTD spend crosses it, never as a percent", () => {
+    const result = computeRebateForecast({
+      monthlySpend: flatMonths(100_000),
+      terms: [
+        {
+          termType: "spend_rebate",
+          tiers: [
+            { tierNumber: 1, spendMin: 500_000, rebateValue: 30_000, rebateType: "fixed_rebate" },
+            { tierNumber: 2, spendMin: 1_000_000, rebateValue: 50_000, rebateType: "fixed_rebate" },
+          ],
+        },
+      ],
+      forecastMonths: 1,
+    })
+    const rebates = result.history.map((p) => p.rebateForPeriod)
+    expect(rebates.slice(0, 4)).toEqual([0, 0, 0, 0])
+    expect(rebates[4]).toBe(30_000)
+    expect(rebates.slice(5, 9)).toEqual([0, 0, 0, 0])
+    expect(rebates[9]).toBe(20_000)
+    expect(rebates.reduce((s, v) => s + v, 0)).toBe(50_000)
+    for (const p of result.history) {
+      expect(p.achievedRatePct).toBe(0)
+    }
+    expect(result.history[9]!.achievedTier).toBe(2)
+  })
+
+  it("projects no spend-basis dollars for fixed_rebate_per_unit and per_procedure_rebate tiers", () => {
+    for (const rebateType of ["fixed_rebate_per_unit", "per_procedure_rebate"] as const) {
+      const result = computeRebateForecast({
+        monthlySpend: flatMonths(100_000),
+        terms: [
+          {
+            termType: "spend_rebate",
+            tiers: [{ tierNumber: 1, spendMin: 0, rebateValue: 100, rebateType }],
+          },
+        ],
+        forecastMonths: 3,
+      })
+      for (const p of [...result.history, ...result.forecast]) {
+        expect(p.achievedTier).toBe(1)
+        expect(p.rebateForPeriod).toBe(0)
+        expect(p.achievedRatePct).toBe(0)
+      }
+    }
+  })
+
+  it("keeps percent_of_spend at spend × fraction per period", () => {
+    const result = computeRebateForecast({
+      monthlySpend: flatMonths(100_000),
+      terms: [
+        {
+          termType: "spend_rebate",
+          tiers: [
+            { tierNumber: 1, spendMin: 0, rebateValue: 0.02, rebateType: "percent_of_spend" },
+            { tierNumber: 2, spendMin: 550_000, rebateValue: 0.03, rebateType: "percent_of_spend" },
+          ],
+        },
+      ],
+      forecastMonths: 1,
+    })
+    expect(result.history[4]!.achievedTier).toBe(1)
+    expect(result.history[4]!.rebateForPeriod).toBe(2_000)
+    expect(result.history[5]!.achievedTier).toBe(2)
+    expect(result.history[5]!.achievedRatePct).toBe(3)
+    expect(result.history[5]!.rebateForPeriod).toBe(3_000)
   })
 })

@@ -14,6 +14,9 @@ import {
   seasonalDecompose,
 } from "@/lib/analysis/forecasting"
 import { roundToCents } from "@/lib/money/round"
+import type { RebateType } from "@/lib/generated/prisma/client"
+import { toEngineRebateUnits } from "@/lib/rebates/calculate"
+import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
 
 export interface RebateForecastPoint {
   period: string
@@ -39,6 +42,7 @@ export interface ForecastTermLike {
     tierNumber: number
     spendMin: number | string | { toString(): string }
     rebateValue: number | string | { toString(): string }
+    rebateType: RebateType
   }>
 }
 
@@ -107,22 +111,25 @@ export function computeRebateForecast(
   const carveOutRate = input.carveOutEffectiveRate ?? 0
   const isCarveOut = carveOutRate > 0
 
-  const projectRate = (
+  const ladder = tiers.map((t) => ({
+    tierNumber: t.tierNumber,
+    thresholdMin: Number(t.spendMin),
+    units: toEngineRebateUnits(t.rebateValue, t.rebateType),
+  }))
+
+  const projectTier = (
     cumulativeYtd: number,
-  ): { achievedTier: number; rate: number } => {
+  ): { achievedTier: number; rate: number; fixedAmount: number } => {
     if (isCarveOut) {
-      // Flat per-reference rate — no tier ladder for carve-outs.
-      return { achievedTier: 0, rate: carveOutRate }
+      return { achievedTier: 0, rate: carveOutRate, fixedAmount: 0 }
     }
-    let achievedTier = 0
-    let rate = 0
-    for (const t of tiers) {
-      if (cumulativeYtd >= Number(t.spendMin)) {
-        achievedTier = t.tierNumber
-        rate = Number(t.rebateValue)
-      }
+    const achieved = resolveTier(cumulativeYtd, ladder, "EXCLUSIVE")
+    if (!achieved) return { achievedTier: 0, rate: 0, fixedAmount: 0 }
+    return {
+      achievedTier: achieved.tierNumber,
+      rate: achieved.units.rebateValue / 100,
+      fixedAmount: achieved.units.fixedRebateAmount ?? 0,
     }
-    return { achievedTier, rate }
   }
 
   const buildPoint = (
@@ -131,7 +138,8 @@ export function computeRebateForecast(
     isForecast: boolean,
     cumulative: number,
   ): RebateForecastPoint => {
-    const { achievedTier, rate } = projectRate(cumulative)
+    const { achievedTier, rate, fixedAmount } = projectTier(cumulative)
+    const priorFixed = projectTier(cumulative - spend).fixedAmount
     return {
       period: key,
       spend: roundToCents(spend),
@@ -139,7 +147,9 @@ export function computeRebateForecast(
       cumulativeYtdSpend: roundToCents(cumulative),
       achievedTier,
       achievedRatePct: Math.round(rate * 10000) / 100,
-      rebateForPeriod: roundToCents(spend * rate),
+      rebateForPeriod: roundToCents(
+        spend * rate + Math.max(0, fixedAmount - priorFixed),
+      ),
     }
   }
 

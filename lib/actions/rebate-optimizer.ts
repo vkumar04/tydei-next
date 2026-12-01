@@ -6,9 +6,25 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { serialize } from "@/lib/serialize"
 import { toEngineRebateUnits } from "@/lib/rebates/calculate"
 import type { RebateType } from "@/lib/generated/prisma/client"
-import { pickThresholdMetric } from "@/lib/contracts/tier-metric"
+import {
+  isSpendDollarThresholdTermType,
+  pickThresholdMetric,
+} from "@/lib/contracts/tier-metric"
+import {
+  computeRebateUplift,
+  computeTierGap,
+} from "@/lib/rebate-optimizer/engine"
+import {
+  contractSpendFromMap,
+  loadOptimizerSpendMap,
+} from "@/lib/rebate-optimizer/load-spend-map"
+import { sortTiersAscending } from "@/lib/rebates/engine/shared/sort-tiers"
+import type {
+  RebateTier,
+  TierBoundaryRule,
+  TierMethod,
+} from "@/lib/rebates/engine/types"
 import { onlySpendTargetAlerts } from "@/lib/alerts/spend-target-filter"
-import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export interface RebateOpportunity {
@@ -44,16 +60,27 @@ export interface SpendTarget {
 
 // ─── Get Rebate Opportunities ────────────────────────────────────
 
-function tierRebateDollars(
-  tier: { rebateType: RebateType; rebateValue: { toString(): string } } | null,
-  spend: number,
-): { percent: number; dollars: number } {
-  if (!tier) return { percent: 0, dollars: 0 }
+function toOptimizerTier(tier: {
+  tierNumber: number
+  tierName: string | null
+  spendMin: { toString(): string }
+  spendMax: { toString(): string } | null
+  rebateType: RebateType
+  rebateValue: { toString(): string }
+}): RebateTier {
   const units = toEngineRebateUnits(tier.rebateValue, tier.rebateType)
   return {
-    percent: units.rebateValue,
-    dollars: (units.rebateValue * spend) / 100 + (units.fixedRebateAmount ?? 0),
+    tierNumber: tier.tierNumber,
+    tierName: tier.tierName,
+    thresholdMin: Number(tier.spendMin),
+    thresholdMax: tier.spendMax === null ? null : Number(tier.spendMax),
+    rebateValue: units.rebateValue,
+    fixedRebateAmount: units.fixedRebateAmount,
   }
+}
+
+function tierDollarsAtSpend(tier: RebateTier, spend: number): number {
+  return (tier.rebateValue * spend) / 100 + (tier.fixedRebateAmount ?? 0)
 }
 
 export async function getRebateOpportunities(_facilityId?: string): Promise<RebateOpportunity[]> {
@@ -82,52 +109,18 @@ export async function getRebateOpportunities(_facilityId?: string): Promise<Reba
     },
   })
 
-  // Trailing-12-month spend from canonical COG source (single batched groupBy).
-  const { start: trailingStart } = getTrailing12MonthWindow()
-  const vendorIds = Array.from(
-    new Set(
-      contracts.map((c) => c.vendorId).filter((v): v is string => Boolean(v)),
-    ),
-  )
-  const spendRows = vendorIds.length
-    ? await prisma.cOGRecord.groupBy({
-        by: ["vendorId"],
-        where: {
-          facilityId,
-          vendorId: { in: vendorIds },
-          transactionDate: { gte: trailingStart },
-        },
-        _sum: { extendedPrice: true },
-      })
-    : []
-  const spendByVendor = new Map<string, number>()
-  for (const r of spendRows) {
-    if (r.vendorId) {
-      spendByVendor.set(r.vendorId, Number(r._sum.extendedPrice ?? 0))
-    }
-  }
+  const spendMap = await loadOptimizerSpendMap(facilityId, contracts)
 
   const opportunities: RebateOpportunity[] = []
 
   for (const contract of contracts) {
-    const currentSpend = contract.vendorId
-      ? spendByVendor.get(contract.vendorId) ?? 0
-      : 0
-    // Charles 2026-05-24 (Bug Cluster B): per-term metric routing. The
-    // engine compares against tier.spendMin regardless of term type
-    // (column-reuse pattern), but the UNIT of that threshold differs:
-    // market_share → percent, volume_rebate → count, etc. Routing each
-    // term through pickThresholdMetric eliminates the silent
-    // wrong-metric drift that produced Tier 1 in the optimizer while
-    // Contract Detail (qualifying by spend) showed Tier 3.
+    const currentSpend = contractSpendFromMap(spendMap, contract)
     const metricInputs = {
       currentSpend,
       currentMarketShare:
         contract.currentMarketShare === null ? null : Number(contract.currentMarketShare),
       complianceRate:
         contract.complianceRate === null ? null : Number(contract.complianceRate),
-      // currentVolume not on Contract yet — volume terms still fall through
-      // to currentSpend until that column exists (separate task).
       currentVolume: null,
     }
 
@@ -135,100 +128,83 @@ export async function getRebateOpportunities(_facilityId?: string): Promise<Reba
       if (term.tiers.length < 2) continue
 
       const metric = pickThresholdMetric(term.termType, metricInputs)
+      const boundaryRule: TierBoundaryRule =
+        term.boundaryRule === "inclusive" ? "INCLUSIVE" : "EXCLUSIVE"
+      const method: TierMethod =
+        term.rebateMethod === "marginal" ? "MARGINAL" : "CUMULATIVE"
+      const tiers = sortTiersAscending(term.tiers.map(toOptimizerTier))
+      const topTier = tiers[tiers.length - 1]!
+      const gap = computeTierGap(metric, tiers, boundaryRule)
+      const spendBased = isSpendDollarThresholdTermType(term.termType)
 
-      // Sort tiers by spendMin and pick the highest-qualifying tier.
-      const sortedTiers = [...term.tiers].sort(
-        (a, b) => Number(a.spendMin) - Number(b.spendMin),
-      )
-
-      let currentIdx = -1
-      for (let i = 0; i < sortedTiers.length; i++) {
-        if (metric >= Number(sortedTiers[i].spendMin)) currentIdx = i
-      }
-
-      const nextIdx = currentIdx + 1
-
-      // Bug 2026-05-26 (Vick "No contracts being picked up on the
-      // rebate optimizer now"): when every tiered contract a facility
-      // has is already at top tier (e.g. S&N at $7.3M trailing spend
-      // vs a $2M top threshold), the prior `continue` here dropped
-      // them entirely — opportunities ended up empty and the hero
-      // rendered "No tiered rebate contracts to optimize yet."
-      // contradicting the visible contracts on the page.
-      //
-      // Push a zero-projection opportunity instead so the contract
-      // counts toward stats.contractCount (drives the more honest
-      // "Tracking N tiered rebate contracts." copy) and shows up in
-      // any "all tracked contracts" surfaces. rankOpportunities
-      // downstream already filters projectedAdditionalRebate === 0
-      // from the "Top ranked" list, so no false ranking creeps in.
-      if (nextIdx >= sortedTiers.length) {
-        const topTier = sortedTiers[currentIdx]!
-        const top = tierRebateDollars(topTier, currentSpend)
-        const topRebatePercent = top.percent
+      if (gap.nextTier === null) {
+        const atTop = gap.currentTier ?? topTier
+        const currentRebate = spendBased
+          ? computeRebateUplift(currentSpend, 0, tiers, method, boundaryRule)
+              .currentRebate
+          : tierDollarsAtSpend(atTop, currentSpend)
         opportunities.push({
           contractId: contract.id,
           contractName: contract.name,
           vendorName: contract.vendor.name,
-          currentTier: topTier.tierNumber,
-          nextTier: topTier.tierNumber, // at top — no next
+          currentTier: atTop.tierNumber,
+          nextTier: atTop.tierNumber,
           currentSpend,
-          nextTierThreshold: Number(topTier.spendMin),
+          nextTierThreshold: atTop.thresholdMin,
           spendGap: 0,
           projectedAdditionalRebate: 0,
-          currentRebate: top.dollars,
+          currentRebate,
           percentToNextTier: 100,
-          currentRebatePercent: topRebatePercent,
-          nextRebatePercent: topRebatePercent,
-          topTierRebatePercent: topRebatePercent,
-          topTierThreshold: Number(topTier.spendMin),
+          currentRebatePercent: atTop.rebateValue,
+          nextRebatePercent: atTop.rebateValue,
+          topTierRebatePercent: atTop.rebateValue,
+          topTierThreshold: atTop.thresholdMin,
         })
         continue
       }
 
-      const currentTier = currentIdx >= 0 ? sortedTiers[currentIdx] : null
-      const nextTier = sortedTiers[nextIdx]
-
-      const nextThreshold = Number(nextTier.spendMin)
-      const metricGap = Math.max(0, nextThreshold - metric)
-      // For spend terms this is a dollar gap; for market-share terms it's
-      // a percent-points gap. The output field name stays `spendGap` for
-      // back-compat with the UI — its UNIT now matches the term's metric.
-      const spendGap = metricGap
-
-      const current = tierRebateDollars(currentTier, currentSpend)
-      const next = tierRebateDollars(nextTier, currentSpend)
-      const currentRebatePercent = current.percent
-      const nextRebatePercent = next.percent
-
-      const projectedAdditionalRebate = Math.max(0, next.dollars - current.dollars)
-
-      const percentToNextTier =
-        nextThreshold > 0
-          ? Math.min(100, (metric / nextThreshold) * 100)
-          : 100
+      const nextThreshold = gap.nextTier.thresholdMin
+      let currentRebate: number
+      let projectedAdditionalRebate: number
+      if (spendBased) {
+        const uplift = computeRebateUplift(
+          currentSpend,
+          gap.spendNeeded,
+          tiers,
+          method,
+          boundaryRule,
+        )
+        currentRebate = uplift.currentRebate
+        projectedAdditionalRebate = uplift.additionalRebate
+      } else {
+        currentRebate = gap.currentTier
+          ? tierDollarsAtSpend(gap.currentTier, currentSpend)
+          : 0
+        projectedAdditionalRebate = Math.max(
+          0,
+          tierDollarsAtSpend(gap.nextTier, currentSpend) - currentRebate,
+        )
+      }
 
       opportunities.push({
         contractId: contract.id,
         contractName: contract.name,
         vendorName: contract.vendor.name,
-        currentTier: currentTier?.tierNumber ?? 0,
-        nextTier: nextTier.tierNumber,
+        currentTier: gap.currentTier?.tierNumber ?? 0,
+        nextTier: gap.nextTier.tierNumber,
         currentSpend,
         nextTierThreshold: nextThreshold,
-        spendGap,
+        spendGap: gap.spendNeeded,
         projectedAdditionalRebate,
-        currentRebate: current.dollars,
-        percentToNextTier,
-        currentRebatePercent,
-        nextRebatePercent,
-        topTierRebatePercent: (() => {
-          const top = sortedTiers[sortedTiers.length - 1]
-          return top ? tierRebateDollars(top, currentSpend).percent : nextRebatePercent
-        })(),
-        topTierThreshold: Number(
-          sortedTiers[sortedTiers.length - 1]?.spendMin ?? nextThreshold,
-        ),
+        currentRebate,
+        percentToNextTier:
+          nextThreshold > 0
+            ? Math.min(100, (metric / nextThreshold) * 100)
+            : 100,
+        currentRebatePercent: gap.currentTier?.rebateValue ?? 0,
+        nextRebatePercent: gap.nextTier.rebateValue,
+        topTierRebatePercent: topTier.rebateValue,
+        topTierThreshold: topTier.thresholdMin,
       })
     }
   }

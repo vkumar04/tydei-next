@@ -75,7 +75,7 @@ describe("getRebateOpportunities — dollar-valued tiers", () => {
     expect(opp.currentRebatePercent).toBe(0)
   })
 
-  it("keeps percent_of_spend projections on the spend basis", async () => {
+  it("projects percent_of_spend uplift at the next-tier threshold, matching the engine action", async () => {
     contractRows = [
       {
         id: "pct",
@@ -104,6 +104,6 @@ describe("getRebateOpportunities — dollar-valued tiers", () => {
     const [opp] = await getRebateOpportunities()
 
     expect(opp.currentRebate).toBeCloseTo(5_000, 6)
-    expect(opp.projectedAdditionalRebate).toBeCloseTo(5_000, 6)
+    expect(opp.projectedAdditionalRebate).toBeCloseTo(15_000, 6)
   })
 })

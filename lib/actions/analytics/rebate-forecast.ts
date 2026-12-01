@@ -84,7 +84,12 @@ async function computeRebateForecastForScope(
         select: {
           termType: true,
           tiers: {
-            select: { tierNumber: true, spendMin: true, rebateValue: true },
+            select: {
+              tierNumber: true,
+              spendMin: true,
+              rebateValue: true,
+              rebateType: true,
+            },
             orderBy: { spendMin: "asc" },
           },
         },
