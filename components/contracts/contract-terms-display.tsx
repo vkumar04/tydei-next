@@ -39,11 +39,8 @@ type ContractTermWithTiers = ContractTerm & { tiers: ContractTier[] }
 interface ContractTermsDisplayProps {
   terms: ContractTermWithTiers[]
   currentSpend?: number
-  /** Per-term scoped spend keyed by term.id. For `appliesTo = all_products`
-   *  terms this matches `currentSpend`; for scoped terms it's the
-   *  category-filtered slice computed server-side in getContract. Without
-   *  it, both types of terms render identical tier projections (user bug
-   *  2026-04-23). */
+  /** Per-term spend keyed by term.id, from termScopedSpendWhere — the same
+   *  basis the utilization panel and the accrual engine use. */
   termScopedSpend?: Record<string, number>
   /**
    * Contract-level qualification metrics, threaded through to the per-term

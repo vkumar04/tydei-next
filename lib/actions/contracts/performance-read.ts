@@ -16,6 +16,8 @@ import {
 } from "@/lib/contracts/rebate-value-normalize"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
+import { termScopedSpendWhere } from "@/lib/contracts/term-scoped-spend-filter"
+import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 
 /**
  * Load the data needed for `<ContractPerformanceCard>` and compute
@@ -89,29 +91,20 @@ export async function getContractPerformance(contractId: string): Promise<{
       spendTerms.find((t) => t.tiers.length > 1) ??
       spendTerms[0]
 
-    // Spend for utilization = sum of COG extendedPrice scoped to this
-    // contract's vendor within its effective window. Simple, consistent
-    // with other canonical reducers; a richer version could join to
-    // matched-contract rows only.
-    const spendAgg = await prisma.cOGRecord.aggregate({
-      where: {
-        facilityId: facility.id,
-        vendorId: { in: contractVendorIds(contract) },
-        // 2026-06-09 audit: cap at NOW — prod carries $12.4M of future-dated
-        // COG (up to 2026-12) which inflated "rebate at current spend"
-        // (would have shown $851K incl. $387K of future rows on ROSA).
-        transactionDate: {
-          gte: contract.effectiveDate,
-          lte: contract.expirationDate
-            ? new Date(
-                Math.min(Date.now(), contract.expirationDate.getTime()),
-              )
-            : new Date(),
-        },
-      },
-      _sum: { extendedPrice: true },
-    })
-    const actualSpend = Number(spendAgg._sum.extendedPrice ?? 0)
+    const spendAgg = effectiveTerm
+      ? await prisma.cOGRecord.aggregate({
+          where: termScopedSpendWhere({
+            facilityId: facility.id,
+            vendorIds: contractVendorIds(contract),
+            term: effectiveTerm,
+            contract,
+            cogCategoryUniverse: await facilityCogCategoryUniverse(facility.id),
+            asOf: today,
+          }),
+          _sum: { extendedPrice: true },
+        })
+      : null
+    const actualSpend = Number(spendAgg?._sum.extendedPrice ?? 0)
 
     const firstTerm = effectiveTerm
     const tiers: TierLike[] = (firstTerm?.tiers ?? []).map((t) => {
