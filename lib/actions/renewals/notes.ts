@@ -18,7 +18,9 @@
  */
 
 import { prisma } from "@/lib/db"
-import { requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
@@ -89,16 +91,10 @@ export async function listRenewalNotes(
 export async function listRenewalNotesForVendor(
   contractId: string,
 ): Promise<RenewalNote[]> {
-  const { vendor } = await requireVendor()
+  const { vendor , divisionIds } = await requireVendorDivisionScope()
 
   const contract = await prisma.contract.findFirst({
-    where: {
-      id: contractId,
-      OR: [
-        { vendorId: vendor.id },
-        { additionalVendorIds: { has: vendor.id } },
-      ],
-    },
+    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: { id: true },
   })
   if (!contract) return []

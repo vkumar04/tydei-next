@@ -24,7 +24,9 @@ const {
   categoryFindManyMock,
   cogFindManyMock,
   requireAuthMock,
+  divisionState,
 } = vi.hoisted(() => ({
+  divisionState: { ids: undefined as string[] | undefined },
   memberFindFirstMock: vi.fn(),
   contractFindManyMock: vi.fn(),
   vendorFindManyMock: vi.fn(),
@@ -55,11 +57,19 @@ vi.mock("@/lib/actions/auth", () => ({
   requireAuth: requireAuthMock,
 }))
 vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
+vi.mock("@/lib/divisions/caller-divisions", () => ({
+  callerVendorDivisionIds: vi.fn(async () => divisionState.ids),
+}))
 
 import { globalSearch } from "@/lib/actions/search"
+import {
+  contractsOwnedByVendor,
+  optionalContractVisibleWhere,
+} from "@/lib/actions/contracts-vendor-auth"
 
 beforeEach(() => {
   vi.clearAllMocks()
+  divisionState.ids = undefined
   requireAuthMock.mockResolvedValue({ user: { id: "u-1" } })
   // Empty result sets by default; individual tests override what they assert on.
   for (const m of [
@@ -116,6 +126,17 @@ describe("globalSearch — contract ownership scope (group-vendor drift)", () =>
     // grouped branch. Assert the grouped branch is always present.
     const ownership = where.AND[0]
     expect(ownership.OR).toContainEqual({ additionalVendorIds: { has: "v-1" } })
+  })
+
+  it("a division-restricted vendor search is division-scoped for contracts, alerts and POs", async () => {
+    asVendor("v-1")
+    divisionState.ids = ["d-1"]
+    await globalSearch("knee")
+    const where = contractFindManyMock.mock.calls[0][0].where
+    expect(where.AND[0]).toEqual(contractsOwnedByVendor("v-1", ["d-1"]))
+    const childScope = optionalContractVisibleWhere("v-1", ["d-1"])
+    expect(alertFindManyMock.mock.calls[0][0].where.AND).toEqual([childScope])
+    expect(poFindManyMock.mock.calls[0][0].where.AND).toEqual([childScope])
   })
 
   it("facility search scopes by facilityId", async () => {

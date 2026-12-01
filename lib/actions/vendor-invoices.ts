@@ -9,7 +9,8 @@
  */
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
@@ -20,7 +21,7 @@ import {
 import { recomputeAccrualsAfterInvoiceChange } from "@/lib/contracts/recompute/after-invoice-change"
 
 export async function submitVendorInvoice(input: SubmitVendorInvoiceInput) {
-  const { vendor, user } = await requireVendor()
+  const { vendor, user, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   const data = submitVendorInvoiceSchema.parse(input)
 
@@ -29,7 +30,9 @@ export async function submitVendorInvoice(input: SubmitVendorInvoiceInput) {
   // contract OR an existing PO. Prevents cross-tenant invoice spam.
   const hasRelationship =
     (await prisma.contract.count({
-      where: { vendorId: vendor.id, facilityId: data.facilityId },
+      where: {
+        AND: [contractsOwnedByVendor(vendor.id, divisionIds), { facilityId: data.facilityId }],
+      },
     })) > 0 ||
     (await prisma.purchaseOrder.count({
       where: { vendorId: vendor.id, facilityId: data.facilityId },

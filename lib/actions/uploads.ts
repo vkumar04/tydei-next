@@ -4,7 +4,11 @@ import { requireAuth } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { prisma } from "@/lib/db"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
-import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import {
+  contractsOwnedByVendor,
+  pendingContractDivisionVisibleWhere,
+} from "@/lib/actions/contracts-vendor-auth"
+import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 import { uploadRequestSchema, type UploadRequest } from "@/lib/validators/uploads"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import { generatePresignedUploadUrl, generatePresignedDownloadUrl, deleteObject } from "@/lib/s3"
@@ -34,6 +38,10 @@ async function resolveCallerTenant(
 async function assertKeyVisibleToUser(key: string): Promise<void> {
   const session = await requireAuth()
   const { facilityId, vendorId } = await resolveCallerTenant(session.user.id)
+  const divisionIds =
+    !facilityId && vendorId
+      ? await callerVendorDivisionIds(session.user.id, vendorId)
+      : undefined
 
   // Direct attachment via ContractDocument scoped by contract owner. Uses the
   // canonical ownership predicates: a bare `{ facilityId }` / `{ vendorId }`
@@ -45,7 +53,7 @@ async function assertKeyVisibleToUser(key: string): Promise<void> {
       ...(facilityId
         ? { contract: contractsOwnedByFacility(facilityId) }
         : vendorId
-          ? { contract: contractsOwnedByVendor(vendorId) }
+          ? { contract: contractsOwnedByVendor(vendorId, divisionIds) }
           : { id: "__none__" }),
     },
     select: { id: true },
@@ -62,7 +70,7 @@ async function assertKeyVisibleToUser(key: string): Promise<void> {
     where: facilityId
       ? { facilityId }
       : vendorId
-        ? { vendorId }
+        ? { AND: [{ vendorId }, pendingContractDivisionVisibleWhere(divisionIds)] }
         : { id: "__none__" },
     select: { documents: true },
   })

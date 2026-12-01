@@ -1,6 +1,8 @@
 "use server"
+import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { prisma } from "@/lib/db"
-import { requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import {
@@ -32,9 +34,9 @@ export async function getContractPerformanceHistory(contractId: string): Promise
 export async function getVendorContractPerformanceHistory(
   contractId: string,
 ): Promise<{ monthly: MonthlyPoint[]; quarterly: QuarterlyPoint[] }> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const contract = await prisma.contract.findFirstOrThrow({
-    where: { id: contractId, vendorId: vendor.id },
+    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: { id: true, vendorId: true, effectiveDate: true, facilityId: true },
   })
   if (!contract.facilityId) return serialize({ monthly: [], quarterly: [] })

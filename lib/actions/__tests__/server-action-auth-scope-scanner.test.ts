@@ -308,7 +308,7 @@ const BASELINE_HITS = new Set<string>([
   "lib/actions/bundles.ts:358",
   "lib/actions/categories.ts:145",
   // change-proposals.ts: post-mutation re-read
-  "lib/actions/change-proposals.ts:175",
+  "lib/actions/change-proposals.ts:198",
   // contracts/proposals.ts: every read is followed by explicit
   // proposal.contract.facilityId !== facility.id throw
   "lib/actions/contracts/proposals.ts:96",
@@ -378,8 +378,8 @@ const BASELINE_HITS = new Set<string>([
   // renewals: post-fetch facility ownership equality check
   // (bumped 2026-06-09 after the M9 group-vendor OR clauses in
   // listRenewalNotesForVendor / submitRenewalProposal shifted lines)
-  "lib/actions/renewals/notes.ts:185",
-  "lib/actions/renewals/proposals.ts:221",
+  "lib/actions/renewals/notes.ts:181",
+  "lib/actions/renewals/proposals.ts:217",
   // report-scheduling.ts: DELETED 2026-06-17 (was a duplicate, vulnerable
   // ReportSchedule CRUD module with unscoped where:{id} IDORs + a
   // client-trusted facilityId on create — the allowlist comment claimed an

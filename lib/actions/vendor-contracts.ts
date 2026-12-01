@@ -1,12 +1,13 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import type { ContractStatus, Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import {
+  contractOwnershipWhereVendor,
   contractsOwnedByVendor,
   scopeContractWhereToFacility,
 } from "@/lib/actions/contracts-vendor-auth"
@@ -67,7 +68,7 @@ export async function getVendorContracts(input: {
   page?: number
   pageSize?: number
 }) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const { status, search, facilityId, page = 1 } = input
   const pageSize = Math.min(
     Math.max(1, Math.trunc(input.pageSize ?? DEFAULT_PAGE_SIZE)),
@@ -79,7 +80,7 @@ export async function getVendorContracts(input: {
   // vendorId — that drops grouped additionalVendorIds; group-vendor-drift).
   // This predicate alone IS the portfolio: every hero number below is
   // computed over it, so they all describe the same population.
-  const portfolioWhere = contractsOwnedByVendor(vendor.id)
+  const portfolioWhere = contractsOwnedByVendor(vendor.id, divisionIds)
 
   // The facility pick narrows the PAGE only, and it has to be applied
   // server-side: the dropdown is built from the whole-portfolio facility
@@ -195,12 +196,13 @@ export async function getVendorContracts(input: {
 // ─── Vendor Contract Detail ─────────────────────────────────────
 
 export async function getVendorContractDetail(id: string, _vendorId?: string) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
-  const contract = await prisma.contract.findUniqueOrThrow({
-    where: { id, vendorId: vendor.id },
+  const contract = await prisma.contract.findFirstOrThrow({
+    where: contractOwnershipWhereVendor(id, vendor.id, divisionIds),
     include: {
       vendor: { select: { id: true, name: true, logoUrl: true } },
+      vendorDivision: { select: { id: true, name: true } },
       facility: { select: { id: true, name: true } },
       productCategory: { select: { id: true, name: true } },
       terms: {

@@ -65,7 +65,10 @@ async function callTool(
 
 // ─── Vendor tools ──────────────────────────────────────
 describe("buildVendorChatTools — cross-tenant scope", () => {
-  const ctx = { vendorId: "vendor-stryker", userId: "u1" }
+  const ctx = { vendorId: "vendor-stryker", userId: "u1", divisionIds: undefined }
+  const OWN = {
+    OR: [{ vendorId: "vendor-stryker" }, { additionalVendorIds: { has: "vendor-stryker" } }],
+  }
   const tools = buildVendorChatTools(ctx)
 
   it("getContractPerformance: returns error for a contract owned by a different vendor", async () => {
@@ -80,10 +83,7 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
     // Critical assertion: the where clause MUST include vendorId from ctx.
     expect(pr.contract.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          id: "medtronic-contract-cuid",
-          vendorId: "vendor-stryker",
-        }),
+        where: { AND: [{ id: "medtronic-contract-cuid" }, OWN] },
       }),
     )
   })
@@ -139,7 +139,7 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
 
     expect(result).toEqual({ error: "No relationship with that facility" })
     expect(pr.contract.count).toHaveBeenCalledWith({
-      where: { vendorId: "vendor-stryker", facilityId: "foreign-facility" },
+      where: { AND: [OWN, { facilityId: "foreign-facility" }] },
     })
     // findMany must NOT have been called once we reject
     expect(pr.contract.findMany).not.toHaveBeenCalled()
@@ -166,10 +166,9 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
     // Confirm findMany was scoped by vendorId
     expect(pr.contract.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          vendorId: "vendor-stryker",
-          facilityId: "lighthouse-id",
-        }),
+        where: {
+          AND: [OWN, { facilityId: "lighthouse-id" }, expect.objectContaining({ status: expect.anything() })],
+        },
       }),
     )
   })
@@ -186,7 +185,7 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           contractId: "medtronic-contract-cuid",
-          contract: { vendorId: "vendor-stryker" },
+          contract: OWN,
         }),
       }),
     )
@@ -300,7 +299,7 @@ describe("buildFacilityChatTools — cross-tenant scope", () => {
 // ─── Pure-math tool ────────────────────────────────────
 describe("calculateProspectiveRebate (no DB / no auth)", () => {
   it("returns yearly breakdown without any DB call", async () => {
-    const tools = buildVendorChatTools({ vendorId: "v1", userId: "u1" })
+    const tools = buildVendorChatTools({ vendorId: "v1", userId: "u1", divisionIds: undefined })
     const result = await callTool(tools.calculateProspectiveRebate, {
       annualSpend: 1_000_000,
       rebateRate: 3,

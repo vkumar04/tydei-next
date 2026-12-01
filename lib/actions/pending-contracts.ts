@@ -4,7 +4,9 @@ import { ZodError } from "zod"
 import { prisma } from "@/lib/db"
 import { invalidateContractAnalytics, invalidateFacilityAnalytics, invalidateVendorAnalytics } from "@/lib/actions/analytics/_cache"
 import type { Prisma, PendingContract } from "@/lib/generated/prisma/client"
-import { requireVendor, requireFacility } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { pendingContractDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import {
   resolveOperatingMode,
@@ -200,6 +202,9 @@ async function materializePending(
             tieInCapitalContractId: pending.tieInContractId,
           }),
           ...(pending.division != null && { division: pending.division }),
+          ...(pending.vendorDivisionId != null && {
+            vendorDivisionId: pending.vendorDivisionId,
+          }),
           ...(pricingItems.length > 0 && {
             pricingItems: {
               create: pricingItems,
@@ -511,14 +516,20 @@ async function materializePending(
 // ─── Vendor: List Pending ───────────────────────────────────────
 
 export async function getVendorPendingContracts(_vendorId?: string) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contracts = await prisma.pendingContract.findMany({
     // Prospective proposals (lib/actions/prospective.ts createProposal)
     // are stored as draft rows with `pricingData.kind = "vendor_proposal"`
     // — they're internal analysis docs, not submissions, so keep them
     // out of the submissions list (proposal-feed split, 2026-06-09).
-    where: { vendorId: vendor.id, ...excludeProspectiveProposalRows() },
+    where: {
+      AND: [
+        { vendorId: vendor.id },
+        excludeProspectiveProposalRows(),
+        pendingContractDivisionVisibleWhere(divisionIds),
+      ],
+    },
     include: { facility: { select: { id: true, name: true } } },
     orderBy: { submittedAt: "desc" },
   })
@@ -528,10 +539,10 @@ export async function getVendorPendingContracts(_vendorId?: string) {
 // ─── Vendor: Get Single ────────────────────────────────────────
 
 export async function getVendorPendingContract(id: string) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contract = await prisma.pendingContract.findUniqueOrThrow({
-    where: { id, vendorId: vendor.id },
+    where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
     include: { facility: { select: { id: true, name: true } } },
   })
   return serialize(contract)
@@ -572,7 +583,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
   // Approval propagated the spoofed vendorId onto the live Contract.
   // Facility identity is also looked up from the Facility row when
   // facilityId is provided so the displayed name matches reality.
-  const { vendor, user } = await requireVendor()
+  const { vendor, user, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   let data: CreatePendingContractInput
   try {
@@ -683,6 +694,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       pricingData: data.pricingData,
       notes: data.notes,
       status: "submitted",
+      vendorDivisionId: divisionIds?.[0] ?? null,
     },
   })
   } catch (err) {
@@ -748,7 +760,11 @@ export async function createPendingContract(input: CreatePendingContractInput) {
     // reviewedAt/reviewedBy, approvedContractId) instead of the stale
     // pre-flip snapshot — the vendor's "My Contracts" list keys off status.
     const activated = await prisma.pendingContract.findUniqueOrThrow({
-      where: { id: contract.id, vendorId: vendor.id },
+      where: {
+        id: contract.id,
+        vendorId: vendor.id,
+        AND: [pendingContractDivisionVisibleWhere(divisionIds)],
+      },
     })
     return serialize(activated)
   }
@@ -771,7 +787,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
 // ─── Vendor: Update ─────────────────────────────────────────────
 
 export async function updatePendingContract(id: string, input: UpdatePendingContractInput) {
-  const { vendor, user } = await requireVendor()
+  const { vendor, user, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   const data = updatePendingContractSchema.parse(input)
 
@@ -779,7 +795,7 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
   // row (pre-provenance uploads) carry over so old drafts stay editable.
   if (data.documents !== undefined) {
     const existing = await prisma.pendingContract.findFirst({
-      where: { id, vendorId: vendor.id },
+      where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
       select: { documents: true },
     })
     const carryOver = new Set<string>()
@@ -794,7 +810,7 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
   }
 
   const contract = await prisma.pendingContract.update({
-    where: { id, vendorId: vendor.id },
+    where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
     data: {
       ...(data.contractName !== undefined && { contractName: data.contractName }),
       ...(data.contractType !== undefined && { contractType: data.contractType }),
@@ -854,11 +870,11 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
 // ─── Vendor: Withdraw ───────────────────────────────────────────
 
 export async function withdrawPendingContract(id: string) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
 
   await prisma.pendingContract.update({
-    where: { id, vendorId: vendor.id },
+    where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
     data: { status: "withdrawn" },
   })
 }
@@ -880,13 +896,13 @@ export async function withdrawPendingContract(id: string) {
  * resubmitPendingContract above.
  */
 export async function deletePendingContract(id: string) {
-  const session = await requireVendor()
+  const session = await requireVendorDivisionScope()
   await requireCanMutate()
 
   // Scoped lookup: id + the session vendor's id, so one vendor can never
   // delete another vendor's submission.
   const existing = await prisma.pendingContract.findFirst({
-    where: { id, vendorId: session.vendor.id },
+    where: { id, vendorId: session.vendor.id, AND: [pendingContractDivisionVisibleWhere(session.divisionIds)] },
     select: { status: true, contractName: true },
   })
   if (!existing) {
@@ -899,7 +915,7 @@ export async function deletePendingContract(id: string) {
   }
 
   await prisma.pendingContract.delete({
-    where: { id, vendorId: session.vendor.id },
+    where: { id, vendorId: session.vendor.id, AND: [pendingContractDivisionVisibleWhere(session.divisionIds)] },
   })
 
   await logAudit({
@@ -927,11 +943,11 @@ export async function deletePendingContract(id: string) {
  * saw the revision. This flips it back into the facility's review queue.
  */
 export async function resubmitPendingContract(id: string) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
 
   const existing = await prisma.pendingContract.findUniqueOrThrow({
-    where: { id, vendorId: vendor.id },
+    where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
     select: {
       status: true,
       contractName: true,
@@ -951,7 +967,7 @@ export async function resubmitPendingContract(id: string) {
   }
 
   const contract = await prisma.pendingContract.update({
-    where: { id, vendorId: vendor.id },
+    where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
     data: { status: "submitted", submittedAt: new Date() },
   })
 

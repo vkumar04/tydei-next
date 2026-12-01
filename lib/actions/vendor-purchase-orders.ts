@@ -1,7 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { serialize } from "@/lib/serialize"
 import {
@@ -9,18 +9,14 @@ import {
   type CreateVendorPOInput,
 } from "@/lib/validators/purchase-orders"
 import type { POStatus, Prisma } from "@/lib/generated/prisma/client"
-import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import {
+  contractOwnershipWhereVendor,
+  contractsOwnedByVendor,
+  optionalContractVisibleWhere,
+} from "@/lib/actions/contracts-vendor-auth"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export type { CreateVendorPOInput } from "@/lib/validators/purchase-orders"
-
-// M11 (2026-06-09 audit): group-vendor drift — a contract can belong to a
-// vendor group via `additionalVendorIds`, so every vendor-relationship check
-// must use the canonical ownership predicate, never bare `vendorId` equality.
-// Routed through `contractsOwnedByVendor` (invariants table) so this surface
-// can't drift from the one definition of "owned by this vendor".
-const vendorContractScope = (vendorId: string): Prisma.ContractWhereInput =>
-  contractsOwnedByVendor(vendorId)
 
 export interface VendorPORow {
   id: string
@@ -54,14 +50,16 @@ export async function getVendorPurchaseOrders(input?: {
   page?: number
   pageSize?: number
 }): Promise<VendorPOListResult> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   // H3 (2026-06-09 audit): was a bare `take: 50` with client-side reduces
   // over the truncated rows. Now a real paginated list with server-side
   // count / _sum / status groupBy aggregates.
   const page = Math.max(1, input?.page ?? 1)
   const pageSize = Math.min(100, Math.max(1, input?.pageSize ?? 50))
-  const where: Prisma.PurchaseOrderWhereInput = { vendorId: vendor.id }
+  const where: Prisma.PurchaseOrderWhereInput = {
+    AND: [{ vendorId: vendor.id }, optionalContractVisibleWhere(vendor.id, divisionIds)],
+  }
 
   const [pos, total, sumAgg, statusGroups] = await Promise.all([
     prisma.purchaseOrder.findMany({
@@ -139,14 +137,14 @@ export interface VendorFacilityRow {
 }
 
 export async function getVendorFacilities(_vendorId?: string): Promise<VendorFacilityRow[]> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   // M11: include contracts where this vendor is a grouped member
   // (additionalVendorIds), not just the primary vendor.
   // M12: include facilities attached via the ContractFacility join, not
   // just the contract's primary facility.
   const contracts = await prisma.contract.findMany({
-    where: { ...vendorContractScope(vendor.id), ...inForceContractWhere() },
+    where: { AND: [contractsOwnedByVendor(vendor.id, divisionIds), inForceContractWhere()] },
     include: {
       facility: { select: { id: true, name: true } },
       contractFacilities: {
@@ -199,7 +197,7 @@ export async function searchVendorProducts(input: {
   facilityId?: string
   query: string
 }): Promise<VendorProductRow[]> {
-  const { vendor } = await requireVendor()
+  const { vendor } = await requireVendorDivisionScope()
   const vendorId = vendor.id
   const { facilityId, query } = input
 
@@ -241,7 +239,7 @@ export async function getVendorFacilityProducts(input: {
   vendorId?: string
   facilityId: string
 }): Promise<VendorProductRow[]> {
-  const { vendor } = await requireVendor()
+  const { vendor } = await requireVendorDivisionScope()
   const vendorId = vendor.id
   const { facilityId } = input
 
@@ -267,7 +265,7 @@ export async function getVendorFacilityProducts(input: {
 // ─── Create PO (vendor-side) ───────────────────────────────────────
 
 export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
 
   // M8 (2026-06-09 audit): validate with zod, mirroring the facility
@@ -283,7 +281,7 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
   if (input.contractId) {
     // M11: vendor scope includes grouped membership (additionalVendorIds).
     const contract = await prisma.contract.findFirst({
-      where: { id: input.contractId, ...vendorContractScope(vendor.id) },
+      where: contractOwnershipWhereVendor(input.contractId, vendor.id, divisionIds),
       select: {
         facilityId: true,
         contractFacilities: { select: { facilityId: true } },
@@ -310,8 +308,8 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
     const hasRelationship =
       (await prisma.contract.count({
         where: {
-          ...vendorContractScope(vendor.id),
           AND: [
+            contractsOwnedByVendor(vendor.id, divisionIds),
             {
               OR: [
                 { facilityId: input.facilityId },

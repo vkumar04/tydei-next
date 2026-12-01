@@ -12,7 +12,8 @@
  */
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { renewalRisk } from "@/lib/contracts/performance-metrics"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
@@ -38,7 +39,7 @@ async function _getVendorRenewalRiskBatchImpl(
   contractIds: string[],
 ): Promise<Record<string, VendorRenewalRiskRow>> {
   if (contractIds.length === 0) return {}
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contracts = await prisma.contract.findMany({
     // 2026-06-09 audit M9 (group-vendor drift class): grouped contracts
@@ -47,11 +48,7 @@ async function _getVendorRenewalRiskBatchImpl(
     // accessible" rejection below for a vendor who legitimately
     // participates in the contract.
     where: {
-      id: { in: contractIds },
-      OR: [
-        { vendorId: vendor.id },
-        { additionalVendorIds: { has: vendor.id } },
-      ],
+      AND: [{ id: { in: contractIds } }, contractsOwnedByVendor(vendor.id, divisionIds)],
     },
     select: {
       id: true,

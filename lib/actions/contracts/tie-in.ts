@@ -6,10 +6,12 @@
  * Extracted from lib/actions/contracts.ts during subsystem F5 (tech
  * debt split). Re-exported from there for backward-compat.
  */
+import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { prisma } from "@/lib/db"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
 import { computeRebateFromPrismaTiers } from "@/lib/rebates/calculate"
 import {
   evaluateAllOrNothing,
@@ -673,10 +675,10 @@ export async function getContractCapitalSchedule(
 export async function getVendorContractCapitalSchedule(
   contractId: string,
 ): Promise<ContractCapitalScheduleResult> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contract = await prisma.contract.findFirst({
-    where: { id: contractId, vendorId: vendor.id },
+    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: {
       id: true,
       name: true,
@@ -926,9 +928,9 @@ export async function getContractCapitalProjection(
 export async function getVendorContractCapitalProjection(
   contractId: string,
 ): Promise<ContractCapitalProjection> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const contract = await prisma.contract.findFirst({
-    where: { id: contractId, vendorId: vendor.id },
+    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: PROJECTION_SELECT,
   })
   if (!contract || !contract.facilityId) return EMPTY_PROJECTION

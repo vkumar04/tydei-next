@@ -38,7 +38,9 @@ const {
   notifyVendorDecisionMock,
   recomputeMock,
   revalidatePathMock,
+  divisionState,
 } = vi.hoisted(() => ({
+  divisionState: { ids: undefined as string[] | undefined },
   pendingCreateMock: vi.fn(),
   pendingFindUniqueOrThrowMock: vi.fn(),
   txPendingUpdateMock: vi.fn(),
@@ -56,6 +58,17 @@ const {
   revalidatePathMock: vi.fn(),
 }))
 
+vi.mock("@/lib/divisions/caller-divisions", async () => {
+  const auth = await import("@/lib/actions/auth")
+  return {
+    callerVendorDivisionIds: vi.fn(async () => undefined),
+    divisionScopeWhere: vi.fn(async () => ({})),
+    requireVendorDivisionScope: vi.fn(async () => ({
+      ...(await auth.requireVendor()),
+      divisionIds: divisionState.ids,
+    })),
+  }
+})
 vi.mock("@/lib/db", () => ({
   prisma: {
     pendingContract: {
@@ -179,6 +192,65 @@ beforeEach(() => {
   )
 })
 
+describe("createPendingContract — division stamping", () => {
+  it("stamps a restricted creator's division and carries it onto the activated Contract", async () => {
+    divisionState.ids = ["div-recon", "div-instr"]
+    pendingCreateMock.mockResolvedValue(
+      pendingRow({ facilityId: "fac-1", vendorDivisionId: "div-recon" }),
+    )
+    resolveOperatingModeMock.mockResolvedValue({
+      mode: "one_way",
+      source: "connection",
+      hasConnectionForFacility: true,
+      connectionStatus: "accepted",
+    })
+    canAutoActivateMock.mockReturnValue(true)
+    pendingFindUniqueOrThrowMock.mockResolvedValue(
+      pendingRow({ facilityId: "fac-1", status: "approved", approvedContractId: "contract-1" }),
+    )
+
+    await createPendingContract(payload({ facilityId: "fac-1" }))
+
+    expect(pendingCreateMock.mock.calls[0][0].data.vendorDivisionId).toBe("div-recon")
+    expect(contractCreateMock.mock.calls[0][0].data.vendorDivisionId).toBe("div-recon")
+    expect(pendingFindUniqueOrThrowMock).toHaveBeenCalledWith({
+      where: {
+        id: "pend-1",
+        vendorId: "ven-1",
+        AND: [
+          {
+            OR: [
+              { vendorDivisionId: null },
+              { vendorDivisionId: { in: ["div-recon", "div-instr"] } },
+            ],
+          },
+        ],
+      },
+    })
+    divisionState.ids = undefined
+  })
+
+  it("leaves an unrestricted creator's submission and contract division-less", async () => {
+    divisionState.ids = undefined
+    pendingCreateMock.mockResolvedValue(pendingRow({ facilityId: "fac-1" }))
+    resolveOperatingModeMock.mockResolvedValue({
+      mode: "one_way",
+      source: "connection",
+      hasConnectionForFacility: true,
+      connectionStatus: "accepted",
+    })
+    canAutoActivateMock.mockReturnValue(true)
+    pendingFindUniqueOrThrowMock.mockResolvedValue(
+      pendingRow({ facilityId: "fac-1", status: "approved", approvedContractId: "contract-1" }),
+    )
+
+    await createPendingContract(payload({ facilityId: "fac-1" }))
+
+    expect(pendingCreateMock.mock.calls[0][0].data.vendorDivisionId).toBeNull()
+    expect(contractCreateMock.mock.calls[0][0].data).not.toHaveProperty("vendorDivisionId")
+  })
+})
+
 describe("createPendingContract — one_way auto-activation", () => {
   it("materializes immediately for a connected facility, and skips the review email", async () => {
     pendingCreateMock.mockResolvedValue(
@@ -234,7 +306,7 @@ describe("createPendingContract — one_way auto-activation", () => {
     // Callers key off status — return the POST-flip row, not the stale
     // pre-materialize snapshot.
     expect(pendingFindUniqueOrThrowMock).toHaveBeenCalledWith({
-      where: { id: "pend-1", vendorId: "ven-1" },
+      where: { id: "pend-1", vendorId: "ven-1", AND: [{}] },
     })
     expect((result as { status: string }).status).toBe("approved")
   })

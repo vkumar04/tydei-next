@@ -1,0 +1,319 @@
+import { describe, it, expect, vi, beforeEach } from "vitest"
+import { matchesWhere } from "@/tests/helpers/match-where"
+
+const state = vi.hoisted(() => ({
+  divisionIds: undefined as string[] | undefined,
+}))
+
+type Row = Record<string, unknown>
+
+const FAR = new Date("2099-12-31")
+const START = new Date("2024-01-01")
+
+const contracts: Row[] = [
+  {
+    id: "c-recon",
+    name: "Recon Knees",
+    vendorId: "v1",
+    additionalVendorIds: [],
+    vendorDivisionId: "d-recon",
+    facilityId: "f1",
+    status: "active",
+    effectiveDate: START,
+    expirationDate: FAR,
+    totalValue: 100,
+    contractType: "usage",
+    contractNumber: "R-1",
+    description: null,
+    updatedAt: new Date("2026-01-03"),
+  },
+  {
+    id: "c-instr",
+    name: "Instruments Power Tools",
+    vendorId: "v1",
+    additionalVendorIds: [],
+    vendorDivisionId: "d-instr",
+    facilityId: "f2",
+    status: "active",
+    effectiveDate: START,
+    expirationDate: FAR,
+    totalValue: 1000,
+    contractType: "usage",
+    contractNumber: "I-1",
+    description: null,
+    updatedAt: new Date("2026-01-02"),
+  },
+  {
+    id: "c-none",
+    name: "Enterprise Agreement",
+    vendorId: "v1",
+    additionalVendorIds: [],
+    vendorDivisionId: null,
+    facilityId: "f1",
+    status: "active",
+    effectiveDate: START,
+    expirationDate: FAR,
+    totalValue: 10,
+    contractType: "usage",
+    contractNumber: "E-1",
+    description: null,
+    updatedAt: new Date("2026-01-01"),
+  },
+  {
+    id: "c-grouped",
+    name: "Group Purchasing",
+    vendorId: "v2",
+    additionalVendorIds: ["v1"],
+    vendorDivisionId: "d-v2-only",
+    facilityId: "f3",
+    status: "active",
+    effectiveDate: START,
+    expirationDate: FAR,
+    totalValue: 1,
+    contractType: "grouped",
+    contractNumber: "G-1",
+    description: null,
+    updatedAt: new Date("2025-12-31"),
+  },
+  {
+    id: "c-foreign",
+    name: "Other Vendor",
+    vendorId: "v3",
+    additionalVendorIds: [],
+    vendorDivisionId: null,
+    facilityId: "f1",
+    status: "active",
+    effectiveDate: START,
+    expirationDate: FAR,
+    totalValue: 5000,
+    contractType: "usage",
+    contractNumber: "X-1",
+    description: null,
+    updatedAt: new Date("2025-12-30"),
+  },
+]
+
+const byId = new Map(contracts.map((c) => [c.id as string, c]))
+
+const rebates: Row[] = [
+  { contractId: "c-recon", rebateEarned: 7, payPeriodEnd: new Date("2025-06-30") },
+  { contractId: "c-instr", rebateEarned: 700, payPeriodEnd: new Date("2025-06-30") },
+  { contractId: "c-none", rebateEarned: 3, payPeriodEnd: new Date("2025-06-30") },
+].map((r) => ({ ...r, contract: byId.get(r.contractId as string) }))
+
+const facilities: Row[] = ["f1", "f2", "f3"].map((id) => ({
+  id,
+  name: id.toUpperCase(),
+  contracts: { some: undefined },
+}))
+
+function filter(where: Row | undefined): Row[] {
+  return contracts.filter((c) => matchesWhere(c, where))
+}
+
+function withRelations(c: Row): Row {
+  return {
+    ...c,
+    facility: { id: c.facilityId, name: String(c.facilityId).toUpperCase() },
+    vendor: { id: c.vendorId, name: String(c.vendorId).toUpperCase(), logoUrl: null },
+    vendorDivision: c.vendorDivisionId ? { id: c.vendorDivisionId, name: "Div" } : null,
+    productCategory: null,
+    terms: [],
+    documents: [],
+    periods: [],
+    changeProposals: [],
+    rebates: [],
+  }
+}
+
+function notFound(): Error {
+  return Object.assign(new Error("No Contract found"), { code: "P2025" })
+}
+
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    contract: {
+      findMany: vi.fn(async ({ where, take }: { where?: Row; take?: number }) =>
+        filter(where).slice(0, take ?? Infinity).map(withRelations),
+      ),
+      findFirst: vi.fn(async ({ where }: { where?: Row }) => {
+        const row = filter(where)[0]
+        return row ? withRelations(row) : null
+      }),
+      findFirstOrThrow: vi.fn(async ({ where }: { where?: Row }) => {
+        const row = filter(where)[0]
+        if (!row) throw notFound()
+        return withRelations(row)
+      }),
+      count: vi.fn(async ({ where }: { where?: Row }) => filter(where).length),
+      aggregate: vi.fn(async ({ where }: { where?: Row }) => {
+        const rows = filter(where)
+        return {
+          _count: { id: rows.length },
+          _sum: { totalValue: rows.reduce((s, r) => s + Number(r.totalValue), 0) },
+        }
+      }),
+      groupBy: vi.fn(async ({ where }: { where?: Row }) => {
+        const ids = new Set(filter(where).map((r) => r.facilityId))
+        return Array.from(ids).map((facilityId) => ({ facilityId }))
+      }),
+    },
+    rebate: {
+      findMany: vi.fn(async ({ where }: { where?: Row }) =>
+        rebates.filter((r) => matchesWhere(r, where)),
+      ),
+    },
+    facility: {
+      findMany: vi.fn(async ({ where }: { where?: { contracts?: { some?: Row } } }) => {
+        const some = where?.contracts?.some
+        const ids = new Set(filter(some).map((c) => c.facilityId))
+        return facilities
+          .filter((f) => ids.has(f.id))
+          .map((f) => ({ id: f.id, name: f.name }))
+      }),
+    },
+    pendingContract: { count: vi.fn(async () => 0) },
+    cOGRecord: {
+      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: null } })),
+      findMany: vi.fn(async () => []),
+    },
+    contractPeriod: {
+      aggregate: vi.fn(async () => ({ _sum: { totalSpend: null } })),
+      findFirst: vi.fn(async () => null),
+    },
+    alert: { findMany: vi.fn(async () => []) },
+  },
+}))
+
+vi.mock("@/lib/divisions/caller-divisions", () => ({
+  callerVendorDivisionIds: vi.fn(async () => state.divisionIds),
+  divisionScopeWhere: vi.fn(async () => ({})),
+  requireVendorDivisionScope: vi.fn(async () => ({
+    vendor: { id: "v1", name: "V1" },
+    user: { id: "u1" },
+    divisionIds: state.divisionIds,
+  })),
+}))
+vi.mock("@/lib/actions/auth", () => ({
+  requireVendor: vi.fn(async () => ({ vendor: { id: "v1", name: "V1" }, user: { id: "u1" } })),
+}))
+vi.mock("next/cache", () => ({
+  cacheLife: vi.fn(),
+  cacheTag: vi.fn(),
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
+}))
+
+import { getVendorContracts, getVendorContractDetail } from "@/lib/actions/vendor-contracts"
+import {
+  getVendorContractStatusBreakdown,
+  getVendorDashboardStats,
+  getVendorRecentContracts,
+} from "@/lib/actions/vendor-dashboard"
+import { getVendorReportContracts } from "@/lib/actions/vendor-reports/contracts-list"
+import { buildVendorChatTools } from "@/lib/ai/tools"
+
+const RESTRICTED = ["d-recon"]
+
+beforeEach(() => {
+  state.divisionIds = undefined
+})
+
+async function listIds(): Promise<string[]> {
+  const res = await getVendorContracts({})
+  return (res.contracts as { id: string }[]).map((c) => c.id).sort()
+}
+
+describe("vendor division isolation", () => {
+  it("unrestricted callers see every owned and grouped contract", async () => {
+    expect(await listIds()).toEqual(["c-grouped", "c-instr", "c-none", "c-recon"])
+  })
+
+  it("a restricted caller sees own-division, division-less, and grouped contracts only", async () => {
+    state.divisionIds = RESTRICTED
+    expect(await listIds()).toEqual(["c-grouped", "c-none", "c-recon"])
+    const res = await getVendorContracts({})
+    expect(res.portfolio.contractCount).toBe(3)
+    expect(res.portfolio.totalValue).toBe(111)
+    expect(res.portfolio.facilities.map((f: { id: string }) => f.id).sort()).toEqual([
+      "f1",
+      "f3",
+    ])
+  })
+
+  it("a caller attached to no divisions still sees division-less contracts", async () => {
+    state.divisionIds = []
+    expect(await listIds()).toEqual(["c-grouped", "c-none"])
+  })
+
+  it("detail 404s for another division's contract and renders an own-division one", async () => {
+    state.divisionIds = RESTRICTED
+    await expect(getVendorContractDetail("c-instr")).rejects.toMatchObject({ code: "P2025" })
+    const own = await getVendorContractDetail("c-recon")
+    expect(own.id).toBe("c-recon")
+    const shared = await getVendorContractDetail("c-none")
+    expect(shared.id).toBe("c-none")
+  })
+
+  it("detail is group-aware and never leaks a foreign vendor's contract", async () => {
+    const grouped = await getVendorContractDetail("c-grouped")
+    expect(grouped.id).toBe("c-grouped")
+    await expect(getVendorContractDetail("c-foreign")).rejects.toMatchObject({ code: "P2025" })
+  })
+
+  it("dashboard numbers exclude other divisions", async () => {
+    state.divisionIds = RESTRICTED
+    const stats = await getVendorDashboardStats()
+    expect(stats.totalContracts).toBe(3)
+    expect(stats.activeContracts).toBe(3)
+    expect(stats.totalRebates).toBe(10)
+    expect(stats.totalSpend).toBe(111)
+
+    state.divisionIds = undefined
+    const all = await getVendorDashboardStats()
+    expect(all.totalContracts).toBe(4)
+    expect(all.totalRebates).toBe(710)
+  })
+
+  it("status breakdown and recent contracts exclude other divisions", async () => {
+    state.divisionIds = RESTRICTED
+    const breakdown = await getVendorContractStatusBreakdown()
+    expect(breakdown.active).toBe(3)
+    const recent = await getVendorRecentContracts()
+    expect(recent.map((c: { id: string }) => c.id)).not.toContain("c-instr")
+  })
+
+  it("the reports contract picker excludes other divisions", async () => {
+    state.divisionIds = RESTRICTED
+    const rows = await getVendorReportContracts()
+    expect(rows.map((r) => r.id).sort()).toEqual(["c-grouped", "c-none", "c-recon"])
+  })
+
+  it("AI chat tools refuse another division's contract", async () => {
+    const tools = buildVendorChatTools({ vendorId: "v1", userId: "u1", divisionIds: RESTRICTED })
+    const exec = (tools.getContractPerformance as unknown as {
+      execute: (a: Record<string, unknown>, o: Record<string, unknown>) => Promise<unknown>
+    }).execute
+    expect(await exec({ contractId: "c-instr" }, { toolCallId: "t", messages: [] })).toEqual({
+      error: "Contract not found",
+    })
+    const ok = (await exec({ contractId: "c-recon" }, { toolCallId: "t", messages: [] })) as {
+      name?: string
+    }
+    expect(ok.name).toBe("Recon Knees")
+  })
+
+  it("AI market-share tool only counts visible contracts at a facility", async () => {
+    const tools = buildVendorChatTools({ vendorId: "v1", userId: "u1", divisionIds: RESTRICTED })
+    const exec = (tools.getMarketShareAnalysis as unknown as {
+      execute: (a: Record<string, unknown>, o: Record<string, unknown>) => Promise<unknown>
+    }).execute
+    expect(await exec({ facilityId: "f2" }, { toolCallId: "t", messages: [] })).toEqual({
+      error: "No relationship with that facility",
+    })
+    const f1 = (await exec({ facilityId: "f1" }, { toolCallId: "t", messages: [] })) as {
+      contractCount: number
+    }
+    expect(f1.contractCount).toBe(2)
+  })
+})

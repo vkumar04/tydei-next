@@ -187,7 +187,7 @@ describe("getVendorReportData", () => {
     // The OR membership predicate from contractsOwnedByVendor must be
     // present, so a vendor appearing only in additionalVendorIds is
     // included — not just the primary vendorId.
-    expect(where.OR).toEqual(contractsOwnedByVendor("v-1").OR)
+    expect(where.OR).toEqual(contractsOwnedByVendor("v-1", undefined).OR)
     expect(where.OR).toContainEqual({
       additionalVendorIds: { has: "v-1" },
     })

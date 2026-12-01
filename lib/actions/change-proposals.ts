@@ -1,7 +1,12 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireAuth, requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireAuth, requireFacility } from "@/lib/actions/auth"
+import { requireVendorDivisionScope, callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
+import {
+  contractOwnershipWhereVendor,
+  contractsOwnedByVendor,
+} from "@/lib/actions/contracts-vendor-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { CreateChangeProposalInput, ReviewChangeProposalInput } from "@/lib/validators/change-proposals"
 import { createChangeProposalSchema, reviewChangeProposalSchema } from "@/lib/validators/change-proposals"
@@ -22,7 +27,16 @@ export async function getChangeProposal(id: string) {
   if (!facilityId && !vendorId) throw new Error("Not found")
 
   const proposal = await prisma.contractChangeProposal.findFirst({
-    where: facilityId ? { id, facilityId } : { id, vendorId },
+    where: facilityId
+      ? { id, facilityId }
+      : {
+          id,
+          vendorId,
+          contract: contractsOwnedByVendor(
+            vendorId as string,
+            await callerVendorDivisionIds(session.user.id, vendorId as string),
+          ),
+        },
     include: { contract: { select: { name: true, vendorName: true } } },
   })
 
@@ -71,14 +85,18 @@ export async function getPendingProposals(_facilityId?: string) {
  * was a future-trap for auto-imports.
  */
 export async function getVendorChangeProposals(_vendorId?: string) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   // Charles audit pass-2: hide withdrawn proposals from the active
   // list (withdrawn means the vendor pulled it; they shouldn't see it
   // in their in-flight queue). A future "history" view can include
   // status: "withdrawn" explicitly.
   const proposals = await prisma.contractChangeProposal.findMany({
-    where: { vendorId: vendor.id, status: { not: "withdrawn" } },
+    where: {
+      vendorId: vendor.id,
+      status: { not: "withdrawn" },
+      contract: contractsOwnedByVendor(vendor.id, divisionIds),
+    },
     include: { contract: { select: { name: true } } },
     orderBy: { submittedAt: "desc" },
   })
@@ -101,15 +119,20 @@ export async function createChangeProposal(input: CreateChangeProposalInput) {
   // arbitrary contract. Now: ignore client-supplied vendor identity
   // and verify the target contract actually belongs to the
   // authenticated vendor before writing.
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   const data = createChangeProposalSchema.parse(input)
 
-  const contract = await prisma.contract.findUnique({
-    where: { id: data.contractId },
+  const contract = await prisma.contract.findFirst({
+    where: {
+      AND: [
+        contractOwnershipWhereVendor(data.contractId, vendor.id, divisionIds),
+        { vendorId: vendor.id },
+      ],
+    },
     select: { id: true, vendorId: true, facilityId: true, facility: { select: { name: true } } },
   })
-  if (!contract || contract.vendorId !== vendor.id) {
+  if (!contract) {
     throw new Error("Contract not found or not owned by this vendor.")
   }
 
@@ -186,11 +209,16 @@ export async function reviewChangeProposal(
  * vendor-initiated withdrawal from facility rejection.
  */
 export async function withdrawChangeProposal(id: string) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
 
   const result = await prisma.contractChangeProposal.updateMany({
-    where: { id, vendorId: vendor.id, status: "pending" },
+    where: {
+      id,
+      vendorId: vendor.id,
+      status: "pending",
+      contract: contractsOwnedByVendor(vendor.id, divisionIds),
+    },
     data: { status: "withdrawn", reviewNotes: "Withdrawn by vendor" },
   })
   if (result.count === 0) {

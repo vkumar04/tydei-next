@@ -6,6 +6,8 @@ import {
   contractOwnershipWhere,
   contractsOwnedByFacility,
 } from "@/lib/actions/contracts-auth"
+import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 import { EVERGREEN_DATE } from "@/lib/contracts/evergreen"
 import {
   daysUntilExpiration,
@@ -161,12 +163,10 @@ export async function getExpiringContracts(input: {
   // this vendor sits in additionalVendorIds (group-vendor drift class).
   const tenantWhere: Prisma.ContractWhereInput = facilityId
     ? contractsOwnedByFacility(facilityId)
-    : {
-        OR: [
-          { vendorId: vendorId as string },
-          { additionalVendorIds: { has: vendorId as string } },
-        ],
-      }
+    : contractsOwnedByVendor(
+        vendorId as string,
+        await callerVendorDivisionIds(session.user.id, vendorId as string),
+      )
 
   const contracts = await prisma.contract.findMany({
     where: {
@@ -343,12 +343,10 @@ export async function getContractPerformanceHistory(
 
   const tenantWhere: Prisma.ContractWhereInput = facilityId
     ? contractsOwnedByFacility(facilityId)
-    : {
-        OR: [
-          { vendorId: vendorId as string },
-          { additionalVendorIds: { has: vendorId as string } },
-        ],
-      }
+    : contractsOwnedByVendor(
+        vendorId as string,
+        await callerVendorDivisionIds(session.user.id, vendorId as string),
+      )
   const owned = await prisma.contract.findFirst({
     where: { AND: [{ id: contractId }, tenantWhere] },
     select: { id: true },
