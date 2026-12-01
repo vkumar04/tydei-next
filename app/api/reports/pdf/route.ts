@@ -29,6 +29,7 @@ import {
   formatExportPercent,
 } from "@/lib/reports/export-formatters"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import { displayContractStatus, isContractInForce } from "@/lib/contracts/lifecycle-status"
 
 const REPORT_PERF_TYPES: ReportPerfType[] = [
   "usage",
@@ -251,7 +252,7 @@ export async function POST(request: NextRequest) {
           r.contractName,
           displayContractNumber({ id: r.contractId, contractNumber: r.contractNumber }) ?? "",
           r.facilityName,
-          r.status,
+          displayContractStatus(r),
           formatExportDate(new Date(r.effectiveDate)),
           formatExportDate(new Date(r.expirationDate)),
           r.rebateMethod,
@@ -260,7 +261,7 @@ export async function POST(request: NextRequest) {
           formatExportDollars(r.rebateEarnedLifetime),
         ])
         numericColumns = [8, 9]
-        const active = data.filter((r) => r.status === "active").length
+        const active = data.filter((r) => isContractInForce(r)).length
         intro =
           `${userVendor.name} holds ${plural(data.length, "contract", "contracts")} ` +
           `(${active} active) — ${formatExportDollars(sum(data, (r) => r.rebateEarnedYTD))} earned YTD, ` +

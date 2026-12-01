@@ -17,6 +17,7 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
+import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export interface ThresholdOpportunity {
   contractId: string
@@ -94,7 +95,7 @@ export async function getThresholdOpportunities(): Promise<ThresholdOpportunity[
     const contracts = await prisma.contract.findMany({
       where: {
         ...contractsOwnedByFacility(facility.id),
-        status: { in: ["active", "expiring"] },
+        ...inForceContractWhere(),
         terms: {
           some: {
             termType: { in: ["compliance_rebate", "market_share"] },

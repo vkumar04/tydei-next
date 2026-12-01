@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 import { requireAuth, requireFacility } from "@/lib/actions/auth"
 import { createInAppNotificationsInternal } from "@/lib/notifications/in-app-helper"
 import { sendEmail } from "@/lib/email"
@@ -199,7 +200,7 @@ export async function sendRenewalReminders(): Promise<{
     // Find contracts that expire within this window but after now
     const contracts = await prisma.contract.findMany({
       where: {
-        status: "active",
+        status: { in: ["active", "expiring"] },
         expirationDate: { lte: cutoff, gte: now },
         facilityId: { not: null },
       },
@@ -285,12 +286,12 @@ export async function sendWeeklyDigest(
       },
     }),
     prisma.contract.count({
-      where: { facilityId, status: "active" },
+      where: { facilityId, ...inForceContractWhere(now) },
     }),
     prisma.contract.count({
       where: {
         facilityId,
-        status: "active",
+        status: { in: ["active", "expiring"] },
         expirationDate: { lte: ninetyDaysFromNow, gte: now },
       },
     }),

@@ -183,3 +183,20 @@ export function isExpiringWithin(
   const days = daysLeft(c, referenceDate)
   return days !== null && days >= 0 && days <= windowDays
 }
+
+export function inForceContractWhere(
+  referenceDate: Date = new Date(),
+): Prisma.ContractWhereInput {
+  return {
+    status: { in: ["active", "expiring"] },
+    expirationDate: { gt: new Date(referenceDate.getTime() - MS_PER_DAY) },
+  }
+}
+
+export function isContractInForce(
+  c: ContractLifecycleInput,
+  referenceDate: Date = new Date(),
+): boolean {
+  const status = effectiveContractStatus(c, referenceDate)
+  return status === "active" || status === "expiring"
+}

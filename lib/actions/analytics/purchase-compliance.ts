@@ -19,6 +19,7 @@ import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import { cogPriceVarianceBand } from "@/lib/contracts/cog-variance-band"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
+import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export interface ComplianceViolation {
   type:
@@ -139,7 +140,7 @@ async function _evaluatePurchaseComplianceImpl(input: {
   const contracts = await prisma.contract.findMany({
     where: {
       ...contractsOwnedByFacility(facility.id),
-      status: "active",
+      ...inForceContractWhere(),
     },
     select: {
       id: true,

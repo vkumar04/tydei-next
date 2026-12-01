@@ -9,6 +9,7 @@ import type { RebateType } from "@/lib/generated/prisma/client"
 import { pickThresholdMetric } from "@/lib/contracts/tier-metric"
 import { onlySpendTargetAlerts } from "@/lib/alerts/spend-target-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export interface RebateOpportunity {
   contractId: string
@@ -69,7 +70,7 @@ export async function getRebateOpportunities(_facilityId?: string): Promise<Reba
         { facilityId },
         { contractFacilities: { some: { facilityId } } },
       ],
-      status: { in: ["active", "expiring"] },
+      ...inForceContractWhere(),
     },
     include: {
       vendor: { select: { name: true } },

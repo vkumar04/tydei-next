@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
 import { getStripe } from "@/lib/stripe"
 import { loadRecurringRevenue } from "@/lib/billing/recurring-revenue"
+import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 
 async function recurringRevenueOrNull() {
   try {
@@ -37,12 +38,12 @@ export async function getAdminDashboardStats() {
     prisma.facility.count(),
     prisma.vendor.count(),
     prisma.user.count(),
-    prisma.contract.count({ where: { status: "active" } }),
+    prisma.contract.count(),
     recurringRevenueOrNull(),
     prisma.facility.count({ where: { status: "active" } }),
     prisma.vendor.count({ where: { status: "active" } }),
     prisma.user.count({ where: { lastLoginAt: { gte: thirtyDaysAgo } } }),
-    prisma.contract.count({ where: { status: "active" } }),
+    prisma.contract.count({ where: inForceContractWhere(now) }),
   ])
 
   return serialize({
@@ -72,7 +73,11 @@ export async function getAdminRecentActivity(limit = 10): Promise<ActivityEntry[
   await requireAdmin()
 
   const [recentUsers, recentContracts] = await Promise.all([
-    prisma.user.findMany({ orderBy: { createdAt: "desc" }, take: Math.ceil(limit / 2) }),
+    prisma.user.findMany({
+      orderBy: { createdAt: "desc" },
+      take: Math.ceil(limit / 2),
+      select: { id: true, name: true, role: true, createdAt: true },
+    }),
     prisma.contract.findMany({
       orderBy: { createdAt: "desc" },
       take: Math.ceil(limit / 2),
@@ -84,7 +89,7 @@ export async function getAdminRecentActivity(limit = 10): Promise<ActivityEntry[
     ...recentUsers.map((u) => ({
       id: u.id,
       type: "user_created" as const,
-      description: `New user registered: ${u.name} (${u.email})`,
+      description: `New ${u.role} user registered: ${u.name}`,
       timestamp: u.createdAt.toISOString(),
     })),
     ...recentContracts.map((c) => ({
@@ -112,8 +117,7 @@ export async function getAdminPendingActions() {
     prisma.facility.count({ where: { status: "pending" } }),
     prisma.contract.count({
       where: {
-        status: "active",
-        expirationDate: { lte: thirtyDaysOut, gte: now },
+        AND: [inForceContractWhere(now), { expirationDate: { lte: thirtyDaysOut } }],
       },
     }),
     prisma.alert.count({

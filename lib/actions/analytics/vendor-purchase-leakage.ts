@@ -149,7 +149,8 @@ async function _getVendorPurchaseLeakageImpl(input: {
         FROM contract ctr
         WHERE ctr."vendorId" = ${vendor.id}
           AND ctr."facilityId" = cog.facility_id
-          AND ctr.status = 'active'
+          AND ctr.status IN ('active', 'expiring')
+          AND ctr."expirationDate" >= CURRENT_DATE
         LIMIT 1
       ) any_active ON TRUE
       -- Has an in-period active contract on the COG date?
@@ -158,7 +159,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
         FROM contract ctr
         WHERE ctr."vendorId" = ${vendor.id}
           AND ctr."facilityId" = cog.facility_id
-          AND ctr.status = 'active'
+          AND ctr.status IN ('active', 'expiring')
           AND ctr."effectiveDate"  <= cog.transaction_date
           AND ctr."expirationDate" >= cog.transaction_date
         LIMIT 1
@@ -170,7 +171,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
         JOIN contract_pricing cp ON cp."contractId" = ctr.id
         WHERE ctr."vendorId" = ${vendor.id}
           AND ctr."facilityId" = cog.facility_id
-          AND ctr.status = 'active'
+          AND ctr.status IN ('active', 'expiring')
           AND ctr."effectiveDate"  <= cog.transaction_date
           AND ctr."expirationDate" >= cog.transaction_date
           AND cp."vendorItemNo" = cog.vendor_item_no
@@ -231,14 +232,15 @@ async function _getVendorPurchaseLeakageImpl(input: {
         SELECT 1 AS has_any FROM contract ctr
         WHERE ctr."vendorId" = ${vendor.id}
           AND ctr."facilityId" = cog."facilityId"
-          AND ctr.status = 'active'
+          AND ctr.status IN ('active', 'expiring')
+          AND ctr."expirationDate" >= CURRENT_DATE
         LIMIT 1
       ) any_active ON TRUE
       LEFT JOIN LATERAL (
         SELECT 1 AS has_any FROM contract ctr
         WHERE ctr."vendorId" = ${vendor.id}
           AND ctr."facilityId" = cog."facilityId"
-          AND ctr.status = 'active'
+          AND ctr.status IN ('active', 'expiring')
           AND ctr."effectiveDate"  <= cog."transactionDate"
           AND ctr."expirationDate" >= cog."transactionDate"
         LIMIT 1
@@ -249,7 +251,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
         JOIN contract_pricing cp ON cp."contractId" = ctr.id
         WHERE ctr."vendorId" = ${vendor.id}
           AND ctr."facilityId" = cog."facilityId"
-          AND ctr.status = 'active'
+          AND ctr.status IN ('active', 'expiring')
           AND ctr."effectiveDate"  <= cog."transactionDate"
           AND ctr."expirationDate" >= cog."transactionDate"
           AND cp."vendorItemNo" = cog."vendorItemNo"

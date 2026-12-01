@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db"
 import { Button } from "@/components/ui/button"
 import { NewBundleForm } from "./new-bundle-form"
 import { redirectUnlessCanMutate } from "@/lib/auth/page-gates"
+import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export default async function NewBundlePage() {
   const { facility } = await requireFacility()
@@ -17,7 +18,7 @@ export default async function NewBundlePage() {
         { facilityId: facility.id },
         { contractFacilities: { some: { facilityId: facility.id } } },
       ],
-      status: { in: ["active", "expiring"] },
+      ...inForceContractWhere(),
     },
     select: {
       id: true,

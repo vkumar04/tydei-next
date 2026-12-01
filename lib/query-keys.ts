@@ -542,6 +542,9 @@ export const queryKeys = {
       ["vendorAnalytics", "performanceTiers", vendorId] as const,
     benchmarks: (vendorId: string, category?: string) =>
       ["vendorAnalytics", "benchmarks", vendorId, category] as const,
+    customerConcentration: (trailingDays: number) =>
+      ["vendorAnalytics", "customerConcentration", trailingDays] as const,
+    tieInMemberships: () => ["vendorAnalytics", "tieInMemberships"] as const,
   },
   changeProposals: {
     byContract: (contractId: string) =>
