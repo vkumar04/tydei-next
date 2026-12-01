@@ -15,15 +15,11 @@ import {
   deleteCOGFileByDate,
   updateCOGRecord,
 } from "@/lib/actions/cog-records"
-import { bulkImportCOGRecords } from "@/lib/actions/cog-import"
+import type { bulkImportCOGRecords } from "@/lib/actions/cog-import"
+import { postImportJson } from "@/lib/api/post-import"
 import { backfillCOGEnrichment } from "@/lib/actions/cog-import/backfill"
-import type { COGFilters } from "@/lib/validators/cog-records"
+import type { BulkImportInput, COGFilters } from "@/lib/validators/cog-records"
 
-// Every COG mutation refreshes the COG list/stats (`cogRecords.all`) AND the
-// per-category market-share card (`categoryMarketShareBase`) — COG mutations
-// change the per-category share denominator, and the contract-detail
-// Performance tab + vendor dashboard widget have no refetchInterval, so they'd
-// stay stale otherwise (Charles 2026-04-28 #H follow-up).
 export const COG_INVALIDATE = [
   queryKeys.cogRecords.all,
   queryKeys.contracts.categoryMarketShareBase,
@@ -67,19 +63,13 @@ export function useCreateCOGRecord() {
 export function useImportCOGRecords() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: bulkImportCOGRecords,
+    mutationFn: (input: BulkImportInput) =>
+      postImportJson<Awaited<ReturnType<typeof bulkImportCOGRecords>>>("/api/import-cog", input),
     onSuccess: (result) => {
-      // Kept a bespoke useMutation (not useToastMutation): the conditional
-      // recompute-failure `toast.warning` below is extra logic the factory
-      // doesn't model. Shares COG_INVALIDATE so the keys can't drift.
       for (const key of COG_INVALIDATE) qc.invalidateQueries({ queryKey: key })
       toast.success(
         `Imported ${result.imported} records (${result.skipped} skipped, ${result.errors} errors)`
       )
-      // 2026-04-28 strategic-direction Plan #3 light: surface
-      // recompute step failures so users learn the import succeeded
-      // but downstream contract numbers may be stale until they
-      // click Refresh / Recompute on the affected contract.
       const failures = result.recomputeFailures ?? []
       if (failures.length > 0) {
         toast.warning(

@@ -9,6 +9,7 @@ import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
+import { MB, MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
 type Classification =
   | "contract"
@@ -24,7 +25,6 @@ type Classification =
   | "case_supplies"
   | "unknown"
 
-// v0-style rich classification output
 const richClassificationSchema = z.object({
   type: z.enum([
     "contract",
@@ -85,7 +85,6 @@ function emptyRich(
   }
 }
 
-/** Extract year/quarter/month from a filename. */
 function extractDatePeriod(fileName: string): {
   year: number | null
   quarter: number | null
@@ -135,7 +134,6 @@ function extractDatePeriod(fileName: string): {
   return { year, quarter, month, dataPeriod }
 }
 
-/** Heuristic header-based classification for CSV/Excel files. */
 function classifyByHeaders(headersRow: string[]): {
   classification: Classification
   confidence: number
@@ -154,13 +152,10 @@ function classifyByHeaders(headersRow: string[]): {
     return { classification: "cog_data", confidence: 0.9 }
   }
 
-  // Case procedures: Case ID + CPT Code, often with primary flag.
   if (has("case id") && has("cpt code")) {
     return { classification: "case_procedures", confidence: 0.95 }
   }
 
-  // Patient-level case data: MRN + Case ID + Surgeon + surgery date,
-  // no cost columns. This is the Lighthouse Patient Fields export shape.
   if (
     (has("mrn") || has("patient mrn")) &&
     has("case id") &&
@@ -169,10 +164,6 @@ function classifyByHeaders(headersRow: string[]): {
     return { classification: "case_data", confidence: 0.92 }
   }
 
-  // Case-level supply usage: MRN + Case ID + Manufacturer + cost columns.
-  // Lighthouse-style per-case supply exports — each row is a supply
-  // consumed in a specific surgical case. Distinct from generic COG
-  // because it's linked to Case records via case_id.
   if (
     (has("case id") || has("mrn")) &&
     has("manufacturer") &&
@@ -233,7 +224,9 @@ export async function POST(request: Request) {
       )
     }
 
-    const formData = await request.formData()
+    const upload = await readFormDataWithin(request, 25 * MB + MULTIPART_OVERHEAD_BYTES)
+    if (!upload.ok) return upload.response
+    const formData = upload.value
     const file = formData.get("file") as File | null
     const fileName = (formData.get("fileName") as string | null) ?? file?.name ?? "unknown"
 
@@ -241,8 +234,6 @@ export async function POST(request: Request) {
       return Response.json({ error: "No file provided" }, { status: 400 })
     }
 
-    // Cap upload size (cost/DoS guard) — matches the sibling extract routes
-    // (security audit 2026-06-21).
     const MAX_BYTES = 25 * 1024 * 1024
     if (file.size > MAX_BYTES) {
       return Response.json(
@@ -254,7 +245,6 @@ export async function POST(request: Request) {
     const ext = fileName.split(".").pop()?.toLowerCase()
     const { year, quarter, month, dataPeriod } = extractDatePeriod(fileName)
 
-    // ── CSV / Excel: header-based heuristics ─────────────────────────
     if (ext === "csv" || ext === "xlsx" || ext === "xls") {
       let heuristic: { classification: Classification; confidence: number } = {
         classification: "unknown",
@@ -266,9 +256,6 @@ export async function POST(request: Request) {
         const headerRow = parseCSVHeaders(text)
         heuristic = classifyByHeaders(headerRow)
       } else {
-        // Excel files: prioritize the more specific keyword. "price" beats
-        // "cog" when both appear (e.g. "Cogsart01012024 Price file.xlsx"
-        // is a price file, not a cog extract).
         const nameLower = fileName.toLowerCase()
         if (
           nameLower.includes("price") ||
@@ -297,13 +284,11 @@ export async function POST(request: Request) {
 
       return Response.json({
         ...rich,
-        // Backward-compat top-level keys.
         classification: heuristic.classification,
         confidence: heuristic.confidence,
       })
     }
 
-    // ── PDF: AI-based rich classification ────────────────────────────
     if (ext === "pdf") {
       const arrayBuffer = await file.arrayBuffer()
       const fileData = new Uint8Array(arrayBuffer)
@@ -356,7 +341,6 @@ Return all fields, using null for any you cannot determine.`,
         try {
           rich = result.output
         } catch {
-          // Salvage from raw text.
           try {
             const cleaned = (result.text ?? "")
               .replace(/```json\n?/g, "")
@@ -378,7 +362,6 @@ Return all fields, using null for any you cannot determine.`,
           })
         }
 
-        // Fill in filename-derived period fields if AI missed them.
         const merged: RichClassification = {
           ...rich,
           year: rich.year ?? year,
@@ -428,7 +411,6 @@ Return all fields, using null for any you cannot determine.`,
       }
     }
 
-    // Unsupported file type
     const fallback = emptyRich("unknown", 0, { year, quarter, month, dataPeriod })
     return Response.json({
       ...fallback,

@@ -1,23 +1,3 @@
-/**
- * Streaming variant of /api/ai/extract-contract.
- *
- * Implementation per AI SDK 6 docs (context7 /vercel/ai 6.0.0-beta.128):
- *   const result = streamObject({ schema, ... })
- *   return result.toTextStreamResponse()
- *
- * Why streamObject (not streamText + Output.object): with Anthropic's
- * structuredOutputMode='jsonTool' the structured payload comes back via
- * a tool call, so streamText's `textStream` is empty and
- * toTextStreamResponse() produces an empty body — that's the silent
- * failure that bit the previous incarnation of this route. streamObject
- * is the purpose-built API; its textStream emits incrementally-valid
- * JSON chunks the client can JSON.parse() as they arrive.
- *
- * Cache hits return the full extract immediately as a single chunk and
- * close — same envelope shape as the non-stream route's JSON body so
- * the client dialog reads either response identically.
- */
-
 import { recordContractExtractionUsage } from "@/lib/ai/record-extract-usage"
 import { NoObjectGeneratedError } from "ai"
 import { headers } from "next/headers"
@@ -36,23 +16,12 @@ import {
   FALLBACK_PAGES_PER_CHUNK,
 } from "@/lib/ai/contract-extract-chunked"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
+import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
-// 261-page Mako PDF chunks into ~33 parallel Anthropic calls; even
-// rate-limit-safe with parallel queuing, the whole pipeline can
-// take 60-180s depending on Anthropic queue depth. Bump to 5 min.
 export const maxDuration = 300
 
-// Bug A 2026-05-25: bumped from 10MB → 25MB to match the non-streaming
-// /api/ai/extract-contract route. See that file for the rationale.
 const MAX_BYTES = 25 * 1024 * 1024
 
-// Chunking machinery (runChunkedExtraction, MAX_PAGES_PER_CHUNK,
-// FALLBACK_PAGES_PER_CHUNK) lives in lib/ai/contract-extract-chunked.ts
-// — shared with the non-stream route since 2026-06-09 ("Analysis is
-// still broken": the Analysis upload tab posts to the NON-stream route,
-// which lacked the chunked path + scanned-small-PDF fallback).
-
-/** Persist a finished extraction to the 30-day cache. Best-effort. */
 async function cacheExtraction(opts: {
   userId: string
   fileHash: string
@@ -86,8 +55,6 @@ async function cacheExtraction(opts: {
   }
 }
 
-/** Build the single-chunk JSON response used by the cache-hit and
- * chunked paths (the client dialog reads this envelope identically). */
 function buildExtractedResponse(payload: object, s3Key: string | undefined): Response {
   const encoder = new TextEncoder()
   const body = new ReadableStream({
@@ -123,7 +90,9 @@ export async function POST(req: Request) {
     )
   }
 
-  const formData = await req.formData()
+  const upload = await readFormDataWithin(req, MAX_BYTES + MULTIPART_OVERHEAD_BYTES)
+  if (!upload.ok) return upload.response
+  const formData = upload.value
   const file = formData.get("file") as File | null
   const userInstructions =
     (formData.get("userInstructions") as string | null)?.trim() || ""
@@ -156,11 +125,6 @@ export async function POST(req: Request) {
       "[extract-contract/stream]",
     )
   }
-  // Bumped 2026-05-27: forces all cached extracts to re-run after
-  // the chunked-path text-first regression that left
-  // contractName/vendorName empty on every cover page. Without this,
-  // users who tried the broken version keep getting the broken
-  // result back from cache instead of the fixed Opus+vision retry.
   const EXTRACT_SCHEMA_VERSION = "v3"
   const fileHash = createHash("sha256")
     .update(fileData)
@@ -213,19 +177,6 @@ export async function POST(req: Request) {
     ? `\n\nAdditional user instructions:\n${userInstructions}`
     : ""
 
-  // ─── Chunked path: large PDFs ──────────────────────────────────
-  //
-  // Splits into N-page sub-PDFs, extracts each via generateObject in
-  // parallel, merges into one final ExtractedContractData, and emits
-  // it as a single-chunk response (same envelope as the cache-hit
-  // path so the client dialog doesn't need a separate code path).
-  // 2026-06-15 (Vick "still can't get the AI to see the capital"): route
-  // SCANNED PDFs (no text layer) through the chunked path even when small,
-  // because that's the ONLY path that runs the Tesseract OCR pass. The
-  // single-call path below is vision-only — fine for prose, but it drops
-  // the numbers in scanned financing/Truth-in-Lending tables (tie-in
-  // capital), and since the single call usually "succeeds" it never falls
-  // back to OCR. A scanned ≤10-page tie-in then imports with empty capital.
   if (pdfText.pageCount > MAX_PAGES_PER_CHUNK || !pdfText.hasTextLayer) {
     try {
       const { merged, chunkCount } = await runChunkedExtraction({
@@ -280,9 +231,6 @@ export async function POST(req: Request) {
           meaningfulChars: pdfText.meaningfulChars,
         },
       )
-      // Name the action AND the failure kind (AGENTS.md "AI actions"). A
-      // scanned PDF is by far the most common cause here and the user can act
-      // on it, so say so rather than emitting a bare "extraction failed".
       return Response.json(
         {
           error: pdfText.hasTextLayer

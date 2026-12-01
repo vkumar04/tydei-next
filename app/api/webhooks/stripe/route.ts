@@ -2,19 +2,29 @@ import { NextResponse, type NextRequest } from "next/server"
 import { getStripe } from "@/lib/stripe"
 import type Stripe from "stripe"
 import { handleStripeWebhook } from "@/lib/billing/stripe-webhook"
+import { MB, MalformedBodyError, malformedBodyResponse, readTextWithin } from "@/lib/api/bounded-body"
+
+const MAX_EVENT_BYTES = MB
 
 export async function POST(request: NextRequest) {
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET
   if (!webhookSecret) {
-    // Fail closed — without the secret we cannot verify authenticity.
     return NextResponse.json({ error: "Webhook not configured" }, { status: 503 })
   }
 
-  const body = await request.text()
   const signature = request.headers.get("stripe-signature")
-
   if (!signature) {
     return NextResponse.json({ error: "Missing signature" }, { status: 400 })
+  }
+
+  let body: string
+  try {
+    const read = await readTextWithin(request, MAX_EVENT_BYTES)
+    if (!read.ok) return read.response
+    body = read.value
+  } catch (err) {
+    if (err instanceof MalformedBodyError) return malformedBodyResponse(err)
+    throw err
   }
 
   let event: Stripe.Event

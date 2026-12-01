@@ -14,10 +14,9 @@ import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 import { denyUnlessPortalWriter } from "@/lib/api/import-route-auth"
+import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
 const MAX_BYTES = 25 * 1024 * 1024
-
-// ─── Types ──────────────────────────────────────────────────────
 
 const amendmentChangeSchema = z.object({
   field: z.string(),
@@ -34,8 +33,6 @@ const extractedAmendmentSchema = z.object({
 
 export type AmendmentChange = z.infer<typeof amendmentChangeSchema>
 export type ExtractedAmendment = z.infer<typeof extractedAmendmentSchema>
-
-// ─── Handler ────────────────────────────────────────────────────
 
 export async function POST(request: Request) {
   const logContext: { userId: string | null; contractId: string | null } = { userId: null, contractId: null }
@@ -60,9 +57,6 @@ export async function POST(request: Request) {
       )
     }
 
-    // DoS cap — this route regressed from the 25MB standard every sibling
-    // extract-* route enforces (security audit 2026-07-05, M1). Reject on the
-    // declared content-length before buffering the whole file into memory.
     const contentLength = request.headers.get("content-length")
     if (contentLength && parseInt(contentLength) > MAX_BYTES) {
       return Response.json(
@@ -71,7 +65,9 @@ export async function POST(request: Request) {
       )
     }
 
-    const formData = await request.formData()
+    const upload = await readFormDataWithin(request, MAX_BYTES + MULTIPART_OVERHEAD_BYTES)
+    if (!upload.ok) return upload.response
+    const formData = upload.value
     const file = formData.get("file") as File | null
     const contractId = formData.get("contractId") as string | null
     logContext.userId = session.user.id
@@ -90,11 +86,6 @@ export async function POST(request: Request) {
       return Response.json({ error: "No contractId provided" }, { status: 400 })
     }
 
-    // Tenant isolation: resolve the caller's facility and scope the contract
-    // read to it. Without this, a forged `contractId` leaks another tenant's
-    // confidential terms/tiers/pricing through the amendment diff (2026-06-18
-    // pre-prod IDOR audit). `contractOwnershipWhere` also matches contracts
-    // shared via contractFacilities.
     const member = await prisma.member.findFirst({
       where: { userId: session.user.id },
       include: { organization: { include: { facility: true } } },
@@ -107,7 +98,6 @@ export async function POST(request: Request) {
       )
     }
 
-    // ── Fetch current contract with terms + tiers (facility-scoped) ──
     const contract = await prisma.contract.findFirst({
       where: contractOwnershipWhere(contractId, facility.id),
       include: {
@@ -124,7 +114,6 @@ export async function POST(request: Request) {
       return Response.json({ error: "Contract not found" }, { status: 404 })
     }
 
-    // ── Upload amendment file to S3 ────────────────────────────
     const arrayBuffer = await file.arrayBuffer()
     const fileData = new Uint8Array(arrayBuffer)
     const userId = session.user.id
@@ -136,15 +125,11 @@ export async function POST(request: Request) {
     const isPDF = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
     const mediaType = isPDF ? "application/pdf" : "text/plain"
 
-    // ── Build a summary of the current contract for diffing ────
     const currentSummary = buildContractSummary(contract)
 
-    // ── Step 1: Read the amendment document ────────────────────
     const extraction = await generateText({
       model: claudeModel,
       abortSignal: request.signal,
-      // Cap output — amendment summaries are short (a few hundred
-      // tokens); 4k is generous headroom.
       maxOutputTokens: 4000,
       messages: [
         {
@@ -160,10 +145,6 @@ export async function POST(request: Request) {
 - Any other contractual modifications
 
 Return all details as structured text.`,
-              // Cache the instruction prefix — every amendment upload
-              // ships the same multi-line bullet list, so chunks 2..N
-              // and step-2 of THIS request hit Anthropic's prompt
-              // cache at ~90% off.
               providerOptions: {
                 anthropic: {
                   cacheControl: { type: "ephemeral" as const },
@@ -174,8 +155,6 @@ Return all details as structured text.`,
               type: "file",
               data: fileData,
               mediaType,
-              // Cache the PDF for 5min — step 2 below re-uploads
-              // overlapping context; ephemeral cache cuts cost.
               ...withCacheControl(),
             },
           ],
@@ -191,7 +170,6 @@ Return all details as structured text.`,
       )
     }
 
-    // ── Step 2: Compare against current contract ───────────────
     const result = await generateStructured({
       schema: extractedAmendmentSchema,
       actionName: "extract-amendment",
@@ -277,8 +255,6 @@ Return valid JSON only — no markdown fences.`,
     )
   }
 }
-
-// ─── Helpers ────────────────────────────────────────────────────
 
 function buildContractSummary(contract: {
   id: string
