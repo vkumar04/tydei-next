@@ -2,7 +2,15 @@
 
 import { prisma } from "@/lib/db"
 import { requireAuth } from "@/lib/actions/auth"
-import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import {
+  contractsOwnedByVendor,
+  contractsPrimaryOwnedByVendor,
+  invoiceDivisionVisibleWhere,
+  optionalContractVisibleWhere,
+} from "@/lib/actions/contracts-vendor-auth"
+import { vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 import { serialize } from "@/lib/serialize"
 import { rateLimit } from "@/lib/rate-limit"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
@@ -11,7 +19,8 @@ export interface SearchResult {
   id: string
   name: string
   description: string | null
-  href: string
+  href: string | null
+  financialsRestricted?: boolean
   type:
     | "contract"
     | "vendor"
@@ -48,7 +57,6 @@ const EMPTY_RESULTS: GroupedSearchResults = {
 export async function globalSearch(query: string): Promise<GroupedSearchResults> {
   const session = await requireAuth()
 
-  // DoS amplification guard: each call fans out into ~8 parallel scans.
   const { success } = rateLimit(`search:${session.user.id}`, 30, 60_000)
   if (!success) {
     throw new Error("Too many requests, try again shortly.")
@@ -57,26 +65,39 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
   const trimmed = query.trim()
   if (!trimmed || trimmed.length < 2) return EMPTY_RESULTS
 
-  // Scope results to user's facility or vendor
   const member = await prisma.member.findFirst({
     where: { userId: session.user.id },
     include: { organization: { include: { facility: true, vendor: true } } },
   })
   const facilityId = member?.organization?.facility?.id
   const vendorId = member?.organization?.vendor?.id
-  // A vendor-portal caller has a vendor scope and no facility. Used to route
-  // results (e.g. invoices) to the vendor surfaces rather than the facility ones.
   const isVendorPortal = !facilityId && Boolean(vendorId)
   const scope = facilityId ? { facilityId } : vendorId ? { vendorId } : null
   if (!scope) return EMPTY_RESULTS
-  const contractScope = "facilityId" in scope ? scope : contractsOwnedByVendor(scope.vendorId)
+  const vendorDivisionIds =
+    !facilityId && vendorId
+      ? await callerVendorDivisionIds(session.user.id, vendorId)
+      : undefined
+  const contractScope =
+    "facilityId" in scope ? scope : contractsOwnedByVendor(scope.vendorId, vendorDivisionIds)
+  const childContractScope =
+    "facilityId" in scope ? {} : optionalContractVisibleWhere(scope.vendorId, vendorDivisionIds)
+  const alertScope: Prisma.AlertWhereInput[] =
+    "facilityId" in scope ? [scope] : vendorAlertScope(scope.vendorId, vendorDivisionIds)
+  const invoiceScope =
+    "facilityId" in scope ? {} : invoiceDivisionVisibleWhere(scope.vendorId, vendorDivisionIds)
 
   const search = { contains: trimmed, mode: "insensitive" as const }
+  const descriptionMatch: Prisma.ContractWhereInput =
+    "facilityId" in scope
+      ? { description: search }
+      : {
+          AND: [
+            contractsPrimaryOwnedByVendor(scope.vendorId, vendorDivisionIds),
+            { description: search },
+          ],
+        }
 
-  // Per-source resilience: one failing query must NOT reject the whole
-  // Promise.all and blank every result group. Wrap each source so a failure
-  // degrades that group to [] and is logged, instead of taking down search.
-  // (A stale `sku` field on the COG query did exactly that — silently.)
   const safe = <T>(p: Promise<T[]>, label: string): Promise<T[]> =>
     p.catch((err) => {
       console.error(`[globalSearch] ${label} query failed`, err)
@@ -85,10 +106,6 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
 
   const [contracts, vendors, alerts, purchaseOrders, invoices, reports, categories, cogItems] = await Promise.all([
     safe(prisma.contract.findMany({
-      // AND-combine the ownership scope with the text-search OR so the two
-      // OR clauses don't collide. Vendor scope uses contractsOwnedByVendor so
-      // grouped contracts where the vendor is only in additionalVendorIds are
-      // included (group-vendor-drift invariant — never bare { vendorId }).
       where: {
         AND: [
           contractScope,
@@ -96,7 +113,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
             OR: [
               { name: search },
               { contractNumber: search },
-              { description: search },
+              descriptionMatch,
             ],
           },
         ],
@@ -127,11 +144,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
 
     safe(prisma.alert.findMany({
       where: {
-        ...scope,
-        OR: [
-          { title: search },
-          { description: search },
-        ],
+        AND: [...alertScope, { OR: [{ title: search }, { description: search }] }],
       },
       select: { id: true, title: true, description: true, severity: true, portalType: true },
       take: 5,
@@ -144,6 +157,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
         OR: [
           { poNumber: search },
         ],
+        AND: [childContractScope],
       },
       select: {
         id: true,
@@ -162,6 +176,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
         OR: [
           { invoiceNumber: search },
         ],
+        AND: [invoiceScope],
       },
       select: {
         id: true,
@@ -174,7 +189,6 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
       orderBy: { createdAt: "desc" },
     }), "invoices"),
 
-    // Scheduled reports — facility-scoped only. Filter on enum reportType.
     facilityId
       ? safe(prisma.reportSchedule.findMany({
           where: { facilityId },
@@ -188,7 +202,6 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
         }), "reports")
       : Promise.resolve([]),
 
-    // Product categories — global taxonomy.
     safe(prisma.productCategory.findMany({
       where: { OR: [{ name: search }, { description: search }] },
       select: { id: true, name: true, description: true },
@@ -196,7 +209,6 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
       orderBy: { name: "asc" },
     }), "categories"),
 
-    // COG items — facility-scoped, by vendorItemNo + description.
     facilityId
       ? safe(prisma.cOGRecord.findMany({
           where: {
@@ -221,16 +233,45 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
       : Promise.resolve([]),
   ])
 
+  const vendorPrimaryContractIds =
+    !facilityId && vendorId && contracts.length > 0
+      ? new Set(
+          (
+            await safe(
+              prisma.contract.findMany({
+                where: {
+                  AND: [
+                    { id: { in: contracts.map((c) => c.id) } },
+                    contractsPrimaryOwnedByVendor(vendorId, vendorDivisionIds),
+                  ],
+                },
+                select: { id: true },
+              }),
+              "contractPrimaryOwnership",
+            )
+          ).map((c) => c.id),
+        )
+      : null
+
   return serialize({
-    contracts: contracts.map((c) => ({
-      id: c.id,
-      name: c.name,
-      description: displayContractNumber(c)
-        ? `${c.vendor.name} - ${displayContractNumber(c)}`
-        : c.vendor.name,
-      href: isVendorPortal ? `/vendor/contracts/${c.id}` : `/dashboard/contracts/${c.id}`,
-      type: "contract" as const,
-    })),
+    contracts: contracts.map((c) => {
+      const financialsRestricted =
+        vendorPrimaryContractIds !== null && !vendorPrimaryContractIds.has(c.id)
+      return {
+        id: c.id,
+        name: c.name,
+        description: displayContractNumber(c)
+          ? `${c.vendor.name} - ${displayContractNumber(c)}`
+          : c.vendor.name,
+        href: financialsRestricted
+          ? null
+          : isVendorPortal
+            ? `/vendor/contracts/${c.id}`
+            : `/dashboard/contracts/${c.id}`,
+        financialsRestricted,
+        type: "contract" as const,
+      }
+    }),
     vendors: vendors.map((v) => ({
       id: v.id,
       name: v.displayName || v.name,
@@ -256,8 +297,6 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
       id: inv.id,
       name: `Invoice ${inv.invoiceNumber}`,
       description: inv.vendor.name,
-      // Deep-link to the invoice itself. Facility has a detail route; the
-      // vendor side is a list only, so route vendor-portal hits there.
       href: isVendorPortal
         ? `/vendor/invoices`
         : `/dashboard/invoice-validation/${inv.id}`,

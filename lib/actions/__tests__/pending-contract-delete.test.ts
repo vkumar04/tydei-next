@@ -25,6 +25,17 @@ const {
   revalidatePathMock: vi.fn(),
 }))
 
+vi.mock("@/lib/divisions/caller-divisions", async () => {
+  const auth = await import("@/lib/actions/auth")
+  return {
+    callerVendorDivisionIds: vi.fn(async () => undefined),
+    divisionScopeWhere: vi.fn(async () => ({})),
+    requireVendorDivisionScope: vi.fn(async () => ({
+      ...(await auth.requireVendor()),
+      divisionIds: undefined,
+    })),
+  }
+})
 vi.mock("@/lib/db", () => ({
   prisma: {
     pendingContract: {
@@ -76,7 +87,7 @@ describe("deletePendingContract (bugs.rtfd 2026-06-11 B2)", () => {
       }),
     )
     expect(pendingDeleteMock).toHaveBeenCalledWith({
-      where: { id: "pend-1", vendorId: "ven-1" },
+      where: { id: "pend-1", vendorId: "ven-1", AND: [{}] },
     })
     expect(logAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -99,7 +110,7 @@ describe("deletePendingContract (bugs.rtfd 2026-06-11 B2)", () => {
       await deletePendingContract("pend-2")
 
       expect(pendingDeleteMock).toHaveBeenCalledWith({
-        where: { id: "pend-2", vendorId: "ven-1" },
+        where: { id: "pend-2", vendorId: "ven-1", AND: [{}] },
       })
     },
   )

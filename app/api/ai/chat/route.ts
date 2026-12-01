@@ -1,3 +1,4 @@
+import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 import {
   streamText,
   convertToModelMessages,
@@ -117,6 +118,7 @@ export async function POST(request: Request) {
       ? buildVendorChatTools({
           vendorId: vendorId as string,
           userId: session.user.id,
+          divisionIds: await callerVendorDivisionIds(session.user.id, vendorId as string),
         })
       : buildFacilityChatTools({
           facilityId: facilityId as string,

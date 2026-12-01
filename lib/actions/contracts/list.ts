@@ -29,6 +29,10 @@ import {
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { effectiveStatusWhere } from "@/lib/contracts/lifecycle-status"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 
 // ─── List Contracts ──────────────────────────────────────────────
 
@@ -53,23 +57,6 @@ export async function getContracts(input: ContractFilters) {
     facility.id,
     accessibleFacilityIds,
   )
-
-  // 2026-07-28 (second half of the same wrong-scope bug): the ROW SET above
-  // widens under scope "all" to every facility the caller can reach, but the
-  // per-row SPEND column below was aggregated over `facility.id` alone. A
-  // contract owned by a sibling facility therefore rendered its home
-  // facility's dollars in "Current Spend (Last 12 Months)" — not a rounding
-  // error, a different facility's money. Measured on the dev seed for a
-  // Lighthouse Surgical Center caller under "all":
-  //   Integra Dural Repair (Lighthouse Community Hospital)  $0 vs $11,340
-  //   Medtronic Spine Hardware      (LCH)   $737,300 (LSC's own) vs $670,920
-  //   Stryker Surgical Navigation   (LCH) $2,148,700 (LSC's own) vs $504,200
-  // The COG reads now use the SAME facility universe that selected the rows:
-  // the caller's own facility for "this"/"shared", the accessible set for
-  // "all". It can never widen past `getCallerFacilityIds`, so this stays
-  // inside the tenant bound.
-  const cogFacilityScope: Prisma.COGRecordWhereInput["facilityId"] =
-    accessibleFacilityIds ? { in: accessibleFacilityIds } : facility.id
 
   const conditions: Prisma.ContractWhereInput[] = [facilityClause]
 
@@ -128,6 +115,7 @@ export async function getContracts(input: ContractFilters) {
         terms: {
           select: { appliesTo: true, categories: true },
         },
+        contractFacilities: { select: { facilityId: true } },
       },
       orderBy: { updatedAt: "desc" },
       skip: ((filters.page ?? 1) - 1) * (filters.pageSize ?? 20),
@@ -168,57 +156,37 @@ export async function getContracts(input: ContractFilters) {
   // COG rows enriched with its own contractId.
   const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow(today)
   const contractIds = contracts.map((c) => c.id)
-  // #2 (Vick 2026-05-31): include every participating vendor of grouped
-  // contracts so the tier-3 vendor-window aggregate covers the whole group.
-  const vendorIds = Array.from(
-    new Set(contracts.flatMap((c) => contractVendorIds(c))),
+
+  const spendGroups = new Map<string, { facilityIds: string[]; contracts: typeof contracts }>()
+  for (const c of contracts) {
+    const facilityIds = contractAccrualFacilityIds(c, facility.id)
+    const key = facilityIds.join(",")
+    const group = spendGroups.get(key) ?? { facilityIds, contracts: [] }
+    group.contracts.push(c)
+    spendGroups.set(key, group)
+  }
+  const universeFacilityIds = Array.from(
+    new Set([...spendGroups.values()].flatMap((g) => g.facilityIds)),
+  )
+  const universeByFacility = new Map(
+    await Promise.all(
+      universeFacilityIds.map(
+        async (id) => [id, await facilityCogCategoryUniverse(id)] as const,
+      ),
+    ),
   )
 
-  const [periodSpendAgg, cogByContractAgg, cogByVendorAgg] =
+  const periodSpendAgg =
     contractIds.length === 0
-      ? [[], [], []]
-      : await Promise.all([
-          prisma.contractPeriod.groupBy({
-            by: ["contractId"],
-            where: {
-              contractId: { in: contractIds },
-              periodEnd: { gte: windowStart, lte: windowEnd },
-            },
-            _sum: { totalSpend: true },
-          }),
-          prisma.cOGRecord.groupBy({
-            by: ["contractId"],
-            where: {
-              facilityId: cogFacilityScope,
-              contractId: { in: contractIds },
-              transactionDate: { gte: windowStart, lte: windowEnd },
-            },
-            _sum: { extendedPrice: true },
-          }),
-          vendorIds.length === 0
-            ? Promise.resolve(
-                [] as Array<{
-                  vendorId: string | null
-                  _sum: { extendedPrice: Prisma.Decimal | null }
-                }>,
-              )
-            : prisma.cOGRecord.groupBy({
-                by: ["vendorId"],
-                where: {
-                  facilityId: cogFacilityScope,
-                  vendorId: { in: vendorIds },
-                  transactionDate: { gte: windowStart, lte: windowEnd },
-                },
-                _sum: { extendedPrice: true },
-              }),
-        ])
-
-  // 2026-04-26: A single-CTE rewrite was attempted but rolled back.
-  // The three groupBys already run in one wall-clock round-trip via
-  // Promise.all (max ≈ one query, not three sequential), and the
-  // existing mock-based parity tests would each need a `$queryRaw`
-  // shim. The clarity-vs-modest-perf trade favored keeping the
-  // groupBys.
+      ? []
+      : await prisma.contractPeriod.groupBy({
+          by: ["contractId"],
+          where: {
+            contractId: { in: contractIds },
+            periodEnd: { gte: windowStart, lte: windowEnd },
+          },
+          _sum: { totalSpend: true },
+        })
   const periodSpendByContract = new Map<string, number>()
   for (const row of periodSpendAgg) {
     periodSpendByContract.set(
@@ -226,120 +194,120 @@ export async function getContracts(input: ContractFilters) {
       Number(row._sum?.totalSpend ?? 0),
     )
   }
-  const cogSpendByContract = new Map<string, number>()
-  for (const row of cogByContractAgg) {
-    if (row.contractId) {
-      cogSpendByContract.set(
-        row.contractId,
-        Number(row._sum?.extendedPrice ?? 0),
-      )
-    }
-  }
-  const cogSpendByVendor = new Map<string, number>()
-  for (const row of cogByVendorAgg) {
-    if (row.vendorId) {
-      cogSpendByVendor.set(
-        row.vendorId,
-        Number(row._sum?.extendedPrice ?? 0),
-      )
-    }
-  }
 
-  // Charles W1.U-A — per-contract category-scoped fallback aggregate.
-  // The vendor-wide aggregate above is shared across every contract for
-  // a vendor (an intentional fuzziness documented in the block comment
-  // above). For contracts whose terms are ALL scoped to specific
-  // categories we want the tier-3 fallback to reflect only that slice.
-  //
-  // Charles 2026-04-26 perf pass: this used to issue ONE
-  // `cOGRecord.aggregate` per category-scoped contract (true N+1
-  // proportional to page size). Replaced with ONE batched
-  // `groupBy(['vendorId','category'])` query over the union of
-  // category-scoped vendors; the per-contract sum is computed in JS
-  // by summing the buckets that fall in each contract's category union.
-  // For a 20-row page where every row was category-scoped this collapses
-  // ~20 round-trips into 1.
+  const cogSpendByContract = new Map<string, number>()
+  const vendorWindowSpendByContract = new Map<string, number>()
   const perContractCategorySpend = new Map<string, number>()
-  const categoryScopedContracts: Array<{
-    id: string
-    vendorIds: string[]
-    categories: Set<string>
-  }> = []
-  // 2026-06-08: expand selected categories to the facility's drifted COG
-  // category variants so the cascade's category-scoped spend doesn't drop
-  // case/word-order-different rows (Charles "not all the spend is brought in").
-  // Same universe rule as `cogFacilityScope` above: the drifted-variant list
-  // has to cover every facility the aggregates are allowed to read from, or a
-  // sibling facility's "Extremities/Trauma" spelling silently drops out of the
-  // category-scoped fallback under scope "all". One bounded `Promise.all` over
-  // the accessible set (the caller's health system at most) — NOT one call per
-  // contract row.
-  const cogUniverseFacilityIds = accessibleFacilityIds ?? [facility.id]
-  const listCogUniverse = Array.from(
-    new Set(
-      (
-        await Promise.all(
-          cogUniverseFacilityIds.map((id) => facilityCogCategoryUniverse(id)),
-        )
-      ).flat(),
-    ),
-  )
-  for (const c of contracts) {
-    // #2: a grouped contract's category-scoped spend spans every
-    // participating vendor.
-    const vids = contractVendorIds(c)
-    if (vids.length === 0) continue
-    const termScopes = (c.terms ?? []).map((t) => ({
-      appliesTo: t.appliesTo,
-      categories: t.categories,
-    }))
-    const unionWhere = buildUnionCategoryWhereClause(termScopes, listCogUniverse)
-    const cats = unionWhere.category?.in
-    if (!cats || cats.length === 0) continue
-    categoryScopedContracts.push({
-      id: c.id,
-      vendorIds: vids,
-      categories: new Set(cats),
-    })
-  }
-  if (categoryScopedContracts.length > 0) {
-    const scopedVendorIds = Array.from(
-      new Set(categoryScopedContracts.flatMap((c) => c.vendorIds)),
-    )
-    const scopedCategorySet = new Set<string>()
-    for (const c of categoryScopedContracts) {
-      for (const cat of c.categories) scopedCategorySet.add(cat)
-    }
-    const scopedCategories = Array.from(scopedCategorySet)
-    const cogByVendorCategory = await prisma.cOGRecord.groupBy({
-      by: ["vendorId", "category"],
-      where: {
-        facilityId: cogFacilityScope,
-        vendorId: { in: scopedVendorIds },
-        category: { in: scopedCategories },
-        transactionDate: { gte: windowStart, lte: windowEnd },
-      },
-      _sum: { extendedPrice: true },
-    })
-    // Index buckets as `${vendorId}::${category}` → sum.
-    const bucket = new Map<string, number>()
-    for (const row of cogByVendorCategory) {
-      if (!row.vendorId || row.category == null) continue
-      bucket.set(
-        `${row.vendorId}::${row.category}`,
-        Number(row._sum?.extendedPrice ?? 0),
+
+  await Promise.all(
+    [...spendGroups.values()].map(async (group) => {
+      const facilityWhere = cogFacilityWhere(group.facilityIds)
+      const groupContractIds = group.contracts.map((c) => c.id)
+      const groupVendorIds = Array.from(
+        new Set(group.contracts.flatMap((c) => contractVendorIds(c))),
       )
-    }
-    for (const c of categoryScopedContracts) {
-      let sum = 0
-      for (const vid of c.vendorIds) {
-        for (const cat of c.categories) {
-          sum += bucket.get(`${vid}::${cat}`) ?? 0
+      const groupUniverse = Array.from(
+        new Set(group.facilityIds.flatMap((id) => universeByFacility.get(id) ?? [])),
+      )
+      const categoryScopedContracts: Array<{
+        id: string
+        vendorIds: string[]
+        categories: Set<string>
+      }> = []
+      for (const c of group.contracts) {
+        const vids = contractVendorIds(c)
+        if (vids.length === 0) continue
+        const termScopes = (c.terms ?? []).map((t) => ({
+          appliesTo: t.appliesTo,
+          categories: t.categories,
+        }))
+        const unionWhere = buildUnionCategoryWhereClause(termScopes, groupUniverse)
+        const cats = unionWhere.category?.in
+        if (!cats || cats.length === 0) continue
+        categoryScopedContracts.push({ id: c.id, vendorIds: vids, categories: new Set(cats) })
+      }
+      const scopedVendorIds = Array.from(
+        new Set(categoryScopedContracts.flatMap((c) => c.vendorIds)),
+      )
+      const scopedCategories = Array.from(
+        new Set(categoryScopedContracts.flatMap((c) => [...c.categories])),
+      )
+
+      const [cogByContractAgg, cogByVendorAgg, cogByVendorCategory] = await Promise.all([
+        prisma.cOGRecord.groupBy({
+          by: ["contractId"],
+          where: {
+            ...facilityWhere,
+            contractId: { in: groupContractIds },
+            transactionDate: { gte: windowStart, lte: windowEnd },
+          },
+          _sum: { extendedPrice: true },
+        }),
+        groupVendorIds.length === 0
+          ? Promise.resolve(
+              [] as Array<{
+                vendorId: string | null
+                _sum: { extendedPrice: Prisma.Decimal | null }
+              }>,
+            )
+          : prisma.cOGRecord.groupBy({
+              by: ["vendorId"],
+              where: {
+                ...facilityWhere,
+                vendorId: { in: groupVendorIds },
+                transactionDate: { gte: windowStart, lte: windowEnd },
+              },
+              _sum: { extendedPrice: true },
+            }),
+        categoryScopedContracts.length === 0
+          ? Promise.resolve(
+              [] as Array<{
+                vendorId: string | null
+                category: string | null
+                _sum: { extendedPrice: Prisma.Decimal | null }
+              }>,
+            )
+          : prisma.cOGRecord.groupBy({
+              by: ["vendorId", "category"],
+              where: {
+                ...facilityWhere,
+                vendorId: { in: scopedVendorIds },
+                category: { in: scopedCategories },
+                transactionDate: { gte: windowStart, lte: windowEnd },
+              },
+              _sum: { extendedPrice: true },
+            }),
+      ])
+
+      for (const row of cogByContractAgg) {
+        if (row.contractId) {
+          cogSpendByContract.set(row.contractId, Number(row._sum?.extendedPrice ?? 0))
         }
       }
-      perContractCategorySpend.set(c.id, sum)
-    }
-  }
+      const vendorSpend = new Map<string, number>()
+      for (const row of cogByVendorAgg) {
+        if (row.vendorId) vendorSpend.set(row.vendorId, Number(row._sum?.extendedPrice ?? 0))
+      }
+      for (const c of group.contracts) {
+        vendorWindowSpendByContract.set(
+          c.id,
+          contractVendorIds(c).reduce((sum, vid) => sum + (vendorSpend.get(vid) ?? 0), 0),
+        )
+      }
+      const bucket = new Map<string, number>()
+      for (const row of cogByVendorCategory) {
+        if (!row.vendorId || row.category == null) continue
+        bucket.set(`${row.vendorId}::${row.category}`, Number(row._sum?.extendedPrice ?? 0))
+      }
+      for (const c of categoryScopedContracts) {
+        let sum = 0
+        for (const vid of c.vendorIds) {
+          for (const cat of c.categories) sum += bucket.get(`${vid}::${cat}`) ?? 0
+        }
+        perContractCategorySpend.set(c.id, sum)
+      }
+    }),
+  )
 
   const withDerived = contracts.map((c) => {
     // Charles W1.U-B: canonical YTD helper — matches the detail header
@@ -360,13 +328,7 @@ export async function getContracts(input: ContractFilters) {
     // raw vendor-wide aggregate when the contract's terms are narrowed
     // to specific categories.
     const cogVendorSpend = c.vendorId
-      ? (perContractCategorySpend.get(c.id) ??
-          // #2: sum the vendor-window aggregate across the contract's full
-          // vendor set so grouped contracts don't under-report spend.
-          contractVendorIds(c).reduce(
-            (s, vid) => s + (cogSpendByVendor.get(vid) ?? 0),
-            0,
-          ))
+      ? (perContractCategorySpend.get(c.id) ?? vendorWindowSpendByContract.get(c.id) ?? 0)
       : 0
     const currentSpend =
       periodSpend > 0
@@ -382,17 +344,14 @@ export async function getContracts(input: ContractFilters) {
     // grep across components/ and hooks/). Keeping them inflated the
     // serialized payload to the client by ~the entire rebate ledger
     // per contract — visible on contracts with hundreds of rebate rows.
-    const { rebates: _r, terms: _t, ...scalar } = c
+    const { rebates: _r, terms: _t, contractFacilities: _cf, ...scalar } = c
     void _r
     void _t
+    void _cf
     return { ...scalar, rebateEarned, rebateCollected, currentSpend }
   })
 
-  // Review F11 (2026-06-10): apply the confirmed category mapping to the
-  // list's Category column too — the detail page maps at read time, and the
-  // list showing the superseded name one click away re-creates Charles's
-  // "still showing categories I mapped away".
-  const listCategoryMap = await loadConfirmedCategoryMap().catch(() => {
+  const listCategoryMap = await loadConfirmedCategoryMap(facility.id).catch(() => {
     return new Map<string, string>()
   })
   const mappedList =

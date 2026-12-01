@@ -1,5 +1,7 @@
 "use server"
 
+import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import type {
   Credit,
   Payment,
@@ -12,7 +14,7 @@ import {
   invalidateContractAnalytics,
   invalidateFacilityAnalytics,
 } from "@/lib/actions/analytics/_cache"
-import { requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
@@ -105,9 +107,9 @@ export async function getContractPeriods(contractId: string) {
  * the vendor Performance tab's Spend by Period / Tier Achievement summary.
  */
 export async function getVendorContractPeriods(contractId: string) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const contract = await prisma.contract.findFirstOrThrow({
-    where: { id: contractId, vendorId: vendor.id },
+    where: primaryContractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: PERIODS_CONTRACT_SELECT,
   })
   if (!contract.facilityId) return serialize([])

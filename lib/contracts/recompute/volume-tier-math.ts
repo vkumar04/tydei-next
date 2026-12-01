@@ -1,29 +1,7 @@
-// Charles audit round-10 BLOCKER: removed "use server" — internal
-// helper consumed by recomputeAccrualForContract. Do NOT add the
-// directive to this module: its exports are sync helpers and would be
-// flagged by use-server-async-export-scanner.test.ts (and worse,
-// registered as server actions).
-
 import type { VolumeRebateTermLike } from "@/lib/contracts/recompute/volume-shared"
 import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
-import {
-  addMonthsUTC,
-  endOfDay,
-  widthMonths,
-} from "@/lib/contracts/recompute/volume-shared"
+import { buildAccrualWindows } from "@/lib/contracts/recompute/accrual-windows"
 
-/**
- * bug-bash 2026-06-11 follow-up F2: the COG-fallback writer's tier
- * selection + reward math, extracted as PURE helpers so the accrual
- * timeline (`lib/actions/contracts/accrual.ts`) can render a
- * display-only in-progress accrual for the current UNCLOSED evaluation
- * window using the writer's exact math (canonical-helper culture —
- * never reimplement). `recomputeVolumeFromCogRecords` (volume-cog-writer.ts)
- * calls these same functions, so writer behavior is unchanged and the two
- * surfaces cannot drift. Persisted `[auto-volume-accrual]` rows are still
- * written ONLY for closed windows (W1.W-B1 honesty rule — ledger earned
- * stays `payPeriodEnd <= today`).
- */
 export interface NormalizedVolumeTier {
   tierNumber: number
   tierName: string | null
@@ -33,13 +11,6 @@ export interface NormalizedVolumeTier {
   rebateType: string | null
 }
 
-/**
- * Threshold-normalize a volume term's tier ladder and sort ascending.
- * Bug #13 rule: volume tiers store their threshold in volumeMin/volumeMax
- * (Int columns); fall back to spendMin/spendMax only for legacy rows that
- * wrote the threshold to the wrong column. Extracted verbatim from the
- * COG-fallback writer (F2, 2026-06-11).
- */
 export function normalizeVolumeTiers(
   tiers: VolumeRebateTermLike["tiers"],
 ): NormalizedVolumeTier[] {
@@ -76,12 +47,24 @@ export function selectAchievedVolumeTier(
   return resolveTier(count, sortedTiers, "EXCLUSIVE")
 }
 
+export interface PaidVolume {
+  count: number
+  spend: number
+}
+
+function unitShare(count: number, paid: PaidVolume): number {
+  if (count <= 0) return 0
+  return Math.min(1, Math.max(0, paid.count / count))
+}
+
 export function computeMarginalVolumeRebate(
   sortedTiers: readonly Pick<NormalizedVolumeTier, "thresholdMin" | "rebateValue" | "rebateType">[],
   count: number,
   spendSum: number,
+  paid: PaidVolume = { count, spend: spendSum },
 ): number {
   if (count <= 0) return 0
+  const share = unitShare(count, paid)
   let total = 0
   for (const [i, tier] of sortedTiers.entries()) {
     const upper = sortedTiers[i + 1]?.thresholdMin ?? Infinity
@@ -89,7 +72,7 @@ export function computeMarginalVolumeRebate(
     if (slice <= 0) continue
     switch (tier.rebateType) {
       case "percent_of_spend":
-        total += (slice / count) * spendSum * tier.rebateValue
+        total += (slice / count) * paid.spend * tier.rebateValue
         break
       case "fixed_rebate":
         total += tier.rebateValue
@@ -97,7 +80,7 @@ export function computeMarginalVolumeRebate(
       case "fixed_rebate_per_unit":
       case "per_procedure_rebate":
       default:
-        total += slice * tier.rebateValue
+        total += slice * share * tier.rebateValue
         break
     }
   }
@@ -109,17 +92,20 @@ export function computeVolumeTierRebate(
   count: number,
   spendSum: number,
   method: string | null = "cumulative",
+  paid: PaidVolume = { count, spend: spendSum },
 ): { achieved: NormalizedVolumeTier | null; rebateEarned: number } {
   const achieved = selectAchievedVolumeTier(sortedTiers, count)
   if (!achieved) return { achieved: null, rebateEarned: 0 }
   if (method === "marginal") {
-    return { achieved, rebateEarned: computeMarginalVolumeRebate(sortedTiers, count, spendSum) }
+    return {
+      achieved,
+      rebateEarned: computeMarginalVolumeRebate(sortedTiers, count, spendSum, paid),
+    }
   }
   let rebate = 0
   switch (achieved.rebateType) {
     case "percent_of_spend":
-      // rebateValue stored as fraction (0.02 = 2%) by the form.
-      rebate = spendSum * achieved.rebateValue
+      rebate = paid.spend * achieved.rebateValue
       break
     case "fixed_rebate":
       rebate = achieved.rebateValue
@@ -127,25 +113,12 @@ export function computeVolumeTierRebate(
     case "fixed_rebate_per_unit":
     case "per_procedure_rebate":
     default:
-      rebate = count * achieved.rebateValue
+      rebate = paid.count * achieved.rebateValue
       break
   }
   return { achieved, rebateEarned: rebate }
 }
 
-/**
- * bug-bash 2026-06-11 follow-up F2: the writer's evaluation-window
- * bucketing, surfaced for the timeline's display-only in-progress
- * accrual. Returns the FIRST window the writer does NOT persist — the
- * one whose natural periodEnd lands beyond min(today, contract expiry,
- * term effectiveEnd), i.e. exactly where the writer's bucketing loop
- * `break`s (the currently-running or partial-tail window). Same
- * start/end clamps as the writer: start = max(contract effective, term
- * effectiveStart), end-of-day on date-only bounds, window grid anchored
- * at the first of start's month stepping `widthMonths(evaluationPeriod)`.
- * Null when the contract window is empty or no open window exists within
- * the writer's 200-iteration guard.
- */
 export function currentOpenVolumeWindow(input: {
   contractEffectiveDate: Date
   contractExpirationDate: Date
@@ -154,37 +127,15 @@ export function currentOpenVolumeWindow(input: {
   evaluationPeriod: string | null
   today?: Date
 }): { windowStart: Date; windowEnd: Date } | null {
-  const today = input.today ?? new Date()
-  const start = new Date(
-    Math.max(
-      input.contractEffectiveDate.getTime(),
-      input.effectiveStart?.getTime() ?? -Infinity,
-    ),
-  )
-  const end = new Date(
-    Math.min(
-      today.getTime(),
-      endOfDay(input.contractExpirationDate).getTime(),
-      input.effectiveEnd ? endOfDay(input.effectiveEnd).getTime() : Infinity,
-    ),
-  )
-  if (end.getTime() <= start.getTime()) return null
-  // bugs.rtfd 2026-06-14: a lifetime term is a single window spanning the
-  // whole contract through `end` (already min(today,…)); there is no separate
-  // currently-running window to surface, so the open-window probe is null.
   if (input.evaluationPeriod === "lifetime") return null
-  const width = widthMonths(input.evaluationPeriod)
-  let cursor = new Date(
-    Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1),
-  )
-  for (let iter = 0; iter < 200; iter++) {
-    const next = addMonthsUTC(cursor, width)
-    const periodEnd = new Date(next.getTime() - 1)
-    if (periodEnd.getTime() > end.getTime()) {
-      // The writer `break`s here — this window is unclosed/unpersisted.
-      return { windowStart: cursor, windowEnd: periodEnd }
-    }
-    cursor = next
-  }
-  return null
+  const grid = buildAccrualWindows({
+    contractEffectiveDate: input.contractEffectiveDate,
+    contractExpirationDate: input.contractExpirationDate,
+    effectiveStart: input.effectiveStart,
+    effectiveEnd: input.effectiveEnd,
+    evaluationPeriod: input.evaluationPeriod,
+    asOf: input.today,
+  })
+  if (!grid?.openTail) return null
+  return { windowStart: grid.openTail.periodStart, windowEnd: grid.openTail.periodEnd }
 }

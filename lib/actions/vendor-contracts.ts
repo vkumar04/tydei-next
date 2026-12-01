@@ -1,13 +1,16 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
-import type { ContractStatus, Prisma } from "@/lib/generated/prisma/client"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { Prisma } from "@/lib/generated/prisma/client"
+import type { ContractStatus } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import {
+  primaryContractOwnershipWhereVendor,
   contractsOwnedByVendor,
+  contractsPrimaryOwnedByVendor,
   scopeContractWhereToFacility,
 } from "@/lib/actions/contracts-vendor-auth"
 import {
@@ -17,14 +20,10 @@ import {
   effectiveStatusWhere,
 } from "@/lib/contracts/lifecycle-status"
 
-// ─── Vendor Contracts List ──────────────────────────────────────
-
 const DEFAULT_PAGE_SIZE = 20
-/** Hard ceiling on rows a single call will return. */
 const MAX_PAGE_SIZE = 500
 const EXPIRING_SOON_WINDOW_DAYS = 30
 
-/** Every ContractStatus present, so a missing groupBy row reads as 0. */
 const ZERO_STATUS_COUNTS: Record<ContractStatus, number> = {
   active: 0,
   expired: 0,
@@ -33,41 +32,71 @@ const ZERO_STATUS_COUNTS: Record<ContractStatus, number> = {
   pending: 0,
 }
 
-/**
- * Vendor contracts list + the vendor's WHOLE-PORTFOLIO rollup.
- *
- * The two halves of the return value are deliberately different scopes,
- * and callers must not confuse them:
- *
- *   - `contracts` / `total` / `hasMore` describe THIS PAGE and the
- *     `status` + `search` + `facilityId` filters applied to it.
- *   - `portfolio` describes every contract owned by (or grouped with)
- *     this vendor, ignoring the page window AND the
- *     status/search/facility filters — it is what the hero banner
- *     renders, so the hero stays put as the user narrows the table
- *     below it.
- *
- * Charles 2026-07-27 (vendor hero understates Total Value): the hero
- * used to be reduced client-side over the FIRST PAGE of 20 rows ordered
- * `updatedAt desc`. A vendor with 60 contracts averaging $500k saw a
- * "Total Value / Lifetime commitment" ~$20M short, with nothing on
- * screen indicating a cap, and a facility filter missing every facility
- * whose contracts hadn't been touched recently. Same failure shape as
- * the contract-detail `periods` slice below: never reduce a truncated
- * page and present it as the whole truth. Counts, money, facilities and
- * status splits are now one batched server round trip over the full
- * ownership predicate.
- */
+const VENDOR_CONTRACT_LIST_SELECT = {
+  id: true,
+  name: true,
+  contractNumber: true,
+  vendorId: true,
+  facilityId: true,
+  vendorDivisionId: true,
+  productCategoryId: true,
+  contractType: true,
+  status: true,
+  effectiveDate: true,
+  expirationDate: true,
+  totalValue: true,
+  createdAt: true,
+  updatedAt: true,
+  facility: { select: { id: true, name: true } },
+  productCategory: { select: { id: true, name: true } },
+} satisfies Prisma.ContractSelect
+
+type VendorContractListRecord = Prisma.ContractGetPayload<{
+  select: typeof VENDOR_CONTRACT_LIST_SELECT
+}>
+
+type VendorContractListRow = Omit<VendorContractListRecord, "totalValue"> & {
+  totalValue: Prisma.Decimal | null
+  financialsRestricted: boolean
+}
+
+function toVendorContractListRow(
+  c: VendorContractListRecord,
+  vendorId: string,
+): VendorContractListRow {
+  const restricted = c.vendorId !== vendorId
+  return {
+    id: c.id,
+    name: c.name,
+    contractNumber: c.contractNumber,
+    vendorId: c.vendorId,
+    facilityId: c.facilityId,
+    vendorDivisionId: c.vendorDivisionId,
+    productCategoryId: c.productCategoryId,
+    contractType: c.contractType,
+    status: c.status,
+    effectiveDate: c.effectiveDate,
+    expirationDate: c.expirationDate,
+    totalValue: restricted ? null : c.totalValue,
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
+    facility: c.facility ? { id: c.facility.id, name: c.facility.name } : null,
+    productCategory: c.productCategory
+      ? { id: c.productCategory.id, name: c.productCategory.name }
+      : null,
+    financialsRestricted: restricted,
+  }
+}
+
 export async function getVendorContracts(input: {
   vendorId?: string
   status?: ContractStatus | "all"
   search?: string
-  /** Narrows the PAGE to one facility (`"all"`/undefined = every facility). */
   facilityId?: string
   page?: number
   pageSize?: number
 }) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const { status, search, facilityId, page = 1 } = input
   const pageSize = Math.min(
     Math.max(1, Math.trunc(input.pageSize ?? DEFAULT_PAGE_SIZE)),
@@ -75,19 +104,9 @@ export async function getVendorContracts(input: {
   )
   const skip = (Math.max(1, page) - 1) * pageSize
 
-  // Scope to contracts owned by OR grouped with this vendor (never bare
-  // vendorId — that drops grouped additionalVendorIds; group-vendor-drift).
-  // This predicate alone IS the portfolio: every hero number below is
-  // computed over it, so they all describe the same population.
-  const portfolioWhere = contractsOwnedByVendor(vendor.id)
+  const portfolioWhere = contractsOwnedByVendor(vendor.id, divisionIds)
+  const primaryPortfolioWhere = contractsPrimaryOwnedByVendor(vendor.id, divisionIds)
 
-  // The facility pick narrows the PAGE only, and it has to be applied
-  // server-side: the dropdown is built from the whole-portfolio facility
-  // list below, so a client-side filter over a capped page would offer a
-  // facility and then render an empty table for it (the same
-  // unreachable-option defect the dropdown fix was meant to close).
-  // `scopeContractWhereToFacility` owns the `"all"` sentinel and only ever
-  // NARROWS an already vendor-scoped predicate.
   const conditions: Prisma.ContractWhereInput[] = [
     scopeContractWhereToFacility(portfolioWhere, facilityId),
   ]
@@ -111,35 +130,28 @@ export async function getVendorContracts(input: {
   const [
     contracts,
     total,
-    portfolioAgg,
+    portfolioCount,
+    portfolioValueAgg,
     lifecycleRows,
     portfolioFacilities,
   ] = await Promise.all([
     prisma.contract.findMany({
       where,
-      include: {
-        facility: { select: { id: true, name: true } },
-        productCategory: { select: { id: true, name: true } },
-      },
+      select: VENDOR_CONTRACT_LIST_SELECT,
       orderBy: { updatedAt: "desc" },
       skip,
       take: pageSize,
     }),
     prisma.contract.count({ where }),
-    // Count AND money in one aggregate so the hero's "Total Contracts"
-    // and "Total Value" can never be computed at different scopes.
+    prisma.contract.count({ where: portfolioWhere }),
     prisma.contract.aggregate({
-      where: portfolioWhere,
-      _count: { id: true },
+      where: primaryPortfolioWhere,
       _sum: { totalValue: true },
     }),
     prisma.contract.findMany({
       where: portfolioWhere,
       select: { status: true, effectiveDate: true, expirationDate: true },
     }),
-    // Distinct facilities across the WHOLE portfolio — this is both the
-    // "Facilities Served" number and the facility-filter option list, so
-    // the dropdown can never be missing a facility the hero counted.
     prisma.facility.findMany({
       where: { contracts: { some: portfolioWhere } },
       select: { id: true, name: true },
@@ -158,9 +170,8 @@ export async function getVendorContracts(input: {
   ).length
 
   const portfolio = {
-    contractCount: portfolioAgg._count.id,
-    // `_sum` is null when the vendor owns no contracts — coalesce.
-    totalValue: Number(portfolioAgg._sum.totalValue ?? 0),
+    contractCount: portfolioCount,
+    totalValue: Number(portfolioValueAgg._sum.totalValue ?? 0),
     activeCount: lifecycle.active,
     statusCounts,
     facilities: portfolioFacilities,
@@ -169,8 +180,6 @@ export async function getVendorContracts(input: {
     expiringSoonWindowDays: EXPIRING_SOON_WINDOW_DAYS,
   }
 
-  // Bug #14 (2026-05-24): log when vendor's query returns 0 — helps
-  // diagnose the "approved contract didn't appear" class of bug.
   if (contracts.length === 0) {
     console.info("[getVendorContracts] empty result", {
       vendorId: vendor.id,
@@ -182,25 +191,23 @@ export async function getVendorContracts(input: {
   }
 
   return serialize({
-    contracts,
+    contracts: contracts.map((c) => toVendorContractListRow(c, vendor.id)),
     total,
     page,
     pageSize,
-    /** True when the page is a truncation of `total` — the UI must say so. */
     hasMore: skip + contracts.length < total,
     portfolio,
   })
 }
 
-// ─── Vendor Contract Detail ─────────────────────────────────────
-
 export async function getVendorContractDetail(id: string, _vendorId?: string) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
-  const contract = await prisma.contract.findUniqueOrThrow({
-    where: { id, vendorId: vendor.id },
+  const contract = await prisma.contract.findFirstOrThrow({
+    where: primaryContractOwnershipWhereVendor(id, vendor.id, divisionIds),
     include: {
       vendor: { select: { id: true, name: true, logoUrl: true } },
+      vendorDivision: { select: { id: true, name: true } },
       facility: { select: { id: true, name: true } },
       productCategory: { select: { id: true, name: true } },
       terms: {
@@ -208,44 +215,17 @@ export async function getVendorContractDetail(id: string, _vendorId?: string) {
         orderBy: { createdAt: "asc" },
       },
       documents: { orderBy: { uploadDate: "desc" } },
-      // `periods` is intentionally a recent-N slice for the ledger
-      // tab; lifetime totals must come from `lifetimeTotals` below
-      // (the prior code reduced over the truncated 4-row slice and
-      // silently under-reported lifetime numbers — Charles audit
-      // round-1 vendor C4).
       periods: { orderBy: { periodEnd: "desc" }, take: 4 },
       changeProposals: { orderBy: { submittedAt: "desc" } },
     },
   })
 
-  // Charles audit round-1 vendor C4 + round-2 + round-3: lifetime
-  // totals come from canonical helpers per the AGENTS.md invariants
-  // table. Rebate metrics come from sumEarnedRebatesLifetime +
-  // sumCollectedRebates over the Rebate rows — same source the
-  // facility surfaces use, no drift.
-  //
-  // Charles 2026-04-26 (Bug 3): Spend was being read from
-  // `ContractPeriod._sum(totalSpend)` — but ContractPeriod is sparse
-  // on prod (Stryker at Lighthouse has 0 period rows despite $1.7M+
-  // of categorized COG), so the contract detail page rendered
-  // "Spend to Date $0". Cascade now mirrors `getContract`:
-  //   1. Prefer ContractPeriod._sum(totalSpend) when populated
-  //      (persisted rollup is the canonical spend source when present).
-  //   2. Fall back to cOGRecord.extendedPrice scoped to {contractId}.
-  // AGENTS.md hard rule: never use ContractPeriod as the SOLE source
-  // of vendor spend.
   const [spendAgg, cogAgg, rebateRows] = await Promise.all([
     prisma.contractPeriod.aggregate({
       where: { contractId: id },
       _sum: { totalSpend: true },
     }),
     prisma.cOGRecord.aggregate({
-      // 2026-06-09 vendor audit: contract-stamped rows already belong to
-      // this contract (and the contract lookup above is vendor-constrained),
-      // so the extra `vendorId: vendor.id` filter only DROPPED grouped-member
-      // rows (e.g. FLEX FINANCIAL under the Stryker group — $4,991.14 on
-      // prod). The recurring contractVendorIds() drift class; match the
-      // facility tier-2: contractId-only.
       where: { contractId: id },
       _sum: { extendedPrice: true },
     }),
@@ -259,12 +239,6 @@ export async function getVendorContractDetail(id: string, _vendorId?: string) {
         payPeriodEnd: true,
         collectionDate: true,
         notes: true,
-        // tierAchieved lives on ContractPeriod, not Rebate — pull it
-        // through the relation so the vendor-overview Tier column has
-        // a value to render. Pre-fix this was selected as
-        // `tierAchieved: true` directly on Rebate, which the
-        // prisma-select-schema-scanner rightly flagged as a runtime
-        // bug (Unknown field).
         period: { select: { tierAchieved: true } },
       },
       orderBy: { payPeriodEnd: "desc" },

@@ -55,14 +55,7 @@ export async function ingestExtractedContracts(
       "Untitled Contract"
 
     try {
-      // facilityId is required for Pass 0 — without it this import silently
-      // skipped the facility's confirmed vendor-name mappings (Charles
-      // 2026-07-27: a mapping set once on the COG page didn't stick here).
-      const vendorId = await findOrCreateVendorByName(
-        extracted.vendorName,
-        extracted.vendorDivision,
-        { facilityId },
-      )
+      const vendorId = await findOrCreateVendorByName(extracted.vendorName, { facilityId })
 
       const today = new Date()
       const inOneYear = new Date(
@@ -115,6 +108,7 @@ export async function ingestExtractedContracts(
           contractNumber: normalizeContractNumber(extracted.contractId),
           vendorId,
           facilityId,
+          division: extracted.vendorDivision?.trim() || null,
           contractType: toContractType(extracted.contractType),
           status: "active",
           effectiveDate,

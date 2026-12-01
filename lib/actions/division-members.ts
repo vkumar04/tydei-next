@@ -7,6 +7,7 @@ import { requireVendor } from "@/lib/actions/auth"
 import { requireCan } from "@/lib/actions/auth-permissions"
 import { serialize } from "@/lib/serialize"
 import { divisionInputSchema } from "@/lib/validators/divisions"
+import { assertDivisionsDeletable } from "@/lib/divisions/delete-guard"
 
 /**
  * Vendor division membership — super-user managed (Settings/Users feature).
@@ -249,9 +250,11 @@ export async function deleteVendorDivision(id: string): Promise<void> {
 
     const divisionId = idSchema.parse(id)
 
-    // IDOR guard: scope the delete to the caller's vendor.
-    const result = await prisma.vendorDivision.deleteMany({
-      where: { id: divisionId, vendorId: vendor.id },
+    const result = await prisma.$transaction(async (tx) => {
+      await assertDivisionsDeletable(tx, vendor.id, [divisionId])
+      return tx.vendorDivision.deleteMany({
+        where: { id: divisionId, vendorId: vendor.id },
+      })
     })
     if (result.count === 0) {
       throw new Error("Division not found")

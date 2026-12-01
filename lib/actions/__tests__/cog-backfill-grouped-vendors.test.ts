@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
 
-const { recompute } = vi.hoisted(() => ({ recompute: vi.fn(async (_vendorId: string, _facilityId: string) => undefined) }))
+const { recompute } = vi.hoisted(() => ({
+  recompute: vi.fn(async (_vendorId: string, _facilityId: string) => ({
+    updated: 0,
+    changedContractIds: [] as string[],
+  })),
+}))
 
 vi.mock("@/lib/db", () => ({
   prisma: {

@@ -18,6 +18,7 @@ import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import { termScopedSpendWhere } from "@/lib/contracts/term-scoped-spend-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
+import { contractAccrualFacilityIds } from "@/lib/contracts/contract-facility-scope"
 
 /**
  * Load the data needed for `<ContractPerformanceCard>` and compute
@@ -56,6 +57,7 @@ export async function getContractPerformance(contractId: string): Promise<{
         ],
       },
       include: {
+        contractFacilities: { select: { facilityId: true } },
         terms: {
           include: { tiers: { orderBy: { tierNumber: "asc" } } },
           orderBy: { createdAt: "asc" },
@@ -91,14 +93,15 @@ export async function getContractPerformance(contractId: string): Promise<{
       spendTerms.find((t) => t.tiers.length > 1) ??
       spendTerms[0]
 
+    const spendFacilityIds = contractAccrualFacilityIds(contract, facility.id)
     const spendAgg = effectiveTerm
       ? await prisma.cOGRecord.aggregate({
           where: termScopedSpendWhere({
-            facilityId: facility.id,
+            facilityId: spendFacilityIds,
             vendorIds: contractVendorIds(contract),
             term: effectiveTerm,
             contract,
-            cogCategoryUniverse: await facilityCogCategoryUniverse(facility.id),
+            cogCategoryUniverse: await facilityCogCategoryUniverse(spendFacilityIds),
             asOf: today,
           }),
           _sum: { extendedPrice: true },

@@ -3,40 +3,25 @@ import { z } from "zod"
 import { prisma } from "@/lib/db"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import {
+  contractsOwnedByVendor,
+  contractsPrimaryOwnedByVendor,
+  primaryContractOwnershipWhereVendor,
+} from "@/lib/actions/contracts-vendor-auth"
+import { vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
 import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import {
   bucketRebatesByPeriod,
   withBucketedRebates,
 } from "@/lib/reports/rebate-period-buckets"
 
-/**
- * AI Agent chat tools — auth-bound factory.
- *
- * SECURITY: These tools are exposed to a Claude model that obeys
- * user-supplied prompts. A naive static export of tools whose input
- * schemas accept `vendorId` / `facilityId` / `contractId` lets a user
- * social-engineer the model into reading another tenant's data
- * (confirmed exploited live during the 2026-04-26 audit).
- *
- * The fix: each tool's auth scope is bound at construction time via
- * `buildVendorChatTools(ctx)` / `buildFacilityChatTools(ctx)`. The
- * caller (the chat route) derives the tenant id from the session, NEVER
- * from the request body. Tools then use compound `where` clauses
- * (`{ id: contractId, vendorId: ctx.vendorId }`) so a foreign id silently
- * misses, returning `{ error: "Contract not found" }` instead of leaking.
- *
- * Tools that accept a `facilityId` (vendor side) verify the vendor has
- * an existing relationship with that facility before returning data —
- * vendors should not be able to enumerate facilities they don't sell to.
- *
- * Per `docs/architecture/role-model.md`:
- *   "Identity comes from requireX(), not from input."
- */
-
-export type VendorChatToolContext = { vendorId: string; userId: string }
+export type VendorChatToolContext = {
+  vendorId: string
+  userId: string
+  divisionIds: string[] | undefined
+}
 export type FacilityChatToolContext = { facilityId: string; userId: string }
 
-// ─── Vendor-side tools ───────────────────────────────────────────
 export function buildVendorChatTools(ctx: VendorChatToolContext) {
   return {
     getContractPerformance: tool({
@@ -47,7 +32,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
       }),
       execute: async ({ contractId }) => {
         const contract = await prisma.contract.findFirst({
-          where: { id: contractId, vendorId: ctx.vendorId },
+          where: primaryContractOwnershipWhereVendor(contractId, ctx.vendorId, ctx.divisionIds),
           include: {
             vendor: { select: { name: true } },
             terms: { include: { tiers: true } },
@@ -95,18 +80,23 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
           .describe("The facility ID where you have an existing contract"),
       }),
       execute: async ({ facilityId }) => {
-        // Defense-in-depth: confirm the vendor actually has a contract at
-        // this facility before returning any data. Without this, a vendor
-        // could enumerate facilities they have no business relationship with.
         const hasRel = await prisma.contract.count({
-          where: { vendorId: ctx.vendorId, facilityId },
+          where: {
+            AND: [contractsOwnedByVendor(ctx.vendorId, ctx.divisionIds), { facilityId }],
+          },
         })
         if (hasRel === 0) {
           return { error: "No relationship with that facility" }
         }
 
         const contracts = await prisma.contract.findMany({
-          where: { vendorId: ctx.vendorId, facilityId, ...inForceContractWhere() },
+          where: {
+            AND: [
+              contractsPrimaryOwnedByVendor(ctx.vendorId, ctx.divisionIds),
+              { facilityId },
+              inForceContractWhere(),
+            ],
+          },
           include: {
             periods: { orderBy: { periodStart: "desc" }, take: 1 },
             productCategory: { select: { name: true } },
@@ -138,7 +128,10 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
       }),
       execute: async ({ contractId }) => {
         const latestPeriod = await prisma.contractPeriod.findFirst({
-          where: { contractId, contract: { vendorId: ctx.vendorId } },
+          where: {
+            contractId,
+            contract: contractsPrimaryOwnedByVendor(ctx.vendorId, ctx.divisionIds),
+          },
           orderBy: { periodStart: "desc" },
           include: {
             contract: {
@@ -201,11 +194,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
       execute: async () => {
         const alerts = await prisma.alert.findMany({
           where: {
-            OR: [
-              { vendorId: ctx.vendorId },
-              { contract: { vendorId: ctx.vendorId } },
-            ],
-            status: "new_alert",
+            AND: [...vendorAlertScope(ctx.vendorId, ctx.divisionIds), { status: "new_alert" }],
           },
           orderBy: { createdAt: "desc" },
           take: 50,
@@ -243,7 +232,6 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
   }
 }
 
-// ─── Facility-side tools ─────────────────────────────────────────
 export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
   return {
     getContractPerformance: tool({
@@ -550,8 +538,6 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
   }
 }
 
-// ─── Pure-math tool (shared) ─────────────────────────────────────
-// No DB access, no auth context needed. Shared between vendor + facility.
 function prospectiveRebateTool() {
   return tool({
     description:

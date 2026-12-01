@@ -10,6 +10,7 @@ type FixtureContract = {
   additionalVendorIds: string[]
   productCategoryId: string | null
   productCategory: { name: string } | null
+  contractFacilities?: { facilityId: string }[]
 }
 
 type Where = Record<string, unknown>
@@ -55,6 +56,17 @@ const fixtures: FixtureContract[] = [
     productCategoryId: "cat-1",
     productCategory: { name: "Spine" },
   },
+  {
+    id: "c-shared-secondary",
+    name: "Shared with fac-1 as a participant",
+    facilityId: "fac-3",
+    status: "active",
+    vendorId: "ven-addl",
+    additionalVendorIds: [],
+    productCategoryId: null,
+    productCategory: null,
+    contractFacilities: [{ facilityId: "fac-1" }],
+  },
 ]
 
 function matches(c: FixtureContract, where: Where): boolean {
@@ -70,6 +82,10 @@ function matches(c: FixtureContract, where: Where): boolean {
       )
     }
     if (key === "productCategoryId") return c.productCategoryId !== null
+    if (key === "contractFacilities") {
+      const target = (cond as { some: { facilityId: string } }).some.facilityId
+      return (c.contractFacilities ?? []).some((cf) => cf.facilityId === target)
+    }
     throw new Error(`unsupported where key ${key}`)
   })
 }
@@ -102,6 +118,7 @@ vi.mock("@/lib/actions/auth-permissions", () => ({ requireCanMutate: async () =>
 vi.mock("@/lib/audit", () => ({ logAudit: async () => undefined }))
 vi.mock("@/lib/actions/analytics/_cache", () => ({
   invalidateFacilityAnalytics: async () => undefined,
+  invalidateFacilitiesAnalytics: async () => undefined,
 }))
 vi.mock("@/lib/vendors/resolve", () => ({ resolveVendorIdsBulk: async () => new Map() }))
 vi.mock("@/lib/cog/recompute", () => ({ recomputeMatchStatusesForVendor: async () => undefined }))
@@ -109,8 +126,14 @@ vi.mock("@/lib/case-costing/recompute-supply", () => ({
   recomputeCaseSupplyContractStatus: async () => undefined,
 }))
 vi.mock("@/lib/contracts/refresh-metrics-for-vendor", () => ({
-  refreshContractMetricsForVendor: async () => undefined,
-  recomputeShortfallLedgersForContracts: async () => undefined,
+  refreshContractMetricsForVendor: async () => ({
+    refreshed: 0,
+    changed: 0,
+    errored: 0,
+    changedContractIds: [],
+    failures: [],
+  }),
+  recomputeShortfallLedgersForContracts: async () => [],
 }))
 vi.mock("@/lib/contracts/recompute/accrual-engine", () => ({
   recomputeAccrualForContractWithFacility: recomputeAccrual,
@@ -153,6 +176,12 @@ describe("bulkImportCOGRecords — grouped-vendor fan-out", () => {
     expect(recomputed).not.toContain("c-unrelated")
     expect(recomputed).not.toContain("c-other-facility")
     for (const [, facilityId] of recomputeAccrual.mock.calls) expect(facilityId).toBe("fac-1")
+  })
+
+  it("re-accrues a multi-facility contract the importing facility participates in as a secondary", async () => {
+    await bulkImportCOGRecords(input)
+    const recomputed = recomputeAccrual.mock.calls.map(([contractId]) => contractId)
+    expect(recomputed).toContain("c-shared-secondary")
   })
 
   it("backfills category from a grouped contract covering the imported vendor", async () => {

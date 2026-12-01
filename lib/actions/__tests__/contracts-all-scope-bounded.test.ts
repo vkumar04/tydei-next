@@ -318,31 +318,39 @@ const spendCalls = (): CogGroupByArgs[] =>
 const universeCalls = (): CogGroupByArgs[] =>
   cogCalls().filter((c) => c.by.length === 1 && c.by[0] === "category")
 
-describe("getContracts — the SPEND column uses the row set's facility universe", () => {
-  it("reads COG over the accessible set under 'all'", async () => {
+const SHARED_ROW = {
+  ...SIBLING_ROW,
+  id: "ctr-shared",
+  contractFacilities: [{ facilityId: "fac-home" }],
+}
+
+describe("getContracts — the SPEND column reads each contract's participating facilities", () => {
+  it("reads a sibling-owned contract's COG at that facility only under 'all'", async () => {
     findManyMock.mockResolvedValue([SIBLING_ROW])
     await getContracts({ facilityScope: "all" })
 
     const calls = spendCalls()
     expect(calls.length).toBeGreaterThan(0)
     for (const call of calls) {
-      expect(call.where.facilityId).toEqual({ in: HS_UNIVERSE })
+      expect(call.where.facilityId).toBe("fac-sibling")
     }
   })
 
-  it("stays pinned to the caller's own facility under 'this' and 'shared'", async () => {
-    for (const facilityScope of ["this", "shared"] as const) {
+  it("reads a shared contract across every participating facility under every scope, never beyond", async () => {
+    for (const facilityScope of ["this", "all", "shared"] as const) {
       vi.clearAllMocks()
-      findManyMock.mockResolvedValue([SIBLING_ROW])
+      callerFacilityIdsMock.mockResolvedValue(HS_UNIVERSE)
+      findManyMock.mockResolvedValue([SHARED_ROW])
       countMock.mockResolvedValue(1)
       cogGroupByMock.mockResolvedValue([])
       periodGroupByMock.mockResolvedValue([])
-
       await getContracts({ facilityScope })
-      for (const call of spendCalls()) {
-        expect(call.where.facilityId).toBe("fac-home")
+      const calls = spendCalls()
+      expect(calls.length).toBeGreaterThan(0)
+      for (const call of calls) {
+        expect(call.where.facilityId).toEqual({ in: ["fac-sibling", "fac-home"] })
+        expect(JSON.stringify(call.where.facilityId)).not.toContain("fac-third")
       }
-      expect(callerFacilityIdsMock).not.toHaveBeenCalled()
     }
   })
 
@@ -371,23 +379,22 @@ describe("getContracts — the SPEND column uses the row set's facility universe
     expect(contracts[0].currentSpend).toBe(504200)
   })
 
-  it("resolves the drifted-category universe over that same set, once per facility", async () => {
+  it("resolves the drifted-category universe once per participating facility, not per row", async () => {
     findManyMock.mockResolvedValue([
       SIBLING_ROW,
       { ...SIBLING_ROW, id: "ctr-second" },
+      SHARED_ROW,
     ])
     await getContracts({ facilityScope: "all" })
 
-    // One lookup per reachable facility — bounded by the accessible set, NOT
-    // one per contract row (two rows here, still three lookups).
-    expect(universeCalls()).toHaveLength(HS_UNIVERSE.length)
-    expect(universeCalls().map((c) => c.where.facilityId).sort()).toEqual(
-      [...HS_UNIVERSE].sort(),
-    )
+    expect(universeCalls().map((c) => c.where.facilityId).sort()).toEqual([
+      "fac-home",
+      "fac-sibling",
+    ])
   })
 
-  it("reads only the caller's own category universe under 'this'", async () => {
-    findManyMock.mockResolvedValue([SIBLING_ROW])
+  it("reads only the contract's own facility universe for a single-facility contract", async () => {
+    findManyMock.mockResolvedValue([{ ...SIBLING_ROW, facilityId: "fac-home" }])
     await getContracts({})
     expect(universeCalls().map((c) => c.where.facilityId)).toEqual(["fac-home"])
   })

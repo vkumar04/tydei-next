@@ -13,7 +13,10 @@ import {
 import { cogRecordWhere } from "@/lib/contracts/cog-record-filter"
 import { serialize } from "@/lib/serialize"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { cogRecordsOrderBy } from "@/lib/cog/cog-records-order-by"
 
@@ -143,9 +146,14 @@ export async function createCOGRecord(input: CreateCOGRecordInput) {
     }
   }
 
-  await recomputeAccrualsAfterCogChange(session.facility.id, [record.vendorId])
+  const accrualReport = await recomputeAccrualsAfterCogChange(session.facility.id, [
+    record.vendorId,
+  ])
   await invalidateFacilityAnalytics(session.facility.id)
-  return serialize(record)
+  return {
+    ...serialize(record),
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+  }
 }
 
 // ─── Vendor COG Spend (aggregate) ──────────────────────────────
@@ -229,8 +237,9 @@ export async function deleteCOGRecord(id: string) {
   const { facility } = await requireFacility()
   await requireCanMutate()
   const deleted = await prisma.cOGRecord.delete({ where: { id, facilityId: facility.id } })
-  await recomputeAccrualsAfterCogChange(facility.id, [deleted.vendorId])
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, [deleted.vendorId])
   await invalidateFacilityAnalytics(facility.id)
+  return { recomputeFailures: accrualRecomputeWarnings(accrualReport) }
 }
 
 // ─── Bulk Delete ────────────────────────────────────────────────
@@ -241,9 +250,12 @@ export async function bulkDeleteCOGRecords(ids: string[]) {
   const where = { id: { in: ids }, facilityId: facility.id }
   const vendorIds = await distinctCogVendorIds(where)
   const result = await prisma.cOGRecord.deleteMany({ where })
-  await recomputeAccrualsAfterCogChange(facility.id, vendorIds)
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, vendorIds)
   await invalidateFacilityAnalytics(facility.id)
-  return { deleted: result.count }
+  return {
+    deleted: result.count,
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+  }
 }
 
 // ─── Clear All COG Records for Facility ────────────────────────
@@ -254,9 +266,12 @@ export async function clearAllCOGRecords() {
   const where = { facilityId: facility.id }
   const vendorIds = await distinctCogVendorIds(where)
   const result = await prisma.cOGRecord.deleteMany({ where })
-  await recomputeAccrualsAfterCogChange(facility.id, vendorIds)
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, vendorIds)
   await invalidateFacilityAnalytics(facility.id)
-  return { deleted: result.count }
+  return {
+    deleted: result.count,
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+  }
 }
 
 // ─── Delete COG File (all records from a given import date) ────
@@ -274,9 +289,12 @@ export async function deleteCOGFileByDate(dateStr: string) {
   }
   const vendorIds = await distinctCogVendorIds(where)
   const result = await prisma.cOGRecord.deleteMany({ where })
-  await recomputeAccrualsAfterCogChange(facility.id, vendorIds)
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, vendorIds)
   await invalidateFacilityAnalytics(facility.id)
-  return { deleted: result.count }
+  return {
+    deleted: result.count,
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+  }
 }
 
 // ─── Update COG Record ─────────────────────────────────────────
@@ -312,9 +330,15 @@ export async function updateCOGRecord(
       ...(extendedPrice !== undefined ? { extendedPrice } : {}),
     },
   })
-  await recomputeAccrualsAfterCogChange(facility.id, [before.vendorId, updated.vendorId])
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, [
+    before.vendorId,
+    updated.vendorId,
+  ])
   await invalidateFacilityAnalytics(facility.id)
-  return serialize(updated)
+  return {
+    ...serialize(updated),
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+  }
 }
 
 // ─── Import History (aggregate by date) ─────────────────────────

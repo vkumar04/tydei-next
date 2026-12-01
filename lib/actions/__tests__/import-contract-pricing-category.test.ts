@@ -77,11 +77,9 @@ describe("importContractPricing — category canonicalization (#4b)", () => {
       ],
     })
 
-    // Resolver was called with createMissing + the pricing_file source,
-    // mirroring the COG import path.
     expect(resolveCategoryNamesBulkMock).toHaveBeenCalledWith(
       ["Ortho Extremity"],
-      { createMissing: true, source: "pricing_file" },
+      { facilityId: "fac-1" },
     )
 
     expect(createManyMock).toHaveBeenCalledTimes(1)

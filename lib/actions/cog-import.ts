@@ -15,6 +15,7 @@ import { resolveCategoryNamesBulk, isPlaceholderCategory } from "@/lib/categorie
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { contractsCoveringVendorsWhere } from "@/lib/contracts/contract-vendor-ids"
+import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 
 const IMPORT_STATS_WINDOW_MS = 60_000
 
@@ -99,7 +100,7 @@ async function runBulkImport(
   ]
   const canonicalCategoryMap = await resolveCategoryNamesBulk(
     allRawCategories,
-    { createMissing: true, source: "cog" },
+    { facilityId: session.facility.id },
   )
   const canonicalize = (raw: string | null | undefined): string | null => {
     if (!raw || isPlaceholderCategory(raw)) return null
@@ -351,13 +352,21 @@ async function runBulkImport(
         refreshContractMetricsForVendor,
         recomputeShortfallLedgersForContracts,
       } = await import("@/lib/contracts/refresh-metrics-for-vendor")
+      const refreshedContractIds = new Set<string>()
       for (const vendorId of vendorIds) {
         try {
-          await refreshContractMetricsForVendor({
+          const refresh = await refreshContractMetricsForVendor({
             vendorId,
             facilityId: session.facility.id,
             shortfallLedger: false,
+            skipContractIds: refreshedContractIds,
           })
+          for (const f of refresh.failures) {
+            recomputeFailures.push({
+              step: `${f.step} (${f.contractId})`,
+              reason: f.reason,
+            })
+          }
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err)
           console.error(
@@ -383,9 +392,11 @@ async function runBulkImport(
       try {
         affectedContracts = await prisma.contract.findMany({
           where: {
-            facilityId: session.facility.id,
             ...engineEligibleContractWhere(),
-            AND: [contractsCoveringVendorsWhere(vendorIds)],
+            AND: [
+              contractsOwnedByFacility(session.facility.id),
+              contractsCoveringVendorsWhere(vendorIds),
+            ],
           },
           select: { id: true, name: true, contractType: true },
         })
@@ -424,10 +435,12 @@ async function runBulkImport(
           })
         }
       }
-      await recomputeShortfallLedgersForContracts(
+      for (const f of await recomputeShortfallLedgersForContracts(
         affectedContracts,
         session.facility.id,
-      )
+      )) {
+        recomputeFailures.push({ step: `${f.step} (${f.contractId})`, reason: f.reason })
+      }
 
       const facilityIdForAlerts = session.facility.id
       const userIdForAlerts = session.user.id

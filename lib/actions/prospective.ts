@@ -5,6 +5,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { requireFacility, requireVendor } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import { vendorOwnershipWhere } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { createInAppNotificationsInternal } from "@/lib/notifications/in-app-helper"
 import { onlyVendorProposalAlerts } from "@/lib/alerts/vendor-proposal-filter"
@@ -1077,12 +1078,7 @@ export async function getVendorProposalDetail(
           OR: [
             {
               contracts: {
-                some: {
-                  OR: [
-                    { vendorId: vendor.id },
-                    { additionalVendorIds: { has: vendor.id } },
-                  ],
-                },
+                some: vendorOwnershipWhere(vendor.id),
               },
             },
             { cogRecords: { some: { vendorId: vendor.id } } },

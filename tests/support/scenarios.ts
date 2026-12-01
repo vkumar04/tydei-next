@@ -58,7 +58,7 @@ export interface TermSpec {
 export interface PricingSpec {
   sku: string
   unitPrice: number
-  carveOutPercent: number
+  carveOutPercent?: number
 }
 
 export interface CogLine {
@@ -97,6 +97,8 @@ const fixed = (min: number, max: number | null, value: number): TierSpec => ({ m
 const perUnit = (min: number, max: number | null, value: number): TierSpec => ({ min, max, rebateType: "fixed_rebate_per_unit", value, volume: true })
 const countTier = (min: number, max: number | null, value: number): TierSpec => ({ min, max, rebateType: "fixed_rebate_per_unit", value })
 
+const priced = (...items: [string, number][]): PricingSpec[] => items.map(([sku, unitPrice]) => ({ sku, unitPrice }))
+
 const PROD_STYLE_PERCENT_LADDER = [pct(0, 49_999, 0.02), pct(50_000, 99_999, 0.03)]
 
 export const SCENARIOS: Scenario[] = [
@@ -106,6 +108,7 @@ export const SCENARIOS: Scenario[] = [
     vendor: V("Spend Cumulative"),
     contractType: "usage",
     term: { termType: "spend_rebate", method: "cumulative", tiers: [...PROD_STYLE_PERCENT_LADDER, pct(100_000, 149_999, 0.04)] },
+    pricing: priced(["SC-1", 1_250], ["SC-2", 2_500], ["SC-3", 4_000]),
     cog: [
       { quarter: 0, vendor: V("Spend Cumulative"), sku: "SC-1", quantity: 20, unitCost: 1_250 },
       { quarter: 0, vendor: V("Spend Cumulative"), sku: "SC-2", quantity: 10, unitCost: 2_500 },
@@ -124,6 +127,7 @@ export const SCENARIOS: Scenario[] = [
     vendor: V("Spend Marginal"),
     contractType: "usage",
     term: { termType: "spend_rebate", method: "marginal", tiers: [...PROD_STYLE_PERCENT_LADDER, pct(100_000, null, 0.04)] },
+    pricing: priced(["SM-1", 10_000], ["SM-2", 25_000]),
     cog: [
       { quarter: 0, vendor: V("Spend Marginal"), sku: "SM-1", quantity: 12, unitCost: 10_000 },
       { quarter: 1, vendor: V("Spend Marginal"), sku: "SM-1", quantity: 5, unitCost: 10_000 },
@@ -145,6 +149,7 @@ export const SCENARIOS: Scenario[] = [
       method: "cumulative",
       tiers: [fixed(25_000, 74_999, 1_000), fixed(75_000, 199_999, 5_000), fixed(200_000, null, 12_000)],
     },
+    pricing: priced(["FX-1", 5_000]),
     cog: [
       { quarter: 0, vendor: V("Fixed Rebate"), sku: "FX-1", quantity: 6, unitCost: 5_000 },
       { quarter: 1, vendor: V("Fixed Rebate"), sku: "FX-1", quantity: 16, unitCost: 5_000 },
@@ -162,6 +167,7 @@ export const SCENARIOS: Scenario[] = [
     vendor: V("Volume Cumulative"),
     contractType: "usage",
     term: { termType: "volume_rebate", method: "cumulative", tiers: [perUnit(0, 9, 10), perUnit(10, 24, 15), perUnit(25, null, 20)] },
+    pricing: priced(["VC-1", 100]),
     cog: [
       { quarter: 0, vendor: V("Volume Cumulative"), sku: "VC-1", quantity: 10, unitCost: 100 },
       { quarter: 1, vendor: V("Volume Cumulative"), sku: "VC-1", quantity: 24, unitCost: 100 },
@@ -179,6 +185,7 @@ export const SCENARIOS: Scenario[] = [
     vendor: V("Volume Marginal"),
     contractType: "usage",
     term: { termType: "volume_rebate", method: "marginal", tiers: [perUnit(0, 9, 10), perUnit(10, 24, 15), perUnit(25, null, 20)] },
+    pricing: priced(["VM-1", 100]),
     cog: [{ quarter: 0, vendor: V("Volume Marginal"), sku: "VM-1", quantity: 30, unitCost: 100 }],
     expected: [{ quarter: 0, basis: 30, tier: 3, earned: 10 * 10 + 15 * 15 + 5 * 20 }],
   },
@@ -212,6 +219,7 @@ export const SCENARIOS: Scenario[] = [
     contractType: "grouped",
     additionalVendors: [V("Grouped Partner")],
     term: { termType: "spend_rebate", method: "cumulative", tiers: [pct(0, 9_999, 0.01), pct(10_000, null, 0.03)] },
+    pricing: priced(["GP-1", 5_000]),
     cog: [
       { quarter: 0, vendor: V("Grouped Partner"), sku: "GP-1", quantity: 4, unitCost: 5_000 },
       { quarter: 1, vendor: V("Grouped Partner"), sku: "GP-1", quantity: 1, unitCost: 5_000 },
@@ -232,6 +240,7 @@ export const SCENARIOS: Scenario[] = [
       categories: [SCENARIO_SHARE_CATEGORY],
       tiers: [pct(40, 59.99, 0.01), pct(60, null, 0.02)],
     },
+    pricing: priced(["MS-1", 10_000]),
     cog: [
       { quarter: 0, vendor: V("Share Vendor"), sku: "MS-1", quantity: 6, unitCost: 10_000, category: SCENARIO_SHARE_CATEGORY },
       { quarter: 0, vendor: V("Share Rival"), sku: "MR-1", quantity: 4, unitCost: 10_000, category: SCENARIO_SHARE_CATEGORY },
@@ -473,7 +482,7 @@ export async function createScenarioFixtures(scenarios: Scenario[], quarters: Qu
         await c.query(
           `insert into contract_pricing (id, "contractId", "vendorItemNo", description, category, "unitPrice", "carveOutPercent", "createdAt")
            values ($1, $2, $3, $4, $5, $6, $7, now() - make_interval(secs => $8))`,
-          [`${contractId}-p${i + 1}`, contractId, p.sku, `${s.contractName} ${p.sku.trim()}`, SCENARIO_CATEGORY, p.unitPrice, p.carveOutPercent, 100 - i],
+          [`${contractId}-p${i + 1}`, contractId, p.sku, `${s.contractName} ${p.sku.trim()}`, SCENARIO_CATEGORY, p.unitPrice, p.carveOutPercent ?? null, 100 - i],
         )
       }
       for (const po of s.purchaseOrders ?? []) {

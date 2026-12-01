@@ -25,3 +25,19 @@ export async function assertFacilitiesInHealthSystem(
     throw new Error("A contract can only be shared with facilities in your health system")
   }
 }
+
+export async function assertFacilitiesLinkableByCaller(
+  facility: { id: string; healthSystemId: string | null },
+  requested: readonly string[],
+  alreadyLinked: readonly string[] = [],
+): Promise<void> {
+  const linked = new Set(alreadyLinked)
+  const added = [...new Set(requested)].filter((id) => !linked.has(id))
+  if (added.length === 0) return
+  await assertFacilitiesInHealthSystem(facility, added)
+  const { getCallerFacilityIds } = await import("@/lib/actions/facility-assignment")
+  const assigned = new Set(await getCallerFacilityIds())
+  if (added.some((id) => !assigned.has(id))) {
+    throw new Error("A contract can only be shared with facilities you are assigned to")
+  }
+}

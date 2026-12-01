@@ -1,4 +1,9 @@
 import { prisma } from "@/lib/db"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+  contractParticipatingFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 import { buildMonthlyAccruals, growthBaselineOptions } from "@/lib/contracts/accrual"
 import type { RebateMethodName } from "@/lib/rebates/calculate"
 import { contractTypeEarnsRebates } from "@/lib/contract-definitions"
@@ -8,7 +13,18 @@ import {
   buildUnionCategoryWhereClause,
 } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
-import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import {
+  accrualSpendWhere,
+  excludeCarvedOutSpend,
+  loadCarveOutSpendExclusion,
+  spendWithin,
+} from "@/lib/contracts/accrual-spend-filter"
+import {
+  AUTO_ACCRUAL_PREFIX,
+  AUTO_ACCRUAL_PREFIXES,
+  AUTO_TRUE_UP_PREFIX,
+} from "@/lib/contracts/recompute/auto-accrual-prefixes"
+import { accrualWindowEnd } from "@/lib/contracts/recompute/accrual-windows"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import { applyEvaluationRebudget } from "./evaluation-rebudget"
 import { computeMarketShareDisplayForContract } from "./market-share-display"
@@ -17,17 +33,36 @@ import { buildOverlayOnlyTimeline } from "./overlay-only-path"
 import { assembleTimelineRows } from "./assemble-rows"
 import { buildTermConfigs } from "./term-configs"
 import { buildVolumeSeriesState } from "./volume-series"
+import { withTimelineTotals } from "./timeline-totals"
 import type { AccrualContract } from "./types"
 
 export async function buildAccrualTimelineForContract(
   contract: AccrualContract,
-  facilityId: string | null,
+  callerFacilityId: string | null,
+) {
+  const facilityIds = callerFacilityId
+    ? contractAccrualFacilityIds(contract, callerFacilityId)
+    : contractParticipatingFacilityIds(contract)
+  const result = await buildAccrualTimelineRows(contract, facilityIds)
+  if (facilityIds.length === 0 || !contractTypeEarnsRebates(contract.contractType)) {
+    return withTimelineTotals(result, [])
+  }
+  const ledger = await prisma.rebate.findMany({
+    where: { contractId: contract.id },
+    select: { rebateEarned: true, payPeriodEnd: true },
+  })
+  return withTimelineTotals(result, ledger)
+}
+
+async function buildAccrualTimelineRows(
+  contract: AccrualContract,
+  facilityIds: readonly string[],
 ) {
   const isVolumeRebate = contract.terms.some(
     (t) => t.termType === "volume_rebate",
   )
 
-  if (!facilityId) {
+  if (facilityIds.length === 0) {
     return serialize({
       rows: [],
       method: "cumulative" as RebateMethodName,
@@ -75,42 +110,48 @@ export async function buildAccrualTimelineForContract(
     "po_rebate",
     "payment_rebate",
   ])
-  const hasOverlayTerm = contract.terms.some((t) =>
-    OVERLAY_TERM_TYPES.has(t.termType),
-  )
-  const overlayRebateRows = hasOverlayTerm
-    ? await prisma.rebate.findMany({
-        where: {
-          contractId: contract.id,
-          OR: [
-            { notes: { startsWith: "[auto-carve-out-accrual]" } },
-            { notes: { startsWith: "[auto-threshold-accrual]" } },
-            { notes: { startsWith: "[auto-volume-accrual]" } },
-            { notes: { startsWith: "[auto-po-accrual]" } },
-            { notes: { startsWith: "[auto-invoice-accrual]" } },
-          ],
-        },
-        select: { rebateEarned: true, payPeriodEnd: true, notes: true },
-      })
-    : []
-  const end = new Date(
-    Math.min(new Date().getTime(), contract.expirationDate.getTime()),
+  const overlayTermIds = contract.terms
+    .filter((t) => OVERLAY_TERM_TYPES.has(t.termType))
+    .map((t) => t.id)
+  const overlayRebateRows =
+    overlayTermIds.length > 0
+      ? await prisma.rebate.findMany({
+          where: {
+            contractId: contract.id,
+            OR: [
+              ...AUTO_ACCRUAL_PREFIXES.filter(
+                (p) => p !== AUTO_ACCRUAL_PREFIX && p !== AUTO_TRUE_UP_PREFIX,
+              ).map((p) => ({ notes: { startsWith: p } })),
+              {
+                notes: { startsWith: AUTO_TRUE_UP_PREFIX },
+                termId: { in: overlayTermIds },
+              },
+            ],
+          },
+          select: { rebateEarned: true, payPeriodEnd: true, notes: true },
+        })
+      : []
+  const end = accrualWindowEnd(contract.expirationDate)
+  const carveOutExclusion = await loadCarveOutSpendExclusion(
+    contract.id,
+    contract.terms,
   )
 
   const marketShareDisplay = await computeMarketShareDisplayForContract(
     contract,
-    facilityId,
+    facilityIds,
   )
 
   if (termsWithTiers.length === 0) {
     return buildOverlayOnlyTimeline({
       contract,
-      facilityId,
+      facilityIds,
       isVolumeRebate,
       OVERLAY_TERM_TYPES,
       overlayRebateRows,
       end,
       marketShareDisplay,
+      carveOutExclusion,
     })
   }
 
@@ -123,7 +164,7 @@ export async function buildAccrualTimelineForContract(
     appliesTo: term.appliesTo,
     categories: term.categories,
   }))
-  const cogCategoryUniverse = await facilityCogCategoryUniverse(facilityId)
+  const cogCategoryUniverse = await facilityCogCategoryUniverse(facilityIds)
   const unionCategoryWhere = buildUnionCategoryWhereClause(
     termScopes,
     cogCategoryUniverse,
@@ -131,8 +172,8 @@ export async function buildAccrualTimelineForContract(
 
   const cogRecords = await prisma.cOGRecord.findMany({
     where: {
-      facilityId,
-      vendorId: { in: contractVendorIds(contract) },
+      ...cogFacilityWhere(facilityIds),
+      ...accrualSpendWhere(contract.id),
       transactionDate: {
         gte: contract.effectiveDate,
         lte: end,
@@ -143,8 +184,10 @@ export async function buildAccrualTimelineForContract(
       transactionDate: true,
       extendedPrice: true,
       category: true,
+      vendorItemNo: true,
     },
   })
+  const paidCogRecords = excludeCarvedOutSpend(cogRecords, carveOutExclusion)
 
   const unionSpendSeries = buildMonthlySpendSeriesFromCogRows(
     cogRecords,
@@ -177,7 +220,18 @@ export async function buildAccrualTimelineForContract(
         ? growthBaselineOptions(termConfigs[idx])
         : undefined,
     )
-    return { termIndex: idx, series, rows, config: termConfigs[idx] }
+    const categoryIn = termCategoryWhere.category?.in ?? null
+    const categorySet = categoryIn ? new Set(categoryIn) : null
+    return {
+      termIndex: idx,
+      series,
+      rows,
+      config: termConfigs[idx],
+      spendInRange: (from: Date, to: Date) =>
+        spendWithin(cogRecords, categorySet, from, to),
+      paidSpendInRange: (from: Date, to: Date) =>
+        spendWithin(paidCogRecords, categorySet, from, to),
+    }
   })
 
   applyEvaluationRebudget({ perTermResults, termsWithTiers, contract, end })
@@ -191,12 +245,13 @@ export async function buildAccrualTimelineForContract(
     volumeDisplayByTermMonth,
   } = await buildVolumeSeriesState({
     contract,
-    facilityId,
+    facilityIds,
     end,
     isVolumeRebate,
     termsWithTiers,
     cogCategoryUniverse,
     overlayRebateRows,
+    carveOutExclusion,
   })
 
   return assembleTimelineRows({

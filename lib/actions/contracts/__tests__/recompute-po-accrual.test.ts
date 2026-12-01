@@ -1,6 +1,3 @@
-/**
- * Charles 2026-04-25: PO rebate dispatcher tests.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const { findManyMock, deleteManyMock, createManyMock } = vi.hoisted(() => ({
@@ -15,7 +12,7 @@ vi.mock("@/lib/db", () => ({
     $transaction: async (fn: (tx: unknown) => unknown) =>
       fn((await import("@/lib/db")).prisma),
     purchaseOrder: { findMany: findManyMock },
-    rebate: { findMany: vi.fn().mockResolvedValue([]), /* preserved-collected read (2026-07-29) */  deleteMany: deleteManyMock, createMany: createManyMock },
+    rebate: { findMany: vi.fn().mockResolvedValue([]), deleteMany: deleteManyMock, createMany: createManyMock },
   },
 }))
 
@@ -27,8 +24,6 @@ const TERM_BASE = {
   evaluationPeriod: "annual",
   effectiveStart: new Date(Date.UTC(2025, 0, 1)),
   effectiveEnd: new Date(Date.UTC(2026, 11, 31)),
-  // PO tiers: spendMin/spendMax interpreted as PO COUNTS;
-  // rebateValue is dollars per PO at this tier.
   tiers: [
     {
       tierNumber: 1,
@@ -55,7 +50,6 @@ beforeEach(() => {
 
 describe("recomputePoAccrualForTerm", () => {
   it("counts POs and applies cumulative tier rate", async () => {
-    // 12 POs in year 1 → tier 2 (≥10) → 12 × $200 = $2,400.
     findManyMock.mockResolvedValue(
       Array.from({ length: 12 }, (_, i) => ({
         id: `po-${i}`,
@@ -86,8 +80,6 @@ describe("recomputePoAccrualForTerm", () => {
       term: TERM_BASE,
     })
     const args = findManyMock.mock.calls[0][0]
-    // #2: PO matching now spans the contract's vendor set; a non-grouped
-    // term (vendorId only, no vendorIds) is a one-element `in`.
     expect(args.where.vendorId).toEqual({ in: ["v-1"] })
     expect(args.where.facilityId).toBe("f-1")
     expect(args.where.status.in).toEqual([
@@ -127,7 +119,10 @@ describe("recomputePoAccrualForTerm", () => {
       where: {
         contractId: "c-1",
         collectionDate: null,
-        notes: { startsWith: "[auto-po-accrual] term:term-1" },
+        OR: [
+          { notes: { startsWith: "[auto-po-accrual] term:term-1" } },
+          { termId: "term-1", notes: { startsWith: "[auto-true-up]" } },
+        ],
       },
     })
   })

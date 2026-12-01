@@ -2,7 +2,9 @@
 
 import { prisma } from "@/lib/db"
 import { invalidateFacilityAnalytics } from "@/lib/actions/analytics/_cache"
-import { requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { optionalPrimaryContractVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { alertFiltersSchema, type AlertFilters } from "@/lib/validators/alerts"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -98,19 +100,17 @@ export async function getOpenAlertCount(input: {
   if (input.portalType === "facility") {
     const { facility } = await requireFacility()
     scope.facilityId = facility.id
-  } else {
-    const { vendor } = await requireVendor()
-    scope.vendorId = vendor.id
+    return prisma.alert.count({ where: openAlertWhere(scope) })
   }
-  return prisma.alert.count({ where: openAlertWhere(scope) })
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  scope.vendorId = vendor.id
+  return prisma.alert.count({
+    where: { AND: [openAlertWhere(scope), optionalPrimaryContractVisibleWhere(vendor.id, divisionIds)] },
+  })
 }
 
 export async function markAlertRead(id: string) {
-  // read-only-guard-skip: marking an alert "read" is cosmetic — it does NOT
-  // change the canonical open count (only resolve/dismiss does) and is
-  // auto-fired when a user merely opens an alert. Gating it produced silent
-  // failures for read-only `user`-tier members on every detail view
-  // (2026-06-21 alerts refactor). resolveAlert/dismissAlert stay gated.
+  // read-only-guard-skip: marking an alert "read" is cosmetic and does not change the open count.
   const { facility } = await requireFacility()
   await prisma.alert.update({
     where: { id, facilityId: facility.id },
@@ -257,8 +257,7 @@ export async function bulkUpdateAlerts(input: {
 }
 
 export async function markAllAlertsRead(): Promise<{ updated: number }> {
-  // read-only-guard-skip: cosmetic read-state only (does not change the open
-  // count) — consistent with markAlertRead (2026-06-21 alerts refactor).
+  // read-only-guard-skip: cosmetic read-state only; does not change the open count.
   const session = await requireFacility()
   const facilityId = session.facility.id
 

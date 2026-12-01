@@ -5,6 +5,10 @@ import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { logAudit } from "@/lib/audit"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
@@ -13,23 +17,15 @@ export interface BackfillResult {
   pendingBefore: number
   pendingAfter: number
   enriched: number
-  /**
-   * Post-match distribution across the COGMatchStatus enum, for the
-   * transition-count toast surfaced by the empty-state CTA (Charles R5.30).
-   */
   onContract: number
   priceVariance: number
   offContract: number
   outOfScope: number
   unknownVendor: number
   pending: number
+  recomputeFailures: { step: string; reason: string }[]
 }
 
-/**
- * Re-runs COG → contract enrichment for every distinct vendor on the
- * facility's active/expiring contracts. Idempotent — safe to call
- * repeatedly. Use after bulk COG imports or after seeding.
- */
 export async function backfillCOGEnrichment(): Promise<BackfillResult> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
@@ -49,15 +45,22 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
   const distinctVendors = Array.from(
     new Set(contracts.flatMap((c) => [c.vendorId, ...c.additionalVendorIds])),
   )
+  const changedVendorIds = new Set<string>()
+  const changedContractIds = new Set<string>()
   for (const vendorId of distinctVendors) {
-    await recomputeMatchStatusesForVendor(vendorId, facility.id)
+    const summary = await recomputeMatchStatusesForVendor(vendorId, facility.id)
+    if (summary.changedContractIds.length === 0) continue
+    changedVendorIds.add(vendorId)
+    for (const id of summary.changedContractIds) changedContractIds.add(id)
   }
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, changedVendorIds, {
+    onlyContractIds: [...changedContractIds],
+  })
 
   const pendingAfter = await prisma.cOGRecord.count({
     where: { facilityId: facility.id, matchStatus: "pending" },
   })
 
-  // Post-match distribution — one groupBy call, O(buckets) rows, not O(records).
   const dist = await prisma.cOGRecord.groupBy({
     by: ["matchStatus"],
     where: { facilityId: facility.id },
@@ -90,5 +93,6 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
     outOfScope: byStatus.out_of_scope ?? 0,
     unknownVendor: byStatus.unknown_vendor ?? 0,
     pending: byStatus.pending ?? 0,
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
   }
 }

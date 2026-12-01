@@ -47,7 +47,7 @@ export type MarketShareDisplayData = {
 
 export async function computeMarketShareDisplayForContract(
   contract: AccrualContract,
-  facilityId: string,
+  facilityIds: readonly string[],
 ): Promise<MarketShareDisplayData | null> {
   const msTerms = contract.terms.filter(
     (t) => t.termType === "market_share" && t.tiers.length > 0,
@@ -90,7 +90,7 @@ export async function computeMarketShareDisplayForContract(
           ? [contract.productCategory.name]
           : []
     const windowShares = await computePerPeriodMarketShare({
-      facilityId,
+      facilityId: facilityIds,
       vendorIds,
       scopedCategoryNames,
       windows,

@@ -55,6 +55,17 @@ let contractRow: Record<string, unknown> | null = null
 // call[1] = all-facility COG rows. cogAllFacilityRows drives call[1].
 let findManyCallCount = 0
 
+vi.mock("@/lib/divisions/caller-divisions", async () => {
+  const auth = await import("@/lib/actions/auth")
+  return {
+    callerVendorDivisionIds: vi.fn(async () => undefined),
+    divisionScopeWhere: vi.fn(async () => ({})),
+    requireVendorDivisionScope: vi.fn(async () => ({
+      ...(await auth.requireVendor()),
+      divisionIds: undefined,
+    })),
+  }
+})
 vi.mock("@/lib/db", () => ({
   prisma: {
     cOGRecord: {
@@ -76,7 +87,7 @@ vi.mock("@/lib/db", () => ({
     },
     contract: {
       findMany: vi.fn(async () => []),
-      findUniqueOrThrow: vi.fn(async () => {
+      findFirstOrThrow: vi.fn(async () => {
         if (!contractRow) throw new Error("not found")
         return contractRow
       }),
@@ -244,7 +255,7 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
     const { prisma } = (await import("@/lib/db")) as unknown as {
       prisma: {
         cOGRecord: { aggregate: ReturnType<typeof vi.fn> }
-        contract: { findUniqueOrThrow: ReturnType<typeof vi.fn> }
+        contract: { findFirstOrThrow: ReturnType<typeof vi.fn> }
       }
     }
     const call = prisma.cOGRecord.aggregate.mock.calls[0][0] as {
@@ -252,11 +263,15 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
     }
     expect(call.where.contractId).toBe("c-1")
     expect(call.where.vendorId).toBeUndefined()
-    // The tenant gate lives on the contract lookup, not the aggregate.
-    const lookup = prisma.contract.findUniqueOrThrow.mock.calls[0][0] as {
-      where: { id?: string; vendorId?: string }
+    const lookup = prisma.contract.findFirstOrThrow.mock.calls[0][0] as {
+      where: unknown
     }
-    expect(lookup.where.vendorId).toBe("v-stryker")
+    expect(lookup.where).toEqual({
+      AND: [
+        { id: "c-1" },
+        { vendorId: "v-stryker" },
+      ],
+    })
   })
 })
 

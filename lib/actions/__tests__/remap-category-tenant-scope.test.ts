@@ -72,8 +72,14 @@ vi.mock("@/lib/contracts/refresh-metrics-for-vendor", () => ({
 vi.mock("@/lib/actions/contracts/recompute-accrual", () => ({
   recomputeAccrualForContract: vi.fn(async () => ({})),
 }))
-vi.mock("@/lib/categories/resolve", () => ({ removeInverseCategoryMapping: vi.fn(async () => {}) }))
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
+const { upsertConfirmedCategoryMapping } = vi.hoisted(() => ({
+  upsertConfirmedCategoryMapping: vi.fn(async (_tx: unknown, _input: unknown) => {}),
+}))
+vi.mock("@/lib/categories/resolve", () => ({
+  upsertConfirmedCategoryMapping,
+  loadConfirmedCategoryMap: vi.fn(async () => new Map()),
+}))
+vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 
 const OWN = { OR: [{ facilityId: "f1" }, { contractFacilities: { some: { facilityId: "f1" } } }] }
 
@@ -86,6 +92,7 @@ beforeEach(() => {
   counts.contract = 0
   counts.contractProductCategory = 0
   productCategoryFindFirst.mockReset()
+  upsertConfirmedCategoryMapping.mockClear()
   productCategoryFindFirst
     .mockResolvedValueOnce({ id: "cat-old", name: "Joints", parentId: null })
     .mockResolvedValueOnce({ id: "cat-new", name: "Ortho", parentId: null })
@@ -109,23 +116,36 @@ describe("remapCOGCategory — taxonomy retarget stays inside the caller's tenan
     })
   })
 
-  it("keeps the old taxonomy row and its children when another tenant's contract still uses it", async () => {
-    counts.contract = 1
+  it("never mutates the global ProductCategory taxonomy from a facility remap", async () => {
     const { remapCOGCategory } = await import("@/lib/actions/cog-category-mapping")
     await remapCOGCategory({ cogCategory: "Joints", contractCategory: "Ortho" })
 
-    expect(find("productCategory", "updateMany")).toHaveLength(0)
-    expect(find("productCategory", "delete")).toHaveLength(0)
+    const taxonomyWrites = calls.filter(
+      (c) => c.model === "productCategory" && !["findFirst", "findMany"].includes(c.op),
+    )
+    expect(taxonomyWrites).toEqual([])
   })
 
-  it("reparents and deletes the old row once nothing references it", async () => {
+  it("persists the rule scoped to the caller's facility", async () => {
     const { remapCOGCategory } = await import("@/lib/actions/cog-category-mapping")
     await remapCOGCategory({ cogCategory: "Joints", contractCategory: "Ortho" })
 
-    expect(find("productCategory", "updateMany")[0]?.arg).toEqual({
-      where: { parentId: "cat-old" },
-      data: { parentId: "cat-new" },
+    expect(upsertConfirmedCategoryMapping).toHaveBeenCalledTimes(1)
+    expect(upsertConfirmedCategoryMapping.mock.calls[0]?.[1]).toEqual({
+      facilityId: "f1",
+      from: "Joints",
+      to: "Ortho",
     })
-    expect(find("productCategory", "delete")[0]?.arg).toEqual({ where: { id: "cat-old" } })
+  })
+
+  it("unmapping deletes only the caller's facility rule", async () => {
+    const { remapCOGCategory } = await import("@/lib/actions/cog-category-mapping")
+    await remapCOGCategory({ cogCategory: "Joints", contractCategory: null })
+
+    const deletes = find("categoryMapping", "deleteMany")
+    expect(deletes).toHaveLength(1)
+    expect(deletes[0]?.arg).toEqual({
+      where: { facilityId: "f1", cogCategory: { equals: "Joints", mode: "insensitive" } },
+    })
   })
 })

@@ -446,6 +446,7 @@ export const queryKeys = {
     vendorAliasSuggestions: (vendorId: string) =>
       ["settings", "vendorAliases", vendorId, "suggestions"] as const,
     vendorDivisions: () => ["vendor-divisions"] as const,
+    assignableVendorDivisions: () => ["vendor-divisions", "assignable"] as const,
     // Settings/Users feature ───────────────────────────────────────
     memberAccessTiers: (orgId: string) =>
       ["settings", "memberAccessTiers", orgId] as const,

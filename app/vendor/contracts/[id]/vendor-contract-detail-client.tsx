@@ -14,6 +14,7 @@ import { ContractAmortizationCard } from "@/components/contracts/contract-amorti
 import { TieInRebateSplit } from "@/components/contracts/tie-in-rebate-split"
 import { ContractAccrualTimeline } from "@/components/contracts/contract-accrual-timeline"
 import { ContractDcfTab } from "@/components/vendor/contracts/contract-dcf-tab"
+import { ContractDivisionControl } from "@/components/vendor/contracts/contract-division-control"
 import { getVendorAccrualTimeline } from "@/lib/actions/contracts/accrual"
 import { useQuery } from "@tanstack/react-query"
 import { getVendorContractPeriods } from "@/lib/actions/contract-periods"
@@ -66,6 +67,7 @@ type ContractDetail = Awaited<ReturnType<typeof getVendorContractDetail>>
 
 interface VendorContractDetailClientProps {
   contract: ContractDetail
+  sessionVendorId: string
   initialPerformanceBundle?: Awaited<
     ReturnType<
       typeof import("@/lib/actions/analytics/contract-performance-bundle").getContractPerformanceBundle
@@ -87,6 +89,7 @@ interface VendorContractDetailClientProps {
  */
 export function VendorContractDetailClient({
   contract,
+  sessionVendorId,
   initialPerformanceBundle,
 }: VendorContractDetailClientProps) {
   const isCapitalLike =
@@ -233,6 +236,11 @@ export function VendorContractDetailClient({
         description="Contract details"
         action={
           <div className="flex items-center gap-2">
+            <ContractDivisionControl
+              contractId={contract.id}
+              division={contract.vendorDivision}
+              isPrimaryVendor={contract.vendorId === sessionVendorId}
+            />
             <ReadOnlyGuard title="Read-only access can't propose changes">
               <Button asChild variant="outline" size="sm">
                 <Link href={`/vendor/contracts/${contract.id}/edit`}>
