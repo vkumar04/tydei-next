@@ -45,3 +45,5 @@ export const AUTO_ACCRUAL_PREFIXES = [
   AUTO_PO_PREFIX,
   AUTO_INVOICE_PREFIX,
 ] as const
+
+export const MANUAL_ADJUSTMENT_PREFIX = "[adjustment]"

@@ -8,6 +8,7 @@ import { serialize } from "@/lib/serialize"
 import { computeSyntheticContractPeriods } from "@/lib/contracts/synthetic-periods"
 import { getContractCapitalSchedule } from "@/lib/actions/contracts/tie-in"
 import { buildReportDataRows } from "@/lib/reports/report-data-core"
+import { reportAsOf, withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
 
 // ─── Contracts List (for report selector) ───────────────────────
 
@@ -190,23 +191,40 @@ export async function getContractPeriodData(input: {
   if (dateFrom) where.periodStart = { gte: new Date(dateFrom) }
   if (dateTo) where.periodEnd = { lte: new Date(dateTo) }
 
-  const periods = await prisma.contractPeriod.findMany({
-    where,
-    orderBy: { periodStart: "asc" },
-  })
+  const [periods, rebates] = await Promise.all([
+    prisma.contractPeriod.findMany({
+      where,
+      orderBy: { periodStart: "asc" },
+    }),
+    prisma.rebate.findMany({
+      where: { contractId: owned.id },
+      select: {
+        payPeriodEnd: true,
+        rebateEarned: true,
+        collectionDate: true,
+        rebateCollected: true,
+      },
+    }),
+  ])
 
-  return serialize(periods.map((p) => ({
+  const rows = periods.map((p) => ({
     id: p.id,
     periodStart: p.periodStart.toISOString(),
     periodEnd: p.periodEnd.toISOString(),
     totalSpend: Number(p.totalSpend),
     totalVolume: p.totalVolume,
-    rebateEarned: Number(p.rebateEarned),
-    rebateCollected: Number(p.rebateCollected),
     paymentExpected: Number(p.paymentExpected),
     paymentActual: Number(p.paymentActual),
     tierAchieved: p.tierAchieved,
-  })))
+  }))
+
+  return serialize(
+    withBucketedRebates(
+      rows,
+      rebates,
+      reportAsOf(dateTo ? new Date(dateTo) : null),
+    ),
+  )
 }
 
 // ─── Export CSV ──────────────────────────────────────────────────
@@ -230,17 +248,31 @@ export async function exportReportCSV(input: {
     "Payment Expected", "Payment Actual", "Tier",
   ]
 
-  const rows = report.contracts.flatMap((c) =>
-    c.periods.map((p) =>
+  const rows = report.contracts.flatMap((c) => {
+    const sum = (pick: (p: (typeof c.periods)[number]) => number) =>
+      c.periods.reduce((s, p) => s + pick(p), 0)
+    const periodLines = c.periods.map((p) =>
       [
         c.name, c.vendor, p.periodStart.split("T")[0], p.periodEnd.split("T")[0],
         p.totalSpend, p.totalVolume, p.rebateEarned, p.rebateCollected,
         p.paymentExpected, p.paymentActual, p.tierAchieved ?? "",
-      ].join(",")
+      ].map(csvCell).join(",")
     )
-  )
+    const totalLine = [
+      c.name, c.vendor, "Total (to date)", "",
+      sum((p) => p.totalSpend), sum((p) => p.totalVolume),
+      c.rebateEarnedCanonical, c.rebateCollectedCanonical,
+      sum((p) => p.paymentExpected), sum((p) => p.paymentActual), "",
+    ].map(csvCell).join(",")
+    return [...periodLines, totalLine]
+  })
 
   return [headers.join(","), ...rows].join("\n")
+}
+
+function csvCell(value: string | number): string {
+  const text = String(value)
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
 // ─── Price Discrepancies ─────────────────────────────────────────

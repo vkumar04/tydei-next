@@ -9,15 +9,21 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-const { findManyMock, contractFindFirstMock } = vi.hoisted(() => ({
-  findManyMock: vi.fn(),
-  contractFindFirstMock: vi.fn(),
-}))
+const { findManyMock, rebateFindManyMock, contractFindFirstMock } = vi.hoisted(
+  () => ({
+    findManyMock: vi.fn(),
+    rebateFindManyMock: vi.fn(),
+    contractFindFirstMock: vi.fn(),
+  }),
+)
 
 vi.mock("@/lib/db", () => ({
   prisma: {
     contractPeriod: {
       findMany: findManyMock,
+    },
+    rebate: {
+      findMany: rebateFindManyMock,
     },
     // 2026-06-09 audit BLOCKER fix: the action now derives tenant scope
     // from the session member and verifies contract ownership before
@@ -46,6 +52,8 @@ import { getContractPerformanceHistory } from "@/lib/actions/renewals"
 describe("getContractPerformanceHistory", () => {
   beforeEach(() => {
     findManyMock.mockReset()
+    rebateFindManyMock.mockReset()
+    rebateFindManyMock.mockResolvedValue([])
     contractFindFirstMock.mockReset()
     // Default: the contract IS owned by the session facility.
     contractFindFirstMock.mockResolvedValue({ id: "c-owned" })
@@ -56,6 +64,7 @@ describe("getContractPerformanceHistory", () => {
     const rows = await getContractPerformanceHistory("c-foreign")
     expect(rows).toEqual([])
     expect(findManyMock).not.toHaveBeenCalled()
+    expect(rebateFindManyMock).not.toHaveBeenCalled()
   })
 
   it("returns [] when the contract has no ContractPeriod rows", async () => {
@@ -64,7 +73,7 @@ describe("getContractPerformanceHistory", () => {
     expect(rows).toEqual([])
   })
 
-  it("aggregates ContractPeriod rows into one row per year", async () => {
+  it("aggregates spend from ContractPeriod and earned from Rebate rows per year", async () => {
     findManyMock.mockResolvedValue([
       {
         periodStart: new Date("2024-01-01T00:00:00Z"),
@@ -85,11 +94,38 @@ describe("getContractPerformanceHistory", () => {
         rebateEarned: 22_000,
       },
     ])
+    rebateFindManyMock.mockResolvedValue([
+      {
+        payPeriodEnd: new Date("2024-06-30T00:00:00Z"),
+        rebateEarned: 12_000,
+        collectionDate: null,
+        rebateCollected: 0,
+      },
+      {
+        payPeriodEnd: new Date("2024-12-31T00:00:00Z"),
+        rebateEarned: 20_000,
+        collectionDate: null,
+        rebateCollected: 0,
+      },
+      {
+        payPeriodEnd: new Date("2025-06-30T00:00:00Z"),
+        rebateEarned: 18_000,
+        collectionDate: null,
+        rebateCollected: 0,
+      },
+      {
+        payPeriodEnd: new Date("2099-12-31T00:00:00Z"),
+        rebateEarned: 99_000,
+        collectionDate: null,
+        rebateCollected: 0,
+      },
+    ])
 
     const rows = await getContractPerformanceHistory("c-ok")
     expect(rows).toEqual([
-      { year: 2024, spend: 1_000_000, rebate: 40_000, compliance: null },
-      { year: 2025, spend: 550_000, rebate: 22_000, compliance: null },
+      { year: 2024, spend: 1_000_000, rebate: 32_000, compliance: null },
+      { year: 2025, spend: 550_000, rebate: 18_000, compliance: null },
+      { year: 2099, spend: 0, rebate: 0, compliance: null },
     ])
   })
 })

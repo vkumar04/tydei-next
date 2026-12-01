@@ -57,15 +57,9 @@ export function ReportPeriodTable({
   const totalVolume = periods.reduce((s, p) => s + p.totalVolume, 0)
   const periodRebateEarned = periods.reduce((s, p) => s + p.rebateEarned, 0)
   const periodRebateCollected = periods.reduce((s, p) => s + p.rebateCollected, 0)
-  // Prefer the canonical Rebate-table total, but fall back to the displayed
-  // ContractPeriod rollup when it is absent OR zero — otherwise a contract
-  // whose earned/collected lives only in ContractPeriod rollups (no Rebate
-  // rows yet) showed a $0 footer total under non-zero period rows (Vick
-  // 2026-06-22). AGENTS.md: earned/collected come from Rebate rows OR
-  // ContractPeriod rollups — `||` honors both; `??` wrongly trusted a 0.
-  const totalRebateEarned = canonicalTotals?.rebateEarned || periodRebateEarned
+  const totalRebateEarned = canonicalTotals?.rebateEarned ?? periodRebateEarned
   const totalRebateCollected =
-    canonicalTotals?.rebateCollected || periodRebateCollected
+    canonicalTotals?.rebateCollected ?? periodRebateCollected
   const totalPaymentExpected = periods.reduce((s, p) => s + p.paymentExpected, 0)
   const totalPaymentActual = periods.reduce((s, p) => s + p.paymentActual, 0)
 

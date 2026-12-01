@@ -130,8 +130,8 @@ const rebateCreate = vi.fn(
   },
 )
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const prisma = {
     contract: {
       findUniqueOrThrow: (a: { where: { id: string } }) =>
         contractFindUniqueOrThrow(a),
@@ -142,8 +142,10 @@ vi.mock("@/lib/db", () => ({
       update: (a: Parameters<typeof rebateUpdate>[0]) => rebateUpdate(a),
       create: (a: Parameters<typeof rebateCreate>[0]) => rebateCreate(a),
     },
-  },
-}))
+    $transaction: async <T,>(fn: (tx: unknown) => Promise<T>) => fn(prisma),
+  }
+  return { prisma }
+})
 
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn(async () => ({

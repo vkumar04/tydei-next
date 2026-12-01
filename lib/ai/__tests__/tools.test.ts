@@ -106,6 +106,14 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
           tierAchieved: 2,
         },
       ],
+      rebates: [
+        {
+          payPeriodEnd: new Date("2024-12-31"),
+          rebateEarned: 24_000,
+          collectionDate: null,
+          rebateCollected: 0,
+        },
+      ],
     })
 
     const result = await callTool(tools.getContractPerformance, {
@@ -118,6 +126,7 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
       status: "active",
       type: "rebate",
       termsCount: 1,
+      recentPeriods: [{ spend: 1_000_000, rebateEarned: 24_000 }],
     })
   })
 

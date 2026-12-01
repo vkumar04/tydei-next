@@ -3,6 +3,10 @@ import { z } from "zod"
 import { prisma } from "@/lib/db"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import {
+  bucketRebatesByPeriod,
+  withBucketedRebates,
+} from "@/lib/reports/rebate-period-buckets"
 
 /**
  * AI Agent chat tools — auth-bound factory.
@@ -47,6 +51,14 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
             vendor: { select: { name: true } },
             terms: { include: { tiers: true } },
             periods: { orderBy: { periodStart: "desc" }, take: 4 },
+            rebates: {
+              select: {
+                payPeriodEnd: true,
+                rebateEarned: true,
+                collectionDate: true,
+                rebateCollected: true,
+              },
+            },
           },
         })
         if (!contract) return { error: "Contract not found" }
@@ -59,11 +71,14 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
           effectiveDate: contract.effectiveDate.toISOString().slice(0, 10),
           expirationDate: contract.expirationDate.toISOString().slice(0, 10),
           termsCount: contract.terms.length,
-          recentPeriods: contract.periods.map((p) => ({
+          recentPeriods: withBucketedRebates(
+            contract.periods,
+            contract.rebates,
+          ).map((p) => ({
             start: p.periodStart.toISOString().slice(0, 10),
             end: p.periodEnd.toISOString().slice(0, 10),
             spend: Number(p.totalSpend),
-            rebateEarned: Number(p.rebateEarned),
+            rebateEarned: p.rebateEarned,
             currentTier: p.tierAchieved,
           })),
         }
@@ -130,6 +145,14 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
                 terms: {
                   include: { tiers: { orderBy: { tierNumber: "asc" } } },
                 },
+                rebates: {
+                  select: {
+                    payPeriodEnd: true,
+                    rebateEarned: true,
+                    collectionDate: true,
+                    rebateCollected: true,
+                  },
+                },
               },
             },
           },
@@ -158,7 +181,9 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
                 Number(currentTier.rebateValue),
               )
             : 0,
-          rebateEarned: Number(latestPeriod.rebateEarned),
+          rebateEarned: bucketRebatesByPeriod(latestPeriod.contract.rebates, [
+            latestPeriod,
+          ])[0].rebateEarned,
           nextTierSpendMin: nextTier ? Number(nextTier.spendMin) : null,
           spendToNextTier: nextTier
             ? Number(nextTier.spendMin ?? 0) - currentSpend
@@ -232,6 +257,14 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
             vendor: { select: { name: true } },
             terms: { include: { tiers: true } },
             periods: { orderBy: { periodStart: "desc" }, take: 4 },
+            rebates: {
+              select: {
+                payPeriodEnd: true,
+                rebateEarned: true,
+                collectionDate: true,
+                rebateCollected: true,
+              },
+            },
           },
         })
         if (!contract) return { error: "Contract not found" }
@@ -244,11 +277,14 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
           effectiveDate: contract.effectiveDate.toISOString().slice(0, 10),
           expirationDate: contract.expirationDate.toISOString().slice(0, 10),
           termsCount: contract.terms.length,
-          recentPeriods: contract.periods.map((p) => ({
+          recentPeriods: withBucketedRebates(
+            contract.periods,
+            contract.rebates,
+          ).map((p) => ({
             start: p.periodStart.toISOString().slice(0, 10),
             end: p.periodEnd.toISOString().slice(0, 10),
             spend: Number(p.totalSpend),
-            rebateEarned: Number(p.rebateEarned),
+            rebateEarned: p.rebateEarned,
             currentTier: p.tierAchieved,
           })),
         }
@@ -315,6 +351,14 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
                 terms: {
                   include: { tiers: { orderBy: { tierNumber: "asc" } } },
                 },
+                rebates: {
+                  select: {
+                    payPeriodEnd: true,
+                    rebateEarned: true,
+                    collectionDate: true,
+                    rebateCollected: true,
+                  },
+                },
               },
             },
           },
@@ -343,7 +387,9 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
                 Number(currentTier.rebateValue),
               )
             : 0,
-          rebateEarned: Number(latestPeriod.rebateEarned),
+          rebateEarned: bucketRebatesByPeriod(latestPeriod.contract.rebates, [
+            latestPeriod,
+          ])[0].rebateEarned,
           nextTierSpendMin: nextTier ? Number(nextTier.spendMin) : null,
           spendToNextTier: nextTier
             ? Number(nextTier.spendMin ?? 0) - currentSpend

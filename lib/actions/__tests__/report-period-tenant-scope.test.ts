@@ -31,6 +31,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest"
 
 const contractFindFirst = vi.fn()
 const periodFindMany = vi.fn()
+const rebateFindMany = vi.fn()
 
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi
@@ -41,6 +42,7 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { get findFirst() { return contractFindFirst } },
     contractPeriod: { get findMany() { return periodFindMany } },
+    rebate: { get findMany() { return rebateFindMany } },
   },
 }))
 vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
@@ -72,6 +74,14 @@ const FOREIGN_PERIODS = [
 beforeEach(() => {
   vi.clearAllMocks()
   periodFindMany.mockResolvedValue(FOREIGN_PERIODS)
+  rebateFindMany.mockResolvedValue([
+    {
+      payPeriodEnd: new Date("2024-07-31"),
+      rebateEarned: 7.5,
+      collectionDate: new Date("2024-07-20"),
+      rebateCollected: 4,
+    },
+  ])
 })
 
 describe("getContractPeriodData tenant scoping", () => {
@@ -89,6 +99,7 @@ describe("getContractPeriodData tenant scoping", () => {
       periodFindMany,
       "the period query should not even run for a non-owned contract",
     ).not.toHaveBeenCalled()
+    expect(rebateFindMany).not.toHaveBeenCalled()
   })
 
   it("checks ownership through the canonical helper, not a bare id", async () => {
@@ -102,16 +113,19 @@ describe("getContractPeriodData tenant scoping", () => {
     expect(JSON.stringify(where)).toContain("fac-mine")
   })
 
-  it("returns the periods for a contract the facility does own", async () => {
+  it("returns the periods for a contract the facility does own, earned/collected from Rebate rows", async () => {
     contractFindFirst.mockResolvedValueOnce({ id: "c1" })
 
     const result = (await getContractPeriodData({
       contractId: "c1",
-    })) as { rebateEarned: number }[]
+    })) as { rebateEarned: number; rebateCollected: number; totalSpend: number }[]
 
     expect(periodFindMany).toHaveBeenCalledTimes(1)
+    expect(rebateFindMany.mock.calls[0][0].where).toEqual({ contractId: "c1" })
     expect(result).toHaveLength(1)
-    expect(result[0].rebateEarned).toBe(3.33)
+    expect(result[0].totalSpend).toBe(16666.67)
+    expect(result[0].rebateEarned).toBe(7.5)
+    expect(result[0].rebateCollected).toBe(4)
   })
 
   it("still applies the date window on an owned contract", async () => {

@@ -1,6 +1,11 @@
 "use server"
 
-import type { Prisma } from "@/lib/generated/prisma/client"
+import type {
+  Credit,
+  Payment,
+  Prisma,
+  Rebate,
+} from "@/lib/generated/prisma/client"
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
 import {
@@ -16,6 +21,18 @@ import {
   PERIODS_CONTRACT_SELECT,
   type PeriodsContract,
 } from "@/lib/contracts/synthetic-periods"
+import { MANUAL_ADJUSTMENT_PREFIX } from "@/lib/contracts/recompute/auto-accrual-prefixes"
+import {
+  findOverlappingAutoAccruals,
+  toRebateOverlapResult,
+  type RebateOverlapResult,
+} from "@/lib/contracts/recompute/rebate-overlap"
+
+type CreateContractTransactionResult =
+  | RebateOverlapResult
+  | { kind: "rebate"; row: Rebate }
+  | { kind: "payment"; row: Payment }
+  | { kind: "credit"; row: Credit }
 
 /**
  * Charles audit pass-4 round-5 NIT: capital schedule cache invalidation.
@@ -72,13 +89,7 @@ export async function getContractPeriods(contractId: string) {
   // Verify access + pull the contract shape we need for the fallback
   // compute (vendor, effective window, term tiers).
   const contract = await prisma.contract.findUniqueOrThrow({
-    where: {
-      id: contractId,
-      OR: [
-        { facilityId: facility.id },
-        { contractFacilities: { some: { facilityId: facility.id } } },
-      ],
-    },
+    where: contractOwnershipWhere(contractId, facility.id),
     select: PERIODS_CONTRACT_SELECT,
   })
   return _buildContractPeriods(contract, facility.id)
@@ -159,19 +170,13 @@ export async function createContractTransaction(input: {
   // omitted we auto-match the oldest earned-uncollected row on the
   // contract. Ignored for all other code paths.
   rebateId?: string
-}) {
+  confirmOverlap?: boolean
+}): Promise<CreateContractTransactionResult> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
-  // Verify access
   await prisma.contract.findUniqueOrThrow({
-    where: {
-      id: input.contractId,
-      OR: [
-        { facilityId: facility.id },
-        { contractFacilities: { some: { facilityId: facility.id } } },
-      ],
-    },
+    where: contractOwnershipWhere(input.contractId, facility.id),
     select: { id: true },
   })
 
@@ -242,98 +247,100 @@ export async function createContractTransaction(input: {
       //   2. Otherwise fall back to the OLDEST uncollected earned period.
       // Only fully orphan-row the collection when there are no earned
       // uncollected rows on the contract at all.
-      const matchInWindow = async () =>
-        prisma.rebate.findFirst({
-          where: {
-            contractId: input.contractId,
-            collectionDate: null,
-            rebateEarned: { gt: 0 },
-            payPeriodStart: { lte: txnDate },
-            payPeriodEnd: { gte: txnDate },
-          },
-          orderBy: { payPeriodEnd: "asc" },
-          select: rebateSelect,
-        })
-      const matchOldestUncollected = async () =>
-        prisma.rebate.findFirst({
-          where: {
-            contractId: input.contractId,
-            collectionDate: null,
-            rebateEarned: { gt: 0 },
-          },
-          orderBy: { payPeriodEnd: "asc" },
-          select: rebateSelect,
-        })
-      const target = input.rebateId
-        ? await prisma.rebate.findFirst({
-            where: { id: input.rebateId, contractId: input.contractId },
+      const collected = await prisma.$transaction(async (tx) => {
+        const matchInWindow = async () =>
+          tx.rebate.findFirst({
+            where: {
+              contractId: input.contractId,
+              collectionDate: null,
+              rebateEarned: { gt: 0 },
+              payPeriodStart: { lte: txnDate },
+              payPeriodEnd: { gte: txnDate },
+            },
+            orderBy: { payPeriodEnd: "asc" },
             select: rebateSelect,
           })
-        : ((await matchInWindow()) ?? (await matchOldestUncollected()))
+        const matchOldestUncollected = async () =>
+          tx.rebate.findFirst({
+            where: {
+              contractId: input.contractId,
+              collectionDate: null,
+              rebateEarned: { gt: 0 },
+            },
+            orderBy: { payPeriodEnd: "asc" },
+            select: rebateSelect,
+          })
+        const target = input.rebateId
+          ? await tx.rebate.findFirst({
+              where: { id: input.rebateId, contractId: input.contractId },
+              select: rebateSelect,
+            })
+          : ((await matchInWindow()) ?? (await matchOldestUncollected()))
 
-      if (target) {
-        const priorCollected = Number(target.rebateCollected ?? 0)
-        const nextCollected = priorCollected + input.amount
-        // Preserve the original accrual notes so the audit trail survives.
-        // We append the collection event so the ledger shows both sides on
-        // one row. Strip the `[auto-accrual]` prefix only if the combined
-        // row is now fully collected — that way future `recomputeAccrualForContract`
-        // runs (which delete rows still matching the prefix AND
-        // `collectionDate IS NULL`) can't wipe a collection the user just
-        // logged.
-        const mergedNotes = [
-          target.notes ?? "",
-          `Collected ${txnDate.toDateString()}: ${descriptionForNotes}`,
-        ]
-          .filter((s) => s.length > 0)
-          .join(" — ")
-        const updated = await prisma.rebate.update({
-          where: { id: target.id },
+        if (target) {
+          const priorCollected = Number(target.rebateCollected ?? 0)
+          const nextCollected = priorCollected + input.amount
+          const mergedNotes = [
+            target.notes ?? "",
+            `Collected ${txnDate.toDateString()}: ${descriptionForNotes}`,
+          ]
+            .filter((s) => s.length > 0)
+            .join(" — ")
+          return tx.rebate.update({
+            where: { id: target.id, contractId: input.contractId },
+            data: {
+              rebateCollected: nextCollected,
+              collectionDate: txnDate,
+              notes: mergedNotes,
+            },
+          })
+        }
+        return tx.rebate.create({
           data: {
-            rebateCollected: nextCollected,
+            contractId: input.contractId,
+            facilityId: facility.id,
+            rebateEarned: 0,
+            rebateCollected: input.amount,
+            payPeriodStart: txnDate,
+            payPeriodEnd: txnDate,
             collectionDate: txnDate,
-            notes: mergedNotes,
+            notes: `[out-of-band] ${descriptionForNotes}`,
           },
         })
-        await revalidateCapitalRoutes(input.contractId)
-        return serialize({ kind: "rebate" as const, row: updated })
-      }
-      // Fallback: no earned row available (out-of-band collection). Create
-      // a pure-collection row so the payment still shows in the ledger,
-      // and annotate so the user knows why it isn't paired with an earned
-      // accrual.
-      const orphanNotes = `[out-of-band] ${descriptionForNotes}`
-      const rebate = await prisma.rebate.create({
-        data: {
-          contractId: input.contractId,
-          facilityId: facility.id,
-          rebateEarned: 0,
-          rebateCollected: input.amount,
-          payPeriodStart: txnDate,
-          payPeriodEnd: txnDate,
-          collectionDate: txnDate,
-          notes: orphanNotes,
-        },
       })
       await revalidateCapitalRoutes(input.contractId)
-      return serialize({ kind: "rebate" as const, row: rebate })
+      return serialize({ kind: "rebate" as const, row: collected })
     }
 
-    // Earned path (unchanged from R5.34 semantics).
-    const rebate = await prisma.rebate.create({
-      data: {
-        contractId: input.contractId,
-        facilityId: facility.id,
-        rebateEarned: input.amount,
-        rebateCollected: 0,
-        payPeriodStart: txnDate,
-        payPeriodEnd: txnDate,
-        collectionDate: null,
-        notes,
+    const earned = await prisma.$transaction(
+      async (tx): Promise<RebateOverlapResult | { kind: "rebate"; row: Rebate }> => {
+        const overlaps = await findOverlappingAutoAccruals(
+          tx,
+          input.contractId,
+          txnDate,
+        )
+        if (overlaps.length > 0 && input.confirmOverlap !== true) {
+          return toRebateOverlapResult(overlaps)
+        }
+        const row = await tx.rebate.create({
+          data: {
+            contractId: input.contractId,
+            facilityId: facility.id,
+            rebateEarned: input.amount,
+            rebateCollected: 0,
+            payPeriodStart: txnDate,
+            payPeriodEnd: txnDate,
+            collectionDate: null,
+            notes:
+              overlaps.length > 0 ? `${MANUAL_ADJUSTMENT_PREFIX} ${notes}` : notes,
+          },
+        })
+        return { kind: "rebate", row }
       },
-    })
+    )
+    if (earned.kind === "overlap") return earned
     await revalidateCapitalRoutes(input.contractId)
-    return serialize({ kind: "rebate" as const, row: rebate })
+    return serialize(earned)
   }
 
   // Charles 2026-06-20 ("credit not recording against the balance"):
@@ -401,13 +408,7 @@ export async function getContractCreditsAndPayments(
 ): Promise<LedgerCreditPayment[]> {
   const { facility } = await requireFacility()
   await prisma.contract.findUniqueOrThrow({
-    where: {
-      id: contractId,
-      OR: [
-        { facilityId: facility.id },
-        { contractFacilities: { some: { facilityId: facility.id } } },
-      ],
-    },
+    where: contractOwnershipWhere(contractId, facility.id),
     select: { id: true },
   })
   const [payments, credits] = await Promise.all([
@@ -451,13 +452,7 @@ export async function getContractRebates(contractId: string) {
   const { facility } = await requireFacility()
 
   await prisma.contract.findUniqueOrThrow({
-    where: {
-      id: contractId,
-      OR: [
-        { facilityId: facility.id },
-        { contractFacilities: { some: { facilityId: facility.id } } },
-      ],
-    },
+    where: contractOwnershipWhere(contractId, facility.id),
     select: { id: true },
   })
 
@@ -593,6 +588,8 @@ export async function deleteContractTransaction(input: {
       "Cannot delete an auto-accrual row. Uncollect instead, or run Recompute Earned Rebates.",
     )
   }
-  await prisma.rebate.delete({ where: { id: input.id } })
+  await prisma.rebate.delete({
+    where: { id: input.id, contractId: input.contractId },
+  })
   await revalidateCapitalRoutes(input.contractId)
 }
