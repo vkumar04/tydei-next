@@ -22,6 +22,7 @@ import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { effectiveStatusWhere, inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import { isTierAchieved } from "@/lib/vendor/performance-tiers"
 import {
   computeVendorCompliance,
   computeContractCompliance,
@@ -561,7 +562,7 @@ export async function getVendorPerformanceTiers(
           // boundary helper per AGENTS.md "Rebate engine units" rule
           // (Charles 2026-05-04 DRIFT-3).
           rebateRate: scaleRebateValueForEngine(t.rebateValue ?? 0, t.rebateType),
-          achieved: threshold > 0 && current >= threshold,
+          achieved: isTierAchieved(threshold, current),
         })
       }
     }
