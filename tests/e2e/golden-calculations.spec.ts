@@ -1,6 +1,6 @@
 import { test, expect } from "../support/test"
 import { type Page } from "@playwright/test"
-import { Client } from "pg"
+import { withDb } from "../support/db"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 
@@ -26,27 +26,6 @@ import path from "node:path"
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "test-fixtures", "golden")
 const FACILITY_NAME = "Lighthouse Surgical Center"
-
-function databaseUrl(): string {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-  const envPath = path.resolve(process.cwd(), ".env")
-  const line = readFileSync(envPath, "utf8")
-    .split("\n")
-    .find((l) => l.trimStart().startsWith("DATABASE_URL="))
-  const value = line?.slice(line.indexOf("=") + 1).trim().replace(/^["']|["']$/g, "")
-  if (!value) throw new Error(`DATABASE_URL not set and not found in ${envPath}`)
-  return value
-}
-
-async function withDb<T>(fn: (c: Client) => Promise<T>): Promise<T> {
-  const client = new Client({ connectionString: databaseUrl() })
-  await client.connect()
-  try {
-    return await fn(client)
-  } finally {
-    await client.end()
-  }
-}
 
 async function cleanupGolden() {
   await withDb(async (c) => {
