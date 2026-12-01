@@ -55,7 +55,7 @@ function indexPurchasesBySku(purchases: PurchaseRecord[]): PurchaseTotalsByKey {
       totals.totalSpend += p.extendedPrice
       totals.totalUnits += p.quantity
     } else {
-      index.set(key, { totalSpend: 0 + p.extendedPrice, totalUnits: 0 + p.quantity })
+      index.set(key, { totalSpend: p.extendedPrice, totalUnits: p.quantity })
     }
   }
   return index

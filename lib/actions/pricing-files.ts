@@ -592,6 +592,18 @@ export async function importContractPricing(input: {
         await tx.contractPricing.deleteMany({
           where: { contractId: input.contractId },
         })
+      } else {
+        for (let i = 0; i < dedupedItems.length; i += BATCH) {
+          await tx.contractPricing.deleteMany({
+            where: {
+              contractId: input.contractId,
+              vendorItemNo: {
+                in: dedupedItems.slice(i, i + BATCH).map((item) => item.vendorItemNo),
+                mode: "insensitive",
+              },
+            },
+          })
+        }
       }
       for (let i = 0; i < dedupedItems.length; i += BATCH) {
         const batch = dedupedItems.slice(i, i + BATCH)

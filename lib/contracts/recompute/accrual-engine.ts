@@ -27,10 +27,6 @@
  *      one Rebate row per month with a non-zero accrual, tagging each
  *      with the `[auto-accrual]` prefix.
  *
- * Every row is computed before anything is written; the wipes and
- * inserts then run in one transaction under a per-contract advisory
- * lock (`withContractAccrualLock`).
- *
  * Called automatically at the end of every term save — create, update,
  * delete, and tier upsert — in `lib/actions/contract-terms.ts`.
  */
@@ -106,13 +102,6 @@ export interface RecomputeAccrualResult {
   carveOutTermsMissingPricing: string[]
 }
 
-/**
- * Auth-bypassing engine. Same logic as `recomputeAccrualForContract`
- * but with the facility id passed in directly instead of resolved from
- * the session. Used by the source-oracle harness, which runs without
- * a session. Production code should call `recomputeAccrualForContract`
- * (the auth-gated entry point) instead.
- */
 export class CollectedRowsChangedError extends Error {
   constructor(contractId: string) {
     super(
@@ -124,6 +113,13 @@ export class CollectedRowsChangedError extends Error {
 
 const MAX_RECOMPUTE_ATTEMPTS = 3
 
+/**
+ * Auth-bypassing engine. Same logic as `recomputeAccrualForContract`
+ * but with the facility id passed in directly instead of resolved from
+ * the session. Used by the source-oracle harness, which runs without
+ * a session. Production code should call `recomputeAccrualForContract`
+ * (the auth-gated entry point) instead.
+ */
 export async function recomputeAccrualForContractWithFacility(
   contractId: string,
   facilityId: string,
@@ -987,10 +983,11 @@ async function recomputeAccrualOnce(
         volumeInserted += r.rows.length
         volumeEarned += r.sumEarned
       } catch (err) {
-        console.warn(
+        console.error(
           `[recomputeAccrualForContract] volume-accrual term ${term.id} failed:`,
           err,
         )
+        throw err
       }
     }
   }
@@ -1029,10 +1026,11 @@ async function recomputeAccrualOnce(
         poInserted += r.rows.length
         poEarned += r.sumEarned
       } catch (err) {
-        console.warn(
+        console.error(
           `[recomputeAccrualForContract] po-accrual term ${term.id} failed:`,
           err,
         )
+        throw err
       }
     }
   }
@@ -1072,10 +1070,11 @@ async function recomputeAccrualOnce(
         carveOutInserted += r.rows.length
         carveOutEarned += r.sumEarned
       } catch (err) {
-        console.warn(
+        console.error(
           `[recomputeAccrualForContract] carve-out-accrual term ${term.id} failed:`,
           err,
         )
+        throw err
       }
     }
   }
@@ -1117,10 +1116,11 @@ async function recomputeAccrualOnce(
         invoiceInserted += r.rows.length
         invoiceEarned += r.sumEarned
       } catch (err) {
-        console.warn(
+        console.error(
           `[recomputeAccrualForContract] invoice-accrual term ${term.id} failed:`,
           err,
         )
+        throw err
       }
     }
   }
@@ -1288,10 +1288,11 @@ async function recomputeAccrualOnce(
         thresholdInserted += r.rows.length
         thresholdEarned += r.sumEarned
       } catch (err) {
-        console.warn(
+        console.error(
           `[recomputeAccrualForContract] threshold-accrual term ${term.id} (${metric}) failed:`,
           err,
         )
+        throw err
       }
     }
   }

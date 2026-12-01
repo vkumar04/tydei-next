@@ -1,3 +1,5 @@
+LOCK TABLE "contract_pricing" IN SHARE ROW EXCLUSIVE MODE;
+
 DELETE FROM "contract_pricing" a
 USING "contract_pricing" b
 WHERE a."contractId" = b."contractId"

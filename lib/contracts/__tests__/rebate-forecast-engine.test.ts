@@ -89,6 +89,26 @@ describe("computeRebateForecast — rebate units per rebateType", () => {
     expect(result.history[9]!.achievedTier).toBe(2)
   })
 
+  it("books a $0-threshold fixed_rebate tier in the first month of the year", () => {
+    const result = computeRebateForecast({
+      monthlySpend: flatMonths(100_000),
+      terms: [
+        {
+          termType: "spend_rebate",
+          tiers: [
+            { tierNumber: 1, spendMin: 0, rebateValue: 10_000, rebateType: "fixed_rebate" },
+            { tierNumber: 2, spendMin: 500_000, rebateValue: 25_000, rebateType: "fixed_rebate" },
+          ],
+        },
+      ],
+      forecastMonths: 1,
+    })
+    const rebates = result.history.map((p) => p.rebateForPeriod)
+    expect(rebates[0]).toBe(10_000)
+    expect(rebates[4]).toBe(15_000)
+    expect(rebates.reduce((s, v) => s + v, 0)).toBe(25_000)
+  })
+
   it("projects no spend-basis dollars for fixed_rebate_per_unit and per_procedure_rebate tiers", () => {
     for (const rebateType of ["fixed_rebate_per_unit", "per_procedure_rebate"] as const) {
       const result = computeRebateForecast({

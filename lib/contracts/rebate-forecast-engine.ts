@@ -139,7 +139,8 @@ export function computeRebateForecast(
     cumulative: number,
   ): RebateForecastPoint => {
     const { achievedTier, rate, fixedAmount } = projectTier(cumulative)
-    const priorFixed = projectTier(cumulative - spend).fixedAmount
+    const priorCumulative = cumulative - spend
+    const priorFixed = priorCumulative > 0 ? projectTier(priorCumulative).fixedAmount : 0
     return {
       period: key,
       spend: roundToCents(spend),
