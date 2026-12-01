@@ -13,6 +13,7 @@ import {
   getFinalY,
   toBytes,
 } from "./shared"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 // ─── Contract Report ──────────────────────────────────────────────
 
@@ -59,7 +60,7 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
   y += 6
 
   const summaryData = [
-    ["Contract Number", contract.contractNumber ?? "N/A"],
+    ["Contract Number", displayContractNumber(contract) ?? "—"],
     ["Type", contract.contractType],
     ["Status", contract.status],
     ["Effective Date", fmtDate(contract.effectiveDate)],

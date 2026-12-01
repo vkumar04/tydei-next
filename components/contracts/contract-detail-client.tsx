@@ -48,6 +48,7 @@ import { ContractPerformanceCharts } from "@/components/contracts/contract-perfo
 // heaviest single dep on this page. Dynamic-import keeps them out
 // of the initial bundle when users land on Overview / Transactions.
 import dynamic from "next/dynamic"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 const RebateForecastCard = dynamic(
   () =>
     import("@/components/contracts/analytics/rebate-forecast-card").then(
@@ -427,7 +428,8 @@ export function ContractDetailClient({
             </h1>
             <p className="mt-0.5 text-sm text-muted-foreground">
               {contract.vendor.name}
-              {contract.contractNumber && ` \u00b7 ${contract.contractNumber}`}
+              {displayContractNumber(contract) &&
+                ` \u00b7 ${displayContractNumber(contract)}`}
             </p>
             {/* Vick 2026-05-31 bug doc ("not where to see in the
                 overview who the grouped vendors are"): when this is

@@ -521,7 +521,7 @@ export const queryKeys = {
       filters === undefined
         ? (["admin", "invoices"] as const)
         : (["admin", "invoices", filters] as const),
-    mrr: (months: number) => ["admin", "mrr", months] as const,
+    recurringRevenue: () => ["admin", "recurringRevenue"] as const,
     payorContracts: (filters?: Record<string, unknown>) =>
       filters === undefined
         ? (["admin", "payorContracts"] as const)

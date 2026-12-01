@@ -21,6 +21,7 @@ import {
   toRebateType,
   toSafeDate,
 } from "./shared"
+import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 
 export type IngestContractInput = {
   extracted: ImportableContractExtract
@@ -111,7 +112,7 @@ export async function ingestExtractedContracts(
       const contract = await prisma.contract.create({
         data: {
           name: displayName,
-          contractNumber: extracted.contractId ?? null,
+          contractNumber: normalizeContractNumber(extracted.contractId),
           vendorId,
           facilityId,
           contractType: toContractType(extracted.contractType),

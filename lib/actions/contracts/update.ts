@@ -24,6 +24,7 @@ import {
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 
 // ─── Update Contract ─────────────────────────────────────────────
 
@@ -64,7 +65,9 @@ async function _updateContractImpl(
   const updateData: Prisma.ContractUpdateInput = {}
 
   if (data.name !== undefined) updateData.name = data.name
-  if (data.contractNumber !== undefined) updateData.contractNumber = data.contractNumber
+  if (data.contractNumber !== undefined) {
+    updateData.contractNumber = normalizeContractNumber(data.contractNumber, id)
+  }
   if (data.vendorId !== undefined) updateData.vendor = { connect: { id: data.vendorId } }
   if (data.productCategoryId !== undefined) updateData.productCategory = { connect: { id: data.productCategoryId } }
   if (data.contractType !== undefined) updateData.contractType = data.contractType

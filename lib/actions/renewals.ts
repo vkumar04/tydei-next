@@ -20,6 +20,7 @@ import {
 } from "@/lib/renewals/performance-history"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 export interface ExpiringContract {
   id: string
@@ -215,7 +216,7 @@ export async function getExpiringContracts(input: {
     return {
       id: c.id,
       name: c.name,
-      contractNumber: c.contractNumber,
+      contractNumber: displayContractNumber(c),
       vendorName: c.vendor.name,
       vendorId: c.vendor.id,
       facilityName: c.facility?.name ?? null,
@@ -292,7 +293,7 @@ export async function getRenewalSummary(contractId: string): Promise<RenewalSumm
     contract: {
       id: contract.id,
       name: contract.name,
-      contractNumber: contract.contractNumber,
+      contractNumber: displayContractNumber(contract),
       vendorName: contract.vendor.name,
       effectiveDate: contract.effectiveDate.toISOString(),
       expirationDate: contract.expirationDate.toISOString(),

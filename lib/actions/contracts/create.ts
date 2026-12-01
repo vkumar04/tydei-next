@@ -33,6 +33,7 @@ import {
 import { resolveCategoryIdsToNames } from "@/lib/contracts/resolve-category-names"
 import { normalizeScopedItemNumbers } from "@/lib/contracts/normalize-scoped-item-numbers"
 import { humanizeCreateContractError } from "@/lib/contracts/humanize-create-contract-error"
+import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 
 // ─── Create Contract ─────────────────────────────────────────────
 
@@ -192,7 +193,7 @@ async function _createContractImpl(
     const created = await tx.contract.create({
     data: {
       name: data.name,
-      contractNumber: data.contractNumber,
+      contractNumber: normalizeContractNumber(data.contractNumber),
       vendorId: data.vendorId,
       facilityId: session.facility.id,
       productCategoryId: data.productCategoryId,

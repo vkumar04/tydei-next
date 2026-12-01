@@ -37,6 +37,7 @@ import {
   ArrowRightLeft,
 } from "lucide-react"
 import type { getVendorContractDetail } from "@/lib/actions/vendor-contracts"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 type ContractDetail = Awaited<ReturnType<typeof getVendorContractDetail>>
 
@@ -80,6 +81,7 @@ export function VendorContractOverview({
   overviewExtra,
 }: VendorContractOverviewProps) {
   const [activeTab, setActiveTab] = useState("overview")
+  const contractNumber = displayContractNumber(contract)
 
   // Charles audit round-1 vendor C4: lifetime totals come from the
   // server-side aggregate over the FULL period table — reducing
@@ -116,8 +118,8 @@ export function VendorContractOverview({
                   config={contractStatusConfig}
                 />
               </div>
-              {contract.contractNumber && (
-                <p className="text-sm font-mono text-muted-foreground">{contract.contractNumber}</p>
+              {contractNumber && (
+                <p className="text-sm font-mono text-muted-foreground">{contractNumber}</p>
               )}
               <div className="flex flex-wrap items-center gap-4 pt-1 text-sm text-muted-foreground">
                 {contract.vendor && (
@@ -248,7 +250,7 @@ export function VendorContractOverview({
             </CardHeader>
             <CardContent className="space-y-1">
               <InfoRow icon={FileSignature} label="Contract Type" value={<span className="capitalize">{contract.contractType.replace("_", " ")}</span>} />
-              {contract.contractNumber && <InfoRow icon={FileText} label="Contract Number" value={contract.contractNumber} />}
+              {contractNumber && <InfoRow icon={FileText} label="Contract Number" value={contractNumber} />}
               {contract.facility && <InfoRow icon={Building2} label="Facility" value={contract.facility.name} />}
               {contract.productCategory && <InfoRow icon={Layers} label="Category" value={contract.productCategory.name} />}
 

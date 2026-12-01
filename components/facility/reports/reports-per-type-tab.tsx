@@ -19,6 +19,7 @@ import { ReportPeriodTable } from "./report-period-table"
 import { ReportTrendChart } from "./report-trend-chart"
 import type { ContractPeriodRow } from "./report-columns"
 import type { ReportsDateRange, ReportsContract } from "./reports-types"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 /**
  * Generic per-contract-type tab. Fetches contract+period data via
@@ -207,7 +208,7 @@ export function ReportsPerTypeTab({
       <div>
         <ReportContractHeader
           facilityName={facilityName}
-          contractId={drillDownContract.contractNumber ?? drillDownContract.name}
+          contractId={displayContractNumber(drillDownContract) ?? drillDownContract.name}
           contractType={drillDownContract.contractType}
           effectiveDate={drillDownContract.effectiveDate}
           expirationDate={drillDownContract.expirationDate}

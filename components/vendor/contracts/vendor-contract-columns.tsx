@@ -8,6 +8,7 @@ import { contractStatusConfig } from "@/lib/constants"
 import { displayContractStatus } from "@/lib/contracts/lifecycle-status"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
 import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
+import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 export type ContractWithFacility = Contract & {
   facility: Pick<Facility, "id" | "name"> | null
@@ -41,8 +42,10 @@ export function getVendorContractColumns(
       cell: ({ row }) => (
         <div>
           <p className="font-medium">{row.original.name}</p>
-          {row.original.contractNumber && (
-            <p className="text-xs text-muted-foreground">{row.original.contractNumber}</p>
+          {displayContractNumber(row.original) && (
+            <p className="text-xs text-muted-foreground">
+              {displayContractNumber(row.original)}
+            </p>
           )}
         </div>
       ),
