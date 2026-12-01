@@ -8,7 +8,18 @@ import {
   buildUnionCategoryWhereClause,
 } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
-import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import {
+  accrualSpendWhere,
+  excludeCarvedOutSpend,
+  loadCarveOutSpendExclusion,
+  spendWithin,
+} from "@/lib/contracts/accrual-spend-filter"
+import {
+  AUTO_ACCRUAL_PREFIX,
+  AUTO_ACCRUAL_PREFIXES,
+  AUTO_TRUE_UP_PREFIX,
+} from "@/lib/contracts/recompute/auto-accrual-prefixes"
+import { accrualWindowEnd } from "@/lib/contracts/recompute/accrual-windows"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import { applyEvaluationRebudget } from "./evaluation-rebudget"
 import { computeMarketShareDisplayForContract } from "./market-share-display"
@@ -75,26 +86,31 @@ export async function buildAccrualTimelineForContract(
     "po_rebate",
     "payment_rebate",
   ])
-  const hasOverlayTerm = contract.terms.some((t) =>
-    OVERLAY_TERM_TYPES.has(t.termType),
-  )
-  const overlayRebateRows = hasOverlayTerm
-    ? await prisma.rebate.findMany({
-        where: {
-          contractId: contract.id,
-          OR: [
-            { notes: { startsWith: "[auto-carve-out-accrual]" } },
-            { notes: { startsWith: "[auto-threshold-accrual]" } },
-            { notes: { startsWith: "[auto-volume-accrual]" } },
-            { notes: { startsWith: "[auto-po-accrual]" } },
-            { notes: { startsWith: "[auto-invoice-accrual]" } },
-          ],
-        },
-        select: { rebateEarned: true, payPeriodEnd: true, notes: true },
-      })
-    : []
-  const end = new Date(
-    Math.min(new Date().getTime(), contract.expirationDate.getTime()),
+  const overlayTermIds = contract.terms
+    .filter((t) => OVERLAY_TERM_TYPES.has(t.termType))
+    .map((t) => t.id)
+  const overlayRebateRows =
+    overlayTermIds.length > 0
+      ? await prisma.rebate.findMany({
+          where: {
+            contractId: contract.id,
+            OR: [
+              ...AUTO_ACCRUAL_PREFIXES.filter(
+                (p) => p !== AUTO_ACCRUAL_PREFIX && p !== AUTO_TRUE_UP_PREFIX,
+              ).map((p) => ({ notes: { startsWith: p } })),
+              {
+                notes: { startsWith: AUTO_TRUE_UP_PREFIX },
+                termId: { in: overlayTermIds },
+              },
+            ],
+          },
+          select: { rebateEarned: true, payPeriodEnd: true, notes: true },
+        })
+      : []
+  const end = accrualWindowEnd(contract.expirationDate)
+  const carveOutExclusion = await loadCarveOutSpendExclusion(
+    contract.id,
+    contract.terms,
   )
 
   const marketShareDisplay = await computeMarketShareDisplayForContract(
@@ -111,6 +127,7 @@ export async function buildAccrualTimelineForContract(
       overlayRebateRows,
       end,
       marketShareDisplay,
+      carveOutExclusion,
     })
   }
 
@@ -129,22 +146,26 @@ export async function buildAccrualTimelineForContract(
     cogCategoryUniverse,
   )
 
-  const cogRecords = await prisma.cOGRecord.findMany({
-    where: {
-      facilityId,
-      ...accrualSpendWhere(contract.id),
-      transactionDate: {
-        gte: contract.effectiveDate,
-        lte: end,
+  const cogRecords = excludeCarvedOutSpend(
+    await prisma.cOGRecord.findMany({
+      where: {
+        facilityId,
+        ...accrualSpendWhere(contract.id),
+        transactionDate: {
+          gte: contract.effectiveDate,
+          lte: end,
+        },
+        ...unionCategoryWhere,
       },
-      ...unionCategoryWhere,
-    },
-    select: {
-      transactionDate: true,
-      extendedPrice: true,
-      category: true,
-    },
-  })
+      select: {
+        transactionDate: true,
+        extendedPrice: true,
+        category: true,
+        vendorItemNo: true,
+      },
+    }),
+    carveOutExclusion,
+  )
 
   const unionSpendSeries = buildMonthlySpendSeriesFromCogRows(
     cogRecords,
@@ -177,7 +198,16 @@ export async function buildAccrualTimelineForContract(
         ? growthBaselineOptions(termConfigs[idx])
         : undefined,
     )
-    return { termIndex: idx, series, rows, config: termConfigs[idx] }
+    const categoryIn = termCategoryWhere.category?.in ?? null
+    const categorySet = categoryIn ? new Set(categoryIn) : null
+    return {
+      termIndex: idx,
+      series,
+      rows,
+      config: termConfigs[idx],
+      spendInRange: (from: Date, to: Date) =>
+        spendWithin(cogRecords, categorySet, from, to),
+    }
   })
 
   applyEvaluationRebudget({ perTermResults, termsWithTiers, contract, end })
@@ -197,6 +227,7 @@ export async function buildAccrualTimelineForContract(
     termsWithTiers,
     cogCategoryUniverse,
     overlayRebateRows,
+    carveOutExclusion,
   })
 
   return assembleTimelineRows({

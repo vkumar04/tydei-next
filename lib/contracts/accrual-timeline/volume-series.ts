@@ -3,7 +3,11 @@ import {
   buildCategoryWhereClause,
   buildUnionCategoryWhereClause,
 } from "@/lib/contracts/cog-category-filter"
-import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import {
+  accrualSpendWhere,
+  excludeCarvedOutSpend,
+  type CarveOutSpendExclusion,
+} from "@/lib/contracts/accrual-spend-filter"
 import { resolveOverlayTierRate } from "@/lib/contracts/tier-rebate-label"
 import {
   computeVolumeTierRebate,
@@ -26,6 +30,7 @@ export async function buildVolumeSeriesState(ctx: {
   termsWithTiers: AccrualContract["terms"]
   cogCategoryUniverse: string[]
   overlayRebateRows: OverlayRebateRow[]
+  carveOutExclusion?: CarveOutSpendExclusion | null
 }): Promise<{
   volumeByMonth: Map<string, number>
   volumeUnitsByTermMonth: Map<string, Map<string, number>>
@@ -105,20 +110,24 @@ export async function buildVolumeSeriesState(ctx: {
         })),
         cogCategoryUniverse,
       )
-      const cogVolRows = await prisma.cOGRecord.findMany({
-        where: {
-          facilityId,
-          ...accrualSpendWhere(contract.id),
-          transactionDate: { gte: contract.effectiveDate, lte: end },
-          ...unionWhereForVolume,
-        },
-        select: {
-          transactionDate: true,
-          quantity: true,
-          extendedPrice: true,
-          category: true,
-        },
-      })
+      const cogVolRows = excludeCarvedOutSpend(
+        await prisma.cOGRecord.findMany({
+          where: {
+            facilityId,
+            ...accrualSpendWhere(contract.id),
+            transactionDate: { gte: contract.effectiveDate, lte: end },
+            ...unionWhereForVolume,
+          },
+          select: {
+            transactionDate: true,
+            quantity: true,
+            extendedPrice: true,
+            category: true,
+            vendorItemNo: true,
+          },
+        }),
+        ctx.carveOutExclusion ?? null,
+      )
       for (const term of cogVolumeTerms) {
         const termScope = {
           appliesTo: term.appliesTo,

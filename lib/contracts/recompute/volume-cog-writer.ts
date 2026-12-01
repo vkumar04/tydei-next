@@ -5,7 +5,11 @@ import {
 } from "@/lib/contracts/recompute/accrual-write"
 import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
-import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import {
+  accrualSpendWhere,
+  excludeCarvedOutSpend,
+  type CarveOutSpendExclusion,
+} from "@/lib/contracts/accrual-spend-filter"
 import { AUTO_VOLUME_PREFIX } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 import {
   loadPreservedCollectedPeriods,
@@ -32,6 +36,7 @@ export async function computeVolumeFromCogRecords(input: {
   contractExpirationDate: Date
   isTieIn?: boolean
   term: VolumeRebateTermLike
+  carveOutExclusion?: CarveOutSpendExclusion | null
 }): Promise<AccrualWrite> {
   const { contractId, facilityId, term, isTieIn } = input
   if (termVendorIds(term).length === 0) {
@@ -65,19 +70,23 @@ export async function computeVolumeFromCogRecords(input: {
       }
     : {}
 
-  const cogRecords = await prisma.cOGRecord.findMany({
-    where: {
-      facilityId,
-      ...accrualSpendWhere(contractId),
-      transactionDate: { gte: start, lte: end },
-      ...categoryFilter,
-    },
-    select: {
-      transactionDate: true,
-      quantity: true,
-      extendedPrice: true,
-    },
-  })
+  const cogRecords = excludeCarvedOutSpend(
+    await prisma.cOGRecord.findMany({
+      where: {
+        facilityId,
+        ...accrualSpendWhere(contractId),
+        transactionDate: { gte: start, lte: end },
+        ...categoryFilter,
+      },
+      select: {
+        transactionDate: true,
+        quantity: true,
+        extendedPrice: true,
+        vendorItemNo: true,
+      },
+    }),
+    input.carveOutExclusion ?? null,
+  )
 
   const sortedTiers = normalizeVolumeTiers(term.tiers)
   const termPrefix = `${AUTO_VOLUME_PREFIX} term:${term.id}`

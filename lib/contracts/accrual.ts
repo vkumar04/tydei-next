@@ -532,20 +532,26 @@ export function buildEvaluationPeriodAccruals(
     boundedUntil?: Date
     finalEnd?: Date | null
     windows?: readonly AccrualWindow[]
+    spendForWindow?: (w: AccrualWindow) => number
     spendBaseline?: number | null
     growthBased?: boolean
   },
 ): EvaluationPeriodBucket[] {
-  if (series.length === 0 || tiers.length === 0) return []
+  if (tiers.length === 0) return []
+  if (series.length === 0 && !(options?.windows && options.spendForWindow)) return []
 
   const fn = engine(method)
 
   const byMonth = new Map<string, number>()
   for (const s of series) byMonth.set(s.month, s.spend)
 
-  const lastSeriesMonthKey = series[series.length - 1].month
-  const [lsY, lsM] = lastSeriesMonthKey.split("-").map((n) => Number(n))
-  const seriesLastMonthEnd = new Date(Date.UTC(lsY, lsM, 0, 23, 59, 59, 999))
+  const lastSeriesMonthKey = series[series.length - 1]?.month
+  const seriesLastMonthEnd = lastSeriesMonthKey
+    ? (() => {
+        const [lsY, lsM] = lastSeriesMonthKey.split("-").map((n) => Number(n))
+        return new Date(Date.UTC(lsY, lsM, 0, 23, 59, 59, 999))
+      })()
+    : effectiveStart
   const boundedUntil = options?.boundedUntil ?? seriesLastMonthEnd
 
   const windows =
@@ -572,12 +578,16 @@ export function buildEvaluationPeriodAccruals(
     const proRatedBaseline = growthBaseline * (width / 12) * w.coverage
 
     let totalSpend = 0
-    const monthCursor = new Date(
-      Date.UTC(w.periodStart.getUTCFullYear(), w.periodStart.getUTCMonth(), 1),
-    )
-    while (monthCursor.getTime() <= w.periodEnd.getTime()) {
-      totalSpend += byMonth.get(monthKey(monthCursor)) ?? 0
-      monthCursor.setUTCMonth(monthCursor.getUTCMonth() + 1)
+    if (options?.spendForWindow) {
+      totalSpend = options.spendForWindow(w)
+    } else {
+      const monthCursor = new Date(
+        Date.UTC(w.periodStart.getUTCFullYear(), w.periodStart.getUTCMonth(), 1),
+      )
+      while (monthCursor.getTime() <= w.periodEnd.getTime()) {
+        totalSpend += byMonth.get(monthKey(monthCursor)) ?? 0
+        monthCursor.setUTCMonth(monthCursor.getUTCMonth() + 1)
+      }
     }
 
     const tierSpend =
@@ -611,7 +621,35 @@ export function buildEvaluationPeriodAccruals(
   return buckets
 }
 
-function prorateTierLikes(tiers: TierLike[], coverage: number): TierLike[] {
+export function buildWindowedMonthlyAccruals(
+  windows: readonly AccrualWindow[],
+  spendForWindow: (w: AccrualWindow) => number,
+  tiers: TierLike[],
+  method: RebateMethodName,
+  options?: { spendBaseline?: number | null; growthBased?: boolean },
+): TimelineRow[] {
+  let cumulative = 0
+  const rows: TimelineRow[] = []
+  for (const w of windows) {
+    const spend = spendForWindow(w)
+    cumulative += spend
+    const growth =
+      options?.growthBased && options.spendBaseline != null
+        ? { spendBaseline: options.spendBaseline * w.coverage, growthBased: true }
+        : options
+    const [row] = buildMonthlyAccruals(
+      [{ month: monthKey(w.periodStart), spend }],
+      prorateTierLikes(tiers, w.coverage),
+      method,
+      "monthly",
+      growth,
+    )
+    rows.push({ ...row, cumulativeSpend: cumulative })
+  }
+  return rows
+}
+
+export function prorateTierLikes(tiers: TierLike[], coverage: number): TierLike[] {
   if (coverage >= 1) return tiers
   return tiers.map((t) => ({
     ...t,

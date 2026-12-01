@@ -8,7 +8,11 @@ import type { RebateTier } from "@/lib/rebates/engine/types"
 import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
 import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
-import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import {
+  accrualSpendWhere,
+  excludeCarvedOutSpend,
+  type CarveOutSpendExclusion,
+} from "@/lib/contracts/accrual-spend-filter"
 import { AUTO_THRESHOLD_PREFIX } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 import {
   loadPreservedCollectedPeriods,
@@ -114,6 +118,7 @@ export async function computePerPeriodMarketShare(input: {
   queryStart?: Date
   queryEnd?: Date
   contractId?: string
+  carveOutExclusion?: CarveOutSpendExclusion | null
 }): Promise<
   Array<{
     share: number
@@ -156,15 +161,22 @@ export async function computePerPeriodMarketShare(input: {
       select: { transactionDate: true, extendedPrice: true },
     }),
     input.contractId
-      ? prisma.cOGRecord.findMany({
-          where: {
-            facilityId,
-            ...accrualSpendWhere(input.contractId),
-            transactionDate: { gte: queryStart, lte: queryEnd },
-            ...categoryFilter,
-          },
-          select: { transactionDate: true, extendedPrice: true, quantity: true },
-        })
+      ? prisma.cOGRecord
+          .findMany({
+            where: {
+              facilityId,
+              ...accrualSpendWhere(input.contractId),
+              transactionDate: { gte: queryStart, lte: queryEnd },
+              ...categoryFilter,
+            },
+            select: {
+              transactionDate: true,
+              extendedPrice: true,
+              quantity: true,
+              vendorItemNo: true,
+            },
+          })
+          .then((rows) => excludeCarvedOutSpend(rows, input.carveOutExclusion ?? null))
       : Promise.resolve(
           [] as Array<{ transactionDate: Date; extendedPrice: unknown; quantity: unknown }>,
         ),
@@ -221,6 +233,7 @@ export async function computeThresholdAccrualForTerm(input: {
   metricValue: number | null
   isTieIn?: boolean
   term: ThresholdRebateTermLike
+  carveOutExclusion?: CarveOutSpendExclusion | null
 }): Promise<AccrualWrite> {
   const { contractId, facilityId, term, isTieIn } = input
 
@@ -324,6 +337,7 @@ export async function computeThresholdAccrualForTerm(input: {
       queryStart: start,
       queryEnd: end,
       contractId,
+      carveOutExclusion: input.carveOutExclusion ?? null,
     })
     for (let i = 0; i < results.length; i++) {
       const r = results[i]
@@ -358,15 +372,18 @@ export async function computeThresholdAccrualForTerm(input: {
       facilityId,
       scopedCategoryNames,
     )
-    const cogRows = await prisma.cOGRecord.findMany({
-      where: {
-        facilityId,
-        ...accrualSpendWhere(contractId),
-        transactionDate: { gte: start, lte: end },
-        ...categoryFilter,
-      },
-      select: { transactionDate: true, extendedPrice: true },
-    })
+    const cogRows = excludeCarvedOutSpend(
+      await prisma.cOGRecord.findMany({
+        where: {
+          facilityId,
+          ...accrualSpendWhere(contractId),
+          transactionDate: { gte: start, lte: end },
+          ...categoryFilter,
+        },
+        select: { transactionDate: true, extendedPrice: true, vendorItemNo: true },
+      }),
+      input.carveOutExclusion ?? null,
+    )
     for (const r of results) {
       let spendSum = 0
       for (const row of cogRows) {

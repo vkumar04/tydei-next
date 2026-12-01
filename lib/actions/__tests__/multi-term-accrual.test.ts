@@ -1,15 +1,3 @@
-/**
- * Charles R5.29: multi-term contracts were losing all terms except the
- * first during rebate computation. `recomputeAccrualForContract` only
- * iterated `contract.terms[0]`, so a contract with a "Qualified Annual
- * Spend Rebate" (3/5/6%) + a "Distal Extremities Rebate" (2%) wrote
- * Rebate rows reflecting only the first term's math.
- *
- * This test drives a contract with two terms, each with different
- * tier shapes + rebate values, and asserts that the per-month
- * `rebateEarned` written to the Rebate ledger equals the SUM across
- * both terms — not just the first.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const {
@@ -39,9 +27,7 @@ vi.mock("@/lib/db", () => ({
     rebate: {
       deleteMany: rebateDeleteManyMock,
       createMany: rebateCreateManyMock,
-      // W1.K added sumEarned to RecomputeAccrualResult — stub returns 0.
       aggregate: vi.fn().mockResolvedValue({ _sum: { rebateEarned: 0 } }),
-      // Charles W1.W-C1: recompute reads collected rows to skip them.
       findMany: vi.fn().mockResolvedValue([]),
     },
   },
@@ -72,16 +58,6 @@ beforeEach(() => {
 
 describe("recomputeAccrualForContract — iterates ALL terms (Charles R5.29)", () => {
   it("sums per-month accrual across two terms with different tier shapes", async () => {
-    // Contract window: 2025-01-01 → 2026-12-31.
-    // Two terms:
-    //   Term A — "Qualified Annual Spend Rebate", monthly-eval, cumulative.
-    //     Tier 1 spendMin=0   rebateValue=3   → 3% of monthly spend
-    //   Term B — "Distal Extremities Rebate", monthly-eval, cumulative.
-    //     Tier 1 spendMin=0   rebateValue=2   → 2% of monthly spend
-    //
-    // One COG row at $10,000 in 2025-05.
-    // Expected combined accrual for 2025-05 = $10,000 * (3% + 2%) = $500.
-    // Pre-fix behavior would write only $300 (3%) — 40% low.
     contractFindUniqueMock.mockResolvedValue({
       id: "c-1",
       vendorId: "v-1",
@@ -102,7 +78,7 @@ describe("recomputeAccrualForContract — iterates ALL terms (Charles R5.29)", (
               tierName: null,
               spendMin: 0,
               spendMax: null,
-              rebateValue: 3, // 3%
+              rebateValue: 3,
             },
           ],
         },
@@ -118,7 +94,7 @@ describe("recomputeAccrualForContract — iterates ALL terms (Charles R5.29)", (
               tierName: null,
               spendMin: 0,
               spendMax: null,
-              rebateValue: 2, // 2%
+              rebateValue: 2,
             },
           ],
         },
@@ -140,26 +116,21 @@ describe("recomputeAccrualForContract — iterates ALL terms (Charles R5.29)", (
         rebateEarned: number
         payPeriodEnd: Date
         notes: string
+        termId: string | null
       }>
     }
 
-    // One row for 2025-05.
-    const may = args.data.find(
+    const may = args.data.filter(
       (r) => r.payPeriodEnd.toISOString().slice(0, 7) === "2025-05",
     )
-    expect(may).toBeDefined()
-
-    // SUM of both terms: 3% + 2% = 5% on $10,000 = $500.
-    // Pre-fix this would have been $300 (term A only).
-    expect(may!.rebateEarned).toBeCloseTo(500, 2)
-
-    // The notes should indicate that multiple terms combined into this
-    // row so ledger readers can audit the aggregation.
-    expect(may!.notes).toMatch(/2 terms combined/)
+    expect(may.map((r) => r.termId).sort()).toEqual(["term-a", "term-b"])
+    expect(may.reduce((s, r) => s + r.rebateEarned, 0)).toBeCloseTo(500, 2)
+    expect(may.find((r) => r.termId === "term-a")!.rebateEarned).toBeCloseTo(300, 2)
+    expect(may.find((r) => r.termId === "term-b")!.rebateEarned).toBeCloseTo(200, 2)
+    expect(may.find((r) => r.termId === "term-a")!.notes).toMatch(/tier 1 @ 3%/)
   })
 
   it("falls back to single-term note when only one term qualifies", async () => {
-    // Single-term contract should NOT say "2 terms combined".
     contractFindUniqueMock.mockResolvedValue({
       id: "c-1",
       vendorId: "v-1",
@@ -205,11 +176,6 @@ describe("recomputeAccrualForContract — iterates ALL terms (Charles R5.29)", (
   })
 
   it("honors per-term effective window when summing", async () => {
-    // Term A runs for all of 2025. Term B only starts 2025-06.
-    // Spend: $5,000 in 2025-05 (before B kicks in), $10,000 in 2025-07.
-    // Expected:
-    //   2025-05 row: only Term A's 3% = $150.
-    //   2025-07 row: Term A 3% + Term B 2% = 5% of $10,000 = $500.
     contractFindUniqueMock.mockResolvedValue({
       id: "c-1",
       vendorId: "v-1",
@@ -267,28 +233,20 @@ describe("recomputeAccrualForContract — iterates ALL terms (Charles R5.29)", (
     await recomputeAccrualForContract("c-1")
 
     const args = rebateCreateManyMock.mock.calls[0][0] as {
-      data: Array<{ rebateEarned: number; payPeriodEnd: Date }>
+      data: Array<{ rebateEarned: number; payPeriodEnd: Date; termId: string | null }>
     }
-    const may = args.data.find(
-      (r) => r.payPeriodEnd.toISOString().slice(0, 7) === "2025-05",
-    )
-    const jul = args.data.find(
-      (r) => r.payPeriodEnd.toISOString().slice(0, 7) === "2025-07",
-    )
+    const inMonth = (m: string) =>
+      args.data.filter((r) => r.payPeriodEnd.toISOString().slice(0, 7) === m)
+    const may = inMonth("2025-05")
+    const jul = inMonth("2025-07")
 
-    // May: only Term A active → 3% × $5,000 = $150.
-    expect(may!.rebateEarned).toBeCloseTo(150, 2)
-    // Jul: both active → 5% × $10,000 = $500.
-    expect(jul!.rebateEarned).toBeCloseTo(500, 2)
+    expect(may.map((r) => r.termId)).toEqual(["term-a"])
+    expect(may[0].rebateEarned).toBeCloseTo(150, 2)
+    expect(jul.map((r) => r.termId).sort()).toEqual(["term-a", "term-b"])
+    expect(jul.reduce((s, r) => s + r.rebateEarned, 0)).toBeCloseTo(500, 2)
   })
 })
 
-// ─── Charles W1.O: cadence-aware Rebate row bucketing ───────────────
-//
-// The Transactions ledger was rendering monthly rows (~30 days) even
-// on contracts whose term `paymentCadence` was `quarterly`. Fix:
-// collapse the monthly accrual rows into cadence-sized buckets before
-// writing the Rebate table. These tests pin that behavior.
 describe("recomputeAccrualForContract — cadence-aware bucketing (Charles W1.O)", () => {
   const baseContract = {
     id: "c-1",
@@ -299,9 +257,6 @@ describe("recomputeAccrualForContract — cadence-aware bucketing (Charles W1.O)
     expirationDate: new Date("2026-12-31T00:00:00Z"),
   }
 
-  // Charles W1.T — paymentCadence is contract-level now. Term factory
-  // drops the cadence field; callers set `paymentCadence` on the contract
-  // mock directly.
   const flatTerm = () => ({
     id: "term-a",
     rebateMethod: "cumulative" as const,
@@ -314,7 +269,7 @@ describe("recomputeAccrualForContract — cadence-aware bucketing (Charles W1.O)
         tierName: null,
         spendMin: 0,
         spendMax: null,
-        rebateValue: 3, // 3% flat
+        rebateValue: 3,
       },
     ],
   })
@@ -336,7 +291,6 @@ describe("recomputeAccrualForContract — cadence-aware bucketing (Charles W1.O)
     const args = rebateCreateManyMock.mock.calls[0][0] as {
       data: Array<{ rebateEarned: number; payPeriodStart: Date; payPeriodEnd: Date }>
     }
-    // Three months of non-zero spend → three rows, each ~30 days.
     expect(args.data).toHaveLength(3)
     for (const row of args.data) {
       const spanDays =
@@ -371,12 +325,9 @@ describe("recomputeAccrualForContract — cadence-aware bucketing (Charles W1.O)
     }
     expect(args.data).toHaveLength(1)
     const q1 = args.data[0]
-    // Earned: 3% of ($10k + $20k + $30k) = $1,800.
     expect(q1.rebateEarned).toBeCloseTo(1800, 2)
-    // Q1 bounds: Jan 1 -> Mar 31.
     expect(q1.payPeriodStart.toISOString().slice(0, 10)).toBe("2025-01-01")
     expect(q1.payPeriodEnd.toISOString().slice(0, 10)).toBe("2025-03-31")
-    // Notes should mention the quarter label and the summed spend.
     expect(q1.notes).toMatch(/Q1 2025/)
     expect(q1.notes).toMatch(/\$60000\.00/)
   })
@@ -388,8 +339,8 @@ describe("recomputeAccrualForContract — cadence-aware bucketing (Charles W1.O)
       terms: [flatTerm()],
     })
     cogFindManyMock.mockResolvedValue([
-      { transactionDate: new Date("2025-02-15T00:00:00Z"), extendedPrice: 10000 }, // Q1
-      { transactionDate: new Date("2025-05-15T00:00:00Z"), extendedPrice: 20000 }, // Q2
+      { transactionDate: new Date("2025-02-15T00:00:00Z"), extendedPrice: 10000 },
+      { transactionDate: new Date("2025-05-15T00:00:00Z"), extendedPrice: 20000 },
     ])
 
     await recomputeAccrualForContract("c-1")
@@ -402,8 +353,8 @@ describe("recomputeAccrualForContract — cadence-aware bucketing (Charles W1.O)
     const q2 = args.data.find((r) => r.notes.includes("Q2 2025"))
     expect(q1).toBeDefined()
     expect(q2).toBeDefined()
-    expect(q1!.rebateEarned).toBeCloseTo(300, 2) // 3% of $10k
-    expect(q2!.rebateEarned).toBeCloseTo(600, 2) // 3% of $20k
+    expect(q1!.rebateEarned).toBeCloseTo(300, 2)
+    expect(q2!.rebateEarned).toBeCloseTo(600, 2)
   })
 
   it("annual cadence: 12 non-zero months -> ONE row per year", async () => {
@@ -428,7 +379,6 @@ describe("recomputeAccrualForContract — cadence-aware bucketing (Charles W1.O)
     }
     expect(args.data).toHaveLength(1)
     const year = args.data[0]
-    // 3% of $12,000 = $360.
     expect(year.rebateEarned).toBeCloseTo(360, 2)
     expect(year.payPeriodStart.toISOString().slice(0, 10)).toBe("2025-01-01")
     expect(year.payPeriodEnd.toISOString().slice(0, 10)).toBe("2025-12-31")
@@ -439,7 +389,6 @@ describe("recomputeAccrualForContract — cadence-aware bucketing (Charles W1.O)
       ...baseContract,
       terms: [
         {
-          // No paymentCadence field at all.
           id: "term-a",
           rebateMethod: "cumulative" as const,
           evaluationPeriod: "monthly",
@@ -467,19 +416,9 @@ describe("recomputeAccrualForContract — cadence-aware bucketing (Charles W1.O)
     const args = rebateCreateManyMock.mock.calls[0][0] as {
       data: Array<unknown>
     }
-    // Two non-zero months, monthly cadence fallback -> two rows.
     expect(args.data).toHaveLength(2)
   })
   it("bugs.rtfd 2026-06-13 #2: two annual terms accrue their final window when the contract ends ON a period boundary (sparse spend)", () => {
-    // Repro: a contract ending exactly 2024-12-31 with two annual-eval
-    // spend terms and spend in only 3 of 12 months. Before the fix the
-    // period-eval path computed termWindowEnd at midnight 2024-12-31, so
-    // the window's end-of-day periodEnd (23:59:59) exceeded it and
-    // buildEvaluationPeriodAccruals dropped the window — BOTH terms
-    // earned $0. (When two terms have different effectiveEnd dates, only
-    // the boundary-aligned one drops, which reads as "one term doesn't
-    // calculate".) End-of-day-ing the bound fixes it: each term cumulates
-    // its scoped spend over the year and earns at the closed period.
     contractFindUniqueMock.mockResolvedValue({
       id: "c-1", vendorId: "v-1", facilityId: "fac-1", contractType: "usage",
       effectiveDate: new Date("2024-01-01T00:00:00Z"),
@@ -506,7 +445,6 @@ describe("recomputeAccrualForContract — cadence-aware bucketing (Charles W1.O)
         (c) => (c[0] as { data: Array<{ rebateEarned: number }> }).data,
       )
       const total = rows.reduce((s, r) => s + r.rebateEarned, 0)
-      // $450K × 2% + $450K × 3% = $9,000 + $13,500 = $22,500.
       expect(total).toBeCloseTo(22_500, 2)
     })
   })

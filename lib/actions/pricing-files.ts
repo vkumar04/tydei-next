@@ -28,6 +28,7 @@ import {
 } from "@/lib/contracts/populate-carveout-terms"
 import { sanitizePricingRow } from "@/lib/contracts/pricing-row-sanitize"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
+import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
 import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-accrual"
 import { refreshContractMetricsForVendor } from "@/lib/contracts/refresh-metrics-for-vendor"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
@@ -58,8 +59,6 @@ async function persistConfirmedCategoryRemap(
   }
 }
 
-// ─── List Pricing Files ─────────────────────────────────────────
-
 export type UnifiedPricingRow = {
   id: string
   source: "file" | "contract"
@@ -78,17 +77,11 @@ export async function getPricingFiles(input: PricingFilters) {
   const { facility } = await requireFacility()
   const filters = pricingFiltersSchema.parse(input)
 
-  // Source 1: facility-level PricingFile rows (uploaded via the COG page's
-  // "Pricing Files" tab).
   const fileWhere: Prisma.PricingFileWhereInput = {
     facilityId: facility.id,
     ...(filters.vendorId ? { vendorId: filters.vendorId } : {}),
   }
 
-  // Source 2: ContractPricing rows attached to facility-owned contracts
-  // (uploaded via the contract-detail pricing-file uploader). Same
-  // contracted SKU/price universe — users expect both surfaces to feed
-  // the global Pricing List.
   const contractPricingWhere: Prisma.ContractPricingWhereInput = {
     contract: {
       facilityId: facility.id,
@@ -150,8 +143,6 @@ export async function getPricingFiles(input: PricingFilters) {
   return { files: merged, total: merged.length }
 }
 
-// ─── Bulk Import Pricing File Entries ───────────────────────────
-
 const PRICING_BATCH_SIZE = 500
 
 export async function bulkImportPricingFiles(input: BulkImportPricingInput) {
@@ -212,8 +203,6 @@ export async function bulkImportPricingFiles(input: BulkImportPricingInput) {
   return { imported, errors }
 }
 
-// ─── Delete Pricing Files by Vendor ─────────────────────────────
-
 export async function deletePricingFilesByVendor(
   vendorId: string,
   facilityId: string
@@ -221,16 +210,10 @@ export async function deletePricingFilesByVendor(
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
-  // Enforce facility scope from the session — never trust the caller-passed
-  // facilityId. This prevents a client from deleting pricing rows for
-  // another facility.
   if (facility.id !== facilityId) {
     throw new Error("Facility mismatch")
   }
 
-  // Pricing rows can be referenced from a ContractPricing record (when the
-  // pricing file was imported into a specific contract). Clean those up
-  // first so the PricingFile deletion doesn't violate relational integrity.
   await prisma.contractPricing.deleteMany({
     where: {
       contract: { facilityId: facility.id },
@@ -259,8 +242,6 @@ export async function deletePricingFilesByVendor(
   return { deleted: count }
 }
 
-// ─── Uploaded Pricing Files (grouped by vendor) ─────────────────
-
 export interface UploadedPricingFileRow {
   vendorId: string
   vendorName: string
@@ -271,18 +252,11 @@ export interface UploadedPricingFileRow {
   latestExpirationDate: string | null
 }
 
-/**
- * Returns one row per vendor with aggregate pricing-file stats for the
- * current facility. This powers the "Uploaded Pricing Files" list, where
- * "delete" removes all pricing rows for a vendor at this facility.
- */
 export async function getUploadedPricingFiles(): Promise<
   UploadedPricingFileRow[]
 > {
   const { facility } = await requireFacility()
 
-  // Source 1: facility-level PricingFile rows (uploaded via the COG page's
-  // Pricing Files tab).
   const [fileGroups, fileUniqueItems] = await Promise.all([
     prisma.pricingFile.groupBy({
       by: ["vendorId"],
@@ -297,10 +271,6 @@ export async function getUploadedPricingFiles(): Promise<
     }),
   ])
 
-  // Source 2: ContractPricing rows uploaded via the contract-detail
-  // pricing-file uploader. Group by the parent contract's vendorId so
-  // the Pricing Files tab reflects every pricing surface, not just
-  // facility-level imports.
   const contractRows = await prisma.contractPricing.findMany({
     where: { contract: { facilityId: facility.id } },
     select: {
@@ -312,7 +282,6 @@ export async function getUploadedPricingFiles(): Promise<
     },
   })
 
-  // Aggregate by vendorId across both sources.
   type Aggregate = {
     vendorId: string
     recordCount: number
@@ -402,14 +371,10 @@ export async function getUploadedPricingFiles(): Promise<
   return rows
 }
 
-// ─── Delete a single PricingFile row ────────────────────────────
-
 export async function deletePricingFile(id: string): Promise<{ id: string }> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
-  // Facility-scope guard: verify the row belongs to this facility before
-  // deleting.
   const row = await prisma.pricingFile.findFirst({
     where: { id, facilityId: facility.id },
     select: { id: true, vendorId: true, vendorItemNo: true },
@@ -435,52 +400,26 @@ export async function deletePricingFile(id: string): Promise<{ id: string }> {
   return { id }
 }
 
-// ─── Import Contract Pricing (linked to a specific contract) ───
-
 export type { ContractPricingItem } from "./pricing-files-types"
 
 export async function importContractPricing(input: {
   contractId: string
   items: ContractPricingItem[]
-  // Charles 2026-06-06: user-chosen raw-detected-category → canonical remap
-  // from the pricing-upload realign step. Applied before canonicalization.
   categoryRemap?: Record<string, string>
-  // Feature 5 (uploader improvement 5, 2026-06-13) — chunked imports:
-  //   mode "replace" (default, fully backward compatible): delete ALL prior
-  //     pricing rows for the contract, then insert. This is today's behavior.
-  //   mode "append": skip the delete and only insert. Used for every chunk
-  //     after the FIRST so a single logical import isn't wiped chunk-by-chunk.
   mode?: "replace" | "append"
-  // When true, skip ALL trailing post-processing (category-remap persist,
-  // carve-out term auto-create + populate, match recompute, metrics refresh,
-  // accrual recompute). The caller runs the post-processing exactly ONCE on
-  // the FINAL chunk so it isn't re-run per chunk (carve-out auto-create +
-  // recompute are expensive and only need the full row set, which exists
-  // after the last chunk inserts).
   skipPostProcessing?: boolean
 }) {
   const mode = input.mode ?? "replace"
   const skipPostProcessing = input.skipPostProcessing ?? false
-  // Charles audit round-7 BLOCKER: verify contract ownership before
-  // writing pricing rows. Pre-fix any facility user could inject
-  // ContractPricing rows into ANY other facility's contracts,
-  // corrupting price-variance / savings math for the victim.
   const { facility } = await requireFacility()
   await requireCanMutate()
   const contract = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(input.contractId, facility.id),
-    // Vick 2026-06-07 (Fix C): load the participating vendor set so we can
-    // re-run COG match + metrics after import (see post-transaction block).
     select: { id: true, vendorId: true, additionalVendorIds: true },
   })
 
   if (input.items.length === 0) return { imported: 0 }
 
-  // Charles audit round-3 facility CONCERN-1: dedupe by case-insensitive
-  // trimmed vendorItemNo with last-wins semantics (matches the pending-
-  // contracts pricing extractor convention). Without this, a vendor
-  // CSV with `ABC`, `abc`, ` ABC ` produces 3 distinct ContractPricing
-  // rows and per-SKU price-variance / compliance lookups silently miss.
   const indexByItemNo = new Map<string, number>()
   const dedupedItems: ContractPricingItem[] = []
   for (const item of input.items) {
@@ -499,22 +438,6 @@ export async function importContractPricing(input: {
     }
   }
 
-  // Charles audit round-14 CONCERN: now that
-  // (contractId, vendorItemNo) is unique, a re-import of the same
-  // contract's pricing CSV would throw P2002 on createMany (no
-  // skipDuplicates) and roll back the entire batch — breaking the
-  // standard "vendor sent updated prices, re-import" workflow.
-  // Replace-semantics: delete this contract's existing pricing rows
-  // first, then bulk-insert. Wrapped in a transaction so a mid-flight
-  // failure doesn't leave the contract with empty pricing.
-  //
-  // Vick 2026-05-31 bug doc: SYK Carve out pricing import (15,548
-  // rows) was leaving contract_pricing empty. Prisma's default
-  // transaction timeout is 5 s, the bulk insert was rolling back
-  // every time, and the user's only signal was a vague toast.
-  // Bumped maxWait + timeout so realistic vendor pricing exports
-  // (10k-50k rows on Stryker / DePuy / Zimmer files) complete.
-  // Larger batch size halves the round-trip count too.
   const remap = input.categoryRemap ?? {}
   const categoryMap = await resolveCategoryNamesBulk(
     dedupedItems.map((it) => applyCategoryRemap(it.category, remap)),
@@ -553,12 +476,6 @@ export async function importContractPricing(input: {
       for (let i = 0; i < dedupedItems.length; i += BATCH) {
         const batch = dedupedItems.slice(i, i + BATCH)
         const result = await tx.contractPricing.createMany({
-          // Vick 2026-05-31 ("carve out file is a problem"): coerce each
-          // row through sanitizePricingRow so a single bad value
-          // (carveOutPercent overflowing Decimal(5,4), NaN price, an
-          // unparseable date) degrades to a safe default instead of
-          // rolling back the whole transaction. Category is then
-          // canonicalized (#4b) so coverage matching lines up with COG.
           data: batch.map((item) => {
             const row = sanitizePricingRow(item)
             return {
@@ -579,42 +496,20 @@ export async function importContractPricing(input: {
       }
     },
     {
-      // 50k rows × ~1 ms / row on Postgres ≈ 50 s. Give 2 min so
-      // realistic catalogs complete. maxWait covers the case where
-      // multiple imports queue up under the connection-pool ceiling.
       maxWait: 30_000,
       timeout: 120_000,
     },
   )
 
-  // Feature 5: skip ALL trailing post-processing for non-final chunks. The
-  // chunked caller passes skipPostProcessing=true for every chunk except the
-  // last, then runs the post-processing once (last chunk, skipPostProcessing
-  // false) when the FULL pricing row set is present. Carve-out auto-create +
-  // recompute need the complete set, and are expensive — running them per
-  // chunk would be wrong (partial row set) and slow.
   if (skipPostProcessing) {
     return { imported, carveOutLinked: 0, carveOutTermCreated: false }
   }
 
-  // Vick 2026-05-31 bug doc: "It should use the pricing file to pick
-  // all of the items for you for carve out." Any carve_out terms on
-  // this contract get their ContractTermProduct rows rebuilt from
-  // the pricing rows whose carveOutPercent > 0, so the engine
-  // applies the carve-out math only to SKUs the pricing file
-  // flagged. Skipped silently when no carve_out terms exist.
   await persistConfirmedCategoryRemap(facility.id, input.categoryRemap)
 
   let carveOutLinked = 0
   let carveOutTermCreated = false
   try {
-    // Charles 2026-06-07 (SYK Carve out.xlsx): a pricing file with explicit
-    // "Carve out %" values IS a carve-out contract. The carve-out math +
-    // display are term-gated (getCarveOutRebate, b015fec) and the populate
-    // helper only LINKS to an existing carve_out term — so importing a
-    // carve-out file alone produced no carve-out anywhere. Auto-create the
-    // term first (idempotent; no-op for pure-spend files with no carve-out
-    // column → no carveOutPercent rows → no term), then link the SKUs below.
     const ensured = await ensureCarveOutTermFromPricing(input.contractId)
     carveOutTermCreated = ensured.created
   } catch (err) {
@@ -628,9 +523,6 @@ export async function importContractPricing(input: {
     const r = await populateCarveOutTermsForContract(input.contractId)
     carveOutLinked = r.productsLinked
   } catch (err) {
-    // Don't let a downstream carve-out failure roll back the pricing
-    // import the user is waiting on. Log and move on — the user can
-    // re-trigger via the contract-detail re-sync button later.
     console.warn(
       "[importContractPricing] carve-out auto-populate failed:",
       err,
@@ -638,14 +530,6 @@ export async function importContractPricing(input: {
     )
   }
 
-  // Vick 2026-06-07 (Fix C): re-run COG match + persisted metrics for this
-  // contract's vendor set so freshly-imported pricing rows immediately
-  // re-categorize COG and move rows on-contract — without the user having
-  // to hit "Recompute" manually. Mirrors the pattern in
-  // bulkImportCOGRecords / createContract. Fired ONCE after the
-  // transaction (not per row). Best-effort per vendor: a recompute or
-  // metrics-refresh failure logs but never breaks the import the user is
-  // waiting on.
   const vendorIds = contractVendorIds(contract)
   for (const vendorId of vendorIds) {
     try {
@@ -674,17 +558,6 @@ export async function importContractPricing(input: {
     }
   }
 
-  // 2026-06-09 (Charles "for a carve out it does not calculate rebates unless
-  // you go into transactions and hit the orange button"): this import path
-  // CREATES carve-out contracts (ensureCarveOutTermFromPricing above), but it
-  // only refreshed match-statuses + metrics — it never ran the accrual engine,
-  // so NO Rebate rows were written until the user manually clicked "Recompute
-  // Earned Rebates". Mirror bulkImportCOGRecords / createContract: run the
-  // full accrual engine (which includes the carve-out dispatcher) for this
-  // contract, once, after match-statuses are settled. Idempotent (wipes the
-  // full auto-accrual prefix family — see AUTO_ACCRUAL_PREFIXES, bugs.rtfd
-  // 2026-06-12 R1 — and preserves collected rows); best-effort so a recompute
-  // failure never breaks the import.
   try {
     await recomputeAccrualForContract(input.contractId)
   } catch (err) {
@@ -694,27 +567,18 @@ export async function importContractPricing(input: {
       { contractId: input.contractId },
     )
   }
+  await recomputeAccrualsAfterCogChange(facility.id, vendorIds, {
+    excludeContractIds: [input.contractId],
+    refreshMetrics: false,
+  })
 
   return { imported, carveOutLinked, carveOutTermCreated }
 }
 
-/**
- * Error-as-value variant of importContractPricing.
- *
- * Vick screenshot 2026-05-31: a thrown pricing-import error reached the
- * user as the redacted "An error occurred in the Server Components
- * render" digest, because Next.js 16 strips Server Action error
- * messages in production builds (see df12793's createContractSafe).
- * Returning the error as a serializable value crosses the action
- * boundary intact, so the real failure reason reaches the toast.
- * Call this from React/client code; keep importContractPricing for
- * tests + non-React callers.
- */
 export async function importContractPricingSafe(input: {
   contractId: string
   items: ContractPricingItem[]
   categoryRemap?: Record<string, string>
-  // Feature 5: forwarded to importContractPricing for chunked imports.
   mode?: "replace" | "append"
   skipPostProcessing?: boolean
 }): Promise<SafeResult<Awaited<ReturnType<typeof importContractPricing>>>> {
@@ -725,8 +589,6 @@ export async function importContractPricingSafe(input: {
   )
 }
 
-// ─── Update a single ContractPricing record ────────────────────
-
 export async function updateContractPricing(id: string, data: {
   unitPrice?: number
   listPrice?: number
@@ -734,8 +596,6 @@ export async function updateContractPricing(id: string, data: {
   category?: string
   uom?: string
 }) {
-  // Charles audit round-7 BLOCKER: verify the row's contract belongs
-  // to this facility before mutating.
   const { facility } = await requireFacility()
   await requireCanMutate()
   const existing = await prisma.contractPricing.findUniqueOrThrow({
@@ -760,11 +620,7 @@ export async function updateContractPricing(id: string, data: {
   return serialize(record)
 }
 
-// ─── List ContractPricing for a given contract ─────────────────
-
 export async function getContractPricing(contractId: string) {
-  // Charles audit round-7 CONCERN: scope read by facility ownership
-  // so cross-tenant pricing isn't exposed.
   const { facility } = await requireFacility()
   await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(contractId, facility.id),
@@ -777,11 +633,6 @@ export async function getContractPricing(contractId: string) {
   return serialize(records)
 }
 
-/**
- * Vendor-scoped READ of a contract's pricing list — 2026-06-09
- * facility→vendor UI parity ("the UI on vendor side needs to function more
- * like the facility side"). Read-only: pricing mutations stay facility-gated.
- */
 export async function getVendorContractPricing(contractId: string) {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   await prisma.contract.findFirstOrThrow({
@@ -795,10 +646,7 @@ export async function getVendorContractPricing(contractId: string) {
   return serialize(records)
 }
 
-// ─── Delete a single ContractPricing record ────────────────────
-
 export async function deleteContractPricing(id: string) {
-  // Charles audit round-7 BLOCKER: verify ownership before delete.
   const { facility } = await requireFacility()
   await requireCanMutate()
   const existing = await prisma.contractPricing.findUniqueOrThrow({

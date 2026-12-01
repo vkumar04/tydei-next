@@ -38,6 +38,13 @@ export function endOfDayUTC(d: Date): Date {
   )
 }
 
+export function accrualWindowEnd(
+  expirationDate: Date,
+  asOf: Date = new Date(),
+): Date {
+  return new Date(Math.min(asOf.getTime(), endOfDayUTC(expirationDate).getTime()))
+}
+
 export function addMonthsUTC(d: Date, months: number): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1))
 }
@@ -88,28 +95,42 @@ export function buildWindowGrid(input: {
   const width = evaluationWidthMonths(input.evaluationPeriod)
   let openTail: AccrualWindow | null = null
   let cursor = anchor
+  const coverageOf = (from: Date, toExclusiveMs: number, next: Date): number => {
+    const coveredFrom = Math.max(from.getTime(), start.getTime())
+    const covered = wholeDays(coveredFrom, toExclusiveMs)
+    const full = wholeDays(from.getTime(), next.getTime())
+    return full > 0 ? Math.min(1, covered / full) : 1
+  }
   for (let i = 0; i < MAX_WINDOWS; i++) {
     const next = addMonthsUTC(cursor, width)
     const naturalEnd = new Date(next.getTime() - 1)
     if (naturalEnd.getTime() <= end.getTime()) {
-      windows.push({ periodStart: cursor, periodEnd: naturalEnd, coverage: 1, isStub: false })
+      windows.push({
+        periodStart: cursor,
+        periodEnd: naturalEnd,
+        coverage: coverageOf(cursor, next.getTime(), next),
+        isStub: false,
+      })
       cursor = next
       continue
     }
     if (closed && finalEnd) {
       if (cursor.getTime() <= finalEnd.getTime()) {
-        const covered = wholeDays(cursor.getTime(), finalEnd.getTime() + 1)
-        const full = wholeDays(cursor.getTime(), next.getTime())
         windows.push({
           periodStart: cursor,
           periodEnd: finalEnd,
-          coverage: full > 0 ? covered / full : 1,
+          coverage: coverageOf(cursor, finalEnd.getTime() + 1, next),
           isStub: true,
         })
       }
       break
     }
-    openTail = { periodStart: cursor, periodEnd: naturalEnd, coverage: 1, isStub: false }
+    openTail = {
+      periodStart: cursor,
+      periodEnd: naturalEnd,
+      coverage: coverageOf(cursor, next.getTime(), next),
+      isStub: false,
+    }
     break
   }
   return { start, end, finalEnd, closed, windows, openTail }

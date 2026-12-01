@@ -107,6 +107,55 @@ function money(n: number): string {
   return `$${Math.abs(n).toFixed(2)}`
 }
 
+interface LedgerEntry {
+  key: string
+  termId: string | null
+  start: string
+  end: string
+  amount: number
+}
+
+function ledgerEntries(ledger: CollectedLedger): LedgerEntry[] {
+  const entries: LedgerEntry[] = []
+  for (const [key, amount] of ledger.totals) {
+    const hash = key.lastIndexOf("#")
+    const [start, end] = key.slice(hash + 1).split("|")
+    if (!start || !end) continue
+    const term = key.slice(0, hash)
+    entries.push({ key, termId: term === "" ? null : term, start, end, amount })
+  }
+  return entries
+}
+
+function dateFromKey(key: string): Date {
+  return new Date(`${key}T00:00:00.000Z`)
+}
+
+function trueUpRow(input: {
+  contractId: string
+  facilityId: string
+  termId: string | null
+  periodStart: Date
+  periodEnd: Date
+  recomputed: number
+  collected: number
+}): Prisma.RebateCreateManyInput {
+  const delta = round2(input.recomputed - input.collected)
+  return {
+    contractId: input.contractId,
+    facilityId: input.facilityId,
+    termId: input.termId,
+    rebateEarned: delta,
+    rebateCollected: 0,
+    payPeriodStart: input.periodStart,
+    payPeriodEnd: input.periodEnd,
+    collectionDate: null,
+    notes: `${AUTO_TRUE_UP_PREFIX}${input.termId ? ` term:${input.termId}` : ""} · recomputed ${money(input.recomputed)} vs collected ${money(input.collected)} → ${delta < 0 ? "−" : "+"}${money(delta)}`,
+    engineVersion: ENGINE_VERSION,
+    engineWarnings: null,
+  }
+}
+
 export function reconcileWithCollected(
   candidates: readonly AccrualCandidate[],
   ledger: CollectedLedger,
@@ -114,40 +163,114 @@ export function reconcileWithCollected(
   const rows: Prisma.RebateCreateManyInput[] = []
   let sumEarned = 0
   let trueUps = 0
-  for (const c of candidates) {
-    const collected = ledger.totals.get(termPeriodKey(c.termId, c.periodStart, c.periodEnd))
-    if (collected !== undefined) {
+
+  const keyed = candidates.map((c) => ({
+    c,
+    key: termPeriodKey(c.termId, c.periodStart, c.periodEnd),
+    start: dateKey(c.periodStart),
+    end: dateKey(c.periodEnd),
+  }))
+  const candidateKeys = new Set(keyed.map((k) => k.key))
+  const loose = ledgerEntries(ledger).filter((e) => !candidateKeys.has(e.key))
+  const consumed = new Set<string>()
+  const grouped = new Set<number>()
+
+  const containerFor = (k: (typeof keyed)[number]) =>
+    loose.find(
+      (e) =>
+        e.termId === k.c.termId &&
+        e.start <= k.start &&
+        k.end <= e.end &&
+        (e.start !== k.start || e.end !== k.end),
+    )
+
+  for (const e of loose) {
+    if (e.termId === null) continue
+    const members = keyed
+      .map((k, i) => ({ k, i }))
+      .filter(
+        ({ k, i }) =>
+          !grouped.has(i) &&
+          !ledger.totals.has(k.key) &&
+          containerFor(k) === e,
+      )
+    if (members.length === 0) continue
+    for (const { i } of members) grouped.add(i)
+    consumed.add(e.key)
+    const recomputed = round2(members.reduce((s, { k }) => s + k.c.rebateEarned, 0))
+    const delta = round2(recomputed - e.amount)
+    if (Math.abs(delta) < 0.005) continue
+    const first = members[0].k.c
+    rows.push(
+      trueUpRow({
+        contractId: first.row.contractId,
+        facilityId: first.row.facilityId,
+        termId: e.termId,
+        periodStart: dateFromKey(e.start),
+        periodEnd: dateFromKey(e.end),
+        recomputed,
+        collected: e.amount,
+      }),
+    )
+    sumEarned += delta
+    trueUps += 1
+  }
+
+  keyed.forEach((k, i) => {
+    if (grouped.has(i)) return
+    const { c } = k
+    const contained = loose.filter(
+      (e) =>
+        !consumed.has(e.key) &&
+        e.termId === c.termId &&
+        k.start <= e.start &&
+        e.end <= k.end,
+    )
+    for (const e of contained) consumed.add(e.key)
+    const containedTotal = round2(contained.reduce((s, e) => s + e.amount, 0))
+    const exact = ledger.totals.get(k.key)
+
+    if (exact !== undefined || contained.length > 0) {
       const recomputed = round2(c.rebateEarned)
+      const collected = round2((exact ?? 0) + containedTotal)
       const delta = round2(recomputed - collected)
-      if (Math.abs(delta) >= 0.005) {
+      if (Math.abs(delta) < 0.005) return
+      if (exact === undefined && delta > 0) {
         rows.push({
-          contractId: c.row.contractId,
-          facilityId: c.row.facilityId,
+          ...c.row,
           termId: c.termId,
           rebateEarned: delta,
           rebateCollected: 0,
-          payPeriodStart: c.periodStart,
-          payPeriodEnd: c.periodEnd,
-          collectionDate: null,
-          notes: `${AUTO_TRUE_UP_PREFIX}${c.termId ? ` term:${c.termId}` : ""} · recomputed ${money(recomputed)} vs collected ${money(collected)} → ${delta < 0 ? "−" : "+"}${money(delta)}`,
-          engineVersion: ENGINE_VERSION,
-          engineWarnings: null,
+          notes: `${c.row.notes ?? ""} · less ${money(collected)} collected`,
         })
         sumEarned += delta
-        trueUps += 1
+        return
       }
-      continue
+      rows.push(
+        trueUpRow({
+          contractId: c.row.contractId,
+          facilityId: c.row.facilityId,
+          termId: c.termId,
+          periodStart: c.periodStart,
+          periodEnd: c.periodEnd,
+          recomputed,
+          collected,
+        }),
+      )
+      sumEarned += delta
+      trueUps += 1
+      return
     }
     if (
       c.termId !== null &&
       ledger.totals.has(termPeriodKey(null, c.periodStart, c.periodEnd))
     ) {
-      continue
+      return
     }
-    if (!c.emit) continue
+    if (!c.emit) return
     rows.push({ ...c.row, termId: c.termId })
     sumEarned += c.rebateEarned
-  }
+  })
   return { rows, sumEarned, trueUps }
 }
 

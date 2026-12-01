@@ -4,8 +4,13 @@ import type { RebateMethodName } from "@/lib/rebates/calculate"
 import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
-import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
-import { normalizeSku } from "@/lib/contracts/normalize-sku"
+import {
+  accrualSpendWhere,
+  carveOutBasisWhere,
+  excludeCarvedOutSpend,
+  isCarvedOutSpendRow,
+  type CarveOutSpendExclusion,
+} from "@/lib/contracts/accrual-spend-filter"
 import { resolveOverlayTierRate } from "@/lib/contracts/tier-rebate-label"
 import {
   buildMonthlySpendSeriesFromCogRows,
@@ -22,6 +27,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
   overlayRebateRows: OverlayRebateRow[]
   end: Date
   marketShareDisplay: MarketShareDisplayData | null
+  carveOutExclusion: CarveOutSpendExclusion | null
 }) {
   const {
     contract,
@@ -31,6 +37,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
     overlayRebateRows,
     end,
     marketShareDisplay,
+    carveOutExclusion,
   } = ctx
 
   const overlayTerms = contract.terms.filter((t) =>
@@ -86,15 +93,23 @@ export async function buildOverlayOnlyTimeline(ctx: {
       })),
       cogCategoryUniverse,
     )
-    const cogRows = await prisma.cOGRecord.findMany({
-      where: {
-        facilityId,
-        ...accrualSpendWhere(contract.id),
-        transactionDate: { gte: contract.effectiveDate, lte: end },
-        ...unionCategoryWhere,
-      },
-      select: { transactionDate: true, extendedPrice: true, category: true },
-    })
+    const cogRows = excludeCarvedOutSpend(
+      await prisma.cOGRecord.findMany({
+        where: {
+          facilityId,
+          ...accrualSpendWhere(contract.id),
+          transactionDate: { gte: contract.effectiveDate, lte: end },
+          ...unionCategoryWhere,
+        },
+        select: {
+          transactionDate: true,
+          extendedPrice: true,
+          category: true,
+          vendorItemNo: true,
+        },
+      }),
+      carveOutExclusion,
+    )
     const series = buildMonthlySpendSeriesFromCogRows(
       cogRows,
       unionCategoryWhere,
@@ -111,75 +126,39 @@ export async function buildOverlayOnlyTimeline(ctx: {
     }
   }
 
-  if (carveOutTerms.length > 0) {
-    const carvedPricingLines = await prisma.contractPricing.findMany({
-      where: { contractId: contract.id, carveOutPercent: { not: null } },
-      select: { vendorItemNo: true },
+  if (carveOutTerms.length > 0 && carveOutExclusion) {
+    const vendorIds = contractVendorIds(contract)
+    const carveCogRows = await prisma.cOGRecord.findMany({
+      where: {
+        facilityId,
+        transactionDate: { gte: contract.effectiveDate, lte: end },
+        ...carveOutBasisWhere(contract.id, vendorIds),
+      },
+      select: {
+        vendorItemNo: true,
+        transactionDate: true,
+        extendedPrice: true,
+      },
     })
-    const carvedSkuKeys = new Set(
-      carvedPricingLines
-        .map((p) => normalizeSku(p.vendorItemNo))
-        .filter((k) => k !== ""),
+    const carvedRows = carveCogRows.filter((r) =>
+      isCarvedOutSpendRow(r, carveOutExclusion),
     )
-    if (carvedSkuKeys.size > 0) {
-      const vendorIds = contractVendorIds(contract)
-      const carveCogRows = await prisma.cOGRecord.findMany({
-        where: {
-          facilityId,
-          transactionDate: { gte: contract.effectiveDate, lte: end },
-          OR: [
-            { contractId: contract.id },
-            ...(vendorIds.length
-              ? [{ contractId: null, vendorId: { in: vendorIds } }]
-              : []),
-          ],
-          matchStatus: { in: ["on_contract", "price_variance"] },
-        },
-        select: {
-          vendorItemNo: true,
-          transactionDate: true,
-          extendedPrice: true,
-        },
-      })
-      const endOfDayUTC = (d: Date): number =>
-        Date.UTC(
-          d.getUTCFullYear(),
-          d.getUTCMonth(),
-          d.getUTCDate(),
-          23,
-          59,
-          59,
-          999,
-        )
-      const inAnyCarveTermWindow = (d: Date): boolean =>
-        carveOutTerms.some(
-          (t) =>
-            (!t.effectiveStart || d >= t.effectiveStart) &&
-            (!t.effectiveEnd || d.getTime() <= endOfDayUTC(t.effectiveEnd)),
-        )
-      const carvedRows = carveCogRows.filter(
-        (r) =>
-          r.transactionDate != null &&
-          carvedSkuKeys.has(normalizeSku(r.vendorItemNo)) &&
-          inAnyCarveTermWindow(r.transactionDate),
-      )
-      const carveSeries = buildMonthlySpendSeriesFromCogRows(
-        carvedRows,
-        {},
-        contract.effectiveDate,
-        end,
-      )
-      const hasAnyCarveSpend = carveSeries.some((s) => s.spend > 0)
-      if (hasAnyCarveSpend || overlayRebateRows.length > 0) {
-        for (const s of carveSeries) {
-          const existing = rowByMonth.get(s.month)
-          if (existing) {
-            existing.spend += s.spend
-          } else {
-            const row = emptyRow(s.month)
-            row.spend = s.spend
-            rowByMonth.set(s.month, row)
-          }
+    const carveSeries = buildMonthlySpendSeriesFromCogRows(
+      carvedRows,
+      {},
+      contract.effectiveDate,
+      end,
+    )
+    const hasAnyCarveSpend = carveSeries.some((s) => s.spend > 0)
+    if (hasAnyCarveSpend || overlayRebateRows.length > 0) {
+      for (const s of carveSeries) {
+        const existing = rowByMonth.get(s.month)
+        if (existing) {
+          existing.spend += s.spend
+        } else {
+          const row = emptyRow(s.month)
+          row.spend = s.spend
+          rowByMonth.set(s.month, row)
         }
       }
     }

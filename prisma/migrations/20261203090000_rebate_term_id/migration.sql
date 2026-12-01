@@ -27,14 +27,36 @@ WITH spend_terms AS (
     )
     AND EXISTS (SELECT 1 FROM "contract_tier" x WHERE x."termId" = t."id")
   GROUP BY t."contractId"
+),
+single_term AS (
+  SELECT
+    s."contractId",
+    s."termId",
+    date_trunc('month', COALESCE(t."effectiveStart", c."effectiveDate"))::date AS "windowStart",
+    (date_trunc('month', COALESCE(t."effectiveEnd", c."expirationDate")) + interval '1 month' - interval '1 day')::date AS "windowEnd"
+  FROM spend_terms s
+  JOIN "contract_term" t ON t."id" = s."termId"
+  JOIN "contract" c ON c."id" = s."contractId"
+  WHERE s.n = 1
 )
 UPDATE "rebate" r
-SET "termId" = s."termId"
-FROM spend_terms s
+SET "termId" = st."termId"
+FROM single_term st
 WHERE r."termId" IS NULL
   AND r."notes" LIKE '[auto-accrual]%'
-  AND s."contractId" = r."contractId"
-  AND s.n = 1;
+  AND st."contractId" = r."contractId"
+  AND r."payPeriodStart" >= st."windowStart"
+  AND r."payPeriodEnd" <= st."windowEnd"
+  AND r."notes" ~ '@\s*-?[0-9]+(\.[0-9]+)?\s*%'
+  AND EXISTS (
+    SELECT 1
+    FROM "contract_tier" x
+    WHERE x."termId" = st."termId"
+      AND round(
+            CASE WHEN x."rebateType" = 'percent_of_spend' THEN x."rebateValue" * 100 ELSE x."rebateValue" END,
+            4
+          ) = round(substring(r."notes" from '@\s*(-?[0-9]+(?:\.[0-9]+)?)\s*%')::numeric, 4)
+  );
 
 WITH candidates AS (
   SELECT r."id" AS "rebateId", t."id" AS "termId"

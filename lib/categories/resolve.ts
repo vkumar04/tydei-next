@@ -111,9 +111,12 @@ export function applyFacilityCategoryMaps<
   maps: FacilityCategoryMaps,
 ): T[] {
   return rows.map((r) => {
-    const raw =
-      r.category ?? (r.contractId ? (contractCategoryMap.get(r.contractId) ?? null) : null)
-    if (raw === null) return r
+    const raw = r.category
+      ? r.category
+      : r.contractId
+        ? (contractCategoryMap.get(r.contractId) ?? null)
+        : null
+    if (!raw) return r
     const mapped = maps.forFacility(r.facilityId).get(normalize(raw)) ?? raw
     return { ...r, category: mapped }
   })

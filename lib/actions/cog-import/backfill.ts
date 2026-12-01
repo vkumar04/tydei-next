@@ -5,6 +5,7 @@ import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
+import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
 import { logAudit } from "@/lib/audit"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
@@ -13,10 +14,6 @@ export interface BackfillResult {
   pendingBefore: number
   pendingAfter: number
   enriched: number
-  /**
-   * Post-match distribution across the COGMatchStatus enum, for the
-   * transition-count toast surfaced by the empty-state CTA (Charles R5.30).
-   */
   onContract: number
   priceVariance: number
   offContract: number
@@ -25,11 +22,6 @@ export interface BackfillResult {
   pending: number
 }
 
-/**
- * Re-runs COG → contract enrichment for every distinct vendor on the
- * facility's active/expiring contracts. Idempotent — safe to call
- * repeatedly. Use after bulk COG imports or after seeding.
- */
 export async function backfillCOGEnrichment(): Promise<BackfillResult> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
@@ -52,12 +44,12 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
   for (const vendorId of distinctVendors) {
     await recomputeMatchStatusesForVendor(vendorId, facility.id)
   }
+  await recomputeAccrualsAfterCogChange(facility.id, distinctVendors)
 
   const pendingAfter = await prisma.cOGRecord.count({
     where: { facilityId: facility.id, matchStatus: "pending" },
   })
 
-  // Post-match distribution — one groupBy call, O(buckets) rows, not O(records).
   const dist = await prisma.cOGRecord.groupBy({
     by: ["matchStatus"],
     where: { facilityId: facility.id },

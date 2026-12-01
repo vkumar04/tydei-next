@@ -22,6 +22,7 @@ import {
   buildAccrualWindows,
   stubWindowNote,
 } from "@/lib/contracts/recompute/accrual-windows"
+import { carveOutBasisWhere } from "@/lib/contracts/accrual-spend-filter"
 
 interface CarveOutTermLike {
   id: string
@@ -74,13 +75,7 @@ export async function computeCarveOutAccrualForTerm(input: {
     where: {
       facilityId,
       transactionDate: { gte: start, lte: end },
-      OR: [
-        { contractId },
-        ...(vendorIds.length
-          ? [{ contractId: null, vendorId: { in: vendorIds } }]
-          : []),
-      ],
-      matchStatus: { in: ["on_contract", "price_variance"] },
+      ...carveOutBasisWhere(contractId, vendorIds),
     },
     select: {
       vendorItemNo: true,

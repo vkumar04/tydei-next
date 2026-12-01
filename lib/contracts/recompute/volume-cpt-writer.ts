@@ -7,7 +7,11 @@ import {
 import { calculateRebate } from "@/lib/rebates/engine"
 import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
-import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import {
+  accrualSpendWhere,
+  excludeCarvedOutSpend,
+  type CarveOutSpendExclusion,
+} from "@/lib/contracts/accrual-spend-filter"
 import type {
   PeriodData,
   PurchaseRecord,
@@ -38,6 +42,7 @@ export async function computeVolumeAccrualForTerm(input: {
   contractExpirationDate: Date
   isTieIn?: boolean
   term: VolumeRebateTermLike
+  carveOutExclusion?: CarveOutSpendExclusion | null
 }): Promise<AccrualWrite> {
   const { contractId, facilityId, term, isTieIn } = input
 
@@ -136,15 +141,18 @@ export async function computeVolumeAccrualForTerm(input: {
           },
         }
       : {}
-    const cogForSpend = await prisma.cOGRecord.findMany({
-      where: {
-        facilityId,
-        ...accrualSpendWhere(contractId),
-        transactionDate: { gte: start, lte: end },
-        ...categoryFilter,
-      },
-      select: { transactionDate: true, extendedPrice: true },
-    })
+    const cogForSpend = excludeCarvedOutSpend(
+      await prisma.cOGRecord.findMany({
+        where: {
+          facilityId,
+          ...accrualSpendWhere(contractId),
+          transactionDate: { gte: start, lte: end },
+          ...categoryFilter,
+        },
+        select: { transactionDate: true, extendedPrice: true, vendorItemNo: true },
+      }),
+      input.carveOutExclusion ?? null,
+    )
     for (const r of cogForSpend) {
       spendByDate.push({
         transactionDate: r.transactionDate,

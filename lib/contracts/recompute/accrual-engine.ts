@@ -12,9 +12,8 @@ import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import {
   bucketAccrualsByCadence,
   buildEvaluationPeriodAccruals,
-  buildMonthlyAccruals,
+  buildWindowedMonthlyAccruals,
   type EvaluationPeriod,
-  type MonthlySpend,
   type MultiTermTimelineRow,
   type PaymentCadence,
   type TermAccrualConfig,
@@ -37,13 +36,22 @@ import {
   AUTO_ACCRUAL_PREFIXES,
   AUTO_TRUE_UP_PREFIX,
 } from "@/lib/contracts/recompute/auto-accrual-prefixes"
-import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import {
+  accrualSpendWhere,
+  excludeCarvedOutSpend,
+  loadCarveOutSpendExclusion,
+  spendWithin,
+} from "@/lib/contracts/accrual-spend-filter"
 import {
   loadPreservedCollectedPeriods,
   reconcileWithCollected,
   type AccrualCandidate,
 } from "@/lib/contracts/recompute/preserved-collected"
-import { buildAccrualWindows } from "@/lib/contracts/recompute/accrual-windows"
+import {
+  accrualWindowEnd,
+  buildAccrualWindows,
+  type AccrualWindow,
+} from "@/lib/contracts/recompute/accrual-windows"
 
 export interface RecomputeAccrualResult {
   deleted: number
@@ -290,152 +298,41 @@ async function recomputeAccrualOnce(
     }
   })
 
-  const end = new Date(
-    Math.min(
-      new Date().getTime(),
-      Date.UTC(
-        contract.expirationDate.getUTCFullYear(),
-        contract.expirationDate.getUTCMonth(),
-        contract.expirationDate.getUTCDate(),
-        23,
-        59,
-        59,
-        999,
-      ),
-    ),
+  const end = accrualWindowEnd(contract.expirationDate, now)
+
+  const carveOutExclusion = await loadCarveOutSpendExclusion(
+    contractId,
+    contract.terms,
   )
 
   const cogRecords = hasSpendTerms
-    ? await prisma.cOGRecord.findMany({
-        where: {
-          facilityId: facilityId,
-          ...accrualSpendWhere(contractId),
-          transactionDate: { gte: contract.effectiveDate, lte: end },
-          ...unionCategoryWhere,
-        },
-        select: {
-          transactionDate: true,
-          extendedPrice: true,
-          category: true,
-        },
-      })
+    ? excludeCarvedOutSpend(
+        await prisma.cOGRecord.findMany({
+          where: {
+            facilityId: facilityId,
+            ...accrualSpendWhere(contractId),
+            transactionDate: { gte: contract.effectiveDate, lte: end },
+            ...unionCategoryWhere,
+          },
+          select: {
+            transactionDate: true,
+            extendedPrice: true,
+            category: true,
+            vendorItemNo: true,
+          },
+        }),
+        carveOutExclusion,
+      )
     : []
 
-  const buildSeries = (
-    rows: typeof cogRecords,
-    categoryFilter: ReturnType<typeof buildCategoryWhereClause>,
-  ): MonthlySpend[] => {
-    const categoryIn = categoryFilter.category?.in ?? null
-    const categorySet = categoryIn ? new Set(categoryIn) : null
-
-    const byMonth = new Map<string, number>()
-    for (const r of rows) {
-      const d = r.transactionDate
-      if (!d) continue
-      if (categorySet && !categorySet.has(r.category ?? "")) continue
-      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`
-      byMonth.set(key, (byMonth.get(key) ?? 0) + Number(r.extendedPrice))
-    }
-
-    const series: MonthlySpend[] = []
-    const cursor = new Date(
-      Date.UTC(
-        contract.effectiveDate.getUTCFullYear(),
-        contract.effectiveDate.getUTCMonth(),
-        1,
-      ),
-    )
-    const lastMonth = new Date(
-      Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1),
-    )
-    while (cursor <= lastMonth) {
-      const key = `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, "0")}`
-      series.push({ month: key, spend: byMonth.get(key) ?? 0 })
-      cursor.setUTCMonth(cursor.getUTCMonth() + 1)
-    }
-    return series
+  const categorySetFor = (term: (typeof termsWithTiers)[number]) => {
+    const categoryIn =
+      buildCategoryWhereClause(
+        { appliesTo: term.appliesTo, categories: term.categories },
+        cogCategoryUniverse,
+      ).category?.in ?? null
+    return categoryIn ? new Set(categoryIn) : null
   }
-
-  const monthlyEvalIdx: number[] = []
-  const periodEvalIdx: number[] = []
-  termsWithTiers.forEach((_, idx) => {
-    if (termConfigs[idx].evaluationPeriod === "monthly") {
-      monthlyEvalIdx.push(idx)
-    } else {
-      periodEvalIdx.push(idx)
-    }
-  })
-
-  const monthlyPerTermResults = monthlyEvalIdx.map((origIdx) => {
-    const term = termsWithTiers[origIdx]
-    const termScope = { appliesTo: term.appliesTo, categories: term.categories }
-    const termCategoryWhere = buildCategoryWhereClause(
-      termScope,
-      cogCategoryUniverse,
-    )
-    const series = buildSeries(cogRecords, termCategoryWhere)
-    const rows = buildMonthlyAccruals(
-      series,
-      termConfigs[origIdx].tiers,
-      termConfigs[origIdx].method,
-      termConfigs[origIdx].evaluationPeriod,
-      growthBaselineOptions(termConfigs[origIdx]),
-    )
-    return { termIndex: origIdx, series, rows, config: termConfigs[origIdx] }
-  })
-
-  const monthsTimeline =
-    monthlyPerTermResults[0]?.series.map((s) => s.month) ?? []
-
-  const multiRows: MultiTermTimelineRow[] = monthsTimeline.map((month, i) => {
-    let totalSpend = 0
-    let totalAccrued = 0
-    let bestTier = 0
-    let bestPercent = 0
-    let bestContribution = -1
-    const contributions: MultiTermTimelineRow["termContributions"] = []
-
-    const monthStart = monthKeyToDate(month)
-    const monthEnd = monthKeyEndOfMonth(month)
-
-    for (const { termIndex, rows, config, series } of monthlyPerTermResults) {
-      const startOk =
-        config.effectiveStart == null || config.effectiveStart <= monthEnd
-      const endOk =
-        config.effectiveEnd == null || config.effectiveEnd >= monthStart
-      if (!startOk || !endOk) continue
-
-      const row = rows[i]
-      const entry = series[i]
-      if (!row || !entry) continue
-
-      totalSpend += entry.spend
-
-      if (row.accruedAmount <= 0) continue
-      totalAccrued += row.accruedAmount
-      contributions.push({
-        termIndex,
-        accruedAmount: row.accruedAmount,
-        tierAchieved: row.tierAchieved,
-        rebatePercent: row.rebatePercent,
-      })
-      if (row.accruedAmount > bestContribution) {
-        bestContribution = row.accruedAmount
-        bestTier = row.tierAchieved
-        bestPercent = row.rebatePercent
-      }
-    }
-
-    return {
-      month,
-      spend: totalSpend,
-      cumulativeSpend: totalSpend,
-      accruedAmount: totalAccrued,
-      tierAchieved: bestTier,
-      rebatePercent: bestPercent,
-      termContributions: contributions,
-    }
-  })
 
   const cadences = contract.capitalLineItems
     ?.map((i) => (i.paymentCadence ?? "monthly") as PaymentCadence)
@@ -445,7 +342,6 @@ async function recomputeAccrualOnce(
     : cadences.includes("quarterly")
       ? "quarterly"
       : cadences[0] ?? "monthly"
-  const cadenceBuckets = bucketAccrualsByCadence(multiRows, primaryCadence)
 
   const spendTermIds = termsWithTiers.map((t) => t.id)
   const preservedCollected = await loadPreservedCollectedPeriods({
@@ -481,26 +377,11 @@ async function recomputeAccrualOnce(
     },
   })
 
-  const spendCandidates: AccrualCandidate[] = cadenceBuckets.map((b) => {
-    const noteBody =
-      b.termCount > 1
-        ? `${b.termCount} terms combined on $${b.totalSpend.toFixed(2)} (${b.label})`
-        : `${b.label} · tier ${b.tierAchieved} @ ${b.rebatePercent}% on $${b.totalSpend.toFixed(2)}`
-    const termId =
-      b.termIndices.length === 1 ? termsWithTiers[b.termIndices[0]]?.id ?? null : null
-    return spendRow(termId, b.rebateEarned, b.periodStart, b.periodEnd, noteBody)
-  })
+  const spendCandidates: AccrualCandidate[] = []
 
-  for (const origIdx of periodEvalIdx) {
-    const term = termsWithTiers[origIdx]
-    const config = termConfigs[origIdx]
-    const termScope = { appliesTo: term.appliesTo, categories: term.categories }
-    const termCategoryWhere = buildCategoryWhereClause(
-      termScope,
-      cogCategoryUniverse,
-    )
-    const series = buildSeries(cogRecords, termCategoryWhere)
-
+  termsWithTiers.forEach((term, termIndex) => {
+    const config = termConfigs[termIndex]
+    const categorySet = categorySetFor(term)
     const grid = buildAccrualWindows({
       contractEffectiveDate: contract.effectiveDate,
       contractExpirationDate: contract.expirationDate,
@@ -509,16 +390,62 @@ async function recomputeAccrualOnce(
       evaluationPeriod: config.evaluationPeriod,
       asOf: now,
     })
-    if (!grid) continue
+    if (!grid) return
+    const spendForWindow = (w: AccrualWindow): number =>
+      spendWithin(
+        cogRecords,
+        categorySet,
+        new Date(Math.max(w.periodStart.getTime(), grid.start.getTime())),
+        new Date(Math.min(w.periodEnd.getTime(), end.getTime())),
+      )
+
+    if (config.evaluationPeriod === "monthly") {
+      const monthWindows = grid.openTail
+        ? [...grid.windows, grid.openTail]
+        : grid.windows
+      const rows: MultiTermTimelineRow[] = buildWindowedMonthlyAccruals(
+        monthWindows,
+        spendForWindow,
+        config.tiers,
+        config.method,
+        growthBaselineOptions(config),
+      ).map((row) => ({
+        ...row,
+        termContributions:
+          row.accruedAmount > 0
+            ? [
+                {
+                  termIndex,
+                  accruedAmount: row.accruedAmount,
+                  tierAchieved: row.tierAchieved,
+                  rebatePercent: row.rebatePercent,
+                },
+              ]
+            : [],
+      }))
+      for (const b of bucketAccrualsByCadence(rows, primaryCadence)) {
+        spendCandidates.push(
+          spendRow(
+            term.id,
+            b.rebateEarned,
+            b.periodStart,
+            b.periodEnd,
+            `${b.label} · tier ${b.tierAchieved} @ ${b.rebatePercent}% on $${b.totalSpend.toFixed(2)}`,
+          ),
+        )
+      }
+      return
+    }
 
     const periodBuckets = buildEvaluationPeriodAccruals(
-      series,
+      [],
       config.tiers,
       config.method,
       config.evaluationPeriod,
       grid.start,
       {
         windows: grid.windows,
+        spendForWindow,
         ...growthBaselineOptions(config),
       },
     )
@@ -528,14 +455,14 @@ async function recomputeAccrualOnce(
         b.growthBaselineApplied > 0
           ? `$${b.qualifyingSpend.toFixed(2)} (gross $${b.totalSpend.toFixed(2)} − $${b.growthBaselineApplied.toFixed(2)} growth baseline)`
           : `$${b.totalSpend.toFixed(2)}`
-      const stubClause = b.isStub ? `, thresholds × ${b.coverage.toFixed(4)}` : ""
+      const stubClause = b.coverage < 1 ? `, thresholds × ${b.coverage.toFixed(4)}` : ""
       const noteBody = `${b.label} · tier ${b.tierAchieved} @ ${b.rebatePercent}% on ${baseClause} (${config.evaluationPeriod}-eval${stubClause})`
       spendCandidates.push({
         ...spendRow(term.id, b.rebateEarned, b.periodStart, b.periodEnd, noteBody),
         emit: b.rebateEarned > 0,
       })
     }
-  }
+  })
 
   const toInsert = reconcileWithCollected(spendCandidates, preservedCollected).rows
 
@@ -561,6 +488,7 @@ async function recomputeAccrualOnce(
           contractEffectiveDate: contract.effectiveDate,
           contractExpirationDate: contract.expirationDate,
           isTieIn,
+          carveOutExclusion,
           term: {
             id: term.id,
             cptCodes: term.cptCodes,
@@ -819,6 +747,7 @@ async function recomputeAccrualOnce(
           metric,
           metricValue,
           isTieIn,
+          carveOutExclusion,
           term: {
             id: term.id,
             evaluationPeriod: term.evaluationPeriod ?? null,
@@ -906,14 +835,4 @@ async function recomputeAccrualOnce(
     volumeTermsMissingCpt,
     carveOutTermsMissingPricing,
   }
-}
-
-function monthKeyToDate(key: string): Date {
-  const [year, month] = key.split("-").map((n) => Number(n))
-  return new Date(Date.UTC(year, month - 1, 1))
-}
-
-function monthKeyEndOfMonth(key: string): Date {
-  const [year, month] = key.split("-").map((n) => Number(n))
-  return new Date(Date.UTC(year, month, 0))
 }
