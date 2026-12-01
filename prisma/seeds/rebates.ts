@@ -1,65 +1,66 @@
 import type { PrismaClient } from "@/lib/generated/prisma/client"
-import type { Facilities } from "./health-systems"
-import type { Contracts } from "./contracts"
-
-const now = new Date()
-
-function quarterStart(quartersAgo: number) {
-  const month = now.getMonth() - quartersAgo * 3
-  return new Date(now.getFullYear(), month, 1)
-}
-
-function quarterEnd(quartersAgo: number) {
-  const month = now.getMonth() - quartersAgo * 3 + 3
-  return new Date(now.getFullYear(), month, 0)
-}
+import { AUTO_ACCRUAL_PREFIX } from "@/lib/contracts/recompute/auto-accrual-prefixes"
+import { recomputeAccrualForContractWithFacility } from "@/lib/contracts/recompute/accrual-engine"
 
 function rand(min: number, max: number) {
   return Math.round((Math.random() * (max - min) + min) * 100) / 100
 }
 
-export async function seedRebates(
+export async function seedRebateAccruals(
   prisma: PrismaClient,
-  deps: { contracts: Contracts; facilities: Facilities }
+  opts: { facilityIds?: string[] } = {},
 ) {
-  const { contracts: c, facilities: f } = deps
+  const contracts = await prisma.contract.findMany({
+    where: {
+      status: { in: ["active", "expiring"] },
+      facilityId: opts.facilityIds ? { in: opts.facilityIds } : { not: null },
+    },
+    select: { id: true, facilityId: true },
+  })
+  for (const c of contracts) {
+    if (c.facilityId) await recomputeAccrualForContractWithFacility(c.id, c.facilityId)
+  }
+  const accrued = await prisma.rebate.count({
+    where: { notes: { startsWith: "[auto" }, ...(opts.facilityIds ? { facilityId: { in: opts.facilityIds } } : {}) },
+  })
+  console.log(`  Rebate accruals: ${accrued} engine rows across ${contracts.length} contracts`)
 
-  const configs = [
-    { contractId: c.strykerJoint.id, facilityId: f.lighthouseSurgical.id, earnedRange: [8000, 25000] },
-    { contractId: c.medtronicSpine.id, facilityId: f.lighthouseCommunity.id, earnedRange: [4000, 12000] },
-    { contractId: c.depuyTrauma.id, facilityId: f.summitGeneral.id, earnedRange: [3000, 10000] },
-    { contractId: c.zbKnee.id, facilityId: f.heritageRegional.id, earnedRange: [5000, 15000] },
-    { contractId: c.arthrexLighthouse.id, facilityId: f.lighthouseSurgical.id, earnedRange: [2000, 6000] },
-  ]
+  const now = new Date()
+  const rows = await prisma.rebate.findMany({
+    where: {
+      notes: { startsWith: AUTO_ACCRUAL_PREFIX },
+      collectionDate: null,
+      rebateEarned: { gt: 0 },
+      payPeriodEnd: { lte: now },
+      contract: { contractType: { not: "tie_in" } },
+      ...(opts.facilityIds ? { facilityId: { in: opts.facilityIds } } : {}),
+    },
+    select: { id: true, contractId: true, rebateEarned: true, payPeriodEnd: true, notes: true },
+    orderBy: { payPeriodEnd: "asc" },
+  })
 
-  const records: Parameters<typeof prisma.rebate.create>[0]["data"][] = []
-
-  for (const cfg of configs) {
-    for (let q = 3; q >= 0; q--) {
-      const earned = rand(cfg.earnedRange[0], cfg.earnedRange[1])
-      const collectedRatio = q === 0 ? 0 : rand(0.6, 0.95)
-      const collected = Math.round(earned * collectedRatio * 100) / 100
-      const unearned = Math.round((earned - collected) * rand(0.1, 0.4) * 100) / 100
-
-      records.push({
-        contractId: cfg.contractId,
-        facilityId: cfg.facilityId,
-        rebateEarned: earned,
-        rebateCollected: collected,
-        rebateUnearned: unearned,
-        payPeriodStart: quarterStart(q),
-        payPeriodEnd: quarterEnd(q),
-        collectionDate: collected > 0
-          ? new Date(now.getFullYear(), now.getMonth() - q * 3 + 4, Math.ceil(Math.random() * 28))
-          : null,
-        notes: q === 0 ? "Current quarter — pending collection" : null,
-      })
-    }
+  const latestByContract = new Map<string, number>()
+  for (const r of rows) {
+    latestByContract.set(r.contractId, Math.max(latestByContract.get(r.contractId) ?? 0, r.payPeriodEnd.getTime()))
   }
 
-  for (const data of records) {
-    await prisma.rebate.create({ data })
+  let collected = 0
+  for (const r of rows) {
+    if (r.payPeriodEnd.getTime() === latestByContract.get(r.contractId)) continue
+    const amount = Math.round(Number(r.rebateEarned) * rand(0.6, 0.95) * 100) / 100
+    const collectionDate = new Date(r.payPeriodEnd)
+    collectionDate.setDate(collectionDate.getDate() + Math.ceil(rand(20, 60)))
+    if (collectionDate > now) collectionDate.setTime(now.getTime())
+    await prisma.rebate.update({
+      where: { id: r.id },
+      data: {
+        rebateCollected: amount,
+        collectionDate,
+        notes: `${r.notes} — Collected ${collectionDate.toDateString()}: vendor payment`,
+      },
+    })
+    collected++
   }
 
-  console.log(`  Rebates: ${records.length}`)
+  console.log(`  Rebate collections: ${collected} of ${rows.length} closed accrual periods`)
 }

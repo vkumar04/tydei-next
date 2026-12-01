@@ -15,7 +15,7 @@ import { seedCategories } from "./seeds/categories"
 import { seedUsers } from "./seeds/users"
 import { seedContracts } from "./seeds/contracts"
 import { seedContractPeriods } from "./seeds/contract-periods"
-import { seedRebates } from "./seeds/rebates"
+import { seedRebateAccruals } from "./seeds/rebates"
 import { seedFeatureFlags } from "./seeds/feature-flags"
 import { seedPayorContracts } from "./seeds/payor-contracts"
 import { seedBenchmarks } from "./seeds/benchmarks"
@@ -53,7 +53,6 @@ async function main() {
 
   // Depends on contracts + facilities
   await seedContractPeriods(prisma, { contracts, facilities })
-  await seedRebates(prisma, { contracts, facilities })
   await seedPendingContracts(prisma, { vendors, facilities })
 
   // Depends on facilities only
@@ -79,6 +78,7 @@ async function main() {
   await seedInvoices(prisma, { facilities, vendors })
   await seedCases(prisma, { facilities })
   await seedCrossVendorTieIns(prisma, { facilities, vendors })
+  await seedRebateAccruals(prisma)
 
   console.log("\nSeed complete!")
   console.log("  Demo logins:")
