@@ -1,8 +1,10 @@
 import { prisma } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import {
+  AUTO_ACCRUAL_PREFIX,
   AUTO_ACCRUAL_PREFIXES,
   AUTO_TRUE_UP_PREFIX,
+  engineAccrualPrefixOf,
 } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 import { ENGINE_VERSION } from "@/lib/rebates/engine-version"
 import { endOfDayUTC } from "@/lib/contracts/recompute/accrual-windows"
@@ -168,13 +170,6 @@ function overlaps(
   return a.start <= b.end && b.start <= a.end
 }
 
-function covers(
-  outer: { start: string; end: string },
-  inner: { start: string; end: string },
-): boolean {
-  return outer.start <= inner.start && inner.end <= outer.end
-}
-
 export function reconcileWithCollected(
   candidates: readonly AccrualCandidate[],
   ledger: CollectedLedger,
@@ -203,30 +198,28 @@ export function reconcileWithCollected(
     return root
   }
   const linked = entries.map(() => false)
-  const touched = entries.map(() => false)
   const ambiguous = entries.map(() => false)
   entries.forEach((e, j) => {
     const overlapping = keyed.flatMap((k, i) =>
       (e.termId === null || e.termId === k.c.termId) && overlaps(e, k) ? [i] : [],
     )
-    touched[j] = overlapping.length > 0
     ambiguous[j] =
       e.termId === null && new Set(overlapping.map((i) => keyed[i].c.termId)).size > 1
     for (const i of overlapping) {
-      if (ambiguous[j] && !covers(e, keyed[i])) continue
       parent[find(entryNode(j))] = find(i)
       linked[j] = true
     }
   })
 
   entries.forEach((e, j) => {
-    if (touched[j]) return
+    if (linked[j]) return
     console.error("[reconcileWithCollected] collected entry overlaps no recomputed period", {
       contractId: ledger.contractId ?? keyed[0]?.c.row.contractId ?? null,
       termId: e.termId,
       periodStart: e.start,
       periodEnd: e.end,
       collected: e.amount,
+      ambiguous: ambiguous[j],
     })
   })
 
@@ -255,15 +248,54 @@ export function reconcileWithCollected(
       }
       continue
     }
-    if (ents.some((j) => ambiguous[j])) continue
-    if (new Set(cands.map((i) => keyed[i].c.termId)).size > 1) continue
-
     const first = keyed[cands[0]]
-    const termId = first.c.termId
+    const multiTerm =
+      ents.some((j) => ambiguous[j]) ||
+      new Set(cands.map((i) => keyed[i].c.termId)).size > 1
+    const termId = multiTerm ? null : first.c.termId
     const recomputed = round2(cands.reduce((s, i) => s + keyed[i].c.rebateEarned, 0))
     const collected = round2(ents.reduce((s, j) => s + entries[j].amount, 0))
     const delta = round2(recomputed - collected)
     if (Math.abs(delta) < 0.005) continue
+
+    if (multiTerm) {
+      const bounds = [...cands.map((i) => keyed[i]), ...ents.map((j) => entries[j])]
+      const start = bounds.reduce((m, b) => (b.start < m ? b.start : m), first.start)
+      const end = bounds.reduce((m, b) => (b.end > m ? b.end : m), first.end)
+      const periodStart = dateFromKey(start)
+      const periodEnd = endOfDayUTC(dateFromKey(end))
+      const exactSpan = ents.some((j) => entries[j].start === start && entries[j].end === end)
+      if (delta > 0 && !exactSpan) {
+        const prefix = engineAccrualPrefixOf(first.c.row.notes) ?? AUTO_ACCRUAL_PREFIX
+        const termCount = new Set(cands.map((i) => keyed[i].c.termId)).size
+        rows.push({
+          ...first.c.row,
+          termId: null,
+          rebateEarned: delta,
+          rebateCollected: 0,
+          payPeriodStart: periodStart,
+          payPeriodEnd: periodEnd,
+          collectionDate: null,
+          notes: `${prefix} contract-level · recomputed ${money(recomputed)} across ${termCount} terms · less ${money(collected)} collected`,
+        })
+        sumEarned += delta
+        continue
+      }
+      rows.push(
+        trueUpRow({
+          contractId: first.c.row.contractId,
+          facilityId: first.c.row.facilityId,
+          termId: null,
+          periodStart,
+          periodEnd,
+          recomputed,
+          collected,
+        }),
+      )
+      sumEarned += delta
+      trueUps += 1
+      continue
+    }
 
     const exactCollected = ents.some(
       (j) => entries[j].start === first.start && entries[j].end === first.end,

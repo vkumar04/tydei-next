@@ -1,4 +1,5 @@
 import type { Prisma } from "@/lib/generated/prisma/client"
+import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import {
   buildCategoryWhereClause,
   type CategoryScopedTermLike,
@@ -38,7 +39,7 @@ export function termSpendWindow(
 }
 
 export interface TermScopedSpendWhereInput {
-  facilityId: string
+  facilityId: string | readonly string[]
   vendorIds: string[]
   term: CategoryScopedTermLike & TermSpendWindowTerm
   contract: TermSpendWindowContract
@@ -51,7 +52,7 @@ export function termScopedSpendWhere(
 ): Prisma.COGRecordWhereInput {
   const window = termSpendWindow(input.term, input.contract, input.asOf)
   return {
-    facilityId: input.facilityId,
+    ...cogFacilityWhere(input.facilityId),
     vendorId: { in: input.vendorIds },
     transactionDate: { gte: window.start, lte: window.end },
     ...buildCategoryWhereClause(input.term, input.cogCategoryUniverse),

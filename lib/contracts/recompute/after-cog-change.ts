@@ -5,6 +5,7 @@ import {
   contractsOwnedByFacility,
 } from "@/lib/actions/contracts-auth"
 import type { Prisma } from "@/lib/generated/prisma/client"
+import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
 
 export interface AccrualRecomputeFailure {
   step: string
@@ -14,6 +15,7 @@ export interface AccrualRecomputeFailure {
 
 export interface AccrualRecomputeReport {
   recomputedContractIds: string[]
+  affectedFacilityIds: string[]
   failures: AccrualRecomputeFailure[]
 }
 
@@ -38,7 +40,11 @@ export async function recomputeAccrualsAfterCogChange(
   const includeIds = [...new Set(options.includeContractIds ?? [])]
   const excludeIds = new Set(options.excludeContractIds ?? [])
   const onlyIdSet = options.onlyContractIds ? new Set(options.onlyContractIds) : null
-  const report: AccrualRecomputeReport = { recomputedContractIds: [], failures: [] }
+  const report: AccrualRecomputeReport = {
+    recomputedContractIds: [],
+    affectedFacilityIds: [],
+    failures: [],
+  }
   if (facilityIds.length === 0) return report
   if (ids.length === 0 && includeIds.length === 0) return report
 
@@ -47,6 +53,7 @@ export async function recomputeAccrualsAfterCogChange(
       const { refreshContractMetricsForVendor } = await import(
         "@/lib/contracts/refresh-metrics-for-vendor"
       )
+      const refreshedContractIds = new Set<string>()
       for (const facilityId of facilityIds) {
         for (const vendorId of ids) {
           try {
@@ -54,6 +61,7 @@ export async function recomputeAccrualsAfterCogChange(
               vendorId,
               facilityId,
               shortfallLedger: false,
+              skipContractIds: refreshedContractIds,
             })
             for (const id of refresh.changedContractIds) onlyIdSet?.add(id)
             for (const f of refresh.failures) {
@@ -131,6 +139,9 @@ export async function recomputeAccrualsAfterCogChange(
     report.failures.push({ step: "accrual-recompute (contract lookup)", reason: reasonOf(err) })
   }
   if (contracts.length === 0) return report
+  report.affectedFacilityIds = [
+    ...new Set(contracts.flatMap((c) => contractParticipatingFacilityIds(c))),
+  ]
 
   const callerFacilityOf = (c: (typeof contracts)[number]): string =>
     c.facilityId && facilityIds.includes(c.facilityId)
@@ -180,6 +191,14 @@ export async function recomputeAccrualsAfterCogChange(
       facilityIds,
     })
     report.failures.push({ step: "shortfall-ledger", reason: reasonOf(err) })
+  }
+  try {
+    const { invalidateFacilitiesAnalytics } = await import("@/lib/actions/analytics/_cache")
+    await invalidateFacilitiesAnalytics(report.affectedFacilityIds)
+  } catch (err) {
+    console.error("[recomputeAccrualsAfterCogChange] analytics invalidation failed", err, {
+      facilityIds: report.affectedFacilityIds,
+    })
   }
   return report
 }

@@ -250,7 +250,7 @@ describe("globalSearch — links stay in the caller's portal", () => {
     const res = await globalSearch("xx")
     const hrefs = [...res.contracts, ...res.vendors, ...res.alerts, ...res.purchaseOrders, ...res.categories].map((r) => r.href)
     expect(hrefs.length).toBe(5)
-    for (const href of hrefs) expect(href.startsWith("/vendor/")).toBe(true)
+    for (const href of hrefs) expect(href?.startsWith("/vendor/")).toBe(true)
   })
 
   it("facility COG links point at the cog-data route", async () => {
@@ -260,5 +260,42 @@ describe("globalSearch — links stay in the caller's portal", () => {
     const res = await globalSearch("xx")
     expect(res.categories[0].href).toMatch(/^\/dashboard\/cog-data\?/)
     expect(res.cogItems[0].href).toMatch(/^\/dashboard\/cog-data\?/)
+  })
+
+  it("grouped-secondary vendor contract hits are restricted and carry no detail link", async () => {
+    asVendor("v-2")
+    contractFindManyMock.mockImplementation(async (args: { select: Record<string, unknown> }) =>
+      Object.keys(args.select).length === 1
+        ? [{ id: "c-own" }]
+        : [
+            { id: "c-own", name: "Own", contractNumber: null, status: "active", vendor: { name: "V2" } },
+            { id: "c-grp", name: "Grouped", contractNumber: null, status: "active", vendor: { name: "Primary" } },
+          ],
+    )
+    const res = await globalSearch("xx")
+    const ownershipWhere = contractFindManyMock.mock.calls[1][0].where
+    expect(ownershipWhere.AND).toContainEqual({ id: { in: ["c-own", "c-grp"] } })
+    expect(ownershipWhere.AND).toContainEqual(contractsPrimaryOwnedByVendor("v-2", undefined))
+    expect(res.contracts.find((c) => c.id === "c-own")).toMatchObject({
+      href: "/vendor/contracts/c-own",
+      financialsRestricted: false,
+    })
+    expect(res.contracts.find((c) => c.id === "c-grp")).toMatchObject({
+      href: null,
+      financialsRestricted: true,
+    })
+  })
+
+  it("facility contract hits are never restricted and run no primary-ownership lookup", async () => {
+    asFacility("f-1")
+    contractFindManyMock.mockResolvedValue([
+      { id: "c-1", name: "C", contractNumber: null, status: "active", vendor: { name: "V" } },
+    ])
+    const res = await globalSearch("xx")
+    expect(contractFindManyMock).toHaveBeenCalledTimes(1)
+    expect(res.contracts[0]).toMatchObject({
+      href: "/dashboard/contracts/c-1",
+      financialsRestricted: false,
+    })
   })
 })

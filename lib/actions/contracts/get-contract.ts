@@ -22,6 +22,10 @@ import {
 } from "@/lib/categories/resolve"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 
 // ─── Single Contract ─────────────────────────────────────────────
 
@@ -130,7 +134,8 @@ export async function getContract(
   // surfaces. Hoisted the COG category universe fetch (also used by the
   // per-term scoped spend below) so the union clause expands to drifted
   // category variants.
-  const detailCogUniverse = await facilityCogCategoryUniverse(facility.id)
+  const spendFacilityIds = contractAccrualFacilityIds(contract, facility.id)
+  const detailCogUniverse = await facilityCogCategoryUniverse(spendFacilityIds)
   const detailUnionCategoryWhere = buildUnionCategoryWhereClause(
     (contract.terms ?? []).map((t) => ({
       appliesTo: t.appliesTo,
@@ -141,7 +146,7 @@ export async function getContract(
   const [cogAgg, cogVendorAgg, periodAgg] = await Promise.all([
     prisma.cOGRecord.aggregate({
       where: {
-        facilityId: facility.id,
+        ...cogFacilityWhere(spendFacilityIds),
         contractId: contract.id,
         transactionDate: { gte: windowStart, lte: windowEnd },
       },
@@ -149,7 +154,7 @@ export async function getContract(
     }),
     prisma.cOGRecord.aggregate({
       where: {
-        facilityId: facility.id,
+        ...cogFacilityWhere(spendFacilityIds),
         vendorId: { in: detailVendorIds },
         transactionDate: { gte: windowStart, lte: windowEnd },
         ...detailUnionCategoryWhere,
@@ -190,7 +195,7 @@ export async function getContract(
     (contract.terms ?? []).map((t) =>
       prisma.cOGRecord.aggregate({
         where: termScopedSpendWhere({
-          facilityId: facility.id,
+          facilityId: spendFacilityIds,
           vendorIds: detailVendorIds,
           term: t,
           contract,

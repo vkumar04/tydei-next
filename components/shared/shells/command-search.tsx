@@ -12,6 +12,7 @@ import {
   BarChart3,
   FolderTree,
   Package,
+  Lock,
 } from "lucide-react"
 import {
   CommandDialog,
@@ -23,6 +24,7 @@ import {
 } from "@/components/ui/command"
 import { Badge } from "@/components/ui/badge"
 import { globalSearch, type GroupedSearchResults } from "@/lib/actions/search"
+import { RESTRICTED_CONTRACT_TOOLTIP } from "@/components/vendor/contracts/vendor-contract-columns"
 
 const TYPE_META = {
   contract: { icon: FileSignature, label: "Contract" },
@@ -92,7 +94,8 @@ export function CommandSearch() {
     }, 300)
   }, [])
 
-  function handleSelect(href: string) {
+  function handleSelect(href: string | null) {
+    if (!href) return
     setOpen(false)
     setQuery("")
     setResults(EMPTY)
@@ -163,9 +166,17 @@ export function CommandSearch() {
                     key={item.id}
                     value={`${item.name} ${item.description ?? ""}`}
                     onSelect={() => handleSelect(item.href)}
+                    disabled={item.financialsRestricted}
+                    title={item.financialsRestricted ? RESTRICTED_CONTRACT_TOOLTIP : undefined}
                   >
                     <meta.icon className="mr-2 h-4 w-4 shrink-0" />
                     <span className="flex-1 truncate">{item.name}</span>
+                    {item.financialsRestricted && (
+                      <span className="ml-2 flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                        {RESTRICTED_CONTRACT_TOOLTIP}
+                      </span>
+                    )}
                     {item.description && (
                       <span className="ml-2 truncate text-xs text-muted-foreground">
                         {item.description}

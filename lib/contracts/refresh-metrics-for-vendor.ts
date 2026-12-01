@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db"
-import { refreshContractMetrics } from "@/lib/actions/contracts/refresh-metrics"
+import { refreshContractMetricsWithFacility } from "@/lib/contracts/refresh-contract-metrics"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 
@@ -48,8 +48,9 @@ export async function refreshContractMetricsForVendor(input: {
   vendorId: string
   facilityId: string
   shortfallLedger?: boolean
+  skipContractIds?: Set<string>
 }): Promise<RefreshContractMetricsForVendorResult> {
-  const contracts = await prisma.contract.findMany({
+  const found = await prisma.contract.findMany({
     where: {
       ...engineEligibleContractWhere(),
       AND: [
@@ -64,13 +65,17 @@ export async function refreshContractMetricsForVendor(input: {
     },
     select: { id: true, contractType: true },
   })
+  const contracts = input.skipContractIds
+    ? found.filter((c) => !input.skipContractIds?.has(c.id))
+    : found
+  for (const c of contracts) input.skipContractIds?.add(c.id)
 
   let refreshed = 0
   const changedContractIds: string[] = []
   const failures: ContractRefreshFailure[] = []
   for (const c of contracts) {
     try {
-      const r = await refreshContractMetrics(c.id)
+      const r = await refreshContractMetricsWithFacility(c.id, input.facilityId)
       refreshed++
       if (r.changed) changedContractIds.push(c.id)
     } catch (err) {

@@ -87,12 +87,14 @@ vi.mock("@/lib/actions/auth", () => ({
 vi.mock("@/lib/actions/auth-permissions", () => ({ requireCanMutate: vi.fn(async () => undefined) }))
 vi.mock("@/lib/contracts/health-system-facilities", () => ({
   assertFacilitiesInHealthSystem: vi.fn(async () => undefined),
+  assertFacilitiesLinkableByCaller: vi.fn(async () => undefined),
 }))
 vi.mock("@/lib/audit", () => ({ logAudit: sideEffects.logAudit }))
 vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 vi.mock("@/lib/actions/analytics/_cache", () => ({
   invalidateContractAnalytics: vi.fn(async () => undefined),
   invalidateFacilityAnalytics: vi.fn(async () => undefined),
+  invalidateFacilitiesAnalytics: vi.fn(async () => undefined),
   invalidateVendorAnalytics: vi.fn(async () => undefined),
 }))
 vi.mock("@/lib/cog/recompute", () => ({ recomputeMatchStatusesForVendor: sideEffects.recomputeMatch }))

@@ -9,8 +9,8 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({
   prisma: { contract: { findMany: h.contractFindMany } },
 }))
-vi.mock("@/lib/actions/contracts/refresh-metrics", () => ({
-  refreshContractMetrics: h.refreshContractMetrics,
+vi.mock("@/lib/contracts/refresh-contract-metrics", () => ({
+  refreshContractMetricsWithFacility: h.refreshContractMetrics,
 }))
 vi.mock("@/lib/contracts/recompute/tie-in-shortfall-engine", () => ({
   recomputeTieInShortfallLedgerWithFacility: h.shortfall,
@@ -66,6 +66,31 @@ describe("refreshContractMetricsForVendor", () => {
       reason: "ledger down",
       contractId: "c-broken",
     })
+  })
+
+  it("refreshes each contract under the iterated facility, not the session's", async () => {
+    await refreshContractMetricsForVendor({ vendorId: "v-1", facilityId: "f-b", shortfallLedger: false })
+    expect(h.refreshContractMetrics).toHaveBeenCalledWith("c-changed", "f-b")
+    expect(h.refreshContractMetrics).toHaveBeenCalledWith("c-same", "f-b")
+  })
+
+  it("skips contracts another facility in the same fan-out already refreshed", async () => {
+    const seen = new Set<string>()
+    await refreshContractMetricsForVendor({
+      vendorId: "v-1",
+      facilityId: "f-a",
+      shortfallLedger: false,
+      skipContractIds: seen,
+    })
+    h.refreshContractMetrics.mockClear()
+    const second = await refreshContractMetricsForVendor({
+      vendorId: "v-1",
+      facilityId: "f-b",
+      shortfallLedger: false,
+      skipContractIds: seen,
+    })
+    expect(h.refreshContractMetrics).not.toHaveBeenCalled()
+    expect(second.refreshed).toBe(0)
   })
 })
 

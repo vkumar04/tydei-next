@@ -71,7 +71,7 @@ describe("recompute preserves collected rows per TERM via Rebate.termId", () => 
     expect(out.trueUps).toBe(0)
   })
 
-  it("a legacy collected row with no termId blocks the whole period for every term, conservatively", () => {
+  it("a legacy collected row with no termId is netted once against every term's recompute for the period", () => {
     const ledger = collectedLedgerFromRows([
       {
         termId: null,
@@ -84,7 +84,11 @@ describe("recompute preserves collected rows per TERM via Rebate.termId", () => 
       [candidate(ARTHREX_LADDER, 287_408.09), candidate(ARTHREX_DISTAL, 114_963.24)],
       ledger,
     )
-    expect(out.rows).toEqual([])
-    expect(out.sumEarned).toBe(0)
+    expect(out.rows).toHaveLength(1)
+    expect(out.rows[0].termId).toBeNull()
+    expect(String(out.rows[0].notes)).toMatch(/^\[auto-true-up\] · recomputed \$402371\.33 vs collected \$500\.00/)
+    expect(Number(out.rows[0].rebateEarned)).toBeCloseTo(401_871.33, 2)
+    expect(out.trueUps).toBe(1)
+    expect(out.sumEarned + 500).toBeCloseTo(287_408.09 + 114_963.24, 2)
   })
 })

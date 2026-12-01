@@ -7,7 +7,7 @@ import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
 import {
   invalidateContractAnalytics,
-  invalidateFacilityAnalytics,
+  invalidateFacilitiesAnalytics,
   invalidateVendorAnalytics,
 } from "@/lib/actions/analytics/_cache"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
@@ -59,8 +59,6 @@ export async function deleteContract(id: string) {
   revalidatePath("/dashboard")
   await invalidateContractAnalytics(id)
   await invalidateVendorAnalytics(existing.vendorId)
-  if (existing.facilityId) {
-    await invalidateFacilityAnalytics(existing.facilityId)
-  }
+  await invalidateFacilitiesAnalytics(facilityIds)
   return { recomputeFailures: accrualRecomputeWarnings(accrualReport) }
 }

@@ -25,6 +25,10 @@ import {
   contractsOwnedByFacility,
 } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 import { sumRebateAppliedToCapital } from "@/lib/contracts/rebate-capital-filter"
 import { selectMinAnnualPurchase } from "@/lib/contracts/min-annual-selection"
 import type { CollectedRebateLike } from "@/lib/contracts/rebate-collected-filter"
@@ -68,6 +72,7 @@ export async function getContractTieInBundle(contractId: string) {
           contract: {
             include: {
               vendor: { select: { id: true, name: true } },
+              contractFacilities: { select: { facilityId: true } },
               // Charles R5.29: include ALL terms, not just the first —
               // multi-term member contracts otherwise under-reported their
               // currentRebate inside tie-in bundles.
@@ -96,7 +101,7 @@ export async function getContractTieInBundle(contractId: string) {
     if (!m.contract || !m.contractId) continue
     const cogAgg = await prisma.cOGRecord.aggregate({
       where: {
-        facilityId: facility.id,
+        ...cogFacilityWhere(contractAccrualFacilityIds(m.contract, facility.id)),
         vendorId: m.contract.vendorId,
       },
       _sum: { extendedPrice: true },
@@ -219,6 +224,7 @@ export async function getContractCapitalSchedule(
       vendorId: true,
       effectiveDate: true,
       facilityId: true,
+      contractFacilities: { select: { facilityId: true } },
       amortizationShape: true,
       // Bug 3/4 (Vick): the capital amortization cadence follows the
       // contract's cadence, not the per-line-item default ("monthly").
@@ -521,10 +527,13 @@ export async function getContractCapitalSchedule(
   // Rolling-12 spend cascade (mirrors `getContract` in lib/actions/
   // contracts.ts so the card agrees with the detail header).
   const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow()
+  const rolling12FacilityWhere = cogFacilityWhere(
+    contractAccrualFacilityIds(contract, facility.id),
+  )
   const [cogAgg, cogVendorAgg, periodAgg] = await Promise.all([
     prisma.cOGRecord.aggregate({
       where: {
-        facilityId: facility.id,
+        ...rolling12FacilityWhere,
         contractId: contract.id,
         transactionDate: { gte: windowStart, lte: windowEnd },
       },
@@ -532,7 +541,7 @@ export async function getContractCapitalSchedule(
     }),
     prisma.cOGRecord.aggregate({
       where: {
-        facilityId: facility.id,
+        ...rolling12FacilityWhere,
         vendorId: contract.vendorId,
         transactionDate: { gte: windowStart, lte: windowEnd },
       },

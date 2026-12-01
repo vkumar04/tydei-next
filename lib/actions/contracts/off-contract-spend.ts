@@ -6,6 +6,10 @@ import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { serialize } from "@/lib/serialize"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 
 export interface OffContractSpendItem {
   vendorItemNo: string
@@ -67,8 +71,15 @@ export async function getOffContractSpend(
   const { facility } = await requireFacility()
   const contract = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(contractId, facility.id),
-    select: { id: true, vendorId: true, additionalVendorIds: true },
+    select: {
+      id: true,
+      vendorId: true,
+      additionalVendorIds: true,
+      facilityId: true,
+      contractFacilities: { select: { facilityId: true } },
+    },
   })
+  const facilityWhere = cogFacilityWhere(contractAccrualFacilityIds(contract, facility.id))
 
   // Bug 11/12 (Vick 2026-06-02): group contracts carry additional vendors
   // (additionalVendorIds). The prior scope only counted contract.vendorId,
@@ -111,7 +122,7 @@ export async function getOffContractSpend(
   ] = await Promise.all([
     prisma.cOGRecord.aggregate({
       where: {
-        facilityId: facility.id,
+        ...facilityWhere,
         OR: scopeOR,
         matchStatus: { in: ["on_contract", "price_variance"] },
       },
@@ -119,7 +130,7 @@ export async function getOffContractSpend(
     }),
     prisma.cOGRecord.aggregate({
       where: {
-        facilityId: facility.id,
+        ...facilityWhere,
         ...trailing12moWindow,
         OR: scopeOR,
         matchStatus: { in: ["on_contract", "price_variance"] },
@@ -128,7 +139,7 @@ export async function getOffContractSpend(
     }),
     prisma.cOGRecord.aggregate({
       where: {
-        facilityId: facility.id,
+        ...facilityWhere,
         OR: scopeOR,
         matchStatus: "off_contract_item",
       },
@@ -136,7 +147,7 @@ export async function getOffContractSpend(
     }),
     prisma.cOGRecord.aggregate({
       where: {
-        facilityId: facility.id,
+        ...facilityWhere,
         OR: scopeOR,
         matchStatus: "out_of_scope",
       },
@@ -144,7 +155,7 @@ export async function getOffContractSpend(
     }),
     prisma.cOGRecord.aggregate({
       where: {
-        facilityId: facility.id,
+        ...facilityWhere,
         OR: scopeOR,
         matchStatus: "unknown_vendor",
       },
@@ -153,7 +164,7 @@ export async function getOffContractSpend(
     prisma.cOGRecord.groupBy({
       by: ["vendorItemNo"],
       where: {
-        facilityId: facility.id,
+        ...facilityWhere,
         OR: scopeOR,
         matchStatus: { in: ["on_contract", "price_variance"] },
         vendorItemNo: { not: null },
@@ -165,7 +176,7 @@ export async function getOffContractSpend(
     prisma.cOGRecord.groupBy({
       by: ["vendorItemNo"],
       where: {
-        facilityId: facility.id,
+        ...facilityWhere,
         OR: scopeOR,
         matchStatus: "off_contract_item",
         vendorItemNo: { not: null },
@@ -177,7 +188,7 @@ export async function getOffContractSpend(
     prisma.cOGRecord.groupBy({
       by: ["vendorItemNo"],
       where: {
-        facilityId: facility.id,
+        ...facilityWhere,
         OR: scopeOR,
         matchStatus: "out_of_scope",
         vendorItemNo: { not: null },
@@ -189,7 +200,7 @@ export async function getOffContractSpend(
     prisma.cOGRecord.groupBy({
       by: ["vendorItemNo"],
       where: {
-        facilityId: facility.id,
+        ...facilityWhere,
         OR: scopeOR,
         matchStatus: "unknown_vendor",
         vendorItemNo: { not: null },

@@ -92,6 +92,7 @@ export function useBulkDeleteCOGRecords() {
 export function useClearAllCOGRecords() {
   return useToastMutation(clearAllCOGRecords, {
     invalidate: COG_INVALIDATE,
+    onSuccess: (r) => warnRecomputeFailures("COG clear all", r),
     success: (result) =>
       `Cleared all ${result.deleted.toLocaleString()} COG records`,
     error: "Failed to clear records",
@@ -101,6 +102,7 @@ export function useClearAllCOGRecords() {
 export function useDeleteCOGFile() {
   return useToastMutation(deleteCOGFileByDate, {
     invalidate: COG_INVALIDATE,
+    onSuccess: (r) => warnRecomputeFailures("COG file delete", r),
     success: (result) => `Deleted ${result.deleted} records`,
     error: "Failed to delete file",
   })
@@ -112,6 +114,7 @@ export function useUpdateCOGRecord() {
       updateCOGRecord(id, data),
     {
       invalidate: COG_INVALIDATE,
+      onSuccess: (r) => warnRecomputeFailures("COG record update", r),
       success: "Record updated",
       error: "Failed to update record",
     },

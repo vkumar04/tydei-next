@@ -38,6 +38,7 @@ vi.mock("@/lib/actions/auth-permissions", () => ({
 }))
 vi.mock("@/lib/contracts/health-system-facilities", () => ({
   assertFacilitiesInHealthSystem: vi.fn(async () => undefined),
+  assertFacilitiesLinkableByCaller: vi.fn(async () => undefined),
 }))
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn(async () => undefined) }))
 vi.mock("@/lib/cog/recompute", () => ({

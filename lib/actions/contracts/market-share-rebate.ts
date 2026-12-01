@@ -35,6 +35,10 @@ import type {
   RebateResult,
 } from "@/lib/rebates/engine/types"
 import { serialize } from "@/lib/serialize"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 
 export interface MarketShareRebateInput {
   contractId: string
@@ -85,6 +89,7 @@ export async function getMarketShareRebateForContract(
         orderBy: { createdAt: "asc" },
       },
       productCategory: { select: { name: true } },
+      contractFacilities: { select: { facilityId: true } },
     },
   })
 
@@ -144,7 +149,7 @@ export async function getMarketShareRebateForContract(
   // total (for denominator) and vendor-specific (for numerator).
   const cog = await prisma.cOGRecord.findMany({
     where: {
-      facilityId: facility.id,
+      ...cogFacilityWhere(contractAccrualFacilityIds(contract, facility.id)),
       transactionDate: { gte: start, lte: end },
       ...(category ? { category } : {}),
     },

@@ -19,7 +19,8 @@ export interface SearchResult {
   id: string
   name: string
   description: string | null
-  href: string
+  href: string | null
+  financialsRestricted?: boolean
   type:
     | "contract"
     | "vendor"
@@ -232,16 +233,45 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
       : Promise.resolve([]),
   ])
 
+  const vendorPrimaryContractIds =
+    !facilityId && vendorId && contracts.length > 0
+      ? new Set(
+          (
+            await safe(
+              prisma.contract.findMany({
+                where: {
+                  AND: [
+                    { id: { in: contracts.map((c) => c.id) } },
+                    contractsPrimaryOwnedByVendor(vendorId, vendorDivisionIds),
+                  ],
+                },
+                select: { id: true },
+              }),
+              "contractPrimaryOwnership",
+            )
+          ).map((c) => c.id),
+        )
+      : null
+
   return serialize({
-    contracts: contracts.map((c) => ({
-      id: c.id,
-      name: c.name,
-      description: displayContractNumber(c)
-        ? `${c.vendor.name} - ${displayContractNumber(c)}`
-        : c.vendor.name,
-      href: isVendorPortal ? `/vendor/contracts/${c.id}` : `/dashboard/contracts/${c.id}`,
-      type: "contract" as const,
-    })),
+    contracts: contracts.map((c) => {
+      const financialsRestricted =
+        vendorPrimaryContractIds !== null && !vendorPrimaryContractIds.has(c.id)
+      return {
+        id: c.id,
+        name: c.name,
+        description: displayContractNumber(c)
+          ? `${c.vendor.name} - ${displayContractNumber(c)}`
+          : c.vendor.name,
+        href: financialsRestricted
+          ? null
+          : isVendorPortal
+            ? `/vendor/contracts/${c.id}`
+            : `/dashboard/contracts/${c.id}`,
+        financialsRestricted,
+        type: "contract" as const,
+      }
+    }),
     vendors: vendors.map((v) => ({
       id: v.id,
       name: v.displayName || v.name,

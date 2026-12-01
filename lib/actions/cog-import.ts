@@ -352,12 +352,14 @@ async function runBulkImport(
         refreshContractMetricsForVendor,
         recomputeShortfallLedgersForContracts,
       } = await import("@/lib/contracts/refresh-metrics-for-vendor")
+      const refreshedContractIds = new Set<string>()
       for (const vendorId of vendorIds) {
         try {
           const refresh = await refreshContractMetricsForVendor({
             vendorId,
             facilityId: session.facility.id,
             shortfallLedger: false,
+            skipContractIds: refreshedContractIds,
           })
           for (const f of refresh.failures) {
             recomputeFailures.push({
