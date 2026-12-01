@@ -101,6 +101,7 @@ const ALIASES: Record<string, string[]> = {
   ],
   vendorName: [
     "vendorname", "vendor", "suppliername", "supplier",
+    "vendorsuppliername", "suppliervendorname",
   ],
   unitCost: [
     "unitcost", "unitprice", "cost", "price", "eachprice",

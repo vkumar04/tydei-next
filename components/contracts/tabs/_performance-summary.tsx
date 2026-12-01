@@ -250,10 +250,8 @@ export function PerformanceSummary({
                 (a, b) => a.spendMin - b.spendMin,
               )
               let derivedTier: number | null = null
-              if (sortedLadder.length > 0) {
-                for (const t of sortedLadder) {
-                  if (periodSpend >= t.spendMin) derivedTier = t.tierNumber
-                }
+              for (const t of sortedLadder) {
+                if (periodSpend >= t.spendMin) derivedTier = t.tierNumber
               }
               // Charles 2026-04-26 #82: fall back to the persisted
               // tierAchieved when the spend-vs-ladder walk produced

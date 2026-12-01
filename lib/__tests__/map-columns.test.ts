@@ -126,3 +126,16 @@ describe("localMapColumns — SKU column header variants (Catalog Item / Referen
     expect(mapping.vendorItemNo).toBe(expected)
   })
 })
+
+describe("vendor name column detection", () => {
+  const TARGET = [{ key: "vendorName", label: "Vendor Name", required: false }] as const
+
+  it.each([
+    ["Vendor / Supplier Name"],
+    ["Supplier/Vendor Name"],
+    ["Vendor Name"],
+  ])("detects %s as the vendorName column", (header) => {
+    const headers = ["Transaction Date", header, "Vendor Item Number", "Unit Price"]
+    expect(localMapColumns(headers, [...TARGET]).vendorName).toBe(header)
+  })
+})

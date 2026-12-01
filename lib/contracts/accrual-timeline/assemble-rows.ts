@@ -272,77 +272,75 @@ export function assembleTimelineRows(ctx: AssembleRowsContext) {
   }
   const byKey = new Map(rows.map((r) => [r.month, r]))
 
-  if (overlayRebateRows.length > 0) {
-    for (const cr of overlayRebateRows) {
-      if (!cr.payPeriodEnd) continue
-      const monthKey = `${cr.payPeriodEnd.getUTCFullYear()}-${String(
-        cr.payPeriodEnd.getUTCMonth() + 1,
-      ).padStart(2, "0")}`
-      const earned = Number(cr.rebateEarned ?? 0)
-      const termId = cr.notes?.match(/term:(\S+)/)?.[1] ?? null
-      const tierFromNotes = Number(cr.notes?.match(/tier (\d+)/)?.[1] ?? 0)
-      // bugs.rtfd 2026-06-13 V: volume-writer notes carry NO `tier N` —
-      // fall back to the unit-derived display tier for the term-month so
-      // a closed window's overlay contribution shows its real tier.
-      const tierAchieved =
-        tierFromNotes > 0
-          ? tierFromNotes
-          : termId
-            ? (volumeDisplayByTermMonth.get(termId)?.get(monthKey)
-                ?.tierAchieved ?? 0)
-            : 0
-      const termIndex = overlayIndexFor(termId)
-      // bugs.rtfd 2026-06-11 A2: the writer note carries only `tier N` —
-      // resolve the achieved tier's RATE from the contributing term's
-      // tiers (already loaded on contract.terms). Pre-fix this was
-      // hardcoded 0, so a market-share term at "Tier 2 · 9.0%" showed its
-      // dollar contribution with no rate in the per-term breakout.
-      // Percent tiers scale fraction→percent inside the helper; dollar
-      // tier types stay 0 (never render $ as %).
-      const overlayTerm = termId
-        ? contract.terms.find((t) => t.id === termId)
-        : undefined
-      const overlayRate = resolveOverlayTierRate(overlayTerm, tierAchieved)
+  for (const cr of overlayRebateRows) {
+    if (!cr.payPeriodEnd) continue
+    const monthKey = `${cr.payPeriodEnd.getUTCFullYear()}-${String(
+      cr.payPeriodEnd.getUTCMonth() + 1,
+    ).padStart(2, "0")}`
+    const earned = Number(cr.rebateEarned ?? 0)
+    const termId = cr.notes?.match(/term:(\S+)/)?.[1] ?? null
+    const tierFromNotes = Number(cr.notes?.match(/tier (\d+)/)?.[1] ?? 0)
+    // bugs.rtfd 2026-06-13 V: volume-writer notes carry NO `tier N` —
+    // fall back to the unit-derived display tier for the term-month so
+    // a closed window's overlay contribution shows its real tier.
+    const tierAchieved =
+      tierFromNotes > 0
+        ? tierFromNotes
+        : termId
+          ? (volumeDisplayByTermMonth.get(termId)?.get(monthKey)
+              ?.tierAchieved ?? 0)
+          : 0
+    const termIndex = overlayIndexFor(termId)
+    // bugs.rtfd 2026-06-11 A2: the writer note carries only `tier N` —
+    // resolve the achieved tier's RATE from the contributing term's
+    // tiers (already loaded on contract.terms). Pre-fix this was
+    // hardcoded 0, so a market-share term at "Tier 2 · 9.0%" showed its
+    // dollar contribution with no rate in the per-term breakout.
+    // Percent tiers scale fraction→percent inside the helper; dollar
+    // tier types stay 0 (never render $ as %).
+    const overlayTerm = termId
+      ? contract.terms.find((t) => t.id === termId)
+      : undefined
+    const overlayRate = resolveOverlayTierRate(overlayTerm, tierAchieved)
 
-      let target = byKey.get(monthKey)
-      if (!target) {
-        target = {
-          month: monthKey,
-          spend: 0,
-          cumulativeSpend: 0,
-          accruedAmount: 0,
-          tierAchieved: 0,
-          rebatePercent: 0,
-          termContributions: [],
-          volume: 0,
-          achievedRebateType: null,
-          achievedRebateValue: 0,
-          marketSharePercent: null,
-          growthBaselineApplied: 0,
-        }
-        byKey.set(monthKey, target)
-        rows.push(target)
+    let target = byKey.get(monthKey)
+    if (!target) {
+      target = {
+        month: monthKey,
+        spend: 0,
+        cumulativeSpend: 0,
+        accruedAmount: 0,
+        tierAchieved: 0,
+        rebatePercent: 0,
+        termContributions: [],
+        volume: 0,
+        achievedRebateType: null,
+        achievedRebateValue: 0,
+        marketSharePercent: null,
+        growthBaselineApplied: 0,
       }
-      target.accruedAmount += earned
-      if (termIndex !== null && earned > 0) {
-        const existing = target.termContributions.find(
-          (c) => c.termIndex === termIndex,
-        )
-        if (existing) {
-          existing.accruedAmount += earned
-          if (tierAchieved > existing.tierAchieved) {
-            existing.tierAchieved = tierAchieved
-            // A2: the higher tier wins the merge — carry its rate too.
-            existing.rebatePercent = overlayRate
-          }
-        } else {
-          target.termContributions.push({
-            termIndex,
-            accruedAmount: earned,
-            tierAchieved,
-            rebatePercent: overlayRate,
-          })
+      byKey.set(monthKey, target)
+      rows.push(target)
+    }
+    target.accruedAmount += earned
+    if (termIndex !== null && earned > 0) {
+      const existing = target.termContributions.find(
+        (c) => c.termIndex === termIndex,
+      )
+      if (existing) {
+        existing.accruedAmount += earned
+        if (tierAchieved > existing.tierAchieved) {
+          existing.tierAchieved = tierAchieved
+          // A2: the higher tier wins the merge — carry its rate too.
+          existing.rebatePercent = overlayRate
         }
+      } else {
+        target.termContributions.push({
+          termIndex,
+          accruedAmount: earned,
+          tierAchieved,
+          rebatePercent: overlayRate,
+        })
       }
     }
   }
