@@ -1,19 +1,3 @@
-/**
- * Vendor-owned COG match pipeline (Charles 2026-06-20 "reading the COGS the
- * vendor loads here" → "On Contract 0").
- *
- * The vendor uploads its own cost-of-goods to `VendorCogRecord` (1-way mode).
- * Those rows were never matched against anything — `isOnContract` stayed at its
- * schema default `false` forever, so the COGS tab's "On Contract" count was
- * structurally always 0. This mirrors the facility matcher
- * (`recomputeMatchStatusesForVendor`) but reads/writes `VendorCogRecord` and
- * matches against the VENDOR'S OWN contracts (no facility constraint — a 1-way
- * standalone vendor has no facility).
- *
- * Reuses the pure cascade resolver `resolveContractForCOG` (lib/cog/match.ts);
- * the vendor case needs neither the PricingFile fallback nor fuzzy vendor
- * resolution (every row already carries the vendor's own id).
- */
 import { prisma } from "@/lib/db"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { PRICE_VARIANCE_THRESHOLD } from "@/lib/contracts/match"
@@ -27,7 +11,7 @@ import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { vendorCogScopedByDivisions } from "@/lib/contracts/vendor-cog-scope"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import type { COGMatchStatus, Prisma } from "@/lib/generated/prisma/client"
-import { roundToCents } from "@/lib/money/round"
+import { computeCogSavings } from "@/lib/cog/savings"
 import { isEngineEligibleStatus } from "@/lib/contracts/lifecycle-status"
 
 export interface VendorCogMatchSummary {
@@ -38,13 +22,6 @@ export interface VendorCogMatchSummary {
   offContract: number
 }
 
-/**
- * Best SKU to match a vendor-COG row on. Vendor COG carries its item number in
- * `inventoryNumber` (required); `vendorItemNo`/`manufacturerNo` are optional
- * alternates (often null — real Stryker exports put the catalog number in
- * inventoryNumber, e.g. "M2864"). Try the explicit fields first, then fall
- * back to inventoryNumber.
- */
 export function vendorCogSkuSource(row: {
   vendorItemNo: string | null
   manufacturerNo: string | null
@@ -53,7 +30,6 @@ export function vendorCogSkuSource(row: {
   return row.vendorItemNo || row.manufacturerNo || row.inventoryNumber || null
 }
 
-/** Pure per-row classifier — unit-testable without a DB. */
 export function classifyVendorCogRow(
   row: {
     vendorItemNo: string | null
@@ -66,14 +42,7 @@ export function classifyVendorCogRow(
   },
   vendorId: string,
   ctx: ResolveContext,
-  /** `${contractId}::${normalizedSku}` → contract unitPrice. */
   priceBySkuContract: Map<string, number>,
-  /**
-   * True when ANY of the vendor's contracts has a priced catalog. When true,
-   * a vendor+date-only match (SKU not on any catalog) is genuinely
-   * OFF-contract — mirrors the facility matcher's catalogPresent guard so we
-   * don't flip every row to on-contract via the weak vendor+date signal.
-   */
   catalogPresent: boolean,
 ): {
   matchStatus: COGMatchStatus
@@ -82,6 +51,7 @@ export function classifyVendorCogRow(
   contractPrice: number | null
   savingsAmount: number | null
   variancePercent: number | null
+  uomMismatch: boolean
 } {
   const skuRaw = vendorCogSkuSource(row)
   const res = resolveContractForCOG(
@@ -100,15 +70,13 @@ export function classifyVendorCogRow(
     contractPrice: null,
     savingsAmount: null,
     variancePercent: null,
+    uomMismatch: false,
   }
   if (!res.contractId) return offContract
 
   const sku = normalizeSku(skuRaw)
   const cp = sku ? priceBySkuContract.get(`${res.contractId}::${sku}`) : undefined
   if (cp == null) {
-    // Matched by vendor + date only (no priced SKU). Trust it as on-contract
-    // ONLY when no contract has a catalog; otherwise the SKU simply isn't on
-    // the priced catalog → off-contract.
     if (catalogPresent) return offContract
     return {
       matchStatus: "on_contract",
@@ -117,17 +85,24 @@ export function classifyVendorCogRow(
       contractPrice: null,
       savingsAmount: null,
       variancePercent: null,
+      uomMismatch: false,
     }
   }
   const variancePct = cp === 0 ? 0 : ((row.unitCost - cp) / cp) * 100
+  const { savingsAmount, uomMismatch } = computeCogSavings({
+    contractPrice: cp,
+    unitCost: row.unitCost,
+    quantity: row.quantity,
+  })
   if (Math.abs(variancePct) > PRICE_VARIANCE_THRESHOLD) {
     return {
       matchStatus: "price_variance",
       isOnContract: true,
       contractId: res.contractId,
       contractPrice: cp,
-      savingsAmount: null,
+      savingsAmount,
       variancePercent: Math.round(variancePct * 100) / 100,
+      uomMismatch,
     }
   }
   return {
@@ -135,15 +110,12 @@ export function classifyVendorCogRow(
     isOnContract: true,
     contractId: res.contractId,
     contractPrice: cp,
-    savingsAmount: roundToCents((cp - row.unitCost) * row.quantity),
+    savingsAmount,
     variancePercent: null,
+    uomMismatch,
   }
 }
 
-/**
- * Re-match every `VendorCogRecord` for a vendor (division-scoped) against the
- * vendor's own active contracts, writing back the enrichment columns.
- */
 export async function recomputeMatchStatusesForVendorCog(
   vendorId: string,
   divisionIds?: string[],
@@ -161,7 +133,6 @@ export async function recomputeMatchStatusesForVendorCog(
     },
   })
 
-  // Build the cascade lookup maps once (same shape the facility matcher uses).
   const pricingByVendorItem = new Map<string, PricingCandidate[]>()
   const activeContractsByVendor = new Map<string, ContractCandidate[]>()
   const priceBySkuContract = new Map<string, number>()
@@ -253,6 +224,7 @@ export async function recomputeMatchStatusesForVendorCog(
           contractPrice: c.contractPrice,
           savingsAmount: c.savingsAmount,
           variancePercent: c.variancePercent,
+          uomMismatch: c.uomMismatch,
         },
       }),
     )

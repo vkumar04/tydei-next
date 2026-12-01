@@ -1,12 +1,3 @@
-/**
- * Tests for the live-data alerts server actions
- * (synthesizeAndPersistAlerts, bulkUpdateAlerts, markAllAlertsRead,
- * getRankedAlerts) — the subsystem-4 pipeline that wires the pure
- * helpers in lib/alerts/* onto Prisma.
- *
- * Exercises ownership scoping, legal-transition filtering, priority
- * ranking from stored metadata, and create/resolve delta application.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type AlertRow = {
@@ -28,12 +19,11 @@ type AlertRow = {
   dismissedAt: Date | null
 }
 
-// ─── In-memory fixtures ──────────────────────────────────────────
-
 let alertRows: AlertRow[] = []
 let cogRows: Array<Record<string, unknown>> = []
 let contractRows: Array<Record<string, unknown>> = []
 let rebateRows: Array<Record<string, unknown>> = []
+let termSpend = 0
 let renewalAlertSettingsRows: Array<{
   expirationAlertDays: number
   renewalReminderDaysBefore: number[]
@@ -41,8 +31,6 @@ let renewalAlertSettingsRows: Array<{
 
 const createdAlerts: Array<Record<string, unknown>> = []
 const updatedAlerts: Array<{ id: string; data: Record<string, unknown> }> = []
-
-// ─── Prisma mock ─────────────────────────────────────────────────
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -102,10 +90,6 @@ vi.mock("@/lib/db", () => ({
           return row
         },
       ),
-      // 2026-06-09: the synthesizer persists via createMany/updateMany
-      // (two statements instead of N — the per-row array transaction blew
-      // the 5s timeout against prod volume). Mocks mirror Prisma's batch
-      // semantics on top of the same in-memory stores.
       createMany: vi.fn(
         async ({ data }: { data: Array<Record<string, unknown>> }) => {
           for (const d of data) {
@@ -137,12 +121,19 @@ vi.mock("@/lib/db", () => ({
           where,
           data,
         }: {
-          where: { id: { in: string[] } }
+          where: {
+            id: string | { in: string[] }
+            facilityId?: string
+            status?: { in: AlertRow["status"][] }
+          }
           data: Record<string, unknown>
         }) => {
           let count = 0
+          const ids = typeof where.id === "string" ? [where.id] : where.id.in
           for (const row of alertRows) {
-            if (where.id.in.includes(row.id)) {
+            if (where.facilityId !== undefined && row.facilityId !== where.facilityId) continue
+            if (where.status && !where.status.in.includes(row.status)) continue
+            if (ids.includes(row.id)) {
               updatedAlerts.push({ id: row.id, data })
               Object.assign(row, data)
               count++
@@ -174,6 +165,9 @@ vi.mock("@/lib/db", () => ({
     },
     cOGRecord: {
       findMany: vi.fn(async () => cogRows),
+      aggregate: vi.fn(async () => ({
+        _sum: { extendedPrice: termSpend },
+      })),
     },
     contract: {
       findMany: vi.fn(async () => contractRows),
@@ -184,8 +178,6 @@ vi.mock("@/lib/db", () => ({
     tieInBundle: {
       findMany: vi.fn(async () => []),
     },
-    // Per-facility expiring-contract window source. Empty → the
-    // synthesizer falls back to EXPIRING_CONTRACT_WINDOW_DAYS.
     renewalAlertSettings: {
       findMany: vi.fn(async () => renewalAlertSettingsRows),
     },
@@ -194,8 +186,6 @@ vi.mock("@/lib/db", () => ({
     ),
   },
 }))
-
-// ─── auth + audit mocks ──────────────────────────────────────────
 
 const requireFacilityMock = vi.fn(async () => ({
   facility: { id: "fac-1" },
@@ -211,21 +201,12 @@ vi.mock("@/lib/audit", () => ({
   logAudit: (args: Record<string, unknown>) => logAuditMock(args),
 }))
 
-// NOTE: the legacy lib/alerts/generate-alerts.ts module (and its
-// `generateAlerts` wrapper action) were deleted in the 2026-06-09
-// renewals+alerts audit (H6) — the synthesizer pipeline below is the
-// only generation path, so no stubs are needed anymore.
-
-// ─── Imports under test ──────────────────────────────────────────
-
 import {
   bulkUpdateAlerts,
   markAllAlertsRead,
   getRankedAlerts,
   synthesizeAndPersistAlerts,
 } from "@/lib/actions/alerts"
-
-// ─── Fixture factories ───────────────────────────────────────────
 
 function mkAlert(overrides: Partial<AlertRow> = {}): AlertRow {
   return {
@@ -260,8 +241,6 @@ beforeEach(() => {
   updatedAlerts.length = 0
 })
 
-// ─── bulkUpdateAlerts ────────────────────────────────────────────
-
 describe("bulkUpdateAlerts", () => {
   it("all-transitionable → all updated", async () => {
     alertRows = [
@@ -283,7 +262,7 @@ describe("bulkUpdateAlerts", () => {
   it("mixed → some skipped (dismissed can't go back)", async () => {
     alertRows = [
       mkAlert({ id: "a-1", status: "new_alert" }),
-      mkAlert({ id: "a-2", status: "dismissed" }), // terminal
+      mkAlert({ id: "a-2", status: "dismissed" }),
       mkAlert({ id: "a-3", status: "read" }),
     ]
     const result = await bulkUpdateAlerts({
@@ -320,7 +299,6 @@ describe("bulkUpdateAlerts", () => {
       action: "dismiss",
     })
     expect(result.updated).toBe(1)
-    // Foreign row is counted as skipped (not owned by facility).
     expect(result.skipped).toBe(1)
     expect(alertRows.find((r) => r.id === "a-foreign")?.status).toBe(
       "new_alert",
@@ -346,8 +324,6 @@ describe("bulkUpdateAlerts", () => {
   })
 })
 
-// ─── markAllAlertsRead ───────────────────────────────────────────
-
 describe("markAllAlertsRead", () => {
   it("only updates new_alert rows", async () => {
     alertRows = [
@@ -362,7 +338,6 @@ describe("markAllAlertsRead", () => {
     expect(alertRows.find((r) => r.id === "a-1")?.status).toBe("read")
     expect(alertRows.find((r) => r.id === "a-2")?.status).toBe("read")
     expect(alertRows.find((r) => r.id === "a-1")?.readAt).not.toBeNull()
-    // Non-new_alert statuses untouched.
     expect(alertRows.find((r) => r.id === "a-3")?.status).toBe("read")
     expect(alertRows.find((r) => r.id === "a-4")?.status).toBe("resolved")
     expect(alertRows.find((r) => r.id === "a-5")?.status).toBe("dismissed")
@@ -389,8 +364,6 @@ describe("markAllAlertsRead", () => {
     expect(result.updated).toBe(0)
   })
 })
-
-// ─── getRankedAlerts ─────────────────────────────────────────────
 
 describe("getRankedAlerts", () => {
   it("sorts high severity + big dollar impact above low severity", async () => {
@@ -420,7 +393,6 @@ describe("getRankedAlerts", () => {
     ]
     const ranked = await getRankedAlerts({ limit: 10 })
     expect(ranked.map((r) => r.id)).toEqual(["a-high", "a-med", "a-low"])
-    // dollar impact extracted from the typed metadata fields
     expect(ranked[0].dollarImpact).toBe(200_000)
     expect(ranked[1].dollarImpact).toBe(10_000)
   })
@@ -477,13 +449,10 @@ describe("getRankedAlerts", () => {
   })
 })
 
-// ─── synthesizeAndPersistAlerts ──────────────────────────────────
-
 describe("synthesizeAndPersistAlerts", () => {
   it("creates new alerts for novel conditions and resolves stale ones", async () => {
-    // An expiring contract that should trigger a new alert.
     const expDate = new Date()
-    expDate.setDate(expDate.getDate() + 30) // 30 days out
+    expDate.setDate(expDate.getDate() + 30)
     contractRows = [
       {
         id: "c-1",
@@ -499,8 +468,6 @@ describe("synthesizeAndPersistAlerts", () => {
     ]
     cogRows = []
     rebateRows = []
-    // A stale existing alert whose dedupeKey will NOT be in keepKeys →
-    // should get resolved.
     alertRows = [
       mkAlert({
         id: "stale-1",
@@ -513,11 +480,9 @@ describe("synthesizeAndPersistAlerts", () => {
     const result = await synthesizeAndPersistAlerts()
     expect(result.created).toBe(1)
     expect(result.resolved).toBe(1)
-    // Stale alert is now resolved in the store.
     const stale = alertRows.find((r) => r.id === "stale-1")
     expect(stale?.status).toBe("resolved")
     expect(stale?.resolvedAt).not.toBeNull()
-    // A new alert row exists for the expiring contract.
     const created = alertRows.find((r) => r.id.startsWith("new-"))
     expect(created?.alertType).toBe("expiring_contract")
     expect(created?.contractId).toBe("c-1")
@@ -525,8 +490,6 @@ describe("synthesizeAndPersistAlerts", () => {
   })
 
   it("widens the expiring window from facility members' RenewalAlertSettings", async () => {
-    // 120 days out — outside the default 90-day window, inside a
-    // configured 180-day reminder threshold.
     const expDate = new Date()
     expDate.setDate(expDate.getDate() + 120)
     contractRows = [
@@ -543,11 +506,9 @@ describe("synthesizeAndPersistAlerts", () => {
       },
     ]
 
-    // No settings → default 90-day window → nothing fires.
     let result = await synthesizeAndPersistAlerts()
     expect(result.created).toBe(0)
 
-    // A member configured a 180-day reminder → window widens → fires.
     renewalAlertSettingsRows = [
       { expirationAlertDays: 60, renewalReminderDaysBefore: [180, 90, 30] },
     ]
@@ -601,7 +562,7 @@ describe("synthesizeAndPersistAlerts", () => {
     rebateRows = []
     alertRows = []
     const result = await synthesizeAndPersistAlerts()
-    expect(result).toEqual({ created: 0, resolved: 0 })
+    expect(result).toEqual({ created: 0, updated: 0, resolved: 0 })
   })
 
   it("only pulls data scoped to the caller's facility", async () => {
@@ -611,10 +572,12 @@ describe("synthesizeAndPersistAlerts", () => {
     rebateRows = []
     alertRows = []
     await synthesizeAndPersistAlerts()
-    // Confirm every query filter used facilityId = fac-1.
     const contractCall = (prisma.contract.findMany as ReturnType<typeof vi.fn>)
       .mock.calls[0][0]
-    expect(contractCall.where.facilityId).toBe("fac-1")
+    expect(contractCall.where.OR).toEqual([
+      { facilityId: "fac-1" },
+      { contractFacilities: { some: { facilityId: "fac-1" } } },
+    ])
     const cogCall = (prisma.cOGRecord.findMany as ReturnType<typeof vi.fn>)
       .mock.calls[0][0]
     expect(cogCall.where.facilityId).toBe("fac-1")
@@ -629,5 +592,134 @@ describe("synthesizeAndPersistAlerts", () => {
     const alertCall = (prisma.alert.findMany as ReturnType<typeof vi.fn>)
       .mock.calls[0][0]
     expect(alertCall.where.facilityId).toBe("fac-1")
+  })
+
+  it("fires tier_threshold from live term-scoped COG spend, not ContractPeriod", async () => {
+    const { prisma } = await import("@/lib/db")
+    const exp = new Date()
+    exp.setFullYear(exp.getFullYear() + 2)
+    const eff = new Date()
+    eff.setFullYear(eff.getFullYear() - 1)
+    contractRows = [
+      {
+        id: "c-tier",
+        name: "Tiered Spine",
+        status: "active",
+        effectiveDate: eff,
+        expirationDate: exp,
+        annualValue: 0,
+        vendorId: "v-1",
+        additionalVendorIds: ["v-2"],
+        vendor: { name: "Acme" },
+        terms: [
+          {
+            termType: "spend_rebate",
+            appliesTo: "all_products",
+            categories: [],
+            evaluationPeriod: "annual",
+            effectiveStart: null,
+            effectiveEnd: null,
+            tiers: [
+              { tierNumber: 1, spendMin: 0, spendMax: 100_000, rebateValue: 0.02, rebateType: "percent_of_spend" },
+              { tierNumber: 2, spendMin: 100_000, spendMax: null, rebateValue: 0.04, rebateType: "percent_of_spend" },
+            ],
+          },
+        ],
+      },
+    ]
+    cogRows = []
+    rebateRows = []
+    alertRows = []
+    termSpend = 90_000
+    const result = await synthesizeAndPersistAlerts()
+    termSpend = 0
+    expect(result.created).toBe(1)
+    const created = alertRows.find((r) => r.alertType === "tier_threshold")
+    expect(created?.metadata).toMatchObject({
+      current_spend: 90_000,
+      target_tier: 2,
+      amount_needed: 10_000,
+      tier_rebate: 4,
+    })
+    const aggCall = (prisma.cOGRecord.aggregate as ReturnType<typeof vi.fn>)
+      .mock.calls.at(-1)![0]
+    expect(aggCall.where.facilityId).toBe("fac-1")
+    expect(aggCall.where.vendorId).toEqual({ in: ["v-1", "v-2"] })
+    expect(aggCall.where.transactionDate.gte).toBeInstanceOf(Date)
+  })
+
+  it("updates an open alert in place when its amount changed", async () => {
+    contractRows = []
+    cogRows = [
+      {
+        id: "cog-1",
+        poNumber: "PO-1",
+        vendorId: "v-arthrex",
+        vendorName: "ARTHREX INC",
+        inventoryNumber: "AR-1",
+        inventoryDescription: "Anchor",
+        unitCost: 3_550_487.65,
+        quantity: 1,
+        extendedPrice: 3_550_487.65,
+        contractPrice: null,
+        matchStatus: "off_contract_item",
+        transactionDate: new Date(Date.now() - 30 * 86_400_000),
+      },
+    ]
+    rebateRows = []
+    alertRows = [
+      mkAlert({
+        id: "open-arthrex",
+        alertType: "off_contract",
+        status: "read",
+        title: "$13,534,960 off-contract spend from ARTHREX INC",
+        metadata: {
+          dedupeKey: "off_contract:v-arthrex:rollup",
+          total_amount: 13_534_960.12,
+        },
+      }),
+    ]
+    const result = await synthesizeAndPersistAlerts()
+    expect(result).toEqual({ created: 0, updated: 1, resolved: 0 })
+    const row = alertRows.find((r) => r.id === "open-arthrex")!
+    expect(row.status).toBe("read")
+    expect(row.title).toBe(
+      "$3,550,488 off-contract spend from ARTHREX INC in the last 12 months",
+    )
+    expect(row.metadata).toMatchObject({ total_amount: 3_550_487.65 })
+
+    const again = await synthesizeAndPersistAlerts()
+    expect(again).toEqual({ created: 0, updated: 0, resolved: 0 })
+  })
+
+  it("never resolves an alert the user already dismissed", async () => {
+    contractRows = []
+    cogRows = []
+    rebateRows = []
+    alertRows = [
+      mkAlert({
+        id: "dismissed-stale",
+        alertType: "off_contract",
+        status: "dismissed",
+        metadata: { dedupeKey: "off_contract:v-gone:rollup" },
+      }),
+      mkAlert({
+        id: "open-stale",
+        alertType: "off_contract",
+        status: "new_alert",
+        metadata: { dedupeKey: "off_contract:v-old:rollup" },
+      }),
+    ]
+    const { prisma } = await import("@/lib/db")
+    const result = await synthesizeAndPersistAlerts()
+    expect(result.resolved).toBe(1)
+    const resolveCall = (prisma.alert.updateMany as ReturnType<typeof vi.fn>)
+      .mock.calls.at(-1)![0]
+    expect(resolveCall.where.status).toEqual({ in: ["new_alert", "read"] })
+    expect(resolveCall.where.facilityId).toBe("fac-1")
+    expect(alertRows.find((r) => r.id === "open-stale")?.status).toBe("resolved")
+    expect(alertRows.find((r) => r.id === "dismissed-stale")?.status).toBe(
+      "dismissed",
+    )
   })
 })

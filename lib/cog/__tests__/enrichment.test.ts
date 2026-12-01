@@ -36,29 +36,37 @@ describe("enrichCOGRecord", () => {
     expect(cols.isOnContract).toBe(false)
   })
 
-  it("maps on_contract to populated columns with positive savings", () => {
+  it("maps on_contract to populated columns with savings from the canonical helper", () => {
     const result: MatchResult = {
       status: "on_contract",
       contractId: "c-1",
       contractPrice: 100,
-      savings: 200,
     }
-    const cols = enrichCOGRecord(result, { quantity: 10, unitCost: 100 })
+    const cols = enrichCOGRecord(result, { quantity: 10, unitCost: 99 })
     expect(cols.matchStatus).toBe("on_contract")
     expect(cols.contractId).toBe("c-1")
     expect(cols.contractPrice).toBe(100)
     expect(cols.isOnContract).toBe(true)
-    expect(cols.savingsAmount).toBe(200)
+    expect(cols.savingsAmount).toBe(10)
     expect(cols.variancePercent).toBe(0)
+    expect(cols.uomMismatch).toBe(false)
+  })
+
+  it("nulls savings and flags a unit-of-measure mismatch when the contract price is a whole multiple of unit cost", () => {
+    const result: MatchResult = {
+      status: "price_variance",
+      contractId: "c-1",
+      contractPrice: 918.75,
+      variancePercent: -80,
+    }
+    const cols = enrichCOGRecord(result, { quantity: 5, unitCost: 183.75 })
+    expect(cols.matchStatus).toBe("price_variance")
+    expect(cols.savingsAmount).toBeNull()
+    expect(cols.uomMismatch).toBe(true)
+    expect(cols.variancePercent).toBe(-80)
   })
 
   it("Charles 2026-04-29 Bug C: nulls savings when ratio implies kit-vs-component mismatch", () => {
-    // AR-8727-42 from Charles's screenshot: extended $37 (qty 8 × ~$4.625),
-    // matched against a contract priced ~$123/unit. Algebraic identity:
-    //   savings/extended = contractPrice/unitCost - 1
-    //   = 123/4.625 - 1 ≈ 25.6
-    // Pre-fix this rendered as "+$946 saved" on a $37 line — fictional.
-    // Post-fix: variance still surfaces, savings nulls out.
     const result: MatchResult = {
       status: "price_variance",
       contractId: "c-1",
@@ -72,9 +80,6 @@ describe("enrichCOGRecord", () => {
   })
 
   it("Charles 2026-04-29 Bug C: keeps savings when ratio is plausible (≤10×)", () => {
-    // AR-4541 from same screenshot: extended $342 (qty 1 × $342),
-    // matched against contract ~$393. Ratio = 393/342 - 1 ≈ 0.15.
-    // Real overpay; should NOT be nulled.
     const result: MatchResult = {
       status: "price_variance",
       contractId: "c-1",
@@ -83,7 +88,6 @@ describe("enrichCOGRecord", () => {
     }
     const cols = enrichCOGRecord(result, { quantity: 1, unitCost: 342 })
     expect(cols.savingsAmount).not.toBeNull()
-    // (393.56 - 342) × 1 ≈ 51.56
     expect(Number(cols.savingsAmount)).toBeCloseTo(51.56, 1)
   })
 
@@ -98,10 +102,8 @@ describe("enrichCOGRecord", () => {
     expect(cols.matchStatus).toBe("price_variance")
     expect(cols.contractId).toBe("c-1")
     expect(cols.contractPrice).toBe(100)
-    expect(cols.isOnContract).toBe(false) // variance means NOT on contract cleanly
+    expect(cols.isOnContract).toBe(true)
     expect(cols.variancePercent).toBe(10)
-    // savingsAmount = (contractPrice - unitCost) × quantity = (100 - 110) × 10 = -100
-    // Sign: negative savings = facility overpaid
     expect(cols.savingsAmount).toBe(-100)
   })
 })
@@ -110,7 +112,7 @@ describe("enrichBatch", () => {
   it("applies enrichment across an array of records preserving order", () => {
     const results: MatchResult[] = [
       { status: "unknown_vendor" },
-      { status: "on_contract", contractId: "c-1", contractPrice: 50, savings: 100 },
+      { status: "on_contract", contractId: "c-1", contractPrice: 50 },
     ]
     const records = [
       { quantity: 5, unitCost: 50 },

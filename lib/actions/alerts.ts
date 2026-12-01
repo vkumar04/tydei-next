@@ -28,28 +28,10 @@ import {
   type RankedAlert,
 } from "@/lib/alerts/priority-ranker"
 
-// ─── List Alerts ─────────────────────────────────────────────────
-
-/**
- * Aggregate counts shipped alongside the page of alerts (audit M10) so
- * hero tiles reflect the FULL facility-scoped population, not just the
- * first 20 rows the page happens to show.
- *
- * All maps are computed over the base scope (facility + portal, spend
- * targets excluded):
- *   - byStatus       — every status, for "Resolved" style tiles
- *   - bySeverity     — ACTIVE (new_alert|read) rows only
- *   - byType         — ACTIVE rows only
- *   - activeTotal    — ACTIVE row count
- *   - unread         — new_alert row count
- */
 export async function getAlerts(input: AlertFilters) {
   const { facility } = await requireFacility()
   const filters = alertFiltersSchema.parse(input)
 
-  // Audit H5: rebate-optimizer spend targets are persisted as Alert
-  // rows; they must never surface in (or be counted by) alert UIs,
-  // where resolve/dismiss/mark-read would destroy them.
   const baseScope: Prisma.AlertWhereInput[] = [
     { facilityId: facility.id },
     { portalType: filters.portalType },
@@ -88,8 +70,6 @@ export async function getAlerts(input: AlertFilters) {
   return serialize({ alerts, total, page, pageSize, counts })
 }
 
-// ─── Single Alert ────────────────────────────────────────────────
-
 export async function getAlert(id: string) {
   const { facility } = await requireFacility()
 
@@ -109,23 +89,8 @@ export async function getAlert(id: string) {
   return serialize(alert)
 }
 
-// ─── Unread Count ────────────────────────────────────────────────
-
-/**
- * Canonical OPEN-alert count behind the header badge — unresolved
- * (`new_alert` + `read`) with the non-inbox exclusions, via the shared
- * {@link openAlertWhere}. This is the SAME number the dashboard "Open Alerts"
- * KPI and the Alerts-page count show, so they always agree (2026-06-21
- * refactor). Reading an alert no longer drops the badge — only resolving /
- * dismissing does (modern task-inbox model).
- *
- * Scope is derived from the authenticated session, never client input (the
- * `facilityId`/`vendorId` args are ignored — kept for call-site compat).
- */
 export async function getOpenAlertCount(input: {
-  /** @deprecated ignored — derived from session. */
   facilityId?: string
-  /** @deprecated ignored — derived from session. */
   vendorId?: string
   portalType: "facility" | "vendor"
 }) {
@@ -140,8 +105,6 @@ export async function getOpenAlertCount(input: {
   return prisma.alert.count({ where: openAlertWhere(scope) })
 }
 
-// ─── Mark Read ───────────────────────────────────────────────────
-
 export async function markAlertRead(id: string) {
   // read-only-guard-skip: marking an alert "read" is cosmetic — it does NOT
   // change the canonical open count (only resolve/dismiss does) and is
@@ -154,8 +117,6 @@ export async function markAlertRead(id: string) {
     data: { status: "read", readAt: new Date() },
   })
 }
-
-// ─── Resolve ─────────────────────────────────────────────────────
 
 export async function resolveAlert(id: string) {
   const session = await requireFacility()
@@ -173,8 +134,6 @@ export async function resolveAlert(id: string) {
   await invalidateFacilityAnalytics(session.facility.id)
 }
 
-// ─── Dismiss ─────────────────────────────────────────────────────
-
 export async function dismissAlert(id: string) {
   const session = await requireFacility()
   await requireCanMutate()
@@ -191,8 +150,6 @@ export async function dismissAlert(id: string) {
   await invalidateFacilityAnalytics(session.facility.id)
 }
 
-// ─── Bulk Resolve ────────────────────────────────────────────────
-
 export async function bulkResolveAlerts(ids: string[]) {
   const { facility } = await requireFacility()
   await requireCanMutate()
@@ -203,8 +160,6 @@ export async function bulkResolveAlerts(ids: string[]) {
   await invalidateFacilityAnalytics(facility.id)
   return { resolved: result.count }
 }
-
-// ─── Bulk Dismiss ────────────────────────────────────────────────
 
 export async function bulkDismissAlerts(ids: string[]) {
   const { facility } = await requireFacility()
@@ -217,24 +172,12 @@ export async function bulkDismissAlerts(ids: string[]) {
   return { dismissed: result.count }
 }
 
-// ─── Synthesize + Persist (subsystem-4 pipeline) ─────────────────
-
-/**
- * Synthesize fresh alerts from live contract + COG + accrual state,
- * persist new alerts, and resolve any alerts whose underlying
- * condition has cleared.
- *
- * Session-scoped wrapper around the core in
- * `lib/alerts/synthesize-persist.ts` (audit H4) — the same core is
- * fired by the COG import pipeline and the cron sweep.
- */
 export async function synthesizeAndPersistAlerts(): Promise<{
   created: number
+  updated: number
   resolved: number
 }> {
   const session = await requireFacility()
-  // Creates/resolves Alert rows — block read-only `user` tier, consistent with
-  // every other alert mutation in this file (audit 2026-06-21).
   await requireCanMutate()
   const synthesized = await runAlertSynthesisForFacility(session.facility.id, {
     auditUserId: session.user.id,
@@ -243,12 +186,6 @@ export async function synthesizeAndPersistAlerts(): Promise<{
   return synthesized
 }
 
-// ─── Bulk Update Alerts (plan + apply) ───────────────────────────
-
-/**
- * Bulk mark-as-read / resolve / dismiss. Uses planBulkAction to filter
- * legally-transitionable rows, then applies in a $transaction.
- */
 export async function bulkUpdateAlerts(input: {
   alertIds: string[]
   action: BulkAlertAction
@@ -264,7 +201,6 @@ export async function bulkUpdateAlerts(input: {
     return { updated: 0, skipped: 0 }
   }
 
-  // Scope to facility — any id that isn't owned simply drops out here.
   const rows = await prisma.alert.findMany({
     where: {
       id: { in: input.alertIds },
@@ -316,16 +252,10 @@ export async function bulkUpdateAlerts(input: {
   await invalidateFacilityAnalytics(facilityId)
   return {
     updated: plan.toUpdate.length,
-    // Rows that didn't belong to the facility count as skipped too.
     skipped: plan.skipped.length + (input.alertIds.length - rows.length),
   }
 }
 
-// ─── Mark All Alerts Read ────────────────────────────────────────
-
-/**
- * Mark every unread ("new_alert") alert as read for the facility.
- */
 export async function markAllAlertsRead(): Promise<{ updated: number }> {
   // read-only-guard-skip: cosmetic read-state only (does not change the open
   // count) — consistent with markAlertRead (2026-06-21 alerts refactor).
@@ -336,8 +266,6 @@ export async function markAllAlertsRead(): Promise<{ updated: number }> {
     where: {
       facilityId,
       status: "new_alert",
-      // Audit H5: never flip a spend target to "read" — that used to
-      // be invisible data destruction for the rebate optimizer.
       ...excludeSpendTargetAlerts(),
     },
     select: { id: true, status: true },
@@ -368,8 +296,6 @@ export async function markAllAlertsRead(): Promise<{ updated: number }> {
   return { updated: rows.length }
 }
 
-// ─── Ranked Alerts (Priority tab) ────────────────────────────────
-
 const RANKABLE_ALERT_TYPES: ReadonlyArray<AlertTypeValue> = [
   "off_contract",
   "expiring_contract",
@@ -389,8 +315,6 @@ function extractDollarImpact(
   alertType: string,
   metadata: Record<string, unknown>,
 ): number | null {
-  // Metadata shapes vary per alert type — pick the most relevant field
-  // for ranking. Missing / non-numeric values yield null.
   const pick = (k: string): number | null => {
     const v = metadata[k]
     return typeof v === "number" && Number.isFinite(v) ? v : null
@@ -410,10 +334,6 @@ function extractDollarImpact(
   }
 }
 
-/**
- * Return ranked alerts for the facility — consumes the priority ranker.
- * UI uses this to power the "Priority" tab.
- */
 export async function getRankedAlerts(options?: {
   limit?: number
   statusFilter?: AlertStatusValue
@@ -424,7 +344,6 @@ export async function getRankedAlerts(options?: {
   const where: Prisma.AlertWhereInput = {
     facilityId: facility.id,
     portalType: "facility",
-    // Audit H5: spend targets must never enter the priority ranking.
     ...excludeSpendTargetAlerts(),
   }
   if (options?.statusFilter) {
@@ -459,13 +378,3 @@ export async function getRankedAlerts(options?: {
   return ranked.slice(0, limit)
 }
 
-// ─── Generate Alerts — REMOVED ───────────────────────────────────
-//
-// The legacy `generateAlerts` action and `lib/alerts/generate-alerts.ts`
-// were deleted in the 2026-06-09 renewals+alerts audit (H6). They had a
-// parallel, non-deduped rule set (no dedupeKey, per-severity duplicate
-// rows, camelCase metadata the detail UI can't read) and re-spammed the
-// inbox on every invocation. The canonical path is the synthesizer:
-// `synthesizeAndPersistAlerts()` above / `runAlertSynthesisForFacility`
-// in lib/alerts/synthesize-persist.ts (deduped via metadata.dedupeKey,
-// auto-resolves cleared conditions).

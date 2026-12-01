@@ -8,12 +8,17 @@ export async function recomputeAccrualsAfterCogChange(
   const ids = [...new Set([...vendorIds].filter((v): v is string => !!v))]
   if (ids.length === 0) return
 
-  const { refreshContractMetricsForVendor } = await import(
-    "@/lib/contracts/refresh-metrics-for-vendor"
-  )
+  const {
+    refreshContractMetricsForVendor,
+    recomputeShortfallLedgersForContracts,
+  } = await import("@/lib/contracts/refresh-metrics-for-vendor")
   for (const vendorId of ids) {
     try {
-      await refreshContractMetricsForVendor({ vendorId, facilityId })
+      await refreshContractMetricsForVendor({
+        vendorId,
+        facilityId,
+        shortfallLedger: false,
+      })
     } catch (err) {
       console.error("[recomputeAccrualsAfterCogChange] refresh-metrics failed", err, {
         facilityId,
@@ -25,7 +30,7 @@ export async function recomputeAccrualsAfterCogChange(
   const { recomputeAccrualForContractWithFacility } = await import(
     "@/lib/contracts/recompute/accrual-engine"
   )
-  let contracts: { id: string }[] = []
+  let contracts: { id: string; contractType: string }[] = []
   try {
     contracts = await prisma.contract.findMany({
       where: {
@@ -33,7 +38,7 @@ export async function recomputeAccrualsAfterCogChange(
         ...engineEligibleContractWhere(),
         OR: [{ vendorId: { in: ids } }, { additionalVendorIds: { hasSome: ids } }],
       },
-      select: { id: true },
+      select: { id: true, contractType: true },
     })
   } catch (err) {
     console.error("[recomputeAccrualsAfterCogChange] contract lookup failed", err, {
@@ -50,4 +55,5 @@ export async function recomputeAccrualsAfterCogChange(
       })
     }
   }
+  await recomputeShortfallLedgersForContracts(contracts, facilityId)
 }

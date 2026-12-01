@@ -7,6 +7,7 @@ import { ArrowLeft, Loader2, Save, X } from "lucide-react"
 import { useContract, useUpdateContract } from "@/hooks/use-contracts"
 import { useContractForm } from "@/hooks/use-contract-form"
 import { upsertContractTiers, createContractTerm, deleteContractTerm, updateContractTerm } from "@/lib/actions/contract-terms"
+import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-accrual"
 import { createCategory, getCategories, getMappedCategoryUniverse } from "@/lib/actions/categories"
 import { getContractPricing } from "@/lib/actions/pricing-files"
 import { deriveContractTotalFromCOG } from "@/lib/actions/contracts/derive-from-cog"
@@ -38,11 +39,10 @@ interface EditContractClientProps {
   contractId: string
   vendors: { id: string; name: string; displayName: string | null }[]
   categories: { id: string; name: string }[]
-  /** bugs.rtfd 2026-06-13: mapped-category universe (confirmed CategoryMapping
-   *  targets ∪ this facility's price-file categories) — unioned with this
-   *  contract's persisted ContractPricing categories for the term picker. */
   mappedCategories?: string[]
 }
+
+const TERM_WRITE_DEFERRED = { skipRecompute: true } as const
 
 export function EditContractClient({
   contractId,
@@ -60,19 +60,12 @@ export function EditContractClient({
     queryFn: () => getCategories(),
     initialData: categories,
   })
-  // bugs.rtfd 2026-06-13: live mapped-category universe (refetches) so the
-  // term picker isn't frozen at a stale page-load snapshot.
   const { data: liveMappedCategories } = useQuery({
     queryKey: queryKeys.categories.mappedUniverse,
     queryFn: () => getMappedCategoryUniverse(),
     initialData: mappedCategories,
   })
 
-  // Charles W1.X-A4 — Specific Items picker in the term form needs the
-  // contract's pricing catalog so the user can select REF numbers. The
-  // new-contract path has this in local state (uploaded CSV); on edit
-  // we fetch from the DB so existing contracts with imported pricing
-  // files can be re-scoped to specific items.
   const { data: pricingItems } = useQuery({
     queryKey: queryKeys.contracts.pricing(contractId),
     queryFn: () => getContractPricing(contractId),
@@ -83,13 +76,6 @@ export function EditContractClient({
     description: p.description ?? null,
   }))
 
-  // bugs.rtfd 2026-06-13 ("Wrong list... Should just be what was mapped off
-  // the price list"): the term category picker's universe is the set of
-  // categories the user mapped onto THIS contract's price file — the
-  // distinct non-empty ContractPricing.category values — not the facility's
-  // whole COG/mapping taxonomy. Feeds selectScopeableCategories as the
-  // universe (selections still unioned in so an already-scoped category
-  // never disappears).
   const priceFileCategories = useMemo(
     () => [
       ...new Set(
@@ -103,17 +89,9 @@ export function EditContractClient({
 
   const { form, terms, setTerms } = useContractForm()
 
-  // Charles W1.T — contract-level tie-in capital state. Lifted out of
-  // per-term state so all rebate terms pay down one balance.
-  // Charles audit suggestion #4 (v0-port): per-asset capital line items
-  // are the canonical capital shape. Loaded from getCapitalLineItems on
-  // mount; persisted incrementally via createCapitalLineItem /
-  // updateCapitalLineItem / deleteCapitalLineItem on save. Legacy
-  // contract-level capital fields removed.
   const [capitalItems, setCapitalItems] = useState<CapitalLineItemDraft[]>([])
   const initialCapitalItemsRef = useRef<CapitalLineItemDraft[]>([])
 
-  // Initialize form when contract data loads
   useEffect(() => {
     if (contract && !initialized) {
       form.reset({
@@ -138,11 +116,6 @@ export function EditContractClient({
         isMultiFacility: contract.isMultiFacility,
         facilityIds: contract.contractFacilities.map((cf) => cf.facilityId),
         categoryIds: contract.contractCategories?.map((cc: { productCategoryId: string }) => cc.productCategoryId) ?? (contract.productCategoryId ? [contract.productCategoryId] : []),
-        // Charles 2026-04-25 (audit follow-up): hydrate the
-        // contract-level metric inputs that drive compliance +
-        // market-share rebate engines. Pre-fix these were not in
-        // the form reset payload, so editing a contract that had
-        // metric values would silently zero them on save.
         complianceRate:
           contract.complianceRate != null
             ? Number(contract.complianceRate)
@@ -166,34 +139,17 @@ export function EditContractClient({
           evaluationPeriod: t.evaluationPeriod,
           paymentTiming: t.paymentTiming,
           appliesTo: t.appliesTo,
-          // Review F7 (2026-06-10): volumeType was never hydrated, so a
-          // stored all_products volume term rendered as the form default
-          // ("Procedure code") and the scope lock never engaged on edit.
           volumeType: t.volumeType ?? undefined,
           rebateMethod: t.rebateMethod ?? "cumulative",
           effectiveStart: new Date(t.effectiveStart).toISOString().split("T")[0],
           effectiveEnd: new Date(t.effectiveEnd).toISOString().split("T")[0],
           spendBaseline: t.spendBaseline ? Number(t.spendBaseline) : undefined,
           volumeBaseline: t.volumeBaseline ?? undefined,
-          // bugs.rtfd 2026-06-13 #4 (live-test finding): the edit LOAD
-          // never hydrated growthOnly, so the "From dollar one / Growth"
-          // dropdown always opened at the default — a saved Growth term
-          // showed "From dollar one", and saving it untouched reverted
-          // growthOnly to false. Hydrate it like every other term field.
           growthOnly: t.growthOnly ?? false,
           growthBaselinePercent: t.growthBaselinePercent ? Number(t.growthBaselinePercent) : undefined,
           desiredMarketShare: t.desiredMarketShare ? Number(t.desiredMarketShare) : undefined,
-          // Previously missing — the ContractTerm.categories String[]
-          // column round-trips through `scopedCategoryIds` on the form
-          // (see updateContractTerm in lib/actions/contract-terms.ts),
-          // but the edit hydrate wasn't mapping it back on load. That
-          // made the Categories picker render empty after save and the
-          // user saw "category doesn't save" when the value was actually
-          // in the DB (2026-04-23).
           scopedCategoryIds: t.categories ?? [],
           cptCodes: t.cptCodes ?? [],
-          // Charles 2026-06-06 — round-trip cross-vendor reference numbers
-          // so the chip input renders the saved set on edit.
           referenceNumbers: t.referenceNumbers ?? [],
           minimumPurchaseCommitment:
             t.minimumPurchaseCommitment != null
@@ -216,10 +172,6 @@ export function EditContractClient({
 
       setInitialized(true)
 
-      // Charles audit suggestion #4 (v0-port): hydrate capital line
-      // items if any exist; left empty when this contract uses the
-      // legacy single-item shape (backward compat — display layer
-      // synthesizes one row from contract-level fields when needed).
       void getCapitalLineItems(contract.id).then((rows) => {
         const drafts: CapitalLineItemDraft[] = rows.map((r) => ({
           _uid: crypto.randomUUID(),
@@ -237,11 +189,6 @@ export function EditContractClient({
           paymentType: (r.paymentType === "variable"
             ? "variable"
             : "fixed") as "fixed" | "variable",
-          // 2026-06-08 (Charles "monthly amortization going back to monthly
-          // again — I selected semi annual"): this hydration allow-list
-          // dropped `semi_annual` → it downgraded to monthly, and on save
-          // overwrote ContractCapitalLineItem.paymentCadence in the DB.
-          // Route through the canonical normalizeCadence so this can't drift.
           paymentCadence: normalizeCadence(r.paymentCadence),
         }))
         setCapitalItems(drafts)
@@ -250,11 +197,6 @@ export function EditContractClient({
     }
   }, [contract, initialized, form, setTerms])
 
-  // Auto-derive Total/Annual from COG when vendor/date changes — but
-  // ONLY after initial hydrate (so the page doesn't mutate on open)
-  // and ONLY when the user hasn't manually typed a value. The
-  // `enabled` flag + the dirtyFields guard inside the hook together
-  // preserve both invariants.
   const watchedVendorId = form.watch("vendorId")
   const watchedEffective = form.watch("effectiveDate")
   const watchedExpiration = form.watch("expirationDate")
@@ -263,8 +205,6 @@ export function EditContractClient({
     form,
     async () => {
       if (!watchedVendorId) return {}
-      // Skip the very first call after hydrate — stored values should
-      // render as-is on open. Subsequent vendor/date changes auto-fill.
       if (!firstFillRef.current) {
         firstFillRef.current = true
         return {}
@@ -286,10 +226,6 @@ export function EditContractClient({
       return
     }
 
-    // Bug #10: tie-in / capital contracts MUST have at least one Capital
-    // / Leased Item — without it the amortization schedule has nothing to
-    // compute against (Bug #11) and rebate-applied-to-capital silently
-    // pays into the void. Same gate as new-contract-client.handleSubmit.
     const t = form.getValues("contractType")
     if ((t === "tie_in" || t === "capital") && capitalItems.length === 0) {
       toast.error(
@@ -298,17 +234,6 @@ export function EditContractClient({
       return
     }
 
-    // Charles W1.W-E3 — pre-validate terms BEFORE we kick off the
-    // contract-level update. Previously an invalid term (blank dates,
-    // missing term name) would throw inside the save loop, the outer
-    // try/catch would surface "Save failed", but by then the
-    // contract-type change had already committed. The user saw their
-    // type change persist and their new rebate tier vanish. Fail fast
-    // instead so neither half half-commits.
-    //
-    // Seed blank date fields from the contract's own dates so a user
-    // who added a term mid-type-change isn't blocked on typing dates
-    // they almost always copy verbatim from the header.
     const contractStart = contract
       ? new Date(contract.effectiveDate).toISOString().split("T")[0]
       : ""
@@ -335,42 +260,26 @@ export function EditContractClient({
 
     const values = form.getValues()
 
-    // Charles R5.36 P0 — wrap the whole save in a try/catch so a
-    // downstream term/tier op failing doesn't silently abort the flow
-    // after the header update already persisted. Previously the user
-    // would see the "Contract updated successfully" toast (from the
-    // mutation's onSuccess) and land on a page that still showed stale
-    // term/tier values, because the partially-completed save threw
-    // before `router.push` ran and there was no visible error.
     try {
-      // Charles W1.T — include tie-in capital in the contract update
-      // payload. updateContract is the one that writes the 6 capital
-      // columns + ContractAmortizationSchedule rows on the contract.
       await updateMutation.mutateAsync({
         id: contractId,
         data: values,
       })
 
-      // Sync terms: delete removed, create new, update existing tiers
       if (contract) {
         const existingIds = contract.terms.map((t) => t.id)
         const currentIds = seededTerms
           .filter((t) => t.id)
           .map((t) => t.id as string)
 
-        // Delete removed terms
         for (const existingId of existingIds) {
           if (!currentIds.includes(existingId)) {
-            await deleteContractTerm(existingId)
+            await deleteContractTerm(existingId, TERM_WRITE_DEFERRED)
           }
         }
 
-        // Create new terms and update tiers of existing
         for (const term of seededTerms) {
           if (term.id) {
-            // Persist term-level edits in addition to tier changes.
-            // Charles W1.T — capital fields no longer ride with the term
-            // update (they're written on the contract update above).
             await updateContractTerm(term.id, {
               termName: term.termName,
               termType: term.termType,
@@ -385,9 +294,6 @@ export function EditContractClient({
               spendBaseline: term.spendBaseline,
               volumeBaseline: term.volumeBaseline,
               growthBaselinePercent: term.growthBaselinePercent,
-              // bugs.rtfd 2026-06-13 #4: the "From dollar one / Growth"
-              // dropdown (growthOnly) was dropped from the EDIT payload —
-              // create persisted it, edit silently reverted it to false.
               growthOnly: term.growthOnly,
               desiredMarketShare: term.desiredMarketShare,
               scopedCategoryId: term.scopedCategoryId,
@@ -396,66 +302,29 @@ export function EditContractClient({
               cptCodes: term.cptCodes,
               referenceNumbers: term.referenceNumbers,
               minimumPurchaseCommitment: term.minimumPurchaseCommitment,
-            })
-            await upsertContractTiers(term.id, term.tiers)
+            }, TERM_WRITE_DEFERRED)
+            await upsertContractTiers(term.id, term.tiers, TERM_WRITE_DEFERRED)
           } else {
-            await createContractTerm({
-              ...term,
-              contractId,
-            })
+            await createContractTerm(
+              {
+                ...term,
+                contractId,
+              },
+              TERM_WRITE_DEFERRED,
+            )
           }
         }
       }
 
-      // Invalidate every consumer of tier-derived math (Charles
-      // iMessage 2026-04-20 R3/N16: term-type and tier edits now
-      // trigger recompute server-side but the client was caching stale
-      // ledger/detail queries, so the UI looked frozen after save).
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.detail(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.all,
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contractTerms.list(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.rebates(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.periods(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.accrualTimeline(contractId),
-        }),
-        // best-practices sweep 2026-06-17: the capital-schedule READ key is
-        // ["contract-capital-schedule", scope, contractId] — this site used
-        // ["contract-capital-schedule", contractId] (omitting scope), so it
-        // only prefix-matched by luck on the family namespace. Invalidate the
-        // whole family explicitly so every scope variant refetches.
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.capitalScheduleBase,
-        }),
-      ])
-
-      // Charles audit suggestion #4 (v0-port): persist capital line
-      // item changes. Diff against the snapshot loaded on init:
-      //   - new items (no `id`) → createCapitalLineItem
-      //   - existing items still present → updateCapitalLineItem
-      //   - missing existing ids → deleteCapitalLineItem
       const initialItems = initialCapitalItemsRef.current
       const currentIds = new Set(
         capitalItems.filter((i) => i.id).map((i) => i.id as string),
       )
-      // Deletes
       for (const old of initialItems) {
         if (old.id && !currentIds.has(old.id)) {
           await deleteCapitalLineItem(old.id)
         }
       }
-      // Creates + updates
       for (const it of capitalItems) {
         const payload = {
           description: it.description,
@@ -478,6 +347,37 @@ export function EditContractClient({
         }
       }
 
+      try {
+        await recomputeAccrualForContract(contractId)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        toast.error(`Saved, but the rebate recompute failed: ${message}`)
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.detail(contractId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.all,
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contractTerms.list(contractId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.rebates(contractId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.periods(contractId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.accrualTimeline(contractId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.contracts.capitalScheduleBase,
+        }),
+      ])
+
       router.push(`/dashboard/contracts/${contractId}`)
     } catch (err) {
       const message =
@@ -499,7 +399,6 @@ export function EditContractClient({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Page Header */}
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="icon" asChild>
           <Link href={`/dashboard/contracts/${contractId}`}>
@@ -555,25 +454,8 @@ export function EditContractClient({
         </TabsContent>
 
         <TabsContent value="terms" className="mt-6 space-y-6">
-          {/* Charles W1.W-E3 — drive capital-card visibility and the
-              terms-entry type-change defaults off the LIVE form state,
-              not the DB-loaded `contract.contractType`. Without this,
-              changing the type mid-edit (e.g. pricing_only → usage or
-              tie_in) doesn't propagate into ContractTermsEntry's
-              contractType prop, so the tie-in capital auto-fill effect
-              (and any future contractType-dependent behavior) sees a
-              stale value. */}
           {(form.watch("contractType") === "tie_in" ||
             form.watch("contractType") === "capital") && (
-            // Charles audit suggestion #4 (v0-port): per-asset capital
-            // line items are the only way to express tie-in capital.
-            // Legacy single-row Contract.capitalCost/etc fields were
-            // migrated to line items via
-            // scripts/migrate-capital-to-line-items.ts.
-            // 2026-06-15: also render for `capital` type (was tie_in-only,
-            // so capital contracts hid the editor — Vick "capital items not
-            // adding"). The edit-page auto-fill effect (line 293) already
-            // covers both types.
             <CapitalLineItemsEditor
               items={capitalItems}
               onChange={setCapitalItems}
@@ -584,12 +466,6 @@ export function EditContractClient({
             onChange={setTerms}
             contractType={form.watch("contractType")}
             availableItems={availableItems}
-            // bugs.rtfd 2026-06-13 ("cog and pricing file mapped categories
-            // should be the only ones displayed"): the mapped-category
-            // universe (confirmed CategoryMapping targets ∪ facility price-file
-            // categories) unioned with this contract's own price-file
-            // categories, plus the contract's selections. See
-            // selectScopeableCategories.
             availableCategories={selectScopeableCategories(
               (liveCategories ?? categories) ?? [],
               [...liveMappedCategories, ...priceFileCategories],
