@@ -109,7 +109,7 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
       }
     }
     const totalEarned = opportunities.reduce(
-      (sum, o) => sum + (o.currentSpend * (o.currentRebatePercent || 0)) / 100,
+      (sum, o) => sum + o.currentRebate,
       0,
     )
     const totalPotential = opportunities.reduce(

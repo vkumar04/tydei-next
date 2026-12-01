@@ -4,7 +4,8 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { serialize } from "@/lib/serialize"
-import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
+import { toEngineRebateUnits } from "@/lib/rebates/calculate"
+import type { RebateType } from "@/lib/generated/prisma/client"
 import { pickThresholdMetric } from "@/lib/contracts/tier-metric"
 import { onlySpendTargetAlerts } from "@/lib/alerts/spend-target-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
@@ -19,6 +20,7 @@ export interface RebateOpportunity {
   nextTierThreshold: number
   spendGap: number
   projectedAdditionalRebate: number
+  currentRebate: number
   percentToNextTier: number
   currentRebatePercent: number
   nextRebatePercent: number
@@ -40,6 +42,18 @@ export interface SpendTarget {
 }
 
 // ─── Get Rebate Opportunities ────────────────────────────────────
+
+function tierRebateDollars(
+  tier: { rebateType: RebateType; rebateValue: { toString(): string } } | null,
+  spend: number,
+): { percent: number; dollars: number } {
+  if (!tier) return { percent: 0, dollars: 0 }
+  const units = toEngineRebateUnits(tier.rebateValue, tier.rebateType)
+  return {
+    percent: units.rebateValue,
+    dollars: (units.rebateValue * spend) / 100 + (units.fixedRebateAmount ?? 0),
+  }
+}
 
 export async function getRebateOpportunities(_facilityId?: string): Promise<RebateOpportunity[]> {
   const { facility } = await requireFacility()
@@ -149,10 +163,8 @@ export async function getRebateOpportunities(_facilityId?: string): Promise<Reba
       // from the "Top ranked" list, so no false ranking creeps in.
       if (nextIdx >= sortedTiers.length) {
         const topTier = sortedTiers[currentIdx]!
-        const topRebatePercent = toDisplayRebateValue(
-          topTier.rebateType,
-          Number(topTier.rebateValue),
-        )
+        const top = tierRebateDollars(topTier, currentSpend)
+        const topRebatePercent = top.percent
         opportunities.push({
           contractId: contract.id,
           contractName: contract.name,
@@ -163,6 +175,7 @@ export async function getRebateOpportunities(_facilityId?: string): Promise<Reba
           nextTierThreshold: Number(topTier.spendMin),
           spendGap: 0,
           projectedAdditionalRebate: 0,
+          currentRebate: top.dollars,
           percentToNextTier: 100,
           currentRebatePercent: topRebatePercent,
           nextRebatePercent: topRebatePercent,
@@ -182,16 +195,12 @@ export async function getRebateOpportunities(_facilityId?: string): Promise<Reba
       // back-compat with the UI — its UNIT now matches the term's metric.
       const spendGap = metricGap
 
-      const currentRebatePercent = currentTier
-        ? toDisplayRebateValue(currentTier.rebateType, Number(currentTier.rebateValue))
-        : 0
-      const nextRebatePercent = toDisplayRebateValue(
-        nextTier.rebateType,
-        Number(nextTier.rebateValue),
-      )
+      const current = tierRebateDollars(currentTier, currentSpend)
+      const next = tierRebateDollars(nextTier, currentSpend)
+      const currentRebatePercent = current.percent
+      const nextRebatePercent = next.percent
 
-      const projectedAdditionalRebate =
-        ((nextRebatePercent - currentRebatePercent) * currentSpend) / 100
+      const projectedAdditionalRebate = Math.max(0, next.dollars - current.dollars)
 
       const percentToNextTier =
         nextThreshold > 0
@@ -208,14 +217,13 @@ export async function getRebateOpportunities(_facilityId?: string): Promise<Reba
         nextTierThreshold: nextThreshold,
         spendGap,
         projectedAdditionalRebate,
+        currentRebate: current.dollars,
         percentToNextTier,
         currentRebatePercent,
         nextRebatePercent,
         topTierRebatePercent: (() => {
           const top = sortedTiers[sortedTiers.length - 1]
-          return top
-            ? toDisplayRebateValue(top.rebateType, Number(top.rebateValue))
-            : nextRebatePercent
+          return top ? tierRebateDollars(top, currentSpend).percent : nextRebatePercent
         })(),
         topTierThreshold: Number(
           sortedTiers[sortedTiers.length - 1]?.spendMin ?? nextThreshold,

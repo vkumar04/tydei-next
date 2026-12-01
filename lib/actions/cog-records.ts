@@ -12,6 +12,8 @@ import {
 } from "@/lib/validators/cog-records"
 import { cogRecordWhere } from "@/lib/contracts/cog-record-filter"
 import { serialize } from "@/lib/serialize"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
 
 // ─── List COG Records ───────────────────────────────────────────
 
@@ -141,6 +143,7 @@ export async function createCOGRecord(input: CreateCOGRecordInput) {
     }
   }
 
+  await recomputeAccrualsAfterCogChange(session.facility.id, [record.vendorId])
   await invalidateFacilityAnalytics(session.facility.id)
   return serialize(record)
 }
@@ -211,12 +214,22 @@ export async function computePricingVsCOG(
   return total
 }
 
+async function distinctCogVendorIds(where: Prisma.COGRecordWhereInput): Promise<string[]> {
+  const rows = await prisma.cOGRecord.findMany({
+    where: { ...where, vendorId: { not: null } },
+    select: { vendorId: true },
+    distinct: ["vendorId"],
+  })
+  return rows.flatMap((r) => (r.vendorId ? [r.vendorId] : []))
+}
+
 // ─── Delete COG Record ──────────────────────────────────────────
 
 export async function deleteCOGRecord(id: string) {
   const { facility } = await requireFacility()
   await requireCanMutate()
-  await prisma.cOGRecord.delete({ where: { id, facilityId: facility.id } })
+  const deleted = await prisma.cOGRecord.delete({ where: { id, facilityId: facility.id } })
+  await recomputeAccrualsAfterCogChange(facility.id, [deleted.vendorId])
   await invalidateFacilityAnalytics(facility.id)
 }
 
@@ -225,9 +238,10 @@ export async function deleteCOGRecord(id: string) {
 export async function bulkDeleteCOGRecords(ids: string[]) {
   const { facility } = await requireFacility()
   await requireCanMutate()
-  const result = await prisma.cOGRecord.deleteMany({
-    where: { id: { in: ids }, facilityId: facility.id },
-  })
+  const where = { id: { in: ids }, facilityId: facility.id }
+  const vendorIds = await distinctCogVendorIds(where)
+  const result = await prisma.cOGRecord.deleteMany({ where })
+  await recomputeAccrualsAfterCogChange(facility.id, vendorIds)
   await invalidateFacilityAnalytics(facility.id)
   return { deleted: result.count }
 }
@@ -237,9 +251,10 @@ export async function bulkDeleteCOGRecords(ids: string[]) {
 export async function clearAllCOGRecords() {
   const { facility } = await requireFacility()
   await requireCanMutate()
-  const result = await prisma.cOGRecord.deleteMany({
-    where: { facilityId: facility.id },
-  })
+  const where = { facilityId: facility.id }
+  const vendorIds = await distinctCogVendorIds(where)
+  const result = await prisma.cOGRecord.deleteMany({ where })
+  await recomputeAccrualsAfterCogChange(facility.id, vendorIds)
   await invalidateFacilityAnalytics(facility.id)
   return { deleted: result.count }
 }
@@ -253,12 +268,13 @@ export async function deleteCOGFileByDate(dateStr: string) {
   const nextDay = new Date(date)
   nextDay.setDate(nextDay.getDate() + 1)
 
-  const result = await prisma.cOGRecord.deleteMany({
-    where: {
-      facilityId: facility.id,
-      createdAt: { gte: date, lt: nextDay },
-    },
-  })
+  const where = {
+    facilityId: facility.id,
+    createdAt: { gte: date, lt: nextDay },
+  }
+  const vendorIds = await distinctCogVendorIds(where)
+  const result = await prisma.cOGRecord.deleteMany({ where })
+  await recomputeAccrualsAfterCogChange(facility.id, vendorIds)
   await invalidateFacilityAnalytics(facility.id)
   return { deleted: result.count }
 }
@@ -285,16 +301,20 @@ export async function updateCOGRecord(
       ? data.unitCost * data.quantity
       : undefined
 
+  const before = await prisma.cOGRecord.findUniqueOrThrow({
+    where: { id, facilityId: facility.id },
+    select: { vendorId: true },
+  })
+  const updated = await prisma.cOGRecord.update({
+    where: { id, facilityId: facility.id },
+    data: {
+      ...data,
+      ...(extendedPrice !== undefined ? { extendedPrice } : {}),
+    },
+  })
+  await recomputeAccrualsAfterCogChange(facility.id, [before.vendorId, updated.vendorId])
   await invalidateFacilityAnalytics(facility.id)
-  return serialize(
-    await prisma.cOGRecord.update({
-      where: { id, facilityId: facility.id },
-      data: {
-        ...data,
-        ...(extendedPrice !== undefined ? { extendedPrice } : {}),
-      },
-    })
-  )
+  return serialize(updated)
 }
 
 // ─── Import History (aggregate by date) ─────────────────────────

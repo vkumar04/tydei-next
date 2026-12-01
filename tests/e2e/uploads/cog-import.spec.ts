@@ -1,6 +1,6 @@
 import { test, expect } from "../../support/test"
 import type { Page } from "@playwright/test"
-import { facilityIdByName, withDb } from "../../support/db"
+import { facilityIdByName, recomputeFacilityAccruals, withDb } from "../../support/db"
 import {
   buildCsv,
   buildLegacyXls,
@@ -15,6 +15,8 @@ const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 test.use({ storageState: "tests/e2e/.auth/facility.json" })
 test.describe.configure({ mode: "serial" })
+
+test.afterAll(() => recomputeFacilityAccruals())
 
 async function deleteSeed(seed: number) {
   await withDb((c) => c.query(`delete from cog_record where "poNumber" like $1`, [`PO-FX-${String(seed).padStart(2, "0")}-%`]))

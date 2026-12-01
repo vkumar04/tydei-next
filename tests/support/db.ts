@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { Client } from "pg"
@@ -81,5 +82,12 @@ export async function deleteContract(id: string): Promise<void> {
     ]) {
       await c.query(sql, [id]).catch(() => undefined)
     }
+  })
+}
+
+export function recomputeFacilityAccruals(name = "Lighthouse Surgical Center"): void {
+  execFileSync("bun", ["scripts/recompute-facility-accruals.ts", name, "--apply"], {
+    stdio: "ignore",
+    env: { ...process.env, DATABASE_URL: databaseUrl() },
   })
 }

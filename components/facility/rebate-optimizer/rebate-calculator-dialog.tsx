@@ -46,9 +46,15 @@ export function RebateCalculatorDialog({
     const newRebatePercent = reachesNext
       ? contract.nextRebatePercent
       : contract.currentRebatePercent
-    const newRebate = (newSpend * newRebatePercent) / 100
-    const oldRebate =
-      (contract.currentSpend * contract.currentRebatePercent) / 100
+    const currentFixed =
+      contract.currentRebate - (contract.currentSpend * contract.currentRebatePercent) / 100
+    const nextFixed =
+      contract.currentRebate +
+      contract.projectedAdditionalRebate -
+      (contract.currentSpend * contract.nextRebatePercent) / 100
+    const newRebate =
+      (newSpend * newRebatePercent) / 100 + (reachesNext ? nextFixed : currentFixed)
+    const oldRebate = contract.currentRebate
     return {
       newSpend,
       newTier,
