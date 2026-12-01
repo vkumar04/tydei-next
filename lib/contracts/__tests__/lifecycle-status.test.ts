@@ -6,6 +6,8 @@ import {
   displayContractStatus,
   effectiveContractStatus,
   effectiveStatusWhere,
+  inForceContractWhere,
+  isContractInForce,
   isExpiringWithin,
   type ContractLifecycleInput,
   type EffectiveContractStatus,
@@ -214,4 +216,26 @@ describe("prod regression: MAKO expired 2026-10-13, seen 2026-12-01", () => {
     )
     expect(pie).toEqual(counts)
   })
+})
+
+describe("inForceContractWhere / isContractInForce", () => {
+  const cases: Array<[string, ContractLifecycleInput, boolean]> = [
+    ["stored active, far from expiry", { status: "active", expirationDate: inDays(400) }, true],
+    ["stored active, inside the expiring window", { status: "active", expirationDate: inDays(30) }, true],
+    ["stored expiring", { status: "expiring", expirationDate: inDays(10) }, true],
+    ["stored active, lapsed last week", { status: "active", expirationDate: inDays(-7) }, false],
+    ["stored expired", { status: "expired", expirationDate: inDays(100) }, false],
+    ["draft", { status: "draft", expirationDate: inDays(100) }, false],
+  ]
+
+  for (const [label, contract, expected] of cases) {
+    it(`${label} → ${expected ? "in force" : "not in force"}`, () => {
+      expect(isContractInForce(contract, ref)).toBe(expected)
+      const where = inForceContractWhere(ref)
+      const statuses = (where.status as { in: string[] }).in
+      const gt = (where.expirationDate as { gt: Date }).gt
+      const exp = contract.expirationDate as Date
+      expect(statuses.includes(contract.status) && exp.getTime() > gt.getTime()).toBe(expected)
+    })
+  }
 })

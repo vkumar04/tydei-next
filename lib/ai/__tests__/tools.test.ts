@@ -280,7 +280,8 @@ describe("buildFacilityChatTools — cross-tenant scope", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           facilityId: "lighthouse-surgical",
-          status: "active",
+          status: { in: ["active", "expiring"] },
+          expirationDate: { gt: expect.any(Date) },
         }),
       }),
     )

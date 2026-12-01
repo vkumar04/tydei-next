@@ -3,19 +3,10 @@
 import { DollarSign, CheckCircle, Receipt, AlertCircle } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { formatCurrency } from "@/lib/formatting"
+import type { InvoiceSummary } from "@/lib/billing/invoice-summary"
 
-interface BillingOverviewProps {
-  paidAmount?: number
-  pendingAmount?: number
-  overdueAmount?: number
-}
-
-export function BillingOverview({
-  paidAmount = 0,
-  pendingAmount = 0,
-  overdueAmount = 0,
-}: BillingOverviewProps) {
-  const totalRevenue = paidAmount + pendingAmount + overdueAmount
+export function BillingOverview({ summary }: { summary: InvoiceSummary }) {
+  const { paid: paidAmount, pending: pendingAmount, overdue: overdueAmount } = summary
 
   return (
     <div className="grid gap-4 md:grid-cols-4">
@@ -26,8 +17,8 @@ export function BillingOverview({
               <DollarSign className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <p className="text-2xl font-bold">{formatCurrency(totalRevenue)}</p>
-              <p className="text-xs text-muted-foreground">Total Revenue</p>
+              <p className="text-2xl font-bold">{formatCurrency(summary.totalInvoiced)}</p>
+              <p className="text-xs text-muted-foreground">Total Invoiced</p>
             </div>
           </div>
         </CardContent>

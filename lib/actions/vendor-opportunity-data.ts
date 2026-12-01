@@ -27,6 +27,7 @@ import {
   categoryInDivisionScope,
 } from "@/lib/divisions/category-scope"
 import { clamp01 } from "@/lib/math/clamp"
+import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export interface VendorOpportunityData {
   currentAsp: number
@@ -115,7 +116,7 @@ export async function getVendorOpportunityData(
     prisma.contract.findMany({
       where: {
         ...contractsOwnedByVendor(vendor.id, divisionIds),
-        status: { in: ["active", "expiring"] },
+        ...inForceContractWhere(),
       },
       select: { contractType: true },
     }),

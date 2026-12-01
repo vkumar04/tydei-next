@@ -21,6 +21,8 @@ import {
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import { effectiveStatusWhere, inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import { isTierAchieved } from "@/lib/vendor/performance-tiers"
 import {
   computeVendorCompliance,
   computeContractCompliance,
@@ -196,7 +198,7 @@ export async function getVendorMarketShare(input: {
   // contract count, and the vendor's rank by total spend among all vendors
   // at the in-scope facilities — computed from rows already in memory.
   const activeContracts = await prisma.contract.count({
-    where: { vendorId, status: "active" },
+    where: { AND: [{ vendorId }, effectiveStatusWhere("active")] },
   })
   const spendByVendor = new Map<string, number>()
   for (const r of cogRows) {
@@ -279,10 +281,10 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
 
   const [contractCount, activeFacilities, cogAgg, rebateRows, contracts] =
     await Promise.all([
-      prisma.contract.count({ where: { vendorId, status: "active" } }),
+      prisma.contract.count({ where: { AND: [{ vendorId }, effectiveStatusWhere("active", now)] } }),
       prisma.contract.groupBy({
         by: ["facilityId"],
-        where: { vendorId, status: "active", facilityId: { not: null } },
+        where: { vendorId, facilityId: { not: null }, ...inForceContractWhere(now) },
       }),
       prisma.cOGRecord.aggregate({
         where: {
@@ -299,7 +301,7 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
         },
       }),
       prisma.contract.findMany({
-        where: { vendorId, status: "active" },
+        where: { vendorId, ...inForceContractWhere(now) },
         select: { totalValue: true, annualValue: true },
       }),
     ])
@@ -492,7 +494,7 @@ export async function getVendorPerformanceTiers(
   const { start: trailing12MoStart } = getTrailing12MonthWindow(now)
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId, status: "active" },
+    where: { vendorId, ...inForceContractWhere(now) },
     select: {
       id: true,
       name: true,
@@ -560,7 +562,7 @@ export async function getVendorPerformanceTiers(
           // boundary helper per AGENTS.md "Rebate engine units" rule
           // (Charles 2026-05-04 DRIFT-3).
           rebateRate: scaleRebateValueForEngine(t.rebateValue ?? 0, t.rebateType),
-          achieved: threshold > 0 && current >= threshold,
+          achieved: isTierAchieved(threshold, current),
         })
       }
     }
@@ -584,7 +586,7 @@ export async function getVendorPerformanceContracts(
   const rangeStart = getPeriodRangeStart(scope, now)
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId, status: "active" },
+    where: { vendorId, ...inForceContractWhere(now) },
     select: {
       id: true,
       name: true,

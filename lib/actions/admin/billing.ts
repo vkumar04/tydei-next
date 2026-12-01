@@ -13,12 +13,18 @@ import {
   type SubscriptionRow,
 } from "@/lib/billing/stripe-rows"
 import {
+  invoiceBucket,
+  summarizeInvoices,
+  type InvoiceSummary,
+} from "@/lib/billing/invoice-summary"
+import {
   loadRecurringRevenue,
   type RecurringRevenueSummary,
 } from "@/lib/billing/recurring-revenue"
 
 export type { SubscriptionRow, StripeInvoiceRow } from "@/lib/billing/stripe-rows"
 export type { RecurringRevenueSummary } from "@/lib/billing/recurring-revenue"
+export type { InvoiceSummary } from "@/lib/billing/invoice-summary"
 
 // ─── Get Subscriptions ──────────────────────────────────────────
 
@@ -46,22 +52,21 @@ export async function getSubscriptions(input: {
 
 export async function getStripeInvoices(input: {
   status?: "paid" | "pending" | "overdue"
-  page?: number
-  pageSize?: number
-}): Promise<{ invoices: StripeInvoiceRow[]; total: number }> {
+}): Promise<{ invoices: StripeInvoiceRow[]; total: number; summary: InvoiceSummary }> {
   await requireAdmin()
-  const { status, pageSize = 20 } = input
-
-  const params: Record<string, unknown> = { limit: pageSize }
-  if (status === "paid") params.status = "paid"
-  else if (status === "pending") params.status = "open"
+  const { status } = input
+  const now = new Date()
 
   const stripe = getStripe()
-  const invoices = await stripe.invoices.list(params as Parameters<typeof stripe.invoices.list>[0])
+  const all = (await stripe.invoices.list({ limit: 100 }).autoPagingToArray({ limit: 1_000 })).map(
+    toStripeInvoiceRow,
+  )
+  const invoices = status ? all.filter((row) => invoiceBucket(row, now) === status) : all
 
   return serialize({
-    invoices: invoices.data.map(toStripeInvoiceRow),
-    total: invoices.data.length,
+    invoices,
+    total: invoices.length,
+    summary: summarizeInvoices(all, now),
   })
 }
 

@@ -67,6 +67,7 @@ export function PerformanceRebatesTab({
       : rebateFacilityFilter !== "all"
         ? `Progress for ${rebateFacilityFilter}`
         : "Aggregated progress across all contracts"
+  const tierWindowContext = `${tierContext} · trailing 12 months`
 
   const hasActiveFilter =
     rebateContractFilter !== "all" || rebateFacilityFilter !== "all"
@@ -122,7 +123,7 @@ export function PerformanceRebatesTab({
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Contract Rebate Performance</CardTitle>
-          <CardDescription>Rebate progress by individual contract</CardDescription>
+          <CardDescription>{rangeLabel} rebate progress by contract</CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
@@ -209,7 +210,7 @@ export function PerformanceRebatesTab({
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Rebate Tier Progress</CardTitle>
-            <CardDescription>{tierContext}</CardDescription>
+            <CardDescription>{tierWindowContext}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             {displayedRebateTiers.length === 0 ? (
@@ -303,7 +304,7 @@ export function PerformanceRebatesTab({
                     <span className="font-medium">Next Tier Goal</span>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    Reach {formatPerfCurrency(nextTier.threshold)} in spend to
+                    Reach {formatPerfCurrency(nextTier.threshold)} in trailing-12-month spend to
                     unlock {nextTier.tier} ({nextTier.rebateRate}% rebate rate).
                     You are {formatPerfCurrency(remaining)} away.
                   </p>

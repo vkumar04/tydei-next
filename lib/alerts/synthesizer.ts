@@ -25,6 +25,7 @@ import type {
   TierThresholdMeta,
 } from "./metadata"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
+import { isContractInForce } from "@/lib/contracts/lifecycle-status"
 
 // ─── Input shapes ────────────────────────────────────────────────
 
@@ -367,7 +368,7 @@ function synthExpiringContract(input: SynthInput, now: Date): {
   const windowDays = input.expiringWindowDays ?? EXPIRING_CONTRACT_WINDOW_DAYS
 
   for (const c of input.contracts) {
-    if (c.status !== "active") continue
+    if (!isContractInForce(c, now)) continue
     const days = daysBetween(c.expirationDate, now)
     if (days < 0 || days > windowDays) continue
 
@@ -407,7 +408,7 @@ function synthExpiringContract(input: SynthInput, now: Date): {
 
 // ─── Rule 3: tier_threshold ──────────────────────────────────────
 
-function synthTierThreshold(input: SynthInput): {
+function synthTierThreshold(input: SynthInput, now: Date): {
   create: SynthAlert[]
   keepKeys: Set<string>
 } {
@@ -415,7 +416,7 @@ function synthTierThreshold(input: SynthInput): {
   const keepKeys = new Set<string>()
 
   for (const c of input.contracts) {
-    if (c.status !== "active") continue
+    if (!isContractInForce(c, now)) continue
     if (c.tiers.length === 0) continue
 
     const sorted = [...c.tiers].sort((a, b) => a.spendMin - b.spendMin)
@@ -614,7 +615,7 @@ export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
 
   const off = synthOffContract(input)
   const exp = synthExpiringContract(input, now)
-  const tier = synthTierThreshold(input)
+  const tier = synthTierThreshold(input, now)
   const rebate = synthRebateDue(input, now)
   const payment = synthPaymentDue(input, now)
   const inactive = synthVendorInactive(input, now)
@@ -847,7 +848,7 @@ function synthVendorInactive(input: SynthInput, now: Date): {
   // gone quiet.
   const seenVendors = new Set<string>()
   for (const c of input.contracts) {
-    if (c.status !== "active") continue
+    if (!isContractInForce(c, now)) continue
     if (seenVendors.has(c.vendorId)) continue
     seenVendors.add(c.vendorId)
     const last = lastByVendor.get(c.vendorId)

@@ -24,7 +24,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
  *
  * ```ts
  * const rows = await prisma.contract.findMany({
- *   where: { ...contractsOwnedByVendor(vendor.id), status: "active" },
+ *   where: { ...contractsOwnedByVendor(vendor.id), ...inForceContractWhere() },
  * })
  * ```
  */

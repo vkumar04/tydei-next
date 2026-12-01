@@ -4,6 +4,15 @@ import path from "node:path"
 import { Client } from "pg"
 
 export function databaseUrl(): string {
+  if (process.env.E2E_BASE_URL) {
+    const remote = process.env.E2E_DATABASE_URL
+    if (!remote) {
+      throw new Error(
+        "E2E_BASE_URL is set but E2E_DATABASE_URL is not: DB assertions would read the local database while the app writes to the remote one. Use `bun run test:e2e:dev`.",
+      )
+    }
+    return remote
+  }
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL
   const envPath = path.resolve(process.cwd(), ".env")
   const line = fs

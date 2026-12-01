@@ -1,6 +1,7 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
+import { queryKeys } from "@/lib/query-keys"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
@@ -18,7 +19,7 @@ import { getVendorCrossVendorTieInMemberships } from "@/lib/actions/analytics/cr
  */
 export function VendorTieInMembershipsCard() {
   const { data, isLoading } = useQuery({
-    queryKey: ["vendor", "tieInMemberships"],
+    queryKey: queryKeys.vendorAnalytics.tieInMemberships(),
     queryFn: () => getVendorCrossVendorTieInMemberships(),
     staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,
