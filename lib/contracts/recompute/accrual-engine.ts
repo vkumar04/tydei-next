@@ -113,13 +113,6 @@ export class CollectedRowsChangedError extends Error {
 
 const MAX_RECOMPUTE_ATTEMPTS = 3
 
-/**
- * Auth-bypassing engine. Same logic as `recomputeAccrualForContract`
- * but with the facility id passed in directly instead of resolved from
- * the session. Used by the source-oracle harness, which runs without
- * a session. Production code should call `recomputeAccrualForContract`
- * (the auth-gated entry point) instead.
- */
 export async function recomputeAccrualForContractWithFacility(
   contractId: string,
   facilityId: string,

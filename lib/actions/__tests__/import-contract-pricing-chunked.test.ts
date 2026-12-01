@@ -1,20 +1,3 @@
-/**
- * Feature 5 (uploader improvement 5, 2026-06-13): importContractPricing
- * gains `mode` + `skipPostProcessing` so a large catalog can be imported in
- * chunks (chunk 0 = replace+skipPost, middle = append+skipPost, last =
- * append+run-post).
- *
- *   - mode "replace" (default): deleteMany the contract's prior rows, insert.
- *   - mode "append": never wipe the contract; only replace rows for the chunk's own SKUs, then insert.
- *   - skipPostProcessing: none of the trailing post-processing
- *     (carve-out auto-create/populate, match recompute, metrics refresh,
- *     accrual recompute, remap persist) runs — the caller runs it once on
- *     the final chunk.
- *
- * Same action-test mock pattern as import-contract-pricing-category.test.ts,
- * extended to mock the post-processing helpers so we can assert they're NOT
- * invoked when skipped.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const contractFindUniqueOrThrow = vi.fn(async (_a?: unknown) => ({

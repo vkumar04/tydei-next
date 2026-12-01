@@ -76,15 +76,6 @@ export function selectAchievedVolumeTier(
   return resolveTier(count, sortedTiers, "EXCLUSIVE")
 }
 
-/**
- * Reward math per the achieved tier's `rebateType` — the identical switch
- * the writer persists (F2, 2026-06-11). `spendSum` only matters for
- * `percent_of_spend` tiers (rebateValue stored as fraction, 0.02 = 2%).
- * Cumulative semantics: the WHOLE count is rewarded at the achieved
- * tier's rate (recompute-on-window-total), which is why the timeline's
- * mid-window delta attribution stays exactly consistent with what this
- * writer will persist at window close.
- */
 export function computeMarginalVolumeRebate(
   sortedTiers: readonly Pick<NormalizedVolumeTier, "thresholdMin" | "rebateValue" | "rebateType">[],
   count: number,

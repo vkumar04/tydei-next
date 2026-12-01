@@ -17,6 +17,7 @@ import {
   submitVendorInvoiceSchema,
   type SubmitVendorInvoiceInput,
 } from "@/lib/validators/vendor-invoices"
+import { recomputeAccrualsAfterInvoiceChange } from "@/lib/contracts/recompute/after-invoice-change"
 
 export async function submitVendorInvoice(input: SubmitVendorInvoiceInput) {
   const { vendor, user } = await requireVendor()
@@ -79,6 +80,8 @@ export async function submitVendorInvoice(input: SubmitVendorInvoiceInput) {
       totalCost: data.totalAmount,
     },
   })
+
+  await recomputeAccrualsAfterInvoiceChange(data.facilityId, [vendor.id])
 
   return serialize(invoice)
 }

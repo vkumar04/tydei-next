@@ -132,6 +132,7 @@ export function computeRebateForecast(
     }
   }
 
+  let fixedBookedYtd = 0
   const buildPoint = (
     key: string,
     spend: number,
@@ -139,8 +140,8 @@ export function computeRebateForecast(
     cumulative: number,
   ): RebateForecastPoint => {
     const { achievedTier, rate, fixedAmount } = projectTier(cumulative)
-    const priorCumulative = cumulative - spend
-    const priorFixed = priorCumulative > 0 ? projectTier(priorCumulative).fixedAmount : 0
+    const fixedDelta = Math.max(0, fixedAmount - fixedBookedYtd)
+    fixedBookedYtd += fixedDelta
     return {
       period: key,
       spend: roundToCents(spend),
@@ -148,9 +149,7 @@ export function computeRebateForecast(
       cumulativeYtdSpend: roundToCents(cumulative),
       achievedTier,
       achievedRatePct: Math.round(rate * 10000) / 100,
-      rebateForPeriod: roundToCents(
-        spend * rate + Math.max(0, fixedAmount - priorFixed),
-      ),
+      rebateForPeriod: roundToCents(spend * rate + fixedDelta),
     }
   }
 
@@ -162,6 +161,7 @@ export function computeRebateForecast(
     const year = key.slice(0, 4)
     if (year !== lastYear) {
       cumYtd = 0
+      fixedBookedYtd = 0
       lastYear = year
     }
     cumYtd += values[i]
@@ -171,6 +171,7 @@ export function computeRebateForecast(
   const forecast: RebateForecastPoint[] = []
   const lastDate = new Date(sortedKeys[sortedKeys.length - 1] + "-01")
   let fcCumYtd = lastDate.getMonth() === 11 ? 0 : cumYtd
+  if (lastDate.getMonth() === 11) fixedBookedYtd = 0
   let fcLastYear = lastDate.getFullYear()
   for (let i = 1; i <= forecastMonths; i++) {
     const idx = values.length + i - 1
@@ -183,6 +184,7 @@ export function computeRebateForecast(
     fcDate.setMonth(fcDate.getMonth() + i)
     if (fcDate.getFullYear() !== fcLastYear) {
       fcCumYtd = 0
+      fixedBookedYtd = 0
       fcLastYear = fcDate.getFullYear()
     }
     fcCumYtd += spend

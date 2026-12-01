@@ -585,9 +585,6 @@ export async function importContractPricing(input: {
 
   await prisma.$transaction(
     async (tx) => {
-      // Feature 5: only the "replace" pass wipes the contract's prior pricing
-      // rows. "append" chunks (every chunk after the first in a chunked
-      // import) skip the delete so they accumulate instead of clobbering.
       if (mode === "replace") {
         await tx.contractPricing.deleteMany({
           where: { contractId: input.contractId },

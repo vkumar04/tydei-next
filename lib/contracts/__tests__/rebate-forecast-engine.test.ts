@@ -109,6 +109,29 @@ describe("computeRebateForecast — rebate units per rebateType", () => {
     expect(rebates.reduce((s, v) => s + v, 0)).toBe(25_000)
   })
 
+  it("books a $0-threshold fixed tier once even after leading zero-spend months", () => {
+    const monthlySpend = new Map<string, number>([
+      ["2026-01", 0],
+      ["2026-02", 0],
+      ["2026-03", 100_000],
+      ["2026-04", 100_000],
+    ])
+    const result = computeRebateForecast({
+      monthlySpend,
+      terms: [
+        {
+          termType: "spend_rebate",
+          tiers: [{ tierNumber: 1, spendMin: 0, rebateValue: 10_000, rebateType: "fixed_rebate" }],
+        },
+      ],
+      forecastMonths: 3,
+    })
+    const historyTotal = result.history.reduce((s, p) => s + p.rebateForPeriod, 0)
+    const forecastTotal = result.forecast.reduce((s, p) => s + p.rebateForPeriod, 0)
+    expect(historyTotal).toBe(10_000)
+    expect(forecastTotal).toBe(0)
+  })
+
   it("projects no spend-basis dollars for fixed_rebate_per_unit and per_procedure_rebate tiers", () => {
     for (const rebateType of ["fixed_rebate_per_unit", "per_procedure_rebate"] as const) {
       const result = computeRebateForecast({
