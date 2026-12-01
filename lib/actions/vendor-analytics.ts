@@ -2,7 +2,10 @@
 
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
-import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import {
+  contractsOwnedByVendor,
+  contractsPrimaryOwnedByVendor,
+} from "@/lib/actions/contracts-vendor-auth"
 import { loadContractCategoryMap } from "@/lib/categories/contract-category-map"
 import { serialize } from "@/lib/serialize"
 import {
@@ -31,8 +34,6 @@ import {
   computeContractCompliance,
 } from "@/lib/contracts/vendor-compliance"
 
-// ─── Types ───────────────────────────────────────────────────────
-
 export interface MarketShareEntry {
   category: string
   vendorShare: number
@@ -43,24 +44,15 @@ export interface MarketShareData {
   byCategory: MarketShareEntry[]
   byFacility: { facility: string; share: number }[]
   trend: { month: string; share: number }[]
-  /** Vendor's real active contract count (2026-06-09 audit — the client
-   * previously displayed byFacility.length labeled "active contracts"). */
   activeContracts: number
-  /** Vendor's 1-based rank by total spend among all vendors at the
-   * facilities in scope (previously hardcoded to 1 in the client). */
   revenueRank: number | null
 }
 
 export interface VendorPerformanceData {
-  /** Real signal: trailing 12-month spend vs annualValue target. */
   compliance: number | null
-  /** No on-time-delivery data source today; null until we ingest one. */
   delivery: number | null
-  /** No quality scoring model today; null until we ingest one. */
   quality: number | null
-  /** No price-variance benchmarking pipeline today; null until we ingest one. */
   pricing: number | null
-  /** No vendor responsiveness signal today; null until we ingest one. */
   responsiveness: number | null
   contractCount: number
   activeFacilities: number
@@ -113,8 +105,6 @@ export interface ProductBenchmark {
   percentile: number | null
 }
 
-// ─── Market Share ───────────────────────────────────────────────
-
 export async function getVendorMarketShare(input: {
   vendorId?: string
   facilityId?: string
@@ -126,21 +116,6 @@ export async function getVendorMarketShare(input: {
   const owned = contractsOwnedByVendor(vendorId, divisionIds)
   const { facilityId, dateFrom, dateTo } = input
 
-  // 2026-06-09 vendor audit: this previously raw-groupBy'd `category`
-  // with no confirmed CategoryMapping remap, no contract-category fallback
-  // and no canonical bucketing — so the /vendor/market-share page showed
-  // DIFFERENT category names (raw "Joints-Ortho") than the vendor
-  // dashboard widget ("Ortho-Joints") for the same dollars, and a new
-  // raw-variant import would have split buckets. Route through the
-  // canonical computeCategoryMarketShare like every other share surface
-  // (AGENTS.md invariants table). Scope: vendor's facilities (or the
-  // requested one), window bounded at NOW so future-dated COG rows don't
-  // inflate the totals.
-  // 2026-06-09 audit: the requested facilityId must be one the vendor
-  // actually does business with — pre-fix a vendor could pass ANY
-  // facility's id and read its full per-category spend totals (the share
-  // denominators). Intersecting with the vendor's own COG facilities
-  // closes that while keeping the filter feature.
   const vendorFacilityIds = (
     await prisma.cOGRecord.findMany({
       where: { vendorId },
@@ -189,9 +164,6 @@ export async function getVendorMarketShare(input: {
     totalMarket: r.categoryTotal,
   }))
 
-  // Real stats for the client header (2026-06-09 audit): actual active
-  // contract count, and the vendor's rank by total spend among all vendors
-  // at the in-scope facilities — computed from rows already in memory.
   const activeContracts = await prisma.contract.count({
     where: { AND: [owned, effectiveStatusWhere("active")] },
   })
@@ -207,10 +179,6 @@ export async function getVendorMarketShare(input: {
   const rankIdx = ranked.findIndex(([vid]) => vid === vendorId)
   const revenueRank = rankIdx >= 0 ? rankIdx + 1 : null
 
-  // By facility — `share` is the vendor's PERCENTAGE of each facility's
-  // total spend, not the raw dollars. Pre-fix the chart's `${v}%` axis
-  // formatter rendered values like "2,153,450%" because raw dollars
-  // were piped into a percentage axis.
   const vendorFacilityRecords = await prisma.cOGRecord.groupBy({
     by: ["facilityId"],
     where: { vendorId },
@@ -224,8 +192,6 @@ export async function getVendorMarketShare(input: {
   })
   const facilityMap = new Map(facilities.map((f) => [f.id, f.name]))
 
-  // Total spend per facility (across ALL vendors) — denominator for
-  // share %.
   const totalFacilityRecords =
     facilityIds.length > 0
       ? await prisma.cOGRecord.groupBy({
@@ -254,24 +220,12 @@ export async function getVendorMarketShare(input: {
   return serialize({ byCategory, byFacility, trend: [], activeContracts, revenueRank })
 }
 
-// ─── Performance KPIs ───────────────────────────────────────────
-
 export async function getVendorPerformance(_vendorId?: string): Promise<VendorPerformanceData> {
   const { vendor: sessionVendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = sessionVendor.id
   const owned = contractsOwnedByVendor(vendorId, divisionIds)
+  const primary = contractsPrimaryOwnedByVendor(vendorId, divisionIds)
 
-  // Charles vendor /performance audit (V2): the prior implementation
-  // returned hard-coded `delivery: 95, quality: 90, pricing: 85` whenever
-  // a vendor had any active contracts — Charles called these out as
-  // misleading. We don't have an on-time-delivery feed, a QA scoring
-  // model, or a price-variance pipeline yet, so those axes are returned
-  // as `null` and the radar UI renders an explicit "not yet enabled"
-  // placeholder. Spend Compliance is the one axis with a real signal:
-  // trailing 12-month vendor COG vs the sum of active-contract
-  // annualValue / totalValue targets. That mirrors the canonical spend
-  // source per AGENTS.md (cOGRecord, not the sparse ContractPeriod
-  // rollup — see `getVendorSpendTrend` rationale).
   const now = new Date()
   const { start: trailing12MoStart } = getTrailing12MonthWindow(now)
 
@@ -290,23 +244,19 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
         _sum: { extendedPrice: true },
       }),
       prisma.rebate.findMany({
-        where: { contract: owned },
+        where: { contract: primary },
         select: {
           payPeriodEnd: true,
           rebateEarned: true,
         },
       }),
       prisma.contract.findMany({
-        where: { AND: [owned, inForceContractWhere(now)] },
+        where: { AND: [primary, inForceContractWhere(now)] },
         select: { totalValue: true, annualValue: true },
       }),
     ])
 
   const totalSpend = Number(cogAgg._sum.extendedPrice ?? 0)
-  // 2026-06-09 audit: this divided LIFETIME rebate by TRAILING-12MO spend
-  // (mixed windows → 18.43% on prod where 12mo/12mo is 17.03%). Window the
-  // numerator to the same trailing 12 months as the spend denominator,
-  // keeping the canonical earned rule (payPeriodEnd <= today) via the helper.
   const totalRebate = sumEarnedRebatesLifetime(
     rebateRows.filter(
       (r) => r.payPeriodEnd && r.payPeriodEnd >= trailing12MoStart,
@@ -315,13 +265,6 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
   )
   const avgRebateRate = totalSpend > 0 ? (totalRebate / totalSpend) * 100 : 0
 
-  // 2026-06-09 audit (compliance unification): three vendor surfaces
-  // computed three different compliance values. This is now the ONE
-  // canonical definition — trailing-12mo vendor COG spend ÷ Σ
-  // active-contract annual targets, capped at VENDOR_COMPLIANCE_CAP_PCT
-  // — owned by lib/contracts/vendor-compliance.ts (AGENTS.md
-  // invariants table). Note: previously capped at 100 here; the
-  // canonical cap is 120, so over-target vendors now read >100%.
   const compliance = computeVendorCompliance({
     spend12Mo: totalSpend,
     annualTargets: contracts.map((c) =>
@@ -342,16 +285,6 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
   })
 }
 
-// ─── Vendor Performance: Category Breakdown ─────────────────────
-
-/**
- * Trailing 12-month vendor-scoped spend by category, with the prior
- * 12-month window as the comparison "target". Replaces the old
- * `MOCK_CATEGORY_BREAKDOWN` constants on the vendor /performance page
- * (Charles V2 audit). Sourced from cOGRecord per AGENTS.md — same data
- * source as `getVendorSpendTrend` and the vendor dashboard market-share
- * card.
- */
 export async function getVendorPerformanceCategoryBreakdown(
   _vendorId?: string,
 ): Promise<VendorPerformanceCategoryRow[]> {
@@ -408,22 +341,12 @@ export async function getVendorPerformanceCategoryBreakdown(
   return serialize(rows)
 }
 
-// ─── Vendor Performance: Monthly Trend ──────────────────────────
-
-/**
- * Last 12 months of vendor-scoped COG spend bucketed by transaction
- * month, plus rebates earned (`payPeriodEnd` within the same window).
- * Replaces `MOCK_MONTHLY_TREND` on the vendor /performance Overview
- * tab. Same canonical source as `getVendorSpendTrend` in
- * `vendor-dashboard.ts` (kept here as a peer rather than re-importing
- * a `"use server"` action that lives in another off-limits file).
- */
 export async function getVendorPerformanceMonthlyTrend(
   _vendorId?: string,
 ): Promise<VendorPerformanceMonthlyTrendPoint[]> {
   const { vendor: sessionVendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = sessionVendor.id
-  const owned = contractsOwnedByVendor(vendorId, divisionIds)
+  const owned = contractsPrimaryOwnedByVendor(vendorId, divisionIds)
 
   const now = new Date()
   const { start: from } = getTrailing12MonthWindow(now)
@@ -466,21 +389,12 @@ export async function getVendorPerformanceMonthlyTrend(
   )
 }
 
-// ─── Vendor Performance: Real Rebate Tiers ──────────────────────
-
-/**
- * Real `ContractTier` rows for the vendor's active contracts, joined
- * with trailing-12mo vendor-scoped COG so each tier carries a `current`
- * progress value. Replaces `MOCK_DEFAULT_REBATE_TIERS` (Charles V2
- * audit). Per AGENTS.md, `ContractTier.rebateValue` is stored as a
- * fraction (0.05 = 5%), so we scale by 100 at the Prisma boundary.
- */
 export async function getVendorPerformanceTiers(
   _vendorId?: string,
 ): Promise<VendorPerformanceTier[]> {
   const { vendor: sessionVendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = sessionVendor.id
-  const owned = contractsOwnedByVendor(vendorId, divisionIds)
+  const owned = contractsPrimaryOwnedByVendor(vendorId, divisionIds)
 
   const now = new Date()
   const { start: trailing12MoStart } = getTrailing12MonthWindow(now)
@@ -493,7 +407,6 @@ export async function getVendorPerformanceTiers(
       facility: { select: { name: true } },
       terms: {
         select: {
-          // termType needed by the hasSpendDollarTierLadder gate below.
           termType: true,
           tiers: {
             orderBy: { tierNumber: "asc" },
@@ -534,12 +447,6 @@ export async function getVendorPerformanceTiers(
   for (const c of contracts) {
     const current = spendMap.get(c.id) ?? 0
     for (const term of c.terms) {
-      // 2026-06-09 audit: only spend-DOLLAR ladders belong here —
-      // market_share/compliance tiers store a PERCENT (0-100) in
-      // spendMin, so comparing dollar spend against them marked every
-      // percent tier trivially "achieved"; carve_out/tie_in placeholder
-      // tiers (rebateValue 0) are display noise. Same gate as the
-      // contract-detail Tier Achievement panel (AGENTS.md invariants).
       if (!hasSpendDollarTierLadder(term)) continue
       for (const t of term.tiers) {
         const threshold = Number(t.spendMin ?? 0)
@@ -550,9 +457,6 @@ export async function getVendorPerformanceTiers(
           tier: t.tierName ?? `Tier ${t.tierNumber}`,
           threshold,
           current,
-          // Stored as fraction (0.05 = 5%) — route through the canonical
-          // boundary helper per AGENTS.md "Rebate engine units" rule
-          // (Charles 2026-05-04 DRIFT-3).
           rebateRate: scaleRebateValueForEngine(t.rebateValue ?? 0, t.rebateType),
           achieved: isTierAchieved(threshold, current),
         })
@@ -563,15 +467,13 @@ export async function getVendorPerformanceTiers(
   return serialize(out)
 }
 
-// ─── Vendor Performance: Per-Contract Rows ──────────────────────
-
 export async function getVendorPerformanceContracts(
   _vendorId?: string,
   range: PeriodRange = "ytd",
 ): Promise<VendorPerformanceContractRow[]> {
   const { vendor: sessionVendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = sessionVendor.id
-  const owned = contractsOwnedByVendor(vendorId, divisionIds)
+  const owned = contractsPrimaryOwnedByVendor(vendorId, divisionIds)
   const scope: PeriodRange = isPeriodRange(range) ? range : "ytd"
 
   const now = new Date()
@@ -682,8 +584,6 @@ export async function getVendorPerformanceContracts(
 
   return serialize(rows)
 }
-
-// ─── Product Benchmarks ─────────────────────────────────────────
 
 export async function getProductBenchmarks(input: {
   vendorId?: string

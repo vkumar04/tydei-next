@@ -13,21 +13,9 @@ import { displayContractNumber } from "@/lib/contracts/contract-number"
 export type ContractWithFacility = Contract & {
   facility: Pick<Facility, "id" | "name"> | null
   productCategory: Pick<ProductCategory, "id" | "name"> | null
-  /**
-   * Present ONLY on rows mapped from PendingContract submissions
-   * (vendor-contract-list.tsx mappedPending). Real Contract rows —
-   * including active ones — never carry it, which is what gates the
-   * Delete action below (bug-bash 2026-06-11 B2: active contracts are
-   * NEVER deletable).
-   */
   pendingStatus?: string
-  /**
-   * When the row's status last changed (bugs.rtfd 2026-06-11 B4).
-   * Resolved at the mapping boundary in vendor-contract-list.tsx via
-   * `resolveLastActionAt`: pending rows `reviewedAt ?? submittedAt`,
-   * real Contract rows `updatedAt`.
-   */
   lastActionAt?: Date | null
+  financialsRestricted?: boolean
 }
 
 export function getVendorContractColumns(
@@ -83,9 +71,6 @@ export function getVendorContractColumns(
       ),
     },
     {
-      // bugs.rtfd 2026-06-11 B4: when the row's status last changed —
-      // resolved upstream in vendor-contract-list.tsx (resolveLastActionAt),
-      // never computed here.
       accessorKey: "lastActionAt",
       header: "Last Action",
       meta: { filterVariant: "none" },
@@ -102,21 +87,17 @@ export function getVendorContractColumns(
       header: "Value",
       meta: { filterVariant: "range", filterLabel: "Value" },
       accessorFn: (row) => Number(row.totalValue),
-      cell: ({ row }) => formatCurrency(Number(row.original.totalValue)),
+      cell: ({ row }) =>
+        row.original.financialsRestricted ? "—" : formatCurrency(Number(row.original.totalValue)),
     },
     {
       id: "actions",
       header: () => <span className="sr-only">Actions</span>,
       meta: { filterVariant: "none" },
       cell: ({ row }) => {
-        // Bug-bash 2026-06-11 B2: only PendingContract submissions are
-        // deletable, and never an approved one (those back a live
-        // Contract). Real Contract rows have no pendingStatus at all.
         const deletable =
           row.original.pendingStatus !== undefined &&
           row.original.pendingStatus !== "approved"
-        // stopPropagation: the row itself navigates on click (B2
-        // click-through); menu interactions must not.
         return (
           <div className="text-right">
             <TableActionMenu

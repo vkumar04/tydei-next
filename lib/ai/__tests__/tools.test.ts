@@ -44,7 +44,6 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
-// ─── Helpers ───────────────────────────────────────────
 type ToolWithExecute = {
   execute: (
     args: Record<string, unknown>,
@@ -56,14 +55,10 @@ async function callTool(
   t: unknown,
   args: Record<string, unknown>,
 ): Promise<unknown> {
-  // The `tool()` factory from the AI SDK returns an object exposing
-  // `execute(input, options?)`. We bypass the model and invoke it directly
-  // with the tool's input schema's parsed shape.
   const exec = (t as ToolWithExecute).execute
   return await exec(args, { toolCallId: "t1", messages: [] })
 }
 
-// ─── Vendor tools ──────────────────────────────────────
 describe("buildVendorChatTools — cross-tenant scope", () => {
   const ctx = { vendorId: "vendor-stryker", userId: "u1", divisionIds: undefined }
   const OWN = {
@@ -139,7 +134,6 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
     expect(pr.contract.count).toHaveBeenCalledWith({
       where: { AND: [OWN, { facilityId: "foreign-facility" }] },
     })
-    // findMany must NOT have been called once we reject
     expect(pr.contract.findMany).not.toHaveBeenCalled()
   })
 
@@ -161,11 +155,14 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
       contractCount: 1,
       totalSpend: 500_000,
     })
-    // Confirm findMany was scoped by vendorId
     expect(pr.contract.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          AND: [OWN, { facilityId: "lighthouse-id" }, expect.objectContaining({ status: expect.anything() })],
+          AND: [
+            { vendorId: "vendor-stryker" },
+            { facilityId: "lighthouse-id" },
+            expect.objectContaining({ status: expect.anything() }),
+          ],
         },
       }),
     )
@@ -197,7 +194,6 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
   })
 })
 
-// ─── Facility tools ────────────────────────────────────
 describe("buildFacilityChatTools — cross-tenant scope", () => {
   const ctx = { facilityId: "lighthouse-surgical", userId: "u2" }
   const tools = buildFacilityChatTools(ctx)
@@ -294,7 +290,6 @@ describe("buildFacilityChatTools — cross-tenant scope", () => {
   })
 })
 
-// ─── Pure-math tool ────────────────────────────────────
 describe("calculateProspectiveRebate (no DB / no auth)", () => {
   it("returns yearly breakdown without any DB call", async () => {
     const tools = buildVendorChatTools({ vendorId: "v1", userId: "u1", divisionIds: undefined })
@@ -312,11 +307,7 @@ describe("calculateProspectiveRebate (no DB / no auth)", () => {
   })
 })
 
-// ─── Route schema (message shape) ──────────────────────
 describe("chat route schema accepts both content and parts shapes", () => {
-  // Reconstruct the schema inline to test parsing without needing to
-  // import the route (which has heavyweight dependencies on auth + prisma).
-  // The shape MUST stay in sync with route.ts — see the assertion notes.
   const { z } = require("zod") as typeof import("zod")
   const schema = z.object({
     messages: z.array(

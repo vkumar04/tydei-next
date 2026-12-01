@@ -6,8 +6,8 @@ import { serialize } from "@/lib/serialize"
 import { computeSyntheticContractPeriods } from "@/lib/contracts/synthetic-periods"
 import { buildReportDataRows } from "@/lib/reports/report-data-core"
 import {
-  contractsOwnedByVendor,
-  contractOwnershipWhereVendor,
+  contractsPrimaryOwnedByVendor,
+  primaryContractOwnershipWhereVendor,
   scopeContractWhereToFacility,
 } from "@/lib/actions/contracts-vendor-auth"
 import {
@@ -28,7 +28,7 @@ async function getVendorContractCapitalBalance(
   remainingBalance: number
 } | null> {
   const contract = await prisma.contract.findFirst({
-    where: contractOwnershipWhereVendor(contractId, vendorId, divisionIds),
+    where: primaryContractOwnershipWhereVendor(contractId, vendorId, divisionIds),
     select: {
       id: true,
       name: true,
@@ -110,7 +110,7 @@ export async function getVendorReportData(input: {
   const contracts = await prisma.contract.findMany({
     where: {
       ...scopeContractWhereToFacility(
-        contractsOwnedByVendor(vendor.id, divisionIds),
+        contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
         facilityId,
       ),
       contractType: reportType === "grouped" ? "grouped" : reportType,

@@ -326,7 +326,7 @@ async function materializePending(
     revalidatePath(`/dashboard/contracts/${contract.id}`)
   }
 
-  // auth-scope-scanner-skip: post-authorized re-read of the contract this action just created
+  // auth-scope-scanner-skip: post-authorized re-read after the tenant-scoped create, unscoped so a facilityId mismatch on the new row still surfaces
   const verifyContract = await prisma.contract.findUnique({
     where: { id: contract.id },
     select: { id: true, vendorId: true, facilityId: true },

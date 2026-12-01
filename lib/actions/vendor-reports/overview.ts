@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
-  contractsOwnedByVendor,
+  contractsPrimaryOwnedByVendor,
   scopeContractWhereToFacility,
 } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
@@ -18,7 +18,7 @@ export async function getVendorReportsOverview(input?: {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   const referenceDate = input?.dateTo ?? new Date()
   const contractScope = scopeContractWhereToFacility(
-    contractsOwnedByVendor(vendor.id, divisionIds),
+    contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
     input?.facilityId,
   )
 
@@ -50,7 +50,7 @@ export async function getVendorReportsOverview(input?: {
   })
 
   const rebateWhere: {
-    contract: ReturnType<typeof contractsOwnedByVendor>
+    contract: ReturnType<typeof contractsPrimaryOwnedByVendor>
     payPeriodEnd?: { gte?: Date; lte?: Date }
   } = { contract: contractScope }
   if (input?.dateFrom || input?.dateTo) {

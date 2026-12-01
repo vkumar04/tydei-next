@@ -2,22 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { promises as fs } from "fs"
 import path from "path"
 
-/**
- * Charles 2026-07-27 — vendor Contracts hero understated Total Value.
- *
- * The hero ("Total Contracts / Active / Facilities Served / Total Value —
- * Lifetime commitment") was reduced client-side over whatever
- * `getVendorContracts` returned, which was a 20-row first page ordered
- * `updatedAt desc`. A vendor with 60 contracts averaging $500k saw a
- * headline roughly $20M short, and a facility filter missing every
- * facility whose contracts hadn't been touched recently — with nothing
- * on screen saying a cap had been applied.
- *
- * These tests pin the fix: every portfolio number is computed SERVER-SIDE
- * over the vendor-ownership predicate, in one batched round trip, and is
- * therefore independent of the page window and of the status filter.
- */
-
 const PAGE_ROWS = [
   { id: "c-1", status: "active", totalValue: 1, facility: { id: "f-1", name: "Lighthouse Surgical Center" } },
   { id: "c-2", status: "active", totalValue: 1, facility: { id: "f-1", name: "Lighthouse Surgical Center" } },
@@ -93,7 +77,6 @@ beforeEach(() => {
 describe("getVendorContracts — portfolio rollup is not the page", () => {
   it("Total Value comes from the server _sum, not a reduce over the page", async () => {
     const res = await getVendorContracts({})
-    // The page carries $2 of totalValue; the portfolio is $30M.
     expect(res.contracts).toHaveLength(2)
     expect(res.portfolio.totalValue).toBe(30_000_000)
   })
@@ -104,14 +87,14 @@ describe("getVendorContracts — portfolio rollup is not the page", () => {
     expect(res.portfolio.contractCount).not.toBe(res.contracts.length)
   })
 
-  it("count and money are aggregated in ONE query, so they share a scope", async () => {
+  it("money is summed over the primary-vendor scope while the count keeps grouped contracts", async () => {
     await getVendorContracts({})
     expect(aggregateMock).toHaveBeenCalledTimes(1)
     const args = aggregateMock.mock.calls[0][0]
-    expect(args._count).toEqual({ id: true })
     expect(args._sum).toEqual({ totalValue: true })
-    // Same `where` object drives both halves of the aggregate.
-    expect(JSON.stringify(args.where)).toContain("ven-1")
+    expect(args.where).toEqual({ vendorId: "ven-1" })
+    const portfolioCount = countMock.mock.calls[1][0].where
+    expect(JSON.stringify(portfolioCount)).toContain("additionalVendorIds")
   })
 
   it("status splits come from ONE scoped query, bucketed by effective lifecycle", async () => {
@@ -125,12 +108,11 @@ describe("getVendorContracts — portfolio rollup is not the page", () => {
       pending: 0,
     })
     expect(res.portfolio.activeCount).toBe(37)
-    expect(countMock).toHaveBeenCalledTimes(1)
+    expect(countMock).toHaveBeenCalledTimes(2)
   })
 
   it("facilities served is the distinct portfolio list, not the page's facilities", async () => {
     const res = await getVendorContracts({})
-    // The page only ever mentions f-1.
     expect(res.portfolio.facilitiesServed).toBe(3)
     expect(res.portfolio.facilities.map((f) => f.id)).toEqual([
       "f-1",
@@ -174,15 +156,15 @@ describe("getVendorContracts — portfolio scope vs page scope", () => {
   it("every portfolio query is vendor-scoped (tenant isolation)", async () => {
     await getVendorContracts({ status: "active" })
     for (const call of [
-      aggregateMock.mock.calls[0][0].where,
+      countMock.mock.calls[1][0].where,
       lifecycleFindManyMock.mock.calls[0][0].where,
       facilityFindManyMock.mock.calls[0][0].where,
     ]) {
       const where = JSON.stringify(call)
       expect(where).toContain("ven-1")
-      // Grouped contracts (vendor only in additionalVendorIds) stay in scope.
       expect(where).toContain("additionalVendorIds")
     }
+    expect(aggregateMock.mock.calls[0][0].where).toEqual({ vendorId: "ven-1" })
   })
 
   it("the status filter narrows the page but NOT the portfolio rollup", async () => {
@@ -204,10 +186,6 @@ describe("getVendorContracts — portfolio scope vs page scope", () => {
   })
 
   it("the facility filter narrows the page SERVER-side, not the rollup", async () => {
-    // The dropdown is built from `portfolio.facilities` — the whole
-    // portfolio — so the pick has to reach the query. Filtered in the
-    // client over a capped page, a facility whose contracts fell outside
-    // the loaded rows would be selectable and then render nothing.
     await getVendorContracts({ facilityId: "f-3", pageSize: 200 })
     expect(JSON.stringify(findManyMock.mock.calls[0][0].where)).toContain(
       '"facilityId":"f-3"',
@@ -247,7 +225,6 @@ describe("getVendorContracts — the page cap is reported, never silent", () => 
     const res = await getVendorContracts({})
     expect(findManyMock.mock.calls[0][0].take).toBe(20)
     expect(res.pageSize).toBe(20)
-    // 2 rows returned of 60 matching → the caller must be able to say so.
     expect(res.total).toBe(60)
     expect(res.hasMore).toBe(true)
   })
@@ -293,7 +270,6 @@ describe("vendor-contract-list.tsx reads the rollup, not the page", () => {
     expect(src).toContain("portfolio?.contractCount")
     expect(src).toContain("portfolio?.activeCount")
     expect(src).toContain("portfolio?.expiringSoonCount")
-    // The removed page-scoped array must not come back.
     expect(src).not.toContain("allContracts")
   })
 
@@ -304,16 +280,11 @@ describe("vendor-contract-list.tsx reads the rollup, not the page", () => {
 
   it("hands the chosen facility to the server instead of filtering a page", async () => {
     const src = await fs.readFile(componentPath, "utf8")
-    // Options come from the whole portfolio, so the query must be narrowed
-    // by the pick — otherwise an offered facility can render an empty table.
     expect(src).toContain("facilityId: facilityFilter")
   })
 
   it("the hero waits for BOTH populations before rendering a total", async () => {
     const src = await fs.readFile(componentPath, "utf8")
-    // Hero numbers = server rollup + in-flight submissions. Gating on
-    // `isLoading && !portfolio` rendered the rollup half alone the moment
-    // it landed, i.e. a total missing every submission.
     expect(src).not.toContain("isLoading={isLoading && !portfolio}")
     expect(src).toContain("isLoading={isLoading}")
   })
@@ -321,7 +292,6 @@ describe("vendor-contract-list.tsx reads the rollup, not the page", () => {
   it("asks for more than the 20-row default and labels the cap", async () => {
     const src = await fs.readFile(componentPath, "utf8")
     expect(src).toContain("pageSize: CONTRACT_LIST_PAGE_SIZE")
-    // A truncated result set must be named on screen.
     expect(src).toContain("data?.hasMore")
   })
 })
