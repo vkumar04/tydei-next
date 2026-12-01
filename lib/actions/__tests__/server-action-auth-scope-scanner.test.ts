@@ -316,32 +316,6 @@ const BASELINE_HITS = new Set<string>([
   "lib/actions/categories.ts:196",
   // change-proposals.ts: post-mutation re-read
   "lib/actions/change-proposals.ts:175",
-  // contract-periods.ts: post-period-mutation re-reads. Lines drift
-  // (bumped 2026-05-05 after the auto-match-oldest fallback fix —
-  // see Bug #2: the action now does two `findFirst`s in sequence so
-  // the windowed match can fall back to oldest-uncollected. The pre-
-  // authorized rebate.update call still verifies ownership via the
-  // same prior contract-find guard at the top of createContractTransaction).
-  // bumped 2026-06-09 after the COG category-universe fetch (drifted-
-  // category canonical match) added lines above these re-reads; bumped
-  // again same day after the group-aware vendor set (contractVendorIds)
-  // import + select shifted them; bumped again 2026-06-09 after the
-  // vendor UI parity split (PERIODS_CONTRACT_SELECT + getVendorContractPeriods)
-  // shifted the delete. bumped 2026-06-15 after extracting
-  // computeSyntheticContractPeriods (exported fallback reused by the
-  // facility Reports surface) added the wrapper + doc-comment lines above
-  // these re-reads.
-  // bumped 2026-06-18 after computeSyntheticContractPeriods gained the
-  // precomputedCogUniverse perf param (+ if-block) shifted these re-reads.
-  // bumped 2026-06-20 after getContractCreditsAndPayments + the credit/payment
-  // dedicated-table write were added above the delete (Charles capital-credit
-  // ledger fix), shifting the guarded rebate.delete from 715 → 790. The delete
-  // still verifies ownership via the contractOwnershipWhere find + the scoped
-  // findFirstOrThrow on {id, contractId} immediately above it.
-  // bumped 2026-10-18 after computeSyntheticContractPeriods moved to
-  // lib/contracts/synthetic-periods.ts (out of the "use server" surface).
-  "lib/actions/contract-periods.ts:290",
-  "lib/actions/contract-periods.ts:596",
   // contracts/proposals.ts: every read is followed by explicit
   // proposal.contract.facilityId !== facility.id throw
   "lib/actions/contracts/proposals.ts:96",

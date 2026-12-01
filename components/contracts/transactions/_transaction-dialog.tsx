@@ -12,6 +12,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -27,6 +37,7 @@ import {
   rebateCollectedForRow,
 } from "@/lib/contracts/transactions-display"
 import { queryKeys } from "@/lib/query-keys"
+import type { RebateOverlapResult } from "@/lib/contracts/recompute/rebate-overlap"
 import { toast } from "sonner"
 
 // Charles R5.34-b / W1.K: two explicit modes; no generic kind selector.
@@ -49,6 +60,17 @@ export function dialogDescription(mode: DialogMode): string {
 
 type TransactionType = "rebate" | "credit" | "payment"
 type RebateKind = "earned" | "collected"
+
+export function overlapPrompt(overlap: RebateOverlapResult): string {
+  const total = overlap.rows.reduce((sum, r) => sum + r.rebateEarned, 0)
+  const start = overlap.rows
+    .map((r) => r.payPeriodStart)
+    .reduce((a, b) => (a < b ? a : b))
+  const end = overlap.rows
+    .map((r) => r.payPeriodEnd)
+    .reduce((a, b) => (a > b ? a : b))
+  return `This period already has an engine accrual of ${formatCurrency(total)} (${formatCalendarDate(start)} – ${formatCalendarDate(end)}). Add as an adjustment?`
+}
 
 export function TransactionDialog({
   contractId,
@@ -78,6 +100,7 @@ export function TransactionDialog({
   // uncollected earned row. Otherwise carries the Rebate row id the
   // user picked.
   const [rebateId, setRebateId] = useState<string>("auto")
+  const [overlap, setOverlap] = useState<RebateOverlapResult | null>(null)
 
   function reset() {
     setCpType("credit")
@@ -86,9 +109,10 @@ export function TransactionDialog({
     setDate("")
     setQuantity("")
     setRebateId("auto")
+    setOverlap(null)
   }
 
-  async function handleSubmit() {
+  async function handleSubmit(confirmOverlap = false) {
     if (!amount || !description || !date) {
       toast.error("Please fill in all required fields")
       return
@@ -126,7 +150,7 @@ export function TransactionDialog({
 
     try {
       const { createContractTransaction } = await import("@/lib/actions/contract-periods")
-      await createContractTransaction({
+      const result = await createContractTransaction({
         contractId,
         type,
         amount: parsedAmount,
@@ -141,7 +165,12 @@ export function TransactionDialog({
           mode.kind === "rebate-collected" && rebateId !== "auto"
             ? rebateId
             : undefined,
+        confirmOverlap,
       })
+      if (result.kind === "overlap") {
+        setOverlap(result)
+        return
+      }
       toast.success("Transaction recorded")
       // Refetch periods + rebates to surface the new row, and invalidate
       // the contract detail so the "Rebates Earned / Collected" cards
@@ -291,9 +320,35 @@ export function TransactionDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={handleSubmit}>Record Transaction</Button>
+          <Button onClick={() => handleSubmit()}>Record Transaction</Button>
         </DialogFooter>
       </DialogContent>
+      <AlertDialog
+        open={overlap !== null}
+        onOpenChange={(next) => {
+          if (!next) setOverlap(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Engine accrual already exists</AlertDialogTitle>
+            <AlertDialogDescription>
+              {overlap ? overlapPrompt(overlap) : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setOverlap(null)
+                void handleSubmit(true)
+              }}
+            >
+              Add as adjustment
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   )
 }
