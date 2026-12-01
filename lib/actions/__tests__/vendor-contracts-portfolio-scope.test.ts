@@ -51,8 +51,8 @@ const {
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
-      findMany: (args: { select?: unknown }) =>
-        args?.select ? lifecycleFindManyMock(args) : findManyMock(args),
+      findMany: (args: { take?: number }) =>
+        args?.take === undefined ? lifecycleFindManyMock(args) : findManyMock(args),
       count: countMock,
       aggregate: aggregateMock,
     },
@@ -217,6 +217,65 @@ describe("getVendorContracts — portfolio scope vs page scope", () => {
     expect(JSON.stringify(aggregateMock.mock.calls[0][0].where)).not.toContain(
       "stryker",
     )
+  })
+})
+
+describe("getVendorContracts — list rows carry list fields only", () => {
+  it("the page query selects no free text and only the displayed money field", async () => {
+    await getVendorContracts({})
+    const select = findManyMock.mock.calls[0][0].select as Record<string, unknown>
+    expect(select).toBeDefined()
+    expect(findManyMock.mock.calls[0][0].include).toBeUndefined()
+    for (const field of [
+      "description",
+      "notes",
+      "annualValue",
+      "gpoAffiliation",
+      "complianceRate",
+      "currentMarketShare",
+      "marketShareCommitment",
+      "marketShareCommitmentByCategory",
+      "terms",
+      "rebates",
+      "documents",
+    ]) {
+      expect(select).not.toHaveProperty(field)
+    }
+  })
+
+  it("non-primary rows drop money and free text even if the driver returns extra columns", async () => {
+    findManyMock.mockResolvedValueOnce([
+      {
+        ...PAGE_ROWS[0],
+        id: "c-own",
+        vendorId: "ven-1",
+        totalValue: 500,
+        description: "own text",
+        notes: "own notes",
+      },
+      {
+        ...PAGE_ROWS[1],
+        id: "c-grp",
+        vendorId: "ven-primary",
+        totalValue: 900,
+        description: "primary text",
+        notes: "primary notes",
+        annualValue: 300,
+      },
+    ])
+    const res = await getVendorContracts({})
+    const rows = res.contracts as unknown as Record<string, unknown>[]
+    const grp = rows.find((r) => r.id === "c-grp")
+    expect(grp).toMatchObject({ totalValue: null, financialsRestricted: true })
+    for (const r of rows) {
+      expect(r).not.toHaveProperty("description")
+      expect(r).not.toHaveProperty("notes")
+      expect(r).not.toHaveProperty("annualValue")
+    }
+    expect(rows.find((r) => r.id === "c-own")).toMatchObject({
+      totalValue: 500,
+      financialsRestricted: false,
+    })
   })
 })
 

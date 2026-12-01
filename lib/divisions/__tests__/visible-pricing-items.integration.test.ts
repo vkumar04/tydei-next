@@ -67,6 +67,7 @@ d("findVisiblePricingFiles (real DB)", () => {
       ...FOREIGN_SKUS.map((sku) => ({ sku, desc: `A ${sku}` })),
       { sku: " ws-1 ", desc: "B whitespace variant" },
       { sku: "W S-1", desc: "B inner whitespace variant" },
+      { sku: "\u00a0WS\u2003-1\u00a0", desc: "B non-breaking space variant" },
       { sku: "BOTH_1", desc: "C separator differs" },
       { sku: "BOTH-1", desc: "C both divisions" },
       ...VISIBLE_SKUS.map((sku) => ({ sku: sku.toLowerCase(), desc: `Z ${sku}` })),
@@ -121,6 +122,7 @@ d("findVisiblePricingFiles (real DB)", () => {
     const visible = descs(rows)
     expect(visible).not.toContain("B whitespace variant")
     expect(visible).not.toContain("B inner whitespace variant")
+    expect(visible).not.toContain("B non-breaking space variant")
     expect(visible.some((v) => v.startsWith("A "))).toBe(false)
     expect(visible).toEqual(
       expect.arrayContaining(["Z grouped", "Z uncontracted", "C both divisions"]),

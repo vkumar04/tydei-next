@@ -20,7 +20,12 @@ vi.mock("@/lib/db", () => ({
   },
 }))
 
+vi.mock("@/lib/alerts/vendor-proposal-filter", () => ({
+  excludeVendorProposalAlerts: () => ({}),
+}))
+
 import { prisma } from "@/lib/db"
+import { matchesWhere } from "@/tests/helpers/match-where"
 import {
   buildVendorChatTools,
   buildFacilityChatTools,
@@ -191,6 +196,72 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
     expect(keys).not.toContain("getSpendAnalysis")
     expect(keys).not.toContain("getSurgeonPerformance")
     expect(keys).not.toContain("getOptimizationSuggestions")
+  })
+})
+
+describe("buildVendorChatTools — getAlertsSummary scope", () => {
+  type AlertRow = {
+    id: string
+    portalType: "facility" | "vendor"
+    vendorId: string | null
+    facilityId: string | null
+    contractId: string | null
+    contract: { vendorId: string; additionalVendorIds: string[]; vendorDivisionId: string | null } | null
+    status: string
+  }
+  const grouped = { vendorId: "vendor-stryker", additionalVendorIds: ["vendor-zimmer"], vendorDivisionId: null }
+  const zimmerOwn = { vendorId: "vendor-zimmer", additionalVendorIds: [], vendorDivisionId: null }
+  const zimmerOtherDivision = { vendorId: "vendor-zimmer", additionalVendorIds: [], vendorDivisionId: "div-spine" }
+  const base = { status: "new_alert", facilityId: null }
+  const rows: AlertRow[] = [
+    { ...base, id: "facility-alert", portalType: "facility", facilityId: "f1", vendorId: "vendor-zimmer", contractId: "c-own", contract: zimmerOwn },
+    { ...base, id: "primary-alert", portalType: "vendor", vendorId: "vendor-stryker", contractId: "c-grp", contract: grouped },
+    { ...base, id: "secondary-copy", portalType: "vendor", vendorId: "vendor-zimmer", contractId: "c-grp", contract: grouped },
+    { ...base, id: "other-division", portalType: "vendor", vendorId: "vendor-zimmer", contractId: "c-spine", contract: zimmerOtherDivision },
+    { ...base, id: "own-contract", portalType: "vendor", vendorId: "vendor-zimmer", contractId: "c-own", contract: zimmerOwn },
+    { ...base, id: "own-no-contract", portalType: "vendor", vendorId: "vendor-zimmer", contractId: null, contract: null },
+  ]
+
+  function wireAlerts() {
+    pr.alert.findMany.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+      rows
+        .filter((r) => matchesWhere(r, where))
+        .map((r) => ({
+          ...r,
+          alertType: "expiring_contract",
+          severity: "high",
+          title: `title ${r.id}`,
+          description: `description ${r.id}`,
+          createdAt: new Date("2026-11-01"),
+          vendor: null,
+          contract: r.contract ? { name: r.id } : null,
+        })),
+    )
+  }
+
+  async function summaryIds(divisionIds: string[] | undefined): Promise<string[]> {
+    wireAlerts()
+    const tools = buildVendorChatTools({ vendorId: "vendor-zimmer", userId: "u1", divisionIds })
+    const result = (await callTool(tools.getAlertsSummary, {})) as {
+      topAlerts: { title: string }[]
+    }
+    return result.topAlerts.map((a) => a.title.replace("title ", "")).sort()
+  }
+
+  it("never returns facility-portal alerts", async () => {
+    expect(await summaryIds(undefined)).not.toContain("facility-alert")
+    expect(await summaryIds(["div-recon"])).not.toContain("facility-alert")
+  })
+
+  it("never gives a grouped secondary vendor the primary's alert or alerts on the grouped contract", async () => {
+    const ids = await summaryIds(undefined)
+    expect(ids).not.toContain("primary-alert")
+    expect(ids).not.toContain("secondary-copy")
+  })
+
+  it("returns the vendor's own alerts, filtered by division", async () => {
+    expect(await summaryIds(undefined)).toEqual(["other-division", "own-contract", "own-no-contract"])
+    expect(await summaryIds(["div-recon"])).toEqual(["own-contract", "own-no-contract"])
   })
 })
 

@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { Prisma } from "@/lib/generated/prisma/client"
-import type { Contract, ContractStatus } from "@/lib/generated/prisma/client"
+import type { ContractStatus } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
@@ -32,22 +32,59 @@ const ZERO_STATUS_COUNTS: Record<ContractStatus, number> = {
   pending: 0,
 }
 
-const ZERO = new Prisma.Decimal(0)
+const VENDOR_CONTRACT_LIST_SELECT = {
+  id: true,
+  name: true,
+  contractNumber: true,
+  vendorId: true,
+  facilityId: true,
+  vendorDivisionId: true,
+  productCategoryId: true,
+  contractType: true,
+  status: true,
+  effectiveDate: true,
+  expirationDate: true,
+  totalValue: true,
+  createdAt: true,
+  updatedAt: true,
+  facility: { select: { id: true, name: true } },
+  productCategory: { select: { id: true, name: true } },
+} satisfies Prisma.ContractSelect
 
-function redactNonPrimaryFinancials<T extends Contract>(
-  contract: T,
+type VendorContractListRecord = Prisma.ContractGetPayload<{
+  select: typeof VENDOR_CONTRACT_LIST_SELECT
+}>
+
+type VendorContractListRow = Omit<VendorContractListRecord, "totalValue"> & {
+  totalValue: Prisma.Decimal | null
+  financialsRestricted: boolean
+}
+
+function toVendorContractListRow(
+  c: VendorContractListRecord,
   vendorId: string,
-): T & { financialsRestricted: boolean } {
-  if (contract.vendorId === vendorId) return { ...contract, financialsRestricted: false }
+): VendorContractListRow {
+  const restricted = c.vendorId !== vendorId
   return {
-    ...contract,
-    totalValue: ZERO,
-    annualValue: ZERO,
-    complianceRate: null,
-    currentMarketShare: null,
-    marketShareCommitment: null,
-    marketShareCommitmentByCategory: null,
-    financialsRestricted: true,
+    id: c.id,
+    name: c.name,
+    contractNumber: c.contractNumber,
+    vendorId: c.vendorId,
+    facilityId: c.facilityId,
+    vendorDivisionId: c.vendorDivisionId,
+    productCategoryId: c.productCategoryId,
+    contractType: c.contractType,
+    status: c.status,
+    effectiveDate: c.effectiveDate,
+    expirationDate: c.expirationDate,
+    totalValue: restricted ? null : c.totalValue,
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
+    facility: c.facility ? { id: c.facility.id, name: c.facility.name } : null,
+    productCategory: c.productCategory
+      ? { id: c.productCategory.id, name: c.productCategory.name }
+      : null,
+    financialsRestricted: restricted,
   }
 }
 
@@ -100,10 +137,7 @@ export async function getVendorContracts(input: {
   ] = await Promise.all([
     prisma.contract.findMany({
       where,
-      include: {
-        facility: { select: { id: true, name: true } },
-        productCategory: { select: { id: true, name: true } },
-      },
+      select: VENDOR_CONTRACT_LIST_SELECT,
       orderBy: { updatedAt: "desc" },
       skip,
       take: pageSize,
@@ -157,7 +191,7 @@ export async function getVendorContracts(input: {
   }
 
   return serialize({
-    contracts: contracts.map((c) => redactNonPrimaryFinancials(c, vendor.id)),
+    contracts: contracts.map((c) => toVendorContractListRow(c, vendor.id)),
     total,
     page,
     pageSize,

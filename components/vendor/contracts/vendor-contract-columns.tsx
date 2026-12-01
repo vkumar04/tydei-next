@@ -2,15 +2,27 @@
 
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import type { Contract, Facility, ProductCategory } from "@/lib/generated/prisma/client"
-import { Eye, FileText, Building2, Trash2 } from "lucide-react"
+import { Eye, FileText, Building2, Trash2, Lock } from "lucide-react"
 import { formatCurrency, formatDate } from "@/lib/formatting"
 import { contractStatusConfig } from "@/lib/constants"
 import { displayContractStatus } from "@/lib/contracts/lifecycle-status"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
 import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 
-export type ContractWithFacility = Contract & {
+export const RESTRICTED_CONTRACT_TOOLTIP = "Managed by the primary vendor"
+
+export type ContractWithFacility = Pick<
+  Contract,
+  "id" | "name" | "contractNumber" | "contractType" | "status" | "effectiveDate" | "expirationDate"
+> & {
+  totalValue: Contract["totalValue"] | number | string | null
   facility: Pick<Facility, "id" | "name"> | null
   productCategory: Pick<ProductCategory, "id" | "name"> | null
   pendingStatus?: string
@@ -27,16 +39,34 @@ export function getVendorContractColumns(
       accessorKey: "name",
       header: "Contract Name",
       meta: { filterVariant: "text", filterLabel: "Name" },
-      cell: ({ row }) => (
-        <div>
-          <p className="font-medium">{row.original.name}</p>
-          {displayContractNumber(row.original) && (
-            <p className="text-xs text-muted-foreground">
-              {displayContractNumber(row.original)}
+      cell: ({ row }) => {
+        const body = (
+          <div>
+            <p className="flex items-center gap-1.5 font-medium">
+              {row.original.name}
+              {row.original.financialsRestricted && (
+                <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              )}
             </p>
-          )}
-        </div>
-      ),
+            {displayContractNumber(row.original) && (
+              <p className="text-xs text-muted-foreground">
+                {displayContractNumber(row.original)}
+              </p>
+            )}
+          </div>
+        )
+        if (!row.original.financialsRestricted) return body
+        return (
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div title={RESTRICTED_CONTRACT_TOOLTIP}>{body}</div>
+              </TooltipTrigger>
+              <TooltipContent>{RESTRICTED_CONTRACT_TOOLTIP}</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )
+      },
     },
     {
       accessorKey: "facility.name",
@@ -86,15 +116,39 @@ export function getVendorContractColumns(
       accessorKey: "totalValue",
       header: "Value",
       meta: { filterVariant: "range", filterLabel: "Value" },
-      accessorFn: (row) => Number(row.totalValue),
+      accessorFn: (row) => (row.financialsRestricted ? null : Number(row.totalValue)),
       cell: ({ row }) =>
-        row.original.financialsRestricted ? "—" : formatCurrency(Number(row.original.totalValue)),
+        row.original.financialsRestricted || row.original.totalValue === null
+          ? "—"
+          : formatCurrency(Number(row.original.totalValue)),
     },
     {
       id: "actions",
       header: () => <span className="sr-only">Actions</span>,
       meta: { filterVariant: "none" },
       cell: ({ row }) => {
+        if (row.original.financialsRestricted) {
+          return (
+            <div className="text-right">
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-disabled="true"
+                      aria-label={RESTRICTED_CONTRACT_TOOLTIP}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex h-8 w-8 cursor-not-allowed items-center justify-center rounded-md text-muted-foreground"
+                    >
+                      <Lock className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>{RESTRICTED_CONTRACT_TOOLTIP}</TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            </div>
+          )
+        }
         const deletable =
           row.original.pendingStatus !== undefined &&
           row.original.pendingStatus !== "approved"
