@@ -13,6 +13,7 @@ type InvoiceRow = {
   id: string
   vendorId: string
   facilityId: string
+  invoiceDate?: Date
   lineItems: Array<{
     id: string
     vendorItemNo: string | null
@@ -78,7 +79,9 @@ const contractPricingFindMany = vi.fn(
           | { vendorId: string }
           | { additionalVendorIds: { has: string } }
         >
-        status: string
+        status: { in: string[] }
+        effectiveDate: { lte: Date }
+        expirationDate: { gte: Date }
         facilityId: string
       }
     }
@@ -89,7 +92,7 @@ const contractPricingFindMany = vi.fn(
         (p) =>
           (p.vendorId === vendorId ||
             (p.additionalVendorIds ?? []).includes(vendorId)) &&
-          p.status === where.contract.status &&
+          where.contract.status.in.includes(p.status) &&
           p.facilityId === where.contract.facilityId,
       )
       .map((p) => ({
@@ -142,7 +145,9 @@ vi.mock("@/lib/db", () => {
             OR: Array<
               { vendorId: string } | { additionalVendorIds: { has: string } }
             >
-            status: string
+            status: { in: string[] }
+            effectiveDate: { lte: Date }
+            expirationDate: { gte: Date }
             facilityId: string
           }
         }
@@ -171,7 +176,9 @@ vi.mock("@/lib/db", () => {
               | { vendorId: string }
               | { additionalVendorIds: { has: string } }
             >
-            status: string
+            status: { in: string[] }
+            effectiveDate: { lte: Date }
+            expirationDate: { gte: Date }
             facilityId: string
           }
         }
@@ -214,9 +221,12 @@ beforeEach(() => {
   upsertCalls = []
 })
 
+const INVOICE_DATE = new Date("2026-03-15T00:00:00.000Z")
+
 function seedInvoice(row: InvoiceRow): InvoiceRow {
-  invoiceByKey[row.id] = row
-  return row
+  const seeded = { invoiceDate: INVOICE_DATE, ...row }
+  invoiceByKey[row.id] = seeded
+  return seeded
 }
 
 describe("recomputeInvoiceVariance — happy path", () => {
@@ -507,12 +517,49 @@ describe("recomputeInvoiceVariance — contract scoping", () => {
               { vendorId: "vnd-1" },
               { additionalVendorIds: { has: "vnd-1" } },
             ],
-            status: "active",
+            status: { in: ["active", "expiring", "expired"] },
+            effectiveDate: { lte: INVOICE_DATE },
+            expirationDate: { gte: INVOICE_DATE },
             facilityId: "fac-1",
           },
         }),
       }),
     )
+  })
+
+  it("prices against a contract stored expired, never a pending one", async () => {
+    seedInvoice({
+      id: "inv-expired",
+      facilityId: "fac-1",
+      vendorId: "vnd-1",
+      lineItems: [
+        { id: "li-x", vendorItemNo: "SKU-X", invoicePrice: 110, invoiceQuantity: 1 },
+        { id: "li-y", vendorItemNo: "SKU-Y", invoicePrice: 110, invoiceQuantity: 1 },
+      ],
+    })
+    pricingRows = [
+      {
+        contractId: "ct-expired",
+        vendorItemNo: "SKU-X",
+        unitPrice: 100,
+        vendorId: "vnd-1",
+        facilityId: "fac-1",
+        status: "expired",
+      },
+      {
+        contractId: "ct-pending",
+        vendorItemNo: "SKU-Y",
+        unitPrice: 100,
+        vendorId: "vnd-1",
+        facilityId: "fac-1",
+        status: "pending",
+      },
+    ]
+
+    const result = await recomputeInvoiceVariance("inv-expired")
+
+    expect(result.variancesWritten).toBe(1)
+    expect(Object.keys(varianceStore)).toEqual(["li-x"])
   })
 })
 

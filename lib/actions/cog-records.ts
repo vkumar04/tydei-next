@@ -14,6 +14,7 @@ import { cogRecordWhere } from "@/lib/contracts/cog-record-filter"
 import { serialize } from "@/lib/serialize"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 // ─── List COG Records ───────────────────────────────────────────
 
@@ -47,7 +48,7 @@ export async function getCOGRecords(input: COGFilters) {
             // existence.
             contracts: {
               where: {
-                status: { in: ["active", "expiring"] },
+                ...engineEligibleContractWhere(),
                 OR: [
                   { facilityId: facility.id },
                   { contractFacilities: { some: { facilityId: facility.id } } },

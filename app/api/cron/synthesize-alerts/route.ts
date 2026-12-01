@@ -19,6 +19,7 @@ import { revalidateTag } from "next/cache"
 import { facilityAnalyticsTag } from "@/lib/actions/analytics/_cached"
 import { prisma } from "@/lib/db"
 import { runAlertSynthesisForFacility } from "@/lib/alerts/synthesize-persist"
+import { expireContracts, type ExpireContractsResult } from "@/lib/contracts/expire-contracts"
 
 /** Constant-time bearer-token check — avoids a timing side-channel on CRON_SECRET. */
 function authorized(request: Request, secret: string): boolean {
@@ -35,6 +36,14 @@ export async function GET(request: Request) {
   }
   if (!authorized(request, secret)) {
     return new Response("Unauthorized", { status: 401 })
+  }
+
+  let lifecycle: ExpireContractsResult | null = null
+  try {
+    lifecycle = await expireContracts()
+    console.log("[expire-contracts]", lifecycle)
+  } catch (err) {
+    console.error("[expire-contracts]", err)
   }
 
   const facilities = await prisma.facility.findMany({
@@ -68,5 +77,6 @@ export async function GET(request: Request) {
     created,
     resolved,
     failures,
+    lifecycle,
   })
 }

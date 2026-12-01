@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db"
 import { refreshContractMetrics } from "@/lib/actions/contracts/refresh-metrics"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 /**
  * Bulk variant — refresh every contract at the facility owned by the
@@ -27,7 +28,7 @@ export async function refreshContractMetricsForVendor(input: {
         { vendorId: input.vendorId },
         { additionalVendorIds: { has: input.vendorId } },
       ],
-      status: { in: ["active", "expiring"] },
+      ...engineEligibleContractWhere(),
     },
     select: { id: true, contractType: true },
   })

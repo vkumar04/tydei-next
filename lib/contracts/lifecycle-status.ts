@@ -122,14 +122,27 @@ export function countContractLifecycle(
   return counts
 }
 
+export interface ContractLifecycleBoundaries {
+  expiredOnOrBefore: Date
+  windowEnd: Date
+}
+
+export function contractLifecycleBoundaries(
+  referenceDate: Date = new Date(),
+): ContractLifecycleBoundaries {
+  return {
+    expiredOnOrBefore: new Date(referenceDate.getTime() - MS_PER_DAY),
+    windowEnd: new Date(
+      referenceDate.getTime() + CONTRACT_EXPIRING_WINDOW_DAYS * MS_PER_DAY,
+    ),
+  }
+}
+
 export function effectiveStatusWhere(
   status: EffectiveContractStatus,
   referenceDate: Date = new Date(),
 ): Prisma.ContractWhereInput {
-  const expiredOnOrBefore = new Date(referenceDate.getTime() - MS_PER_DAY)
-  const windowEnd = new Date(
-    referenceDate.getTime() + CONTRACT_EXPIRING_WINDOW_DAYS * MS_PER_DAY,
-  )
+  const { expiredOnOrBefore, windowEnd } = contractLifecycleBoundaries(referenceDate)
   switch (status) {
     case "draft":
     case "pending":
@@ -199,4 +212,26 @@ export function isContractInForce(
 ): boolean {
   const status = effectiveContractStatus(c, referenceDate)
   return status === "active" || status === "expiring"
+}
+
+export const ENGINE_ELIGIBLE_STATUSES = ["active", "expiring", "expired"] as const
+
+export type EngineEligibleStatus = (typeof ENGINE_ELIGIBLE_STATUSES)[number]
+
+const ENGINE_ELIGIBLE_STATUS_SET: ReadonlySet<string> = new Set(ENGINE_ELIGIBLE_STATUSES)
+
+export function engineEligibleContractWhere(): Prisma.ContractWhereInput {
+  return { status: { in: [...ENGINE_ELIGIBLE_STATUSES] } }
+}
+
+export function isEngineEligibleStatus(status: string): status is EngineEligibleStatus {
+  return ENGINE_ELIGIBLE_STATUS_SET.has(status)
+}
+
+export function engineEligibleContractOnDateWhere(date: Date): Prisma.ContractWhereInput {
+  return {
+    ...engineEligibleContractWhere(),
+    effectiveDate: { lte: date },
+    expirationDate: { gte: date },
+  }
 }

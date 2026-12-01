@@ -28,6 +28,10 @@ import {
 import { prisma as defaultPrisma } from "@/lib/db"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
+import {
+  engineEligibleContractWhere,
+  isEngineEligibleStatus,
+} from "@/lib/contracts/lifecycle-status"
 
 type Db = PrismaClient | Prisma.TransactionClient
 
@@ -48,7 +52,7 @@ export async function loadContractsForVendor(
       // row for vendor B resolves to the grouped contract owned by vendor
       // A — and pricing SKUs from any included vendor count as on-contract.
       OR: [{ vendorId }, { additionalVendorIds: { has: vendorId } }],
-      status: { in: ["active", "expiring"] },
+      ...engineEligibleContractWhere(),
       AND: [
         {
           OR: [
@@ -246,7 +250,7 @@ export async function recomputeMatchStatusesForVendor(
     // bounded window; the legacy matcher below still handles open-ended
     // contracts via its own date filter.
     if (c.expirationDate === null) continue
-    if (c.status !== "active" && c.status !== "expiring") continue
+    if (!isEngineEligibleStatus(c.status)) continue
     if (!c.facilityIds.includes(facilityId)) continue
 
     const contractCandidate: ContractCandidate = {
