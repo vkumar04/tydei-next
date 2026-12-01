@@ -23,10 +23,17 @@ export function useVendorPendingContracts(vendorId: string) {
   return useQuery(renewalsQueries.vendorPendingContracts(vendorId))
 }
 
+export type PendingContractSubmitResult =
+  | { status: "fulfilled"; value: Awaited<ReturnType<typeof createPendingContract>> }
+  | { status: "rejected"; reason: string }
+
 export function useCreatePendingContract() {
   return useToastMutation(
-    (input: CreatePendingContractInput) =>
-      postImportJson<Awaited<ReturnType<typeof createPendingContract>>>(
+    (input: {
+      submission: CreatePendingContractInput
+      targets: { facilityId?: string; facilityName?: string }[]
+    }) =>
+      postImportJson<{ results: PendingContractSubmitResult[] }>(
         "/api/import-pending-contract",
         input,
       ),

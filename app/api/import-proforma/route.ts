@@ -16,12 +16,15 @@ import {
   parseCsvTextToMatrixBounded,
 } from "@/lib/csv/parse-csv-bounded"
 import { MB, MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
+import { denyCrossOrigin } from "@/lib/api/request-guards"
 
 const MAX_ROWS = 5_000
 const MAX_COLUMNS = 32
 
 export async function POST(request: Request) {
   try {
+    const crossOrigin = denyCrossOrigin(request)
+    if (crossOrigin) return crossOrigin
     const session = await auth.api.getSession({ headers: await getHeaders() })
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })

@@ -10,13 +10,44 @@ import {
   malformedBodyResponse,
   readJsonWithin,
 } from "@/lib/api/bounded-body"
+import { z } from "zod"
 import { createPendingContract } from "@/lib/actions/pending-contracts"
 import { createPendingContractSchema } from "@/lib/validators/pending-contracts"
+import { denyCrossOrigin, denyUnlessJson } from "@/lib/api/request-guards"
 
 const MAX_BODY_BYTES = 50 * MB
+const MAX_TARGETS = 200
+
+const payloadSchema = z.object({
+  submission: createPendingContractSchema,
+  targets: z
+    .array(
+      z.object({
+        facilityId: z.string().min(1).optional(),
+        facilityName: z.string().optional(),
+      }),
+    )
+    .min(1)
+    .max(MAX_TARGETS),
+})
+
+type TargetResult =
+  | { status: "fulfilled"; value: Awaited<ReturnType<typeof createPendingContract>> }
+  | { status: "rejected"; reason: string }
+
+function userFacingMessage(error: unknown): string {
+  if (error instanceof Error && Object.getPrototypeOf(error) === Error.prototype) {
+    return error.message
+  }
+  return "Contract submission failed"
+}
 
 export async function POST(request: Request) {
   try {
+    const crossOrigin = denyCrossOrigin(request)
+    if (crossOrigin) return crossOrigin
+    const notJson = denyUnlessJson(request)
+    if (notJson) return notJson
     const session = await auth.api.getSession({ headers: await getHeaders() })
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -39,13 +70,27 @@ export async function POST(request: Request) {
 
     const body = await readJsonWithin(request, MAX_BODY_BYTES)
     if (!body.ok) return body.response
-    const parsed = createPendingContractSchema.safeParse(body.value)
+    const parsed = payloadSchema.safeParse(body.value)
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid contract submission" }, { status: 400 })
     }
 
-    const result = await createPendingContract(parsed.data)
-    return NextResponse.json(result)
+    const results: TargetResult[] = []
+    for (const target of parsed.data.targets) {
+      try {
+        const value = await createPendingContract({
+          ...parsed.data.submission,
+          facilityId: target.facilityId,
+          facilityName: target.facilityName,
+        })
+        results.push({ status: "fulfilled", value })
+      } catch (error) {
+        unstable_rethrow(error)
+        console.error("[/api/import-pending-contract]", error, { facilityId: target.facilityId })
+        results.push({ status: "rejected", reason: userFacingMessage(error) })
+      }
+    }
+    return NextResponse.json({ results })
   } catch (error) {
     unstable_rethrow(error)
     if (error instanceof MalformedBodyError) return malformedBodyResponse(error)

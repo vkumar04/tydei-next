@@ -12,11 +12,16 @@ import {
 } from "@/lib/api/bounded-body"
 import { bulkImportPricingFiles } from "@/lib/actions/pricing-files"
 import { bulkImportPricingSchema } from "@/lib/validators/pricing-files"
+import { denyCrossOrigin, denyUnlessJson } from "@/lib/api/request-guards"
 
 const MAX_BODY_BYTES = 100 * MB
 
 export async function POST(request: Request) {
   try {
+    const crossOrigin = denyCrossOrigin(request)
+    if (crossOrigin) return crossOrigin
+    const notJson = denyUnlessJson(request)
+    if (notJson) return notJson
     const session = await auth.api.getSession({ headers: await getHeaders() })
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })

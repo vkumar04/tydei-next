@@ -10,12 +10,15 @@ import { parseXlsxBufferToRows } from "@/lib/actions/imports/shared"
 import { XlsxLimitError } from "@/lib/xlsx/parse-xlsx-bounded"
 import { CsvLimitError, parseCsvTextBounded } from "@/lib/csv/parse-csv-bounded"
 import { MB, MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
+import { denyCrossOrigin } from "@/lib/api/request-guards"
 
 const MAX_CSV_DATA_ROWS = 50_000
 const MAX_CSV_COLUMNS = 64
 
 export async function POST(request: Request) {
   try {
+    const crossOrigin = denyCrossOrigin(request)
+    if (crossOrigin) return crossOrigin
     const session = await auth.api.getSession({ headers: await getHeaders() })
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })

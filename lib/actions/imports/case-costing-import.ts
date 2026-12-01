@@ -12,6 +12,7 @@ import {
   mapColumnsWithAI,
   get,
 } from "./shared"
+import type { Prisma } from "@/lib/generated/prisma/client"
 
 const LOOKUP_CHUNK = 1000
 const INSERT_CHUNK = 1000
@@ -620,18 +621,23 @@ export async function ingestCaseSuppliesCSV(
   const created = toCreate.length - failures.size
 
   if (caseIdsTouched.size > 0) {
-    const sums = await prisma.caseSupply.groupBy({
-      by: ["caseId"],
-      where: { caseId: { in: touched } },
-      _sum: { extendedCost: true },
-    })
-    const totalByCase = new Map(
-      sums.map((s) => [s.caseId, Number(s._sum.extendedCost ?? 0)]),
-    )
-    const caseRecords = await prisma.case.findMany({
-      where: { id: { in: touched }, facilityId },
-      select: { id: true, totalReimbursement: true },
-    })
+    const totalByCase = new Map<string, number>()
+    const caseRecords: { id: string; totalReimbursement: Prisma.Decimal | null }[] = []
+    for (let i = 0; i < touched.length; i += LOOKUP_CHUNK) {
+      const ids = touched.slice(i, i + LOOKUP_CHUNK)
+      const sums = await prisma.caseSupply.groupBy({
+        by: ["caseId"],
+        where: { caseId: { in: ids } },
+        _sum: { extendedCost: true },
+      })
+      for (const s of sums) totalByCase.set(s.caseId, Number(s._sum.extendedCost ?? 0))
+      caseRecords.push(
+        ...(await prisma.case.findMany({
+          where: { id: { in: ids }, facilityId },
+          select: { id: true, totalReimbursement: true },
+        })),
+      )
+    }
     for (let i = 0; i < caseRecords.length; i += UPDATE_CHUNK) {
       await prisma.$transaction(
         caseRecords.slice(i, i + UPDATE_CHUNK).map((cr) => {

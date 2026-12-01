@@ -18,11 +18,10 @@ import { POST } from "@/app/api/import-pending-contract/route"
 
 const URL = "http://localhost/api/import-pending-contract"
 
-function submission(skuCount: number) {
+function contract(skuCount: number) {
   return {
     vendorId: "ven-1",
     vendorName: "Vendor One",
-    facilityId: "fac-1",
     contractName: "Large catalog agreement",
     contractType: "usage",
     pricingData: {
@@ -34,6 +33,13 @@ function submission(skuCount: number) {
         category: "Ortho-Joints",
       })),
     },
+  }
+}
+
+function submission(skuCount: number, facilityIds: string[] = ["fac-1"]) {
+  return {
+    submission: contract(skuCount),
+    targets: facilityIds.map((facilityId) => ({ facilityId, facilityName: `Facility ${facilityId}` })),
   }
 }
 
@@ -86,7 +92,41 @@ describe("POST /api/import-pending-contract", () => {
     expect(JSON.stringify(payload).length).toBeGreaterThan(10 * MB)
     const res = await postJson(payload)
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ id: "pc-1" })
+    expect(await res.json()).toEqual({ results: [{ status: "fulfilled", value: { id: "pc-1" } }] })
     expect(createPendingContract).toHaveBeenCalledTimes(1)
+  })
+
+  it("parses the catalog once and fans out to every facility in order, one at a time", async () => {
+    const order: string[] = []
+    let inFlight = 0
+    let maxInFlight = 0
+    createPendingContract.mockImplementation(async (input: { facilityId?: string }) => {
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      await new Promise((r) => setTimeout(r, 1))
+      order.push(input.facilityId ?? "none")
+      inFlight -= 1
+      return { id: `pc-${input.facilityId}` }
+    })
+    const res = await postJson(submission(10, ["fac-a", "fac-b", "fac-c"]))
+    const body = (await res.json()) as { results: { status: string }[] }
+    expect(order).toEqual(["fac-a", "fac-b", "fac-c"])
+    expect(maxInFlight).toBe(1)
+    expect(body.results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled", "fulfilled"])
+  })
+
+  it("reports a plain validation message per failed facility but hides internal errors", async () => {
+    class InternalDbError extends Error {}
+    createPendingContract
+      .mockResolvedValueOnce({ id: "pc-ok" })
+      .mockRejectedValueOnce(new Error("Each term must have at least one tier"))
+      .mockRejectedValueOnce(new InternalDbError("connection terminated at 10.0.0.3"))
+    const res = await postJson(submission(1, ["fac-a", "fac-b", "fac-c"]))
+    const body = (await res.json()) as { results: { status: string; reason?: string }[] }
+    expect(body.results).toEqual([
+      { status: "fulfilled", value: { id: "pc-ok" } },
+      { status: "rejected", reason: "Each term must have at least one tier" },
+      { status: "rejected", reason: "Contract submission failed" },
+    ])
   })
 })

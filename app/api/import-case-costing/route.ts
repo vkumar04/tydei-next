@@ -16,6 +16,7 @@ import {
   ingestCaseProceduresCSV,
   ingestCaseSuppliesCSV,
 } from "@/lib/actions/imports/case-costing-import"
+import { denyCrossOrigin } from "@/lib/api/request-guards"
 
 const MAX_FILE_SIZE = 50 * MB
 
@@ -33,6 +34,8 @@ function isKind(value: unknown): value is CaseCostingKind {
 
 export async function POST(request: Request) {
   try {
+    const crossOrigin = denyCrossOrigin(request)
+    if (crossOrigin) return crossOrigin
     const session = await auth.api.getSession({ headers: await getHeaders() })
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })

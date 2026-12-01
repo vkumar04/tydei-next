@@ -13,7 +13,7 @@ import {
   parsePricingFile,
   buildPricingItems,
 } from "@/lib/utils/parse-pricing-file"
-import { importContractPricingChunked } from "@/components/contracts/import-contract-pricing-chunked"
+import { postImportJson } from "@/lib/api/post-import"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -71,22 +71,21 @@ export function ContractPricingTab({
     items: ContractPricingItem[],
     categoryRemap?: Record<string, string>,
   ) {
-    const result = await importContractPricingChunked({
-      contractId,
-      items,
-      categoryRemap,
-      importChunk: importContractPricingSafe,
-    })
+    let result: Awaited<ReturnType<typeof importContractPricingSafe>>
+    try {
+      result = await postImportJson<Awaited<ReturnType<typeof importContractPricingSafe>>>(
+        "/api/import-contract-pricing",
+        { contractId, items, categoryRemap },
+      )
+    } catch (err) {
+      result = { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
     if (!result.ok) {
-      const landed =
-        result.completedRows > 0
-          ? ` after ${result.completedRows.toLocaleString()} of ${result.totalRows.toLocaleString()} rows`
-          : ""
-      toast.error(`Pricing import failed${landed}: ${result.error}`)
+      toast.error(`Pricing import failed: ${result.error}`)
       await queryClient.invalidateQueries({ queryKey: pricingQueryKey })
       return
     }
-    toast.success(`Imported ${result.imported} pricing records`)
+    toast.success(`Imported ${result.data.imported} pricing records`)
     await queryClient.invalidateQueries({ queryKey: pricingQueryKey })
   }
 

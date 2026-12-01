@@ -19,6 +19,7 @@ import { parseXlsxBufferToRows } from "@/lib/actions/imports/shared"
 import { bulkImportSchema } from "@/lib/validators/cog-records"
 import { XlsxLimitError } from "@/lib/xlsx/parse-xlsx-bounded"
 import { CsvLimitError, parseCsvTextBounded } from "@/lib/csv/parse-csv-bounded"
+import { denyCrossOrigin } from "@/lib/api/request-guards"
 
 const MAX_FILE_SIZE = 100 * MB
 const MAX_RECORDS_JSON_BYTES = 100 * MB
@@ -90,6 +91,8 @@ async function importFile(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const crossOrigin = denyCrossOrigin(request)
+    if (crossOrigin) return crossOrigin
     const session = await auth.api.getSession({ headers: await getHeaders() })
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })

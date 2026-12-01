@@ -12,6 +12,7 @@ import {
   readJsonWithin,
 } from "@/lib/api/bounded-body"
 import { bulkImportVendorCogRecords } from "@/lib/actions/imports/vendor-cog-import"
+import { denyCrossOrigin, denyUnlessJson } from "@/lib/api/request-guards"
 
 const MAX_BODY_BYTES = 100 * MB
 
@@ -28,6 +29,10 @@ const payloadSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    const crossOrigin = denyCrossOrigin(request)
+    if (crossOrigin) return crossOrigin
+    const notJson = denyUnlessJson(request)
+    if (notJson) return notJson
     const session = await auth.api.getSession({ headers: await getHeaders() })
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })

@@ -779,16 +779,13 @@ export function VendorContractSubmission({
     })
 
       try {
-        // Charles audit round-2 vendor CONCERN 2: fan out with
-        // Promise.allSettled so a mid-flight failure on one facility
-        // doesn't skip the rest, and surface a single rolled-up toast
-        // (instead of one per success) telling the user exactly what
-        // succeeded and what failed.
-        const results = await Promise.allSettled(
-          submitTargets.map((facId) =>
-            create.mutateAsync(buildPayloadFor(facId)),
-          ),
-        )
+        const { results } = await create.mutateAsync({
+          submission: buildPayloadFor(undefined),
+          targets: submitTargets.map((facId) => ({
+            facilityId: facId,
+            facilityName: facId ? facilities.find((f) => f.id === facId)?.name : undefined,
+          })),
+        })
         const failures = results
           .map((r, i) =>
             r.status === "rejected"
@@ -797,7 +794,7 @@ export function VendorContractSubmission({
                     facilities.find((f) => f.id === submitTargets[i])?.name ??
                     submitTargets[i] ??
                     "your organization",
-                  error: r.reason instanceof Error ? r.reason.message : String(r.reason),
+                  error: r.reason,
                 }
               : null,
           )

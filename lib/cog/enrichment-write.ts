@@ -87,10 +87,11 @@ export async function writeCogEnrichment(
   rows: CogEnrichmentWrite[],
   chunkSize: number = ENRICHMENT_WRITE_CHUNK,
 ): Promise<number> {
+  const ordered = [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   let written = 0
-  for (let i = 0; i < rows.length; i += chunkSize) {
+  for (let i = 0; i < ordered.length; i += chunkSize) {
     written += await db.$executeRaw(
-      enrichmentUpdateSql(table, rows.slice(i, i + chunkSize)),
+      enrichmentUpdateSql(table, ordered.slice(i, i + chunkSize)),
     )
   }
   return written

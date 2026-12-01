@@ -100,3 +100,22 @@ describe("writeCogEnrichment", () => {
     expect(sql).toContain(`COALESCE(v.fill_category, t."category")`)
   })
 })
+
+describe("writeCogEnrichment row order", () => {
+  it("writes rows in id order so concurrent writers lock in the same order", async () => {
+    const batches: string[][] = []
+    const db = {
+      $executeRaw: async (sql: { values: unknown[] }) => {
+        batches.push(sql.values.filter((v): v is string => typeof v === "string" && v.startsWith("row-")))
+        return 0
+      },
+    }
+    await writeCogEnrichment(
+      db as unknown as Parameters<typeof writeCogEnrichment>[0],
+      "cog_record",
+      ["row-c", "row-a", "row-b"].map(row),
+      2,
+    )
+    expect(batches.flat()).toEqual(["row-a", "row-b", "row-c"])
+  })
+})
