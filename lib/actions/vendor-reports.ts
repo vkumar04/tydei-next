@@ -1,7 +1,8 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
 import {
@@ -107,10 +108,10 @@ export interface VendorContractReport {
  *   - Earned: sumEarnedRebatesLifetime over the contract's Rebate rows.
  */
 export async function getVendorReportData(_vendorId?: string): Promise<VendorContractReport[]> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId: vendor.id },
+    where: contractsOwnedByVendor(vendor.id, divisionIds),
     include: {
       facility: { select: { name: true } },
       periods: {
@@ -182,7 +183,7 @@ export async function getVendorRebateStatement(
   periodStart: string,
   periodEnd: string,
 ): Promise<VendorRebateStatementRow[]> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const start = new Date(periodStart)
   const end = new Date(periodEnd)
@@ -191,7 +192,7 @@ export async function getVendorRebateStatement(
   }
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId: vendor.id },
+    where: contractsOwnedByVendor(vendor.id, divisionIds),
     select: {
       id: true,
       name: true,
@@ -280,7 +281,7 @@ export async function getVendorPerformanceSummary(
   periodStart: string,
   periodEnd: string,
 ): Promise<VendorPerformanceSummaryRow[]> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const start = new Date(periodStart)
   const end = new Date(periodEnd)
@@ -289,7 +290,7 @@ export async function getVendorPerformanceSummary(
   }
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId: vendor.id },
+    where: contractsOwnedByVendor(vendor.id, divisionIds),
     select: {
       id: true,
       facilityId: true,
@@ -451,10 +452,10 @@ export interface VendorContractRosterRow {
 export async function getVendorContractRoster(): Promise<
   VendorContractRosterRow[]
 > {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId: vendor.id },
+    where: contractsOwnedByVendor(vendor.id, divisionIds),
     select: {
       id: true,
       name: true,

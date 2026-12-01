@@ -3,6 +3,11 @@ import { z } from "zod"
 import { prisma } from "@/lib/db"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import {
+  contractOwnershipWhereVendor,
+  contractsOwnedByVendor,
+  optionalContractVisibleWhere,
+} from "@/lib/actions/contracts-vendor-auth"
 import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import {
   bucketRebatesByPeriod,
@@ -33,7 +38,11 @@ import {
  *   "Identity comes from requireX(), not from input."
  */
 
-export type VendorChatToolContext = { vendorId: string; userId: string }
+export type VendorChatToolContext = {
+  vendorId: string
+  userId: string
+  divisionIds: string[] | undefined
+}
 export type FacilityChatToolContext = { facilityId: string; userId: string }
 
 // ─── Vendor-side tools ───────────────────────────────────────────
@@ -47,7 +56,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
       }),
       execute: async ({ contractId }) => {
         const contract = await prisma.contract.findFirst({
-          where: { id: contractId, vendorId: ctx.vendorId },
+          where: contractOwnershipWhereVendor(contractId, ctx.vendorId, ctx.divisionIds),
           include: {
             vendor: { select: { name: true } },
             terms: { include: { tiers: true } },
@@ -99,14 +108,22 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
         // this facility before returning any data. Without this, a vendor
         // could enumerate facilities they have no business relationship with.
         const hasRel = await prisma.contract.count({
-          where: { vendorId: ctx.vendorId, facilityId },
+          where: {
+            AND: [contractsOwnedByVendor(ctx.vendorId, ctx.divisionIds), { facilityId }],
+          },
         })
         if (hasRel === 0) {
           return { error: "No relationship with that facility" }
         }
 
         const contracts = await prisma.contract.findMany({
-          where: { vendorId: ctx.vendorId, facilityId, ...inForceContractWhere() },
+          where: {
+            AND: [
+              contractsOwnedByVendor(ctx.vendorId, ctx.divisionIds),
+              { facilityId },
+              inForceContractWhere(),
+            ],
+          },
           include: {
             periods: { orderBy: { periodStart: "desc" }, take: 1 },
             productCategory: { select: { name: true } },
@@ -138,7 +155,10 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
       }),
       execute: async ({ contractId }) => {
         const latestPeriod = await prisma.contractPeriod.findFirst({
-          where: { contractId, contract: { vendorId: ctx.vendorId } },
+          where: {
+            contractId,
+            contract: contractsOwnedByVendor(ctx.vendorId, ctx.divisionIds),
+          },
           orderBy: { periodStart: "desc" },
           include: {
             contract: {
@@ -201,9 +221,14 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
       execute: async () => {
         const alerts = await prisma.alert.findMany({
           where: {
-            OR: [
-              { vendorId: ctx.vendorId },
-              { contract: { vendorId: ctx.vendorId } },
+            AND: [
+              {
+                OR: [
+                  { vendorId: ctx.vendorId },
+                  { contract: contractsOwnedByVendor(ctx.vendorId, ctx.divisionIds) },
+                ],
+              },
+              optionalContractVisibleWhere(ctx.vendorId, ctx.divisionIds),
             ],
             status: "new_alert",
           },

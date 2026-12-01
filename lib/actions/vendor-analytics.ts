@@ -1,7 +1,9 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import { loadContractCategoryMap } from "@/lib/categories/contract-category-map"
 import { serialize } from "@/lib/serialize"
 import {
   sumEarnedRebatesInWindow,
@@ -118,8 +120,9 @@ export async function getVendorMarketShare(input: {
   dateFrom?: string
   dateTo?: string
 }): Promise<MarketShareData> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = vendor.id
+  const owned = contractsOwnedByVendor(vendorId, divisionIds)
   const { facilityId, dateFrom, dateTo } = input
 
   // 2026-06-09 vendor audit: this previously raw-groupBy'd `category`
@@ -169,16 +172,7 @@ export async function getVendorMarketShare(input: {
   const shareContractIds = Array.from(
     new Set(cogRows.map((r) => r.contractId).filter((v): v is string => !!v)),
   )
-  const shareContractRows =
-    shareContractIds.length > 0
-      ? await prisma.contract.findMany({
-          where: { id: { in: shareContractIds } },
-          select: { id: true, productCategory: { select: { name: true } } },
-        })
-      : []
-  const shareContractCategoryMap = new Map<string, string | null>(
-    shareContractRows.map((c) => [c.id, c.productCategory?.name ?? null]),
-  )
+  const shareContractCategoryMap = await loadContractCategoryMap(shareContractIds)
   const confirmedCategoryMap = await loadConfirmedCategoryMap()
 
   const computed = computeCategoryMarketShare({
@@ -198,7 +192,7 @@ export async function getVendorMarketShare(input: {
   // contract count, and the vendor's rank by total spend among all vendors
   // at the in-scope facilities — computed from rows already in memory.
   const activeContracts = await prisma.contract.count({
-    where: { AND: [{ vendorId }, effectiveStatusWhere("active")] },
+    where: { AND: [owned, effectiveStatusWhere("active")] },
   })
   const spendByVendor = new Map<string, number>()
   for (const r of cogRows) {
@@ -262,8 +256,9 @@ export async function getVendorMarketShare(input: {
 // ─── Performance KPIs ───────────────────────────────────────────
 
 export async function getVendorPerformance(_vendorId?: string): Promise<VendorPerformanceData> {
-  const { vendor: sessionVendor } = await requireVendor()
+  const { vendor: sessionVendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = sessionVendor.id
+  const owned = contractsOwnedByVendor(vendorId, divisionIds)
 
   // Charles vendor /performance audit (V2): the prior implementation
   // returned hard-coded `delivery: 95, quality: 90, pricing: 85` whenever
@@ -281,10 +276,10 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
 
   const [contractCount, activeFacilities, cogAgg, rebateRows, contracts] =
     await Promise.all([
-      prisma.contract.count({ where: { AND: [{ vendorId }, effectiveStatusWhere("active", now)] } }),
+      prisma.contract.count({ where: { AND: [owned, effectiveStatusWhere("active", now)] } }),
       prisma.contract.groupBy({
         by: ["facilityId"],
-        where: { vendorId, facilityId: { not: null }, ...inForceContractWhere(now) },
+        where: { AND: [owned, { facilityId: { not: null } }, inForceContractWhere(now)] },
       }),
       prisma.cOGRecord.aggregate({
         where: {
@@ -294,14 +289,14 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
         _sum: { extendedPrice: true },
       }),
       prisma.rebate.findMany({
-        where: { contract: { vendorId } },
+        where: { contract: owned },
         select: {
           payPeriodEnd: true,
           rebateEarned: true,
         },
       }),
       prisma.contract.findMany({
-        where: { vendorId, ...inForceContractWhere(now) },
+        where: { AND: [owned, inForceContractWhere(now)] },
         select: { totalValue: true, annualValue: true },
       }),
     ])
@@ -359,7 +354,7 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
 export async function getVendorPerformanceCategoryBreakdown(
   _vendorId?: string,
 ): Promise<VendorPerformanceCategoryRow[]> {
-  const { vendor: sessionVendor } = await requireVendor()
+  const { vendor: sessionVendor } = await requireVendorDivisionScope()
   const vendorId = sessionVendor.id
 
   const now = new Date()
@@ -431,8 +426,9 @@ export async function getVendorPerformanceCategoryBreakdown(
 export async function getVendorPerformanceMonthlyTrend(
   _vendorId?: string,
 ): Promise<VendorPerformanceMonthlyTrendPoint[]> {
-  const { vendor: sessionVendor } = await requireVendor()
+  const { vendor: sessionVendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = sessionVendor.id
+  const owned = contractsOwnedByVendor(vendorId, divisionIds)
 
   const now = new Date()
   const { start: from } = getTrailing12MonthWindow(now)
@@ -444,7 +440,7 @@ export async function getVendorPerformanceMonthlyTrend(
     }),
     prisma.rebate.findMany({
       where: {
-        contract: { vendorId },
+        contract: owned,
         payPeriodEnd: { gte: from, lte: now },
       },
       select: { payPeriodEnd: true, rebateEarned: true },
@@ -487,14 +483,15 @@ export async function getVendorPerformanceMonthlyTrend(
 export async function getVendorPerformanceTiers(
   _vendorId?: string,
 ): Promise<VendorPerformanceTier[]> {
-  const { vendor: sessionVendor } = await requireVendor()
+  const { vendor: sessionVendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = sessionVendor.id
+  const owned = contractsOwnedByVendor(vendorId, divisionIds)
 
   const now = new Date()
   const { start: trailing12MoStart } = getTrailing12MonthWindow(now)
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId, ...inForceContractWhere(now) },
+    where: { AND: [owned, inForceContractWhere(now)] },
     select: {
       id: true,
       name: true,
@@ -577,8 +574,9 @@ export async function getVendorPerformanceContracts(
   _vendorId?: string,
   range: PeriodRange = "ytd",
 ): Promise<VendorPerformanceContractRow[]> {
-  const { vendor: sessionVendor } = await requireVendor()
+  const { vendor: sessionVendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = sessionVendor.id
+  const owned = contractsOwnedByVendor(vendorId, divisionIds)
   const scope: PeriodRange = isPeriodRange(range) ? range : "ytd"
 
   const now = new Date()
@@ -586,7 +584,7 @@ export async function getVendorPerformanceContracts(
   const rangeStart = getPeriodRangeStart(scope, now)
 
   const contracts = await prisma.contract.findMany({
-    where: { vendorId, ...inForceContractWhere(now) },
+    where: { AND: [owned, inForceContractWhere(now)] },
     select: {
       id: true,
       name: true,
@@ -696,7 +694,7 @@ export async function getProductBenchmarks(input: {
   vendorId?: string
   category?: string
 }): Promise<ProductBenchmark[]> {
-  const { vendor } = await requireVendor()
+  const { vendor } = await requireVendorDivisionScope()
   const vendorId = vendor.id
   const { category } = input
 

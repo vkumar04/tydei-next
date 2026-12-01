@@ -24,7 +24,7 @@
  * `sumEarnedRebatesLifetime` helper inside the core.
  */
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
   contractsOwnedByVendor,
   scopeContractWhereToFacility,
@@ -49,10 +49,10 @@ export async function getVendorReportsOverview(input?: {
   dateTo?: Date
   facilityId?: string
 }): Promise<ReportsOverviewPayload> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const referenceDate = input?.dateTo ?? new Date()
   const contractScope = scopeContractWhereToFacility(
-    contractsOwnedByVendor(vendor.id),
+    contractsOwnedByVendor(vendor.id, divisionIds),
     input?.facilityId,
   )
 

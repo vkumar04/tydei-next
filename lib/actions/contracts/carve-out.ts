@@ -15,8 +15,10 @@
  *
  * track W1.Z-A.
  */
+import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { prisma } from "@/lib/db"
-import { requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { calculateCarveOut } from "@/lib/rebates/engine/carve-out"
@@ -101,9 +103,9 @@ const CARVE_OUT_TERM_SELECT = {
 export async function getVendorCarveOutRebate(
   contractId: string,
 ): Promise<RebateResult> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const contract = await prisma.contract.findFirstOrThrow({
-    where: { id: contractId, vendorId: vendor.id },
+    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: {
       id: true,
       vendorId: true,

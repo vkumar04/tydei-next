@@ -1,7 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { serialize } from "@/lib/serialize"
 import { computeSyntheticContractPeriods } from "@/lib/contracts/synthetic-periods"
 import { buildReportDataRows } from "@/lib/reports/report-data-core"
@@ -31,13 +31,14 @@ import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 async function getVendorContractCapitalBalance(
   contractId: string,
   vendorId: string,
+  divisionIds: string[] | undefined,
 ): Promise<{
   capitalCost: number
   paidToDate: number
   remainingBalance: number
 } | null> {
   const contract = await prisma.contract.findFirst({
-    where: contractOwnershipWhereVendor(contractId, vendorId),
+    where: contractOwnershipWhereVendor(contractId, vendorId, divisionIds),
     select: {
       id: true,
       name: true,
@@ -146,13 +147,13 @@ export async function getVendorReportData(input: {
   dateTo: string
   facilityId?: string
 }) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const { reportType, dateFrom, dateTo, facilityId } = input
 
   const contracts = await prisma.contract.findMany({
     where: {
       ...scopeContractWhereToFacility(
-        contractsOwnedByVendor(vendor.id),
+        contractsOwnedByVendor(vendor.id, divisionIds),
         facilityId,
       ),
       contractType: reportType === "grouped" ? "grouped" : reportType,
@@ -258,7 +259,7 @@ export async function getVendorReportData(input: {
         : Promise.resolve(null),
     // Vendor-scoped capital balance — the facility action can't run under a
     // vendor session.
-    resolveCapital: (c) => getVendorContractCapitalBalance(c.id, vendor.id),
+    resolveCapital: (c) => getVendorContractCapitalBalance(c.id, vendor.id, divisionIds),
   })
 
   // Unfiltered → "All Facilities"; filtered → the selected facility's name,

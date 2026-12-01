@@ -36,6 +36,7 @@ export default async function VendorContractDetailPage({ params }: Props) {
   return (
     <VendorContractDetailClient
       contract={contract}
+      sessionVendorId={vendor.id}
       initialPerformanceBundle={initialPerformanceBundle ?? undefined}
     />
   )

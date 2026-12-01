@@ -6,6 +6,7 @@
  * enum mapping (renewal → contract_edit, submitted → pending,
  * countered → countered), and audit emission.
  */
+import { matchesWhere } from "@/tests/helpers/match-where"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 interface ContractRow {
@@ -40,34 +41,23 @@ let proposalRows: ProposalRow[] = []
 let lastCreate: Record<string, unknown> | null = null
 let lastUpdate: { where: unknown; data: Record<string, unknown> } | null = null
 
-// Ownership where shape (2026-06-09 audit M9): findFirst with
-// `{ id, OR: [{ vendorId }, { additionalVendorIds: { has } }] }` —
-// group-vendor aware.
-type VendorOrClause =
-  | { vendorId: string }
-  | { additionalVendorIds: { has: string } }
-
+vi.mock("@/lib/divisions/caller-divisions", async () => {
+  const auth = await import("@/lib/actions/auth")
+  return {
+    callerVendorDivisionIds: vi.fn(async () => undefined),
+    divisionScopeWhere: vi.fn(async () => ({})),
+    requireVendorDivisionScope: vi.fn(async () => ({
+      ...(await auth.requireVendor()),
+      divisionIds: undefined,
+    })),
+  }
+})
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
       findFirst: vi.fn(
-        async ({
-          where,
-        }: {
-          where: { id: string; vendorId?: string; OR?: VendorOrClause[] }
-        }) => {
-          const row = contractRows.find((c) => {
-            if (c.id !== where.id) return false
-            if (where.vendorId && c.vendorId !== where.vendorId) return false
-            if (!where.OR) return true
-            return where.OR.some((clause) =>
-              "vendorId" in clause
-                ? c.vendorId === clause.vendorId
-                : false, // ContractRow fixture has no additionalVendorIds
-            )
-          })
-          return row ?? null
-        },
+        async ({ where }: { where: Record<string, unknown> }) =>
+          contractRows.find((c) => matchesWhere({ ...c }, where)) ?? null,
       ),
     },
     contractChangeProposal: {

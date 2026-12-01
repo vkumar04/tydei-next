@@ -1,9 +1,9 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
-import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { toEngineRebateUnits } from "@/lib/rebates/calculate"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
@@ -61,9 +61,13 @@ export interface ContractDcfBundle {
   baseAnnualSpend: number
 }
 
-async function assertContractVisible(contractId: string, vendorId: string) {
+async function assertContractVisible(
+  contractId: string,
+  vendorId: string,
+  divisionIds: string[] | undefined,
+) {
   const contract = await prisma.contract.findFirst({
-    where: { id: contractId, ...contractsOwnedByVendor(vendorId) },
+    where: contractOwnershipWhereVendor(contractId, vendorId, divisionIds),
     select: { id: true },
   })
   if (!contract) throw new Error("Contract not found")
@@ -73,15 +77,15 @@ async function assertContractVisible(contractId: string, vendorId: string) {
 export async function getContractDcfBundle(
   contractIdInput: string,
 ): Promise<ContractDcfBundle> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   // Parse before the id reaches any Prisma predicate — server-action args are
   // deserialized client JSON and the declared `string` type is erased.
   const contractId =
     contractDcfLinkInputSchema.shape.contractId.parse(contractIdInput)
-  await assertContractVisible(contractId, vendor.id)
+  await assertContractVisible(contractId, vendor.id, divisionIds)
 
   const contract = await prisma.contract.findFirst({
-    where: { id: contractId, ...contractsOwnedByVendor(vendor.id) },
+    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: {
       totalValue: true,
       annualValue: true,
@@ -215,10 +219,10 @@ export async function linkDcfProposalToContract(input: {
   contractId: string
   proposalId: string
 }): Promise<void> {
-  const { vendor, user } = await requireVendor()
+  const { vendor, user, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   const { contractId, proposalId } = contractDcfLinkInputSchema.parse(input)
-  await assertContractVisible(contractId, vendor.id)
+  await assertContractVisible(contractId, vendor.id, divisionIds)
 
   // The proposal must be this vendor's too — never link across tenants.
   const proposal = await prisma.dividendProposal.findFirst({
@@ -251,7 +255,7 @@ export async function unlinkDcfProposalFromContract(input: {
   contractId: string
   proposalId: string
 }): Promise<void> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   // Parse before the predicate is built. Without this a payload of
   // {contractId:{not:""}, proposalId:{not:""}} is a structurally valid Prisma
@@ -260,7 +264,7 @@ export async function unlinkDcfProposalFromContract(input: {
   // rather than failing closed.
   const { contractId, proposalId } = contractDcfLinkInputSchema.parse(input)
   // Same visibility rule as the read and link paths.
-  await assertContractVisible(contractId, vendor.id)
+  await assertContractVisible(contractId, vendor.id, divisionIds)
   try {
     // deleteMany with the vendor in the predicate: scoping and the composite
     // key in one statement, and a no-op when already gone.

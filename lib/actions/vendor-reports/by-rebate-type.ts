@@ -31,7 +31,7 @@
  *     stable.
  */
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
   contractsOwnedByVendor,
   scopeContractWhereToFacility,
@@ -46,13 +46,13 @@ export async function getVendorRebateBreakdownByType(input?: {
   facilityId?: string
 }) {
   try {
-    const { vendor } = await requireVendor()
+    const { vendor, divisionIds } = await requireVendorDivisionScope()
 
     // Pull every Rebate row across the vendor's contracts plus the
     // contract-term map so we can resolve termType per row. Optionally
     // narrowed to a single facility (Reports Hub facility selector).
     const baseWhere = scopeContractWhereToFacility(
-      contractsOwnedByVendor(vendor.id),
+      contractsOwnedByVendor(vendor.id, divisionIds),
       input?.facilityId,
     )
     const rebates = await prisma.rebate.findMany({

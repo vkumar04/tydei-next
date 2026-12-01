@@ -2,7 +2,11 @@
 
 import { prisma } from "@/lib/db"
 import { requireAuth } from "@/lib/actions/auth"
-import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import {
+  contractsOwnedByVendor,
+  optionalContractVisibleWhere,
+} from "@/lib/actions/contracts-vendor-auth"
+import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 import { serialize } from "@/lib/serialize"
 import { rateLimit } from "@/lib/rate-limit"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
@@ -69,7 +73,14 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
   const isVendorPortal = !facilityId && Boolean(vendorId)
   const scope = facilityId ? { facilityId } : vendorId ? { vendorId } : null
   if (!scope) return EMPTY_RESULTS
-  const contractScope = "facilityId" in scope ? scope : contractsOwnedByVendor(scope.vendorId)
+  const vendorDivisionIds =
+    !facilityId && vendorId
+      ? await callerVendorDivisionIds(session.user.id, vendorId)
+      : undefined
+  const contractScope =
+    "facilityId" in scope ? scope : contractsOwnedByVendor(scope.vendorId, vendorDivisionIds)
+  const childContractScope =
+    "facilityId" in scope ? {} : optionalContractVisibleWhere(scope.vendorId, vendorDivisionIds)
 
   const search = { contains: trimmed, mode: "insensitive" as const }
 
@@ -132,6 +143,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
           { title: search },
           { description: search },
         ],
+        AND: [childContractScope],
       },
       select: { id: true, title: true, description: true, severity: true, portalType: true },
       take: 5,
@@ -144,6 +156,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
         OR: [
           { poNumber: search },
         ],
+        AND: [childContractScope],
       },
       select: {
         id: true,

@@ -10,6 +10,7 @@
  *   - Author with null name: `authorName` is null (UI uses fallback)
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { matchesWhere } from "@/tests/helpers/match-where"
 
 interface ContractRow {
   id: string
@@ -28,33 +29,23 @@ interface NoteRow {
 let contractRows: ContractRow[] = []
 let noteRows: NoteRow[] = []
 
-// Ownership where shape (2026-06-09 audit M9): findFirst with
-// `{ id, OR: [{ vendorId }, { additionalVendorIds: { has } }] }` —
-// group-vendor aware.
-type VendorOrClause =
-  | { vendorId: string }
-  | { additionalVendorIds: { has: string } }
-
+vi.mock("@/lib/divisions/caller-divisions", async () => {
+  const auth = await import("@/lib/actions/auth")
+  return {
+    callerVendorDivisionIds: vi.fn(async () => undefined),
+    divisionScopeWhere: vi.fn(async () => ({})),
+    requireVendorDivisionScope: vi.fn(async () => ({
+      ...(await auth.requireVendor()),
+      divisionIds: undefined,
+    })),
+  }
+})
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
       findFirst: vi.fn(
-        async ({
-          where,
-        }: {
-          where: { id: string; OR?: VendorOrClause[] }
-        }) =>
-          contractRows.find((c) => {
-            if (c.id !== where.id) return false
-            if (!where.OR) return true
-            return where.OR.some((clause) =>
-              "vendorId" in clause
-                ? c.vendorId === clause.vendorId
-                : (c.additionalVendorIds ?? []).includes(
-                    clause.additionalVendorIds.has,
-                  ),
-            )
-          }) ?? null,
+        async ({ where }: { where: Record<string, unknown> }) =>
+          contractRows.find((c) => matchesWhere({ ...c }, where)) ?? null,
       ),
     },
     renewalNote: {

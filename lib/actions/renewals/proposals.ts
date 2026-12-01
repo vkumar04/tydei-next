@@ -21,7 +21,9 @@
 
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { prisma } from "@/lib/db"
-import { requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
@@ -75,7 +77,7 @@ export async function submitRenewalProposal(input: {
   proposedTerms: unknown
   notes: string
 }): Promise<ContractChangeProposal> {
-  const { vendor, user } = await requireVendor()
+  const { vendor, user, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
 
   // Validate the proposed terms via the pure helper. Throws
@@ -89,13 +91,7 @@ export async function submitRenewalProposal(input: {
   // primary `vendorId` OR grouped membership via `additionalVendorIds`
   // (2026-06-09 audit M9, group-vendor drift class).
   const contract = await prisma.contract.findFirst({
-    where: {
-      id: input.contractId,
-      OR: [
-        { vendorId: vendor.id },
-        { additionalVendorIds: { has: vendor.id } },
-      ],
-    },
+    where: contractOwnershipWhereVendor(input.contractId, vendor.id, divisionIds),
     select: {
       id: true,
       facilityId: true,

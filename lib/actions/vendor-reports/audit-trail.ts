@@ -17,7 +17,7 @@
  * with the facility-side surfaces for the same contract.
  */
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { buildRebateCalcAudit } from "@/lib/reports/coverage"
@@ -34,10 +34,10 @@ import type { RebateCalcAudit } from "@/lib/reports/audit-trail"
 export async function getVendorRebateCalculationAudit(
   contractId: string,
 ): Promise<RebateCalcAudit> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contract = await prisma.contract.findFirst({
-    where: contractOwnershipWhereVendor(contractId, vendor.id),
+    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     include: {
       vendor: { select: { id: true, name: true } },
       terms: {

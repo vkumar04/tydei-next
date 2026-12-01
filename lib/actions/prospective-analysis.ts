@@ -16,6 +16,7 @@
  * loads data from Prisma, shapes it, and returns serialized results.
  */
 
+import { vendorOwnershipWhere } from "@/lib/actions/contracts-vendor-auth"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
@@ -641,12 +642,7 @@ export async function getVendorLookbackComparison(input: {
       where: {
         AND: [
           contractsOwnedByFacility(facility.id),
-          {
-            OR: [
-              { vendorId: vendor.id },
-              { additionalVendorIds: { has: vendor.id } },
-            ],
-          },
+          vendorOwnershipWhere(vendor.id),
         ],
       },
       select: {

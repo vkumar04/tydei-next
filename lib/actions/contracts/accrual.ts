@@ -21,8 +21,10 @@
  * contractId must stay in this scanner-covered file. The builder
  * receives an ALREADY-AUTHORIZED contract row.
  */
+import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { prisma } from "@/lib/db"
-import { requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { buildAccrualTimelineForContract } from "@/lib/contracts/accrual-timeline/build-timeline"
 
@@ -58,9 +60,9 @@ export async function getAccrualTimeline(contractId: string) {
  * facility parity.
  */
 export async function getVendorAccrualTimeline(contractId: string) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const contract = await prisma.contract.findFirstOrThrow({
-    where: { id: contractId, vendorId: vendor.id },
+    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     include: {
       terms: {
         include: { tiers: { orderBy: { tierNumber: "asc" } } },

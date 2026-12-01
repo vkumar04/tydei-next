@@ -1,7 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { serialize } from "@/lib/serialize"
 import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import type { VendorReportsContract } from "@/components/vendor/reports/hub/vendor-reports-types"
@@ -26,11 +26,11 @@ import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 export async function getVendorReportContracts(): Promise<
   VendorReportsContract[]
 > {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contracts = await prisma.contract.findMany({
     where: {
-      ...contractsOwnedByVendor(vendor.id),
+      ...contractsOwnedByVendor(vendor.id, divisionIds),
       ...engineEligibleContractWhere(),
     },
     include: {

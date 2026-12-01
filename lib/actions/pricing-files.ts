@@ -1,7 +1,9 @@
 "use server"
 
+import { contractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { prisma } from "@/lib/db"
-import { requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractOwnershipWhere, contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import {
@@ -838,9 +840,9 @@ export async function getContractPricing(contractId: string) {
  * like the facility side"). Read-only: pricing mutations stay facility-gated.
  */
 export async function getVendorContractPricing(contractId: string) {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await prisma.contract.findFirstOrThrow({
-    where: { id: contractId, vendorId: vendor.id },
+    where: contractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: { id: true },
   })
   const records = await prisma.contractPricing.findMany({

@@ -73,6 +73,17 @@ const {
   }
 })
 
+vi.mock("@/lib/divisions/caller-divisions", async () => {
+  const auth = await import("@/lib/actions/auth")
+  return {
+    callerVendorDivisionIds: vi.fn(async () => undefined),
+    divisionScopeWhere: vi.fn(async () => ({})),
+    requireVendorDivisionScope: vi.fn(async () => ({
+      ...(await auth.requireVendor()),
+      divisionIds: undefined,
+    })),
+  }
+})
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findFirst: contractFindFirstMock },
@@ -241,14 +252,13 @@ describe("unlinkDcfProposalFromContract — ownership + permission gates", () =>
       contractId: "c-1",
       proposalId: "p-1",
     })
-    const [args] = contractFindFirstMock.mock.calls[0] as [
-      { where: { id: string; OR?: unknown[] } },
-    ]
-    expect(args.where.id).toBe("c-1")
-    expect(args.where.OR).toEqual([
-      { vendorId: VENDOR_ID },
-      { additionalVendorIds: { has: VENDOR_ID } },
-    ])
+    const [args] = contractFindFirstMock.mock.calls[0] as [{ where: unknown }]
+    expect(args.where).toEqual({
+      AND: [
+        { id: "c-1" },
+        { OR: [{ vendorId: VENDOR_ID }, { additionalVendorIds: { has: VENDOR_ID } }] },
+      ],
+    })
   })
 
   it("calls requireCanMutate — the read-only tier stays blocked", async () => {
