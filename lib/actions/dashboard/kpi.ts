@@ -24,6 +24,15 @@ import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import {
+  sumEarnedRebatesLifetime,
+  sumEarnedRebatesYTD,
+} from "@/lib/contracts/rebate-earned-filter"
+import {
+  sumCollectedRebates,
+  sumCollectedRebatesInWindow,
+} from "@/lib/contracts/rebate-collected-filter"
+import { getPeriodRangeStart } from "@/lib/dates/period-range"
+import {
   computeDashboardKPIs,
   type DashboardKPIs,
   type KPIInputContract,
@@ -159,8 +168,7 @@ async function computeDashboardKPISummary(
     totalSpendYTDAgg,
     onContractSpendYTDAgg,
     currentMonthSpendAgg,
-    rebateEarnedAgg,
-    rebateCollectedAgg,
+    rebateRows,
     alertRows,
     spendHistoryRows,
   ] = await Promise.all([
@@ -200,38 +208,17 @@ async function computeDashboardKPISummary(
       },
       _sum: { extendedPrice: true },
     }),
-    // Rebates come from the explicit `Rebate` table per the codebase
-    // doctrine (never auto-computed from tiers for display). Earned
-    // counts only rows whose pay period has closed (`payPeriodEnd <=
-    // today`) — pre-recorded rows for future periods are projections,
-    // not earned. Collected counts only rows with a `collectionDate`
-    // set. Portfolio-wide (all-time past), not YTD: the dashboard is a
-    // portfolio overview; YTD-scoped rebate metrics live on the
-    // contract detail / list per R5.27/R5.31. Charles R5.37.
-    //
-    // The DB-side `payPeriodEnd: { lte: referenceDate }` filter here
-    // is the Prisma-aggregate equivalent of the in-memory
-    // `sumEarnedRebatesLifetime` helper in
-    // `lib/contracts/rebate-earned-filter.ts` — keep both in sync
-    // (Charles W1.U-B).
-    // 2026-06-09 audit (#3): scope via the canonical contractsOwnedByFacility
-    // (primary facilityId OR the contractFacilities join) — the bare
-    // `contract: { facilityId }` missed multi-facility shared contracts, so
-    // the dashboard would under-count vs the list/reports the moment one
-    // exists. Same helper the contract KPIs above already use.
-    prisma.rebate.aggregate({
+    prisma.rebate.findMany({
       where: {
         contract: contractsOwnedByFacility(facilityId),
-        payPeriodEnd: { lte: referenceDate },
+        facilityId,
       },
-      _sum: { rebateEarned: true },
-    }),
-    prisma.rebate.aggregate({
-      where: {
-        contract: contractsOwnedByFacility(facilityId),
-        collectionDate: { not: null },
+      select: {
+        payPeriodEnd: true,
+        rebateEarned: true,
+        collectionDate: true,
+        rebateCollected: true,
       },
-      _sum: { rebateCollected: true },
     }),
     prisma.alert.findMany({
       // Same non-inbox exclusions as the header badge + Alerts page, so the
@@ -286,8 +273,14 @@ async function computeDashboardKPISummary(
     totalSpendYTD: Number(totalSpendYTDAgg._sum.extendedPrice ?? 0),
     onContractSpendYTD: Number(onContractSpendYTDAgg._sum.extendedPrice ?? 0),
     rebateAgg: {
-      earned: Number(rebateEarnedAgg._sum.rebateEarned ?? 0),
-      collected: Number(rebateCollectedAgg._sum.rebateCollected ?? 0),
+      earnedYTD: sumEarnedRebatesYTD(rebateRows, referenceDate),
+      collectedYTD: sumCollectedRebatesInWindow(
+        rebateRows,
+        getPeriodRangeStart("ytd", referenceDate),
+        referenceDate,
+      ),
+      earnedLifetime: sumEarnedRebatesLifetime(rebateRows, referenceDate),
+      collectedLifetime: sumCollectedRebates(rebateRows),
     },
     pendingAlerts,
     referenceDate,

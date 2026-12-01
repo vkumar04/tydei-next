@@ -32,7 +32,14 @@ type AlertRow = {
 let contractRows: ContractRow[] = []
 let cogRows: CogRow[] = []
 let alertRows: AlertRow[] = []
-let rebateAgg = { earned: 0, collected: 0 }
+type RebateRow = {
+  payPeriodEnd: Date | null
+  rebateEarned: number
+  collectionDate: Date | null
+  rebateCollected: number
+}
+
+let rebateRows: RebateRow[] = []
 
 // ─── Prisma mock ─────────────────────────────────────────────────
 
@@ -74,29 +81,7 @@ vi.mock("@/lib/db", () => ({
       ),
     },
     rebate: {
-      aggregate: vi.fn(
-        async ({
-          _sum,
-        }: {
-          _sum?: { rebateEarned?: boolean; rebateCollected?: boolean }
-        } = {}) => {
-          // Two calls: one for earned (payPeriodEnd <= today), one for
-          // collected (collectionDate not null). Route by which _sum
-          // field the caller asked for.
-          if (_sum?.rebateEarned) {
-            return { _sum: { rebateEarned: rebateAgg.earned } }
-          }
-          if (_sum?.rebateCollected) {
-            return { _sum: { rebateCollected: rebateAgg.collected } }
-          }
-          return {
-            _sum: {
-              rebateEarned: rebateAgg.earned,
-              rebateCollected: rebateAgg.collected,
-            },
-          }
-        },
-      ),
+      findMany: vi.fn(async () => rebateRows),
     },
     alert: {
       findMany: vi.fn(async () => alertRows),
@@ -145,7 +130,7 @@ beforeEach(() => {
   contractRows = []
   cogRows = []
   alertRows = []
-  rebateAgg = { earned: 0, collected: 0 }
+  rebateRows = []
 })
 
 // ─── getDashboardKPISummary ─────────────────────────────────────
@@ -158,9 +143,11 @@ describe("getDashboardKPISummary", () => {
     expect(result).toHaveProperty("totalContractValue")
     expect(result).toHaveProperty("totalSpendYTD")
     expect(result).toHaveProperty("spendProgress")
-    expect(result).toHaveProperty("totalRebatesEarned")
-    expect(result).toHaveProperty("totalRebatesCollected")
-    expect(result).toHaveProperty("rebateCollectionRate")
+    expect(result).toHaveProperty("totalRebatesEarnedYTD")
+    expect(result).toHaveProperty("totalRebatesCollectedYTD")
+    expect(result).toHaveProperty("rebateCollectionRateYTD")
+    expect(result).toHaveProperty("totalRebatesEarnedLifetime")
+    expect(result).toHaveProperty("totalRebatesCollectedLifetime")
     expect(result).toHaveProperty("activeContractsCount")
     expect(result).toHaveProperty("expiringContractsCount")
     expect(result).toHaveProperty("pendingAlerts")
@@ -207,15 +194,83 @@ describe("getDashboardKPISummary", () => {
     expect(result.activeContractsCount).toBe(2)
   })
 
-  it("aggregates rebates earned from the Rebate table (payPeriodEnd ≤ today), not ContractPeriod — Charles R5.37", async () => {
-    // The dashboard contract row doesn't drive rebates, but we seed one
-    // so the action's contract query returns something benign.
-    contractRows = [mkContract({ status: "draft", totalValue: 0 })]
-    rebateAgg = { earned: 71_603.49, collected: 51_198 }
-    const result = await getDashboardKPISummary()
-    expect(result.totalRebatesEarned).toBe(71_603.49)
-    expect(result.totalRebatesCollected).toBe(51_198)
-    expect(result.rebateCollectionRate).toBeCloseTo(51_198 / 71_603.49, 4)
+  it("headline rebates are YTD earned from the Rebate table; lifetime is carried separately", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-07-15T12:00:00Z"))
+    try {
+      contractRows = [mkContract({ status: "draft", totalValue: 0 })]
+      rebateRows = [
+        {
+          payPeriodEnd: new Date("2025-12-31T00:00:00"),
+          rebateEarned: 200_000,
+          collectionDate: new Date("2025-12-20T00:00:00"),
+          rebateCollected: 150_000,
+        },
+        {
+          payPeriodEnd: new Date("2026-03-31T00:00:00"),
+          rebateEarned: 71_603.49,
+          collectionDate: new Date("2026-05-01T00:00:00"),
+          rebateCollected: 51_198,
+        },
+        {
+          payPeriodEnd: new Date("2026-09-30T00:00:00"),
+          rebateEarned: 999_999,
+          collectionDate: null,
+          rebateCollected: 0,
+        },
+      ]
+      const result = await getDashboardKPISummary()
+      expect(result.totalRebatesEarnedYTD).toBe(71_603.49)
+      expect(result.totalRebatesCollectedYTD).toBe(51_198)
+      expect(result.rebateCollectionRateYTD).toBeCloseTo(51_198 / 71_603.49, 4)
+      expect(result.totalRebatesEarnedLifetime).toBe(271_603.49)
+      expect(result.totalRebatesCollectedLifetime).toBe(201_198)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("collection rate numerator and denominator share the YTD scope", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-07-15T12:00:00Z"))
+    try {
+      rebateRows = [
+        {
+          payPeriodEnd: new Date("2025-06-30T00:00:00"),
+          rebateEarned: 3_000_000,
+          collectionDate: new Date("2025-08-01T00:00:00"),
+          rebateCollected: 900_000,
+        },
+        {
+          payPeriodEnd: new Date("2026-03-31T00:00:00"),
+          rebateEarned: 800_000,
+          collectionDate: new Date("2026-04-15T00:00:00"),
+          rebateCollected: 64_000,
+        },
+      ]
+      const result = await getDashboardKPISummary()
+      expect(result.rebateCollectionRateYTD).toBeCloseTo(64_000 / 800_000, 6)
+      expect(result.rebateCollectionRateYTD).not.toBeCloseTo(
+        964_000 / 3_800_000,
+        3,
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("scopes the rebate ledger to the caller's facility and its contracts", async () => {
+    await getDashboardKPISummary()
+    const { prisma } = await import("@/lib/db")
+    const findMany = vi.mocked(prisma.rebate.findMany)
+    const where = findMany.mock.calls[0]?.[0]?.where
+    expect(where?.facilityId).toBe("fac-1")
+    expect(where?.contract).toEqual({
+      OR: [
+        { facilityId: "fac-1" },
+        { contractFacilities: { some: { facilityId: "fac-1" } } },
+      ],
+    })
   })
 
   // pendingAlerts is the canonical unresolved-Alert count (the SAME source as
@@ -238,14 +293,6 @@ describe("getDashboardKPISummary", () => {
     alertRows = [mkAlert({ id: "r-1", status: "resolved" })]
     const result = await getDashboardKPISummary()
     expect(result.pendingAlerts).toBe(0)
-  })
-
-  it("aggregates rebate totals from the Rebate table", async () => {
-    rebateAgg = { earned: 50_000, collected: 35_000 }
-    const result = await getDashboardKPISummary()
-    expect(result.totalRebatesEarned).toBe(50_000)
-    expect(result.totalRebatesCollected).toBe(35_000)
-    expect(result.rebateCollectionRate).toBeCloseTo(0.7, 4)
   })
 
   it("summarizes alerts (unresolved-only, split by severity + by type)", async () => {

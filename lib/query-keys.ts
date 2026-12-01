@@ -532,8 +532,8 @@ export const queryKeys = {
       ["vendorAnalytics", "marketShare", vendorId, filters] as const,
     performance: (vendorId: string) =>
       ["vendorAnalytics", "performance", vendorId] as const,
-    performanceContracts: (vendorId: string) =>
-      ["vendorAnalytics", "performanceContracts", vendorId] as const,
+    performanceContracts: (vendorId: string, range?: string) =>
+      ["vendorAnalytics", "performanceContracts", vendorId, range] as const,
     performanceMonthlyTrend: (vendorId: string) =>
       ["vendorAnalytics", "performanceMonthlyTrend", vendorId] as const,
     performanceCategories: (vendorId: string) =>
