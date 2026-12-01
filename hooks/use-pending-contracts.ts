@@ -14,6 +14,8 @@ import {
 import { toast } from "sonner"
 import { renewalsQueries } from "@/hooks/vendor-renewals-queries"
 import { contractQueries } from "@/hooks/contracts-queries"
+import { postImportJson } from "@/lib/api/post-import"
+import type { CreatePendingContractInput } from "@/lib/validators/pending-contracts"
 
 // ─── Vendor Hooks ───────────────────────────────────────────────
 
@@ -22,19 +24,16 @@ export function useVendorPendingContracts(vendorId: string) {
 }
 
 export function useCreatePendingContract() {
-  // Charles audit round-2 vendor CONCERN 2: success/error toast moved to the
-  // caller (vendor-contract-submission.tsx) so the multi-facility fan-out can
-  // roll up "submitted to N of M facilities" into one message instead of N
-  // stacked toasts — hence no `success`/`error` here (silent).
-  //
-  // Charles 2026-07-27: `contracts.all` joined the list because creation is no
-  // longer guaranteed to produce only a pending row — in one-way mode the
-  // action materializes a real Contract on the spot
-  // (lib/connections/operating-mode.ts), and the vendor is redirected straight
-  // to /vendor/contracts, which reads that key.
-  return useToastMutation(createPendingContract, {
-    invalidate: [queryKeys.pendingContracts.all, queryKeys.contracts.all],
-  })
+  return useToastMutation(
+    (input: CreatePendingContractInput) =>
+      postImportJson<Awaited<ReturnType<typeof createPendingContract>>>(
+        "/api/import-pending-contract",
+        input,
+      ),
+    {
+      invalidate: [queryKeys.pendingContracts.all, queryKeys.contracts.all],
+    },
+  )
 }
 
 export function useWithdrawPendingContract() {
