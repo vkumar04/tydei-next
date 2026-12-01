@@ -19,16 +19,19 @@ export function useRowKeys(length: number): RowKeys {
   const [keys, setKeys] = useState<string[]>(() =>
     Array.from({ length }, () => newRowKey()),
   )
-  const aligned =
-    keys.length >= length
-      ? keys.slice(0, length)
-      : [
-          ...keys,
-          ...Array.from(
-            { length: length - keys.length },
-            (_, n) => `row-pending-${keys.length + n}`,
-          ),
-        ]
+  const [extensionSeq, setExtensionSeq] = useState(0)
+  let aligned = keys
+  if (keys.length < length) {
+    const missing = length - keys.length
+    aligned = [
+      ...keys,
+      ...Array.from({ length: missing }, (_, n) => `row-ext-${extensionSeq + n}`),
+    ]
+    setKeys(aligned)
+    setExtensionSeq(extensionSeq + missing)
+  } else if (keys.length > length) {
+    aligned = keys.slice(0, length)
+  }
   return {
     keys: aligned,
     append: () => setKeys([...aligned, newRowKey()]),

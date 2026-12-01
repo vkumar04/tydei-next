@@ -298,6 +298,24 @@ function EditContractForm({
     true,
   )
 
+  async function refreshAccrualsAfterSave() {
+    try {
+      await recomputeAccrualForContract(contractId)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      toast.error(`Saved, but the rebate recompute failed: ${message}`)
+    }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.detail(contractId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.contractTerms.list(contractId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.rebates(contractId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.periods(contractId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.accrualTimeline(contractId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.capitalScheduleBase }),
+    ])
+  }
+
   async function handleSave() {
     const isValid = await form.trigger()
     if (!isValid) {
@@ -472,44 +490,11 @@ function EditContractForm({
         }
       }
 
-      try {
-        await recomputeAccrualForContract(contractId)
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err)
-        toast.error(`Saved, but the rebate recompute failed: ${message}`)
-      }
 
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.detail(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.all,
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contractTerms.list(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.rebates(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.periods(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.accrualTimeline(contractId),
-        }),
-        // best-practices sweep 2026-06-17: the capital-schedule READ key is
-        // ["contract-capital-schedule", scope, contractId] — this site used
-        // ["contract-capital-schedule", contractId] (omitting scope), so it
-        // only prefix-matched by luck on the family namespace. Invalidate the
-        // whole family explicitly so every scope variant refetches.
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.capitalScheduleBase,
-        }),
-      ])
-
+      await refreshAccrualsAfterSave()
       router.push(`/dashboard/contracts/${contractId}`)
     } catch (err) {
+      await refreshAccrualsAfterSave()
       const message =
         err instanceof Error ? err.message : "Failed to save contract changes"
       toast.error(`Save failed: ${message}`)

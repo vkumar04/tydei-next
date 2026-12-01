@@ -260,6 +260,16 @@ export function getCOGColumns({
       cell: ({ row }) => {
         const raw = row.original.savingsAmount
         if (raw === null || raw === undefined) {
+          if (row.original.uomMismatch) {
+            return (
+              <span
+                className="text-xs text-amber-600 dark:text-amber-400"
+                title="Contract price and unit cost differ by a whole multiple, so the units likely differ (each vs box). Savings are not computed."
+              >
+                Unit mismatch
+              </span>
+            )
+          }
           return <span className="text-muted-foreground">—</span>
         }
         const amount = Number(raw)

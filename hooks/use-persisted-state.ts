@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react"
 
 const listeners = new Set<() => void>()
 const memoryFallback = new Map<string, string>()
+const memoryOnlyKeys = new Set<string>()
 
 function notify() {
   for (const listener of listeners) listener()
@@ -19,6 +20,7 @@ function subscribe(listener: () => void) {
 }
 
 function readRaw(key: string): string | null {
+  if (memoryOnlyKeys.has(key)) return memoryFallback.get(key) ?? null
   try {
     return window.localStorage.getItem(key)
   } catch {
@@ -30,8 +32,9 @@ function writeRaw(key: string, raw: string) {
   memoryFallback.set(key, raw)
   try {
     window.localStorage.setItem(key, raw)
+    memoryOnlyKeys.delete(key)
   } catch {
-    return
+    memoryOnlyKeys.add(key)
   }
 }
 
