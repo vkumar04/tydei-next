@@ -1,5 +1,6 @@
 "use client"
 
+import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import {
   Tooltip,
   TooltipContent,
@@ -246,13 +247,13 @@ export function PerformanceSummary({
               // tiers (rare; legacy data).
               const periodSpend = Number(p.totalSpend)
               const periodEarned = Number(p.rebateEarned ?? 0)
-              const sortedLadder = [...contractTiers].sort(
-                (a, b) => a.spendMin - b.spendMin,
-              )
-              let derivedTier: number | null = null
-              for (const t of sortedLadder) {
-                if (periodSpend >= t.spendMin) derivedTier = t.tierNumber
-              }
+              let derivedTier: number | null =
+                resolveTierBy(
+                  periodSpend,
+                  contractTiers,
+                  (t) => t.spendMin,
+                  "EXCLUSIVE",
+                )?.tierNumber ?? null
               // Charles 2026-04-26 #82: fall back to the persisted
               // tierAchieved when the spend-vs-ladder walk produced
               // null. Volume-family terms (volume_rebate, rebate_per_use,
@@ -267,10 +268,10 @@ export function PerformanceSummary({
               // period earned rebate, the user expects Tier 1 — not N/A.
               if (
                 derivedTier == null &&
-                sortedLadder.length === 1 &&
+                contractTiers.length === 1 &&
                 periodEarned > 0
               ) {
-                derivedTier = sortedLadder[0].tierNumber
+                derivedTier = contractTiers[0].tierNumber
               }
               return (
                 <div

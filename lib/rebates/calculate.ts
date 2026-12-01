@@ -23,6 +23,7 @@
  */
 import type { ContractTier, RebateType } from "@/lib/generated/prisma/client"
 import { calculateCumulativeRebate } from "@/lib/rebates/engine/shared/cumulative"
+import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import { calculateMarginalRebate } from "@/lib/rebates/engine/shared/marginal"
 import type { RebateTier } from "@/lib/rebates/engine/types"
 
@@ -358,13 +359,14 @@ export function computeRebateFromPrismaTiers(
     }
   }
 
-  // Identify the applicable tier first (highest spendMin <= spend).
   const sortedTiers = [...tiers].sort(
     (a, b) => Number(a.spendMin) - Number(b.spendMin),
   )
-  const applicable = sortedTiers.reduce<(typeof sortedTiers)[number] | null>(
-    (best, t) => (spend >= Number(t.spendMin) ? t : best),
-    null,
+  const applicable = resolveTierBy(
+    spend,
+    sortedTiers,
+    (tier) => Number(tier.spendMin),
+    "EXCLUSIVE",
   )
   if (!applicable) {
     return {

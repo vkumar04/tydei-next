@@ -11,6 +11,8 @@
  *   - docs/facility-reports.md §4.6
  */
 
+import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
+
 export interface TierRow {
   tierNumber: number
   tierName?: string | null
@@ -86,16 +88,13 @@ export function computeTierProgressProjection(input: {
 
   // Locate the current tier. `currentIdx = -1` means we are below the
   // lowest threshold (not yet on the ladder).
-  let currentIdx = -1
-  for (let i = 0; i < tiers.length; i++) {
-    if (currentSpend >= tiers[i].thresholdMin) {
-      currentIdx = i
-    } else {
-      break
-    }
-  }
-
-  const currentTier = currentIdx >= 0 ? tiers[currentIdx] : null
+  const currentTier = resolveTierBy(
+    currentSpend,
+    tiers,
+    (t) => t.thresholdMin,
+    "EXCLUSIVE",
+  )
+  const currentIdx = currentTier ? tiers.indexOf(currentTier) : -1
   const nextTier =
     currentIdx + 1 < tiers.length ? tiers[currentIdx + 1] : null
 

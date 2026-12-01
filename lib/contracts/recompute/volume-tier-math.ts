@@ -5,6 +5,7 @@
 // registered as server actions).
 
 import type { VolumeRebateTermLike } from "@/lib/contracts/recompute/volume-shared"
+import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
 import {
   addMonthsUTC,
   endOfDay,
@@ -68,26 +69,11 @@ export function normalizeVolumeTiers(
     .sort((a, b) => a.thresholdMin - b.thresholdMin)
 }
 
-/**
- * Cumulative tier pick: highest tier whose thresholdMin is met by `count`
- * (EXCLUSIVE upper bound — the canonical engine convention). When the
- * count overshoots every ceiling without qualifying for a higher tier,
- * keep the lowest qualifying tier (the writer's pre-existing fallback).
- * Extracted verbatim from the COG-fallback writer (F2, 2026-06-11).
- */
 export function selectAchievedVolumeTier(
   sortedTiers: NormalizedVolumeTier[],
   count: number,
 ): NormalizedVolumeTier | null {
-  let achieved: NormalizedVolumeTier | null = null
-  for (const t of sortedTiers) {
-    if (count >= t.thresholdMin) {
-      const ceilingOk = t.thresholdMax == null || count < t.thresholdMax
-      if (ceilingOk) achieved = t
-      else if (achieved == null) achieved = t
-    }
-  }
-  return achieved
+  return resolveTier(count, sortedTiers, "EXCLUSIVE")
 }
 
 /**

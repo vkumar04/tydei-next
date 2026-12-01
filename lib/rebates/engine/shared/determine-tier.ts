@@ -1,5 +1,4 @@
 import type { RebateTier, TierBoundaryRule } from "../types"
-import { sortTiersAscending } from "./sort-tiers"
 
 /**
  * Find the highest qualifying tier for a given value.
@@ -22,36 +21,45 @@ import { sortTiersAscending } from "./sort-tiers"
  *   - INCLUSIVE → tier 1 (tier 2 starts ABOVE $50k)
  *   - EXCLUSIVE → tier 2 (tier 2 starts AT $50k)
  *
- * Audit fix [A1]: scan ALL tiers and return the highest qualifying
- * match. The pre-fix code broke early after the first match, which
- * silently returned tier 1 when the value qualified for tier 3.
- *
  * Returns null when no tier qualifies (value < lowest thresholdMin).
  */
+export function resolveTierBy<T>(
+  value: number,
+  tiers: readonly T[],
+  thresholdMinOf: (tier: T) => number,
+  boundaryRule: TierBoundaryRule,
+): T | null {
+  const sorted = tiers
+    .map((tier) => ({ tier, min: thresholdMinOf(tier) }))
+    .sort((a, b) => a.min - b.min)
+  let match: T | null = null
+  for (const { tier, min } of sorted) {
+    const meetsMin = boundaryRule === "INCLUSIVE" ? value > min : value >= min
+    if (meetsMin) match = tier
+  }
+  return match
+}
+
+export function resolveTier<T extends { thresholdMin: number }>(
+  value: number,
+  tiers: readonly T[],
+  boundaryRule: TierBoundaryRule,
+): T | null {
+  return resolveTierBy(value, tiers, (tier) => tier.thresholdMin, boundaryRule)
+}
+
+export function tierBracketUpperBound<T extends { thresholdMin: number }>(
+  sortedTiers: readonly T[],
+  index: number,
+): number {
+  const next = sortedTiers[index + 1]
+  return next === undefined ? Infinity : next.thresholdMin
+}
+
 export function determineTier(
   value: number,
   tiers: RebateTier[],
   boundaryRule: TierBoundaryRule,
 ): RebateTier | null {
-  if (tiers.length === 0) return null
-
-  const sorted = sortTiersAscending(tiers)
-  let match: RebateTier | null = null
-
-  for (const tier of sorted) {
-    const qualifiesLow =
-      boundaryRule === "INCLUSIVE"
-        ? value > tier.thresholdMin
-        : value >= tier.thresholdMin
-    const qualifiesHigh =
-      tier.thresholdMax === null || value <= tier.thresholdMax
-
-    if (qualifiesLow && qualifiesHigh) {
-      match = tier
-      // [A1] Keep scanning — higher tiers might also qualify when
-      // spendMax ranges overlap (some real contracts have this).
-    }
-  }
-
-  return match
+  return resolveTier(value, tiers, boundaryRule)
 }

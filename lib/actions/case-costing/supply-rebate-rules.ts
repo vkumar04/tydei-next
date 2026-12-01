@@ -21,6 +21,7 @@
  * Apply it per supply with `applySupplyRebateRule` (the ≤extendedCost
  * clamp lives there).
  */
+import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import { prisma } from "@/lib/db"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import {
@@ -66,14 +67,12 @@ export function ruleForTerm(
 ): SupplyRebateRule {
   // ── spend_rebate with a real spend-dollar ladder → percent of spend ──
   if (hasSpendDollarTierLadder(term)) {
-    // Highest tier whose spendMin is met by the contract's on-contract spend.
-    let best: TermTier | null = null
-    for (const t of term.tiers) {
-      const spendMin = Number(t.spendMin ?? 0)
-      if (spendMin <= onContractCogSpend) {
-        if (!best || spendMin > Number(best.spendMin ?? 0)) best = t
-      }
-    }
+    const best = resolveTierBy(
+      onContractCogSpend,
+      term.tiers,
+      (t) => Number(t.spendMin ?? 0),
+      "EXCLUSIVE",
+    )
     if (!best) return { kind: "none" }
     // rebateValue is a FRACTION (0.02 = 2%) for percent_of_spend.
     const pctRate = Number(best.rebateValue ?? 0)
@@ -88,14 +87,12 @@ export function ruleForTerm(
     )
     if (perUnitTiers.length === 0) return { kind: "none" }
 
-    // Highest tier whose volumeMin is met by on-contract units.
-    let best: TermTier | null = null
-    for (const t of perUnitTiers) {
-      const volMin = Number(t.volumeMin ?? 0)
-      if (volMin <= onContractUnits) {
-        if (!best || volMin > Number(best.volumeMin ?? 0)) best = t
-      }
-    }
+    let best = resolveTierBy(
+      onContractUnits,
+      perUnitTiers,
+      (t) => Number(t.volumeMin ?? 0),
+      "EXCLUSIVE",
+    )
     // Fallback: every volumeMin is 0/null (no usable ladder) → use the
     // max-rate tier so a configured per-unit rebate isn't silently dropped.
     if (!best) {

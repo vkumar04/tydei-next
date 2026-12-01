@@ -43,7 +43,7 @@
  *     cumulative arm remains accurate.
  */
 import { sortTiersAscending } from "./shared/sort-tiers"
-import { determineTier } from "./shared/determine-tier"
+import { determineTier, tierBracketUpperBound } from "./shared/determine-tier"
 import type {
   EngineOptions,
   MarketShareRebateConfig,
@@ -58,14 +58,14 @@ import { zeroResult } from "./types"
  * [A6] Marginal bucketed calculation across share % brackets.
  *
  * For each tier bracket:
- *   bracketSharePoints = min(thresholdMax, marketSharePercent) - thresholdMin
+ *   bracketSharePoints = min(nextTier.thresholdMin, marketSharePercent) - thresholdMin
  *   bracketSpend        = (bracketSharePoints / 100) × vendorCategorySpend
  *   bracketRebate       = bracketSpend × (rebateValue / 100)
  *
  * Only brackets up to and including the achieved marketSharePercent
- * contribute. The top tier (thresholdMax === null) is treated as open at
- * the top; its cap is taken from `marketSharePercent` itself (bounded to
- * 100 for sanity when the caller supplies a >100% data error).
+ * contribute. The top tier is treated as open at the top; its cap is
+ * taken from `marketSharePercent` itself (bounded to 100 for sanity when
+ * the caller supplies a >100% data error).
  */
 function calculateMarginalMarketShareRebate(
   marketSharePercent: number,
@@ -98,10 +98,10 @@ function calculateMarginalMarketShareRebate(
   }> = []
   let totalRebate = 0
 
-  for (const tier of sorted) {
+  for (let i = 0; i < sorted.length; i++) {
+    const tier = sorted[i]!
     const low = tier.thresholdMin
-    // Open-ended top bracket: cap by effectiveSharePercent itself.
-    const high = tier.thresholdMax ?? effectiveSharePercent
+    const high = tierBracketUpperBound(sorted, i)
 
     // Skip brackets entirely above the achieved share %.
     if (low >= effectiveSharePercent) break

@@ -1,5 +1,6 @@
 "use client"
 
+import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import type { ContractTerm, ContractTier } from "@/lib/generated/prisma/client"
 import {
   formatCurrency,
@@ -646,12 +647,13 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, cur
                             complianceRate: complianceRate ?? null,
                             currentVolume: null,
                           })
-                          let currentTierNumber = 0
-                          for (let i = 0; i < sorted.length; i++) {
-                            if (tierMetric >= Number(sorted[i].spendMin)) {
-                              currentTierNumber = sorted[i].tierNumber
-                            }
-                          }
+                          const currentTierNumber =
+                            resolveTierBy(
+                              tierMetric,
+                              sorted,
+                              (t) => Number(t.spendMin),
+                              "EXCLUSIVE",
+                            )?.tierNumber ?? 0
                           const topTierNumber = sorted[sorted.length - 1].tierNumber
                           const isTopTierReached =
                             currentTierNumber > 0 &&
