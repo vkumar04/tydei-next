@@ -34,6 +34,7 @@ export type PerTermResult = {
   rows: ReturnType<typeof buildMonthlyAccruals>
   config: TermAccrualConfig
   spendInRange?: (from: Date, to: Date) => number
+  paidSpendInRange?: (from: Date, to: Date) => number
 }
 
 export type InProgressVolumeByTermMonth = Map<

@@ -1,0 +1,349 @@
+import { describe, it, expect, vi, beforeEach } from "vitest"
+
+type Row = Record<string, unknown>
+
+const h = vi.hoisted(() => {
+  const state = {
+    contract: null as Row | null,
+    cog: [] as Row[],
+    rebates: [] as Row[],
+    engineCalls: [] as { contractId: string; facilityId: string }[],
+    failEngine: false,
+  }
+  const matchesCond = (value: unknown, cond: unknown): boolean => {
+    if (cond === undefined) return true
+    if (cond === null) return value === null || value === undefined
+    if (cond instanceof Date) return value instanceof Date && value.getTime() === cond.getTime()
+    if (typeof cond === "object") {
+      const c = cond as {
+        in?: unknown[]
+        gte?: Date
+        lte?: Date
+        gt?: Date
+        startsWith?: string
+        not?: unknown
+      }
+      if (c.in && !c.in.includes(value)) return false
+      if (c.gte && (value as Date).getTime() < c.gte.getTime()) return false
+      if (c.lte && (value as Date).getTime() > c.lte.getTime()) return false
+      if (c.gt && (value as Date).getTime() <= c.gt.getTime()) return false
+      if (c.startsWith !== undefined && !String(value ?? "").startsWith(c.startsWith)) return false
+      if ("not" in c && c.not === null && (value === null || value === undefined)) return false
+      return true
+    }
+    return value === cond
+  }
+  const matches = (row: Row, where: Row | undefined): boolean => {
+    if (!where) return true
+    for (const [key, cond] of Object.entries(where)) {
+      if (key === "OR") {
+        if (!(cond as Row[]).some((c) => matches(row, c))) return false
+        continue
+      }
+      if (key === "AND") {
+        if (!(cond as Row[]).every((c) => matches(row, c))) return false
+        continue
+      }
+      if (!matchesCond(row[key], cond)) return false
+    }
+    return true
+  }
+  const ownedBy = (facilityId: string) =>
+    state.contract !== null &&
+    (state.contract.facilityId === facilityId ||
+      (state.contract.contractFacilities as { facilityId: string }[]).some(
+        (f) => f.facilityId === facilityId,
+      ))
+  const rebate = {
+    findMany: async ({ where }: { where: Row }) => state.rebates.filter((r) => matches(r, where)),
+    deleteMany: async ({ where }: { where: Row }) => {
+      const before = state.rebates.length
+      state.rebates = state.rebates.filter((r) => !matches(r, where))
+      return { count: before - state.rebates.length }
+    },
+    createMany: async ({ data }: { data: Row[] }) => {
+      state.rebates.push(...data.map((d) => ({ collectionDate: null, termId: null, ...d })))
+      return { count: data.length }
+    },
+    aggregate: async ({ where }: { where: Row }) => ({
+      _sum: {
+        rebateEarned: state.rebates
+          .filter((r) => matches(r, where))
+          .reduce((s, r) => s + Number(r.rebateEarned), 0),
+      },
+    }),
+  }
+  const contract = {
+    findUnique: async ({ where }: { where: { id: string; OR?: Row[] } }) => {
+      if (!state.contract || state.contract.id !== where.id) return null
+      if (where.OR) {
+        const facilityIds = where.OR.map((o) =>
+          typeof o.facilityId === "string"
+            ? o.facilityId
+            : ((o.contractFacilities as { some: { facilityId: string } }).some.facilityId),
+        )
+        if (!facilityIds.some((f) => ownedBy(f))) return null
+      }
+      return { ...state.contract }
+    },
+    findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
+      if (!state.contract || state.contract.id !== where.id) throw new Error("not found")
+      return { ...state.contract }
+    },
+    findMany: async () => (state.contract ? [{ ...state.contract }] : []),
+    update: async ({ data }: { data: Row }) => {
+      const next: Row = { ...state.contract }
+      for (const [k, v] of Object.entries(data)) {
+        if (k === "vendor" || k === "productCategory") continue
+        next[k] = v
+      }
+      state.contract = next
+      return { ...next }
+    },
+  }
+  const contractFacility = {
+    deleteMany: async () => {
+      if (state.contract) state.contract = { ...state.contract, contractFacilities: [] }
+      return { count: 1 }
+    },
+    createMany: async ({ data }: { data: { facilityId: string }[] }) => {
+      if (state.contract) {
+        state.contract = {
+          ...state.contract,
+          contractFacilities: [
+            ...(state.contract.contractFacilities as { facilityId: string }[]),
+            ...data.map((d) => ({ facilityId: d.facilityId })),
+          ],
+        }
+      }
+      return { count: data.length }
+    },
+  }
+  const tx = {
+    $executeRaw: async () => 0,
+    rebate,
+    contract,
+    contractFacility,
+    contractProductCategory: { deleteMany: async () => ({ count: 0 }), createMany: async () => ({ count: 0 }) },
+    contractAmortizationSchedule: { deleteMany: async () => ({ count: 0 }) },
+  }
+  const prisma = {
+    ...tx,
+    $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
+    contractPricing: { count: async () => 0, findMany: async () => [] },
+    cOGRecord: {
+      findMany: async ({ where }: { where: Row }) => state.cog.filter((r) => matches(r, where)),
+      groupBy: async () => [],
+    },
+  }
+  return { state, prisma }
+})
+
+vi.mock("@/lib/db", () => ({ prisma: h.prisma }))
+vi.mock("@/lib/actions/auth", () => ({
+  requireFacility: vi.fn(async () => ({
+    facility: { id: "f-1", healthSystemId: null },
+    user: { id: "u-1" },
+  })),
+}))
+vi.mock("@/lib/actions/auth-permissions", () => ({
+  requireCanMutate: vi.fn(async () => undefined),
+}))
+vi.mock("@/lib/contracts/health-system-facilities", () => ({
+  assertFacilitiesInHealthSystem: vi.fn(async () => undefined),
+}))
+vi.mock("@/lib/audit", () => ({ logAudit: vi.fn(async () => undefined) }))
+vi.mock("@/lib/cog/recompute", () => ({
+  recomputeMatchStatusesForVendor: vi.fn(async () => ({ updated: 0, changedContractIds: [] })),
+}))
+vi.mock("@/lib/contracts/refresh-metrics-for-vendor", () => ({
+  refreshContractMetricsForVendor: vi.fn(async () => ({ refreshed: 0, changed: 0, errored: 0 })),
+  recomputeShortfallLedgersForContracts: vi.fn(async () => undefined),
+}))
+vi.mock("@/lib/case-costing/recompute-supply", () => ({
+  recomputeCaseSupplyContractStatus: vi.fn(async () => undefined),
+}))
+vi.mock("@/lib/actions/analytics/_cache", () => ({
+  invalidateContractAnalytics: vi.fn(async () => undefined),
+  invalidateFacilityAnalytics: vi.fn(async () => undefined),
+  invalidateVendorAnalytics: vi.fn(async () => undefined),
+}))
+vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
+vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
+
+import * as engine from "@/lib/contracts/recompute/accrual-engine"
+import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
+import { updateContract } from "@/lib/actions/contracts/update"
+import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
+
+function baseContract(): Row {
+  return {
+    id: "c-1",
+    name: "Two-facility spend",
+    vendorId: "v-1",
+    additionalVendorIds: [],
+    facilityId: "f-1",
+    contractFacilities: [],
+    contractCategories: [],
+    contractType: "usage",
+    status: "active",
+    productCategoryId: null,
+    complianceRate: null,
+    currentMarketShare: null,
+    marketShareCommitment: null,
+    marketShareCommitmentByCategory: null,
+    amortizationShape: "symmetrical",
+    effectiveDate: new Date("2025-01-01T00:00:00Z"),
+    expirationDate: new Date("2025-12-31T00:00:00Z"),
+    capitalLineItems: [],
+    productCategory: null,
+    terms: [
+      {
+        id: "t-spend",
+        termName: "Spend",
+        termType: "spend_rebate",
+        appliesTo: "all_products",
+        categories: [],
+        cptCodes: [],
+        rebateMethod: "cumulative",
+        evaluationPeriod: "annual",
+        effectiveStart: null,
+        effectiveEnd: null,
+        spendBaseline: null,
+        baselineType: null,
+        growthOnly: false,
+        tiers: [
+          {
+            tierNumber: 1,
+            tierName: null,
+            spendMin: 0,
+            spendMax: null,
+            rebateValue: 0.04,
+            rebateType: "percent_of_spend",
+          },
+        ],
+      },
+    ],
+  }
+}
+
+const cog = (facilityId: string, day: string, extendedPrice: number): Row => ({
+  facilityId,
+  vendorId: "v-1",
+  contractId: "c-1",
+  matchStatus: "on_contract",
+  transactionDate: new Date(`${day}T00:00:00Z`),
+  extendedPrice,
+  quantity: 1,
+  category: null,
+  vendorItemNo: "SKU-1",
+})
+
+const ledger = () =>
+  h.state.rebates
+    .map((r) => ({
+      facilityId: r.facilityId,
+      termId: r.termId,
+      rebateEarned: Math.round(Number(r.rebateEarned) * 100) / 100,
+      payPeriodStart: (r.payPeriodStart as Date).toISOString(),
+      payPeriodEnd: (r.payPeriodEnd as Date).toISOString(),
+    }))
+    .sort((a, b) => a.payPeriodStart.localeCompare(b.payPeriodStart))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  h.state.contract = baseContract()
+  h.state.cog = [cog("f-1", "2025-03-10", 100_000), cog("f-2", "2025-05-10", 40_000)]
+  h.state.rebates = []
+})
+
+describe("multi-facility contracts keep one canonical ledger", () => {
+  it("saving a two-facility contract via update keeps the same ledger as a normal recompute", async () => {
+    h.state.contract = { ...baseContract(), contractFacilities: [{ facilityId: "f-2" }] }
+    await engine.recomputeAccrualForContractWithFacility("c-1", "f-1")
+    const normal = ledger()
+    expect(normal).toHaveLength(1)
+    expect(normal[0].facilityId).toBe("f-1")
+    expect(normal[0].rebateEarned).toBeCloseTo(4_000, 2)
+
+    h.state.rebates = []
+    h.state.contract = baseContract()
+    const spy = vi.spyOn(engine, "recomputeAccrualForContractWithFacility")
+    const result = await updateContract("c-1", { facilityIds: ["f-2"] })
+
+    expect(h.state.contract?.contractFacilities).toEqual([{ facilityId: "f-2" }])
+    expect(ledger()).toEqual(normal)
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(result.recomputeFailures).toEqual([])
+    spy.mockRestore()
+  })
+
+  it("a recompute triggered from the secondary facility still writes the primary facility's ledger", async () => {
+    h.state.contract = { ...baseContract(), contractFacilities: [{ facilityId: "f-2" }] }
+    await engine.recomputeAccrualForContractWithFacility("c-1", "f-1")
+    const fromPrimary = ledger()
+    h.state.rebates = []
+    await engine.recomputeAccrualForContractWithFacility("c-1", "f-2")
+    expect(ledger()).toEqual(fromPrimary)
+  })
+
+  it("the cross-facility fan-out recomputes each contract once", async () => {
+    h.state.contract = { ...baseContract(), contractFacilities: [{ facilityId: "f-2" }] }
+    const spy = vi.spyOn(engine, "recomputeAccrualForContractWithFacility")
+    const report = await recomputeAccrualsAfterCogChange(["f-1", "f-2"], ["v-1"], {
+      includeContractIds: ["c-1"],
+    })
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(report.recomputedContractIds).toEqual(["c-1"])
+    expect(ledger()[0].rebateEarned).toBeCloseTo(4_000, 2)
+    spy.mockRestore()
+  })
+})
+
+describe("updateContract only fans out when an accrual-relevant field changed", () => {
+  it("a rename or notes edit re-matches nothing and recomputes nothing", async () => {
+    const spy = vi.spyOn(engine, "recomputeAccrualForContractWithFacility")
+    await updateContract("c-1", { name: "Renamed", notes: "just a note" })
+    expect(recomputeMatchStatusesForVendor).not.toHaveBeenCalled()
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
+  it("an expiration change re-matches and recomputes", async () => {
+    const spy = vi.spyOn(engine, "recomputeAccrualForContractWithFacility")
+    await updateContract("c-1", { expirationDate: "2025-10-31" })
+    expect(recomputeMatchStatusesForVendor).toHaveBeenCalled()
+    expect(spy).toHaveBeenCalledTimes(1)
+    spy.mockRestore()
+  })
+})
+
+describe("recomputeAccrualsAfterCogChange reports failures instead of swallowing them", () => {
+  it("returns the failed contract and step without throwing", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const spy = vi
+      .spyOn(engine, "recomputeAccrualForContractWithFacility")
+      .mockRejectedValueOnce(new Error("lock timeout"))
+    const report = await recomputeAccrualsAfterCogChange("f-1", ["v-1"])
+    expect(report.failures).toEqual([
+      { step: "accrual-recompute", reason: "lock timeout", contractId: "c-1" },
+    ])
+    expect(report.recomputedContractIds).toEqual([])
+    spy.mockRestore()
+    errorSpy.mockRestore()
+  })
+
+  it("updateContract surfaces the failure as a non-fatal warning", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const spy = vi
+      .spyOn(engine, "recomputeAccrualForContractWithFacility")
+      .mockRejectedValueOnce(new Error("lock timeout"))
+    const result = await updateContract("c-1", { status: "expired" })
+    expect(result.recomputeFailures).toEqual([
+      { step: "accrual-recompute (c-1)", reason: "lock timeout" },
+    ])
+    expect(result.status).toBe("expired")
+    spy.mockRestore()
+    errorSpy.mockRestore()
+  })
+})

@@ -146,26 +146,24 @@ export async function buildAccrualTimelineForContract(
     cogCategoryUniverse,
   )
 
-  const cogRecords = excludeCarvedOutSpend(
-    await prisma.cOGRecord.findMany({
-      where: {
-        facilityId,
-        ...accrualSpendWhere(contract.id),
-        transactionDate: {
-          gte: contract.effectiveDate,
-          lte: end,
-        },
-        ...unionCategoryWhere,
+  const cogRecords = await prisma.cOGRecord.findMany({
+    where: {
+      facilityId,
+      ...accrualSpendWhere(contract.id),
+      transactionDate: {
+        gte: contract.effectiveDate,
+        lte: end,
       },
-      select: {
-        transactionDate: true,
-        extendedPrice: true,
-        category: true,
-        vendorItemNo: true,
-      },
-    }),
-    carveOutExclusion,
-  )
+      ...unionCategoryWhere,
+    },
+    select: {
+      transactionDate: true,
+      extendedPrice: true,
+      category: true,
+      vendorItemNo: true,
+    },
+  })
+  const paidCogRecords = excludeCarvedOutSpend(cogRecords, carveOutExclusion)
 
   const unionSpendSeries = buildMonthlySpendSeriesFromCogRows(
     cogRecords,
@@ -207,6 +205,8 @@ export async function buildAccrualTimelineForContract(
       config: termConfigs[idx],
       spendInRange: (from: Date, to: Date) =>
         spendWithin(cogRecords, categorySet, from, to),
+      paidSpendInRange: (from: Date, to: Date) =>
+        spendWithin(paidCogRecords, categorySet, from, to),
     }
   })
 

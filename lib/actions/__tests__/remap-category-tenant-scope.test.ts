@@ -79,7 +79,7 @@ vi.mock("@/lib/categories/resolve", () => ({
   upsertConfirmedCategoryMapping,
   loadConfirmedCategoryMap: vi.fn(async () => new Map()),
 }))
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
+vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 
 const OWN = { OR: [{ facilityId: "f1" }, { contractFacilities: { some: { facilityId: "f1" } } }] }
 

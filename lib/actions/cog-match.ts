@@ -7,7 +7,10 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { resolveVendorIdsBulk } from "@/lib/vendors/resolve"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
-import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export async function matchCOGToContracts(): Promise<{
@@ -16,6 +19,7 @@ export async function matchCOGToContracts(): Promise<{
   vendorsUnmatched: number
   recordsUpdated: number
   onContractAfter: number
+  recomputeFailures: { step: string; reason: string }[]
 }> {
   const { facility } = await requireFacility()
   await requireCanMutate()
@@ -82,10 +86,17 @@ export async function matchCOGToContracts(): Promise<{
     }
   }
 
+  const changedVendorIds = new Set<string>()
+  const changedContractIds = new Set<string>()
   for (const vendorId of contractedVendorIds) {
-    await recomputeMatchStatusesForVendor(vendorId, facility.id)
+    const summary = await recomputeMatchStatusesForVendor(vendorId, facility.id)
+    if (summary.changedContractIds.length === 0) continue
+    changedVendorIds.add(vendorId)
+    for (const id of summary.changedContractIds) changedContractIds.add(id)
   }
-  await recomputeAccrualsAfterCogChange(facility.id, contractedVendorIds)
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, changedVendorIds, {
+    onlyContractIds: [...changedContractIds],
+  })
 
   const onContractAfter = await prisma.cOGRecord.count({
     where: {
@@ -101,5 +112,6 @@ export async function matchCOGToContracts(): Promise<{
     vendorsUnmatched,
     recordsUpdated,
     onContractAfter,
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
   }
 }

@@ -72,6 +72,13 @@ export class CollectedRowsChangedError extends Error {
 
 const MAX_RECOMPUTE_ATTEMPTS = 3
 
+export function accrualScopeFacilityId(
+  contract: { facilityId: string | null },
+  callerFacilityId: string,
+): string {
+  return contract.facilityId ?? callerFacilityId
+}
+
 export async function recomputeAccrualForContractWithFacility(
   contractId: string,
   facilityId: string,
@@ -102,10 +109,10 @@ function collectedSnapshotKey(
 
 async function recomputeAccrualOnce(
   contractId: string,
-  facilityId: string,
+  callerFacilityId: string,
 ): Promise<RecomputeAccrualResult> {
   const contract = await prisma.contract.findUnique({
-    where: contractOwnershipWhere(contractId, facilityId),
+    where: contractOwnershipWhere(contractId, callerFacilityId),
     include: {
       terms: {
         include: { tiers: { orderBy: { tierNumber: "asc" } } },
@@ -129,6 +136,7 @@ async function recomputeAccrualOnce(
     }
   }
 
+  const facilityId = accrualScopeFacilityId(contract, callerFacilityId)
   const vendorIds = contractVendorIds(contract)
 
   const isTieIn = contract.contractType === "tie_in"
@@ -306,24 +314,22 @@ async function recomputeAccrualOnce(
   )
 
   const cogRecords = hasSpendTerms
-    ? excludeCarvedOutSpend(
-        await prisma.cOGRecord.findMany({
-          where: {
-            facilityId: facilityId,
-            ...accrualSpendWhere(contractId),
-            transactionDate: { gte: contract.effectiveDate, lte: end },
-            ...unionCategoryWhere,
-          },
-          select: {
-            transactionDate: true,
-            extendedPrice: true,
-            category: true,
-            vendorItemNo: true,
-          },
-        }),
-        carveOutExclusion,
-      )
+    ? await prisma.cOGRecord.findMany({
+        where: {
+          facilityId: facilityId,
+          ...accrualSpendWhere(contractId),
+          transactionDate: { gte: contract.effectiveDate, lte: end },
+          ...unionCategoryWhere,
+        },
+        select: {
+          transactionDate: true,
+          extendedPrice: true,
+          category: true,
+          vendorItemNo: true,
+        },
+      })
     : []
+  const paidCogRecords = excludeCarvedOutSpend(cogRecords, carveOutExclusion)
 
   const categorySetFor = (term: (typeof termsWithTiers)[number]) => {
     const categoryIn =
@@ -391,13 +397,17 @@ async function recomputeAccrualOnce(
       asOf: now,
     })
     if (!grid) return
-    const spendForWindow = (w: AccrualWindow): number =>
-      spendWithin(
-        cogRecords,
-        categorySet,
-        new Date(Math.max(w.periodStart.getTime(), grid.start.getTime())),
-        new Date(Math.min(w.periodEnd.getTime(), end.getTime())),
-      )
+    const windowSpend =
+      (rows: typeof cogRecords) =>
+      (w: AccrualWindow): number =>
+        spendWithin(
+          rows,
+          categorySet,
+          new Date(Math.max(w.periodStart.getTime(), grid.start.getTime())),
+          new Date(Math.min(w.periodEnd.getTime(), end.getTime())),
+        )
+    const spendForWindow = windowSpend(cogRecords)
+    const paidSpendForWindow = windowSpend(paidCogRecords)
 
     if (config.evaluationPeriod === "monthly") {
       const monthWindows = grid.openTail
@@ -405,7 +415,7 @@ async function recomputeAccrualOnce(
         : grid.windows
       const rows: MultiTermTimelineRow[] = buildWindowedMonthlyAccruals(
         monthWindows,
-        spendForWindow,
+        { qualifying: spendForWindow, paying: paidSpendForWindow },
         config.tiers,
         config.method,
         growthBaselineOptions(config),
@@ -446,15 +456,20 @@ async function recomputeAccrualOnce(
       {
         windows: grid.windows,
         spendForWindow,
+        paidSpendForWindow,
         ...growthBaselineOptions(config),
       },
     )
 
     for (const b of periodBuckets) {
-      const baseClause =
+      const grossClause =
         b.growthBaselineApplied > 0
           ? `$${b.qualifyingSpend.toFixed(2)} (gross $${b.totalSpend.toFixed(2)} − $${b.growthBaselineApplied.toFixed(2)} growth baseline)`
           : `$${b.totalSpend.toFixed(2)}`
+      const baseClause =
+        Math.abs(b.paidSpend - b.totalSpend) >= 0.005
+          ? `${grossClause}, paid on $${b.paidSpend.toFixed(2)} non-carved`
+          : grossClause
       const stubClause = b.coverage < 1 ? `, thresholds × ${b.coverage.toFixed(4)}` : ""
       const noteBody = `${b.label} · tier ${b.tierAchieved} @ ${b.rebatePercent}% on ${baseClause} (${config.evaluationPeriod}-eval${stubClause})`
       spendCandidates.push({

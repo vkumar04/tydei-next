@@ -17,8 +17,10 @@ const populateCarveOutMock = vi.fn(async (_id?: string) => ({
   carveOutSkuCount: 0,
 }))
 const recomputeMatchMock = vi.fn(async (..._a: unknown[]) => undefined)
-const refreshMetricsMock = vi.fn(async (..._a: unknown[]) => undefined)
-const recomputeAccrualMock = vi.fn(async (_id?: string) => undefined)
+const recomputeAfterCogMock = vi.fn(async (..._a: unknown[]) => ({
+  recomputedContractIds: ["c1"],
+  failures: [],
+}))
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -65,12 +67,9 @@ vi.mock("@/lib/cog/recompute", () => ({
   recomputeMatchStatusesForVendor: (...a: unknown[]) => recomputeMatchMock(...a),
 }))
 
-vi.mock("@/lib/actions/contracts/recompute-accrual", () => ({
-  recomputeAccrualForContract: (id: string) => recomputeAccrualMock(id),
-}))
-
-vi.mock("@/lib/contracts/refresh-metrics-for-vendor", () => ({
-  refreshContractMetricsForVendor: (...a: unknown[]) => refreshMetricsMock(...a),
+vi.mock("@/lib/contracts/recompute/after-cog-change", () => ({
+  recomputeAccrualsAfterCogChange: (...a: unknown[]) => recomputeAfterCogMock(...a),
+  accrualRecomputeWarnings: () => [],
 }))
 
 const item = (sku: string) => ({ vendorItemNo: sku, unitPrice: 10 })
@@ -134,8 +133,7 @@ describe("importContractPricing — skipPostProcessing (feature 5)", () => {
     expect(ensureCarveOutMock).not.toHaveBeenCalled()
     expect(populateCarveOutMock).not.toHaveBeenCalled()
     expect(recomputeMatchMock).not.toHaveBeenCalled()
-    expect(refreshMetricsMock).not.toHaveBeenCalled()
-    expect(recomputeAccrualMock).not.toHaveBeenCalled()
+    expect(recomputeAfterCogMock).not.toHaveBeenCalled()
     expect(res).toMatchObject({ imported: 1, carveOutLinked: 0, carveOutTermCreated: false })
   })
 
@@ -150,14 +148,19 @@ describe("importContractPricing — skipPostProcessing (feature 5)", () => {
     expect(ensureCarveOutMock).toHaveBeenCalledTimes(1)
     expect(populateCarveOutMock).toHaveBeenCalledTimes(1)
     expect(recomputeMatchMock).toHaveBeenCalledTimes(1)
-    expect(refreshMetricsMock).toHaveBeenCalledTimes(1)
-    expect(recomputeAccrualMock).toHaveBeenCalledTimes(1)
+    expect(recomputeAfterCogMock).toHaveBeenCalledTimes(1)
+    expect(recomputeAfterCogMock).toHaveBeenCalledWith("fac-1", ["v1"], {
+      includeContractIds: ["c1"],
+    })
+    expect(recomputeMatchMock.mock.invocationCallOrder[0]).toBeLessThan(
+      recomputeAfterCogMock.mock.invocationCallOrder[0],
+    )
   })
 
   it("default call (no skip) runs post-processing — backward compatible", async () => {
     const { importContractPricing } = await import("@/lib/actions/pricing-files")
     await importContractPricing({ contractId: "c1", items: [item("A")] })
-    expect(recomputeAccrualMock).toHaveBeenCalledTimes(1)
+    expect(recomputeAfterCogMock).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -192,7 +195,7 @@ describe("importContractPricing — chunked sequence end-to-end (feature 5)", ()
     // insert ran for all three chunks.
     expect(createManyMock).toHaveBeenCalledTimes(3)
     // post-processing ran exactly once (the last chunk).
-    expect(recomputeAccrualMock).toHaveBeenCalledTimes(1)
+    expect(recomputeAfterCogMock).toHaveBeenCalledTimes(1)
     expect(ensureCarveOutMock).toHaveBeenCalledTimes(1)
   })
 })

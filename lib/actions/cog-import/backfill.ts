@@ -5,7 +5,10 @@ import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
-import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { logAudit } from "@/lib/audit"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
@@ -20,6 +23,7 @@ export interface BackfillResult {
   outOfScope: number
   unknownVendor: number
   pending: number
+  recomputeFailures: { step: string; reason: string }[]
 }
 
 export async function backfillCOGEnrichment(): Promise<BackfillResult> {
@@ -41,10 +45,17 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
   const distinctVendors = Array.from(
     new Set(contracts.flatMap((c) => [c.vendorId, ...c.additionalVendorIds])),
   )
+  const changedVendorIds = new Set<string>()
+  const changedContractIds = new Set<string>()
   for (const vendorId of distinctVendors) {
-    await recomputeMatchStatusesForVendor(vendorId, facility.id)
+    const summary = await recomputeMatchStatusesForVendor(vendorId, facility.id)
+    if (summary.changedContractIds.length === 0) continue
+    changedVendorIds.add(vendorId)
+    for (const id of summary.changedContractIds) changedContractIds.add(id)
   }
-  await recomputeAccrualsAfterCogChange(facility.id, distinctVendors)
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, changedVendorIds, {
+    onlyContractIds: [...changedContractIds],
+  })
 
   const pendingAfter = await prisma.cOGRecord.count({
     where: { facilityId: facility.id, matchStatus: "pending" },
@@ -82,5 +93,6 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
     outOfScope: byStatus.out_of_scope ?? 0,
     unknownVendor: byStatus.unknown_vendor ?? 0,
     pending: byStatus.pending ?? 0,
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
   }
 }

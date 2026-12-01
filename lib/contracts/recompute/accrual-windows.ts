@@ -95,9 +95,8 @@ export function buildWindowGrid(input: {
   const width = evaluationWidthMonths(input.evaluationPeriod)
   let openTail: AccrualWindow | null = null
   let cursor = anchor
-  const coverageOf = (from: Date, toExclusiveMs: number, next: Date): number => {
-    const coveredFrom = Math.max(from.getTime(), start.getTime())
-    const covered = wholeDays(coveredFrom, toExclusiveMs)
+  const stubCoverage = (from: Date, toExclusiveMs: number, next: Date): number => {
+    const covered = wholeDays(from.getTime(), toExclusiveMs)
     const full = wholeDays(from.getTime(), next.getTime())
     return full > 0 ? Math.min(1, covered / full) : 1
   }
@@ -108,7 +107,7 @@ export function buildWindowGrid(input: {
       windows.push({
         periodStart: cursor,
         periodEnd: naturalEnd,
-        coverage: coverageOf(cursor, next.getTime(), next),
+        coverage: 1,
         isStub: false,
       })
       cursor = next
@@ -119,7 +118,7 @@ export function buildWindowGrid(input: {
         windows.push({
           periodStart: cursor,
           periodEnd: finalEnd,
-          coverage: coverageOf(cursor, finalEnd.getTime() + 1, next),
+          coverage: stubCoverage(cursor, finalEnd.getTime() + 1, next),
           isStub: true,
         })
       }
@@ -128,7 +127,7 @@ export function buildWindowGrid(input: {
     openTail = {
       periodStart: cursor,
       periodEnd: naturalEnd,
-      coverage: coverageOf(cursor, next.getTime(), next),
+      coverage: 1,
       isStub: false,
     }
     break

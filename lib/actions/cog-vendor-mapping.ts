@@ -4,8 +4,10 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
-import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
-import { refreshContractMetricsForVendor } from "@/lib/contracts/refresh-metrics-for-vendor"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { revalidatePath } from "next/cache"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
@@ -113,7 +115,10 @@ export async function listVendorsForRemap(): Promise<VendorOption[]> {
 export async function remapCOGVendorName(input: {
   vendorName: string
   newVendorId: string | null
-}): Promise<{ recordsUpdated: number }> {
+}): Promise<{
+  recordsUpdated: number
+  recomputeFailures: { step: string; reason: string }[]
+}> {
   const { facility } = await requireFacility()
   await requireCanMutate()
   const name = input.vendorName.trim()
@@ -133,7 +138,7 @@ export async function remapCOGVendorName(input: {
 
   let targetVendorName: string | null = null
   if (input.newVendorId) {
-    // auth-scope-scanner-skip: Vendor is a global (non-tenant) table; this
+    // auth-scope-scanner-skip: Vendor is a global (non-tenant) table; read only to label the remap target
     const vendor = await prisma.vendor.findUnique({
       where: { id: input.newVendorId },
       select: { id: true, name: true, displayName: true },
@@ -178,13 +183,13 @@ export async function remapCOGVendorName(input: {
   if (input.newVendorId) toRecompute.add(input.newVendorId)
   for (const vendorId of toRecompute) {
     await recomputeMatchStatusesForVendor(vendorId, facility.id)
-    await refreshContractMetricsForVendor({ vendorId, facilityId: facility.id })
   }
-  await recomputeAccrualsAfterCogChange(facility.id, toRecompute, {
-    refreshMetrics: false,
-  })
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, toRecompute)
 
   revalidatePath("/dashboard/cog-data")
   revalidatePath("/dashboard/contracts")
-  return { recordsUpdated: updated.count }
+  return {
+    recordsUpdated: updated.count,
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+  }
 }

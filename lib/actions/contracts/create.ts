@@ -19,7 +19,10 @@ import {
 } from "@/lib/actions/analytics/_cache"
 import { idempotencyGet, idempotencyPut } from "@/lib/idempotency"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
-import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import {
   termFormSchemaWithTierCheck,
@@ -281,35 +284,28 @@ async function _createContractImpl(
     metadata: { name: data.name, vendorId: data.vendorId },
   })
 
-  {
-    const facilityIds = new Set<string>()
-    if (contract.facilityId) facilityIds.add(contract.facilityId)
-    for (const fId of data.facilityIds) facilityIds.add(fId)
-    for (const fId of data.additionalFacilityIds ?? []) facilityIds.add(fId)
-    const vendorIds = new Set<string>([data.vendorId])
-    for (const v of data.additionalVendorIds ?? []) vendorIds.add(v)
-    for (const facilityId of facilityIds) {
-      for (const vendorId of vendorIds) {
-        await recomputeMatchStatusesForVendor(prisma, { vendorId, facilityId })
-      }
-      try {
-        await recomputeAccrualsAfterCogChange(facilityId, vendorIds, {
-          includeContractIds: dataTerms.length > 0 ? [contract.id] : [],
-        })
-      } catch (err) {
-        console.warn(
-          `[createContract] recomputeAccrualsAfterCogChange(${facilityId}) failed:`,
-          err,
-        )
-      }
-      try {
-        await recomputeCaseSupplyContractStatus(prisma, facilityId)
-      } catch (err) {
-        console.warn(
-          `[createContract] recomputeCaseSupplyContractStatus(${facilityId}) failed:`,
-          err,
-        )
-      }
+  const facilityIds = new Set<string>()
+  if (contract.facilityId) facilityIds.add(contract.facilityId)
+  for (const fId of data.facilityIds) facilityIds.add(fId)
+  for (const fId of data.additionalFacilityIds ?? []) facilityIds.add(fId)
+  const vendorIds = new Set<string>([data.vendorId])
+  for (const v of data.additionalVendorIds ?? []) vendorIds.add(v)
+  for (const facilityId of facilityIds) {
+    for (const vendorId of vendorIds) {
+      await recomputeMatchStatusesForVendor(prisma, { vendorId, facilityId })
+    }
+  }
+  const accrualReport = await recomputeAccrualsAfterCogChange([...facilityIds], vendorIds, {
+    includeContractIds: dataTerms.length > 0 ? [contract.id] : [],
+  })
+  for (const facilityId of facilityIds) {
+    try {
+      await recomputeCaseSupplyContractStatus(prisma, facilityId)
+    } catch (err) {
+      console.warn(
+        `[createContract] recomputeCaseSupplyContractStatus(${facilityId}) failed:`,
+        err,
+      )
     }
   }
 
@@ -322,7 +318,10 @@ async function _createContractImpl(
   await invalidateContractAnalytics(contract.id)
   await invalidateVendorAnalytics(contract.vendorId)
 
-  const result = serialize(contract)
+  const result = {
+    ...serialize(contract),
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+  }
 
   if (data.idempotencyKey) {
     idempotencyPut(

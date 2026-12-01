@@ -5,7 +5,7 @@ import {
 } from "@/lib/contracts/cog-category-filter"
 import {
   accrualSpendWhere,
-  excludeCarvedOutSpend,
+  isCarvedOutSpendRow,
   type CarveOutSpendExclusion,
 } from "@/lib/contracts/accrual-spend-filter"
 import { resolveOverlayTierRate } from "@/lib/contracts/tier-rebate-label"
@@ -35,6 +35,7 @@ export async function buildVolumeSeriesState(ctx: {
   volumeByMonth: Map<string, number>
   volumeUnitsByTermMonth: Map<string, Map<string, number>>
   volumeSpendByTermMonth: Map<string, Map<string, number>>
+  paidVolumeByTermMonth: Map<string, Map<string, { count: number; spend: number }>>
   inProgressVolumeByTermMonth: InProgressVolumeByTermMonth
   volumeDisplayByTermMonth: VolumeDisplayByTermMonth
 }> {
@@ -51,6 +52,10 @@ export async function buildVolumeSeriesState(ctx: {
   const volumeByMonth = new Map<string, number>()
   const volumeUnitsByTermMonth = new Map<string, Map<string, number>>()
   const volumeSpendByTermMonth = new Map<string, Map<string, number>>()
+  const paidVolumeByTermMonth = new Map<
+    string,
+    Map<string, { count: number; spend: number }>
+  >()
   if (isVolumeRebate) {
     const volumeTerms = termsWithTiers.filter(
       (t) => t.termType === "volume_rebate",
@@ -110,24 +115,22 @@ export async function buildVolumeSeriesState(ctx: {
         })),
         cogCategoryUniverse,
       )
-      const cogVolRows = excludeCarvedOutSpend(
-        await prisma.cOGRecord.findMany({
-          where: {
-            facilityId,
-            ...accrualSpendWhere(contract.id),
-            transactionDate: { gte: contract.effectiveDate, lte: end },
-            ...unionWhereForVolume,
-          },
-          select: {
-            transactionDate: true,
-            quantity: true,
-            extendedPrice: true,
-            category: true,
-            vendorItemNo: true,
-          },
-        }),
-        ctx.carveOutExclusion ?? null,
-      )
+      const cogVolRows = await prisma.cOGRecord.findMany({
+        where: {
+          facilityId,
+          ...accrualSpendWhere(contract.id),
+          transactionDate: { gte: contract.effectiveDate, lte: end },
+          ...unionWhereForVolume,
+        },
+        select: {
+          transactionDate: true,
+          quantity: true,
+          extendedPrice: true,
+          category: true,
+          vendorItemNo: true,
+        },
+      })
+      const exclusion = ctx.carveOutExclusion ?? null
       for (const term of cogVolumeTerms) {
         const termScope = {
           appliesTo: term.appliesTo,
@@ -138,6 +141,7 @@ export async function buildVolumeSeriesState(ctx: {
         const categorySet = categoryIn ? new Set(categoryIn) : null
         const termUnits = new Map<string, number>()
         const termSpend = new Map<string, number>()
+        const termPaid = new Map<string, { count: number; spend: number }>()
         for (const r of cogVolRows) {
           const d = r.transactionDate
           if (!d) continue
@@ -147,14 +151,18 @@ export async function buildVolumeSeriesState(ctx: {
           const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`
           volumeByMonth.set(key, (volumeByMonth.get(key) ?? 0) + (r.quantity ?? 0))
           termUnits.set(key, (termUnits.get(key) ?? 0) + (r.quantity ?? 0))
-          termSpend.set(
-            key,
-            (termSpend.get(key) ?? 0) +
-              (r.extendedPrice == null ? 0 : Number(r.extendedPrice)),
-          )
+          const dollars = r.extendedPrice == null ? 0 : Number(r.extendedPrice)
+          termSpend.set(key, (termSpend.get(key) ?? 0) + dollars)
+          if (!isCarvedOutSpendRow(r, exclusion)) {
+            const paid = termPaid.get(key) ?? { count: 0, spend: 0 }
+            paid.count += r.quantity ?? 0
+            paid.spend += dollars
+            termPaid.set(key, paid)
+          }
         }
         volumeUnitsByTermMonth.set(term.id, termUnits)
         volumeSpendByTermMonth.set(term.id, termSpend)
+        paidVolumeByTermMonth.set(term.id, termPaid)
       }
     }
   }
@@ -197,12 +205,14 @@ export async function buildVolumeSeriesState(ctx: {
 
       const sortedTiers = normalizeVolumeTiers(term.tiers)
       const termSpend = volumeSpendByTermMonth.get(term.id)
+      const termPaid = paidVolumeByTermMonth.get(term.id)
       const out = new Map<
         string,
         { accrued: number; tierAchieved: number; rebatePercent: number }
       >()
       let cumulativeUnits = 0
       let cumulativeSpend = 0
+      const cumulativePaid = { count: 0, spend: 0 }
       let prevWindowToDate = 0
       const horizon = new Date(
         Math.min(end.getTime(), window.windowEnd.getTime()),
@@ -221,13 +231,21 @@ export async function buildVolumeSeriesState(ctx: {
         const key = `${cursor.getUTCFullYear()}-${String(
           cursor.getUTCMonth() + 1,
         ).padStart(2, "0")}`
-        cumulativeUnits += termUnits.get(key) ?? 0
-        cumulativeSpend += termSpend?.get(key) ?? 0
+        const monthUnits = termUnits.get(key) ?? 0
+        const monthSpend = termSpend?.get(key) ?? 0
+        const monthPaid = termPaid
+          ? (termPaid.get(key) ?? { count: 0, spend: 0 })
+          : { count: monthUnits, spend: monthSpend }
+        cumulativeUnits += monthUnits
+        cumulativeSpend += monthSpend
+        cumulativePaid.count += monthPaid.count
+        cumulativePaid.spend += monthPaid.spend
         const { achieved, rebateEarned } = computeVolumeTierRebate(
           sortedTiers,
           cumulativeUnits,
           cumulativeSpend,
           term.rebateMethod,
+          { ...cumulativePaid },
         )
         const delta = rebateEarned - prevWindowToDate
         prevWindowToDate = rebateEarned
@@ -336,6 +354,7 @@ export async function buildVolumeSeriesState(ctx: {
     volumeByMonth,
     volumeUnitsByTermMonth,
     volumeSpendByTermMonth,
+    paidVolumeByTermMonth,
     inProgressVolumeByTermMonth,
     volumeDisplayByTermMonth,
   }

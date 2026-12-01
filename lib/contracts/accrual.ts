@@ -477,10 +477,16 @@ function monthsInEvaluationPeriod(evaluationPeriod: EvaluationPeriod): number {
   return 12
 }
 
+export function paidShare(qualifying: number, paying: number): number {
+  if (qualifying <= 0) return 0
+  return Math.min(1, Math.max(0, paying / qualifying))
+}
+
 export interface EvaluationPeriodBucket {
   periodStart: Date
   periodEnd: Date
   totalSpend: number
+  paidSpend: number
   qualifyingSpend: number
   growthBaselineApplied: number
   rebateEarned: number
@@ -533,6 +539,7 @@ export function buildEvaluationPeriodAccruals(
     finalEnd?: Date | null
     windows?: readonly AccrualWindow[]
     spendForWindow?: (w: AccrualWindow) => number
+    paidSpendForWindow?: (w: AccrualWindow) => number
     spendBaseline?: number | null
     growthBased?: boolean
   },
@@ -590,6 +597,11 @@ export function buildEvaluationPeriodAccruals(
       }
     }
 
+    const paidSpend = options?.paidSpendForWindow
+      ? options.paidSpendForWindow(w)
+      : totalSpend
+    const share = options?.paidSpendForWindow ? paidShare(totalSpend, paidSpend) : 1
+
     const tierSpend =
       proRatedBaseline > 0 ? Math.max(0, totalSpend - proRatedBaseline) : totalSpend
 
@@ -605,9 +617,10 @@ export function buildEvaluationPeriodAccruals(
       periodStart: w.periodStart,
       periodEnd: w.periodEnd,
       totalSpend,
+      paidSpend,
       qualifyingSpend: tierSpend,
       growthBaselineApplied: Math.max(0, totalSpend - tierSpend),
-      rebateEarned: engineResult.rebateEarned,
+      rebateEarned: engineResult.rebateEarned * share,
       tierAchieved: engineResult.tierResult?.tier.tierNumber ?? fallback.tierAchieved,
       rebatePercent: engineResult.tierResult?.tier.rebateValue ?? fallback.rebatePercent,
       label: w.isStub
@@ -623,7 +636,10 @@ export function buildEvaluationPeriodAccruals(
 
 export function buildWindowedMonthlyAccruals(
   windows: readonly AccrualWindow[],
-  spendForWindow: (w: AccrualWindow) => number,
+  spend: {
+    qualifying: (w: AccrualWindow) => number
+    paying: (w: AccrualWindow) => number
+  },
   tiers: TierLike[],
   method: RebateMethodName,
   options?: { spendBaseline?: number | null; growthBased?: boolean },
@@ -631,20 +647,25 @@ export function buildWindowedMonthlyAccruals(
   let cumulative = 0
   const rows: TimelineRow[] = []
   for (const w of windows) {
-    const spend = spendForWindow(w)
-    cumulative += spend
+    const qualifying = spend.qualifying(w)
+    const share = paidShare(qualifying, spend.paying(w))
+    cumulative += qualifying
     const growth =
       options?.growthBased && options.spendBaseline != null
         ? { spendBaseline: options.spendBaseline * w.coverage, growthBased: true }
         : options
     const [row] = buildMonthlyAccruals(
-      [{ month: monthKey(w.periodStart), spend }],
+      [{ month: monthKey(w.periodStart), spend: qualifying }],
       prorateTierLikes(tiers, w.coverage),
       method,
       "monthly",
       growth,
     )
-    rows.push({ ...row, cumulativeSpend: cumulative })
+    rows.push({
+      ...row,
+      accruedAmount: row.accruedAmount * share,
+      cumulativeSpend: cumulative,
+    })
   }
   return rows
 }

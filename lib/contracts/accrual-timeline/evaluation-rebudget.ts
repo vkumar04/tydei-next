@@ -2,6 +2,7 @@ import {
   buildEvaluationPeriodAccruals,
   buildWindowedMonthlyAccruals,
   growthBaselineOptions,
+  paidShare,
   prorateTierLikes,
 } from "@/lib/contracts/accrual"
 import { calculateCumulative, calculateMarginal } from "@/lib/rebates/calculate"
@@ -36,13 +37,19 @@ export function applyEvaluationRebudget(ctx: {
       asOf: nowForBudget,
     })
     const spendInRange = r.spendInRange
-    const spendForWindow = (w: AccrualWindow): number =>
-      spendInRange && grid
-        ? spendInRange(
-            new Date(Math.max(w.periodStart.getTime(), grid.start.getTime())),
-            new Date(Math.min(w.periodEnd.getTime(), endOfDayUTC(end).getTime())),
-          )
-        : 0
+    const windowSpend =
+      (inRange: ((from: Date, to: Date) => number) | undefined) =>
+      (w: AccrualWindow): number =>
+        inRange && grid
+          ? inRange(
+              new Date(Math.max(w.periodStart.getTime(), grid.start.getTime())),
+              new Date(Math.min(w.periodEnd.getTime(), endOfDayUTC(end).getTime())),
+            )
+          : 0
+    const spendForWindow = windowSpend(spendInRange)
+    const paidSpendForWindow = r.paidSpendInRange
+      ? windowSpend(r.paidSpendInRange)
+      : spendForWindow
 
     if (r.config.evaluationPeriod === "monthly") {
       if (!spendInRange) continue
@@ -53,7 +60,7 @@ export function applyEvaluationRebudget(ctx: {
         : []
       const windowRows = buildWindowedMonthlyAccruals(
         monthWindows,
-        spendForWindow,
+        { qualifying: spendForWindow, paying: paidSpendForWindow },
         r.config.tiers,
         r.config.method,
         growthBaselineOptions(r.config),
@@ -87,7 +94,7 @@ export function applyEvaluationRebudget(ctx: {
           grid.start,
           {
             windows: grid.windows,
-            ...(spendInRange ? { spendForWindow } : {}),
+            ...(spendInRange ? { spendForWindow, paidSpendForWindow } : {}),
             spendBaseline: growthSubtract ? (r.config.spendBaseline ?? null) : null,
             growthBased: growthSubtract,
           },
@@ -118,6 +125,8 @@ export function applyEvaluationRebudget(ctx: {
         ? spendForWindow(openTail)
         : 0
       : Math.max(0, r.series.reduce((s, m) => s + m.spend, 0) - bucketedSpend)
+    const tailPaidSpend =
+      spendInRange && openTail ? paidSpendForWindow(openTail) : tailSpend
     if (tailSpend > 0 && r.rows.length > 0) {
       const widthMonths =
         r.config.evaluationPeriod === "quarterly"
@@ -136,11 +145,12 @@ export function applyEvaluationRebudget(ctx: {
         r.config.method === "marginal"
           ? calculateMarginal(tailTierSpend, tailTiers)
           : calculateCumulative(tailTierSpend, tailTiers)
-      if (res.rebateEarned > 0) {
+      const tailEarned = res.rebateEarned * paidShare(tailSpend, tailPaidSpend)
+      if (tailEarned > 0) {
         const last = r.rows.length - 1
         r.rows[last] = {
           ...r.rows[last],
-          accruedAmount: r.rows[last].accruedAmount + res.rebateEarned,
+          accruedAmount: r.rows[last].accruedAmount + tailEarned,
           tierAchieved: res.tierAchieved,
           rebatePercent: res.rebatePercent,
           growthBaselineApplied:

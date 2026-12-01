@@ -459,7 +459,7 @@ describe("collected periods whose window later changes shape", () => {
 })
 
 describe("leading partial period", () => {
-  it("prorates a term that starts mid-month by its coverage", async () => {
+  it("keeps full thresholds for a term that starts mid-period; only the trailing stub prorates", async () => {
     const { buildAccrualWindows } = await import("@/lib/contracts/recompute/accrual-windows")
     const grid = buildAccrualWindows({
       contractEffectiveDate: new Date("2025-01-16T00:00:00Z"),
@@ -467,7 +467,7 @@ describe("leading partial period", () => {
       evaluationPeriod: "annual",
       asOf: new Date("2026-06-01T00:00:00Z"),
     })
-    expect(grid?.windows[0].coverage).toBeCloseTo(350 / 365, 6)
+    expect(grid?.windows[0].coverage).toBe(1)
     expect(grid?.openTail?.coverage).toBe(1)
   })
 })
@@ -525,5 +525,234 @@ describe("timeline re-budget mirrors the writer's windows", () => {
     const june = perTermResults[0].rows.find((r) => r.month === "2025-06")
     expect(june?.accruedAmount).toBeCloseTo(400, 2)
     expect(perTermResults[0].rows.reduce((s, r) => s + r.accruedAmount, 0)).toBeCloseTo(400, 2)
+  })
+})
+
+describe("qualify on all matched spend, pay on non-carved spend", () => {
+  const carvePricing = () => [
+    {
+      id: "p-1",
+      vendorItemNo: "ABC-1",
+      carveOutPercent: 0.04,
+      createdAt: new Date("2025-01-01T00:00:00Z"),
+    },
+  ]
+
+  it("carved spend lifts the spend term to tier 2 but only non-carved spend is paid at the tier-2 rate", async () => {
+    h.state.contracts.set(
+      "c-1",
+      contract("c-1", [
+        spendTerm("t-spend", {}, [
+          { spendMin: 0, rebateValue: 0.02 },
+          { spendMin: 100_000, rebateValue: 0.05 },
+        ]),
+        carveTerm("t-carve"),
+      ]),
+    )
+    h.state.pricing = carvePricing()
+    h.state.cog = [cog("2025-03-10", 80_000, "ABC-1"), cog("2025-04-10", 40_000, "XYZ-9")]
+
+    await recomputeAccrualForContractWithFacility("c-1", "f-1")
+
+    const spendRows = h.state.created.filter(isSpend)
+    expect(spendRows).toHaveLength(1)
+    expect(String(spendRows[0].notes)).toContain("tier 2")
+    expect(sumWhere(isSpend)).toBeCloseTo(0.05 * 40_000, 2)
+    expect(sumWhere(isCarve)).toBeCloseTo(0.04 * 80_000, 2)
+  })
+
+  it("monthly-evaluated terms qualify on all matched spend and pay on the non-carved share", async () => {
+    h.state.contracts.set(
+      "c-1",
+      contract("c-1", [
+        spendTerm("t-monthly", { evaluationPeriod: "monthly" }, [
+          { spendMin: 0, rebateValue: 0.01 },
+          { spendMin: 10_000, rebateValue: 0.05 },
+        ]),
+        carveTerm("t-carve"),
+      ]),
+    )
+    h.state.pricing = carvePricing()
+    h.state.cog = [cog("2025-05-03", 9_000, "ABC-1"), cog("2025-05-20", 3_000, "XYZ-9")]
+
+    await recomputeAccrualForContractWithFacility("c-1", "f-1")
+
+    expect(sumWhere(isSpend)).toBeCloseTo(0.05 * 3_000, 2)
+  })
+
+  it("carved units count toward a volume tier but are not paid", async () => {
+    h.state.contracts.set(
+      "c-1",
+      contract("c-1", [
+        {
+          ...carveTerm("t-volume"),
+          termType: "volume_rebate",
+          tiers: [
+            {
+              tierNumber: 1,
+              tierName: null,
+              spendMin: 0,
+              spendMax: null,
+              volumeMin: 0,
+              volumeMax: 99,
+              rebateValue: 5,
+              rebateType: "fixed_rebate_per_unit",
+            },
+            {
+              tierNumber: 2,
+              tierName: null,
+              spendMin: 100,
+              spendMax: null,
+              volumeMin: 100,
+              volumeMax: null,
+              rebateValue: 10,
+              rebateType: "fixed_rebate_per_unit",
+            },
+          ],
+        },
+        carveTerm("t-carve"),
+      ]),
+    )
+    h.state.pricing = carvePricing()
+    h.state.cog = [
+      cog("2025-03-10", 8_000, "ABC-1", { quantity: 80 }),
+      cog("2025-04-10", 4_000, "XYZ-9", { quantity: 40 }),
+    ]
+
+    await recomputeAccrualForContractWithFacility("c-1", "f-1")
+
+    const isVolume = (r: Row) => String(r.notes).startsWith("[auto-volume-accrual]")
+    expect(sumWhere(isVolume)).toBeCloseTo(40 * 10, 2)
+    expect(String(h.state.created.find(isVolume)?.notes)).toContain("80 carved, unpaid")
+  })
+
+  it("pays nothing on the spend term when every SKU is carved, while the tier still progresses", async () => {
+    h.state.contracts.set(
+      "c-1",
+      contract("c-1", [
+        spendTerm("t-spend", {}, [
+          { spendMin: 0, rebateValue: 0.02 },
+          { spendMin: 50_000, rebateValue: 0.05 },
+        ]),
+        carveTerm("t-carve"),
+      ]),
+    )
+    h.state.pricing = carvePricing()
+    h.state.cog = [cog("2025-03-10", 80_000, "ABC-1")]
+
+    await recomputeAccrualForContractWithFacility("c-1", "f-1")
+
+    expect(sumWhere(isSpend)).toBe(0)
+    expect(sumWhere(isCarve)).toBeCloseTo(3_200, 2)
+  })
+})
+
+describe("overlap reconcile nets collected periods by overlap group", () => {
+  it("an effective date moved from Jan 1 to Feb 1 on a quarterly term nets the collected Jan–Mar and Apr–Jun", async () => {
+    const { buildAccrualWindows } = await import("@/lib/contracts/recompute/accrual-windows")
+    const grid = buildAccrualWindows({
+      contractEffectiveDate: new Date("2025-02-01T00:00:00Z"),
+      contractExpirationDate: new Date("2025-12-31T00:00:00Z"),
+      evaluationPeriod: "quarterly",
+      asOf: new Date("2026-06-01T00:00:00Z"),
+    })
+    const amounts = [200, 500, 250, 100]
+    const candidates = (grid?.windows ?? []).map((w, i) => ({
+      ...candidate("t-1", "2025-01-01", "2025-01-02", amounts[i]),
+      periodStart: w.periodStart,
+      periodEnd: w.periodEnd,
+    }))
+    expect(candidates.map((c) => c.periodStart.toISOString().slice(0, 10))).toEqual([
+      "2025-02-01",
+      "2025-05-01",
+      "2025-08-01",
+      "2025-11-01",
+    ])
+    const ledger = collectedLedgerFromRows([
+      collected("t-1", "2025-01-01", "2025-03-31", 300),
+      collected("t-1", "2025-04-01", "2025-06-30", 300),
+    ])
+
+    const out = reconcileWithCollected(candidates, ledger)
+
+    const trueUps = out.rows.filter((r) => String(r.notes).startsWith("[auto-true-up]"))
+    expect(trueUps).toHaveLength(1)
+    expect(Number(trueUps[0].rebateEarned)).toBeCloseTo(100, 2)
+    expect((trueUps[0].payPeriodStart as Date).toISOString().slice(0, 10)).toBe("2025-01-01")
+    expect((trueUps[0].payPeriodEnd as Date).toISOString().slice(0, 10)).toBe("2025-07-31")
+    expect(out.rows).toHaveLength(3)
+    expect(out.sumEarned + 600).toBeCloseTo(amounts.reduce((s, a) => s + a, 0), 2)
+  })
+
+  it("a legacy null-term stub that grows is netted against the single spend term", () => {
+    const ledger = collectedLedgerFromRows([
+      { termId: null, payPeriodStart: new Date("2025-01-01T00:00:00Z"), payPeriodEnd: new Date("2025-03-15T00:00:00Z"), rebateEarned: 1_000 },
+    ])
+    const grown = reconcileWithCollected(
+      [candidate("t-1", "2025-01-01", "2025-12-31", 4_000)],
+      ledger,
+    )
+    expect(grown.rows).toHaveLength(1)
+    expect(grown.rows[0].termId).toBe("t-1")
+    expect(Number(grown.rows[0].rebateEarned)).toBeCloseTo(3_000, 2)
+
+    const shrunk = reconcileWithCollected(
+      [candidate("t-1", "2025-01-01", "2025-12-31", 600)],
+      ledger,
+    )
+    expect(shrunk.rows).toHaveLength(1)
+    expect(String(shrunk.rows[0].notes)).toMatch(/^\[auto-true-up\] term:t-1/)
+    expect(Number(shrunk.rows[0].rebateEarned)).toBeCloseTo(-400, 2)
+  })
+
+  it("reruns are idempotent, including after the emitted true-up is itself collected", () => {
+    const candidates = [
+      candidate("t-1", "2025-02-01", "2025-04-30", 200),
+      candidate("t-1", "2025-05-01", "2025-07-31", 500),
+      candidate("t-1", "2025-08-01", "2025-10-31", 250),
+    ]
+    const collectedRows = [
+      collected("t-1", "2025-01-01", "2025-03-31", 300),
+      collected("t-1", "2025-04-01", "2025-06-30", 300),
+    ]
+    const first = reconcileWithCollected(candidates, collectedLedgerFromRows(collectedRows))
+    const second = reconcileWithCollected(candidates, collectedLedgerFromRows(collectedRows))
+    expect(second).toEqual(first)
+
+    const trueUp = first.rows.find((r) => String(r.notes).startsWith("[auto-true-up]"))
+    expect(trueUp).toBeDefined()
+    const afterCollecting = reconcileWithCollected(
+      candidates,
+      collectedLedgerFromRows([
+        ...collectedRows,
+        {
+          termId: "t-1",
+          payPeriodStart: trueUp?.payPeriodStart as Date,
+          payPeriodEnd: trueUp?.payPeriodEnd as Date,
+          rebateEarned: Number(trueUp?.rebateEarned),
+        },
+      ]),
+    )
+    expect(afterCollecting.rows).toHaveLength(1)
+    expect(Number(afterCollecting.rows[0].rebateEarned)).toBeCloseTo(250, 2)
+    expect(afterCollecting.trueUps).toBe(0)
+  })
+
+  it("logs a collected entry that no recomputed period overlaps instead of dropping it silently", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const ledger = {
+      ...collectedLedgerFromRows([collected("t-1", "2024-01-01", "2024-12-31", 900)]),
+      contractId: "c-1",
+    }
+    const out = reconcileWithCollected(
+      [candidate("t-1", "2025-01-01", "2025-12-31", 400)],
+      ledger,
+    )
+    expect(Number(out.rows[0].rebateEarned)).toBeCloseTo(400, 2)
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("[reconcileWithCollected]"),
+      expect.objectContaining({ contractId: "c-1", termId: "t-1", collected: 900 }),
+    )
+    errorSpy.mockRestore()
   })
 })

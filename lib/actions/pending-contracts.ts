@@ -22,7 +22,10 @@ import {
 import { serialize } from "@/lib/serialize"
 import { keyBelongsToTenant } from "@/lib/uploads/key-policy"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
-import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { resolveCategoryIdsToNames } from "@/lib/contracts/resolve-category-names"
 import {
   extractPendingPricingItems,
@@ -259,7 +262,6 @@ async function materializePending(
         }
       }
 
-      //     `where: {id}` here would be the exact shape the auth-scope scanner
       const flipped = await tx.pendingContract.updateMany({
         where: {
           id: pending.id,
@@ -298,14 +300,16 @@ async function materializePending(
     )
   })
 
+  let recomputeFailures: { step: string; reason: string }[] = []
   if (facilityId) {
     await recomputeMatchStatusesForVendor(prisma, {
       vendorId: pending.vendorId,
       facilityId,
     })
-    await recomputeAccrualsAfterCogChange(facilityId, [pending.vendorId], {
+    const accrualReport = await recomputeAccrualsAfterCogChange(facilityId, [pending.vendorId], {
       includeContractIds: [contract.id],
     })
+    recomputeFailures = accrualRecomputeWarnings(accrualReport)
     revalidatePath("/dashboard/cog-data")
     revalidatePath("/dashboard/contracts")
     revalidatePath("/dashboard/alerts")
@@ -322,7 +326,7 @@ async function materializePending(
     revalidatePath(`/dashboard/contracts/${contract.id}`)
   }
 
-  // auth-scope-scanner-skip: post-authorized re-read after the tenant-scoped create;
+  // auth-scope-scanner-skip: post-authorized re-read of the contract this action just created
   const verifyContract = await prisma.contract.findUnique({
     where: { id: contract.id },
     select: { id: true, vendorId: true, facilityId: true },
@@ -342,7 +346,7 @@ async function materializePending(
     pricingItemCount: pricingItems.length,
   })
 
-  return contract
+  return { ...contract, recomputeFailures }
 }
 
 export async function getVendorPendingContracts(_vendorId?: string) {

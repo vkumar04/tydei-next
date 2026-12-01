@@ -11,7 +11,10 @@ import {
   invalidateVendorAnalytics,
 } from "@/lib/actions/analytics/_cache"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
-import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 
 export async function deleteContract(id: string) {
@@ -47,8 +50,10 @@ export async function deleteContract(id: string) {
       vendorId: existing.vendorId,
       facilityId,
     })
-    await recomputeAccrualsAfterCogChange(facilityId, [existing.vendorId])
   }
+  const accrualReport = await recomputeAccrualsAfterCogChange([...facilityIds], [
+    existing.vendorId,
+  ])
   revalidatePath("/dashboard/cog-data")
   revalidatePath("/dashboard/contracts")
   revalidatePath("/dashboard")
@@ -57,4 +62,5 @@ export async function deleteContract(id: string) {
   if (existing.facilityId) {
     await invalidateFacilityAnalytics(existing.facilityId)
   }
+  return { recomputeFailures: accrualRecomputeWarnings(accrualReport) }
 }

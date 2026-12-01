@@ -18,11 +18,61 @@ import {
   invalidateVendorAnalytics,
 } from "@/lib/actions/analytics/_cache"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
-import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 import { statusAfterExpirationChange } from "@/lib/contracts/lifecycle-status"
+
+const ACCRUAL_RELEVANT_SELECT = {
+  id: true,
+  status: true,
+  effectiveDate: true,
+  expirationDate: true,
+  vendorId: true,
+  additionalVendorIds: true,
+  contractType: true,
+  productCategoryId: true,
+  complianceRate: true,
+  currentMarketShare: true,
+  marketShareCommitment: true,
+  marketShareCommitmentByCategory: true,
+  amortizationShape: true,
+  facilityId: true,
+  contractFacilities: { select: { facilityId: true } },
+  contractCategories: { select: { productCategoryId: true } },
+} as const satisfies Prisma.ContractSelect
+
+type AccrualRelevantSnapshot = Prisma.ContractGetPayload<{
+  select: typeof ACCRUAL_RELEVANT_SELECT
+}>
+
+function sortedIds(ids: readonly string[] | undefined): string[] {
+  return [...(ids ?? [])].sort()
+}
+
+function accrualRelevanceKey(c: AccrualRelevantSnapshot): string {
+  return JSON.stringify([
+    c.status,
+    c.effectiveDate,
+    c.expirationDate,
+    c.vendorId,
+    sortedIds(c.additionalVendorIds),
+    c.contractType,
+    c.productCategoryId,
+    c.complianceRate,
+    c.currentMarketShare,
+    c.marketShareCommitment,
+    c.marketShareCommitmentByCategory,
+    c.amortizationShape,
+    c.facilityId,
+    sortedIds(c.contractFacilities?.map((f) => f.facilityId)),
+    sortedIds(c.contractCategories?.map((cc) => cc.productCategoryId)),
+  ])
+}
 
 export async function updateContract(id: string, input: UpdateContractInput) {
   try {
@@ -48,7 +98,7 @@ async function _updateContractImpl(
 
   const existing = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(id, facility.id),
-    select: { id: true, status: true, expirationDate: true },
+    select: ACCRUAL_RELEVANT_SELECT,
   })
 
   const updateData: Prisma.ContractUpdateInput = {}
@@ -156,52 +206,53 @@ async function _updateContractImpl(
     metadata: { updatedFields: Object.keys(updateData) },
   })
 
-  const vendorsToRecompute = new Set<string>()
-  vendorsToRecompute.add(contract.vendorId)
-  if (data.vendorId !== undefined && data.vendorId !== contract.vendorId) {
-    vendorsToRecompute.add(data.vendorId)
-  }
-  for (const v of contract.additionalVendorIds ?? []) vendorsToRecompute.add(v)
-  for (const v of data.additionalVendorIds ?? []) vendorsToRecompute.add(v)
-
-  const contractWithFacilities = await prisma.contract.findUnique({
+  const after = await prisma.contract.findUnique({
     where: { id },
-    select: {
-      facilityId: true,
-      contractFacilities: { select: { facilityId: true } },
-    },
+    select: ACCRUAL_RELEVANT_SELECT,
   })
-  const facilityIds = new Set<string>()
-  if (contractWithFacilities?.facilityId) {
-    facilityIds.add(contractWithFacilities.facilityId)
-  }
-  for (const cf of contractWithFacilities?.contractFacilities ?? []) {
-    facilityIds.add(cf.facilityId)
-  }
-  if (facilityIds.size === 0) facilityIds.add(facility.id)
+  const accrualRelevant =
+    after === null || accrualRelevanceKey(after) !== accrualRelevanceKey(existing)
 
-  for (const vendorId of vendorsToRecompute) {
-    for (const facilityId of facilityIds) {
-      await recomputeMatchStatusesForVendor(prisma, {
-        vendorId,
-        facilityId,
-      })
+  let recomputeFailures: { step: string; reason: string }[] = []
+  if (accrualRelevant) {
+    const vendorsToRecompute = new Set<string>(
+      [existing.vendorId, contract.vendorId].filter((v): v is string => !!v),
+    )
+    for (const v of existing.additionalVendorIds ?? []) vendorsToRecompute.add(v)
+    for (const v of contract.additionalVendorIds ?? []) vendorsToRecompute.add(v)
+
+    const facilityIds = new Set<string>()
+    for (const snapshot of [existing, after]) {
+      if (!snapshot) continue
+      if (snapshot.facilityId) facilityIds.add(snapshot.facilityId)
+      for (const cf of snapshot.contractFacilities ?? []) facilityIds.add(cf.facilityId)
     }
-  }
-  for (const facilityId of facilityIds) {
-    await recomputeAccrualsAfterCogChange(facilityId, vendorsToRecompute, {
-      includeContractIds: [id],
-    })
-  }
+    if (facilityIds.size === 0) facilityIds.add(facility.id)
 
-  for (const facilityId of facilityIds) {
-    try {
-      await recomputeCaseSupplyContractStatus(prisma, facilityId)
-    } catch (err) {
-      console.warn(
-        `[updateContract] recomputeCaseSupplyContractStatus(${facilityId}) failed:`,
-        err,
-      )
+    for (const vendorId of vendorsToRecompute) {
+      for (const facilityId of facilityIds) {
+        await recomputeMatchStatusesForVendor(prisma, {
+          vendorId,
+          facilityId,
+        })
+      }
+    }
+    const accrualReport = await recomputeAccrualsAfterCogChange(
+      [...facilityIds],
+      vendorsToRecompute,
+      { includeContractIds: [id] },
+    )
+    recomputeFailures = accrualRecomputeWarnings(accrualReport)
+
+    for (const facilityId of facilityIds) {
+      try {
+        await recomputeCaseSupplyContractStatus(prisma, facilityId)
+      } catch (err) {
+        console.warn(
+          `[updateContract] recomputeCaseSupplyContractStatus(${facilityId}) failed:`,
+          err,
+        )
+      }
     }
   }
 
@@ -215,5 +266,5 @@ async function _updateContractImpl(
     await invalidateFacilityAnalytics(contract.facilityId)
   }
 
-  return serialize(contract)
+  return { ...serialize(contract), recomputeFailures }
 }

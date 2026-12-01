@@ -47,12 +47,24 @@ export function selectAchievedVolumeTier(
   return resolveTier(count, sortedTiers, "EXCLUSIVE")
 }
 
+export interface PaidVolume {
+  count: number
+  spend: number
+}
+
+function unitShare(count: number, paid: PaidVolume): number {
+  if (count <= 0) return 0
+  return Math.min(1, Math.max(0, paid.count / count))
+}
+
 export function computeMarginalVolumeRebate(
   sortedTiers: readonly Pick<NormalizedVolumeTier, "thresholdMin" | "rebateValue" | "rebateType">[],
   count: number,
   spendSum: number,
+  paid: PaidVolume = { count, spend: spendSum },
 ): number {
   if (count <= 0) return 0
+  const share = unitShare(count, paid)
   let total = 0
   for (const [i, tier] of sortedTiers.entries()) {
     const upper = sortedTiers[i + 1]?.thresholdMin ?? Infinity
@@ -60,15 +72,15 @@ export function computeMarginalVolumeRebate(
     if (slice <= 0) continue
     switch (tier.rebateType) {
       case "percent_of_spend":
-        total += (slice / count) * spendSum * tier.rebateValue
+        total += (slice / count) * paid.spend * tier.rebateValue
         break
       case "fixed_rebate":
-        total += tier.rebateValue
+        total += tier.rebateValue * share
         break
       case "fixed_rebate_per_unit":
       case "per_procedure_rebate":
       default:
-        total += slice * tier.rebateValue
+        total += slice * share * tier.rebateValue
         break
     }
   }
@@ -80,24 +92,28 @@ export function computeVolumeTierRebate(
   count: number,
   spendSum: number,
   method: string | null = "cumulative",
+  paid: PaidVolume = { count, spend: spendSum },
 ): { achieved: NormalizedVolumeTier | null; rebateEarned: number } {
   const achieved = selectAchievedVolumeTier(sortedTiers, count)
   if (!achieved) return { achieved: null, rebateEarned: 0 }
   if (method === "marginal") {
-    return { achieved, rebateEarned: computeMarginalVolumeRebate(sortedTiers, count, spendSum) }
+    return {
+      achieved,
+      rebateEarned: computeMarginalVolumeRebate(sortedTiers, count, spendSum, paid),
+    }
   }
   let rebate = 0
   switch (achieved.rebateType) {
     case "percent_of_spend":
-      rebate = spendSum * achieved.rebateValue
+      rebate = paid.spend * achieved.rebateValue
       break
     case "fixed_rebate":
-      rebate = achieved.rebateValue
+      rebate = achieved.rebateValue * unitShare(count, paid)
       break
     case "fixed_rebate_per_unit":
     case "per_procedure_rebate":
     default:
-      rebate = count * achieved.rebateValue
+      rebate = paid.count * achieved.rebateValue
       break
   }
   return { achieved, rebateEarned: rebate }

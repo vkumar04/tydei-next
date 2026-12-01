@@ -28,9 +28,10 @@ import {
 } from "@/lib/contracts/populate-carveout-terms"
 import { sanitizePricingRow } from "@/lib/contracts/pricing-row-sanitize"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
-import { recomputeAccrualsAfterCogChange } from "@/lib/contracts/recompute/after-cog-change"
-import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-accrual"
-import { refreshContractMetricsForVendor } from "@/lib/contracts/refresh-metrics-for-vendor"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import type { ContractPricingItem } from "./pricing-files-types"
@@ -502,7 +503,7 @@ export async function importContractPricing(input: {
   )
 
   if (skipPostProcessing) {
-    return { imported, carveOutLinked: 0, carveOutTermCreated: false }
+    return { imported, carveOutLinked: 0, carveOutTermCreated: false, recomputeFailures: [] }
   }
 
   await persistConfirmedCategoryRemap(facility.id, input.categoryRemap)
@@ -544,35 +545,18 @@ export async function importContractPricing(input: {
         { contractId: input.contractId },
       )
     }
-    try {
-      await refreshContractMetricsForVendor({
-        vendorId,
-        facilityId: facility.id,
-      })
-    } catch (err) {
-      console.error(
-        `[importContractPricing] refreshContractMetricsForVendor(${vendorId}, ${facility.id}) failed:`,
-        err,
-        { contractId: input.contractId },
-      )
-    }
   }
 
-  try {
-    await recomputeAccrualForContract(input.contractId)
-  } catch (err) {
-    console.error(
-      `[importContractPricing] recomputeAccrualForContract(${input.contractId}) failed:`,
-      err,
-      { contractId: input.contractId },
-    )
-  }
-  await recomputeAccrualsAfterCogChange(facility.id, vendorIds, {
-    excludeContractIds: [input.contractId],
-    refreshMetrics: false,
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, vendorIds, {
+    includeContractIds: [input.contractId],
   })
 
-  return { imported, carveOutLinked, carveOutTermCreated }
+  return {
+    imported,
+    carveOutLinked,
+    carveOutTermCreated,
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+  }
 }
 
 export async function importContractPricingSafe(input: {

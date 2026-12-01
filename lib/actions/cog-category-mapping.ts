@@ -6,8 +6,14 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractOwnershipWhere, contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
-import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-accrual"
-import { refreshContractMetricsForVendor } from "@/lib/contracts/refresh-metrics-for-vendor"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
+import {
+  invalidateContractAnalytics,
+  invalidateFacilityAnalytics,
+} from "@/lib/actions/analytics/_cache"
 import { suggestTarget } from "@/lib/categories/category-suggest"
 import {
   loadConfirmedCategoryMap,
@@ -17,7 +23,6 @@ import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
 import { serialize } from "@/lib/serialize"
 import { revalidatePath } from "next/cache"
-import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 const normalize = normalizeCategoryKey
 
@@ -184,7 +189,10 @@ export async function getContractCategoryHealth(
 export async function remapCOGCategory(input: {
   cogCategory: string
   contractCategory: string | null
-}): Promise<{ recordsUpdated: number }> {
+}): Promise<{
+  recordsUpdated: number
+  recomputeFailures: { step: string; reason: string }[]
+}> {
   const { facility } = await requireFacility()
   await requireCanMutate()
   const from = input.cogCategory.trim()
@@ -373,70 +381,19 @@ export async function remapCOGCategory(input: {
     await recomputeMatchStatusesForVendor(vendorId, facility.id)
   }
 
-  // Bug #3 (Charles 2026-06-10 "rebates earned and what is calculated in
-  // performance are different ... after I edited and saved the rebate and
-  // performance rebate now match"): a category remap changes which COG rows
-  // fall in a term's scope, but the persisted Rebate accrual rows were only
-  // rebuilt on term save / COG import — so the header (persisted) and the
-  // Performance timeline (live) diverged until the user happened to re-save
-  // a term. Recompute accrual for every contract the remap touched: rewritten
-  // term scopes + any contract on the affected vendors.
-  if (to) {
-    // Review R3: the threshold scalar branches read persisted
-    // Contract.complianceRate / currentMarketShare — refresh them first
-    // (mirrors the cog-import pipeline's ordering) so compliance terms
-    // don't re-qualify tiers against pre-remap values.
-    for (const vendorId of vendorIds) {
-      try {
-        await refreshContractMetricsForVendor({
-          vendorId,
-          facilityId: facility.id,
-        })
-      } catch (err) {
-        console.warn(
-          `[remapCOGCategory] refreshContractMetricsForVendor(${vendorId}) failed:`,
-          err,
-        )
-      }
-    }
-    // Review R1: group-aware — a grouped contract whose MEMBER vendor's COG
-    // was retagged carries that vendor in additionalVendorIds, not vendorId
-    // (the recurring group-vendor drift class). Review R2: match the
-    // cog-import fan-out's status filter.
-    const vendorContracts =
-      vendorIds.length > 0
-        ? await prisma.contract.findMany({
-            where: {
-              facilityId: facility.id,
-              ...engineEligibleContractWhere(),
-              OR: [
-                { vendorId: { in: vendorIds } },
-                ...vendorIds.map((v) => ({
-                  additionalVendorIds: { has: v },
-                })),
-              ],
-            },
-            select: { id: true },
-          })
-        : []
-    const contractIdsToRecompute = new Set([
-      ...rewrittenTermContractIds,
-      ...vendorContracts.map((c) => c.id),
-    ])
-    for (const cId of contractIdsToRecompute) {
-      try {
-        await recomputeAccrualForContract(cId)
-      } catch (err) {
-        console.warn(
-          `[remapCOGCategory] recomputeAccrualForContract(${cId}) failed:`,
-          err,
-        )
-      }
-    }
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, vendorIds, {
+    includeContractIds: [...rewrittenTermContractIds],
+  })
+  for (const contractId of accrualReport.recomputedContractIds) {
+    await invalidateContractAnalytics(contractId)
   }
+  await invalidateFacilityAnalytics(facility.id)
 
   revalidatePath("/dashboard/cog-data")
   revalidatePath("/dashboard/contracts")
   revalidatePath("/dashboard/settings")
-  return { recordsUpdated }
+  return {
+    recordsUpdated,
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+  }
 }

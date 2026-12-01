@@ -120,6 +120,7 @@ export async function recomputeMatchStatusesForVendor(
   offContract: number
   outOfScope: number
   unknownVendor: number
+  changedContractIds: string[]
 }>
 export async function recomputeMatchStatusesForVendor(
   vendorId: string,
@@ -132,6 +133,7 @@ export async function recomputeMatchStatusesForVendor(
   offContract: number
   outOfScope: number
   unknownVendor: number
+  changedContractIds: string[]
 }>
 export async function recomputeMatchStatusesForVendor(
   dbOrVendorId: Db | string,
@@ -144,6 +146,7 @@ export async function recomputeMatchStatusesForVendor(
   offContract: number
   outOfScope: number
   unknownVendor: number
+  changedContractIds: string[]
 }> {
   const db: Db =
     typeof dbOrVendorId === "string" ? defaultPrisma : dbOrVendorId
@@ -246,6 +249,7 @@ export async function recomputeMatchStatusesForVendor(
   let processedSinceLog = 0
   let processedTotal = 0
   const writes: CogEnrichmentWrite[] = []
+  const changedContractIds = new Set<string>()
   const catalogPresent = contracts.some((c) => c.pricingItems.length > 0)
 
   for (const r of records) {
@@ -340,6 +344,8 @@ export async function recomputeMatchStatusesForVendor(
     const fillCategory = shouldFillCategory ? matchedCategory : null
     if (fillCategory !== null || enrichmentChanged(r, cols)) {
       writes.push({ id: r.id, ...cols, fillCategory })
+      if (r.contractId) changedContractIds.add(r.contractId)
+      if (cols.contractId) changedContractIds.add(cols.contractId)
     }
 
     processedSinceLog++
@@ -386,5 +392,6 @@ export async function recomputeMatchStatusesForVendor(
     offContract,
     outOfScope,
     unknownVendor,
+    changedContractIds: [...changedContractIds],
   }
 }

@@ -11,8 +11,10 @@ import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-univer
 import {
   accrualSpendWhere,
   excludeCarvedOutSpend,
+  isCarvedOutSpendRow,
   type CarveOutSpendExclusion,
 } from "@/lib/contracts/accrual-spend-filter"
+import { paidShare } from "@/lib/contracts/accrual"
 import { AUTO_THRESHOLD_PREFIX } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 import {
   loadPreservedCollectedPeriods,
@@ -127,6 +129,7 @@ export async function computePerPeriodMarketShare(input: {
     vendorQuantity: number
     contractSpend: number
     contractQuantity: number
+    qualifyingContractSpend: number
   }>
 > {
   const { facilityId, vendorIds, scopedCategoryNames, windows } = input
@@ -161,26 +164,33 @@ export async function computePerPeriodMarketShare(input: {
       select: { transactionDate: true, extendedPrice: true },
     }),
     input.contractId
-      ? prisma.cOGRecord
-          .findMany({
-            where: {
-              facilityId,
-              ...accrualSpendWhere(input.contractId),
-              transactionDate: { gte: queryStart, lte: queryEnd },
-              ...categoryFilter,
-            },
-            select: {
-              transactionDate: true,
-              extendedPrice: true,
-              quantity: true,
-              vendorItemNo: true,
-            },
-          })
-          .then((rows) => excludeCarvedOutSpend(rows, input.carveOutExclusion ?? null))
+      ? prisma.cOGRecord.findMany({
+          where: {
+            facilityId,
+            ...accrualSpendWhere(input.contractId),
+            transactionDate: { gte: queryStart, lte: queryEnd },
+            ...categoryFilter,
+          },
+          select: {
+            transactionDate: true,
+            extendedPrice: true,
+            quantity: true,
+            vendorItemNo: true,
+          },
+        })
       : Promise.resolve(
-          [] as Array<{ transactionDate: Date; extendedPrice: unknown; quantity: unknown }>,
+          [] as Array<{
+            transactionDate: Date
+            extendedPrice: unknown
+            quantity: unknown
+            vendorItemNo: string | null
+          }>,
         ),
   ])
+  const paidContractRows = excludeCarvedOutSpend(
+    contractRows,
+    input.carveOutExclusion ?? null,
+  )
   const sumField = (
     rows: ReadonlyArray<{ transactionDate: Date; extendedPrice?: unknown; quantity?: unknown }>,
     ps: Date,
@@ -205,8 +215,9 @@ export async function computePerPeriodMarketShare(input: {
       vendorSpend,
       marketSpend,
       vendorQuantity,
-      contractSpend: sumField(contractRows, w.periodStart, w.periodEnd, "extendedPrice"),
-      contractQuantity: sumField(contractRows, w.periodStart, w.periodEnd, "quantity"),
+      contractSpend: sumField(paidContractRows, w.periodStart, w.periodEnd, "extendedPrice"),
+      contractQuantity: sumField(paidContractRows, w.periodStart, w.periodEnd, "quantity"),
+      qualifyingContractSpend: sumField(contractRows, w.periodStart, w.periodEnd, "extendedPrice"),
     }
   })
 }
@@ -254,8 +265,13 @@ export async function computeThresholdAccrualForTerm(input: {
     term.spendBaseline > 0
       ? term.spendBaseline * (evaluationWidthMonths(term.evaluationPeriod) / 12)
       : 0
-  const growthAdjust = (spend: number, coverage: number): number =>
-    Math.max(0, spend - growthBaselinePerPeriod * coverage)
+  const paidSpendBase = (
+    qualifyingSpend: number,
+    paidSpend: number,
+    coverage: number,
+  ): number =>
+    Math.max(0, qualifyingSpend - growthBaselinePerPeriod * coverage) *
+    paidShare(qualifyingSpend, paidSpend)
 
   const grid = buildThresholdEvaluationWindows({
     contractEffectiveDate: input.contractEffectiveDate,
@@ -341,7 +357,12 @@ export async function computeThresholdAccrualForTerm(input: {
     })
     for (let i = 0; i < results.length; i++) {
       const r = results[i]
-      const { share: windowShare, contractSpend, contractQuantity } = windowShares[i]
+      const {
+        share: windowShare,
+        contractSpend,
+        contractQuantity,
+        qualifyingContractSpend,
+      } = windowShares[i]
       const windowAchieved = determineTier(windowShare, tiers, "EXCLUSIVE")
       perBucketShare.set(i, {
         share: windowShare,
@@ -361,7 +382,7 @@ export async function computeThresholdAccrualForTerm(input: {
         windowRawTier?.rebateType === "per_procedure_rebate"
       r.periodPayment =
         windowRawTier?.rebateType === "percent_of_spend"
-          ? growthAdjust(contractSpend, r.window.coverage) *
+          ? paidSpendBase(qualifyingContractSpend, contractSpend, r.window.coverage) *
             Number(windowRawTier.rebateValue ?? 0)
           : isPerUnit
             ? contractQuantity * Number(windowRawTier.rebateValue ?? 0)
@@ -372,27 +393,29 @@ export async function computeThresholdAccrualForTerm(input: {
       facilityId,
       scopedCategoryNames,
     )
-    const cogRows = excludeCarvedOutSpend(
-      await prisma.cOGRecord.findMany({
-        where: {
-          facilityId,
-          ...accrualSpendWhere(contractId),
-          transactionDate: { gte: start, lte: end },
-          ...categoryFilter,
-        },
-        select: { transactionDate: true, extendedPrice: true, vendorItemNo: true },
-      }),
-      input.carveOutExclusion ?? null,
-    )
+    const cogRows = await prisma.cOGRecord.findMany({
+      where: {
+        facilityId,
+        ...accrualSpendWhere(contractId),
+        transactionDate: { gte: start, lte: end },
+        ...categoryFilter,
+      },
+      select: { transactionDate: true, extendedPrice: true, vendorItemNo: true },
+    })
+    const exclusion = input.carveOutExclusion ?? null
     for (const r of results) {
-      let spendSum = 0
+      let qualifyingSum = 0
+      let paidSum = 0
       for (const row of cogRows) {
         const t = row.transactionDate.getTime()
         if (t < r.window.periodStart.getTime() || t > r.window.periodEnd.getTime()) continue
-        spendSum += row.extendedPrice == null ? 0 : Number(row.extendedPrice)
+        const dollars = row.extendedPrice == null ? 0 : Number(row.extendedPrice)
+        qualifyingSum += dollars
+        if (!isCarvedOutSpendRow(row, exclusion)) paidSum += dollars
       }
-      r.spendInScope = spendSum
-      r.periodPayment = growthAdjust(spendSum, r.window.coverage) * percentFraction
+      r.spendInScope = paidSum
+      r.periodPayment =
+        paidSpendBase(qualifyingSum, paidSum, r.window.coverage) * percentFraction
     }
   }
 

@@ -5,6 +5,7 @@ import {
   AUTO_TRUE_UP_PREFIX,
 } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 import { ENGINE_VERSION } from "@/lib/rebates/engine-version"
+import { endOfDayUTC } from "@/lib/contracts/recompute/accrual-windows"
 
 const dateKey = (d: Date | string): string =>
   new Date(d).toISOString().slice(0, 10)
@@ -23,6 +24,7 @@ export function termPeriodKey(
 
 export interface CollectedLedger {
   totals: Map<string, number>
+  contractId?: string
 }
 
 export function emptyCollectedLedger(): CollectedLedger {
@@ -81,7 +83,10 @@ export async function loadPreservedCollectedPeriods(input: {
       rebateEarned: true,
     },
   })
-  return collectedLedgerFromRows(collected, legacyTermId)
+  return {
+    ...collectedLedgerFromRows(collected, legacyTermId),
+    contractId: input.contractId,
+  }
 }
 
 export interface AccrualCandidate {
@@ -156,6 +161,13 @@ function trueUpRow(input: {
   }
 }
 
+function overlaps(
+  a: { start: string; end: string },
+  b: { start: string; end: string },
+): boolean {
+  return a.start <= b.end && b.start <= a.end
+}
+
 export function reconcileWithCollected(
   candidates: readonly AccrualCandidate[],
   ledger: CollectedLedger,
@@ -166,111 +178,114 @@ export function reconcileWithCollected(
 
   const keyed = candidates.map((c) => ({
     c,
-    key: termPeriodKey(c.termId, c.periodStart, c.periodEnd),
     start: dateKey(c.periodStart),
     end: dateKey(c.periodEnd),
   }))
-  const candidateKeys = new Set(keyed.map((k) => k.key))
-  const loose = ledgerEntries(ledger).filter((e) => !candidateKeys.has(e.key))
-  const consumed = new Set<string>()
-  const grouped = new Set<number>()
+  const entries = ledgerEntries(ledger)
+  const entryNode = (j: number) => keyed.length + j
 
-  const containerFor = (k: (typeof keyed)[number]) =>
-    loose.find(
-      (e) =>
-        e.termId === k.c.termId &&
-        e.start <= k.start &&
-        k.end <= e.end &&
-        (e.start !== k.start || e.end !== k.end),
-    )
+  const parent = Array.from({ length: keyed.length + entries.length }, (_, i) => i)
+  const find = (i: number): number => {
+    let root = i
+    while (parent[root] !== root) root = parent[root]
+    while (parent[i] !== root) {
+      const next = parent[i]
+      parent[i] = root
+      i = next
+    }
+    return root
+  }
+  const linked = entries.map(() => false)
+  entries.forEach((e, j) => {
+    keyed.forEach((k, i) => {
+      if (e.termId !== null && e.termId !== k.c.termId) return
+      if (!overlaps(e, k)) return
+      parent[find(entryNode(j))] = find(i)
+      linked[j] = true
+    })
+  })
 
-  for (const e of loose) {
-    if (e.termId === null) continue
-    const members = keyed
-      .map((k, i) => ({ k, i }))
-      .filter(
-        ({ k, i }) =>
-          !grouped.has(i) &&
-          !ledger.totals.has(k.key) &&
-          containerFor(k) === e,
-      )
-    if (members.length === 0) continue
-    for (const { i } of members) grouped.add(i)
-    consumed.add(e.key)
-    const recomputed = round2(members.reduce((s, { k }) => s + k.c.rebateEarned, 0))
-    const delta = round2(recomputed - e.amount)
+  entries.forEach((e, j) => {
+    if (linked[j]) return
+    console.error("[reconcileWithCollected] collected entry overlaps no recomputed period", {
+      contractId: ledger.contractId ?? keyed[0]?.c.row.contractId ?? null,
+      termId: e.termId,
+      periodStart: e.start,
+      periodEnd: e.end,
+      collected: e.amount,
+    })
+  })
+
+  const groups = new Map<number, { cands: number[]; ents: number[] }>()
+  const groupOf = (node: number) => {
+    const root = find(node)
+    let g = groups.get(root)
+    if (!g) {
+      g = { cands: [], ents: [] }
+      groups.set(root, g)
+    }
+    return g
+  }
+  keyed.forEach((_, i) => groupOf(i).cands.push(i))
+  entries.forEach((_, j) => {
+    if (linked[j]) groupOf(entryNode(j)).ents.push(j)
+  })
+
+  for (const { cands, ents } of groups.values()) {
+    if (ents.length === 0) {
+      for (const i of cands) {
+        const { c } = keyed[i]
+        if (!c.emit) continue
+        rows.push({ ...c.row, termId: c.termId })
+        sumEarned += c.rebateEarned
+      }
+      continue
+    }
+    if (new Set(cands.map((i) => keyed[i].c.termId)).size > 1) continue
+
+    const first = keyed[cands[0]]
+    const termId = first.c.termId
+    const recomputed = round2(cands.reduce((s, i) => s + keyed[i].c.rebateEarned, 0))
+    const collected = round2(ents.reduce((s, j) => s + entries[j].amount, 0))
+    const delta = round2(recomputed - collected)
     if (Math.abs(delta) < 0.005) continue
-    const first = members[0].k.c
+
+    const exactCollected = ents.some(
+      (j) => entries[j].start === first.start && entries[j].end === first.end,
+    )
+    if (cands.length === 1 && delta > 0 && !exactCollected) {
+      rows.push({
+        ...first.c.row,
+        termId,
+        rebateEarned: delta,
+        rebateCollected: 0,
+        notes: `${first.c.row.notes ?? ""} · less ${money(collected)} collected`,
+      })
+      sumEarned += delta
+      continue
+    }
+
+    const bounds = [
+      ...cands.map((i) => keyed[i]),
+      ...ents.map((j) => entries[j]),
+    ]
+    const start = bounds.reduce((m, b) => (b.start < m ? b.start : m), first.start)
+    const end = bounds.reduce((m, b) => (b.end > m ? b.end : m), first.end)
+    const spansCandidate = cands.length === 1 && first.start === start && first.end === end
     rows.push(
       trueUpRow({
-        contractId: first.row.contractId,
-        facilityId: first.row.facilityId,
-        termId: e.termId,
-        periodStart: dateFromKey(e.start),
-        periodEnd: dateFromKey(e.end),
+        contractId: first.c.row.contractId,
+        facilityId: first.c.row.facilityId,
+        termId,
+        periodStart: spansCandidate ? first.c.periodStart : dateFromKey(start),
+        periodEnd: spansCandidate ? first.c.periodEnd : endOfDayUTC(dateFromKey(end)),
         recomputed,
-        collected: e.amount,
+        collected,
       }),
     )
     sumEarned += delta
     trueUps += 1
   }
-
-  keyed.forEach((k, i) => {
-    if (grouped.has(i)) return
-    const { c } = k
-    const contained = loose.filter(
-      (e) =>
-        !consumed.has(e.key) &&
-        e.termId === c.termId &&
-        k.start <= e.start &&
-        e.end <= k.end,
-    )
-    for (const e of contained) consumed.add(e.key)
-    const containedTotal = round2(contained.reduce((s, e) => s + e.amount, 0))
-    const exact = ledger.totals.get(k.key)
-
-    if (exact !== undefined || contained.length > 0) {
-      const recomputed = round2(c.rebateEarned)
-      const collected = round2((exact ?? 0) + containedTotal)
-      const delta = round2(recomputed - collected)
-      if (Math.abs(delta) < 0.005) return
-      if (exact === undefined && delta > 0) {
-        rows.push({
-          ...c.row,
-          termId: c.termId,
-          rebateEarned: delta,
-          rebateCollected: 0,
-          notes: `${c.row.notes ?? ""} · less ${money(collected)} collected`,
-        })
-        sumEarned += delta
-        return
-      }
-      rows.push(
-        trueUpRow({
-          contractId: c.row.contractId,
-          facilityId: c.row.facilityId,
-          termId: c.termId,
-          periodStart: c.periodStart,
-          periodEnd: c.periodEnd,
-          recomputed,
-          collected,
-        }),
-      )
-      sumEarned += delta
-      trueUps += 1
-      return
-    }
-    if (
-      c.termId !== null &&
-      ledger.totals.has(termPeriodKey(null, c.periodStart, c.periodEnd))
-    ) {
-      return
-    }
-    if (!c.emit) return
-    rows.push({ ...c.row, termId: c.termId })
-    sumEarned += c.rebateEarned
-  })
   return { rows, sumEarned, trueUps }
 }
 

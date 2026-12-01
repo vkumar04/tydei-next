@@ -7,7 +7,7 @@ import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filt
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
   accrualSpendWhere,
-  excludeCarvedOutSpend,
+  isCarvedOutSpendRow,
   type CarveOutSpendExclusion,
 } from "@/lib/contracts/accrual-spend-filter"
 import { AUTO_VOLUME_PREFIX } from "@/lib/contracts/recompute/auto-accrual-prefixes"
@@ -70,23 +70,21 @@ export async function computeVolumeFromCogRecords(input: {
       }
     : {}
 
-  const cogRecords = excludeCarvedOutSpend(
-    await prisma.cOGRecord.findMany({
-      where: {
-        facilityId,
-        ...accrualSpendWhere(contractId),
-        transactionDate: { gte: start, lte: end },
-        ...categoryFilter,
-      },
-      select: {
-        transactionDate: true,
-        quantity: true,
-        extendedPrice: true,
-        vendorItemNo: true,
-      },
-    }),
-    input.carveOutExclusion ?? null,
-  )
+  const cogRecords = await prisma.cOGRecord.findMany({
+    where: {
+      facilityId,
+      ...accrualSpendWhere(contractId),
+      transactionDate: { gte: start, lte: end },
+      ...categoryFilter,
+    },
+    select: {
+      transactionDate: true,
+      quantity: true,
+      extendedPrice: true,
+      vendorItemNo: true,
+    },
+  })
+  const exclusion = input.carveOutExclusion ?? null
 
   const sortedTiers = normalizeVolumeTiers(term.tiers)
   const termPrefix = `${AUTO_VOLUME_PREFIX} term:${term.id}`
@@ -103,18 +101,26 @@ export async function computeVolumeFromCogRecords(input: {
   const candidates: AccrualCandidate[] = grid.windows.map((w) => {
     let quantity = 0
     let spendSum = 0
+    const paid = { count: 0, spend: 0 }
     for (const r of cogRecords) {
       const t = r.transactionDate.getTime()
       if (t < w.periodStart.getTime() || t > w.periodEnd.getTime()) continue
-      quantity += r.quantity ?? 0
-      spendSum += r.extendedPrice == null ? 0 : Number(r.extendedPrice)
+      const units = r.quantity ?? 0
+      const dollars = r.extendedPrice == null ? 0 : Number(r.extendedPrice)
+      quantity += units
+      spendSum += dollars
+      if (isCarvedOutSpendRow(r, exclusion)) continue
+      paid.count += units
+      paid.spend += dollars
     }
     const { rebateEarned } = computeVolumeTierRebate(
       prorateThresholds(sortedTiers, w.coverage),
       quantity,
       spendSum,
       term.rebateMethod,
+      paid,
     )
+    const carvedUnits = quantity - paid.count
     return {
       termId: term.id,
       periodStart: w.periodStart,
@@ -129,7 +135,7 @@ export async function computeVolumeFromCogRecords(input: {
         payPeriodStart: w.periodStart,
         payPeriodEnd: w.periodEnd,
         collectionDate: isTieIn ? w.periodEnd : null,
-        notes: `${termPrefix} · ${quantity} units · $${rebateEarned.toFixed(2)}${stubWindowNote(w)}`,
+        notes: `${termPrefix} · ${quantity} units${carvedUnits > 0 ? ` (${carvedUnits} carved, unpaid)` : ""} · $${rebateEarned.toFixed(2)}${stubWindowNote(w)}`,
       },
     }
   })

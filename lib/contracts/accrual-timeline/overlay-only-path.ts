@@ -7,7 +7,6 @@ import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import {
   accrualSpendWhere,
   carveOutBasisWhere,
-  excludeCarvedOutSpend,
   isCarvedOutSpendRow,
   type CarveOutSpendExclusion,
 } from "@/lib/contracts/accrual-spend-filter"
@@ -83,6 +82,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
     marketSharePercent: null,
   })
   const rowByMonth = new Map<string, EarlyTimelineRow>()
+  const countedRowIds = new Set<string>()
 
   if (thresholdSpendTerms.length > 0) {
     const cogCategoryUniverse = await facilityCogCategoryUniverse(facilityId)
@@ -93,23 +93,22 @@ export async function buildOverlayOnlyTimeline(ctx: {
       })),
       cogCategoryUniverse,
     )
-    const cogRows = excludeCarvedOutSpend(
-      await prisma.cOGRecord.findMany({
-        where: {
-          facilityId,
-          ...accrualSpendWhere(contract.id),
-          transactionDate: { gte: contract.effectiveDate, lte: end },
-          ...unionCategoryWhere,
-        },
-        select: {
-          transactionDate: true,
-          extendedPrice: true,
-          category: true,
-          vendorItemNo: true,
-        },
-      }),
-      carveOutExclusion,
-    )
+    const cogRows = await prisma.cOGRecord.findMany({
+      where: {
+        facilityId,
+        ...accrualSpendWhere(contract.id),
+        transactionDate: { gte: contract.effectiveDate, lte: end },
+        ...unionCategoryWhere,
+      },
+      select: {
+        id: true,
+        transactionDate: true,
+        extendedPrice: true,
+        category: true,
+        vendorItemNo: true,
+      },
+    })
+    for (const r of cogRows) countedRowIds.add(r.id)
     const series = buildMonthlySpendSeriesFromCogRows(
       cogRows,
       unionCategoryWhere,
@@ -135,13 +134,14 @@ export async function buildOverlayOnlyTimeline(ctx: {
         ...carveOutBasisWhere(contract.id, vendorIds),
       },
       select: {
+        id: true,
         vendorItemNo: true,
         transactionDate: true,
         extendedPrice: true,
       },
     })
-    const carvedRows = carveCogRows.filter((r) =>
-      isCarvedOutSpendRow(r, carveOutExclusion),
+    const carvedRows = carveCogRows.filter(
+      (r) => !countedRowIds.has(r.id) && isCarvedOutSpendRow(r, carveOutExclusion),
     )
     const carveSeries = buildMonthlySpendSeriesFromCogRows(
       carvedRows,

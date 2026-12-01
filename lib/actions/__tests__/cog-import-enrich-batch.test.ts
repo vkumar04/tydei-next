@@ -23,6 +23,7 @@ const recomputeMock = vi.fn(
     offContract: number
     outOfScope: number
     unknownVendor: number
+    changedContractIds: string[]
   }> => {
     const matching = cogRows.filter(
       (r) => r.vendorId === input.vendorId && r.facilityId === input.facilityId,
@@ -35,6 +36,7 @@ const recomputeMock = vi.fn(
       offContract: 0,
       outOfScope: 0,
       unknownVendor: 0,
+      changedContractIds: [],
     }
   },
 )
@@ -137,6 +139,7 @@ describe("recomputeAllCOGEnrichments", () => {
     expect(result).toEqual({
       vendorsProcessed: 0,
       totalRecordsUpdated: 0,
+      recomputeFailures: [],
     })
     expect(recomputeMock).not.toHaveBeenCalled()
   })
