@@ -26,6 +26,10 @@ import {
 } from "@/hooks/use-renewals"
 import type { ExpiringContract } from "@/lib/actions/renewals"
 import { computeRenewalSummary } from "@/lib/renewals/summary-stats"
+import {
+  bucketRenewalWindows,
+  renewalsScopeNote,
+} from "@/lib/renewals/hero-summary"
 import { RenewalsHero, type RenewalsHeroStats } from "./renewals-hero"
 import { RenewalsControlBar } from "./renewals-control-bar"
 import type { StatusFilter } from "./renewals-filter-bar"
@@ -39,8 +43,7 @@ interface RenewalsClientProps {
   currentUserId: string
 }
 
-/** Threshold below which a "critical" contract counts as unstarted. */
-const CRITICAL_UNSTARTED_DAYS = 14
+const RENEWALS_WINDOW_DAYS = 365
 
 const STATUS_TABS: { value: StatusFilter; label: string }[] = [
   { value: "all", label: "All" },
@@ -73,7 +76,7 @@ export function RenewalsClient({
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
-  const { data, isLoading } = useExpiringContracts(facilityId, 365, "facility")
+  const { data, isLoading } = useExpiringContracts(facilityId, RENEWALS_WINDOW_DAYS, "facility")
   // The portfolio total, NOT the size of the 365-day window. `rows` is the
   // expiring-window query; using its length as "totalContracts" made the hero
   // tell a facility with 7 contracts — none of them expiring within a year —
@@ -100,40 +103,20 @@ export function RenewalsClient({
     [contracts],
   )
 
-  const heroStats = useMemo<RenewalsHeroStats>(() => {
-    let overdue = 0
-    let e30 = 0
-    let e60 = 0
-    let e90 = 0
-    let criticalUnstarted = 0
-    // Audit L20: d < 0 = overdue/expired (its own bucket), 0–30 = the
-    // 30-day bucket — aligned with the vendor hero's definitions.
-    for (const r of rows) {
-      const d = r.daysUntilExpiry
-      if (d < 0) {
-        overdue += 1
-        criticalUnstarted += 1
-      } else if (d <= 30) {
-        e30 += 1
-        if (d <= CRITICAL_UNSTARTED_DAYS) criticalUnstarted += 1
-      } else if (d <= 60) {
-        e60 += 1
-      } else if (d <= 90) {
-        e90 += 1
-      }
-    }
-    return {
-      overdue,
-      expiring30: e30,
-      expiring60: e60,
-      expiring90: e90,
+  const heroStats = useMemo<RenewalsHeroStats>(
+    () => ({
+      ...bucketRenewalWindows(rows.map((r) => r.daysUntilExpiry)),
       atRisk: summary.atRisk,
-      // Portfolio-wide. The buckets below stay window-scoped — that is correct,
-      // they describe the window — but this one names the portfolio.
       totalContracts: portfolioStats?.totalContracts ?? rows.length,
-      criticalUnstarted,
-    }
-  }, [rows, summary, portfolioStats?.totalContracts])
+    }),
+    [rows, summary, portfolioStats?.totalContracts],
+  )
+
+  const scopeNote = renewalsScopeNote({
+    listed: rows.length,
+    totalContracts: portfolioStats?.totalContracts ?? null,
+    windowDays: RENEWALS_WINDOW_DAYS,
+  })
 
   const filteredRows = useMemo(() => {
     const needle = search.trim().toLowerCase()
@@ -211,6 +194,9 @@ export function RenewalsClient({
               </TabsTrigger>
             ))}
           </TabsList>
+          {scopeNote && (
+            <p className="mt-2 text-xs text-muted-foreground">{scopeNote}</p>
+          )}
           <TabsContent value={statusFilter} className="mt-4">
             <RenewalsList
               rows={filteredRows}

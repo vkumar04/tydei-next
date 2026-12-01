@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import { contractStatusConfig } from "@/lib/constants"
+import { effectiveContractStatus } from "@/lib/contracts/lifecycle-status"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
 import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
 import { Badge } from "@/components/ui/badge"
@@ -245,9 +246,10 @@ export function getContractColumns(
       ),
       enableSorting: true,
       meta: { filterVariant: "select" },
+      accessorFn: (row) => effectiveContractStatus(row),
       cell: ({ row }) => (
         <StatusBadge
-          status={row.original.status}
+          status={effectiveContractStatus(row.original)}
           config={contractStatusConfig}
         />
       ),

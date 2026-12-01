@@ -4,6 +4,7 @@ import { useMemo } from "react"
 import { ArrowLeftRight, Check } from "lucide-react"
 import type { useContracts } from "@/hooks/use-contracts"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
+import { effectiveContractStatus } from "@/lib/contracts/lifecycle-status"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -271,7 +272,7 @@ function CompareOverviewCard({ contracts }: { contracts: ContractRow[] }) {
         label="Status"
         style={style}
         children={contracts.map((c) => (
-          <span key={c.id}>{statusBadge(c.status)}</span>
+          <span key={c.id}>{statusBadge(effectiveContractStatus(c))}</span>
         ))}
       />
       <CompareRow

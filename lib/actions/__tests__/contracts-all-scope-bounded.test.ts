@@ -224,7 +224,7 @@ describe("getContractStats — scope 'all' is bounded to the accessible set", ()
 
     expect(callerFacilityIdsMock).toHaveBeenCalledTimes(1)
     const bounded = JSON.stringify(contractsOwnedByFacilities(HS_UNIVERSE))
-    for (const mock of [groupByMock, aggregateMock, countMock]) {
+    for (const mock of [findManyMock, aggregateMock]) {
       expect(JSON.stringify(mock.mock.calls[0][0].where)).toContain(bounded)
     }
   })
@@ -233,8 +233,8 @@ describe("getContractStats — scope 'all' is bounded to the accessible set", ()
     await getContractStats({ facilityScope: "all" })
     await getContracts({ facilityScope: "all" })
 
-    const statsWhere = JSON.stringify(groupByMock.mock.calls[0][0].where)
-    const listConditions = findManyMock.mock.calls[0][0].where.AND as Array<
+    const statsWhere = JSON.stringify(findManyMock.mock.calls[0][0].where)
+    const listConditions = findManyMock.mock.calls[1][0].where.AND as Array<
       Record<string, unknown>
     >
     expect(JSON.stringify(listConditions[0])).toBe(statsWhere)
@@ -246,7 +246,7 @@ describe("getContractStats — scope 'all' is bounded to the accessible set", ()
 
     // Contract-side: identical predicate to the counts.
     expect(JSON.stringify(rebateWhere.contract)).toBe(
-      JSON.stringify(groupByMock.mock.calls[0][0].where),
+      JSON.stringify(findManyMock.mock.calls[0][0].where),
     )
     // Facility-side: the accessible set, never dropped, never global.
     expect(rebateWhere.facilityId).toEqual({ in: HS_UNIVERSE })
@@ -286,7 +286,7 @@ describe("getContractStats — scope 'all' is bounded to the accessible set", ()
     callerFacilityIdsMock.mockResolvedValue(["fac-home"])
     await getContractStats({ facilityScope: "all" })
 
-    const where = JSON.stringify(groupByMock.mock.calls[0][0].where)
+    const where = JSON.stringify(findManyMock.mock.calls[0][0].where)
     expect(where).toContain("fac-home")
     expect(where).not.toContain("fac-sibling")
     expect(rebateAggregateMock.mock.calls[0][0].where.facilityId).toEqual({

@@ -17,8 +17,10 @@
 import { CalendarRange } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
+import { renewalsHeadline } from "@/lib/renewals/hero-summary"
 
 export interface VendorRenewalsHeroStats {
+  overdue: number
   expiring30: number
   expiring60: number
   expiring90: number
@@ -34,6 +36,7 @@ export interface VendorRenewalsHeroProps {
 
 export function VendorRenewalsHero({ stats }: VendorRenewalsHeroProps) {
   const {
+    overdue,
     expiring30,
     expiring60,
     expiring90,
@@ -41,8 +44,6 @@ export function VendorRenewalsHero({ stats }: VendorRenewalsHeroProps) {
     totalContracts,
     criticalUnstarted,
   } = stats
-
-  const totalExpiringSoon = expiring30 + expiring60 + expiring90
 
   const statusLabel =
     criticalUnstarted > 0
@@ -61,18 +62,13 @@ export function VendorRenewalsHero({ stats }: VendorRenewalsHeroProps) {
           ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100"
           : "bg-muted text-muted-foreground"
 
-  // `totalContracts === null` means the portfolio count has not arrived yet.
-  // Say nothing about the portfolio rather than guess at it — the expiring
-  // counts below are window-scoped and already correct, so the hero still
-  // carries real information while this settles.
-  const headline =
-    totalContracts === null
-      ? "Reviewing your renewal pipeline…"
-      : totalContracts === 0
-        ? "No contracts on file yet."
-        : totalExpiringSoon === 0
-          ? `All ${totalContracts} contracts are more than 90 days from expiration.`
-          : `${totalExpiringSoon} contract${totalExpiringSoon === 1 ? "" : "s"} expire in the next 90 days.`
+  const headline = renewalsHeadline({
+    totalContracts,
+    overdue,
+    expiring30,
+    expiring60,
+    expiring90,
+  })
 
   return (
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
@@ -99,9 +95,13 @@ export function VendorRenewalsHero({ stats }: VendorRenewalsHeroProps) {
           label="Expiring in 30 Days"
           value={expiring30.toString()}
           sublabel={
-            expiring30 > 0 ? "immediate attention" : "none in window"
+            overdue > 0
+              ? `+${overdue} already expired`
+              : expiring30 > 0
+                ? "immediate attention"
+                : "none in window"
           }
-          tone={expiring30 > 0 ? "negative" : "muted"}
+          tone={expiring30 > 0 || overdue > 0 ? "negative" : "muted"}
         />
         <HeroStat
           label="Expiring in 60 Days"

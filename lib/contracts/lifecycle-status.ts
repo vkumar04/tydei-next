@@ -1,0 +1,185 @@
+import type { Prisma } from "@/lib/generated/prisma/client"
+
+export type StoredContractStatus =
+  | "active"
+  | "expiring"
+  | "expired"
+  | "draft"
+  | "pending"
+
+export type EffectiveContractStatus = StoredContractStatus
+
+export type ContractLifecycleBucket = "active" | "expiring" | "expired" | "other"
+
+export interface ContractLifecycleInput {
+  status: string
+  expirationDate: Date | string | null
+  effectiveDate?: Date | string | null
+}
+
+export interface ContractLifecycleCounts {
+  active: number
+  expiring: number
+  expired: number
+  other: number
+}
+
+export const CONTRACT_EXPIRING_WINDOW_DAYS = 90
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+
+function toMs(value: Date | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === "") return null
+  const ms = value instanceof Date ? value.getTime() : new Date(value).getTime()
+  return Number.isNaN(ms) ? null : ms
+}
+
+export function daysUntilExpiration(
+  expirationDate: Date | string,
+  referenceDate: Date = new Date(),
+): number {
+  const expMs = toMs(expirationDate)
+  if (expMs === null) return Number.POSITIVE_INFINITY
+  const days = Math.ceil((expMs - referenceDate.getTime()) / MS_PER_DAY)
+  return days === 0 ? 0 : days
+}
+
+function daysLeft(
+  c: ContractLifecycleInput,
+  referenceDate: Date,
+): number | null {
+  if (toMs(c.expirationDate) === null) return null
+  return daysUntilExpiration(c.expirationDate as Date | string, referenceDate)
+}
+
+function classifyLive(days: number | null): "active" | "expiring" | "expired" {
+  if (days === null) return "active"
+  if (days < 0) return "expired"
+  if (days <= CONTRACT_EXPIRING_WINDOW_DAYS) return "expiring"
+  return "active"
+}
+
+function inForceStatus(
+  c: ContractLifecycleInput,
+  referenceDate: Date,
+): "active" | "expiring" | "expired" {
+  const live = classifyLive(daysLeft(c, referenceDate))
+  if (c.status === "expiring" && live === "active") return "expiring"
+  return live
+}
+
+export function effectiveContractStatus(
+  c: ContractLifecycleInput,
+  referenceDate: Date = new Date(),
+): EffectiveContractStatus {
+  switch (c.status) {
+    case "draft":
+    case "pending":
+    case "expired":
+      return c.status
+    case "active":
+    case "expiring":
+      return inForceStatus(c, referenceDate)
+    default:
+      return "pending"
+  }
+}
+
+export function contractLifecycleBucket(
+  c: ContractLifecycleInput,
+  referenceDate: Date = new Date(),
+): ContractLifecycleBucket {
+  switch (c.status) {
+    case "expired":
+      return "expired"
+    case "active":
+    case "expiring":
+      return inForceStatus(c, referenceDate)
+    case "draft":
+    case "pending": {
+      const days = daysLeft(c, referenceDate)
+      if (days !== null && days < 0) return "expired"
+      const effMs = toMs(c.effectiveDate)
+      if (effMs === null || effMs > referenceDate.getTime()) return "other"
+      return classifyLive(days)
+    }
+    default:
+      return "other"
+  }
+}
+
+export function countContractLifecycle(
+  contracts: readonly ContractLifecycleInput[],
+  referenceDate: Date = new Date(),
+): ContractLifecycleCounts {
+  const counts: ContractLifecycleCounts = {
+    active: 0,
+    expiring: 0,
+    expired: 0,
+    other: 0,
+  }
+  for (const c of contracts) counts[contractLifecycleBucket(c, referenceDate)] += 1
+  return counts
+}
+
+export function effectiveStatusWhere(
+  status: EffectiveContractStatus,
+  referenceDate: Date = new Date(),
+): Prisma.ContractWhereInput {
+  const expiredOnOrBefore = new Date(referenceDate.getTime() - MS_PER_DAY)
+  const windowEnd = new Date(
+    referenceDate.getTime() + CONTRACT_EXPIRING_WINDOW_DAYS * MS_PER_DAY,
+  )
+  switch (status) {
+    case "draft":
+    case "pending":
+      return { status }
+    case "expired":
+      return {
+        OR: [
+          { status: "expired" },
+          {
+            status: { in: ["active", "expiring"] },
+            expirationDate: { lte: expiredOnOrBefore },
+          },
+        ],
+      }
+    case "expiring":
+      return {
+        expirationDate: { gt: expiredOnOrBefore },
+        OR: [
+          { status: "expiring" },
+          { status: "active", expirationDate: { lte: windowEnd } },
+        ],
+      }
+    case "active":
+      return { status: "active", expirationDate: { gt: windowEnd } }
+  }
+}
+
+const STORED_CONTRACT_STATUSES: ReadonlySet<string> = new Set<StoredContractStatus>([
+  "active",
+  "expiring",
+  "expired",
+  "draft",
+  "pending",
+])
+
+export function displayContractStatus(
+  c: ContractLifecycleInput,
+  referenceDate: Date = new Date(),
+): string {
+  return STORED_CONTRACT_STATUSES.has(c.status)
+    ? effectiveContractStatus(c, referenceDate)
+    : c.status
+}
+
+export function isExpiringWithin(
+  c: ContractLifecycleInput,
+  windowDays: number,
+  referenceDate: Date = new Date(),
+): boolean {
+  if (contractLifecycleBucket(c, referenceDate) !== "expiring") return false
+  const days = daysLeft(c, referenceDate)
+  return days !== null && days >= 0 && days <= windowDays
+}
