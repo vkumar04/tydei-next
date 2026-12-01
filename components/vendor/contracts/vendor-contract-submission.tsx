@@ -5,7 +5,10 @@ import { useState, useCallback, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { getUploadUrl } from "@/lib/actions/uploads"
 import { useCreatePendingContract } from "@/hooks/use-pending-contracts"
-import type { CreatePendingContractInput } from "@/lib/validators/pending-contracts"
+import {
+  MAX_SUBMISSION_FACILITIES,
+  type CreatePendingContractInput,
+} from "@/lib/validators/pending-contracts"
 import type { TermFormValues } from "@/lib/validators/contract-terms"
 import type { ContractPricingItem } from "@/lib/actions/pricing-files"
 import type { ExtractedContractData } from "@/lib/ai/schemas"
@@ -655,6 +658,13 @@ export function VendorContractSubmission({
       ? [undefined]
       : facilityIdsToSubmit
 
+    if (submitTargets.length > MAX_SUBMISSION_FACILITIES) {
+      toast.error(
+        `You can submit to at most ${MAX_SUBMISSION_FACILITIES} facilities at once. You selected ${submitTargets.length}; submit them in smaller groups.`,
+      )
+      return
+    }
+
     if (
       !contractName ||
       !contractType ||
@@ -779,16 +789,13 @@ export function VendorContractSubmission({
     })
 
       try {
-        // Charles audit round-2 vendor CONCERN 2: fan out with
-        // Promise.allSettled so a mid-flight failure on one facility
-        // doesn't skip the rest, and surface a single rolled-up toast
-        // (instead of one per success) telling the user exactly what
-        // succeeded and what failed.
-        const results = await Promise.allSettled(
-          submitTargets.map((facId) =>
-            create.mutateAsync(buildPayloadFor(facId)),
-          ),
-        )
+        const { results } = await create.mutateAsync({
+          submission: buildPayloadFor(undefined),
+          targets: submitTargets.map((facId) => ({
+            facilityId: facId,
+            facilityName: facId ? facilities.find((f) => f.id === facId)?.name : undefined,
+          })),
+        })
         const failures = results
           .map((r, i) =>
             r.status === "rejected"
@@ -797,7 +804,7 @@ export function VendorContractSubmission({
                     facilities.find((f) => f.id === submitTargets[i])?.name ??
                     submitTargets[i] ??
                     "your organization",
-                  error: r.reason instanceof Error ? r.reason.message : String(r.reason),
+                  error: r.reason,
                 }
               : null,
           )

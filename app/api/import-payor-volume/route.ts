@@ -9,31 +9,21 @@ import { ingestPayorVolumeRows } from "@/lib/actions/payor-volume"
 import { parseXlsxBufferToRows } from "@/lib/actions/imports/shared"
 import { XlsxLimitError } from "@/lib/xlsx/parse-xlsx-bounded"
 import { CsvLimitError, parseCsvTextBounded } from "@/lib/csv/parse-csv-bounded"
+import { MB, MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
+import { denyCrossOrigin } from "@/lib/api/request-guards"
 
-// Tighter than the shared defaults: a payor volume file is four columns
-// (Procedure Group, Year, Quarter, Volume) and the ingest action caps at
-// 50k rows anyway — reject before building row objects, not after.
 const MAX_CSV_DATA_ROWS = 50_000
 const MAX_CSV_COLUMNS = 64
 
-/**
- * Payor-volume upload for the vendor Dividend/DCF tab. Same shape as
- * /api/import-cog: the raw file arrives via multipart formData and is parsed
- * server-side (bounded xlsx parse / inline CSV splitter) — file bytes never
- * cross the RSC wire as a Server Action argument. Row objects then go to
- * `ingestPayorVolumeRows`, which does requireVendor/requireCanMutate + the
- * Prisma write.
- */
 export async function POST(request: Request) {
   try {
+    const crossOrigin = denyCrossOrigin(request)
+    if (crossOrigin) return crossOrigin
     const session = await auth.api.getSession({ headers: await getHeaders() })
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    // Role + write-tier gate runs BEFORE any parse work so facility-portal
-    // and read-only users can't drive server-side file parsing at all. The
-    // action re-checks both (defense in depth).
     const denied = await denyUnlessPortalWriter(session.user.id, "vendor")
     if (denied) return denied
 
@@ -49,7 +39,9 @@ export async function POST(request: Request) {
       )
     }
 
-    const formData = await request.formData()
+    const upload = await readFormDataWithin(request, 20 * MB + MULTIPART_OVERHEAD_BYTES)
+    if (!upload.ok) return upload.response
+    const formData = upload.value
     const file = formData.get("file") as File | null
     const facilityId = formData.get("facilityId")
     const adhocName = formData.get("adhocName")
@@ -131,8 +123,6 @@ export async function POST(request: Request) {
         { status: 400 },
       )
     }
-    // Action-level validation errors (facility, columns, caps) are safe to
-    // surface verbatim; anything else stays generic.
     const userMessage = importErrorMessage(error)
     if (userMessage) {
       return NextResponse.json({ error: userMessage }, { status: 400 })

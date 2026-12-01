@@ -8,32 +8,18 @@ import { ingestPricingFile } from "@/lib/actions/imports/pricing-import"
 import { parseXlsxBufferToRows } from "@/lib/actions/imports/shared"
 import { XlsxLimitError } from "@/lib/xlsx/parse-xlsx-bounded"
 import { CsvLimitError, parseCsvTextBounded } from "@/lib/csv/parse-csv-bounded"
+import { MB, MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
+import { denyCrossOrigin } from "@/lib/api/request-guards"
 
-/**
- * Bug 2026-05-18 (Vick "Primary full COG.xlsx" import failing):
- * MassUpload previously did parse-on-client → send-rows-to-Server-Action,
- * which hit RSC's 1M-array-leaf cap on a 46k-row × 25-col file
- * ("Maximum array nesting exceeded"). Server Actions are the wrong
- * transport for arbitrary tabular uploads — Next.js docs (parse-file/
- * proxyClientMaxBodySize) recommend Route Handlers + `formData()` for
- * file uploads. The file goes up once as multipart, parsing + ingestion
- * happen server-side, and the rows array never leaves the server.
- *
- * Accepts both .xlsx (ExcelJS) and .csv (inline parser, mirrors the
- * client-side one in mass-upload.tsx so behavior is identical).
- *
- * Returns the same shape as `ingestPricingFile` so the MassUpload
- * caller's totalCreated / totalFailed accounting works unchanged.
- */
 export async function POST(request: Request) {
   try {
+    const crossOrigin = denyCrossOrigin(request)
+    if (crossOrigin) return crossOrigin
     const session = await auth.api.getSession({ headers: await getHeaders() })
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    // Role + write-tier gate runs BEFORE any parse work — previously reached
-    // only inside ingestPricingFile, after the whole file was parsed.
     const denied = await denyUnlessPortalWriter(session.user.id, "facility")
     if (denied) return denied
 
@@ -49,7 +35,9 @@ export async function POST(request: Request) {
       )
     }
 
-    const formData = await request.formData()
+    const upload = await readFormDataWithin(request, 100 * MB + MULTIPART_OVERHEAD_BYTES)
+    if (!upload.ok) return upload.response
+    const formData = upload.value
     const file = formData.get("file") as File | null
     const vendorHint = formData.get("vendorHint") as string | null
 
@@ -105,8 +93,6 @@ export async function POST(request: Request) {
       )
     }
 
-    // Server-to-server call: no RSC serialization on the action input,
-    // so the rows array can be any size (still bounded by memory).
     const result = await ingestPricingFile({
       rows,
       fileName: file.name,

@@ -3,34 +3,20 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
-  getAICredits,
   useAICredits,
-  getAIUsageHistory,
-  getAIUsageBreakdown,
   checkAICredits,
   type AICredit,
 } from "@/lib/actions/ai-credits"
 import type { AIAction } from "@/lib/ai/config"
 import { queryKeys } from "@/lib/query-keys"
+import { settingsQueries } from "@/hooks/settings-queries"
 
 export function useCredits(entityId: string, type: "facility" | "vendor") {
-  return useQuery({
-    queryKey: queryKeys.ai.credits(entityId),
-    queryFn: () =>
-      getAICredits(
-        type === "facility"
-          ? { facilityId: entityId }
-          : { vendorId: entityId }
-      ),
-  })
+  return useQuery(settingsQueries.credits(entityId, type))
 }
 
 export function useUsageHistory(creditId: string | undefined) {
-  return useQuery({
-    queryKey: queryKeys.ai.usageHistory(creditId ?? ""),
-    queryFn: () => getAIUsageHistory(creditId!),
-    enabled: !!creditId,
-  })
+  return useQuery(settingsQueries.usageHistory(creditId))
 }
 
 /**
@@ -41,12 +27,7 @@ export function useUsageHistory(creditId: string | undefined) {
  * in a period. Use this hook for accurate totals.
  */
 export function useUsageBreakdown(creditId: string | undefined) {
-  return useQuery({
-    queryKey: queryKeys.ai.breakdown(creditId ?? ""),
-    queryFn: () => getAIUsageBreakdown(creditId!),
-    enabled: !!creditId,
-    staleTime: 60_000,
-  })
+  return useQuery(settingsQueries.usageBreakdown(creditId))
 }
 
 export function useConsumeCredits() {

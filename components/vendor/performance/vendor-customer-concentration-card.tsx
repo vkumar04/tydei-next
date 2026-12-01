@@ -1,23 +1,19 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { queryKeys } from "@/lib/query-keys"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
-import { getVendorCustomerConcentration } from "@/lib/actions/analytics/vendor-customer-concentration"
-
-const TRAILING_DAYS = 365
+import {
+  CUSTOMER_CONCENTRATION_TRAILING_DAYS,
+  vendorPerformanceQueries,
+} from "./performance-queries"
 
 export function VendorCustomerConcentrationCard() {
-  const { data, isLoading } = useQuery({
-    queryKey: queryKeys.vendorAnalytics.customerConcentration(TRAILING_DAYS),
-    queryFn: () =>
-      getVendorCustomerConcentration({ trailingDays: TRAILING_DAYS }),
-    staleTime: 5 * 60_000,
-    gcTime: 30 * 60_000,
-  })
+  const { data, isLoading } = useQuery(
+    vendorPerformanceQueries.customerConcentration(),
+  )
 
   const levelBadge = (() => {
     if (!data) return null
@@ -55,7 +51,7 @@ export function VendorCustomerConcentrationCard() {
           <Skeleton className="h-40 w-full" />
         ) : data.facilityCount === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
-            No COG attributed to this vendor in the last {TRAILING_DAYS} days.
+            No COG attributed to this vendor in the last {CUSTOMER_CONCENTRATION_TRAILING_DAYS} days.
           </p>
         ) : (
           <div className="space-y-4">

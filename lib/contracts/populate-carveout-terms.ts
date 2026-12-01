@@ -13,6 +13,7 @@
  */
 
 import { prisma } from "@/lib/db"
+import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
 
 export interface PopulateCarveOutResult {
   /** Number of carve_out terms found on the contract. */
@@ -148,6 +149,7 @@ export async function populateCarveOutTermsForContract(
   for (const term of terms) {
     await prisma.$transaction(
       async (tx) => {
+        await raiseStatementTimeout(tx)
         await tx.contractTermProduct.deleteMany({
           where: { termId: term.id },
         })

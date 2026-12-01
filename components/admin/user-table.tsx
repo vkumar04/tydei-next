@@ -86,11 +86,13 @@ export function UserTable() {
   const { data: facilityOptionsData } = useQuery({
     queryKey: queryKeys.admin.facilityOptions(),
     queryFn: () => adminGetFacilityOptions(),
+    enabled: addOpen,
   })
 
   const { data: vendorOptionsData } = useQuery({
     queryKey: queryKeys.admin.vendorOptions(),
     queryFn: () => adminGetVendorOptions(),
+    enabled: addOpen,
   })
 
   // ─── Mutations ──────────────────────────────────────────────────

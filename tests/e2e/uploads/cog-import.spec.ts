@@ -117,4 +117,41 @@ test.describe("COG import wizard persists exactly what the file contains", () =>
     await expectPersisted(seed, rows)
     await deleteSeed(seed)
   })
+
+  test("46,512 mapped records over the 10MB action limit import in one /api/import-cog request", async ({ page }) => {
+    test.setTimeout(600_000)
+    const seed = 15
+    await deleteSeed(seed)
+    const rows = cogFixtureRows(46_512, seed)
+    const payload = {
+      facilityId: await facilityIdByName(),
+      duplicateStrategy: "keep_both",
+      records: rows.map((r, i) => ({
+        inventoryNumber: `INV-FX-15-${String(i).padStart(6, "0")}`,
+        inventoryDescription: `${r.description} sterile single-use titanium alloy`,
+        vendorName: r.vendor,
+        vendorItemNo: r.vendorItemNo,
+        poNumber: r.po,
+        unitCost: r.unitCost,
+        extendedPrice: Math.round(r.quantity * r.unitCost * 100) / 100,
+        quantity: r.quantity,
+        transactionDate: r.date.toISOString().slice(0, 10),
+        category: r.category,
+      })),
+    }
+    const body = JSON.stringify(payload)
+    expect(Buffer.byteLength(body)).toBeGreaterThan(10 * 1024 * 1024)
+    await page.goto("/dashboard/cog-data")
+    const res = await page.request.post("/api/import-cog", {
+      headers: { "content-type": "application/json" },
+      data: body,
+      timeout: 540_000,
+    })
+    expect(res.status(), await res.text()).toBe(200)
+    const result = (await res.json()) as { imported: number; errors: number }
+    expect(result.imported).toBe(rows.length)
+    expect(result.errors).toBe(0)
+    await expectPersisted(seed, rows)
+    await deleteSeed(seed)
+  })
 })

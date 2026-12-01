@@ -1,10 +1,5 @@
 "use server"
 
-/**
- * Case-costing ingests — patient data, procedures, supplies.
- *
- * Extracted from lib/actions/mass-upload.ts during F16 tech debt split.
- */
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
@@ -17,8 +12,98 @@ import {
   mapColumnsWithAI,
   get,
 } from "./shared"
+import type { Prisma } from "@/lib/generated/prisma/client"
 
-// ─── Patient Case Data ──────────────────────────────────────────
+const LOOKUP_CHUNK = 1000
+const INSERT_CHUNK = 1000
+const UPDATE_CHUNK = 200
+
+function errorMessage(err: unknown): string {
+  return (err instanceof Error ? err.message : String(err)).slice(0, 160)
+}
+
+async function findCaseIdsByNumber(
+  facilityId: string,
+  caseNumbers: Iterable<string>,
+): Promise<Map<string, string>> {
+  const unique = [...new Set(caseNumbers)]
+  const ids = new Map<string, string>()
+  for (let i = 0; i < unique.length; i += LOOKUP_CHUNK) {
+    const rows = await prisma.case.findMany({
+      where: { facilityId, caseNumber: { in: unique.slice(i, i + LOOKUP_CHUNK) } },
+      select: { id: true, caseNumber: true },
+    })
+    for (const r of rows) ids.set(r.caseNumber, r.id)
+  }
+  return ids
+}
+
+async function insertInChunks<T>(
+  rows: T[],
+  createMany: (chunk: T[]) => Promise<unknown>,
+  createOne: (row: T) => Promise<unknown>,
+): Promise<Map<T, string>> {
+  const failures = new Map<T, string>()
+  for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
+    const chunk = rows.slice(i, i + INSERT_CHUNK)
+    try {
+      await createMany(chunk)
+    } catch {
+      for (const row of chunk) {
+        try {
+          await createOne(row)
+        } catch (err) {
+          failures.set(row, errorMessage(err))
+        }
+      }
+    }
+  }
+  return failures
+}
+
+async function createCaseStubs(
+  facilityId: string,
+  stubs: Map<string, Date>,
+): Promise<{ ids: Map<string, string>; created: number; failures: Map<string, string> }> {
+  const data = [...stubs].map(([caseNumber, dateOfSurgery]) => ({
+    caseNumber,
+    facilityId,
+    dateOfSurgery,
+  }))
+  let created = 0
+  const errors = new Map<string, string>()
+  for (let i = 0; i < data.length; i += INSERT_CHUNK) {
+    const chunk = data.slice(i, i + INSERT_CHUNK)
+    try {
+      created += (await prisma.case.createMany({ data: chunk, skipDuplicates: true })).count
+    } catch {
+      for (const row of chunk) {
+        try {
+          await prisma.case.create({ data: row, select: { id: true } })
+          created++
+        } catch (err) {
+          errors.set(row.caseNumber, errorMessage(err))
+        }
+      }
+    }
+  }
+  const ids = await findCaseIdsByNumber(facilityId, stubs.keys())
+  const failures = new Map<string, string>()
+  for (const caseNumber of stubs.keys()) {
+    if (!ids.has(caseNumber)) {
+      failures.set(caseNumber, errors.get(caseNumber) ?? "case could not be created")
+    }
+  }
+  return { ids, created, failures }
+}
+
+type CaseFields = {
+  surgeonName: string | null
+  patientDob: Date | null
+  dateOfSurgery: Date
+  timeInOr: string | null
+  timeOutOr: string | null
+}
 
 export async function ingestCaseDataCSV(
   csvText: string,
@@ -69,6 +154,7 @@ export async function ingestCaseDataCSV(
   let updated = 0
   let failed = 0
   const errors: string[] = []
+  const parsed: Array<{ caseNumber: string; fields: CaseFields }> = []
 
   for (const row of rows) {
     const caseNumber = get(row, mapping, "caseNumber")
@@ -102,45 +188,89 @@ export async function ingestCaseDataCSV(
         }
       }
     }
-    const timeIn = get(row, mapping, "timeIn") || null
-    const timeOut = get(row, mapping, "timeOut") || null
+    parsed.push({
+      caseNumber,
+      fields: {
+        surgeonName,
+        patientDob,
+        dateOfSurgery: surgeryDate,
+        timeInOr: get(row, mapping, "timeIn") || null,
+        timeOutOr: get(row, mapping, "timeOut") || null,
+      },
+    })
+  }
 
-    try {
-      // 2026-06-09 audit BLOCKER: lookups + upsert key MUST be
-      // facility-scoped (compound unique facilityId_caseNumber). The
-      // prior global-caseNumber upsert let facility B's import TRANSFER
-      // facility A's case (the update branch even rewrote facilityId).
-      // facilityId is deliberately absent from the update payload.
-      const existing = await prisma.case.findUnique({
-        where: { facilityId_caseNumber: { facilityId, caseNumber } },
-        select: { id: true },
-      })
-      await prisma.case.upsert({
-        where: { facilityId_caseNumber: { facilityId, caseNumber } },
-        update: {
-          surgeonName,
-          patientDob,
-          dateOfSurgery: surgeryDate,
-          timeInOr: timeIn,
-          timeOutOr: timeOut,
-        },
-        create: {
-          caseNumber,
-          facilityId,
-          surgeonName,
-          patientDob,
-          dateOfSurgery: surgeryDate,
-          timeInOr: timeIn,
-          timeOutOr: timeOut,
-        },
-      })
-      if (existing) updated++
-      else created++
-    } catch (err) {
-      failed++
-      const message = err instanceof Error ? err.message : String(err)
-      errors.push(`${caseNumber}: ${message.slice(0, 160)}`)
+  const existing = await findCaseIdsByNumber(
+    facilityId,
+    parsed.map((p) => p.caseNumber),
+  )
+  const toCreate = new Map<string, CaseFields>()
+  const toUpdate = new Map<string, CaseFields>()
+  const rowCounts = new Map<string, { created: number; updated: number }>()
+  for (const p of parsed) {
+    const counts = rowCounts.get(p.caseNumber) ?? { created: 0, updated: 0 }
+    rowCounts.set(p.caseNumber, counts)
+    if (existing.has(p.caseNumber)) {
+      toUpdate.set(p.caseNumber, p.fields)
+      counts.updated++
+    } else if (toCreate.has(p.caseNumber)) {
+      toCreate.set(p.caseNumber, p.fields)
+      counts.updated++
+    } else {
+      toCreate.set(p.caseNumber, p.fields)
+      counts.created++
     }
+  }
+
+  const failCase = (caseNumber: string, message: string) => {
+    const counts = rowCounts.get(caseNumber)!
+    const n = counts.created + counts.updated
+    failed += n
+    for (let i = 0; i < n; i++) errors.push(`${caseNumber}: ${message}`)
+    counts.created = 0
+    counts.updated = 0
+  }
+
+  const createFailures = await insertInChunks(
+    [...toCreate],
+    (chunk) =>
+      prisma.case.createMany({
+        data: chunk.map(([caseNumber, fields]) => ({ caseNumber, facilityId, ...fields })),
+      }),
+    ([caseNumber, fields]) =>
+      prisma.case.upsert({
+        where: { facilityId_caseNumber: { facilityId, caseNumber } },
+        update: fields,
+        create: { caseNumber, facilityId, ...fields },
+      }),
+  )
+  for (const [[caseNumber], message] of createFailures) failCase(caseNumber, message)
+
+  const updateRows = [...toUpdate]
+  const updateOne = ([caseNumber, fields]: [string, CaseFields]) =>
+    prisma.case.update({
+      where: { facilityId_caseNumber: { facilityId, caseNumber } },
+      data: fields,
+      select: { id: true },
+    })
+  for (let i = 0; i < updateRows.length; i += UPDATE_CHUNK) {
+    const chunk = updateRows.slice(i, i + UPDATE_CHUNK)
+    try {
+      await prisma.$transaction(chunk.map(updateOne))
+    } catch {
+      for (const entry of chunk) {
+        try {
+          await updateOne(entry)
+        } catch (err) {
+          failCase(entry[0], errorMessage(err))
+        }
+      }
+    }
+  }
+
+  for (const counts of rowCounts.values()) {
+    created += counts.created
+    updated += counts.updated
   }
 
   await logAudit({
@@ -159,8 +289,6 @@ export async function ingestCaseDataCSV(
   revalidatePath("/dashboard/case-costing")
   return { created, updated, failed, errors: errors.slice(0, 10) }
 }
-
-// ─── Case Procedures ─────────────────────────────────────────────
 
 export async function ingestCaseProceduresCSV(
   csvText: string,
@@ -201,13 +329,15 @@ export async function ingestCaseProceduresCSV(
     rows,
   )
 
-  let created = 0
   let failed = 0
-  let caseStubsCreated = 0
   let skippedDuplicates = 0
   const errors: string[] = []
-  // caseId → set of CPT codes already on the case (lazy-loaded).
-  const existingProcedureCodes = new Map<string, Set<string>>()
+  const parsed: Array<{
+    caseNumber: string
+    cptCode: string
+    isPrimary: boolean
+    surgeryDate: Date | null
+  }> = []
 
   for (const row of rows) {
     const caseNumber = get(row, mapping, "caseNumber")
@@ -216,77 +346,108 @@ export async function ingestCaseProceduresCSV(
       failed++
       continue
     }
-    const isPrimary = get(row, mapping, "isPrimary")
-      .toUpperCase()
-      .startsWith("Y")
-    const surgeryDate = parseDate(get(row, mapping, "surgeryDate"))
+    parsed.push({
+      caseNumber,
+      cptCode,
+      isPrimary: get(row, mapping, "isPrimary").toUpperCase().startsWith("Y"),
+      surgeryDate: parseDate(get(row, mapping, "surgeryDate")),
+    })
+  }
 
-    try {
-      // 2026-06-09 audit BLOCKER: facility-scoped lookup — the global
-      // findUnique attached this facility's procedure rows onto another
-      // facility's case on caseNumber collision.
-      let caseRow = await prisma.case.findUnique({
-        where: { facilityId_caseNumber: { facilityId, caseNumber } },
-        select: { id: true },
-      })
-      if (!caseRow) {
-        if (!surgeryDate) {
-          failed++
-          errors.push(`${caseNumber}: no surgery date and no existing case`)
-          continue
-        }
-        caseRow = await prisma.case.create({
-          data: {
-            caseNumber,
-            facilityId,
-            dateOfSurgery: surgeryDate,
-          },
-          select: { id: true },
-        })
-        caseStubsCreated++
-      }
-
-      // Re-import idempotency (audit M13): skip when this (caseId,
-      // cptCode) pair already exists — re-running the same file must
-      // not double up procedure rows. The cache also folds duplicate
-      // rows within one file (same CPT twice on a case is a dupe, not
-      // a second procedure — distinct procedures carry distinct CPTs).
-      let procCodes = existingProcedureCodes.get(caseRow.id)
-      if (!procCodes) {
-        const rows = await prisma.caseProcedure.findMany({
-          where: { caseId: caseRow.id },
-          select: { cptCode: true },
-        })
-        procCodes = new Set(rows.map((r) => r.cptCode))
-        existingProcedureCodes.set(caseRow.id, procCodes)
-      }
-      if (procCodes.has(cptCode)) {
-        skippedDuplicates++
-        continue
-      }
-      procCodes.add(cptCode)
-
-      await prisma.caseProcedure.create({
-        data: {
-          caseId: caseRow.id,
-          cptCode,
-        },
-      })
-      if (isPrimary) {
-        // auth-scope-scanner-skip: caseRow.id comes from the
-        // facility-scoped lookup/create directly above.
-        await prisma.case.update({
-          where: { id: caseRow.id },
-          data: { primaryCptCode: cptCode },
-        })
-      }
-      created++
-    } catch (err) {
+  const existingCases = await findCaseIdsByNumber(
+    facilityId,
+    parsed.map((p) => p.caseNumber),
+  )
+  const stubDates = new Map<string, Date>()
+  const eligible: typeof parsed = []
+  for (const p of parsed) {
+    if (existingCases.has(p.caseNumber) || stubDates.has(p.caseNumber)) {
+      eligible.push(p)
+    } else if (!p.surgeryDate) {
       failed++
-      const message = err instanceof Error ? err.message : String(err)
-      errors.push(`${caseNumber}/${cptCode}: ${message.slice(0, 160)}`)
+      errors.push(`${p.caseNumber}: no surgery date and no existing case`)
+    } else {
+      stubDates.set(p.caseNumber, p.surgeryDate)
+      eligible.push(p)
     }
   }
+
+  const stubs = await createCaseStubs(facilityId, stubDates)
+  const caseIds = new Map([...existingCases, ...stubs.ids])
+
+  const existingCodes = new Map<string, Set<string>>()
+  const ids = [...new Set(caseIds.values())]
+  for (let i = 0; i < ids.length; i += LOOKUP_CHUNK) {
+    const procs = await prisma.caseProcedure.findMany({
+      where: { caseId: { in: ids.slice(i, i + LOOKUP_CHUNK) } },
+      select: { caseId: true, cptCode: true },
+    })
+    for (const p of procs) {
+      const set = existingCodes.get(p.caseId) ?? new Set<string>()
+      set.add(p.cptCode)
+      existingCodes.set(p.caseId, set)
+    }
+  }
+
+  const toCreate: Array<{
+    caseId: string
+    cptCode: string
+    caseNumber: string
+    isPrimary: boolean
+  }> = []
+  for (const p of eligible) {
+    const caseId = caseIds.get(p.caseNumber)
+    if (!caseId) {
+      failed++
+      errors.push(
+        `${p.caseNumber}/${p.cptCode}: ${stubs.failures.get(p.caseNumber) ?? "case could not be created"}`,
+      )
+      continue
+    }
+    const codes = existingCodes.get(caseId) ?? new Set<string>()
+    existingCodes.set(caseId, codes)
+    if (codes.has(p.cptCode)) {
+      skippedDuplicates++
+      continue
+    }
+    codes.add(p.cptCode)
+    toCreate.push({ caseId, cptCode: p.cptCode, caseNumber: p.caseNumber, isPrimary: p.isPrimary })
+  }
+
+  const failures = await insertInChunks(
+    toCreate,
+    (chunk) =>
+      prisma.caseProcedure.createMany({
+        data: chunk.map(({ caseId, cptCode }) => ({ caseId, cptCode })),
+      }),
+    ({ caseId, cptCode }) => prisma.caseProcedure.create({ data: { caseId, cptCode } }),
+  )
+
+  const primaryByCase = new Map<string, string>()
+  for (const r of toCreate) {
+    const message = failures.get(r)
+    if (message !== undefined) {
+      failed++
+      errors.push(`${r.caseNumber}/${r.cptCode}: ${message}`)
+    } else if (r.isPrimary) {
+      primaryByCase.set(r.caseId, r.cptCode)
+    }
+  }
+  const casesByPrimary = new Map<string, string[]>()
+  for (const [caseId, cptCode] of primaryByCase) {
+    const list = casesByPrimary.get(cptCode) ?? []
+    list.push(caseId)
+    casesByPrimary.set(cptCode, list)
+  }
+  for (const [cptCode, caseIdList] of casesByPrimary) {
+    await prisma.case.updateMany({
+      where: { id: { in: caseIdList }, facilityId },
+      data: { primaryCptCode: cptCode },
+    })
+  }
+
+  const created = toCreate.length - failures.size
+  const caseStubsCreated = stubs.created
 
   await logAudit({
     userId,
@@ -305,8 +466,6 @@ export async function ingestCaseProceduresCSV(
   revalidatePath("/dashboard/case-costing")
   return { created, failed, caseStubsCreated, errors: errors.slice(0, 10) }
 }
-
-// ─── Case Supplies ──────────────────────────────────────────────
 
 export async function ingestCaseSuppliesCSV(
   csvText: string,
@@ -349,20 +508,16 @@ export async function ingestCaseSuppliesCSV(
     rows,
   )
 
-  let created = 0
   let failed = 0
   let skippedDuplicates = 0
   const errors: string[] = []
-  const caseIdsTouched = new Set<string>()
-  // caseId → keys of supplies already in the DB before this run
-  // (lazy-loaded). Audit M13: re-import idempotency — skip rows that
-  // exactly match a PRE-EXISTING supply (caseId + vendorItemNo +
-  // extendedCost). Chosen over delete-and-replace-per-case because a
-  // facility may legitimately ingest several partial supply files that
-  // touch the same case; replacing would silently destroy rows from an
-  // earlier file. Rows created within THIS run are not added to the set,
-  // so duplicate lines inside one file (two identical implants) survive.
-  const existingSupplyKeys = new Map<string, Set<string>>()
+  const parsed: Array<{
+    caseNumber: string
+    materialName: string
+    vendorItemNo: string | null
+    quantity: number
+    extCost: number
+  }> = []
 
   for (const row of rows) {
     const caseNumber = get(row, mapping, "caseNumber")
@@ -370,115 +525,131 @@ export async function ingestCaseSuppliesCSV(
       failed++
       continue
     }
-
-    const materialName = get(row, mapping, "materialName") || "Unknown material"
-    const vendorItemNo = get(row, mapping, "vendorItemNo") || null
-    // Audit H7: track provenance. The old `usedCost || unitCost`
-    // fallback collapsed unitCost×qty to a bare unitCost — when the
-    // file has no Used Cost column, the line total is unit × qty.
     const usedRaw = parseMoney(get(row, mapping, "usedCost"))
     const unitCost = parseMoney(get(row, mapping, "unitCost"))
     const quantity = Math.max(
       1,
       parseInt(get(row, mapping, "quantity") || "1", 10) || 1,
     )
-    const extCost = usedRaw > 0 ? usedRaw : unitCost * quantity
+    parsed.push({
+      caseNumber,
+      materialName: get(row, mapping, "materialName") || "Unknown material",
+      vendorItemNo: get(row, mapping, "vendorItemNo") || null,
+      quantity,
+      extCost: (usedRaw > 0 ? usedRaw : unitCost * quantity) || 0,
+    })
+  }
 
-    try {
-      // 2026-06-09 audit BLOCKER: facility-scoped lookup — the global
-      // findUnique attached this facility's supply rows (and spend) onto
-      // another facility's case on caseNumber collision.
-      let caseRow = await prisma.case.findUnique({
-        where: { facilityId_caseNumber: { facilityId, caseNumber } },
-        select: { id: true },
-      })
-      if (!caseRow) {
-        caseRow = await prisma.case.create({
-          data: {
-            caseNumber,
-            facilityId,
-            // Audit L16 (honest placeholder): supply files carry no
-            // surgery date, so a stub case created here gets "today".
-            // The real date arrives when the patient-fields file for
-            // this caseNumber is ingested (upsert overwrites it).
-            dateOfSurgery: new Date(),
-          },
-          select: { id: true },
-        })
-      }
-      caseIdsTouched.add(caseRow.id)
+  const existingCases = await findCaseIdsByNumber(
+    facilityId,
+    parsed.map((p) => p.caseNumber),
+  )
+  const stubDate = new Date()
+  const stubDates = new Map<string, Date>()
+  for (const p of parsed) {
+    if (!existingCases.has(p.caseNumber)) stubDates.set(p.caseNumber, stubDate)
+  }
+  const stubs = await createCaseStubs(facilityId, stubDates)
+  const caseIds = new Map([...existingCases, ...stubs.ids])
 
-      let supplyKeys = existingSupplyKeys.get(caseRow.id)
-      if (!supplyKeys) {
-        const existing = await prisma.caseSupply.findMany({
-          where: { caseId: caseRow.id },
-          select: { vendorItemNo: true, extendedCost: true },
-        })
-        supplyKeys = new Set(
-          existing.map(
-            (s) => `${s.vendorItemNo ?? ""}|${Number(s.extendedCost)}`,
-          ),
-        )
-        existingSupplyKeys.set(caseRow.id, supplyKeys)
-      }
-      if (supplyKeys.has(`${vendorItemNo ?? ""}|${extCost || 0}`)) {
-        skippedDuplicates++
-        continue
-      }
+  const caseIdsTouched = new Set<string>()
+  for (const p of parsed) {
+    const caseId = caseIds.get(p.caseNumber)
+    if (caseId) caseIdsTouched.add(caseId)
+  }
 
-      await prisma.caseSupply.create({
-        data: {
-          caseId: caseRow.id,
-          materialName,
-          vendorItemNo,
-          usedCost: extCost || 0,
-          quantity,
-          extendedCost: extCost || 0,
-        },
-      })
-      created++
-    } catch (err) {
-      failed++
-      const message = err instanceof Error ? err.message : String(err)
-      errors.push(`${caseNumber}: ${message.slice(0, 160)}`)
+  const existingKeys = new Map<string, Set<string>>()
+  const touched = [...caseIdsTouched]
+  for (let i = 0; i < touched.length; i += LOOKUP_CHUNK) {
+    const supplies = await prisma.caseSupply.findMany({
+      where: { caseId: { in: touched.slice(i, i + LOOKUP_CHUNK) } },
+      select: { caseId: true, vendorItemNo: true, extendedCost: true },
+    })
+    for (const s of supplies) {
+      const set = existingKeys.get(s.caseId) ?? new Set<string>()
+      set.add(`${s.vendorItemNo ?? ""}|${Number(s.extendedCost)}`)
+      existingKeys.set(s.caseId, set)
     }
   }
 
-  // 2026-06-18 perf audit: was 3 sequential queries PER touched case
-  // (aggregate + findUnique + update) — 3×N round-trips on a large upload.
-  // Now: one groupBy for all supply sums, one findMany for reimbursements,
-  // and the margin updates batched in a single transaction.
+  const toCreate: Array<{
+    caseNumber: string
+    data: {
+      caseId: string
+      materialName: string
+      vendorItemNo: string | null
+      usedCost: number
+      quantity: number
+      extendedCost: number
+    }
+  }> = []
+  for (const p of parsed) {
+    const caseId = caseIds.get(p.caseNumber)
+    if (!caseId) {
+      failed++
+      errors.push(
+        `${p.caseNumber}: ${stubs.failures.get(p.caseNumber) ?? "case could not be created"}`,
+      )
+      continue
+    }
+    if (existingKeys.get(caseId)?.has(`${p.vendorItemNo ?? ""}|${p.extCost}`)) {
+      skippedDuplicates++
+      continue
+    }
+    toCreate.push({
+      caseNumber: p.caseNumber,
+      data: {
+        caseId,
+        materialName: p.materialName,
+        vendorItemNo: p.vendorItemNo,
+        usedCost: p.extCost,
+        quantity: p.quantity,
+        extendedCost: p.extCost,
+      },
+    })
+  }
+
+  const failures = await insertInChunks(
+    toCreate,
+    (chunk) => prisma.caseSupply.createMany({ data: chunk.map((r) => r.data) }),
+    (r) => prisma.caseSupply.create({ data: r.data }),
+  )
+  for (const [r, message] of failures) {
+    failed++
+    errors.push(`${r.caseNumber}: ${message}`)
+  }
+  const created = toCreate.length - failures.size
+
   if (caseIdsTouched.size > 0) {
-    const ids = [...caseIdsTouched]
-    const sums = await prisma.caseSupply.groupBy({
-      by: ["caseId"],
-      where: { caseId: { in: ids } },
-      _sum: { extendedCost: true },
-    })
-    const totalByCase = new Map(
-      sums.map((s) => [s.caseId, Number(s._sum.extendedCost ?? 0)]),
-    )
-    const caseRecords = await prisma.case.findMany({
-      where: { id: { in: ids } },
-      select: { id: true, totalReimbursement: true },
-    })
-    // Audit M10: recompute margin in the SAME update that writes the new
-    // totalSpend (the old `margin: { decrement: 0 }` no-op left margin
-    // frozen at its pre-import value).
-    // auth-scope-scanner-skip: ids come from the facility-scoped
-    // lookup/create in the loop above; batched in one transaction.
-    await prisma.$transaction(
-      caseRecords.map((cr) => {
-        const total = totalByCase.get(cr.id) ?? 0
-        const reimbursement = Number(cr.totalReimbursement ?? 0)
-        // auth-scope-scanner-skip: cr.id is from the facility-scoped
-        // case.findMany above (ids ⊂ facility-scoped creates in the loop).
-        return prisma.case.update({
-          where: { id: cr.id },
-          data: { totalSpend: total, margin: reimbursement - total },
-        })
-      }),
-    )
+    const totalByCase = new Map<string, number>()
+    const caseRecords: { id: string; totalReimbursement: Prisma.Decimal | null }[] = []
+    for (let i = 0; i < touched.length; i += LOOKUP_CHUNK) {
+      const ids = touched.slice(i, i + LOOKUP_CHUNK)
+      const sums = await prisma.caseSupply.groupBy({
+        by: ["caseId"],
+        where: { caseId: { in: ids } },
+        _sum: { extendedCost: true },
+      })
+      for (const s of sums) totalByCase.set(s.caseId, Number(s._sum.extendedCost ?? 0))
+      caseRecords.push(
+        ...(await prisma.case.findMany({
+          where: { id: { in: ids }, facilityId },
+          select: { id: true, totalReimbursement: true },
+        })),
+      )
+    }
+    for (let i = 0; i < caseRecords.length; i += UPDATE_CHUNK) {
+      await prisma.$transaction(
+        caseRecords.slice(i, i + UPDATE_CHUNK).map((cr) => {
+          const total = totalByCase.get(cr.id) ?? 0
+          const reimbursement = Number(cr.totalReimbursement ?? 0)
+          return prisma.case.update({
+            where: { id: cr.id, facilityId },
+            data: { totalSpend: total, margin: reimbursement - total },
+          })
+        }),
+      )
+    }
   }
 
   await logAudit({

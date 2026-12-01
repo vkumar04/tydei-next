@@ -7,10 +7,9 @@ import {
   createProposal,
   updateProposal,
   deleteProposal,
-  getVendorProposals,
   getVendorProposalDetail,
-  getVendorBenchmarks,
 } from "@/lib/actions/prospective"
+import { vendorProspectiveQueries } from "@/hooks/vendor-prospective-queries"
 import {
   importVendorBenchmarks,
   type VendorBenchmarkImportInput,
@@ -47,10 +46,7 @@ export function useUpdateProposal() {
 }
 
 export function useVendorProposals(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.prospective.vendorProposals(vendorId),
-    queryFn: () => getVendorProposals(vendorId),
-  })
+  return useQuery(vendorProspectiveQueries.proposals(vendorId))
 }
 
 /**
@@ -67,11 +63,7 @@ export function useVendorProposalDetail(id: string | null) {
 }
 
 export function useVendorBenchmarks(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.prospective.vendorBenchmarks(vendorId),
-    queryFn: () => getVendorBenchmarks(),
-    enabled: !!vendorId,
-  })
+  return useQuery(vendorProspectiveQueries.benchmarks(vendorId))
 }
 
 // Benchmarks-tab import ("Need to be able to add data for the benchmarks",

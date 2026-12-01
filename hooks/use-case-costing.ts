@@ -22,6 +22,7 @@ import { getTrueMarginReport } from "@/lib/actions/case-costing/true-margin"
 import { getSurgeonRebateContribution } from "@/lib/actions/case-costing/surgeon-rebate-contribution"
 import { getSurgeonVendorSpend } from "@/lib/actions/case-costing/surgeon-vendor-spend"
 import type { CaseInput, CaseSupplyInput } from "@/lib/validators/cases"
+import { postImportJson } from "@/lib/api/post-import"
 
 export function useCases(facilityId: string, filters?: Record<string, unknown>) {
   return useQuery({
@@ -40,7 +41,8 @@ export function useCaseDetail(id: string) {
 
 export function useImportCases() {
   return useToastMutation(
-    (input: { facilityId: string; cases: CaseInput[] }) => importCases(input),
+    (input: { facilityId: string; cases: CaseInput[] }) =>
+      postImportJson<Awaited<ReturnType<typeof importCases>>>("/api/import-cases", input),
     {
       invalidate: [queryKeys.cases.all],
       success: (result) =>

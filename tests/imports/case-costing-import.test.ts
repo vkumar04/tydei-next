@@ -22,92 +22,104 @@ const caseUpdates: Array<{ id: string; data: Record<string, unknown> }> = []
 
 let caseIdCounter = 0
 
+type CaseWhere = {
+  id?: string | { in: string[] }
+  facilityId?: string
+  caseNumber?: { in: string[] }
+  facilityId_caseNumber?: { facilityId: string; caseNumber: string }
+}
+
+function matchCase(r: CaseRow, where: CaseWhere): boolean {
+  if (where.facilityId_caseNumber) {
+    const { facilityId, caseNumber } = where.facilityId_caseNumber
+    return r.facilityId === facilityId && r.caseNumber === caseNumber
+  }
+  if (typeof where.id === "string" && r.id !== where.id) return false
+  if (typeof where.id === "object" && !where.id.in.includes(r.id)) return false
+  if (where.facilityId !== undefined && r.facilityId !== where.facilityId) return false
+  if (where.caseNumber && !where.caseNumber.in.includes(r.caseNumber)) return false
+  return true
+}
+
+function insertCase(data: Record<string, unknown>): string {
+  const id = `case-${++caseIdCounter}`
+  caseRows.push({ id, caseNumber: String(data.caseNumber), ...data })
+  return id
+}
+
+function applyCaseUpdate(where: CaseWhere, data: Record<string, unknown>): number {
+  const rows = caseRows.filter((r) => matchCase(r, where))
+  for (const row of rows) {
+    caseUpdates.push({ id: row.id, data })
+    Object.assign(row, data)
+  }
+  return rows.length
+}
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     case: {
-      // 2026-06-09 audit BLOCKER fix: lookups are now keyed on the
-      // compound unique facilityId_caseNumber (per-facility case
-      // numbers). The mock matches BOTH columns, mirroring Postgres.
-      // Also accepts a plain { id } where for the M10 margin-rollup
-      // re-read (post-authorized, scanner-skip-commented in source).
-      findUnique: vi.fn(
+      findMany: vi.fn(async ({ where }: { where: CaseWhere }) =>
+        caseRows
+          .filter((r) => matchCase(r, where))
+          .map((r) => ({
+            id: r.id,
+            caseNumber: r.caseNumber,
+            totalReimbursement: r.totalReimbursement ?? 0,
+          })),
+      ),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: insertCase(data),
+      })),
+      createMany: vi.fn(
         async ({
-          where,
+          data,
+          skipDuplicates,
         }: {
-          where: {
-            id?: string
-            facilityId_caseNumber?: {
-              facilityId: string
-              caseNumber: string
-            }
-          }
+          data: Record<string, unknown>[]
+          skipDuplicates?: boolean
         }) => {
-          if (where.id) {
-            const row = caseRows.find((r) => r.id === where.id)
-            return row
-              ? { totalReimbursement: row.totalReimbursement ?? 0 }
-              : null
+          let count = 0
+          for (const d of data) {
+            const exists = caseRows.some(
+              (r) => r.facilityId === d.facilityId && r.caseNumber === d.caseNumber,
+            )
+            if (exists && skipDuplicates) continue
+            if (exists) throw new Error("Unique constraint failed")
+            insertCase(d)
+            count++
           }
-          const { facilityId, caseNumber } = where.facilityId_caseNumber!
-          const row = caseRows.find(
-            (r) => r.caseNumber === caseNumber && r.facilityId === facilityId,
-          )
-          return row ? { id: row.id } : null
+          return { count }
         },
       ),
-      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        const id = `case-${++caseIdCounter}`
-        caseRows.push({ id, caseNumber: String(data.caseNumber), ...data })
-        return { id }
-      }),
       upsert: vi.fn(
         async ({
           where,
           create,
           update,
         }: {
-          where: {
-            facilityId_caseNumber: { facilityId: string; caseNumber: string }
-          }
+          where: CaseWhere
           create: Record<string, unknown>
           update: Record<string, unknown>
         }) => {
-          const { facilityId, caseNumber } = where.facilityId_caseNumber
-          const existing = caseRows.find(
-            (r) => r.caseNumber === caseNumber && r.facilityId === facilityId,
-          )
+          const existing = caseRows.find((r) => matchCase(r, where))
           if (existing) {
             Object.assign(existing, update)
             return { id: existing.id }
           }
-          const id = `case-${++caseIdCounter}`
-          caseRows.push({ id, caseNumber, ...create })
-          return { id }
+          return { id: insertCase(create) }
         },
       ),
       update: vi.fn(
-        async ({
-          where,
-          data,
-        }: {
-          where: { id: string }
-          data: Record<string, unknown>
-        }) => {
-          caseUpdates.push({ id: where.id, data })
-          const row = caseRows.find((r) => r.id === where.id)
-          if (row) Object.assign(row, data)
-          return { id: where.id }
+        async ({ where, data }: { where: CaseWhere; data: Record<string, unknown> }) => {
+          if (applyCaseUpdate(where, data) === 0) throw new Error("Record not found")
+          return { id: caseRows.find((r) => matchCase(r, where))!.id }
         },
       ),
-      // 2026-06-18 perf: margin rollup now batches reimbursement reads.
-      findMany: vi.fn(
-        async ({ where }: { where: { id: { in: string[] } } }) =>
-          caseRows
-            .filter((r) => where.id.in.includes(r.id))
-            .map((r) => ({
-              id: r.id,
-              totalReimbursement: r.totalReimbursement ?? 0,
-            })),
+      updateMany: vi.fn(
+        async ({ where, data }: { where: CaseWhere; data: Record<string, unknown> }) => ({
+          count: applyCaseUpdate(where, data),
+        }),
       ),
     },
     caseProcedure: {
@@ -115,11 +127,14 @@ vi.mock("@/lib/db", () => ({
         procedureCreates.push(data)
         return { id: `proc-${procedureCreates.length}` }
       }),
-      // M13 idempotency: ingest pre-loads existing CPT codes per case.
-      findMany: vi.fn(async ({ where }: { where: { caseId: string } }) =>
+      createMany: vi.fn(async ({ data }: { data: Record<string, unknown>[] }) => {
+        procedureCreates.push(...data)
+        return { count: data.length }
+      }),
+      findMany: vi.fn(async ({ where }: { where: { caseId: { in: string[] } } }) =>
         procedureCreates
-          .filter((p) => p.caseId === where.caseId)
-          .map((p) => ({ cptCode: p.cptCode })),
+          .filter((p) => where.caseId.in.includes(p.caseId as string))
+          .map((p) => ({ caseId: p.caseId, cptCode: p.cptCode })),
       ),
     },
     caseSupply: {
@@ -127,22 +142,19 @@ vi.mock("@/lib/db", () => ({
         supplyCreates.push(data)
         return { id: `sup-${supplyCreates.length}` }
       }),
-      // M13 idempotency: ingest pre-loads existing supply keys per case.
-      findMany: vi.fn(async ({ where }: { where: { caseId: string } }) =>
+      createMany: vi.fn(async ({ data }: { data: Record<string, unknown>[] }) => {
+        supplyCreates.push(...data)
+        return { count: data.length }
+      }),
+      findMany: vi.fn(async ({ where }: { where: { caseId: { in: string[] } } }) =>
         supplyCreates
-          .filter((s) => s.caseId === where.caseId)
+          .filter((s) => where.caseId.in.includes(s.caseId as string))
           .map((s) => ({
+            caseId: s.caseId,
             vendorItemNo: (s.vendorItemNo as string | null) ?? null,
             extendedCost: s.extendedCost,
           })),
       ),
-      aggregate: vi.fn(async ({ where }: { where: { caseId: string } }) => {
-        const sum = supplyCreates
-          .filter((s) => s.caseId === where.caseId)
-          .reduce((acc, s) => acc + Number(s.extendedCost ?? 0), 0)
-        return { _sum: { extendedCost: sum } }
-      }),
-      // 2026-06-18 perf: per-case supply sums now batched in one groupBy.
       groupBy: vi.fn(
         async ({ where }: { where: { caseId: { in: string[] } } }) => {
           const byCase = new Map<string, number>()
@@ -158,7 +170,6 @@ vi.mock("@/lib/db", () => ({
         },
       ),
     },
-    // Margin-rollup updates are batched in a transaction (array form).
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   },
 }))
@@ -563,5 +574,87 @@ describe("ingestCaseSuppliesCSV", () => {
     const result = await ingestCaseSuppliesCSV(csv)
     expect(result.created).toBe(1)
     expect(result.failed).toBe(1)
+  })
+})
+
+describe("case-costing ingest batching", () => {
+  it("case data: a caseNumber repeated in one file is created once then updated with the last row", async () => {
+    vi.mocked(mapColumnsWithAI).mockResolvedValueOnce({
+      caseNumber: "Case ID",
+      surgeryDate: "Date of Surgery",
+      surgeonName: "Surgeon",
+    })
+    const csv =
+      "Case ID,Date of Surgery,Surgeon\n" +
+      "CASE-1,03/15/2026,Dr. First\n" +
+      "CASE-1,03/16/2026,Dr. Last\n"
+
+    const result = await ingestCaseDataCSV(csv)
+    expect(result).toMatchObject({ created: 1, updated: 1, failed: 0 })
+    expect(caseRows).toHaveLength(1)
+    expect(caseRows[0].surgeonName).toBe("Dr. Last")
+  })
+
+  it("procedures: rows before the first dated row of a new case fail, the stub takes that row's date", async () => {
+    vi.mocked(mapColumnsWithAI).mockResolvedValueOnce({
+      caseNumber: "Case ID",
+      cptCode: "CPT Code",
+      surgeryDate: "Date of Surgery",
+    })
+    const csv =
+      "Case ID,CPT Code,Date of Surgery\n" +
+      "CASE-9,11111,\n" +
+      "CASE-9,22222,04/01/2026\n" +
+      "CASE-9,33333,\n"
+
+    const result = await ingestCaseProceduresCSV(csv)
+    expect(result).toMatchObject({ created: 2, failed: 1, caseStubsCreated: 1 })
+    expect(caseRows).toHaveLength(1)
+    expect(procedureCreates.map((p) => p.cptCode)).toEqual(["22222", "33333"])
+  })
+
+  it("supplies: one case lookup, one supply preload and one insert regardless of row count", async () => {
+    vi.mocked(mapColumnsWithAI).mockResolvedValueOnce({
+      caseNumber: "Case ID",
+      materialName: "Material Name",
+      usedCost: "Used Cost",
+    })
+    caseRows.push({ id: "case-a", caseNumber: "A", facilityId: "fac-test" })
+    const lines = Array.from({ length: 50 }, (_, i) => `${i % 2 ? "A" : "B"},Item ${i},${i + 1}`)
+    const csv = "Case ID,Material Name,Used Cost\n" + lines.join("\n") + "\n"
+
+    const { prisma } = await import("@/lib/db")
+    const result = await ingestCaseSuppliesCSV(csv)
+    expect(result).toMatchObject({ created: 50, failed: 0, casesTouched: 2 })
+    expect(prisma.caseSupply.create).not.toHaveBeenCalled()
+    expect(prisma.caseSupply.createMany).toHaveBeenCalledTimes(1)
+    expect(prisma.caseSupply.findMany).toHaveBeenCalledTimes(1)
+    expect(prisma.case.createMany).toHaveBeenCalledTimes(1)
+  })
+
+  it("supplies: a failing bulk insert falls back to per-row inserts and reports only the bad rows", async () => {
+    vi.mocked(mapColumnsWithAI).mockResolvedValueOnce({
+      caseNumber: "Case ID",
+      materialName: "Material Name",
+      usedCost: "Used Cost",
+    })
+    caseRows.push({ id: "case-a", caseNumber: "A", facilityId: "fac-test" })
+    const { prisma } = await import("@/lib/db")
+    const createMany = prisma.caseSupply.createMany as unknown as ReturnType<typeof vi.fn>
+    const createOne = prisma.caseSupply.create as unknown as ReturnType<typeof vi.fn>
+    createMany.mockRejectedValueOnce(new Error("bulk failed"))
+    createOne
+      .mockImplementationOnce(async ({ data }: { data: Record<string, unknown> }) => {
+        supplyCreates.push(data)
+        return { id: "sup-1" }
+      })
+      .mockRejectedValueOnce(new Error("bad row"))
+
+    const csv = "Case ID,Material Name,Used Cost\nA,Good,10\nA,Bad,20\n"
+    const result = await ingestCaseSuppliesCSV(csv)
+    expect(result.created).toBe(1)
+    expect(result.failed).toBe(1)
+    expect(result.errors).toEqual(["A: bad row"])
+    expect(supplyCreates).toHaveLength(1)
   })
 })

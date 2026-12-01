@@ -19,7 +19,6 @@ import {
   type DataTableFeatures,
   type ColumnDef,
 } from "@/components/shared/tables/table-features"
-import { motion } from "motion/react"
 import { Search, ArrowDown, ArrowUp, ChevronsUpDown, FilterX } from "lucide-react"
 import { ColumnFilter, columnFilterVariant } from "@/components/shared/tables/column-filter"
 import {
@@ -30,11 +29,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-
-const MotionTableRow = motion.create(TableRow)
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { cn } from "@/lib/utils"
 import type { ReactNode } from "react"
 
 interface DataTableProps<TData extends RowData> {
@@ -238,12 +236,13 @@ export function DataTable<TData extends RowData>({
               ))
             ) : table.getRowModel().rows.length ? (
               table.getRowModel().rows.map((row) => (
-                <MotionTableRow
+                <TableRow
                   key={row.id}
                   onClick={() => onRowClick?.(row.original)}
-                  className={onRowClick ? "cursor-pointer" : ""}
-                  whileHover={{ scale: 1.005 }}
-                  transition={{ duration: 0.15 }}
+                  className={cn(
+                    "transition-[color,background-color,border-color,scale] duration-150 hover:scale-[1.005]",
+                    onRowClick && "cursor-pointer",
+                  )}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id}>
@@ -253,7 +252,7 @@ export function DataTable<TData extends RowData>({
                       )}
                     </TableCell>
                   ))}
-                </MotionTableRow>
+                </TableRow>
               ))
             ) : (
               <TableRow>

@@ -12,6 +12,7 @@ import {
   useUpdatePOStatus,
   useFacilityVendors,
 } from "@/hooks/use-purchase-orders"
+import { PO_LIST_PAGE_SIZE } from "@/hooks/purchase-orders-queries"
 import { POCreateDialog } from "./po-create-form"
 import { POHero } from "./po-hero"
 import { POControlBar } from "./po-control-bar"
@@ -30,8 +31,6 @@ interface POListProps {
 
 type TabValue = "all" | "on-contract" | "off-contract" | "pending"
 
-const PAGE_SIZE = 50
-
 export function POList({ facilityId }: POListProps) {
   const [tab, setTab] = useState<TabValue>("all")
   const [status, setStatus] = useState<POStatus | "all">("all")
@@ -47,7 +46,7 @@ export function POList({ facilityId }: POListProps) {
     status: status === "all" ? undefined : status,
     vendorId: vendorId === "all" ? undefined : vendorId,
     page,
-    pageSize: PAGE_SIZE,
+    pageSize: PO_LIST_PAGE_SIZE,
   })
   const { data: stats, isLoading: statsLoading } = usePOStats(facilityId)
   const { data: vendors } = useFacilityVendors(facilityId)
@@ -58,7 +57,7 @@ export function POList({ facilityId }: POListProps) {
     [data],
   )
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(total / PO_LIST_PAGE_SIZE))
 
   const handleStatusChange = (next: POStatus | "all") => {
     setStatus(next)

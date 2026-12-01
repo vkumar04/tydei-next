@@ -7,8 +7,7 @@ import { hasCogFilters } from "@/lib/contracts/cog-record-filter"
 import { useForm } from "react-hook-form"
 import { useCOGRecords, useDeleteCOGRecord, useUpdateCOGRecord } from "@/hooks/use-cog"
 import { useQuery } from "@tanstack/react-query"
-import { getVendors } from "@/lib/actions/vendors"
-import { queryKeys } from "@/lib/query-keys"
+import { COG_RECORDS_PAGE_SIZE, cogQueries } from "@/hooks/cog-queries"
 import { VendorFilterCombobox as SharedVendorFilterCombobox } from "@/components/shared/vendor-filter-combobox"
 import {
   getCOGColumns,
@@ -90,7 +89,7 @@ export function COGRecordsTable({
   const [matchFilter, setMatchFilter] = useState<MatchFilterValue>("all")
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
-  const pageSize = 50
+  const pageSize = COG_RECORDS_PAGE_SIZE
   const [manualOpen, setManualOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<COGRecordWithVendor | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -116,10 +115,7 @@ export function COGRecordsTable({
   // table, wrong for filter dropdowns). Switch to the dropdown-shaped
   // `getVendors()` action which returns every non-inactive vendor so
   // A–Z all appear in the combobox.
-  const { data: vendorData } = useQuery({
-    queryKey: queryKeys.vendors.all,
-    queryFn: () => getVendors(),
-  })
+  const { data: vendorData } = useQuery(cogQueries.allVendors())
   const deleteMutation = useDeleteCOGRecord()
   const updateMutation = useUpdateCOGRecord()
 

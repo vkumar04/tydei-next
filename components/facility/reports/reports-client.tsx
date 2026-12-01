@@ -3,10 +3,7 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
-import { queryKeys } from "@/lib/query-keys"
-import { getContracts } from "@/lib/actions/reports"
-import { getVendors } from "@/lib/actions/vendors"
-import { listReportSchedules } from "@/lib/actions/reports/schedule"
+import { reportsHubQueries } from "./reports-queries"
 import { ReportsHero } from "./reports-hero"
 import { ReportsControlBar } from "./reports-control-bar"
 import {
@@ -69,20 +66,11 @@ export function ReportsClient({ facilityId }: ReportsClientProps) {
   const [activeTab, setActiveTab] = useState<ReportTabKey>("overview")
   const [scheduleOpen, setScheduleOpen] = useState(false)
 
-  const { data: contractsRaw } = useQuery({
-    queryKey: queryKeys.contracts.list(facilityId, { hub: true }),
-    queryFn: () => getContracts(facilityId),
-  })
+  const { data: contractsRaw } = useQuery(reportsHubQueries.contracts(facilityId))
 
-  const { data: vendorsRaw } = useQuery({
-    queryKey: queryKeys.vendors.list({ hub: true }),
-    queryFn: () => getVendors(),
-  })
+  const { data: vendorsRaw } = useQuery(reportsHubQueries.vendors())
 
-  const { data: schedulesRaw } = useQuery({
-    queryKey: queryKeys.reportSchedules.list(facilityId),
-    queryFn: () => listReportSchedules(),
-  })
+  const { data: schedulesRaw } = useQuery(reportsHubQueries.schedules(facilityId))
 
   const contracts = useMemo<ReportsContract[]>(() => {
     return (contractsRaw ?? []) as ReportsContract[]

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
+import type { Prisma } from "@/lib/generated/prisma/client"
 import { recomputeMatchStatusesForVendor, loadContractsForVendor } from "../recompute"
 
 type FakeRecord = {
@@ -10,6 +11,17 @@ type FakeRecord = {
   unitCost: number
   quantity: number
   transactionDate: Date
+  matchStatus?: string
+  contractId?: string | null
+  contractPrice?: number | null
+  isOnContract?: boolean
+  savingsAmount?: number | null
+  variancePercent?: number | null
+  uomMismatch?: boolean
+}
+
+function num(v: unknown): number | null {
+  return v === null ? null : Number(v)
 }
 
 function makeDb(opts: {
@@ -32,11 +44,26 @@ function makeDb(opts: {
     },
     cOGRecord: {
       findMany: vi.fn(async () => opts.records ?? []),
-      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
-        updates.push({ id: where.id, data })
-        return { id: where.id }
-      }),
     },
+    $executeRaw: vi.fn(async (sql: Prisma.Sql) => {
+      const v = sql.values
+      for (let i = 0; i < v.length; i += 9) {
+        updates.push({
+          id: v[i] as string,
+          data: {
+            matchStatus: v[i + 1],
+            contractId: v[i + 2],
+            contractPrice: num(v[i + 3]),
+            isOnContract: v[i + 4],
+            savingsAmount: num(v[i + 5]),
+            variancePercent: num(v[i + 6]),
+            uomMismatch: v[i + 7],
+            ...(v[i + 8] === null ? {} : { category: v[i + 8] }),
+          },
+        })
+      }
+      return v.length / 9
+    }),
   }
   return { db, updates }
 }
@@ -334,5 +361,106 @@ describe("recomputeMatchStatusesForVendor", () => {
       matchStatus: "out_of_scope",
       isOnContract: false,
     })
+  })
+
+  it("skips rows whose enrichment columns already match and writes none", async () => {
+    const { db, updates } = makeDb({
+      contracts: [
+        {
+          id: "c-1",
+          vendorId: "v-1",
+          status: "active",
+          effectiveDate: new Date("2026-01-01"),
+          expirationDate: new Date("2026-12-31"),
+          facilityId: "fac-1",
+          contractFacilities: [],
+          pricingItems: [{ vendorItemNo: "ITEM-A", unitPrice: 100, listPrice: 150 }],
+        },
+      ],
+      records: [
+        {
+          id: "r-same",
+          facilityId: "fac-1",
+          vendorId: "v-1",
+          vendorName: "Acme",
+          vendorItemNo: "ITEM-A",
+          unitCost: 115,
+          quantity: 10,
+          transactionDate: new Date("2026-06-15"),
+          matchStatus: "price_variance",
+          contractId: "c-1",
+          contractPrice: 100,
+          isOnContract: true,
+          savingsAmount: -150,
+          variancePercent: 15,
+          uomMismatch: false,
+        },
+        {
+          id: "r-stale",
+          facilityId: "fac-1",
+          vendorId: "v-1",
+          vendorName: "Acme",
+          vendorItemNo: "ITEM-A",
+          unitCost: 100,
+          quantity: 5,
+          transactionDate: new Date("2026-06-15"),
+          matchStatus: "off_contract_item",
+          contractId: null,
+          contractPrice: null,
+          isOnContract: false,
+          savingsAmount: null,
+          variancePercent: null,
+          uomMismatch: false,
+        },
+      ],
+    })
+
+    // @ts-expect-error
+    const summary = await recomputeMatchStatusesForVendor(db, {
+      vendorId: "v-1",
+      facilityId: "fac-1",
+    })
+
+    expect(summary.total).toBe(2)
+    expect(summary.updated).toBe(1)
+    expect(summary.onContract).toBe(1)
+    expect(summary.priceVariance).toBe(1)
+    expect(updates.map((u) => u.id)).toEqual(["r-stale"])
+    expect(db.$executeRaw).toHaveBeenCalledTimes(1)
+  })
+
+  it("issues no write statement when nothing changed", async () => {
+    const { db, updates } = makeDb({
+      contracts: [],
+      records: [
+        {
+          id: "r-1",
+          facilityId: "fac-1",
+          vendorId: "v-1",
+          vendorName: "Acme",
+          vendorItemNo: "ITEM-A",
+          unitCost: 100,
+          quantity: 5,
+          transactionDate: new Date("2026-06-15"),
+          matchStatus: "off_contract_item",
+          contractId: null,
+          contractPrice: null,
+          isOnContract: false,
+          savingsAmount: null,
+          variancePercent: null,
+          uomMismatch: false,
+        },
+      ],
+    })
+
+    // @ts-expect-error
+    const summary = await recomputeMatchStatusesForVendor(db, {
+      vendorId: "v-1",
+      facilityId: "fac-1",
+    })
+
+    expect(summary.updated).toBe(0)
+    expect(updates).toHaveLength(0)
+    expect(db.$executeRaw).not.toHaveBeenCalled()
   })
 })

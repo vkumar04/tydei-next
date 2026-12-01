@@ -6,13 +6,14 @@ import { Upload, Loader2, Download } from "lucide-react"
 import { toast } from "sonner"
 import {
   getContractPricing,
-  importContractPricingSafe,
   type ContractPricingItem,
 } from "@/lib/actions/pricing-files"
+import type { importContractPricingSafe } from "@/lib/actions/pricing-files"
 import {
   parsePricingFile,
   buildPricingItems,
 } from "@/lib/utils/parse-pricing-file"
+import { postImportJson } from "@/lib/api/post-import"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -50,17 +51,12 @@ export function ContractPricingTab({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
 
-  // Column-mapper fallback state (mirrors new-contract-client.tsx)
   const [mapperOpen, setMapperOpen] = useState(false)
   const [rawHeaders, setRawHeaders] = useState<string[]>([])
   const [rawRows, setRawRows] = useState<Record<string, string>[]>([])
   const [autoMapping, setAutoMapping] = useState<Record<string, string>>({})
   const [pendingFileName, setPendingFileName] = useState<string | null>(null)
-  // Bug 1/10: category-value mapping for the price-file flow, same dialog
-  // (and global CategoryMapping rules) the COG page uses.
   const [categoryMapOpen, setCategoryMapOpen] = useState(false)
-  // Charles 2026-06-06: pre-import realign step — match detected category
-  // names to canonical ones before the import runs.
   const [remapOpen, setRemapOpen] = useState(false)
   const [pendingItems, setPendingItems] = useState<ContractPricingItem[]>([])
   const [detectedCategories, setDetectedCategories] = useState<string[]>([])
@@ -75,24 +71,24 @@ export function ContractPricingTab({
     items: ContractPricingItem[],
     categoryRemap?: Record<string, string>,
   ) {
-    // Safe (error-as-value) variant — surfaces the real failure reason
-    // instead of Next.js 16's redacted production digest.
-    const result = await importContractPricingSafe({
-      contractId,
-      items,
-      categoryRemap,
-    })
+    let result: Awaited<ReturnType<typeof importContractPricingSafe>>
+    try {
+      result = await postImportJson<Awaited<ReturnType<typeof importContractPricingSafe>>>(
+        "/api/import-contract-pricing",
+        { contractId, items, categoryRemap },
+      )
+    } catch (err) {
+      result = { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
     if (!result.ok) {
       toast.error(`Pricing import failed: ${result.error}`)
+      await queryClient.invalidateQueries({ queryKey: pricingQueryKey })
       return
     }
     toast.success(`Imported ${result.data.imported} pricing records`)
     await queryClient.invalidateQueries({ queryKey: pricingQueryKey })
   }
 
-  // Charles 2026-06-06: insert the category-realign step before import.
-  // When the parsed file has detected categories, stash the items and open
-  // the remap dialog; otherwise import straight through (unchanged flow).
   async function importWithRemapStep(items: ContractPricingItem[]) {
     const categories = Array.from(
       new Set(
@@ -131,7 +127,6 @@ export function ContractPricingTab({
     try {
       const parsed = await parsePricingFile(file)
       if (parsed.needsManualMapping) {
-        // Open the column mapper dialog so the user can map columns manually.
         setRawHeaders(parsed.rawHeaders)
         setRawRows(parsed.rawRows)
         setAutoMapping(parsed.autoMapping)
@@ -184,8 +179,6 @@ export function ContractPricingTab({
 
   const rows = useMemo(() => pricing ?? [], [pricing])
 
-  // Client-side pagination. Default 50/page; pricing files routinely
-  // run into the thousands and rendering all rows tanks the page.
   const PAGE_SIZE = 50
   const [page, setPage] = useState(1)
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
@@ -343,7 +336,6 @@ export function ContractPricingTab({
         onOpenChange={(o) => {
           setMapperOpen(o)
           if (!o) {
-            // User cancelled — clear pending file state.
             setUploading(false)
             setPendingFileName(null)
           }
@@ -366,7 +358,6 @@ export function ContractPricingTab({
         onOpenChange={(o) => {
           setRemapOpen(o)
           if (!o) {
-            // User cancelled the realign step — drop the pending import.
             setUploading(false)
             setPendingItems([])
             setDetectedCategories([])

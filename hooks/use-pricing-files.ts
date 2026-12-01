@@ -5,11 +5,13 @@ import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
   getPricingFiles,
-  bulkImportPricingFiles,
   deletePricingFile,
   deletePricingFilesByVendor,
   getUploadedPricingFiles,
 } from "@/lib/actions/pricing-files"
+import type { bulkImportPricingFiles } from "@/lib/actions/pricing-files"
+import type { BulkImportPricingInput } from "@/lib/validators/pricing-files"
+import { postImportJson } from "@/lib/api/post-import"
 
 export function usePricingFiles(
   facilityId: string,
@@ -21,24 +23,25 @@ export function usePricingFiles(
       getPricingFiles({
         facilityId,
         ...(vendorId && { vendorId }),
-        // 2026-04-28: Charles "All price files still not here and no
-        // pagination". The action defaults to pageSize 20 and the
-        // client passes no page state, so only the first 20 ever
-        // load. Bump to 5000 so the shared DataTable's pagination
-        // (20/page client-side) shows the full set. Real server-side
-        // pagination is the follow-up if files grow past ~5000.
         pageSize: 5000,
       }),
   })
 }
 
 export function useImportPricingFiles() {
-  return useToastMutation(bulkImportPricingFiles, {
-    invalidate: [queryKeys.pricingFiles.all],
-    success: (result) =>
-      `Imported ${result.imported} pricing entries (${result.errors} errors)`,
-    error: "Import failed",
-  })
+  return useToastMutation(
+    (input: BulkImportPricingInput) =>
+      postImportJson<Awaited<ReturnType<typeof bulkImportPricingFiles>>>(
+        "/api/import-pricing-files",
+        input,
+      ),
+    {
+      invalidate: [queryKeys.pricingFiles.all],
+      success: (result) =>
+        `Imported ${result.imported} pricing entries (${result.errors} errors)`,
+      error: "Import failed",
+    },
+  )
 }
 
 export function useDeletePricingFilesByVendor() {

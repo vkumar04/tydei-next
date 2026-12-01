@@ -48,6 +48,10 @@ import { ContractsHero } from "./contracts-hero"
 import { ContractsControlBar } from "./contracts-control-bar"
 import { CompareTab } from "./contracts-compare-tab"
 import type { FacilityScope } from "@/lib/actions/contracts-auth"
+import {
+  CONTRACTS_LIST_PAGE_SIZE,
+  parseFacilityScope,
+} from "@/hooks/contracts-queries"
 
 /**
  * Contracts list page — 2026-04-22 hero + tabbed-details redesign.
@@ -93,7 +97,6 @@ const SCOPE_LABEL: Record<FacilityScope, string> = {
  * (`contractFiltersSchema`), so this is the largest honest page; anything
  * beyond it is disclosed by the truncation note under the table.
  */
-const LIST_PAGE_SIZE = 100
 
 /** Debounce before a keystroke becomes a server query. */
 const SEARCH_DEBOUNCE_MS = 250
@@ -122,8 +125,7 @@ export function ContractsListClient({
 
   // Subsystem 9.2 — 3-way facility scope persisted in the URL (?scope=...).
   const scopeParam = searchParams.get("scope")
-  const facilityScope: FacilityScope =
-    scopeParam === "all" || scopeParam === "shared" ? scopeParam : "this"
+  const facilityScope = parseFacilityScope(scopeParam)
 
   const setFacilityScope = useCallback(
     (next: FacilityScope) => {
@@ -200,7 +202,7 @@ export function ContractsListClient({
       ...(typeFilter !== "all" && { type: typeFilter }),
       ...(searchTerm !== "" && { search: searchTerm }),
       facilityScope,
-      pageSize: LIST_PAGE_SIZE,
+      pageSize: CONTRACTS_LIST_PAGE_SIZE,
     }),
     [statusFilter, typeFilter, searchTerm, facilityScope],
   )

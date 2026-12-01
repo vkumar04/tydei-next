@@ -1,17 +1,30 @@
+import { HydrationBoundary, dehydrate } from "@tanstack/react-query"
 import { requireVendor } from "@/lib/actions/auth"
 import { getVendorRelatedFacilities } from "@/lib/actions/vendor-prospective"
+import { getQueryClient } from "@/lib/query/get-query-client"
+import { vendorProspectiveQueries } from "@/hooks/vendor-prospective-queries"
 import { VendorProspectiveClient } from "./prospective-client"
 
 export default async function VendorProspectivePage() {
   const { vendor } = await requireVendor()
+  const queryClient = getQueryClient()
 
-  // Audit M5: scope the facility list to facilities this vendor has a
-  // real relationship with (contract incl. grouped additionalVendorIds
-  // membership, COG sales history, or a PendingContract) — previously
-  // this listed EVERY active facility on the platform. An empty list is
-  // fine: the proposal builder still allows custom facility names, and
-  // the Deal Scorer shows an honest empty hint.
-  const facilities = await getVendorRelatedFacilities()
+  const [facilities] = await Promise.all([
+    getVendorRelatedFacilities(),
+    queryClient.prefetchQuery(vendorProspectiveQueries.proposals(vendor.id)),
+    queryClient.prefetchQuery(vendorProspectiveQueries.benchmarks(vendor.id)),
+    queryClient.prefetchQuery(vendorProspectiveQueries.dividendProposals(vendor.id)),
+    queryClient.prefetchQuery(vendorProspectiveQueries.payorVolumeDatasets(vendor.id)),
+    queryClient.prefetchQuery(vendorProspectiveQueries.proformaStatements(vendor.id)),
+    queryClient.prefetchQuery(vendorProspectiveQueries.medicareRateSets(vendor.id)),
+    queryClient.prefetchQuery(vendorProspectiveQueries.medicareRateOverrides(vendor.id)),
+    queryClient.prefetchQuery(vendorProspectiveQueries.divisionsWithMembers(vendor.id)),
+    queryClient.prefetchQuery(vendorProspectiveQueries.opportunityData(vendor.id)),
+  ])
 
-  return <VendorProspectiveClient vendorId={vendor.id} facilities={facilities} />
+  return (
+    <HydrationBoundary state={dehydrate(queryClient)}>
+      <VendorProspectiveClient vendorId={vendor.id} facilities={facilities} />
+    </HydrationBoundary>
+  )
 }

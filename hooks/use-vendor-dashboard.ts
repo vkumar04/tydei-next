@@ -1,51 +1,25 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { queryKeys, type DateRange } from "@/lib/query-keys"
-import {
-  getVendorDashboardStats,
-  getVendorSpendTrend,
-  getVendorMarketShareByCategory,
-  getVendorContractStatusBreakdown,
-  getVendorRecentContracts,
-} from "@/lib/actions/vendor-dashboard"
+import type { DateRange } from "@/lib/query-keys"
+import { vendorDashboardQueries } from "@/hooks/vendor-dashboard-queries"
 
 export function useVendorDashboardStats(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.vendorDashboard.stats(vendorId),
-    queryFn: () => getVendorDashboardStats(vendorId),
-  })
+  return useQuery(vendorDashboardQueries.stats(vendorId))
 }
 
 export function useVendorSpendTrend(vendorId: string, dateRange: DateRange) {
-  return useQuery({
-    queryKey: queryKeys.vendorDashboard.spendTrend(vendorId, dateRange),
-    queryFn: () =>
-      getVendorSpendTrend({
-        vendorId,
-        dateFrom: dateRange.from,
-        dateTo: dateRange.to,
-      }),
-  })
+  return useQuery(vendorDashboardQueries.spendTrend(vendorId, dateRange))
 }
 
 export function useVendorMarketShareByCategory(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.vendorDashboard.marketShareByCategory(vendorId),
-    queryFn: () => getVendorMarketShareByCategory(vendorId),
-  })
+  return useQuery(vendorDashboardQueries.marketShareByCategory(vendorId))
 }
 
 export function useVendorContractStatus(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.vendorDashboard.contractStatus(vendorId),
-    queryFn: () => getVendorContractStatusBreakdown(vendorId),
-  })
+  return useQuery(vendorDashboardQueries.contractStatus(vendorId))
 }
 
 export function useVendorRecentContracts(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.vendorDashboard.recentContracts(vendorId),
-    queryFn: () => getVendorRecentContracts(vendorId),
-  })
+  return useQuery(vendorDashboardQueries.recentContracts(vendorId))
 }

@@ -4,6 +4,7 @@ import { rateLimit } from "@/lib/rate-limit"
 import { denyUnlessPortalWriter } from "@/lib/api/import-route-auth"
 import { extractPdfText } from "@/lib/ai/pdf-text-helper"
 import { ocrPdfBuffer } from "@/lib/ai/ocr-pdf"
+import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
 const MAX_BYTES = 25 * 1024 * 1024
 const PDF_PARSE_PAGE_SEPARATOR = /--\s*\d+\s+of\s+\d+\s*--/
@@ -36,7 +37,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    const formData = await request.formData()
+    const upload = await readFormDataWithin(request, MAX_BYTES + MULTIPART_OVERHEAD_BYTES)
+    if (!upload.ok) return upload.response
+    const formData = upload.value
     const file = formData.get("file")
     if (!(file instanceof File)) {
       return Response.json({ error: "No file provided" }, { status: 400 })

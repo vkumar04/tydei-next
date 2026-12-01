@@ -4,23 +4,20 @@ import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
-  getFacilityProfile,
   updateFacilityProfile,
-  getVendorProfile,
   updateVendorProfile,
-  getNotificationPreferences,
   updateNotificationPreferences,
-  getTeamMembers,
   inviteTeamMember,
   removeTeamMember,
   updateTeamMemberRole,
-  getFeatureFlags,
   updateFeatureFlags,
   getVendorTeamMembers,
   inviteVendorTeamMember,
   updateMemberAccessTier,
   type FeatureFlagData,
 } from "@/lib/actions/settings"
+import { settingsQueries } from "@/hooks/settings-queries"
+import { vendorSettingsQueries } from "@/hooks/vendor-settings-queries"
 import type {
   UpdateFacilityProfileInput,
   UpdateVendorProfileInput,
@@ -30,10 +27,7 @@ import type {
 // ─── Facility Profile ────────────────────────────────────────────
 
 export function useFacilityProfile(facilityId: string) {
-  return useQuery({
-    queryKey: queryKeys.settings.facilityProfile(facilityId),
-    queryFn: () => getFacilityProfile(facilityId),
-  })
+  return useQuery(settingsQueries.facilityProfile(facilityId))
 }
 
 export function useUpdateFacilityProfile(facilityId: string) {
@@ -47,10 +41,7 @@ export function useUpdateFacilityProfile(facilityId: string) {
 // ─── Vendor Profile ──────────────────────────────────────────────
 
 export function useVendorProfile(vendorId: string) {
-  return useQuery({
-    queryKey: queryKeys.settings.vendorProfile(vendorId),
-    queryFn: () => getVendorProfile(vendorId),
-  })
+  return useQuery(vendorSettingsQueries.vendorProfile(vendorId))
 }
 
 export function useUpdateVendorProfile(vendorId: string) {
@@ -63,10 +54,7 @@ export function useUpdateVendorProfile(vendorId: string) {
 // ─── Notifications ───────────────────────────────────────────────
 
 export function useNotificationPreferences(entityId: string) {
-  return useQuery({
-    queryKey: queryKeys.settings.notifications(entityId),
-    queryFn: () => getNotificationPreferences(entityId),
-  })
+  return useQuery(settingsQueries.notificationPreferences(entityId))
 }
 
 export function useUpdateNotificationPreferences(entityId: string) {
@@ -80,11 +68,7 @@ export function useUpdateNotificationPreferences(entityId: string) {
 // ─── Team Members ────────────────────────────────────────────────
 
 export function useTeamMembers(orgId: string) {
-  return useQuery({
-    queryKey: queryKeys.settings.team(orgId),
-    queryFn: () => getTeamMembers(orgId),
-    enabled: !!orgId,
-  })
+  return useQuery(settingsQueries.teamMembers(orgId))
 }
 
 export function useInviteTeamMember(orgId: string) {
@@ -121,10 +105,7 @@ export function useUpdateMemberAccessTier(orgId: string) {
 // ─── Feature Flags ───────────────────────────────────────────────
 
 export function useFeatureFlags(facilityId: string) {
-  return useQuery({
-    queryKey: queryKeys.settings.featureFlags(facilityId),
-    queryFn: () => getFeatureFlags(facilityId),
-  })
+  return useQuery(settingsQueries.featureFlags(facilityId))
 }
 
 export function useUpdateFeatureFlags(facilityId: string) {

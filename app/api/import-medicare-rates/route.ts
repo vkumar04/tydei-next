@@ -9,18 +9,16 @@ import { ingestMedicareRateRows } from "@/lib/actions/medicare-rate-sets"
 import { parseXlsxBufferToRows } from "@/lib/actions/imports/shared"
 import { XlsxLimitError } from "@/lib/xlsx/parse-xlsx-bounded"
 import { CsvLimitError, parseCsvTextBounded } from "@/lib/csv/parse-csv-bounded"
+import { MB, MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
+import { denyCrossOrigin } from "@/lib/api/request-guards"
 
-/**
- * CMS ASC rate-table upload for the vendor Dividend/DCF tab. A rate table is
- * a real header-per-column sheet (Procedure Group / CPT / Rate), so this uses
- * the row-record path like the payor-volume and COG routes.
- */
-// Kept in step with the action's cap and `medicareAscRatesSchema`.
 const MAX_ROWS = 2_000
 const MAX_COLUMNS = 32
 
 export async function POST(request: Request) {
   try {
+    const crossOrigin = denyCrossOrigin(request)
+    if (crossOrigin) return crossOrigin
     const session = await auth.api.getSession({ headers: await getHeaders() })
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -41,7 +39,9 @@ export async function POST(request: Request) {
       )
     }
 
-    const formData = await request.formData()
+    const upload = await readFormDataWithin(request, 20 * MB + MULTIPART_OVERHEAD_BYTES)
+    if (!upload.ok) return upload.response
+    const formData = upload.value
     const file = formData.get("file") as File | null
     const name = formData.get("name")
 

@@ -9,5 +9,5 @@ export default function AdminError({
   error: Error & { digest?: string }
   retry: () => void
 }) {
-  return <ErrorBoundaryCard error={error} reset={retry} segment="admin" />
+  return <ErrorBoundaryCard error={error} retry={retry} segment="admin" />
 }

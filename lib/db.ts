@@ -2,30 +2,47 @@ import dns from "node:dns"
 import { PrismaClient } from "@/lib/generated/prisma/client"
 import type { PoolConfig } from "pg"
 import { PrismaPg } from "@prisma/adapter-pg"
+import {
+  DEFAULT_STATEMENT_TIMEOUT_MS,
+  positiveIntFromEnv,
+} from "@/lib/db-statement-timeout"
 
-// Railway's legacy private networking (projects created before
-// 2025-10-16) only publishes AAAA records for `*.railway.internal`
-// hostnames — IPv6 only. Node.js's default `dns.lookup` resolution
-// order prefers IPv4, so without this override the pg client receives
-// no usable address and every Prisma query errors out as ECONNREFUSED.
-// Ref: https://docs.railway.com/networking/private-networking/how-it-works
 dns.setDefaultResultOrder("ipv6first")
+
+export const SLOW_QUERY_MS = 200
 
 const globalForPrisma = globalThis as unknown as { prisma: PrismaClient }
 
-// Canonical Prisma 7 adapter setup — pass a PoolConfig object, not a
-// hand-built Pool. adapter-pg's constructor takes
-// `Pool | PoolConfig | string`; using a Pool requires that
-// `pg.Pool` resolves to the SAME module instance inside the adapter
-// (broken silently when bun de-dupe fails, which is how today's
-// outage happened: 6540290). PoolConfig sidesteps that instanceof
-// check entirely. `family: 0` is dual-stack (pairs with ipv6first).
-const adapter = new PrismaPg({
+const poolConfig: PoolConfig = {
   connectionString: process.env.DATABASE_URL,
-  family: 0,
-} as PoolConfig)
+  max: positiveIntFromEnv(process.env.DATABASE_POOL_MAX, 15),
+  connectionTimeoutMillis: 10_000,
+  idleTimeoutMillis: 30_000,
+  statement_timeout: positiveIntFromEnv(
+    process.env.DATABASE_STATEMENT_TIMEOUT_MS,
+    DEFAULT_STATEMENT_TIMEOUT_MS,
+  ),
+}
 
-export const prisma =
-  globalForPrisma.prisma ?? new PrismaClient({ adapter })
+const adapter = new PrismaPg({ ...poolConfig, family: 0 } as PoolConfig)
+
+function createPrismaClient(): PrismaClient {
+  const client = new PrismaClient({
+    adapter,
+    log: [
+      { emit: "event", level: "query" },
+      { emit: "stdout", level: "warn" },
+      { emit: "stdout", level: "error" },
+    ],
+  })
+  client.$on("query", (e) => {
+    if (e.duration > SLOW_QUERY_MS) {
+      console.warn(`[prisma:slow-query] ${e.duration}ms ${e.query.slice(0, 1000)}`)
+    }
+  })
+  return client
+}
+
+export const prisma = globalForPrisma.prisma ?? createPrismaClient()
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma

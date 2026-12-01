@@ -49,6 +49,7 @@ beforeEach(() => {
   // top-level mock functions so assertions can see writes.
   transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
     const tx = {
+      $executeRaw: async () => 0,
       contractTermProduct: {
         deleteMany: termProductDeleteMany,
         createMany: termProductCreateMany,

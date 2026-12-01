@@ -15,13 +15,7 @@ import {
   useVendorContractStatus,
   useVendorRecentContracts,
 } from "@/hooks/use-vendor-dashboard"
-
-function getDefaultRange() {
-  const now = new Date()
-  const from = new Date(now.getFullYear(), 0, 1)
-  const to = new Date(now.getFullYear(), 11, 31)
-  return { from: from.toISOString().split("T")[0], to: to.toISOString().split("T")[0] }
-}
+import { defaultVendorDashboardRange } from "@/hooks/vendor-dashboard-queries"
 
 interface VendorDashboardClientProps {
   vendorId: string
@@ -29,7 +23,7 @@ interface VendorDashboardClientProps {
 }
 
 export function VendorDashboardClient({ vendorId, vendorName }: VendorDashboardClientProps) {
-  const [dateRange] = useState(getDefaultRange)
+  const [dateRange] = useState(defaultVendorDashboardRange)
   const stats = useVendorDashboardStats(vendorId)
   const trend = useVendorSpendTrend(vendorId, dateRange)
   const marketShare = useVendorMarketShareByCategory(vendorId)

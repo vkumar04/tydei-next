@@ -3,8 +3,10 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
-import { queryKeys } from "@/lib/query-keys"
-import { getVendorReportContracts } from "@/lib/actions/vendor-reports/contracts-list"
+import {
+  defaultVendorReportsRange,
+  vendorReportsQueries,
+} from "../vendor-reports-queries"
 import { VendorReportsControlBar } from "./vendor-reports-control-bar"
 import {
   VendorReportsTabRouter,
@@ -52,29 +54,16 @@ const TYPE_TO_TAB: Record<string, ReportTabKey> = {
   pricing_only: "pricing",
 }
 
-function defaultRange(): ReportsDateRange {
-  const to = new Date()
-  const from = new Date()
-  from.setMonth(from.getMonth() - 3)
-  return {
-    from: from.toISOString().split("T")[0],
-    to: to.toISOString().split("T")[0],
-  }
-}
-
 export function VendorReportsHubClient({
   vendorId,
   facilities,
 }: VendorReportsHubClientProps) {
-  const [dateRange, setDateRange] = useState<ReportsDateRange>(defaultRange)
+  const [dateRange, setDateRange] = useState<ReportsDateRange>(defaultVendorReportsRange)
   const [selectedFacilityId, setSelectedFacilityId] = useState("all")
   const [selectedContractId, setSelectedContractId] = useState("all")
   const [activeTab, setActiveTab] = useState<ReportTabKey>("overview")
 
-  const { data: contractsRaw } = useQuery({
-    queryKey: queryKeys.vendorReports.contracts(vendorId),
-    queryFn: () => getVendorReportContracts(),
-  })
+  const { data: contractsRaw } = useQuery(vendorReportsQueries.contracts(vendorId))
 
   const contracts = useMemo<VendorReportsContract[]>(() => {
     return (contractsRaw ?? []) as VendorReportsContract[]

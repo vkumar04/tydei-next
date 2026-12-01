@@ -29,8 +29,11 @@ vi.mock("@/lib/db", () => {
       // Interactive transaction: hand the callback a tx that exposes the
       // same mocked delegates so the delete/insert assertions still see calls.
       $transaction: async (
-        fn: (tx: { productBenchmark: typeof productBenchmark }) => Promise<unknown>,
-      ) => fn({ productBenchmark }),
+        fn: (tx: {
+          productBenchmark: typeof productBenchmark
+          $executeRaw: () => Promise<number>
+        }) => Promise<unknown>,
+      ) => fn({ productBenchmark, $executeRaw: async () => 0 }),
     },
   }
 })

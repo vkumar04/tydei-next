@@ -9,6 +9,11 @@ import {
 } from "@/lib/contracts/match"
 import { enrichCOGRecord } from "@/lib/cog/enrichment"
 import {
+  enrichmentChanged,
+  writeCogEnrichment,
+  type CogEnrichmentWrite,
+} from "@/lib/cog/enrichment-write"
+import {
   resolveContractForCOG,
   type ContractCandidate,
   type PricingCandidate,
@@ -223,26 +228,25 @@ export async function recomputeMatchStatusesForVendor(
       transactionDate: true,
       category: true,
       manufacturerNo: true,
+      matchStatus: true,
+      contractId: true,
+      contractPrice: true,
+      isOnContract: true,
+      savingsAmount: true,
+      variancePercent: true,
+      uomMismatch: true,
     },
   })
 
-  let updated = 0
   let onContract = 0
   let priceVariance = 0
   let offContract = 0
   let outOfScope = 0
   let unknownVendor = 0
-
-  const BATCH_SIZE = 500
-  const pendingUpdates: Prisma.PrismaPromise<unknown>[] = []
   let processedSinceLog = 0
   let processedTotal = 0
-
-  const flush = async () => {
-    if (pendingUpdates.length === 0) return
-    await Promise.all(pendingUpdates)
-    pendingUpdates.length = 0
-  }
+  const writes: CogEnrichmentWrite[] = []
+  const catalogPresent = contracts.some((c) => c.pricingItems.length > 0)
 
   for (const r of records) {
     const cascade = resolveContractForCOG(
@@ -269,8 +273,6 @@ export async function recomputeMatchStatusesForVendor(
       },
       contracts,
     )
-
-    const catalogPresent = contracts.some((c) => c.pricingItems.length > 0)
 
     const skuKey = normalizeSku(r.vendorItemNo)
     const pricingFileHit =
@@ -335,23 +337,11 @@ export async function recomputeMatchStatusesForVendor(
       typeof matchedCategory === "string" &&
       matchedCategory.length > 0
 
-    pendingUpdates.push(
-      db.cOGRecord.update({
-        where: { id: r.id },
-        data: {
-          matchStatus: cols.matchStatus,
-          contractId: cols.contractId,
-          contractPrice: cols.contractPrice === null ? null : cols.contractPrice,
-          isOnContract: cols.isOnContract,
-          savingsAmount: cols.savingsAmount === null ? null : cols.savingsAmount,
-          variancePercent: cols.variancePercent === null ? null : cols.variancePercent,
-          uomMismatch: cols.uomMismatch,
-          ...(shouldFillCategory ? { category: matchedCategory } : {}),
-        },
-      }),
-    )
+    const fillCategory = shouldFillCategory ? matchedCategory : null
+    if (fillCategory !== null || enrichmentChanged(r, cols)) {
+      writes.push({ id: r.id, ...cols, fillCategory })
+    }
 
-    updated++
     processedSinceLog++
     processedTotal++
     switch (cols.matchStatus) {
@@ -372,9 +362,6 @@ export async function recomputeMatchStatusesForVendor(
         break
     }
 
-    if (pendingUpdates.length >= BATCH_SIZE) {
-      await flush()
-    }
     if (processedSinceLog >= 1000) {
       console.info(
         `[recompute] vendor=${vendorId} facility=${facilityId} processed=${processedTotal}/${records.length}`,
@@ -383,7 +370,8 @@ export async function recomputeMatchStatusesForVendor(
     }
   }
 
-  await flush()
+  await writeCogEnrichment(db, "cog_record", writes)
+  const updated = writes.length
   if (records.length > 0) {
     console.info(
       `[recompute] vendor=${vendorId} facility=${facilityId} done — ${updated} updated (on_contract=${onContract}, price_variance=${priceVariance}, off_contract=${offContract}, out_of_scope=${outOfScope}, unknown_vendor=${unknownVendor})`,

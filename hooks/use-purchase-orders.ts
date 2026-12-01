@@ -4,23 +4,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
-  getPurchaseOrders,
   getPurchaseOrder,
   createPurchaseOrder,
   updatePOStatus,
   searchProducts,
-  getPOStats,
-  getFacilityVendors,
 } from "@/lib/actions/purchase-orders"
 import type { POFilters } from "@/lib/validators/purchase-orders"
+import { purchaseOrderQueries } from "@/hooks/purchase-orders-queries"
 import type { POStatus } from "@/lib/generated/prisma/client"
 import { toast } from "sonner"
 
 export function usePurchaseOrders(facilityId: string, filters?: Partial<POFilters>) {
-  return useQuery({
-    queryKey: queryKeys.purchaseOrders.list(facilityId, filters),
-    queryFn: () => getPurchaseOrders({ facilityId, ...filters }),
-  })
+  return useQuery(purchaseOrderQueries.list(facilityId, filters))
 }
 
 export function usePurchaseOrder(id: string) {
@@ -62,15 +57,9 @@ export function useProductSearch(facilityId: string, query: string, vendorId?: s
 }
 
 export function usePOStats(facilityId: string) {
-  return useQuery({
-    queryKey: queryKeys.purchaseOrders.stats(facilityId),
-    queryFn: () => getPOStats(facilityId),
-  })
+  return useQuery(purchaseOrderQueries.stats(facilityId))
 }
 
 export function useFacilityVendors(facilityId: string) {
-  return useQuery({
-    queryKey: queryKeys.purchaseOrders.vendors(facilityId),
-    queryFn: () => getFacilityVendors(facilityId),
-  })
+  return useQuery(purchaseOrderQueries.facilityVendors(facilityId))
 }

@@ -12,6 +12,7 @@ import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { denyUnlessPortalWriter } from "@/lib/api/import-route-auth"
+import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
 const MAX_BYTES = 25 * 1024 * 1024
 
@@ -41,7 +42,9 @@ export async function POST(request: Request) {
       )
     }
 
-    const formData = await request.formData()
+    const upload = await readFormDataWithin(request, MAX_BYTES + MULTIPART_OVERHEAD_BYTES)
+    if (!upload.ok) return upload.response
+    const formData = upload.value
     const file = formData.get("file") as File | null
 
     if (!file) {
@@ -58,7 +61,6 @@ export async function POST(request: Request) {
     const arrayBuffer = await file.arrayBuffer()
     const fileData = new Uint8Array(arrayBuffer)
 
-    // Upload original file to S3
     const userId = session.user.id
     const timestamp = Date.now()
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_")
@@ -68,13 +70,9 @@ export async function POST(request: Request) {
     const isPDF = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
     const mediaType = isPDF ? "application/pdf" : "text/plain"
 
-    // Step 1: Extract text content from the payor contract
     const extraction = await generateText({
       model: claudeModel,
       abortSignal: request.signal,
-      // Cap so a runaway model can't pump unbounded tokens on a
-      // payor contract with hundreds of CPT codes. 8k is generous
-      // for the longest realistic transcription.
       maxOutputTokens: 8000,
       messages: [
         {
@@ -94,9 +92,6 @@ export async function POST(request: Request) {
 - Any other notable contract terms
 
 Be thorough - extract EVERY CPT code and rate you can find. Return all information as detailed text.`,
-              // Cache the static instruction so step-2 (compose
-              // structured) and future uploads within 5 min hit the
-              // prompt cache at ~90% off this block.
               providerOptions: {
                 anthropic: {
                   cacheControl: { type: "ephemeral" as const },
@@ -119,7 +114,6 @@ Be thorough - extract EVERY CPT code and rate you can find. Return all informati
       return Response.json({ error: "Could not read document" }, { status: 422 })
     }
 
-    // Step 2: Parse into structured data
     const result = await generateStructured({
       schema: extractedPayorContractSchema,
       actionName: "extract-payor-contract",

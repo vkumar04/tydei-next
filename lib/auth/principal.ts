@@ -1,3 +1,4 @@
+import "server-only"
 import { headers } from "next/headers"
 import { auth } from "@/lib/auth-server"
 import { prisma } from "@/lib/db"

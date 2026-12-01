@@ -9,6 +9,7 @@ import {
   XlsxLimitError,
 } from "@/lib/xlsx/parse-xlsx-bounded"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
+import { MB, MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
 export async function POST(request: Request) {
   try {
@@ -28,20 +29,16 @@ export async function POST(request: Request) {
       )
     }
 
-    const formData = await request.formData()
+    const upload = await readFormDataWithin(request, 100 * MB + MULTIPART_OVERHEAD_BYTES)
+    if (!upload.ok) return upload.response
+    const formData = upload.value
     const file = formData.get("file") as File | null
 
     if (!file) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 })
     }
 
-    // Bug #27 (2026-05-11, Vick): real-facility COG dumps run
-    // 50-200MB on quarterly exports. The old 10MB cap silently
-    // refused the user's standard XLS export ("the main XLS file I
-    // use every time"); they had to fall back to a small CSV slice.
-    // Bumped to 100MB and surface the actual MB number so the user
-    // can tell whether to split the file vs save-as-CSV.
-    const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100MB
+    const MAX_FILE_SIZE = 100 * 1024 * 1024
     if (file.size > MAX_FILE_SIZE) {
       const mb = (file.size / (1024 * 1024)).toFixed(1)
       return NextResponse.json(
@@ -57,11 +54,6 @@ export async function POST(request: Request) {
     const isLegacyXls =
       lowerName.endsWith(".xls") && !lowerName.endsWith(".xlsx")
 
-    // Vick 2026-05-30 bug: ExcelJS returns object-shaped values for
-    // rich-text / hyperlink / formula cells. Stringifying those with
-    // `String(v)` produced "[object Object]" in the Description
-    // column of every pricing import that came from a styled
-    // workbook. Coerce to a plain string up front per known shape.
     function coerceCellToString(v: unknown): string {
       if (v == null) return ""
       if (typeof v === "string") return v
@@ -69,9 +61,7 @@ export async function POST(request: Request) {
       if (v instanceof Date) return v.toISOString()
       if (typeof v === "object") {
         const o = v as Record<string, unknown>
-        // ExcelJS hyperlink cell
         if (typeof o.text === "string") return o.text
-        // ExcelJS rich-text cell: { richText: [{ text, font }, ...] }
         if (Array.isArray(o.richText)) {
           return o.richText
             .map((r) => {
@@ -82,22 +72,14 @@ export async function POST(request: Request) {
             })
             .join("")
         }
-        // ExcelJS formula cell: { formula, result }
         if (o.formula != null && "result" in o) {
           return coerceCellToString((o as { result: unknown }).result)
         }
-        // ExcelJS error cell: { error: "#REF!" } etc.
         if (typeof o.error === "string") return ""
       }
       return ""
     }
 
-    // Step 1: parse into a uniform string[][] matrix regardless of format.
-    // ExcelJS handles modern .xlsx (zip-based OOXML); legacy .xls is BIFF
-    // binary and ExcelJS rejects it with "end of central directory" —
-    // route those through SheetJS (xlsx@0.18.5). Keep ExcelJS as the
-    // primary path for .xlsx (smaller hot-path, no SheetJS in the
-    // streaming response).
     let matrix: string[][]
 
     if (isLegacyXls) {
@@ -121,9 +103,6 @@ export async function POST(request: Request) {
         defval: "",
         raw: false,
       })
-      // Bound the materialized matrix (decompression/large-sheet DoS guard) —
-      // mirrors parseXlsxMatrixBounded's caps for the legacy .xls path so a
-      // crafted BIFF can't OOM the container (security audit 2026-06-21).
       const XLS_MAX_ROWS = 1_048_576
       const XLS_MAX_CELLS = 20_000_000
       if (raw.length > XLS_MAX_ROWS) {
@@ -142,21 +121,11 @@ export async function POST(request: Request) {
         (row ?? []).map((v) => coerceCellToString(v).trim()),
       )
     } else {
-      // Memory-bounded streaming parse (security #9): never materialize the
-      // whole sheet — a decompression bomb would OOM the container. Caps
-      // abort an absurd row/cell count early.
       matrix = await parseXlsxMatrixBounded(Buffer.from(arrayBuffer), (v) =>
         coerceCellToString(v).trim(),
       )
     }
 
-    // Step 2: header-row detection + dedup + row→object map. This logic
-    // is shared VERBATIM with the client-side XLSX/XLS reader via
-    // lib/utils/tabular/detect-headers.ts — the matrix above is the only
-    // thing that differs between the two surfaces (ExcelJS/SheetJS here,
-    // SheetJS in the browser). It throws on the empty-matrix / no-headers
-    // / no-data-rows cases with the same user-facing messages the route
-    // previously returned inline; map those back to HTTP 400.
     let detected: ReturnType<typeof matrixToHeadersAndRows>
     try {
       detected = matrixToHeadersAndRows(matrix)
@@ -175,13 +144,9 @@ export async function POST(request: Request) {
     })
   } catch (error) {
     console.error("Parse file error:", error)
-    // Workbook exceeded the memory-safety caps (decompression-bomb guard).
     if (error instanceof XlsxLimitError) {
       return NextResponse.json({ error: error.message }, { status: 400 })
     }
-    // ExcelJS throws "Can't find end of central directory" when the file
-    // isn't a valid .xlsx zip — most commonly because a CSV was renamed.
-    // Classify that case so the user knows how to self-correct.
     const message = error instanceof Error ? error.message : ""
     if (message.includes("end of central directory")) {
       return NextResponse.json(

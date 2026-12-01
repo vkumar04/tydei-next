@@ -132,6 +132,7 @@ export async function searchFacilityDocuments(input: {
         },
       },
     },
+    omit: { embedding: true },
     include: {
       document: {
         select: {

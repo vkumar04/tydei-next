@@ -6,6 +6,7 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { z } from "zod"
 import { serialize } from "@/lib/serialize"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
+import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
 
 const benchmarkFiltersSchema = z.object({
   category: z.string().optional(),
@@ -250,6 +251,7 @@ export async function importVendorBenchmarks(
     // vendor's prior rows deleted with nothing inserted in their place.
     const inserted = await prisma.$transaction(
       async (tx) => {
+        await raiseStatementTimeout(tx)
         if (staleIds.length > 0) {
           await tx.productBenchmark.deleteMany({
             where: { id: { in: staleIds }, vendorId: vendor.id },
