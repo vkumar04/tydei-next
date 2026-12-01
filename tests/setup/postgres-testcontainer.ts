@@ -29,7 +29,7 @@ interface TestDbContext {
 }
 
 /** Postgres image the container runs; Ryuk is testcontainers' own reaper. */
-const POSTGRES_IMAGE = "postgres:18-alpine"
+const POSTGRES_IMAGE = "postgres:18.7-alpine"
 const RYUK_IMAGE = "testcontainers/ryuk:0.14.0"
 
 /**
