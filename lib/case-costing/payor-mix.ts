@@ -62,7 +62,6 @@ const UNKNOWN_PAYOR_TOKENS = new Set([
   "tbd",
   "not available",
   "not provided",
-  "self pay unknown",
 ])
 
 function payorToken(raw: string): string {

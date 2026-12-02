@@ -27,6 +27,7 @@ import {
 } from "@/lib/validators/admin-users"
 import { insensitiveContains, insensitiveEquals } from "@/lib/db/insensitive-equals"
 import { isMemberUserUniqueViolation } from "@/lib/db/unique-violation"
+import { clearTenantGrants } from "@/lib/auth/tenant-grants"
 
 interface AuthInternalContext {
   internalAdapter: {
@@ -332,8 +333,7 @@ async function resolveTenantTarget(
 
 async function clearMemberships(tx: Tx, userId: string): Promise<void> {
   await tx.member.deleteMany({ where: { userId } })
-  await tx.facilityAssignment.deleteMany({ where: { userId } })
-  await tx.divisionMember.deleteMany({ where: { userId } })
+  await clearTenantGrants(tx, userId)
 }
 
 async function grantMembership(

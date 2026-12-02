@@ -10,7 +10,17 @@ const {
   organizationFindUniqueMock,
   userUpdateMock,
   invitationFindManyMock,
+  memberUpdateManyMock,
+  memberDeleteManyMock,
+  invitationUpdateManyMock,
+  facilityAssignmentDeleteManyMock,
+  divisionMemberDeleteManyMock,
 } = vi.hoisted(() => ({
+  memberUpdateManyMock: vi.fn(),
+  memberDeleteManyMock: vi.fn(),
+  invitationUpdateManyMock: vi.fn(),
+  facilityAssignmentDeleteManyMock: vi.fn(),
+  divisionMemberDeleteManyMock: vi.fn(),
   userUpdateMock: vi.fn(),
   invitationFindManyMock: vi.fn(),
   memberCountMock: vi.fn(),
@@ -22,12 +32,14 @@ const {
   userFindUniqueMock: vi.fn(),
 }))
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const client = {
     member: {
       findMany: memberFindManyMock,
       findFirst: memberFindFirstMock,
       update: memberUpdateMock,
+      updateMany: memberUpdateManyMock,
+      deleteMany: memberDeleteManyMock,
       count: memberCountMock,
     },
     user: {
@@ -36,10 +48,16 @@ vi.mock("@/lib/db", () => ({
       update: userUpdateMock,
     },
     organization: { findUnique: organizationFindUniqueMock },
-    invitation: { findMany: invitationFindManyMock },
-    $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
-  },
-}))
+    invitation: { findMany: invitationFindManyMock, updateMany: invitationUpdateManyMock },
+    facilityAssignment: { deleteMany: facilityAssignmentDeleteManyMock },
+    divisionMember: { deleteMany: divisionMemberDeleteManyMock },
+    $transaction: (arg: unknown): Promise<unknown> =>
+      typeof arg === "function"
+        ? (arg as (tx: unknown) => Promise<unknown>)(client)
+        : Promise.all(arg as Promise<unknown>[]),
+  }
+  return { prisma: client }
+})
 
 import {
   _hookBeforeCreateInvitation,
@@ -54,6 +72,8 @@ import {
   INVITEE_UNAVAILABLE_MESSAGE,
   _hookRoleForNewUser,
   _hookAfterUserCreate,
+  finalizeAcceptedMembership,
+  undoAcceptedMembership,
   ORG_HTTP_DISABLED_PATHS,
 } from "@/lib/auth-server"
 
@@ -228,19 +248,71 @@ describe("organizationHooks — actor access tier", () => {
 })
 
 describe("organizationHooks — after accept", () => {
-  it("sets the new member's access tier to user and the user's role to the org portal", async () => {
-    memberUpdateMock.mockResolvedValue({})
-    userUpdateMock.mockResolvedValue({})
+  it("sets the user's role to the org portal and the new member's tier to user", async () => {
+    userFindUniqueMock.mockResolvedValue({ role: "facility" })
     organizationFindUniqueMock.mockResolvedValue({ facility: null, vendor: { id: "v-1" } })
-    await _hookAfterAcceptInvitation({ memberId: "m-new", userId: "u-1", organizationId: "org-v" })
-    expect(memberUpdateMock).toHaveBeenCalledWith({
-      where: { id: "m-new" },
-      data: { accessTier: "user" },
-    })
+    await _hookAfterAcceptInvitation({ userId: "u-1", organizationId: "org-v" })
     expect(userUpdateMock).toHaveBeenCalledWith({
       where: { id: "u-1" },
       data: { role: "vendor" },
     })
+    expect(memberUpdateManyMock).toHaveBeenCalledWith({
+      where: { userId: "u-1", organizationId: "org-v" },
+      data: { accessTier: "user" },
+    })
+  })
+
+  it("never throws, so better-auth's accept is not failed by a fix-up error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
+    userFindUniqueMock.mockRejectedValue(new Error("db down"))
+    organizationFindUniqueMock.mockResolvedValue({ facility: { id: "f-1" }, vendor: null })
+    await expect(
+      _hookAfterAcceptInvitation({ userId: "u-1", organizationId: "org-f" }),
+    ).resolves.toBeUndefined()
+  })
+
+  it("finalize is idempotent and never touches a platform admin or the tier when not asked", async () => {
+    organizationFindUniqueMock.mockResolvedValue({ facility: null, vendor: { id: "v-1" } })
+    userFindUniqueMock.mockResolvedValue({ role: "vendor" })
+    await finalizeAcceptedMembership({ userId: "u-1", organizationId: "org-v", resetAccessTier: false })
+    userFindUniqueMock.mockResolvedValue({ role: "admin" })
+    await finalizeAcceptedMembership({ userId: "u-1", organizationId: "org-v", resetAccessTier: false })
+    expect(userUpdateMock).not.toHaveBeenCalled()
+    expect(memberUpdateManyMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("undoAcceptedMembership", () => {
+  it("removes the half-applied membership and reopens only that accepted invitation", async () => {
+    await undoAcceptedMembership({ userId: "u-1", organizationId: "org-v", invitationId: "inv-1" })
+    expect(memberDeleteManyMock).toHaveBeenCalledWith({
+      where: { userId: "u-1", organizationId: "org-v" },
+    })
+    expect(invitationUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "inv-1", organizationId: "org-v", status: "accepted" },
+      data: { status: "pending" },
+    })
+  })
+})
+
+describe("organizationHooks — accept clears stale tenant grants", () => {
+  it("deletes the user's facility assignments and division memberships before the new membership", async () => {
+    userFindUniqueMock.mockResolvedValue({ role: "facility" })
+    memberCountMock.mockResolvedValue(0)
+    organizationFindUniqueMock.mockResolvedValue({ facility: { id: "f-b" }, vendor: null })
+    await _hookAssertCanAcceptInvitation({ userId: "u-1", organizationId: "org-b" })
+    expect(facilityAssignmentDeleteManyMock).toHaveBeenCalledWith({ where: { userId: "u-1" } })
+    expect(divisionMemberDeleteManyMock).toHaveBeenCalledWith({ where: { userId: "u-1" } })
+  })
+
+  it("does not clear grants when the accept is refused", async () => {
+    userFindUniqueMock.mockResolvedValue({ role: "facility" })
+    memberCountMock.mockResolvedValue(1)
+    organizationFindUniqueMock.mockResolvedValue({ facility: { id: "f-b" }, vendor: null })
+    await expect(
+      _hookAssertCanAcceptInvitation({ userId: "u-1", organizationId: "org-b" }),
+    ).rejects.toThrow(ALREADY_IN_ORGANIZATION_MESSAGE)
+    expect(facilityAssignmentDeleteManyMock).not.toHaveBeenCalled()
   })
 })
 
@@ -422,11 +494,10 @@ describe("vendor invite for a brand-new email, end to end through the hooks", ()
     userFindUniqueMock.mockImplementation(async () => ({ role: db.user.role }))
     memberCountMock.mockImplementation(async () => db.members.length)
     organizationFindUniqueMock.mockResolvedValue(vendorOrg)
-    memberUpdateMock.mockImplementation(
-      async ({ where, data }: { where: { id: string }; data: { accessTier: string } }) => {
-        const m = db.members.find((x) => x.id === where.id)
-        if (m) Object.assign(m, data)
-        return m
+    memberUpdateManyMock.mockImplementation(
+      async ({ where, data }: { where: { userId: string }; data: { accessTier: string } }) => {
+        for (const m of db.members) if (m.userId === where.userId) Object.assign(m, data)
+        return { count: 1 }
       },
     )
     userUpdateMock.mockImplementation(async ({ data }: { data: { role: string } }) =>
@@ -439,7 +510,7 @@ describe("vendor invite for a brand-new email, end to end through the hooks", ()
     await _hookBeforeAcceptInvitation("member:salesRep")
     await _hookAssertCanAcceptInvitation({ userId: db.user.id, organizationId: "org-v" })
     db.members.push({ id: "m-1", userId: db.user.id, organizationId: "org-v", accessTier: "super" })
-    await _hookAfterAcceptInvitation({ memberId: "m-1", userId: db.user.id, organizationId: "org-v" })
+    await _hookAfterAcceptInvitation({ userId: db.user.id, organizationId: "org-v" })
 
     expect(db.user.role).toBe("vendor")
     expect(db.members).toEqual([

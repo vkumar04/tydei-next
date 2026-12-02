@@ -8,6 +8,7 @@ import { Resend } from "resend"
 import { prisma } from "@/lib/db"
 import { can, type Permission } from "@/lib/auth/permissions"
 import { insensitiveEquals } from "@/lib/db/insensitive-equals"
+import { clearTenantGrants } from "@/lib/auth/tenant-grants"
 
 const stripeClient = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -88,6 +89,9 @@ export async function _hookAssertCanAcceptInvitation(args: {
       message: "This organization isn't set up yet. Ask a platform administrator to finish setting it up.",
     })
   }
+  await prisma.$transaction(async (tx) => {
+    await clearTenantGrants(tx, args.userId)
+  })
 }
 
 export async function _hookAssertInviteeAvailable(args: {
@@ -168,26 +172,51 @@ export async function _hookAssertActorCan(args: {
   console.warn("[auth-server.assertActorCan] denied", args)
   throw new APIError("FORBIDDEN", { message: "You do not have permission to do that" })
 }
+export async function finalizeAcceptedMembership(args: {
+  userId: string
+  organizationId: string
+  resetAccessTier: boolean
+}): Promise<void> {
+  const portal = await organizationPortal(args.organizationId)
+  await prisma.$transaction(async (tx) => {
+    const user = await tx.user.findUnique({ where: { id: args.userId }, select: { role: true } })
+    if (portal && user && user.role !== "admin" && user.role !== portal) {
+      await tx.user.update({ where: { id: args.userId }, data: { role: portal } })
+    }
+    if (args.resetAccessTier) {
+      await tx.member.updateMany({
+        where: { userId: args.userId, organizationId: args.organizationId },
+        data: { accessTier: "user" },
+      })
+    }
+  })
+}
+
+export async function undoAcceptedMembership(args: {
+  userId: string
+  organizationId: string
+  invitationId: string
+}): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.member.deleteMany({
+      where: { userId: args.userId, organizationId: args.organizationId },
+    })
+    await tx.invitation.updateMany({
+      where: { id: args.invitationId, organizationId: args.organizationId, status: "accepted" },
+      data: { status: "pending" },
+    })
+  })
+}
+
 export async function _hookAfterAcceptInvitation(args: {
-  memberId: string
   userId: string
   organizationId: string
 }): Promise<void> {
-  const portal = await organizationPortal(args.organizationId)
-  await prisma.$transaction([
-    prisma.member.update({
-      where: { id: args.memberId },
-      data: { accessTier: "user" },
-    }),
-    ...(portal
-      ? [
-          prisma.user.update({
-            where: { id: args.userId },
-            data: { role: portal },
-          }),
-        ]
-      : []),
-  ])
+  try {
+    await finalizeAcceptedMembership({ ...args, resetAccessTier: true })
+  } catch (err) {
+    console.error("[auth-server.afterAcceptInvitation]", err, args)
+  }
 }
 export async function _hookAfterSessionCreate(userId: string): Promise<void> {
   try {
@@ -425,6 +454,18 @@ export const auth = betterAuth({
     organization({
       allowUserToCreateOrganization: false,
       disableOrganizationDeletion: true,
+      schema: {
+        member: {
+          additionalFields: {
+            accessTier: {
+              type: "string",
+              required: false,
+              input: false,
+              defaultValue: "user",
+            },
+          },
+        },
+      },
       sendInvitationEmail: async (data) => {
         if (!resend) {
           console.error(
@@ -469,8 +510,7 @@ export const auth = betterAuth({
         },
         afterAcceptInvitation: async ({ member, user, organization: org }) => {
           await _hookAfterAcceptInvitation({
-            memberId: member.id,
-            userId: user.id,
+            userId: member.userId ?? user.id,
             organizationId: org.id,
           })
         },

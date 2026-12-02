@@ -7,6 +7,7 @@ import { primaryMembershipOf } from "@/lib/auth/membership"
 import { APIError } from "better-auth/api"
 import { auth } from "@/lib/auth-server"
 import type { SafeResult } from "@/lib/actions/safe-result"
+import { clearTenantGrants } from "@/lib/auth/tenant-grants"
 import {
   requireAuth,
   requireFacility,
@@ -414,14 +415,17 @@ export async function removeTeamMember(memberId: string): Promise<void> {
   // auth-scope-scanner-skip: assertCallerCanManage(target.organizationId) below.
   const target = await prisma.member.findUniqueOrThrow({
     where: { id: memberId },
-    select: { organizationId: true, role: true },
+    select: { organizationId: true, role: true, userId: true },
   })
   await requireCan("members.manage")
   const caller = await assertCallerCanManage(session.user.id, target.organizationId)
   assertOwnerProtected(target.role, caller.role)
   await assertNotLastAdmin(target.organizationId, memberId)
   await assertNotLastSuper(target.organizationId, memberId)
-  await prisma.member.delete({ where: { id: memberId } })
+  await prisma.$transaction(async (tx) => {
+    await tx.member.delete({ where: { id: memberId } })
+    await clearTenantGrants(tx, target.userId)
+  })
 }
 
 export async function updateTeamMemberRole(

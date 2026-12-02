@@ -16,7 +16,11 @@ const {
   organizationUpdateMock,
   authGetSessionMock,
   authCreateInvitationMock,
+  facilityAssignmentDeleteManyMock,
+  divisionMemberDeleteManyMock,
 } = vi.hoisted(() => ({
+  facilityAssignmentDeleteManyMock: vi.fn(),
+  divisionMemberDeleteManyMock: vi.fn(),
   memberFindFirstMock: vi.fn(),
   memberFindManyMock: vi.fn(),
   memberFindUniqueMock: vi.fn(),
@@ -33,8 +37,8 @@ const {
   authCreateInvitationMock: vi.fn(),
 }))
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const client = {
     member: {
       findFirst: memberFindFirstMock,
       findMany: memberFindManyMock,
@@ -51,8 +55,12 @@ vi.mock("@/lib/db", () => ({
     },
     user: { findUnique: userFindUniqueMock },
     organization: { update: organizationUpdateMock },
-  },
-}))
+    facilityAssignment: { deleteMany: facilityAssignmentDeleteManyMock },
+    divisionMember: { deleteMany: divisionMemberDeleteManyMock },
+    $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(client),
+  }
+  return { prisma: client }
+})
 
 vi.mock("@/lib/auth-server", () => ({
   auth: {
@@ -299,6 +307,23 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
 
       await expect(removeTeamMember("m-other")).resolves.toBeUndefined()
       expect(memberDeleteMock).toHaveBeenCalledOnce()
+    })
+
+    it("removes the user's facility assignments and division memberships with the member", async () => {
+      asUser("u-owner", "facility")
+      memberFindUniqueOrThrowMock.mockResolvedValue({
+        organizationId: "org-1",
+        role: "member",
+        userId: "u-gone",
+      })
+      memberFindFirstMock.mockResolvedValue({ role: "owner" })
+      memberFindUniqueMock.mockResolvedValue({ role: "member", organizationId: "org-1" })
+      memberDeleteMock.mockResolvedValue({})
+
+      await removeTeamMember("m-gone")
+      expect(memberDeleteMock).toHaveBeenCalledWith({ where: { id: "m-gone" } })
+      expect(facilityAssignmentDeleteManyMock).toHaveBeenCalledWith({ where: { userId: "u-gone" } })
+      expect(divisionMemberDeleteManyMock).toHaveBeenCalledWith({ where: { userId: "u-gone" } })
     })
 
     it("2026-06-09: an ADMIN cannot remove the OWNER", async () => {

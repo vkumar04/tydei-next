@@ -89,7 +89,6 @@ describe("normalizeImportedPayorClass", () => {
       "TBD",
       "Not Available",
       "not\tprovided",
-      "Self Pay  Unknown",
     ]) {
       expect(normalizeImportedPayorClass(raw)).toBeNull()
     }
@@ -100,5 +99,7 @@ describe("normalizeImportedPayorClass", () => {
     expect(normalizeImportedPayorClass("Unknown Plan XYZ")).toBe("Unknown Plan XYZ")
     expect(normalizeImportedPayorClass("NA Health Partners")).toBe("NA Health Partners")
     expect(classifyPayorClass("Self Pay")).toBe("private")
+    expect(normalizeImportedPayorClass("Self Pay Unknown")).toBe("Self Pay Unknown")
+    expect(classifyPayorClass("Self Pay  Unknown")).toBe("private")
   })
 })

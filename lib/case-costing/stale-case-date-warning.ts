@@ -9,7 +9,7 @@ export function staleCaseDateWarning(dates: Date[], now: Date): string | null {
     WINDOW_DAYS * DAY_MS
   const stale = valid.filter((d) => d.getTime() < cutoffMs)
   if (stale.length === 0) return null
-  const oldest = new Date(Math.min(...stale.map((d) => d.getTime())))
+  const oldest = new Date(stale.reduce((min, d) => Math.min(min, d.getTime()), Infinity))
   return (
     `${stale.length} of ${dates.length} cases are dated more than 12 months ago ` +
     `(oldest ${oldest.toISOString().slice(0, 10)}). Their dates were kept; ` +
