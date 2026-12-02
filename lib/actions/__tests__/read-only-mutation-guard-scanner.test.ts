@@ -162,11 +162,11 @@ function scanSource(
   for (const f of fns) {
     if (!include(f) || !f.fn.body) continue
     if (!resolve(f.name, "writes", new Set())) continue
+    if (resolve(f.name, "gated", new Set())) continue
     if (ALLOWLIST.has(`${rel}#${f.name}`)) {
       USED_ALLOWLIST.add(`${rel}#${f.name}`)
       continue
     }
-    if (resolve(f.name, "gated", new Set())) continue
     const line = sf.getLineAndCharacterOfPosition(f.fn.getStart(sf)).line + 1
     hits.push({ file: rel, fn: f.name, line })
   }
