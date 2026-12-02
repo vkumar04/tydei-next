@@ -478,7 +478,7 @@ function monthsInEvaluationPeriod(evaluationPeriod: EvaluationPeriod): number {
 }
 
 export function paidShare(qualifying: number, paying: number): number {
-  if (qualifying <= 0) return 0
+  if (qualifying <= 0) return 1
   return Math.min(1, Math.max(0, paying / qualifying))
 }
 

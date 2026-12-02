@@ -28,7 +28,7 @@ export async function loadContractOpenPeriodProjection(
   callerFacilityId: string | null,
   asOf: Date = new Date(),
 ): Promise<ContractOpenPeriodProjection> {
-  const timeline = await buildAccrualTimelineForContract(contract, callerFacilityId)
+  const timeline = await buildAccrualTimelineForContract(contract, callerFacilityId, { asOf })
   return {
     projected: timeline.totals.projected,
     headline: headlineProjection(contract, timeline.totals.projected, asOf),
@@ -41,6 +41,15 @@ export function openPeriodTermState(
   termId: string,
 ): OpenPeriodTermProjection | null {
   return projection.terms.find((t) => t.termId === termId) ?? null
+}
+
+export function openPeriodTermFor<T extends { id: string }>(
+  terms: readonly T[],
+  openPeriods: readonly Pick<OpenPeriodTermProjection, "termId">[],
+  accept: (term: T) => boolean = () => true,
+): T | null {
+  const open = new Set(openPeriods.map((p) => p.termId))
+  return terms.find((t) => accept(t) && open.has(t.id)) ?? null
 }
 
 export function openPeriodStepForTerm(

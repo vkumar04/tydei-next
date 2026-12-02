@@ -44,6 +44,7 @@ import type { OpenPeriodTermProjection } from "@/lib/contracts/open-period-payab
 async function carveOutProjectionRows(
   contract: AccrualContract,
   facilityIds: readonly string[],
+  asOf: Date,
 ): Promise<OverlayRebateRow[]> {
   const out: OverlayRebateRow[] = []
   for (const term of contract.terms) {
@@ -55,6 +56,7 @@ async function carveOutProjectionRows(
       contractEffectiveDate: contract.effectiveDate,
       contractExpirationDate: contract.expirationDate,
       term,
+      asOf,
     })
     if (!projection) continue
     out.push({
@@ -69,24 +71,27 @@ async function carveOutProjectionRows(
 export async function buildAccrualTimelineForContract(
   contract: AccrualContract,
   callerFacilityId: string | null,
+  options: { asOf?: Date } = {},
 ) {
+  const asOf = options.asOf ?? new Date()
   const facilityIds = callerFacilityId
     ? contractAccrualFacilityIds(contract, callerFacilityId)
     : contractParticipatingFacilityIds(contract)
-  const result = await buildAccrualTimelineRows(contract, facilityIds)
+  const result = await buildAccrualTimelineRows(contract, facilityIds, asOf)
   if (facilityIds.length === 0 || !contractTypeEarnsRebates(contract.contractType)) {
-    return withTimelineTotals(result, [])
+    return withTimelineTotals(result, [], asOf)
   }
   const ledger = await prisma.rebate.findMany({
     where: { contractId: contract.id },
     select: { rebateEarned: true, payPeriodEnd: true },
   })
-  return withTimelineTotals(result, ledger)
+  return withTimelineTotals(result, ledger, asOf)
 }
 
 async function buildAccrualTimelineRows(
   contract: AccrualContract,
   facilityIds: readonly string[],
+  asOf: Date,
 ) {
   const isVolumeRebate = contract.terms.some(
     (t) => t.termType === "volume_rebate",
@@ -165,7 +170,7 @@ async function buildAccrualTimelineRows(
       : []
   const overlayRebateRows = [
     ...persistedOverlayRows,
-    ...(await carveOutProjectionRows(contract, facilityIds)),
+    ...(await carveOutProjectionRows(contract, facilityIds, asOf)),
   ]
   const end = accrualWindowEnd(contract.expirationDate)
   const carveOutExclusion = await loadCarveOutSpendExclusion(
@@ -188,6 +193,7 @@ async function buildAccrualTimelineRows(
       end,
       marketShareDisplay,
       carveOutExclusion,
+      asOf,
     })
     return { ...overlayOnly, openPeriods: [] as OpenPeriodTermProjection[] }
   }
@@ -271,7 +277,7 @@ async function buildAccrualTimelineRows(
     }
   })
 
-  applyEvaluationRebudget({ perTermResults, termsWithTiers, contract, end })
+  applyEvaluationRebudget({ perTermResults, termsWithTiers, contract, end, asOf })
 
   const monthsTimeline =
     perTermResults[0]?.series.map((s) => s.month) ?? []
@@ -312,6 +318,7 @@ async function buildAccrualTimelineRows(
     overlayRebateRows,
     marketShareDisplay,
     isVolumeRebate,
+    asOf,
   })
   return { ...assembled, openPeriods }
 }

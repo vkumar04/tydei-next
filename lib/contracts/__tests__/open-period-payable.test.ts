@@ -98,7 +98,9 @@ describe("projection surfaces read the canonical open-period helpers", () => {
 
   it.each([
     ["lib/rebate-optimizer/facility-opportunities.ts", "loadContractOpenPeriodProjection"],
-    ["lib/actions/rebate-optimizer-engine.ts", "loadContractOpenPeriodProjection"],
+    ["lib/rebate-optimizer/facility-opportunities.ts", "loadFacilityOptimizerProjections"],
+    ["lib/actions/rebate-optimizer-engine.ts", "buildFacilityEngineOpportunities"],
+    ["lib/rebate-optimizer/engine-opportunities.ts", "loadFacilityOptimizerProjections"],
     ["lib/contracts/rebate-forecast-data.ts", "buildAccrualTimelineForContract"],
     ["lib/actions/contracts/get-contract.ts", "loadContractOpenPeriodProjection"],
     ["components/facility/contracts/contract-terms-page-client.tsx", "termPaidShare={contract?.termPaidShare}"],

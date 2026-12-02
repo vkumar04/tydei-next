@@ -159,7 +159,7 @@ export function RebateForecastCard({
                 <Area
                   type="monotone"
                   dataKey="actual"
-                  name="Accrued (incl. open-period projection)"
+                  name="Estimated rebate (matched spend × tier rate)"
                   stroke="#3b82f6"
                   strokeWidth={2}
                   fill="#3b82f6"
@@ -169,7 +169,7 @@ export function RebateForecastCard({
                 <Area
                   type="monotone"
                   dataKey="forecast"
-                  name="Forecast rebate"
+                  name="Forecast rebate (estimate)"
                   stroke="#3b82f6"
                   strokeWidth={2}
                   fill="#3b82f6"

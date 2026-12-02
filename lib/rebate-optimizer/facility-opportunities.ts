@@ -1,8 +1,10 @@
+import { cache } from "react"
 import { prisma } from "@/lib/db"
-import { toEngineRebateUnits } from "@/lib/rebates/calculate"
+import { toEngineRebateUnits, type RebateMethodName } from "@/lib/rebates/calculate"
 import type { RebateType } from "@/lib/generated/prisma/client"
 import {
   hasSpendDollarTierLadder,
+  isSpendDollarThresholdTermType,
   pickThresholdMetric,
 } from "@/lib/contracts/tier-metric"
 import { computeTierGap } from "@/lib/rebate-optimizer/engine"
@@ -13,17 +15,23 @@ import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { contractAccrualFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
+import { paidShare } from "@/lib/contracts/accrual"
+import { buildTermConfigs } from "@/lib/contracts/accrual-timeline/term-configs"
 import {
   loadContractOpenPeriodProjection,
   loadTermOpenWindowSpend,
   openPeriodStepForTerm,
   openPeriodTermState,
+  type ContractOpenPeriodProjection,
 } from "@/lib/contracts/open-period-projection"
+import { mapInBatches } from "@/lib/utils/map-in-batches"
+import type { OpportunityWhatIf } from "@/lib/rebate-optimizer/what-if"
 
 export interface RebateOpportunity {
   contractId: string
   contractName: string
   vendorName: string
+  termId: string
   currentTier: number
   nextTier: number
   currentSpend: number
@@ -37,7 +45,10 @@ export interface RebateOpportunity {
   topTierRebatePercent: number
   topTierThreshold: number
   contractProjected: number | null
+  whatIf: OpportunityWhatIf | null
 }
+
+export const OPTIMIZER_PROJECTION_CONCURRENCY = 4
 
 function toOptimizerTier(tier: {
   tierNumber: number
@@ -63,6 +74,27 @@ function payableTierDollars(tier: RebateTier | null, payingSpend: number): numbe
   return (tier.rebateValue * payingSpend) / 100 + (tier.fixedRebateAmount ?? 0)
 }
 
+function termMethod(rebateMethod: string | null | undefined): RebateMethodName {
+  return rebateMethod === "marginal" ? "marginal" : "cumulative"
+}
+
+function whatIfFromRebateTiers(
+  tiers: readonly RebateTier[],
+  method: RebateMethodName,
+  share: number,
+): OpportunityWhatIf {
+  return {
+    tiers: tiers.map((t) => ({
+      tierNumber: t.tierNumber,
+      spendMin: t.thresholdMin,
+      rebateValue: t.rebateValue,
+      fixedRebateAmount: t.fixedRebateAmount ?? null,
+    })),
+    method,
+    share,
+  }
+}
+
 export async function loadFacilityOptimizerContracts(
   facilityId: string,
   options: { withTieredTerm?: boolean } = {},
@@ -85,17 +117,54 @@ export async function loadFacilityOptimizerContracts(
   })
 }
 
+export type OptimizerContract = Awaited<
+  ReturnType<typeof loadFacilityOptimizerContracts>
+>[number]
+
+export interface OptimizerContractProjection {
+  contract: OptimizerContract
+  projection: ContractOpenPeriodProjection
+}
+
+export interface FacilityOptimizerProjections {
+  asOf: Date
+  contracts: OptimizerContractProjection[]
+}
+
+const loadFacilityOptimizerProjectionsForRequest = cache(
+  async (facilityId: string, asOfMs: number | null): Promise<FacilityOptimizerProjections> => {
+    const asOf = asOfMs === null ? new Date() : new Date(asOfMs)
+    const contracts = await loadFacilityOptimizerContracts(facilityId, { withTieredTerm: true })
+    const projected = await mapInBatches(
+      contracts,
+      OPTIMIZER_PROJECTION_CONCURRENCY,
+      async (contract) => ({
+        contract,
+        projection: await loadContractOpenPeriodProjection(contract, facilityId, asOf),
+      }),
+    )
+    return { asOf, contracts: projected }
+  },
+)
+
+export function loadFacilityOptimizerProjections(
+  facilityId: string,
+  asOf?: Date,
+): Promise<FacilityOptimizerProjections> {
+  return loadFacilityOptimizerProjectionsForRequest(facilityId, asOf ? asOf.getTime() : null)
+}
+
 export async function buildFacilityRebateOpportunities(
   facilityId: string,
-  now: Date = new Date(),
+  asOf?: Date,
 ): Promise<RebateOpportunity[]> {
-  const contracts = await loadFacilityOptimizerContracts(facilityId)
+  const loaded = await loadFacilityOptimizerProjections(facilityId, asOf)
+  const now = loaded.asOf
   const opportunities: RebateOpportunity[] = []
 
-  for (const contract of contracts) {
+  for (const { contract, projection } of loaded.contracts) {
     const optimizable = contract.terms.filter((t) => t.tiers.length >= 2)
     if (optimizable.length === 0) continue
-    const projection = await loadContractOpenPeriodProjection(contract, facilityId, now)
     const facilityIds = contractAccrualFacilityIds(contract, facilityId)
     const needsWindowSpend = optimizable.some((t) => !hasSpendDollarTierLadder(t))
     const cogCategoryUniverse = needsWindowSpend
@@ -112,24 +181,16 @@ export async function buildFacilityRebateOpportunities(
         contractId: contract.id,
         contractName: contract.name,
         vendorName: contract.vendor.name,
+        termId: term.id,
         topTierRebatePercent: topTier.rebateValue,
         topTierThreshold: topTier.thresholdMin,
         contractProjected: projection.headline,
       }
 
       if (hasSpendDollarTierLadder(term)) {
-        const state = openPeriodTermState(projection, term.id) ?? {
-          termId: term.id,
-          periodStart: now.toISOString(),
-          periodEnd: now.toISOString(),
-          qualifyingSpend: 0,
-          payingSpend: 0,
-          tierSpend: 0,
-          share: 0,
-          tierAchieved: 0,
-          rebatePercent: 0,
-          projected: 0,
-        }
+        const state = openPeriodTermState(projection, term.id)
+        if (!state) continue
+        const [config] = buildTermConfigs([term])
         const step = openPeriodStepForTerm(term, state)
         const current = tiers.find((t) => t.tierNumber === step.currentTier) ?? null
         const next = step.nextTier
@@ -151,6 +212,19 @@ export async function buildFacilityRebateOpportunities(
               : 100,
           currentRebatePercent: current?.rebateValue ?? 0,
           nextRebatePercent: (next ?? current)?.rebateValue ?? 0,
+          whatIf: {
+            tiers: config!.tiers.map((t) => ({
+              tierNumber: t.tierNumber,
+              spendMin: Number(t.spendMin),
+              rebateValue: Number(t.rebateValue),
+              fixedRebateAmount:
+                t.fixedRebateAmount === null || t.fixedRebateAmount === undefined
+                  ? null
+                  : Number(t.fixedRebateAmount),
+            })),
+            method: config!.method,
+            share: state.share,
+          },
         })
         continue
       }
@@ -163,6 +237,7 @@ export async function buildFacilityRebateOpportunities(
         carveOutExclusion,
         asOf: now,
       })
+      if (!spend.open) continue
       const metric = pickThresholdMetric(term.termType, {
         currentSpend: spend.qualifying,
         currentMarketShare:
@@ -171,6 +246,13 @@ export async function buildFacilityRebateOpportunities(
           contract.complianceRate === null ? null : Number(contract.complianceRate),
         currentVolume: null,
       })
+      const whatIf = isSpendDollarThresholdTermType(term.termType)
+        ? whatIfFromRebateTiers(
+            tiers,
+            termMethod(term.rebateMethod),
+            paidShare(spend.qualifying, spend.paying),
+          )
+        : null
       const boundaryRule: TierBoundaryRule =
         term.boundaryRule === "inclusive" ? "INCLUSIVE" : "EXCLUSIVE"
       const gap = computeTierGap(metric, tiers, boundaryRule)
@@ -189,6 +271,7 @@ export async function buildFacilityRebateOpportunities(
           percentToNextTier: 100,
           currentRebatePercent: atTop.rebateValue,
           nextRebatePercent: atTop.rebateValue,
+          whatIf,
         })
         continue
       }
@@ -209,6 +292,7 @@ export async function buildFacilityRebateOpportunities(
           nextThreshold > 0 ? Math.min(100, (metric / nextThreshold) * 100) : 100,
         currentRebatePercent: gap.currentTier?.rebateValue ?? 0,
         nextRebatePercent: gap.nextTier.rebateValue,
+        whatIf,
       })
     }
   }

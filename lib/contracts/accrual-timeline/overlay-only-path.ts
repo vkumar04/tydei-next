@@ -28,6 +28,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
   end: Date
   marketShareDisplay: MarketShareDisplayData | null
   carveOutExclusion: CarveOutSpendExclusion | null
+  asOf?: Date
 }) {
   const {
     contract,
@@ -176,7 +177,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
     evaluationPeriod: t.evaluationPeriod ?? "annual",
   }))
 
-  const asOf = new Date()
+  const asOf = ctx.asOf ?? new Date()
   for (const cr of overlayRebateRows) {
     if (!cr.payPeriodEnd) continue
     const monthKey = `${cr.payPeriodEnd.getUTCFullYear()}-${String(

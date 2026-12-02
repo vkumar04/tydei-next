@@ -1,0 +1,149 @@
+import { loadFacilityOptimizerProjections } from "@/lib/rebate-optimizer/facility-opportunities"
+import {
+  openPeriodTermFor,
+  openPeriodTermState,
+} from "@/lib/contracts/open-period-projection"
+import { toEngineRebateUnits } from "@/lib/rebates/calculate"
+import type { RebateType } from "@/lib/generated/prisma/client"
+import { monthsElapsedSince } from "@/lib/contracts/open-period-tier-progress"
+import {
+  buildRebateOpportunities,
+  type DroppedContract,
+  type RebateOpportunity,
+  type RebateOpportunityContract,
+  type RebateOpportunityTerm,
+  type RebateTermKind,
+} from "@/lib/rebate-optimizer/engine"
+import {
+  generateRebateAlerts,
+  type ContractForAlert,
+  type RebateAlert,
+} from "@/lib/rebate-optimizer/alert-generator"
+import type {
+  RebateTier,
+  TierBoundaryRule,
+  TierMethod,
+} from "@/lib/rebates/engine/types"
+
+export interface RebateOptimizerEngineResult {
+  opportunities: RebateOpportunity[]
+  droppedContracts: DroppedContract[]
+  rankedAlerts: RebateAlert[]
+}
+
+function mapTermKind(termType: string): RebateTermKind | null {
+  if (termType === "spend_rebate") return "SPEND_REBATE"
+  if (termType === "po_rebate") return "PO_REBATE"
+  if (termType === "carve_out") return "CARVE_OUT"
+  return null
+}
+
+function mapMethod(rebateMethod: string | null | undefined): TierMethod {
+  return rebateMethod === "marginal" ? "MARGINAL" : "CUMULATIVE"
+}
+
+function mapBoundaryRule(rule: string | null | undefined): TierBoundaryRule {
+  return rule === "inclusive" ? "INCLUSIVE" : "EXCLUSIVE"
+}
+
+interface PrismaTier {
+  tierNumber: number
+  tierName: string | null
+  spendMin: unknown
+  spendMax: unknown
+  rebateValue: { toString(): string }
+  rebateType: RebateType
+}
+
+function mapTier(row: PrismaTier): RebateTier {
+  const max = row.spendMax === null || row.spendMax === undefined
+    ? null
+    : Number(row.spendMax)
+  const units = toEngineRebateUnits(row.rebateValue, row.rebateType)
+  return {
+    tierNumber: row.tierNumber,
+    tierName: row.tierName,
+    thresholdMin: Number(row.spendMin),
+    thresholdMax: max,
+    rebateValue: units.rebateValue,
+    fixedRebateAmount: units.fixedRebateAmount,
+  }
+}
+
+export async function buildFacilityEngineOpportunities(
+  facilityId: string,
+  asOfOverride?: Date,
+): Promise<RebateOptimizerEngineResult> {
+  const { asOf, contracts } = await loadFacilityOptimizerProjections(facilityId, asOfOverride)
+
+  const spendEntries: Array<[string, number]> = []
+  const periodStartByContract = new Map<string, Date>()
+  const engineContracts: RebateOpportunityContract[] = []
+  for (const { contract: c, projection } of contracts) {
+    const spendTerm = openPeriodTermFor(
+      c.terms,
+      projection.terms,
+      (t) => mapTermKind(t.termType) === "SPEND_REBATE" && t.tiers.length > 0,
+    )
+    const state = spendTerm ? openPeriodTermState(projection, spendTerm.id) : null
+    if (state) {
+      spendEntries.push([`contract:${c.id}`, state.tierSpend])
+      periodStartByContract.set(c.id, new Date(state.periodStart))
+    }
+    const terms: RebateOpportunityTerm[] = c.terms
+      .map((term): RebateOpportunityTerm | null => {
+        const kind = mapTermKind(term.termType)
+        if (kind === null) return null
+        const isOpenPeriodTerm = term.id === spendTerm?.id
+        return {
+          termId: term.id,
+          kind,
+          method: mapMethod(term.rebateMethod),
+          boundaryRule: isOpenPeriodTerm ? "EXCLUSIVE" : mapBoundaryRule(term.boundaryRule),
+          tiers: term.tiers.map(mapTier),
+          paidShare: isOpenPeriodTerm ? (state?.share ?? 1) : 1,
+        }
+      })
+      .filter((t): t is RebateOpportunityTerm => t !== null)
+    engineContracts.push({
+      contractId: c.id,
+      contractName: c.name,
+      vendorId: c.vendorId,
+      vendorName: c.vendor.name,
+      endDate: c.expirationDate,
+      terms,
+      spendTermId: spendTerm?.id ?? null,
+    })
+  }
+
+  const { opportunities, droppedContracts } = buildRebateOpportunities(
+    engineContracts,
+    new Map(spendEntries),
+    { now: asOf },
+  )
+
+  const alertInputs: ContractForAlert[] = opportunities.map((opp) => {
+    const daysUntilExpiration = opp.daysRemaining ?? Number.POSITIVE_INFINITY
+    const periodStart = periodStartByContract.get(opp.contractId)
+    const monthlySpendRate =
+      opp.currentSpend > 0 && periodStart
+        ? opp.currentSpend / monthsElapsedSince(periodStart, asOf)
+        : 0
+    return {
+      id: opp.contractId,
+      name: opp.contractName,
+      vendorName: opp.vendorName,
+      currentSpend: opp.currentSpend,
+      currentTierName:
+        opp.currentTierNumber !== null ? `Tier ${opp.currentTierNumber}` : null,
+      nextTierName: `Tier ${opp.nextTierNumber}`,
+      nextTierThreshold: opp.nextTierThreshold,
+      additionalRebateIfReached: opp.additionalRebate,
+      daysUntilExpiration,
+      monthlySpendRate,
+    }
+  })
+  const rankedAlerts = generateRebateAlerts(alertInputs)
+
+  return { opportunities, droppedContracts, rankedAlerts }
+}

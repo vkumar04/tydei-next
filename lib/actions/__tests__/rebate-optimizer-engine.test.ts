@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { setOpenPeriodSpend } from "@/tests/support/open-period-projection-fake"
+import {
+  setNoOpenPeriod,
+  setOpenPeriodSpend,
+  setOpenPeriodStart,
+} from "@/tests/support/open-period-projection-fake"
+import { evaluateScenario } from "@/components/facility/rebate-optimizer/scenario-math"
 
 type Tier = {
   tierNumber: number
@@ -313,15 +318,15 @@ describe("getRebateOpportunities (engine-wired)", () => {
     )
   })
 
-  it("drops contracts with zero vendor spend as ZERO_SPEND", async () => {
+  it("keeps a zero-spend contract on day 1 of a new window, with its scenarios", async () => {
     contractRows = [
       {
         id: "c-4",
-        name: "No Spend",
+        name: "Day One",
         vendorId: "v-4",
         facilityId: "fac-1",
         status: "active",
-        expirationDate: new Date("2027-01-01"),
+        expirationDate: new Date("2027-12-31"),
         vendor: { id: "v-4", name: "Ghost" },
         terms: [
           {
@@ -329,7 +334,7 @@ describe("getRebateOpportunities (engine-wired)", () => {
             termType: "spend_rebate",
             rebateMethod: "cumulative",
             boundaryRule: "exclusive",
-            tiers: [makeTier(1, 0, 2), makeTier(2, 100_000, 3)],
+            tiers: [makeTier(1, 0, 0.02), makeTier(2, 100_000, 0.03)],
           },
         ],
       },
@@ -338,8 +343,122 @@ describe("getRebateOpportunities (engine-wired)", () => {
 
     const result = await getRebateOpportunities()
 
+    expect(result.droppedContracts).toEqual([])
+    expect(result.opportunities).toHaveLength(1)
+    const opp = result.opportunities[0]!
+    expect(opp.currentSpend).toBe(0)
+    expect(opp.nextTierNumber).toBe(2)
+    expect(opp.spendNeeded).toBe(100_000)
+    expect(opp.additionalRebate).toBeCloseTo(3_000, 6)
+    expect(opp.whatIf.share).toBe(1)
+    const scenario = evaluateScenario(opp, 100_000)
+    expect(scenario.reachesNextTier).toBe(true)
+    expect(scenario.projectedRebate).toBeCloseTo(3_000, 6)
+    expect(scenario.rebateDelta).toBeCloseTo(3_000, 6)
+  })
+
+  it("drops a spend contract whose terms have no open period as NO_OPEN_PERIOD", async () => {
+    contractRows = [
+      {
+        id: "c-closed",
+        name: "Closed",
+        vendorId: "v-c",
+        facilityId: "fac-1",
+        status: "active",
+        expirationDate: new Date("2027-12-31"),
+        vendor: { id: "v-c", name: "Closed Co" },
+        terms: [
+          {
+            id: "t-closed",
+            termType: "spend_rebate",
+            rebateMethod: "cumulative",
+            boundaryRule: "exclusive",
+            tiers: [makeTier(1, 0, 0.02), makeTier(2, 100_000, 0.03)],
+          },
+        ],
+      },
+    ]
+    cogAggRows = [{ vendorId: "v-c", _sum: { extendedPrice: 50_000 } }]
+    setNoOpenPeriod(["c-closed"])
+
+    const result = await getRebateOpportunities()
+
     expect(result.opportunities).toEqual([])
-    expect(result.droppedContracts[0]?.reason).toBe("ZERO_SPEND")
+    expect(result.droppedContracts[0]?.reason).toBe("NO_OPEN_PERIOD")
+  })
+
+  it("uses the spend term that has an open period when year 1 has ended and year 2 is open", async () => {
+    contractRows = [
+      {
+        id: "c-seq",
+        name: "Sequential Terms",
+        vendorId: "v-s",
+        facilityId: "fac-1",
+        status: "active",
+        expirationDate: new Date("2027-12-31"),
+        vendor: { id: "v-s", name: "SeqCo" },
+        terms: [
+          {
+            id: "t-year-1",
+            termType: "spend_rebate",
+            rebateMethod: "cumulative",
+            boundaryRule: "exclusive",
+            tiers: [makeTier(1, 0, 0.01), makeTier(2, 500_000, 0.02)],
+          },
+          {
+            id: "t-year-2",
+            termType: "spend_rebate",
+            rebateMethod: "cumulative",
+            boundaryRule: "exclusive",
+            tiers: [makeTier(1, 0, 0.02), makeTier(2, 100_000, 0.04)],
+          },
+        ],
+      },
+    ]
+    cogAggRows = [{ vendorId: "v-s", _sum: { extendedPrice: 60_000 } }]
+    setNoOpenPeriod(["t-year-1"])
+
+    const result = await getRebateOpportunities()
+
+    expect(result.droppedContracts).toEqual([])
+    const opp = result.opportunities[0]!
+    expect(opp.termId).toBe("t-year-2")
+    expect(opp.nextTierThreshold).toBe(100_000)
+    expect(opp.spendNeeded).toBe(40_000)
+    expect(opp.additionalRebate).toBeCloseTo(4_000 - 1_200, 6)
+  })
+
+  it("paces ranked alerts on open-period spend per month elapsed, not per 12 months", async () => {
+    const day = 24 * 60 * 60 * 1000
+    contractRows = [
+      {
+        id: "c-pace",
+        name: "Fast Mover",
+        vendorId: "v-p",
+        facilityId: "fac-1",
+        status: "active",
+        expirationDate: new Date(Date.now() + 60 * day),
+        vendor: { id: "v-p", name: "PaceCo" },
+        terms: [
+          {
+            id: "t-pace",
+            termType: "spend_rebate",
+            rebateMethod: "cumulative",
+            boundaryRule: "exclusive",
+            tiers: [makeTier(1, 0, 0.02), makeTier(2, 100_000, 0.03)],
+          },
+        ],
+      },
+    ]
+    cogAggRows = [{ vendorId: "v-p", _sum: { extendedPrice: 60_000 } }]
+    setOpenPeriodStart(new Date(Date.now() - 30 * day).toISOString())
+
+    const fast = await getRebateOpportunities()
+    expect(fast.rankedAlerts.map((a) => a.kind)).not.toContain("missed_tier_opportunity")
+
+    setOpenPeriodStart(new Date(Date.now() - 360 * day).toISOString())
+    const slow = await getRebateOpportunities()
+    expect(slow.rankedAlerts.map((a) => a.kind)).toContain("missed_tier_opportunity")
   })
 
   it("emits ranked alerts through generateRebateAlerts for each opportunity", async () => {
