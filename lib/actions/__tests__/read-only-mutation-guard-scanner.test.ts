@@ -23,9 +23,13 @@ const ROUTE_GATES = new Set([...ACTION_GATES, "denyUnlessPortalWriter", "denyUnl
 const ROUTE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
 const SKIP_MARKER = "read-only-guard-skip:"
 
-const ALLOWLIST = new Set<string>([
-  "lib/actions/auth.ts#requestPasswordReset",
-  "lib/actions/auth.ts#resetPassword",
+const ALLOWLIST = new Map<string, string>([
+  ["lib/actions/auth.ts#requestPasswordReset", "signed-out password reset request; no session exists to carry a tier"],
+  ["lib/actions/auth.ts#resetPassword", "signed-out password reset by token; no session exists to carry a tier"],
+  [
+    "lib/actions/invitations.ts#acceptOrganizationInvitation",
+    "the invitee is joining an organization, so the tier being granted is the invitation's, not a current membership's",
+  ],
 ])
 
 interface Hit {
@@ -230,6 +234,15 @@ describe("read-only mutation guard scanner (Part 3 security remediation)", () =>
     const hits = await scanRoutes()
     if (hits.length > 0) throw new Error(failureMessage(hits))
     expect(hits).toEqual([])
+  })
+
+  it("every allowlist entry names an existing exported action and gives a reason", async () => {
+    for (const [key, reason] of ALLOWLIST) {
+      const [file, fn] = key.split("#")
+      const text = await fs.readFile(path.join(REPO_ROOT, file), "utf8")
+      expect(text).toMatch(new RegExp(`export async function ${fn}\\b`))
+      expect(reason.trim()).not.toBe("")
+    }
   })
 
   it("does not accept a gate that only appears in a comment", () => {
