@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import {
   FACILITY_RELATION_POLICY,
+  FACILITY_SCALAR_REFERENCES,
   VENDOR_RELATION_POLICY,
+  VENDOR_SCALAR_REFERENCES,
   confirmsTenantName,
   deleteBlockedMessage,
   describeDeleteBlockers,
@@ -47,6 +49,41 @@ function inboundForeignKeys(target: string): string[] {
   return out
 }
 
+function scalarTenantColumns(column: "facilityId" | "vendorId"): string[] {
+  const out: string[] = []
+  for (const m of SCHEMA.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)\n\}/gm)) {
+    const lines = m[2].split("\n")
+    const relationFields = new Set<string>()
+    for (const line of lines) {
+      const r = line.match(/@relation\([^)]*fields:\s*\[([^\]]*)\]/)
+      if (r) for (const f of r[1].split(",")) relationFields.add(f.trim())
+    }
+    for (const line of lines) {
+      const f = line.trim().match(/^(\w+)\s+String\??(\s|$)/)
+      if (f && f[1] === column && !relationFields.has(column)) out.push(`${m[1]}.${column}`)
+    }
+  }
+  return out.sort()
+}
+
+describe.each([
+  ["facilityId", FACILITY_SCALAR_REFERENCES],
+  ["vendorId", VENDOR_SCALAR_REFERENCES],
+] as const)("plain %s columns with no Prisma relation", (column, references) => {
+  it("are each classified as a delete blocker", () => {
+    expect(
+      Object.keys(references).sort(),
+      `A model has a scalar ${column} column with no @relation, so the relation policy cannot see it. Add it to the scalar references in lib/admin/tenant-delete.ts.`,
+    ).toEqual(scalarTenantColumns(column))
+  })
+
+  it("include the columns the review found", () => {
+    expect(Object.keys(references)).toContain(
+      column === "facilityId" ? "VendorCogRecord.facilityId" : "TieInBundleMember.vendorId",
+    )
+  })
+})
+
 describe.each([
   ["Facility", FACILITY_RELATION_POLICY],
   ["Vendor", VENDOR_RELATION_POLICY],
@@ -77,14 +114,17 @@ describe("cleanup relations", () => {
         .filter(([, rule]) => rule.kind === "cleanup")
         .map(([key]) => key)
         .sort()
-    expect(cleanup(FACILITY_RELATION_POLICY)).toEqual(["featureFlags", "rebateInsightCaches"])
+    expect(cleanup(FACILITY_RELATION_POLICY)).toEqual([
+      "facilityAssignments",
+      "featureFlags",
+      "rebateInsightCaches",
+    ])
     expect(cleanup(VENDOR_RELATION_POLICY)).toEqual(["aliases"])
   })
 
   it("keeps the silent-cascade relations from the audit as blockers", () => {
     for (const key of [
       "contractFacilities",
-      "facilityAssignments",
       "categoryMappings",
       "vendorNameMappings",
       "proposalEvaluations",
@@ -124,7 +164,7 @@ describe("describeDeleteBlockers", () => {
     counts.categoryMappings = 1
     counts.featureFlags = 1
     expect(describeDeleteBlockers(FACILITY_RELATION_POLICY, counts, 3)).toEqual([
-      "3 user membership(s)",
+      "3 active user(s)",
       "2 multi-facility contract participation(s)",
       "1 category mapping(s)",
     ])
@@ -145,6 +185,8 @@ describe("deleteBlockedMessage", () => {
     expect(msg).toContain("Lighthouse Surgical Center")
     expect(msg).toContain("2 contract(s)")
     expect(msg).toMatch(/Inactive/)
+    expect(msg).toMatch(/Deactivated users are unlinked automatically/)
+    expect(msg).not.toMatch(/Remove or deactivate its users/)
   })
 })
 

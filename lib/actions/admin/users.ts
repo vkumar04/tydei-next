@@ -9,6 +9,7 @@ import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import { PRIMARY_MEMBERSHIP_ORDER } from "@/lib/auth/membership"
+import { normalizeEmail } from "@/lib/validators/email"
 import {
   adminCreateUserSchema,
   adminSetUserAccessSchema,
@@ -386,7 +387,7 @@ async function assertLeavesAnOrgAdmin(
   organizationName: string,
 ): Promise<void> {
   const others = await tx.member.findMany({
-    where: { organizationId, NOT: { id: memberId } },
+    where: { organizationId, NOT: { id: memberId }, user: { deactivatedAt: null } },
     select: { role: true },
   })
   if (!others.some((m) => ORG_ADMIN_ROLES.has(baseOrgRole(m.role)))) {
@@ -394,6 +395,44 @@ async function assertLeavesAnOrgAdmin(
       `This is the last admin of ${organizationName}, so nobody could manage ` +
         `its team. Make another member an admin first.`,
     )
+  }
+}
+
+async function assertOrgsKeepAnAdmin(
+  tx: Tx,
+  leavingUserIds: string[],
+  keepOrganizationId?: string,
+): Promise<void> {
+  const leavingMemberships = await tx.member.findMany({
+    where: {
+      userId: { in: leavingUserIds },
+      user: { deactivatedAt: null },
+      ...(keepOrganizationId ? { NOT: { organizationId: keepOrganizationId } } : {}),
+    },
+    select: { role: true, organizationId: true, organization: { select: { name: true } } },
+  })
+  const orgs = new Map<string, string>()
+  for (const m of leavingMemberships) {
+    if (ORG_ADMIN_ROLES.has(baseOrgRole(m.role))) {
+      orgs.set(m.organizationId, m.organization?.name ?? "this organization")
+    }
+  }
+  for (const [organizationId, organizationName] of orgs) {
+    const remaining = await tx.member.findMany({
+      where: {
+        organizationId,
+        userId: { notIn: leavingUserIds },
+        user: { deactivatedAt: null },
+      },
+      select: { role: true },
+    })
+    if (remaining.length === 0) continue
+    if (!remaining.some((m) => ORG_ADMIN_ROLES.has(baseOrgRole(m.role)))) {
+      throw new Error(
+        `This would leave ${organizationName} without an active admin, so nobody ` +
+          `could manage its team. Make another member an admin first.`,
+      )
+    }
   }
 }
 
@@ -477,8 +516,8 @@ export async function adminCreateUser(
     const session = await requireAdmin()
     const data = adminCreateUserSchema.parse(input)
 
-    const existing = await prisma.user.findUnique({
-      where: { email: data.email },
+    const existing = await prisma.user.findFirst({
+      where: { email: { equals: data.email, mode: "insensitive" } },
       select: { id: true },
     })
     if (existing) throw new Error(EMAIL_IN_USE)
@@ -625,6 +664,7 @@ export async function adminUpdateUser(
                   `${currentOrgName ?? "their organization"}. Confirm to continue.`,
               )
             }
+            await assertOrgsKeepAnAdmin(tx, [userId])
             await clearMemberships(tx, userId)
             membership = { kind: "removed", previousOrganization: currentOrgName }
             membershipAfter = { accessTier: null, orgRole: null }
@@ -654,6 +694,7 @@ export async function adminUpdateUser(
               data.vendorId,
             )
             if (!target) throw new Error(`Choose the ${nextRole} this user belongs to.`)
+            await assertOrgsKeepAnAdmin(tx, [userId], target.organizationId)
             await clearMemberships(tx, userId)
             const grant = await grantMembership(tx, userId, target, {
               accessTier: data.accessTier,
@@ -692,13 +733,18 @@ export async function adminUpdateUser(
           }
         }
 
-        const emailChanged = data.email !== undefined && data.email !== before.email
+        const emailChanged =
+          data.email !== undefined &&
+          normalizeEmail(data.email) !== normalizeEmail(before.email)
         if (emailChanged) {
-          const clash = await tx.user.findUnique({
-            where: { email: data.email },
+          const clash = await tx.user.findFirst({
+            where: {
+              email: { equals: data.email, mode: "insensitive" },
+              NOT: { id: userId },
+            },
             select: { id: true },
           })
-          if (clash && clash.id !== userId) throw new Error(EMAIL_IN_USE)
+          if (clash) throw new Error(EMAIL_IN_USE)
         }
 
         const user = await tx.user.update({
@@ -881,6 +927,7 @@ export async function adminDeleteUser(id: string): Promise<SafeResult<AdminDelet
       })
       if (!found) throw new Error("User not found.")
       await lockAndAssertAdminsRemain(tx, [userId])
+      await assertOrgsKeepAnAdmin(tx, [userId])
 
       const blockers = await describeDeleteBlockers(tx, [userId])
       if (blockers.length > 0) {
@@ -918,6 +965,7 @@ export async function adminBulkDeleteUsers(
 
     const deleted = await prisma.$transaction(async (tx) => {
       await lockAndAssertAdminsRemain(tx, userIds)
+      await assertOrgsKeepAnAdmin(tx, userIds)
 
       const blockers = await describeDeleteBlockers(tx, userIds)
       if (blockers.length > 0) {
@@ -956,7 +1004,10 @@ export async function adminSetUserActive(
     if (!makeActive) assertNotSelf([userId], session.user.id, "deactivate")
 
     const { user, revoked } = await prisma.$transaction(async (tx) => {
-      if (!makeActive) await lockAndAssertAdminsRemain(tx, [userId])
+      if (!makeActive) {
+        await lockAndAssertAdminsRemain(tx, [userId])
+        await assertOrgsKeepAnAdmin(tx, [userId])
+      }
       const updated = await tx.user.update({
         where: { id: userId },
         data: { deactivatedAt: makeActive ? null : new Date() },

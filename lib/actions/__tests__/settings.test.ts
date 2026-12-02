@@ -340,7 +340,7 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
       asUser("u-vendor-admin", "vendor")
       memberFindFirstMock.mockResolvedValue({
         role: "admin:owner",
-        organization: { vendor: { id: "v-own" } },
+        organization: { vendor: { id: "v-own", status: "active" } },
       })
       vendorUpdateMock.mockResolvedValue({})
 
@@ -357,7 +357,7 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
       asUser("u-vendor-member", "vendor")
       memberFindFirstMock.mockResolvedValue({
         role: "member",
-        organization: { vendor: { id: "v-own" } },
+        organization: { vendor: { id: "v-own", status: "active" } },
       })
 
       await expect(updateVendorProfile("v-own", input)).rejects.toThrow(

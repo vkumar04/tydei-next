@@ -22,6 +22,35 @@ export async function findOrgStripeCustomerId(
   return null
 }
 
+const OPEN_SUBSCRIPTION: ReadonlySet<Stripe.Subscription.Status> = new Set([
+  "active",
+  "trialing",
+  "past_due",
+  "unpaid",
+  "incomplete",
+])
+
+export async function countOrgOpenSubscriptions(
+  stripe: Stripe,
+  organizationId: string,
+): Promise<number> {
+  const open = new Set<string>()
+  const query = `metadata["organizationId"]:${stripeSearchLiteral(organizationId)}`
+  const searched = await stripe.subscriptions.search({ query, limit: 100 })
+  for (const sub of searched.data) if (OPEN_SUBSCRIPTION.has(sub.status)) open.add(sub.id)
+
+  const customerId = await findOrgStripeCustomerId(stripe, organizationId)
+  if (customerId) {
+    const listed = await stripe.subscriptions.list({
+      customer: customerId,
+      status: "all",
+      limit: 100,
+    })
+    for (const sub of listed.data) if (OPEN_SUBSCRIPTION.has(sub.status)) open.add(sub.id)
+  }
+  return open.size
+}
+
 export async function findOrCreateOrgStripeCustomer(
   stripe: Stripe,
   org: { organizationId: string; name: string; metadata?: Record<string, string> },

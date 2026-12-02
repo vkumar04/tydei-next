@@ -4,7 +4,8 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { connection } from "next/server"
 import { auth } from "@/lib/auth-server"
-import { getPrincipal } from "@/lib/auth/principal"
+import { resolvePrincipal, type PrincipalDenial } from "@/lib/auth/principal"
+import { loginPathFor, loginReasonMessage } from "@/lib/auth/login-reason"
 import { rateLimit } from "@/lib/rate-limit"
 import { clientIp } from "@/lib/actions/request-ip"
 import type { UserRole } from "@/lib/generated/prisma/client"
@@ -15,38 +16,30 @@ async function denyingARender(): Promise<boolean> {
   return !(await headers()).has("next-action")
 }
 
-export async function requireAuth() {
-  await connection()
-  const principal = await getPrincipal()
+const SESSION_EXPIRED_MESSAGE = "Your session has expired. Please sign in again."
 
-  if (!principal) {
+async function denyPrincipal(denial: PrincipalDenial): Promise<never> {
+  if (denial === "signed_out") {
     if (await denyingARender()) redirect("/login")
-    throw new AccessDeniedError("Your session has expired. Please sign in again.")
+    throw new AccessDeniedError(SESSION_EXPIRED_MESSAGE)
   }
-
-  return principal.session
+  if (await denyingARender()) redirect(loginPathFor(denial))
+  throw new AccessDeniedError(loginReasonMessage(denial) ?? SESSION_EXPIRED_MESSAGE)
 }
 
-const INACTIVE_TENANT_MESSAGE = {
-  facility:
-    "This facility's account is inactive, so the facility portal is unavailable. Contact your administrator.",
-  vendor:
-    "This vendor's account is inactive, so the vendor portal is unavailable. Contact your administrator.",
-} as const
+async function loadPrincipal() {
+  await connection()
+  const { principal, denial } = await resolvePrincipal()
+  if (!principal) return denyPrincipal(denial)
+  return principal
+}
 
-async function denyInactiveTenant(kind: "facility" | "vendor"): Promise<never> {
-  if (await denyingARender()) redirect("/login")
-  throw new AccessDeniedError(INACTIVE_TENANT_MESSAGE[kind])
+export async function requireAuth() {
+  return (await loadPrincipal()).session
 }
 
 async function requirePrincipal(role: UserRole) {
-  await connection()
-  const principal = await getPrincipal()
-
-  if (!principal) {
-    if (await denyingARender()) redirect("/login")
-    throw new AccessDeniedError("Your session has expired. Please sign in again.")
-  }
+  const principal = await loadPrincipal()
 
   if (principal.role !== role) {
     const userRole = principal.role ?? "facility"
@@ -74,8 +67,6 @@ export async function requireFacility() {
     )
   }
 
-  if (facility.status !== "active") await denyInactiveTenant("facility")
-
   return { ...session, facility }
 }
 
@@ -88,8 +79,6 @@ export async function requireVendor() {
       "Your account isn't linked to a vendor yet. Contact your administrator.",
     )
   }
-
-  if (vendor.status !== "active") await denyInactiveTenant("vendor")
 
   return { ...session, vendor }
 }

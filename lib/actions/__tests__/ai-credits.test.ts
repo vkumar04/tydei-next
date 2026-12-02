@@ -50,7 +50,7 @@ beforeEach(() => {
     user: { id: "u-1", name: "User One", email: "u1@example.com" },
   })
   memberFindFirstMock.mockResolvedValue({
-    organization: { facility: { id: "fac-1" }, vendor: null },
+    organization: { facility: { id: "fac-1", status: "active" }, vendor: null },
   })
 })
 

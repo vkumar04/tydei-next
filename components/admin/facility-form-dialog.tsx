@@ -25,6 +25,7 @@ const facilityStatuses = [
   { value: "active", label: "Active" },
   { value: "inactive", label: "Inactive (blocks access)" },
   { value: "pending", label: "Pending setup" },
+  { value: "billing_suspended", label: "Billing suspended (set by Stripe)" },
 ] as const
 
 const facilityTypes = [

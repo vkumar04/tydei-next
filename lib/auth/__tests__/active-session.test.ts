@@ -2,41 +2,61 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 
-const { getSession, userFindUnique } = vi.hoisted(() => ({
+const { getSession, userFindUnique, memberFindFirst } = vi.hoisted(() => ({
   getSession: vi.fn(),
   userFindUnique: vi.fn(),
+  memberFindFirst: vi.fn(),
 }))
 
 vi.mock("@/lib/auth-server", () => ({
   auth: { api: { getSession: (a: unknown) => getSession(a) } },
 }))
 vi.mock("@/lib/db", () => ({
-  prisma: { user: { findUnique: (a: unknown) => userFindUnique(a) } },
+  prisma: {
+    user: { findUnique: (a: unknown) => userFindUnique(a) },
+    member: { findFirst: (a: unknown) => memberFindFirst(a) },
+  },
 }))
 
 import { getActiveSession } from "@/lib/auth/active-session"
 
 const session = { user: { id: "u-1" } }
 
+function org(facility: string | null, vendor: string | null = null) {
+  return {
+    organization: {
+      facility: facility ? { status: facility } : null,
+      vendor: vendor ? { status: vendor } : null,
+    },
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   getSession.mockResolvedValue(session)
+  memberFindFirst.mockResolvedValue(org("active"))
 })
 
 describe("getActiveSession", () => {
   it("returns the session for an active user", async () => {
-    userFindUnique.mockResolvedValue({ deactivatedAt: null })
+    userFindUnique.mockResolvedValue({ role: "facility", deactivatedAt: null })
     const h = new Headers({ cookie: "x=1" })
     await expect(getActiveSession(h)).resolves.toBe(session)
     expect(getSession).toHaveBeenCalledWith({ headers: h })
     expect(userFindUnique).toHaveBeenCalledWith({
       where: { id: "u-1" },
-      select: { deactivatedAt: true },
+      select: { role: true, deactivatedAt: true },
     })
+    expect(memberFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: "u-1" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
+    )
   })
 
   it("returns null for a deactivated user whose cookie cache is still valid", async () => {
-    userFindUnique.mockResolvedValue({ deactivatedAt: new Date() })
+    userFindUnique.mockResolvedValue({ role: "facility", deactivatedAt: new Date() })
     await expect(getActiveSession(new Headers())).resolves.toBeNull()
   })
 
@@ -49,6 +69,34 @@ describe("getActiveSession", () => {
     getSession.mockResolvedValue(null)
     await expect(getActiveSession(new Headers())).resolves.toBeNull()
     expect(userFindUnique).not.toHaveBeenCalled()
+    expect(memberFindFirst).not.toHaveBeenCalled()
+  })
+
+  it.each(["inactive", "pending", "billing_suspended"])(
+    "returns null when the primary facility is %s",
+    async (status) => {
+      userFindUnique.mockResolvedValue({ role: "facility", deactivatedAt: null })
+      memberFindFirst.mockResolvedValue(org(status))
+      await expect(getActiveSession(new Headers())).resolves.toBeNull()
+    },
+  )
+
+  it("returns null when the primary vendor is inactive", async () => {
+    userFindUnique.mockResolvedValue({ role: "vendor", deactivatedAt: null })
+    memberFindFirst.mockResolvedValue(org(null, "inactive"))
+    await expect(getActiveSession(new Headers())).resolves.toBeNull()
+  })
+
+  it("keeps a platform admin whose primary org is inactive", async () => {
+    userFindUnique.mockResolvedValue({ role: "admin", deactivatedAt: null })
+    memberFindFirst.mockResolvedValue(org("inactive"))
+    await expect(getActiveSession(new Headers())).resolves.toBe(session)
+  })
+
+  it("keeps a user with no membership", async () => {
+    userFindUnique.mockResolvedValue({ role: "facility", deactivatedAt: null })
+    memberFindFirst.mockResolvedValue(null)
+    await expect(getActiveSession(new Headers())).resolves.toBe(session)
   })
 })
 

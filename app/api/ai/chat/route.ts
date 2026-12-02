@@ -49,7 +49,7 @@ const chatBodySchema = z.object({
 export async function POST(request: Request) {
   const session = await getActiveSession(await headers())
   if (!session) {
-    return new Response("Unauthorized", { status: 401 })
+    return Response.json({ error: "Unauthorized" }, { status: 401 })
   }
 
   const { success, retryAfterMs } = rateLimit(`ai-chat:${session.user.id}`, 20, 60_000)

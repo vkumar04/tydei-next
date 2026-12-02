@@ -42,7 +42,7 @@ vi.mock("@/lib/db", () => {
   }
   return {
     prisma: {
-      user: { findUnique: (d: unknown) => userFindUnique(d) },
+      user: { findFirst: (d: unknown) => userFindUnique(d) },
       $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
     },
   }
@@ -262,6 +262,17 @@ describe("carried over from earlier fixes", () => {
     userFindUnique.mockResolvedValueOnce({ id: "existing" })
     expect(await createErr(FACILITY_USER)).toMatch(/already exists/i)
     expect(userCreate).not.toHaveBeenCalled()
+  })
+
+  it("looks up a duplicate case-insensitively so a mixed-case stored address clashes", async () => {
+    userFindUnique.mockResolvedValueOnce({ id: "existing" })
+    expect(await createErr({ ...FACILITY_USER, email: "Vick.Kumar19@Gmail.com" })).toMatch(
+      /already exists/i,
+    )
+    expect(userFindUnique).toHaveBeenCalledWith({
+      where: { email: { equals: "vick.kumar19@gmail.com", mode: "insensitive" } },
+      select: { id: true },
+    })
   })
 
   it("maps a racing unique violation to a clean message", async () => {
