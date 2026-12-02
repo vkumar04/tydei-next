@@ -61,7 +61,7 @@ export function TierProgressProjectionCard({
           <p className="mt-3 text-sm text-muted-foreground">
             Too early in the open period to project Tier{" "}
             {progress.nextTierNumber} — {Math.floor(progress.daysElapsed)} of{" "}
-            {Math.round(progress.periodDays)} days elapsed
+            {Math.round(progress.periodDays)} days covered by purchase data
           </p>
         ) : progress.monthlySpendRate > 0 ? (
           <p className="mt-3 text-sm text-muted-foreground">

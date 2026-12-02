@@ -110,6 +110,22 @@ describe("generateRebateAlerts", () => {
     expect(alert.valueReference).toBe(25_000)
   })
 
+  it("gates the missed-tier alert on calendar days left while pacing on the days the feed covers", () => {
+    const contract = baseContract({
+      id: "c-lag",
+      name: "Lag Co",
+      currentSpend: 100_000,
+      nextTierThreshold: 1_000_000,
+      daysElapsedInPeriod: 200,
+      daysUntilPeriodEnd: 80,
+      daysRemainingInData: 92,
+      daysSinceData: 12,
+      additionalRebateIfReached: 10_000,
+    })
+
+    expect(generateRebateAlerts([contract]).map((a) => a.kind)).toEqual(["missed_tier_opportunity"])
+  })
+
   it("lets a single contract emit multiple alerts (approaching + missed opportunity)", () => {
     const contract = baseContract({
       id: "c-combo",

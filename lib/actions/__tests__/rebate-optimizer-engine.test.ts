@@ -66,13 +66,11 @@ vi.mock("@/lib/db", () => ({
       ),
     },
     cOGRecord: {
-      aggregate: vi.fn(
-        async ({ where }: { where: { transactionDate: { lte: Date } } }) => ({
-          _max: {
-            transactionDate:
-              feedDate === undefined ? where.transactionDate.lte : feedDate === null ? null : new Date(feedDate),
-          },
-        }),
+      findFirst: vi.fn(
+        async ({ where }: { where: { transactionDate: { lte: Date } } }) =>
+          feedDate === null
+            ? null
+            : { transactionDate: feedDate === undefined ? where.transactionDate.lte : new Date(feedDate) },
       ),
       groupBy: vi.fn(
         async ({
@@ -721,7 +719,7 @@ describe("missed-tier alerts project from days elapsed in the open period", () =
     expect(await missedKinds("2026-12-01T00:00:00Z")).toEqual(["c-reach"])
   })
 
-  it("alerts on day 85 of a 92-day quarter with $0 spend when the facility feed is current", async () => {
+  it("alerts on day 84 of a 92-day quarter with $0 spend when the facility feed is current", async () => {
     const contract = ladderContract(100_000)
     contractRows = [contract]
     cogAggRows = []
@@ -732,7 +730,7 @@ describe("missed-tier alerts project from days elapsed in the open period", () =
     const asOf = new Date("2026-12-25T00:00:00Z")
 
     const progress = await tabProgress(contract, asOf, new Date(feedDate))
-    expect(progress.daysElapsed).toBe(85)
+    expect(progress.daysElapsed).toBe(84)
     expect(progress.reachJudgeable).toBe(true)
     expect(progress.reachableThisPeriod).toBe(false)
     expect(await missedKinds(asOf.toISOString())).toEqual(["c-reach"])
@@ -797,7 +795,7 @@ describe("missed-tier alerts project from days elapsed in the open period", () =
     expect(await missedKinds(asOf.toISOString())).toEqual(["c-reach"])
   })
 
-  it("paces the alert and the vendor tab on the wall clock when the facility feed is current", async () => {
+  it("paces the alert and the vendor tab through the newest facility feed day", async () => {
     const contract = ladderContract(100_000)
     contractRows = [contract]
     cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 61_000 } }]
@@ -808,7 +806,7 @@ describe("missed-tier alerts project from days elapsed in the open period", () =
     const asOf = new Date("2026-11-12T00:00:00Z")
 
     const progress = await tabProgress(contract, asOf, new Date(feedDate))
-    expect(progress.daysElapsed).toBe(42)
+    expect(progress.daysElapsed).toBe(41)
     expect(progress.reachJudgeable).toBe(true)
     expect(progress.reachableThisPeriod).toBe(true)
     expect(await missedKinds(asOf.toISOString())).toEqual([])

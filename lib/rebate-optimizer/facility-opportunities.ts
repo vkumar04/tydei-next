@@ -15,6 +15,7 @@ import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { contractAccrualFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
+import { loadOpenWindowMarketShare } from "@/lib/contracts/open-window-market-share"
 import { paidShare } from "@/lib/contracts/accrual"
 import { buildTermConfigs } from "@/lib/contracts/accrual-timeline/term-configs"
 import {
@@ -270,10 +271,22 @@ export async function buildFacilityRebateOpportunities(
         asOf: now,
       })
       if (!spend.open) continue
+      const windowShare =
+        term.termType === "market_share"
+          ? await loadOpenWindowMarketShare({
+              contract,
+              term,
+              facilityIds,
+              periodStart: spend.periodStart,
+              periodEnd: spend.periodEnd,
+              asOf: now,
+            })
+          : null
       const metric = pickThresholdMetric(term.termType, {
         currentSpend: spend.qualifying,
         currentMarketShare:
-          contract.currentMarketShare === null ? null : Number(contract.currentMarketShare),
+          windowShare ??
+          (contract.currentMarketShare === null ? null : Number(contract.currentMarketShare)),
         complianceRate:
           contract.complianceRate === null ? null : Number(contract.complianceRate),
         currentVolume: null,

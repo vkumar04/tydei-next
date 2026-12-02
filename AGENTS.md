@@ -311,9 +311,10 @@ never the test.
   contract's expiration alone. Reach is projected per day: spend so far ÷
   days elapsed × days remaining against the gap (a monthly rate is that
   daily rate × 30, with no one-month floor). Days elapsed and remaining run
-  from today (`tierReachClock`), never from the contract's latest matched
-  purchase, so a dormant contract or one whose vendor stopped buying
-  mid-window is still judged. Reach is not judged — no
+  from the end of the newest feed day, capped at today (`tierReachClock`),
+  so a feed that lags a few days is paced over the days it covers. They
+  never run from the contract's latest matched purchase, so a dormant
+  contract or one whose vendor stopped buying mid-window is still judged. Reach is not judged — no
   missed-tier alert, and the Calculations tabs say "too early to project" —
   until elapsed ≥ max(7 days, min(30 days, 25% of the window)), capped at
   the window length (`minElapsedDaysToJudgeReach`); a period's first days
@@ -325,7 +326,10 @@ never the test.
   `loadFacilityFeedDates` / `latestFeedDateFor`
   (`lib/contracts/facility-feed-freshness.ts`) once per request for the
   facility set and reuse it across contracts and terms; never query it per
-  contract. Missed-tier alerts are computed live by the optimizer and are
+  contract. Vendor-portal surfaces never load a feed date: they pace on the
+  wall clock (feed date = asOf), never show `data_stale`, and return
+  `latestFeedDate: null`, so nothing about the facility's feed or another
+  division's purchases reaches a vendor. Missed-tier alerts are computed live by the optimizer and are
   not persisted, so the alerts cron has nothing to auto-resolve for them.
   The missed-tier alert also still needs the window to end within 90 days.
   Never project from vendor-wide or trailing-12-month spend. The Overview tab's rebate-utilization card
@@ -501,8 +505,8 @@ Jev use with `scripts/eval-column-mapping.ts` or
 
 - **Environments.** Railway `production` deploys from `main` (domain
   `tydei.com`), `dev` deploys from `dev`. Service config is code:
-  `.railway/railway.ts`. `railway.toml` is the legacy copy of the same
-  build/start/pre-deploy commands.
+  `.railway/railway.ts`. Preview edits with `railway config plan` before
+  `railway config apply`.
 - **Migrations.** Schema changes ship as a Prisma migration
   (`bun run db:migrate`). Railway's pre-deploy step runs
   `scripts/prisma-deploy.sh` (`prisma migrate deploy`, with a one-time
