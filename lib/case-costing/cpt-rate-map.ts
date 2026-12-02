@@ -44,6 +44,21 @@ function parseEffectiveFrom(raw: unknown): Date | null {
   return null
 }
 
+interface ScheduleContract {
+  id: string
+  payorType: PayorContractType
+  payorName: string
+}
+
+const scheduleContractsCache = new WeakMap<
+  Map<string, RateBucket[]>,
+  ScheduleContract[]
+>()
+const compatibleIdsCache = new WeakMap<
+  Map<string, RateBucket[]>,
+  Map<string, ReadonlySet<string>>
+>()
+
 export function buildCptRateSchedule(
   payorContracts: PayorContractRatesRow[],
 ): Map<string, RateBucket[]> {
@@ -80,6 +95,14 @@ export function buildCptRateSchedule(
       return a.effectiveFrom ? 1 : -1
     })
   }
+  scheduleContractsCache.set(
+    schedule,
+    payorContracts.map((pc) => ({
+      id: pc.id,
+      payorType: pc.payorType,
+      payorName: pc.payorName,
+    })),
+  )
   return schedule
 }
 
@@ -111,21 +134,6 @@ export function rateAsOf(
   }
   return dated[0].rate
 }
-
-interface ScheduleContract {
-  id: string
-  payorType: PayorContractType
-  payorName: string
-}
-
-const scheduleContractsCache = new WeakMap<
-  Map<string, RateBucket[]>,
-  ScheduleContract[]
->()
-const compatibleIdsCache = new WeakMap<
-  Map<string, RateBucket[]>,
-  Map<string, ReadonlySet<string>>
->()
 
 function scheduleContracts(
   schedule: Map<string, RateBucket[]>,

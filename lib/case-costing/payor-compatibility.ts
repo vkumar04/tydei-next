@@ -33,7 +33,7 @@ const MEDICAID_MANAGED_MARKERS = [
   /\bmanaged\b/,
   /\bmco\b/,
   /\bhmo\b/,
-  /\bplan\b/,
+  /\bhealth plan\b/,
 ]
 
 const GENERIC_PAYOR_TOKENS = new Set([

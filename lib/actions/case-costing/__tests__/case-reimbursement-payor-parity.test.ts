@@ -1,6 +1,21 @@
-import { describe, it, expect, vi } from "vitest"
+import { describe, it, expect, vi, beforeEach } from "vitest"
 
-const PAYOR_CONTRACTS = [
+type ContractFixture = {
+  id: string
+  payorName: string
+  payorType: string
+  status: string
+  effectiveDate: Date
+  expirationDate: Date
+  cptRates: Array<{ cptCode: string; rate: number }>
+}
+
+const state = vi.hoisted(() => ({
+  contracts: [] as unknown[],
+  cases: [] as unknown[],
+}))
+
+const PAYOR_CONTRACTS: ContractFixture[] = [
   {
     id: "pc-anthem",
     payorName: "Anthem, Inc. dba Anthem Blue Cross and Blue Shield",
@@ -63,8 +78,14 @@ const caseRows = CASES.map((c, i) => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    case: { findMany: vi.fn(async () => caseRows) },
-    payorContract: { findMany: vi.fn(async () => PAYOR_CONTRACTS) },
+    case: { findMany: vi.fn(async () => state.cases) },
+    payorContract: {
+      findMany: vi.fn(async () => state.contracts),
+      findFirst: vi.fn(
+        async ({ where }: { where: { id: string } }) =>
+          (state.contracts as ContractFixture[]).find((c) => c.id === where.id) ?? null,
+      ),
+    },
     contract: { findMany: vi.fn(async () => []) },
   },
 }))
@@ -82,10 +103,16 @@ vi.mock("@/lib/actions/case-costing/supply-rebate-rules", () => ({
 import { getCasesForFacility } from "@/lib/actions/case-costing/cases-list"
 import { getTrueMarginReport } from "@/lib/actions/case-costing/true-margin"
 import { getFacilityAveragesForFacility } from "@/lib/actions/case-costing/surgeons"
+import { getPayorContractMarginSummary } from "@/lib/actions/case-costing/payor-margin"
 
 const expectedTotal = CASES.reduce((s, c) => s + c.expected, 0)
 
 describe("case reimbursement is payor-filtered the same way on every surface", () => {
+  beforeEach(() => {
+    state.contracts = PAYOR_CONTRACTS
+    state.cases = caseRows
+  })
+
   it("the case list prices each mixed-payor case by its payor", async () => {
     const rows = await getCasesForFacility()
     expect(rows.map((r) => r.totalReimbursement)).toEqual(CASES.map((c) => c.expected))
@@ -103,5 +130,46 @@ describe("case reimbursement is payor-filtered the same way on every surface", (
   it("facility averages read the same total", async () => {
     const averages = await getFacilityAveragesForFacility()
     expect(averages.avgReimbursementPerCase * CASES.length).toBeCloseTo(expectedTotal, 6)
+  })
+})
+
+describe("a contract with no CPT rates still claims its payor's cases", () => {
+  const anthem: ContractFixture = {
+    id: "pc-anthem",
+    payorName: "Anthem",
+    payorType: "commercial",
+    status: "active",
+    effectiveDate: new Date("2025-01-01"),
+    expirationDate: new Date("2026-12-31"),
+    cptRates: [{ cptCode: "27447", rate: 10000 }],
+  }
+  const aetnaEmpty: ContractFixture = {
+    ...anthem,
+    id: "pc-aetna",
+    payorName: "Aetna",
+    cptRates: [],
+  }
+
+  beforeEach(() => {
+    state.contracts = [anthem, aetnaEmpty]
+    state.cases = [
+      { ...caseRows[0]!, id: "aetna-case", payorClass: "Aetna" },
+      { ...caseRows[0]!, id: "anthem-case", payorClass: "Anthem" },
+    ]
+  })
+
+  it("facility-wide pricing gives the Aetna case $0 instead of pooling Anthem's rate", async () => {
+    const rows = await getCasesForFacility()
+    expect(rows.map((r) => [r.id, r.totalReimbursement])).toEqual([
+      ["aetna-case", 0],
+      ["anthem-case", 10000],
+    ])
+  })
+
+  it("Anthem's single-contract margin agrees: only the Anthem case counts", async () => {
+    const summary = await getPayorContractMarginSummary("pc-anthem")
+    expect(summary).toMatchObject({ totalCases: 1, cptMatched: 1, estReimbursement: 10000 })
+    const aetna = await getPayorContractMarginSummary("pc-aetna")
+    expect(aetna).toMatchObject({ totalCases: 1, cptMatched: 0, estReimbursement: 0 })
   })
 })
