@@ -1,20 +1,7 @@
-/**
- * Case costing — reimbursement lookup.
- *
- * Pure function: given a case's CPT code + payor type, find the
- * reimbursement amount from a lookup table (e.g., PayorContract rows
- * pre-loaded by the server action). No DB; caller loads the rates.
- *
- * (subsystem 1 — cases list page uses per-case reimbursement).
- */
-
 export interface PayorCptRate {
   payorType: string
   cptCode: string
-  /** Dollar amount reimbursed per case. */
   reimbursement: number
-  /** Optional: when multiple rates exist for the same (payor, cpt), the
-   *  most-recent effective date wins. */
   effectiveFrom?: Date | null
   effectiveTo?: Date | null
 }
@@ -31,13 +18,6 @@ export interface ReimbursementLookupResult {
   matchedRate: PayorCptRate | null
 }
 
-/**
- * Resolve a reimbursement for a single case. Search order:
- *   1. Exact (payorType, cptCode) match within effective window
- *   2. CPT-only match (any payor) within effective window
- *   3. payor-only match (any CPT) — rare; used as fallback
- *   4. Not found → 0 with source "not_found"
- */
 export function lookupReimbursement(
   caseRec: CaseForReimbursement,
   rates: PayorCptRate[],
@@ -49,7 +29,6 @@ export function lookupReimbursement(
     return true
   }
 
-  // Pass 1 — exact
   if (caseRec.primaryCptCode && caseRec.payorType) {
     const exact = rates.filter(
       (r) =>
@@ -67,7 +46,6 @@ export function lookupReimbursement(
     }
   }
 
-  // Pass 2 — CPT only
   if (caseRec.primaryCptCode) {
     const cptOnly = rates.filter(
       (r) => r.cptCode === caseRec.primaryCptCode && inEffectiveWindow(r),
@@ -82,7 +60,6 @@ export function lookupReimbursement(
     }
   }
 
-  // Pass 3 — payor only
   if (caseRec.payorType) {
     const payorOnly = rates.filter(
       (r) => r.payorType === caseRec.payorType && inEffectiveWindow(r),
@@ -104,7 +81,6 @@ export function lookupReimbursement(
   }
 }
 
-/** Prefer the rate with the latest effectiveFrom; null effectiveFrom sorts oldest. */
 function pickMostRecent(rates: PayorCptRate[]): PayorCptRate {
   return [...rates].sort((a, b) => {
     const ams = a.effectiveFrom ? a.effectiveFrom.getTime() : 0
@@ -113,10 +89,6 @@ function pickMostRecent(rates: PayorCptRate[]): PayorCptRate {
   })[0]!
 }
 
-/**
- * Bulk variant — resolve reimbursement for an array of cases. Caller
- * passes in the rate table once; this iterates and returns a map.
- */
 export function bulkLookupReimbursement(
   cases: Array<CaseForReimbursement & { id: string }>,
   rates: PayorCptRate[],

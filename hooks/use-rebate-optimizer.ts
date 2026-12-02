@@ -13,13 +13,6 @@ export function useRebateOpportunities(facilityId: string) {
   return useQuery(rebateOptimizerQueries.opportunities(facilityId))
 }
 
-/**
- * Engine-wired opportunity query for the scenario-builder flow.
- *
- * Uses the new server action (`lib/actions/rebate-optimizer-engine.ts`)
- * which returns the canonical `RebateOpportunity` shape + dropped contracts
- * + ranked alerts via the pure engines in `lib/rebate-optimizer/`.
- */
 export function useRebateOptimizerEngine(facilityId: string) {
   return useQuery(rebateOptimizerQueries.engine(facilityId))
 }

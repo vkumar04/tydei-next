@@ -24,8 +24,6 @@ import type {
   NotificationPreferences,
 } from "@/lib/validators/settings"
 
-// ─── Facility Profile ────────────────────────────────────────────
-
 export function useFacilityProfile(facilityId: string) {
   return useQuery(settingsQueries.facilityProfile(facilityId))
 }
@@ -38,8 +36,6 @@ export function useUpdateFacilityProfile(facilityId: string) {
   )
 }
 
-// ─── Vendor Profile ──────────────────────────────────────────────
-
 export function useVendorProfile(vendorId: string) {
   return useQuery(vendorSettingsQueries.vendorProfile(vendorId))
 }
@@ -50,8 +46,6 @@ export function useUpdateVendorProfile(vendorId: string) {
     { invalidate: [queryKeys.settings.vendorProfile(vendorId)] },
   )
 }
-
-// ─── Notifications ───────────────────────────────────────────────
 
 export function useNotificationPreferences(entityId: string) {
   return useQuery(settingsQueries.notificationPreferences(entityId))
@@ -64,8 +58,6 @@ export function useUpdateNotificationPreferences(entityId: string) {
     { invalidate: [queryKeys.settings.notifications(entityId)] },
   )
 }
-
-// ─── Team Members ────────────────────────────────────────────────
 
 export function useTeamMembers(orgId: string) {
   return useQuery(settingsQueries.teamMembers(orgId))
@@ -93,7 +85,6 @@ export function useUpdateTeamMemberRole(orgId: string) {
   )
 }
 
-// Settings/Users feature: change a member's access tier (Super only).
 export function useUpdateMemberAccessTier(orgId: string) {
   return useToastMutation(
     ({ memberId, tier }: { memberId: string; tier: string }) =>
@@ -101,8 +92,6 @@ export function useUpdateMemberAccessTier(orgId: string) {
     { invalidate: [queryKeys.settings.team(orgId)] },
   )
 }
-
-// ─── Feature Flags ───────────────────────────────────────────────
 
 export function useFeatureFlags(facilityId: string) {
   return useQuery(settingsQueries.featureFlags(facilityId))
@@ -114,8 +103,6 @@ export function useUpdateFeatureFlags(facilityId: string) {
     { invalidate: [queryKeys.settings.featureFlags(facilityId)] },
   )
 }
-
-// ─── Vendor Team ─────────────────────────────────────────────────
 
 export function useVendorTeamMembers(orgId: string) {
   return useQuery({

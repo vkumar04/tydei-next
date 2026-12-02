@@ -6,8 +6,6 @@ import { authClient } from "@/lib/auth"
 import { getMyAccount } from "@/lib/actions/account"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 
-// ─── Read ────────────────────────────────────────────────────────
-
 export function useMyAccount() {
   return useQuery({
     queryKey: queryKeys.account.me(),
@@ -15,18 +13,12 @@ export function useMyAccount() {
   })
 }
 
-// better-auth client methods resolve to `{ data, error }` rather than
-// rejecting, so we unwrap the `error` into a throw — that routes through
-// the mutation `onError` path (sonner toast) consistently with the rest
-// of the hooks in this repo.
 function unwrap<T>(result: { data: T | null; error: { message?: string } | null }): T {
   if (result.error) {
     throw new Error(result.error.message || "Request failed")
   }
   return result.data as T
 }
-
-// ─── Name ────────────────────────────────────────────────────────
 
 export function useUpdateAccountName() {
   return useToastMutation(
@@ -39,8 +31,6 @@ export function useUpdateAccountName() {
   )
 }
 
-// ─── Email ───────────────────────────────────────────────────────
-
 export function useChangeAccountEmail() {
   return useToastMutation(
     async (newEmail: string) =>
@@ -48,15 +38,11 @@ export function useChangeAccountEmail() {
         await authClient.changeEmail({ newEmail, callbackURL: "/dashboard" }),
       ),
     {
-      // Email changes go through Resend verification — the new address is not
-      // active until the user clicks the link in their inbox.
       success: "Verification email sent — check your inbox to confirm",
       error: "Failed to change email",
     },
   )
 }
-
-// ─── Password ────────────────────────────────────────────────────
 
 export function useChangeAccountPassword() {
   return useToastMutation(

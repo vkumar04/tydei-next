@@ -75,7 +75,6 @@ describe("planBulkAction — dismiss", () => {
       alerts: [{ id: "a", status: "dismissed" }],
     })
     expect(plan.toUpdate).toEqual([])
-    // dismissed → dismissed is a no-op transition
     expect(plan.skipped[0].reason).toMatch(/no-op/)
     expect(plan.skipped[0].currentStatus).toBe("dismissed")
   })

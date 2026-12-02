@@ -18,7 +18,6 @@ export function CategoryTableSection({ categoryRows, stats, mergedCount }: Props
 
   return (
     <div className="grid gap-4 lg:grid-cols-5">
-      {/* Pie Chart */}
       <Card className="lg:col-span-2">
         <CardHeader>
           <CardTitle>Sales by Category</CardTitle>
@@ -57,7 +56,6 @@ export function CategoryTableSection({ categoryRows, stats, mergedCount }: Props
         </CardContent>
       </Card>
 
-      {/* Category Table */}
       <Card className="lg:col-span-3">
         <CardHeader>
           <CardTitle>Market Share by Product Category</CardTitle>

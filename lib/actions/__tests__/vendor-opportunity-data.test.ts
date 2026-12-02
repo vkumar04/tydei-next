@@ -1,20 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Charles round-3 (2026-07-04) — mode-gate coverage for
- * `getVendorOpportunityData` (lib/actions/vendor-opportunity-data.ts).
- *
- * The addressable-market / competitor block reads facility COG across ALL
- * vendors — that is FACILITY-side data, so it flows only for facilities with
- * an accepted `mode: "two_way"` Connection (the one mode gate, mirroring
- * `getFacilityActualsForVendor`). Charles: "Where is it getting the
- * competitive threat from? I entered usage from one company only. Is it in
- * 2 way mode for some things?"
- *
- * The vendor's OWN sales rows (COGRecord where vendorId = self) are the
- * vendor's own data and are read regardless of mode.
- */
-
 const {
   cogFindManyMock,
   contractFindManyMock,
@@ -47,8 +32,6 @@ vi.mock("@/lib/actions/auth", () => ({
   requireVendor: requireVendorMock,
 }))
 
-// Enterprise caller (divisionIds undefined) → divisionCategoryKeySet returns
-// null without touching prisma, so the real category-scope module is used.
 vi.mock("@/lib/divisions/caller-divisions", () => ({
   callerVendorDivisionIds: vi.fn().mockResolvedValue(undefined),
   divisionScopeWhere: vi.fn().mockResolvedValue({}),
@@ -56,7 +39,6 @@ vi.mock("@/lib/divisions/caller-divisions", () => ({
 
 import { getVendorOpportunityData } from "@/lib/actions/vendor-opportunity-data"
 
-/** The vendor's own trailing-12mo sales rows at facility fac-1. */
 const OWN_ROWS = [
   {
     extendedPrice: 1000,
@@ -86,26 +68,19 @@ beforeEach(() => {
 describe("getVendorOpportunityData — two-way mode gate on the market/competitor block", () => {
   it("one-way only: keeps the vendor's OWN rows but never runs the all-vendor market query", async () => {
     cogFindManyMock.mockResolvedValue(OWN_ROWS)
-    // No accepted two_way connections → the facility-side market/competitor
-    // read is gated off entirely.
     connectionFindManyMock.mockResolvedValue([])
 
     const res = await getVendorOpportunityData()
 
-    // Own-data figures still computed (the vendor's own sales are its data).
     expect(res.currentRevenue).toBe(1500)
     expect(res.currentAsp).toBe(100)
     expect(res.hasData).toBe(true)
 
-    // Facility-derived pieces are absent — no fabricated competitor, and
-    // addressable falls back exactly as when hasData is false for them.
     expect(res.competitiveThreat).toBeNull()
     expect(res.topCompetitorSharePct).toBeNull()
     expect(res.addressableSpend).toBe(0)
     expect(res.currentShare).toBe(0)
 
-    // EXACTLY ONE COGRecord read: the vendor-scoped own-rows query. The
-    // all-vendor market query (no vendorId in its where) never ran.
     expect(cogFindManyMock).toHaveBeenCalledTimes(1)
     expect(cogFindManyMock.mock.calls[0][0].where.vendorId).toBe("vendor-1")
   })
@@ -125,11 +100,9 @@ describe("getVendorOpportunityData — two-way mode gate on the market/competito
   })
 
   it("two-way path unchanged: market query runs on the two-way facilities only and derives the real competitor", async () => {
-    // First COG read = own rows; second = the all-vendor market rows.
     cogFindManyMock
       .mockResolvedValueOnce(OWN_ROWS)
       .mockResolvedValueOnce([
-        // The caller's own spend counts toward addressable, not competitors.
         {
           extendedPrice: 1500,
           category: "Joint Replacement",
@@ -138,11 +111,10 @@ describe("getVendorOpportunityData — two-way mode gate on the market/competito
         },
         {
           extendedPrice: 4500,
-          category: "Joint replacement", // canonical-match drift on purpose
+          category: "Joint replacement",
           vendorId: "vendor-2",
           vendor: { name: "Smith & Nephew", displayName: null },
         },
-        // Different category → excluded from the addressable market.
         {
           extendedPrice: 99_999,
           category: "Spine",
@@ -154,22 +126,19 @@ describe("getVendorOpportunityData — two-way mode gate on the market/competito
 
     const res = await getVendorOpportunityData()
 
-    // Market query scoped to the two-way facility set — and to ALL vendors
-    // there (no vendorId), which is exactly what the grant permits.
     const marketWhere = cogFindManyMock.mock.calls[1][0].where
     expect(marketWhere.facilityId).toEqual({ in: ["fac-1"] })
     expect(marketWhere.vendorId).toBeUndefined()
 
     expect(res.addressableSpend).toBe(6000)
-    expect(res.currentShare).toBe(0.25) // 1500 ÷ 6000
+    expect(res.currentShare).toBe(0.25)
     expect(res.competitiveThreat).toBe("Smith & Nephew")
-    expect(res.topCompetitorSharePct).toBe(0.75) // 4500 ÷ 6000
+    expect(res.topCompetitorSharePct).toBe(0.75)
   })
 
   it("returns null competitor fields (not 0 / a placeholder) when two-way market rows name no competitor", async () => {
     cogFindManyMock
       .mockResolvedValueOnce(OWN_ROWS)
-      // Market read returns only the caller's own rows — no competitor.
       .mockResolvedValueOnce([
         {
           extendedPrice: 1500,

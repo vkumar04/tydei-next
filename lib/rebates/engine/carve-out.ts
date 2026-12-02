@@ -1,28 +1,3 @@
-/**
- * Unified rebate engine — CARVE_OUT (subsystem 7).
- *
- * Pure function: given a CarveOutConfig and a PeriodData snapshot, returns
- * a standardized RebateResult. Carve-outs apply a per-reference-number
- * rate (PERCENT_OF_SPEND or FIXED_PER_UNIT) to purchases matching each
- * configured line. There are no tiers: each line is a flat rate applied
- * to the spend/units recorded under its reference number.
- *
- * ─── Behavior ─────────────────────────────────────────────────
- * - For each CarveOutLineConfig:
- *     1. Filter periodData.purchases by referenceNumber
- *     2. Sum extendedPrice → totalSpend, quantity → totalUnits
- *     3. Apply rate by rateType (type-narrowed switch):
- *          PERCENT_OF_SPEND: lineRebate = totalSpend × rebatePercent (decimal)
- *          FIXED_PER_UNIT : lineRebate = totalUnits × rebatePerUnit
- *     4. Surface a warning (non-fatal) when the required rate field is
- *        missing; the line contributes 0 rebate in that case.
- * - Aggregate:
- *     rebateEarned = Σ lineRebate
- *     eligibleSpend = Σ line totalSpend
- *
- * No tiers, no price reduction, no true-up — carve-out is intentionally
- * simple. Tie-in capital wraps this engine for amortization scenarios.
- */
 import type {
   CarveOutConfig,
   CarveOutLineConfig,
@@ -36,15 +11,6 @@ import { normalizeSku } from "@/lib/contracts/normalize-sku"
 
 type PurchaseTotalsByKey = Map<string, { totalSpend: number; totalUnits: number }>
 
-// Bug 2026-06-08 ("carve out is not calculating any transaction"): COG and
-// pricing-file SKUs drift in case/whitespace, and the COG→contract matcher
-// already keys on `normalizeSku`. Matching the carve-out line to its
-// purchases by RAW string equality meant an on-contract COG row whose
-// vendorItemNo differed from the pricing SKU only by case/whitespace
-// contributed $0. Match on the canonical SKU key so carve-out agrees with
-// the rest of the matching pipeline. (normalizeSku is conservative — it
-// folds only case + whitespace, never separators, so distinct SKUs stay
-// distinct.)
 function indexPurchasesBySku(purchases: PurchaseRecord[]): PurchaseTotalsByKey {
   const index: PurchaseTotalsByKey = new Map()
   for (const p of purchases) {
@@ -78,7 +44,6 @@ function evaluateLine(
 ): CarveOutLineResult {
   const { totalSpend, totalUnits } = aggregateLinePurchases(line, index)
 
-  // Type-narrowed dispatch on rateType.
   switch (line.rateType) {
     case "PERCENT_OF_SPEND": {
       if (line.rebatePercent == null) {
@@ -119,7 +84,6 @@ function evaluateLine(
       }
     }
     default: {
-      // Exhaustiveness guard — unreachable with typed input.
       const _never: never = line.rateType
       void _never
       return {

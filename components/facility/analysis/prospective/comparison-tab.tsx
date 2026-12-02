@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Comparison tab (spec §subsystem-4).
- *
- * Two-proposal side-by-side with grouped bar chart (recharts). Relies on the
- * pure `compareProposals` engine for best/worst-per-dimension + recommended
- * winner + savings delta.
- */
-
 import {
   Card,
   CardContent,
@@ -36,7 +28,7 @@ import type { ScoredProposal } from "./types"
 import { formatCurrency } from "@/lib/formatting"
 
 interface ComparisonTabProps {
-  proposals: ScoredProposal[] // exactly 2 when compareable
+  proposals: ScoredProposal[]
   onClear: () => void
 }
 
@@ -128,9 +120,6 @@ export function ComparisonTab({ proposals, onClear }: ComparisonTabProps) {
     (p) => p.id === result.recommendedProposalId,
   )
 
-  // Series keys must be unique — two proposals from the SAME vendor (a normal
-  // comparison: two offers from one rep) would otherwise collapse into a
-  // single chart series, silently dropping one proposal's scores (F-C6).
   const seriesNames =
     comparable[0]!.vendorName === comparable[1]!.vendorName
       ? comparable.map((p, i) => `${p.vendorName} — proposal ${i + 1}`)

@@ -2,8 +2,6 @@ import { z } from "zod"
 import { emailSchema, optionalEmailSchema } from "@/lib/validators/email"
 import { FacilityTypeSchema } from "@/lib/validators"
 
-// ─── Facility Profile ────────────────────────────────────────────
-
 export const updateFacilityProfileSchema = z.object({
   name: z.string().min(1, "Facility name is required"),
   type: FacilityTypeSchema,
@@ -17,8 +15,6 @@ export const updateFacilityProfileSchema = z.object({
 })
 
 export type UpdateFacilityProfileInput = z.infer<typeof updateFacilityProfileSchema>
-
-// ─── Vendor Profile ──────────────────────────────────────────────
 
 export const updateVendorProfileSchema = z.object({
   name: z.string().min(1, "Company name is required"),
@@ -34,8 +30,6 @@ export const updateVendorProfileSchema = z.object({
 
 export type UpdateVendorProfileInput = z.infer<typeof updateVendorProfileSchema>
 
-// ─── Notification Preferences ────────────────────────────────────
-
 export const notificationPreferencesSchema = z.object({
   expiringContracts: z.boolean(),
   tierThresholds: z.boolean(),
@@ -50,16 +44,12 @@ export const notificationPreferencesSchema = z.object({
 
 export type NotificationPreferences = z.infer<typeof notificationPreferencesSchema>
 
-// ─── Invite Team Member ──────────────────────────────────────────
-
 export const inviteTeamMemberSchema = z.object({
   email: emailSchema("Valid email is required"),
   role: z.string().min(1, "Role is required"),
 })
 
 export type InviteTeamMemberInput = z.infer<typeof inviteTeamMemberSchema>
-
-// ─── Spend Target ────────────────────────────────────────────────
 
 export const spendTargetSchema = z.object({
   contractId: z.string().min(1),

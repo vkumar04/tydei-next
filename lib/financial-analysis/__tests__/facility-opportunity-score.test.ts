@@ -66,16 +66,13 @@ describe("computeFacilityOpportunityScore — structure", () => {
 })
 
 describe("computeFacilityOpportunityScore — full marks → ~100", () => {
-  // Build a model whose impact maxes out the EBITDA / margin / DCF targets,
-  // and supply full-marks values for the manual sub-scores.
   const model = computeFacilityProspectiveModel(SCREENSHOT, 625_879)
 
   const result = computeFacilityOpportunityScore({
     model,
-    // Set tiny targets so the ratio-based sub-scores saturate at 100.
     targetEbitdaImpactPct: 0.0001,
     targetMarginPoints: 0.0001,
-    vendorConcentrationPct: 0, // no concentration risk → full marks
+    vendorConcentrationPct: 0,
     cashFlowTimingScore: 100,
     growthAlignmentScore: 100,
     technologyEnablementScore: 100,

@@ -1,7 +1,6 @@
 import type { PrismaClient } from "@/lib/generated/prisma/client"
 
 export async function seedCategories(prisma: PrismaClient) {
-  // --- Parent categories ---
   const orthopedics = await prisma.productCategory.create({
     data: { name: "Orthopedics", description: "Orthopedic implants, instruments, and biologics" },
   })
@@ -26,7 +25,6 @@ export async function seedCategories(prisma: PrismaClient) {
     data: { name: "Biologics", description: "Bone grafts, growth factors, and tissue products" },
   })
 
-  // --- Orthopedics children ---
   const jointReplacement = await prisma.productCategory.create({
     data: { name: "Joint Replacement", description: "Hip, knee, and shoulder replacement implants", parentId: orthopedics.id },
   })
@@ -47,7 +45,6 @@ export async function seedCategories(prisma: PrismaClient) {
     data: { name: "Arthroscopy", description: "Minimally invasive surgical instruments and implants", parentId: orthopedics.id },
   })
 
-  // --- General Surgery children ---
   const woundCare = await prisma.productCategory.create({
     data: { name: "Wound Care", description: "Wound dressings, negative pressure, and skin substitutes", parentId: generalSurgery.id },
   })
@@ -56,12 +53,10 @@ export async function seedCategories(prisma: PrismaClient) {
     data: { name: "Surgical Instruments", description: "Electrosurgery, suction, and powered instruments", parentId: generalSurgery.id },
   })
 
-  // --- Cardiovascular children ---
   const cardiacRhythm = await prisma.productCategory.create({
     data: { name: "Cardiac Rhythm", description: "Pacemakers, defibrillators, and CRT devices", parentId: cardiovascular.id },
   })
 
-  // --- Diagnostics children ---
   const imaging = await prisma.productCategory.create({
     data: { name: "Imaging", description: "Mammography, fluoroscopy, and ultrasound", parentId: diagnostics.id },
   })

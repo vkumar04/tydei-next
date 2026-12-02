@@ -1,22 +1,3 @@
-/**
- * Tier-progress unit scaling on the "Rebates & Tiers" card
- * (2026-07-29 math audit, CRITICAL).
- *
- * THE BUG. `ContractTier.rebateValue` is stored as a FRACTION for
- * percent_of_spend (0.10 = 10%), but every rebate-engine entry point takes
- * INTEGER PERCENT and divides by 100 internally
- * (lib/rebates/engine/shared/cumulative.ts: `eligibleAmount * rebateValue / 100`).
- * The card handed the engine the raw fraction, so every dollar it projected was
- * divided by 100 twice.
- *
- * Measured on the live Smith & Nephew ladder at $806,162.47 of contract spend:
- *     before  $1,443.84
- *     after   $144,383.75      ratio exactly 100
- *
- * The engine's unit contract is not a matter of opinion — tests/contracts/
- * tier-progress.test.ts builds its fixtures with 2 / 3 / 4, integer percent.
- */
-
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -31,7 +12,6 @@ const SRC = readFileSync(
   "utf8",
 )
 
-/** The production Smith & Nephew ladder, verbatim from the snapshot. */
 const PROD_LADDER = [
   { tierNumber: 1, tierName: null, spendMin: 0, spendMax: 1499999, rebateValue: 0.1 },
   { tierNumber: 2, tierName: null, spendMin: 1500000, spendMax: 1999999, rebateValue: 0.15 },
@@ -62,7 +42,6 @@ describe("the numbers the fix changes", () => {
     const after = calculateTierProgress(SPEND, scaled(), "cumulative")
       .projectedAdditionalRebate!
     expect(after).toBeCloseTo(144383.753, 2)
-    // hand-derived: 1,500,000 x 0.15 − 806,162.47 x 0.10
     expect(after).toBeCloseTo(1_500_000 * 0.15 - SPEND * 0.1, 2)
   })
 
@@ -98,9 +77,6 @@ describe("the scaling helper stays per-rebateType", () => {
   })
 
   it("every production rebate fraction scales to an exact integer", () => {
-    // Prisma Decimal -> Number is float64; 0.1 * 100 need not be exactly 10.
-    // Every fraction actually present in production does land exact, so no
-    // drift reaches the dollars.
     for (const v of [0.02, 0.03, 0.05, 0.06, 0.1, 0.15, 0.2]) {
       const s = scaleRebateValueForEngine(v, "percent_of_spend")
       expect(Number.isInteger(s)).toBe(true)

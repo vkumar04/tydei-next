@@ -81,7 +81,6 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
   const [vendorMappingOpen, setVendorMappingOpen] = useState(false)
   const [categoryMappingOpen, setCategoryMappingOpen] = useState(false)
 
-  // Fetch aggregated stats from server (not from paginated records)
   const { data: stats, isPending: statsLoading, refetch: refetchStats } =
     useCOGStats(facilityId)
   const clearAllMutation = useClearAllCOGRecords()
@@ -97,10 +96,6 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
       warnRecomputeFailures("COG match", result)
       refetchStats()
       qc.invalidateQueries({ queryKey: queryKeys.cogRecords.all })
-      // Rematch flips matchStatus on COGRecord rows, which changes the
-      // contract-detail "On vs Off Contract Spend" aggregates. Without
-      // this invalidation the contract page keeps serving cached $0
-      // even after the COG page shows rows correctly classified.
       qc.invalidateQueries({ queryKey: queryKeys.contracts.all })
     },
     onError: (err) => {
@@ -110,8 +105,6 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
   const backfillMutation = useMutation({
     mutationFn: backfillCOGEnrichment,
     onSuccess: (r) => {
-      // Charles R5.30 — show the transition matrix so the user knows
-      // where their records landed after the cascade ran.
       const parts: string[] = []
       if (r.onContract) parts.push(`${r.onContract.toLocaleString()} → on_contract`)
       if (r.priceVariance)
@@ -131,8 +124,6 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
       warnRecomputeFailures("COG enrichment backfill", r)
       refetchStats()
       qc.invalidateQueries({ queryKey: queryKeys.cogRecords.all })
-      // Backfill enrichment also flips matchStatus and contractId on
-      // COG rows, which the contract-detail aggregates depend on.
       qc.invalidateQueries({ queryKey: queryKeys.contracts.all })
     },
     onError: (e) => {
@@ -190,18 +181,13 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
         onOpenChange={setCategoryMappingOpen}
       />
 
-      {/* Enrichment stats panel — rows total / matched / unmatched /
-          on-contract%. See COG data rewrite spec §6. */}
       <CogEnrichmentStatsPanel facilityId={facilityId} />
 
       <div className="grid gap-4 md:grid-cols-2">
-        {/* Vendor concentration (v0 §9 HHI). */}
         <CogVendorConcentrationCard facilityId={facilityId} />
-        {/* Last-6-months spend trend (v0 cogs-functionality §30). */}
         <CogSpendTrendCard facilityId={facilityId} />
       </div>
 
-      {/* Pricing-file import history (Subsystem 10.3) */}
       <PricingImportHistoryCard facilityId={facilityId} />
 
       <Tabs defaultValue="cog" className="space-y-4">
@@ -242,7 +228,6 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
         </TabsContent>
       </Tabs>
 
-      {/* Import dialogs */}
       <COGImportDialog
         facilityId={facilityId}
         open={cogImportOpen}

@@ -70,7 +70,7 @@ describe("aggregatePurchasesByPeriod", () => {
     expect(p?.totalSpend).toBe(350)
     expect(p?.totalQuantity).toBe(7)
     expect(p?.purchaseCount).toBe(2)
-    expect(p?.uniqueCptOccurrences).toBe(0) // no cptCode set
+    expect(p?.uniqueCptOccurrences).toBe(0)
   })
 
   it("drops purchases that fall outside every period", () => {
@@ -110,7 +110,6 @@ describe("aggregatePurchasesByPeriod", () => {
         cptCode: "27447",
         caseId: "case-1",
       },
-      // Same case+cpt → should collapse
       {
         transactionDate: d("2026-01-10T00:00:00.000Z"),
         extendedPrice: 10,
@@ -118,7 +117,6 @@ describe("aggregatePurchasesByPeriod", () => {
         cptCode: "27447",
         caseId: "case-1",
       },
-      // Different case, same cpt → counts
       {
         transactionDate: d("2026-01-11T00:00:00.000Z"),
         extendedPrice: 10,
@@ -126,7 +124,6 @@ describe("aggregatePurchasesByPeriod", () => {
         cptCode: "27447",
         caseId: "case-2",
       },
-      // Same case, different cpt → counts
       {
         transactionDate: d("2026-01-12T00:00:00.000Z"),
         extendedPrice: 10,
@@ -148,14 +145,12 @@ describe("aggregatePurchasesByPeriod", () => {
         quantity: 1,
         cptCode: "27447",
       },
-      // Same day + same cpt + no case → collapses
       {
         transactionDate: d("2026-01-15T12:00:00.000Z"),
         extendedPrice: 10,
         quantity: 1,
         cptCode: "27447",
       },
-      // Next day → distinct
       {
         transactionDate: d("2026-01-16T00:00:00.000Z"),
         extendedPrice: 10,

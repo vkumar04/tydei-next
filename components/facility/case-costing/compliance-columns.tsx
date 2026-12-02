@@ -1,15 +1,5 @@
 "use client"
 
-/**
- * Case Costing — per-case compliance column defs for the shared <DataTable>.
- *
- * Per-column filtering (2026-06-19): Surgeon is faceted `select`; the spend
- * columns + Compliance % are `range` (number accessor + formatted cell). The
- * "supplies on/total" column is text-only (no filter). Built-in DataTable
- * sorting replaces the old `useTableSort`/`SortableHead`; data arrives
- * pre-sorted by compliance ascending so the worst cases surface first.
- */
-
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { formatCurrency, formatPercent } from "@/lib/formatting"

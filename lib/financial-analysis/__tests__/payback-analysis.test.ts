@@ -41,7 +41,6 @@ describe("computePaybackAnalysis — rounding", () => {
       investmentCost: 1_000_000,
       expectedAnnualBenefit: 300_000,
     })
-    // 3.333... → 3.3
     expect(
       r.scenarios.find((s) => s.scenario === "expected")!.paybackYears,
     ).toBeCloseTo(3.3, 5)

@@ -1,9 +1,3 @@
-/**
- * Verifies that `bulkImportCOGRecords` and `createCOGRecord` infer a
- * category from `ProductBenchmark.vendorItemNo` when the caller didn't
- * supply one. Prevents regression of the prod-feedback bug where
- * un-categorized COG silently hid the per-category market share card.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 vi.mock("@/lib/actions/auth", () => ({
@@ -49,7 +43,6 @@ vi.mock("@/lib/db", () => ({
       findFirst: vi.fn(async () => null),
       create: vi.fn(async ({ data }: { data: { name: string } }) => ({ name: data.name })),
     },
-    // #4: resolver's confirmed-mapping Pass 0 — no mappings in this test.
     categoryMapping: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn().mockResolvedValue([0, 0, 0]),
     fileImport: { create: vi.fn().mockResolvedValue({ id: "fi-1" }) },
@@ -82,7 +75,6 @@ describe("bulkImportCOGRecords category inference", () => {
           unitCost: 100,
           quantity: 1,
           transactionDate: "2026-01-01",
-          // category intentionally omitted — should be filled from benchmark
         },
       ],
       duplicateStrategy: "keep_both",

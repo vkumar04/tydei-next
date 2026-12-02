@@ -1,18 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Invariants check — greps for known ad-hoc reducers that should be
- * routing through their canonical helper instead. One-shot, run
- * locally or in CI before merge.
- *
- * Drift between parallel reducers on the same invariant is how the
- * "rebates collected" number on the dashboard ends up $12k off from
- * the contract detail page (Charles W1.R). This script won't catch
- * every case — only the patterns we've already seen drift on — but it
- * closes the "two places quietly disagree" hazard for the invariants
- * already in AGENTS.md's table.
- *
- * Usage: bun scripts/check-invariants.ts
- */
 
 import { spawnSync } from "node:child_process"
 import { readFileSync, existsSync } from "node:fs"
@@ -20,11 +6,8 @@ import { join } from "node:path"
 
 interface Rule {
   name: string
-  /** Regex patterns that should NOT appear outside the canonical helper. */
   patterns: RegExp[]
-  /** File(s) allowed to match — the canonical helpers themselves. */
   allowed: string[]
-  /** Human explanation shown when a violation fires. */
   hint: string
 }
 
@@ -32,8 +15,6 @@ const RULES: Rule[] = [
   {
     name: "rebates-collected",
     patterns: [
-      // Ad-hoc `r.collectionDate ? ... : 0` reducers — every "collected"
-      // aggregate must route through sumCollectedRebates.
       /\.collectionDate\s*\?\s*[^:]+:\s*0/g,
       /\.collectionDate\s*!?=\s*null/g,
     ],
@@ -45,8 +26,6 @@ const RULES: Rule[] = [
   {
     name: "rebates-earned-ytd",
     patterns: [
-      // Ad-hoc `payPeriodEnd >= startOfYear` — every "earned YTD" must
-      // route through sumEarnedRebatesYTD.
       /payPeriodEnd\s*>=\s*(?:new Date\([^)]*Jan|startOfYear|yearStart)/g,
     ],
     allowed: ["lib/contracts/rebate-earned-filter.ts"],
@@ -57,7 +36,6 @@ const RULES: Rule[] = [
   {
     name: "bundle-shortfalls",
     patterns: [
-      // Ad-hoc `shortfalls.map((s) => s.shortfall)` outside the reducer.
       /\.shortfalls\.map\(\s*\([^)]*\)\s*=>\s*[a-zA-Z_]+\.shortfall\)/g,
       /status\.allOrNothing\?\.shortfalls\.find/g,
     ],
@@ -69,9 +47,6 @@ const RULES: Rule[] = [
   {
     name: "tier-rebate-units",
     patterns: [
-      // Don't hand-roll rebateValue * 100 scaling outside the boundary
-      // helpers. The scaling lives in computeRebateFromPrismaTiers +
-      // tier-rebate-label.ts per AGENTS.md.
       /rebateValue\s*\*\s*100\b/g,
       /Number\(\s*[a-zA-Z_]+\.rebateValue\s*\)\s*\*\s*100\b/g,
     ],
@@ -96,7 +71,6 @@ interface Violation {
 }
 
 function ripgrep(pattern: string): string[] {
-  // Prefer rg for speed; fall back to git grep.
   const rg = spawnSync(
     "rg",
     [
@@ -122,8 +96,7 @@ function ripgrep(pattern: string): string[] {
     { encoding: "utf8" },
   )
   if (rg.status === 0 && rg.stdout) return rg.stdout.split("\n").filter(Boolean)
-  if (rg.status === 1) return [] // no matches
-  // Fall back to git grep if rg isn't available or errored.
+  if (rg.status === 1) return []
   const git = spawnSync(
     "git",
     ["grep", "-nP", pattern, "--", "*.ts", "*.tsx"],
@@ -138,17 +111,13 @@ function check(): Violation[] {
     for (const pat of rule.patterns) {
       const lines = ripgrep(pat.source)
       for (const line of lines) {
-        // line format: "path/to/file.ts:42:matched text"
         const m = line.match(/^([^:]+):(\d+):(.+)$/)
         if (!m) continue
         const [, file, lineNo, excerpt] = m
         if (rule.allowed.some((a) => file === a || file.endsWith("/" + a))) {
           continue
         }
-        // Skip test files — tests intentionally exercise raw reducers.
         if (file.includes("__tests__/") || file.endsWith(".test.ts")) continue
-        // Skip the invariants script itself so it doesn't flag its own
-        // pattern literals.
         if (file.endsWith("scripts/check-invariants.ts")) continue
         violations.push({
           rule: rule.name,
@@ -185,7 +154,6 @@ for (const [rule, rows] of byRule) {
 }
 process.exit(1)
 
-// Keep imports referenced so tsc --noEmit doesn't complain.
 void readFileSync
 void existsSync
 void join

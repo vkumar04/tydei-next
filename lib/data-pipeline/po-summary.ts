@@ -1,11 +1,3 @@
-/**
- * Data pipeline — PO-level on-contract summary.
- *
- * Pure function: takes enriched PO line items (already carrying
- * `isOnContract` via `lib/contracts/po-enrichment.ts`) and produces the
- * PO-level aggregate stats rendered on the PO list + detail pages.
- */
-
 export interface EnrichedPOLine {
   isOnContract: boolean
   extendedPrice: number
@@ -16,14 +8,13 @@ export interface POSummary {
   totalLines: number
   onContractLines: number
   offContractLines: number
-  offContractPercent: number // 0-100
+  offContractPercent: number
   totalSpend: number
   onContractSpend: number
   offContractSpend: number
-  totalVariance: number // sum of per-line variance (signed)
+  totalVariance: number
 }
 
-/** Aggregate a single PO's lines into the PO-detail summary. */
 export function summarizePO(lines: EnrichedPOLine[]): POSummary {
   let onContractLines = 0
   let offContractLines = 0
@@ -61,11 +52,8 @@ export function summarizePO(lines: EnrichedPOLine[]): POSummary {
 }
 
 export interface POListSummary {
-  /** Total number of POs across the list. */
   totalPOs: number
-  /** Number of POs that have at least one off-contract line. */
   pOsWithOffContractLines: number
-  /** Aggregate counts across all POs' lines. */
   totalLines: number
   totalOnContractLines: number
   totalOffContractLines: number
@@ -74,10 +62,6 @@ export interface POListSummary {
   totalOffContractSpend: number
 }
 
-/**
- * Aggregate across a list of POs for the PO-list top-of-page summary
- * (e.g., "5 of 12 POs have off-contract lines; $X off-contract spend").
- */
 export function summarizePOList(
   pos: Array<{ lines: EnrichedPOLine[] }>,
 ): POListSummary {

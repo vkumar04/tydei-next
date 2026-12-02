@@ -4,13 +4,12 @@ import { aggregateUploadedSpend } from "../uploaded-spend-to-analysis-data"
 describe("aggregateUploadedSpend", () => {
   it("aggregates by category with spend = price × qty, ASP, and shares", () => {
     const d = aggregateUploadedSpend([
-      { category: "Spine", unitPrice: 100, quantity: 10, vendor: "Acme" }, // 1000
-      { category: "Spine", unitPrice: 200, quantity: 5, vendor: "Acme" }, // 1000
-      { category: "Trauma", unitPrice: 50, quantity: 20, vendor: "Beta" }, // 1000
+      { category: "Spine", unitPrice: 100, quantity: 10, vendor: "Acme" },
+      { category: "Spine", unitPrice: 200, quantity: 5, vendor: "Acme" },
+      { category: "Trauma", unitPrice: 50, quantity: 20, vendor: "Beta" },
     ])
     expect(d.currentVendorSpend).toBe(3000)
     expect(d.hasData).toBe(true)
-    // Sorted desc by spend: Spine (2000, 15 units) then Trauma (1000).
     const [spine, trauma] = d.categories
     expect(spine!.spendShare).toBeCloseTo(2000 / 3000, 5)
     expect(spine!.asp).toBeCloseTo(2000 / 15, 5)

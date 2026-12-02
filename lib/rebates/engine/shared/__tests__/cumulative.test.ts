@@ -11,9 +11,9 @@ const t = (n: number, min: number, max: number | null, rate: number): RebateTier
 
 describe("calculateCumulativeRebate", () => {
   const tiers = [
-    t(1, 0, 50_000, 2), // 2% up to $50K
-    t(2, 50_000, 100_000, 4), // 4% in $50K-$100K
-    t(3, 100_000, null, 6), // 6% above $100K
+    t(1, 0, 50_000, 2),
+    t(2, 50_000, 100_000, 4),
+    t(3, 100_000, null, 6),
   ]
 
   it("returns zero when no tier qualifies", () => {
@@ -23,7 +23,6 @@ describe("calculateCumulativeRebate", () => {
   })
 
   it("applies achieved tier's rate to the FULL amount (cumulative)", () => {
-    // $75K in tier 2 (4%) → 75,000 × 0.04 = $3,000 (cumulative, not marginal)
     const result = calculateCumulativeRebate(75_000, tiers, "EXCLUSIVE")
     expect(result.rebate).toBe(3_000)
     expect(result.tier?.tierNumber).toBe(2)
@@ -46,7 +45,7 @@ describe("calculateCumulativeRebate", () => {
         tierNumber: 1,
         thresholdMin: 0,
         thresholdMax: null,
-        rebateValue: 999, // should be ignored
+        rebateValue: 999,
         fixedRebateAmount: 2_500,
       },
     ]

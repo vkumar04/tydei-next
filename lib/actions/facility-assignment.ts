@@ -6,27 +6,6 @@ import { requireFacility } from "@/lib/actions/auth"
 import { requireCan, getCurrentAccessContext } from "@/lib/actions/auth-permissions"
 import { serialize } from "@/lib/serialize"
 
-/**
- * Per-user facility assignment — facility enterprise scoping (Settings/Users).
- *
- * A scoped facility user sees only the facilities assigned to them via
- * `FacilityAssignment`; an enterprise / Super user sees every facility in
- * their `HealthSystem`. Super users manage the assignment matrix.
- *
- * IDOR is the #1 invariant: every read/write is scoped to the caller's own
- * facility org + HealthSystem. The facility-universe is bounded to the
- * caller facility's `healthSystemId`, the user-universe to the caller's
- * org members, and writes re-verify BOTH the target facility (within the
- * HealthSystem) and the target user (in the caller's org) before touching
- * any row — never a bare `where: { id }`. Writes gate on
- * `requireCan("members.manage")` (only Super passes).
- *
- * `"use server"` files may only export async functions; the `interface`
- * declarations below are erased by the transform.
- */
-
-// ─── Types ───────────────────────────────────────────────────────
-
 export interface AssignmentFacility {
   id: string
   name: string
@@ -40,23 +19,12 @@ export interface FacilityAssignmentUserRow {
 }
 
 export interface FacilityAssignmentMatrix {
-  /** Every facility in the caller facility's HealthSystem (the universe). */
   facilities: AssignmentFacility[]
-  /** Every org user + the facilities currently assigned to them. */
   users: FacilityAssignmentUserRow[]
 }
 
-// ─── Validators ──────────────────────────────────────────────────
-
 const idSchema = z.string().min(1)
 
-// ─── Internal: enterprise facility universe ──────────────────────
-
-/**
- * The set of facility ids in the same HealthSystem as the caller facility.
- * Always includes the caller's home facility (even when it has no
- * `healthSystemId`). Bounded — never returns every facility globally.
- */
 async function enterpriseFacilityIds(
   homeFacilityId: string,
   healthSystemId: string | null,
@@ -71,13 +39,6 @@ async function enterpriseFacilityIds(
   return [...ids]
 }
 
-// ─── Reads ───────────────────────────────────────────────────────
-
-/**
- * The full assignment matrix for the caller's facility org: every user in
- * the org, their assigned facilities, plus the HealthSystem facility
- * universe to assign from. Facility-scoped via `requireFacility`.
- */
 export async function getFacilityAssignments(): Promise<FacilityAssignmentMatrix> {
   let facilityId: string | undefined
   try {
@@ -102,8 +63,6 @@ export async function getFacilityAssignments(): Promise<FacilityAssignmentMatrix
                   name: true,
                   email: true,
                   facilityAssignments: {
-                    // Only surface assignments WITHIN this HealthSystem so a
-                    // stray cross-tenant row never leaks into the matrix.
                     where: { facilityId: { in: universeIds } },
                     select: { facilityId: true },
                   },
@@ -135,15 +94,6 @@ export async function getFacilityAssignments(): Promise<FacilityAssignmentMatrix
   }
 }
 
-/**
- * Resolve the caller's accessible facility set (the building block for
- * enterprise-scoped reads):
- *   - Super / enterprise tier → every facility in their HealthSystem;
- *   - otherwise → their `FacilityAssignment` set, ALWAYS including their
- *     home facility (so a scoped user can never be locked out of their own).
- *
- * Facility-scoped via `requireFacility`.
- */
 export async function getCallerFacilityIds(): Promise<string[]> {
   let facilityId: string | undefined
   try {
@@ -171,13 +121,6 @@ export async function getCallerFacilityIds(): Promise<string[]> {
   }
 }
 
-// ─── Assign / unassign (Super only) ──────────────────────────────
-
-/**
- * Assign a facility to a user. IDOR guards (re-verified server-side):
- *   1. the target facility is within the caller's HealthSystem universe;
- *   2. the target user is a member of the caller's facility org.
- */
 export async function assignFacilityToUser(
   userId: string,
   targetFacilityId: string,
@@ -192,7 +135,6 @@ export async function assignFacilityToUser(
     const targetId = idSchema.parse(targetFacilityId)
 
     await prisma.$transaction(async (tx) => {
-      // Guard 1: target facility is within the caller's HealthSystem.
       const universeIds = await enterpriseFacilityIds(
         facility.id,
         facility.healthSystemId,
@@ -201,7 +143,6 @@ export async function assignFacilityToUser(
         throw new Error("Facility is not within your health system")
       }
 
-      // Guard 2: target user is a member of the caller's org.
       if (!facility.organizationId) {
         throw new Error("Facility has no organization")
       }
@@ -229,11 +170,6 @@ export async function assignFacilityToUser(
   }
 }
 
-/**
- * Unassign a facility from a user. IDOR guards: the target facility must be
- * within the caller's HealthSystem AND the user in the caller's org before
- * any row is removed.
- */
 export async function unassignFacilityFromUser(
   userId: string,
   targetFacilityId: string,

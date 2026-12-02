@@ -20,7 +20,6 @@ const SOURCES: OpportunityExplainSources = {
   currentAsp: "your data",
 }
 
-// A fixed, non-default scenario so every lever is exercised.
 const SCENARIO: OpportunityScenarioInput = {
   currentAsp: 950,
   priceChangePct: -0.05,
@@ -55,8 +54,6 @@ describe("explainOpportunityEngine — parity with computeOpportunityEngine", ()
     const ex = explainFor("winProbability")
     expect(ex.value).toBeCloseTo(engine.winProbability, 10)
 
-    // Every win-prob lever carries a numeric contribution; their sum is the
-    // logistic z (baseline 0.1 included as its own lever row).
     const z = ex.levers.reduce((s, l) => s + (l.contribution ?? 0), 0)
     expect(1 / (1 + Math.exp(-z))).toBeCloseTo(engine.winProbability, 10)
   })
@@ -65,15 +62,11 @@ describe("explainOpportunityEngine — parity with computeOpportunityEngine", ()
     const ex = explainFor("winProbability")
     const byLabel = new Map(ex.levers.map((l) => [l.label, l]))
 
-    // priceLever = −priceChangePct × 8 → −(−0.05) × 8 = +0.4
     expect(byLabel.get("Price change")?.contribution).toBeCloseTo(0.4, 10)
-    // shareLever = −max(0, 0.45 − 0.12) × 2.2 = −0.726
     expect(
       byLabel.get("Share ask (target − current)")?.contribution,
     ).toBeCloseTo(-0.726, 10)
-    // growthLever = 0.08 × 2 = 0.16
     expect(byLabel.get("Volume growth")?.contribution).toBeCloseTo(0.16, 10)
-    // incumbentLever = −(0.7 − 0.5) × 1.6 = −0.32
     expect(byLabel.get("Incumbent strength")?.contribution).toBeCloseTo(
       -0.32,
       10,

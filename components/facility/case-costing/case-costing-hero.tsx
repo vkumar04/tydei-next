@@ -6,15 +6,6 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency, formatPercent } from "@/lib/formatting"
 
-/**
- * Hero banner for the Case Costing page. Matches the "hero + tabs" pattern
- * shipped for Analysis, Rebate Optimizer, Contracts, and Dashboard.
- *
- *   1. Eyebrow + headline sentence (how many cases, what scope)
- *   2. Warning pill (cases with low compliance) when non-zero
- *   3. Four hero stats separated by `border-y py-6`:
- *        Total cases, Avg cost / case, Avg margin, On-contract rate
- */
 export interface CaseCostingHeroProps {
   totalCases: number
   avgCostPerCase: number

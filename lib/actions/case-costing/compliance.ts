@@ -1,16 +1,5 @@
 "use server"
 
-/**
- * Case-costing — compliance server action.
- *
- * (Subsystem 0 — contract compliance rollup).
- *
- * Thin wrapper around the pure helpers in `lib/case-costing/compliance.ts`.
- * Loads the active facility's cases with their supplies (including the
- * pre-enriched `isOnContract` flag, which is maintained by the COG
- * enrichment pipeline) and returns both per-case and facility-summary views.
- */
-
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
@@ -24,9 +13,7 @@ import {
 } from "@/lib/case-costing/compliance"
 
 export interface CaseComplianceWithNumber extends CaseComplianceResult {
-  /** Human-readable case number (audit L19 — the table showed cuids). */
   caseNumber: string
-  /** Surgeon on the case (Charles 2026-06-18 — per-case surgeon column). */
   surgeonName: string | null
 }
 

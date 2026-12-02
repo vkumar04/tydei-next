@@ -7,11 +7,6 @@ import {
   type PurchaseDividendImpact,
 } from "@/lib/financial-analysis/proforma-pnl"
 
-// Client-side report exports for a Dividend/DCF proposal: a printable,
-// self-contained HTML report (print-to-PDF from the browser) and a CSV of the
-// key figures. No PDF library involved — the server-side PDF pipeline
-// (lib/pdf.ts) stays the only PDF renderer in the app.
-
 export interface DividendReportContext {
   proposalName: string
   facilityLabel: string
@@ -56,7 +51,6 @@ function safeName(name: string): string {
   )
 }
 
-/** Escape user-entered text for interpolation into the HTML report. */
 function esc(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -65,7 +59,6 @@ function esc(s: string): string {
     .replace(/"/g, "&quot;")
 }
 
-/** Pure builder, split from the download wrapper so it is testable under node. */
 export function buildDividendReportHtml(ctx: DividendReportContext): string {
   const { impact } = ctx
   const usefulLifeYears = resolveCapitalUsefulLifeYears(
@@ -102,8 +95,6 @@ export function buildDividendReportHtml(ctx: DividendReportContext): string {
     }</td></tr>`
   }
 
-  // Not a before/after delta — a one-sided line the owners bear after the
-  // purchase, rendered like the in-app row.
   const capitalChargeRow =
     impact.annualCapitalCharge > 0
       ? `<tr class="indent"><td>Annual capital charge <span class="note">(${fmtUSD(impact.capitalOutlay)} ÷ ${usefulLifeYears} yrs)</span></td><td class="num">—</td><td class="num">${fmtUSD(impact.annualCapitalCharge)}</td><td class="num" style="color:#b91c1c">−${fmtUSD(impact.annualCapitalCharge)}</td></tr>`
@@ -112,8 +103,6 @@ export function buildDividendReportHtml(ctx: DividendReportContext): string {
   const caseVolumeDelta = impact.after.caseVolume - impact.before.caseVolume
   const caseVolumeRow = `<tr><td>Case Volume</td><td class="num">${fmtNum(impact.before.caseVolume)}</td><td class="num">${fmtNum(impact.after.caseVolume)}</td><td class="num">${caseVolumeDelta >= 0 ? "+" : ""}${fmtNum(caseVolumeDelta)}</td></tr>`
 
-  // Spells out the NOI → dividend bridge; without it the reader sees NOI and
-  // dividend differing by the capital charge with nothing naming it.
   const pnlFootnote = `Annual dividend = net operating income × ${distributablePct}% distributable cash flow${
     impact.annualCapitalCharge > 0
       ? `, less the ${fmtUSD(impact.annualCapitalCharge)} annual capital charge shown above (${fmtUSD(impact.capitalOutlay)} outlay ÷ ${usefulLifeYears} yrs)`
@@ -247,7 +236,6 @@ export function exportDividendReportHtml(ctx: DividendReportContext) {
   )
 }
 
-/** Pure builder — returns the report CSV text. */
 export function buildDividendReportCsv(ctx: DividendReportContext): string {
   const { impact } = ctx
   const usefulLifeYears = resolveCapitalUsefulLifeYears(
@@ -298,9 +286,6 @@ export function buildDividendReportCsv(ctx: DividendReportContext): string {
       impact.paybackYears ?? (impact.capitalOutlay > 0 ? "Never" : "n/a"),
     ],
   ]
-  // Formula-injection guard: user-entered TEXT starting with = + - @ or a
-  // tab/CR gets a leading apostrophe so Excel/Sheets treat it as a literal.
-  // Numeric values are stringified numbers and stay unguarded.
   const cell = (v: string | number): string => {
     const s = String(v).replace(/"/g, '""')
     const guard = typeof v === "string" && /^[=+\-@\t\r]/.test(s) ? "'" : ""

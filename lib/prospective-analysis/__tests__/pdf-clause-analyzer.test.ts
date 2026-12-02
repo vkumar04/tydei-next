@@ -1,11 +1,3 @@
-/**
- * Tests for analyzePDFContract — PDF clause analyzer (spec §subsystem-7).
- *
- * Covers: single-clause detection, missing-required-clause flagging,
- * empty-input edge case, ±100-char quote extraction, overall risk score
- * bounds, and summary string format.
- */
-
 import { describe, it, expect } from "vitest"
 import { analyzePDFContract } from "../pdf-clause-analyzer"
 import { CLAUSE_LIBRARY, type ClauseCategory } from "../clause-library"
@@ -66,9 +58,7 @@ describe("analyzePDFContract", () => {
       (f) => f.category === "termination_for_convenience",
     )
     expect(finding?.found).toBe(true)
-    // Expect ±100 chars of window: 100 A's, the clause, 100 B's.
     expect(finding?.quote).toContain(clause)
-    // Count A's and B's in the quote — should be exactly 100 each.
     const aCount = (finding?.quote?.match(/A/g) ?? []).length
     const bCount = (finding?.quote?.match(/B/g) ?? []).length
     expect(aCount).toBe(100)

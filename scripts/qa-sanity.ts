@@ -1,17 +1,3 @@
-/**
- * qa-sanity — post-seed assertions that the demo database is in a
- * human-usable state. Runs after `bun run db:seed` and fails loudly
- * with actionable messages when any invariant breaks.
- *
- * Every invariant here is something Charles has complained about at
- * least once. The goal is to catch "stored value is 0 so the UI looks
- * broken" issues BEFORE Charles hits them.
- *
- * Usage:
- *   bun run scripts/qa-sanity.ts
- *   PROD_URL=http://localhost:3000 bun run scripts/qa-sanity.ts
- */
-
 import { prisma } from "../lib/db"
 import { ContractType, RebateMethod } from "../lib/generated/prisma/enums"
 
@@ -40,21 +26,6 @@ async function getDemoFacility() {
   return facility
 }
 
-// ─── W1.U retro Fix 2: seed-coverage enum domains ────────────────
-//
-// `ContractTerm.appliesTo`, `.evaluationPeriod`, and `.paymentTiming` are
-// plain `String` columns in the schema (not Prisma enums) — the valid
-// value set lives in UI selects + validators. Source-of-truth references:
-//   - appliesTo       → components/contracts/contract-terms-entry.tsx
-//                       (SelectItem values)
-//   - evaluationPeriod → lib/contracts/accrual.ts (type EvaluationPeriod)
-//   - paymentTiming   → components/contracts/contract-terms-entry.tsx
-// `ContractTerm.rebateMethod` IS a real Prisma enum (`RebateMethod`) and
-// `Contract.contractType` is a real Prisma enum (`ContractType`); both
-// are derived from the runtime DMMF below rather than hardcoded here.
-//
-// If a new enum value is added to the schema (or UI), update the
-// corresponding constant OR trust the DMMF path (for real enums).
 const APPLIES_TO_DOMAIN = [
   "all_products",
   "specific_category",
@@ -245,9 +216,6 @@ const invariants: Invariant[] = [
         return { ok: false, detail: "No COG records at demo facility." }
       }
 
-      // Count COG rows where at least ONE of: (a) the row has an inline
-      // category, (b) a pricing file matches by (vendorId, vendorItemNo),
-      // or (c) the vendor has an active contract with a productCategory.
       const withInlineCategory = await prisma.cOGRecord.count({
         where: {
           facilityId: facility.id,
@@ -255,8 +223,6 @@ const invariants: Invariant[] = [
         },
       })
 
-      // Pricing-file match is easier to approximate via a GROUP BY than
-      // a row-by-row join for the sanity pass.
       const pricingMatched = await prisma.$queryRaw<[{ count: bigint }]>`
         SELECT COUNT(DISTINCT cr.id)::bigint AS count
         FROM cog_record cr
@@ -304,12 +270,6 @@ const invariants: Invariant[] = [
   },
 
   {
-    // Charles 2026-04-25: catch the "21k orphan rows at Lighthouse
-    // Surgical" class of drift early. Real seed paths (cog-records.ts,
-    // cog-for-contracts.ts) always populate vendorItemNo + fileImportId.
-    // A high count of rows missing BOTH usually means a verify-against-
-    // oracle / e2e-synthetic script aborted between createMany and
-    // deleteMany; left untreated this hides as 0% pricing-file coverage.
     name: "no-orphan-cog-rows",
     describe: "<5% of facility's COG rows are missing vendorItemNo AND fileImportId",
     async check() {
@@ -345,12 +305,9 @@ const invariants: Invariant[] = [
         where: { facilityId: facility.id },
       })
       if (totalCases === 0) {
-        return { ok: true } // nothing to reimburse
+        return { ok: true }
       }
 
-      // Build CPT → rate map from active payor contracts (tolerant of
-      // both `{cpt, rate}` and `{cptCode, rate}` seed shapes, mirroring
-      // lib/actions/cases.ts).
       const payorContracts = await prisma.payorContract.findMany({
         where: { facilityId: facility.id, status: "active" },
         select: { cptRates: true },
@@ -439,12 +396,6 @@ const invariants: Invariant[] = [
     },
   },
 
-  // ─── W1.U retro Fix 2 — seed-coverage invariants ───────────────
-  // Every ContractTerm and Contract enum-shaped field MUST have at least
-  // one row hitting every value in its domain. Without this, category-
-  // scoped rebate bugs (W1.U-A), cadence-drift bugs, and method-specific
-  // math bugs can live undetected in demo data for weeks.
-
   {
     name: "coverage-contract-term-appliesTo",
     describe: "ContractTerm.appliesTo covers all_products, specific_category (with categories), and specific_items",
@@ -463,7 +414,6 @@ const invariants: Invariant[] = [
       )
       if (!base.ok) return base
 
-      // Extra: specific_category rows must have at least one category.
       const specificCatWithList = terms.filter(
         (t) => t.appliesTo === "specific_category" && t.categories.length >= 1,
       )
@@ -474,8 +424,6 @@ const invariants: Invariant[] = [
             "Found `specific_category` term(s) but none have `categories.length >= 1`. Category-scope math can't exercise.",
         }
       }
-      // Extra: specific_items rows should bind to at least one product
-      // pointer — either via referenceNumbers or ContractTermProduct rows.
       const specificItems = terms.filter((t) => t.appliesTo === "specific_items")
       if (specificItems.length === 0) {
         return {
@@ -589,8 +537,6 @@ const invariants: Invariant[] = [
           c.periods.reduce((s, p) => s + Number(p.rebateEarned), 0) +
           c.rebates.reduce((s, r) => s + Number(r.rebateEarned), 0)
 
-        // Also probe whether COG would produce computed periods (the
-        // contract-periods fallback path in lib/actions/contract-periods.ts).
         let cogFallback = 0
         if (periodSpend === 0 && c.vendorId) {
           const cogAgg = await prisma.cOGRecord.aggregate({
@@ -673,9 +619,6 @@ async function main() {
     process.exit(1)
   }
 
-  // W1.U retro Fix 2: on pass, print a compact coverage matrix so a
-  // human eyeballing seed state can see the distribution across the
-  // tracked enum-shaped ContractTerm and Contract fields.
   const [appliesGroups, evalGroups, payGroups, methodGroups, typeGroups] = await Promise.all([
     prisma.contractTerm.groupBy({ by: ["appliesTo"], _count: { _all: true } }),
     prisma.contractTerm.groupBy({ by: ["evaluationPeriod"], _count: { _all: true } }),

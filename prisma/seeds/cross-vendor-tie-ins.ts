@@ -6,16 +6,6 @@ const now = new Date()
 const oneYearAgo = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate())
 const oneYearFromNow = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate())
 
-/**
- * Cross-Vendor Tie-In seed (v0 doc §4 — facility GPO bundle).
- *
- * Realistic example: Lighthouse Surgical Center signs a multi-vendor
- * GPO bundle covering its top three orthopedic / sports-medicine
- * suppliers. Each vendor commits to an annual minimum spend in
- * exchange for a vendor-specific rebate %, and the facility gets a
- * 1% bonus on the bundle's total spend if all three hit their
- * minimums.
- */
 export async function seedCrossVendorTieIns(
   prisma: PrismaClient,
   deps: { facilities: Facilities; vendors: Vendors },

@@ -1,27 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Contracts hero — every number on it must be computed over the facility
- * SCOPE, not over the page of rows the table happens to have loaded.
- *
- * The bug this pins (2026-07-28): "Total Contracts" came from a real
- * `prisma.contract.count()` in `getContractStats` while "Active" and
- * "Expiring Soon" were counted client-side from `getContracts`'s first
- * page (`pageSize` defaults to 20). A 45-contract facility rendered
- * "45 Total / 20 Active".
- *
- * 2026-12-01: "Active" came from the stored `status` column, which never
- * flips to "expired" when a contract's end date passes, so the hero read
- * "Active 5" while the dashboard (date-derived) read "4 of 5".
- *
- * Invariants:
- *   1. `activeContracts` is unbounded by any page size.
- *   2. Total, Active and Expiring Soon come from ONE scoped row set.
- *   3. Active / Expiring Soon are bucketed by the canonical lifecycle
- *      helper, so a past-dated `status: "active"` row is not Active.
- *   4. The expiring-soon window is echoed back for the pill's label.
- */
-
 const { findManyMock, countMock, aggregateMock, rebateAggregateMock } =
   vi.hoisted(() => ({
     findManyMock: vi.fn(),
@@ -135,17 +113,11 @@ describe("getContractStats — hero numbers are scope-wide", () => {
   })
 
   it("sums the YTD rebate ledger over the SAME contracts the counts describe", async () => {
-    // The hero prints "Total Contracts" and "Rebates Earned (YTD)" on one
-    // row. Under scope "shared" the counts cover multi-facility contracts
-    // only; a ledger filtered by facilityId alone would also sum rebates
-    // from single-facility contracts the hero never counted.
     await getContractStats({ facilityScope: "shared" })
     const rebateWhere = rebateAggregateMock.mock.calls[0][0].where
     expect(JSON.stringify(rebateWhere.contract)).toBe(
       JSON.stringify(findManyMock.mock.calls[0][0].where),
     )
-    // …and the facility clause stays on top, so a shared contract's
-    // peer-facility rebate rows never land in this facility's total.
     expect(rebateWhere.facilityId).toBe("fac-1")
   })
 
@@ -161,7 +133,6 @@ describe("getContractStats — hero numbers are scope-wide", () => {
   })
 
   it("coalesces a null _sum (no rows in scope) instead of leaking null", async () => {
-    // Prisma returns `_sum.<col> === null` when nothing matches.
     aggregateMock.mockResolvedValueOnce({
       _sum: { totalValue: null, annualValue: null },
     })
@@ -172,8 +143,6 @@ describe("getContractStats — hero numbers are scope-wide", () => {
   })
 
   it("converts Decimal sums to numbers rather than concatenating them", async () => {
-    // Prisma Decimal columns arrive as Decimal-like objects; a string-ish
-    // sum would make `totalValue` a string and silently break formatCurrency.
     const decimalish = {
       toString: () => "1500.50",
       valueOf: () => 1500.5,

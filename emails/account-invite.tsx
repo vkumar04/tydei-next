@@ -3,27 +3,15 @@ import { Button, Link, Section, Text } from "@react-email/components"
 import { Layout, colors, button, heading, paragraph } from "./_components/layout"
 
 export interface AccountInviteProps {
-  /** Set-password link (a reset-password token minted at creation). */
   url: string
   userName: string
-  /** Who created the account, for context. */
   invitedByName?: string | null
-  /** "Facility" | "Vendor" | "Admin" — what they'll be able to do. */
   roleLabel?: string | null
-  /** Organisations they were granted access to, if any. */
   organizations?: string[]
 }
 
 export const subject = "Your TYDEi account is ready — choose a password"
 
-/**
- * Sent when an operator creates an account from the admin portal.
- *
- * The admin no longer sets a password (they'd have to communicate it out of
- * band, and would know it afterwards). Instead the account is created with no
- * credential and this link lets the person set their own — better-auth's
- * reset flow mints the credential on first use.
- */
 export default function AccountInvite({
   url = "https://tydei.com",
   userName = "there",

@@ -1,19 +1,3 @@
-/**
- * Charles audit Iter4-B1 / Iter4-B2 regression suite (BLOCKER).
- *
- *  - Iter4-B1 — `getConnections` previously built its where clause
- *    directly from input under requireAuth() only, so passing `{}`
- *    returned every Connection on the platform and passing a foreign
- *    tenant's id returned that tenant's connections. The fix derives
- *    scope from the session and ignores facilityId/vendorId from
- *    input.
- *
- *  - Iter4-B2 — `sendConnectionInvite` previously took spoofable
- *    `fromType` / `fromId` / `fromName` from input, letting one
- *    tenant mint a Connection row that appeared to originate from
- *    another. The fix derives those three from the session and
- *    ignores the input variants.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const {
@@ -77,8 +61,6 @@ describe("getConnections — Iter4-B1", () => {
       },
     })
 
-    // Attacker passes an empty input *and* a foreign vendorId — both
-    // must be ignored.
     await getConnections({
       facilityId: "fac-victim",
       vendorId: "vendor-victim",
@@ -113,10 +95,6 @@ describe("getConnections — Iter4-B1", () => {
   })
 
   it("returns [] (no leak) when the caller is not a member of any facility or vendor org", async () => {
-    // BUG 3 (Charles 2026-06-20): a no-identity caller (e.g. a platform admin
-    // on a tenant settings surface) must NOT throw — that surfaced as the
-    // "Server Components render" digest toast. Returning [] keeps the
-    // tenant-scoping property (no rows leak) without the crash.
     requireAuthMock.mockResolvedValue({
       user: { id: "u-3", email: "x@example.com" },
     })
@@ -157,9 +135,6 @@ describe("sendConnectionInvite — Iter4-B2", () => {
     })
 
     await sendConnectionInvite({
-      // Attacker tries to spoof Medtronic-as-Lighthouse: pre-fix the
-      // server trusted these fields verbatim and the row was created
-      // with `facilityId: "fac-spoofed"`. Post-fix they are ignored.
       fromType: "vendor",
       fromId: "fac-spoofed",
       fromName: "Spoofed Inc",
@@ -172,7 +147,6 @@ describe("sendConnectionInvite — Iter4-B2", () => {
       string,
       unknown
     >
-    // The invite came from the SESSION's facility, not from input.
     expect(data.facilityId).toBe("fac-real")
     expect(data.facilityName).toBe("Lighthouse Surgical Center")
     expect(data.inviteType).toBe("facility_to_vendor")
@@ -195,17 +169,6 @@ describe("sendConnectionInvite — Iter4-B2", () => {
   })
 })
 
-/**
- * Charles 2026-07-27 — accepting is RECIPIENT-only.
- *
- * This became load-bearing when one-way vendor contracts started
- * auto-activating: `canAutoActivate` (lib/connections/operating-mode.ts)
- * treats an ACCEPTED one_way Connection as permission for the vendor to write
- * a LIVE contract into that facility's tenant. `sendConnectionInvite` lets any
- * vendor mint a `pending` row against a facility matched by NAME off the wire,
- * so if the inviter could also accept, a vendor manufactured facility consent
- * in two calls — a cross-tenant write with nobody at the facility involved.
- */
 describe("acceptConnection — recipient-only", () => {
   it("refuses to let the INVITER accept its own invite (the self-accept bypass)", async () => {
     requireAuthMock.mockResolvedValue({
@@ -214,8 +177,6 @@ describe("acceptConnection — recipient-only", () => {
     memberFindFirstMock.mockResolvedValue({
       organization: { facility: null, vendor: { id: "vendor-caller" } },
     })
-    // The vendor's own outbound invite at a facility it has no relationship
-    // with — the row it just created via sendConnectionInvite.
     connectionFindFirstMock.mockResolvedValue({
       facilityId: "fac-victim",
       vendorId: "vendor-caller",
@@ -235,7 +196,6 @@ describe("acceptConnection — recipient-only", () => {
     memberFindFirstMock.mockResolvedValue({
       organization: { facility: null, vendor: { id: "vendor-stranger" } },
     })
-    // The tenant-scoped read finds nothing for a stranger.
     connectionFindFirstMock.mockResolvedValue(null)
 
     await expect(acceptConnection("conn-1")).rejects.toThrow(/not authorized/i)
@@ -257,13 +217,10 @@ describe("acceptConnection — recipient-only", () => {
 
     await acceptConnection("conn-1")
 
-    // The read is narrowed to the caller's own tenant before any decision.
     expect(connectionFindFirstMock.mock.calls[0][0].where).toEqual({
       id: "conn-1",
       facilityId: "fac-victim",
     })
-    // Both party ids carry into the write, and only a PENDING row may flip —
-    // otherwise accept would re-open a rejected/expired invite.
     expect(connectionUpdateManyMock.mock.calls[0][0].where).toEqual({
       id: "conn-1",
       facilityId: "fac-victim",

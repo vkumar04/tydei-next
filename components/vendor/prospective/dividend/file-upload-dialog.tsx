@@ -15,22 +15,14 @@ import { Button } from "@/components/ui/button"
 import { Loader2, Upload, FileSpreadsheet, AlertCircle, X } from "lucide-react"
 import { queryKeys } from "@/lib/query-keys"
 
-/**
- * Shared dropzone + POST shell for the Dividend/DCF uploads (payor volume,
- * P&L statement, Medicare rate table). Each caller supplies the endpoint, the
- * extra form fields, and how to describe a successful import; the file
- * handling, error surfacing, and cache invalidation are identical.
- */
 export function FileUploadDialog<TResult>({
   open,
   onOpenChange,
   title,
   description,
   endpoint,
-  /** Extra multipart fields; return null to block submission. */
   buildFields,
   missingFieldsMessage,
-  /** Rendered above the dropzone — target pickers, name inputs, etc. */
   children,
   onImported,
   successMessage,
@@ -80,8 +72,6 @@ export function FileUploadDialog<TResult>({
     if (!file) return
     const fields = buildFields()
     if (!fields) {
-      // Never bail silently — the Import button is enabled on file presence
-      // alone, so say what is still missing.
       setError(missingFieldsMessage)
       return
     }
@@ -153,7 +143,6 @@ export function FileUploadDialog<TResult>({
               <p className="text-sm font-medium">Drag &amp; drop your file here</p>
               <p className="text-[11px] text-muted-foreground">{accept}</p>
               <label className="mt-2">
-                {/* sr-only, not display:none — keeps it keyboard-reachable. */}
                 <input
                   type="file"
                   accept={accept}
@@ -200,10 +189,6 @@ export function FileUploadDialog<TResult>({
           <Button
             variant="outline"
             onClick={() => {
-              // Reset here too: this calls the PROP, not the Radix
-              // onOpenChange wrapper below that carries the reset, so
-              // cancelling would otherwise leave a stale file and error
-              // banner for the next open.
               onOpenChange(false)
               reset()
             }}

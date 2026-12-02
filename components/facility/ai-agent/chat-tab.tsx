@@ -1,16 +1,5 @@
 "use client"
 
-/**
- * Chat tab for `/dashboard/ai-agent`.
- *
- * Wires `@ai-sdk/react`'s `useChat` to `/api/ai/chat`, which uses
- * `streamText` with Claude + facility-scoped tool calls.
- *
- * Shows the 6 canonical suggested-question chips when empty
- * (`FACILITY_SUGGESTED_QUESTIONS` from `lib/ai/chat-suggestions`) and
- * the "New Chat" action when a conversation is underway.
- */
-
 import { useRef, useEffect, useState, type FormEvent } from "react"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
@@ -37,7 +26,6 @@ import { Separator } from "@/components/ui/separator"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { FACILITY_SUGGESTED_QUESTIONS } from "@/lib/ai/chat-suggestions"
 
-// Icon mapping for the 6 canonical categories (spec §2).
 const CATEGORY_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   "Contract Performance": FileText,
   "Rebate Analysis": TrendingUp,
@@ -156,7 +144,6 @@ export function ChatTab() {
   const isLoading = status === "streaming" || status === "submitted"
   const isEmpty = messages.length === 0
 
-  // Auto-scroll to bottom as the assistant streams.
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight

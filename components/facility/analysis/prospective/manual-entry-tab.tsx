@@ -1,12 +1,5 @@
 "use client"
 
-/**
- * Manual-entry tab (spec §subsystem-3).
- *
- * Form with every field the scoring engine needs; on submit calls the same
- * `analyzeProposal` action as the upload path.
- */
-
 import { useState } from "react"
 import {
   Card,
@@ -79,7 +72,6 @@ function toScoringInput(form: ManualEntryState): AnalyzeProposalInput {
   }
 }
 
-// Inverse of toScoringInput — seed the form when re-running a saved evaluation.
 function inputToForm(p: ScoredProposal): ManualEntryState {
   const i = p.input
   return {
@@ -99,15 +91,11 @@ function inputToForm(p: ScoredProposal): ManualEntryState {
 }
 
 interface ManualEntryTabProps {
-  /** editingId set → re-scoring an existing evaluation (update, not create). */
   onProposalScored: (proposal: ScoredProposal, editingId?: string) => void
   lastScored: ScoredProposal | null
   phase: AnalysisPhase
   onPhaseChange: (phase: AnalysisPhase) => void
-  /** When set, the form seeds from this saved evaluation and a re-score
-   *  updates it in place. The parent remounts via `key` on change. */
   rerunFrom?: ScoredProposal | null
-  /** Exit re-run edit mode without scoring. */
   onCancelRerun?: () => void
 }
 
@@ -132,10 +120,6 @@ export function ManualEntryTab({
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
-  // Seed the baseline from REAL trailing-12mo COG spend for the typed vendor
-  // (audit P0: manual entry had no way to compare against actuals). Resolves
-  // the vendor by name via the lookback (suffix-tolerant); leaves the field for
-  // manual override when there's no match.
   const loadActuals = async () => {
     if (!form.vendorName.trim()) {
       toast.error("Enter a vendor name first, then load actuals")
@@ -181,8 +165,6 @@ export function ManualEntryTab({
         id: rerunFrom?.id ?? `man-${Date.now().toString(36)}`,
         vendorName: form.vendorName || "Manual proposal",
         createdAt: rerunFrom?.createdAt ?? new Date().toISOString(),
-        // A re-run keeps the evaluation's provenance — re-scoring an uploaded
-        // proposal must not flip its badge to "Manual" (bug-bash F-C1).
         source: rerunFrom?.source ?? "manual",
         input,
         result,
@@ -401,8 +383,6 @@ export function ManualEntryTab({
       </Card>
 
       <div>
-        {/* Parent filters to manual-sourced OR the evaluation being re-run
-            (an upload re-run keeps source "upload" but renders here). */}
         {lastScored ? (
           <ScoredProposalCard proposal={lastScored} />
         ) : (

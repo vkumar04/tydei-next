@@ -1,14 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// Charles W1.W-E3 — editing a contract where the user changes
-// contractType (e.g. pricing_only → usage) AND adds a new term with
-// tiers must persist both. The suspect path was the edit-save handler
-// losing the tiers on the new term, or the contractType update
-// shadowing the term create.
-//
-// This test runs the same two server actions the client invokes, in
-// the same order, and asserts every field lands in prisma.
-
 const {
   updateContractMock,
   findUniqueOrThrowMock,
@@ -32,8 +23,6 @@ vi.mock("@/lib/db", () => {
     contract: {
       update: updateContractMock,
       findUniqueOrThrow: findUniqueOrThrowMock,
-      // W2.A.1 H-B: updateContract re-reads the contract after update
-      // to build the multi-facility recompute set.
       findUnique: vi.fn().mockResolvedValue({
         facilityId: "fac-1",
         contractFacilities: [],
@@ -125,10 +114,6 @@ describe("edit-contract type change + new term persistence (W1.W-E3)", () => {
   })
 
   it("persists a new term with tiers when the save loop hits createContractTerm", async () => {
-    // This mirrors the edit-contract-client handleSave path: when a
-    // term has no id, the client calls createContractTerm({...term,
-    // contractId}). The term object carries the full tier array from
-    // form state. The regression bug was these tiers being dropped.
     await createContractTerm({
       contractId: "c-1",
       termName: "Growth Rebate",
@@ -150,10 +135,6 @@ describe("edit-contract type change + new term persistence (W1.W-E3)", () => {
         },
         {
           tierNumber: 2,
-          // Charles 2026-04-25 Bug 21: tier overlap (tier 2 spendMin
-          // == tier 1 spendMax) now rejected at validation. Stepping
-          // tier 2 to spendMax+1 keeps the original test intent (a
-          // two-tier rebate) without tripping the overlap check.
           spendMin: 500_001,
           rebateType: "percent_of_spend",
           rebateValue: 0.04,
@@ -171,7 +152,6 @@ describe("edit-contract type change + new term persistence (W1.W-E3)", () => {
   })
 
   it("runs both steps in sequence: contract type update, then term create — fields round-trip", async () => {
-    // Step 1: update the contract row with the new type.
     await updateContract("c-1", {
       contractType: "usage",
       name: "Renamed Contract",
@@ -179,8 +159,6 @@ describe("edit-contract type change + new term persistence (W1.W-E3)", () => {
     expect(updateContractMock).toHaveBeenCalledTimes(1)
     expect(updateContractMock.mock.calls[0][0].data.contractType).toBe("usage")
 
-    // Step 2: create the new term with one tier (the "user added a
-    // rebate tier" half of the scenario).
     await createContractTerm({
       contractId: "c-1",
       termName: "New Rebate Term",
@@ -211,9 +189,6 @@ describe("edit-contract type change + new term persistence (W1.W-E3)", () => {
   })
 
   it("accepts a term whose effectiveStart was seeded from the contract's dates (no min(1) failure)", async () => {
-    // Charles W1.W-E3: the edit-client seeds blank effectiveStart /
-    // effectiveEnd from the contract's own dates so `createTermSchema`
-    // doesn't fail validation mid-save and silently drop the new term.
     await createContractTerm({
       contractId: "c-1",
       termName: "Seeded Term",
@@ -239,9 +214,6 @@ describe("edit-contract type change + new term persistence (W1.W-E3)", () => {
   })
 
   it("does NOT create a term with empty tiers when the caller supplied a non-empty array", async () => {
-    // Guard against a regression where `tiers: z.array(...).default([])`
-    // somehow overwrote a populated array. The validator is idempotent
-    // on provided arrays; this just documents it.
     await createContractTerm({
       contractId: "c-1",
       termName: "Tier Regression Guard",

@@ -177,7 +177,6 @@ describe("summarizeFacilityCompliance", () => {
     const results = computeCaseCompliance([
       {
         caseId: "hi",
-        // 90% compliant — NOT low
         supplies: [
           { vendorItemNo: "A", isOnContract: true, extendedCost: 900 },
           { vendorItemNo: "B", isOnContract: false, extendedCost: 100 },
@@ -185,7 +184,6 @@ describe("summarizeFacilityCompliance", () => {
       },
       {
         caseId: "borderline",
-        // Exactly 80% — NOT low (strict < 80)
         supplies: [
           { vendorItemNo: "A", isOnContract: true, extendedCost: 800 },
           { vendorItemNo: "B", isOnContract: false, extendedCost: 200 },
@@ -193,7 +191,6 @@ describe("summarizeFacilityCompliance", () => {
       },
       {
         caseId: "lo",
-        // 50% compliant — IS low
         supplies: [
           { vendorItemNo: "A", isOnContract: true, extendedCost: 500 },
           { vendorItemNo: "B", isOnContract: false, extendedCost: 500 },
@@ -201,14 +198,12 @@ describe("summarizeFacilityCompliance", () => {
       },
       {
         caseId: "zero",
-        // 0% compliant — IS low
         supplies: [
           { vendorItemNo: "A", isOnContract: false, extendedCost: 1 },
         ],
       },
       {
         caseId: "nospend",
-        // totalSupplySpend = 0 → compliancePercent = 0 → counted as low
         supplies: [],
       },
     ])
@@ -225,7 +220,6 @@ describe("summarizeFacilityCompliance", () => {
     expect(r.totalSupplySpend).toBe(0)
     expect(r.compliancePercent).toBe(0)
     expect(Number.isNaN(r.compliancePercent)).toBe(false)
-    // Both zero-spend cases count as low (0 < 80)
     expect(r.casesWithLowCompliance).toBe(2)
   })
 

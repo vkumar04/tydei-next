@@ -5,7 +5,6 @@ import {
   XlsxLimitError,
 } from "@/lib/xlsx/parse-xlsx-bounded"
 
-/** Build a real .xlsx buffer with the given 2D cell data. */
 async function buildXlsx(rows: (string | number)[][]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet("Sheet1")
@@ -40,9 +39,6 @@ describe("parseXlsxMatrixBounded", () => {
   })
 
   it("rejects when the zip declares an oversized uncompressed payload (bomb guard)", async () => {
-    // Gate 1: any real workbook's XML decompresses to far more than 1 byte,
-    // so a 1-byte cap proves the pre-decompression size guard fires BEFORE
-    // we ever materialize the sheet — this is the decompression-bomb defense.
     const buf = await buildXlsx([["SKU", "Description"], ["A-1", "x"]])
 
     await expect(
@@ -83,10 +79,6 @@ describe("parseXlsxMatrixBounded", () => {
   })
 
   it("trims a phantom tail of one-column-filled rows (real-world fill-down)", async () => {
-    // Mirrors `syk joint pricing COG.xlsx`: real data, then a column
-    // fill-dragged to the sheet bottom leaves thousands of rows with a
-    // single non-empty cell. Those must be dropped, not counted toward the
-    // row cap.
     const real = [
       ["Catalog", "Description", "Price"],
       ["A-1", "Screw", 10],
@@ -97,7 +89,6 @@ describe("parseXlsxMatrixBounded", () => {
 
     const matrix = await parseXlsxMatrixBounded(buf, identity)
 
-    // Only the 3 real rows survive — the 1,500-row phantom tail is dropped.
     expect(matrix).toHaveLength(3)
     expect(matrix[0]).toEqual(["Catalog", "Description", "Price"])
     expect(matrix[2]).toEqual(["B-2", "Plate", "20"])

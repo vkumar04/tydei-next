@@ -4,8 +4,6 @@ import {
   type MonthlySpendObservation,
 } from "../spend-projection"
 
-// Reference: 2026-04-15 → month index 3 (April).
-// remainingMonthsInYear = 12 - 3 - 1 = 8.
 const ref = new Date("2026-04-15T00:00:00Z")
 
 describe("projectAnnualSpend", () => {
@@ -33,10 +31,8 @@ describe("projectAnnualSpend", () => {
     })
     expect(p.trailing3MonthAvg).toBe(900)
     expect(p.currentMonthToDate).toBe(100)
-    // sum(this-year full months) + currentMTD + remainingMonths × trailingAvg
-    // = 900 + 100 + 8 × 900 = 8200
     expect(p.projectedAnnualSpend).toBe(8200)
-    expect(p.trend).toBe("FLAT") // prior avg is 0
+    expect(p.trend).toBe("FLAT")
   })
 
   it("computes trailing3MonthAvg over the last 3 full months", () => {
@@ -51,9 +47,8 @@ describe("projectAnnualSpend", () => {
       referenceDate: ref,
     })
     expect(p.trailing3MonthAvg).toBe(1500)
-    // this-year full months sum = 4500; + 500 MTD; + 8 × 1500 = 17000
     expect(p.projectedAnnualSpend).toBe(17000)
-    expect(p.trend).toBe("FLAT") // prior3 avg is 0 → FLAT
+    expect(p.trend).toBe("FLAT")
   })
 
   it("detects an UP trend when trailing > prior by more than 5%", () => {
@@ -105,7 +100,6 @@ describe("projectAnnualSpend", () => {
       currentMonthToDate: 0,
       referenceDate: ref,
     })
-    // delta = +2% → FLAT
     expect(p.trend).toBe("FLAT")
   })
 
@@ -151,7 +145,6 @@ describe("projectAnnualSpend", () => {
       { month: "2026-01", spend: 1000 },
       { month: "2026-02", spend: 1000 },
       { month: "2026-03", spend: 1000 },
-      // Stray current-month row; should be dropped.
       { month: "2026-04", spend: 9999 },
     ]
     const p = projectAnnualSpend({
@@ -174,7 +167,6 @@ describe("projectAnnualSpend", () => {
       currentMonthToDate: 0,
       referenceDate: ref,
     })
-    // Trailing 3 should be 1000, 2000, 3000 → avg 2000.
     expect(p.trailing3MonthAvg).toBe(2000)
   })
 

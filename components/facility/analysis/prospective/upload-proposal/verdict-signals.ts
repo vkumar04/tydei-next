@@ -7,11 +7,6 @@ import type {
 import type { PricingFileAnalysis } from "@/lib/prospective-analysis/pricing-file-analysis"
 import type { PDFContractAnalysisResult } from "@/lib/contracts/clause-risk-analyzer"
 
-// ── Verdict-signal builders (bug-bash F-C3) ─────────────────────────
-// One place adapts each live analysis object into the compact snapshot the
-// verdict synthesizer consumes — used BOTH for the live verdict memo and for
-// persisting onto the saved evaluation, so reload re-synthesizes identically.
-
 export function pricingSignalFrom(
   analysis: PricingFileAnalysis | null,
 ): VerdictPricingSignal | null {

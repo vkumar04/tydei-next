@@ -1,13 +1,3 @@
-/**
- * Invoice discrepancy priority classifier (v0
- * facility-invoice-validation-functionality.md §26).
- *
- *   nonMatchingItem → always high
- *   |variance%| > 5 → high
- *   |variance%| > 2 → medium
- *   |variance%| > 0 → low
- *   else            → none
- */
 export type InvoicePriority = "high" | "medium" | "low" | "none"
 
 export function classifyInvoicePriority(input: {

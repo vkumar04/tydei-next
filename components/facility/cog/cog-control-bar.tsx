@@ -28,15 +28,6 @@ import {
 import { cn } from "@/lib/utils"
 import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
-/**
- * Horizontal control bar for the COG Data page. Consolidates the previous
- * standalone date-range card + header-button stack into one toolbar:
- *
- *   [Date From] [Date To] [Clear] │ [Mass Upload] [Match] [Re-run] [Import] [Add] [Clear All]
- *
- * Destructive "Clear All Data" is demoted to a subtle outline-destructive
- * button on the right so it doesn't dominate the toolbar.
- */
 export interface CogControlBarProps {
   dateFrom: string
   onDateFromChange: (next: string) => void
@@ -179,16 +170,6 @@ export function CogControlBar({
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
-          {/*
-           * Charles 2026-04-24 (Bug 8): "Match" and "Re-run" do different
-           * things and were confusing users. Match Pricing resolves vendor
-           * NAMES → vendor IDs via the fuzzy resolver FIRST (picks up COG
-           * rows where `vendorName = "Stryker Corp"` with no vendorId yet),
-           * then recomputes matchStatus. Re-run only recomputes for rows
-           * that already have a vendorId on a contracted vendor. Tooltips
-           * now spell out the difference so the two buttons aren't
-           * read as duplicates.
-           */}
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>

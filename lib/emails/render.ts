@@ -50,23 +50,9 @@ import WeeklyDigest, {
   type WeeklyDigestProps,
 } from "@/emails/weekly-digest"
 
-/**
- * The ONE place React Email components are turned into the
- * `{ subject, html }` pair that `sendEmail` takes.
- *
- * Every builder returns that same shape, so call sites are unchanged from
- * the string-template era they replaced. Each template owns its own subject
- * line (exported as `subject` next to the component) so the copy and the
- * markup can't drift apart.
- *
- * `render()` is async — it awaits React's server renderer — so every builder
- * here is async and call sites must await them.
- */
-
 export interface RenderedEmail {
   subject: string
   html: string
-  /** Plain-text alternative. Improves deliverability and spam scoring. */
   text: string
 }
 

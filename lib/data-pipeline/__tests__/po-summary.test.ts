@@ -95,7 +95,7 @@ describe("summarizePOList", () => {
       },
     ])
     expect(r.totalPOs).toBe(3)
-    expect(r.pOsWithOffContractLines).toBe(2) // PO1 and PO3
+    expect(r.pOsWithOffContractLines).toBe(2)
     expect(r.totalLines).toBe(5)
     expect(r.totalOnContractLines).toBe(2)
     expect(r.totalOffContractLines).toBe(3)

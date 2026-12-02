@@ -14,11 +14,7 @@ import { poStatusConfig } from "@/lib/constants"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import { useUpdatePOStatus } from "@/hooks/use-purchase-orders"
-// H4 (2026-06-09 audit): transitions come from the canonical shared map —
-// the same one updatePOStatus validates against server-side.
 import { PO_STATUS_FLOW } from "@/lib/purchase-orders/status-flow"
-
-// ─── Types ──────────────────────────────────────────────────────
 
 type PODetail = PurchaseOrder & {
   vendor: Pick<Vendor, "id" | "name">
@@ -26,9 +22,6 @@ type PODetail = PurchaseOrder & {
   lineItems: POLineItem[]
 }
 
-// ─── Sub-components ─────────────────────────────────────────────
-
-/** Mask a patient MRN to its last 4 characters, e.g. `•••1234`. */
 function maskMrn(mrn: string): string {
   return `•••${mrn.slice(-4)}`
 }
@@ -52,16 +45,12 @@ interface PODetailViewProps {
   order: PODetail
 }
 
-// ─── Component ──────────────────────────────────────────────────
-
 export function PODetailView({ order }: PODetailViewProps) {
   const router = useRouter()
   const updateStatus = useUpdatePOStatus()
   const canMutate = useCanMutate()
   const nextStatuses = canMutate ? (PO_STATUS_FLOW[order.status] ?? []) : []
 
-  // Lot/serial columns only render when at least one line carries a value
-  // (legacy POs predate the columns; keep their table compact).
   const hasLotSerial = useMemo(
     () => order.lineItems.some((li) => li.lotNumber || li.serialNumber),
     [order.lineItems],
@@ -98,15 +87,11 @@ export function PODetailView({ order }: PODetailViewProps) {
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           <div className="flex justify-between"><span className="text-muted-foreground">Vendor</span><span>{order.vendor.name}</span></div>
-          {/* M6: orderDate is a @db.Date — UTC-pinned formatter */}
           <div className="flex justify-between"><span className="text-muted-foreground">Order Date</span><span>{formatCalendarDate(order.orderDate)}</span></div>
           <div className="flex justify-between"><span className="text-muted-foreground">Total Cost</span><span className="font-medium">{formatCurrency(Number(order.totalCost ?? 0), true)}</span></div>
           {order.contract && (
             <div className="flex justify-between"><span className="text-muted-foreground">Contract</span><span>{order.contract.name}</span></div>
           )}
-          {/* Order details (2026-06-10): bill-only context fields persisted
-              from the create form. Facility-side only — the vendor PO list
-              deliberately excludes the patient fields. MRN masked to last 4. */}
           {(order.procedureDate || order.patientMrn || order.patientInitials ||
             order.departmentCode || order.glCode || order.paymentTerms ||
             order.billToAddress || order.specialInstructions || order.notes) && (
@@ -153,8 +138,6 @@ export function PODetailView({ order }: PODetailViewProps) {
                   onClick={() =>
                     updateStatus.mutate(
                       { id: order.id, status: s },
-                      // H4: this page is RSC-fed (order comes in as a prop),
-                      // so refresh the route to reflect the new status.
                       { onSuccess: () => router.refresh() },
                     )
                   }
@@ -168,7 +151,6 @@ export function PODetailView({ order }: PODetailViewProps) {
         </CardContent>
       </Card>
 
-      {/* Contract compliance summary */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card>
           <CardContent className="p-4 space-y-1">

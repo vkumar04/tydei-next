@@ -3,9 +3,6 @@ import { computeCapitalRetirementNeeded } from "@/lib/contracts/capital-retireme
 
 describe("computeCapitalRetirementNeeded", () => {
   it("computes monthly + annual spend needed at current tier rate", () => {
-    // Remaining capital: $100_000. 20 months left. Current tier rate: 5%.
-    // Monthly needed = 100_000 / 20 = 5_000 rebate per month.
-    // To earn $5_000 rebate at 5% → need $100_000 monthly spend. Annual: $1_200_000.
     const r = computeCapitalRetirementNeeded({
       capitalAmount: 200_000,
       rebatesApplied: 100_000,

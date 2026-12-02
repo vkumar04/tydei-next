@@ -46,9 +46,6 @@ function component(
 
 describe("computeDealScore", () => {
   it("empty form (55% GM assumption, no benchmark/shares/actuals) lands 40-60 'negotiate' with zero data confidence and the assumed-margin flag", () => {
-    // The exact case that used to score ~95 "strong_accept": no internal
-    // cost (analyzer assumed 55% GM → margin well above the 40% target),
-    // one free-text construct, no rebate, nothing else entered.
     const breakdown = computeDealScore(baseInput())
 
     expect(breakdown.overall).toBeGreaterThanOrEqual(40)
@@ -59,7 +56,6 @@ describe("computeDealScore", () => {
     expect(breakdown.marginAssumed).toBe(true)
     expect(component(breakdown, "marginVsTarget").detail).toMatch(/55% GM/)
 
-    // Neutral half credits where nothing was provided.
     expect(component(breakdown, "priceVsBenchmark").points).toBe(
       DEAL_SCORE_WEIGHTS.priceVsBenchmark / 2,
     )
@@ -75,12 +71,12 @@ describe("computeDealScore", () => {
         internalCostProvided: true,
         actualsPresent: true,
         currentShareFraction: 0.3,
-        targetShareFraction: 0.38, // +8pts — realistic
+        targetShareFraction: 0.38,
         constructs: [
           construct({
             targetUnitPrice: 90,
-            benchmarkMedian: 100, // 10% cheaper than market
-            rebatePercent: 3, // inside the 2-5% band
+            benchmarkMedian: 100,
+            rebatePercent: 3,
           }),
         ],
       }),
@@ -111,7 +107,7 @@ describe("computeDealScore", () => {
 
     it("full credit at a gap <= 10pts", () => {
       expect(share(0.3, 0.4)).toBe(DEAL_SCORE_WEIGHTS.shareAskRealism)
-      expect(share(0.4, 0.35)).toBe(DEAL_SCORE_WEIGHTS.shareAskRealism) // no ask
+      expect(share(0.4, 0.35)).toBe(DEAL_SCORE_WEIGHTS.shareAskRealism)
     })
 
     it("zero at a gap >= 25pts (the over-ask)", () => {
@@ -120,7 +116,6 @@ describe("computeDealScore", () => {
     })
 
     it("tapers linearly between 10 and 25pts", () => {
-      // 17.5pt gap = midpoint of the taper → half of 10 = 5.
       expect(share(0.2, 0.375)).toBe(5)
     })
 
@@ -174,7 +169,6 @@ describe("computeDealScore", () => {
 
   describe("price vs benchmark", () => {
     it("spend-weights the discount across benchmarked constructs", () => {
-      // Big-spend construct at market, small one 10% cheaper → mostly neutral.
       const breakdown = computeDealScore(
         baseInput({
           constructs: [
@@ -246,7 +240,7 @@ describe("computeDealScore", () => {
       }),
       baseInput({
         targetGrossMargin: 0.2,
-        floorGrossMargin: 0.2, // zero span
+        floorGrossMargin: 0.2,
         recommendedGrossMargin: 0.19,
       }),
     ]

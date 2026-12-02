@@ -11,7 +11,6 @@ interface MassUploadProgressSummaryProps {
   processingCount: number
 }
 
-/** Overall progress row: "N of M processed", percent bar, failed/in-progress badges. */
 export function MassUploadProgressSummary({
   completedCount,
   documentCount,

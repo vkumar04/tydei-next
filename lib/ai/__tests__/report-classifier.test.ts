@@ -38,7 +38,6 @@ describe("classifyReportPrompt", () => {
   })
 
   it("routes 'contract' before 'tier' when both are present", () => {
-    // contract rule is rule 1; tier rule is rule 3 — contract wins.
     expect(classifyReportPrompt("Show tier progress for all contracts")).toBe(
       "contract_performance",
     )
@@ -78,7 +77,6 @@ describe("classifyReportPrompt", () => {
   })
 
   it("tolerates null/undefined-ish input gracefully", () => {
-    // classifyReportPrompt coerces to lowercase — make sure no throw on empty-ish.
     expect(classifyReportPrompt("   ")).toBe("custom")
   })
 })

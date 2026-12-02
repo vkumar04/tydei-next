@@ -1,15 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { mapColumns } from "@/lib/map-columns"
 
-// ─── Helpers ────────────────────────────────────────────────────────
-
-// Mock fetch globally so the AI path always fails and we exercise the
-// local‐fallback logic exclusively.
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network disabled in tests")))
 })
 
-/** Shortcut — builds the TargetField[] array that mapColumns expects. */
 function fields(defs: { key: string; label: string; required?: boolean }[]) {
   return defs.map((d) => ({
     key: d.key,
@@ -18,7 +13,6 @@ function fields(defs: { key: string; label: string; required?: boolean }[]) {
   }))
 }
 
-// ─── COG target fields (mirrors what the real upload flow sends) ─────
 const COG_FIELDS = fields([
   { key: "vendorName", label: "Vendor Name", required: true },
   { key: "inventoryNumber", label: "Product Ref Number", required: true },
@@ -29,7 +23,6 @@ const COG_FIELDS = fields([
   { key: "extendedPrice", label: "Extended Cost", required: true },
 ])
 
-// ─── Pricing target fields ──────────────────────────────────────────
 const PRICING_FIELDS = fields([
   { key: "vendorItemNo", label: "Vendor Item No" },
   { key: "productDescription", label: "Product Description" },
@@ -38,8 +31,6 @@ const PRICING_FIELDS = fields([
   { key: "effectiveDate", label: "Effective Date" },
   { key: "expirationDate", label: "Expiration Date" },
 ])
-
-// ─── Tests ──────────────────────────────────────────────────────────
 
 describe("mapColumns – local fallback", () => {
   it("maps standard COG headers", async () => {

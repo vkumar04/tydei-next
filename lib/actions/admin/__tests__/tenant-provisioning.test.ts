@@ -1,17 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 
-/**
- * A Facility or Vendor created without an Organization is a dead tenant: it
- * can never have a single user, because `Member` links a user to an
- * Organization and nothing else.
- *
- * The 2026-07-26 audit found this had already happened at scale in
- * production — 1 of 2 facilities and 199 of 200 vendors had no organization.
- * Most of those vendors are catalog rows rather than tenants, which is fine;
- * the ones created through the admin UI were meant to be real and were dead
- * on arrival. Nothing surfaced it until someone tried to invite a user.
- */
-
 const orgFindUnique = vi.fn()
 const orgCreate = vi.fn()
 const facilityCreate = vi.fn()
@@ -46,7 +34,7 @@ import { adminCreateVendor } from "@/lib/actions/admin/vendors"
 
 beforeEach(() => {
   vi.clearAllMocks()
-  orgFindUnique.mockResolvedValue(null) // slug free
+  orgFindUnique.mockResolvedValue(null)
   orgCreate.mockImplementation(({ data }: { data: { name: string; slug: string } }) =>
     Promise.resolve({ id: `org-${data.slug}`, ...data }),
   )
@@ -79,7 +67,6 @@ describe("adminCreateFacility", () => {
   })
 
   it("disambiguates when the slug is taken", async () => {
-    // Organization.slug is unique; a second "Summit General" must not collide.
     orgFindUnique.mockResolvedValueOnce({ id: "existing" }).mockResolvedValueOnce(null)
     await adminCreateFacility({ name: "Summit General" } as never)
     expect(orgCreate.mock.calls[0][0].data.slug).toBe("summit-general-2")

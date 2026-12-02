@@ -1,10 +1,3 @@
-/**
- * Tests for generateRecommendation (spec §subsystem-0, §4.3).
- *
- * Covers verdict thresholds, always-include points, dimension-specific
- * negotiation points, and lock-in risk surface rules.
- */
-
 import { describe, it, expect } from "vitest"
 import {
   generateRecommendation,
@@ -66,15 +59,14 @@ describe("generateRecommendation — verdict thresholds", () => {
   it("5 ≤ overall < 7.5 → negotiate with multiple points", () => {
     const rec = generateRecommendation(
       baseScores({
-        costSavings: 4, // low → triggers a negotiation point
-        rebateAttainability: 4, // low → triggers a negotiation point
-        tco: 6, // below 7 → triggers TCO point
+        costSavings: 4,
+        rebateAttainability: 4,
+        tco: 6,
         overall: 6,
       }),
       baseCommitments(),
     )
     expect(rec.verdict).toBe("negotiate")
-    // Always-include (2) + costSavings + rebate + tco = 5 points.
     expect(rec.negotiationPoints).toHaveLength(5)
     for (const base of ALWAYS_INCLUDE_POINTS) {
       expect(rec.negotiationPoints).toContain(base)
@@ -99,8 +91,6 @@ describe("generateRecommendation — verdict thresholds", () => {
   })
 
   it("overall = 4 exactly with no risks → negotiate (boundary)", () => {
-    // v0 spec: decline when overall < 4. At exactly 4 we stay in
-    // negotiate unless risks hit the 4-or-more threshold.
     const rec = generateRecommendation(
       baseScores({ overall: 4 }),
       baseCommitments(),
@@ -117,8 +107,6 @@ describe("generateRecommendation — verdict thresholds", () => {
   })
 
   it("strong overall (8) but ≥4 risks → decline (risks override)", () => {
-    // v0 spec: decline if risks ≥ 4 regardless of overall.
-    // Trigger all 4 lock-in risks with low lockInRisk score.
     const rec = generateRecommendation(
       baseScores({ overall: 8, lockInRisk: 3 }),
       {
@@ -133,8 +121,6 @@ describe("generateRecommendation — verdict thresholds", () => {
   })
 
   it("overall ≥ 7.5 with 2 risks → negotiate (risks cap accept at 1)", () => {
-    // v0 spec: accept requires risks ≤ 1. With 2 risks we fall to
-    // negotiate even though overall clears the 7.5 bar.
     const rec = generateRecommendation(
       baseScores({ overall: 8, lockInRisk: 3 }),
       {
@@ -233,7 +219,6 @@ describe("generateRecommendation — lock-in risks", () => {
   })
 
   it("multi-year risk does not fire for termYears = 3 exactly", () => {
-    // Rule is `> 3` in the penalty formula; use 3 but ensure low lockIn.
     const rec = generateRecommendation(
       baseScores({ lockInRisk: 1 }),
       baseCommitments({ termYears: 3 }),

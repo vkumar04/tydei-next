@@ -30,13 +30,13 @@ describe("evaluateAllOrNothing", () => {
   it("non-compliant when one member misses minimum: zero bonus", () => {
     const perf: MemberPerformance[] = [
       { contractId: "c1", currentSpend: 120_000, currentRebate: 3_600 },
-      { contractId: "c2", currentSpend: 40_000, currentRebate: 1_200 }, // under $50K min
+      { contractId: "c2", currentSpend: 40_000, currentRebate: 1_200 },
       { contractId: "c3", currentSpend: 30_000, currentRebate: 900 },
     ]
     const r = evaluateAllOrNothing(MEMBERS, perf, { bonusMultiplier: 1.1 })
     expect(r.complianceStatus).toBe("non_compliant")
     expect(r.bonusRebate).toBe(0)
-    expect(r.totalRebate).toBe(3_600 + 1_200 + 900) // base only
+    expect(r.totalRebate).toBe(3_600 + 1_200 + 900)
     expect(r.failingMembers).toContain("c2")
   })
 
@@ -56,12 +56,11 @@ describe("evaluateAllOrNothing", () => {
 describe("evaluateProportional", () => {
   it("weighted compliance across members", () => {
     const perf: MemberPerformance[] = [
-      { contractId: "c1", currentSpend: 100_000, currentRebate: 3_000 }, // 100% of $100K min
-      { contractId: "c2", currentSpend: 25_000, currentRebate: 750 },    // 50% of $50K min
-      { contractId: "c3", currentSpend: 20_000, currentRebate: 600 },    // 80% of $25K min
+      { contractId: "c1", currentSpend: 100_000, currentRebate: 3_000 },
+      { contractId: "c2", currentSpend: 25_000, currentRebate: 750 },
+      { contractId: "c3", currentSpend: 20_000, currentRebate: 600 },
     ]
     const r = evaluateProportional(MEMBERS, perf)
-    // Weighted: 100%×0.5 + 50%×0.3 + 80%×0.2 = 50 + 15 + 16 = 81
     expect(r.weightedCompliancePercent).toBeCloseTo(81, 2)
     expect(r.complianceStatus).toBe("partial")
     expect(r.totalRebate).toBe(3_000 + 750 + 600)
@@ -80,7 +79,7 @@ describe("evaluateProportional", () => {
 
   it("caps each member's compliance contribution at 100%", () => {
     const perf: MemberPerformance[] = [
-      { contractId: "c1", currentSpend: 300_000, currentRebate: 9_000 }, // 3x min
+      { contractId: "c1", currentSpend: 300_000, currentRebate: 9_000 },
       { contractId: "c2", currentSpend: 50_000, currentRebate: 1_500 },
       { contractId: "c3", currentSpend: 25_000, currentRebate: 750 },
     ]

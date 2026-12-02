@@ -21,9 +21,6 @@ import {
 import { Label } from "@/components/ui/label"
 import { Users, Building2, X } from "lucide-react"
 
-// Order per Charles (Bugs.rtfd 2026-05-25). Match the facility
-// manual-entry order in components/contracts/_form/_basic-
-// information-card.tsx so the picker is consistent across surfaces.
 const CONTRACT_TYPE_OPTIONS = [
   { value: "pricing_only", label: "Pricing Only", hint: "Discounted prices" },
   { value: "usage", label: "Usage-Based", hint: "Rebates on spend" },
@@ -32,16 +29,6 @@ const CONTRACT_TYPE_OPTIONS = [
   { value: "service", label: "Service", hint: "Service agreements" },
   { value: "grouped", label: "GPO/Group", hint: "Collective buying" },
 ] as const
-
-/**
- * Charles 2026-04-26: Division was a hardcoded select. Different
- * vendors (Stryker, Arthrex, DJO…) have different internal product
- * divisions, and the demo list was misleading every vendor outside
- * orthopedics. Switched to a free-text input until we ship a
- * vendor-managed division catalog (Vendor.division is currently a
- * single string column on the Vendor row in Settings → Organization;
- * a multi-division catalog is the follow-up the iMessage flagged).
- */
 
 export interface FacilityOption {
   id: string
@@ -144,10 +131,7 @@ export function BasicInformationCard({
           </div>
         </div>
 
-        {/* Facility Selection */}
         <div className="space-y-3">
-          {/* Nothing to fan out to when the vendor has no connected
-              facilities — hide the toggle rather than offer an empty picker. */}
           {facilities.length > 0 && (
             <div className="flex items-center gap-3 p-3 rounded-lg border bg-muted/30">
               <Checkbox
@@ -173,11 +157,6 @@ export function BasicInformationCard({
           )}
 
           {facilities.length === 0 ? (
-            /* Charles 2026-07-27: the picker is scoped to facilities this
-               vendor actually deals with (lib/vendors/related-facilities.ts),
-               so a standalone vendor sees none. An empty Select reads as
-               "broken"; say what will happen instead. The contract is created
-               as the vendor's own (no facility) — the one-way flow. */
             <div className="space-y-2">
               <Label>Target Facility</Label>
               <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
@@ -268,7 +247,6 @@ export function BasicInformationCard({
           )}
         </div>
 
-        {/* Capital Tie-In (capital contracts only — Charles 2026-06-06) */}
         {contractType === "capital" && (
           <div className="space-y-3">
             <div className="flex items-center gap-3 p-3 rounded-lg border bg-muted/30">
@@ -305,7 +283,6 @@ export function BasicInformationCard({
           </div>
         )}
 
-        {/* Description / Special Terms */}
         <div className="space-y-2">
           <Label htmlFor="description">
             Description / Special Terms

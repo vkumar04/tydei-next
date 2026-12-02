@@ -39,7 +39,6 @@ interface ExceptionProduct {
   reason: string
 }
 
-// Internal line item with extra UI-only fields
 interface UILineItem extends POLineItemInput {
   _id: string
   lotNumber: string
@@ -59,7 +58,6 @@ type SearchResult = {
 export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCreateFormProps) {
   const create = useCreatePurchaseOrder()
 
-  // ── Form state ──
   const [vendorId, setVendorId] = useState("")
   const [orderDate, setOrderDate] = useState(
     () => new Date().toISOString().split("T")[0],
@@ -74,12 +72,10 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
   const [specialInstructions, setSpecialInstructions] = useState("")
   const [poNotes, setPONotes] = useState("")
 
-  // ── Line items ──
   const [lineItems, setLineItems] = useState<UILineItem[]>([])
   const [addQuantity, setAddQuantity] = useState(1)
   const [addMethod, setAddMethod] = useState<AddMethod>("select")
 
-  // ── Product search (select mode) ──
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedResult, setSelectedResult] = useState<SearchResult | null>(null)
   const [showResults, setShowResults] = useState(false)
@@ -92,23 +88,19 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
     vendorId || undefined,
   )
 
-  // ── Barcode scan mode ──
   const [skuScanInput, setSkuScanInput] = useState("")
   const [isLookingUp, setIsLookingUp] = useState(false)
 
-  // ── Exception mode ──
   const [showExceptionForm, setShowExceptionForm] = useState(false)
   const [exceptionProduct, setExceptionProduct] = useState<ExceptionProduct>({
     sku: "", name: "", description: "", unitPrice: "", reason: "",
   })
 
-  // ── Computed ──
   const total = useMemo(
     () => lineItems.reduce((sum, li) => sum + li.quantity * li.unitPrice, 0),
     [lineItems],
   )
 
-  // ── Click outside to close search ──
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (
@@ -124,7 +116,6 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
     return () => document.removeEventListener("mousedown", handler)
   }, [])
 
-  // ── Reset ──
   const resetForm = useCallback(() => {
     setVendorId("")
     setOrderDate(new Date().toISOString().split("T")[0])
@@ -148,8 +139,6 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
     setShowExceptionForm(false)
     setExceptionProduct({ sku: "", name: "", description: "", unitPrice: "", reason: "" })
   }, [])
-
-  // ── Handlers ──
 
   const handleVendorChange = useCallback((v: string) => {
     setVendorId(v)
@@ -176,7 +165,6 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
 
   const addSelectedProduct = useCallback(() => {
     if (!selectedResult) return
-    // M14: fall back to list price before defaulting to $0.
     const price = selectedResult.contractPrice ?? selectedResult.listPrice ?? 0
     setLineItems((prev) => [
       ...prev,
@@ -199,8 +187,6 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
     toast.success("Product added", { description: selectedResult.description })
   }, [selectedResult, addQuantity])
 
-  // M14 (2026-06-09 audit): real catalog lookup via searchProducts instead
-  // of a setTimeout stub that added a $0 line for any scanned string.
   const handleScanLookup = useCallback(async () => {
     const scanned = skuScanInput.trim()
     if (!scanned) return
@@ -211,7 +197,6 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
         query: scanned,
         vendorId: vendorId || undefined,
       })
-      // Prefer an exact (normalized) SKU match; otherwise take the top hit.
       const scannedKey = normalizeSku(scanned)
       const match =
         results.find((r) => normalizeSku(r.vendorItemNo) === scannedKey) ??
@@ -327,7 +312,6 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
     [],
   )
 
-  // ── Submit ──
   const handleSubmit = useCallback(
     async (asDraft: boolean) => {
       if (lineItems.length === 0) {
@@ -338,11 +322,6 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
         toast.error("Please select a vendor")
         return
       }
-      // H5 (2026-06-09 audit): asDraft was silently ignored — every PO was
-      // created as a draft regardless of which button was clicked.
-      // 2026-06-10: send EVERYTHING the form collects — procedure/patient/
-      // billing/GL fields and per-line lot/serial were previously stripped
-      // here and silently discarded. Empty fields are omitted (undefined).
       await create.mutateAsync({
         facilityId,
         vendorId,

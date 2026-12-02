@@ -73,10 +73,6 @@ interface InvoiceImportDialogProps {
   onComplete: () => void
 }
 
-// 2026-06-10 invoices batch: EDI (X12 810 parser) and OCR (Claude
-// vision via /api/ai/extract-invoice) are now real import paths —
-// replacing the previous honest-but-disabled "Coming soon" tiles
-// (which themselves replaced fabricated-success stubs, see H5).
 type ImportMethod = "manual" | "edi" | "ocr" | null
 
 const MAX_OCR_BYTES = 25 * 1024 * 1024
@@ -147,7 +143,6 @@ export function InvoiceImportDialog({
   const queryClient = useQueryClient()
   const [importMethod, setImportMethod] = useState<ImportMethod>(null)
 
-  // Manual entry state
   const [manualInvoice, setManualInvoice] = useState({ ...EMPTY_MANUAL_INVOICE })
 
   const [currentLineItem, setCurrentLineItem] = useState({
@@ -158,11 +153,9 @@ export function InvoiceImportDialog({
     unitPrice: 0,
   })
 
-  // OCR state
   const [ocrExtracting, setOcrExtracting] = useState(false)
   const ocrInputRef = useRef<HTMLInputElement>(null)
 
-  // EDI state
   const [ediFileName, setEdiFileName] = useState("")
   const [ediResult, setEdiResult] = useState<Edi810ParseResult | null>(null)
   const [ediVendorSel, setEdiVendorSel] = useState<Record<number, string>>({})
@@ -233,7 +226,6 @@ export function InvoiceImportDialog({
       onComplete()
       handleClose(false)
     } catch {
-      // error handled by mutation
     }
   }
 
@@ -277,8 +269,6 @@ export function InvoiceImportDialog({
   const removeLineItem = (idx: number) => {
     const item = manualInvoice.lineItems[idx]
     setManualInvoice((prev) => {
-      // Fix: previously only subtotal was recomputed, leaving the
-      // displayed Invoice Total stale after removing a line.
       const newSubtotal = (
         parseFloat(prev.subtotal || "0") - item.extendedPrice
       ).toFixed(2)
@@ -295,8 +285,6 @@ export function InvoiceImportDialog({
       }
     })
   }
-
-  // ── OCR flow ──────────────────────────────────────────────────
 
   const applyExtracted = (extracted: ExtractedInvoiceData) => {
     const matchedVendor = matchVendorByName(vendors, extracted.vendorName)
@@ -393,8 +381,6 @@ export function InvoiceImportDialog({
       setOcrExtracting(false)
     }
   }
-
-  // ── EDI flow ──────────────────────────────────────────────────
 
   const handleEdiFile = async (file: File) => {
     try {
@@ -544,7 +530,6 @@ export function InvoiceImportDialog({
           </div>
         ) : (
           <div className="py-4 space-y-4">
-            {/* Back button */}
             <Button
               variant="ghost"
               size="sm"
@@ -752,7 +737,6 @@ export function InvoiceImportDialog({
 
             {importMethod === "manual" && (
               <div className="space-y-6 max-h-[60vh] overflow-y-auto pr-2">
-                {/* Header Information */}
                 <div>
                   <h4 className="font-medium mb-3 flex items-center gap-2">
                     <FileText className="h-4 w-4" />
@@ -804,7 +788,6 @@ export function InvoiceImportDialog({
                   </div>
                 </div>
 
-                {/* Vendor Information */}
                 <div>
                   <h4 className="font-medium mb-3 flex items-center gap-2">
                     <Building2 className="h-4 w-4" />
@@ -864,7 +847,6 @@ export function InvoiceImportDialog({
                   </div>
                 </div>
 
-                {/* Reference Numbers */}
                 <div>
                   <h4 className="font-medium mb-3 flex items-center gap-2">
                     <Hash className="h-4 w-4" />
@@ -922,14 +904,12 @@ export function InvoiceImportDialog({
                   </div>
                 </div>
 
-                {/* Line Items */}
                 <div>
                   <h4 className="font-medium mb-3 flex items-center gap-2">
                     <Package className="h-4 w-4" />
                     Line Items
                   </h4>
 
-                  {/* Existing Line Items */}
                   {manualInvoice.lineItems.length > 0 && (
                     <div className="border rounded-lg mb-4">
                       <Table>
@@ -979,7 +959,6 @@ export function InvoiceImportDialog({
                     </div>
                   )}
 
-                  {/* Add New Line Item */}
                   <div className="p-3 bg-muted/50 rounded-lg space-y-3">
                     <p className="text-xs text-muted-foreground">
                       Enter item details to add line items
@@ -1061,7 +1040,6 @@ export function InvoiceImportDialog({
                   </p>
                 </div>
 
-                {/* Totals */}
                 <div>
                   <h4 className="font-medium mb-3 flex items-center gap-2">
                     <DollarSign className="h-4 w-4" />
@@ -1196,7 +1174,6 @@ export function InvoiceImportDialog({
                   </div>
                 </div>
 
-                {/* Notes */}
                 <div className="space-y-2">
                   <Label htmlFor="notes">
                     Notes / Special Instructions

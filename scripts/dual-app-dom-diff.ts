@@ -1,20 +1,3 @@
-/**
- * dual-app-dom-diff — boot v0 and tydei simultaneously, log in as the
- * same demo user in each, and for every matching route extract every
- * interactive element (tabs, buttons, tab labels, dialog titles, field
- * labels, headings) from BOTH, diff them, and report the gaps.
- *
- * This is a BEHAVIORAL diff, not a pixel diff. It answers "does tydei
- * expose the same feature set as v0?" which is the question my earlier
- * verification loop kept getting wrong.
- *
- * Usage:
- *   bun run scripts/dual-app-dom-diff.ts
- *   V0_URL=http://localhost:3111 TYDEI_URL=http://localhost:3000 bun run scripts/dual-app-dom-diff.ts
- *
- * Requires: both apps running. v0 at 3111, tydei at 3000 by default.
- */
-
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright"
 import { mkdirSync, existsSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -23,8 +6,6 @@ const V0_URL = process.env.V0_URL ?? "http://localhost:3111"
 const TYDEI_URL = process.env.TYDEI_URL ?? "http://localhost:3000"
 const OUT_DIR = resolve(import.meta.dir, "..", "docs", "dual-diff")
 
-// Facility routes shared between v0 and tydei. The slug is the same on
-// both sides; the path is how each app exposes it.
 type RoutePair = {
   slug: string
   v0Path: string
@@ -64,13 +45,13 @@ const VENDOR_ROUTES: RoutePair[] = [
 ]
 
 type ExtractedElements = {
-  tabs: string[]           // <TabsTrigger> text — the feature that keeps being deleted
-  headings: string[]       // h1 / h2 / h3 text
-  buttons: string[]        // visible <button> text
-  dialogTitles: string[]   // <DialogTitle> if present (usually hidden)
-  fieldLabels: string[]    // form labels
-  cardTitles: string[]     // <CardTitle> text
-  badgeText: string[]      // <Badge> text — status chips, counts
+  tabs: string[]
+  headings: string[]
+  buttons: string[]
+  dialogTitles: string[]
+  fieldLabels: string[]
+  cardTitles: string[]
+  badgeText: string[]
 }
 
 const EXTRACT_SCRIPT = `(() => {
@@ -203,9 +184,6 @@ async function tydeiSignIn(
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   const page = await ctx.newPage()
   await page.goto(TYDEI_URL, { waitUntil: "domcontentloaded", timeout: 30_000 })
-  // Run fetch inside the page so the browser sets the session cookie
-  // naturally — avoids playwright's apiRequest Set-Cookie URL parsing
-  // quirk that rejects same-origin relative Path cookies.
   const result = await page.evaluate(
     async ({ email, password }) => {
       const r = await fetch("/api/auth/sign-in/email", {
@@ -248,7 +226,6 @@ async function extract(
       return null
     }
   }
-  // Let client-side hydration finish.
   await page.waitForTimeout(1200)
   try {
     return (await page.evaluate(EXTRACT_SCRIPT)) as ExtractedElements

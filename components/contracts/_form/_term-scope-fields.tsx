@@ -24,10 +24,6 @@ interface TermVolumeTypeFieldProps {
   onUpdate: (updated: Partial<TermFormValues>) => void
 }
 
-/** "Volume Counted By" — rendered by the term card only for
- *  `termType === "volume_rebate"`, between the baseline grid and the
- *  Evaluation Period field (order matters; keep it out of
- *  TermScopeFields which renders later in the card). */
 export function TermVolumeTypeField({ term, onUpdate }: TermVolumeTypeFieldProps) {
   return (
     <Field label="Volume Counted By">
@@ -36,9 +32,6 @@ export function TermVolumeTypeField({ term, onUpdate }: TermVolumeTypeFieldProps
         onValueChange={(v) => {
           const next = v as TermFormValues["volumeType"]
           if (next === "all_products") {
-            // Review F7: also clear any category scope so a
-            // stale scopedCategoryIds can't ride along onto
-            // an all-products term at save time.
             onUpdate({
               volumeType: next,
               appliesTo: "all_products",
@@ -47,14 +40,6 @@ export function TermVolumeTypeField({ term, onUpdate }: TermVolumeTypeFieldProps
               scopedCategoryIds: undefined,
             })
           } else if (next === "product_category") {
-            // bugs.rtfd 2026-06-13 #5 (Vick): "Product category
-            // (units)" counts volume per category, so the scope
-            // can't be All Products. Force Specific Category and
-            // KEEP any categories the user already picked (they
-            // must end up with ≥1 — required by
-            // refineProductCategoryScope). If appliesTo was
-            // all_products / specific_items, flip it to
-            // specific_category so the Categories picker appears.
             onUpdate({
               volumeType: next,
               appliesTo: "specific_category",
@@ -85,12 +70,6 @@ export function TermVolumeTypeField({ term, onUpdate }: TermVolumeTypeFieldProps
           </SelectItem>
         </SelectContent>
       </Select>
-      {/* Charles 2026-06-10: "volume counted by and product
-          scope — if those are doing the same thing, remove
-          one." They are distinct dimensions (volumeType = how
-          units are tallied; appliesTo = which products
-          count), so both stay — but spell that out so the
-          form doesn't read as a duplicate. */}
       <p className="text-xs text-muted-foreground">
         How units are tallied — product units, CPT procedures,
         or PO count. Product Scope below picks which products
@@ -107,9 +86,6 @@ interface TermScopeFieldsProps {
   availableItems: VendorItem[]
 }
 
-/** Product scope, category picker, specific-items picker, CPT codes,
- *  and reference numbers for one term. Renders a fragment so the
- *  parent CardContent's `space-y-4` keeps applying to each block. */
 export function TermScopeFields({
   term,
   onUpdate,
@@ -118,14 +94,6 @@ export function TermScopeFields({
 }: TermScopeFieldsProps) {
   return (
     <>
-      {/* Carve-out terms derive their product scope + per-SKU
-          rebate from the Pricing tab's carve-out % column
-          (lib/contracts/recompute/carve-out.ts reads
-          ContractPricing.carveOutPercent per SKU). The engine
-          ignores appliesTo / the manual SKU picker for carve-out,
-          so we show the controls locked rather than letting the
-          user configure something that has no effect.
-          Vick 2026-05-31 #3. */}
       {isCarveOutScopeLocked(term.termType) ? (
         <Field label="Product Scope">
           <Select value="auto" disabled>
@@ -155,11 +123,6 @@ export function TermScopeFields({
       ) : (
         <Field label="Product Scope">
           <Select
-            // bugs.rtfd 2026-06-13 #5 — product_category volume
-            // forces Specific Category; coerce the displayed value
-            // so an inconsistent inbound state (e.g. AI extract
-            // arriving as all_products) doesn't render a blank
-            // trigger for the now-removed All Products item.
             value={
               term.termType === "volume_rebate" &&
               term.volumeType === "product_category"
@@ -167,10 +130,6 @@ export function TermScopeFields({
                 : term.appliesTo
             }
             disabled={
-              // Review F7: lock only when the state is CONSISTENT
-              // (AI extracts can arrive with volumeType=all_products
-              // but a category scope — leave the select editable so
-              // the user can resolve it instead of being stranded).
               term.termType === "volume_rebate" &&
               term.volumeType === "all_products" &&
               term.appliesTo === "all_products"
@@ -178,8 +137,6 @@ export function TermScopeFields({
             onValueChange={(v) =>
               onUpdate({
                 appliesTo: v,
-                // Drop the scoped category when moving back to
-                // all_products / specific_items.
                 scopedCategoryId:
                   v === "specific_category"
                     ? term.scopedCategoryId
@@ -195,10 +152,6 @@ export function TermScopeFields({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {/* bugs.rtfd 2026-06-13 #5 (Vick): when volume is
-                  counted by product category, the scope can't be
-                  All Products — units are tallied per category — so
-                  the "All Products" option is removed entirely. */}
               {!(
                 term.termType === "volume_rebate" &&
                 term.volumeType === "product_category"
@@ -217,8 +170,6 @@ export function TermScopeFields({
                 contract&quot; above.
               </p>
             )}
-          {/* bugs.rtfd 2026-06-13 #5 — spell out why All Products is
-              gone for product-category volume. */}
           {term.termType === "volume_rebate" &&
             term.volumeType === "product_category" && (
               <p className="text-xs text-muted-foreground">
@@ -230,25 +181,8 @@ export function TermScopeFields({
         </Field>
       )}
 
-      {/* When a tier is scoped to a specific category, render a
-          combobox picker ("Pick a category") + chip list of
-          selected categories. Chips have a ✕ to remove.
-          E2E regression spec
-          (facility-contract-with-new-vendor-category-rebate.spec.ts)
-          asserts this combobox exists after selecting Specific
-          Category — keep the placeholder text canonical. We write
-          both `scopedCategoryIds` (canonical) and `scopedCategoryId`
-          (set to the first selected, kept for back-compat with
-          createContractTerm persistence). */}
       {term.appliesTo === "specific_category" && (
         <Field label="Categories" required>
-          {/*
-           * Charles 2026-04-25: cross-vendor category
-           * suggestions. When the user picks a category,
-           * surface other contracts at this facility that
-           * already use it so they don't redo configuration
-           * from scratch for every new vendor.
-           */}
           <CategoryMappingSuggestions
             scopedCategoryIds={term.scopedCategoryIds ?? []}
             resolvedCategories={resolvedCategories}
@@ -345,14 +279,6 @@ export function TermScopeFields({
           </Field>
         )}
 
-      {/* CPT codes only show when the term is genuinely
-          procedure-driven. For volume_rebate, that's keyed off
-          volumeType === "procedure_code" — a volume rebate by
-          product category or catalog cap doesn't need CPTs and
-          shouldn't surface them (Bug #4: CPTs were popping up on
-          every Volume Rebate even when product scope wasn't case-
-          based). The other CPT-driven types are always procedure-
-          based or have a per_procedure_rebate tier. */}
       {((term.tiers ?? []).some(
         (t) => t.rebateType === "per_procedure_rebate",
       ) ||
@@ -370,13 +296,6 @@ export function TermScopeFields({
         </Field>
       )}
 
-      {/* Charles 2026-06-06 — cross-vendor reference numbers.
-          Always available (not gated by term type): they're
-          the robust cross-vendor match key for grouped
-          contracts where vendor names / SKUs drift. The COG
-          matcher uses these as the manufacturerNo fallback
-          (lib/contracts/match.ts). Without a capture path the
-          fallback was dead in practice. */}
       <Field label="Reference Numbers">
         <ReferenceNumberList
           values={term.referenceNumbers ?? []}

@@ -27,7 +27,6 @@ describe("rebate-value-normalize", () => {
     })
 
     it("avoids floating point fuzz (0.03 * 100 = 3.0000000000000004)", () => {
-      // Without rounding, 0.03 * 100 in JS is 3.0000000000000004.
       expect(toDisplayRebateValue("percent_of_spend", 0.03)).toBe(3)
     })
 

@@ -1,12 +1,4 @@
-/**
- * End-to-end test for the pricing file ingest pipeline.
- *
- * Exercises: vendor hint resolution (code → name → manufacturer column
- * → fallback) + row transform + per-row PricingFile.create calls.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-
-// ─── Mocks (hoisted) ────────────────────────────────────────────
 
 const vendorCreates: Array<Record<string, unknown>> = []
 const pricingCreates: Array<Record<string, unknown>> = []
@@ -76,7 +68,6 @@ vi.mock("@/lib/actions/imports/shared", async () => {
   }
 })
 
-// Import AFTER mocks
 import { ingestPricingFile } from "@/lib/actions/imports/pricing-import"
 import { mapColumnsWithAI } from "@/lib/actions/imports/shared"
 
@@ -114,7 +105,6 @@ describe("ingestPricingFile — vendor hint resolution", () => {
     })
 
     expect(result.imported).toBe(1)
-    // Resolved to Arthrex via the "ART" code in the filename
     expect(pricingCreates[0].vendorId).toBe("v-arthrex")
   })
 
@@ -156,7 +146,6 @@ describe("ingestPricingFile — vendor hint resolution", () => {
       fileName: "unknown-vendor.csv",
     })
 
-    // Falls through to findOrCreateVendorByName("Acme Medical")
     expect(pricingCreates[0].vendorId).toBe("v-acme-medical")
   })
 
@@ -183,8 +172,6 @@ describe("ingestPricingFile — vendor hint resolution", () => {
   it("SKIP_TOKENS prevents false-positive filename matches like 'cogs.csv'", async () => {
     vi.mocked(mapColumnsWithAI).mockResolvedValue(STANDARD_PRICING_MAPPING)
 
-    // No vendor code in hint + filename starts with "cog" (skipped) →
-    // falls through to Manufacturer column resolution or unknown.
     await ingestPricingFile({
       rows: [
         {
@@ -199,8 +186,6 @@ describe("ingestPricingFile — vendor hint resolution", () => {
       fileName: "cog_export.csv",
     })
 
-    // "cog" is in SKIP_TOKENS, vendor code pass didn't match → falls to
-    // unknown-vendor path (no Manufacturer col).
     expect(pricingCreates[0].vendorId).toBe("v-unknown")
   })
 })
@@ -250,7 +235,6 @@ describe("ingestPricingFile — row transformation", () => {
       fileName: "arthrex.csv",
     })
 
-    // listPrice || contractPrice → falls back to 100
     expect(Number(pricingCreates[0].listPrice)).toBe(100)
   })
 

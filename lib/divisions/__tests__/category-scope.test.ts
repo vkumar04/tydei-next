@@ -1,10 +1,3 @@
-/**
- * Division category-scope semantics (bug-bash follow-up 2026-07-02): the
- * isolation key for category-carrying rows without a `vendorDivisionId`
- * column (facility COGRecord, ProductBenchmark). Locks the
- * undefined/[]/no-categories/with-categories contract and the canonical
- * (case/word-order/plural-insensitive) matching.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const { divisionFindMany } = vi.hoisted(() => ({ divisionFindMany: vi.fn() }))
@@ -48,7 +41,6 @@ describe("divisionCategoryKeySet", () => {
     ])
     const keys = await divisionCategoryKeySet(["d-1", "d-2"])
     expect(keys).not.toBeNull()
-    // Canonical matching: case + plural variants of a declared category hit.
     expect(categoryInDivisionScope("joint replacements", keys)).toBe(true)
     expect(categoryInDivisionScope("Trauma", keys)).toBe(true)
     expect(categoryInDivisionScope("Cardiology", keys)).toBe(false)

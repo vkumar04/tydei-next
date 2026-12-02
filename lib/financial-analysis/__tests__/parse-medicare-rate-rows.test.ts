@@ -97,7 +97,6 @@ describe("resolveMedicareAscRate — uploaded set shadows the built-in", () => {
   ]).rates
 
   it("prefers the uploaded rate for a group it covers", () => {
-    // Built-in CY2025 is $9,450; the uploaded CY2026 table wins.
     expect(resolveMedicareAscRate("Total Knee Replacement", { uploaded })?.medicareRate).toBe(
       9750,
     )
@@ -127,8 +126,6 @@ describe("resolveMedicareAscRate — uploaded set shadows the built-in", () => {
 
 describe("parseMedicareRateRows — audit regressions", () => {
   it("skips a non-numeric rate rather than installing a fabricated $0", () => {
-    // parseMoney("N/A") is 0; storing that would shadow the correct built-in
-    // rate with a real-looking $0 and silently zero the reimbursement.
     const { rates, skipped } = parseMedicareRateRows([
       row("Total Knee Replacement", "CPT 27447", "N/A"),
       row("Total Hip Replacement", "CPT 27130", "—"),
@@ -157,11 +154,6 @@ describe("parseMedicareRateRows — audit regressions", () => {
     expect(skipped).toBe(1)
   })
 })
-
-// ─── Three-tier precedence (Charles 2026-08-11) ──────────────────
-// A hand-entered authoritative rate beats an uploaded table, which beats the
-// built-in estimate. Every surface resolves through this one function, so a
-// precedence bug would silently disagree between the card and the engine.
 
 describe("resolveMedicareAscRate — authoritative > uploaded > estimate", () => {
   const uploaded = parseMedicareRateRows([
@@ -246,9 +238,7 @@ describe("listEffectiveMedicareRates", () => {
     const knee = rows.filter((r) => r.group === "Total Knee Replacement")
     expect(knee).toHaveLength(1)
     expect(knee[0]).toMatchObject({ medicareRate: 10_200, source: "authoritative" })
-    // The custom group appears even though it is in no built-in table.
     expect(rows.some((r) => r.group === "Total Ankle Replacement")).toBe(true)
-    // Every built-in group is still present.
     expect(rows.length).toBeGreaterThanOrEqual(getAllMedicareAscRates().length)
   })
 
@@ -259,10 +249,6 @@ describe("listEffectiveMedicareRates", () => {
   })
 })
 
-// ─── Audit regression: the badge is a TRUST signal ───────────────
-// Renaming a row must not promote an unverified built-in placeholder to
-// "Authoritative" — that would mislead a rep quoting the number to a customer.
-
 describe("resolveMedicareAscRate — presentation-only overrides", () => {
   it("a label/note-only override keeps the underlying source", () => {
     const r = resolveMedicareAscRate("Total Knee Replacement", {
@@ -271,13 +257,12 @@ describe("resolveMedicareAscRate — presentation-only overrides", () => {
           group: "Total Knee Replacement",
           label: "TKA — primary",
           code: "CPT 27447",
-          medicareRate: 9_450, // untouched built-in value
+          medicareRate: 9_450,
           rateEntered: false,
         },
       ],
     })
     expect(r?.source).toBe("estimate")
-    // …while still showing the user's rename.
     expect(r?.label).toBe("TKA — primary")
     expect(r?.medicareRate).toBe(9_450)
   })
@@ -328,12 +313,6 @@ describe("resolveMedicareAscRate — presentation-only overrides", () => {
   })
 })
 
-// ─── Perf regression: the merge must stay O(n) ───────────────────
-// listEffectiveMedicareRates once called resolveMedicareAscRate per row, and
-// each call linear-scanned overrides then uploaded — O(rows x sources).
-// Measured 39ms for a 2,000-row uploaded table (a supported upload size),
-// on top of mounting ~8,100 controlled inputs. Indexed once, it is ~0.6ms.
-
 describe("listEffectiveMedicareRates — scaling", () => {
   const build = (n: number) =>
     Array.from({ length: n }, (_, i) => ({
@@ -357,8 +336,6 @@ describe("listEffectiveMedicareRates — scaling", () => {
   }
 
   it("merges a 2,000-row uploaded table well inside a frame budget", () => {
-    // Generous ceiling so the test is not flaky on a loaded machine, while
-    // still failing hard on a return to quadratic (which measured ~39ms).
     expect(timeAt(2_000)).toBeLessThan(15)
   })
 

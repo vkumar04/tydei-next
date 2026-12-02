@@ -1,39 +1,5 @@
 import type { PrismaClient } from "@/lib/generated/prisma/client"
 
-/**
- * Seed `ContractPricing` rows for every active/expiring contract using
- * the same VENDOR_PRODUCTS catalog the COG generator uses, so the
- * vendor-item-numbers in COGRecord and CaseSupply rows actually have a
- * contract pricing row to match against.
- *
- * Why this exists (Charles 2026-04-25):
- *
- * Pre-2026-04-25 every demo contract had ZERO pricingItems. That meant:
- *   - "On-Contract %" was 0.0% on Case Costing (Bug 27)
- *   - COG enrichment couldn't flip rows to `on_contract`
- *   - Rebate Optimizer showed $0 potential for every contract
- *   - Reports' contract pricing coverage was 0%
- *
- * Charles read these as "broken engines" but the engines were fine —
- * they had nothing to compute against. Populating ContractPricing is
- * the missing seed step that makes the demo demonstrate the system's
- * behavior end-to-end.
- *
- * Strategy: copy each vendor's product catalog onto every active
- * contract for that vendor, with a contract price ~85% of the COG list
- * price (a realistic 15% negotiated discount). This produces enough
- * coverage that:
- *   - Every COG row at the demo facility for a contracted vendor
- *     matches a pricing row
- *   - On-Contract % goes from 0% to ~95%+ on demo Case Costing
- *   - Rebate Optimizer projections show real numbers
- *
- * Idempotent: deletes existing pricing for each contract before
- * inserting, so re-running the seed doesn't create duplicates.
- */
-
-// Mirrored from prisma/seeds/cog-for-contracts.ts so this seed is
-// self-contained and can be re-run without that file's side effects.
 const VENDOR_PRODUCTS: Record<
   string,
   { description: string; vendorItemNo: string; unitCost: number; category: string }[]
@@ -92,10 +58,6 @@ const VENDOR_PRODUCTS: Record<
     { description: "CUSA Clarity Ultrasonic Tips", vendorItemNo: "ILS-CCT-001", unitCost: 680, category: "Neurosurgery" },
     { description: "Mayfield Skull Clamp Pins", vendorItemNo: "ILS-MSC-001", unitCost: 95, category: "Neurosurgery" },
   ],
-  // Charles 2026-04-25 (audit follow-up): the audit found ~40% of demo
-  // vendors had no entry here, leaving their active contracts at 0
-  // pricingItems and reproducing the very "$0 optimizer" symptom this
-  // seed was meant to fix.
   "Zimmer Biomet": [
     { description: "Persona TKA Primary System", vendorItemNo: "ZB-PTK-001", unitCost: 4800, category: "Joint Replacement" },
     { description: "Vivacit-E Poly Insert", vendorItemNo: "ZB-VEP-001", unitCost: 1100, category: "Joint Replacement" },
@@ -124,8 +86,6 @@ const VENDOR_PRODUCTS: Record<
   ],
 }
 
-// Negotiated contract price = listPrice × CONTRACT_DISCOUNT_FACTOR.
-// 0.85 means a 15% negotiated discount off the COG/list price.
 const CONTRACT_DISCOUNT_FACTOR = 0.85
 
 export async function seedContractPricing(prisma: PrismaClient): Promise<{
@@ -133,8 +93,6 @@ export async function seedContractPricing(prisma: PrismaClient): Promise<{
   rows: number
   skipped: number
 }> {
-  // Pull every active/expiring contract; skip ones whose vendor isn't
-  // in the catalog (we'd have nothing meaningful to seed).
   const contracts = await prisma.contract.findMany({
     where: { status: { in: ["active", "expiring"] } },
     select: {
@@ -149,17 +107,11 @@ export async function seedContractPricing(prisma: PrismaClient): Promise<{
   let touchedContracts = 0
   let skipped = 0
   for (const c of contracts) {
-    // Pricing-only contracts already represent a pricing catalog by
-    // definition; usage / capital / service / tie_in / grouped all
-    // benefit from pricing rows (capital still needs them so the
-    // capital part of a tie-in matches; pricing doesn't have to be
-    // exhaustive but should at least cover the COG inventory).
     const products = VENDOR_PRODUCTS[c.vendor.name]
     if (!products || products.length === 0) {
       skipped += 1
       continue
     }
-    // Idempotent: clear and re-insert.
     await prisma.contractPricing.deleteMany({ where: { contractId: c.id } })
     const data = products.map((p) => ({
       contractId: c.id,

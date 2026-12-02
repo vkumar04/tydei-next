@@ -1,22 +1,5 @@
 "use client"
 
-/**
- * Facility dashboard — client orchestrator.
- *
- * 2026-04-22 redesign — Pattern 1 (hero + tabbed details), matching the
- * Analysis, Rebate Optimizer, AI Assistant, and Contracts pages:
- *
- *   1. Page header (title + subtitle).
- *   2. DashboardHero — elevated panel with 4 big numbers
- *      (Active / Total Spend / Rebates / Pending Alerts).
- *   3. Tabs — Overview, Spend, Alerts. One coherent panel at a time
- *      instead of 8+ cards simultaneously.
- *
- * The server component (`app/dashboard/page.tsx`) fetches initial data
- * in parallel and passes it down; hooks below seed TanStack Query so
- * mutation `onSuccess` handlers can invalidate specific slices.
- */
-
 import { useQuery, type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 import { queryKeys } from "@/lib/query-keys"
@@ -158,10 +141,6 @@ export function DashboardClient({
             </div>
             <DashboardSpendProjection projection={kpi.spendProjection} />
           </div>
-          {/* Bug 7 (2026-04-23): the Spend tab previously differed from
-              Overview only in the right-hand card. Adding an explicit
-              spend-focused summary strip (On-contract %, rebate yield,
-              off-contract gap) so Spend has content Overview doesn't. */}
           <DashboardSpendSummaryStrip kpi={kpi} />
           <DashboardCategorySpendCard facilityId={facilityId} />
           <DashboardSpendConcentrationCard facilityId={facilityId} />
@@ -179,17 +158,6 @@ export function DashboardClient({
   )
 }
 
-/**
- * Spend-focused summary strip rendered below the chart on the Spend tab.
- * Consumes data already present in the KPI payload — no extra server
- * round trip — and exposes four numbers Overview doesn't emphasize:
- *  - On-contract spend (YTD)
- *  - Off-contract spend (YTD)
- *  - On-contract share (%)
- *  - Rebate yield (rebates earned ÷ on-contract spend)
- *
- * Added 2026-04-23 so the Spend tab is not a near-duplicate of Overview.
- */
 function DashboardSpendSummaryStrip({
   kpi,
 }: {

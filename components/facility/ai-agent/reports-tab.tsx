@@ -1,17 +1,5 @@
 "use client"
 
-/**
- * Reports tab for `/dashboard/ai-agent`.
- *
- * Form collects a contract + date range + report-type hint + free-form
- * prompt, then POSTs to `/api/ai/generate-report` (wraps the
- * `generateReportFromPrompt` server action which returns a structured
- * `GeneratedReport` — title, description, columns, rows, optional notes).
- *
- * Renders the result as a shadcn/ui Table + CSV download. The server
- * action already computes the canonical filename.
- */
-
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
@@ -81,10 +69,6 @@ interface ReportTypeOption {
   keyword: string
 }
 
-// Each report-type hint maps to a keyword that flips the
-// deterministic classifier in `lib/ai/report-classifier.ts`. When the
-// user picks a hint, we prepend the keyword to their prompt so the
-// server action routes to the right template.
 const REPORT_TYPES: readonly ReportTypeOption[] = [
   {
     id: "auto",
@@ -177,10 +161,6 @@ export function ReportsTab({ contracts }: ReportsTabProps) {
 
   const generateMutation = useMutation({
     mutationFn: async (): Promise<GeneratedReport> => {
-      // Build an enriched prompt — the server action takes a single
-      // string, so we prepend the type hint's keyword + structured
-      // metadata so the classifier routes correctly and the model has
-      // the right context.
       const parts: string[] = []
       const typeOpt = REPORT_TYPES.find((r) => r.id === typeHint)
       if (typeOpt && typeOpt.keyword.length > 0) {
@@ -220,7 +200,6 @@ export function ReportsTab({ contracts }: ReportsTabProps) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-5">
-      {/* Config panel */}
       <div className="lg:col-span-2 space-y-4">
         <Card>
           <CardHeader>
@@ -376,7 +355,6 @@ export function ReportsTab({ contracts }: ReportsTabProps) {
         </Card>
       </div>
 
-      {/* Preview panel */}
       <div className="lg:col-span-3">
         <Card className="h-full">
           <CardHeader>

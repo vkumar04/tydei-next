@@ -4,10 +4,6 @@ import { Pool } from "pg"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { clean } from "./seeds/clean"
 
-// Mirror lib/db.ts — Railway legacy IPv6-only networking workaround.
-// When this seed runs inside Railway (`railway run bun run db:seed`),
-// the default IPv4-first resolution can't reach
-// `postgres.railway.internal`. Setting ipv6first + family:0 fixes it.
 dns.setDefaultResultOrder("ipv6first")
 import { seedHealthSystems } from "./seeds/health-systems"
 import { seedVendors } from "./seeds/vendors"
@@ -30,8 +26,6 @@ import { seedInvoices } from "./seeds/invoices"
 import { seedCases } from "./seeds/cases"
 import { seedCrossVendorTieIns } from "./seeds/cross-vendor-tie-ins"
 
-// Same IPv6 workaround as lib/db.ts. Cast covers `family` not being
-// in pg's published PoolConfig type.
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   family: 0,
@@ -51,25 +45,15 @@ async function main() {
   const { users } = await seedUsers(prisma, { facilities, vendors })
   const { contracts } = await seedContracts(prisma, { facilities, vendors, categories, users })
 
-  // Depends on contracts + facilities
   await seedContractPeriods(prisma, { contracts, facilities })
   await seedPendingContracts(prisma, { vendors, facilities })
 
-  // Depends on facilities only
   await seedFeatureFlags(prisma, { facilities })
   await seedPayorContracts(prisma, { facilities })
 
-  // No dependencies
   await seedBenchmarks(prisma)
 
-  // Charles 2026-04-25: ContractPricing rows must seed BEFORE the COG
-  // recompute pass kicked off by seedCOGRecords / seedCOGForContracts.
-  // Without these rows, every COG row stays at matchStatus=pending
-  // and on-contract %, optimizer projections, and rebate accruals all
-  // read as zero — Charles's "broken engines" perception was actually
-  // missing seed data, not broken code.
   await seedContractPricing(prisma)
-  // Existing seeds
   await seedCOGRecords(prisma, { facilities, vendors })
   await seedCOGForContracts(prisma)
   await seedPricingFiles(prisma, { facilities, vendors })

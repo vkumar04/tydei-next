@@ -1,12 +1,3 @@
-/**
- * Reports hub — rebate calculation audit trail builder.
- *
- * Pure function that assembles a full `RebateCalcAudit` shape from
- * already-loaded contract + tier + purchase data. Used by the
- * Calculations tab in the reports hub (facility-reports canonical §4)
- * and by the "explain this rebate" surface in the AI agent.
- */
-
 export interface AuditContractInfo {
   id: string
   name: string
@@ -27,16 +18,7 @@ export interface AuditPurchase {
   poNumber: string
   date: Date
   amount: number
-  /**
-   * When the purchase was excluded from the rebate calculation, this
-   * is the reason. When included, this should be null.
-   */
   exclusionReason?: string | null
-  /**
-   * One of: 'off_contract' | 'out_of_scope' | 'excluded_item' | 'carve_out'
-   * — aligns with canonical match-status categories. Only populated
-   * when `exclusionReason` is non-null.
-   */
   exclusionCategory?:
     | "off_contract"
     | "out_of_scope"
@@ -46,9 +28,7 @@ export interface AuditPurchase {
 }
 
 export interface AuditAdjustment {
-  /** Human-readable description, e.g. "Administrative fee (2%)". */
   description: string
-  /** Signed dollars — negative = deduction, positive = credit. */
   amount: number
 }
 
@@ -98,7 +78,6 @@ export function buildRebateCalculationAudit(input: {
   const tierDefinition =
     "Cumulative spend determines tier. Reaching a tier applies the new rate RETROACTIVELY to all eligible spend."
 
-  // Partition purchases.
   const inclusions: RebateCalcAudit["inclusions"] = []
   const excludedPOs: RebateCalcAudit["excludedPOs"] = []
   for (const p of purchases) {
@@ -121,7 +100,6 @@ export function buildRebateCalculationAudit(input: {
 
   const totalEligibleSpend = inclusions.reduce((s, p) => s + p.amount, 0)
 
-  // Find the active tier.
   const tier = tiers.find((t) => t.name === currentTierName)
   const currentTierRate = tier?.rebateRate ?? 0
 
@@ -129,7 +107,6 @@ export function buildRebateCalculationAudit(input: {
   const adjustmentsSum = adjustments.reduce((s, a) => s + a.amount, 0)
   const netRebate = grossRebate + adjustmentsSum
 
-  // Exclusions summary — group excluded purchases by category.
   const exclusionsMap = new Map<
     "off_contract" | "out_of_scope" | "excluded_item" | "carve_out",
     { amount: number; count: number; reasons: Set<string> }
@@ -154,7 +131,6 @@ export function buildRebateCalculationAudit(input: {
     }),
   )
 
-  // Formula strings.
   const formula = "Net Rebate = (Eligible Spend × Tier Rate) + Adjustments"
   const detailedFormula =
     adjustments.length > 0

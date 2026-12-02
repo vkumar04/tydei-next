@@ -1,15 +1,5 @@
 "use client"
 
-/**
- * Scenario Result Cards.
- *
- * Renders four headline stats for the active scenario:
- *   - Projected Rebate
- *   - Current Tier (and scenario-projected tier)
- *   - Gap-to-Next-Tier (spend needed)
- *   - Optimal Scenario (max additional rebate across evaluated scenarios)
- */
-
 import {
   Card,
   CardContent,
@@ -30,9 +20,7 @@ import type { ScenarioEvaluation } from "./scenario-math"
 
 interface ResultCardsProps {
   opportunity: RebateOpportunity | null
-  /** Latest scenario evaluation (null when nothing submitted yet). */
   currentEvaluation: ScenarioEvaluation | null
-  /** Across all scenarios the user has built, the one with the highest rebate delta. */
   optimalScenario: {
     label: string
     evaluation: ScenarioEvaluation
@@ -53,7 +41,6 @@ export function ResultCards({
 
   return (
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-      {/* Projected Rebate */}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center justify-between text-sm font-medium text-muted-foreground">
@@ -77,7 +64,6 @@ export function ResultCards({
         </CardContent>
       </Card>
 
-      {/* Current Tier */}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center justify-between text-sm font-medium text-muted-foreground">
@@ -106,7 +92,6 @@ export function ResultCards({
         </CardContent>
       </Card>
 
-      {/* Gap to Next Tier */}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center justify-between text-sm font-medium text-muted-foreground">
@@ -126,7 +111,6 @@ export function ResultCards({
         </CardContent>
       </Card>
 
-      {/* Optimal Scenario */}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center justify-between text-sm font-medium text-muted-foreground">

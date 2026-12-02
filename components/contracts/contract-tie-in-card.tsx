@@ -32,7 +32,6 @@ export function ContractTieInCard({ contractId }: ContractTieInCardProps) {
     )
   }
 
-  // No bundle: don't render anything.
   if (!data?.bundle) {
     return null
   }
@@ -42,10 +41,8 @@ export function ContractTieInCard({ contractId }: ContractTieInCardProps) {
     complianceStatus: "compliant" | "non_compliant" | "partial"
     baseRebate: number
     totalRebate: number
-    // either all-or-nothing fields
     bonusRebate?: number
     failingMembers?: string[]
-    // or proportional fields
     weightedCompliancePercent?: number
   }
 

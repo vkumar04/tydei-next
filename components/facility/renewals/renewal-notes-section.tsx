@@ -1,16 +1,5 @@
 "use client"
 
-/**
- * Renewal notes list + inline create form.
- *
- * Wires directly to the `listRenewalNotes` / `createRenewalNote` /
- * `deleteRenewalNote` server actions via TanStack Query. Mutations
- * invalidate the list query on success so the timeline re-renders.
- *
- * Notes are sorted newest-first on the server side (the action applies
- * `sortNotesNewestFirst`), so we render them in array order.
- */
-
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -30,7 +19,6 @@ import {
 
 interface RenewalNotesSectionProps {
   contractId: string
-  /** Current authenticated user id — used to show delete only on own notes. */
   currentUserId: string
 }
 

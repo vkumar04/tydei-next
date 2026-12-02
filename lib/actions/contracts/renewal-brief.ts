@@ -1,23 +1,5 @@
 "use server"
 
-/**
- * Renewal Brief — AI-generated negotiation primer (Tier 4).
- *
- * Flow:
- *   1. `requireFacility()` — gate the caller, scope the contract read.
- *   2. Load contract + terms + tiers + all Rebate rows + ContractPeriod
- *      rollups + ContractChangeProposal history via `contractOwnershipWhere`
- *      (single-contract ownership predicate).
- *   3. Normalize into `RenewalBriefInput`, hash canonical JSON → 1-hour
- *      cache lookup on `RenewalBriefCache`.
- *   4. On miss: call Claude Opus via the Vercel AI SDK (same pattern as
- *      Wave 1's `rebate-optimizer-insights`). System prompt marked
- *      `cacheControl: ephemeral` for prompt caching. 12K max output tokens.
- *   5. Validate against `renewalBriefSchema`, persist cache row, return.
- *
- * Reference implementation: `lib/actions/rebate-optimizer-insights.ts` (Wave 1).
- */
-
 import { createHash } from "node:crypto"
 import { generateText, Output } from "ai"
 import { requireFacility } from "@/lib/actions/auth"
@@ -36,7 +18,7 @@ import {
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 const MODEL_ID = claudeModel.modelId
-const CACHE_TTL_MS = 60 * 60 * 1000 // 1 hour
+const CACHE_TTL_MS = 60 * 60 * 1000
 const MAX_OUTPUT_TOKENS = 12000
 
 const SYSTEM_PROMPT = `You are a contract-renewal advisor for medical facility procurement teams.
@@ -59,24 +41,17 @@ Rules:
 
 Format: strict JSON matching the provided schema. Do not emit prose outside the JSON.`
 
-/**
- * Generate (or fetch from cache) an AI-authored renewal brief for the given
- * contract. 1-hour cache keyed by SHA-256(canonical(input)). Pass
- * `forceFresh` to bypass.
- */
 export async function generateRenewalBrief(
   contractId: string,
   opts?: { forceFresh?: boolean },
 ): Promise<RenewalBrief> {
   const session = await requireFacility()
 
-  // Throttle the unthrottled Opus call (cost-abuse DoS guard).
   const { success } = rateLimit(`ai-renewal:${session.user.id}`, 10, 60_000)
   if (!success) {
     throw new Error("Too many requests, try again shortly.")
   }
 
-  // ── 1. Load contract + all the history Claude needs ────────────────
   const contract = await prisma.contract.findFirst({
     where: contractOwnershipWhere(contractId, session.facility.id),
     include: {
@@ -99,9 +74,6 @@ export async function generateRenewalBrief(
     throw new Error("Contract not found or not owned by this facility")
   }
 
-  // Guard: a contract with no terms has nothing for the model to analyze.
-  // Return a safe fallback synchronous brief rather than spending a round
-  // trip just to have Claude say "no data". The UI still renders.
   if (contract.terms.length === 0) {
     const now = new Date()
     return serialize<RenewalBrief>({
@@ -128,7 +100,6 @@ export async function generateRenewalBrief(
     })
   }
 
-  // ── 2. Normalize input for hashing + the prompt ────────────────────
   const input: RenewalBriefInput = {
     contract: {
       id: contract.id,
@@ -195,7 +166,6 @@ export async function generateRenewalBrief(
 
   const inputHash = hashInput(input)
 
-  // ── 3. Cache lookup ────────────────────────────────────────────────
   if (!opts?.forceFresh) {
     const cached = await prisma.renewalBriefCache.findFirst({
       where: {
@@ -208,11 +178,9 @@ export async function generateRenewalBrief(
     if (cached) {
       const parsed = renewalBriefSchema.safeParse(cached.response)
       if (parsed.success) return serialize(parsed.data)
-      // Fall through to a fresh call if the cached payload drifted.
     }
   }
 
-  // ── 4. Call Claude ─────────────────────────────────────────────────
   const userMessage = `CONTRACT_ID: ${contractId}
 NOW: ${new Date().toISOString()}
 
@@ -232,19 +200,12 @@ Produce the JSON response exactly matching the schema. Use the rebateHistory + p
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       providerOptions: {
         anthropic: {
-          // Prompt caching — the system prompt is static and large enough
-          // to be worth caching.
           cacheControl: { type: "ephemeral" },
         },
       },
     })
     rawOutput = result.output
   } catch (err) {
-    // Anthropic API call itself failed (schema rejected, rate-limit, auth,
-    // context exceeded, etc.). Surface the message — not the stack — so the
-    // toast is readable.
-    // Per AGENTS.md "AI-action error path": log the raw exception server-side
-    // before re-throwing, so prod digests still have a debug trail.
     console.error("[generateRenewalBrief]", err, {
       facilityId: session.facility.id,
       contractId,
@@ -257,14 +218,10 @@ Produce the JSON response exactly matching the schema. Use the rebateHistory + p
 
   const parsed = renewalBriefSchema.safeParse(rawOutput)
   if (!parsed.success) {
-    // Claude returned a payload that doesn't match our schema. Flatten the
-    // first few issue paths so the UI can surface something actionable.
     const issues = parsed.error.issues.slice(0, 3).map((i) => {
       const path = i.path.join(".") || "(root)"
       return `${path}: ${i.message}`
     })
-    // Log the full Zod error server-side — the toast only gets the first few
-    // paths, but the server log sees everything.
     console.error("[generateRenewalBrief]", parsed.error, {
       facilityId: session.facility.id,
       contractId,
@@ -275,8 +232,6 @@ Produce the JSON response exactly matching the schema. Use the rebateHistory + p
   }
   response = parsed.data
 
-  // Record usage — only reached on cache MISS, so we don't double-bill
-  // on repeated views of the same brief inside the 1-hour cache window.
   try {
     await recordClaudeUsage({
       facilityId: session.facility.id,
@@ -292,7 +247,6 @@ Produce the JSON response exactly matching the schema. Use the rebateHistory + p
     })
   }
 
-  // ── 5. Persist cache row + return ──────────────────────────────────
   const now = new Date()
   // read-only-guard-skip: response cache for a read; no tenant data changes
   await prisma.renewalBriefCache.create({
@@ -307,8 +261,6 @@ Produce the JSON response exactly matching the schema. Use the rebateHistory + p
 
   return serialize(response)
 }
-
-// ─── Helpers ─────────────────────────────────────────────────────────
 
 function hashInput(input: RenewalBriefInput): string {
   const canonical = canonicalJson(input)

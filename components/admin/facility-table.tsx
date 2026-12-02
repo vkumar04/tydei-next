@@ -41,13 +41,6 @@ export function FacilityTable() {
   const [editing, setEditing] = useState<AdminFacilityRow | null>(null)
   const [deleting, setDeleting] = useState<AdminFacilityRow | null>(null)
 
-  /**
-   * Server-driven paging + search, identical to the Vendors console. Facilities
-   * happen to fit inside one page today (2 in production, 8 in the dev seed),
-   * which is exactly why the missing pager went unnoticed on this side — the
-   * same reason `adminGetFacilityOptions` exists. Do not rely on that staying
-   * true: an enterprise health system onboarding lands dozens at once.
-   */
   const [page, setPage] = useState(1)
   const [searchQuery, setSearchQuery] = useState("")
   const [searchTerm, setSearchTerm] = useState("")
@@ -75,17 +68,9 @@ export function FacilityTable() {
     placeholderData: keepPreviousData,
   })
 
-  // Charles 2026-06-20: these admin mutations had only onSuccess. A failing
-  // server action (validation, duplicate, or a requireAdmin redirect-throw)
-  // surfaced as an UNHANDLED rejection — which Next escalates to its error
-  // boundary, the "pages time out and switch randomly" symptom. Surface
-  // failures as toasts so the operator stays on the page.
   const onMutationError = (verb: string) => (err: unknown) =>
     toast.error(err instanceof Error ? err.message : `Failed to ${verb} facility`)
 
-  // Family prefix, not this page's key — a create/delete moves `total` and so
-  // every page, and must also refresh the Access picker's `facilityOptions()`
-  // list (see lib/query-keys.ts for why that only prefix-matches now).
   const invalidate = () =>
     qc.invalidateQueries({ queryKey: queryKeys.admin.facilitiesBase })
 
@@ -110,41 +95,15 @@ export function FacilityTable() {
   const columns = getFacilityColumns(
     (f) => setEditing(f),
     (f) => setDeleting(f),
-    // "Manage Users" was a dead no-op; route the operator to user management.
     () => router.push("/admin/users"),
   )
 
   const facilities = data?.facilities ?? []
-  // The server clamps `page`; read it back rather than trusting local state.
   const currentPage = data?.page ?? 1
   const pageCount = data?.pageCount ?? 1
 
-  /**
-   * EVERY card below reads a server-side total over the WHOLE facility catalog.
-   * None of them reduce over `facilities` (one page), and none of them narrow
-   * to the search box — see vendor-table.tsx for both rounds of that defect.
-   * The search-scoped count belongs in the page range under the table, which
-   * names it and the catalog side by side.
-   *
-   * "Active" was re-checked on 2026-07-28 against the vendor console's dropped
-   * Active card and KEPT. `Facility.status` is `@default("active")` like
-   * `Vendor.status`, but unlike it the column has a real writer:
-   * lib/billing/stripe-webhook.ts flips a facility to "inactive" on
-   * `customer.subscription.deleted` and on any non-active subscription update.
-   * (`Vendor.tier`, one column over in vendor-columns.tsx, has no writer at
-   * all, which is why that one did not survive.) The caveat — a facility with
-   * no Stripe subscription is born active and stays there — is on the Status
-   * badge in facility-columns.tsx, where the operator reads the value.
-   *
-   * Renders "—" until the query resolves: a placeholder 0 is also a wrong
-   * number under a confident label.
-   */
   const stat = (value: number | undefined) => value ?? "—"
 
-  /**
-   * Both sentences come from the server response that produced the rows;
-   * neither counts the array on screen.
-   */
   const summary = data
     ? describeAdminTablePage({
         rowCount: facilities.length,
@@ -152,8 +111,6 @@ export function FacilityTable() {
         pageSize: data.pageSize,
         total: data.total,
         catalogTotal: data.catalogTotal,
-        // The search the server ECHOED — `keepPreviousData` can still be
-        // showing the previous search's rows.
         search: data.search,
         noun: FACILITY_NOUN,
       })
@@ -169,7 +126,6 @@ export function FacilityTable() {
 
   return (
     <>
-      {/* Stats */}
       <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardContent className="p-4">
@@ -178,7 +134,6 @@ export function FacilityTable() {
                 <Building2 className="h-5 w-5 text-primary" />
               </div>
               <div>
-                {/* `catalogTotal`, not `total` — see vendor-table.tsx. */}
                 <p className="text-2xl font-bold">{stat(data?.catalogTotal)}</p>
                 <p className="text-xs text-muted-foreground">Total Facilities</p>
               </div>
@@ -226,11 +181,6 @@ export function FacilityTable() {
         </Card>
       </div>
 
-      {/*
-        No `searchKey` and no client pager — the search runs in Postgres over
-        every facility in scope and the page boundary is the server's. See the
-        Vendors console for the failure mode both avoid.
-      */}
       <DataTable
         columns={columns}
         data={facilities}
@@ -292,7 +242,7 @@ export function FacilityTable() {
       <FacilityFormDialog
         open={formOpen}
         onOpenChange={setFormOpen}
-        onSubmit={async (d) => { try { await createMut.mutateAsync(d) } catch { /* surfaced via onError toast */ } }}
+        onSubmit={async (d) => { try { await createMut.mutateAsync(d) } catch {} }}
         isSubmitting={createMut.isPending}
       />
       {editing && (
@@ -300,7 +250,7 @@ export function FacilityTable() {
           facility={{ id: editing.id, name: editing.name, type: editing.type as AdminCreateFacilityInput["type"], status: editing.status }}
           open={!!editing}
           onOpenChange={() => setEditing(null)}
-          onSubmit={async (d) => { try { await updateMut.mutateAsync({ id: editing.id, input: d }) } catch { /* surfaced via onError toast */ } }}
+          onSubmit={async (d) => { try { await updateMut.mutateAsync({ id: editing.id, input: d }) } catch {} }}
           isSubmitting={updateMut.isPending}
         />
       )}
@@ -309,7 +259,7 @@ export function FacilityTable() {
         onOpenChange={() => setDeleting(null)}
         title="Delete Facility"
         description={`Are you sure you want to delete "${deleting?.name}"?`}
-        onConfirm={async () => { if (deleting) { try { await deleteMut.mutateAsync(deleting.id) } catch { /* surfaced via onError toast */ } } }}
+        onConfirm={async () => { if (deleting) { try { await deleteMut.mutateAsync(deleting.id) } catch {} } }}
         isLoading={deleteMut.isPending}
         variant="destructive"
       />

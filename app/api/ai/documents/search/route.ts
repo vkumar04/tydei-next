@@ -1,10 +1,3 @@
-/**
- * POST /api/ai/documents/search
- *
- * Thin wrapper over `searchFacilityDocuments` server action. The action
- * already performs facility scoping, auth, and in-memory term-frequency
- * ranking — this route just handles JSON plumbing + rate limiting.
- */
 import { headers } from "next/headers"
 import { z } from "zod"
 import { auth } from "@/lib/auth-server"

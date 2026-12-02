@@ -1,16 +1,3 @@
-/**
- * The Price Discrepancy table's Type and Severity columns are
- * `filterVariant: "select"`. TanStack Table v8 builds that dropdown from
- * the column ACCESSOR's values (`getFacetedUniqueValues`), so an
- * accessor that returns the raw enum while the cell renders a human
- * label offers the user vocabulary they have never seen: `at_contract`,
- * `minor_overcharge`, `no_contract` in the filter, "At contract",
- * "Minor overcharge", "No Contract" in the cells.
- *
- * These tests pin the one-vocabulary invariant WITHOUT rendering: the
- * badge helpers return React elements, so the label they print can be
- * read straight off `element.props.children` in a node environment.
- */
 import { describe, it, expect } from "vitest"
 import {
   DISCREPANCY_TYPE_LABEL,
@@ -25,7 +12,6 @@ import {
 } from "@/components/facility/reports/price-discrepancy-table"
 import type { CogVarianceBand } from "@/lib/contracts/cog-variance-band"
 
-/** The text a badge element renders, without a DOM. */
 function badgeText(element: { props: unknown }): unknown {
   return (element.props as { children?: unknown }).children
 }
@@ -68,8 +54,6 @@ describe("Type column — filter options match the cells", () => {
   it("never offers a raw enum as a filter option", () => {
     for (const type of ALL_TYPES) {
       const option = discrepancyTypeFilterValue({ _type: type })
-      // `no_contract` / `price_increase` are storage spellings, not
-      // anything a reader has seen in the table.
       expect(option).not.toBe(type)
       expect(option).not.toMatch(/_/)
     }
@@ -94,7 +78,6 @@ describe("Severity column — filter options match the cells", () => {
   })
 
   it("off-contract rows contribute no option (SelectFilter drops empties)", () => {
-    // A null band must not become the literal "null" in the dropdown.
     expect(varianceBandFilterValue({ _band: null })).toBe("")
     expect(badgeText(bandBadge(null))).toBe("—")
   })
@@ -102,9 +85,6 @@ describe("Severity column — filter options match the cells", () => {
 
 describe("classifyDiscrepancy", () => {
   it("gives a zero-variance row its own type, not the 'all' sentinel", () => {
-    // Returning "all" — the filter bar's show-everything value — made a
-    // paid-at-contract line classify AS the sentinel, and put "all" in
-    // the Type column's faceted dropdown as though it were a category.
     const type = classifyDiscrepancy(discrepancy(100, 100))
     expect(type).toBe("match")
     expect(ALL_TYPES).toContain(type)
@@ -119,11 +99,6 @@ describe("classifyDiscrepancy", () => {
   })
 
   it("every filter-bar option is a type some row can actually carry", () => {
-    // `price_increase` sat in the union, the label map, the badge map
-    // AND the filter-bar dropdown — but `classifyDiscrepancy` has only
-    // ever returned four values, so choosing "Price Increase" emptied
-    // the table 100% of the time and the reader concluded the facility
-    // had none. Same lie as an unlabelled cap, one layer up.
     const reachable = new Set(
       [
         discrepancy(120, 100),
@@ -132,7 +107,6 @@ describe("classifyDiscrepancy", () => {
         discrepancy(80, null),
       ].map(classifyDiscrepancy),
     )
-    // The four the classifier can produce, and nothing else.
     expect(reachable.size).toBe(ALL_TYPES.length)
     for (const opt of DISCREPANCY_TYPE_OPTIONS) {
       if (opt.value === "all") continue

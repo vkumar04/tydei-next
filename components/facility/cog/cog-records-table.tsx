@@ -49,15 +49,8 @@ interface COGRecordsTableProps {
   facilityId: string
   dateFrom?: string
   dateTo?: string
-  /**
-   * Optional re-run-match handler + pending flag, passed down from
-   * COGDataClient so the "On Contract shows 0" empty-state banner can
-   * offer a one-click CTA without the user scroll-finding the header
-   * "Match Pricing" button. See Charles R5.30.
-   */
   onRerunMatch?: () => void
   isRerunning?: boolean
-  /** Total record count used in the "Running matcher on N records…" copy. */
   totalRecords?: number
 }
 
@@ -110,11 +103,6 @@ export function COGRecordsTable({
   const { data, isLoading, refetch } = useCOGRecords(facilityId, filters)
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
-  // Bug 2026-05-18 (Vick "only see the A's"): useVendorList() returns
-  // the paginated 20-per-page shape (correct for the Vendors page
-  // table, wrong for filter dropdowns). Switch to the dropdown-shaped
-  // `getVendors()` action which returns every non-inactive vendor so
-  // A–Z all appear in the combobox.
   const { data: vendorData } = useQuery(cogQueries.allVendors())
   const deleteMutation = useDeleteCOGRecord()
   const updateMutation = useUpdateCOGRecord()
@@ -153,15 +141,9 @@ export function COGRecordsTable({
     [editForm, canMutate]
   )
 
-  // Filtering is now server-side via the `where` clause in
-  // getCOGRecords — the query below returns only the filtered slice
-  // for the current page and `total` reflects the filtered count.
   const filteredRecords = data?.records ?? []
 
   const hasAnyRecords = filteredRecords.length > 0
-  // Canonical — the old inline version omitted `search`, so a search that
-  // matched nothing rendered the "no data, upload a file" empty state instead
-  // of "nothing matched your search".
   const hasFilters = hasCogFilters({
     search,
     vendorId: vendorFilter && vendorFilter !== "all" ? vendorFilter : undefined,
@@ -180,9 +162,6 @@ export function COGRecordsTable({
       if (dateFrom) params.set("dateFrom", dateFrom)
       if (dateTo) params.set("dateTo", dateTo)
       if (matchFilter !== "all") params.set("matchStatus", matchFilter)
-      // The one that was missing. Every OTHER filter was forwarded, so a user
-      // narrowing by vendor or date got a correct file and learned to trust
-      // the button — which is what made the search case so easy to miss.
       if (search.trim()) params.set("search", search.trim())
 
       const res = await fetch(`/api/cog/export?${params.toString()}`, {
@@ -193,9 +172,6 @@ export function COGRecordsTable({
       }
       const blob = await res.blob()
 
-      // Take the filename the server chose. It encodes the row cap when the
-      // cap bit (`…-first-N-of-M.csv`); rebuilding it here would throw that
-      // away and hand the user a file that looks complete.
       const disposition = res.headers.get("Content-Disposition") ?? ""
       const serverName = /filename="([^"]+)"/.exec(disposition)?.[1]
       const url = URL.createObjectURL(blob)
@@ -250,10 +226,6 @@ export function COGRecordsTable({
           enableColumnFilters
           filterComponent={
             <>
-              {/* Server-side search — hits all records, not just the
-                  current page. Previously used DataTable's `searchKey`
-                  which is client-side and only filtered the visible
-                  page, misleading users on large datasets. */}
               <Input
                 placeholder="Search description, vendor item, or inventory #..."
                 value={search}
@@ -267,9 +239,6 @@ export function COGRecordsTable({
                 vendors={vendorData ?? []}
                 value={vendorFilter}
                 onChange={(v) => {
-                  // Filter changes reset to page 1 so the user sees
-                  // the first page of the new filtered result set
-                  // rather than a potentially-empty page N.
                   setPage(1)
                   setVendorFilter(v)
                 }}
@@ -329,12 +298,6 @@ export function COGRecordsTable({
           <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" />
           <div className="space-y-1 text-sm text-amber-800 dark:text-amber-200">
             {matchFilter === "on_contract" ? (
-              // Charles R5.11 — the "On Contract" filter showing 0 results
-              // is almost always because no ContractPricing rows have been
-              // uploaded yet. Point the user at the concrete remediation
-              // rather than a generic "adjust your filters".
-              // Charles R5.30 — add an inline primary CTA so the user
-              // doesn't have to scroll up to find the header button.
               <>
                 <p className="font-medium">No COG items are matched to a contract yet.</p>
                 <p>
@@ -418,7 +381,6 @@ export function COGRecordsTable({
         onComplete={() => refetch()}
       />
 
-      {/* Edit Dialog */}
       <FormDialog
         open={!!editTarget}
         onOpenChange={(open) => !open && setEditTarget(null)}
@@ -479,19 +441,6 @@ export function COGRecordsTable({
 }
 
 
-// Charles 2026-04-30 bug doc: "vendor list you still cannot scroll
-// through it stops and you can't search through vendors". The
-// previous radix Select with overflow-y-auto worked for a few hundred
-// rows but fell over on real-data facilities with thousands of
-// vendors AND offered no search. Combobox replacement: Popover +
-// Command (cmdk) — built-in search, virtual list scrolls cleanly,
-// keyboard nav, accessible. Same single-select semantics as before.
-// Bug #26 (2026-05-11, Vick): unified with the shared
-// VendorFilterCombobox so the scroll fix lives in one place. The
-// previous local copy used a `var()` inside CSS `min()` that wasn't
-// reliably honored across the popover lifecycle; the shared
-// component now uses a flex layout + fixed-px cap on PopoverContent
-// so CommandList gets a real bounded height it can scroll within.
 function VendorFilterCombobox({
   vendors,
   value,

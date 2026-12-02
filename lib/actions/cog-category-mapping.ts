@@ -27,16 +27,11 @@ import { revalidatePath } from "next/cache"
 const normalize = normalizeCategoryKey
 
 export interface CogCategoryMapping {
-  /** The raw category string as it appears in COG/pricing rows. */
   category: string
   recordCount: number
   totalSpend: number
-  /** Confirmed canonical target, if a mapping exists. */
   mappedTo: string | null
   mappedToIsGlobal: boolean
-  /** Bug 1/10 follow-up: best-guess canonical target for unmapped rows,
-   *  so the dialog can pre-propose it (the user confirms instead of
-   *  typing). null when already mapped or no confident match. */
   suggestedTarget: string | null
 }
 
@@ -71,10 +66,6 @@ export async function getCOGCategoryMappings(): Promise<CogCategoryMapping[]> {
     .map((p) => p.name)
     .filter((n) => !confirmedSourceKeys.has(normalize(n)))
 
-  // Merge COG + price-file categories keyed by normalized name; keep the
-  // first-seen display label and sum record counts. Price-file rows carry
-  // no spend (ContractPricing is a price list, not purchases), so spend
-  // comes from COG only.
   const merged = new Map<
     string,
     { category: string; recordCount: number; totalSpend: number }
@@ -102,8 +93,6 @@ export async function getCOGCategoryMappings(): Promise<CogCategoryMapping[]> {
         ...r,
         mappedTo,
         mappedToIsGlobal: mappedTo !== null && !facilityRuleKeys.has(normalize(r.category)),
-        // Only suggest when not already mapped and not already an exact
-        // canonical name (those resolve on their own).
         suggestedTarget:
           mappedTo ||
           canonicalNames.some((n) => normalize(n) === normalize(r.category))
@@ -115,22 +104,11 @@ export async function getCOGCategoryMappings(): Promise<CogCategoryMapping[]> {
 }
 
 export interface ContractCategoryHealth {
-  /** Distinct category names on this contract's vendors that resolve to no
-   *  ProductCategory and have no confirmed mapping. */
   unmappedCount: number
-  /** Up to 5 example unmapped names, highest-spend first. */
   unmappedExamples: string[]
-  /** Trailing spend sitting in those unmapped categories. */
   unmappedSpend: number
 }
 
-/**
- * Bug 1/10 follow-up (Vick 2026-06-02): "needs mapping" nudge for the
- * contract detail page. Counts category names on the contract's (grouped)
- * vendors that won't attribute because they resolve to no canonical
- * ProductCategory and have no confirmed mapping — so the UI can prompt the
- * user to open "Map Categories" instead of silently under-counting.
- */
 export async function getContractCategoryHealth(
   contractId: string,
 ): Promise<ContractCategoryHealth> {
@@ -179,13 +157,6 @@ export async function getContractCategoryHealth(
   })
 }
 
-/**
- * Map a COG category to a canonical category. Retags existing COG rows
- * (facility-scoped), upserts a confirmed CategoryMapping rule so future
- * imports auto-apply it, then recomputes match statuses for the affected
- * vendors so category-scoped contract matching reflects the change.
- * `contractCategory === null` clears the mapping (unmap).
- */
 export async function remapCOGCategory(input: {
   cogCategory: string
   contractCategory: string | null
@@ -199,12 +170,6 @@ export async function remapCOGCategory(input: {
   if (!from) throw new Error("cogCategory required")
   const to = input.contractCategory?.trim() || null
 
-  // 2026-06-09 (Charles "it shows the old ones with no spend"): the dialog
-  // MERGES rows by normalize() (trim + collapse internal whitespace), but the
-  // retag matched a single `equals` — so a whitespace variant ("JOINT  HIP")
-  // merged into the displayed bucket survived the updateMany and reappeared
-  // with $0. Compute every stored variant sharing the normalized key and
-  // retag them all.
   const [cogCatRows, pricingCatRows] = await Promise.all([
     prisma.cOGRecord.findMany({
       where: { facilityId: facility.id },
@@ -227,9 +192,6 @@ export async function remapCOGCategory(input: {
     ]),
   )
 
-  // Capture the vendors whose COG sits in this category so we can recompute
-  // their match statuses after the retag (category scope can change which
-  // rows are on-contract).
   const affected = await prisma.cOGRecord.findMany({
     where: {
       facilityId: facility.id,
@@ -243,16 +205,8 @@ export async function remapCOGCategory(input: {
     .filter((v): v is string => !!v)
 
   let recordsUpdated = 0
-  // Contracts whose persisted accrual must be rebuilt after the retag —
-  // term-scope rewrites and category-scoped spend both move when names merge.
   const rewrittenTermContractIds = new Set<string>()
   if (to) {
-    // All-or-nothing: the COG retag, price-file/term-scope rewrites,
-    // CategoryMapping upsert, and taxonomy retarget+prune must commit
-    // together — a partial apply would leave the data tagged to the new
-    // name while the term scopes / taxonomy still point at the old one
-    // (or vice-versa). The recompute fan-out stays OUTSIDE (separate
-    // concern, and it must run against committed rows).
     recordsUpdated = await prisma.$transaction(async (tx) => {
     const updated = await tx.cOGRecord.updateMany({
       where: {
@@ -263,9 +217,6 @@ export async function remapCOGCategory(input: {
     })
     const recordsUpdatedInner = updated.count
 
-    // Bug 1/10: retag matching price-file rows too, so the contract's
-    // pricing categories line up with COG immediately (not just on the
-    // next import). Scoped to this facility via the contract relation.
     await tx.contractPricing.updateMany({
       where: {
         category: { in: variants, mode: "insensitive" },
@@ -274,11 +225,6 @@ export async function remapCOGCategory(input: {
       data: { category: to },
     })
 
-    // 2026-06-09: parity retags the original fix missed — the vendor-level
-    // price files and any term scoped to the old name (a term scoped to
-    // ["JOINT"] stops matching COG retagged to "Ortho-Joints"; canonical
-    // variant expansion bridges case/word-order drift, not arbitrary
-    // renames).
     await tx.pricingFile.updateMany({
       where: {
         facilityId: facility.id,
@@ -286,12 +232,6 @@ export async function remapCOGCategory(input: {
       },
       data: { category: to },
     })
-    // 2026-06-10 (Charles "still showing categories I mapped away"): match
-    // terms by CANONICAL key, not exact stored string. `hasSome: variants`
-    // only caught whitespace variants of the dialog row — a term storing a
-    // word-order/punctuation variant ("Joints-Ortho" vs "Joints Ortho")
-    // survived the rewrite and kept rendering the dead name. Fetch every
-    // scoped term at the facility and compare canonically.
     const fromCanonical = canonicalizeCategoryName(from)
     const scopedTerms = await tx.contractTerm.findMany({
       where: {

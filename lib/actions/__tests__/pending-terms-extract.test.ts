@@ -1,16 +1,3 @@
-/**
- * Unit tests for the pending-terms extractor in
- * `lib/actions/pending-contracts.ts`. The action lives behind a
- * `"use server"` boundary, so (matching `pending-pricing-extract.test.ts`)
- * we re-implement the extractor inline and lock in its behavior.
- *
- * Charles 2026-04-25 (vendor-mirror Phase 3 follow-up — B5): primary
- * coverage is the volume_rebate / market_share / scope round-trip.
- * Pre-fix, the structured `terms` validator + extractor stripped
- * volumeBaseline / desiredMarketShare / volumeType (term) and
- * volumeMin/Max + marketShareMin/Max (tier), so the engine had nothing
- * to match on after approval and computed $0 forever.
- */
 import { describe, it, expect } from "vitest"
 
 function coerceNumber(v: unknown): number | null {
@@ -37,7 +24,6 @@ function extractPendingTerms(termsJson: unknown) {
   if (!Array.isArray(termsJson)) return []
   const EVERGREEN = new Date(Date.UTC(9999, 11, 31))
   const EPOCH = new Date(Date.UTC(1970, 0, 1))
-  // Mirrors lib/actions/pending-contracts.ts (Bug 4).
   const defaultRebateMethodForTermType = (tt: string): string => {
     switch (tt) {
       case "volume_rebate":
@@ -47,7 +33,6 @@ function extractPendingTerms(termsJson: unknown) {
         return "cumulative"
     }
   }
-  // Mirrors lib/actions/pending-contracts.ts (Bug 3).
   const isVolumeColumnTermType = (tt: string): boolean =>
     tt === "volume_rebate" ||
     tt === "rebate_per_use" ||
@@ -115,11 +100,7 @@ function extractPendingTerms(termsJson: unknown) {
           tier.marketShareMax === null || tier.marketShareMax === undefined
             ? null
             : coerceNumber(tier.marketShareMax)
-        // Mirrors lib/actions/pending-contracts.ts (2026-06-09 percent guard):
-        // percent-type tiers store FRACTIONS; legacy payloads carry
-        // percent-points → normalize >1 by ÷100.
         const rebateType = coerceString(tier.rebateType) ?? "percent_of_spend"
-        // (PERCENT_REBATE_TYPES in lib/contracts/rebate-value-normalize.ts)
         const isPercentType = rebateType === "percent_of_spend"
         let rebateValue = coerceNumber(tier.rebateValue) ?? 0
         if (isPercentType && rebateValue > 1) {
@@ -450,7 +431,6 @@ describe("extractPendingTerms — column-reuse mirroring (Bug 3)", () => {
     expect(out[0]!.tiers[1]!.spendMax).toBe(499)
     expect(out[0]!.tiers[2]!.spendMin).toBe(500)
     expect(out[0]!.tiers[2]!.spendMax).toBeNull()
-    // Dedicated columns still preserved.
     expect(out[0]!.tiers[1]!.volumeMin).toBe(100)
     expect(out[0]!.tiers[1]!.volumeMax).toBe(499)
   })
@@ -566,10 +546,6 @@ describe("extractPendingTerms — rebateMethod default (Bug 4)", () => {
     expect(out[0]!.rebateMethod).toBe("cumulative")
   })
 
-  // 2026-06-09 prod audit: three live pending rows carried percent-POINT
-  // rebateValues (20 / 5 / 3) from pre-2026-04-26 submissions. Approving
-  // them verbatim would create 2000% / 500% / 300% tiers (rebateValue is a
-  // FRACTION for percent types: 0.2 = 20%). The extract now normalizes.
   it("normalizes percent-point rebateValue (>1) to a fraction for percent tiers", () => {
     const out = extractPendingTerms([
       {
@@ -581,7 +557,6 @@ describe("extractPendingTerms — rebateMethod default (Bug 4)", () => {
         ],
       },
     ])
-    // 20 percent-points → 0.2 fraction; an already-fraction 0.05 unchanged.
     expect(out[0]!.tiers[0]!.rebateValue).toBeCloseTo(0.2, 10)
     expect(out[0]!.tiers[1]!.rebateValue).toBeCloseTo(0.05, 10)
   })

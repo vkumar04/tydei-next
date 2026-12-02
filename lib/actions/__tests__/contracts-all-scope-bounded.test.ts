@@ -1,46 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Facility scope "all" must mean "every facility THIS CALLER can reach" —
- * never "every facility in the database".
- *
- * The bug this pins (2026-07-28, wrong-scope sweep): `facilityScopeClause`
- * returned an unbounded `{}` for scope "all" whenever no accessible-facility
- * set was passed, and NEITHER call site passed one. `{}` matches every row of
- * `Contract`, so a facility user who flipped the contracts list to "All" read,
- * counted, summed and CSV-exported every other tenant's contracts. Against the
- * dev seed that is 19 contracts across 3 unrelated health systems where a
- * Lighthouse Health user may see 10.
- *
- * Invariants:
- *   1. Scope "all" NEVER yields an empty (unbounded) where-clause — not from
- *      `getContracts`, not from `getContractStats`, not from the helper.
- *   2. The set comes from `getCallerFacilityIds` — the canonical owner of
- *      "which facilities can this caller reach" (enterprise → HealthSystem
- *      universe; scoped → FacilityAssignment set ∪ home facility). It is not
- *      re-derived here.
- *   3. The fix NARROWS. An enterprise caller keeps their whole health system;
- *      a scoped caller collapses to their own assignments.
- *   4. "this" / "shared" are unchanged and pay no extra round trip.
- *   5. The stats hero's rebate ledger is bounded to the SAME facility set the
- *      contract counts were computed over — money and counts, one row, one set.
- *   6. The list's per-row SPEND column is aggregated over that same facility
- *      set. Widening the row set without widening the money behind each row
- *      was the second half of this bug: under "all" a sibling facility's
- *      contract rendered the HOME facility's dollars. Measured on the dev
- *      seed for a Lighthouse Surgical Center caller — "Stryker Surgical
- *      Navigation" (owned by Lighthouse Community Hospital) showed
- *      $2,148,700 of LSC's own Stryker spend where the contract's real
- *      12-month figure is $504,200.
- */
-
 import {
   facilityScopeClause,
   contractsOwnedByFacilities,
   contractsOwnedByFacility,
 } from "@/lib/actions/contracts-auth"
-
-// ─── Pure where-clause shape ─────────────────────────────────────
 
 describe("facilityScopeClause('all') — never unbounded", () => {
   it("bounds to the accessible set when one is supplied", () => {
@@ -51,8 +15,6 @@ describe("facilityScopeClause('all') — never unbounded", () => {
   })
 
   it("fails CLOSED to the caller's own facility when the set is omitted", () => {
-    // The old behaviour was `{}` — every contract in the database. A caller
-    // that forgets to thread the set must now under-count, never leak.
     const where = facilityScopeClause("all", "fac-home")
     expect(where).toEqual(contractsOwnedByFacility("fac-home"))
     expect(Object.keys(where)).not.toHaveLength(0)
@@ -60,8 +22,6 @@ describe("facilityScopeClause('all') — never unbounded", () => {
   })
 
   it("treats an EMPTY set as 'reaches nothing', not as 'omitted'", () => {
-    // `[]` is a real answer (a scoped user with no reachable facility), and
-    // it must not fall through to the caller's own facility or to `{}`.
     expect(facilityScopeClause("all", "fac-home", [])).toEqual(
       contractsOwnedByFacilities([]),
     )
@@ -80,8 +40,6 @@ describe("facilityScopeClause('all') — never unbounded", () => {
     )
   })
 })
-
-// ─── Server actions ──────────────────────────────────────────────
 
 const {
   findManyMock,
@@ -133,16 +91,13 @@ vi.mock("@/lib/actions/facility-assignment", () => ({
 import { getContracts } from "@/lib/actions/contracts/list"
 import { getContractStats } from "@/lib/actions/contracts/stats"
 
-/** Enterprise caller: the whole Lighthouse Health universe. */
 const HS_UNIVERSE = ["fac-home", "fac-sibling", "fac-third"]
 
-/** One list row, shaped as `getContracts`'s `include` returns it. */
 const SIBLING_ROW = {
   id: "ctr-sibling",
   name: "Stryker Surgical Navigation",
   vendorId: "ven-stryker",
   additionalVendorIds: [] as string[],
-  // Owned by a SIBLING facility — reachable under "all", not under "this".
   facilityId: "fac-sibling",
   vendor: { id: "ven-stryker", name: "Stryker" },
   productCategory: null,
@@ -182,8 +137,6 @@ describe("getContracts — scope 'all' is bounded to the accessible set", () => 
   })
 
   it("NARROWS: a scoped caller reaching only their home facility sees only it", async () => {
-    // getCallerFacilityIds always includes the home facility, so a scoped
-    // user with zero assignments resolves to exactly one id — not the DB.
     callerFacilityIdsMock.mockResolvedValue(["fac-home"])
     await getContracts({ facilityScope: "all" })
 
@@ -204,8 +157,6 @@ describe("getContracts — scope 'all' is bounded to the accessible set", () => 
     const conditions = findManyMock.mock.calls[0][0].where.AND as Array<
       Record<string, unknown>
     >
-    // Every ANDed clause carries a predicate; an empty `{}` in the list would
-    // be the unbounded branch leaking back in.
     for (const clause of conditions) {
       expect(Object.keys(clause).length).toBeGreaterThan(0)
     }
@@ -244,11 +195,9 @@ describe("getContractStats — scope 'all' is bounded to the accessible set", ()
     await getContractStats({ facilityScope: "all" })
     const rebateWhere = rebateAggregateMock.mock.calls[0][0].where
 
-    // Contract-side: identical predicate to the counts.
     expect(JSON.stringify(rebateWhere.contract)).toBe(
       JSON.stringify(findManyMock.mock.calls[0][0].where),
     )
-    // Facility-side: the accessible set, never dropped, never global.
     expect(rebateWhere.facilityId).toEqual({ in: HS_UNIVERSE })
   })
 
@@ -295,26 +244,16 @@ describe("getContractStats — scope 'all' is bounded to the accessible set", ()
   })
 })
 
-// ─── The money behind each row ───────────────────────────────────
-//
-// Second half of the same defect. Widening the ROW SET without widening the
-// per-row aggregate leaves a sibling facility's contract showing the HOME
-// facility's dollars in the "Current Spend (Last 12 Months)" column — the
-// tier-3 vendor-window fallback is what makes it look plausible instead of
-// blank.
-
 type CogGroupByArgs = { by: string[]; where: { facilityId: unknown } }
 
 const cogCalls = (): CogGroupByArgs[] =>
   cogGroupByMock.mock.calls.map((c) => c[0] as CogGroupByArgs)
 
-/** The three spend aggregates (contractId / vendorId / vendorId+category). */
 const spendCalls = (): CogGroupByArgs[] =>
   cogCalls().filter(
     (c) => c.by.includes("contractId") || c.by.includes("vendorId"),
   )
 
-/** The drifted-category universe lookups (`groupBy(['category'])`). */
 const universeCalls = (): CogGroupByArgs[] =>
   cogCalls().filter((c) => c.by.length === 1 && c.by[0] === "category")
 
@@ -355,11 +294,6 @@ describe("getContracts — the SPEND column reads each contract's participating 
   })
 
   it("does not render the home facility's dollars on a sibling's contract", async () => {
-    // Dev-seed shape: LSC's own trailing-12mo Stryker window is $2,148,700;
-    // the Lighthouse Community Hospital contract's real figure is $504,200.
-    // Reading COG at `fac-home` only, tier 2 finds nothing and tier 3 hands
-    // the row LSC's $2,148,700 — the wrong facility's money, presented as
-    // this contract's spend.
     findManyMock.mockResolvedValue([SIBLING_ROW])
     cogGroupByMock.mockImplementation(async (args: CogGroupByArgs) => {
       const scope = JSON.stringify(args.where.facilityId)

@@ -5,10 +5,6 @@ import type { Dispatch, SetStateAction } from "react"
 
 import { getFacilityActualsForVendor } from "@/lib/actions/vendor-prospective"
 
-/** The state the sync writes, threaded in as a bundle so the effect body
- *  below stays exactly the one that lived in DealScorerSection. The setters
- *  are stable; `backfillFromReference` is the parent's per-render closure —
- *  captured (as before) from the render the effect fires in. */
 export interface FacilityActualsSyncTargets {
   setCurrentPriceBySku: Dispatch<SetStateAction<Map<string, number>>>
   setPriceLoadedCount: Dispatch<SetStateAction<number>>
@@ -24,14 +20,6 @@ export interface FacilityActualsSyncTargets {
   >
 }
 
-// Wave-2 E: two-way sync auto-pull. When a facility is selected and the
-// vendor has an accepted TWO-WAY connection with it, pull the facility's
-// trailing-12mo actuals for this vendor and use them as the reference —
-// fill the price/volume maps ONLY while they are still empty (uploads and
-// proposal data always win), and seed Current share / Estimated spend only
-// while blank. One-shot per facility (ref-guarded like appliedProposalRef);
-// waits for the benchmark list (the construct source) so the SKU set is
-// complete. One-way / no connection keeps manual mode + shows the badge.
 export function useFacilityActualsSync(
   facilityId: string,
   benchmarks: { itemNumber: string }[] | undefined,
@@ -76,8 +64,6 @@ export function useFacilityActualsSync(
           setUsageVolumeBySku((prev) => (prev.size > 0 ? prev : volMap))
           setUsageLoadedCount((prev) => (prev > 0 ? prev : volMap.size))
         }
-        // Blank-field backfill on already-picked constructs (never clobbers
-        // an entered Volume / Current).
         backfillFromReference({ volume: volMap, price: priceMap })
         const share = res.currentSharePct
         if (share != null) {
@@ -93,7 +79,6 @@ export function useFacilityActualsSync(
         }
       })
       .catch(() => {
-        /* non-fatal: stay in manual mode, no badge */
       })
   }, [
     facilityId,

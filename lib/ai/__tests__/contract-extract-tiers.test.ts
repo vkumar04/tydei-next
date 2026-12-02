@@ -2,12 +2,6 @@ import { describe, it, expect } from "vitest"
 import { extractedContractSchema } from "@/lib/ai/schemas"
 import { toLegacyExtractedContract } from "@/lib/ai/contract-extract-mapper"
 
-// Charles W1.W-E2 — the AI extraction for a usage contract was
-// returning ZERO tiers and forcing the user to add them by hand. Lock
-// down the schema shape (a 3-tier spend-rebate response parses cleanly
-// and preserves every field downstream) and the legacy mapper (it
-// doesn't drop tiers on the way from rich → legacy).
-
 const THREE_TIER_RESPONSE = {
   contractName: "Acme Spine Implants 2026",
   contractNumber: "ACME-SP-26",
@@ -53,9 +47,6 @@ describe("extractedContractSchema — 3-tier usage contract (W1.W-E2)", () => {
     expect(parsed.terms[0].tiers).toHaveLength(3)
     expect(parsed.terms[0].tiers.map((t) => t.rebateValue)).toEqual([3, 5, 7])
     expect(parsed.terms[0].tiers[0].spendMin).toBe(0)
-    // spendMax was removed from the schema (Anthropic 24-optional limit).
-    // The rebate engine derives each tier's ceiling from the next tier's
-    // spendMin instead. Verify the field doesn't surface.
     expect(
       (parsed.terms[0].tiers[2] as Record<string, unknown>).spendMax,
     ).toBeUndefined()
@@ -138,8 +129,6 @@ describe("toLegacyExtractedContract — tier preservation (W1.W-E2)", () => {
   })
 
   it("returns an empty tiers array (not undefined) when rich.terms[i].tiers is null", () => {
-    // Regression: make sure the `t.tiers ?? []` fallback doesn't morph
-    // into an undefined downstream consumer trips on.
     const rich = {
       contractName: null,
       contractId: null,

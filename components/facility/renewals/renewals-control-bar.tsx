@@ -1,15 +1,5 @@
 "use client"
 
-/**
- * Control bar for the facility Renewals page.
- *
- * Mirrors the shape used by the Analysis and Rebate-Optimizer pages —
- * a single horizontal `rounded-lg border bg-card` strip that carries
- * the page-level filters (status, vendor) plus the search input and
- * the secondary actions (Export Calendar, Alert Settings). Sits below
- * the hero and above the tabs.
- */
-
 import {
   Calendar,
   Search,

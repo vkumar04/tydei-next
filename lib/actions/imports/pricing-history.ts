@@ -12,11 +12,6 @@ export interface PricingImportRow {
   itemMatchCount: number | null
 }
 
-/**
- * Recent pricing-file imports for the current facility. Pricing-file imports
- * are stored in the unified `FileImport` model discriminated by
- * `fileType = "pricing"`.
- */
 export async function getPricingImportHistory(
   limit = 20,
 ): Promise<PricingImportRow[]> {

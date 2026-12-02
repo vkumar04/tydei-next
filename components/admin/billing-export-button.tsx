@@ -12,13 +12,6 @@ import {
   formatExportDollars,
 } from "@/lib/reports/export-formatters"
 
-/**
- * Header-action export for the Admin Billing page. Re-uses the same
- * `getStripeInvoices` query the BillingClient runs (TanStack Query
- * dedupes by key) so this button doesn't trigger a second roundtrip.
- *
- * Replaces the placeholder `Export Report` button removed in 227defb.
- */
 export function BillingExportButton() {
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.admin.invoices(),

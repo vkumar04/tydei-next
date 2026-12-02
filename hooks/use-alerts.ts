@@ -19,9 +19,6 @@ import type { AlertFilters } from "@/lib/validators/alerts"
 import type { BulkAlertAction } from "@/lib/alerts/bulk-actions"
 import { toast } from "sonner"
 
-// An alert mutation refreshes the Alerts page + header badge (`alerts.*`) AND
-// the dashboard "Open Alerts" KPI (`dashboard.*`) — the dashboard KPI has no
-// refetchInterval, so it would otherwise stay stale after resolve/dismiss.
 const INVALIDATE = [queryKeys.alerts.all, queryKeys.dashboard.all]
 
 export function useAlerts(facilityId: string, filters: Partial<AlertFilters> = {}) {
@@ -63,7 +60,6 @@ export function useDismissAlert() {
   })
 }
 
-// Silent on purpose: auto-fired when a user opens an alert detail — no toast.
 export function useMarkAlertRead() {
   return useAlertMutation(markAlertRead, { invalidate: INVALIDATE })
 }
@@ -84,7 +80,6 @@ export function useBulkDismissAlerts() {
   })
 }
 
-// Kept custom: the success message depends on the `action` variable.
 export function useBulkUpdateAlerts() {
   const qc = useQueryClient()
   return useMutation({

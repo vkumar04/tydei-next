@@ -33,12 +33,6 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
   const [rebateContractFilter, setRebateContractFilter] = useState("all")
   const [rebateFacilityFilter, setRebateFacilityFilter] = useState("all")
 
-  // ─── Live data ──────────────────────────────────────────────────
-  // Charles vendor /performance audit (V2): every metric on this page
-  // now comes from a real action against cOGRecord / Rebate /
-  // ContractTier. The previous version mixed in MOCK_* constants
-  // (radar 92/88/96/94/89, MOCK_CATEGORY_BREAKDOWN, etc.) which made
-  // it impossible to tell which numbers were real.
   const { data: perfData, isLoading: perfLoading } = useQuery(
     vendorPerformanceQueries.performance(vendorId),
   )
@@ -56,7 +50,6 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
     vendorPerformanceQueries.tiers(vendorId),
   )
 
-  // ─── Per-contract perf rows (server-derived) ────────────────────
   const contractPerformance: ContractPerf[] = useMemo(() => {
     if (!Array.isArray(contractRows)) return []
     return contractRows.map((c) => {
@@ -86,14 +79,11 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
     })
   }, [contractRows, tierRows])
 
-  // ─── Radar: real signals only, null axes render as "—" ──────────
   const performanceRadar = useMemo<PerformanceRadarPoint[]>(() => {
     if (!perfData) return []
     return [
       {
         metric: "Spend Compliance",
-        // Canonical compliance is capped at 120 (VENDOR_COMPLIANCE_CAP_PCT);
-        // the radar axis tops at 100, so clamp at display time only.
         value:
           perfData.compliance == null
             ? null
@@ -138,13 +128,6 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
     [contractPerformance, rebateContractFilter, rebateFacilityFilter],
   )
 
-  // ─── Tier ladder for the Rebate Progress tab ────────────────────
-  // Real ContractTier rows from `getVendorPerformanceTiers`. When a
-  // single contract or single-contract facility is selected, show its
-  // tiers verbatim. Otherwise aggregate by tier-name across the
-  // vendor's contracts (sum threshold + sum current). When the vendor
-  // has no tiers configured we render an empty-state message in the
-  // Rebate Progress tab rather than fabricating numbers.
   const displayedRebateTiers = useMemo<ContractPerfTier[]>(() => {
     if (!Array.isArray(tierRows) || tierRows.length === 0) return []
     if (rebateContractFilter !== "all") {
@@ -226,11 +209,7 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
             radar={performanceRadar}
             isLoading={isLoading}
           />
-          {/* v0-port: vendor-side mirror of the facility's spend HHI —
-              answers "how concentrated is my revenue across customers?". */}
           <VendorCustomerConcentrationCard />
-          {/* v0-port: cross-vendor tie-in bundles this vendor is a member
-              of (returns null when there are none). */}
           <VendorTieInMembershipsCard />
         </TabsContent>
 

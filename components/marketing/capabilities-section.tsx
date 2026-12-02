@@ -103,7 +103,6 @@ export function CapabilitiesSection() {
                 ))}
               </div>
             </div>
-            {/* Decorative elements */}
             <div className="absolute -top-4 -right-4 h-24 w-24 rounded-full bg-primary/20 blur-3xl" />
             <div className="absolute -bottom-4 -left-4 h-32 w-32 rounded-full bg-accent/20 blur-3xl" />
           </motion.div>

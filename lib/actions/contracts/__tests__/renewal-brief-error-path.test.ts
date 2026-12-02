@@ -1,26 +1,4 @@
-/**
- * Regression tests for Charles W1.U-D — Renewal Brief error paths.
- *
- * Three invariants we care about, independent of the happy path covered by
- * `renewal-brief.test.ts`:
- *
- *   1. A contract with `terms.length === 0` must NOT call the AI and must
- *      return a safe fallback brief (empty asks, informative summary). This
- *      avoids burning tokens on "no data" contracts and guards the UI from
- *      whatever Claude decides to emit for an empty input.
- *
- *   2. When Claude returns a payload that fails `renewalBriefSchema`, the
- *      thrown Error's `message` must include the failing field paths — so the
- *      toast is actionable, not "An error occurred in the Server Components
- *      render". We assert a descriptive prefix + specific path mention.
- *
- *   3. When the AI call itself throws (e.g., the exact production failure we
- *      hit: Anthropic 400 from Zod's `.int()` emitting `minimum`/`maximum`),
- *      we surface a clear `AI request error` prefix — not a raw stack.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-
-// ─── Mocks (same shape as renewal-brief.test.ts) ────────────────────
 
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn(async () => ({
@@ -60,7 +38,7 @@ function emptyTermsContract() {
     performancePeriod: "quarterly",
     rebatePayPeriod: "quarterly",
     autoRenewal: false,
-    terms: [], // ← the critical bit
+    terms: [],
     rebates: [],
     periods: [],
     changeProposals: [],
@@ -146,8 +124,6 @@ vi.mock("@/lib/ai/config", () => ({
   claudeModel: { __model: "stub" },
 }))
 
-// ─── Tests ──────────────────────────────────────────────────────────
-
 describe("generateRenewalBrief — error paths (W1.U-D)", () => {
   beforeEach(() => {
     cacheRows = []
@@ -174,7 +150,6 @@ describe("generateRenewalBrief — error paths (W1.U-D)", () => {
       ai.generateText as unknown as { mock: { calls: unknown[] } }
     ).mock.calls.length
     expect(aiCalls).toBe(0)
-    // No cache row either — there's nothing to cache when we didn't call.
     expect(cacheRows).toHaveLength(0)
   })
 
@@ -183,7 +158,6 @@ describe("generateRenewalBrief — error paths (W1.U-D)", () => {
       kind: "respond",
       value: {
         contractId: "ctr-rich",
-        // Everything else missing / wrong type.
         primaryAsks: "not-an-array",
       },
     }
@@ -194,8 +168,6 @@ describe("generateRenewalBrief — error paths (W1.U-D)", () => {
     await expect(generateRenewalBrief("ctr-rich")).rejects.toThrow(
       /invalid payload/i,
     )
-    // And the field path ("primaryAsks") should be mentioned — not a generic
-    // "server components render" digest. This is what the toast surfaces.
     await expect(generateRenewalBrief("ctr-rich")).rejects.toThrow(
       /primaryAsks|executiveSummary|performanceSummary/,
     )

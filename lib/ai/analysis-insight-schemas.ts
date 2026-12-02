@@ -1,17 +1,5 @@
 import { z } from "zod"
 
-/**
- * Zod schemas for the on-demand AI insight layer on the facility Analysis
- * dashboard and the vendor Opportunity Engine.
- *
- * Anthropic's JSON-schema validator rejects `.int()/.min()/.max()` on numeric
- * leaves, so numerics are plain `z.number().describe(...)` and enums are
- * `z.string().describe(...)`. Runtime bounds are enforced at parse time.
- */
-
-// ─── Facility ───────────────────────────────────────────────────
-
-/** The deterministic model snapshot the client sends for grounding. */
 export interface FacilityInsightSnapshot {
   currentVendorSpend: number
   netRevenue: number
@@ -73,8 +61,6 @@ export const facilityAnalysisInsightsSchema = z.object({
 export type FacilityAnalysisInsights = z.infer<
   typeof facilityAnalysisInsightsSchema
 >
-
-// ─── Vendor ─────────────────────────────────────────────────────
 
 export interface VendorInsightSnapshot {
   currentAsp: number

@@ -9,8 +9,6 @@ vi.mock("@/lib/email", () => ({
     sendEmailMock(args),
 }))
 
-// Contact form is IP-rate-limited via next/headers (2026-06-18 audit). Give
-// each call a distinct IP so the limiter doesn't accumulate across tests.
 vi.mock("next/headers", () => {
   let n = 0
   return {
@@ -69,7 +67,6 @@ describe("submitContactForm", () => {
     const arg = sendEmailMock.mock.calls[0]![0]
     expect(arg.html).not.toContain("<script>")
     expect(arg.html).toContain("&lt;script&gt;")
-    // Ampersand in the message body is escaped too.
     expect(arg.html).toContain("contracts &amp; rebates")
   })
 

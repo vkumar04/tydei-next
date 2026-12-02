@@ -1,19 +1,5 @@
 "use server"
 
-/**
- * Facility dashboard — unified KPI summary server action.
- *
- * Loads the contract portfolio, COG spend, and alert rows for the
- * caller's active facility and delegates math to the pure engines in
- * `lib/dashboard/*` + `lib/alerts/priority-ranker.ts`:
- *
- *   - `computeDashboardKPIs` → canonical KPI block
- *   - `projectAnnualSpend`   → annual-spend projection widget
- *   - `summarizeAlerts`      → severity / by-type aggregate
- *   - `rankAlerts`           → top-5 ranked alerts (via the same
- *                              metadata mapping as `getRankedAlerts`)
- */
-
 import { prisma } from "@/lib/db"
 import { cacheLife, cacheTag } from "next/cache"
 import { facilityAnalyticsTag } from "@/lib/actions/analytics/_cached"
@@ -56,15 +42,11 @@ import {
   type RankedAlert,
 } from "@/lib/alerts/priority-ranker"
 
-// ─── Types ───────────────────────────────────────────────────────
-
 export interface DashboardKPISummary extends DashboardKPIs {
   spendProjection: SpendProjection
   alertSummary: AlertSummary
   topAlerts: RankedAlert[]
 }
-
-// ─── Ranker mirror (kept in sync with lib/actions/alerts.ts) ─────
 
 const RANKABLE_ALERT_TYPES: ReadonlyArray<AlertTypeValue> = [
   "off_contract",
@@ -104,23 +86,6 @@ function extractDollarImpact(
   }
 }
 
-// The "Pending Alerts" KPI is now the unresolved-alert count from the Alert
-// table (alertSummary.totalUnresolved) — see the inline note at its call site.
-// The old `computePendingAlerts` contract heuristic was removed (2026-06-21):
-// it duplicated, and drifted from, the synthesized `expiring_contract` /
-// `compliance_drop` alerts that the badge + Alerts tab already surface.
-
-// ─── getDashboardKPISummary ──────────────────────────────────────
-
-/**
- * Composite dashboard KPI payload — everything the facility dashboard
- * top-of-page needs in a single round-trip:
- *
- *   - KPI block (total contract value, YTD spend, rebate collection…)
- *   - Annualized spend projection + trailing 3-month avg + trend
- *   - Alert summary (unresolved totals + severity split + by-type)
- *   - Top 5 ranked alerts
- */
 export async function getDashboardKPISummary(): Promise<DashboardKPISummary> {
   const { facility } = await requireFacility()
   return computeDashboardKPISummary(facility.id, floorToHour(new Date()))
@@ -146,19 +111,14 @@ async function computeDashboardKPISummary(
     },
   }
 
-  // YTD window: Jan 1 of the current year → now.
   const ytdStart = new Date(
     Date.UTC(referenceDate.getUTCFullYear(), 0, 1, 0, 0, 0, 0),
   )
 
-  // Spend-history window: last 12 calendar months (inclusive of the
-  // current partial month). The projector strips the current month on
-  // its own so callers can pass everything.
   const spendHistoryStart = new Date(
     Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth() - 12, 1),
   )
 
-  // Current-month window for the "month-to-date" bucket in the projection.
   const currentMonthStart = new Date(
     Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth(), 1),
   )
@@ -190,9 +150,6 @@ async function computeDashboardKPISummary(
       },
       _sum: { extendedPrice: true },
     }),
-    // On-contract YTD spend: same window as totalSpendYTD but narrowed
-    // to rows the matcher has stamped as on_contract or price_variance.
-    // Drives the "On Contract" secondary on the Total Spend KPI card.
     prisma.cOGRecord.aggregate({
       where: {
         facilityId,
@@ -221,9 +178,6 @@ async function computeDashboardKPISummary(
       },
     }),
     prisma.alert.findMany({
-      // Same non-inbox exclusions as the header badge + Alerts page, so the
-      // dashboard "Open Alerts" KPI agrees with them (spend-target / legacy
-      // vendor-proposal rows are not real alerts). 2026-06-21 refactor.
       where: { facilityId, portalType: "facility", AND: excludeNonInboxAlerts() },
       select: {
         id: true,
@@ -243,7 +197,6 @@ async function computeDashboardKPISummary(
     }),
   ])
 
-  // ─── KPI block ─────────────────────────────────────────────────
   const kpiContracts: KPIInputContract[] = contractRows.map((c) => ({
     status: c.status,
     totalValue: Number(c.totalValue ?? 0),
@@ -251,14 +204,6 @@ async function computeDashboardKPISummary(
     expirationDate: c.expirationDate ?? null,
   }))
 
-  // ─── Alert summary ─────────────────────────────────────────────
-  // The "Pending Alerts" KPI is the canonical unresolved-alert count from the
-  // Alert table — the SAME source the header badge (getUnreadAlertCount) and
-  // the Alerts tab read. It previously used a parallel `computePendingAlerts`
-  // heuristic over contracts (expiring ≤90d + low market-share commitment),
-  // which drifted: those signals are already synthesized as `expiring_contract`
-  // / `compliance_drop` Alert rows, so the hero showed "0 / All clear" while
-  // the badge + Alerts tab showed live alerts (Vick 2026-06-21).
   const alertSummary = summarizeAlerts({
     alerts: alertRows.map((a) => ({
       status: a.status as AlertStatusEnum,
@@ -286,7 +231,6 @@ async function computeDashboardKPISummary(
     referenceDate,
   })
 
-  // ─── Spend projection ──────────────────────────────────────────
   const monthMap = new Map<string, number>()
   for (const row of spendHistoryRows) {
     if (!row.transactionDate) continue
@@ -303,7 +247,6 @@ async function computeDashboardKPISummary(
     referenceDate,
   })
 
-  // ─── Top 5 ranked alerts ───────────────────────────────────────
   const unresolved = alertRows.filter(
     (a) => a.status === "new_alert" || a.status === "read",
   )

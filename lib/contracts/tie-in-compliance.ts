@@ -1,47 +1,20 @@
-/**
- * Tie-in compliance math — the tydei implementation of Charles's v0
- * "bundled multi-product tie-in" spec. Mirrors:
- *   `lib/contracts/tie-in-bundle-math.ts::tieInAllOrNothing`
- *   `lib/contracts/tie-in-bundle-math.ts::tieInProportional`
- *   `lib/contracts/tie-in-bundle-math.ts::crossVendorTieIn`
- *
- * This is deliberately a pure-function module with no Prisma / I/O so
- *   (a) the oracle can parity-check against the v0 reference.
- *   (b) future Prisma-backed tie-in models (bundle / members / vendor
- *       commitments) can import these helpers once the schema lands,
- *       without restructuring the math.
- *
- * IMPORTANT — names overlap: the existing `Contract.contractType`
- * "tie_in" in tydei is a DIFFERENT concept (consumable contract whose
- * earned rebates pay down a capital balance). This module handles
- * v0's bundled-multi-product tie-in semantics. Schema integration will
- * need to disambiguate before the two concepts are exposed side-by-side.
- */
-
-// ─── Types ──────────────────────────────────────────────────────────
-
 export interface TieInBundleMember {
   minimumSpend: number
   currentSpend: number
 }
 
 export interface TieInBundleRebate {
-  /** Integer percent (2 means 2%). */
   baseRate: number
-  /** Added to baseRate when every member is ≥ 120% of its minimum. */
   bonusRate?: number
-  /** Multiplies (baseRate + bonusRate) when every member is ≥ 150%. */
   acceleratorMultiplier?: number
 }
 
 export interface TieInAllOrNothingResult {
   compliant: boolean
   totalSpend: number
-  /** Integer percent actually applied (0 if non-compliant). */
   applicableRate: number
   rebateEarned: number
   bonusLevel: "none" | "base" | "bonus" | "accelerator"
-  /** Populated when non-compliant: per-member spend gap. */
   shortfalls: Array<{ index: number; shortfall: number }>
 }
 
@@ -50,13 +23,10 @@ export interface TieInProportionalMember extends TieInBundleMember {
 }
 
 export interface TieInProportionalResult {
-  /** 0..1 — weighted compliance fraction. */
   overallCompliance: number
   totalSpend: number
-  /** Integer percent — baseRate × overallCompliance. */
   effectiveRate: number
   rebateEarned: number
-  /** Missed-rebate $: what they would have earned at full compliance. */
   lostRebate: number
 }
 
@@ -64,13 +34,11 @@ export interface CrossVendorCommitment {
   vendorId: string
   vendorName: string
   minimumSpend: number
-  /** Integer percent. */
   rebateContribution: number
   currentSpend: number
 }
 
 export interface CrossVendorFacilityBonus {
-  /** Integer percent. */
   rate: number
   requirement: "all_compliant" | "none"
 }
@@ -100,14 +68,10 @@ export interface TieInScenarioResult {
   scenarioName: string
   totalSpend: number
   rebateEarned: number
-  /** Integer percent. */
   rebatePct: number
   compliant: boolean
-  /** (rebate / totalSpend) × 100. 0 when totalSpend = 0. */
   roiPct: number
 }
-
-// ─── All-or-Nothing ────────────────────────────────────────────────
 
 export function computeTieInAllOrNothing(
   members: TieInBundleMember[],
@@ -156,8 +120,6 @@ export function computeTieInAllOrNothing(
   }
 }
 
-// ─── Proportional ──────────────────────────────────────────────────
-
 export function computeTieInProportional(
   members: TieInProportionalMember[],
   baseRate: number,
@@ -184,8 +146,6 @@ export function computeTieInProportional(
     lostRebate: potentialRebate - rebateEarned,
   }
 }
-
-// ─── Cross-Vendor ──────────────────────────────────────────────────
 
 export function computeCrossVendorTieIn(
   vendors: CrossVendorCommitment[],
@@ -218,8 +178,6 @@ export function computeCrossVendorTieIn(
     totalSpend,
   }
 }
-
-// ─── Impact Analysis ───────────────────────────────────────────────
 
 export function runTieInImpactAnalysis(
   members: { minimumSpend: number }[],

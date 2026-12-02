@@ -4,24 +4,6 @@ const remoteBaseURL = process.env.E2E_BASE_URL
 const baseURL = remoteBaseURL ?? `http://localhost:${process.env.PORT ?? "3000"}`
 const realAi = process.env.E2E_REAL_AI === "1"
 
-/**
- * Playwright is split into two projects:
- *
- *   - visual: page-content smoke tests (existing). Runs serially, checks
- *     that each route renders its expected labels and key UI elements.
- *     Catches "500 on the contracts page" class of regressions.
- *
- *   - e2e:    user-journey tests covering real interactions (click
- *     through a form, submit, see the right data render). These cost
- *     more to run but catch the bugs vitest can't — component
- *     reconciliation, cache invalidation on mutation, multi-step flows
- *     that span server actions. Keep them focused on the journeys
- *     Charles has actually hit regressions in.
- *
- * Run:
- *   bunx playwright test --project=visual-setup --project=visual
- *   bunx playwright test --project=e2e-setup     --project=e2e
- */
 export default defineConfig({
   fullyParallel: false,
   forbidOnly: !!process.env.CI,

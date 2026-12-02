@@ -21,16 +21,6 @@ import {
 } from "@/lib/actions/notifications/in-app"
 import { queryKeys } from "@/lib/query-keys"
 
-/**
- * In-app notification bell (Charles 2026-04-25 audit follow-up).
- * Renders in both facility + vendor nav bars; the underlying
- * `getMyNotifications` action figures out which role you are.
- *
- * Polls every 30s for new notifications. The unread badge surfaces
- * the count; clicking a row marks it read AND navigates to its
- * actionUrl in a new tab so the user doesn't lose their current
- * context.
- */
 export function NotificationBell() {
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -40,11 +30,6 @@ export function NotificationBell() {
   const NOTIF_KEY = queryKeys.notifications.all
   const { data } = useQuery({
     queryKey: NOTIF_KEY,
-    // Route Handler, NOT the Server Action — actions are dispatched one at a
-    // time per client and a queued poll keeps posting to the route that
-    // queued it after you navigate away, which can commit that route's RSC
-    // payload and yank you back. Plain JSON can't navigate the router.
-    // The mutations below stay actions; that is what actions are for.
     queryFn: async (): Promise<NotificationsData> => {
       const res = await fetch("/api/notifications")
       if (!res.ok) throw new Error(`Notifications failed: ${res.status}`)
@@ -56,19 +41,12 @@ export function NotificationBell() {
 
   const nowIso = () => new Date().toISOString()
 
-  // Optimistic read-state: clear the badge/highlight immediately so the UI
-  // doesn't wait on the server round-trip (or a navigation that closes the
-  // dropdown mid-flight). Roll back on error; reconcile with the server on
-  // settle (Vick 2026-06-21 "these don't clear when read").
   const markRead = useMutation({
     mutationFn: (id: string) => markNotificationRead(id),
     onMutate: async (id: string) => {
       await queryClient.cancelQueries({ queryKey: NOTIF_KEY })
       const prev = queryClient.getQueryData<NotificationsData>(NOTIF_KEY)
       if (prev) {
-        // Spread `prev` so fields this callback does not touch (total, limit)
-        // survive the optimistic write. Rebuilding the object literally is how
-        // the truncation footer would blink out on every click.
         queryClient.setQueryData<NotificationsData>(NOTIF_KEY, {
           ...prev,
           rows: prev.rows.map((r) =>
@@ -107,10 +85,6 @@ export function NotificationBell() {
   })
   const unreadCount = data?.unreadCount ?? 0
   const rows = data?.rows ?? []
-  // `total` is the server's uncapped count for this user; `rows` is the capped
-  // page. Comparing them is the whole point — the bug was that the badge came
-  // from an uncapped count while the list came from a capped read, and nothing
-  // on screen reconciled the two.
   const total = data?.total ?? rows.length
   const hidden = Math.max(0, total - rows.length)
 
@@ -147,11 +121,6 @@ export function NotificationBell() {
               onClick={() => markAll.mutate()}
               disabled={markAll.isPending}
             >
-              {/* Name the count. "Mark all read" clears every unread row the
-                  user owns, including any this dropdown never showed them —
-                  that is the right behaviour for "all", but it has to be
-                  stated, or the button silently discards notifications the
-                  user was never given a chance to see. */}
               <Check className="mr-1 size-3" /> Mark all {unreadCount} read
             </Button>
           )}
@@ -170,10 +139,6 @@ export function NotificationBell() {
                 e.preventDefault()
                 if (!n.readAt) markRead.mutate(n.id)
                 if (n.actionUrl) {
-                  // Charles 2026-04-25 audit C3: same-origin links
-                  // navigate in-place via the router so the user
-                  // doesn't accumulate a new tab per click. External
-                  // (http/https) links still open in a new tab.
                   if (n.actionUrl.startsWith("/")) {
                     router.push(n.actionUrl)
                   } else {
@@ -199,9 +164,6 @@ export function NotificationBell() {
         {hidden > 0 && (
           <>
             <DropdownMenuSeparator />
-            {/* A labelled cap is a feature; a silent one is the bug. Until
-                there is a full notifications page to link to, at minimum the
-                user must be able to tell that older rows exist. */}
             <p className="px-3 py-2 text-center text-[11px] text-muted-foreground">
               Showing the {rows.length} most recent of {total}.
             </p>

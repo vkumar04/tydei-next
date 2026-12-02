@@ -1,11 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// Charles W1.W-E1 — double-click on "Create Contract" must create ONE
-// contract row, not two. The server action accepts an idempotencyKey
-// the client generates once per form session; a second call with the
-// same key within the TTL returns the original contract instead of
-// writing a duplicate row.
-
 const {
   createMock,
   findUniqueOrThrowMock,
@@ -24,9 +18,6 @@ vi.mock("@/lib/db", () => {
   const prisma: Record<string, unknown> = {
     contract: {
       create: createMock,
-      // Charles W1.Y-B — soft-dedupe lookup. Default no-match so the
-      // W1.W-E1 idempotency-cache tests below still exercise the
-      // key → cached-replay branch.
       findFirst: vi.fn().mockResolvedValue(null),
       findUniqueOrThrow: findUniqueOrThrowMock,
     },
@@ -89,8 +80,6 @@ const baseInput = {
 beforeEach(() => {
   vi.clearAllMocks()
   idempotencyResetForTests()
-  // Each call to prisma.contract.create returns a fresh id so we can
-  // see how many writes actually hit prisma.
   let idCounter = 0
   createMock.mockImplementation(() => {
     idCounter += 1
@@ -113,8 +102,6 @@ describe("createContract — idempotency key (W1.W-E1)", () => {
     const second = await createContract({ ...baseInput, idempotencyKey: key })
 
     expect(createMock).toHaveBeenCalledTimes(1)
-    // Both callers get the same contract back — the second call is a
-    // replay of the first, not a new row.
     expect(first).toEqual(second)
   })
 
@@ -122,10 +109,6 @@ describe("createContract — idempotency key (W1.W-E1)", () => {
     await createContract(baseInput)
     await createContract(baseInput)
 
-    // Without a key, the server can't dedupe — historically this was
-    // the bug. The guard is the client-side `disabled={isPending}` and
-    // the early-return in `handleSubmit`. Test documents existing
-    // behavior so a future refactor doesn't silently "help".
     expect(createMock).toHaveBeenCalledTimes(2)
   })
 

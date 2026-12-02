@@ -10,10 +10,6 @@ interface AuditLogParams {
   ipAddress?: string
 }
 
-/**
- * Log an audit event. Fire-and-forget — errors are caught and logged
- * so they never break the calling action.
- */
 export async function logAudit(params: AuditLogParams): Promise<void> {
   try {
     await prisma.auditLog.create({
@@ -27,7 +23,6 @@ export async function logAudit(params: AuditLogParams): Promise<void> {
       },
     })
   } catch (error) {
-    // Never let audit logging break a user-facing action
     console.error("[audit] Failed to write audit log:", error)
   }
 }

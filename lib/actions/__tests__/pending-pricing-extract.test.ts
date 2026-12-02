@@ -1,15 +1,5 @@
-/**
- * Unit tests for the pending-pricing extractor.
- *
- * pending.pricingData is stored as Json? with z.any() validation, so
- * the server action accepts arbitrary shapes and must defensively
- * extract only real pricing rows (vendorItemNo + numeric unitPrice).
- * This test locks in the extractor's rules.
- */
 import { describe, it, expect } from "vitest"
 
-// Local re-implementation of the extractor under test. Keeping it
-// inline avoids pulling the full "use server" file into vitest.
 function coerceNumber(v: unknown): number | null {
   if (typeof v === "number" && Number.isFinite(v)) return v
   if (typeof v === "string") {
@@ -23,9 +13,6 @@ function coerceString(v: unknown): string | null {
   return null
 }
 function extractPendingPricingItems(pricingData: unknown) {
-  // Matches lib/actions/pending-contracts.ts:56 (audit pass-3 + round-3 + round-4):
-  // accept Array OR {items: [...]} object; LAST-WINS dedup by
-  // case-insensitive trimmed vendorItemNo.
   let inputArray: unknown[]
   if (Array.isArray(pricingData)) {
     inputArray = pricingData
@@ -158,7 +145,6 @@ describe("extractPendingPricingItems", () => {
     expect(rows.map((r) => r.vendorItemNo)).toEqual(["A", "C"])
   })
 
-  // Charles audit pass-4 round-3 + round-4: shape + dedup regression locks.
   it("accepts {items: [...]} object shape (round-3 BLOCKER fix)", () => {
     const rows = extractPendingPricingItems({
       fileName: "pricing.csv",
@@ -187,8 +173,6 @@ describe("extractPendingPricingItems", () => {
       { vendorItemNo: "a", unitPrice: 99 },
       { vendorItemNo: "C", unitPrice: 3 },
     ])
-    // Last-wins replaces the row entirely, so the casing from the
-    // most recent input ("a") wins, but the slot order is preserved.
     expect(rows.map((r) => r.vendorItemNo)).toEqual(["a", "B", "C"])
     expect(rows[0]?.unitPrice).toBe(99)
   })

@@ -1,20 +1,5 @@
 "use client"
 
-/**
- * Case Costing — cases-list filter bar.
- *
- * Exposes the date-range preset dropdown (delegates to pure helper
- * `@/lib/case-costing/date-range-presets.ts::resolveDateRange`), which drives
- * the SERVER query via `onChange` (it sets `dateFrom`/`dateTo` on the
- * `GetCasesForFacilityFilters` object passed up to the orchestrator).
- *
- * The surgeon / CPT multi-select buttons that used to live here were removed
- * (2026-06-19) — that filtering is now per-column on the shared <DataTable>.
- *
- * Stateless w.r.t. data fetching — emits new filter objects to the parent
- * via `onChange`.
- */
-
 import { useState } from "react"
 import { CalendarRange } from "lucide-react"
 import {

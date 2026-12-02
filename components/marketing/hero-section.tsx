@@ -17,7 +17,6 @@ const stats = [
 export function HeroSection() {
   return (
     <section className="relative overflow-hidden">
-      {/* Background gradient */}
       <div className="absolute inset-0 bg-gradient-to-b from-primary/5 via-background to-background" />
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/10 via-transparent to-transparent" />
 
@@ -73,7 +72,6 @@ export function HeroSection() {
             </Button>
           </motion.div>
 
-          {/* Stats */}
           <motion.div
             className="mt-16 grid grid-cols-2 gap-8 md:grid-cols-4"
             variants={staggerContainer}

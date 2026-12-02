@@ -12,14 +12,12 @@ describe("discountedCashFlowWithTerminalValue", () => {
     const explicit = discountedCashFlow(10_008_000, 5, 0.1, 0.03)
     const dcf = discountedCashFlowWithTerminalValue(10_008_000, 5, 0.1, 0.03, 0.03)
     expect(dcf.explicitPv).toBeCloseTo(explicit, 0)
-    // TV = FCF_5 × (1+g)/(r−g), discounted back 5 yrs ≈ $102.9M.
     expect(dcf.terminalValuePv).toBeGreaterThan(102_000_000)
     expect(dcf.terminalValuePv).toBeLessThan(103_500_000)
     expect(dcf.total).toBeCloseTo(dcf.explicitPv + dcf.terminalValuePv, 0)
   })
 
   it("clamps terminal growth below the discount rate so the perpetuity stays finite", () => {
-    // terminalGrowth ≥ discount would diverge / flip negative — must not.
     const dcf = discountedCashFlowWithTerminalValue(1_000_000, 5, 0.05, 0.03, 0.08)
     expect(Number.isFinite(dcf.total)).toBe(true)
     expect(dcf.terminalValuePv).toBeGreaterThan(0)
@@ -36,8 +34,6 @@ describe("discountedCashFlowWithTerminalValue", () => {
   })
 })
 
-// Screenshot baseline: $41.7M net revenue, 30% EBITDA margin, 80% DCF,
-// 10% discount, 3% growth, 5 yrs; $625,879 negotiated annual savings.
 const SCREENSHOT: FacilityModelAssumptions = {
   netRevenue: 41_700_000,
   currentVendorSpend: 12_500_000,
@@ -63,7 +59,6 @@ describe("computeFacilityProspectiveModel — current state (screenshot parity)"
   })
 
   it("DCF explicit-period PV (growing annuity) ≈ $40.1M", () => {
-    // Within $0.5M of the prior rendered $40.1M (now the explicit-only leg).
     expect(current.dcfExplicit).toBeGreaterThan(39_600_000)
     expect(current.dcfExplicit).toBeLessThan(40_600_000)
   })
@@ -167,11 +162,11 @@ describe("computeDealScenarioSavings (facility deal-scenario lens)", () => {
     expect(
       computeDealScenarioSavings({
         currentVendorSpend: 10_000_000,
-        priceChangePct: -0.05, // 5% cut
+        priceChangePct: -0.05,
         conversionPct: 0.5,
         volumeGrowthPct: 0,
       }),
-    ).toBeCloseTo(250_000, 0) // 10M × 0.5 × 0.05
+    ).toBeCloseTo(250_000, 0)
   })
 
   it("volume growth scales the converted base", () => {
@@ -182,7 +177,7 @@ describe("computeDealScenarioSavings (facility deal-scenario lens)", () => {
         conversionPct: 1,
         volumeGrowthPct: 0.2,
       }),
-    ).toBeCloseTo(1_200_000, 0) // 10M × 1 × 1.2 × 0.1
+    ).toBeCloseTo(1_200_000, 0)
   })
 
   it("a price increase (or no cut) yields zero savings", () => {
@@ -204,6 +199,6 @@ describe("computeDealScenarioSavings (facility deal-scenario lens)", () => {
         conversionPct: 2,
         volumeGrowthPct: 0,
       }),
-    ).toBeCloseTo(100_000, 0) // clamped to conversion=1
+    ).toBeCloseTo(100_000, 0)
   })
 })

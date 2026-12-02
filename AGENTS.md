@@ -185,12 +185,21 @@ never the test.
   fine. Guarded by `use-server-async-export-scanner.test.ts`.
 - **No `any`.** Strict mode is on.
 - **No comments in code files.** Write code bare — no explanatory, narrative
-  or section comments, including in migration SQL and scripts. The only
-  comments allowed are functional ones: lint/TypeScript directives
-  (`// oxlint-disable-next-line …`, `// @ts-expect-error`) and scanner markers
-  the tests read (`auth-scope-scanner-skip:`, `read-only-guard-skip:`,
-  `schema-scanner-skip:`, `redirect-swallow-skip`). Remove comment blocks in
-  code you touch rather than extending them. Markdown docs are exempt.
+  or section comments. The only comments allowed are single-line functional
+  ones written at the start of the comment: lint/TypeScript directives
+  (`eslint-*`, `oxlint-*`, `biome-ignore`, `prettier-ignore`,
+  `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `@vitest-environment`,
+  `@jsxImportSource`, `/*#__PURE__*/`, `webpackIgnore`, `turbopackIgnore`,
+  `/// <reference …>`) and scanner markers the tests read
+  (`auth-scope-scanner-skip:`, `read-only-guard-skip:`,
+  `schema-scanner-skip:`, `redirect-swallow-skip`). Guarded by
+  `lib/__tests__/no-comments-scanner.test.ts` over every tracked
+  `.ts/.tsx/.js/.mjs/.cjs/.css` file and the `.sh` files under `scripts/`;
+  the allowlist lives in `tests/support/source-comments.ts` and
+  `bun scripts/strip-comments.ts <file>` removes the rest. Out of scope:
+  `prisma/migrations/` (never edit an applied migration — its checksum is
+  recorded, and Prisma-generated `--` comments stay), `lib/generated/`,
+  Markdown, config files and `prisma/schema.prisma`.
 - **Request bodies are capped at 10MB** for server actions and proxied routes
   (`serverActions.bodySizeLimit` and `proxyClientMaxBodySize` in
   `next.config.ts`; they must stay equal and ≤ 10MB). Anything larger goes

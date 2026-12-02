@@ -12,8 +12,8 @@ describe("calculateRequiredDiscount", () => {
       currentDiscountPercent: 0.05,
       targetSavings: 10_000,
     })
-    expect(r.requiredDiscountPercent).toBe(0.1) // 10K / 100K
-    expect(r.incrementalDiscountPercent).toBeCloseTo(0.05, 10) // 0.10 - 0.05
+    expect(r.requiredDiscountPercent).toBe(0.1)
+    expect(r.incrementalDiscountPercent).toBeCloseTo(0.05, 10)
     expect(r.achievable).toBe(true)
   })
 
@@ -24,7 +24,7 @@ describe("calculateRequiredDiscount", () => {
       targetSavings: 10_000,
     })
     expect(r.requiredDiscountPercent).toBe(0.1)
-    expect(r.incrementalDiscountPercent).toBe(0) // current 15% already > required 10%
+    expect(r.incrementalDiscountPercent).toBe(0)
   })
 
   it("unachievable when required > 100%", () => {
@@ -59,7 +59,6 @@ describe("calculateRequiredDiscount", () => {
 
 describe("calculateSpendNeededForIncrementalRebate", () => {
   it("returns target / rate (as decimal)", () => {
-    // $1000 target at 4% rate → $25,000
     expect(
       calculateSpendNeededForIncrementalRebate({
         nextTierRate: 4,

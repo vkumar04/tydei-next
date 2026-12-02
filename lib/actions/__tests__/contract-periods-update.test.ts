@@ -1,21 +1,5 @@
-/**
- * Tests for updateContractTransaction + deleteContractTransaction
- * (Charles W1.X-A).
- *
- * These actions give users a way to correct a logged collection —
- * edit the amount, fix a bad collection date, or delete a user-logged
- * row entirely. The server actions guard via requireFacility +
- * contractOwnershipWhere, must never touch `rebateEarned` (engine
- * domain), and must refuse to delete engine-generated rows (notes
- * contains `[auto-accrual]`).
- *
- * Mocks prisma following the pattern used in contract-scoring.test.ts
- * — no live DB; the prisma surface for Rebate + Contract is stubbed
- * in-process so we can assert the shape of update/delete calls.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// ─── In-memory Rebate + Contract store for the mock ───────────────
 type RebateRow = {
   id: string
   contractId: string
@@ -37,8 +21,6 @@ let rebates: RebateRow[] = []
 let contracts: ContractRow[] = []
 let callerFacility = "fac-test"
 
-// Contract ownership mock matches contractOwnershipWhere shape:
-//   { id, OR: [{ facilityId }, { contractFacilities: { some: { facilityId } } }] }
 const contractFindUniqueOrThrow = vi.fn(
   async ({
     where,
@@ -131,7 +113,6 @@ vi.mock("@/lib/db", () => ({
     rebate: {
       findUniqueOrThrow: (args: { where: { id: string } }) =>
         rebateFindUniqueOrThrow(args),
-      // Round-12 deferred-fix: scoped lookup uses findFirstOrThrow.
       findFirstOrThrow: (args: { where: { id: string; contractId?: string } }) =>
         rebateFindUniqueOrThrow(args),
       findUnique: (args: { where: { id: string } }) =>
@@ -161,12 +142,6 @@ import {
   deleteContractTransaction,
 } from "@/lib/actions/contract-periods"
 
-// ─── Inline fixture helper (plan: inline if not in tests/helpers) ─────
-//
-// Seeds one Contract + one Rebate row matching the requested shape and
-// returns IDs for the test to reference. The `facility: "other"` option
-// seeds the row under a different facilityId so the caller (whose
-// requireFacility mock returns `fac-test`) fails the ownership check.
 async function seedCollectedRebate(opts: {
   earned: number
   collected: number

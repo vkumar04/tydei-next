@@ -6,16 +6,6 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 
-/**
- * Hero banner for the vendor Purchase Orders list page. Mirrors the
- * "hero + tabs" pattern used on the facility POs page and contracts list.
- *
- * Numbers shown:
- *   - Total POs (lifetime count across all facilities the vendor services)
- *   - Total Value (sum of totalCost across all POs)
- *   - Pending Approval (count awaiting facility review)
- *   - Fulfillment Rate (fulfilled ÷ non-cancelled, percentage)
- */
 export interface VendorPOHeroProps {
   totalPOs: number
   totalValue: number

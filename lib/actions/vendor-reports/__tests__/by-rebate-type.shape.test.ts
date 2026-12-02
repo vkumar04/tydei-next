@@ -5,13 +5,6 @@ import {
   type RebateTypeBucket,
 } from "@/lib/actions/vendor-reports/by-rebate-type"
 
-/**
- * Shape guard for the vendor-scoped mirror of getRebateBreakdownByType.
- * We do NOT invoke the action here — it gates on requireVendor() (auth +
- * DB), which isn't available in a unit context. Instead we assert the
- * export exists and pin the byte-identical RebateTypeBucket shape the
- * shared presentational tab depends on.
- */
 describe("getVendorRebateBreakdownByType", () => {
   it("exports an async function", () => {
     expect(typeof getVendorRebateBreakdownByType).toBe("function")
@@ -21,9 +14,6 @@ describe("getVendorRebateBreakdownByType", () => {
   })
 
   it("RebateTypeBucket has the byte-identical shape", () => {
-    // A representative bucket constructed against the exported type.
-    // If a field is added/removed/retyped, this fails to compile under
-    // strict TS (and the runtime key assertion below catches drift too).
     const bucket: RebateTypeBucket = {
       termType: "spend_rebate",
       earned: 1234.56,

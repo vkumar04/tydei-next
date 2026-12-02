@@ -10,11 +10,6 @@ export const PERIODS_CONTRACT_SELECT = {
   facilityId: true,
   effectiveDate: true,
   expirationDate: true,
-  // Bug 12 (2026-04-23) — the synthetic-period fallback was
-  // vendor-wide, so two contracts with the same vendor + overlapping
-  // windows rendered identical period sets. Pulling every term's
-  // scope here lets us narrow the COG query to only categories the
-  // contract's terms actually cover.
   terms: {
     select: {
       evaluationPeriod: true,
@@ -30,34 +25,11 @@ export type PeriodsContract = Prisma.ContractGetPayload<{
   select: typeof PERIODS_CONTRACT_SELECT
 }>
 
-/**
- * Synthetic-period fallback, extracted from `_buildContractPeriods` so the
- * facility Reports surface (`getReportData`) can reuse the exact same monthly
- * COG-derived periods the vendor / Transactions surfaces already render when
- * a contract has zero persisted `ContractPeriod` rows.
- *
- * Returns the raw synthetic period objects (Dates NOT yet serialized) in
- * descending `periodStart` order, mirroring the persisted branch's ordering.
- * Callers are responsible for `serialize()` (the original `_buildContractPeriods`
- * does so; `getReportData` maps the fields itself).
- */
 export async function computeSyntheticContractPeriods(
   contract: PeriodsContract,
   facilityId: string,
-  // 2026-06-18 perf audit: callers looping over many contracts (Reports Hub,
-  // vendor reports) should fetch the facility COG-category universe ONCE and
-  // pass it in — it's facility-scoped and identical across contracts, so
-  // re-fetching per contract was an N× full-COG groupBy. Omit for
-  // single-contract callers (it falls back to fetching internally).
   precomputedCogUniverse?: string[],
 ) {
-  // ── Fallback: compute monthly periods from COG matched to this
-  // vendor at this facility, bounded by the contract's effective window
-  // AND the union of category scopes the contract's terms cover.
-  // Pre-fix (Bug 12) this was vendor-wide which produced identical
-  // periods across sibling contracts. Uses the same helper the
-  // contracts-list and accrual-timeline rely on so the scope is
-  // canonical.
   const { buildUnionCategoryWhereClause } = await import(
     "@/lib/contracts/cog-category-filter"
   )
@@ -65,7 +37,6 @@ export async function computeSyntheticContractPeriods(
     appliesTo: t.appliesTo,
     categories: t.categories,
   }))
-  // 2026-06-08: expand to drifted COG category variants (see cog-category-filter).
   let cogUniverse = precomputedCogUniverse
   if (cogUniverse === undefined) {
     const { facilityCogCategoryUniverse } = await import(
@@ -80,7 +51,6 @@ export async function computeSyntheticContractPeriods(
   const cogRows = await prisma.cOGRecord.findMany({
     where: {
       facilityId,
-      // 2026-06-09 audit: group-aware vendor set (recurring drift class).
       vendorId: { in: contractVendorIds(contract) },
       transactionDate: {
         gte: new Date(contract.effectiveDate),
@@ -93,7 +63,6 @@ export async function computeSyntheticContractPeriods(
 
   if (cogRows.length === 0) return []
 
-  // Bucket by YYYY-MM
   const monthBuckets = new Map<string, { start: Date; end: Date; spend: number }>()
   for (const row of cogRows) {
     if (!row.transactionDate) continue
@@ -113,19 +82,7 @@ export async function computeSyntheticContractPeriods(
     }
   }
 
-  // Apply the PRIMARY (first) term's tier structure for the tier-badge
-  // column on the synthetic period rows. Charles R5.29 note: we
-  // intentionally pick a single term here because the tierAchieved
-  // column represents "which tier did this month land in" on the
-  // Performance tab — it's a badge, not a summable metric. The per-
-  // month `totalSpend` is term-agnostic (raw COG), and true multi-term
-  // rebate aggregation happens through persisted Rebate rows written
-  // by `recomputeAccrualForContract`, which DOES iterate all terms.
   const tiers = contract.terms[0]?.tiers ?? []
-  // Charles R4.6: honor `evaluationPeriod` — monthly-eval contracts
-  // qualify each month's tier from THAT month's spend, not a running
-  // cumulative annual total. Otherwise the ladder's "annual" spendMins
-  // are never reached by a single month.
   const evaluationPeriod = contract.terms[0]?.evaluationPeriod ?? "annual"
   const sortedKeys = Array.from(monthBuckets.keys()).sort()
   let cumulative = 0
@@ -133,10 +90,6 @@ export async function computeSyntheticContractPeriods(
     const bucket = monthBuckets.get(key)!
     cumulative += bucket.spend
 
-    // Pick the tier-qualification denominator based on evaluationPeriod.
-    // Charles R4.6: monthly-eval contracts should qualify on the month's
-    // own spend, not cumulative year-to-date, otherwise tiers whose
-    // spendMin was sized for annual totals never trigger.
     const tierSpend =
       evaluationPeriod === "monthly" ? bucket.spend : cumulative
     const tierAchieved = computeRebateFromPrismaTiers(tierSpend, tiers).tierAchieved
@@ -163,6 +116,5 @@ export async function computeSyntheticContractPeriods(
     }
   })
 
-  // UI expects desc order (latest first) — same as the persisted branch.
   return synthetic.reverse()
 }

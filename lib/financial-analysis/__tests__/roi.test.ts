@@ -57,8 +57,6 @@ describe("computeCapitalROI (end-to-end)", () => {
       capitalCost: BASE_INPUT.capitalCost,
       taxRate: BASE_INPUT.taxRate,
     })
-    // totalTaxSavings reflects the tax savings actually applied to
-    // cashflows — limited to the contract term (first `years` MACRS entries).
     const appliedTaxSavings = schedule
       .slice(0, BASE_INPUT.years)
       .reduce((a, b) => a + b.taxSavings, 0)

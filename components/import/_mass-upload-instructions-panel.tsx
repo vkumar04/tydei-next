@@ -18,12 +18,6 @@ interface MassUploadInstructionsPanelProps {
   isProcessing: boolean
 }
 
-/**
- * "Add Instructions for AI" toggle + textarea + quick prompts, and the
- * active-instructions indicator shown while processing. Renders as a
- * fragment so both blocks stay direct children of the parent's space-y-6
- * container (identical DOM to the pre-split inline JSX).
- */
 export function MassUploadInstructionsPanel({
   showInstructionsInput,
   onToggleInstructions,
@@ -33,7 +27,6 @@ export function MassUploadInstructionsPanel({
 }: MassUploadInstructionsPanelProps) {
   return (
     <>
-      {/* User Instructions */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <Button
@@ -117,7 +110,6 @@ export function MassUploadInstructionsPanel({
         )}
       </div>
 
-      {/* Active instructions indicator */}
       {userInstructions && isProcessing && (
         <div className="p-3 bg-primary/5 border border-primary/20 rounded-lg">
           <div className="flex items-start gap-2">

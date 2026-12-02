@@ -1,14 +1,3 @@
-/**
- * Tests for importVendorBenchmarks — the vendor Benchmarks-tab upload
- * entry point ("Need to be able to add data for the benchmarks",
- * Vick 2026-06-12).
- *
- * Scoping invariant: a vendor session can ONLY write rows stamped with its
- * own vendorId + source "vendor_upload" — caller-supplied vendorId/source
- * are overwritten, never trusted. Dedupe invariant: re-importing an item
- * replaces the vendor's prior vendor_upload row (matched via normalizeSku,
- * never raw ===), leaving national rows and other vendors untouched.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -26,8 +15,6 @@ vi.mock("@/lib/db", () => {
   return {
     prisma: {
       productBenchmark,
-      // Interactive transaction: hand the callback a tx that exposes the
-      // same mocked delegates so the delete/insert assertions still see calls.
       $transaction: async (
         fn: (tx: {
           productBenchmark: typeof productBenchmark
@@ -79,8 +66,6 @@ describe("importVendorBenchmarks — vendor scoping", () => {
 
   it("overwrites a forged vendorId/source from the payload", async () => {
     await importVendorBenchmarks([
-      // A vendor must never write rows tagged to another vendor — the
-      // type omits vendorId/source, but the wire payload could carry them.
       {
         vendorItemNo: "EVIL-1",
         nationalAvgPrice: 1,
@@ -98,10 +83,6 @@ describe("importVendorBenchmarks — vendor scoping", () => {
   })
 
   it("carries the workbook's Current price + Annual units through to the insert", async () => {
-    // Vick 2026-07-29: these two columns exist in the real benchmark
-    // workbook and were dropped for want of a field to land in, which is
-    // what left the Deal Scorer's Current and Volume cells blank. The
-    // schema must accept them, not strip them on the way to createMany.
     await importVendorBenchmarks([
       {
         vendorItemNo: "Cemented Knee",
@@ -133,7 +114,6 @@ describe("importVendorBenchmarks — vendor scoping", () => {
 describe("importVendorBenchmarks — replace-on-reimport dedupe", () => {
   it("deletes the vendor's prior vendor_upload rows for re-imported SKUs (normalizeSku match)", async () => {
     mocks.benchmarkFindMany.mockResolvedValue([
-      // Same SKU modulo case + whitespace — raw === would miss it.
       { id: "old-1", vendorItemNo: " ar-1 " },
       { id: "old-2", vendorItemNo: "UNRELATED-9" },
     ])
@@ -171,11 +151,6 @@ describe("importVendorBenchmarks — replace-on-reimport dedupe", () => {
 })
 
 describe("importVendorBenchmarks — chunk idempotency (feature 5)", () => {
-  // Feature 5 chunks a big file into per-2000-row importVendorBenchmarks
-  // calls. Each call's replace is self-contained (deletes only its OWN
-  // chunk's SKUs' priors), so importing the SAME file twice must land
-  // identically — no duplicate rows accumulate. We model a tiny stateful
-  // store across two calls to prove the second call replaces, not appends.
   it("re-importing the same SKUs replaces prior rows instead of duplicating", async () => {
     let store: Array<{ id: string; vendorItemNo: string }> = []
     let idSeq = 0
@@ -207,11 +182,9 @@ describe("importVendorBenchmarks — chunk idempotency (feature 5)", () => {
     expect(first).toMatchObject({ inserted: 2, replaced: 0 })
     expect(store).toHaveLength(2)
 
-    // Same file again — should delete the 2 priors then insert 2, NOT append.
     const second = await importVendorBenchmarks(file)
     expect(second).toMatchObject({ inserted: 2, replaced: 2 })
     expect(store).toHaveLength(2)
-    // Still exactly one row per SKU (no duplicates accrued).
     const skus = store.map((r) => r.vendorItemNo).sort()
     expect(skus).toEqual(["AR-1", "AR-2"])
   })

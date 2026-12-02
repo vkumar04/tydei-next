@@ -36,7 +36,7 @@ describe("buildRebateCalculationAudit", () => {
 
     expect(audit.calc.totalEligibleSpend).toBe(300_000)
     expect(audit.calc.currentTierRate).toBe(2)
-    expect(audit.calc.grossRebate).toBe(6000) // 300_000 × 2%
+    expect(audit.calc.grossRebate).toBe(6000)
     expect(audit.calc.netRebate).toBe(6000)
     expect(audit.inclusions).toHaveLength(2)
     expect(audit.excludedPOs).toHaveLength(0)
@@ -67,7 +67,6 @@ describe("buildRebateCalculationAudit", () => {
       amount: 50_000,
       reason: "Service items excluded per §4.2",
     })
-    // Eligible spend only counts inclusions
     expect(audit.calc.totalEligibleSpend).toBe(100_000)
   })
 
@@ -81,14 +80,12 @@ describe("buildRebateCalculationAudit", () => {
       currentTierName: "Tier 2",
       purchases,
       adjustments: [
-        { description: "Administrative fee (2%)", amount: -676 }, // -2% of 33.8k... keeping simple
+        { description: "Administrative fee (2%)", amount: -676 },
         { description: "Early payment credit", amount: 500 },
       ],
     })
 
-    // $845,000 × 4% = $33,800 gross
     expect(audit.calc.grossRebate).toBeCloseTo(33_800, 2)
-    // Net = gross - 676 + 500
     expect(audit.calc.netRebate).toBeCloseTo(33_624, 2)
     expect(audit.calc.adjustments).toHaveLength(2)
   })

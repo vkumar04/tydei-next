@@ -1,24 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 
-/**
- * User lifecycle: delete, deactivate, role change, email change.
- *
- * Every case here comes from the 2026-07-26 audit, verified against
- * production data:
- *
- *  - `/admin` is gated on `UserRole: admin` and prod runs with exactly ONE
- *    admin. Removing it — by delete, by deactivation, or by demotion — makes
- *    the operator console unreachable with no self-service recovery. Guarding
- *    only delete just moves the door.
- *  - audit_log.userId is RESTRICT, and prod has an account with 468 audit
- *    rows. Hard delete throws a raw FK error for anyone who has done
- *    anything; deactivation is the real offboarding path.
- *  - Sessions live 7 days with a 5-minute cookie cache, and there were 10
- *    live ones. A demotion that leaves them running isn't a demotion.
- *  - An admin can change any email with no confirmation, so change-then-reset
- *    is a full takeover. The former address has to be told.
- */
-
 const userFindMany = vi.fn()
 const userFindUnique = vi.fn()
 const userCount = vi.fn()
@@ -74,7 +55,6 @@ import {
   adminUpdateUser,
 } from "@/lib/actions/admin/users"
 
-/** No audit history, no other blockers — the deletable case. */
 function noBlockers() {
   auditGroupBy.mockResolvedValue([])
   renewalNoteCount.mockResolvedValue(0)
@@ -84,7 +64,7 @@ function noBlockers() {
 beforeEach(() => {
   vi.clearAllMocks()
   noBlockers()
-  userFindMany.mockResolvedValue([])          // no admins among targets
+  userFindMany.mockResolvedValue([])
   userCount.mockResolvedValue(3)
   userFindUnique.mockResolvedValue({ email: "t@x.com", name: "T", role: "facility" })
   userDelete.mockResolvedValue({})
@@ -103,12 +83,8 @@ beforeEach(() => {
   )
 })
 
-// ─── #1 delete vs deactivate ──────────────────────────────────────
-
 describe("hard delete", () => {
   it("refuses when the user has audit history, and names deactivation", async () => {
-    // mockResolvedValue, not ...Once: the assertion below invokes the action
-    // twice, and a one-shot mock would let the second call see no blockers.
     auditGroupBy.mockResolvedValue([{ userId: "u1", _count: { _all: 468 } }])
     await expect(adminDeleteUser("u1")).rejects.toThrow(/468 audit-log entries/)
     await expect(adminDeleteUser("u1")).rejects.toThrow(/deactivate/i)
@@ -133,8 +109,6 @@ describe("hard delete", () => {
   })
 
   it("allows deleting an admin while another remains", async () => {
-    // Carried over from the superseded admin-delete-guards spec: the guard
-    // must stop the LAST admin, not admins in general.
     userFindMany.mockResolvedValueOnce([{ id: "other-admin" }])
     userCount.mockResolvedValueOnce(2)
     await adminDeleteUser("other-admin")
@@ -185,8 +159,6 @@ describe("deactivate", () => {
   })
 })
 
-// ─── #2 role change ───────────────────────────────────────────────
-
 describe("role change", () => {
   it("refuses to demote the last admin", async () => {
     userFindUnique.mockResolvedValueOnce({ email: "a@x.com", name: "A", role: "admin" })
@@ -220,8 +192,6 @@ describe("role change", () => {
   })
 })
 
-// ─── #6 email change ──────────────────────────────────────────────
-
 describe("email change", () => {
   it("notifies the PREVIOUS address and audits both values", async () => {
     userFindUnique.mockResolvedValueOnce({
@@ -232,7 +202,7 @@ describe("email change", () => {
     expect(sendEmail.mock.calls[0][0].to).toBe("old@x.com")
     expect(adminEmailChangedEmail.mock.calls[0][0]).toMatchObject({
       previousEmail: "old@x.com",
-      newEmail: "new@x.com", // normalized
+      newEmail: "new@x.com",
     })
     expect(logAudit).toHaveBeenCalledWith(
       expect.objectContaining({

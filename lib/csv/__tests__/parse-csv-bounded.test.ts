@@ -50,7 +50,6 @@ describe("parseCsvTextBounded — memory caps", () => {
     const csv = ["A,B", ...Array.from({ length: 5 }, (_, i) => `${i},x`)].join(
       "\n",
     )
-    // 5 data rows: at the cap it passes, one under it throws.
     expect(parseCsvTextBounded(csv, { maxRows: 5 }).rows).toHaveLength(5)
     expect(() => parseCsvTextBounded(csv, { maxRows: 4 })).toThrow(CsvLimitError)
     expect(() => parseCsvTextBounded(csv, { maxRows: 4 })).toThrow(
@@ -59,8 +58,6 @@ describe("parseCsvTextBounded — memory caps", () => {
   })
 
   it("rejects a wide header before building any row objects", () => {
-    // The DoS shape: few rows, absurd column count. One key per header would
-    // be written onto every row.
     const wide = Array.from({ length: 300 }, (_, i) => `c${i}`).join(",")
     const csv = `${wide}\n${Array.from({ length: 300 }, () => "v").join(",")}`
     expect(() => parseCsvTextBounded(csv, { maxColumns: 256 })).toThrow(
@@ -75,8 +72,6 @@ describe("parseCsvTextBounded — memory caps", () => {
   })
 
   it("caps DATA rows too, not just the header", () => {
-    // A narrow header with one enormous data row was previously unchecked —
-    // maxColumns only ever saw row 0.
     const csv = `A,B\n${Array.from({ length: 300 }, () => "v").join(",")}`
     expect(() => parseCsvTextBounded(csv, { maxColumns: 256 })).toThrow(
       /row 1 has 300 fields/,
@@ -84,23 +79,17 @@ describe("parseCsvTextBounded — memory caps", () => {
   })
 
   it("counts quoted commas as data, not separators, when capping", () => {
-    // A legal 3-field row whose cells contain many commas must not trip the
-    // column cap.
     const csv = 'A,B,C\n1,"a,b,c,d,e,f,g,h",3'
     expect(() => parseCsvTextBounded(csv, { maxColumns: 4 })).not.toThrow()
   })
 
   it("rejects an over-cap payload without materializing it (bounded memory)", () => {
-    // The regression this module exists to prevent: the cap must run BEFORE
-    // the allocation it bounds. A 4MB single-line header of bare commas used
-    // to cost ~16x its size in RSS before the check fired.
     const huge = "a,".repeat(2_000_000) + "\nx\n"
     const before = process.memoryUsage().heapUsed
     expect(() => parseCsvTextBounded(huge, { maxColumns: 256 })).toThrow(
       CsvLimitError,
     )
     const grew = process.memoryUsage().heapUsed - before
-    // Rejecting must not allocate anything like the field array (2M strings).
     expect(grew).toBeLessThan(8 * 1024 * 1024)
   })
 
@@ -108,7 +97,6 @@ describe("parseCsvTextBounded — memory caps", () => {
     const { rows } = parseCsvTextBounded("__proto__,B\nevil,ok")
     expect(Object.getPrototypeOf(rows[0])).toBeNull()
     expect(rows[0]["__proto__"]).toBe("evil")
-    // Object.prototype is untouched.
     expect(({} as Record<string, unknown>).B).toBeUndefined()
   })
 

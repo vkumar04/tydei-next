@@ -7,10 +7,6 @@ import {
   type ContractChangeProposalInput,
 } from "../contract-change-proposal"
 
-// Prisma's Json columns are modeled as `InputJsonValue` on write and
-// `JsonValue` on read. `buildContractChangeProposal` emits the former;
-// `serializeProposalForUi` consumes the latter. Tests bridge the two by
-// round-tripping through JSON (mirrors what Prisma does at the DB layer).
 const asJsonValue = (v: unknown): Prisma.JsonValue =>
   JSON.parse(JSON.stringify(v)) as Prisma.JsonValue
 

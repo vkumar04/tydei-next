@@ -1,14 +1,3 @@
-/**
- * bugs.rtfd 2026-06-13 #5 (Vick): "When you select product category units it
- * needs to make you select categories in product scope; All Products should no
- * longer be an option."
- *
- * When a volume_rebate term counts volume by product category
- * (`volumeType === "product_category"`), the scope MUST be a specific category
- * with at least one category chosen — All Products / empty scope is rejected.
- * Both schema entry points (`createTermSchemaWithTierCheck`,
- * `termFormSchemaWithTierCheck`) enforce it via `refineProductCategoryScope`.
- */
 import { describe, it, expect } from "vitest"
 import {
   createTermSchemaWithTierCheck,
@@ -18,8 +7,6 @@ import {
 const SCOPE_MESSAGE =
   "Select at least one product category — 'Product category (units)' counts volume by category, so the scope can't be All Products."
 
-// Minimal valid base for a create-term payload (contractId required) and the
-// form payload (no contractId). Tier-ordering passes with a single tier.
 function createBase() {
   return {
     contractId: "contract_1",

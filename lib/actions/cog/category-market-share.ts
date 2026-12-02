@@ -1,18 +1,5 @@
 "use server"
 
-/**
- * Per-category market share for a vendor at a facility.
- *
- * Charles 2026-04-25: vendor commitments are usually per-category
- * ("60% of Joint Replacement, 40% of Spine"). This action computes
- * per-category share on the fly from COG. Time-windowed: trailing 12
- * months by default.
- *
- * 2026-04-26: math extracted to `computeCategoryMarketShare` in
- * `lib/contracts/market-share-filter.ts` so the vendor-portal action
- * shares the same effectiveCategory + bucket logic. See spec
- * `2026-04-26-v0-parity-engines-design.md` Bucket A1.
- */
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
@@ -32,11 +19,6 @@ export type CategoryMarketShareResult = MarketShareResult
 export async function getCategoryMarketShareForVendor(input: {
   vendorId: string
   monthsBack?: number
-  /**
-   * Optional contract id to pull per-category commitment overlays
-   * from `Contract.marketShareCommitmentByCategory`. When omitted
-   * the result rows have `commitmentPct: null`.
-   */
   contractId?: string
 }): Promise<CategoryMarketShareResult> {
   try {
@@ -45,15 +27,7 @@ export async function getCategoryMarketShareForVendor(input: {
     const since = new Date()
     since.setMonth(since.getMonth() - months)
 
-    // Optional commitment overlay per category. Schema stores user-set
-    // targets as `[{category, commitmentPct}, ...]` JSON on Contract.
-    // Tolerate any non-array shape (old contracts / hand-edits) by
-    // treating it as an empty map.
     const commitmentByCategory = new Map<string, number>()
-    // Bug 7/11 (Vick 2026-06-02): for a GROUPED contract the share
-    // numerator must sum every participating vendor, not just the primary.
-    // Default to the single input vendor; widen to the contract's full
-    // vendor set when a contractId is supplied and the contract is grouped.
     let numeratorVendorIds: string | string[] = input.vendorId
     if (input.contractId) {
       const c = await prisma.contract.findFirst({
@@ -66,8 +40,6 @@ export async function getCategoryMarketShareForVendor(input: {
       })
       if (c) {
         const groupIds = contractVendorIds(c)
-        // Only widen when the input vendor actually belongs to the
-        // contract's group (defensive: don't silently swap vendors).
         if (groupIds.includes(input.vendorId)) numeratorVendorIds = groupIds
       }
       const raw = c?.marketShareCommitmentByCategory
@@ -93,10 +65,6 @@ export async function getCategoryMarketShareForVendor(input: {
     const cogRows = await prisma.cOGRecord.findMany({
       where: {
         facilityId: facility.id,
-        // 2026-06-09 vendor audit: bound the window at NOW — prod carries
-        // $12.4M of future-dated COG (transactionDate up to 2026-12) which
-        // a gte-only window silently included, inflating "trailing N
-        // months" market share. Future transactions are not current share.
         transactionDate: { gte: since, lte: new Date() },
       },
       select: {

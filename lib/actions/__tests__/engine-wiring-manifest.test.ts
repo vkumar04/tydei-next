@@ -1,57 +1,14 @@
-/**
- * Engine-wiring manifest (companion to
- * `lib/contracts/__tests__/parity/engine-wiring-parity.test.ts`).
- *
- * Purpose: explicitly catalog each function exported from
- * `lib/rebates/engine/` alongside its current wiring status. The parity
- * tripwire searches `lib/actions/__tests__/` for the engine function's
- * name; this file IS that presence. A per-function `it.each` entry
- * documents whether the function has a real Prisma-to-engine wiring
- * test, a placeholder (still-needed) stub, or is consumed by another
- * engine internally.
- *
- * When you wire an engine function through a server action, update the
- * entry's `status` to "wired" and add the path to the wiring test. When
- * you add a new engine function, add a row here.
- *
- * Why not one test per function in isolation? A single manifest reads
- * like documentation and scales with the engine surface. The tripwire
- * in parity/engine-wiring-parity.test.ts enforces that EVERY engine fn
- * appears here — if you add one without updating this manifest, the
- * parity tripwire fails and points you here.
- *
- * ─── Coverage status codes ──────────────────────────────────
- *   - "wired"      — at least one action test covers the full
- *                    Prisma-to-engine path for this function.
- *   - "unwired"    — engine exists but no display-facing action reaches
- *                    it.
- *                    (Per the audit resolution, the `calculateRebate`
- *                    dispatcher and `buildConfigFromPrismaTerm` bridge
- *                    were removed — so "dispatched" is no longer a
- *                    valid status. Every engine calculator is either
- *                    directly invoked by an action ("wired"),
- *                    structurally unreachable from production
- *                    ("unwired"), or composed by another engine
- *                    ("internal").)
- *   - "internal"   — consumed by other engines (capitated, tie-in-capital)
- *                    rather than by actions directly.
- */
 import { describe, it, expect } from "vitest"
 
 type WiringStatus = "wired" | "unwired" | "internal"
 
 interface EngineWiring {
-  /** Exported name from `lib/rebates/engine/<file>.ts`. */
   fn: string
-  /** Source file of the implementation. */
   source: string
-  /** Whether a display-facing test exercises the Prisma-to-engine path. */
   status: WiringStatus
-  /** Short note on the dispatch path or remaining gap. */
   note: string
 }
 
-// Keep this list alphabetically sorted by `fn` for easy diff review.
 const MANIFEST: EngineWiring[] = [
   {
     fn: "buildTieInAmortizationSchedule",
@@ -111,10 +68,6 @@ const MANIFEST: EngineWiring[] = [
 
 describe("engine-wiring manifest", () => {
   it("covers every engine function exported from lib/rebates/engine/", () => {
-    // The parity tripwire in
-    // lib/contracts/__tests__/parity/engine-wiring-parity.test.ts
-    // enforces this by reading the filesystem. Here we just sanity-check
-    // the manifest is not empty.
     expect(MANIFEST.length).toBeGreaterThan(0)
   })
 

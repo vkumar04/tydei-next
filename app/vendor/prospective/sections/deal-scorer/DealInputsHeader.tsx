@@ -31,8 +31,6 @@ type ImportHandler = (
 
 interface DealInputsHeaderProps {
   embedded: boolean
-  /** In the one-page flow the facility, usage, pricing, and categories are
-   *  BUILDER concerns — always inherit, never re-ask here (Charles 2026-07-06). */
   inheritInputs: boolean
   inheritedFacilityName: string | null
   usageLoadedCount: number
@@ -44,7 +42,6 @@ interface DealInputsHeaderProps {
   contractVariant: VendorContractVariant
   setContractVariant: Dispatch<SetStateAction<VendorContractVariant>>
   proposalRowId: string
-  /** Parent updates the selection AND the detach-requested flag. */
   onProposalRowChange: (proposalRowId: string) => void
   proposals: VendorProposal[]
   onUsageImport: ImportHandler
@@ -72,9 +69,6 @@ export function DealInputsHeader({
   return (
     <>
       {inheritInputs ? (
-        // One-page flow: facility + usage + pricing + categories were
-        // entered in the proposal above and carry over — show a compact
-        // inherited summary, don't re-ask (Charles 2026-07-06).
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border bg-muted/30 px-3 py-2 text-sm">
           <span className="text-muted-foreground">
             {inheritedFacilityName || usageLoadedCount > 0
@@ -175,12 +169,6 @@ export function DealInputsHeader({
         </div>
       </div>
 
-      {/* The proposal picker renders in BOTH modes (Charles 2026-07-27
-          "you can go back and look at it again"). Behind the one-page
-          inherit gate it was unreachable, so the only way to attach was a
-          save made in the current session — a saved proposal could never
-          be picked back up, and its score / constructs / assumptions never
-          came back. */}
       <div className="space-y-2">
         <Label htmlFor="attach-proposal">
           {embedded
@@ -197,9 +185,6 @@ export function DealInputsHeader({
             </SelectItem>
             {proposals.map((p) => (
               <SelectItem key={p.id} value={p.id}>
-                {/* Created date leads so near-identical proposals (Charles
-                    saved five copies while testing) stay tellable-apart;
-                    the user-chosen name (when set) replaces the bare #id. */}
                 {new Date(p.createdAt).toLocaleDateString(undefined, {
                   month: "short",
                   day: "numeric",

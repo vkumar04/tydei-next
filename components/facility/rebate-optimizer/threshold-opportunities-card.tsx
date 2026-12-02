@@ -16,18 +16,6 @@ import { getThresholdOpportunities } from "@/lib/actions/contracts/threshold-opt
 import Link from "next/link"
 import { queryKeys } from "@/lib/query-keys"
 
-/**
- * Charles 2026-04-25 (audit follow-up — per-rebate-type optimizer).
- *
- * Companion to the spend-rebate optimizer for `compliance_rebate` +
- * `market_share` term types. Both are threshold-based: a single
- * contract metric (% achieved) compared to a tier ladder, where
- * crossing the next tier unlocks a flat dollar payout per period.
- *
- * Each row surfaces "you're X% short of the next tier — Δ Y% gets
- * you Z annual uplift" with a deep-link to the contract's detail
- * page where the metric can be updated.
- */
 export function ThresholdOpportunitiesCard({ facilityId }: { facilityId: string }) {
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.rebateOptimizer.thresholdOpportunities(facilityId),

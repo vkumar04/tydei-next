@@ -73,10 +73,6 @@ export function POTable({ data, isLoading, onViewPO }: POTableProps) {
       {
         accessorKey: "receivedDate",
         meta: { filterVariant: "none" },
-        // L16: only populated when the PO is completed, and it's the
-        // completion timestamp (updatedAt), not a delivery receipt —
-        // labeled honestly. As a real timestamp it keeps the local-tz
-        // formatDate (formatCalendarDate is only for @db.Date columns).
         header: "Completed",
         cell: ({ row }) =>
           row.original.receivedDate ? formatDate(row.original.receivedDate) : "—",

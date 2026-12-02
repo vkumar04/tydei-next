@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Facility dashboard — top-5 ranked alerts.
- *
- * Consumes `RankedAlert[]` from
- * `lib/actions/dashboard/kpi.ts::getDashboardKPISummary.topAlerts`.
- * Each row links to `/dashboard/alerts/{id}`.
- */
-
 import Link from "next/link"
 import { formatDistanceToNow } from "date-fns"
 import { AlertTriangleIcon, ArrowRightIcon, CheckCircleIcon } from "lucide-react"

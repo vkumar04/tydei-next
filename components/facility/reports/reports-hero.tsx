@@ -1,21 +1,5 @@
 "use client"
 
-/**
- * Hero banner for the facility Reports hub.
- *
- * Mirrors the "hero + tabs" pattern used by Analysis, Rebate Optimizer,
- * Contracts, and Dashboard:
- *
- *   1. Eyebrow + headline ("N contracts · M vendors tracked")
- *   2. Status pill (X active schedules / No automation)
- *   3. Four hero stats separated by `border-y py-6`:
- *        Contracts · Vendors · Active Schedules · Last Sent
- *   4. Utility row with quick-link guidance
- *
- * Reference: components/facility/analysis/analysis-hero.tsx,
- * components/facility/rebate-optimizer/optimizer-hero.tsx.
- */
-
 import { useSyncExternalStore } from "react"
 import {
   AlertTriangle,

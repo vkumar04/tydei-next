@@ -1,21 +1,7 @@
-/**
- * Month-bucket helpers for the accrual timeline. Moved verbatim from
- * `lib/actions/contracts/accrual.ts` (2026-08-05 decomposition).
- */
 import type { Prisma } from "@/lib/generated/prisma/client"
 import type { MonthlySpend } from "@/lib/contracts/accrual"
 import type { buildCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
 
-/**
- * Shared YYYY-MM monthly spend bucketing (normal tier-walk path + the
- * `termsWithTiers.length === 0` overlay path — bugs.rtfd 2026-06-11 A4).
- * Buckets the fetched COG rows by transaction month, applies an optional
- * category IN filter (already canonical-expanded by the caller via
- * `buildCategoryWhereClause` / `buildUnionCategoryWhereClause` +
- * `facilityCogCategoryUniverse`), and emits a contiguous series from
- * rangeStart's month through rangeEnd's month so zero-spend months still
- * render.
- */
 export function buildMonthlySpendSeriesFromCogRows(
   rows: ReadonlyArray<{
     transactionDate: Date | null
@@ -53,13 +39,6 @@ export function buildMonthlySpendSeriesFromCogRows(
   return series
 }
 
-/**
- * Evaluation-period bucket key for a YYYY-MM month — drives the
- * Cumulative column's reset boundaries AND the period-subtotal rows.
- * Shared by the normal walk path and the overlay-only early path (A4).
- * Cadences: monthly / quarterly / semi_annual / annual / lifetime —
- * never drop semi_annual (recurring regression class).
- */
 export function periodKeyForEval(
   month: string,
   evalPeriod: "monthly" | "quarterly" | "semi_annual" | "annual" | "lifetime",
@@ -78,8 +57,6 @@ export function periodKeyForEval(
   return "lifetime"
 }
 
-// Local month-key helpers duplicated from `lib/contracts/accrual.ts` —
-// the originals are not exported. Keep identical UTC semantics.
 export function monthKeyToDate(key: string): Date {
   const [year, month] = key.split("-").map((n) => Number(n))
   return new Date(Date.UTC(year, month - 1, 1))

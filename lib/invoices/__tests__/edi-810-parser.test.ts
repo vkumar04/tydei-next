@@ -1,16 +1,5 @@
-/**
- * Tests for the minimal X12 EDI 810 parser (lib/invoices/edi-810-parser.ts).
- *
- * Fixtures are synthetic but structurally faithful 810s:
- *   - single-invoice file with full envelope
- *   - multi-invoice file (two ST..SE transactions in one GS group)
- *   - missing-optional-segments file (no N1*VN, no PID, no TDS, no BIG date)
- *   - malformed files (truncated, non-810 transaction, garbage, bad numbers)
- */
 import { describe, it, expect } from "vitest"
 import { parseEdi810 } from "@/lib/invoices/edi-810-parser"
-
-// ─── Fixtures ───────────────────────────────────────────────────
 
 const SINGLE_INVOICE = [
   "ISA*00*          *00*          *ZZ*SENDERID       *ZZ*RECEIVERID     *260610*1200*U*00401*000000001*0*P*>",
@@ -51,15 +40,12 @@ const MULTI_INVOICE = [
   "IEA*1*000000002",
 ].join("~") + "~"
 
-// No envelope, no N1*VN, no PID, no TDS, no PO number, no date.
 const MISSING_OPTIONALS = [
   "ST*810*7777",
   "BIG**INV-MIN",
   "IT1*1*4*EA*12.5**VP*MIN-1",
   "SE*4*7777",
 ].join("~")
-
-// ─── Happy paths ────────────────────────────────────────────────
 
 describe("parseEdi810 — single invoice", () => {
   it("extracts header, vendor, PO, lines, descriptions and total", () => {
@@ -72,7 +58,6 @@ describe("parseEdi810 — single invoice", () => {
     expect(inv.invoiceDate).toBe("2026-06-01")
     expect(inv.vendorName).toBe("ACME MEDICAL SUPPLY")
     expect(inv.poNumber).toBe("PO-2026-042")
-    // TDS is cents.
     expect(inv.totalAmount).toBe(455)
 
     expect(inv.lineItems).toHaveLength(2)
@@ -82,7 +67,6 @@ describe("parseEdi810 — single invoice", () => {
       quantity: 10,
       unitPrice: 25.5,
     })
-    // VN qualifier wins even with a trailing UP (UPC) pair.
     expect(inv.lineItems[1]).toEqual({
       vendorItemNo: "SKU-200",
       description: "SUTURE KIT",
@@ -143,8 +127,6 @@ describe("parseEdi810 — missing optional segments", () => {
     ])
   })
 })
-
-// ─── Malformed input ────────────────────────────────────────────
 
 describe("parseEdi810 — malformed input", () => {
   it("empty input → error, no invoices, no throw", () => {

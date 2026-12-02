@@ -6,7 +6,6 @@ import {
   resolveCaseReimbursement,
 } from "../cpt-rate-map"
 
-// Anthem-style multi-year contract: one rate per CPT per contract year.
 const multiYearContract = {
   cptRates: [
     { cptCode: "22552", rate: 11164, effectiveDate: "2023-06-01" },
@@ -15,11 +14,10 @@ const multiYearContract = {
   ],
 }
 
-// Legacy seeded contract: single undated rate per CPT.
 const seededContract = {
   cptRates: [
     { cpt: "29827", rate: 4200, description: "Arthroscopy" },
-    { cpt: "29827", rate: 4500 }, // duplicate, higher
+    { cpt: "29827", rate: 4500 },
   ],
 }
 

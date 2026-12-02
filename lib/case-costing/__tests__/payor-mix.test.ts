@@ -13,7 +13,6 @@ describe("computePayorMix", () => {
     expect(r.totalCases).toBe(0)
     expect(r.totalReimbursement).toBe(0)
     expect(r.casesWithoutPayor).toBe(0)
-    // Every key should be pre-initialized to 0
     expect(r.shares.commercial).toBe(0)
     expect(r.shares.medicare).toBe(0)
     expect(r.shares.medicaid).toBe(0)
@@ -80,12 +79,9 @@ describe("computePayorMix", () => {
     const r = computePayorMix(cases)
     expect(r.totalCases).toBe(3)
     expect(r.casesWithoutPayor).toBe(2)
-    // Denominator excludes null-payor: only 1 classified case → 100% commercial
     expect(r.shares.commercial).toBe(1)
     expect(r.shares.medicare).toBe(0)
-    // Null-payor reimbursement still counted in totalReimbursement
     expect(r.totalReimbursement).toBe(1500)
-    // But NOT in any payor bucket
     expect(r.reimbursementByPayor.commercial).toBe(1000)
   })
 
@@ -110,7 +106,6 @@ describe("computePayorMix", () => {
     expect(r.totalCases).toBe(2)
     expect(r.casesWithoutPayor).toBe(2)
     expect(r.totalReimbursement).toBe(300)
-    // No classified cases → every share is 0 (not NaN)
     const payors: PayorType[] = [
       "commercial",
       "medicare",
@@ -143,7 +138,6 @@ describe("computePayorMix", () => {
       { payorType: "commercial", totalReimbursement: 1 },
     ]
     const r = computePayorMix(cases)
-    // Hasown-level check: ensure keys exist even when payor type absent from input
     expect(Object.keys(r.shares).sort()).toEqual(
       [
         "commercial",

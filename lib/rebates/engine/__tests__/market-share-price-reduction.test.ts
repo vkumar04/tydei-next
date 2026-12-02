@@ -7,8 +7,6 @@ import type {
   RebateTier,
 } from "../types"
 
-// ─── Fixtures ──────────────────────────────────────────────────
-// Thresholds are in market-share percent.
 const SHARE_TIERS: RebateTier[] = [
   {
     tierNumber: 1,
@@ -67,11 +65,10 @@ describe("calculateMarketSharePriceReduction — tier resolution", () => {
       ],
       totalSpend: 2_000,
       totalCategorySpend: 10_000,
-      vendorCategorySpend: 4_000, // 40% share
+      vendorCategorySpend: 4_000,
     }
     const result = calculateMarketSharePriceReduction(config, periodData)
     expect(result.tierResult?.tier.tierNumber).toBe(1)
-    // Per-line reductions: 100×0.05×10=50, 200×0.05×5=50 → total 100
     expect(result.priceReductionLines).toHaveLength(2)
     expect(result.priceReductionValue).toBeCloseTo(100, 10)
     expect(result.rebateEarned).toBe(0)
@@ -102,16 +99,14 @@ describe("calculateMarketSharePriceReduction — tier resolution", () => {
       ],
       totalSpend: 1_250,
       totalCategorySpend: 10_000,
-      vendorCategorySpend: 6_000, // 60%
+      vendorCategorySpend: 6_000,
     }
     const result = calculateMarketSharePriceReduction(config, periodData)
     expect(result.tierResult?.tier.tierNumber).toBe(2)
     const byRef = new Map(
       (result.priceReductionLines ?? []).map((l) => [l.referenceNumber, l]),
     )
-    // REF-A: 100 -> 80, reduction 20 × 5 = 100
     expect(byRef.get("REF-A")?.totalLineReduction).toBe(100)
-    // REF-B: 150 -> 80, reduction 70 × 5 = 350
     expect(byRef.get("REF-B")?.totalLineReduction).toBe(350)
     expect(result.priceReductionValue).toBe(450)
   })
@@ -128,7 +123,6 @@ describe("calculateMarketSharePriceReduction — error paths", () => {
     const periodData: PeriodData = {
       purchases: [],
       totalSpend: 0,
-      // totalCategorySpend deliberately omitted
       vendorCategorySpend: 1_000,
     }
     const result = calculateMarketSharePriceReduction(config, periodData)
@@ -226,7 +220,6 @@ describe("calculateMarketSharePriceReduction — trigger + category scoping", ()
       vendorCategorySpend: 4_000,
     }
     const result = calculateMarketSharePriceReduction(config, periodData)
-    // Only the ORTHO purchase produces a line.
     expect(result.priceReductionLines).toHaveLength(1)
   })
 
@@ -243,7 +236,6 @@ describe("calculateMarketSharePriceReduction — trigger + category scoping", ()
       ],
       totalSpend: 1_000,
       totalCategorySpend: 10_000,
-      // vendorCategorySpend omitted → treated as 0
     }
     const result = calculateMarketSharePriceReduction(config, periodData)
     expect(result.errors).toEqual([])

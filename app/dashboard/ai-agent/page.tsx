@@ -10,9 +10,6 @@ export default async function FacilityAIAgentPage() {
   const { facility } = await requireFacility()
   const flags = await getFeatureFlags(facility.id)
 
-  // Pre-fetch a trimmed contracts list so the Documents + Reports tabs
-  // can render their selectors without a client-side roundtrip. TanStack
-  // Query still handles the document list + search + report mutation.
   const contracts = await prisma.contract.findMany({
     where: contractsOwnedByFacility(facility.id),
     select: { id: true, name: true },

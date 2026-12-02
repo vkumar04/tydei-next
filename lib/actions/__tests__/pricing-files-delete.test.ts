@@ -1,11 +1,3 @@
-/**
- * Regression coverage for `deletePricingFile` and
- * `deletePricingFilesByVendor` (Charles feedback round 3, Task 4).
- *
- * We mock Prisma + auth so we only exercise the action's own control
- * flow: facility-scope guard, related `ContractPricing` cleanup,
- * `PricingFile` deletion, and audit logging.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type Row = { id: string; vendorId: string; vendorItemNo: string }
@@ -42,7 +34,6 @@ vi.mock("@/lib/audit", () => ({
   logAudit: (args: Record<string, unknown>) => logAuditMock(args),
 }))
 
-// Avoid importing the whole serialize + zod validator chain.
 vi.mock("@/lib/serialize", () => ({ serialize: <T>(v: T) => v }))
 
 describe("deletePricingFile", () => {

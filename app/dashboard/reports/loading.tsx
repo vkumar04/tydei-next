@@ -1,21 +1,8 @@
 import { Skeleton } from "@/components/ui/skeleton"
 
-/**
- * Reports Hub loading skeleton — mirrors the real layout in
- * `components/facility/reports/reports-client.tsx`: the `space-y-6` shell,
- * the `ReportsHero` panel (eyebrow + headline + status badge, then 4
- * `border-y py-6` stats: Contracts / Vendors / Active Schedules / Last
- * Sent), the flat `ReportsControlBar` filter row (date range + vendor +
- * contract selects + Schedules CTA), the dynamic tab strip (Overview /
- * per-type / By Rebate Type / Calculations), and the Overview content
- * (a wide chart card + a table card). Kept consistent with the page's
- * inline `ReportsHubSkeleton` Suspense fallback but faithful to the real
- * structure. 2026-06-18: was a generic 5-tab + 2-card layout.
- */
 export default function ReportsLoading() {
   return (
     <div className="space-y-6">
-      {/* ── Hero panel ────────────────────────────────────────── */}
       <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-2">
@@ -47,7 +34,6 @@ export default function ReportsLoading() {
         </div>
       </section>
 
-      {/* ── Control bar (filters) ─────────────────────────────── */}
       <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-center gap-3">
           <Skeleton className="h-4 w-16" />
@@ -58,14 +44,12 @@ export default function ReportsLoading() {
         </div>
       </section>
 
-      {/* ── Tab strip (dynamic: Overview / per-type / Calculations) ── */}
       <div className="flex w-fit flex-wrap gap-1 rounded-lg bg-muted p-1">
         {Array.from({ length: 8 }).map((_, i) => (
           <Skeleton key={i} className="h-8 w-24 rounded-md" />
         ))}
       </div>
 
-      {/* ── Content: wide chart card + table card ─────────────── */}
       <div className="rounded-xl border bg-card p-6 shadow-sm">
         <Skeleton className="mb-4 h-5 w-48" />
         <Skeleton className="h-[300px] w-full rounded" />

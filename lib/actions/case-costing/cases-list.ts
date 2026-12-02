@@ -1,16 +1,5 @@
 "use server"
 
-/**
- * Case-costing — cases list server action.
- *
- * Loads a facility's cases with enough data to render the list page
- * (supplies for margin, procedures for CPT display, payor for
- * reimbursement lookup). Consumers pair this with:
- *   - lib/case-costing/filter-cases.ts::filterCases
- *   - lib/case-costing/sort-cases.ts::sortCases
- *   - lib/case-costing/score-calc.ts::calculateMargin
- *   - lib/case-costing/reimbursement-lookup.ts::bulkLookupReimbursement
- */
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
@@ -80,11 +69,6 @@ export async function getCasesForFacility(
     }),
   ])
 
-  // 2026-06-14: the Reimb./Margin columns read raw `totalReimbursement`
-  // (0 for most rows) → "—". Backfill each case's reimbursement from the
-  // canonical CPT-rate map (same helper as the hero card, surgeon
-  // scorecards, and the report) and recompute margin so the list, surgeon
-  // margin%, and Financial tab all agree.
   const cptRateSchedule = buildCptRateSchedule(payorContracts)
   const withReimbursement = cases.map((c) => {
     const reimbursement = resolveCaseReimbursement(
@@ -113,10 +97,6 @@ function toDate(v: string | Date | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-/**
- * Returns just the distinct surgeons at this facility (for the filter
- * dropdown on the cases list page).
- */
 export async function getSurgeonsForFacility(): Promise<string[]> {
   const { facility } = await requireFacility()
 
@@ -134,10 +114,6 @@ export async function getSurgeonsForFacility(): Promise<string[]> {
     .sort((a, b) => a.localeCompare(b))
 }
 
-/**
- * Returns distinct primary CPT codes at this facility (for the filter
- * dropdown).
- */
 export async function getCptCodesForFacility(): Promise<string[]> {
   const { facility } = await requireFacility()
 

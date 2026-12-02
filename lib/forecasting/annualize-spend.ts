@@ -1,13 +1,3 @@
-/**
- * Forecast the facility's annualized spend from a monthly-spend series.
- *
- * Combines linear regression (long-run trend) with optional seasonal
- * decomposition (monthly multipliers) and returns a point estimate +
- * 95% confidence band + `r²` so the UI can decide whether to show the
- * range vs a single number.
- *
- * Pure function. Zero I/O. Uses UTC month semantics.
- */
 import { linearRegression } from "@/lib/forecasting/linear-regression"
 import {
   calculateSeasonalFactors,
@@ -15,29 +5,17 @@ import {
 } from "@/lib/forecasting/seasonal-factors"
 
 export interface AnnualSpendForecast {
-  /** Point estimate of the next 12 months of spend. */
   point: number
-  /** Lower bound of the 95% confidence interval. Clamped ≥ 0. */
   low: number
-  /** Upper bound of the 95% confidence interval. */
   high: number
-  /** 0–1. Closer to 1 = tighter fit; use to decide whether to show the range. */
   r2: number
-  /**
-   * Annualized growth rate implied by the regression slope, expressed
-   * as percent of the historical mean. Positive = spend trending up.
-   */
   growthRatePercent: number
   trend: "increasing" | "decreasing" | "stable"
 }
 
 export interface AnnualSpendForecastInput {
-  /** Monthly-spend series. Newest last. */
   series: readonly SeasonalPoint[]
-  /** Whether to apply seasonal factors. Default true; automatically
-   *  disabled when fewer than 12 months of history. */
   useSeasonality?: boolean
-  /** Months ahead to forecast. Default 12. */
   horizonMonths?: number
 }
 
@@ -58,7 +36,6 @@ export function forecastAnnualSpend(
     }
   }
   if (series.length === 1) {
-    // Single data point → project it forward as a flat line.
     const v = series[0]!.value
     return {
       point: v * (input.horizonMonths ?? 12),
@@ -106,16 +83,12 @@ export function forecastAnnualSpend(
     }
     predicted = Math.max(0, predicted)
 
-    // Confidence band widens with horizon: stdError scales with (1-r²)
-    // and grows 5% per month into the future (same shape as the v0
-    // forecaster — empirically defensible, not a tight statistical CI).
     const uncertainty = Math.sqrt(1 - r2) * predicted * (1 + i * 0.05)
     point += predicted
     low += Math.max(0, predicted - uncertainty * 1.96)
     high += predicted + uncertainty * 1.96
   }
 
-  // Growth rate: annualized percent change from the historical mean.
   const avgHistorical =
     series.reduce((s, p) => s + p.value, 0) / series.length
   const growthRatePercent =

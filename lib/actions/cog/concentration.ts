@@ -8,14 +8,6 @@ import {
   type ConcentrationResult,
 } from "@/lib/contracts/performance"
 
-/**
- * Charles 2026-04-25 ("these values seem hardcoded"): the card was
- * showing ConcentrationResult only — no proof the numbers came from
- * live data. Adding `recordCount`, `topVendors[]` (name + dollar
- * amount), and `asOf` so the UI can render "Computed from N COG
- * records · top: Stryker $1.6M, Medtronic $710K, …" — making the
- * data lineage visible defeats the "hardcoded" perception.
- */
 export interface VendorConcentrationResult extends ConcentrationResult {
   totalSpend: number
   recordCount: number
@@ -23,11 +15,6 @@ export interface VendorConcentrationResult extends ConcentrationResult {
   asOf: string
 }
 
-/**
- * Facility-scoped vendor-spend concentration for the COG Data page.
- * Aggregates COG extendedPrice by vendorId, then runs it through the
- * v0-locked Herfindahl-Hirschman classifier.
- */
 export async function getVendorConcentration(
   _facilityId: string,
 ): Promise<VendorConcentrationResult> {
@@ -52,8 +39,6 @@ export async function getVendorConcentration(
     const totalSpend = vendorSpends.reduce((s, v) => s + v.spend, 0)
     const result = calculateSpendConcentration(vendorSpends)
 
-    // Resolve vendor names for the top 3 — give the user concrete
-    // names + dollar amounts so the percentages are auditable.
     const sortedVendors = [...vendorSpends].sort((a, b) => b.spend - a.spend)
     const topVendorIds = sortedVendors.slice(0, 3).map((v) => v.vendorId)
     const vendorNameRows =

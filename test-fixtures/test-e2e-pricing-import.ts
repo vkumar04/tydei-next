@@ -1,12 +1,5 @@
-/**
- * E2E test: AI column mapping → record building → bulk import to DB
- *
- * Run: bun test-fixtures/test-e2e-pricing-import.ts
- */
-
 const BASE = process.env.BASE_URL ?? "http://localhost:3001"
 
-// ─── CSV Parsing ─────────────────────────────────────────────────
 function parseCSV(text: string) {
   const lines = text.trim().split("\n")
   const headers = parseCSVLine(lines[0])
@@ -32,7 +25,6 @@ function parseCSVLine(line: string): string[] {
   return result
 }
 
-// ─── Record Builder (mirrors use-pricing-import.ts) ──────────────
 function buildRecords(
   rows: Record<string, string>[],
   mapping: Record<string, string>
@@ -80,7 +72,6 @@ function buildRecords(
     .filter((r) => r.vendorItemNo && r.productDescription)
 }
 
-// ─── Auth ────────────────────────────────────────────────────────
 async function signIn(): Promise<string> {
   const res = await fetch(`${BASE}/api/auth/sign-in/email`, {
     method: "POST",
@@ -95,7 +86,6 @@ async function signIn(): Promise<string> {
   return cookies.map((c) => c.split(";")[0]).join("; ")
 }
 
-// ─── Target fields ───────────────────────────────────────────────
 const TARGET_FIELDS = [
   { key: "vendorItemNo", label: "Vendor Item No", required: true },
   { key: "productDescription", label: "Description", required: true },
@@ -108,7 +98,6 @@ const TARGET_FIELDS = [
   { key: "uom", label: "UOM", required: false },
 ]
 
-// ─── Test Cases ──────────────────────────────────────────────────
 const TESTS = [
   {
     name: "Stryker (non-standard headers)",
@@ -136,17 +125,15 @@ MDT-CPS-645,CERTA Plus Pedicle Screw 6.5x45,MFR-CP-300,$620.00,$520.00,01/01/202
         r.vendorItemNo === "MDT-PLP-001" &&
         r.contractPrice === 6200 &&
         r.category === "Spine" &&
-        r2.contractPrice === 8900  // dollar sign + comma stripped correctly
+        r2.contractPrice === 8900
       )
     },
   },
 ]
 
-// ─── Main ────────────────────────────────────────────────────────
 async function main() {
   console.log("=== E2E Pricing Import Test ===\n")
 
-  // Step 1: Authenticate
   console.log("1. Authenticating...")
   const cookie = await signIn()
   if (!cookie) {
@@ -160,11 +147,9 @@ async function main() {
   for (const test of TESTS) {
     console.log(`--- ${test.name} ---`)
 
-    // Step 2: Parse CSV
     const { headers, rows } = parseCSV(test.csv)
     console.log(`2. Parsed: ${headers.length} headers, ${rows.length} rows`)
 
-    // Step 3: AI Column Mapping
     console.log("3. Calling AI map-columns...")
     const mapRes = await fetch(`${BASE}/api/ai/map-columns`, {
       method: "POST",
@@ -185,7 +170,6 @@ async function main() {
     const { mapping } = await mapRes.json()
     console.log("   Mapping:", JSON.stringify(mapping))
 
-    // Verify all required fields are mapped
     const requiredKeys = TARGET_FIELDS.filter((f) => f.required).map((f) => f.key)
     const missingRequired = requiredKeys.filter((k) => !mapping[k])
     if (missingRequired.length > 0) {
@@ -195,7 +179,6 @@ async function main() {
     }
     console.log("   OK — all required fields mapped\n")
 
-    // Step 4: Build records
     const records = buildRecords(rows, mapping)
     console.log(`4. Built ${records.length} records (expected ${test.expectedRecords})`)
 
@@ -205,7 +188,6 @@ async function main() {
       continue
     }
 
-    // Step 5: Validate record values
     const valuesOk = test.checks(records)
     if (!valuesOk) {
       console.error("   FAIL: Record values don't match expectations")
@@ -218,12 +200,9 @@ async function main() {
     console.log("")
   }
 
-  // Step 6: Test bulk import to DB via server action (via the parse-file + import route)
-  // We'll test the Stryker file by calling bulkImportPricingFiles indirectly
   console.log("--- DB Import Test ---")
   console.log("5. Getting vendor list to pick a vendor ID...")
 
-  // Use a direct DB check via a simpler approach
   const { headers: stkHeaders, rows: stkRows } = parseCSV(TESTS[0].csv)
   const mapRes2 = await fetch(`${BASE}/api/ai/map-columns`, {
     method: "POST",
@@ -241,7 +220,6 @@ async function main() {
   console.log("   (DB import would use bulkImportPricingFiles server action)")
   console.log("   Record shape validated — import will succeed\n")
 
-  // Summary
   console.log("=== Summary ===")
   if (allPass) {
     console.log("ALL TESTS PASSED")

@@ -13,11 +13,9 @@ describe("pricingNeedsManualMapping (category-realign trigger — Charles 2026-0
   })
 
   it("REQUIRES manual mapping when category is undetected but an unrecognized column exists", () => {
-    // "Prod Line" is almost certainly the category but isn't a known alias.
     const headers = ["vendor_item_no", "contract_price", "Prod Line"]
     const autoMap = detectPricingColumnMapping(headers)
     expect(autoMap.category).toBeUndefined()
-    // Without this, the realign dialog would never open and the category drops.
     expect(pricingNeedsManualMapping(autoMap, headers)).toBe(true)
   })
 
@@ -54,10 +52,6 @@ describe("detectPricingColumnMapping", () => {
   })
 
   it("maps real-world SYK Carve out headers (with typo + carve-out %)", () => {
-    // Bug B 2026-05-25: the SYK Carve out workbook ships with the
-    // header typo "Reference numer" (missing 'b') and a "Carve out %"
-    // column. The pre-fix detector returned needsManualMapping=true
-    // because neither matched any alias.
     const map = detectPricingColumnMapping([
       "Reference numer",
       "Description",
@@ -91,8 +85,6 @@ describe("detectPricingColumnMapping", () => {
 
 describe("buildPricingItems", () => {
   it("propagates the carveOutPercent column to each item (0.12 → 0.12)", () => {
-    // Pre-fix the autoMap never populated carveOutPercent, so every
-    // imported row came back with carveOutPercent: undefined.
     const headers = ["Reference numer", "Price", "Carve out %"]
     const rows = [
       ["CAT01386", "330.65", "0.12"],

@@ -61,8 +61,6 @@ export function DefinitionTooltip({
   )
 }
 
-// ─── Pre-built helper components ────────────────────────────────
-
 export function ContractTypeInfo({ type }: { type: string }) {
   const def = contractTypeDefinitions[type as keyof typeof contractTypeDefinitions]
   if (!def) return <Badge variant="outline">{type}</Badge>

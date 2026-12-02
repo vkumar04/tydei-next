@@ -1,10 +1,5 @@
 "use server"
 
-/**
- * Ingest AI-extracted invoices (minimal).
- *
- * Extracted from lib/actions/mass-upload.ts during F16 tech debt split.
- */
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"

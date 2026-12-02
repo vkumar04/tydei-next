@@ -18,30 +18,11 @@ import { queryKeys } from "@/lib/query-keys"
 
 const UNCATEGORIZED_FOOTNOTE_THRESHOLD = 0.05
 
-/**
- * Category-spend + market-share-by-category card for the facility
- * dashboard's Spend tab. Charles prod feedback 2026-04-26: "Need
- * something that has market share category and category spend
- * here."
- *
- * For each product category in the trailing 12 months, shows the
- * facility's spend, its share of total facility COG, the number of
- * competing vendors, and the top vendors with their per-category
- * share. Mirrors the per-contract Market Share by Category card's
- * three empty-state branches (no spend / all uncategorized / mixed
- * with footnote) so users get a consistent explanation when data
- * is missing.
- */
 export function DashboardCategorySpendCard({ facilityId }: { facilityId: string }) {
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.dashboard.categorySpend(facilityId),
     queryFn: () => getFacilityCategorySpend(),
   })
-  // Vick screenshot 2026-05-27: the card was showing per-category
-  // breakdowns even when the facility had zero contracts, which made
-  // the % numbers meaningless ("of what?") and gave no actionable
-  // next step. When no contracts exist we show a single empty-state
-  // pointing the user at /dashboard/contracts/new instead.
   const { data: contractStats } = useQuery({
     queryKey: queryKeys.dashboard.contractStats(facilityId),
     queryFn: () => getContractStats(),
@@ -65,10 +46,6 @@ export function DashboardCategorySpendCard({ facilityId }: { facilityId: string 
 
   const { rows, uncategorizedSpend, facilityTotalSpend } = data
 
-  // Empty-state 0: no contracts at all. The category-spend view is
-  // meant to surface where contracts cover (vs don't cover) spend,
-  // so without any contracts it just lists raw COG categories with
-  // misleading % labels. Tell the user to start with a contract.
   if (contractStats && contractStats.totalContracts === 0) {
     return (
       <Card>
@@ -86,7 +63,6 @@ export function DashboardCategorySpendCard({ facilityId }: { facilityId: string 
     )
   }
 
-  // Empty-state 1: no spend at all.
   if (facilityTotalSpend === 0) {
     return (
       <Card>
@@ -102,7 +78,6 @@ export function DashboardCategorySpendCard({ facilityId }: { facilityId: string 
     )
   }
 
-  // Empty-state 2: spend exists but all of it is un-categorized.
   if (rows.length === 0) {
     return (
       <Card>

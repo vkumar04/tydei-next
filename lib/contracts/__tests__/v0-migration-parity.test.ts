@@ -1,17 +1,3 @@
-/**
- * Golden-value parity for the 2026-07-29 `lib/v0-spec/` migration.
- *
- * These expectations were CAPTURED FROM THE OLD MODULE before it was deleted,
- * by running every migrated function over the input set below and recording
- * what it returned. They are not re-derived from the new code — that would
- * make the test tautological. If a refactor changes any number here, it has
- * changed production math, and that is the point of the file.
- *
- * The input set deliberately leans on the cases that break arithmetic:
- * exact tier/threshold boundaries, zero and empty inputs, zero denominators,
- * and both sides of every clamp.
- */
-
 import { describe, it, expect } from "vitest"
 import {
   tieInAllOrNothing,
@@ -24,13 +10,12 @@ import { serviceSlaPenalty } from "../sla-penalty"
 
 describe("cogPriceVarianceBand — golden", () => {
   it.each([
-    // paid, contract, expected variancePct, expected band
     [0, 100, -100, "significant_discount"],
     [1, 100, -99, "significant_discount"],
     [100, 100, 0, "at_contract"],
-    [95, 100, -5, "significant_discount"], // boundary: -5 is SIGNIFICANT, not minor
+    [95, 100, -5, "significant_discount"],
     [94.9, 100, -5.100000000000009, "significant_discount"],
-    [105, 100, 4.999999999999993, "minor_overcharge"], // boundary: 5 is MINOR
+    [105, 100, 4.999999999999993, "minor_overcharge"],
     [105.1, 100, 5.099999999999994, "significant_overcharge"],
   ])("(%s vs %s) -> %s%% %s", (paid, contract, pct, band) => {
     const r = cogPriceVarianceBand(paid as number, contract as number)
@@ -51,8 +36,8 @@ describe("spendTrend — golden", () => {
     [[1, 1, 1, 1, 1, 1], 0, "stable"],
     [[1, 1, 1, 2, 2, 2], 100, "up"],
     [[2, 2, 2, 1, 1, 1], -50, "down"],
-    [[0, 0, 0, 1, 1, 1], 0, "stable"], // zero prior base -> stable, not Infinity
-    [[1, 2, 3, 4, 5], 0, "stable"], // < 6 points -> no opinion
+    [[0, 0, 0, 1, 1, 1], 0, "stable"],
+    [[1, 2, 3, 4, 5], 0, "stable"],
   ])("%j -> %s%% %s", (series, pct, trend) => {
     const r = spendTrend(series as number[])
     expect(r.changePct).toBeCloseTo(pct as number, 10)
@@ -109,7 +94,6 @@ describe("spendConcentration — golden", () => {
 
 describe("renewalRisk — golden", () => {
   it("weights sum to exactly 1 — the 0-100 scale depends on it", () => {
-    // All sub-scores saturated at 100 must yield exactly 100.
     const r = renewalRisk({
       daysRemaining: 0,
       compliancePct: 0,
@@ -180,7 +164,7 @@ describe("tieInAllOrNothing — golden", () => {
     expect(r.compliant).toBe(false)
     expect(r.rebateEarned).toBe(0)
     expect(r.applicableRate).toBe(0)
-    expect(r.totalSpend).toBe(299) // spend still reported
+    expect(r.totalSpend).toBe(299)
   })
 
   it("120% of minimum -> bonus tier (base + bonus)", () => {
@@ -212,7 +196,7 @@ describe("tieInAllOrNothing — golden", () => {
   it("a zero minimum is trivially met at zero spend", () => {
     const r = tieInAllOrNothing([{ minimumSpend: 0, currentSpend: 0 }], bundle)
     expect(r.compliant).toBe(true)
-    expect(r.bonusLevel).toBe("accelerator") // 0 >= 0*1.5 holds
+    expect(r.bonusLevel).toBe("accelerator")
     expect(r.rebateEarned).toBe(0)
   })
 })
@@ -234,7 +218,6 @@ describe("tieInProportional — golden", () => {
   })
 
   it("a zero-minimum member contributes ZERO compliance (opposite of all-or-nothing)", () => {
-    // Documented asymmetry, preserved verbatim from the original.
     const r = tieInProportional(
       [{ minimumSpend: 0, currentSpend: 100, weight: 1 }],
       2,
@@ -289,8 +272,8 @@ describe("serviceSlaPenalty — golden", () => {
       slaUptimePct: 99.5,
       annualFee: 120000,
     })
-    expect(r.responsePenalty).toBeCloseTo(300, 8) // (10-4) x 50
-    expect(r.uptimePenalty).toBeCloseTo(1800, 8) // 120000 x 1.5/100
+    expect(r.responsePenalty).toBeCloseTo(300, 8)
+    expect(r.uptimePenalty).toBeCloseTo(1800, 8)
     expect(r.totalPenalty).toBeCloseTo(2100, 8)
   })
 

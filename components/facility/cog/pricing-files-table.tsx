@@ -50,8 +50,6 @@ export function PricingFilesTable({ facilityId }: PricingFilesTableProps) {
     facilityId,
     vendorFilter && vendorFilter !== "all" ? vendorFilter : undefined,
   )
-  // Bug 2026-05-18 (Vick "only see the A's"): use the full vendor list
-  // for the filter dropdown, not the paginated 20-per-page table shape.
   const { data: vendorData } = useQuery({
     queryKey: queryKeys.vendors.all,
     queryFn: () => getVendors(),
@@ -83,13 +81,11 @@ export function PricingFilesTable({ facilityId }: PricingFilesTableProps) {
 
   const files = useMemo(() => data?.files ?? [], [data])
 
-  // Derive unique categories from data
   const categories = useMemo(() => {
     const cats = new Set(files.map((f) => f.category).filter(Boolean))
     return Array.from(cats) as string[]
   }, [files])
 
-  // Filter by category client-side
   const filteredFiles = useMemo(() => {
     if (categoryFilter === "all") return files
     return files.filter((f) => f.category === categoryFilter)

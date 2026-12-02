@@ -5,8 +5,6 @@ import { CapabilitiesSection } from "@/components/marketing/capabilities-section
 import { CtaSection } from "@/components/marketing/cta-section"
 import { siteUrl } from "@/lib/site-url"
 
-// Rich-result structured data: Organization + the product as a
-// SoftwareApplication, so search engines understand what TYDEi is.
 const jsonLd = {
   "@context": "https://schema.org",
   "@graph": [
@@ -38,7 +36,6 @@ export default function LandingPage() {
     <>
       <script
         type="application/ld+json"
-        // Static, app-authored JSON — not user input.
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <HeroSection />

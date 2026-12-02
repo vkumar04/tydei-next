@@ -7,13 +7,6 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
 
-// ─── Flag Invoice as Disputed ───────────────────────────────────
-//
-// Facility-side action: marks an invoice as disputed, records a note,
-// stamps the dispute time, and writes an audit trail entry. Vendor-side
-// resolution surface ships in the vendor-transactions spec; this action
-// only updates internal state + audit log.
-
 export async function flagInvoiceAsDisputed(input: {
   invoiceId: string
   note: string
@@ -26,7 +19,6 @@ export async function flagInvoiceAsDisputed(input: {
     throw new Error("Dispute note is required")
   }
 
-  // Ownership check — scope invoice to this facility.
   const existing = await prisma.invoice.findUnique({
     where: { id: input.invoiceId, facilityId: facility.id },
     select: { id: true, invoiceNumber: true, disputeStatus: true },
@@ -34,8 +26,6 @@ export async function flagInvoiceAsDisputed(input: {
   if (!existing) {
     throw new Error("Invoice not found")
   }
-  // L22: don't silently re-flag (and overwrite the note/timestamp of)
-  // an open dispute — resolve it first.
   if (existing.disputeStatus === "disputed") {
     throw new Error(
       "Invoice is already disputed — resolve the existing dispute first"
@@ -67,12 +57,6 @@ export async function flagInvoiceAsDisputed(input: {
   return serialize(updated)
 }
 
-// ─── Resolve / Reject an Existing Dispute ───────────────────────
-//
-// Transitions an invoice from disputeStatus="disputed" → "resolved"
-// or "rejected". Optional resolution note is appended to the existing
-// disputeNote (preserving original narrative).
-
 export async function resolveInvoiceDispute(input: {
   invoiceId: string
   resolution: "resolved" | "rejected"
@@ -81,7 +65,6 @@ export async function resolveInvoiceDispute(input: {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
-  // Ownership check + current-status guard.
   const existing = await prisma.invoice.findUnique({
     where: { id: input.invoiceId, facilityId: facility.id },
     select: {

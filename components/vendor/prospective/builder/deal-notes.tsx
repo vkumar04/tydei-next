@@ -48,7 +48,6 @@ export function DealNotes({
         Enter deal context then click the button below to get rule-based term suggestions.
       </p>
 
-      {/* Suggest Terms Button */}
       {newProposal.aiNotes.trim() ? (
         <Button
           variant="default"
@@ -69,10 +68,8 @@ export function DealNotes({
         </Button>
       )}
 
-      {/* Term Suggestions Display */}
       {termSuggestions.data && (
         <div className="mt-3 space-y-3">
-          {/* Deal Strength Header */}
           <div className={`p-3 rounded-lg border ${
             termSuggestions.data.dealStrength === "strong"
               ? "bg-green-50 dark:bg-green-950/30 border-green-300 dark:border-green-700"
@@ -101,7 +98,6 @@ export function DealNotes({
             </div>
           </div>
 
-          {/* Negotiation Advice */}
           {termSuggestions.data.negotiationAdvice && termSuggestions.data.negotiationAdvice.length > 0 && (
             <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800">
               <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 mb-2 flex items-center gap-1">
@@ -119,7 +115,6 @@ export function DealNotes({
             </div>
           )}
 
-          {/* Suggested Terms */}
           {termSuggestions.data.suggestedTerms && termSuggestions.data.suggestedTerms.length > 0 && (
             <div className="p-3 rounded-lg bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800">
               <p className="text-xs font-semibold text-green-700 dark:text-green-400 mb-2 flex items-center gap-1">
@@ -138,7 +133,6 @@ export function DealNotes({
             </div>
           )}
 
-          {/* Urgency & Timeline */}
           {termSuggestions.data.urgencyAssessment && (
             <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
               <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 mb-1 flex items-center gap-1">
@@ -149,7 +143,6 @@ export function DealNotes({
             </div>
           )}
 
-          {/* Competitive Strategy */}
           {termSuggestions.data.competitiveStrategy && (
             <div className="p-3 rounded-lg bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800">
               <p className="text-xs font-semibold text-purple-700 dark:text-purple-400 mb-1 flex items-center gap-1">
@@ -160,7 +153,6 @@ export function DealNotes({
             </div>
           )}
 
-          {/* Risk Factors */}
           {termSuggestions.data.riskFactors && termSuggestions.data.riskFactors.length > 0 && (
             <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800">
               <p className="text-xs font-semibold text-red-700 dark:text-red-400 mb-1 flex items-center gap-1">

@@ -1,8 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
 
-// The amendment-extractor module is a client component whose import chain
-// touches server actions (which transitively pull in Stripe). Mock those
-// boundaries so the pure `nextStage` helper can be imported in isolation.
 vi.mock("@/lib/actions/contracts/update", () => ({
   updateContract: vi.fn(),
 }))
@@ -119,7 +116,6 @@ describe("isAutoApplicableField", () => {
   })
 
   it("matches the switch cases in handleApply", () => {
-    // Guard against drift: these are exactly the keys the apply switch writes.
     expect([...AUTO_APPLICABLE_FIELDS].sort()).toEqual(
       [
         "annualValue",

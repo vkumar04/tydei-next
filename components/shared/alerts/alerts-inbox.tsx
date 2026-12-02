@@ -1,18 +1,5 @@
 "use client"
 
-/**
- * Shared Alerts INBOX body — the toolbar + bulk-action bar + severity-grouped,
- * collapsible list + empty states. Portal-agnostic: both the facility
- * (`alerts-list-client`) and vendor (`vendor-alerts-client`) pages render this
- * with their own hero + data hooks, so the inbox UX never drifts between them.
- *
- * The inbox OWNS the client-side view state (search / type / severity /
- * selection); the PARENT owns `statusFilter` (it drives the server query) and
- * supplies the row + bulk action callbacks. `onBulkMarkRead` / `onNavigate` /
- * `detailHrefFor` are optional so the vendor portal (no mark-read, no alert
- * detail route) can omit them.
- */
-
 import { useCallback, useMemo, useState } from "react"
 import { CheckCircle2 } from "lucide-react"
 
@@ -44,12 +31,9 @@ export interface AlertsInboxProps {
   onDismiss: (id: string) => void
   onBulkResolve: (ids: string[]) => void
   onBulkDismiss: (ids: string[]) => void
-  /** Facility only — vendor side has no mark-read action. */
   onBulkMarkRead?: (ids: string[]) => void
   isBulkPending?: boolean
-  /** Title-click navigation (omit for portals without a detail page). */
   onNavigate?: (id: string) => void
-  /** "View" link target per alert (omit → no View link). */
   detailHrefFor?: (alert: AlertRowItem) => string | undefined
 }
 

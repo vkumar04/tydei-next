@@ -19,7 +19,6 @@ const now = new Date("2026-04-18T12:00:00Z")
 describe("computePriorityScore", () => {
   it("high severity adds 100 points", () => {
     const score = computePriorityScore(alert({ severity: "high" }), now)
-    // high(100) + off_contract(30) + no dollar + 0 age = 130
     expect(score).toBe(130)
   })
 
@@ -38,7 +37,7 @@ describe("computePriorityScore", () => {
       alert({ severity: "high", dollarImpact: 250_000 }),
       now,
     )
-    expect(score).toBe(180) // 100 + 30 + 50
+    expect(score).toBe(180)
   })
 
   it("adds +30 for dollar impact >= $25K but < $100K", () => {
@@ -76,10 +75,9 @@ describe("computePriorityScore", () => {
   it("subtracts up to 30 points for age decay", () => {
     const oldAlert = alert({
       severity: "high",
-      createdAt: new Date("2026-01-01T12:00:00Z"), // 107 days old
+      createdAt: new Date("2026-01-01T12:00:00Z"),
     })
     const score = computePriorityScore(oldAlert, now)
-    // high(100) + off_contract(30) − 30 (capped) = 100
     expect(score).toBe(100)
   })
 
@@ -102,7 +100,7 @@ describe("computePriorityScore", () => {
       alert({ alertType: "some_unknown_kind" }),
       now,
     )
-    expect(score).toBe(55) // medium(50) + other(5)
+    expect(score).toBe(55)
   })
 })
 

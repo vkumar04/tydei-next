@@ -1,12 +1,3 @@
-/**
- * Tests for the carve-out term auto-populate helper.
- *
- * Vick 2026-05-31: "It should use the pricing file to pick all of the
- * items for you for carve out." After every pricing import the carve_out
- * terms on a contract should have their ContractTermProduct rows
- * rebuilt from pricing rows whose carveOutPercent > 0, and the term's
- * appliesTo should flip to "specific_items".
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const termFindMany = vi.fn()
@@ -45,8 +36,6 @@ vi.mock("@/lib/db", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
-  // Default transaction implementation: pass a tx that proxies the
-  // top-level mock functions so assertions can see writes.
   transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
     const tx = {
       $executeRaw: async () => 0,
@@ -99,10 +88,9 @@ describe("populateCarveOutTermsForContract", () => {
 
     expect(r).toEqual({
       termsFound: 2,
-      productsLinked: 4, // 2 SKUs × 2 terms
+      productsLinked: 4,
       carveOutSkuCount: 2,
     })
-    // deleteMany called once per term — clears any stale per-term scope
     expect(termProductDeleteMany).toHaveBeenCalledTimes(2)
     expect(termProductDeleteMany).toHaveBeenCalledWith({
       where: { termId: "t1" },
@@ -110,7 +98,6 @@ describe("populateCarveOutTermsForContract", () => {
     expect(termProductDeleteMany).toHaveBeenCalledWith({
       where: { termId: "t2" },
     })
-    // createMany shape — vendorItemNo + description + price preserved
     expect(termProductCreateMany).toHaveBeenCalledWith({
       data: [
         {
@@ -127,9 +114,6 @@ describe("populateCarveOutTermsForContract", () => {
         },
       ],
     })
-    // appliesTo flipped to specific_items on EVERY carve-out term
-    // (Vick 2026-05-31 #3 — was the orphan "specific_products"; now the
-    // value the term-editor dropdown + SpecificItemsPicker recognize).
     expect(termUpdate).toHaveBeenCalledTimes(2)
     expect(termUpdate).toHaveBeenCalledWith({
       where: { id: "t1" },
@@ -148,8 +132,6 @@ describe("populateCarveOutTermsForContract", () => {
       "../populate-carveout-terms"
     )
     await populateCarveOutTermsForContract("c1")
-    // Filter must match the helper docstring — only items the pricing
-    // file flagged as carve-out feed the term scope.
     expect(pricingFindMany).toHaveBeenCalledWith({
       where: {
         contractId: "c1",
@@ -175,7 +157,6 @@ describe("populateCarveOutTermsForContract", () => {
       "../populate-carveout-terms"
     )
     const r = await populateCarveOutTermsForContract("c1")
-    // 2500 SKUs → 3 batches (1000 + 1000 + 500)
     expect(termProductCreateMany).toHaveBeenCalledTimes(3)
     expect(r.productsLinked).toBe(2500)
   })
@@ -183,9 +164,7 @@ describe("populateCarveOutTermsForContract", () => {
 
 describe("ensureCarveOutTermFromPricing", () => {
   it("auto-creates exactly one carve_out term when pricing has carveOutPercent>0 and none exists", async () => {
-    // Pricing file carries carve-out flags (the SYK signal)…
     pricingCount.mockResolvedValueOnce(50)
-    // …and the contract has no carve_out term yet.
     termFindFirst.mockResolvedValueOnce(null)
     contractFindUnique.mockResolvedValueOnce({
       effectiveDate: new Date(Date.UTC(2025, 0, 1)),
@@ -211,7 +190,6 @@ describe("ensureCarveOutTermFromPricing", () => {
       appliesTo: "specific_items",
       termName: "Carve-Out (from pricing file)",
     })
-    // Scoped to the contract's window.
     expect(arg.data.effectiveStart).toEqual(new Date(Date.UTC(2025, 0, 1)))
     expect(arg.data.effectiveEnd).toEqual(new Date(Date.UTC(2026, 11, 31)))
   })

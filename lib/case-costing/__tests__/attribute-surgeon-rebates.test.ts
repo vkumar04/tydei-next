@@ -9,11 +9,6 @@ import {
 
 const EPSILON = 1e-9
 
-/**
- * Build a `perSupplyRebate(supply)` from a contractId → rule map, exactly
- * the way the server action does (via `applySupplyRebateRule`). Lets the
- * tests exercise the real rule/clamp logic end-to-end.
- */
 function makePerSupplyRebate(rules: Map<string, SupplyRebateRule>) {
   return (s: AttributionSupply): number => {
     if (!s.contractId) return 0
@@ -31,7 +26,6 @@ describe("applySupplyRebateRule", () => {
   })
 
   it("per_unit: quantity × perUnitRate (NOT extendedCost-based)", () => {
-    // Arthrex-shaped: $10/unit, 8 units → $80 regardless of line cost.
     const rule: SupplyRebateRule = { kind: "per_unit", perUnitRate: 10 }
     expect(
       applySupplyRebateRule(rule, { extendedCost: 4000, quantity: 8 }),
@@ -46,9 +40,7 @@ describe("applySupplyRebateRule", () => {
   })
 
   it("clamps a rebate to ≤ the supply's extendedCost", () => {
-    // per-unit rate larger than the line value → clamp to extendedCost.
     const rule: SupplyRebateRule = { kind: "per_unit", perUnitRate: 100 }
-    // raw = 5 × 100 = 500, but extendedCost is only 120 → 120.
     expect(
       applySupplyRebateRule(rule, { extendedCost: 120, quantity: 5 }),
     ).toBeCloseTo(120, 9)
@@ -56,7 +48,6 @@ describe("applySupplyRebateRule", () => {
 
   it("clamps a >100% spend_pct rate to extendedCost", () => {
     const rule: SupplyRebateRule = { kind: "spend_pct", pctRate: 1.5 }
-    // raw = 200 × 1.5 = 300 → clamped to 200.
     expect(
       applySupplyRebateRule(rule, { extendedCost: 200, quantity: 1 }),
     ).toBeCloseTo(200, 9)
@@ -80,8 +71,6 @@ describe("applySupplyRebateRule", () => {
 
 describe("attributeRebatesToSurgeons", () => {
   it("attributes per-supply rebate by each contract's OWN structure", () => {
-    // contract-VOL is a volume contract ($10/unit); contract-SPEND is a
-    // spend-% contract (2% of extendedCost); contract-PRICE is pricing-only.
     const rules = new Map<string, SupplyRebateRule>([
       ["contract-VOL", { kind: "per_unit", perUnitRate: 10 }],
       ["contract-SPEND", { kind: "spend_pct", pctRate: 0.02 }],
@@ -95,21 +84,18 @@ describe("attributeRebatesToSurgeons", () => {
         totalSpend: 5000,
         complianceStatus: "compliant",
         supplies: [
-          // volume: 8 units × $10 = $80 (NOT extendedCost-based)
           {
             isOnContract: true,
             contractId: "contract-VOL",
             extendedCost: 3360,
             quantity: 8,
           },
-          // pricing-only: 0 even with spend
           {
             isOnContract: true,
             contractId: "contract-PRICE",
             extendedCost: 1640,
             quantity: 4,
           },
-          // off-contract: ignored
           {
             isOnContract: false,
             contractId: null,
@@ -123,7 +109,6 @@ describe("attributeRebatesToSurgeons", () => {
         totalSpend: 500,
         complianceStatus: "non_compliant",
         supplies: [
-          // spend-%: 500 × 0.02 = $10
           {
             isOnContract: true,
             contractId: "contract-SPEND",
@@ -141,9 +126,7 @@ describe("attributeRebatesToSurgeons", () => {
     expect(smith.name).toBe("Dr. Smith")
     expect(smith.cases).toBe(2)
     expect(smith.spend).toBeCloseTo(5500, 9)
-    // 80 (volume) + 0 (pricing) + 10 (spend) = 90 — NOT 5500 × 0.03 = 165.
     expect(smith.attributedRebate).toBeCloseTo(90, 9)
-    // 1 of 2 cases compliant.
     expect(smith.complianceRate).toBeCloseTo(50, 9)
   })
 
@@ -158,7 +141,6 @@ describe("attributeRebatesToSurgeons", () => {
         totalSpend: 120,
         complianceStatus: "compliant",
         supplies: [
-          // raw 5 × 100 = 500, clamped to extendedCost 120.
           { isOnContract: true, contractId: "c", extendedCost: 120, quantity: 5 },
         ],
       },
@@ -178,11 +160,8 @@ describe("attributeRebatesToSurgeons", () => {
         totalSpend: 300,
         complianceStatus: "compliant",
         supplies: [
-          // on-contract but null contractId -> $0
           { isOnContract: true, contractId: null, extendedCost: 100, quantity: 1 },
-          // contractId not in the rule map -> $0
           { isOnContract: true, contractId: "contract-Z", extendedCost: 100, quantity: 1 },
-          // valid: 1 unit × $10 = 10
           { isOnContract: true, contractId: "contract-A", extendedCost: 100, quantity: 1 },
         ],
       },
@@ -250,7 +229,6 @@ describe("attributeRebatesToSurgeons", () => {
       },
     ]
     const rows = attributeRebatesToSurgeons(cases, perSupplyRebate)
-    // No rule known -> $0, NOT 1000 × 0.03.
     expect(rows[0].attributedRebate).toBeCloseTo(0, 9)
     expect(Math.abs(rows[0].attributedRebate - 30)).toBeGreaterThan(EPSILON)
   })

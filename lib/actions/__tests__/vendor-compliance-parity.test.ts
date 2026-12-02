@@ -1,23 +1,5 @@
-/**
- * Compliance-unification parity test (2026-06-09 audit carry-over).
- *
- * Vendor surfaces used to show up to THREE different compliance values
- * for the same vendor:
- *   - `getVendorPerformance` (vendor-analytics) capped at 100,
- *   - `getVendorPerformanceContracts` (vendor-analytics) capped at 120,
- *   - `getVendorPerformanceSummary` (vendor-reports) averaged the
- *     persisted `Contract.complianceRate` — a match-compliance metric
- *     measuring something else entirely.
- *
- * All three now route through `computeVendorCompliance` /
- * `computeContractCompliance` (lib/contracts/vendor-compliance.ts).
- * This test feeds the SAME world (one active contract, annual target
- * $10,000, trailing-12mo vendor COG spend $5,000 at one facility)
- * through every call path and asserts the identical value comes out.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// Mutable fixtures the prisma mock reads from.
 let annualValue = 10000
 let cogSpend12Mo = 5000
 
@@ -28,7 +10,7 @@ const contractRow = () => ({
   facilityId: "f-1",
   facility: { id: "f-1", name: "Lighthouse Surgical Center" },
   annualValue,
-  totalValue: 30000, // decoy: annualValue must win (annualValue || totalValue)
+  totalValue: 30000,
   currentMarketShare: null,
   periods: [] as Array<{ totalSpend: number }>,
   rebates: [] as Array<{
@@ -121,8 +103,6 @@ describe("vendor compliance — one definition through every call path", () => {
     cogSpend12Mo = 15000
     const { performance, perContract, summary } =
       await complianceThroughEveryPath()
-    // Pre-unification getVendorPerformance pinned this at 100 while the
-    // per-contract rows said 120 — the exact drift this test guards.
     expect(performance).toBe(120)
     expect(perContract).toBe(120)
     expect(summary).toBe(120)

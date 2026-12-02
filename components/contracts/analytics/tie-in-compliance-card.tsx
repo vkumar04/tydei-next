@@ -48,9 +48,6 @@ export function TieInComplianceCard({
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.contracts.tieInCompliance(contractId, mode),
     queryFn: () => getTieInCompliance(contractId, mode),
-    // initialData only seeds when the dialog opens in the default
-    // all_or_nothing mode — switching to proportional triggers a
-    // fresh fetch (correct, since the result shape differs).
     initialData: mode === "all_or_nothing" ? initialData : undefined,
     staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,
@@ -123,11 +120,6 @@ export function TieInComplianceCard({
                   label="Effective rate"
                   value={`${data.allOrNothing.applicableRate.toFixed(2)}%`}
                 />
-                {/* 2026-06-09 audit: this value is bundle rate × YTD spend —
-                    a PROJECTION from the bundle engine, not the earned
-                    ledger (canonical YTD = sumEarnedRebatesYTD on the
-                    header). It was labeled "Rebate earned (YTD)", which
-                    contradicted the header ($8,563 vs $0 on prod). */}
                 <Stat
                   label="Projected rebate (YTD pace)"
                   value={fmtUsd(data.allOrNothing.rebateEarned)}

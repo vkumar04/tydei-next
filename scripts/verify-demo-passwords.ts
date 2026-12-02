@@ -1,8 +1,3 @@
-// Quick verifier: do prod's stored hashes actually match the demo passwords?
-// Runs better-auth/crypto's verifyPassword against the prod hashes.
-//
-// We DON'T print hashes — just yes/no.
-
 import { Pool } from "pg"
 import { verifyPassword, hashPassword } from "better-auth/crypto"
 
@@ -37,8 +32,6 @@ async function main() {
     console.log(`${email}: verify=${ok}  algo-prefix=${algo}  stored-len=${stored.length}`)
   }
 
-  // Also: hash "demo-facility-2024" right now to confirm the current
-  // better-auth version produces a hash with the same shape as what's stored.
   const fresh = await hashPassword("demo-facility-2024")
   console.log(`\nFresh hash of 'demo-facility-2024': algo-prefix=${fresh.split(":")[0] || "?"}  len=${fresh.length}`)
 

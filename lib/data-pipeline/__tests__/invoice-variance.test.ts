@@ -43,7 +43,6 @@ describe("computeInvoiceVariances", () => {
   })
 
   it("flags a 1% overcharge as minor with positive variance", () => {
-    // contract 100, invoice 101 → +1%
     const lineItems = [
       line({ id: "li-a", invoicePrice: 101, invoiceQuantity: 10 }),
     ]
@@ -57,7 +56,7 @@ describe("computeInvoiceVariances", () => {
     expect(row.contractPrice).toBe(100)
     expect(row.actualPrice).toBe(101)
     expect(row.variancePercent).toBeCloseTo(1, 10)
-    expect(row.variance).toBeCloseTo(10, 10) // (101-100) × 10
+    expect(row.variance).toBeCloseTo(10, 10)
     expect(row.severity).toBe("acceptable")
   })
 
@@ -69,7 +68,7 @@ describe("computeInvoiceVariances", () => {
     expect(rows).toHaveLength(1)
     expect(rows[0].severity).toBe("warning")
     expect(rows[0].variancePercent).toBeCloseTo(5, 10)
-    expect(rows[0].variance).toBeCloseTo(20, 10) // (105-100) × 4
+    expect(rows[0].variance).toBeCloseTo(20, 10)
   })
 
   it("flags a 15% overcharge as major", () => {
@@ -80,11 +79,10 @@ describe("computeInvoiceVariances", () => {
     expect(rows).toHaveLength(1)
     expect(rows[0].severity).toBe("critical")
     expect(rows[0].variancePercent).toBeCloseTo(15, 10)
-    expect(rows[0].variance).toBeCloseTo(30, 10) // (115-100) × 2
+    expect(rows[0].variance).toBeCloseTo(30, 10)
   })
 
   it("handles an undercharge (negative variance) and uses |percent| for severity", () => {
-    // -5% → moderate, variance negative
     const lineItems = [line({ invoicePrice: 95, invoiceQuantity: 8 })]
     const priceLookup = makeLookup([[CONTRACT_ID, "SKU-1", 100]])
 
@@ -92,7 +90,7 @@ describe("computeInvoiceVariances", () => {
     expect(rows).toHaveLength(1)
     const row = rows[0]
     expect(row.variancePercent).toBeCloseTo(-5, 10)
-    expect(row.variance).toBeCloseTo(-40, 10) // (95-100) × 8
+    expect(row.variance).toBeCloseTo(-40, 10)
     expect(row.severity).toBe("warning")
   })
 
@@ -120,7 +118,6 @@ describe("computeInvoiceVariances", () => {
   })
 
   it("skips lines whose contractId does not match the lookup key", () => {
-    // Lookup has entry for contract-2::SKU-1 but line is on contract-1
     const lineItems = [
       line({ contractId: CONTRACT_ID, vendorItemNo: "SKU-1", invoicePrice: 120 }),
     ]
@@ -131,9 +128,9 @@ describe("computeInvoiceVariances", () => {
 
   it("returns rows for every line when multiple lines have variance", () => {
     const lineItems: InvoiceLineForVariance[] = [
-      line({ id: "li-a", vendorItemNo: "SKU-A", invoicePrice: 101, invoiceQuantity: 5 }), // minor +1%
-      line({ id: "li-b", vendorItemNo: "SKU-B", invoicePrice: 55, invoiceQuantity: 2 }), // +10% → major (≥10)
-      line({ id: "li-c", vendorItemNo: "SKU-C", invoicePrice: 95, invoiceQuantity: 10 }), // -5% moderate
+      line({ id: "li-a", vendorItemNo: "SKU-A", invoicePrice: 101, invoiceQuantity: 5 }),
+      line({ id: "li-b", vendorItemNo: "SKU-B", invoicePrice: 55, invoiceQuantity: 2 }),
+      line({ id: "li-c", vendorItemNo: "SKU-C", invoicePrice: 95, invoiceQuantity: 10 }),
     ]
     const priceLookup = makeLookup([
       [CONTRACT_ID, "SKU-A", 100],
@@ -164,9 +161,9 @@ describe("computeInvoiceVariances", () => {
 
   it("mixes matched, unmatched, and exact-price lines correctly", () => {
     const lineItems: InvoiceLineForVariance[] = [
-      line({ id: "li-match", vendorItemNo: "SKU-A", invoicePrice: 110, invoiceQuantity: 1 }), // +10% major
-      line({ id: "li-exact", vendorItemNo: "SKU-B", invoicePrice: 50, invoiceQuantity: 1 }), // exact — skipped
-      line({ id: "li-missing", vendorItemNo: "SKU-Z", invoicePrice: 999, invoiceQuantity: 1 }), // unmatched — skipped
+      line({ id: "li-match", vendorItemNo: "SKU-A", invoicePrice: 110, invoiceQuantity: 1 }),
+      line({ id: "li-exact", vendorItemNo: "SKU-B", invoicePrice: 50, invoiceQuantity: 1 }),
+      line({ id: "li-missing", vendorItemNo: "SKU-Z", invoicePrice: 999, invoiceQuantity: 1 }),
     ]
     const priceLookup = makeLookup([
       [CONTRACT_ID, "SKU-A", 100],

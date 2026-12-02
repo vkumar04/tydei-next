@@ -38,8 +38,6 @@ describe("normalizeVendorNameLoose", () => {
 
   it("does not strip words that merely contain a suffix", () => {
     expect(normalizeVendorNameLoose("Zimmer Biomet")).toBe("zimmer biomet")
-    // "Costco" ends in "co" only as part of the word — the regex requires
-    // a separator (comma/period/whitespace) before the suffix.
     expect(normalizeVendorNameLoose("Costco")).toBe("costco")
   })
 })

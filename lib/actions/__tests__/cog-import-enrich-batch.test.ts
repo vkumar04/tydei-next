@@ -1,11 +1,3 @@
-/**
- * Tests for `recomputeAllCOGEnrichments` — subsystem 3 of the COG data
- * rewrite. The action walks every distinct vendorId in the facility's
- * COG rows, calls `recomputeMatchStatusesForVendor` on each, and
- * accumulates the totals. All external deps (prisma, requireFacility,
- * logAudit, recompute helper) are mocked so the tests exercise the
- * action's own control flow.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type CogRow = { vendorId: string | null; facilityId: string }
@@ -172,7 +164,6 @@ describe("recomputeAllCOGEnrichments", () => {
 
     const result = await recomputeAllCOGEnrichments()
 
-    // The failing vendor didn't count; the surviving one did.
     expect(result.vendorsProcessed).toBe(1)
     expect(result.totalRecordsUpdated).toBe(1)
     expect(recomputeMock).toHaveBeenCalledTimes(2)

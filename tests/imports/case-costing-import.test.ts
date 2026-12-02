@@ -1,17 +1,9 @@
-/**
- * End-to-end tests for the 3 case-costing CSV ingest pipelines:
- *   - ingestCaseDataCSV     (patient fields)
- *   - ingestCaseProceduresCSV (CPT codes)
- *   - ingestCaseSuppliesCSV (materials + totalSpend rollup)
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 
 const FIXTURE_DIR = join(dirname(fileURLToPath(import.meta.url)), "fixtures")
-
-// ─── In-memory DB stub ──────────────────────────────────────────
 
 type CaseRow = { id: string; caseNumber: string; [k: string]: unknown }
 
@@ -212,8 +204,6 @@ beforeEach(() => {
   caseIdCounter = 0
 })
 
-// ─── ingestCaseDataCSV ───────────────────────────────────────────
-
 describe("ingestCaseDataCSV", () => {
   it("creates 3 case rows from the fixture CSV", async () => {
     vi.mocked(mapColumnsWithAI).mockResolvedValueOnce({
@@ -237,7 +227,6 @@ describe("ingestCaseDataCSV", () => {
   })
 
   it("updates existing cases on re-import (idempotent)", async () => {
-    // Pre-populate with an existing case
     caseRows.push({ id: "case-existing", caseNumber: "CASE-100", facilityId: "fac-test" })
     caseIdCounter = 1
 
@@ -278,7 +267,6 @@ describe("ingestCaseDataCSV", () => {
     vi.mocked(mapColumnsWithAI).mockResolvedValueOnce({
       caseNumber: "Case ID",
       surgeryDate: "Date of Surgery",
-      // No surgeonName mapping — should fall back to key-name scan
     })
 
     const csv =
@@ -294,11 +282,8 @@ describe("ingestCaseDataCSV", () => {
   })
 })
 
-// ─── ingestCaseProceduresCSV ─────────────────────────────────────
-
 describe("ingestCaseProceduresCSV", () => {
   it("creates procedures for existing cases", async () => {
-    // Pre-populate parent cases
     caseRows.push(
       { id: "case-1", caseNumber: "CASE-100", facilityId: "fac-test" },
       { id: "case-2", caseNumber: "CASE-101", facilityId: "fac-test" },
@@ -401,11 +386,8 @@ describe("ingestCaseProceduresCSV", () => {
   })
 })
 
-// ─── ingestCaseSuppliesCSV ───────────────────────────────────────
-
 describe("ingestCaseSuppliesCSV", () => {
   it("creates supplies + rolls up totalSpend on each touched case", async () => {
-    // Pre-populate parent cases
     caseRows.push(
       { id: "case-1", caseNumber: "CASE-100", facilityId: "fac-test" },
       { id: "case-2", caseNumber: "CASE-101", facilityId: "fac-test" },
@@ -430,13 +412,11 @@ describe("ingestCaseSuppliesCSV", () => {
     expect(result.casesTouched).toBe(3)
     expect(supplyCreates).toHaveLength(4)
 
-    // CASE-100 has 2 supplies (125 + 88 = 213). Verify rollup.
     const case1Total = supplyCreates
       .filter((s) => s.caseId === "case-1")
       .reduce((acc, s) => acc + Number(s.extendedCost), 0)
     expect(case1Total).toBe(213)
 
-    // Verify totalSpend update happened for each touched case
     const totalSpendUpdates = caseUpdates.filter(
       (u) => "totalSpend" in u.data,
     )
@@ -472,7 +452,6 @@ describe("ingestCaseSuppliesCSV", () => {
       materialName: "Material Name",
       unitCost: "Unit Cost",
       quantity: "Quantity Used",
-      // no "usedCost" key
     })
 
     const csv =
@@ -480,9 +459,6 @@ describe("ingestCaseSuppliesCSV", () => {
       "CASE-100,Item,25.00,4\n"
 
     await ingestCaseSuppliesCSV(csv)
-    // Audit H7 fix: the legacy `usedCost || unitCost` fallback collapsed
-    // unitCost×qty to a bare unitCost (extCost = 25). Provenance is now
-    // tracked: no Used Cost column → line total = unit × qty = 100.
     expect(Number(supplyCreates[0].extendedCost)).toBe(100)
   })
 
@@ -534,7 +510,6 @@ describe("ingestCaseSuppliesCSV", () => {
     await ingestCaseSuppliesCSV(csv)
     const rollup = caseUpdates.find((u) => u.id === "case-1")
     expect(Number(rollup?.data.totalSpend)).toBe(200)
-    // margin = totalReimbursement − newTotal (not a `decrement: 0` no-op)
     expect(Number(rollup?.data.margin)).toBe(4800)
   })
 
@@ -550,7 +525,6 @@ describe("ingestCaseSuppliesCSV", () => {
       quantity: "Quantity Used",
     })
 
-    // Synthetic: usedCost ≠ unit × qty (e.g., partial usage)
     const csv =
       "Case ID,Material Name,Unit Cost,Used Cost,Quantity Used\n" +
       "CASE-100,Partial,100.00,75.00,1\n"
@@ -568,7 +542,7 @@ describe("ingestCaseSuppliesCSV", () => {
 
     const csv =
       "Case ID,Material Name,Unit Cost\n" +
-      ",Item A,50\n" + // no case id
+      ",Item A,50\n" +
       "CASE-100,Item B,50\n"
 
     const result = await ingestCaseSuppliesCSV(csv)

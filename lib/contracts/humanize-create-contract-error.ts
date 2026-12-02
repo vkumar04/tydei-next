@@ -1,10 +1,4 @@
-// Extracted from lib/actions/contracts.ts during the F5 decomposition:
-// a "use server" module may only export async functions, so this pure
-// error-humanizer lives here. Bug #9 — surfaces the real create-contract
-// failure reason instead of Next.js's redacted server-action digest.
-
 export function humanizeCreateContractError(err: unknown): string {
-  // Zod validation: include the path + first issue.
   if (err && typeof err === "object" && "issues" in err) {
     const issues = (err as { issues?: Array<{ path: unknown[]; message: string }> })
       .issues
@@ -14,7 +8,6 @@ export function humanizeCreateContractError(err: unknown): string {
       return `Contract validation failed at ${path}: ${first.message}`
     }
   }
-  // Prisma known errors: keep the code so we can map common ones.
   if (err && typeof err === "object" && "code" in err) {
     const code = String((err as { code?: unknown }).code ?? "")
     const meta = (err as { meta?: { target?: unknown; field_name?: unknown } })

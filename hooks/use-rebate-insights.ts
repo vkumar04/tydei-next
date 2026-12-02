@@ -18,11 +18,6 @@ import { queryKeys } from "@/lib/query-keys"
 const insightsQueryKey = queryKeys.rebateOptimizer.insights
 const flagsQueryKey = queryKeys.rebateOptimizer.insightFlags
 
-/**
- * Lazy query for AI Smart Recommendations. Disabled by default — the UI flips
- * `enabled` to true once the user clicks "Generate". Returns cached results on
- * revisit until the 15-minute TTL elapses server-side.
- */
 export function useRebateInsights(
   facilityId: string,
   opts?: { enabled?: boolean },
@@ -37,11 +32,6 @@ export function useRebateInsights(
   })
 }
 
-/**
- * Force-refresh the insights (bypasses the server-side cache). On success,
- * writes the fresh payload straight into the TanStack cache so the UI swaps
- * over without a flicker.
- */
 export function useRegenerateRebateInsights(facilityId: string) {
   const qc = useQueryClient()
 
@@ -54,7 +44,6 @@ export function useRegenerateRebateInsights(facilityId: string) {
   })
 }
 
-/** Fetch the flagged-insights follow-up feed. */
 export function useRebateInsightFlags(facilityId: string) {
   return useQuery<RebateInsightFlagRow[]>({
     queryKey: flagsQueryKey(facilityId),
@@ -63,7 +52,6 @@ export function useRebateInsightFlags(facilityId: string) {
   })
 }
 
-/** Flag an insight for review. Invalidates the flags feed on success. */
 export function useFlagRebateInsight(facilityId: string) {
   return useToastMutation<
     { insightId: string; snapshot: RebateInsight },
@@ -73,7 +61,6 @@ export function useFlagRebateInsight(facilityId: string) {
   })
 }
 
-/** Clear a flagged insight. Invalidates the flags feed on success. */
 export function useClearRebateInsightFlag(facilityId: string) {
   return useToastMutation<string, void>((id) => clearRebateInsightFlag(id), {
     invalidate: [flagsQueryKey(facilityId)],

@@ -1,22 +1,5 @@
 import { z } from "zod"
 
-/**
- * Rebate Optimizer — AI Smart Recommendations schemas.
- *
- * Shape is locked by the rebate-optimizer AI design spec §4.1.
- *
- * Notes on constraints: Anthropic's Messages API rejects `minimum`/`maximum`
- * keywords on numeric leaves. Zod 4's `.int()` emits both `type: "integer"` AND
- * the safe-integer min/max bounds, so the API 400s with:
- *
- *   output_config.format.schema: For 'integer' type, properties maximum,
- *   minimum are not supported
- *
- * We therefore avoid `.int()` entirely; every numeric leaf is plain
- * `z.number()` and integer semantics live in `.describe(...)`. See
- * `lib/ai/__tests__/schemas.test.ts` for the drift guard.
- */
-
 export const rebateInsightActionSchema = z.enum([
   "redirect_spend",
   "accelerate_purchase",
@@ -78,10 +61,6 @@ export const rebateInsightsResponseSchema = z
 
 export type RebateInsightsResponse = z.infer<typeof rebateInsightsResponseSchema>
 
-/**
- * Input shape the server action feeds into the Claude prompt. Captured as a
- * Zod schema for documentation + defensive parsing before hashing / serializing.
- */
 export const rebateInsightsInputSchema = z
   .object({
     facilityId: z.string(),

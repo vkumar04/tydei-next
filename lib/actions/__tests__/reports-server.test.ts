@@ -1,17 +1,4 @@
-/**
- * Tests for the reports-hub server actions:
- *   - getReportsOverview
- *   - getRebateCalculationAudit
- *   - ReportSchedule CRUD
- *
- * Strategy mirrors `dashboard.test.ts` — hand-rolled prisma mock via
- * module-scoped fixtures, reset in beforeEach. Only the call surface
- * each action actually uses is mocked; anything else stays undefined
- * to catch drift.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-
-// ─── Fixtures (mutable per test) ─────────────────────────────────
 
 type ContractRow = {
   id: string
@@ -40,11 +27,6 @@ type TierRow = {
   tierName: string | null
   spendMin: number
   spendMax: number | null
-  // Charles 2026-04-25: in production, ContractTier.rebateValue is
-  // stored as a fraction (0.02 = 2%). Test fixtures used to use
-  // integer percent (2 = 2%) which silently mis-modeled reality. The
-  // audit-trail action now scales fraction → percent at the boundary
-  // via toDisplayRebateValue, so fixtures must use fractions.
   rebateValue: number
   rebateType?: string
 }
@@ -91,8 +73,6 @@ let scheduleRows: ScheduleRow[] = []
 
 let contractById: ContractRow | null = null
 let contractVendorName = "Vendor Co"
-
-// ─── Prisma mock ────────────────────────────────────────────────
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -223,8 +203,6 @@ beforeEach(() => {
   contractVendorName = "Vendor Co"
 })
 
-// ─── getReportsOverview ──────────────────────────────────────────
-
 describe("getReportsOverview", () => {
   it("returns canonical payload shape (lifecycle + monthlyTrend + stats)", async () => {
     const result = await getReportsOverview()
@@ -343,8 +321,6 @@ describe("getReportsOverview", () => {
   })
 })
 
-// ─── getRebateCalculationAudit ───────────────────────────────────
-
 describe("getRebateCalculationAudit", () => {
   const baseContract: ContractRow = {
     id: "c-1",
@@ -433,7 +409,6 @@ describe("getRebateCalculationAudit", () => {
         extendedPrice: 25_000,
         purchaseOrder: {
           poNumber: "PO-3",
-          // Out of contract window (contract ends 2028-12-31).
           orderDate: new Date("2030-01-01"),
           facilityId: "fac-test",
           vendorId: "v-1",
@@ -445,7 +420,7 @@ describe("getRebateCalculationAudit", () => {
     expect(result.inclusions[0].poNumber).toBe("PO-1")
     expect(result.excludedPOs).toHaveLength(2)
     expect(result.calc.totalEligibleSpend).toBe(100_000)
-    expect(result.calc.grossRebate).toBe(5000) // 100_000 × 5%
+    expect(result.calc.grossRebate).toBe(5000)
   })
 
   it("returns empty tiers + zero rebate when contract has no terms", async () => {
@@ -503,8 +478,6 @@ describe("getRebateCalculationAudit", () => {
     expect(result.calc.currentTierRate).toBe(4)
   })
 })
-
-// ─── ReportSchedule CRUD ─────────────────────────────────────────
 
 describe("ReportSchedule CRUD", () => {
   it("listReportSchedules returns only rows for the active facility", async () => {

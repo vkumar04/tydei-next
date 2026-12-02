@@ -26,8 +26,6 @@ export type { SubscriptionRow, StripeInvoiceRow } from "@/lib/billing/stripe-row
 export type { RecurringRevenueSummary } from "@/lib/billing/recurring-revenue"
 export type { InvoiceSummary } from "@/lib/billing/invoice-summary"
 
-// ─── Get Subscriptions ──────────────────────────────────────────
-
 export async function getSubscriptions(input: {
   status?: string
   page?: number
@@ -47,8 +45,6 @@ export async function getSubscriptions(input: {
     total: subs.data.length,
   })
 }
-
-// ─── Get Stripe Invoices ────────────────────────────────────────
 
 export async function getStripeInvoices(input: {
   status?: "paid" | "pending" | "overdue"
@@ -70,14 +66,10 @@ export async function getStripeInvoices(input: {
   })
 }
 
-// ─── Get Recurring Revenue ──────────────────────────────────────
-
 export async function getRecurringRevenue(): Promise<RecurringRevenueSummary> {
   await requireAdmin()
   return serialize(await loadRecurringRevenue(getStripe()))
 }
-
-// ─── Update AI Credit Tier ──────────────────────────────────────
 
 export async function updateAICreditTier(input: {
   entityId: string
@@ -104,8 +96,6 @@ export async function updateAICreditTier(input: {
   })
 }
 
-// ─── Create Checkout Session ────────────────────────────────────
-
 export async function createCheckoutSession(input: {
   priceId: string
   organizationId: string
@@ -123,15 +113,11 @@ export async function createCheckoutSession(input: {
   return { url: session.url! }
 }
 
-// ─── Cancel Subscription ────────────────────────────────────────
-
 export async function cancelSubscription(subscriptionId: string) {
   await requireAdmin()
 
   await getStripe().subscriptions.cancel(subscriptionId)
 }
-
-// ─── Create Billing Portal Session ─────────────────────────────
 
 export async function createBillingPortalSession(input: {
   facilityId: string
@@ -143,14 +129,11 @@ export async function createBillingPortalSession(input: {
     include: { organization: true },
   })
 
-  // Look up existing Stripe customer or fall back to creating a portal
-  // via the organization metadata
   const orgId = facility.organizationId
   if (!orgId) {
     throw new Error("Facility is not linked to an organization")
   }
 
-  // Search for a customer by metadata or create one
   const stripe = getStripe()
   const customers = await stripe.customers.search({
     query: `metadata["organizationId"]:"${orgId.replace(/["\\]/g, "\\$&")}"`,
@@ -162,7 +145,6 @@ export async function createBillingPortalSession(input: {
   if (customers.data.length > 0) {
     customerId = customers.data[0].id
   } else {
-    // Try to find by active subscription metadata
     const subs = await stripe.subscriptions.list({ limit: 100 })
     const match = subs.data.find(
       (s) => s.metadata?.organizationId === orgId
@@ -170,7 +152,6 @@ export async function createBillingPortalSession(input: {
     if (match && typeof match.customer === "string") {
       customerId = match.customer
     } else {
-      // No Stripe customer found -- create one
       const customer = await stripe.customers.create({
         name: facility.name,
         metadata: { organizationId: orgId, facilityId: input.facilityId },
@@ -186,8 +167,6 @@ export async function createBillingPortalSession(input: {
 
   return { url: session.url }
 }
-
-// ─── Subscription Plans ────────────────────────────────────────
 
 export interface PlanInfo {
   id: string
@@ -219,7 +198,6 @@ export async function getAvailablePlans(): Promise<PlanInfo[]> {
       }
     })
   } catch {
-    // Return mock plans if Stripe is not configured with products yet
     return [
       {
         id: "price_starter",
@@ -262,14 +240,3 @@ export async function getAvailablePlans(): Promise<PlanInfo[]> {
     ]
   }
 }
-
-// ─── Handle Stripe Webhook Events ──────────────────────────────
-//
-// 2026-06-09 settings audit BLOCKER: `handleStripeWebhook` used to be
-// exported from this "use server" file, which made it a publicly
-// invokable server action — any client could POST a forged
-// subscription event (the Stripe signature is only checked in the
-// webhook route, not on the RPC path) and flip any facility's status.
-// It now lives in lib/billing/stripe-webhook.ts (plain module); the
-// only caller is app/api/webhooks/stripe/route.ts after signature
-// verification.

@@ -45,35 +45,6 @@ import {
 } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 
-// Charles W1.W-D2 — contract-type taxonomy.
-//
-// Charles's rule (2026-04-20): "if a capital contract has the same terms
-// as a usage contract it shouldn't be *called* capital. Tie-in should
-// include both capital + usage terms."
-//
-// That gives us the following distinctions. Descriptions are the user's
-// first line of guidance between the two overlapping types (capital vs
-// tie_in), so they spell out the difference:
-//
-//   - capital  → stand-alone capital equipment purchase with NO rebate
-//                or usage terms on the same contract. Pure asset +
-//                payment plan. Pick this only when there are no
-//                consumables.
-//   - tie_in   → capital + consumable/usage rebate terms on the SAME
-//                contract. One capital balance, paid down by rebates
-//                earned across every rebate term on the contract. This
-//                is the right pick whenever the contract mixes the two.
-//
-// Future revisit may hide `capital` from the picker entirely — v0 only
-// models tie-in — but removing it today would orphan seeded `capital`
-// rows and break existing reports. Descriptions first, taxonomy change
-// later if it's still confusing.
-// Display order per Charles (Bugs.rtfd 2026-05-25): Pricing Only,
-// Usage, Tie-In, Capital, Service, GPO/Group. Pricing-only leads
-// because it's the lowest-commitment classification; tie-in sits
-// next to usage and above capital because it's the canonical
-// capital-with-rebates pattern. GPO last because it covers
-// multi-vendor edge cases.
 const contractTypes = [
   {
     value: "pricing_only",
@@ -143,7 +114,6 @@ export function BasicInformationCard({
   const vendorId = useWatch({ control, name: "vendorId" })
   const contractType = useWatch({ control, name: "contractType" })
 
-  // Live vendor list — kept in sync via React Query.
   const queryClient = useQueryClient()
   const { data: liveVendorsData } = useQuery({
     queryKey: queryKeys.vendors.all,
@@ -157,16 +127,11 @@ export function BasicInformationCard({
   const createVendorMutation = useCreateVendor()
   const [addVendorOpen, setAddVendorOpen] = useState(false)
 
-  // Inline "Add category" state — Charles R5.17. Typed name is
-  // fuzzy-matched against `categories` so we suggest an existing
-  // row before creating a duplicate.
   const [newCategoryName, setNewCategoryName] = useState("")
   const [creatingCategory, setCreatingCategory] = useState(false)
   const categorySuggestion = useMemo(() => {
     const trimmed = newCategoryName.trim()
     if (!trimmed) return null
-    // Don't suggest when the typed name already exactly matches
-    // (user will just tick the existing checkbox).
     const exact = categories.find(
       (c) => c.name.toLowerCase() === trimmed.toLowerCase(),
     )
@@ -174,7 +139,6 @@ export function BasicInformationCard({
     return suggestSimilarCategory(trimmed, categories)
   }, [newCategoryName, categories])
 
-  // Inline vendor creation dialog state
   const [newVendorName, setNewVendorName] = useState("")
   const [newVendorDisplayName, setNewVendorDisplayName] = useState("")
   const [newVendorContactName, setNewVendorContactName] = useState("")
@@ -351,9 +315,6 @@ export function BasicInformationCard({
                 <PopoverTrigger asChild>
                   <Button
                     variant="outline"
-                    // PopoverTrigger (Radix) sets aria-expanded + aria-controls
-                    // on this Button; a manual role="combobox" here is both
-                    // wrong (no listbox/textbox child) and missing those props.
                     aria-label="Select categories"
                     className="w-full justify-between font-normal"
                   >
@@ -509,7 +470,6 @@ export function BasicInformationCard({
         </CardContent>
       </Card>
 
-      {/* Add Vendor Dialog */}
       <Dialog open={addVendorOpen} onOpenChange={setAddVendorOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

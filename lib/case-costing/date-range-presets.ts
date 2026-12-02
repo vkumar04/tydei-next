@@ -1,16 +1,3 @@
-/**
- * Case costing — date-range preset resolver.
- *
- * Canonical facility-case-costing §7 (date range filter, shared with
- * reports-hub-rewrite.md).
- *
- * All computations are in UTC. Returned ranges are inclusive on both
- * ends: `from` is the first instant of the start day (00:00:00.000Z),
- * `to` is the last instant of the end day (23:59:59.999Z).
- *
- * Pure — no DB, no side effects.
- */
-
 export type DateRangePreset =
   | "today"
   | "yesterday"
@@ -28,22 +15,12 @@ export interface DateRange {
   to: Date
 }
 
-/**
- * Resolve a preset token to an inclusive UTC date range anchored to `now`
- * (defaults to `new Date()`).
- *
- * Weeks: ISO-style, Monday as first day of week.
- * Quarters: Q1=Jan–Mar, Q2=Apr–Jun, Q3=Jul–Sep, Q4=Oct–Dec.
- * YTD: Jan 1 of the current year → `now`'s day (end-of-day).
- * last_12_months: 11 months before `now`'s month, same day if possible,
- *   but normalized to the start of that day → end of `now`'s day.
- */
 export function resolveDateRange(
   preset: DateRangePreset,
   now: Date = new Date(),
 ): DateRange {
   const year = now.getUTCFullYear()
-  const month = now.getUTCMonth() // 0–11
+  const month = now.getUTCMonth()
   const day = now.getUTCDate()
 
   switch (preset) {
@@ -131,10 +108,6 @@ export function resolveDateRange(
       }
     }
     case "last_12_months": {
-      // 12-month window ending today (inclusive). Start 11 months before
-      // the current month, on the 1st of that month? No — canonical intent
-      // is "the last 12 months": from (now - 12 months + 1 day) to now.
-      // Implementation: subtract 12 months, add 1 day.
       const start = addDaysUTC(
         ...shiftMonths(year, month, day, -12),
         1,
@@ -147,8 +120,6 @@ export function resolveDateRange(
   }
 }
 
-// ─── Internal date helpers (UTC) ───────────────────────────────────
-
 function startOfDay(year: number, month: number, day: number): Date {
   return new Date(Date.UTC(year, month, day, 0, 0, 0, 0))
 }
@@ -158,7 +129,6 @@ function endOfDay(year: number, month: number, day: number): Date {
 }
 
 function daysInMonthUTC(year: number, month: number): number {
-  // month is 0–11. Day 0 of next month = last day of current month.
   return new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
 }
 
@@ -183,11 +153,6 @@ function addDaysUTC(
   }
 }
 
-/**
- * Shift a (year, month, day) by `deltaMonths` months, clamping the day to
- * the last valid day of the resulting month.
- * Returns a tuple for convenient spreading.
- */
 function shiftMonths(
   year: number,
   month: number,
@@ -202,10 +167,6 @@ function shiftMonths(
   return [newYear, newMonth, newDay]
 }
 
-/**
- * ISO week starts Monday. Day-of-week: UTC getUTCDay() → 0=Sun, 1=Mon … 6=Sat.
- * Mapping to Monday-based offset: (dow + 6) % 7.
- */
 function startOfIsoWeek(year: number, month: number, day: number): Ymd {
   const d = new Date(Date.UTC(year, month, day))
   const dow = d.getUTCDay()

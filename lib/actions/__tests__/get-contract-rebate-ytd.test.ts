@@ -1,16 +1,3 @@
-/**
- * Regression tests for `getContract` rebate scope split (Charles R5.27).
- *
- * Feedback: "What is the difference between Total Rebates and Rebates Earned?
- * I think they are the same." They were: both used the same
- * `payPeriodEnd <= today` filter. Fix: `getContract` now returns two fields:
- *
- *   - `rebateEarned`    — lifetime closed-period earnings (unchanged)
- *   - `rebateEarnedYTD` — closed-period earnings within current calendar year
- *
- * The contract detail header card shows YTD (labeled "Rebates Earned (YTD)");
- * the Transactions tab card shows lifetime (labeled "Total Rebates (Lifetime)").
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type RebateRow = {
@@ -116,7 +103,6 @@ describe("getContract — rebate scope split (Charles R5.27)", () => {
       rebateEarnedYTD: number
     }
 
-    // Lifetime: both rows sum; YTD: only the current-year row.
     expect(result.rebateEarned).toBe(8000)
     expect(result.rebateEarnedYTD).toBe(3000)
     expect(result.rebateEarned).not.toBe(result.rebateEarnedYTD)
@@ -125,7 +111,6 @@ describe("getContract — rebate scope split (Charles R5.27)", () => {
   it("excludes future (unclosed) rebate periods from both fields", async () => {
     const today = new Date()
     const futureThisYear = new Date(today.getFullYear(), 11, 31)
-    // Only include if current date is before Dec 31 — guard by comparing.
     const isFuture = futureThisYear > today
     contractRow = makeContract({
       rebates: [

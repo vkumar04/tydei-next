@@ -45,7 +45,6 @@ export function CategoryMergeClient({
   const [open, setOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
 
-  // Group by canonical for "potential duplicate" hints.
   const canonicalGroups = new Map<string, CategoryUsageRow[]>()
   for (const row of initialUsage) {
     const key = row.canonical
@@ -67,7 +66,6 @@ export function CategoryMergeClient({
       toast.error("Select at least 2 categories to merge")
       return
     }
-    // Default canonical name to the highest-spend selected category.
     const ranked = initialUsage
       .filter((r) => selected.has(r.name))
       .sort((a, b) => b.cogSpend - a.cogSpend)

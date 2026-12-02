@@ -1,11 +1,3 @@
-/**
- * End-to-end test for ingestExtractedContracts.
- *
- * The input is AI-extracted RichContractExtractData (not CSV) — a PDF
- * upload is first OCR'd + structured by Claude upstream, then this
- * action persists the structured output as Contract + ContractTerm +
- * ContractTier rows.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const contractCreates: Array<Record<string, unknown>> = []
@@ -113,7 +105,6 @@ describe("ingestExtractedContracts — happy path", () => {
     expect(Number(c.totalValue)).toBe(250000)
     expect(c.isMultiFacility).toBe(false)
 
-    // Nested terms+tiers must be there
     const terms = (c.terms as { create: Array<Record<string, unknown>> })
       .create
     expect(terms).toHaveLength(1)
@@ -122,8 +113,6 @@ describe("ingestExtractedContracts — happy path", () => {
       .create
     expect(tiers).toHaveLength(2)
     expect(tiers[0].tierNumber).toBe(1)
-    // Charles R5.25 — percent_of_spend is stored as a fraction, so the
-    // AI's "2" (meaning 2%) is normalized to 0.02 on ingest.
     expect(Number(tiers[0].rebateValue)).toBe(0.02)
     expect(Number(tiers[1].rebateValue)).toBe(0.04)
   })
@@ -135,7 +124,6 @@ describe("ingestExtractedContracts — happy path", () => {
     ])
 
     expect(result.results[0]).toMatchObject({ ok: true })
-    // filename stripped of extension + hyphens/underscores → spaces
     expect(contractCreates[0].name).toBe("stryker knee agmt 2026")
   })
 
@@ -152,7 +140,6 @@ describe("ingestExtractedContracts — happy path", () => {
     await ingestExtractedContracts([{ extracted }])
 
     const c = contractCreates[0]
-    // When terms is empty, the `terms: { create: [...] }` block is omitted
     expect(c.terms).toBeUndefined()
   })
 

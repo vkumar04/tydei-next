@@ -1,22 +1,3 @@
-/**
- * Idempotent demo-role seeder. Adds per-access-tier demo logins so each role
- * can be tested on both the facility and vendor sides, without reseeding (safe
- * to run against an existing local OR prod DB).
- *
- *   Facility  Super     → demo-facility@tydei.com        (existing; ensured super)
- *   Facility  Advanced  → demo-facility-adv@tydei.com    (member, accessTier advanced)
- *   Facility  User (RO) → demo-facility-user@tydei.com   (member, accessTier user)
- *   Vendor    Super     → demo-vendor@tydei.com          (existing; ensured super)
- *   Vendor    Advanced  → demo-vendor-adv@tydei.com      (member, accessTier advanced)
- *   Vendor    User (RO) → demo-vendor-user@tydei.com     (member, accessTier user)
- *   Admin               → demo-admin@tydei.com           (existing; platform admin console)
- *
- * Facility accounts attach to the "Lighthouse Surgical Center" org
- * (slug lighthouse-surgical-center); vendor accounts to "Stryker" (slug stryker).
- *
- * Run local:  bunx tsx scripts/seed-demo-roles.ts
- * Run prod:   DATABASE_URL="<DATABASE_PUBLIC_URL>" bunx tsx scripts/seed-demo-roles.ts
- */
 import { hashPassword } from "better-auth/crypto"
 import { prisma } from "@/lib/db"
 import type { AccessTier, UserRole } from "@/lib/generated/prisma/client"
@@ -68,7 +49,6 @@ async function ensureMember(userId: string, organizationId: string, memberRole: 
 async function main() {
   const passwordHash = await hashPassword(DEMO_PASSWORD)
 
-  // Ensure the existing super demo accounts are explicitly accessTier=super.
   for (const email of ["demo-facility@tydei.com", "demo-vendor@tydei.com"]) {
     const u = await prisma.user.findUnique({ where: { email }, select: { id: true } })
     if (u) {

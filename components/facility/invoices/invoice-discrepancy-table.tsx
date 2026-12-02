@@ -25,7 +25,6 @@ export type InvoiceRow = {
   vendor: { name: string }
   invoiceDate: Date | string
   totalInvoiceCost: number | string | null
-  /** Null when the invoice has no line items (no contract basis — H1). */
   totalContractCost: number | null
   variance: number
   variancePercent: number
@@ -138,7 +137,6 @@ export function InvoiceDiscrepancyTable({
                   </div>
                 </TableCell>
                 <TableCell>{invoice.vendor.name}</TableCell>
-                {/* invoiceDate is @db.Date — UTC-pinned formatter (L19) */}
                 <TableCell>{formatCalendarDate(invoice.invoiceDate)}</TableCell>
                 <TableCell className="text-right tabular-nums">
                   {formatCurrency(Number(invoice.totalInvoiceCost ?? 0))}

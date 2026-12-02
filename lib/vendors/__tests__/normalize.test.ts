@@ -3,8 +3,6 @@ import { isUsableVendorNameKey, vendorNameKey } from "@/lib/vendors/normalize"
 
 describe("vendorNameKey", () => {
   it("collapses case, punctuation and corporate suffixes", () => {
-    // These are the spellings that must resolve WITHOUT anyone declaring an
-    // alias — they are pure formatting drift around the same legal name.
     for (const name of [
       "Stryker",
       "Stryker Corp",
@@ -23,8 +21,6 @@ describe("vendorNameKey", () => {
   })
 
   it("keeps genuinely different companies distinct", () => {
-    // The whole point: over-merging cross-attributes spend between companies,
-    // which is a financial error, not a reporting gap.
     const keys = [
       "Stryker",
       "Stryker Sales Corp",
@@ -44,8 +40,6 @@ describe("vendorNameKey", () => {
   })
 
   it("returns an empty, unusable key for suffix-only junk", () => {
-    // "" must never be used as a match key or every junk name would collapse
-    // onto one vendor.
     for (const junk of ["Inc.", "LLC", "  ,, ", "corp"]) {
       expect(vendorNameKey(junk)).toBe("")
       expect(isUsableVendorNameKey(junk)).toBe(false)

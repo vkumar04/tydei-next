@@ -1,15 +1,5 @@
 "use client"
 
-/**
- * Vendor renewals table + detail/propose dialogs.
- *
- * Historically this component also rendered summary cards, a timeline
- * and an internal Tabs strip — those responsibilities moved up to
- * `VendorRenewalsClient` (hero + control bar + outer tabs) in the
- * 2026-04-22 vendor-side hero+tabs redesign. This file now owns just
- * the filtered table and the two dialogs (details + propose terms).
- */
-
 import { useMemo, useState } from "react"
 import {
   Card,
@@ -117,10 +107,6 @@ export function VendorRenewalPipeline({
   const [proposeTermsOpen, setProposeTermsOpen] = useState(false)
   const [proposalNotes, setProposalNotes] = useState("")
 
-  // v0-port: batched renewal-risk for the visible row set so each row
-  // can show a Low/Med/High badge without 20 round-trips. Sorted +
-  // memo'd so re-orders of the source list don't change the React
-  // Query cache key (otherwise every filter toggle would refetch).
   const contractIds = useMemo(
     () => contracts.map((c) => c.id).sort(),
     [contracts],
@@ -281,10 +267,6 @@ export function VendorRenewalPipeline({
                         })()}
                       </TableCell>
                       <TableCell className="text-right">
-                        {/* Presentational wrapper: its only handler stops mouse-click
-                            bubbling so the row's onClick doesn't fire when the action
-                            buttons are clicked. Keyboard users tab straight into the
-                            buttons, so no key handler is needed here. */}
                         {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events */}
                         <div
                           className="flex items-center justify-end gap-2"

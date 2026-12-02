@@ -1,11 +1,3 @@
-/**
- * Unit tests for the canonical vendor "Spend Compliance" helper
- * (lib/contracts/vendor-compliance.ts). Pre-canonicalization three
- * vendor surfaces computed three different compliance values (caps of
- * 100 vs 120 vs an unrelated match-compliance average); these tests pin
- * the ONE definition: trailing-12mo spend ÷ Σ active-contract annual
- * targets, capped at VENDOR_COMPLIANCE_CAP_PCT, rounded to 0.1.
- */
 import { describe, it, expect } from "vitest"
 import {
   computeVendorCompliance,
@@ -28,7 +20,6 @@ describe("computeContractCompliance", () => {
     expect(
       computeContractCompliance({ spend12Mo: 15000, annualTarget: 10000 }),
     ).toBe(120)
-    // Exactly at the cap is not rounded past it.
     expect(
       computeContractCompliance({ spend12Mo: 12000, annualTarget: 10000 }),
     ).toBe(120)

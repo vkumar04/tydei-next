@@ -1,26 +1,10 @@
-/**
- * Case-costing contract compliance pure helpers.
- *
- * Computes per-case on-contract vs. off-contract supply spend and rolls up
- * facility-level totals. Supplies are expected to be pre-enriched with an
- * `isOnContract` flag (typically produced by the COG enrichment pipeline);
- * this module does not look up contract eligibility itself.
- *
- * Design invariants:
- *  - Pure. No Prisma imports. Callers shape data into `CaseForCompliance[]`.
- *  - Per-case result order preserved from input.
- *  - Zero-supply cases → compliance percent of 0 (not NaN).
- *  - Compliance percent is a 0-100 scalar (not 0-1 fraction).
- *  - Facility summary flags cases with compliancePercent < 80 as low.
- */
-
 const LOW_COMPLIANCE_THRESHOLD = 80
 
 export interface CaseForCompliance {
   caseId: string
   supplies: Array<{
     vendorItemNo: string | null
-    isOnContract: boolean // pre-enriched by COG enrichment
+    isOnContract: boolean
     extendedCost: number
   }>
 }
@@ -30,7 +14,6 @@ export interface CaseComplianceResult {
   totalSupplySpend: number
   onContractSpend: number
   offContractSpend: number
-  /** 0-100 scalar. 0 when totalSupplySpend is 0. */
   compliancePercent: number
   suppliesTotal: number
   suppliesOnContract: number
@@ -40,9 +23,7 @@ export interface FacilityComplianceSummary {
   totalSupplySpend: number
   onContractSpend: number
   offContractSpend: number
-  /** 0-100 scalar. 0 when totalSupplySpend is 0. */
   compliancePercent: number
-  /** Count of cases with compliancePercent < 80. */
   casesWithLowCompliance: number
 }
 

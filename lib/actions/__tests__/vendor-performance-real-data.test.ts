@@ -1,19 +1,3 @@
-/**
- * Regression tests for the vendor /performance page rewrite (Charles
- * V2 audit). Pre-fix the page mixed real values (`activeFacilities`,
- * `compliance`) with hardcoded `MOCK_*` constants — radar 92/88/96/94/89,
- * MOCK_CATEGORY_BREAKDOWN, MOCK_DEFAULT_REBATE_TIERS, MOCK_MONTHLY_TREND.
- * These tests pin:
- *   1. `getVendorPerformance` returns null (not stubs) for axes without
- *      a real data source (delivery / quality / pricing / responsiveness).
- *   2. `getVendorPerformanceCategoryBreakdown` is sourced from cOGRecord
- *      vendorId-filtered groupBy, NOT a constant.
- *   3. `getVendorPerformanceMonthlyTrend` matches the canonical
- *      cOGRecord pattern from getVendorSpendTrend.
- *   4. `getVendorPerformanceTiers` scales `ContractTier.rebateValue`
- *      (stored as fraction) by 100 per AGENTS.md "Rebate engine units"
- *      rule.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type CogRow = {
@@ -57,8 +41,6 @@ vi.mock("@/lib/db", () => ({
       aggregate: vi.fn(async () => cogAgg),
       groupBy: vi.fn(async (args: { by: string[] }) => {
         if (args.by.includes("contractId")) return cogGroupByContract
-        // category groupBy is called twice in
-        // getVendorPerformanceCategoryBreakdown (current then prior).
         const result =
           groupByCallIndex === 0 ? cogGroupByCategory : cogGroupByCategoryPrior
         groupByCallIndex += 1
@@ -73,8 +55,6 @@ vi.mock("@/lib/db", () => ({
     rebate: {
       findMany: vi.fn(async () => rebateFindMany),
     },
-    // 2026-06-09: categoryBreakdown now applies the confirmed
-    // CategoryMapping remap before canonical bucketing.
     categoryMapping: {
       findMany: vi.fn(async () => []),
     },
@@ -118,13 +98,10 @@ describe("getVendorPerformance — radar axes default to null, not stubs", () =>
       "@/lib/actions/vendor-analytics"
     )
     const result = await getVendorPerformance("v-stryker")
-    // Pre-fix: delivery/quality/pricing returned 95 / 90 / 85 whenever
-    // contractCount > 0. This is the regression guard.
     expect(result.delivery).toBeNull()
     expect(result.quality).toBeNull()
     expect(result.pricing).toBeNull()
     expect(result.responsiveness).toBeNull()
-    // Compliance is real: 500 spend / 1000 target = 50%.
     expect(result.compliance).toBe(50)
     expect(result.activeFacilities).toBe(2)
     expect(result.contractCount).toBe(5)
@@ -147,10 +124,6 @@ describe("getVendorPerformance — radar axes default to null, not stubs", () =>
 
 describe("getVendorPerformanceCategoryBreakdown — sourced from cOGRecord", () => {
   it("buckets vendor-scoped COG canonically for trailing 12 mo with prior period as baseline", async () => {
-    // 2026-06-09: the action now fetches rows and buckets via the
-    // canonical category pipeline (confirmed remap + canonicalize) —
-    // raw groupBy split name variants into separate buckets. "implants"
-    // (lower case) must merge into "Implants".
     const now = new Date()
     const monthsAgo = (n: number) => {
       const d = new Date(now)
@@ -168,9 +141,6 @@ describe("getVendorPerformanceCategoryBreakdown — sourced from cOGRecord", () 
       "@/lib/actions/vendor-analytics"
     )
     const rows = await getVendorPerformanceCategoryBreakdown("v-stryker")
-    // Implants (merged variants), Disposables, Equipment (prior-only —
-    // the old groupBy implementation silently dropped prior-only
-    // categories; they now surface with spend 0).
     expect(rows).toHaveLength(3)
     expect(rows[0]).toEqual({
       category: "Implants",
@@ -180,7 +150,6 @@ describe("getVendorPerformanceCategoryBreakdown — sourced from cOGRecord", () 
     })
     expect(rows[1].pctOfPrior).toBeNull()
     expect(rows[2]).toMatchObject({ category: "Equipment", spend: 0 })
-    // Filter is vendorId-scoped (canonical per AGENTS.md).
     const { prisma } = (await import("@/lib/db")) as unknown as {
       prisma: { cOGRecord: { findMany: ReturnType<typeof vi.fn> } }
     }
@@ -193,8 +162,6 @@ describe("getVendorPerformanceCategoryBreakdown — sourced from cOGRecord", () 
 
 describe("getVendorPerformanceTiers — rebateValue scaled by 100 at the boundary", () => {
   it("converts ContractTier.rebateValue (fraction) to a percentage rate", async () => {
-    // Stored as fraction per AGENTS.md "Rebate engine units" — 0.05
-    // means 5%, NOT 5%.
     contractFindMany = [
       {
         id: "c-1",

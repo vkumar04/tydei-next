@@ -1,14 +1,3 @@
-/**
- * Schema-parity guard for PendingContract — sibling of
- * contract-schema-parity.test.ts. Same pattern, same drift class.
- *
- * The vendor-mirror submission flow (lib/actions/pending-contracts.ts)
- * has a long history of fields being added to the validator but not
- * threaded through createPendingContract / updatePendingContract /
- * approvePendingContract write paths — Charles 2026-04-25 vendor-mirror
- * Phase 2 was specifically named for this fix class. The test catches
- * future regressions of the same shape automatically.
- */
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -60,14 +49,10 @@ function readSchemaKeys(): string[] {
 }
 
 describe("createPendingContractSchema ↔ pending-contracts action parity", () => {
-  // Fields the action legitimately doesn't write through the
-  // create-from-vendor path — auth-derived (vendor identity), join-table-
-  // managed, or downstream-only (consumed by approvePendingContract
-  // when the pending becomes a real Contract).
   const ALLOWLIST_NOT_WRITTEN = new Set([
-    "vendorId", // overridden from session vendor; never trusts client
-    "vendorName", // ditto
-    "facilityName", // resolved from Facility row
+    "vendorId",
+    "vendorName",
+    "facilityName",
   ])
 
   it("every createPendingContractSchema field is referenced in pending-contracts action", () => {

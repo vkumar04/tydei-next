@@ -1,17 +1,3 @@
-/**
- * Regression tests for the prospective-analysis pricing-file reader.
- *
- * Bug 2026-06-10 (Vick, "Analysis for price not working"): the proposal
- * analyzer's price-file ask rejected the Arthrex demo file
- * (Cogsart01012024 Price file copy.xlsx) with "No items found in the
- * price file" because pricingRowsToItems hand-rolled a 7-alias SKU
- * header list that missed "ReferenceNumber". The canonical detector in
- * lib/utils/parse-pricing-file.ts already knew that alias (plus the
- * Stryker "Catalog Item", DePuy "PROD CD", and SYK "Reference numer"
- * typo variants) — the reader must reuse the canonical alias lists so
- * the two surfaces cannot drift.
- */
-
 import { describe, expect, it } from "vitest"
 import { pricingRowsToItems } from "../pricing-file-reader"
 
@@ -30,7 +16,6 @@ function rowsFor(
 
 describe("pricingRowsToItems — SKU header aliases", () => {
   it("matches the Arthrex 'ReferenceNumber' header (real-world regression)", () => {
-    // Exact header row /api/parse-file returns for the Arthrex demo file.
     const headers = ["ReferenceNumber", "Description", "Product Catgory", "UOM", "Price"]
     const items = pricingRowsToItems(
       headers,
@@ -48,9 +33,9 @@ describe("pricingRowsToItems — SKU header aliases", () => {
   })
 
   it.each([
-    ["Catalog Item"], // Stryker joint price files (Charles 2026-06-07)
-    ["PROD CD"], // DePuy export (Vick 2026-05-30)
-    ["Reference numer"], // SYK carve-out workbook header typo (Bug B 2026-05-25)
+    ["Catalog Item"],
+    ["PROD CD"],
+    ["Reference numer"],
     ["Part Number"],
     ["Item No"],
   ])("matches the canonical-list alias %s", (skuHeader) => {
@@ -85,8 +70,6 @@ describe("pricingRowsToItems — proposed vs current price", () => {
   })
 
   it("does not let a generic 'Price' column double as both proposed and current", () => {
-    // "cost" is a current-price alias; "price" is proposed. A file with
-    // both must not map them to the same column.
     const headers = ["Item No", "Price", "Cost"]
     const items = pricingRowsToItems(
       headers,
@@ -108,8 +91,6 @@ describe("pricingRowsToItems — proposed vs current price", () => {
 
 describe("pricingRowsToItems — mappingOverride (uploader improvements 1, 2026-06-13)", () => {
   it("override wins over auto-detect for every field", () => {
-    // "SKU" would auto-detect as the item column — the user remapped to
-    // the unrecognizable "Mfr Code" column instead.
     const headers = ["SKU", "Mfr Code", "Quote", "Today"]
     const items = pricingRowsToItems(
       headers,

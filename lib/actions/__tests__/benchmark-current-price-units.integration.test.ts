@@ -1,23 +1,3 @@
-/**
- * Real-Postgres round trip for the benchmark columns added 2026-07-29:
- * `currentPrice` (Decimal 12,2) and `annualUnits` (INTEGER).
- *
- * Charles 2026-07-28 → Vick 2026-07-29 ("these should fill in from the loaded
- * benchmark file"): his workbook's Current Pricing and TRL 12 Units columns
- * were parsed and thrown away because the table had nowhere to put them, so
- * the Deal Scorer's Current and Volume cells rendered blank. Mock-based tests
- * can't catch what this one covers — Decimal→Number precision, INTEGER range,
- * and the fact that an unstorable value fails the transaction rather than the
- * single cell. That last one is the reason the file reader bounds values
- * before they ever reach Prisma.
- *
- * The chain under test is the real one: mapBenchmarkRows (parse) → Postgres
- * (store) → getVendorBenchmarks' row mapping (read) → seedConstructFromBenchmark
- * (what the vendor sees in the grid).
- *
- * Skipped unless RUN_INTEGRATION=1 — Docker startup is slow.
- */
-
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import { PrismaClient } from "@/lib/generated/prisma/client"
 import { Pool } from "pg"
@@ -36,7 +16,6 @@ let ctx: Awaited<ReturnType<typeof setupTestDb>>
 let prisma: PrismaClient
 let pool: Pool | undefined
 
-/** Charles's real workbook, header for header (Benchmarks.xlsx). */
 const HEADERS = [
   "Construct",
   "TRL 12 Units",
@@ -66,7 +45,6 @@ function rowsFor(headers: string[], data: string[][]): Record<string, string>[] 
   })
 }
 
-/** Exactly getVendorBenchmarks' row mapping — NULL reads back as 0. */
 function toBenchmarkRow(b: {
   vendorItemNo: string
   description: string | null
@@ -126,16 +104,12 @@ d("benchmark currentPrice / annualUnits round trip (real Postgres)", () => {
     expect(stored).toHaveLength(4)
 
     const knee = stored.find((b) => b.vendorItemNo === "Cemented Knee")!
-    // Decimal(12,2) and INTEGER must give the numbers back unchanged — a
-    // Decimal read as a string or an object is the classic way these land in
-    // the UI as "[object Object]" or NaN.
     const row = toBenchmarkRow(knee)
     expect(row.currentPrice).toBe(3800)
     expect(row.annualUnits).toBe(240)
     expect(row.nationalAvgPrice).toBe(3300)
     expect(row.minPrice).toBe(2850)
 
-    // …and what the grid shows for it, with no price or usage file loaded.
     expect(seedConstructFromBenchmark(row)).toEqual({
       current: "3800",
       floor: "2850",
@@ -166,11 +140,6 @@ d("benchmark currentPrice / annualUnits round trip (real Postgres)", () => {
   })
 
   it("REJECTS an out-of-range units value — which is why the reader bounds them", async () => {
-    // This is the failure the bound exists to prevent. In the import path the
-    // insert is a single transaction over the whole file, so one junk cell
-    // (e.g. a "Units" column holding dollar spend) took every row down with
-    // it. Asserted against real Postgres so the bound can never be "cleaned
-    // up" as unnecessary.
     const vendor = await prisma.vendor.create({
       data: { name: "Overflow Ortho", status: "active" },
     })
@@ -185,7 +154,6 @@ d("benchmark currentPrice / annualUnits round trip (real Postgres)", () => {
       }),
     ).rejects.toThrow()
 
-    // The reader turns that same cell into "not supplied", so the row imports.
     const headers = ["Item Number", "National Avg Price", "Units"]
     const { items, outOfRange } = mapBenchmarkRows(
       headers,
@@ -205,8 +173,6 @@ d("benchmark currentPrice / annualUnits round trip (real Postgres)", () => {
   })
 
   it("leaves the columns NULL for a market-only file, and the cells blank", async () => {
-    // Every vendor whose benchmark file has no current-price or units column
-    // must be unaffected by the new columns.
     const vendor = await prisma.vendor.create({
       data: { name: "Market Only Ortho", status: "active" },
     })
@@ -229,7 +195,7 @@ d("benchmark currentPrice / annualUnits round trip (real Postgres)", () => {
     const seeded = seedConstructFromBenchmark(toBenchmarkRow(stored))
     expect(seeded.current).toBe("")
     expect(seeded.annualVolume).toBe("")
-    expect(seeded.floor).toBe("3100") // P25, since there is no Min column
+    expect(seeded.floor).toBe("3100")
     expect(seeded.target).toBe("3300")
   })
 })

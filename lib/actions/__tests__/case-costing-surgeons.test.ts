@@ -1,11 +1,3 @@
-/**
- * Tests for case-costing surgeon actions:
- *   - getSurgeonScorecardsForFacility
- *   - getFacilityAveragesForFacility
- *
- * Mocks prisma + requireFacility + audit; exercises the thin mapping layer
- * between Prisma rows and the pure helpers in `lib/case-costing/`.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 interface CaseRow {
@@ -34,9 +26,6 @@ vi.mock("@/lib/db", () => ({
         }) => {
           lastSelect = select
           const rows = caseRows.filter((c) => c.facilityId === where.facilityId)
-          // Project to requested columns — caller asks for either
-          // {surgeonName, primaryCptCode, totalSpend, totalReimbursement} or
-          // {totalSpend, totalReimbursement}.
           return rows.map((r) => {
             const projection: Record<string, unknown> = {}
             if ("surgeonName" in select) projection.surgeonName = r.surgeonName
@@ -55,10 +44,6 @@ vi.mock("@/lib/db", () => ({
         },
       ),
     },
-    // Charles 2026-04-25 (Bug 27): getFacilityAveragesForFacility now
-    // joins payor contracts to backfill reimbursement when the case's
-    // stored value is 0. Empty mock keeps existing-fixture math
-    // unchanged (no rates → no override).
     payorContract: {
       findMany: vi.fn(async () => []),
     },
@@ -92,8 +77,6 @@ beforeEach(() => {
     user: { id: "user-1" },
   })
 })
-
-// ─── getSurgeonScorecardsForFacility ─────────────────────────────
 
 describe("getSurgeonScorecardsForFacility", () => {
   it("returns [] when the facility has no cases", async () => {
@@ -161,8 +144,6 @@ describe("getSurgeonScorecardsForFacility", () => {
     ]
     const result = await getSurgeonScorecardsForFacility()
     expect(result).toHaveLength(2)
-    // High-spend surgeon has a lower spendScore → sort puts the cheaper
-    // surgeon first.
     expect(result[0]!.name).toBe("Dr. High")
     expect(result[1]!.name).toBe("Dr. Low")
     expect(result[0]!.caseCount).toBe(2)
@@ -204,11 +185,7 @@ describe("getSurgeonScorecardsForFacility", () => {
       payorClass: true,
       totalSpend: true,
       totalReimbursement: true,
-      // 2026-06-17: dateOfSurgery drives date-aware payor-rate selection
-      // (multi-year contracts list a rate per contract year).
       dateOfSurgery: true,
-      // 2026-06-14: procedure CPT codes feed the resolveCaseReimbursement
-      // backfill so surgeon margin% reflects payor-contract rates.
       procedures: { select: { cptCode: true } },
     })
   })
@@ -220,7 +197,7 @@ describe("getSurgeonScorecardsForFacility", () => {
         facilityId: "fac-1",
         surgeonName: "Dr. A",
         primaryCptCode: "27447",
-        payorClass: "blue_cross", // → commercial bucket
+        payorClass: "blue_cross",
         totalSpend: 500,
         totalReimbursement: 1200,
       },
@@ -236,7 +213,6 @@ describe("getSurgeonScorecardsForFacility", () => {
     ]
     const result = await getSurgeonScorecardsForFacility()
     expect(result).toHaveLength(1)
-    // 2 distinct payor buckets, 1 commercial-ish → 50.
     expect(result[0]!.totalPayors).toBe(2)
     expect(result[0]!.commercialOrPrivatePayors).toBe(1)
     expect(result[0]!.payorMixScore).toBe(50)
@@ -266,8 +242,6 @@ describe("getSurgeonScorecardsForFacility", () => {
     expect(call[0].metadata.surgeonCount).toBe(1)
   })
 })
-
-// ─── getFacilityAveragesForFacility ──────────────────────────────
 
 describe("getFacilityAveragesForFacility", () => {
   it("returns zeros + null time when no cases exist", async () => {
@@ -302,9 +276,7 @@ describe("getFacilityAveragesForFacility", () => {
     const result = await getFacilityAveragesForFacility()
     expect(result.avgCaseCost).toBe(2000)
     expect(result.avgReimbursementPerCase).toBe(3000)
-    // avgMarginPct = ((6000 - 4000) / 6000) * 100 = 33.33…
     expect(result.avgMarginPct).toBeCloseTo(33.3333, 3)
-    // timeInOrMinutes is always null from the action (schema limitation).
     expect(result.avgTimeInOrMinutes).toBeNull()
   })
 
@@ -332,17 +304,11 @@ describe("getFacilityAveragesForFacility", () => {
   })
 
   it("projects totalSpend + totalReimbursement plus the CPT-fallback fields", async () => {
-    // Charles 2026-04-25 (Bug 27): the projection now also pulls
-    // primaryCptCode + procedures.cptCode so the function can fall back
-    // to live PayorContract.cptRates when totalReimbursement is 0
-    // (parity with `getCases`). Update the assertion to reflect the
-    // wider select.
     await getFacilityAveragesForFacility()
     expect(lastSelect).toEqual({
       totalSpend: true,
       totalReimbursement: true,
       primaryCptCode: true,
-      // 2026-06-17: date-aware payor-rate selection needs the surgery date.
       dateOfSurgery: true,
       procedures: { select: { cptCode: true } },
     })

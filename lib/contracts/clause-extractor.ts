@@ -1,22 +1,3 @@
-/**
- * LLM-based contract clause extractor.
- *
- * Bridges raw PDF text → `ContractClause[]` for the canonical
- * `analyzePDFContract` (lib/contracts/clause-risk-analyzer.ts).
- *
- * One prompt, one pass, no chunking. Inputs over 50KB are truncated
- * (the analyzer cares about the presence/absence of categories, not
- * exhaustive verbatim quoting — the front matter usually contains the
- * key clauses).
- *
- * Pure on the surface (caller passes plain text), but uses the shared
- * Anthropic-backed `generateStructured` wrapper. Exported as a regular
- * function so it can be called from server actions OR server route
- * handlers — NOT a `"use server"` file (only `extractClauses` would be
- * exportable then; this file also exports the response schema for
- * tests).
- */
-
 import { z } from "zod"
 import { generateStructured } from "@/lib/ai/generate-structured"
 import { claudeSonnet } from "@/lib/ai/config"
@@ -27,7 +8,6 @@ import type {
 
 const MAX_PDF_TEXT_CHARS = 50_000
 
-/** Mirror of the 24 ClauseCategory values from the canonical analyzer. */
 const CLAUSE_CATEGORY_VALUES = [
   "PRICING",
   "REBATE",
@@ -57,12 +37,6 @@ const CLAUSE_CATEGORY_VALUES = [
 
 const RISK_LEVEL_VALUES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const
 
-/**
- * Schema describing the LLM's output. Each entry carries the canonical
- * category, the verbatim/near-verbatim text snippet, and an optional
- * detected risk override. Page numbers are optional — `extractPdfText`
- * does not preserve page boundaries.
- */
 export const extractedClauseSchema = z
   .object({
     category: z.enum(CLAUSE_CATEGORY_VALUES),
@@ -122,8 +96,6 @@ Rules:
 
 export interface ExtractClausesInput {
   pdfText: string
-  /** Free-form contract name / file name — included in the prompt so the
-   *  LLM has weak grounding for ambiguous excerpts. */
   contractName?: string
 }
 
@@ -133,15 +105,6 @@ export interface ExtractClausesResult {
   modelUsed: "primary" | "fallback"
 }
 
-/**
- * Run a single LLM pass over `pdfText` and return a list of canonical
- * `ContractClause` objects ready to feed `analyzePDFContract`.
- *
- * Defaults to Sonnet (fast + cheap; this is a one-shot classification,
- * not a multi-step reasoning task). Falls back to Sonnet on transient
- * failure as well — `generateStructured`'s fallback ladder is Opus →
- * Sonnet by default but classification doesn't need Opus quality.
- */
 export async function extractClauses(
   input: ExtractClausesInput,
 ): Promise<ExtractClausesResult> {
@@ -176,7 +139,6 @@ export async function extractClauses(
   })
 
   const clauses: ContractClause[] = output.clauses
-    // Drop MISSING — analyzer treats absence as missing on its own.
     .filter((c) => c.category !== "MISSING")
     .map((c) => ({
       category: c.category,

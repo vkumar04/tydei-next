@@ -1,15 +1,4 @@
-/**
- * Tests for `analyzeCapitalContract` — the server action that wires the
- * pure financial-analysis engines (ROI, clause-risk adjustment,
- * narrative builder) onto Prisma-backed contract data.
- *
- * Mock strategy mirrors `alerts-server.test.ts` / `dashboard.test.ts`:
- * hand-roll a prisma mock backed by mutable fixtures, then exercise the
- * action end-to-end.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-
-// ─── Fixtures ────────────────────────────────────────────────────
 
 type ContractFixture = {
   id: string
@@ -27,8 +16,6 @@ type ContractFixture = {
 
 let contractFixture: ContractFixture | null = null
 const notFoundError = new Error("contract not found")
-
-// ─── Prisma mock ─────────────────────────────────────────────────
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -76,8 +63,6 @@ vi.mock("@/lib/db", () => ({
   },
 }))
 
-// ─── auth mock ───────────────────────────────────────────────────
-
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn(async () => ({
     facility: { id: "fac-1" },
@@ -85,11 +70,7 @@ vi.mock("@/lib/actions/auth", () => ({
   })),
 }))
 
-// ─── Imports under test ──────────────────────────────────────────
-
 import { analyzeCapitalContract } from "@/lib/actions/financial-analysis"
-
-// ─── Helpers ─────────────────────────────────────────────────────
 
 function mkContract(overrides: Partial<ContractFixture> = {}): ContractFixture {
   return {
@@ -97,7 +78,7 @@ function mkContract(overrides: Partial<ContractFixture> = {}): ContractFixture {
     name: "Acme CT Scanner Capital",
     totalValue: 1_000_000,
     effectiveDate: new Date("2025-01-01T00:00:00Z"),
-    expirationDate: new Date("2030-01-01T00:00:00Z"), // 5 years
+    expirationDate: new Date("2030-01-01T00:00:00Z"),
     vendor: { name: "Acme Imaging" },
     documents: [],
     ...overrides,
@@ -120,21 +101,17 @@ beforeEach(() => {
   contractFixture = null
 })
 
-// ─── analyzeCapitalContract ─────────────────────────────────────
-
 describe("analyzeCapitalContract", () => {
   it("returns roi + narrative + null riskAdjustedNPV when no indexed PDF", async () => {
     contractFixture = mkContract()
     const result = await analyzeCapitalContract(baseInput)
 
-    // ROI shape: full engine output.
     expect(result.roi).toBeDefined()
     expect(Array.isArray(result.roi.cashflows)).toBe(true)
-    expect(result.roi.cashflows).toHaveLength(6) // years + 1
+    expect(result.roi.cashflows).toHaveLength(6)
     expect(result.roi.depreciation.length).toBeGreaterThan(0)
     expect(result.roi.rebates).toHaveLength(5)
 
-    // Narrative shape: deterministic engine output.
     expect(result.narrative).toBeDefined()
     expect(result.narrative.headline).toContain("Acme CT Scanner Capital")
     expect(["strong", "moderate", "weak", "negative"]).toContain(
@@ -142,18 +119,15 @@ describe("analyzeCapitalContract", () => {
     )
     expect(result.narrative.bullets.length).toBeGreaterThan(0)
 
-    // No PDF → no risk adjustment.
     expect(result.riskAdjustedNPV).toBeNull()
   })
 
   it("derives contract term years from effective/expiration dates", async () => {
-    // 3-year contract
     contractFixture = mkContract({
       effectiveDate: new Date("2025-01-01T00:00:00Z"),
       expirationDate: new Date("2028-01-01T00:00:00Z"),
     })
     const result = await analyzeCapitalContract(baseInput)
-    // cashflows length = years + 1 = 4
     expect(result.roi.cashflows).toHaveLength(4)
     expect(result.roi.rebates).toHaveLength(3)
     expect(result.narrative.bullets[0]).toContain("3 years")
@@ -165,12 +139,10 @@ describe("analyzeCapitalContract", () => {
       ...baseInput,
       payUpfront: true,
     })
-    // cashflows[0] is the upfront outlay (negative capital cost).
     expect(result.roi.cashflows[0]).toBe(-500_000)
   })
 
   it("applies clause-risk adjustment when the contract has an indexed PDF with found clauses", async () => {
-    // PDF text that hits clause-library regex for auto-renewal + exclusivity.
     const pdfText = `
       This Agreement shall automatically renew for successive one (1) year
       terms unless either party gives written notice of non-renewal.
@@ -191,9 +163,7 @@ describe("analyzeCapitalContract", () => {
     const result = await analyzeCapitalContract(baseInput)
     expect(result.riskAdjustedNPV).not.toBeNull()
     expect(result.riskAdjustedNPV!.adjustments.length).toBeGreaterThan(0)
-    // baseNPV must equal the ROI NPV.
     expect(result.riskAdjustedNPV!.baseNPV).toBe(result.roi.npv)
-    // The narrative surfaces the adjusted NPV in a bullet.
     const adjBullet = result.narrative.bullets.find((b) =>
       b.includes("risk-adjusted"),
     )
@@ -232,21 +202,16 @@ describe("analyzeCapitalContract", () => {
       ],
     })
     const result = await analyzeCapitalContract(baseInput)
-    // pending document is filtered out by the where clause in the mock.
     expect(result.riskAdjustedNPV).toBeNull()
   })
 
   it("scopes the lookup to the caller's facility (findFirstOrThrow rejects foreign contracts)", async () => {
-    // No fixture set → the mock throws notFoundError regardless of the
-    // contractId, which matches the real behavior when a contract isn't
-    // owned by the caller's facility.
     await expect(
       analyzeCapitalContract({ ...baseInput, contractId: "c-foreign" }),
     ).rejects.toBe(notFoundError)
   })
 
   it("produces a narrative whose verdict aligns with the computed NPV / capital ratio", async () => {
-    // Force a strong positive NPV: high rebate, low market decline, long term.
     contractFixture = mkContract({
       totalValue: 100_000,
       effectiveDate: new Date("2025-01-01T00:00:00Z"),

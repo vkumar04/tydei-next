@@ -1,40 +1,13 @@
-/**
- * Facility Contract Opportunity Score (0–100) — Charles AI Prospective
- * Impact Engine, feature #1 (2026-06-21).
- *
- * Pure function. Scores a proposed agreement on seven weighted variables:
- *
- *   EBITDA Impact            30%
- *   Margin Impact            20%
- *   DCF Impact               15%
- *   Cash Flow Timing         10%
- *   Vendor Concentration     10%
- *   Growth Alignment         10%
- *   Technology Enablement     5%
- *
- * Each sub-score is 0–100; the overall is the weight-weighted average (the
- * weights sum to 100, so the overall is itself 0–100). The output also
- * carries a percentile label, e.g. "scores 87/100 and ranks in the top 12%
- * of historical orthopedic contracts analyzed."
- */
-
 import { clamp01, clamp0100 } from "@/lib/math/clamp"
 import type { FacilityProspectiveModel } from "./prospective-impact-model"
 
 export interface FacilityOpportunityScoreInput {
-  /** The prospective model (current + impact) for this proposal. */
   model: FacilityProspectiveModel
-  /** ΔEBITDA / EBITDA that counts as a full-marks impact (default 0.08 = 8%). */
   targetEbitdaImpactPct?: number
-  /** ΔMargin points that count as full marks (default 2.0 pts). */
   targetMarginPoints?: number
-  /** Top-vendor share of supply spend, fraction (0–1). Higher = riskier. */
   vendorConcentrationPct: number
-  /** How soon the benefit lands, 0–100 (sooner = higher). */
   cashFlowTimingScore: number
-  /** Alignment with the facility's growth categories, 0–100. */
   growthAlignmentScore: number
-  /** Robotics / navigation / tech enablement, 0–100. */
   technologyEnablementScore: number
 }
 
@@ -42,18 +15,13 @@ export interface OpportunityScoreComponent {
   key: string
   label: string
   weight: number
-  /** Sub-score 0–100. */
   score: number
-  /** weight × score / 100 — points this component adds to the overall. */
   weightedContribution: number
 }
 
 export interface FacilityOpportunityScore {
-  /** 0–100. */
   overall: number
-  /** e.g. 12 → "top 12%". */
   topPercentile: number
-  /** One-line summary sentence. */
   headline: string
   components: OpportunityScoreComponent[]
 }
@@ -89,7 +57,6 @@ export function computeFacilityOpportunityScore(
       : 0
   const dcfScore = scale01(dcfRatio / targetEbitda)
 
-  // Concentration RISK: a concentrated supply base scores LOW.
   const concentrationScore = scale01(1 - clamp01(input.vendorConcentrationPct))
 
   const components: OpportunityScoreComponent[] = [
@@ -148,4 +115,3 @@ function mk(
 function scale01(ratio: number): number {
   return clamp0100(clamp01(ratio) * 100)
 }
-

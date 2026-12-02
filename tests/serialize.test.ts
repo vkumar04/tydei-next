@@ -1,15 +1,9 @@
 import { describe, it, expect } from "vitest"
 import { serialize } from "@/lib/serialize"
 
-// ─── Minimal Decimal stand-in ───────────────────────────────────────
-// Prisma's Decimal class is a wrapper around decimal.js. We import the
-// real class so `instanceof Decimal` works inside serialize().
 import { Decimal } from "@prisma/client/runtime/client"
 
-// ─── Tests ──────────────────────────────────────────────────────────
-
 describe("serialize", () => {
-  // ── Null / undefined ────────────────────────────────────────────
   it("returns null for null input", () => {
     expect(serialize(null)).toBeNull()
   })
@@ -18,7 +12,6 @@ describe("serialize", () => {
     expect(serialize(undefined)).toBeUndefined()
   })
 
-  // ── Primitives ──────────────────────────────────────────────────
   it("preserves plain numbers", () => {
     expect(serialize(42)).toBe(42)
     expect(serialize(0)).toBe(0)
@@ -35,14 +28,12 @@ describe("serialize", () => {
     expect(serialize(false)).toBe(false)
   })
 
-  // ── BigInt ──────────────────────────────────────────────────────
   it("converts BigInt to number", () => {
     const result = serialize(BigInt(123))
     expect(result).toBe(123)
     expect(typeof result).toBe("number")
   })
 
-  // ── Date ────────────────────────────────────────────────────────
   it("converts Date to ISO string", () => {
     const date = new Date("2025-06-15T12:00:00.000Z")
     const result = serialize(date)
@@ -50,7 +41,6 @@ describe("serialize", () => {
     expect(typeof result).toBe("string")
   })
 
-  // ── Prisma Decimal ──────────────────────────────────────────────
   it("converts Prisma Decimal to number", () => {
     const dec = new Decimal("19.99")
     const result = serialize(dec)
@@ -58,7 +48,6 @@ describe("serialize", () => {
     expect(typeof result).toBe("number")
   })
 
-  // ── Nested objects ──────────────────────────────────────────────
   it("handles nested objects with special types", () => {
     const input = {
       id: BigInt(1),
@@ -77,7 +66,6 @@ describe("serialize", () => {
     })
   })
 
-  // ── Arrays ──────────────────────────────────────────────────────
   it("handles arrays of objects", () => {
     const input = [
       { amount: new Decimal("100.50"), qty: BigInt(5) },
@@ -97,7 +85,6 @@ describe("serialize", () => {
     expect(serialize(input)).toEqual([1, "two", true, null])
   })
 
-  // ── Mixed nested ────────────────────────────────────────────────
   it("handles deeply nested mixed structures", () => {
     const input = {
       vendor: {
@@ -138,7 +125,6 @@ describe("serialize", () => {
     })
   })
 
-  // ── Edge: plain object with no special types ────────────────────
   it("passes through plain objects unchanged", () => {
     const input = { a: 1, b: "two", c: true, d: null }
     expect(serialize(input)).toEqual({ a: 1, b: "two", c: true, d: null })

@@ -12,8 +12,6 @@ describe("deriveRebatePayPeriod", () => {
   })
 
   it("falls back to a term's evaluationPeriod when the top-level field is null (Charles 2026-06-20)", () => {
-    // The model captured the per-term Evaluation Period as "annual" but left
-    // the contract-level field null — the form must NOT default to monthly.
     expect(
       deriveRebatePayPeriod(null, [
         { evaluationPeriod: "annual", paymentTiming: "quarterly" },

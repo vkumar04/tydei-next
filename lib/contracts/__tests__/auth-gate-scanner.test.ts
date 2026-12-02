@@ -2,30 +2,10 @@ import { describe, it, expect } from "vitest"
 import { promises as fs } from "fs"
 import path from "path"
 
-/**
- * Charles 2026-04-25 (audit follow-up): the proxy at proxy.ts only
- * checks for the PRESENCE of a session cookie — it doesn't enforce
- * the user's ROLE matches the path namespace. A vendor user hitting
- * /dashboard/* gets bounced by `requireFacility()` at the page
- * layer, but ONLY if the page actually calls that guard. A new
- * page that forgets is world-readable to any logged-in user.
- *
- * Rather than rebuild the proxy with a heavyweight session-decode
- * (which adds edge latency and brittle cookie parsing), enforce the
- * invariant at CI time: every page.tsx under app/dashboard, app/vendor,
- * or app/admin MUST reference the corresponding role guard.
- *
- * Allowlist exists for legit exceptions (404 pages, public-by-design
- * routes); add to it with a reason.
- */
-
 const REPO_ROOT = path.resolve(__dirname, "../../..")
 
 type Gate = {
   pathPrefix: string
-  // Substrings the page (or any imported file at the same level) must contain.
-  // Most pages call the guard inline; some thin pages re-export a Client
-  // component that calls the guard — so we accept either signal.
   requiredPatterns: string[]
 }
 
@@ -44,14 +24,7 @@ const GATES: Gate[] = [
   },
 ]
 
-// Files allowed to skip the gate. Each entry MUST carry a "why".
 const ALLOWLIST = new Set<string>([
-  // Client-only ("use client") page — a server-side `await` guard
-  // can't go here. The role gate must wrap this in a server layout
-  // or the page must be split into a server shell + client child.
-  // TODO: refactor to server-shell pattern so this can come off the
-  // allowlist. Until then, the data hooks (useQuery → server actions
-  // that call requireFacility) provide row-level enforcement.
   "app/dashboard/reports/price-discrepancy/page.tsx",
 ])
 
@@ -91,13 +64,8 @@ describe("auth-gate scanner (Charles 2026-04-25)", () => {
         const rel = path.relative(REPO_ROOT, page)
         if (ALLOWLIST.has(rel)) continue
         const text = await fs.readFile(page, "utf-8")
-        // Also scan any same-directory client component the page
-        // re-exports — common pattern is page.tsx → import { X }
-        // from "./x-client"; the guard is usually in x-client.
         const matches = gate.requiredPatterns.some((p) => text.includes(p))
         if (matches) continue
-        // Look at sibling files — the guard might live in a client
-        // file imported via `./x-client` or similar.
         const dir = path.dirname(page)
         let siblingHasGuard = false
         try {
@@ -112,7 +80,6 @@ describe("auth-gate scanner (Charles 2026-04-25)", () => {
             }
           }
         } catch {
-          // ignore
         }
         if (!siblingHasGuard) violations.push({ file: rel, gate })
       }

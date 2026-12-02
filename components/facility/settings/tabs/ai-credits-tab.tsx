@@ -40,10 +40,6 @@ const AI_ACTION_LABELS: Record<string, string> = {
 export interface AICreditsTabProps {
   creditsData: AICredit | null | undefined
   usageData: AIUsageRecord[] | undefined
-  /** Server-computed per-action rollup over the FULL billing period
-   *  (not just the last 50 records). When omitted the table falls
-   *  back to client aggregation over `usageData` — under-reports
-   *  for entities with >50 calls in a period. */
   breakdownData?: AIUsageBreakdown[] | undefined
 }
 
@@ -59,9 +55,6 @@ export function AICreditsTab({
   usageData,
   breakdownData,
 }: AICreditsTabProps) {
-  // Per-action totals. Prefer the server-computed breakdown (full
-  // period); fall back to client aggregation over the truncated
-  // `usageData` window when the breakdown isn't loaded yet.
   const totalByAction = new Map<string, number>()
   if (breakdownData && breakdownData.length > 0) {
     for (const row of breakdownData) {

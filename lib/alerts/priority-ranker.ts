@@ -1,11 +1,3 @@
-/**
- * Alerts — priority ranking helper.
- *
- * Pure function: takes un-ranked alerts and scores them by severity +
- * type weight + dollar impact + age, producing a ranked list where the
- * most actionable alerts surface first.
- */
-
 export type AlertSeverity = "low" | "medium" | "high"
 export type AlertTypeValue =
   | "off_contract"
@@ -19,14 +11,11 @@ export interface AlertForRanking {
   id: string
   severity: AlertSeverity
   alertType: AlertTypeValue | string
-  /** Optional dollar impact extracted from alert metadata (rebate amount, overcharge total, etc.). */
   dollarImpact?: number | null
-  /** When the alert was created — used for age decay. */
   createdAt: Date
 }
 
 export interface RankedAlert extends AlertForRanking {
-  /** Total priority score; higher = more actionable. */
   priorityScore: number
 }
 
@@ -45,19 +34,6 @@ const TYPE_WEIGHT: Record<string, number> = {
   other: 5,
 }
 
-/**
- * Compute a priority score for one alert. Components:
- *   severity (0-100) + type weight (0-30) + dollar tier (0-50) + age decay (0 to -30)
- *
- * Dollar tier:
- *   >= $100,000 → +50
- *   >= $25,000  → +30
- *   >= $5,000   → +15
- *   >= $500     → +5
- *   else or null → 0
- *
- * Age decay: subtract min(30, daysOld × 0.5). Older alerts lose priority.
- */
 export function computePriorityScore(
   alert: AlertForRanking,
   now: Date = new Date(),
@@ -79,10 +55,6 @@ export function computePriorityScore(
   return severityPts + typePts + dollarPts - ageDecay
 }
 
-/**
- * Rank alerts newest-actionable-first. Stable: equal scores sort by
- * alert id descending for deterministic test assertions.
- */
 export function rankAlerts(
   alerts: AlertForRanking[],
   now: Date = new Date(),

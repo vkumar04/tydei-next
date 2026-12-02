@@ -1,25 +1,5 @@
 "use server"
 
-/**
- * Tie-in CAPITAL shortfall carry-forward ledger (E2, Charles 2026-06-06).
- *
- * The engine (lib/rebates/engine/tie-in-capital.ts) carries the capital
- * shortfall forward one period at a time at RUNTIME via
- * `options.carriedForwardShortfall` — it was never persisted, so the
- * carry-forward couldn't be tracked or audited. This module folds the whole
- * schedule into a per-period waterfall (`buildShortfallWaterfall`) and persists
- * it to `ContractTieInShortfallLedger`.
- *
- * Reuse note: the per-period `scheduledDueBase` (amortizationDue) and the
- * per-period `rebateEarned` (collected rebate bucketed into the amortization
- * window) come straight from `getContractCapitalSchedule` — the SAME source
- * the amortization card renders — so the ledger can never disagree with the
- * schedule. No amortization math is duplicated here. The ledger is persisted
- * at the aggregate (contract) level with `lineItemId = null`, matching the
- * aggregated schedule that surface exposes; per-line-item detail would require
- * allocating collected rebate across items, which no existing surface does.
- */
-
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
@@ -32,15 +12,6 @@ import {
 
 export type { RecomputeTieInShortfallResult } from "@/lib/contracts/recompute/tie-in-shortfall-engine"
 
-/**
- * Recompute + persist the shortfall carry-forward waterfall for one contract.
- * No-op (periodsPersisted 0) for non-tie-in/capital contracts or contracts
- * with no amortization schedule. Never throws on a non-capital contract.
- *
- * Auth-gated entry point — resolves the facility from the session, then
- * delegates to `recomputeTieInShortfallLedgerWithFacility`. Called from the
- * contract-detail "Recompute Earned Rebates" button.
- */
 export async function recomputeTieInShortfallLedger(
   contractId: string,
 ): Promise<RecomputeTieInShortfallResult> {
@@ -62,7 +33,6 @@ export interface TieInShortfallLedgerRow {
   shortfallHandling: TrueUpShortfallHandling
 }
 
-/** Read the persisted shortfall ledger for one contract (ordered for display). */
 export async function getTieInShortfallLedger(
   contractId: string,
 ): Promise<TieInShortfallLedgerRow[]> {

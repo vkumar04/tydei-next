@@ -55,9 +55,6 @@ export function useRemoveConnection(entityId: string) {
   )
 }
 
-// Vendor 1-/2-way mode toggle (vendor side only). Lets a vendor choose, per
-// connection, whether their contracts flow to the facility (two_way) or stay
-// private while they use their own COGs (one_way).
 export function useSetConnectionMode(entityId: string) {
   return useToastMutation(
     ({ connectionId, mode }: { connectionId: string; mode: ConnectionMode }) =>
@@ -66,8 +63,6 @@ export function useSetConnectionMode(entityId: string) {
   )
 }
 
-// Vendor-level operating mode (the standalone-vendor choice). Distinct from the
-// per-connection toggle above.
 export function useVendorOperatingMode(vendorId: string) {
   return useQuery(vendorSettingsQueries.vendorOperatingMode(vendorId))
 }
@@ -79,12 +74,6 @@ export function useSetVendorOperatingMode(vendorId: string) {
   )
 }
 
-/**
- * Facility grants/revokes a vendor's right to publish contracts straight into
- * this facility's tenant with no per-contract review. The mirror of
- * `useSetConnectionMode` above, which is vendor-side — this one is facility-side
- * because the facility is the party carrying the risk.
- */
 export function useSetConnectionAutoActivate(entityId: string) {
   return useToastMutation(
     ({ connectionId, enabled }: { connectionId: string; enabled: boolean }) =>

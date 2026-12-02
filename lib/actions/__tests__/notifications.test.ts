@@ -1,22 +1,3 @@
-/**
- * Charles audit Iter3-B1 / Iter3-B2 regression suite (CRITICAL,
- * confirmed exploits).
- *
- *  - Iter3-B1 — `notifyVendorOfPendingDecision` previously took
- *    `vendorId` from the wire under requireAuth() only, so a vendor
- *    user (Stryker) wrote a fake "Submission approved" notification
- *    + email into Medtronic's inbox. The fix derives `vendorId` from
- *    the PendingContract row and verifies the caller is a member of
- *    the FACILITY org that owns the row.
- *
- *  - Iter3-B2 — `createInAppNotifications` previously accepted
- *    arbitrary `userIds` + `title` + `actionUrl` from the wire and
- *    was used to plant a phishing notification in a foreign user's
- *    inbox. The fix moves the helper to a non-"use server" module
- *    (`lib/notifications/in-app-helper.ts`) and removes the
- *    Server-Action surface entirely. This test asserts the import
- *    is no longer exported from `lib/actions/notifications/in-app`.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const {
@@ -50,8 +31,6 @@ vi.mock("@/lib/actions/auth", () => ({
 vi.mock("@/lib/email", () => ({
   sendEmail: vi.fn().mockResolvedValue(undefined),
 }))
-// Builders are async now (React Email's render() awaits the server
-// renderer), so each mock must resolve rather than return.
 vi.mock("@/lib/emails/render", () => {
   const rendered = async () => ({ subject: "", html: "", text: "" })
   return {
@@ -93,7 +72,6 @@ describe("notifyVendorOfPendingDecision — Iter3-B1", () => {
       }),
     ).rejects.toThrow(/different facility/i)
 
-    // Critically: no notification rows or emails were written.
     expect(notificationCreateManyMock).not.toHaveBeenCalled()
   })
 
@@ -116,12 +94,8 @@ describe("notifyVendorOfPendingDecision — Iter3-B1", () => {
       approvedContractId: "c-1",
     })
 
-    // We don't need to wait for the void-promise email path; the in-app
-    // create is fired synchronously inside the action body.
     expect(notificationCreateManyMock).toHaveBeenCalled()
     const callArgs = notificationCreateManyMock.mock.calls[0][0]
-    // vendorId is derived from the row, NOT taken from input — so the
-    // recipient is the org members of vendor-real.
     expect(callArgs.data[0].userId).toBe("vendor-user-1")
   })
 
@@ -135,8 +109,6 @@ describe("notifyVendorOfPendingDecision — Iter3-B1", () => {
       facilityId: "fac-owner",
     })
 
-    // Even if some legacy caller pretends to pass `vendorId`, the typed
-    // signature no longer accepts it AND the runtime ignores it.
     await notifyVendorOfPendingDecision({
       contractName: "X",
       vendorName: "X",
@@ -145,7 +117,6 @@ describe("notifyVendorOfPendingDecision — Iter3-B1", () => {
       reviewNotes: null,
     })
 
-    // The vendor lookup must have used the row's vendorId.
     expect(vendorFindUniqueMock).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "vendor-from-row" } }),
     )
@@ -155,9 +126,6 @@ describe("notifyVendorOfPendingDecision — Iter3-B1", () => {
 describe("createInAppNotifications — Iter3-B2 (export removed)", () => {
   it("is no longer exported from lib/actions/notifications/in-app", async () => {
     const mod = await import("@/lib/actions/notifications/in-app")
-    // The Server-Action surface has been removed. Internal callers
-    // import `createInAppNotificationsInternal` from
-    // `@/lib/notifications/in-app-helper` instead.
     expect(
       (mod as Record<string, unknown>).createInAppNotifications,
     ).toBeUndefined()

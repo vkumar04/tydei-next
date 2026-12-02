@@ -32,11 +32,9 @@ export interface ProductAddMethodsProps {
   vendorId: string
   lineItemCount: number
 
-  // Add method state
   addMethod: AddMethod
   onAddMethodChange: (method: AddMethod) => void
 
-  // Search mode
   searchQuery: string
   onSearchQueryChange: (query: string) => void
   searchResults: SearchResult[] | undefined
@@ -52,14 +50,12 @@ export interface ProductAddMethodsProps {
   onAddQuantityChange: (qty: number) => void
   onAddSelectedProduct: () => void
 
-  // Scan mode
   skuScanInput: string
   onSkuScanInputChange: (value: string) => void
   isLookingUp: boolean
   onScanLookup: () => void
   onSkuScanKeyPress: (e: React.KeyboardEvent) => void
 
-  // Exception mode
   showExceptionForm: boolean
   onShowExceptionFormChange: (show: boolean) => void
   exceptionProduct: ExceptionProduct
@@ -120,7 +116,6 @@ export function ProductAddMethods({
         </div>
       </div>
 
-      {/* Add Method Tabs */}
       <div className="border rounded-lg p-4 bg-muted/30">
         <div className="flex items-center gap-2 mb-4">
           <Button
@@ -152,7 +147,6 @@ export function ProductAddMethods({
           </Button>
         </div>
 
-        {/* Search/Select Mode */}
         {addMethod === "select" && (
           <div className="space-y-3">
             <p className="text-xs text-muted-foreground">
@@ -180,7 +174,6 @@ export function ProductAddMethods({
                   </div>
                 )}
 
-                {/* Dynamic Search Results Dropdown */}
                 {showResults && (searchResults ?? []).length > 0 && (
                   <div
                     ref={searchResultsRef}
@@ -220,7 +213,6 @@ export function ProductAddMethods({
                   </div>
                 )}
 
-                {/* No results message */}
                 {showResults &&
                   (searchResults ?? []).length === 0 &&
                   searchQuery.length >= 2 &&
@@ -245,7 +237,6 @@ export function ProductAddMethods({
               </Button>
             </div>
 
-            {/* Selected product indicator */}
             {selectedResult && (
               <div className="flex items-center justify-between p-2 bg-muted rounded-lg text-sm">
                 <div className="flex items-center gap-2">
@@ -272,7 +263,6 @@ export function ProductAddMethods({
           </div>
         )}
 
-        {/* Unified Barcode Scan Mode */}
         {addMethod === "scan" && (
           <div className="space-y-3">
             <p className="text-xs text-muted-foreground">
@@ -296,7 +286,6 @@ export function ProductAddMethods({
               </Button>
             </div>
 
-            {/* Exception Form (within scan mode) */}
             {showExceptionForm && (
               <div className="p-3 border rounded-lg bg-background space-y-3">
                 <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
@@ -371,7 +360,6 @@ export function ProductAddMethods({
           </div>
         )}
 
-        {/* Exception Item Mode */}
         {addMethod === "exception" && (
           <div className="space-y-4">
             <p className="text-xs text-muted-foreground">

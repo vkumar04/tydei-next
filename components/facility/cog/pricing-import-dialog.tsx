@@ -49,7 +49,6 @@ export function PricingImportDialog({
   const parser = useFileParser()
   const importState = usePricingImport()
   const importMutation = useImportPricingFiles()
-  // Bug 2026-05-18 (Vick): full vendor list for dropdown, not paginated.
   const { data: vendorData } = useQuery({
     queryKey: queryKeys.vendors.all,
     queryFn: () => getVendors(),
@@ -62,7 +61,6 @@ export function PricingImportDialog({
     await parser.parseFile(file)
   }
 
-  // Forward parsed data to import state for AI mapping
   useEffect(() => {
     if (parser.data && importState.step === "upload" && !forwarded.current) {
       forwarded.current = true
@@ -104,7 +102,6 @@ export function PricingImportDialog({
         </DialogHeader>
 
         <div className="space-y-4">
-          {/* Step 1: Vendor selection */}
           {!vendorId && (
             <div className="space-y-2">
               <Label>Vendor</Label>
@@ -123,7 +120,6 @@ export function PricingImportDialog({
             </div>
           )}
 
-          {/* Step 2: File upload */}
           {vendorId && importState.step === "upload" && !result && (
             <FileDropzone
               accept={[".csv", ".xlsx", ".xls"]}
@@ -132,7 +128,6 @@ export function PricingImportDialog({
             />
           )}
 
-          {/* Step 3: AI mapping in progress */}
           {importState.step === "mapping" && (
             <div className="space-y-3 py-4 text-center">
               <Sparkles className="mx-auto h-8 w-8 animate-pulse text-primary" />
@@ -143,7 +138,6 @@ export function PricingImportDialog({
             </div>
           )}
 
-          {/* Step 4: Column mapping review */}
           {importState.step === "map" && (
             <div className="space-y-4">
               <COGColumnMapper
@@ -168,7 +162,6 @@ export function PricingImportDialog({
             </div>
           )}
 
-          {/* Step 5: Duplicate check */}
           {importState.step === "duplicate_check" && (
             <div className="space-y-4">
               <div className="rounded-md border p-4">
@@ -226,7 +219,6 @@ export function PricingImportDialog({
             </div>
           )}
 
-          {/* Step 6: Preview */}
           {importState.step === "preview" && (
             <div className="space-y-4">
               <div className="rounded-md border p-4">
@@ -295,7 +287,6 @@ export function PricingImportDialog({
             </div>
           )}
 
-          {/* Step 7: Importing */}
           {importState.step === "import" && !result && (
             <div className="space-y-3 py-4">
               <p className="text-sm text-muted-foreground">
@@ -305,7 +296,6 @@ export function PricingImportDialog({
             </div>
           )}
 
-          {/* Step 8: Result */}
           {result && (
             <div className="space-y-3 py-2">
               <p className="font-medium">Import Complete</p>

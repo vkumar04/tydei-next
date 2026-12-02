@@ -15,8 +15,6 @@ import {
 } from "./shared"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 
-// ─── Contract Report ──────────────────────────────────────────────
-
 export async function generateContractReport(contractId: string): Promise<Uint8Array> {
   const contract = await prisma.contract.findUniqueOrThrow({
     where: { id: contractId },
@@ -29,10 +27,6 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
       periods: {
         orderBy: { periodStart: "asc" },
       },
-      // Charles 2026-04-23 audit — PDF totals must match the app's
-      // canonical rebate figures. Pull the Rebate rows so the summary
-      // row can route through sumEarnedRebatesLifetime /
-      // sumCollectedRebates instead of summing ContractPeriod fields.
       rebates: {
         select: {
           payPeriodEnd: true,
@@ -51,7 +45,6 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
     `${contract.vendor.name} — ${contract.facility?.name ?? "Multi-Facility"}`
   )
 
-  // ── Contract Summary ──
   let y = 56
   doc.setFont("helvetica", "bold")
   doc.setFontSize(12)
@@ -69,8 +62,6 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
     ["Annual Value", fmtCurrency(Number(contract.annualValue))],
     ["Auto Renewal", contract.autoRenewal ? "Yes" : "No"],
     ["Termination Notice", `${contract.terminationNoticeDays} days`],
-    // 2026-06-09: derive from terms (canonical helper) so the PDF matches
-    // the contract-detail panels instead of the stale stored defaults.
     [
       "Performance Period",
       deriveContractCadence(contract.terms, contract).performancePeriod,
@@ -93,7 +84,6 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
     margin: { left: 14 },
   })
 
-  // ── Terms & Tiers ──
   for (const term of contract.terms) {
     y = getFinalY(doc, y)
     y += 10
@@ -141,7 +131,6 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
     }
   }
 
-  // ── Spend History ──
   if (contract.periods.length > 0) {
     y = getFinalY(doc, y)
     y += 10
@@ -167,10 +156,6 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
       p.tierAchieved ? String(p.tierAchieved) : "-",
     ])
 
-    // Totals row — canonical Rebate-table figures (Charles 2026-04-23).
-    // The per-period rows above still come from ContractPeriod so the
-    // monthly audit trail renders; the summary row uses the canonical
-    // helpers so PDFs agree with Contract Detail and the Dashboard.
     const totalSpend = contract.periods.reduce((s, p) => s + Number(p.totalSpend), 0)
     const totalVolume = contract.periods.reduce((s, p) => s + p.totalVolume, 0)
     const totalRebateEarned = sumEarnedRebatesLifetime(contract.rebates)
@@ -194,7 +179,6 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
       headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255] },
       margin: { left: 14 },
       didParseCell: (data) => {
-        // Bold the totals row
         if (data.row.index === periodRows.length - 1 && data.section === "body") {
           data.cell.styles.fontStyle = "bold"
           data.cell.styles.fillColor = [240, 240, 240]

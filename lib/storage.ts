@@ -18,9 +18,6 @@ const s3 = new S3Client({
 
 const BUCKET = process.env.S3_BUCKET ?? "embedded-envelope-qi3ly1z"
 
-/**
- * Upload a file directly to S3.
- */
 export async function uploadFile(
   key: string,
   body: Buffer | Uint8Array,
@@ -36,15 +33,6 @@ export async function uploadFile(
   return { key }
 }
 
-/**
- * Generate a pre-signed download URL.
- *
- * With `downloadName`, the URL signs a `Content-Disposition: attachment`
- * response header, so navigating to it saves the file under that name
- * instead of rendering inline — and the browser stays on the current page,
- * which sidesteps popup blockers entirely (no `window.open` needed).
- * Without it, the object renders inline (the "View" behavior).
- */
 export async function getSignedUrl(
   key: string,
   expiresIn = 900,
@@ -64,16 +52,10 @@ export async function getSignedUrl(
   return awsGetSignedUrl(s3, command, { expiresIn })
 }
 
-/**
- * Delete a file from S3.
- */
 export async function deleteFile(key: string) {
   await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }))
 }
 
-/**
- * Generate a pre-signed upload URL for client-side direct uploads.
- */
 export async function getUploadPresignedUrl(
   key: string,
   contentType: string,
@@ -84,9 +66,6 @@ export async function getUploadPresignedUrl(
     Bucket: BUCKET,
     Key: key,
     ContentType: contentType,
-    // When provided, ContentLength is a SIGNED header — the client must PUT
-    // exactly this many bytes, so a presigned URL can't be reused to upload an
-    // oversized object (storage-abuse guard; security audit 2026-06-21).
     ...(contentLength != null ? { ContentLength: contentLength } : {}),
   })
   const uploadUrl = await awsGetSignedUrl(s3, command, { expiresIn })

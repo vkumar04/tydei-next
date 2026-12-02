@@ -1,26 +1,3 @@
-/**
- * EBITDA & EV Waterfall + Enterprise Value Impact Predictor — Charles AI
- * Prospective Impact Engine, features #4 and #5 (2026-06-21).
- *
- * Pure function. Builds the bridge from current EBITDA to future EBITDA via
- * the named value levers, then translates the EBITDA delta into enterprise
- * value at a chosen multiple:
- *
- *   Current EBITDA
- *     + Implant Savings
- *     + Rebate Value
- *     + Growth Impact
- *     + Labor Savings
- *     + Throughput Impact
- *   = Future EBITDA
- *
- *   Current EV  →  Future EV   (each = EBITDA × multiple)
- *   Incremental EV = ΔEBITDA × multiple
- *
- * Example (Charles): $5.0M EBITDA, $0.8M improvement, 12× →
- *   Current EV $60M → Future EV $69.6M; "creates ≈ $9.6M of enterprise value."
- */
-
 export interface EbitdaWaterfallLevers {
   currentEbitda: number
   implantSavings: number
@@ -33,11 +10,8 @@ export interface EbitdaWaterfallLevers {
 export interface WaterfallStep {
   key: string
   label: string
-  /** Signed contribution to EBITDA. */
   value: number
-  /** Running EBITDA total after this step. */
   cumulative: number
-  /** "base" | "delta" | "total" — drives bar styling. */
   kind: "base" | "delta" | "total"
 }
 

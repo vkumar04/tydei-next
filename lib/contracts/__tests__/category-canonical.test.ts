@@ -38,8 +38,6 @@ describe("canonicalizeCategoryName", () => {
     })
 
     it("dedupes repeated tokens", () => {
-      // Real-world: "Supplies & Materials;Implants;Implants;Total Joint"
-      // sometimes appears when the export double-encodes the category.
       expect(
         canonicalizeCategoryName(
           "Supplies & Materials;Implants;Implants;Total Joint",
@@ -58,8 +56,6 @@ describe("canonicalizeCategoryName", () => {
     })
 
     it("collapses dropped-delimiter concatenations with their delimited twin (bugs.rtfd 2026-06-13)", () => {
-      // Vendor exports sometimes drop the ':'/';' entirely, fusing two words
-      // at the case boundary. These must bucket with the delimited form.
       expect(canonicalizeCategoryName("Supplies & MaterialsOR Supplies & Materials")).toBe(
         canonicalizeCategoryName("Supplies & Materials:OR Supplies & Materials"),
       )
@@ -78,9 +74,6 @@ describe("canonicalizeCategoryName", () => {
     })
 
     it("does NOT collapse typos (one edit away)", () => {
-      // SSupplies vs Supplies — we can't auto-correct typos without a
-      // dictionary, so they stay distinct. Documenting the limitation
-      // so any future Levenshtein attempt is intentional.
       expect(
         canonicalizeCategoryName("SSupplies & Materials;Implants;Total Joint"),
       ).not.toBe(
@@ -91,18 +84,14 @@ describe("canonicalizeCategoryName", () => {
 
   describe("token lemmatization edge cases", () => {
     it("keeps 3-char tokens intact (no 's' stripping)", () => {
-      // "abs" / "hrs" — too short to plural-strip without false positives
       expect(canonicalizeCategoryName("abs")).toBe("abs")
     })
 
     it("keeps -ss endings intact", () => {
-      // "supplies" → "supplie" is fine; "stress" should stay "stress"
       expect(canonicalizeCategoryName("stress")).toBe("stress")
     })
 
     it("drops 'or' / 'and' / 'the' as noise (only the docstring set)", () => {
-      // NOISE_TOKENS = the, and, of, for, a, an
-      // "or" is NOT in the noise set per current implementation
       const withAnd = canonicalizeCategoryName("Knee and Hip")
       const withoutAnd = canonicalizeCategoryName("Knee Hip")
       expect(withAnd).toBe(withoutAnd)

@@ -1,25 +1,3 @@
-/**
- * bugs.rtfd 2026-06-12 R1: a term-type edit must not leave the PRIOR
- * writer's rows behind.
- *
- * Prod proof: a volume contract's annual subtotal showed
- * `7,755 units · Tier 1 · $5.00/unit · $65,526` — but 7,755 × $5 =
- * $38,775. The term carried BOTH a correct
- * `[auto-volume-accrual] … $38775` row AND a stale
- * `[auto-threshold-accrual] … currentMarketShare=57.5% · tier 2 ·
- * $26,751` row from when the term WAS a market_share term
- * (38,775 + 26,751 = 65,526). The upfront wipe in
- * recomputeAccrualForContract deleted only the spend writer's
- * `[auto-accrual]` prefix; each specialty writer deletes only its own
- * prefix and only runs for terms currently of its type — so the
- * term-type change orphaned the threshold rows forever.
- *
- * Strategy (mirrors recompute-accrual-idempotent-tie-in.test.ts): stub
- * prisma.rebate as an in-memory store, pre-seed a stale
- * `[auto-threshold-accrual]` row on a contract whose only term is now
- * volume_rebate, run recompute, and assert the stale row is gone while
- * manual rows and user-collected auto rows survive.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 type RebateRow = {
@@ -39,9 +17,6 @@ type RebateRow = {
 let rebateStore: RebateRow[] = []
 let nextId = 1
 
-// The contract's ONLY term is volume_rebate today — but it used to be
-// a market_share term, and the threshold writer's rows are still in
-// the store (seeded in beforeEach below).
 const contractRow = {
   id: "contract-vol-1",
   facilityId: "fac-1",
@@ -87,9 +62,6 @@ const contractRow = {
 type WhereClause = Record<string, unknown>
 type NotesFilter = { startsWith?: string }
 
-// Faithful subset of Prisma where-matching for the filters the action
-// uses: contractId, notes.startsWith, OR of notes.startsWith,
-// collectionDate (null / { not: null }), payPeriodEnd.gt.
 const rowMatchesWhere = (r: RebateRow, where: WhereClause): boolean => {
   if (where.contractId && r.contractId !== where.contractId) return false
   const notes = where.notes as NotesFilter | undefined
@@ -191,9 +163,6 @@ describe("recomputeAccrualForContract — stale prior-writer rows (R1)", () => {
   beforeEach(() => {
     rebateStore = []
     nextId = 1
-    // Stale row from when the term was market_share — its writer no
-    // longer runs (term is volume_rebate now), so only the upfront
-    // wipe can delete it.
     rebateStore.push({
       id: String(nextId++),
       ...baseRow,
@@ -204,8 +173,6 @@ describe("recomputeAccrualForContract — stale prior-writer rows (R1)", () => {
       notes:
         "[auto-threshold-accrual] term:term-vol-1 currentMarketShare=57.5% · tier 2 · $26751.00",
     })
-    // A current-writer row (would normally be rewritten by the volume
-    // dispatcher; with no COG data the dispatcher writes nothing back).
     rebateStore.push({
       id: String(nextId++),
       ...baseRow,
@@ -216,7 +183,6 @@ describe("recomputeAccrualForContract — stale prior-writer rows (R1)", () => {
       notes:
         "[auto-volume-accrual] term:term-vol-1 7755 units · tier 1 @ $5/unit",
     })
-    // Manually-entered rebate — must NEVER be touched by any wipe.
     rebateStore.push({
       id: String(nextId++),
       ...baseRow,
@@ -226,8 +192,6 @@ describe("recomputeAccrualForContract — stale prior-writer rows (R1)", () => {
       collectionDate: null,
       notes: "Q2 rebate check from vendor",
     })
-    // User-collected auto row — the preserveUserCollections gate must
-    // keep it even though its prefix is in the wipe family.
     rebateStore.push({
       id: String(nextId++),
       ...baseRow,
@@ -247,8 +211,6 @@ describe("recomputeAccrualForContract — stale prior-writer rows (R1)", () => {
 
     await recomputeAccrualForContract("contract-vol-1")
 
-    // The stale, uncollected [auto-threshold-accrual] row is GONE —
-    // pre-fix it survived forever and double-counted every aggregate.
     const staleThreshold = rebateStore.filter(
       (r) =>
         r.notes.startsWith("[auto-threshold-accrual]") &&
@@ -256,16 +218,12 @@ describe("recomputeAccrualForContract — stale prior-writer rows (R1)", () => {
     )
     expect(staleThreshold).toHaveLength(0)
 
-    // Manual rebate row survives.
     expect(
       rebateStore.some((r) => r.notes === "Q2 rebate check from vendor"),
     ).toBe(true)
 
-    // User-collected auto row survives (preserveUserCollections gate).
     expect(rebateStore.some((r) => r.collectionDate !== null)).toBe(true)
 
-    // Every remaining auto-prefixed, uncollected row was written by a
-    // writer that still owns a term on this contract (volume here).
     const autoUncollected = rebateStore.filter(
       (r) => r.notes.startsWith("[auto-") && r.collectionDate === null,
     )
@@ -278,7 +236,6 @@ describe("recomputeAccrualForContract — stale prior-writer rows (R1)", () => {
     const { AUTO_ACCRUAL_PREFIXES } = await import(
       "@/lib/contracts/recompute/auto-accrual-prefixes"
     )
-    // Each prefix the writers actually stamp must be present, verbatim.
     expect(AUTO_ACCRUAL_PREFIXES).toEqual(
       expect.arrayContaining([
         "[auto-accrual]",
@@ -296,9 +253,6 @@ describe("recomputeAccrualForContract — stale prior-writer rows (R1)", () => {
     )
     await recomputeAccrualForContract("contract-vol-1")
 
-    // The MAIN upfront wipe (contractId + no payPeriodEnd bound) must
-    // carry an OR clause spanning the whole family — assert against the
-    // captured where-clauses so a regression to single-prefix fails here.
     const deleteCalls = (
       prisma.rebate.deleteMany as unknown as {
         mock: { calls: Array<[{ where: WhereClause }]> }
@@ -318,7 +272,6 @@ describe("recomputeAccrualForContract — stale prior-writer rows (R1)", () => {
       expect.arrayContaining([...AUTO_ACCRUAL_PREFIXES]),
     )
 
-    // The future-dated purge must be widened the same way.
     const futurePurges = deleteCalls.filter(
       ([arg]) =>
         arg.where.contractId === "contract-vol-1" &&

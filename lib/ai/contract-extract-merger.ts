@@ -1,47 +1,8 @@
-/**
- * Merge per-chunk ExtractedContractData payloads from
- * pdf-chunker'd extractions into a single contract result.
- *
- * Field-by-field policy:
- *
- * Top-level identity (contractName, vendorName, contractType,
- * effectiveDate, expirationDate, totalValue, etc.):
- *   First non-null / non-empty wins. The first chunk almost always
- *   carries cover-page metadata, so chunk-1 takes precedence on
- *   conflicts. Subsequent chunks fill blanks but don't overwrite.
- *
- * productCategories / fieldConfidences:
- *   Union of all chunks. Categories deduped by case-folded label;
- *   confidences take the MAX across chunks (the chunk that "saw"
- *   the field had higher confidence than a chunk that didn't).
- *
- * terms[]:
- *   Concatenated across chunks. Some PDFs reprint terms on a
- *   summary page that lands in a later chunk; we dedupe by
- *   (termName + termType) so the same term doesn't double-count.
- *   Tier arrays inside a term aren't merged — if two chunks both
- *   report the same termName with different tiers, the chunk
- *   with MORE tiers wins (assumption: longer tier list = more
- *   complete extract of that term).
- *
- * Capital fields (capitalCost, interestRatePercent, etc.):
- *   First non-null wins, same as top-level identity.
- */
-
 import { z } from "zod"
 import { extractedContractSchema, type ExtractedContractData } from "./schemas"
 
 type Term = ExtractedContractData["terms"][number]
 
-/**
- * Per-chunk extraction schema: same shape as the full
- * extractedContractSchema, but with the header identity fields
- * (contractName, vendorName, contractType) relaxed to allow
- * null/undefined. Mid-document chunks (e.g. pricing-table-only
- * pages) have no header to report; forcing them through the
- * strict schema produces `AI_NoObjectGeneratedError`. Header
- * fields come from chunk-1 anyway via mergeExtractedContracts.
- */
 export const chunkExtractSchema = extractedContractSchema.extend({
   contractName: z.string().nullable().optional(),
   vendorName: z.string().nullable().optional(),
@@ -89,10 +50,6 @@ export function mergeExtractedContracts(
 
   const head = parts[0]!
 
-  // identity fields — first non-empty/non-null across chunks. Chunks
-  // are permitted to omit these (mid-document chunks have no header
-  // to report) so we backstop with sensible defaults if EVERY chunk
-  // came back blank — the dialog still renders without a crash.
   const contractName =
     firstNonEmptyString(parts.map((p) => p.contractName)) ??
     head.contractName ??
@@ -119,7 +76,6 @@ export function mergeExtractedContracts(
   const paymentCadence = firstDefined(parts.map((p) => p.paymentCadence))
   const downPayment = firstDefined(parts.map((p) => p.downPayment))
 
-  // productCategories — union, case-fold dedupe, preserve first-seen casing
   const catSeen = new Set<string>()
   const productCategories: string[] = []
   for (const part of parts) {
@@ -131,7 +87,6 @@ export function mergeExtractedContracts(
     }
   }
 
-  // fieldConfidences — max-across-chunks per field
   const confidences: Record<string, number> = {}
   for (const part of parts) {
     for (const [field, score] of Object.entries(part.fieldConfidences ?? {})) {
@@ -141,7 +96,6 @@ export function mergeExtractedContracts(
     }
   }
 
-  // terms — dedupe by (termName + termType); winner = chunk with more tiers
   const termsByKey = new Map<string, Term>()
   for (const part of parts) {
     for (const term of part.terms ?? []) {

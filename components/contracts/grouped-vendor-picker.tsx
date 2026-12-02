@@ -1,14 +1,5 @@
 "use client"
 
-/**
- * Picks a list of additional vendors to include in a grouped (GPO-style)
- * contract. The *primary* vendor is set on the main form via `vendorId`;
- * this picker only captures the extra participating vendors. As of
- * commit b59235d (2026-05-26) the selected ids are persisted to
- * Contract.additionalVendorIds and the COG matcher registers the
- * contract under every participating vendor.
- */
-
 import { useMemo, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -21,7 +12,6 @@ export interface GroupedVendorOption {
   displayName: string | null
 }
 
-/** Pure helper — toggles `vendorId` in/out of `selected`. */
 export function toggleGroupedVendor(
   selected: string[],
   vendorId: string,
@@ -31,7 +21,6 @@ export function toggleGroupedVendor(
     : [...selected, vendorId]
 }
 
-/** Pure helper — case-insensitive substring match on name / display name. */
 export function filterGroupedVendors(
   vendors: GroupedVendorOption[],
   query: string,
@@ -46,7 +35,6 @@ export function filterGroupedVendors(
 }
 
 interface Props {
-  /** All vendors available to pick from (primary vendor already excluded). */
   availableVendors: GroupedVendorOption[]
   selected: string[]
   onChange: (next: string[]) => void

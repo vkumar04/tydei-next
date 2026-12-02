@@ -88,7 +88,6 @@ function Stat({
   )
 }
 
-/** One linked proposal, projected against THIS contract's rebate ladder. */
 function LinkedProposalCard({
   proposal,
   ladder,
@@ -100,7 +99,6 @@ function LinkedProposalCard({
   proposal: LinkedDcfProposal
   ladder: ContractRebateLadder | null
   baseAnnualSpend: number
-  /** Whole percent, or null for "no override". */
   growthOverride: number | null
   onUnlink: (id: string) => void
   unlinking: boolean
@@ -115,8 +113,6 @@ function LinkedProposalCard({
         assumptions,
         baseAnnualSpend,
         tiers: ladder?.tiers ?? [],
-        // undefined = no override: run at the proposal's own growth rate, the
-        // state in which this card and the Dividend/DCF tab agree exactly.
         usageGrowthPercent: growthOverride ?? undefined,
         rebateMethod: ladder?.rebateMethod,
         boundaryRule: ladder?.boundaryRule,
@@ -237,8 +233,6 @@ function LinkedProposalCard({
                     {y.tierAchieved > 0 ? (
                       <Badge variant="outline" className="text-[10px]">
                         T{y.tierAchieved}
-                        {/* A flat-dollar tier has no percent rate, and
-                            "T1 · 0%" beside a non-zero Rebate reads as a bug. */}
                         {y.rebatePercent > 0 ? ` · ${y.rebatePercent}%` : ""}
                       </Badge>
                     ) : (
@@ -277,16 +271,7 @@ function LinkedProposalCard({
   )
 }
 
-/**
- * DCF Analysis — how THIS contract affects the facility's Dividend/DCF
- * proposals (Charles 2026-08-13). Link one or more saved proposals and the tab
- * projects, year by year, the owner dividend they produce once this contract's
- * rebate ladder is layered on. The growth slider is the prospective lever;
- * everything re-derives from it and from live contract data.
- */
 export function ContractDcfTab({ contractId }: { contractId: string }) {
-  // null = no override: every card runs at its own proposal's cashFlowGrowthPct,
-  // the state in which this tab's NPV equals the Dividend/DCF tab's exactly.
   const [growthOverride, setGrowthOverride] = useState<number | null>(null)
   const defaultGrowthPercent = Math.round(
     DEFAULT_DIVIDEND_ASSUMPTIONS.cashFlowGrowthPct * 100,

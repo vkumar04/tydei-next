@@ -117,8 +117,6 @@ export function ContractDatesCard({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          {/* Charles 2026-06-10: performance and rebate pay period are the
-              SAME — one control writes both values. */}
           <div className="space-y-2">
             <Label>Performance &amp; Rebate Pay Period</Label>
             <Select

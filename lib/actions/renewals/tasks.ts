@@ -1,20 +1,5 @@
 "use server"
 
-/**
- * Renewals — persistent renewal-prep task checklist server actions.
- *
- * Reference: plans/2026-04-19-renewals-v0-parity.md §W1.6
- *
- * The checklist has 5 items defined by `generateRenewalTasks` in
- * `@/lib/renewals/engine`. Persistence is keyed by the stable `key`
- * string on each generated task — we upsert into `RenewalTask` rows so
- * users can mark items done across sessions.
- *
- * Auth: facility-scoped. The checklist's contract must be owned by (or
- * shared with) the caller's facility — enforced via
- * `contractOwnershipWhere`.
- */
-
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
@@ -27,39 +12,16 @@ import {
   type RenewalTaskKey,
 } from "@/lib/renewals/engine"
 
-// ─── Types (returned to client) ──────────────────────────────────
-
-/**
- * Merged view of a renewal task — combines the static label/order from
- * `generateRenewalTasks` with any persisted completion state.
- *
- * If the user hasn't touched a task yet, `persisted=false` and
- * `completed` reflects the auto-complete rules on `commitmentMet`.
- */
 export interface RenewalTaskItem {
-  /** Stable key — matches `generateRenewalTasks` + Prisma `taskKey`. */
   key: string
-  /** Human-readable label. */
   task: string
-  /** Whether the task is completed (persisted state wins over auto). */
   completed: boolean
-  /** True when a RenewalTask row exists for this (contract, key). */
   persisted: boolean
-  /** Completion audit — null when not persisted or not completed. */
   completedAt: Date | null
   completedById: string | null
   completedByName: string | null
 }
 
-// ─── List ────────────────────────────────────────────────────────
-
-/**
- * Returns the 5-task checklist merged with any persisted rows.
- *
- * Persisted rows override the computed `completed` value from
- * `generateRenewalTasks(commitmentMet)`. Callers pass the contract's
- * current commitmentMet (0-100+) so the fallback matches the engine.
- */
 export async function getRenewalTasks(
   contractId: string,
   commitmentMet: number = 0,
@@ -109,19 +71,10 @@ export async function getRenewalTasks(
   return serialize(merged) as RenewalTaskItem[]
 }
 
-// ─── Toggle ──────────────────────────────────────────────────────
-
 function isValidTaskKey(key: string): key is RenewalTaskKey {
   return (RENEWAL_TASK_KEYS as readonly string[]).includes(key)
 }
 
-/**
- * Upsert a RenewalTask row for (contractId, taskKey).
- *
- * When `completed=true` we stamp `completedBy`/`completedAt`; when
- * `completed=false` we clear them. Idempotent — calling twice with the
- * same value is a no-op at the DB level (beyond `updatedAt`).
- */
 export async function toggleRenewalTask(input: {
   contractId: string
   taskKey: string
@@ -182,8 +135,6 @@ export async function toggleRenewalTask(input: {
     },
   })
 
-  // Look up the label from the generator template so the returned
-  // item matches the shape the UI renders elsewhere.
   const template = generateRenewalTasks(0)
   const tpl = template.find((t) => t.key === input.taskKey)
 

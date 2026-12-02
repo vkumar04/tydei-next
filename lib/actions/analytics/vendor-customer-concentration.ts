@@ -1,16 +1,5 @@
 "use server"
 
-/**
- * Vendor-side mirror of the facility's spend-concentration HHI:
- * how concentrated is this vendor's revenue across the facilities
- * they sell to? High HHI = a few facilities account for the bulk
- * of revenue (lock-in / churn risk on the vendor side).
- *
- * Reuses `spendConcentration` so vendors and facilities see the
- * same banding (low / moderate / high) and the math stays in one
- * place.
- */
-
 import { prisma } from "@/lib/db"
 import { requireVendor } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
@@ -59,7 +48,7 @@ async function _getVendorCustomerConcentrationImpl(input?: {
   const nameById = new Map(facilities.map((f) => [f.id, f.name]))
 
   const facilitySpends = Array.from(byId.entries()).map(([id, spend]) => ({
-    vendorId: nameById.get(id) ?? id, // helper's API name; the entity is a facility here
+    vendorId: nameById.get(id) ?? id,
     spend,
   }))
 

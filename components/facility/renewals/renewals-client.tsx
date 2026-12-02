@@ -1,11 +1,5 @@
 "use client"
 
-/**
- * Facility renewals page — hero + tabs layout (2026-04-22 redesign,
- * mirrors Analysis / Rebate Optimizer). ControlBar status Select and
- * the tab strip share state so picking one updates the other.
- */
-
 import { useMemo, useState } from "react"
 import {
   Dialog,
@@ -78,12 +72,6 @@ export function RenewalsClient({
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   const { data, isLoading } = useExpiringContracts(facilityId, RENEWALS_WINDOW_DAYS, "facility")
-  // The portfolio total, NOT the size of the 365-day window. `rows` is the
-  // expiring-window query; using its length as "totalContracts" made the hero
-  // tell a facility with 7 contracts — none of them expiring within a year —
-  // that it had none on file. getContractStats is a true server-side aggregate
-  // (pinned by lib/actions/__tests__/get-contract-stats-hero-scope.test.ts).
-  // Charles 2026-07-28 sweep.
   const { data: portfolioStats } = useContractStats(facilityId, "this")
   const contracts: ExpiringContract[] = useMemo(() => data ?? [], [data])
   const rows = useMemo(() => contracts.map(toRow), [contracts])

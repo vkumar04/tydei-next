@@ -1,5 +1,3 @@
-// ─── Linear Regression ──────────────────────────────────────────
-
 export function linearRegression(values: number[]): {
   slope: number
   intercept: number
@@ -38,8 +36,6 @@ export function linearRegression(values: number[]): {
 
   return { slope, intercept, r2 }
 }
-
-// ─── Seasonal Decomposition ────────────────────────────────────
 
 export function seasonalDecompose(values: number[], seasonLength = 12): number[] {
   if (values.length < seasonLength) {

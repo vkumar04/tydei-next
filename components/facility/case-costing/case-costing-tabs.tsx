@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Case Costing — top-level tab dispatch.
- *
- * Pure presentational; receives fully-resolved props from the orchestrator
- * and hands each tab its slice. (Exception: the Payor Contracts tab is
- * self-fetching — PayorContractsManager owns its own TanStack Query
- * state via usePayorContracts + the payor-contract mutation hooks.)
- */
 import { Stethoscope, User, TrendingUp, ShieldCheck, FileText } from "lucide-react"
 import { useSearchParams } from "next/navigation"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -24,7 +16,6 @@ import type { FacilityCaseComplianceResult } from "@/lib/actions/case-costing/co
 import type { CaseRow } from "./case-costing-types"
 
 export interface CaseCostingTabsProps {
-  /** Needed by the Payor Contracts tab (create payload carries it). */
   facilityId: string
   cases: {
     data: CaseRow[]
@@ -55,8 +46,6 @@ export function CaseCostingTabs({
   financial,
   compliance,
 }: CaseCostingTabsProps) {
-  // bugs.rtfd 2026-06-14: honor ?tab= so the Import Data modal's "Payor
-  // Contracts" link deep-links straight to that tab.
   const tabParam = useSearchParams().get("tab")
   const validTabs = new Set([
     "cases",

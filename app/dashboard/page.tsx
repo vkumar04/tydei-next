@@ -1,11 +1,3 @@
-/**
- * Facility dashboard — server component entry.
- *
- * Fetches the three composite payloads in parallel via the dashboard-
- * rewrite server actions and passes the snapshot to the client
- * orchestrator for hydration + subsequent TanStack Query refetches.
- */
-
 import { Suspense } from "react"
 import { requireFacility } from "@/lib/actions/auth"
 import { getDashboardKPISummary } from "@/lib/actions/dashboard/kpi"
@@ -22,9 +14,6 @@ const CHART_MONTHS = 12
 async function DashboardShell() {
   const { facility } = await requireFacility()
 
-  // Fetch all three composite payloads in parallel — each action has
-  // its own `requireFacility()` guard internally, but they share the
-  // same session so the auth overhead is negligible.
   const [kpiSummary, charts, contractStats] = await Promise.all([
     getDashboardKPISummary(),
     getDashboardCharts({ months: CHART_MONTHS }),

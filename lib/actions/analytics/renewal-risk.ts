@@ -1,19 +1,5 @@
 "use server"
 
-/**
- * Charles audit suggestion (v0-port): Renewal Risk Score per contract.
- * Wraps `renewalRisk` with live data so the contract-detail surface
- * can render LOW/MED/HIGH with the contributing factors.
- *
- * v0 doc §9 weights:
- *   daysToExpiration  20%
- *   complianceRate    25%
- *   priceVarianceAvg  20%
- *   vendorResponsiveness 15%
- *   rebateUtilization 10%
- *   issueCount        10%
- */
-
 import { prisma } from "@/lib/db"
 import { serialize } from "@/lib/serialize"
 import { renewalRisk } from "@/lib/contracts/performance-metrics"
@@ -65,7 +51,6 @@ async function _getRenewalRiskImpl(contractId: string) {
     },
   })
 
-  // Open issues count = open alerts on the contract.
   const openIssues = await prisma.alert.count({
     where: {
       contractId,
@@ -74,14 +59,6 @@ async function _getRenewalRiskImpl(contractId: string) {
     },
   })
 
-  // Avg price variance: pull from invoice line variances if any.
-  //
-  // 2026-06-09 audit M15: scope to THIS contract's vendor set (group-
-  // aware via contractVendorIds) — the previous facility-wide pull let
-  // an unrelated vendor's pricing chaos inflate this contract's risk
-  // score. Order deterministically (newest first) so the `take: 50`
-  // sample is stable and recency-weighted rather than insertion-order
-  // arbitrary.
   const riskVendorIds = contractVendorIds(contract)
   const variances =
     riskVendorIds.length > 0
@@ -104,14 +81,6 @@ async function _getRenewalRiskImpl(contractId: string) {
         variances.length
       : 0
 
-  // Rebate utilization: lifetime earned / max-tier-rebate-projected.
-  //
-  // 2026-06-09 audit M15: pick the top rate from a SPEND-DOLLAR tier
-  // ladder only (canonical hasSpendDollarTierLadder gate). terms[0]
-  // could be a market_share / carve_out / volume term whose rebateValue
-  // units don't multiply against dollar spend — carve-out placeholder
-  // tiers (rebateValue 0) also zeroed the ceiling, forcing the "unknown
-  // → mid" branch with a misleadingly confident input.
   const projectedAnnualSpend = Number(contract.annualValue ?? 0)
   const ladderTerm = contract.terms.find((t) => hasSpendDollarTierLadder(t))
   const topRebateRaw = ladderTerm?.tiers[0]?.rebateValue
@@ -121,7 +90,7 @@ async function _getRenewalRiskImpl(contractId: string) {
   const rebateUtilization =
     maxPossibleRebate > 0
       ? Math.min(100, (earned / maxPossibleRebate) * 100)
-      : 50 // unknown → mid
+      : 50
 
   const today = new Date()
   const expiry = new Date(contract.expirationDate)
@@ -134,7 +103,7 @@ async function _getRenewalRiskImpl(contractId: string) {
     daysRemaining,
     compliancePct: Number(contract.complianceRate ?? 50),
     avgPriceVariancePct: avgPriceVariance,
-    avgResponseTimeHours: 8, // proxy default
+    avgResponseTimeHours: 8,
     rebateUtilizationPct: rebateUtilization,
     openIssues,
   })

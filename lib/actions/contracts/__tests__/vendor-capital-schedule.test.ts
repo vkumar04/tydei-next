@@ -20,8 +20,6 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findFirst: mocks.findFirstMock },
     rebate: { findMany: mocks.findManyRebateMock },
-    // The schedule now also sums user-logged payments/credits toward the
-    // capital balance (Charles 2026-06-20). No payments in these fixtures.
     contractPeriod: {
       aggregate: vi.fn(async () => ({ _sum: { paymentActual: 0 } })),
     },
@@ -59,8 +57,6 @@ describe("getVendorContractCapitalSchedule (Charles audit suggestion #3)", () =>
       effectiveDate: new Date("2025-01-01"),
       amortizationShape: "symmetrical",
       amortizationRows: [],
-      // Charles audit suggestion #4 (v0-port): capital lives in line
-      // items only (legacy contract-level fields were removed).
       capitalLineItems: [
         {
           id: "li-1",
@@ -99,8 +95,6 @@ describe("getVendorContractCapitalSchedule (Charles audit suggestion #3)", () =>
   })
 
   it("returns the empty shape (hasSchedule=false) for a contract not owned by the vendor", async () => {
-    // Foreign-vendor lookup returns null because the {vendorId} filter
-    // excludes the row.
     findFirstMock.mockResolvedValue(null)
 
     const result = await getVendorContractCapitalSchedule("c-foreign")

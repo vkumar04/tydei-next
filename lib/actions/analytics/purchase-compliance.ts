@@ -1,18 +1,5 @@
 "use server"
 
-/**
- * Charles audit suggestion (v0-port): per-purchase compliance audit.
- * Walks COG records in a date range and emits a violations list per
- * purchase per the 5-check audit defined in v0 doc §5.
- *
- * Checks:
- *   1. Vendor is on contract (active, in-period)
- *   2. Purchase date in contract period
- *   3. Item on contract (ContractPricing.vendorItemNo lookup)
- *   4. Price variance vs contract price (band per cogPriceVarianceBand)
- *   5. Quantity ≤ contract max (when set; tydei doesn't carry this yet)
- */
-
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
@@ -44,35 +31,6 @@ export interface PurchaseAudit {
   violations: ComplianceViolation[]
 }
 
-/**
- * ─── Scope contract (READ THIS BEFORE CHANGING ANY FIELD BELOW) ───
- *
- * `totalPurchases` / `compliantPurchases` / `complianceRatePct` /
- * `criticalCount` / `warningCount` / `byType` are computed over EVERY COG
- * row in the facility+window — never over the returned `audits` array.
- * `audits` is a display SAMPLE (most recent first, capped at
- * `auditSampleLimit`); `auditSampleTruncated` says so out loud.
- *
- * This split exists because the card used to read
- * "<compliant> of 500 purchases" and a rate of `compliant / 500` for any
- * facility+range with more than 500 rows — an arbitrary recency-ordered
- * sample presented as the facility's audit, with the Critical/Warning
- * counts flat-lining at the cap. Never derive a headline number from
- * `audits.length`.
- *
- * Disclosing the cap is HALF the fix — every consumer must render
- * `auditSampleTruncated` / `auditSampleLimit` / `scanTruncated`, and must
- * not re-slice `audits` on top of them without saying so. A cap nobody
- * displays is the same silent truncation, one layer down. See
- * `buildAuditSampleNotice` in
- * `components/facility/reports/compliance-report-client.tsx`.
- *
- * One more scope trap for consumers: when `scanTruncated` is true,
- * `totalPurchases` is NOT the window's row count — it is the scanned
- * prefix. Any copy that reads "<totalPurchases> purchases in this
- * window" has to change wording in that branch, or the page swaps one
- * silent truncation for a mislabelled one.
- */
 export interface ComplianceReport {
   totalPurchases: number
   compliantPurchases: number
@@ -80,42 +38,21 @@ export interface ComplianceReport {
   criticalCount: number
   warningCount: number
   byType: Record<string, number>
-  /** Display sample only — see the scope contract above. */
   audits: PurchaseAudit[]
-  /** Max rows `audits` may carry (the `limit` input, clamped). */
   auditSampleLimit: number
-  /** True when the window holds more purchases than `audits` shows. */
   auditSampleTruncated: boolean
-  /**
-   * Runaway guard tripped: the window held more than SCAN_ROW_CEILING
-   * rows and the totals above cover only the first SCAN_ROW_CEILING.
-   * Expected to be false; surfaced (rather than silent) so a facility
-   * that ever hits it can be told its audit is partial.
-   */
   scanTruncated: boolean
 }
 
-/**
- * Rows pulled per round trip while walking the window. Only the counters
- * and the (capped) audit sample survive each chunk, so peak memory is
- * bounded by SCAN_CHUNK + auditSampleLimit rows regardless of window size.
- */
 const SCAN_CHUNK = 2_000
 
-/**
- * Runaway guard, NOT a scope cap: cursor pagination over a real table
- * always terminates well before this. It exists so a pathological loop
- * can't pin a server worker, and when it trips the report says so via
- * `scanTruncated` instead of quietly shrinking the denominator.
- */
 const SCAN_ROW_CEILING = 200_000
 
-/** Default cap on the returned audit-row sample (not on the math). */
 const DEFAULT_AUDIT_SAMPLE = 500
 const MAX_AUDIT_SAMPLE = 5_000
 
 export async function evaluatePurchaseCompliance(input: {
-  fromDate: string // YYYY-MM-DD
+  fromDate: string
   toDate: string
   limit?: number
 }): Promise<ComplianceReport> {
@@ -136,7 +73,6 @@ async function _evaluatePurchaseComplianceImpl(input: {
   const from = new Date(input.fromDate)
   const to = new Date(input.toDate)
 
-  // Pull active contracts + their pricing in scope.
   const contracts = await prisma.contract.findMany({
     where: {
       ...contractsOwnedByFacility(facility.id),
@@ -159,10 +95,6 @@ async function _evaluatePurchaseComplianceImpl(input: {
     contractsByVendor.set(c.vendorId, arr)
   }
 
-  // `limit` is client-supplied, so a non-finite value has to be replaced
-  // rather than clamped — `Math.min(MAX, NaN)` is NaN, which would leave
-  // `auditSampleLimit: NaN` in the payload and render "NaN" inside the
-  // truncation notice that now reads this field.
   const requestedLimit =
     typeof input.limit === "number" && Number.isFinite(input.limit)
       ? input.limit
@@ -180,10 +112,6 @@ async function _evaluatePurchaseComplianceImpl(input: {
   let scanTruncated = false
   const byType: Record<string, number> = {}
 
-  // Walk EVERY COG row in the window via keyset pagination. The audit
-  // sample stops filling at `auditSampleLimit`; the counters above do
-  // not — the compliance rate's denominator is the whole window, which
-  // is the only denominator the "Compliance Rate" card can honestly use.
   let cursorId: string | undefined
   for (;;) {
     const chunk = await prisma.cOGRecord.findMany({
@@ -200,10 +128,6 @@ async function _evaluatePurchaseComplianceImpl(input: {
         quantity: true,
         transactionDate: true,
       },
-      // `id` breaks ties so the cursor is stable across chunks (many COG
-      // rows share a transactionDate — a date-only column). Verified
-      // against the seeded facility 2026-07-28: paging this window in
-      // chunks returns each row exactly once and totals to `count()`.
       orderBy: [{ transactionDate: "desc" }, { id: "desc" }],
       take: SCAN_CHUNK,
       ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
@@ -283,7 +207,6 @@ type CogRowForAudit = {
   transactionDate: Date
 }
 
-/** The 5-check audit for ONE purchase. Pure — no I/O, no counters. */
 function auditPurchase(
   r: CogRowForAudit,
   contractsByVendor: ContractsByVendor,
@@ -298,7 +221,6 @@ function auditPurchase(
       new Date(c.expirationDate) >= r.transactionDate,
   )
 
-  // 1. Off-contract vendor
   if (vendorContracts.length === 0) {
     violations.push({
       type: "OFF_CONTRACT_VENDOR",
@@ -306,14 +228,12 @@ function auditPurchase(
       message: "Purchase from a vendor with no active contract",
     })
   } else if (inPeriod.length === 0) {
-    // 2. Out of period
     violations.push({
       type: "OUT_OF_PERIOD",
       severity: "CRITICAL",
       message: "Purchase date outside contract period",
     })
   } else {
-    // 3. Unapproved item — vendor is on contract but item isn't.
     const itemNo = r.vendorItemNo
     const onContract = inPeriod.some((c) =>
       c.pricingItems.some((p) => p.vendorItemNo === itemNo),
@@ -325,7 +245,6 @@ function auditPurchase(
         message: `Item ${itemNo} not listed on the contract`,
       })
     }
-    // 4. Price variance
     if (itemNo) {
       for (const c of inPeriod) {
         const matched = c.pricingItems.find((p) => p.vendorItemNo === itemNo)

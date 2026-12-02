@@ -172,7 +172,6 @@ export async function seedVendors(prisma: PrismaClient) {
     },
   })
 
-  // --- Vendor Divisions ---
   await prisma.vendorDivision.createMany({
     data: [
       { vendorId: stryker.id, name: "Joint Replacement", code: "JR", categories: ["Hips", "Knees", "Shoulders"] },
@@ -195,13 +194,6 @@ export async function seedVendors(prisma: PrismaClient) {
     ],
   })
 
-  // Vendor "also known as" (Charles 2026-07-27). These are the spellings that
-  // show up in facility COG / PO / invoice files but do NOT collapse onto the
-  // vendor's own name by normalization alone — a sales entity, a legal
-  // manufacturing entity, or an acquired brand. Without a declared alias each
-  // one resolved to nothing and ingestion minted a duplicate Vendor row, so the
-  // vendor's spend fragmented into unrelated silos.
-  // Managed by the vendor at /vendor/settings → Identity.
   const aliasesByVendorId: Array<[string, string[]]> = [
     [
       stryker.id,

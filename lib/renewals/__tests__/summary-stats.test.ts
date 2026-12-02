@@ -32,9 +32,6 @@ describe("computeRenewalSummary", () => {
     })
   })
 
-  // 2026-06-09 audit M11: null commitment = "no data", excluded from
-  // BOTH performance buckets (the old `?? 0` coercion marked every
-  // commitment-less contract "at risk").
   it("excludes commitmentMet === null from atRisk and strongPerformers", () => {
     const s = computeRenewalSummary([
       mk({ id: "a", commitmentMet: null, totalSpend: 5000, rebatesEarned: 50 }),
@@ -44,7 +41,6 @@ describe("computeRenewalSummary", () => {
     expect(s.atRisk).toBe(1)
     expect(s.strongPerformers).toBe(1)
     expect(s.noCommitmentData).toBe(1)
-    // Null rows contribute nothing to the at-risk dollar totals.
     expect(s.totalAtRiskSpend).toBe(100)
     expect(s.totalAtRiskRebates).toBe(10)
     expect(s.totalContracts).toBe(3)
@@ -106,7 +102,6 @@ describe("computeRenewalSummary", () => {
     const s = computeRenewalSummary([
       mk({ id: "a", commitmentMet: 50, totalSpend: 10000, rebatesEarned: 500 }),
       mk({ id: "b", commitmentMet: 70, totalSpend: 20000, rebatesEarned: 1000 }),
-      // Not at-risk — excluded from totals.
       mk({ id: "c", commitmentMet: 95, totalSpend: 99999, rebatesEarned: 9999 }),
     ])
     expect(s.atRisk).toBe(2)
@@ -126,9 +121,9 @@ describe("computeRenewalSummary", () => {
     expect(s.warningCount).toBe(1)
     expect(s.upcomingCount).toBe(1)
     expect(s.okCount).toBe(1)
-    expect(s.atRisk).toBe(2) // rows 1 & 3
-    expect(s.strongPerformers).toBe(2) // rows 2 & 4
-    expect(s.totalAtRiskSpend).toBe(400) // 100 + 300
-    expect(s.totalAtRiskRebates).toBe(40) // 10 + 30
+    expect(s.atRisk).toBe(2)
+    expect(s.strongPerformers).toBe(2)
+    expect(s.totalAtRiskSpend).toBe(400)
+    expect(s.totalAtRiskRebates).toBe(40)
   })
 })

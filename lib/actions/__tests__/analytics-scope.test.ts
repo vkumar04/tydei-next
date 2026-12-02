@@ -1,27 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Scope-gate tests for the contract-scoped analytics actions.
- *
- * The actions delegate their MATH to lib/contracts/* reference modules (which have their
- * own oracle tests), so this suite focuses on the boundary that
- * broke yesterday: requireContractScope must reject unauthorized
- * contractIds, and the cached/wrapped facade must propagate the
- * rejection (not return stale data, not throw a Prisma stack to
- * the client).
- *
- * The five actions verified here:
- *   - getRenewalRisk
- *   - getRebateForecast
- *   - getTieInCompliance
- *   - evaluateServiceSla
- *
- * Each is exercised under three conditions:
- *   1. facility-owned contract → action runs (data may be empty)
- *   2. vendor-owned contract → action runs
- *   3. unowned contract → throws sanitized "unavailable" error
- */
-
 const {
   memberFindFirstMock,
   contractFindFirstMock,
@@ -92,12 +70,10 @@ function asVendor() {
 }
 
 function ownedContract() {
-  // requireContractScope's ownership lookup
   contractFindFirstMock.mockResolvedValue({
     facilityId: "fac-1",
     contractFacilities: [],
   })
-  // The action's own findFirstOrThrow (post-scope)
   contractFindFirstOrThrowMock.mockResolvedValue({
     id: "c-owned",
     vendorId: "v-1",
@@ -117,7 +93,6 @@ function ownedContract() {
 }
 
 function unownedContract() {
-  // ownership lookup misses
   contractFindFirstMock.mockResolvedValue(null)
 }
 
@@ -177,7 +152,6 @@ describe("analytics scope gates", () => {
           uptimePenalty: expect.any(Number),
           totalPenalty: expect.any(Number),
         })
-        // 6h actual vs 4h SLA = 2h over * $250 = $500 (default rate).
         expect(result.responsePenalty).toBe(500)
       })
     })

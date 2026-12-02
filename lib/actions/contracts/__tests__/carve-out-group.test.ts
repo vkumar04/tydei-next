@@ -1,11 +1,3 @@
-/**
- * Regression — Bug 3 (Vick 2026-06-02): "for the carve out something still
- * wrong" on a grouped tie-in contract. `getCarveOutRebate` scoped its COG
- * scan to the primary vendor only, while the accrual writer
- * (recompute/carve-out.ts) counts the full group — so the on-the-fly read
- * disagreed with the persisted Rebate rows. The read must use the canonical
- * contractVendorIds() set.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 const FACILITY_ID = "f_lighthouse"
@@ -16,9 +8,6 @@ const groupedContract = {
   id: "c_group",
   vendorId: MAIN_VENDOR,
   additionalVendorIds: [GROUP_VENDOR],
-  // Charles 2026-06-07: carve-out now only computes when a carve_out term
-  // is present — give the grouped contract one so the COG-scope assertion
-  // still exercises the compute path.
   terms: [{ termType: "carve_out" }],
 }
 

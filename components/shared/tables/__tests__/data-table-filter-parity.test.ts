@@ -7,23 +7,10 @@ import {
 } from "@/components/shared/tables/table-features"
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 
-// Headless construction needs an explicit reactivity binding — inside the
-// app, useTable injects the React one; tests use the vanilla store binding.
 const testFeatures = {
   ...dataTableFeatures,
   coreReactivityFeature: storeReactivityBindings(),
 }
-
-/**
- * v8 → v9 filter parity, applied through the REAL filtered row model.
- *
- * The upgrade review (2026-08-05) caught that v9's built-in
- * `filterFn_arrIncludesSome` only matches ARRAY cell values, silently turning
- * every scalar-string select filter in the app into "No results found" — and
- * that no test anywhere APPLIED a column filter (existing tests only pinned
- * facet vocabulary). These tests construct a table with the app's actual
- * feature registration and assert row output for each filter variant.
- */
 
 interface Row {
   vendor: string

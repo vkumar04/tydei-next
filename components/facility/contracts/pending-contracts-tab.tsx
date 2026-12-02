@@ -53,11 +53,6 @@ export function PendingContractsTab({ facilityId, userId }: PendingContractsTabP
     return <p className="py-8 text-center text-sm text-muted-foreground">No pending contract submissions.</p>
   }
 
-  // 2026-06-09 (Charles "rejecting a vendor contract — it goes nowhere"):
-  // the list previously showed ONLY submitted rows, so a rejected /
-  // revision-requested / approved submission vanished without a trace.
-  // Split into "awaiting review" (actionable) and "reviewed" (decision +
-  // notes stay visible).
   const awaiting = filterAwaitingReview(pending)
   const reviewed = pending.filter((pc) => !isAwaitingReview(pc))
   const statusBadge = (status: string) => {

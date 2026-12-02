@@ -1,23 +1,4 @@
-/**
- * Unit tests for `lib/actions/contracts/renewal-brief.ts`.
- *
- * Strategy mirrors the Wave 1 `rebate-optimizer-insights` suite:
- *   - `@/lib/actions/auth` stubbed so `requireFacility` returns a stable facility.
- *   - `@/lib/db` stubbed with `contract.findFirst` + cache CRUD.
- *   - `ai` (Vercel AI SDK) stubbed so `generateText` returns a controlled
- *     payload; `Output.object` is a passthrough.
- *
- * We assert:
- *   - Happy path: Claude is called once, cache row persisted, response returned.
- *   - Cache hit: second call reuses the row (no extra `generateText` call).
- *   - forceFresh: bypasses cache even when a non-expired row exists.
- *   - Zod validation: malformed AI payloads throw "generation failed".
- *   - Facility ownership: `contract.findFirst` returns null → throws.
- *   - Missing contract: same ownership guard branch as above.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-
-// ─── Mocks ──────────────────────────────────────────────────────
 
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn(async () => ({
@@ -169,8 +150,6 @@ vi.mock("@/lib/ai/config", () => ({
   claudeModel: { __model: "stub" },
 }))
 
-// ─── Test body ──────────────────────────────────────────────────
-
 describe("generateRenewalBrief server action", () => {
   beforeEach(() => {
     cacheRows = []
@@ -270,7 +249,7 @@ describe("generateRenewalBrief server action", () => {
   })
 
   it("throws when the AI response does not match the schema", async () => {
-    aiResponse = { contractId: "ctr-1" } // missing required fields
+    aiResponse = { contractId: "ctr-1" }
     const { generateRenewalBrief } = await import(
       "@/lib/actions/contracts/renewal-brief"
     )
@@ -281,8 +260,6 @@ describe("generateRenewalBrief server action", () => {
   })
 
   it("throws when the contract is not owned by the caller's facility", async () => {
-    // The ownership predicate lives in the `where` clause of contract.findFirst,
-    // so when the row resolves null we know the guard fired.
     contractFindFirstImpl = () => null
     const { generateRenewalBrief } = await import(
       "@/lib/actions/contracts/renewal-brief"
@@ -308,7 +285,6 @@ describe("generateRenewalBrief server action", () => {
     const lastCall = findFirst.mock.calls[findFirst.mock.calls.length - 1]
     const where = lastCall[0].where
     expect(where.id).toBe("ctr-1")
-    // contractOwnershipWhere always emits an OR with facility-scope branches.
     expect(Array.isArray(where.OR)).toBe(true)
     expect(where.OR.length).toBeGreaterThanOrEqual(1)
   })

@@ -1,34 +1,7 @@
-/**
- * Prospective analysis — pricing-file analyzer (spec §subsystem-2,
- *
- * PURE FUNCTION: takes a list of pricing-file items (already joined
- * with COG current prices by the caller) and emits per-line variance +
- * a portfolio-level summary. No IO, no prisma imports.
- *
- * Variance math (per line):
- *   variance        = proposedPrice - currentPrice            (signed $/unit)
- *   variancePercent = (variance / currentPrice) × 100
- *   savingsOpp      = (currentPrice - proposedPrice) × estimatedAnnualQty
- *                     only when variance < 0 AND qty > 0; else null
- *
- * Missing COG match (currentPrice == null/undefined):
- *   variance, variancePercent, savingsOpportunity all null.
- *
- * Summary rules:
- *   avgVariancePercent = mean of variancePercent across matched items
- *                        (0 when there are no matched items — avoids NaN)
- *   totalProposedAnnualSpend = Σ proposedPrice × (qty ?? 0)         (all items)
- *   totalCurrentAnnualSpend  = Σ currentPrice × (qty ?? 0)           (matched only)
- *   potentialSavings         = Σ savingsOpportunity (when non-null)
- *   itemsBelowCOG / itemsAboveCOG count matched items only;
- *     variance === 0 is neither.
- */
-
 export interface PricingFileItem {
   itemNumber: string
   description: string
   proposedPrice: number
-  /** Optional current COG price — null if item isn't in COG history. */
   currentPrice?: number | null
   estimatedAnnualQty?: number | null
 }

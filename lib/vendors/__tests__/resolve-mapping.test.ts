@@ -1,12 +1,3 @@
-/**
- * #1 (Vick 2026-05-31): the import resolver must apply a facility's
- * confirmed VendorNameMapping rules (Pass 0) so a mapped vendor name
- * resolves to its target on every future import — without a facility,
- * behavior is unchanged (back-compat).
- *
- * `matchVendorByAlias` runs for real; the fixture names are chosen so
- * they neither alias nor fuzzy-match, isolating the Pass 0 behavior.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const vendorFindMany = vi.fn()
@@ -25,16 +16,13 @@ vi.mock("@/lib/db", () => ({
     vendorNameMapping: {
       findMany: (a: unknown) => mappingFindMany(a),
     },
-    // Pass 1a (Charles 2026-07-27) — vendor-declared aliases. Empty by
-    // default so these Pass 0 cases stay isolated; the alias pass has its
-    // own coverage in resolve-alias.test.ts.
     vendorAlias: {
       findMany: (a: unknown) => aliasFindMany(a),
     },
   },
 }))
 
-const LEGACY = "Acme Legacy Co" // won't alias or fuzzy-match "NewCo"
+const LEGACY = "Acme Legacy Co"
 
 describe("resolveVendorId — confirmed mapping Pass 0", () => {
   beforeEach(() => {
@@ -55,7 +43,6 @@ describe("resolveVendorId — confirmed mapping Pass 0", () => {
       createMissing: false,
     })
     expect(id).toBe("v-new")
-    // Only confirmed, target-set rules for THIS facility are loaded.
     expect(mappingFindMany).toHaveBeenCalledWith({
       where: { facilityId: "f1", isConfirmed: true, mappedVendorId: { not: null } },
       select: { cogVendorName: true, mappedVendorId: true },
@@ -70,7 +57,7 @@ describe("resolveVendorId — confirmed mapping Pass 0", () => {
   })
 
   it("falls through when the mapping target vendor no longer exists", async () => {
-    vendorFindMany.mockResolvedValueOnce([]) // target v-new is gone
+    vendorFindMany.mockResolvedValueOnce([])
     const { resolveVendorId } = await import("@/lib/vendors/resolve")
     const id = await resolveVendorId(LEGACY, {
       facilityId: "f1",

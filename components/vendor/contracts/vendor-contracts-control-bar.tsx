@@ -15,17 +15,6 @@ import {
 } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
-/**
- * Horizontal control bar for the vendor contracts-list page. Consolidates
- * search, facility filter, status chip tabs, and the "New contract" CTA
- * into one elevated toolbar:
- *
- *   [Search] [Facility filter] [Status chip group] [New contract]
- *
- * Mirrors the facility-side `ContractsControlBar` shell treatment and
- * component vocabulary.
- */
-
 export type VendorStatusTab =
   | "all"
   | "draft"

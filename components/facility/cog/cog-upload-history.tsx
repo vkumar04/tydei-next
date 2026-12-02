@@ -154,7 +154,6 @@ export function COGUploadHistory({ facilityId, onImport }: COGUploadHistoryProps
         </CardContent>
       </Card>
 
-      {/* Summary Stats for COG Files */}
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardContent className="p-4">
@@ -178,7 +177,6 @@ export function COGUploadHistory({ facilityId, onImport }: COGUploadHistoryProps
         </Card>
       </div>
 
-      {/* Delete Confirmation Dialog */}
       <AlertDialog open={!!deleteDate} onOpenChange={() => setDeleteDate(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

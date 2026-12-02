@@ -26,20 +26,6 @@ import type {
   VendorReportsContract,
 } from "./vendor-reports-types"
 
-/**
- * Vendor Reports Hub orchestrator — vendor-scoped mirror of the facility
- * `ReportsClient`. Full parity: Overview / per-contract-type performance
- * details (Usage/Capital/Service/Tie-In/Grouped/Pricing) / By Rebate Type
- * / Calculations, all scoped to the calling vendor's contracts across
- * every facility they serve.
- *
- * Per-tab data fetching lives inside each tab component (each calls the
- * vendor action + `queryKeys.vendorReports.*` keys), so the hub stays
- * focused on composition.
- *
- *   1. ControlBar — Facility filter + Contract selector + date range.
- *   2. Tabs — Overview / per-type / By Rebate Type / Calculations.
- */
 export interface VendorReportsHubClientProps {
   vendorId: string
   facilities: { id: string; name: string }[]
@@ -69,8 +55,6 @@ export function VendorReportsHubClient({
     return (contractsRaw ?? []) as VendorReportsContract[]
   }, [contractsRaw])
 
-  // The Calculations selector + the by-facility filter both operate on
-  // the contracts visible for the currently selected facility.
   const facilityScopedContracts = useMemo<VendorReportsContract[]>(() => {
     if (selectedFacilityId === "all") return contracts
     return contracts.filter((c) => c.facilityId === selectedFacilityId)
@@ -84,11 +68,6 @@ export function VendorReportsHubClient({
     [contracts, selectedContractId],
   )
 
-  // Auto-route to a matching tab when a specific contract is picked, and
-  // fall back to overview when the current tab isn't in the available set.
-  // Fires ONLY when the contract SELECTION changes (by id), not on every
-  // activeTab change — otherwise Overview/Calculations snap back to the type
-  // tab and are unreachable while a contract is selected.
   const [routedContractId, setRoutedContractId] = useState<string | null>(
     null,
   )
@@ -110,7 +89,6 @@ export function VendorReportsHubClient({
 
   function handleFacilityChange(facilityId: string) {
     setSelectedFacilityId(facilityId)
-    // Reset contract selection when the facility changes.
     setSelectedContractId("all")
   }
 

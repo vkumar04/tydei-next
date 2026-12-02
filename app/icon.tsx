@@ -1,7 +1,5 @@
 import { ImageResponse } from "next/og"
 
-// Favicon generated from the canonical TYDEi brand mark (the "T" on the
-// primary gradient) so the tab icon matches the in-app logo.
 export const size = { width: 32, height: 32 }
 export const contentType = "image/png"
 

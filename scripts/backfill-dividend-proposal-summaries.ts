@@ -1,15 +1,3 @@
-/**
- * Recompute the denormalized headline columns on DividendProposal from each
- * row's stored payload, using the shipped canonical helper.
- *
- * Nothing reads those columns any more (listDividendProposals derives them on
- * read), so this is hygiene: it keeps ad-hoc SQL, exports and future analytics
- * agreeing with the app. Idempotent — the summary is a pure function of the
- * payload. Dry run by default; pass --apply to write.
- *
- *   bun scripts/backfill-dividend-proposal-summaries.ts
- *   bun scripts/backfill-dividend-proposal-summaries.ts --apply
- */
 import { prisma } from "@/lib/db"
 import { resolveDividendProposalSummary } from "@/lib/financial-analysis/dividend-proposal-summary"
 
@@ -31,9 +19,6 @@ async function main() {
     orderBy: { updatedAt: "desc" },
   })
 
-  // Compare every column the script writes: a change confined to, say, the
-  // discount rate moves netPresentValue without moving the verdict or the
-  // dividend, and a two-column check would skip the row.
   const same = (a: number | null, b: number) => Math.abs((a ?? 0) - b) <= 0.005
 
   let changed = 0

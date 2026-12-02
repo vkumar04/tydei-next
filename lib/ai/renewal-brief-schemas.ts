@@ -1,24 +1,5 @@
 import { z } from "zod"
 
-/**
- * Renewal Brief — AI-generated negotiation primer (Tier 4).
- *
- * Shape is locked by the rebate-optimizer AI design spec §4.2.
- *
- * Notes on constraints: Anthropic's JSON Schema validator rejects
- * `minimum`/`maximum` keywords on numeric leaves. Zod 4's `.int()` emits
- * `type: "integer"` **together with** `minimum: -2^53+1, maximum: 2^53-1`
- * (the safe-integer range), which Anthropic refuses with:
- *
- *   output_config.format.schema: For 'integer' type, properties maximum,
- *   minimum are not supported
- *
- * So we avoid `.int()` entirely: every numeric leaf is `z.number()` and the
- * "integer" semantic is documented in `.describe(...)`. Runtime enforcement
- * happens when we Zod-parse the Claude response (rounding via `Math.trunc`
- * inside the post-processor if needed). No `.min()`/`.max()` either.
- */
-
 export const renewalBriefAskSchema = z.object({
   rank: z
     .number()
@@ -127,8 +108,6 @@ export const renewalBriefSchema = z
 
 export type RenewalBrief = z.infer<typeof renewalBriefSchema>
 
-// ─── Input schema (payload fed into the Claude prompt) ────────────
-
 export const renewalBriefInputContractSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -150,10 +129,6 @@ export const renewalBriefInputTierSchema = z.object({
   spendMin: z.number(),
   spendMax: z.number().nullable().optional(),
   rebateType: z.string(),
-  /**
-   * Stored as a fraction in Prisma (0.02 = 2%); passed through as-is so the
-   * model sees the same number it would see in the DB.
-   */
   rebateValue: z.number(),
 })
 

@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Inputs card of the proposal analyzer (extracted verbatim from
- * upload-proposal-tab.tsx): vendor select, the two dropzones (contract PDF +
- * price file), the headless mapping-dialog fallback, and the collapsed
- * Advanced section. Purely presentational — every handler and state atom
- * arrives as a prop; prop names match the tab's original local identifiers.
- */
-
 import {
   Card,
   CardContent,
@@ -51,14 +43,12 @@ interface ProposalInputsCardProps {
   vendorConflict: boolean
   detectedVendorName: string | null
   analysisVendorName: string | null
-  // Contract-PDF dropzone
   isAnalyzing: boolean
   isDragging: boolean
   setIsDragging: (dragging: boolean) => void
   onDrop: (e: React.DragEvent) => void
   onBrowse: () => void
   uploadedFileName: string | null
-  // Price-file dropzone
   pricingAnalyzing: boolean
   pricingPhase: "reading" | "matching" | null
   pricingMatchCount: number
@@ -70,7 +60,6 @@ interface ProposalInputsCardProps {
     mapping: ResolvedMapping,
     meta: { fileName: string; headers: string[] },
   ) => Promise<void>
-  // Advanced section
   side: UserSide
   setSide: (side: UserSide) => void
   variantOverride: ContractVariant | "auto"
@@ -155,7 +144,6 @@ export function ProposalInputsCard({
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {/* Contract PDF */}
           <button
             type="button"
             onDragOver={(e) => {
@@ -194,7 +182,6 @@ export function ProposalInputsCard({
             )}
           </button>
 
-          {/* Price file */}
           <button
             type="button"
             onDragOver={(e) => e.preventDefault()}
@@ -245,10 +232,6 @@ export function ProposalInputsCard({
           </button>
         </div>
 
-        {/* Headless mapping-dialog fallback for the price file
-            (uploader improvements 1, 2026-06-13): trigger={null} —
-            the visible dropzone above stays the entry point; this
-            only opens via ref when auto-detection finds 0 items. */}
         <PricingFileDropzone
           ref={mappingFallbackRef}
           trigger={null}
@@ -258,7 +241,6 @@ export function ProposalInputsCard({
           onImport={handleMappedPricingImport}
         />
 
-        {/* Advanced: the old jargon controls + manual clause paste. */}
         <details className="rounded-md border px-3 py-2">
           <summary className="cursor-pointer text-sm text-muted-foreground">
             Advanced — analysis perspective, contract variant, paste text

@@ -1,24 +1,5 @@
 "use client"
 
-/**
- * Per-user renewal alert settings form.
- *
- * Reads current settings via `getRenewalAlertSettings` and persists via
- * `saveRenewalAlertSettings`. Delivery is deferred per spec §7 — the
- * banner at the top makes that explicit.
- *
- * The server-side shape (see lib/actions/renewals/alert-settings.ts) is:
- *   renewalReminderDaysBefore: number[]  (max 5 positive ints, no dupes)
- *   expirationAlertDays:       number    (1..365)
- *   includeUnderperformingContracts: boolean
- *   includeOverperformingContracts:  boolean
- *   notifyChannels: ("email" | "in_app" | "slack")[]  (non-empty, deduped)
- *
- * The form maps checkboxes for three canonical reminder buckets (180/90/30)
- * plus freeform addition, a numeric input for `expirationAlertDays`, two
- * perf-filter toggles, and three channel toggles.
- */
-
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"

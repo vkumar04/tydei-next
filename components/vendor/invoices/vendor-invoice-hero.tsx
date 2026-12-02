@@ -6,17 +6,6 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 
-/**
- * Hero banner for the Vendor Invoices page. Mirrors the facility
- * `InvoiceValidationHero` and canonical `AnalysisHero`:
- *
- *   1. Eyebrow + headline + status pill (top row)
- *   2. Four big-number KPIs separated by `border-y py-6`
- *
- * Vendor perspective: invoices sent to facilities. Surfaces
- * total invoiced $, paid $, outstanding $ (drafts + submitted),
- * and a count of disputed invoices awaiting resolution.
- */
 export interface VendorInvoiceHeroStats {
   totalCount: number
   totalInvoiced: number

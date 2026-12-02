@@ -1,12 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Payor-contract archive key (storage audit 2026-08-05): the extract route
- * archives the source PDF, and the key now persists on the row — with the
- * same provenance rule as contract documents (caller-minted only) — and is
- * deleted from storage when the last referencing row goes.
- */
-
 const { createMock, deleteMock, findUniqueOrThrowMock, countMock, deleteObjectMock } =
   vi.hoisted(() => ({
     createMock: vi.fn(),

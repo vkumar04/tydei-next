@@ -1,11 +1,3 @@
-/**
- * Data pipeline — invoice dispute note templates.
- *
- * Pure string builders that produce standardized dispute note prefixes
- * so every dispute has a consistent, scannable format for the vendor
- * + audit log.
- */
-
 export type DisputeReason =
   | "price_overcharge"
   | "quantity_mismatch"
@@ -16,11 +8,8 @@ export type DisputeReason =
 
 export interface DisputeTemplateInput {
   reason: DisputeReason
-  /** Optional amount-at-issue — renders as "($X.XX)" in the prefix when set. */
   amount?: number | null
-  /** Optional line-level reference, e.g. invoice line number or vendorItemNo. */
   lineReference?: string | null
-  /** Free-text user note. Required. */
   userNote: string
 }
 
@@ -33,13 +22,6 @@ const REASON_LABELS: Record<DisputeReason, string> = {
   other: "Other",
 }
 
-/**
- * Build a structured dispute note. Format:
- *
- *   [{reason label}] ({amount}) [line: {ref}] {userNote}
- *
- * Only includes the optional segments when provided.
- */
 export function buildDisputeNote(input: DisputeTemplateInput): string {
   const parts: string[] = [`[${REASON_LABELS[input.reason]}]`]
   if (input.amount !== null && input.amount !== undefined) {
@@ -55,11 +37,6 @@ export function buildDisputeNote(input: DisputeTemplateInput): string {
   return parts.join(" ")
 }
 
-/**
- * Parse a note built by buildDisputeNote back into its input shape.
- * Returns null when the note doesn't start with a recognized reason
- * prefix (i.e., was entered freeform in the legacy UI).
- */
 export function parseDisputeNote(
   note: string,
 ): DisputeTemplateInput | null {
@@ -76,7 +53,6 @@ export function parseDisputeNote(
 
   let rest = trimmed.slice(reasonMatch[0].length).trim()
 
-  // Amount: "($X.XX)"
   let amount: number | null = null
   const amountMatch = rest.match(/^\(\$([\d.]+)\)/)
   if (amountMatch) {
@@ -84,7 +60,6 @@ export function parseDisputeNote(
     rest = rest.slice(amountMatch[0].length).trim()
   }
 
-  // Line ref: "[line: XYZ]"
   let lineReference: string | null = null
   const lineMatch = rest.match(/^\[line:\s*([^\]]+)\]/)
   if (lineMatch) {

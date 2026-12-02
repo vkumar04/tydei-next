@@ -1,21 +1,5 @@
-/**
- * Tests for the wizard column mapper (`localMapColumns` / `mapColumns`)
- * in `lib/map-columns.ts`.
- *
- * Charles W2.C-A regression: Charles's short COG CSV uses "Vendor Item
- * Number" as the only item-identifier column. The wizard's
- * `TARGET_FIELDS` lists `inventoryNumber` as REQUIRED, so if the alias
- * map doesn't cover `vendoritemnumber`, `buildRecords()` filters every
- * row out and the server sees 0 records → 0 imported. This suite locks
- * the mapping for the headers in Charles's short CSV down so the
- * regression can't recur.
- */
 import { describe, it, expect } from "vitest"
 
-// Re-import the non-exported `localMapColumns` via test-only export.
-// We expose it from the module for this test. If this import fails,
-// update `lib/map-columns.ts` to export `localMapColumns` alongside
-// `mapColumns` (the public API).
 import { localMapColumns } from "@/lib/map-columns"
 
 const WIZARD_TARGET_FIELDS = [
@@ -31,7 +15,6 @@ const WIZARD_TARGET_FIELDS = [
   { key: "category", label: "Category", required: false },
 ] as const
 
-// Exactly the 11 headers from `/Users/vickkumar/Desktop/New New New Short.csv`.
 const CHARLES_SHORT_HEADERS = [
   "Purchase Order Number",
   "Vendor",
@@ -52,7 +35,6 @@ describe("localMapColumns — Charles short COG CSV (W2.C-A)", () => {
       ...WIZARD_TARGET_FIELDS,
     ])
 
-    // Every required key must land on a non-empty source header.
     expect(mapping.inventoryNumber, "inventoryNumber").toBeTruthy()
     expect(mapping.inventoryDescription, "inventoryDescription").toBeTruthy()
     expect(mapping.unitCost, "unitCost").toBeTruthy()
@@ -83,11 +65,6 @@ describe("localMapColumns — Charles short COG CSV (W2.C-A)", () => {
 })
 
 describe("localMapColumns — category column header variants/typos", () => {
-  // Root cause of "all dollars in 1 category": the client's COG/price files
-  // label the category column "Product Catgory" (a typo). The old alias list
-  // didn't include it, so COG.category came back null and the per-category
-  // market-share card collapsed every line into the contract's single
-  // productCategory. These cases lock the variant detection. 2026-06-07.
   const TARGET = [{ key: "category", label: "Category", required: false }] as const
 
   it("detects the 'Product Catgory' typo as the category column", () => {
@@ -111,9 +88,6 @@ describe("localMapColumns — category column header variants/typos", () => {
 })
 
 describe("localMapColumns — SKU column header variants (Catalog Item / Reference Number)", () => {
-  // Stryker joint price/COG files label the SKU column "Catalog Item"; without
-  // this alias the SKU came back null → matcher couldn't join pricing → every
-  // purchase fell to off-catalog. Charles 2026-06-07.
   const TARGET = [{ key: "vendorItemNo", label: "Vendor Item No", required: false }] as const
 
   it.each([

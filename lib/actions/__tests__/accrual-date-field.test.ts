@@ -1,20 +1,3 @@
-/**
- * Regression test for Charles R5.10 / R5.12.
- *
- * Root cause: `getAccrualTimeline` and `recomputeAccrualForContract`
- * bucketed spend by `COGRecord.createdAt` (the DB insertion timestamp)
- * instead of `COGRecord.transactionDate` (the real purchase date).
- *
- * When the demo seed ran on 2026-04-18, every COG row's `createdAt`
- * landed in April 2026, collapsing 24 months of activity into a single
- * month in the accrual timeline (R5.12 "Spend by period and tier
- * achievement not coming up") and emitting a single Rebate row with
- * `payPeriodEnd = 2026-04-30`, which the `payPeriodEnd <= today` filter
- * on the contract detail card then excluded (R5.10 "says no rebate
- * earned").
- *
- * Fix: use `transactionDate` in both queries and when keying `byMonth`.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type CogMockArgs = {
@@ -54,9 +37,7 @@ vi.mock("@/lib/db", () => ({
     rebate: {
       deleteMany: rebateDeleteManyMock,
       createMany: rebateCreateManyMock,
-      // W1.K added sumEarned to RecomputeAccrualResult — stub returns 0.
       aggregate: vi.fn().mockResolvedValue({ _sum: { rebateEarned: 0 } }),
-      // Charles W1.W-C1: recompute reads collected rows to skip them.
       findMany: vi.fn().mockResolvedValue([]),
     },
   },
@@ -120,7 +101,6 @@ describe("getAccrualTimeline — bucket by transactionDate, not createdAt", () =
 
     expect(cogFindManyMock).toHaveBeenCalledTimes(1)
     const args = cogFindManyMock.mock.calls[0][0] as CogMockArgs
-    // The fix: transactionDate filter, not createdAt.
     expect(args.where.transactionDate).toBeDefined()
     expect(args.where.createdAt).toBeUndefined()
     expect(args.select.transactionDate).toBe(true)
@@ -128,8 +108,6 @@ describe("getAccrualTimeline — bucket by transactionDate, not createdAt", () =
   })
 
   it("keys monthly buckets by transactionDate (spend spreads across months)", async () => {
-    // Three purchases across three months — `createdAt` all on the seed
-    // date, but `transactionDate` spread across May / June / July 2025.
     const seedDate = new Date("2026-04-18T20:23:49Z")
     cogFindManyMock.mockResolvedValue([
       {
@@ -151,15 +129,12 @@ describe("getAccrualTimeline — bucket by transactionDate, not createdAt", () =
 
     const result = await getAccrualTimeline("c-1")
 
-    // Before the fix: all 600 landed in April 2026 and every other
-    // month was $0. After: May/Jun/Jul 2025 each get their own spend.
     const may = result.rows.find((r) => r.month === "2025-05")
     const jun = result.rows.find((r) => r.month === "2025-06")
     const jul = result.rows.find((r) => r.month === "2025-07")
     expect(may?.spend).toBe(100)
     expect(jun?.spend).toBe(200)
     expect(jul?.spend).toBe(300)
-    // The seed month (April 2026) should NOT contain these dollars.
     const apr2026 = result.rows.find((r) => r.month === "2026-04")
     expect(apr2026?.spend ?? 0).toBe(0)
   })
@@ -180,8 +155,6 @@ describe("recomputeAccrualForContract — bucket by transactionDate (R5.10)", ()
   it("generates Rebate rows with payPeriodEnd derived from transactionDate months", async () => {
     const seedDate = new Date("2026-04-18T20:23:49Z")
     cogFindManyMock.mockResolvedValue([
-      // Three purchases spread across three real months, all inserted
-      // on the same seed date (pre-fix this collapsed to one row).
       {
         transactionDate: new Date("2025-05-10T00:00:00Z"),
         createdAt: seedDate,
@@ -201,7 +174,6 @@ describe("recomputeAccrualForContract — bucket by transactionDate (R5.10)", ()
 
     await recomputeAccrualForContract("c-1")
 
-    // Exactly one createMany call with one row per spend-bearing month.
     expect(rebateCreateManyMock).toHaveBeenCalledTimes(1)
     const args = rebateCreateManyMock.mock.calls[0][0] as {
       data: Array<{
@@ -216,10 +188,6 @@ describe("recomputeAccrualForContract — bucket by transactionDate (R5.10)", ()
     expect(months).toContain("2025-05")
     expect(months).toContain("2025-06")
     expect(months).toContain("2025-07")
-    // Crucially, NO row should land in the seed month (2026-04) just
-    // because createdAt=2026-04-18. That was the R5.10 bug: the one
-    // row had payPeriodEnd=2026-04-30 > today, so the AGENTS.md filter
-    // `payPeriodEnd <= today` excluded it → "no rebate earned".
     expect(months).not.toContain("2026-04")
   })
 })

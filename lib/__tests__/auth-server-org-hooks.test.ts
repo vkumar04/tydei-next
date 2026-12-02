@@ -1,18 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * better-auth organizationHooks defense-in-depth.
- *
- * Charles audit C2/C3 hardened the hand-rolled action surface in
- * lib/actions/settings.ts. These tests cover the platform-wide
- * complement: the org-plugin hooks that fire on every
- * `auth.api.createInvitation` / `acceptInvitation` /
- * `updateMemberRole` / `removeMember` call regardless of caller.
- *
- * The hook closures import the helper functions exported below
- * (no parallel source of truth — same code path).
- */
-
 const { memberFindManyMock, memberFindFirstMock, memberUpdateMock, userFindUniqueMock } = vi.hoisted(() => ({
   memberFindManyMock: vi.fn(),
   memberFindFirstMock: vi.fn(),
@@ -21,9 +8,6 @@ const { memberFindManyMock, memberFindFirstMock, memberUpdateMock, userFindUniqu
 }))
 
 vi.mock("@/lib/db", () => ({
-  // 2026-06-09 settings audit: the hook now counts admins by BASE role
-  // segment in JS (findMany + filter), because a raw Prisma
-  // `role IN ('admin','owner')` count misses vendor sub-roled admins.
   prisma: {
     member: { findMany: memberFindManyMock, findFirst: memberFindFirstMock, update: memberUpdateMock },
     user: { findUnique: userFindUniqueMock },
@@ -63,12 +47,9 @@ describe("organizationHooks — invitation role enum", () => {
   })
 
   it("beforeCreateInvitation validates the BASE role for vendor sub-role concatenation", async () => {
-    // "admin:salesEng" — base is "admin", allowed.
     await expect(
       _hookBeforeCreateInvitation("admin:salesEng"),
     ).resolves.toBeUndefined()
-    // "owner:owner" — base is "owner", rejected. This is the
-    // colon-injection vector that Stryker exploited pre-fix.
     await expect(
       _hookBeforeCreateInvitation("owner:owner"),
     ).rejects.toThrow(/Invalid role/)
@@ -79,8 +60,6 @@ describe("organizationHooks — invitation role enum", () => {
       /Invalid role/,
     )
     await expect(_hookBeforeAcceptInvitation("admin")).resolves.toBeUndefined()
-    // null role on a legacy row is allowed — better-auth defaults
-    // to "member", which is safe.
     await expect(_hookBeforeAcceptInvitation(null)).resolves.toBeUndefined()
     await expect(_hookBeforeAcceptInvitation(undefined)).resolves.toBeUndefined()
   })
@@ -155,7 +134,6 @@ describe("organizationHooks — removeMember last-admin protection", () => {
   })
 
   it("counts vendor sub-roled admins by BASE segment (2026-06-09)", async () => {
-    // Two admins, both sub-roled — removal of one must be permitted.
     memberFindManyMock.mockResolvedValue([
       { role: "admin:owner" },
       { role: "admin:salesEng" },
@@ -168,9 +146,6 @@ describe("organizationHooks — removeMember last-admin protection", () => {
       }),
     ).resolves.toBeUndefined()
 
-    // Lone sub-roled admin — removal must be blocked (pre-fix the IN
-    // count returned 0 and, worse, settings.ts skipped protection
-    // entirely for sub-roled targets).
     memberFindManyMock.mockResolvedValue([
       { role: "admin:owner" },
       { role: "member:sales" },

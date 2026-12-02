@@ -4,14 +4,13 @@ import {
   type EbitdaWaterfallLevers,
 } from "../ebitda-ev-waterfall"
 
-// Charles example: $5.0M EBITDA, +$0.8M improvement, 12× multiple.
 const LEVERS: EbitdaWaterfallLevers = {
   currentEbitda: 5_000_000,
   implantSavings: 300_000,
   rebateValue: 200_000,
   growthImpact: 150_000,
   laborSavings: 100_000,
-  throughputImpact: 50_000, // sums to +800_000
+  throughputImpact: 50_000,
 }
 
 describe("computeEbitdaEvWaterfall — Charles example", () => {

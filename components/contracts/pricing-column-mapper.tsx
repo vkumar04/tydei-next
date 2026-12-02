@@ -38,9 +38,6 @@ const TARGET_FIELDS = [
   { key: "listPrice", label: "List Price", required: false },
   { key: "category", label: "Category", required: false },
   { key: "uom", label: "UOM", required: false },
-  // Charles iMessage 2026-04-20 N17: carve-out % per SKU, feeds the
-  // CARVE_OUT rebate engine (lib/rebates/engine/carve-out.ts). Stored
-  // on the PricingFile row as `carveOutPercent` (fraction).
   { key: "carveOutPercent", label: "Carve-Out %", required: false },
 ] as const
 
@@ -63,7 +60,6 @@ export function PricingColumnMapper({
 }: PricingColumnMapperProps) {
   const [mapping, setMapping] = useState<Record<string, string>>(autoMapping)
 
-  // Reset mapping when autoMapping changes (new file uploaded)
   const [prevAutoMapping, setPrevAutoMapping] = useState(autoMapping)
   if (autoMapping !== prevAutoMapping) {
     setPrevAutoMapping(autoMapping)
@@ -72,7 +68,6 @@ export function PricingColumnMapper({
 
   const requiredMet = !!(mapping.vendorItemNo && mapping.unitPrice)
 
-  // Get sample values for a given source column
   const getSampleValues = (sourceColumn: string): string[] => {
     if (!sourceColumn) return []
     return sampleRows
@@ -81,7 +76,6 @@ export function PricingColumnMapper({
       .slice(0, 3)
   }
 
-  // Category sample values when a category column is selected
   const categorySamples = useMemo(() => {
     const col = mapping.category
     if (!col) return []
@@ -111,7 +105,6 @@ export function PricingColumnMapper({
 
         <ScrollArea className="flex-1 -mx-6 px-6">
           <div className="space-y-6 py-2">
-            {/* Column mapping selects */}
             <div className="grid gap-4 sm:grid-cols-2">
               {TARGET_FIELDS.map((field) => {
                 const samples = getSampleValues(mapping[field.key] ?? "")
@@ -149,7 +142,6 @@ export function PricingColumnMapper({
               })}
             </div>
 
-            {/* Category sample badges */}
             {categorySamples.length > 0 && (
               <div className="space-y-1.5">
                 <Label className="text-sm font-medium">
@@ -165,7 +157,6 @@ export function PricingColumnMapper({
               </div>
             )}
 
-            {/* Sample data preview */}
             {sampleRows.length > 0 && (
               <div className="space-y-2">
                 <Label className="text-sm font-medium">

@@ -58,10 +58,6 @@ interface COGImportDialogProps {
   onComplete: () => void
 }
 
-// Collapse the fine-grained dialog step machine into the 4 visual
-// stages the user sees in the stepper. Keeping this mapping in one
-// place so new intermediate steps (e.g. AI column assist) slot in
-// without breaking the header progress indicator.
 function resolveWizardStage(
   step: string,
   hasResult: boolean
@@ -70,7 +66,6 @@ function resolveWizardStage(
   if (step === "upload" || step === "mapping") return "upload"
   if (step === "map" || step === "vendor_match" || step === "duplicate_check")
     return "preview"
-  // "preview" (strategy chooser) + "import" (loading) → Confirm stage.
   return "confirm"
 }
 
@@ -92,28 +87,20 @@ export function COGImportDialog({
     unmatched?: number
     onContractRate?: number
   } | null>(null)
-  // Track whether we already forwarded the current parser.data to importState
   const forwarded = useRef(false)
 
-  // Vendor list for the vendor matching step
   const { data: vendors } = useQuery({
     queryKey: queryKeys.vendors.all,
     queryFn: () => getVendors(),
     enabled: open,
   })
 
-  // Duplicate check results
   const [duplicates, setDuplicates] = useState<DuplicateMatch[]>([])
   const [duplicateChecking, setDuplicateChecking] = useState(false)
-  // Track which duplicate records the user has chosen to exclude
   const [excludedIndices, setExcludedIndices] = useState<Set<number>>(new Set())
 
-  // Extract unique vendor names from mapped records for the vendor matching step
   const uniqueVendorNames = useMemo(() => {
     if (importState.step !== "vendor_match") return []
-    // 2026-06-09 (Charles "smith and nephew vs Smith and Nephew"): dedupe by
-    // lowercased name (keep first-seen display casing) so two casings of the
-    // same vendor render as ONE row. The apply step normalizes case-insensitively.
     const byKey = new Map<string, string>()
     for (const r of importState.mappedRecords) {
       if (!r.vendorName) continue
@@ -124,7 +111,6 @@ export function COGImportDialog({
   }, [importState.step, importState.mappedRecords])
 
   const queryClient = useQueryClient()
-  // Track vendor names currently being created
   const [creatingVendors, setCreatingVendors] = useState<Set<string>>(new Set())
 
   const handleCreateVendor = useCallback(
@@ -132,9 +118,7 @@ export function COGImportDialog({
       setCreatingVendors((prev) => new Set(prev).add(vendorName))
       try {
         const newVendor = await createVendor({ name: vendorName, tier: "standard" })
-        // Refresh the vendor list
         await queryClient.invalidateQueries({ queryKey: queryKeys.vendors.all })
-        // Auto-select the newly created vendor
         importState.setVendorMappings({
           ...importState.vendorMappings,
           [vendorName]: newVendor.id,
@@ -153,12 +137,10 @@ export function COGImportDialog({
     [queryClient, importState]
   )
 
-  // Auto-match vendor names using known aliases when entering vendor_match step
   useEffect(() => {
     if (importState.step !== "vendor_match" || !vendors || vendors.length === 0) return
     const autoMappings: Record<string, string> = {}
     for (const name of uniqueVendorNames) {
-      // Skip if already mapped
       if (importState.vendorMappings[name]) continue
       const matchedId = matchVendorByAlias(name, vendors)
       if (matchedId) {
@@ -185,7 +167,6 @@ export function COGImportDialog({
     await parser.parseFile(file)
   }
 
-  // Move parsed data into import state via useEffect (not during render)
   useEffect(() => {
     if (parser.data && importState.step === "upload" && !forwarded.current) {
       forwarded.current = true
@@ -193,12 +174,6 @@ export function COGImportDialog({
     }
   }, [parser.data, importState])
 
-  // Bug #27 (2026-05-11, Vick): the COG import dialog never surfaced
-  // `parser.error`, so a parse failure (e.g. XLS over the size cap,
-  // .xls legacy format, corrupt zip) silently left the dialog stuck
-  // on the upload step with no feedback — exactly the symptom user
-  // reported ("It would not take the main XLS file I use every time").
-  // Surface the error from the hook as a toast.
   useEffect(() => {
     if (parser.error) {
       toast.error(parser.error)
@@ -228,27 +203,12 @@ export function COGImportDialog({
 
     let cancelled = false
 
-    // Bug 2026-05-18 (Vick "XLS still not working"): the pre-import
-    // dupe check is purely informational — bulkImportCOGRecords itself
-    // already implements skip/keep_both/overwrite semantics inside its
-    // batch loop. The pre-check exists only to let the user review +
-    // unselect specific rows BEFORE confirming. That review only
-    // matters for `overwrite` (the destructive strategy); skip and
-    // keep_both don't need it.
-    //
-    // Skipping here keeps the dialog snappy and removes a class of
-    // failure modes (the dupe-check action was the most likely source
-    // of the "Server Components render" overlay on 46k-row imports —
-    // it ran an O(n) cOGRecord.findMany even after the IN-chunk fix).
     if (
       importState.duplicateStrategy === "keep_both" ||
       importState.duplicateStrategy === "skip"
     ) {
       return
     }
-    // Same skip on any very large import regardless of strategy —
-    // even overwrite users can't realistically click through 50k+
-    // dupes one-by-one; trust the server-side strategy.
     if (importState.mappedRecords.length > 10_000) {
       toast.info(
         `${importState.mappedRecords.length.toLocaleString()} rows — duplicate preview skipped for performance. Duplicates will be handled at import time per the selected strategy.`,
@@ -256,11 +216,6 @@ export function COGImportDialog({
       return
     }
 
-    // Full-key duplicate check (Charles W1.W-A2): pass every
-    // business-relevant column so an existing row only flags when it's
-    // byte-for-byte identical. Quantity / unitCost / extendedPrice were
-    // missing here previously, which made "same invNo + same day"
-    // enough to trip the detector and mask legitimate reorders.
     const keys = importState.mappedRecords.map((r) => ({
       inventoryNumber: r.inventoryNumber,
       vendorItemNo: r.vendorItemNo ?? undefined,
@@ -277,7 +232,6 @@ export function COGImportDialog({
         }
       })
       .catch(() => {
-        // If check fails, proceed without blocking — no duplicates marked
         if (!cancelled) setDuplicates([])
       })
       .finally(() => {
@@ -300,7 +254,6 @@ export function COGImportDialog({
       })
       setResult(res)
     } catch {
-      // Error is handled by the mutation's onError callback
       importState.setStep("preview")
     }
   }
@@ -642,7 +595,6 @@ export function COGImportDialog({
                 </Button>
                 <Button
                   onClick={() => {
-                    // If user excluded some duplicate records, filter them out
                     if (excludedIndices.size > 0) {
                       const excludedInventoryNumbers = new Set(
                         Array.from(excludedIndices).map(
@@ -765,12 +717,6 @@ export function COGImportDialog({
                 <p className="text-xs text-muted-foreground">Errors</p>
               </div>
             </div>
-            {/* Alignment: each card is the same height, the big number
-                anchors at the top of the body, and every card carries a
-                one-line subtitle (even if it's just `—`) so the three
-                numbers sit at identical baselines. Previously only the
-                middle card had a subtitle, leaving the outer two
-                visually taller and the numbers misaligned. */}
             <div className="grid gap-3 sm:grid-cols-3">
               <Card className="flex flex-col">
                 <CardHeader className="pb-2">

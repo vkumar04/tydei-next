@@ -3,9 +3,6 @@ import { computeRebateFromPrismaTiers, DEFAULT_COLLECTION_RATE } from "@/lib/reb
 import { contractTypeEarnsRebates } from "@/lib/contract-definitions"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
 
-// Vendor-specific realistic product catalogs used to generate synthetic COG
-// records that match active contracts. These are intentionally scoped to the
-// three Lighthouse active-contract vendors used in the demo.
 const VENDOR_PRODUCTS: Record<
   string,
   { description: string; vendorItemNo: string; unitCost: number; category: string }[]
@@ -77,9 +74,6 @@ export async function seedCOGForContracts(prisma: PrismaClient) {
   let totalCogCreated = 0
   let totalPeriodsCreated = 0
 
-  // W2.A.1 H-F — track every (vendor, facility) pair we insert COG for,
-  // so after the bulk seed we can call recompute once per pair. Without
-  // this the rows stay at matchStatus=pending forever.
   const recomputePairs = new Set<string>()
 
   for (const contract of contracts) {
@@ -87,16 +81,11 @@ export async function seedCOGForContracts(prisma: PrismaClient) {
     const start = new Date(contract.effectiveDate)
     const end = new Date(contract.expirationDate)
 
-    // Every facility this contract touches (direct + join-table).
     const facilityIds = new Set<string>()
     if (contract.facilityId) facilityIds.add(contract.facilityId)
     for (const cf of contract.contractFacilities) facilityIds.add(cf.facilityId)
     if (facilityIds.size === 0) continue
 
-    // Target spend: 85% of first tier → puts each contract in a realistic
-    // "approaching tier 1" state that the rebate optimizer can surface as
-    // a near-tier opportunity. If no tiers exist on the contract, seed
-    // a flat $200k.
     const firstTermTier = contract.terms
       .flatMap((t) => t.tiers)
       .sort((a, b) => a.tierNumber - b.tierNumber)[0]
@@ -104,7 +93,6 @@ export async function seedCOGForContracts(prisma: PrismaClient) {
       firstTermTier != null ? Number(firstTermTier.spendMin) : 250_000
     const targetSpend = Math.max(firstTierMin * 0.85, 200_000)
 
-    // Split target across facilities so each gets proportional COG.
     const perFacility = targetSpend / facilityIds.size
     const recordsPerFacility = Math.max(40, Math.floor(RECORDS_PER_CONTRACT / facilityIds.size))
     const perRecord = perFacility / recordsPerFacility
@@ -135,10 +123,6 @@ export async function seedCOGForContracts(prisma: PrismaClient) {
       totalCogCreated += cogResult.count
       recomputePairs.add(`${contract.vendorId}|${fId}`)
 
-      // ── Generate monthly ContractPeriod rows spanning effective→now ──
-      // Each period accumulates its share of COG, computes the tier
-      // achieved against the contract's first term tier structure, and
-      // writes a Rebate row for the period's rebate earned/collected.
       const now = new Date()
       const periodEnd = end.getTime() < now.getTime() ? end : now
       const monthCount = Math.max(
@@ -155,10 +139,6 @@ export async function seedCOGForContracts(prisma: PrismaClient) {
       const primaryTerm = contract.terms[0]
       const tiers = primaryTerm?.tiers ?? []
 
-      // Charles R5.6: pricing-only contracts don't accrue rebates even
-      // though they produce COG. Skip ContractPeriod/Rebate writes for
-      // any non-rebate-bearing contract type so the transactions ledger
-      // stays empty the way the user configured it.
       const accruesRebates = contractTypeEarnsRebates(contract.contractType)
 
       for (let m = 0; m < monthCount; m++) {
@@ -169,9 +149,6 @@ export async function seedCOGForContracts(prisma: PrismaClient) {
         pe.setDate(pe.getDate() - 1)
         if (pe.getTime() > periodEnd.getTime()) pe.setTime(periodEnd.getTime())
 
-        // Tier is determined by CUMULATIVE spend-to-date. Rebate is
-        // earned on THIS period's spend at that tier's rate. Shared
-        // calculator keeps seed/dashboard/detail tier logic identical.
         const periodSpend = spendPerPeriod
         const previous = m === 0 ? 0 : computeRebateFromPrismaTiers(spendPerPeriod * m, tiers).rebateEarned
         const cumulative = computeRebateFromPrismaTiers(spendPerPeriod * (m + 1), tiers)
@@ -206,10 +183,6 @@ export async function seedCOGForContracts(prisma: PrismaClient) {
     `  COG-for-Contracts total: ${totalCogCreated} COG records, ${totalPeriodsCreated} periods`,
   )
 
-  // ─── W2.A.1 H-F — post-seed recompute ───────────────────────────
-  // Without this, every just-inserted COG row stays at
-  // matchStatus=pending and no contract/detail/dashboard surface ever
-  // reflects the seed's on_contract coverage.
   for (const key of recomputePairs) {
     const [vendorId, facilityId] = key.split("|")
     await recomputeMatchStatusesForVendor(prisma, {

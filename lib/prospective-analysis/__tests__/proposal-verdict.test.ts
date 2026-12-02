@@ -1,9 +1,3 @@
-/**
- * Charles 2026-06-10: the analyzer must combine PDF terms + pricing file +
- * what-they-have comparison + legal language into one "is it good" verdict.
- * Locks the synthesizer's conservative rules: legal critical flags and
- * above-COG pricing only pull DOWN, never up.
- */
 import { describe, it, expect } from "vitest"
 import { synthesizeProposalVerdict } from "@/lib/prospective-analysis/proposal-verdict"
 
@@ -115,7 +109,6 @@ describe("synthesizeProposalVerdict", () => {
       "12-month lookback",
       "legal clause scan",
     ])
-    // Score alone can still say good_deal — but with low confidence flagged.
     expect(v.verdict).toBe("good_deal")
   })
 

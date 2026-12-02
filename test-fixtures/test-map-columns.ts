@@ -1,18 +1,8 @@
-/**
- * E2E test for the AI column mapping + pricing import flow.
- *
- * Run: bun test-fixtures/test-map-columns.ts
- *
- * Requires the dev server running on localhost:3000 and a valid session cookie.
- * Alternatively, tests the API route directly.
- */
-
 import { readFileSync } from "fs"
 import { join } from "path"
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000"
 
-// Parse CSV into headers + rows
 function parseCSV(text: string): { headers: string[]; rows: Record<string, string>[] } {
   const lines = text.trim().split("\n")
   const headers = parseCSVLine(lines[0])
@@ -45,7 +35,6 @@ function parseCSVLine(line: string): string[] {
   return result
 }
 
-// Expected mappings for each test file
 const EXPECTED: Record<string, Record<string, string>> = {
   "stryker-pricing-nonstandard.csv": {
     vendorItemNo: "Supplier Part #",
@@ -120,7 +109,6 @@ async function testFile(filename: string) {
     console.log(`    ${ok ? "PASS" : "FAIL"} ${field.key}: "${got}" ${ok ? "===" : "!=="} "${want}"`)
   }
 
-  // Now test that buildRecords would produce valid entries
   const records = rows.map((row) => {
     const rawLP = mapping.listPrice ? parseFloat((row[mapping.listPrice] ?? "0").replace(/[^0-9.-]/g, "")) : undefined
     const rawCP = mapping.contractPrice ? parseFloat((row[mapping.contractPrice] ?? "0").replace(/[^0-9.-]/g, "")) : undefined
@@ -142,7 +130,6 @@ async function testFile(filename: string) {
     pass = false
   } else {
     console.log(`  Sample record:`, JSON.stringify(records[0], null, 4))
-    // Verify the values are reasonable
     const r = records[0]
     if (!r.vendorItemNo) { console.error("  FAIL: vendorItemNo is empty"); pass = false }
     if (!r.productDescription) { console.error("  FAIL: productDescription is empty"); pass = false }

@@ -1,11 +1,3 @@
-/**
- * Tests for submitRenewalProposal / reviewRenewalProposal —
- * renewal proposal actions (renewals-rewrite spec §4.2).
- *
- * Exercises vendor ownership scoping, validation delegation, Prisma
- * enum mapping (renewal → contract_edit, submitted → pending,
- * countered → countered), and audit emission.
- */
 import { matchesWhere } from "@/tests/helpers/match-where"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
@@ -246,7 +238,7 @@ describe("submitRenewalProposal", () => {
         contractId: "c-1",
         proposedTerms: {
           effectiveDate: "2026-06-01",
-          expirationDate: "2026-06-01", // equal → invalid
+          expirationDate: "2026-06-01",
         },
         notes: "bad dates",
       }),

@@ -55,8 +55,6 @@ export function VendorInvoiceSubmitDialog({
   const [form, setForm] = useState<SubmitForm>(EMPTY_FORM)
   const queryClient = useQueryClient()
 
-  // Pull the vendor's facilities — server-scoped to the caller's vendor
-  // so the dropdown can't expose other vendors' relationships.
   const { data: facilities = [] } = useQuery({
     queryKey: queryKeys.vendorPurchaseOrders.facilities(vendorId),
     queryFn: () => getVendorFacilities(vendorId),
@@ -67,8 +65,6 @@ export function VendorInvoiceSubmitDialog({
     mutationFn: submitVendorInvoice,
     onSuccess: () => {
       toast.success("Invoice submitted")
-      // M13: the vendor list keys on queryKeys.invoices.* — the old
-      // ["vendor-invoices"] key matched nothing.
       queryClient.invalidateQueries({ queryKey: queryKeys.invoices.all })
       onOpenChange(false)
       setForm(EMPTY_FORM)

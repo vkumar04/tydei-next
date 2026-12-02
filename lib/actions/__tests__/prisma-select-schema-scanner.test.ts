@@ -2,31 +2,6 @@ import { describe, it, expect } from "vitest"
 import { promises as fs } from "fs"
 import path from "path"
 
-/**
- * Charles audit suggestion (post v0-port BLOCKER): catch "select :{
- * removedField: true }" references at test time instead of at runtime.
- *
- * The v0-port commit dropped 5 columns from Contract. Vitest passed
- * because every site with a stale select is mocked at the Prisma
- * boundary; the actual runtime threw on every browser hit. Both
- * audit agents flagged this as the highest-leverage gap to close.
- *
- * This scanner walks the Prisma schema for every model + its scalar/
- * relation fields, then walks every .ts/.tsx file for
- * `prisma.<model>.findX({ select: { ... } })` (also `tx.<model>.…`
- * inside transactions, and the per-relation nested select). Any
- * select key that isn't a real field on the target model fails.
- *
- * Limitations / non-goals:
- * - Scoped to lib/actions/ + scripts/ + components that import prisma
- *   directly. Indirect callers (helpers wrapping prisma calls) are
- *   covered when the wrapper itself lives in scope.
- * - String-only field names (the obvious ones); doesn't try to
- *   resolve dynamic keys.
- * - Allowlist via per-line `// schema-scanner-skip:` comment for
- *   legitimate type-aliased reads.
- */
-
 const REPO_ROOT = path.resolve(__dirname, "../../..")
 
 interface ModelDef {
@@ -48,7 +23,6 @@ async function loadSchemaModels(): Promise<Map<string, ModelDef>> {
   const schemaPath = path.join(REPO_ROOT, "prisma", "schema.prisma")
   const text = await fs.readFile(schemaPath, "utf8")
   const models = new Map<string, ModelDef>()
-  // Split into model blocks. A model block: `model Name {` ... `}`.
   const modelRe = /model\s+(\w+)\s*\{([\s\S]*?)\n\}/g
   let m: RegExpExecArray | null
   while ((m = modelRe.exec(text)) !== null) {
@@ -56,7 +30,6 @@ async function loadSchemaModels(): Promise<Map<string, ModelDef>> {
     const body = m[2]
     const fields = new Set<string>()
     for (const line of body.split("\n")) {
-      // Skip block comments, attributes, empty lines.
       const trimmed = line.trim()
       if (
         trimmed.length === 0 ||
@@ -65,7 +38,6 @@ async function loadSchemaModels(): Promise<Map<string, ModelDef>> {
         trimmed.startsWith("/")
       )
         continue
-      // Field: `name  Type ...`
       const fm = trimmed.match(/^(\w+)\s+\S/)
       if (fm) fields.add(fm[1])
     }
@@ -92,7 +64,6 @@ async function walk(dir: string, out: string[]): Promise<void> {
   }
 }
 
-/** Find every `prisma.<model>.<op>(...)` call's select object (per file). */
 function findSelectsInFile(
   text: string,
   rel: string,
@@ -101,8 +72,6 @@ function findSelectsInFile(
   const hits: Hit[] = []
   const lines = text.split("\n")
 
-  // Pattern: `prisma.<modelLower>.{find|update|delete|count}(`
-  // Models in Prisma client are camelCase of the schema name.
   const callRe =
     /\b(?:prisma|tx)\.([a-zA-Z]+)\.(?:findUnique|findUniqueOrThrow|findFirst|findFirstOrThrow|findMany|update|updateMany|create|createMany|delete|deleteMany|aggregate|groupBy|count)\b/g
 
@@ -115,15 +84,11 @@ function findSelectsInFile(
     const match = callRe.exec(line)
     if (!match) continue
     const camelModel = match[1]
-    // Map prisma client name → schema name (PascalCase).
     const modelName =
       camelModel.charAt(0).toUpperCase() + camelModel.slice(1)
     const model = models.get(modelName)
     if (!model) continue
 
-    // Capture the call's argument area. Start from the opening `(`
-    // of the call (first paren after the matched op), find its
-    // matching `)`.
     const callArgsStartLine = lineIdx
     const callTextRest = lines
       .slice(lineIdx, Math.min(lineIdx + 80, lines.length))
@@ -133,7 +98,6 @@ function findSelectsInFile(
     const opIdx = callTextRest.indexOf(opMatch[0])
     const parenOpen = callTextRest.indexOf("(", opIdx)
     if (parenOpen < 0) continue
-    // Walk to matching paren.
     let parenDepth = 1
     let pi = parenOpen + 1
     while (pi < callTextRest.length && parenDepth > 0) {
@@ -144,11 +108,8 @@ function findSelectsInFile(
     }
     const callArgs = callTextRest.slice(parenOpen + 1, pi - 1)
 
-    // Find the OUTER args object: should be `{ ... }` at the top
-    // level of the call args.
     const argObjOpen = callArgs.indexOf("{")
     if (argObjOpen < 0) continue
-    // Walk to its matching brace.
     let bd = 1
     let bi = argObjOpen + 1
     while (bi < callArgs.length && bd > 0) {
@@ -159,7 +120,6 @@ function findSelectsInFile(
     }
     const argObj = callArgs.slice(argObjOpen + 1, bi - 1)
 
-    // Inside `argObj`, find a top-level `select:` (depth 0 in argObj).
     const topSelectIdx = findTopLevelKey(argObj, "select")
     if (topSelectIdx < 0) continue
     const colonAfter = argObj.indexOf(":", topSelectIdx)
@@ -179,7 +139,6 @@ function findSelectsInFile(
     for (const key of ownKeys) {
       if (model.fields.has(key)) continue
       if (key === "_count" || key === "_relationLoadStrategy") continue
-      // Compute the line of the offending key.
       const offsetUpToSelect =
         parenOpen + 1 + argObjOpen + 1 + selectBraceOpen + 1
       const keyOffsetInBlock = selectBlock.indexOf(key)
@@ -199,7 +158,6 @@ function findSelectsInFile(
   return hits
 }
 
-/** Find the offset of `<key>:` at depth-0 inside `block`, or -1. */
 function findTopLevelKey(block: string, key: string): number {
   let depth = 0
   let i = 0
@@ -209,10 +167,8 @@ function findTopLevelKey(block: string, key: string): number {
     else if (ch === "}" || ch === ")" || ch === "]") depth--
     else if (depth === 0) {
       if (block.slice(i).startsWith(key)) {
-        // Confirm word boundary + colon follows.
         const after = block[i + key.length]
         if (after === ":" || after === " ") {
-          // Match.
           return i
         }
       }
@@ -223,9 +179,6 @@ function findTopLevelKey(block: string, key: string): number {
 }
 
 function extractTopLevelKeys(block: string): string[] {
-  // Walk the block; record `<key>:` at depth 0 only.
-  // Strips line comments + block comments + string literals first
-  // to avoid misreading "A:" inside a comment as a select key.
   const sanitized = stripCommentsAndStrings(block)
   const keys: string[] = []
   let depth = 0
@@ -235,7 +188,6 @@ function extractTopLevelKeys(block: string): string[] {
     if (ch === "{" || ch === "(" || ch === "[") depth++
     else if (ch === "}" || ch === ")" || ch === "]") depth--
     else if (depth === 0) {
-      // Match an identifier followed by a colon.
       const remaining = sanitized.slice(i)
       const m = remaining.match(/^([a-zA-Z_]\w*)\s*:/)
       if (m) {
@@ -250,15 +202,12 @@ function extractTopLevelKeys(block: string): string[] {
 }
 
 function stripCommentsAndStrings(s: string): string {
-  // Replace each comment + string-literal span with same-length spaces
-  // so offsets stay aligned for downstream lookups.
   const out: string[] = []
   let i = 0
   while (i < s.length) {
     const c = s[i]
     const c2 = s[i + 1]
     if (c === "/" && c2 === "/") {
-      // line comment to EOL
       while (i < s.length && s[i] !== "\n") {
         out.push(" ")
         i++
@@ -307,7 +256,7 @@ function countNewlines(s: string): number {
 describe("prisma select schema scanner", () => {
   it("every prisma.<model>.<op>({ select: { ... } }) key matches a real field on that model", async () => {
     const models = await loadSchemaModels()
-    expect(models.size).toBeGreaterThan(10) // sanity
+    expect(models.size).toBeGreaterThan(10)
 
     const files: string[] = []
     for (const d of SCAN_DIRS) {

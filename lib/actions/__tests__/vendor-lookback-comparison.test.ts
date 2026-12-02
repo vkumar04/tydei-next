@@ -1,10 +1,3 @@
-/**
- * Charles 2026-06-10 ("should do a 12 month look back and predict what
- * rebates etc would be and compare to other contracts from that vendor"):
- * getVendorLookbackComparison resolves the vendor (id wins, else
- * case-insensitive name), projects the extracted tier ladder onto
- * trailing-12mo COG spend, and summarizes existing contracts.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const {
@@ -77,7 +70,6 @@ describe("getVendorLookbackComparison", () => {
         { tierNumber: 3, spendMin: 5_000_000, rebateValue: 8 },
       ],
     })
-    // $2M lands in tier 2 (5%). Cumulative method: 5% on all $2M = $100K.
     expect(r.predicted).not.toBeNull()
     expect(r.predicted!.tierAchieved).toBe(2)
     expect(r.predicted!.rebatePercent).toBeCloseTo(5)
@@ -108,7 +100,6 @@ describe("getVendorLookbackComparison", () => {
         annualValue: 1_200_000,
         rebates: [
           { rebateEarned: 40_000, payPeriodEnd: past },
-          // future period — must NOT count as earned
           {
             rebateEarned: 99_999,
             payPeriodEnd: new Date("2099-01-01T00:00:00Z"),
@@ -125,8 +116,6 @@ describe("getVendorLookbackComparison", () => {
         ],
       },
     ])
-    // First aggregate call = trailing-12mo vendor spend; second = the
-    // per-contract spend bounded to the last CLOSED period (review R4).
     cogAggregate
       .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 800_000 } })
@@ -140,19 +129,12 @@ describe("getVendorLookbackComparison", () => {
     expect(c.lifetimeEarned).toBe(40_000)
     expect(c.lifetimeSpend).toBe(800_000)
     expect(c.effectiveRatePct).toBeCloseTo(5)
-    // R4: the per-contract spend query is clamped to the last closed
-    // payPeriodEnd (2025-06-30), not all-time.
     const spendWhere = cogAggregate.mock.calls[1][0].where
     expect(spendWhere.contractId).toBe("c-1")
     expect(spendWhere.transactionDate.lte.toISOString()).toBe(
       "2025-06-30T00:00:00.000Z",
     )
-    // Top tier rate considers only percent_of_spend tiers, scaled to %.
     expect(c.topTierRatePct).toBeCloseTo(7)
-    // Group-aware AND ownership-canonical (E-C1): the where AND-composes the
-    // contractsOwnedByFacility predicate (primary facilityId OR
-    // contractFacilities share) with the vendor group (vendorId OR
-    // additionalVendorIds) so the two OR groups can't collide.
     const where = contractFindMany.mock.calls[0][0].where
     expect(where.AND).toHaveLength(2)
     expect(where.AND[0].OR).toEqual(

@@ -103,14 +103,8 @@ export function SettingsClient({ facilityId, organizationId }: SettingsClientPro
   const handleSendConnectionInvite = useCallback(() => {
     const name = newInviteVendorName.trim()
     if (!name) return
-    // 2026-06-09 settings audit: success used to toast unconditionally,
-    // hiding server failures (e.g. "Vendor not found with that email").
-    // Toast from the mutation result instead.
     sendInvite.mutate(
       {
-        // The invite is resolved by vendor NAME server-side; we no longer
-        // fabricate a `contact@<name>.com` email that never matched a real
-        // vendor row (Charles: "who does this invite go to?").
         toEmail: "",
         toName: name,
         message: newInviteMessage || undefined,

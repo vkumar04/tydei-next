@@ -53,7 +53,7 @@ describe("lookupReimbursement", () => {
       rates,
     )
     expect(r.source).toBe("cpt_only")
-    expect(r.reimbursement).toBe(3500) // commercial 29881 wins
+    expect(r.reimbursement).toBe(3500)
   })
 
   it("falls back to payor-only when CPT doesn't match", () => {
@@ -62,7 +62,7 @@ describe("lookupReimbursement", () => {
       rates,
     )
     expect(r.source).toBe("payor_only")
-    expect(r.reimbursement).toBe(3500) // commercial 29881 only commercial entry matches
+    expect(r.reimbursement).toBe(3500)
   })
 
   it("returns not_found when nothing matches", () => {
@@ -83,7 +83,7 @@ describe("lookupReimbursement", () => {
       payorType: "commercial",
       cptCode: "29881",
       reimbursement: 5000,
-      effectiveFrom: new Date("2027-01-01"), // future
+      effectiveFrom: new Date("2027-01-01"),
     }
     const r = lookupReimbursement(caseRec({}), [lateRate])
     expect(r.source).toBe("not_found")
@@ -113,7 +113,6 @@ describe("lookupReimbursement", () => {
       caseRec({ primaryCptCode: null }),
       rates,
     )
-    // Falls through to payor-only; first commercial rate matches
     expect(r.source).toBe("payor_only")
   })
 

@@ -22,30 +22,11 @@ import {
 } from "@/components/ui/command"
 import { cn } from "@/lib/utils"
 
-/**
- * Per-column filter controls for the shared <DataTable> (uniform table
- * filtering, 2026-06-19). Driven by each column's
- * `meta.filterVariant` — `text` (case-insensitive contains), `select`
- * (faceted multi-select from the column's actual values), or `range`
- * (numeric min/max). Built on TanStack Table v9's column filter +
- * faceted row-model APIs (`getFacetedUniqueValues` /
- * `getFacetedMinMaxValues`), migrated per the v9 React migration guide.
- *
- * The DataTable auto-assigns the matching built-in `filterFn`
- * (`includesString` / `arrIncludesSome` / `inNumberRange`) from the
- * variant, so a column only needs `meta: { filterVariant: "select" }`.
- *
- * Meta typing comes from the v9 `columnMeta` slot on the shared feature set
- * (`AppColumnMeta` in table-features.ts) — the v8-era global `declare
- * module` ColumnMeta augmentation is gone.
- */
-
 export type FilterVariant = "text" | "select" | "range" | "none"
 
 export function columnFilterVariant<TData extends RowData>(column: TableColumn<TData>): FilterVariant {
   const declared = column.columnDef.meta?.filterVariant
   if (declared) return declared
-  // Display/action columns (no accessor) can't be filtered.
   return column.getCanFilter() ? "text" : "none"
 }
 
@@ -119,7 +100,6 @@ function RangeFilter<TData extends RowData>({ column }: { column: TableColumn<TD
 function SelectFilter<TData extends RowData>({ column }: { column: TableColumn<TData> }) {
   const [open, setOpen] = useState(false)
   const selected = (column.getFilterValue() as string[]) ?? []
-  // Faceted unique values: Map<value, count>. Empty/nullish values dropped.
   const options = Array.from(column.getFacetedUniqueValues().keys())
     .filter((v): v is string | number => v !== null && v !== undefined && v !== "")
     .map((v) => String(v))

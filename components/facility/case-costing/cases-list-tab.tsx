@@ -1,16 +1,5 @@
 "use client"
 
-/**
- * Case Costing — Cases tab.
- *
- * Renders a table of cases scoped to the active facility with:
- *   case # / date / surgeon / CPT / cost / margin / compliance.
- * Migrated to the shared <DataTable> with per-column filtering (2026-06-19);
- * the only surviving control in `cases-list-filters.tsx` is the date-range
- * time-scope selector (which drives the SERVER query). Surgeon / CPT
- * filtering is now done per-column on the table.
- */
-
 import { useMemo } from "react"
 import {
   Card,

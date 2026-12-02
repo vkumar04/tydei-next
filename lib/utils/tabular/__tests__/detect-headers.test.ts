@@ -1,13 +1,3 @@
-/**
- * Unit tests for the shared tabular header-detection module
- * (lib/utils/tabular/detect-headers.ts), extracted from
- * app/api/parse-file/route.ts so the client XLSX/XLS reader and the
- * server route share ONE implementation (perf, 2026-06-13). These cover
- * the four behaviors the route's inline logic carried: a clean header
- * row, title rows above the header, duplicate-header dedup, and the
- * no-token fallback / error paths.
- */
-
 import { describe, expect, it } from "vitest"
 import { matrixToHeadersAndRows } from "../detect-headers"
 
@@ -41,7 +31,6 @@ describe("matrixToHeadersAndRows", () => {
   })
 
   it("picks the header row with the most non-empty token cells", () => {
-    // Row 0 has a single pricing token; row 1 is the fuller real header.
     const { headers, headerRowIndex } = matrixToHeadersAndRows([
       ["Price list", "", ""],
       ["Item", "Description", "Price"],
@@ -56,8 +45,6 @@ describe("matrixToHeadersAndRows", () => {
       ["Category", "PRICE BOOK", "PRICE BOOK", "Category"],
       ["Ortho", "A", "B", "Ortho2"],
     ])
-    // Case-insensitive collision: "Category"/"Category" and the two
-    // "PRICE BOOK" columns each get a numbered suffix.
     expect(headers).toEqual([
       "Category",
       "PRICE BOOK",
@@ -102,7 +89,6 @@ describe("matrixToHeadersAndRows", () => {
       ["W-1", "x", "9.00"],
     ])
     expect(headers).toEqual(["Item", "Price"])
-    // The blank-header column is not keyed into the row record.
     expect(rows[0]).toEqual({ Item: "W-1", Price: "9.00" })
   })
 
@@ -113,8 +99,6 @@ describe("matrixToHeadersAndRows", () => {
   })
 
   it("throws when the chosen header row is all-blank", () => {
-    // A single all-blank row: scan finds no token, the >=2 fallback
-    // finds nothing, so headerRowIdx falls to 0 — which is all-blank.
     expect(() => matrixToHeadersAndRows([["", ""]])).toThrow(
       /No headers found in the first 15 rows/,
     )

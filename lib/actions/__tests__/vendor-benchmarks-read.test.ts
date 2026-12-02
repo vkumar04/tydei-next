@@ -1,14 +1,3 @@
-/**
- * `getVendorBenchmarks` — the read side of the Benchmarks import, and the only
- * source the Deal Scorer's benchmark picker has.
- *
- * Vick 2026-07-29: `currentPrice` and `annualUnits` were added to the table so
- * the vendor's own workbook could fill the grid's Current and Volume cells. A
- * column that imports but is left out of THIS mapping is invisible to every
- * surface — the exact shape of the original complaint, one layer down. These
- * tests pin the mapping against the Prisma row, so dropping a field fails here
- * rather than in a screenshot.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -41,7 +30,6 @@ vi.mock("@/lib/divisions/category-scope", () => ({
 
 import { getVendorBenchmarks } from "@/lib/actions/prospective"
 
-/** A stored row as Prisma hands it back: Decimals as objects, NULLs as null. */
 function storedRow(over: Record<string, unknown> = {}) {
   return {
     id: "b-1",
@@ -75,15 +63,11 @@ describe("getVendorBenchmarks — row mapping", () => {
     const [row] = await getVendorBenchmarks()
     expect(row!.currentPrice).toBe(3800)
     expect(row!.annualUnits).toBe(240)
-    // …alongside the market columns it always carried.
     expect(row!.nationalAvgPrice).toBe(3300)
     expect(row!.minPrice).toBe(2850)
   })
 
   it("maps an absent column to 0, the signal every consumer keys off", async () => {
-    // seedConstructFromBenchmark and the Benchmarks table both read 0 as "the
-    // file didn't carry this". null or NaN leaking through would render as an
-    // empty cell in one place and "NaN" in another.
     mocks.findMany.mockResolvedValue([
       storedRow({ currentPrice: null, annualUnits: null }),
     ])
@@ -94,8 +78,6 @@ describe("getVendorBenchmarks — row mapping", () => {
   })
 
   it("returns plain numbers, never Decimal objects", async () => {
-    // A Decimal that survives serialization renders as "[object Object]" and
-    // fails every `> 0` check the seeding rule makes.
     mocks.findMany.mockResolvedValue([storedRow()])
     const [row] = await getVendorBenchmarks()
     expect(typeof row!.currentPrice).toBe("number")
@@ -103,7 +85,6 @@ describe("getVendorBenchmarks — row mapping", () => {
   })
 
   it("stays scoped to the session vendor's own rows", async () => {
-    // Tenant isolation: uploaded benchmark rows are vendor-private.
     mocks.findMany.mockResolvedValue([])
     await getVendorBenchmarks()
     expect(mocks.findMany).toHaveBeenCalledWith(

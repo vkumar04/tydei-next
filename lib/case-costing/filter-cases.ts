@@ -1,11 +1,3 @@
-/**
- * Case costing — pure case-list filter helpers.
- *
- * Subsystem 1 — Cases list tab (canonical §7 filters).
- *
- * Pure functions — no DB, no side effects.
- */
-
 export interface CaseForFilter {
   id: string
   caseNumber: string
@@ -22,25 +14,14 @@ export interface CaseForFilter {
 export interface CaseFilters {
   dateFrom?: Date | null
   dateTo?: Date | null
-  /** Surgeon names to include (OR within field). */
   surgeons?: string[]
   cptCodes?: string[]
   patientTypes?: Array<"inpatient" | "outpatient">
   payorTypes?: string[]
   facilityIds?: string[]
-  /** Case-insensitive trimmed substring match on caseNumber + surgeon + CPT. */
   search?: string
 }
 
-/**
- * Filter cases by composable criteria.
- *
- * Semantics:
- *   - Fields AND together.
- *   - Array fields OR within themselves.
- *   - Empty/undefined filter field → not applied.
- *   - dateFrom/dateTo are inclusive on both ends.
- */
 export function filterCases(
   cases: CaseForFilter[],
   filters: CaseFilters,

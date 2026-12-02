@@ -1,16 +1,5 @@
 "use server"
 
-/**
- * Vendor Opportunity Engine — on-demand AI insight layer.
- *
- * The deterministic engine owns the live numbers (win probability, incremental
- * revenue, net units, blended share, etc.). This action adds Claude's richer
- * read on demand: an AI win-probability estimate with risk level / competitive
- * threat / recommended action, and a recommended offer structure.
- *
- * Follows the AGENTS.md "AI-action error path" convention exactly.
- */
-
 import { generateText, Output } from "ai"
 import { requireVendor } from "@/lib/actions/auth"
 import { rateLimit } from "@/lib/rate-limit"

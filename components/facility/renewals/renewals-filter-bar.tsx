@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Status + search filter bar for the facility renewals list.
- *
- * Status values mirror `RenewalStatus` from lib/renewals/engine.ts,
- * plus an "all" sentinel. Search is a free-text contract/vendor match
- * — plain string.includes(), case-insensitive, applied client-side.
- */
-
 import { Input } from "@/components/ui/input"
 import {
   Tabs,

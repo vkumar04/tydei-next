@@ -11,7 +11,6 @@ describe("buildMonthlySpendRebateTrend", () => {
   it("returns 12 zero-filled months for empty input", () => {
     const trend = buildMonthlySpendRebateTrend([], [], { referenceDate: ref })
     expect(trend).toHaveLength(12)
-    // Oldest first: May 2025 → Apr 2026
     expect(trend[0].month).toBe("2025-05")
     expect(trend[11].month).toBe("2026-04")
     for (const p of trend) {

@@ -1,7 +1,5 @@
 import { ImageResponse } from "next/og"
 
-// Social share image (used for og:image and twitter:image). Brand mark +
-// headline on the dark app background so links unfurl on-brand.
 export const alt = "TYDEi — Healthcare Contract & Rebate Intelligence"
 export const size = { width: 1200, height: 630 }
 export const contentType = "image/png"

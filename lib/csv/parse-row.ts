@@ -1,10 +1,3 @@
-/**
- * Canonical RFC-4180 single-row CSV parser. Splits one line into fields,
- * honoring double-quoted fields and the doubled-quote ("") escape, and
- * trims each field. Shared by every CSV-reading surface (the contract
- * pricing-file parser and the shared tabular-file reader) so they cannot
- * drift apart.
- */
 export function parseCsvRow(line: string): string[] {
   const fields: string[] = []
   let current = ""
@@ -14,10 +7,9 @@ export function parseCsvRow(line: string): string[] {
     const ch = line[i]!
     if (inQuotes) {
       if (ch === '"') {
-        // Escaped quote ("") inside a quoted field
         if (i + 1 < line.length && line[i + 1] === '"') {
           current += '"'
-          i++ // skip the second quote
+          i++
         } else {
           inQuotes = false
         }

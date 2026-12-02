@@ -12,7 +12,7 @@ export interface FuzzyDuplicatePair {
   reasons: string[]
 }
 
-const PRICE_TOLERANCE = 0.05 // ±5%
+const PRICE_TOLERANCE = 0.05
 const DAY_MS = 24 * 60 * 60 * 1000
 const DATE_TOLERANCE_DAYS = 7
 
@@ -39,7 +39,7 @@ function descriptionSimilar(a: string, b: string): boolean {
   const maxLen = Math.max(an.length, bn.length)
   if (maxLen === 0) return false
   const dist = levenshtein(an, bn)
-  return dist / maxLen <= 0.2 // ≤20% character difference
+  return dist / maxLen <= 0.2
 }
 
 function priceSimilar(a: number, b: number): boolean {
@@ -57,7 +57,6 @@ export function findFuzzyDuplicates(rows: CogRowFingerprint[]): FuzzyDuplicatePa
   for (let i = 0; i < rows.length; i++) {
     for (let j = i + 1; j < rows.length; j++) {
       const a = rows[i], b = rows[j]
-      // Skip exact dupes (the deterministic detector already catches those).
       if (a.vendorItemNo && b.vendorItemNo && a.vendorItemNo === b.vendorItemNo &&
           a.transactionDate.getTime() === b.transactionDate.getTime() &&
           a.extendedPrice === b.extendedPrice) continue
@@ -67,7 +66,6 @@ export function findFuzzyDuplicates(rows: CogRowFingerprint[]): FuzzyDuplicatePa
       if (priceSimilar(a.extendedPrice, b.extendedPrice)) reasons.push("price within 5%")
       if (dateSimilar(a.transactionDate, b.transactionDate)) reasons.push("date within 7d")
 
-      // Require at least 2 of the 3 signals AND vendor item match (or both null).
       if (reasons.length >= 2 && (a.vendorItemNo === b.vendorItemNo)) {
         out.push({ a, b, reasons })
       }

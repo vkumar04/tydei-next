@@ -39,7 +39,6 @@ export function BillingClient() {
         </div>
       )}
 
-      {/* MRR Card */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">

@@ -36,7 +36,6 @@ export async function seedContracts(
   const { facilities: f, vendors: v, categories: c, users: u } = deps
   const contracts: Record<string, ContractResult> = {}
 
-  // 1. Stryker Joint Replacement (usage, active)
   contracts.strykerJoint = await prisma.contract.create({
     data: {
       contractNumber: "STK-2025-001", name: "Stryker Joint Replacement Agreement",
@@ -57,7 +56,6 @@ export async function seedContracts(
     { tierNumber: 3, spendMin: 1000000, rebateType: "percent_of_spend", rebateValue: 0.06 },
   ])
 
-  // 2. Stryker Capital Equipment - Mako (capital, active)
   contracts.strykerMako = await prisma.contract.create({
     data: {
       contractNumber: "STK-2024-CAP", name: "Stryker Capital Equipment - Mako Robot",
@@ -67,11 +65,6 @@ export async function seedContracts(
       description: "Capital lease agreement for Mako robotic-arm assisted surgery system",
     },
   })
-  // 2026-04-26: oracle capital-amortization needs at least one
-  // ContractCapitalLineItem with contractTotal>0 + termMonths>0 to
-  // exercise the PMT-formula comparison. Seed two financed line items
-  // on the Mako contract so the amortization card on contract-detail
-  // also has data to render.
   await prisma.contractCapitalLineItem.createMany({
     data: [
       {
@@ -101,7 +94,6 @@ export async function seedContracts(
     ],
   })
 
-  // 3. Stryker Tie-In (tie_in, active)
   contracts.strykerTieIn = await prisma.contract.create({
     data: {
       contractNumber: "STK-2025-TIE", name: "Stryker Tie-In: Joint + Capital",
@@ -112,11 +104,6 @@ export async function seedContracts(
       tieInCapitalContractId: contracts.strykerMako.id,
     },
   })
-  // 2026-05-06 (bug #10 follow-up): tie-in contracts MUST own at least
-  // one ContractCapitalLineItem so the amortization card has something
-  // to compute against. The legacy `tieInCapitalContractId` pointer
-  // alone leaves capitalLineItems empty and the amortization schedule
-  // renders nothing — exactly the symptom validated against this seed.
   await prisma.contractCapitalLineItem.createMany({
     data: [
       {
@@ -133,16 +120,6 @@ export async function seedContracts(
       },
     ],
   })
-  // Tie-in members surface from contract.terms in
-  // lib/actions/analytics/tie-in-compliance.ts. Without these the
-  // TieInComplianceCard renders an empty body.
-  // Compliance-rebate tiers pay a FLAT dollar amount per evaluation
-  // period when the contract's `complianceRate` (%) crosses the
-  // threshold (`spendMin` is the % threshold, not dollars). Pre-2026-05-05
-  // these used `percent_of_spend` with fractional rebateValues — the
-  // threshold writer's `payoutForTier` legacy fallback then paid $2-$3.50
-  // per period. Switched to `fixed_rebate` with explicit dollar payouts
-  // so the rebate amount matches operator intent.
   await addTerm(prisma, contracts.strykerTieIn.id, {
     termName: "Joint Implant Commitment", termType: "compliance_rebate", baselineType: "spend_based",
     effectiveStart: oneYearAgo, effectiveEnd: twoYearsFromNow,
@@ -160,7 +137,6 @@ export async function seedContracts(
     { tierNumber: 2, spendMin: 95, rebateType: "fixed_rebate", rebateValue: 12_500 },
   ])
 
-  // 4. Stryker Pricing Only (pricing_only, active)
   contracts.strykerPricing = await prisma.contract.create({
     data: {
       contractNumber: "STK-2025-PRC", name: "Stryker Surgical Navigation Pricing",
@@ -175,7 +151,6 @@ export async function seedContracts(
     effectiveStart: oneYearAgo, effectiveEnd: oneYearFromNow,
   }, [])
 
-  // 5. Medtronic Spine Hardware (usage, active)
   contracts.medtronicSpine = await prisma.contract.create({
     data: {
       contractNumber: "MDT-2025-001", name: "Medtronic Spine Hardware",
@@ -189,8 +164,6 @@ export async function seedContracts(
   await addTerm(prisma, contracts.medtronicSpine.id, {
     termName: "Volume Rebate", termType: "volume_rebate", baselineType: "volume_based",
     volumeType: "procedure_code",
-    // Bug #13: spine-fusion CPT range. Without these, the volume
-    // recompute path skips the term (countCptOccurrences returns 0).
     cptCodes: ["22612", "22633", "22634", "22845", "22846", "22847", "22853"],
     effectiveStart: oneYearAgo, effectiveEnd: twoYearsFromNow, volumeBaseline: 200,
   }, [
@@ -199,7 +172,6 @@ export async function seedContracts(
     { tierNumber: 3, volumeMin: 500, rebateType: "fixed_rebate_per_unit", rebateValue: 100 },
   ])
 
-  // 6. Medtronic Neuromodulation (capital, active)
   contracts.medtronicNeuro = await prisma.contract.create({
     data: {
       contractNumber: "MDT-2025-CAP", name: "Medtronic Neuromodulation Capital",
@@ -210,7 +182,6 @@ export async function seedContracts(
     },
   })
 
-  // 7. Medtronic Biologics (service, expiring)
   contracts.medtronicBio = await prisma.contract.create({
     data: {
       contractNumber: "MDT-2024-BIO", name: "Medtronic Biologics Agreement",
@@ -222,9 +193,6 @@ export async function seedContracts(
     },
   })
   await addTerm(prisma, contracts.medtronicBio.id, {
-    // 2026-05-25: growth_rebate term type retired; growth is now a
-    // property of spend_rebate via growthOnly=true. baselineType stays
-    // growth_based so the engine still subtracts the prior-year actual.
     termName: "Growth Rebate", termType: "spend_rebate", baselineType: "growth_based",
     growthOnly: true,
     effectiveStart: twoYearsAgo, effectiveEnd: sixMonthsFromNow, growthBaselinePercent: 10,
@@ -233,7 +201,6 @@ export async function seedContracts(
     { tierNumber: 2, spendMin: 300000, rebateType: "percent_of_spend", rebateValue: 0.04 },
   ])
 
-  // 8. Smith & Nephew Sports Medicine (usage, active)
   contracts.snSports = await prisma.contract.create({
     data: {
       contractNumber: "SN-2025-SM", name: "Smith & Nephew Sports Medicine",
@@ -245,22 +212,15 @@ export async function seedContracts(
     },
   })
   await addTerm(prisma, contracts.snSports.id, {
-    // W1.U retro B2: exercise `paymentTiming: "semi_annual"` in the demo
-    // seed (matches the contract-level rebatePayPeriod set above).
     termName: "Market Share Pricing", termType: "market_share", baselineType: "spend_based",
     paymentTiming: "semi_annual",
     effectiveStart: oneYearAgo, effectiveEnd: twoYearsFromNow, desiredMarketShare: 65,
   }, [
-    // Market-share tiers pay a flat dollar amount per evaluation period
-    // when `Contract.currentMarketShare` crosses the threshold band.
-    // Same pattern as compliance_rebate above: use `fixed_rebate` with
-    // explicit dollar values, not `percent_of_spend` fractions.
     { tierNumber: 1, marketShareMin: 0, marketShareMax: 50, rebateType: "fixed_rebate", rebateValue: 5_000 },
     { tierNumber: 2, marketShareMin: 50, marketShareMax: 65, rebateType: "fixed_rebate", rebateValue: 12_500 },
     { tierNumber: 3, marketShareMin: 65, rebateType: "fixed_rebate", rebateValue: 25_000 },
   ])
 
-  // 9. Smith & Nephew Wound Care (usage, expired)
   contracts.snWound = await prisma.contract.create({
     data: {
       contractNumber: "SN-2023-WC", name: "Smith & Nephew Wound Care",
@@ -272,7 +232,6 @@ export async function seedContracts(
     },
   })
 
-  // 10. Arthrex Arthroscopy - Lighthouse (usage, active)
   contracts.arthrexLighthouse = await prisma.contract.create({
     data: {
       contractNumber: "ART-2025-001", name: "Arthrex Arthroscopy - Lighthouse",
@@ -284,9 +243,6 @@ export async function seedContracts(
     },
   })
   await addTerm(prisma, contracts.arthrexLighthouse.id, {
-    // W1.U retro B2: exercise `appliesTo: "specific_items"` scope in the
-    // demo seed so QA-sanity coverage asserts at least one term binds to
-    // a literal item list (via referenceNumbers).
     termName: "Spend Rebate", termType: "spend_rebate", baselineType: "spend_based",
     appliesTo: "specific_items",
     referenceNumbers: ["ART-FW2-001", "ART-SL55-001", "ART-TRT-001"],
@@ -297,7 +253,6 @@ export async function seedContracts(
     { tierNumber: 3, spendMin: 325000, rebateType: "percent_of_spend", rebateValue: 0.05 },
   ])
 
-  // 11. Arthrex Arthroscopy - Austin (usage, expiring)
   contracts.arthrexAustin = await prisma.contract.create({
     data: {
       contractNumber: "ART-2024-002", name: "Arthrex Arthroscopy - Austin Spine & Joint",
@@ -308,9 +263,6 @@ export async function seedContracts(
       description: "Arthroscopy supplies and suture anchors for sports medicine program",
     },
   })
-  // 2026-04-26: oracle full-sweep flagged this contract as "0 terms" —
-  // a working contract demo should have at least one term so accruals
-  // can compute. Add a simple spend-rebate term.
   await addTerm(prisma, contracts.arthrexAustin.id, {
     termName: "Spend Rebate", termType: "spend_rebate", baselineType: "spend_based",
     evaluationPeriod: "annual", paymentTiming: "annual",
@@ -321,7 +273,6 @@ export async function seedContracts(
     { tierNumber: 3, spendMin: 500000, rebateType: "percent_of_spend", rebateValue: 0.04 },
   ])
 
-  // 12. DePuy Synthes Trauma (usage, active)
   contracts.depuyTrauma = await prisma.contract.create({
     data: {
       contractNumber: "DPS-2025-TRM", name: "DePuy Synthes Trauma",
@@ -333,21 +284,15 @@ export async function seedContracts(
     },
   })
   await addTerm(prisma, contracts.depuyTrauma.id, {
-    // W1.U retro B2: exercise `evaluationPeriod: "quarterly"` and
-    // `paymentTiming: "annual"` in the demo seed.
     termName: "Compliance Rebate", termType: "compliance_rebate", baselineType: "spend_based",
     evaluationPeriod: "quarterly", paymentTiming: "annual",
     effectiveStart: oneYearAgo, effectiveEnd: twoYearsFromNow, spendBaseline: 300000,
   }, [
-    // 2026-05-05: switched compliance_rebate tiers from percent_of_spend
-    // (which the threshold writer paid as $2/$3.50/$5 per period via the
-    // legacy fallback) to fixed_rebate with explicit per-period dollars.
     { tierNumber: 1, spendMin: 0, spendMax: 300000, rebateType: "fixed_rebate", rebateValue: 3_000 },
     { tierNumber: 2, spendMin: 300000, spendMax: 600000, rebateType: "fixed_rebate", rebateValue: 5_500 },
     { tierNumber: 3, spendMin: 600000, rebateType: "fixed_rebate", rebateValue: 8_000 },
   ])
 
-  // 13. DePuy Synthes Multi-Facility (grouped, active)
   contracts.depuyGrouped = await prisma.contract.create({
     data: {
       contractNumber: "DPS-2025-GRP", name: "DePuy Synthes Multi-Facility Joint",
@@ -366,7 +311,6 @@ export async function seedContracts(
     ],
   })
 
-  // 14. Zimmer Biomet Knee (usage, active)
   contracts.zbKnee = await prisma.contract.create({
     data: {
       contractNumber: "ZB-2025-KN", name: "Zimmer Biomet Persona Knee",
@@ -386,7 +330,6 @@ export async function seedContracts(
     { tierNumber: 3, spendMin: 800000, rebateType: "percent_of_spend", rebateValue: 0.06 },
   ])
 
-  // 15. Zimmer Biomet Robotic (capital, draft)
   contracts.zbRobotic = await prisma.contract.create({
     data: {
       contractNumber: "ZB-2025-ROB", name: "Zimmer Biomet ROSA Robot",
@@ -397,7 +340,6 @@ export async function seedContracts(
     },
   })
 
-  // 16. Integra Dural Repair (usage, active)
   contracts.integraDural = await prisma.contract.create({
     data: {
       contractNumber: "ILS-2025-DR", name: "Integra Dural Repair",
@@ -411,8 +353,6 @@ export async function seedContracts(
   await addTerm(prisma, contracts.integraDural.id, {
     termName: "Volume Rebate", termType: "volume_rebate", baselineType: "volume_based",
     volumeType: "procedure_code",
-    // Bug #13: dural repair / craniotomy CPT codes so the volume
-    // recompute can count occurrences. Without these the term skips.
     cptCodes: ["61500", "61512", "61518", "61524", "62141", "62142"],
     effectiveStart: oneYearAgo, effectiveEnd: oneYearFromNow, volumeBaseline: 60,
   }, [
@@ -420,7 +360,6 @@ export async function seedContracts(
     { tierNumber: 2, volumeMin: 60, rebateType: "fixed_rebate_per_unit", rebateValue: 50 },
   ])
 
-  // 17. NuVasive Spine Interbody (usage, draft)
   contracts.nuvasiveSpine = await prisma.contract.create({
     data: {
       contractNumber: "NUV-2025-SP", name: "NuVasive Spine Interbody",
@@ -432,7 +371,6 @@ export async function seedContracts(
     },
   })
 
-  // 18. Hologic Mammography (service, active)
   contracts.hologicMammo = await prisma.contract.create({
     data: {
       contractNumber: "HLG-2025-SVC", name: "Hologic Mammography Service",
@@ -443,8 +381,6 @@ export async function seedContracts(
     },
   })
 
-  // 18b. Stryker Mako Service Plan (service, active) — for Lighthouse
-  // Surgical Center so the ServiceSlaCard renders on the demo facility.
   contracts.strykerMakoService = await prisma.contract.create({
     data: {
       contractNumber: "STK-2025-MKS", name: "Stryker Mako Service Plan",
@@ -455,19 +391,6 @@ export async function seedContracts(
     },
   })
 
-  // 19. Medtronic Spine — Category-Scoped Rebate (Lighthouse Surgical)
-  // W1.U retro B2: seed a specific_category-scoped term at the demo
-  // facility so:
-  //   (a) QA-sanity coverage sees at least one `appliesTo: "specific_category"`
-  //       contract with populated `categories`, and
-  //   (b) `recomputeAccrualForContract` can be exercised end-to-end to
-  //       prove the W1.U-A category-scope fix is honored in real seed data.
-  // Medtronic's vendor catalog in seedCOGForContracts is Spine-only, so
-  // the synthetic COG generated for this contract will automatically land
-  // in the "Spine" category — giving the term a meaningful earned rebate
-  // to compute. Uses `evaluationPeriod: "monthly"`, `paymentTiming:
-  // "monthly"`, and `rebateMethod: "marginal"` to round out QA-sanity
-  // enum-coverage for those fields.
   contracts.medtronicSpineSurgical = await prisma.contract.create({
     data: {
       contractNumber: "MDT-2025-SPSURG", name: "Medtronic Spine Category Rebate - Lighthouse Surgical",

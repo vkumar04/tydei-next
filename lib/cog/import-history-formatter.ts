@@ -1,11 +1,3 @@
-/**
- * COG import history formatter.
- *
- * Pure function: takes FileImport rows from the DB and formats them
- * into the UI-friendly shape used by the COG page's "Import History"
- * section. No DB access; caller loads the rows.
- */
-
 export type FileImportStatus = "processing" | "completed" | "failed"
 
 export interface FileImportRow {
@@ -33,17 +25,13 @@ export interface ImportHistoryRow {
   uploadedAt: Date
   uploadedBy: string | null
   status: FileImportStatus
-  /** Human-readable status label with warning/error counts when present. */
   statusLabel: string
   recordCount: number
-  matchRate: number | null   // matched / recordCount × 100; null when recordCount is 0
+  matchRate: number | null
   processingDurationSec: number | null
   savingsLabel: string | null
 }
 
-/**
- * Format a single FileImport row into the list shape.
- */
 export function formatImportRow(row: FileImportRow): ImportHistoryRow {
   const recordCount = row.recordCount ?? 0
   const matchRate =
@@ -91,9 +79,6 @@ export function formatImportRow(row: FileImportRow): ImportHistoryRow {
   }
 }
 
-/**
- * Format + sort a list of FileImport rows (newest first by uploadedAt).
- */
 export function formatImportHistory(rows: FileImportRow[]): ImportHistoryRow[] {
   return rows
     .map(formatImportRow)

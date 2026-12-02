@@ -43,7 +43,6 @@ export function AlertDetailClient({ alertId }: AlertDetailClientProps) {
   const dismiss = useDismissAlert()
   const markRead = useMarkAlertRead()
 
-  // Mark as read on first view.
   useEffect(() => {
     if (alert && alert.status === "new_alert") {
       markRead.mutate(alert.id)

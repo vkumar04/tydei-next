@@ -1,27 +1,14 @@
-/**
- * Case costing — surgeon derivation.
- *
- * (Subsystem 0 — surgeon derivation engine).
- *
- * Pure function — groups raw case rows by surgeon name and produces aggregated
- * surgeon scorecards. Specialty inference + scoring are delegated to the
- * shared helpers (`inferDominantSpecialty`, `calculateSurgeonScores`).
- */
-
 import { inferDominantSpecialty, type Specialty } from "./specialty-infer"
 import { calculateSurgeonScores, type ScoreColor } from "./score-calc"
 
-/** A single case row in the shape consumed by {@link deriveSurgeons}. */
 export interface CaseForDerivation {
   surgeonName: string
   primaryCptCode: string | null
   totalSpend: number
   totalReimbursement: number
-  /** "commercial" | "medicare" | "medicaid" | "private" | null */
   payorType: string | null
 }
 
-/** Aggregated surgeon scorecard. */
 export interface Surgeon {
   name: string
   specialty: Specialty
@@ -42,30 +29,6 @@ export interface Surgeon {
 
 const COMMERCIAL_OR_PRIVATE = new Set(["commercial", "private"])
 
-/**
- * Aggregate raw case rows into per-surgeon scorecards.
- *
- * Algorithm (canonical §4.0):
- *   - skip cases with null/empty surgeonName
- *   - group remaining cases by surgeonName
- *   - for each surgeon:
- *       caseCount            = cases.length
- *       cptCodes             = unique non-null primaryCptCode list
- *       specialty            = inferDominantSpecialty(cptCodes)
- *       totalSpend           = Σ case.totalSpend
- *       totalReimbursement   = Σ case.totalReimbursement
- *       avgSpendPerCase      = totalSpend / caseCount
- *       avgReimbursementPerCase = totalReimbursement / caseCount
- *       avgMarginPct         = totalReimbursement > 0
- *                              ? ((totalReimbursement - totalSpend) / totalReimbursement) * 100
- *                              : 0
- *       totalPayors          = |{payorType : non-null}|  (distinct)
- *       commercialOrPrivatePayors
- *                            = |{payorType : commercial|private}|  (distinct)
- *       scores               = calculateSurgeonScores(...)
- *
- *   - returned sorted by overallScore DESC, tie-break by totalSpend DESC.
- */
 export function deriveSurgeons(input: {
   cases: CaseForDerivation[]
 }): Surgeon[] {
@@ -81,7 +44,6 @@ export function deriveSurgeons(input: {
   for (const [name, cases] of groups) {
     const caseCount = cases.length
 
-    // Distinct CPT codes (non-null), preserve first-seen order.
     const cptSet = new Set<string>()
     const cptCodes: string[] = []
     for (const c of cases) {
@@ -108,7 +70,6 @@ export function deriveSurgeons(input: {
         ? ((totalReimbursement - totalSpend) / totalReimbursement) * 100
         : 0
 
-    // Distinct payor-type tallies.
     const payorTypes = new Set<string>()
     const commercialOrPrivate = new Set<string>()
     for (const c of cases) {

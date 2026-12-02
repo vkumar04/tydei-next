@@ -1,19 +1,5 @@
 "use client"
 
-/**
- * Charles audit suggestion #4 (v0-port): per-asset capital line item
- * editor. Mirrors v0's `tie-in-contract-details.tsx` LeasedServiceItem
- * cards — vendor/facility add multiple equipment items, each with its
- * own description / item # / serial / financed amount / rate / term /
- * cadence / payment type. Aggregates into the contract's overall
- * amortization view via the line-items aggregator.
- *
- * Pure controlled component — parent owns the state. The submission
- * pipeline (vendor + facility) decides when to persist (immediately
- * via createCapitalLineItem on edit pages, or as part of the contract
- * create/approve flow).
- */
-
 import { useState } from "react"
 import { Plus, Trash2, ChevronDown, ChevronUp, Package } from "lucide-react"
 import {
@@ -38,24 +24,13 @@ import { formatCurrency } from "@/lib/formatting"
 import { TieInAmortizationPreview } from "@/components/contracts/tie-in-amortization-preview"
 
 export interface CapitalLineItemDraft {
-  /** Optional — server-generated for persisted rows; tempId for unsaved rows. */
   id?: string
-  /**
-   * UI-only stable identity. Set once via `crypto.randomUUID()` when a row
-   * is created or hydrated and NEVER changes for the life of the row, so
-   * React keys + per-row expand state survive a middle-row delete (which
-   * reindexes the array). NOT part of the persist payload — every consumer
-   * builds its create/update/delete payload field-by-field and omits this.
-   * Do not conflate with `id` (the server DB id used to diff new-vs-existing
-   * rows on save).
-   */
   _uid: string
   description: string
   itemNumber: string
   serialNumber: string
   contractTotal: number
   initialSales: number
-  /** Per-item interest rate as percent points (5 = 5%). Stored as fraction at boundary. */
   interestRatePercent: number
   termMonths: number
   paymentType: "fixed" | "variable"
@@ -78,7 +53,6 @@ export function makeEmptyCapitalLineItem(): CapitalLineItemDraft {
 }
 
 export interface SeedCapitalLineItemInput {
-  /** Best-available financed total: capitalCost → totalValue → annualValue. */
   financedTotal: number
   description?: string | null
   contractName?: string | null
@@ -88,25 +62,6 @@ export interface SeedCapitalLineItemInput {
   paymentCadence?: CapitalLineItemDraft["paymentCadence"] | null
 }
 
-/**
- * Build a prefilled capital line item for a tie_in / capital contract so the
- * Capital / Leased Items editor never lands empty — an empty editor BLOCKS
- * save (the submit gate requires >=1 capital item). Shared by BOTH the
- * AI-extract handler and the manual contractType→tie_in/capital safety-net
- * seed in new-contract-client.tsx so the two paths can never drift. Builds on
- * makeEmptyCapitalLineItem() (same `_uid`/defaults), overriding only the
- * fields we can prefill. Vick "AI not grabbing the capital again on the Tie
- * in" 2026-06-22.
- */
-/**
- * Resolve the financed total to seed a capital line item from an AI
- * extraction (or form state): prefer the explicit `capitalCost`, then the
- * `totalValue` commitment, then a caller-supplied fallback (the facility form
- * passes annualValue; the vendor form passes 0). Both the facility
- * new-contract handler and the vendor submission handler route through this
- * one resolver so the fallback order can't drift. Vick "Not grabbing capital
- * still" 2026-06-22.
- */
 export function resolveSeededFinancedTotal(input: {
   capitalCost?: number | null
   totalValue?: number | null
@@ -143,13 +98,7 @@ export function CapitalLineItemsEditor({
   items: itemsProp,
   onChange,
 }: CapitalLineItemsEditorProps) {
-  // Defensive: a parent passing undefined (e.g. serialized draft without
-  // capitalLineItems) must not crash the whole entry form with
-  // "Cannot read properties of undefined (reading 'length')".
   const items = itemsProp ?? []
-  // Track expand state by the row's stable `_uid`, never by array index —
-  // deleting a middle row reindexes survivors, so an index-keyed Set would
-  // leave the wrong panel open / reuse a sibling row's state.
   const [expandedIds, setExpandedIds] = useState<Set<string>>(
     () => new Set(items.length === 0 ? [] : [items[0]._uid]),
   )
@@ -307,10 +256,6 @@ export function CapitalLineItemsEditor({
                           <Input
                             type="number"
                             min="0"
-                            // Bug #11: cap down payment at the contract total
-                            // so a user can't enter a value that zeroes out
-                            // financed principal and silently breaks the
-                            // amortization schedule (every column $0).
                             max={item.contractTotal || undefined}
                             step="0.01"
                             value={item.initialSales}
@@ -423,12 +368,6 @@ export function CapitalLineItemsEditor({
                           Remove
                         </Button>
                       </div>
-                      {/* Charles 2026-04-26 (Image #73): inline
-                          amortization preview restored. The dead-code
-                          purge removed the contract-capital-entry
-                          wrapper that used to host this; readd at the
-                          per-item level so each capital row shows its
-                          own schedule live as the user types. */}
                       {financed > 0 && item.termMonths > 0 && (
                         <div className="border-t pt-3">
                           <TieInAmortizationPreview
@@ -440,11 +379,6 @@ export function CapitalLineItemsEditor({
                             effectiveStart={new Date()
                               .toISOString()
                               .slice(0, 10)}
-                            // 2026-04-28: respect paymentType — Charles
-                            // reported "Variable does not work on the
-                            // schedule only fixed". Pre-fix the preview
-                            // was hardcoded to symmetrical regardless
-                            // of the picker.
                             amortizationShape={
                               item.paymentType === "variable"
                                 ? "custom"

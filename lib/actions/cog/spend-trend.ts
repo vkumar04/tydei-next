@@ -5,18 +5,8 @@ import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
 import { classifySpendTrend } from "@/lib/cog/analytics"
 
-/**
- * Last-6-months monthly spend trend for the facility.
- * Runs the v0-locked classifier and returns both the aggregated
- * series + the up/down/stable verdict so the card can render both.
- */
 export async function getCogSpendTrend(_facilityId: string): Promise<{
   monthlySpend: number[]
-  /**
-   * Charles 2026-04-25 ("these values seem hardcoded"): expose the
-   * per-month buckets keyed by YYYY-MM so the card can render the
-   * underlying series and prove the aggregate isn't a static widget.
-   */
   monthlyBreakdown: Array<{ month: string; spend: number }>
   recordCount: number
   trend: "up" | "down" | "stable"
@@ -27,8 +17,6 @@ export async function getCogSpendTrend(_facilityId: string): Promise<{
   try {
     const { facility } = await requireFacility()
     const now = new Date()
-    // Anchor on the first-of-month 6 full months back so partial-
-    // month rows at the edge don't pollute the window.
     const windowStart = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1),
     )
@@ -40,7 +28,6 @@ export async function getCogSpendTrend(_facilityId: string): Promise<{
       select: { transactionDate: true, extendedPrice: true },
     })
 
-    // Bucket by YYYY-MM across 6 months ending with the current one.
     const buckets = new Map<string, number>()
     for (let i = 5; i >= 0; i--) {
       const d = new Date(

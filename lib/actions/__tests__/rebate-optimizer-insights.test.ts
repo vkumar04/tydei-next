@@ -1,23 +1,5 @@
-/**
- * Unit tests for `lib/actions/rebate-optimizer-insights.ts`.
- *
- * We mock:
- *   - `@/lib/actions/auth` so `requireFacility` returns a stable facility/user.
- *   - `@/lib/actions/rebate-optimizer-engine` so no Prisma hits are needed for
- *     the upstream engine calls.
- *   - `@/lib/db` for the COG spend read + the cache/flag tables.
- *   - `ai` (Vercel AI SDK) so the Claude call returns a fixture payload.
- *
- * We verify:
- *   - cache hit short-circuits the AI call
- *   - `forceFresh: true` bypasses the cache even when a non-expired row exists
- *   - a malformed AI response throws
- *   - `flagRebateInsight` persists + returns an id
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import type { RebateInsight } from "@/lib/ai/rebate-optimizer-schemas"
-
-// ─── Mocks ──────────────────────────────────────────────────────
 
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn(async () => ({
@@ -149,9 +131,6 @@ vi.mock("@/lib/db", () => ({
   },
 }))
 
-// `ai` → generateText + Output.object. We stub generateText so the test
-// controls what Claude returns; Output.object is a passthrough that returns
-// an opaque marker — the action doesn't inspect it.
 let aiResponse: unknown = null
 
 vi.mock("ai", () => ({
@@ -164,8 +143,6 @@ vi.mock("ai", () => ({
 vi.mock("@/lib/ai/config", () => ({
   claudeModel: { __model: "stub" },
 }))
-
-// ─── Test body ──────────────────────────────────────────────────
 
 describe("rebate-optimizer-insights server action", () => {
   beforeEach(() => {
@@ -246,7 +223,7 @@ describe("rebate-optimizer-insights server action", () => {
   })
 
   it("throws when the AI response does not match the schema", async () => {
-    aiResponse = { facilityId: "fac-1" } // missing required fields
+    aiResponse = { facilityId: "fac-1" }
     const { getRebateOptimizerInsights } = await import(
       "@/lib/actions/rebate-optimizer-insights"
     )

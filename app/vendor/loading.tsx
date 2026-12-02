@@ -1,15 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Card } from "@/components/ui/card"
 
-/**
- * Segment-root loading skeleton for the vendor portal. Renders inside the
- * vendor `PortalShell` (sidebar already painted) and acts as the fallback
- * skeleton for every /vendor/* route that doesn't define its own
- * `loading.tsx` (settings, ai-agent, contracts/new, contracts/pending,
- * contract edit, …). Generic-but-layout-aware: header + KPI row + a table
- * block, which fits the list/detail pages those routes render. Mirrors the
- * house style in `app/dashboard/loading.tsx`.
- */
 export default function VendorLoading() {
   return (
     <div className="space-y-6">

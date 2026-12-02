@@ -1,32 +1,5 @@
 "use server"
 
-/**
- * Rebate Optimizer — AI Smart Recommendations server action (Tier 1).
- *
- * Orchestrates:
- *   1. Loading ranked opportunities + rule-based alerts from the existing
- *      engine (`lib/actions/rebate-optimizer-engine.ts`).
- *   2. Loading last-90-days per-vendor spend from COG.
- *   3. Hashing the resulting context → 15-minute cache lookup on
- *      `RebateInsightCache`.
- *   4. On miss: calling Claude via the Vercel AI SDK (`generateText` with
- *      `Output.object` — the SDK's equivalent of `messages.parse` against a
- *      Zod schema). The system prompt is marked `cacheControl: ephemeral` for
- *      ~80% token-cost reduction on regenerations.
- *   5. Validating + serializing + writing the cache row.
- *
- * Also exposes `flagRebateInsight` / `listRebateInsightFlags` /
- * `clearRebateInsightFlag` for the "Flag for review" follow-ups feed.
- *
- * Note on SDK choice: this file uses the Vercel AI SDK's
- * `generateText` + `Output.object({ schema })` pattern against the
- * project-wide Claude model resolved in `lib/ai/config.ts` (string
- * model ID routed through the Vercel AI Gateway). The plan references
- * `@anthropic-ai/sdk`'s `messages.stream` + `messages.parse`; the
- * gateway-routed equivalent gives us provider fallback + observability
- * for free.
- */
-
 import { createHash } from "node:crypto"
 import { generateText, Output } from "ai"
 import { requireFacility } from "@/lib/actions/auth"
@@ -46,7 +19,7 @@ import {
 } from "@/lib/ai/rebate-optimizer-schemas"
 
 const MODEL_ID = claudeModel.modelId
-const CACHE_TTL_MS = 15 * 60 * 1000 // 15 minutes
+const CACHE_TTL_MS = 15 * 60 * 1000
 const MAX_OUTPUT_TOKENS = 8000
 const LAST_N_DAYS = 90
 
@@ -68,11 +41,6 @@ Rules:
 
 Format: strict JSON matching the provided schema. Do not emit prose outside the JSON.`
 
-/**
- * Get (or compute) AI-generated Smart Recommendations for the caller's facility.
- * 15-minute cache keyed by a SHA-256 hash of (opportunities + alerts + spend).
- * Pass `forceFresh` to bypass the cache.
- */
 export async function getRebateOptimizerInsights(
   facilityId: string,
   opts?: { forceFresh?: boolean },
@@ -82,22 +50,13 @@ export async function getRebateOptimizerInsights(
     throw new Error("Facility mismatch: cannot request insights for another facility")
   }
 
-  // Throttle the unthrottled Opus call (cost-abuse DoS guard).
   const { success } = rateLimit(`ai-insights:${session.user.id}`, 10, 60_000)
   if (!success) {
     throw new Error("Too many requests, try again shortly.")
   }
 
-  // ── 1. Load engine opportunities + rule-based alerts ───────────────
   const engineResult = await getRebateOpportunitiesEngine()
 
-  // ── 2. Last 90-day vendor spend from COG ───────────────────────────
-  // Charles 2026-04-24 (Bug 2): floor `since` to a UTC day boundary so
-  // every call within the same UTC day sees an identical window. Without
-  // this the window slides by milliseconds per call, flipping the spend
-  // aggregate the moment any COG row crosses the boundary → hash miss →
-  // fresh non-deterministic Claude call, which reads to the user as
-  // "numbers keep changing."
   const sinceMs = Date.now() - LAST_N_DAYS * 24 * 60 * 60 * 1000
   const since = new Date(Math.floor(sinceMs / 86_400_000) * 86_400_000)
   const spendRows = await prisma.cOGRecord.groupBy({
@@ -128,7 +87,6 @@ export async function getRebateOptimizerInsights(
       last90DaysSpend: Number(r._sum.extendedPrice ?? 0),
     }))
 
-  // ── 3. Build normalized input → hash → cache lookup ────────────────
   const input: RebateInsightsInput = {
     facilityId,
     opportunities: engineResult.opportunities.map((o) => ({
@@ -154,13 +112,6 @@ export async function getRebateOptimizerInsights(
     recentSpend,
   }
 
-  // Charles 2026-04-24 (Bug 2): hash a time-bucketed projection of the
-  // input so `daysRemaining` (decrements daily) doesn't flip the cache
-  // every midnight. We keep the true per-day value in the prompt sent to
-  // Claude (so the model reasons on current truth) but collapse it into
-  // weekly buckets for the cache key. Result: within a 7-day window, the
-  // same opportunity mix hashes identically → one Claude call, stable
-  // output.
   const inputHash = hashInput(bucketForHash(input))
 
   if (!opts?.forceFresh) {
@@ -175,11 +126,9 @@ export async function getRebateOptimizerInsights(
     if (cached) {
       const parsed = rebateInsightsResponseSchema.safeParse(cached.response)
       if (parsed.success) return serialize(parsed.data)
-      // Fall through to a fresh call if the cached payload somehow drifted.
     }
   }
 
-  // ── 4. Call Claude ─────────────────────────────────────────────────
   const userMessage = `FACILITY: ${facilityId}
 NOW: ${new Date().toISOString()}
 
@@ -199,17 +148,12 @@ Produce the JSON response exactly matching the schema. Include observations only
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       providerOptions: {
         anthropic: {
-          // Prompt caching — tag the (large, static) system prompt so repeat
-          // calls within ~5 minutes reuse the cached prefix.
           cacheControl: { type: "ephemeral" },
         },
       },
     })
     rawOutput = result.output
   } catch (err) {
-    // Per AGENTS.md "AI-action error path": log the raw exception server-side
-    // before re-throwing so prod digests still have a debug trail. The Anthropic
-    // call itself failed (rate-limit, auth, schema-rejected, context exceeded).
     console.error("[getRebateOptimizerInsights]", err, {
       facilityId,
     })
@@ -221,9 +165,6 @@ Produce the JSON response exactly matching the schema. Include observations only
 
   const parsed = rebateInsightsResponseSchema.safeParse(rawOutput)
   if (!parsed.success) {
-    // Claude returned a payload that doesn't match our schema. Surface the
-    // first few issue paths so the toast is actionable instead of a generic
-    // "Server Components render" digest. Log the full Zod error server-side.
     const issues = parsed.error.issues.slice(0, 3).map((i) => {
       const path = i.path.join(".") || "(root)"
       return `${path}: ${i.message}`
@@ -237,7 +178,6 @@ Produce the JSON response exactly matching the schema. Include observations only
   }
   response = parsed.data
 
-  // Record usage — only reached on cache MISS, so we don't double-bill.
   try {
     await recordClaudeUsage({
       facilityId,
@@ -253,7 +193,6 @@ Produce the JSON response exactly matching the schema. Include observations only
     })
   }
 
-  // ── 5. Persist cache row + return ──────────────────────────────────
   const now = new Date()
   // read-only-guard-skip: response cache for a read; no tenant data changes
   await prisma.rebateInsightCache.create({
@@ -269,10 +208,6 @@ Produce the JSON response exactly matching the schema. Include observations only
   return serialize(response)
 }
 
-/**
- * Record a user's "flag for review" click on an insight. The snapshot is
- * persisted so the follow-ups feed survives future AI regenerations.
- */
 export async function flagRebateInsight(input: {
   insightId: string
   snapshot: RebateInsight
@@ -306,7 +241,6 @@ export interface RebateInsightFlagRow {
   createdAt: string
 }
 
-/** List flagged insights for the caller's facility, newest first. */
 export async function listRebateInsightFlags(
   facilityId: string,
 ): Promise<RebateInsightFlagRow[]> {
@@ -347,7 +281,6 @@ export async function listRebateInsightFlags(
   })
 }
 
-/** Remove a flagged insight. Scoped to the caller's facility. */
 export async function clearRebateInsightFlag(id: string): Promise<void> {
   const session = await requireFacility()
   await requireCanMutate()
@@ -359,22 +292,11 @@ export async function clearRebateInsightFlag(id: string): Promise<void> {
   })
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────────
-
-/**
- * Stable SHA-256 over canonicalized JSON of the Claude input context. Keys
- * sorted; arrays keep order (ordering is part of the signal). This runs in
- * the server action (node), so Node's `crypto` is fine.
- */
 function hashInput(input: RebateInsightsInput): string {
   const canonical = canonicalJson(input)
   return createHash("sha256").update(canonical).digest("hex")
 }
 
-/**
- * Collapse time-drifting fields (`daysRemaining`) into weekly buckets for
- * cache-key stability (Charles 2026-04-24 Bug 2).
- */
 function bucketForHash(input: RebateInsightsInput): RebateInsightsInput {
   return {
     ...input,

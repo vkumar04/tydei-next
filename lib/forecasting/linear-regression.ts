@@ -1,14 +1,3 @@
-/**
- * Ordinary least-squares linear regression for numeric series.
- *
- * Ported from the v0 prototype's `lib/forecasting.ts` as part of the
- * rebate-engine improvement roadmap (track 3 — "projection → forecast
- * with confidence"). Pure function, zero dependencies.
- *
- * Given (x, y) points, fits `y = slope·x + intercept` and reports
- * r² (coefficient of determination, clamped to [0, 1]).
- */
-
 export interface RegressionPoint {
   x: number
   y: number
@@ -17,7 +6,6 @@ export interface RegressionPoint {
 export interface RegressionResult {
   slope: number
   intercept: number
-  /** 0–1. Closer to 1 = better fit; <0.5 = weak trend. */
   r2: number
 }
 
@@ -43,13 +31,11 @@ export function linearRegression(
 
   const denom = n * sumX2 - sumX * sumX
   if (denom === 0) {
-    // All x are identical — slope undefined; report mean as intercept.
     return { slope: 0, intercept: sumY / n, r2: 0 }
   }
   const slope = (n * sumXY - sumX * sumY) / denom
   const intercept = (sumY - slope * sumX) / n
 
-  // R² = 1 − SSres / SStot.
   const yMean = sumY / n
   let ssRes = 0
   let ssTot = 0

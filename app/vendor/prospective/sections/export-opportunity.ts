@@ -1,11 +1,3 @@
-/**
- * Export of the vendor Opportunity Engine deal scenario. Captures the live
- * tuned scenario + outputs + score + recommended offer (the page recalculates
- * client-side). CSV builds in the browser; the PDF serializes the snapshot
- * into an `OpportunityReportPayload` and POSTs it to /api/reports/pdf, which
- * renders it server-side (all PDF generation is backend-only — Vick 2026-07-02).
- */
-
 import { toast } from "sonner"
 import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
 import { formatPercent, formatCompactCurrency } from "@/lib/formatting"
@@ -20,23 +12,13 @@ import type { VendorOpportunityScore } from "@/lib/prospective-analysis/vendor-o
 import type { FacilityCurrentStateSnapshot } from "@/components/vendor/prospective/facility-current-state"
 
 export interface OpportunityScenarioMeta {
-  /** The pitching entity — the vendor's division. */
   division: string
-  /** The target facility (chosen from related facilities or written in). */
   facility: string
   priceChangePct: number
   targetShare: number
   expectedVolumeGrowthPct: number
 }
 
-/**
- * Two report formats (John, bugs.rtfd 2026-07-07): "internal" is the full
- * vendor working document (win probability, opportunity score, negotiation
- * ladder, recommended offer); "facility" is the version the vendor HANDS TO
- * THE FACILITY — proposed pricing + savings + rebate only, with every
- * vendor-internal lever (score, win probability, Floor/Target ladder,
- * recommended offer, facility financial model) stripped.
- */
 export type OpportunityReportAudience = "internal" | "facility"
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -52,13 +34,6 @@ function triggerDownload(blob: Blob, filename: string): void {
 
 const pct = (n: number) => formatPercent(n * 100)
 
-/**
- * Label/value rows for the Facility Current State section — the financial
- * picture of the pitch target (spend → revenue → EBITDA → DCF + the
- * assumptions behind them). Shared by the CSV and PDF exporters so the page's
- * Export carries everything shown on the Opportunity Engine, not just the
- * deal scenario. Vick 2026-06-22.
- */
 export function facilityCurrentStateRows(
   f: FacilityCurrentStateSnapshot,
 ): [string, string][] {
@@ -68,8 +43,6 @@ export function facilityCurrentStateRows(
       : `manual: ${formatCompactCurrency(f.avgReimbursementPerCase)}/case × ${f.annualCaseVolume.toLocaleString("en-US")} cases`
   return [
     ["Facility", f.facilityName],
-    // Honest label: this is the FACILITY'S total supply spend (two-way
-    // sourced), not the caller's own sales — mirrors the panel's copy.
     ["Facility supply spend", formatCompactCurrency(f.currentVendorSpend)],
     ["Net revenue", `${formatCompactCurrency(f.netRevenue)} (${revenueBasis})`],
     ["EBITDA", `${formatCompactCurrency(f.ebitda)} (${pct(f.ebitdaMarginPct)} margin)`],
@@ -86,12 +59,6 @@ export function facilityCurrentStateRows(
   ]
 }
 
-/**
- * Facility-facing per-product rows + summary — the ONE builder shared by the
- * facility CSV and the facility PDF payload so the two can't drift. The
- * presented price is the ASK (opening position), falling back to Target when
- * no Ask was entered (`facilityProposedPrice`); Floor/Target never appear.
- */
 export function facilityProposalTable(constructs: ExportDealConstruct[]): {
   head: string[]
   rows: string[][]
@@ -152,8 +119,6 @@ export function facilityProposalTable(constructs: ExportDealConstruct[]): {
   }
 }
 
-/** CSV the vendor hands to the facility — narrative + proposed pricing +
- *  summary. No score, no win probability, no Floor/Target ladder. */
 function downloadFacilityProposalCsv(
   scenario: OpportunityScenarioMeta,
   constructs: ExportDealConstruct[],
@@ -320,8 +285,6 @@ export function downloadOpportunityCsv(
   )
 }
 
-/** Per-construct deal row for the export's by-product breakdown (structurally
- *  matches OppDealConstructRow — defined here to avoid an import cycle). */
 export interface ExportDealConstruct {
   productName: string
   category?: string
@@ -333,19 +296,6 @@ export interface ExportDealConstruct {
   rebatePercent: number
 }
 
-// ─── PDF (rendered SERVER-SIDE via /api/reports/pdf) ────────────
-//
-// All PDF generation is backend-only (Vick 2026-07-02): the client serializes
-// the live scenario/score/snapshot into an OpportunityReportPayload, POSTs it
-// to /api/reports/pdf (type: "opportunity", vendor-scoped), and downloads the
-// returned blob.
-
-/**
- * Pure payload builder — exported so tests can assert the snapshot carries
- * every section the server generator renders. The Facility Current State rows
- * are pre-formatted through `facilityCurrentStateRows` (the ONE builder shared
- * with the CSV export) so the two exports can't drift.
- */
 export function buildOpportunityPdfPayload(
   engine: OpportunityEngineResult,
   score: VendorOpportunityScore,
@@ -355,10 +305,6 @@ export function buildOpportunityPdfPayload(
   audience: OpportunityReportAudience = "internal",
 ): OpportunityReportPayload {
   if (audience === "facility") {
-    // The version the vendor HANDS TO THE FACILITY: proposed pricing +
-    // savings + rebate only. Engine/score still ride the payload shape but
-    // the facility branch of the server generator never renders them; the
-    // facility financial model is stripped outright.
     const table = facilityProposalTable(constructs ?? [])
     return {
       audience: "facility",

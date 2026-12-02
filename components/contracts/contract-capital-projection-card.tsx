@@ -9,25 +9,9 @@ import { queryKeys } from "@/lib/query-keys"
 
 interface ContractCapitalProjectionCardProps {
   contractId: string
-  /**
-   * 2026-06-09 facility→vendor port: override the data source so the vendor
-   * portal can pass `getVendorContractCapitalProjection` (same shape, vendor
-   * auth) — the fetcher-prop pattern from ContractAccrualTimeline.
-   */
   fetcher?: typeof getContractCapitalProjection
 }
 
-/**
- * Wave C — Run-rate projection card.
- *
- * Renders only when the contract is tie_in AND has a tie-in term with
- * capitalCost > 0. Three rows:
- *   1. Trailing-90-day rebate velocity (monthlyPaydownRun)
- *   2. Projected months to payoff
- *   3. Projected end-of-term balance
- *
- * See `getContractCapitalProjection` for the math.
- */
 export function ContractCapitalProjectionCard({
   contractId,
   fetcher = getContractCapitalProjection,

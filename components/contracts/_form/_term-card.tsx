@@ -41,9 +41,6 @@ interface TermCardProps {
   onRemoveTier: (tierIndex: number) => void
 }
 
-/** The full editing card for one term — everything inside the
- *  AccordionContent. The Accordion shell, index keys, and term/tier
- *  CRUD closures stay in ContractTermsEntry. */
 export function TermCard({
   term,
   termIdx,
@@ -66,10 +63,6 @@ export function TermCard({
           variant="ghost"
           size="icon-xs"
           onClick={() => {
-            // Guardrail (Bug 7): accidental clicks on the
-            // trash icon silently dropped terms populated by
-            // the AI extractor. Confirm before destroying
-            // an entire term + its tiers.
             const label = term.termName || `term ${termIdx + 1}`
             const tierCount = term.tiers.length
             if (
@@ -182,14 +175,6 @@ export function TermCard({
           <TermVolumeTypeField term={term} onUpdate={onUpdate} />
         )}
 
-        {/* Bug 5 (Vick 2026-06-02): "Payment Timing can be removed
-            because that all coincides with evaluation period." The
-            field is not wired into the rebate engine (see the TODO
-            in lib/rebates/calculate.ts) and duplicated the
-            Evaluation Period cadence, so it's dropped from the form.
-            The schema column + "quarterly" default stay for
-            AI-extract / import back-compat; nothing reads it for
-            math. Evaluation Period is now the single cadence. */}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Evaluation Period">
             <Select
@@ -206,21 +191,12 @@ export function TermCard({
                 <SelectItem value="quarterly">Quarterly</SelectItem>
                 <SelectItem value="semi_annual">Semi-Annual</SelectItem>
                 <SelectItem value="annual">Annual</SelectItem>
-                {/* bugs.rtfd 2026-06-13: a threshold that accumulates
-                    over the whole contract instead of resetting each
-                    period (tier qualifies on cumulative spend). */}
                 <SelectItem value="lifetime">Lifetime (contract total)</SelectItem>
               </SelectContent>
             </Select>
           </Field>
         </div>
 
-        {/* Baseline Calculation Method (Charles Bugs.rtfd
-            2026-05-25). Replaces the old single-option "Rebate
-            Calculation Method" dropdown. Binds to the
-            `growthOnly` boolean; the legacy `rebateMethod`
-            field stays in the schema (default cumulative) and
-            is no longer surfaced in the picker. */}
         <div className="space-y-2">
           <Label className="inline-flex items-center gap-1">
             Baseline Calculation Method
@@ -327,16 +303,6 @@ export function TermCard({
           </Field>
         </div>
 
-        {/*
-          Tiers section.
-
-          Bug C 2026-05-25 (Charles Bugs.rtfd): "On carve out
-          here, having a tier does not work because each item
-          has different rebate it should all just come from
-          the price file only. And tiers is not needed."
-          Hidden for carve_out — per-item carve-out percent
-          lives on ContractPricing rows, not on a tier ladder.
-        */}
         {term.termType !== "carve_out" && (
           <div className="space-y-2">
             <div className="flex items-center justify-between">

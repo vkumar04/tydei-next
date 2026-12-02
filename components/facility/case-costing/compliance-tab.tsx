@@ -1,22 +1,5 @@
 "use client"
 
-/**
- * Case Costing — Compliance tab.
- *
- * Renders:
- *   - Facility-wide summary card (totals + overall on-contract % + low cases)
- *   - Per-case compliance table (spend on/off + compliance %)
- *
- * The per-case table is migrated to the shared <DataTable> with per-column
- * filtering (2026-06-19); column defs live in `compliance-columns.tsx`. The
- * old `useTableSort`/`SortableHead` are dropped in favor of DataTable's
- * built-in sorting + column filters. Rows arrive pre-sorted by compliance
- * ascending so the worst cases surface first.
- *
- * Data source: `getFacilityCaseCompliance` → pure helpers in
- * `lib/case-costing/compliance.ts`.
- */
-
 import { useMemo } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { DataTable } from "@/components/shared/tables/data-table"
@@ -37,8 +20,6 @@ interface ComplianceTabProps {
 }
 
 export function ComplianceTab({ data, isLoading }: ComplianceTabProps) {
-  // Hooks must run unconditionally — compute the sorted rows before any
-  // early return.
   const sortedRows = useMemo<CaseComplianceWithNumber[]>(() => {
     if (!data) return []
     return [...data.perCase].sort(

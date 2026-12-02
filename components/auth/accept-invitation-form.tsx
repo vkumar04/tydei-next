@@ -15,13 +15,6 @@ interface AcceptInvitationFormProps {
   role: string
 }
 
-/**
- * Accept / decline controls for an organization invitation.
- *
- * Runs client-side because better-auth's accept + reject endpoints need the
- * session cookie on the request; the server component upstream has already
- * confirmed the caller is signed in as the invited address.
- */
 export function AcceptInvitationForm({
   invitationId,
   organizationName,
@@ -31,8 +24,6 @@ export function AcceptInvitationForm({
   const [isAccepting, startAccept] = useTransition()
   const [isDeclining, startDecline] = useTransition()
 
-  // Vendor roles are stored colon-concatenated ("admin:owner") — show the
-  // base segment, matching how the invite email labels it.
   const roleLabel = (() => {
     const base = role?.split(":")[0]?.trim()
     return base ? base.charAt(0).toUpperCase() + base.slice(1) : null

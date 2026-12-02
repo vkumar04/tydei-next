@@ -1,21 +1,5 @@
 "use server"
 
-/**
- * Prospective analysis — engine-wired server actions.
- *
- * Thin Prisma-backed wrappers around the pure engines in
- * `lib/prospective-analysis/`:
- *   - scoring + recommendation + rebate-tier generator (analyzeProposal)
- *   - cog-spend-analyzer (getVendorCOGPatterns)
- *   - pdf-clause-analyzer (analyzeUploadedPDF)
- *   - comparison (compareStoredProposals — placeholder until
- *     ContractChangeProposal.kind="proposal_analysis" is populated)
- *
- * Strict TypeScript, no `any`. All tier math / scoring / tier synthesis /
- * PDF clause matching is delegated to the pure modules — this file only
- * loads data from Prisma, shapes it, and returns serialized results.
- */
-
 import { vendorOwnershipWhere } from "@/lib/actions/contracts-vendor-auth"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
@@ -63,18 +47,6 @@ import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 
-// ─── Re-exported types for callers ──────────────────────────────────
-//
-// MUST use the `export type { X } from "module"` form, never a local
-// `export type { X }` clause. Turbopack's server-action transform
-// (Next 16, prod build) registers every name in a local export clause
-// as a runtime server reference — `registerServerReference(ProposalScores,…)`
-// — which throws `ReferenceError: ProposalScores is not defined` at
-// module evaluation and broke EVERY action in this file in prod
-// (Charles "Analysis is still broken", 2026-06-09, digest 3119269338).
-// The from-form is erased correctly (verified against the compiled
-// chunk for rebate-optimizer-engine.ts which already used it).
-
 export type { ProposalScores } from "@/lib/prospective-analysis/scoring"
 export type { DynamicRebateTier } from "@/lib/prospective-analysis/rebate-tiers"
 export type { Recommendation } from "@/lib/prospective-analysis/recommendation"
@@ -87,8 +59,6 @@ export type {
   UserSide,
   ContractVariant,
 } from "@/lib/contracts/clause-risk-analyzer"
-
-// ─── analyzeProposal ────────────────────────────────────────────────
 
 export interface AnalyzeProposalInput {
   proposedAnnualSpend: number
@@ -111,12 +81,6 @@ export interface AnalyzeProposalResult {
   dynamicTiers: DynamicRebateTier[]
 }
 
-/**
- * Score a prospective vendor proposal. Wraps the pure scoring engine,
- * the recommendation generator, and the dynamic rebate-tier synthesizer
- * into a single round-trip so the UI can render all three blocks from
- * one action call.
- */
 export async function analyzeProposal(
   input: AnalyzeProposalInput,
 ): Promise<AnalyzeProposalResult> {
@@ -158,13 +122,6 @@ export async function analyzeProposal(
   }
 }
 
-// ─── getVendorCOGPatterns ──────────────────────────────────────────
-
-/**
- * Load last-12-months COG purchases + pricing-file rows for the given
- * vendor (scoped to the caller's facility), then feed them through the
- * pure COG spend-pattern analyzer.
- */
 export async function getVendorCOGPatterns(
   vendorId: string,
 ): Promise<SpendPatternAnalysis> {
@@ -224,11 +181,6 @@ export async function getVendorCOGPatterns(
       contractPrice: Number(p.contractPrice ?? 0),
     }))
 
-  // Denominator for `categoryMarketShare` = facility spend in the VENDOR'S
-  // categories (canonicalized), not the whole facility (bug-bash E-C3 — the
-  // all-spend denominator diluted the share so `tieInRiskFlag` almost never
-  // fired). Vendors with only uncategorized rows fall back to total facility
-  // spend, the pre-fix behavior.
   const vendorCategories = new Set(
     cogRows
       .map((r) => canonicalizeCategoryName(r.category))
@@ -259,18 +211,11 @@ export async function getVendorCOGPatterns(
   }
 }
 
-// ─── analyzeUploadedPDF ────────────────────────────────────────────
-
 export interface AnalyzeUploadedPDFInput {
   pdfText: string
   fileName?: string
 }
 
-/**
- * Run the deterministic PDF clause analyzer on uploaded contract text
- * and emit an audit log entry. No Claude fallback here — callers wire
- * the LLM pass separately.
- */
 export async function analyzeUploadedPDF(
   input: AnalyzeUploadedPDFInput,
 ): Promise<ClauseAnalysis> {
@@ -302,33 +247,13 @@ export async function analyzeUploadedPDF(
   }
 }
 
-// ─── analyzeUploadedPDFCanonical ────────────────────────────────────
-
 export interface AnalyzeUploadedPDFCanonicalInput {
-  /** Pre-extracted, pre-categorized clauses. Caller owns the upstream
-   *  extraction (regex, Claude, manual). */
   clauses: CanonicalContractClause[]
   side: UserSide
   contractVariant: ContractVariant
   contractName: string
 }
 
-/**
- * Run the canonical Charles-spec analyzer (24 categories, RiskLevel
- * with CRITICAL, per-variant REQUIRED_CLAUSES, MISSING_CLAUSE_SUGGESTIONS,
- * cross-clause regulatory checks, side-aware concerns).
- *
- * Wiring overview (added 2026-05-04):
- *  - UI extractor: `lib/contracts/clause-extractor.ts` converts pdfText
- *    → `CanonicalContractClause[]` via a single Sonnet pass.
- *  - UI surfacing: the Upload Proposal tab now exposes side +
- *    contractVariant selectors (`canonical-clause-analyzer-panel.tsx`)
- *    and renders the rich result alongside the legacy panel.
- *  - This action remains the structured "clauses-in, result-out" path
- *    so callers with their own extractors (or persisted clauses) can
- *    skip the LLM hop. See `extractAndAnalyzeUploadedPDFCanonical`
- *    below for the bundled extract + analyze entry point.
- */
 export async function analyzeUploadedPDFCanonical(
   input: AnalyzeUploadedPDFCanonicalInput,
 ): Promise<PDFContractAnalysisResult> {
@@ -370,11 +295,7 @@ export async function analyzeUploadedPDFCanonical(
   }
 }
 
-// ─── extractAndAnalyzeUploadedPDFCanonical ─────────────────────────
-
 export interface ExtractAndAnalyzeCanonicalInput {
-  /** Plain PDF text (post `extractPdfText`). Truncated to 50KB inside
-   *  the extractor — caller can pass the full string. */
   pdfText: string
   side: UserSide
   contractVariant: ContractVariant
@@ -383,22 +304,10 @@ export interface ExtractAndAnalyzeCanonicalInput {
 
 export interface ExtractAndAnalyzeCanonicalResult {
   analysis: PDFContractAnalysisResult
-  /** Number of clauses the LLM picked up — surfaced in toasts so users
-   *  can sanity-check that extraction worked. */
   extractedClauseCount: number
-  /** True when the input exceeded the 50KB extractor cap. */
   truncated: boolean
 }
 
-/**
- * One-shot: extract clauses with the Sonnet-backed extractor, then
- * run the canonical analyzer. The Upload Proposal tab calls this so
- * the user only sees a single round-trip.
- *
- * Per AGENTS.md AI-action error-path rule: failures log
- * `[extractAndAnalyzeUploadedPDFCanonical]` with context and re-throw
- * a user-facing message naming the action + failure kind.
- */
 export async function extractAndAnalyzeUploadedPDFCanonical(
   input: ExtractAndAnalyzeCanonicalInput,
 ): Promise<ExtractAndAnalyzeCanonicalResult> {
@@ -452,30 +361,17 @@ export async function extractAndAnalyzeUploadedPDFCanonical(
   }
 }
 
-// ─── compareStoredProposals (placeholder) ───────────────────────────
-
-/**
- * Compare stored `ContractChangeProposal` rows scored as
- * "proposal_analysis". Until that kind is populated by a later
- * subsystem we return an empty comparison (the pure compareProposals
- * supports zero inputs). The facility ownership check still runs so
- * the route remains auth-scoped.
- */
 export async function compareStoredProposals(
   proposalIds: string[],
 ): Promise<ComparisonResult> {
   await requireFacility()
-  void proposalIds // reserved for future persisted-proposal lookup
+  void proposalIds
   return serialize(compareProposals([]))
 }
 
-// ─── getVendorLookbackComparison (Charles 2026-06-10) ───────────────
-
 export interface LookbackExtractedTier {
   tierNumber: number
-  /** Spend threshold in dollars as the AI extracted it. */
   spendMin: number
-  /** Raw AI rebate value — may be "3" meaning 3%; normalized server-side. */
   rebateValue: number
 }
 
@@ -485,26 +381,16 @@ export interface LookbackExistingContract {
   status: string
   expirationDate: string | null
   annualValue: number | null
-  /** Lifetime earned via the canonical helper (explicit Rebate rows). */
   lifetimeEarned: number
-  /** Lifetime contract-stamped COG spend. */
   lifetimeSpend: number
-  /** lifetimeEarned ÷ lifetimeSpend × 100 — null when spend is 0. */
   effectiveRatePct: number | null
-  /** Highest percent_of_spend tier across the contract's terms (display %). */
   topTierRatePct: number | null
 }
 
 export interface VendorLookbackComparison {
   vendorId: string | null
   vendorName: string | null
-  /** Trailing-12-month COG spend for the vendor at this facility. */
   trailing12moSpend: number
-  /**
-   * PROJECTION — what the proposal's extracted tier ladder would have paid
-   * on the trailing-12-month spend. Never an earned figure; surfaces must
-   * label it as a projection (AGENTS.md rebates rule).
-   */
   predicted: {
     tierAchieved: number
     rebatePercent: number
@@ -513,16 +399,6 @@ export interface VendorLookbackComparison {
   existingContracts: LookbackExistingContract[]
 }
 
-/**
- * Charles 2026-06-10 ("When entering a PDF hard to know what the pricing
- * would be ... should do a 12 month look back and predict what rebates etc
- * would be and compare to other contracts from that vendor if they exist"):
- * resolve the proposal's vendor (id wins; else case-insensitive name match —
- * vendor names are never compared raw, see project memory), pull the
- * trailing-12-month COG spend, run the extracted tier ladder through the
- * projection engine, and summarize the vendor's existing contracts at this
- * facility for side-by-side comparison.
- */
 export async function getVendorLookbackComparison(input: {
   vendorId?: string | null
   vendorName?: string | null
@@ -531,7 +407,6 @@ export async function getVendorLookbackComparison(input: {
 }): Promise<VendorLookbackComparison> {
   const { facility } = await requireFacility()
   try {
-    // ── Resolve the vendor ────────────────────────────────────────────
     let vendor: { id: string; name: string } | null = null
     if (input.vendorId) {
       vendor = await prisma.vendor.findUnique({
@@ -546,9 +421,6 @@ export async function getVendorLookbackComparison(input: {
         select: { id: true, name: true },
       })
       if (!vendor) {
-        // Review R3: tolerate suffix drift in BOTH directions — extracted
-        // "Arthrex, Inc." must find DB "Arthrex" too. Strip common corporate
-        // suffixes and retry exact-insensitive.
         const stripped = raw
           .replace(/[,.]?\s*(incorporated|inc|llc|corp(oration)?|co|ltd)\.?$/i, "")
           .trim()
@@ -559,10 +431,6 @@ export async function getVendorLookbackComparison(input: {
           })
         }
         if (!vendor) {
-          // Review R3: contains is ambiguous ("Stryker" matches "Stryker
-          // Ortho" AND "Stryker Endoscopy") — accept ONLY a single match;
-          // otherwise return the null-vendor shell rather than scoping the
-          // projection to an arbitrary vendor.
           const candidates = await prisma.vendor.findMany({
             where: {
               name: { contains: stripped || raw, mode: "insensitive" },
@@ -584,7 +452,6 @@ export async function getVendorLookbackComparison(input: {
       })
     }
 
-    // ── Trailing-12-month lookback spend ──────────────────────────────
     const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow()
     const spendAgg = await prisma.cOGRecord.aggregate({
       where: {
@@ -596,9 +463,6 @@ export async function getVendorLookbackComparison(input: {
     })
     const trailing12moSpend = Number(spendAgg._sum.extendedPrice ?? 0)
 
-    // ── Projection: extracted ladder × lookback spend ─────────────────
-    // normalizeAIRebateValue folds "3" → 0.03; the projection engine scales
-    // fractions ×100 at the Prisma boundary (AGENTS.md rebate-units rule).
     const tiers = input.extractedTiers
       .filter((t) => Number.isFinite(t.spendMin) && Number.isFinite(t.rebateValue))
       .map((t) => ({
@@ -608,10 +472,6 @@ export async function getVendorLookbackComparison(input: {
         rebateValue: normalizeAIRebateValue("percent_of_spend", t.rebateValue),
         rebateType: "percent_of_spend" as const,
       }))
-      // Review R1: a non-percent tier (e.g. a flat $30,000 fixed rebate the
-      // extractor mislabeled) normalizes to 0 and would silently project 0%
-      // if it became the applicable tier — drop zero-rate tiers from the
-      // ladder instead of letting them poison the projection.
       .filter((t) => t.rebateValue > 0)
     const predicted =
       tiers.length > 0 && trailing12moSpend > 0
@@ -633,11 +493,6 @@ export async function getVendorLookbackComparison(input: {
           })()
         : null
 
-    // ── Existing contracts at this facility (group-aware) ─────────────
-    // Ownership via the canonical helper (primary OR contractFacilities
-    // share) — a bare `facilityId` dropped shared contracts, so the lookback
-    // claimed "no existing contracts" for them (bug-bash E-C1). The two OR
-    // groups are AND-composed so they can't collide.
     const contracts = await prisma.contract.findMany({
       where: {
         AND: [
@@ -663,10 +518,6 @@ export async function getVendorLookbackComparison(input: {
       orderBy: { expirationDate: "desc" },
       take: 10,
     })
-    // Review R4: earned counts only CLOSED periods (payPeriodEnd ≤ today),
-    // so the effective-rate denominator must stop at each contract's last
-    // closed period too — all-time spend on an active contract systematically
-    // understates its effective rate and flatters the new proposal.
     const today = new Date()
     const spendMap = new Map<string, number>(
       await Promise.all(

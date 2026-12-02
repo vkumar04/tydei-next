@@ -1,13 +1,5 @@
 "use server"
 
-/**
- * Vendor-side invoice actions. Mirrors lib/actions/vendor-purchase-orders.ts
- * (same auth + relationship-allowlist pattern). Created 2026-04-26 to
- * replace the previous client-only stub in
- * components/vendor/invoices/vendor-invoice-submit-dialog.tsx —
- * which closed the modal but never persisted anything.
- */
-
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
@@ -28,9 +20,6 @@ export async function submitVendorInvoice(input: SubmitVendorInvoiceInput) {
   await requireCanMutate()
   const data = submitVendorInvoiceSchema.parse(input)
 
-  // Same relationship gate as createVendorPurchaseOrder's off-contract
-  // path: vendors can only invoice facilities where they have a
-  // contract OR an existing PO. Prevents cross-tenant invoice spam.
   const hasRelationship =
     (await prisma.contract.count({
       where: {
@@ -68,11 +57,8 @@ export async function submitVendorInvoice(input: SubmitVendorInvoiceInput) {
       vendorId: vendor.id,
       invoiceDate: data.invoiceDate ? new Date(data.invoiceDate) : new Date(),
       totalInvoiceCost: data.totalAmount,
-      // Previously validated by submitVendorInvoiceSchema then dropped.
       notes: data.notes?.trim() || null,
       status: "submitted",
-      // Vendor-submitted invoices start without line items; the facility
-      // can request line-item detail during validation.
     },
   })
 

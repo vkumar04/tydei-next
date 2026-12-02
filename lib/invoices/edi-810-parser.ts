@@ -1,29 +1,5 @@
-/**
- * Minimal pure X12 EDI 810 (Invoice) parser.
- *
- * 2026-06-10 invoices batch: replaces the import dialog's "Coming soon"
- * EDI stub (which previously fabricated success). Deliberately loose:
- * we read the ISA envelope only to pick up non-standard element
- * separators, and we extract just the segments tydei needs to build an
- * `importInvoice` payload:
- *
- *   ST*810      — transaction start (one invoice per ST..SE)
- *   BIG         — invoice date (CCYYMMDD), invoice number, PO number
- *   N1*VN       — vendor (seller) name
- *   IT1         — line item: qty, unit price, product/service id pairs
- *                 (the VN or VP qualifier id becomes vendorItemNo)
- *   PID         — line description, attached to the preceding IT1
- *   TDS         — total invoice amount in cents
- *   SE          — transaction end
- *
- * Pure function — no Prisma, no auth — so it is unit-testable and safe
- * to run client-side in the import dialog.
- */
-
 export interface Edi810LineItem {
-  /** Product/service id with VN or VP qualifier (vendor's catalog number). */
   vendorItemNo: string | null
-  /** From the PID segment following the IT1, if present. */
   description: string | null
   quantity: number
   unitPrice: number
@@ -31,25 +7,18 @@ export interface Edi810LineItem {
 
 export interface Edi810Invoice {
   invoiceNumber: string
-  /** ISO yyyy-mm-dd, or null when BIG01 is missing/malformed. */
   invoiceDate: string | null
-  /** From N1*VN, if present. */
   vendorName: string | null
-  /** From BIG04, if present. */
   poNumber: string | null
   lineItems: Edi810LineItem[]
-  /** From TDS (X12 sends cents), or null when absent/malformed. */
   totalAmount: number | null
 }
 
 export interface Edi810ParseResult {
   invoices: Edi810Invoice[]
-  /** Human-readable problems. Parsing is best-effort: a malformed
-   *  transaction is skipped with an error, not a thrown exception. */
   errors: string[]
 }
 
-/** CCYYMMDD → yyyy-mm-dd, or null if it doesn't look like a date. */
 function parseBigDate(raw: string | undefined): string | null {
   if (!raw || !/^\d{8}$/.test(raw)) return null
   const month = Number(raw.slice(4, 6))
@@ -72,8 +41,6 @@ export function parseEdi810(content: string): Edi810ParseResult {
     return { invoices, errors: ["File is empty."] }
   }
 
-  // Element separator: standard is `*`, but ISA is fixed-position —
-  // the character immediately after "ISA" is authoritative when present.
   let elementSep = "*"
   const trimmedContent = content.trimStart()
   if (trimmedContent.startsWith("ISA") && trimmedContent.length > 3) {
@@ -83,7 +50,6 @@ export function parseEdi810(content: string): Edi810ParseResult {
     }
   }
 
-  // Segments terminate on `~` (trailing newlines/whitespace tolerated).
   const segments = content
     .split("~")
     .map((s) => s.trim())
@@ -135,7 +101,6 @@ export function parseEdi810(content: string): Edi810ParseResult {
       case "GS":
       case "GE":
       case "IEA":
-        // Envelope segments — read loosely, nothing extracted.
         break
 
       case "ST": {
@@ -167,7 +132,6 @@ export function parseEdi810(content: string): Edi810ParseResult {
 
       case "BIG": {
         if (!current) break
-        // BIG01 invoice date (CCYYMMDD), BIG02 invoice number, BIG04 PO number.
         current.invoiceDate = parseBigDate(seg[1])
         const invoiceNumber = seg[2]?.trim()
         if (!invoiceNumber) {
@@ -188,7 +152,6 @@ export function parseEdi810(content: string): Edi810ParseResult {
       }
 
       case "N1": {
-        // N1*VN*<vendor name> — seller/vendor party.
         if (!current) break
         if (seg[1] === "VN" && seg[2]) {
           current.vendorName = seg[2]
@@ -198,8 +161,6 @@ export function parseEdi810(content: string): Edi810ParseResult {
 
       case "IT1": {
         if (!current) break
-        // IT102 qty, IT103 UOM, IT104 unit price, IT105 basis, then
-        // qualifier/id pairs from IT106 onward.
         const quantity = parseNumber(seg[2])
         const unitPrice = parseNumber(seg[4])
         if (quantity === null || unitPrice === null) {
@@ -227,7 +188,6 @@ export function parseEdi810(content: string): Edi810ParseResult {
       }
 
       case "PID": {
-        // PID*F****<description> — attach to the preceding IT1.
         if (!current || current.lineItems.length === 0) break
         const description = seg[5]?.trim()
         if (description) {
@@ -239,7 +199,6 @@ export function parseEdi810(content: string): Edi810ParseResult {
 
       case "TDS": {
         if (!current) break
-        // TDS01 is the total invoice amount in CENTS per X12.
         const cents = parseNumber(seg[1])
         if (cents === null) {
           errors.push(
@@ -256,7 +215,6 @@ export function parseEdi810(content: string): Edi810ParseResult {
           errors.push("SE segment found outside a transaction — ignored.")
           break
         }
-        // SE01 segment count + SE02 control number sanity checks (loose).
         const declared = parseNumber(seg[1])
         if (declared !== null && declared !== currentSegmentCount) {
           errors.push(
@@ -273,8 +231,6 @@ export function parseEdi810(content: string): Edi810ParseResult {
       }
 
       default:
-        // Unknown/unneeded segments (CUR, REF, DTM, ITD, SAC, CTT, …)
-        // are tolerated silently — the 810 spec has dozens of them.
         break
     }
   }

@@ -5,17 +5,6 @@ import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { formatPerfCurrency } from "./performance-types"
 
-/**
- * Hero banner for the vendor Performance page. Mirrors `AnalysisHero` /
- * `RebateOptimizerHero`:
- *
- *   1. Label + headline + status pill based on average compliance band
- *   2. Four hero KPIs separated by `border-y py-6` (Total Spend,
- *      Rebates Earned, Avg Compliance, Active Contracts)
- *   3. Narrative bullets left, "Best performing contract" callout right
- *
- * Replaces the four inline summary Cards at the top of the old layout.
- */
 export interface PerformanceHeroProps {
   rangeLabel: string
   totalActualSpend: number

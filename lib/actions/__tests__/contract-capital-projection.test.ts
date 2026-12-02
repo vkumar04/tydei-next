@@ -1,19 +1,5 @@
-/**
- * Tests for getContractCapitalProjection — Wave C run-rate projection
- * for tie-in capital contracts.
- *
- * Asserts the math against a known trailing-90-day rebate stream plus
- * the two edge cases: zero rebates → payoff projection is null; run-rate
- * high enough to pay off before term end → end-of-term balance = 0 and
- * paidOffBeforeTermEnd = true.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// Charles W1.T — capital lives on the Contract row now.
-// Charles iMessage 2026-04-20 math audit: `getContractCapitalProjection`
-// now routes `paidToDate` through the canonical `sumRebateAppliedToCapital`
-// helper (reads collected rebates), so the mock must include `contractType`
-// + a `rebates` relation.
 type RebateRow = {
   collectionDate: Date | string | null
   rebateCollected: number
@@ -24,7 +10,6 @@ type ContractRow = {
   contractType: string
   effectiveDate: Date
   expirationDate: Date | null
-  // Charles audit suggestion #4 (v0-port): capital lives in line items.
   capitalLineItems: Array<{
     id: string
     contractId: string
@@ -93,7 +78,6 @@ describe("getContractCapitalProjection", () => {
   })
 
   it("computes monthly paydown from trailing-90-day rebate stream", async () => {
-    // 60 months contract, effective 30 months ago → ~half paid.
     const today = new Date()
     const effective = new Date(today)
     effective.setMonth(effective.getMonth() - 30)
@@ -121,10 +105,6 @@ describe("getContractCapitalProjection", () => {
           paymentCadence: "monthly",
         },
       ],
-      // Charles iMessage 2026-04-20 math audit: remainingBalance now
-      // reflects ACTUAL collected-rebate paydown (not the forecast
-      // principalDue schedule). Seed $600k of collected rebate so the
-      // test's remaining-balance expectation can stay at \$600k.
       rebates: [
         {
           collectionDate: new Date(today.getTime() - 60 * 24 * 60 * 60 * 1000),
@@ -132,22 +112,16 @@ describe("getContractCapitalProjection", () => {
         },
       ],
     }
-    // $30k rebates over the last 90 days → $10k/month run rate.
     rebateSumTrailing90 = 30_000
 
     const result = await getContractCapitalProjection("c-1")
 
     expect(result.hasProjection).toBe(true)
-    // monthlyPaydownRun = 30000 / 90 * 30 = 10_000
     expect(result.monthlyPaydownRun).toBeCloseTo(10_000, 2)
 
-    // Canonical paidToDate = sumRebateAppliedToCapital = $600k.
-    // remaining = capitalCost - paidToDate = $600k.
     expect(result.remainingBalance).toBeCloseTo(600_000, 0)
 
-    // 600_000 / 10_000 = 60 months (ceil).
     expect(result.projectedMonthsToPayoff).toBe(60)
-    // ~30 months remaining × $10k = $300k; end-of-term = $600k - $300k = $300k.
     expect(result.projectedEndOfTermBalance).toBeGreaterThan(290_000)
     expect(result.projectedEndOfTermBalance).toBeLessThan(310_000)
     expect(result.paidOffBeforeTermEnd).toBe(false)
@@ -189,7 +163,6 @@ describe("getContractCapitalProjection", () => {
     expect(result.hasProjection).toBe(true)
     expect(result.monthlyPaydownRun).toBe(0)
     expect(result.projectedMonthsToPayoff).toBeNull()
-    // No paydown → end-of-term balance ~ remaining balance; NOT paid off.
     expect(result.paidOffBeforeTermEnd).toBe(false)
   })
 
@@ -223,7 +196,6 @@ describe("getContractCapitalProjection", () => {
       ],
       rebates: [],
     }
-    // $300k / 90 days = $100k/month run-rate — vastly exceeds remaining.
     rebateSumTrailing90 = 300_000
 
     const result = await getContractCapitalProjection("c-3")

@@ -1,12 +1,5 @@
 "use client"
 
-/**
- * Reusable 5-dimension score bar chart. Uses recharts.
- *
- * Takes a ProposalScores object (0-10 per dimension + overall) and renders
- * the 5 scoring dimensions as horizontal bars, color-coded by score band.
- */
-
 import {
   Bar,
   BarChart,
@@ -31,9 +24,9 @@ const DIMENSIONS: ReadonlyArray<{
 ]
 
 function barColor(score: number): string {
-  if (score >= 7.5) return "#10b981" // emerald-500
-  if (score >= 5) return "#f59e0b" // amber-500
-  return "#ef4444" // red-500
+  if (score >= 7.5) return "#10b981"
+  if (score >= 5) return "#f59e0b"
+  return "#ef4444"
 }
 
 export interface ScoreBarsProps {

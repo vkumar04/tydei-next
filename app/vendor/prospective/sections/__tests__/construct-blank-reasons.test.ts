@@ -1,29 +1,5 @@
 import { describe, expect, it } from "vitest"
 
-/**
- * Charles 2026-07-28 → Vick 2026-07-29: "these should fill in from the loaded
- * benchmark file."
- *
- * The first answer to this was an EXPLANATION, on the belief that his benchmark
- * file was two columns (Construct | National Avg Price) and the missing cells
- * were therefore unfillable. The real workbook is nine columns: Current Pricing
- * and TRL 12 Units were in the file all along and the importer dropped them.
- * They now import (`currentPrice` / `annualUnits`) and seed the construct
- * directly, so `addBenchmarkConstruct` reads:
- *
- *   current = currentPrice > 0 ? currentPrice : <price file by SKU>
- *   volume  = annualUnits  > 0 ? annualUnits  : <usage file by SKU>
- *   floor   = minPrice     > 0 ? minPrice     : percentile25
- *   target  = percentile50 > 0 ? percentile50 : nationalAvgPrice
- *
- * Ask has no source at all — it is the vendor's opening position, typed by
- * hand — so it is never a "blank reason".
- *
- * This mirrors the derivation in DealScorerSection so the reasons stay tied to
- * the same inputs the auto-fill actually reads: whichever cell is still blank,
- * the note must name BOTH places it could have come from, or it sends the
- * vendor to fix the wrong file.
- */
 type Construct = {
   benchmarkId: string | null
   floor: string
@@ -61,7 +37,6 @@ function blankReasons(
   return reasons
 }
 
-/** What Charles's screenshot showed: Target seeded, everything else blank. */
 const BLANK_ROW: Construct = {
   benchmarkId: "b-cemented-knee",
   floor: "",
@@ -79,18 +54,12 @@ describe("why a benchmark construct's cells are blank", () => {
   })
 
   it("names the benchmark file's own column as a source, not just the side file", () => {
-    // The 2026-07-28 copy said Current "comes from a price file" full stop.
-    // That was the bug's cover story: it pointed the vendor at the wrong
-    // upload while the number sat unread in the benchmark file he'd loaded.
     const r = blankReasons([BLANK_ROW], 0, 0)
     expect(r[1]).toMatch(/Current price column on the benchmark file/)
     expect(r[2]).toMatch(/Annual units column on the benchmark file/)
   })
 
   it("distinguishes 'file not loaded' from 'loaded but did not match'", () => {
-    // A loaded file that simply has no row for this item number is a DIFFERENT
-    // problem — telling the user to upload a file they already uploaded would
-    // send them down the wrong path.
     const r = blankReasons([BLANK_ROW], 12, 12)
     expect(r[1]).toMatch(/did not match|have neither/)
     expect(r[2]).toMatch(/did not match|have neither/)
@@ -98,8 +67,6 @@ describe("why a benchmark construct's cells are blank", () => {
   })
 
   it("says nothing when the benchmark file carried the columns", () => {
-    // The 2026-07-29 shape: Current + Volume seeded from the benchmark row
-    // itself, with no price or usage file loaded at all.
     const seededFromBenchmark: Construct = {
       benchmarkId: "b-full",
       floor: "2850",

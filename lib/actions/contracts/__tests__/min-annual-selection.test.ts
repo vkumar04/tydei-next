@@ -1,14 +1,3 @@
-/**
- * E4 (Charles 2026-06-06) — minimum-annual-purchase selection.
- *
- * Unit-tests the pure `selectMinAnnualPurchase` helper extracted from
- * `getContractCapitalSchedule`. The business rule changed: when multiple
- * terms carry a `minimumPurchaseCommitment`, the system surfaces the
- * LOWEST (was: largest), records whether the value came from an explicit
- * commitment or a `spendBaseline` fallback, and counts how many positive
- * commitments existed so the UI can disclose "lowest of N".
- */
-
 import { describe, it, expect } from "vitest"
 import { selectMinAnnualPurchase } from "@/lib/contracts/min-annual-selection"
 

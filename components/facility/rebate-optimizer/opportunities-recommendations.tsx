@@ -6,11 +6,6 @@ import { Button } from "@/components/ui/button"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 
-/**
- * Top-N recommendations list — used inside the Opportunities tab on
- * the rebate optimizer page. Shows ranked cards with the spend gap
- * and a "Take action" button that opens the rebate calculator.
- */
 export interface OpportunitiesRecommendationsProps {
   opportunities: RebateOpportunity[]
   onOpenCalculator: (opp: RebateOpportunity) => void

@@ -43,7 +43,7 @@ describe("invariant-harness", () => {
       },
     })
     const violations = checkInvariant(inv, 10)
-    expect(violations).toHaveLength(2) // tooHigh + tooLow
+    expect(violations).toHaveLength(2)
     const byName = Object.fromEntries(violations.map((v) => [v.reducerName, v]))
     expect(byName.tooHigh?.delta).toBe(100)
     expect(byName.tooLow?.delta).toBe(50)
@@ -53,12 +53,12 @@ describe("invariant-harness", () => {
     const inv = registerInvariant({
       name: "float test",
       reducers: {
-        canonical: () => 0.1 + 0.2, // 0.30000000000000004
+        canonical: () => 0.1 + 0.2,
         rounded: () => 0.3,
       },
     })
     const violations = checkInvariant(inv, null)
-    expect(violations).toEqual([]) // within 0.01 tolerance
+    expect(violations).toEqual([])
   })
 
   it("assertInvariantHolds throws a multi-line readable error", () => {
@@ -75,15 +75,10 @@ describe("invariant-harness", () => {
   })
 
   it("catches the actual W1.U-B class of drift bug between earned reducers", () => {
-    // If someone accidentally replaced sumEarnedRebatesYTD's YTD filter
-    // with Lifetime, this test would fire. The two are DIFFERENT
-    // invariants (YTD ≤ Lifetime by design), so we can't blindly assert
-    // equal — but we CAN lock down that the YTD reducer is the ONE used
-    // everywhere the contract spec says "YTD".
     const today = new Date("2026-06-15")
     const rows = [
       {
-        payPeriodEnd: new Date("2025-09-30"), // last year, counts in lifetime not YTD
+        payPeriodEnd: new Date("2025-09-30"),
         rebateEarned: 672,
       },
       {
@@ -91,12 +86,10 @@ describe("invariant-harness", () => {
         rebateEarned: 500,
       },
       {
-        payPeriodEnd: new Date("2026-07-31"), // future, excluded from both
+        payPeriodEnd: new Date("2026-07-31"),
         rebateEarned: 999,
       },
     ]
-    // The invariant "YTD column uses sumEarnedRebatesYTD" — both
-    // reducers below should return the same value.
     const ytdInvariant = registerInvariant({
       name: "rebateEarnedYTD canonical",
       reducers: {
@@ -106,7 +99,6 @@ describe("invariant-harness", () => {
     })
     expect(() => assertInvariantHolds(ytdInvariant, null)).not.toThrow()
 
-    // If a future drift bug rewrites the list column to use lifetime:
     const drifted = registerInvariant({
       name: "rebateEarnedYTD drift",
       reducers: {
@@ -114,7 +106,6 @@ describe("invariant-harness", () => {
         list_column_drifted: () => sumEarnedRebatesLifetime(rows, today),
       },
     })
-    // YTD=500, Lifetime=1172, delta=672. Should fire.
     const v = checkInvariant(drifted, null)
     expect(v).toHaveLength(1)
     expect(v[0]?.delta).toBe(672)
@@ -123,21 +114,18 @@ describe("invariant-harness", () => {
   it("locks down sumCollectedRebates as the single collected reducer", () => {
     const rows = [
       { collectionDate: new Date("2025-01-01"), rebateCollected: 100 },
-      { collectionDate: null, rebateCollected: 50 }, // excluded
+      { collectionDate: null, rebateCollected: 50 },
       { collectionDate: new Date("2025-02-01"), rebateCollected: 200 },
     ]
     const inv = registerInvariant({
       name: "rebates collected canonical",
       reducers: {
         canonical: () => sumCollectedRebates(rows),
-        // Drift-hazard surrogate: what if a callsite forgot the
-        // collectionDate filter?
         no_filter: () =>
           rows.reduce((s, r) => s + Number(r.rebateCollected ?? 0), 0),
       },
     })
     const v = checkInvariant(inv, null)
-    // canonical = 300, no_filter = 350. Delta = 50. Fires.
     expect(v).toHaveLength(1)
     expect(v[0]?.delta).toBe(50)
   })

@@ -1,14 +1,3 @@
-/**
- * Charles W1.Y-D — Minimum Annual Purchase floor math.
- *
- * Pure reducer: given a rolling-12 spend number and an optional
- * `minAnnualPurchase` floor (tie-in contracts), returns the gap and a
- * met/unmet flag. Null/zero floor is treated as "no floor" → met=true.
- *
- * Surfaced on the Capital Amortization card for tie-in contracts. Non-tie-in
- * surfaces treat the field as reference-only (see W1.Y-D design doc).
- */
-
 export interface MinAnnualShortfallResult {
   floor: number | null
   spend: number

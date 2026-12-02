@@ -89,7 +89,6 @@ describe("summarizeAlerts", () => {
       { status: "read", severity: "medium", alertType: "expiring" },
     ]
     const s = summarizeAlerts({ alerts })
-    // resolved row excluded from byType
     expect(s.byType["expiring"]).toBe(2)
   })
 

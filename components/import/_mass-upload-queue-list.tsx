@@ -17,10 +17,6 @@ interface MassUploadQueueListProps {
   onRemoveDocument: (id: string) => void
 }
 
-/**
- * The document queue rows. Rows are keyed by the stable doc.id — never the
- * array index — so removing a row can't reuse another row's UI state.
- */
 export function MassUploadQueueList({
   documents,
   isProcessing,

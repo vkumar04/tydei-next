@@ -1,14 +1,3 @@
-/**
- * Shared pricing-file reader for the prospective-analysis surfaces
- * (Pricing tab + the proposal "add the price file" ask, 2026-06-10).
- *
- * 2026-06-13 (uploader improvements 1+2): the file READER moved to
- * components/shared/uploads/read-tabular-file.ts (re-exported below so
- * existing imports keep working). This module keeps the analyzer's
- * row→item mapping, which now accepts a `mappingOverride` from the
- * shared <PricingFileDropzone> column-mapping fallback.
- */
-
 import type { PricingFileItem } from "@/lib/prospective-analysis/pricing-file-analysis"
 import {
   ITEM_NUMBER_ALIASES,
@@ -22,12 +11,8 @@ import {
   type UploadFieldSpec,
 } from "@/components/shared/uploads/field-spec"
 
-// Canonical reader now lives in the shared uploads module.
 export { readPricingRows } from "@/components/shared/uploads/read-tabular-file"
 
-// `exclude` lets the proposed-price lookup skip the column already
-// claimed as current price (the canonical price aliases include "cost",
-// which on a proposal file means what the facility pays TODAY).
 function findIndex(
   normHeaders: string[],
   aliases: string[],
@@ -41,10 +26,6 @@ function findIndex(
   return -1
 }
 
-// Analyzer-local alias lists (current/proposed price + qty). The SKU /
-// description / generic price aliases are the canonical lists — bug
-// 2026-06-10 ("Analysis for price not working"): a hand-rolled 7-alias
-// copy missed "ReferenceNumber" and every row was dropped.
 const CURRENT_PRICE_ALIASES = [
   "current_price",
   "currentprice",
@@ -70,13 +51,6 @@ const QTY_ALIASES = [
   "annual_qty",
 ]
 
-/**
- * Field specs for the shared mapping-dialog fallback on the proposal
- * analyzer's price-file dropzone (uploader improvements 1, 2026-06-13).
- * Order matters: currentPrice resolves BEFORE proposedPrice so its
- * aliases ("cost", "unit_cost") can't be claimed by the broader
- * canonical price list (resolveMapping excludes claimed headers).
- */
 export const ANALYZER_PRICE_FILE_SPECS: UploadFieldSpec[] = [
   {
     key: "itemNumber",
@@ -114,18 +88,9 @@ export const ANALYZER_PRICE_FILE_SPECS: UploadFieldSpec[] = [
 export function pricingRowsToItems(
   headers: string[],
   rows: Record<string, string>[],
-  /**
-   * From the shared <PricingFileDropzone> mapping dialog — when
-   * provided, the user's columns FULLY replace auto-detection
-   * (uploader improvements 1, 2026-06-13).
-   */
   mappingOverride?: ResolvedMapping,
 ): PricingFileItem[] {
   const normHeaders = headers.map(norm)
-  // Canonical alias lists from lib/utils/parse-pricing-file.ts — do NOT
-  // inline a local list here. Bug 2026-06-10 ("Analysis for price not
-  // working"): a hand-rolled 7-alias copy missed "ReferenceNumber"
-  // (the Arthrex demo file's SKU header) and every row was dropped.
   let idxItem: number
   let idxDesc: number
   let idxCurrent: number
@@ -140,8 +105,6 @@ export function pricingRowsToItems(
   } else {
     idxItem = findIndex(normHeaders, ITEM_NUMBER_ALIASES)
     idxDesc = findIndex(normHeaders, [...DESCRIPTION_ALIASES, "product_name"])
-    // Current price resolves FIRST so its aliases ("cost", "unit_cost")
-    // can't be claimed by the broader canonical price list below.
     idxCurrent = findIndex(normHeaders, CURRENT_PRICE_ALIASES)
     idxProposed = findIndex(normHeaders, PROPOSED_PRICE_ALIASES, idxCurrent)
     idxQty = findIndex(normHeaders, QTY_ALIASES)

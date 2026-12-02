@@ -32,20 +32,19 @@ describe("linearRegression", () => {
   it("noisy data gives fractional r²", () => {
     const data = [
       { x: 0, y: 100 },
-      { x: 1, y: 150 }, // up
-      { x: 2, y: 120 }, // down (noise)
-      { x: 3, y: 200 }, // up
-      { x: 4, y: 180 }, // slight down
-      { x: 5, y: 250 }, // up
+      { x: 1, y: 150 },
+      { x: 2, y: 120 },
+      { x: 3, y: 200 },
+      { x: 4, y: 180 },
+      { x: 5, y: 250 },
     ]
     const r = linearRegression(data)
-    expect(r.slope).toBeGreaterThan(0) // overall trend is up
-    expect(r.r2).toBeGreaterThan(0.5) // moderate fit
-    expect(r.r2).toBeLessThan(1) // not perfect
+    expect(r.slope).toBeGreaterThan(0)
+    expect(r.r2).toBeGreaterThan(0.5)
+    expect(r.r2).toBeLessThan(1)
   })
 
   it("clamps r² into [0, 1]", () => {
-    // With only 2 distinct points, r² is technically 1 on the line through them.
     const r = linearRegression([
       { x: 0, y: 10 },
       { x: 1, y: 20 },

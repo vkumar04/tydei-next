@@ -53,34 +53,6 @@ import {
   parseFacilityScope,
 } from "@/hooks/contracts-queries"
 
-/**
- * Contracts list page — 2026-04-22 hero + tabbed-details redesign.
- *
- * Previous layout stacked: header, 5-card KPI grid, 1-card secondary row,
- * outer Tabs (Contracts/Pending/Compare), inner Tabs (scope), Filters card,
- * then the table. New layout collapses the KPI surface into ContractsHero,
- * merges the scope toggle + filters + CTA into ContractsControlBar, and
- * keeps the three top-level tabs as the content switcher.
- *
- * SCOPE RULES (2026-07-28 fix — "a value computed from the wrong scope,
- * presented as the whole truth"):
- *
- *   - The hero's numbers describe the FACILITY SCOPE and come only from
- *     `useContractStats`. Nothing on it may be derived from the loaded
- *     rows: `activeCount`/`expiringSoon` used to be counted from the first
- *     page of `getContracts` (20 rows), so "45 Total / 20 Active" was
- *     structurally impossible to exceed and "expiring soon" moved with
- *     whatever had been edited recently.
- *   - Search is a SERVER filter (`filters.search`) so a contract past the
- *     loaded page is reachable by name — the old client-side pass could
- *     only ever match rows that had already been downloaded, while the
- *     empty state cheerfully offered "try adjusting your search".
- *   - The table still loads a bounded page (`LIST_PAGE_SIZE`); when the
- *     scope holds more, the truncation is stated under the table rather
- *     than implied.
- *   - CSV export walks the whole filtered set via `fetchContractsForExport`
- *     and says so when the hard row cap bites.
- */
 interface ContractsListClientProps {
   facilityId: string
   userId?: string
@@ -92,13 +64,6 @@ const SCOPE_LABEL: Record<FacilityScope, string> = {
   shared: "Shared with this facility",
 }
 
-/**
- * Rows fetched per list render. The server clamps `pageSize` at 100
- * (`contractFiltersSchema`), so this is the largest honest page; anything
- * beyond it is disclosed by the truncation note under the table.
- */
-
-/** Debounce before a keystroke becomes a server query. */
 const SEARCH_DEBOUNCE_MS = 250
 
 export function ContractsListClient({
@@ -111,9 +76,6 @@ export function ContractsListClient({
   const searchParams = useSearchParams()
 
   const [activeTab, setActiveTab] = useState("contracts")
-  // `searchQuery` is what the input shows; `searchTerm` is what the SERVER
-  // is filtering on (debounced). Two states rather than one because the
-  // query key must not re-key on every keystroke.
   const [searchQuery, setSearchQuery] = useState("")
   const [searchTerm, setSearchTerm] = useState("")
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -123,7 +85,6 @@ export function ContractsListClient({
   const [typeFilter, setTypeFilter] = useState<ContractType | "all">("all")
   const [facilityFilter, setFacilityFilter] = useState<string>("all")
 
-  // Subsystem 9.2 — 3-way facility scope persisted in the URL (?scope=...).
   const scopeParam = searchParams.get("scope")
   const facilityScope = parseFacilityScope(scopeParam)
 
@@ -147,9 +108,6 @@ export function ContractsListClient({
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [isExporting, setIsExporting] = useState(false)
 
-  // Push the search box at the server on a debounce (same shape as
-  // components/shared/shells/command-search.tsx: the timer is armed from the
-  // change handler, never from an effect mirroring state).
   const handleSearchQueryChange = useCallback((next: string) => {
     setSearchQuery(next)
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
@@ -170,17 +128,11 @@ export function ContractsListClient({
     }
   }, [])
 
-  // `rowSelection` (owned by the table + the Compare tab) is the single
-  // source of truth for which contracts are selected to compare. Deriving
-  // this with useMemo removes the old useState+effect mirror, which could
-  // tear (the effect overwrote Compare-tab selections on the next
-  // rowSelection change) and rendered one frame stale.
   const selectedForCompare = useMemo(
     () => Object.keys(rowSelection).filter((k) => rowSelection[k]),
     [rowSelection],
   )
 
-  // Compare tab toggles the same `rowSelection` map, capped at 5 rows.
   const toggleCompareSelection = useCallback((id: string) => {
     setRowSelection((prev) => {
       if (prev[id]) {
@@ -193,9 +145,6 @@ export function ContractsListClient({
     })
   }, [])
 
-  // Everything the SERVER filters on. `search` belongs here — not in a
-  // client-side pass over the loaded page — or contracts past the page
-  // boundary are unfindable by name.
   const filters = useMemo(
     () => ({
       ...(statusFilter !== "all" && { status: statusFilter }),
@@ -214,16 +163,11 @@ export function ContractsListClient({
   )
   const deleteMutation = useDeleteContract()
 
-  // B3 (2026-06-11): attention badge on the Pending Approval tab. Same query
-  // key as PendingContractsTab, so TanStack Query serves both from one cache
-  // entry — and the same canonical filter the tab uses for its "awaiting
-  // review" rows, so the badge count cannot drift from what the tab shows.
   const { data: pendingSubmissions } = useFacilityPendingContracts(facilityId)
   const awaitingReviewCount = filterAwaitingReview(pendingSubmissions).length
 
   const allContracts = useMemo(() => data?.contracts ?? [], [data])
 
-  // Charles W1.X-D: `getContracts` populates canonical reducers directly.
   const compareContracts = useMemo<CompareContract[]>(
     () =>
       allContracts
@@ -271,8 +215,6 @@ export function ContractsListClient({
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }))
   }, [allContracts])
 
-  // Search + status + type are applied by the server (see `filters`). The
-  // facility dropdown stays a client-side narrowing of the loaded page.
   const contracts = useMemo(
     () =>
       facilityFilter === "all"
@@ -281,11 +223,6 @@ export function ContractsListClient({
     [allContracts, facilityFilter],
   )
 
-  // Three different counts, three different scopes — never print two of
-  // them side by side without saying which is which:
-  //   matchingTotal — every row the SERVER matched for `filters`
-  //   loadedCount   — the page the server actually sent back
-  //   shownCount    — what the table renders (loaded page ∩ facility dropdown)
   const matchingTotal = data?.total ?? 0
   const loadedCount = allContracts.length
   const shownCount = contracts.length
@@ -294,7 +231,6 @@ export function ContractsListClient({
 
   const isEmpty = !isLoading && shownCount === 0
   const hasAnyContracts = !isLoading && loadedCount > 0
-  /** Filters other than the search box — they shrink what the search saw. */
   const hasNarrowingFilters =
     statusFilter !== "all" || typeFilter !== "all" || isFacilityNarrowed
   const hasActiveFilters =
@@ -308,10 +244,6 @@ export function ContractsListClient({
     }
   }
 
-  // The export used to serialize `contracts` — the loaded page — under a
-  // filename that claimed to be "contracts". It now pulls the whole
-  // filtered set from the server, and when the hard row cap bites it says
-  // so in both the toast and the filename.
   const handleDownloadCsv = useCallback(async () => {
     setIsExporting(true)
     try {
@@ -334,10 +266,6 @@ export function ContractsListClient({
         spend: Number(c.currentSpend ?? 0),
         rebateEarned: Number(c.rebateEarned ?? 0),
       }))
-      // `rows.length` is post-narrowing, `total` is the server's count for
-      // the filters IT saw, `fetched.length` is what came back before the
-      // narrowing. The summary keeps each one attached to its own scope
-      // instead of printing "12 of 143" as though they were comparable.
       const summary = summarizeContractsExport({
         exportedCount: rows.length,
         fetchedCount: fetched.length,
@@ -382,10 +310,6 @@ export function ContractsListClient({
         </p>
       </div>
 
-      {/* Every prop below comes from `stats` — one server-side scope, one
-          round trip. Do not fall back to the loaded rows for any of them:
-          a page-derived fallback is what made "45 Total / 20 Active"
-          possible in the first place. */}
       <ContractsHero
         totalContracts={stats?.totalContracts ?? 0}
         activeCount={stats?.activeContracts ?? 0}
@@ -458,15 +382,9 @@ export function ContractsListClient({
                       <p className="font-medium">
                         No contracts match your filters
                       </p>
-                      {/* Search runs on the server across the whole scope, so
-                          this really does mean "nothing matched" — not
-                          "nothing matched on the page we happened to load". */}
                       <p className="text-sm text-muted-foreground">
                         {searchTerm !== "" ? (
                           hasNarrowingFilters ? (
-                            // A status/type/facility filter is also on, so the
-                            // search did NOT cover all `totalContracts` rows —
-                            // don't claim a number the query never scanned.
                             <>
                               Nothing in{" "}
                               {SCOPE_LABEL[facilityScope].toLowerCase()} matched
@@ -556,10 +474,6 @@ export function ContractsListClient({
                 onRowSelectionChange={setRowSelection}
                 getRowId={(row) => row.id}
               />
-              {/* A silent cap is the bug; a labelled one is a feature.
-                  The facility dropdown narrows the LOADED PAGE only, so when
-                  it is active the rendered row count and the loaded row count
-                  are different numbers and the note has to name both. */}
               {isTruncated && (
                 <p className="px-1 text-xs text-muted-foreground">
                   {isFacilityNarrowed ? (

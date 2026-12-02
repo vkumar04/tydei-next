@@ -1,22 +1,5 @@
 "use client"
 
-/**
- * Detail dialog tabs for a single renewal.
- *
- * Tabs: Overview / Performance / Negotiation / Notes / Settings.
- *
- * - Overview   — status banner + current-terms + renewal task checklist
- * - Performance — real history table (empty state when no closed periods)
- * - Negotiation — rule-based points from `generateNegotiationPoints`
- * - Notes      — delegated to RenewalNotesSection
- * - Settings   — delegated to RenewalAlertSettingsForm
- *
- * Pure presentational engine calls (`generateRenewalTasks`,
- * `generateNegotiationPoints`) are computed here against the caller-
- * supplied row data — no server fetching. The tab content that does fetch
- * (Notes, Settings) is isolated in its own child.
- */
-
 import { keyedStrings } from "@/lib/utils/keyed-list"
 import { useMemo } from "react"
 import {
@@ -57,18 +40,8 @@ export interface RenewalDetail {
   daysUntilExpiry: number
   totalSpend: number
   rebatesEarned: number
-  /** 0..100+; null when commitment can't be computed. */
   commitmentMet: number | null
-  /**
-   * Plan 2026-04-18 Task 4: raw `currentMarketShare / marketShareCommitment`
-   * percentage (unrounded) — `null` when commitment data is missing.
-   */
   commitmentProgressPercent: number | null
-  /**
-   * Audit M13: null when the contract has no recorded tier — the UI
-   * renders "—" instead of the old fabricated "Tier 1/3". `total` is
-   * null when only the achieved tier is known (no ladder size).
-   */
   currentTier: number | null
   maxTier: number | null
   tier: { current: number; total: number | null } | null
@@ -124,8 +97,6 @@ export function RenewalDetailTabs({
         commitmentMet: detail.commitmentMet ?? 0,
         currentMarketShare: detail.currentMarketShare,
         marketShareCommitment: detail.marketShareCommitment,
-        // M13: 0/0 when tier data is missing — `currentTier < maxTier`
-        // is false, so no tier-advancement point is fabricated.
         currentTier: detail.currentTier ?? 0,
         maxTier: detail.maxTier ?? 0,
       }),

@@ -56,8 +56,6 @@ describe("inferDominantSpecialty", () => {
   })
 
   it("tie-breaks on count ordering", () => {
-    // 1 Ortho, 1 Spine — both counts are 1, candidates sorted by count then
-    // insertion order. Implementation returns first in sorted list.
     const result = inferDominantSpecialty(["27447", "22551"])
     expect(["Orthopedics", "Spine"]).toContain(result)
   })

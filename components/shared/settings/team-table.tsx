@@ -30,16 +30,9 @@ interface TeamTableProps {
   onRoleChange: (id: string, role: string) => void
   isAdmin: boolean
   roles?: { value: string; label: string }[]
-  /**
-   * Settings/Users feature: when provided (Super-tier caller only), an
-   * "Access" column renders a tier select per member. Omitted ⇒ no column
-   * (back-compat for callers that don't manage tiers).
-   */
   onAccessTierChange?: (id: string, tier: string) => void
 }
 
-// Server enforces admin|member (settings.ts updateRoleSchema) —
-// "viewer" was a phantom option that always failed Zod (2026-06-09).
 const DEFAULT_ROLES = [
   { value: "admin", label: "Admin" },
   { value: "member", label: "Member" },
@@ -84,9 +77,6 @@ export function TeamTable({
               </div>
             </TableCell>
             <TableCell>
-              {/* Owner is creator-only: not in the assignable enum and
-                  protected server-side (only an owner can modify the
-                  owner) — render as a static badge, not a Select. */}
               {canEdit && m.role !== "owner" ? (
                 <Select
                   value={m.role}
@@ -109,8 +99,6 @@ export function TeamTable({
             </TableCell>
             {showAccess && (
               <TableCell>
-                {/* Owner keeps full access implicitly; don't offer to
-                    down-tier the owner here. */}
                 {canEdit && m.role !== "owner" ? (
                   <Select
                     value={m.accessTier}

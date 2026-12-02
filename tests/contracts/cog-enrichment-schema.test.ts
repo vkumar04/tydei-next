@@ -9,8 +9,6 @@ import type {
 
 describe("COGMatchStatus enum", () => {
   it("exposes the 6 canonical status values", () => {
-    // Compile-time check: if any value is missing from the generated enum,
-    // this file will fail to compile.
     const values: COGMatchStatus[] = [
       "pending",
       "on_contract",
@@ -39,8 +37,6 @@ describe("FileImportStatus enum", () => {
 
 describe("COGRecord enrichment shape", () => {
   it("surfaces the 6 new enrichment columns in the generated type", () => {
-    // Compile-time shape assertion — if any field is missing from the
-    // generated Prisma model, this object literal will fail to typecheck.
     const _shape: Pick<
       COGRecord,
       | "contractId"
@@ -66,7 +62,6 @@ describe("COGRecord enrichment shape", () => {
 
 describe("FileImport shape", () => {
   it("exposes the file-level import batch columns", () => {
-    // Compile-time shape assertion against the generated model.
     const _shape: Pick<
       FileImport,
       | "fileType"

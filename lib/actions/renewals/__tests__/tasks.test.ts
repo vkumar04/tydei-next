@@ -1,15 +1,3 @@
-/**
- * Tests for getRenewalTasks / toggleRenewalTask — facility-side
- * renewal checklist persistence (plans/2026-04-19-renewals-v0-parity.md W1.6).
- *
- * Asserts:
- *   - Merge-read fills missing rows with computed auto-completion
- *   - Toggle upsert creates rows and stamps completedBy/At
- *   - Uncomplete clears completedBy/At
- *   - Idempotent: toggling twice to the same value remains correct
- *   - Ownership guard: unknown contract → [] for read, throws on write
- *   - Unknown taskKey throws
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 interface ContractRow {
@@ -166,7 +154,7 @@ describe("getRenewalTasks", () => {
         id: "r-1",
         contractId: "c-1",
         taskKey: "review-performance",
-        completed: false, // explicitly un-complete despite commitmentMet=100
+        completed: false,
         completedBy: null,
         completedAt: null,
         completer: null,
@@ -227,7 +215,7 @@ describe("toggleRenewalTask", () => {
     expect(result.completed).toBe(false)
     expect(result.completedById).toBeNull()
     expect(result.completedAt).toBeNull()
-    expect(taskRows).toHaveLength(1) // upsert updates existing
+    expect(taskRows).toHaveLength(1)
     expect(logAuditMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ action: "renewal.task_uncompleted" }),
     )
