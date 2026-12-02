@@ -7,7 +7,7 @@ const SQL = readFileSync(
     import.meta.dirname,
     "..",
     "migrations",
-    "20261204090000_product_category_facility_scope",
+    "20261204091000_product_category_facility_scope",
     "migration.sql",
   ),
   "utf8",
