@@ -1,3 +1,5 @@
+import { canonicalizePayorWords } from "./payor-name"
+
 export type PayorType =
   | "commercial"
   | "medicare"
@@ -28,25 +30,69 @@ const PAYOR_TYPES: readonly PayorType[] = [
   "other",
 ] as const
 
-const COMMERCIAL_ALIASES = [
-  "commercial",
-  "blue_cross",
-  "blue cross",
-  "bcbs",
-  "anthem",
-  "wellpoint",
-  "aetna",
-  "united",
-  "unitedhealth",
-  "uhc",
-  "cigna",
-  "humana",
-  "oscar",
-  "ppo",
-  "hmo",
-  "epo",
-  "pos",
+const MEDICAID_PATTERNS = [
+  /\b(medicaid|mcaid|mcd|masshealth|tenncare|ahcccs|soonercare|badgercare|chip)\b/,
+  /\bmedi cal\b/,
+  /\bhusky health\b/,
 ]
+
+const MEDICARE_PATTERNS = [
+  /\b(medicare|mcare|mcr|mapd)\b/,
+  /^ma( (hmo|ppo|pffs|plan))?$/,
+  /\bgold plus\b/,
+]
+
+const MEDICAID_MANAGED_BRAND_PATTERNS = [
+  /\bbetter health\b/,
+  /\b(molina|amerigroup|caresource|healthkeepers)\b/,
+  /\bcommunity plan\b/,
+  /\bhealthy blue\b/,
+]
+
+const WORKERS_COMP_PATTERNS = [
+  /\bwork(er|ers|man|mans|men|mens)? comp(ensation)?\b/,
+  /\bwc\b/,
+  /^w c$/,
+  /\blabor and industries\b/,
+]
+
+const SELF_PAY_PATTERNS = [
+  /\bself ?pay\b/,
+  /^self$/,
+  /^private$/,
+  /\bprivate pay\b/,
+  /\b(cash|uninsured)\b/,
+  /\bno insurance\b/,
+  /\bout of pocket\b/,
+  /\bpatient (pay|responsibility)\b/,
+]
+
+const COMMERCIAL_PATTERNS = [
+  /\b(commercial|comm|ppo|hmo|epo|pos|hdhp|employer|marketplace|exchange)\b/,
+  /\bprivate (insurance|insurer|ins|payer|payor|health|carrier)\b/,
+  /\bself (funded|insured)\b/,
+  /\bgroup health\b/,
+  /\bmanaged care\b/,
+  /\bblue (cross|shield)\b/,
+  /\bbc ?bs\b/,
+  /\bunited ?health(care| care)?\b/,
+  /\bhealth ?net\b/,
+  /\bharvard pilgrim\b/,
+  /\b(anthem|wellpoint|aetna|united|uhc|cigna|humana|oscar|kaiser|highmark|carefirst|premera|regence|connecticare|oxford|ambetter|multiplan|umr|meritain|medica|geisinger|emblemhealth|healthpartners)\b/,
+]
+
+function matchesAny(patterns: readonly RegExp[], text: string): boolean {
+  return patterns.some((p) => p.test(text))
+}
+
+export function isMedicaidManagedBrand(
+  payorClass: string | null | undefined,
+): boolean {
+  return matchesAny(
+    MEDICAID_MANAGED_BRAND_PATTERNS,
+    canonicalizePayorWords(payorClass),
+  )
+}
 
 export const UNKNOWN_PAYOR_LABEL = "Unknown"
 
@@ -81,32 +127,14 @@ export function classifyPayorClass(
 ): PayorType | null {
   const normalized = normalizeImportedPayorClass(payorClass)
   if (!normalized) return null
-  const cls = normalized.toLowerCase()
+  const text = canonicalizePayorWords(normalized)
 
-  if (cls.includes("medicaid")) return "medicaid"
-  if (cls.includes("medicare")) return "medicare"
-  if (
-    cls.includes("workers_comp") ||
-    cls.includes("workers comp") ||
-    cls.includes("workers' comp") ||
-    cls.includes("work comp") ||
-    cls === "wc"
-  ) {
-    return "workers_comp"
-  }
-  if (
-    cls.includes("self-pay") ||
-    cls.includes("self pay") ||
-    cls.includes("selfpay") ||
-    cls.includes("private pay") ||
-    cls === "private" ||
-    cls === "cash" ||
-    cls === "uninsured"
-  ) {
-    return "private"
-  }
-
-  if (COMMERCIAL_ALIASES.some((a) => cls.includes(a))) return "commercial"
+  if (matchesAny(MEDICAID_PATTERNS, text)) return "medicaid"
+  if (matchesAny(MEDICARE_PATTERNS, text)) return "medicare"
+  if (matchesAny(WORKERS_COMP_PATTERNS, text)) return "workers_comp"
+  if (matchesAny(SELF_PAY_PATTERNS, text)) return "private"
+  if (matchesAny(MEDICAID_MANAGED_BRAND_PATTERNS, text)) return "medicaid"
+  if (matchesAny(COMMERCIAL_PATTERNS, text)) return "commercial"
 
   return "other"
 }

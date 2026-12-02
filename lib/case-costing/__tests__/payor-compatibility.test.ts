@@ -72,7 +72,20 @@ describe("compatiblePayorContracts", () => {
     ["Medicaid Health Plan", "Medicaid Health Plan", ["molina"]],
     ["Medicaid Managed Care Plan", "Medicaid Managed Care Plan", ["molina"]],
     ["Medicaid Molina name match", "Medicaid - Molina", ["molina"]],
-    ["Molina alone classifies other and name-matches", "Molina", ["molina"]],
+    ["Molina alone is a Medicaid managed brand", "Molina", ["molina"]],
+    ["Aetna Better Health is Medicaid managed, not commercial", "Aetna Better Health", ["molina"]],
+    ["UHC Community Plan is Medicaid managed", "UnitedHealthcare Community Plan", ["molina"]],
+    ["MCD HMO", "MCD HMO", ["molina"]],
+    ["MCR is fee-for-service Medicare", "MCR", []],
+    ["MCR HMO is Medicare Advantage", "MCR HMO", ["aetna-ma"]],
+    ["MA PPO is Medicare Advantage", "MA PPO", ["aetna-ma"]],
+    ["Private Insurance pools commercial contracts", "Private Insurance", ["anthem", "aetna"]],
+    ["Commercial Insurance pools commercial contracts", "Commercial Insurance", ["anthem", "aetna"]],
+    ["PPO pools commercial contracts", "PPO", ["anthem", "aetna"]],
+    ["HMO pools commercial contracts", "HMO", ["anthem", "aetna"]],
+    ["Worker's Comp with no WC contract", "Worker's Comp", []],
+    ["Workers Compensation with no WC contract", "Workers Compensation", []],
+    ["WC with no WC contract", "WC", []],
     ["Medicare/Medicaid classifies medicaid with no marker", "Medicare/Medicaid", []],
     ["Workers Comp with no WC contract", "Workers Comp", []],
     ["Tricare with no Tricare contract", "Tricare", []],
@@ -88,6 +101,28 @@ describe("compatiblePayorContracts", () => {
   it("workers comp prices only from workers comp contracts", () => {
     expect(ids("Workers' Comp", [ANTHEM, WC])).toEqual(["wc"])
     expect(ids("Workers Comp", [ANTHEM])).toEqual([])
+    for (const spelling of [
+      "Worker's Comp",
+      "Worker\u2019s Comp",
+      "Workers Compensation",
+      "Workmen's Compensation",
+      "Work Comp",
+      "W/C",
+      "WC",
+    ]) {
+      expect(ids(spelling, [ANTHEM, WC])).toEqual(["wc"])
+    }
+  })
+
+  it("a Medicaid managed brand never prices from a commercial contract", () => {
+    expect(ids("Aetna Better Health", [ANTHEM, AETNA])).toEqual([])
+    const betterHealth: Contract = {
+      id: "abh",
+      payorName: "Aetna Better Health of Virginia",
+      payorType: "medicaid_managed",
+    }
+    expect(ids("Aetna Better Health", [AETNA, MOLINA, betterHealth])).toEqual(["abh"])
+    expect(casePayorProfile("Aetna Better Health").medicaidManaged).toBe(true)
   })
 
   it("Medicare Advantage pools every MA contract when no name matches", () => {
@@ -114,9 +149,11 @@ describe("compatiblePayorContracts", () => {
     expect(ids("United Healthcare", [ANTHEM, UHC])).toEqual(["uhc"])
   })
 
-  it("Blue Shield of California does not name-match an Anthem contract", () => {
+  it("Blue Shield of California does not name-match an Anthem contract and pools as commercial", () => {
     expect(payorNameMatches("Blue Shield of California", ANTHEM.payorName)).toBe(false)
-    expect(ids("Blue Shield of California", [ANTHEM, AETNA])).toEqual([])
+    expect(classifyPayorClass("Blue Shield of California")).toBe("commercial")
+    expect(ids("Blue Shield of California", [ANTHEM, AETNA])).toEqual(["anthem", "aetna"])
+    expect(ids("Blue Shield of California", [ANTHEM, AETNA_MA])).toEqual(["anthem"])
   })
 })
 
@@ -143,9 +180,53 @@ describe("payorNameMatches", () => {
     ["United", "United Healthcare Insurance Company", true],
     ["Blue Shield of California", ANTHEM.payorName, false],
     ["Health Plan", "Aetna Health Plan", false],
+    ["Health First", "First Choice Health", false],
+    ["First Choice Health", "Health First", false],
+    ["Health First", "Health First Health Plans, Inc.", true],
+    ["Health First Health Plans, Inc.", "Health First", true],
+    ["First Health", "Health First", false],
+    ["First Health", "First Health Network", true],
+    ["First Choice", "First Choice Health", true],
+    ["First Choice Health", "First Choice", true],
+    ["Choice", "First Choice Health", true],
+    ["Premier", "Premier Health Plan", true],
+    ["Health Partners", "Partners Health Plan", false],
+    ["Anthem", ANTHEM.payorName, true],
+    [ANTHEM.payorName, "Anthem", true],
+    ["BC/BS", ANTHEM.payorName, true],
+    ["Aetna Health", "Aetna Life Insurance Company", true],
+    ["Cigna", "Cigna Health and Life Insurance Company", true],
+    ["Humana", HUMANA_MA.payorName, true],
+    ["Tricare", TRICARE.payorName, true],
+    ["Molina", MOLINA.payorName, true],
+    ["Worker's Comp", "S Corp Workers Comp", false],
     ["", "Aetna", false],
   ] as const)("%s ~ %s → %s", (a, b, expected) => {
     expect(payorNameMatches(a, b)).toBe(expected)
+  })
+})
+
+describe("a lone non-brand token does not price a case", () => {
+  const FIRST_CHOICE: Contract = {
+    id: "first-choice",
+    payorName: "First Choice Health",
+    payorType: "commercial",
+  }
+  const HEALTH_FIRST: Contract = {
+    id: "health-first",
+    payorName: "Health First Health Plans",
+    payorType: "commercial",
+  }
+
+  it("Health First narrows to its own contract, not First Choice Health", () => {
+    expect(ids("Health First", [FIRST_CHOICE, HEALTH_FIRST])).toEqual(["health-first"])
+    expect(ids("First Choice Health", [FIRST_CHOICE, HEALTH_FIRST])).toEqual(["first-choice"])
+  })
+
+  it("an unclassified Health First case is not priced from First Choice Health", () => {
+    expect(classifyPayorClass("Health First")).toBe("other")
+    expect(ids("Health First", [FIRST_CHOICE])).toEqual([])
+    expect(ids("Health First", [HEALTH_FIRST])).toEqual(["health-first"])
   })
 })
 
