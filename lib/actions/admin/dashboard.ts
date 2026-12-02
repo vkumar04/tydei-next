@@ -35,12 +35,14 @@ export async function getAdminDashboardStats() {
   ] = await Promise.all([
     prisma.facility.count(),
     prisma.vendor.count(),
-    prisma.user.count(),
+    prisma.user.count({ where: { deactivatedAt: null } }),
     prisma.contract.count(),
     recurringRevenueOrNull(),
     prisma.facility.count({ where: { status: "active" } }),
     prisma.vendor.count({ where: { status: "active" } }),
-    prisma.user.count({ where: { lastLoginAt: { gte: thirtyDaysAgo } } }),
+    prisma.user.count({
+      where: { deactivatedAt: null, lastLoginAt: { gte: thirtyDaysAgo } },
+    }),
     prisma.contract.count({ where: inForceContractWhere(now) }),
   ])
 
@@ -50,7 +52,7 @@ export async function getAdminDashboardStats() {
     totalUsers,
     totalContracts,
     mrr: recurringRevenue?.mrr ?? null,
-    activeSubscriptions: recurringRevenue?.activeSubscriptions ?? null,
+    activeSubscriptions: recurringRevenue?.billableSubscriptions ?? null,
     activeFacilities,
     activeVendors,
     activeUsers,
@@ -65,8 +67,14 @@ export interface ActivityEntry {
   timestamp: string
 }
 
-export async function getAdminRecentActivity(limit = 10): Promise<ActivityEntry[]> {
+const MAX_ACTIVITY_LIMIT = 50
+
+export async function getAdminRecentActivity(requested = 10): Promise<ActivityEntry[]> {
   await requireAdmin()
+  const limit = Math.min(
+    Math.max(Number.isFinite(requested) ? Math.trunc(requested) : 10, 1),
+    MAX_ACTIVITY_LIMIT,
+  )
 
   const [recentUsers, recentContracts] = await Promise.all([
     prisma.user.findMany({
@@ -107,7 +115,7 @@ export async function getAdminPendingActions() {
   const now = new Date()
   const thirtyDaysOut = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
 
-  const [newFacilitySetups, trialExpirations, failedPayments] = await Promise.all([
+  const [newFacilitySetups, trialExpirations, contractPaymentsDue] = await Promise.all([
     prisma.facility.count({ where: { status: "pending" } }),
     prisma.contract.count({
       where: {
@@ -119,5 +127,5 @@ export async function getAdminPendingActions() {
     }),
   ])
 
-  return serialize({ newFacilitySetups, trialExpirations, failedPayments })
+  return serialize({ newFacilitySetups, trialExpirations, contractPaymentsDue })
 }

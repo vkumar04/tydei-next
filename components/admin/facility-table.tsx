@@ -14,7 +14,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DataTable } from "@/components/shared/tables/data-table"
-import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
+import { TenantDeleteDialog } from "./tenant-delete-dialog"
 import { getFacilityColumns } from "./facility-columns"
 import { FacilityFormDialog } from "./facility-form-dialog"
 import {
@@ -28,8 +28,14 @@ import {
   adminDeleteFacility,
   type AdminFacilityRow,
 } from "@/lib/actions/admin/facilities"
-import type { AdminCreateFacilityInput } from "@/lib/validators/admin"
+import type { AdminCreateFacilityInput, AdminDeleteTenantInput } from "@/lib/validators/admin"
+import type { SafeResult } from "@/lib/actions/safe-result"
 import { queryKeys } from "@/lib/query-keys"
+
+function unwrapResult<T>(result: SafeResult<T>): T {
+  if (!result.ok) throw new Error(result.error)
+  return result.data
+}
 
 const FACILITY_NOUN = ["facility", "facilities"] as const
 const SEARCH_DEBOUNCE_MS = 250
@@ -69,25 +75,30 @@ export function FacilityTable() {
   })
 
   const onMutationError = (verb: string) => (err: unknown) =>
-    toast.error(err instanceof Error ? err.message : `Failed to ${verb} facility`)
+    toast.error(err instanceof Error ? err.message : `Failed to ${verb} facility`, {
+      duration: verb === "delete" ? 12_000 : undefined,
+    })
 
   const invalidate = () =>
     qc.invalidateQueries({ queryKey: queryKeys.admin.facilitiesBase })
 
   const createMut = useMutation({
-    mutationFn: (input: AdminCreateFacilityInput) => adminCreateFacility(input),
+    mutationFn: async (input: AdminCreateFacilityInput) =>
+      unwrapResult(await adminCreateFacility(input)),
     onSuccess: () => { invalidate(); setFormOpen(false); toast.success("Facility created") },
     onError: onMutationError("create"),
   })
 
   const updateMut = useMutation({
-    mutationFn: ({ id, input }: { id: string; input: AdminCreateFacilityInput }) => adminUpdateFacility(id, input),
+    mutationFn: async ({ id, input }: { id: string; input: AdminCreateFacilityInput }) =>
+      unwrapResult(await adminUpdateFacility(id, input)),
     onSuccess: () => { invalidate(); setEditing(null); toast.success("Facility updated") },
     onError: onMutationError("update"),
   })
 
   const deleteMut = useMutation({
-    mutationFn: (id: string) => adminDeleteFacility(id),
+    mutationFn: async (input: AdminDeleteTenantInput) =>
+      unwrapResult(await adminDeleteFacility(input)),
     onSuccess: () => { invalidate(); setDeleting(null); toast.success("Facility deleted") },
     onError: onMutationError("delete"),
   })
@@ -95,7 +106,7 @@ export function FacilityTable() {
   const columns = getFacilityColumns(
     (f) => setEditing(f),
     (f) => setDeleting(f),
-    () => router.push("/admin/users"),
+    (f) => router.push(`/admin/users?facilityId=${encodeURIComponent(f.id)}`),
   )
 
   const facilities = data?.facilities ?? []
@@ -174,7 +185,7 @@ export function FacilityTable() {
               </div>
               <div>
                 <p className="text-2xl font-bold">{stat(data?.contractTotal)}</p>
-                <p className="text-xs text-muted-foreground">Total Contracts</p>
+                <p className="text-xs text-muted-foreground">Contracts (all statuses)</p>
               </div>
             </div>
           </CardContent>
@@ -247,21 +258,19 @@ export function FacilityTable() {
       />
       {editing && (
         <FacilityFormDialog
-          facility={{ id: editing.id, name: editing.name, type: editing.type as AdminCreateFacilityInput["type"], status: editing.status }}
+          facility={{ id: editing.id, name: editing.name, type: editing.type as AdminCreateFacilityInput["type"], status: editing.status as AdminCreateFacilityInput["status"], city: editing.city ?? undefined, state: editing.state ?? undefined }}
           open={!!editing}
           onOpenChange={() => setEditing(null)}
           onSubmit={async (d) => { try { await updateMut.mutateAsync({ id: editing.id, input: d }) } catch {} }}
           isSubmitting={updateMut.isPending}
         />
       )}
-      <ConfirmDialog
-        open={!!deleting}
-        onOpenChange={() => setDeleting(null)}
-        title="Delete Facility"
-        description={`Are you sure you want to delete "${deleting?.name}"?`}
-        onConfirm={async () => { if (deleting) { try { await deleteMut.mutateAsync(deleting.id) } catch {} } }}
+      <TenantDeleteDialog
+        noun="facility"
+        target={deleting}
+        onOpenChange={(open) => { if (!open) setDeleting(null) }}
+        onConfirm={async (input) => { try { await deleteMut.mutateAsync(input) } catch {} }}
         isLoading={deleteMut.isPending}
-        variant="destructive"
       />
     </>
   )

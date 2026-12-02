@@ -9,10 +9,8 @@ import {
   canonicalizeCategoryName,
   UNCATEGORIZED_CATEGORY,
 } from "@/lib/contracts/category-canonical"
-import {
-  buildCptRateSchedule,
-  resolveCaseReimbursement,
-} from "@/lib/case-costing/cpt-rate-map"
+import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 
 export interface AnalysisCategoryRow {
   category: string
@@ -101,7 +99,7 @@ export async function getFacilityAnalysisData(
   const selectedSet =
     selectedCategories.length > 0 ? new Set(selectedCategories) : null
 
-  const [cogRows, cases, payorContracts] = await Promise.all([
+  const [cogRows, cases, cptRateSchedule] = await Promise.all([
     prisma.cOGRecord.findMany({
       where: {
         facilityId: facility.id,
@@ -128,10 +126,7 @@ export async function getFacilityAnalysisData(
         procedures: { select: { cptCode: true } },
       },
     }),
-    prisma.payorContract.findMany({
-      where: { facilityId: facility.id, status: "active" },
-      select: { cptRates: true },
-    }),
+    loadPayorRateSchedule(facility.id),
   ])
 
   let totalSpend = 0
@@ -185,8 +180,6 @@ export async function getFacilityAnalysisData(
   const avgMonthlySpend = totalSpend / windowMonths
   const annualizedVendorSpend = avgMonthlySpend * 12
   const annualizedUnfilteredSpend = (unfilteredWindowSpend / windowMonths) * 12
-
-  const cptRateSchedule = buildCptRateSchedule(payorContracts)
   let sumReimbursement = 0
   let sumCaseSpend = 0
   let casesWithRate = 0

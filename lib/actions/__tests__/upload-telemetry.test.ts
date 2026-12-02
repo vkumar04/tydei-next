@@ -7,6 +7,10 @@ const { createMock, authGetSessionMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    user: {
+      findUnique: async () => ({ role: "vendor", deactivatedAt: null }),
+    },
+    member: { findFirst: async () => null },
     uploadHeaderEvent: { create: createMock },
   },
 }))

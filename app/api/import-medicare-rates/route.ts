@@ -2,7 +2,7 @@ import { importErrorMessage } from "@/lib/imports/import-validation-error"
 import { NextResponse } from "next/server"
 import { headers as getHeaders } from "next/headers"
 import { unstable_rethrow } from "next/navigation"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { rateLimit } from "@/lib/rate-limit"
 import { denyUnlessPortalWriter } from "@/lib/api/import-route-auth"
 import { ingestMedicareRateRows } from "@/lib/actions/medicare-rate-sets"
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   try {
     const crossOrigin = denyCrossOrigin(request)
     if (crossOrigin) return crossOrigin
-    const session = await auth.api.getSession({ headers: await getHeaders() })
+    const session = await getActiveSession(await getHeaders())
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }

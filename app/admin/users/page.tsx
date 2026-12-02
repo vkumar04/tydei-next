@@ -4,8 +4,20 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { ArrowLeft } from "lucide-react"
 
-export default async function AdminUsersPage() {
+interface AdminUsersPageProps {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
+}
+
+function firstParam(value: string | string[] | undefined): string | undefined {
+  const v = Array.isArray(value) ? value[0] : value
+  return v ? v : undefined
+}
+
+export default async function AdminUsersPage({ searchParams }: AdminUsersPageProps) {
   await requireAdmin()
+  const params = await searchParams
+  const facilityId = firstParam(params.facilityId)
+  const vendorId = firstParam(params.vendorId)
 
   return (
     <div className="flex flex-col gap-6">
@@ -18,11 +30,15 @@ export default async function AdminUsersPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">User Management</h1>
           <p className="text-muted-foreground">
-            Create and manage user accounts with multi-organization access
+            Create and manage user accounts — each belongs to one facility or vendor
           </p>
         </div>
       </div>
-      <UserTable />
+      <UserTable
+        key={`${facilityId ?? ""}|${vendorId ?? ""}`}
+        facilityId={facilityId}
+        vendorId={vendorId}
+      />
     </div>
   )
 }

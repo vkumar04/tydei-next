@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { headers as getHeaders } from "next/headers"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import * as XLSX from "xlsx"
 import { rateLimit } from "@/lib/rate-limit"
 import { matrixToHeadersAndRows } from "@/lib/utils/tabular/detect-headers"
@@ -13,7 +13,7 @@ import { MB, MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/boun
 
 export async function POST(request: Request) {
   try {
-    const session = await auth.api.getSession({ headers: await getHeaders() })
+    const session = await getActiveSession(await getHeaders())
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }

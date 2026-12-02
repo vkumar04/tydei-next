@@ -4,12 +4,13 @@ import {
   withCacheControl,
 } from "@/lib/ai/generate-structured"
 import { headers } from "next/headers"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { claudeModel } from "@/lib/ai/config"
 import { extractedPayorContractSchema, type ExtractedPayorContractData } from "@/lib/ai/schemas"
 import { uploadFile } from "@/lib/storage"
 import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { denyUnlessPortalWriter } from "@/lib/api/import-route-auth"
 import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
@@ -18,7 +19,7 @@ const MAX_BYTES = 25 * 1024 * 1024
 
 export async function POST(request: Request) {
   try {
-    const session = await auth.api.getSession({ headers: await headers() })
+    const session = await getActiveSession(await headers())
     if (!session) {
       return Response.json({ error: "Unauthorized" }, { status: 401 })
     }
@@ -160,7 +161,7 @@ ${extractedText}`,
 
     try {
       const member = await prisma.member.findFirst({
-        where: { userId: session.user.id },
+        ...primaryMembershipOf(session.user.id),
         include: {
           organization: { include: { facility: true, vendor: true } },
         },

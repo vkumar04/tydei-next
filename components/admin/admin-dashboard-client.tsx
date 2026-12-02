@@ -75,11 +75,11 @@ export function AdminDashboardClient() {
               },
             ]
           : []),
-        ...(pending.data.failedPayments > 0
+        ...(pending.data.contractPaymentsDue > 0
           ? [
               {
-                message: "Payment failed - requires attention",
-                count: pending.data.failedPayments,
+                message: "Unread contract payment-due alerts",
+                count: pending.data.contractPaymentsDue,
               },
             ]
           : []),
@@ -174,14 +174,14 @@ export function AdminDashboardClient() {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground">
-                Total Users
+                User Accounts
               </CardTitle>
               <Users className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">{stats.data.totalUsers}</div>
               <p className="text-xs text-muted-foreground">
-                {stats.data.activeUsers} active this month
+                {stats.data.activeUsers} signed in in the last 30 days
               </p>
             </CardContent>
           </Card>
@@ -202,7 +202,7 @@ export function AdminDashboardClient() {
               <p className="text-xs text-muted-foreground">
                 {stats.data.activeSubscriptions === null
                   ? "Stripe unavailable"
-                  : `MRR from ${stats.data.activeSubscriptions} active subscription${stats.data.activeSubscriptions === 1 ? "" : "s"}`}
+                  : `MRR from ${stats.data.activeSubscriptions} active or past-due subscription${stats.data.activeSubscriptions === 1 ? "" : "s"}`}
               </p>
             </CardContent>
           </Card>
@@ -276,7 +276,7 @@ export function AdminDashboardClient() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid gap-6 md:grid-cols-3">
+          <div className="grid gap-6 md:grid-cols-2">
             <div className="space-y-1">
               <p className="text-sm text-muted-foreground">
                 Contracts Processed
@@ -295,15 +295,6 @@ export function AdminDashboardClient() {
               </p>
               <p className="text-xs text-muted-foreground">
                 Currently being tracked
-              </p>
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm text-muted-foreground">
-                Avg. Response Time
-              </p>
-              <p className="text-2xl font-bold">2.4 days</p>
-              <p className="text-xs text-muted-foreground">
-                Contract review turnaround
               </p>
             </div>
           </div>

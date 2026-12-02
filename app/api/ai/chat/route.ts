@@ -7,7 +7,7 @@ import {
 } from "ai"
 import { z } from "zod"
 import { headers } from "next/headers"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { claudeModel } from "@/lib/ai/config"
 import {
   buildVendorChatTools,
@@ -19,6 +19,7 @@ import {
 } from "@/lib/ai/prompts"
 import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 
 const chatBodySchema = z.object({
@@ -46,9 +47,9 @@ const chatBodySchema = z.object({
 })
 
 export async function POST(request: Request) {
-  const session = await auth.api.getSession({ headers: await headers() })
+  const session = await getActiveSession(await headers())
   if (!session) {
-    return new Response("Unauthorized", { status: 401 })
+    return Response.json({ error: "Unauthorized" }, { status: 401 })
   }
 
   const { success, retryAfterMs } = rateLimit(`ai-chat:${session.user.id}`, 20, 60_000)
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
   const { messages, portalType } = parsed.data
 
   const member = await prisma.member.findFirst({
-    where: { userId: session.user.id },
+    ...primaryMembershipOf(session.user.id),
     include: {
       organization: { include: { facility: true, vendor: true } },
     },

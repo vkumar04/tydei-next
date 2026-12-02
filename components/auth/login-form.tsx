@@ -16,9 +16,18 @@ import { loginSchema, type LoginInput } from "@/lib/validators"
 import { DemoLoginButtons } from "./demo-login-buttons"
 import type { DemoAccount } from "@/lib/auth/demo-accounts"
 import { staggerContainer, fadeInUp } from "@/lib/animations"
+import { loginReasonMessage } from "@/lib/auth/login-reason"
 
 function subscribeToNothing() {
   return () => {}
+}
+
+function currentReasonMessage(): string | null {
+  return loginReasonMessage(new URLSearchParams(window.location.search).get("reason"))
+}
+
+function noReasonMessage(): string | null {
+  return null
 }
 
 function safeDestination(callbackUrl: string | null): string {
@@ -39,6 +48,11 @@ export function LoginForm({ demoAccounts }: LoginFormProps) {
     subscribeToNothing,
     () => true,
     () => false,
+  )
+  const reasonMessage = useSyncExternalStore(
+    subscribeToNothing,
+    currentReasonMessage,
+    noReasonMessage,
   )
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null)
   const [isResending, startResend] = useTransition()
@@ -103,6 +117,16 @@ export function LoginForm({ demoAccounts }: LoginFormProps) {
       initial="hidden"
       animate="show"
     >
+      {reasonMessage && (
+        <motion.div
+          variants={fadeInUp}
+          role="alert"
+          className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-foreground"
+        >
+          {reasonMessage}
+        </motion.div>
+      )}
+
       <motion.div variants={fadeInUp} className="space-y-2">
         <Label htmlFor="email">Email</Label>
         <Input

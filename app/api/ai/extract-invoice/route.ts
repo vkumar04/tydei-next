@@ -1,5 +1,5 @@
 import { headers } from "next/headers"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { rateLimit } from "@/lib/rate-limit"
 import {
   generateStructured,
@@ -16,6 +16,7 @@ import { splitPdfByPages } from "@/lib/ai/pdf-chunker"
 import { MAX_PAGES_PER_CHUNK } from "@/lib/ai/contract-extract-chunked"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
 import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
@@ -76,7 +77,7 @@ async function extractChunk(
 
 export async function POST(request: Request) {
   try {
-    const session = await auth.api.getSession({ headers: await headers() })
+    const session = await getActiveSession(await headers())
     if (!session) {
       return Response.json({ error: "Unauthorized" }, { status: 401 })
     }
@@ -229,7 +230,7 @@ async function recordExtractUsage(
 ): Promise<void> {
   try {
     const member = await prisma.member.findFirst({
-      where: { userId },
+      ...primaryMembershipOf(userId),
       include: {
         organization: { include: { facility: true, vendor: true } },
       },

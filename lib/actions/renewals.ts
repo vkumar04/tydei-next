@@ -1,6 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { requireAuth, requireFacility } from "@/lib/actions/auth"
 import {
   contractOwnershipWhere,
@@ -116,7 +117,7 @@ export async function getExpiringContracts(input: {
 }): Promise<ExpiringContract[]> {
   const session = await requireAuth()
   const member = await prisma.member.findFirst({
-    where: { userId: session.user.id },
+    ...primaryMembershipOf(session.user.id),
     include: { organization: { include: { facility: true, vendor: true } } },
   })
   const facilityId = member?.organization?.facility?.id ?? null
@@ -250,7 +251,7 @@ export async function getContractPerformanceHistory(
 ): Promise<PerformanceHistoryRow[]> {
   const session = await requireAuth()
   const member = await prisma.member.findFirst({
-    where: { userId: session.user.id },
+    ...primaryMembershipOf(session.user.id),
     include: { organization: { include: { facility: true, vendor: true } } },
   })
   const facilityId = member?.organization?.facility?.id ?? null

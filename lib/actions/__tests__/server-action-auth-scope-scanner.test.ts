@@ -190,7 +190,7 @@ const BASELINE_HITS = new Set<string>([
   "lib/actions/bundles.ts:266",
   "lib/actions/bundles.ts:309",
   "lib/actions/categories.ts:108",
-  "lib/actions/change-proposals.ts:147",
+  "lib/actions/change-proposals.ts:148",
   "lib/actions/contracts/proposals.ts:74",
   "lib/actions/contracts/proposals.ts:98",
   "lib/actions/contracts/proposals.ts:135",

@@ -9,16 +9,19 @@ const { createMock, deleteMock, findUniqueOrThrowMock, countMock, deleteObjectMo
     deleteObjectMock: vi.fn(),
   }))
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const client = {
     payorContract: {
       create: createMock,
       delete: deleteMock,
       findUniqueOrThrow: findUniqueOrThrowMock,
       count: countMock,
+      findMany: vi.fn(async () => []),
     },
-  },
-}))
+    $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(client),
+  }
+  return { prisma: client }
+})
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn().mockResolvedValue({
     facility: { id: "fac-1" },

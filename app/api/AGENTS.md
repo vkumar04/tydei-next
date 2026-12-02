@@ -32,7 +32,12 @@ Follow `import-vendor-cog/route.ts`. Inside one `try`:
 1. `denyCrossOrigin(request)` — rejects a foreign `Origin`
    (`lib/api/request-guards.ts`).
 2. `denyUnlessJson(request)` — JSON routes only; skip for multipart.
-3. `auth.api.getSession({ headers: await headers() })` → 401 JSON if absent.
+3. `getActiveSession(await headers())` (`lib/auth/active-session.ts`) → 401
+   JSON if absent. It is also null for a deactivated user and for a user whose
+   primary facility/vendor is not `active` (`tenantIsUsable`,
+   `lib/auth/tenant-access.ts`), so an inactive tenant gets the same 401.
+   Never call `auth.api.getSession` directly: the cookie cache would keep a
+   deactivated or deleted user signed in for up to 5 minutes.
 4. `denyUnlessPortalWriter(session.user.id, "facility" | "vendor")`, or
    `denyUnlessWriter(session.user.id)` when both portals may call it
    (`lib/api/import-route-auth.ts`). These check the role, that the user's

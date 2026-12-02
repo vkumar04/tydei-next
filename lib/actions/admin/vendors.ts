@@ -4,8 +4,29 @@ import { prisma } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { requireAdmin } from "@/lib/actions/auth"
 import { logAudit } from "@/lib/audit"
-import type { AdminCreateVendorInput, AdminUpdateVendorInput } from "@/lib/validators/admin"
+import {
+  adminCreateVendorSchema,
+  adminDeleteTenantSchema,
+  adminUpdateVendorSchema,
+  type AdminCreateVendorInput,
+  type AdminDeleteTenantInput,
+  type AdminUpdateVendorInput,
+} from "@/lib/validators/admin"
 import { serialize } from "@/lib/serialize"
+import { isPrismaClientError, toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
+import {
+  VENDOR_RELATION_POLICY,
+  VENDOR_SCALAR_REFERENCES,
+  activeMemberWhere,
+  confirmsTenantName,
+  deleteBlockedMessage,
+  describeDeleteBlockers,
+  describeScalarReferenceBlockers,
+  relationCountSelect,
+  unlinkDeactivatedMembers,
+} from "@/lib/admin/tenant-delete"
+import { tenantBillingBlocker } from "@/lib/admin/tenant-billing-guard"
+import { diffFields } from "@/lib/admin/audit-diff"
 
 export interface AdminVendorRow {
   id: string
@@ -16,7 +37,8 @@ export interface AdminVendorRow {
   status: string
   tier: string
   contractCount: number
-  repCount: number
+  userCount: number
+  divisionCount: number
   createdAt: string
   canHaveUsers: boolean
 }
@@ -34,7 +56,7 @@ export async function adminGetVendors(input: {
   total: number
   catalogTotal: number
   onboardedTotal: number
-  repTotal: number
+  userTotal: number
   contractTotal: number
   page: number
   pageSize: number
@@ -56,7 +78,7 @@ export async function adminGetVendors(input: {
     ? { ...baseWhere, name: { contains: search, mode: "insensitive" } }
     : baseWhere
 
-  const [statusGroups, searchMatchTotal, repTotal, contractTotal] =
+  const [statusGroups, searchMatchTotal, userTotal, contractTotal] =
     await Promise.all([
       prisma.vendor.groupBy({
         by: ["status"],
@@ -64,7 +86,9 @@ export async function adminGetVendors(input: {
         where: baseWhere,
       }),
       search ? prisma.vendor.count({ where }) : undefined,
-      prisma.vendorDivision.count({ where: { vendor: { is: baseWhere } } }),
+      prisma.member.count({
+        where: { organization: { vendor: { is: baseWhere, isNot: null } } },
+      }),
       prisma.contract.count({ where: { vendor: { is: baseWhere } } }),
     ])
 
@@ -78,7 +102,10 @@ export async function adminGetVendors(input: {
 
   const vendors = await prisma.vendor.findMany({
     where,
-    include: { _count: { select: { contracts: true, divisions: true } } },
+    include: {
+      _count: { select: { contracts: true, divisions: true } },
+      organization: { include: { _count: { select: { members: true } } } },
+    },
     orderBy: { name: "asc" },
     skip: (page - 1) * pageSize,
     take: pageSize,
@@ -95,13 +122,14 @@ export async function adminGetVendors(input: {
       status: v.status,
       tier: v.tier,
       contractCount: v._count.contracts,
-      repCount: v._count.divisions,
+      userCount: v.organization?._count?.members ?? 0,
+      divisionCount: v._count.divisions,
       createdAt: v.createdAt.toISOString(),
     })),
     total,
     catalogTotal,
     onboardedTotal,
-    repTotal,
+    userTotal,
     contractTotal,
     page,
     pageSize,
@@ -136,69 +164,161 @@ async function provisionOrganization(
   )
 }
 
-export async function adminCreateVendor(input: AdminCreateVendorInput) {
-  const session = await requireAdmin()
+type TenantRef = Pick<AdminVendorRow, "id" | "name">
+type DeletedTenant = Pick<AdminVendorRow, "id">
 
-  const vendor = await prisma.$transaction(async (tx) => {
-    const organizationId = await provisionOrganization(tx, input.name)
-    return tx.vendor.create({ data: { ...input, organizationId } })
-  })
+export async function adminCreateVendor(
+  input: AdminCreateVendorInput,
+): Promise<SafeResult<TenantRef>> {
+  return toSafeResult("adminCreateVendor", { name: input?.name }, async () => {
+    const session = await requireAdmin()
+    const data = adminCreateVendorSchema.parse(input)
 
-  await logAudit({
-    userId: session.user.id,
-    action: "vendor.created",
-    entityType: "vendor",
-    entityId: vendor.id,
-    metadata: { name: vendor.name },
-  })
-
-  return serialize(vendor)
-}
-
-export async function adminUpdateVendor(id: string, input: AdminUpdateVendorInput) {
-  await requireAdmin()
-
-  const vendor = await prisma.vendor.update({ where: { id }, data: input })
-  return serialize(vendor)
-}
-
-export async function adminDeleteVendor(id: string) {
-  const session = await requireAdmin()
-
-  const [contracts, cogRecords, invoices, pos] = await Promise.all([
-    prisma.contract.count({ where: { vendorId: id } }),
-    prisma.cOGRecord.count({ where: { vendorId: id } }),
-    prisma.invoice.count({ where: { vendorId: id } }),
-    prisma.purchaseOrder.count({ where: { vendorId: id } }),
-  ])
-
-  const blocking = [
-    contracts && `${contracts} contract(s)`,
-    cogRecords && `${cogRecords} COG record(s)`,
-    invoices && `${invoices} invoice(s)`,
-    pos && `${pos} purchase order(s)`,
-  ].filter(Boolean) as string[]
-
-  if (blocking.length > 0) {
-    throw new Error(
-      `This vendor still has ${blocking.join(", ")}. Deleting it would ` +
-        `orphan or destroy that data. Move or remove it first.`,
+    const vendor = await withVendorNameClash(data.name, () =>
+      prisma.$transaction(async (tx) => {
+        const organizationId = await provisionOrganization(tx, data.name)
+        return tx.vendor.create({ data: { ...data, organizationId } })
+      }),
     )
-  }
 
-  const target = await prisma.vendor.findUnique({
-    where: { id },
-    select: { name: true },
+    await logAudit({
+      userId: session.user.id,
+      action: "vendor.created",
+      entityType: "vendor",
+      entityId: vendor.id,
+      metadata: { name: vendor.name },
+    })
+
+    return { id: vendor.id, name: vendor.name }
   })
+}
 
-  await prisma.vendor.delete({ where: { id } })
+async function withVendorNameClash<T>(name: string | undefined, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (err) {
+    if (name && isPrismaClientError(err) && (err as { code?: unknown }).code === "P2002") {
+      throw new Error(`A vendor named "${name}" already exists.`)
+    }
+    throw err
+  }
+}
 
-  await logAudit({
-    userId: session.user.id,
-    action: "vendor.deleted",
-    entityType: "vendor",
-    entityId: id,
-    metadata: { name: target?.name },
+export async function adminUpdateVendor(
+  id: string,
+  input: AdminUpdateVendorInput,
+): Promise<SafeResult<TenantRef>> {
+  return toSafeResult("adminUpdateVendor", { vendorId: id }, async () => {
+    const session = await requireAdmin()
+    const data = adminUpdateVendorSchema.parse(input)
+
+    const before = await prisma.vendor.findUnique({
+      where: { id },
+      select: { name: true, code: true, displayName: true, division: true, contactName: true, contactEmail: true, contactPhone: true, website: true, address: true, status: true, tier: true },
+    })
+    if (!before) throw new Error("Vendor not found")
+
+    const vendor = await withVendorNameClash(data.name, () =>
+      prisma.vendor.update({ where: { id }, data }),
+    )
+
+    await logAudit({
+      userId: session.user.id,
+      action: "vendor.updated",
+      entityType: "vendor",
+      entityId: id,
+      metadata: { name: vendor.name, changes: diffFields(before, data) },
+    })
+
+    return { id: vendor.id, name: vendor.name }
+  })
+}
+
+export async function adminDeleteVendor(
+  input: AdminDeleteTenantInput,
+): Promise<SafeResult<DeletedTenant>> {
+  return toSafeResult("adminDeleteVendor", { vendorId: input?.id }, async () => {
+    const session = await requireAdmin()
+    const { id, confirmName } = adminDeleteTenantSchema.parse(input)
+
+    const target = await prisma.vendor.findUnique({
+      where: { id },
+      select: { name: true, organizationId: true },
+    })
+    if (!target) throw new Error("Vendor not found")
+    if (!confirmsTenantName(target.name, confirmName)) {
+      throw new Error(
+        `Deletion not confirmed: type the vendor name "${target.name}" exactly to delete it.`,
+      )
+    }
+    const billingBlocker = await tenantBillingBlocker("vendor", target.name, target.organizationId)
+    if (billingBlocker) throw new Error(billingBlocker)
+
+    const removed = await prisma.$transaction(
+      async (tx) => {
+        const vendor = await tx.vendor.findUnique({
+          where: { id },
+          select: {
+            name: true,
+            organizationId: true,
+            _count: { select: relationCountSelect(VENDOR_RELATION_POLICY) },
+          },
+        })
+        if (!vendor) throw new Error("Vendor not found")
+        if (!confirmsTenantName(vendor.name, confirmName)) {
+          throw new Error(
+            `Deletion not confirmed: type the vendor name "${vendor.name}" exactly to delete it.`,
+          )
+        }
+
+        const memberCount = vendor.organizationId
+          ? await tx.member.count({ where: activeMemberWhere(vendor.organizationId) })
+          : 0
+        const blockers = [
+          ...describeDeleteBlockers(VENDOR_RELATION_POLICY, vendor._count, memberCount),
+          ...(await describeScalarReferenceBlockers(tx, VENDOR_SCALAR_REFERENCES, id)),
+        ]
+        if (blockers.length > 0) {
+          throw new Error(deleteBlockedMessage("vendor", vendor.name, blockers))
+        }
+
+        await tx.vendorAlias.deleteMany({ where: { vendorId: id } })
+        await tx.vendor.delete({ where: { id } })
+
+        let invitationsRemoved = 0
+        let deactivatedMembersUnlinked = 0
+        if (vendor.organizationId) {
+          const orgId = vendor.organizationId
+          deactivatedMembersUnlinked = await unlinkDeactivatedMembers(tx, orgId)
+          await tx.session.updateMany({
+            where: { activeOrganizationId: orgId },
+            data: { activeOrganizationId: null },
+          })
+          invitationsRemoved = (
+            await tx.invitation.deleteMany({ where: { organizationId: orgId } })
+          ).count
+          await tx.organization.delete({ where: { id: orgId } })
+        }
+
+        return {
+          name: vendor.name,
+          organizationId: vendor.organizationId,
+          invitationsRemoved,
+          deactivatedMembersUnlinked,
+        }
+      },
+      { isolationLevel: "Serializable" },
+    )
+
+    await logAudit({
+      userId: session.user.id,
+      action: "vendor.deleted",
+      entityType: "vendor",
+      entityId: id,
+      metadata: removed,
+    })
+
+    return { id }
   })
 }
 

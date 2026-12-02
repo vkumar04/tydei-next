@@ -48,7 +48,7 @@ beforeEach(() => {
 
 describe("adminCreateFacility", () => {
   it("provisions an Organization and links it", async () => {
-    await adminCreateFacility({ name: "Summit General Hospital" } as never)
+    await adminCreateFacility({ name: "Summit General Hospital", type: "hospital" })
     expect(
       orgCreate,
       "no Organization means the facility can never have users",
@@ -59,7 +59,7 @@ describe("adminCreateFacility", () => {
   })
 
   it("derives a url-safe slug from the name", async () => {
-    await adminCreateFacility({ name: "St. Mary's — Downtown #2" } as never)
+    await adminCreateFacility({ name: "St. Mary's — Downtown #2", type: "hospital" })
     const slug = orgCreate.mock.calls[0][0].data.slug as string
     expect(slug).toMatch(/^[a-z0-9-]+$/)
     expect(slug.startsWith("-")).toBe(false)
@@ -68,25 +68,25 @@ describe("adminCreateFacility", () => {
 
   it("disambiguates when the slug is taken", async () => {
     orgFindUnique.mockResolvedValueOnce({ id: "existing" }).mockResolvedValueOnce(null)
-    await adminCreateFacility({ name: "Summit General" } as never)
+    await adminCreateFacility({ name: "Summit General", type: "hospital" })
     expect(orgCreate.mock.calls[0][0].data.slug).toBe("summit-general-2")
   })
 
   it("gives up rather than looping forever on pathological names", async () => {
     orgFindUnique.mockResolvedValue({ id: "always-taken" })
-    await expect(
-      adminCreateFacility({ name: "Taken" } as never),
-    ).rejects.toThrow(/unique organization slug/i)
+    const result = await adminCreateFacility({ name: "Taken", type: "hospital" })
+    expect(result.ok).toBe(false)
+    expect(result.ok ? "" : result.error).toMatch(/unique organization slug/i)
     expect(orgCreate).not.toHaveBeenCalled()
   })
 
   it("falls back to a usable slug when the name has no alphanumerics", async () => {
-    await adminCreateFacility({ name: "###" } as never)
+    await adminCreateFacility({ name: "###", type: "hospital" })
     expect(orgCreate.mock.calls[0][0].data.slug).toBe("org")
   })
 
   it("audits the creation", async () => {
-    await adminCreateFacility({ name: "Audited" } as never)
+    await adminCreateFacility({ name: "Audited", type: "hospital" })
     expect(logAudit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "facility.created" }),
     )
@@ -95,13 +95,13 @@ describe("adminCreateFacility", () => {
 
 describe("adminCreateVendor", () => {
   it("provisions an Organization and links it", async () => {
-    await adminCreateVendor({ name: "Stryker" } as never)
+    await adminCreateVendor({ name: "Stryker" })
     expect(orgCreate).toHaveBeenCalledTimes(1)
     expect(vendorCreate.mock.calls[0][0].data.organizationId).toBe("org-stryker")
   })
 
   it("audits the creation", async () => {
-    await adminCreateVendor({ name: "Arthrex" } as never)
+    await adminCreateVendor({ name: "Arthrex" })
     expect(logAudit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "vendor.created" }),
     )

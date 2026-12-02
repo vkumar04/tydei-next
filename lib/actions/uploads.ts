@@ -3,6 +3,7 @@
 import { requireAuth } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import {
   contractsPrimaryOwnedByVendor,
@@ -17,7 +18,7 @@ async function resolveCallerTenant(
   userId: string,
 ): Promise<{ facilityId?: string; vendorId?: string }> {
   const member = await prisma.member.findFirst({
-    where: { userId },
+    ...primaryMembershipOf(userId),
     include: { organization: { include: { facility: true, vendor: true } } },
   })
   return {

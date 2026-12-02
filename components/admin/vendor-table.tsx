@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
 import {
   useQuery,
   useMutation,
@@ -12,10 +13,17 @@ import { Building2, CheckCircle, Users, FileText, Plus, Search } from "lucide-re
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/shared/tables/data-table"
-import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
+import { TenantDeleteDialog } from "./tenant-delete-dialog"
 import { FormDialog } from "@/components/shared/forms/form-dialog"
 import { Field } from "@/components/shared/forms/field"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { getAdminVendorColumns } from "./vendor-columns"
 import {
   describeAdminTablePage,
@@ -28,18 +36,53 @@ import {
   adminDeleteVendor,
   type AdminVendorRow,
 } from "@/lib/actions/admin/vendors"
-import type { AdminCreateVendorInput } from "@/lib/validators/admin"
+import type {
+  AdminCreateVendorInput,
+  AdminDeleteTenantInput,
+  AdminUpdateVendorInput,
+} from "@/lib/validators/admin"
+import type { SafeResult } from "@/lib/actions/safe-result"
 import { queryKeys } from "@/lib/query-keys"
+import {
+  EMPTY_VENDOR_FORM,
+  vendorCreatePayload,
+  vendorEditForm,
+  vendorStatusOptions,
+  vendorUpdatePayload,
+  type VendorForm,
+} from "./vendor-edit-form"
+
+function unwrapResult<T>(result: SafeResult<T>): T {
+  if (!result.ok) throw new Error(result.error)
+  return result.data
+}
+
+type VendorTier = NonNullable<AdminCreateVendorInput["tier"]>
+
+const vendorTiers: { value: VendorTier; label: string }[] = [
+  { value: "standard", label: "Standard" },
+  { value: "premium", label: "Premium" },
+]
+
+const VENDOR_STATUS_LABELS: Record<string, string> = {
+  active: "Active",
+  inactive: "Inactive",
+}
+
+function vendorStatusLabel(status: string): string {
+  return VENDOR_STATUS_LABELS[status] ?? `${status} (legacy)`
+}
 
 const VENDOR_NOUN = ["vendor", "vendors"] as const
 const SEARCH_DEBOUNCE_MS = 250
 
 export function VendorTable() {
   const qc = useQueryClient()
+  const router = useRouter()
   const [formOpen, setFormOpen] = useState(false)
-  const [editing, setEditing] = useState<AdminVendorRow | null>(null)
+  const [editing, setEditing] = useState<{ row: AdminVendorRow; initial: VendorForm } | null>(null)
   const [deleting, setDeleting] = useState<AdminVendorRow | null>(null)
-  const [formData, setFormData] = useState<Partial<AdminCreateVendorInput>>({})
+  const [formData, setFormData] = useState<VendorForm>(EMPTY_VENDOR_FORM)
 
   const [page, setPage] = useState(1)
   const [searchQuery, setSearchQuery] = useState("")
@@ -69,41 +112,52 @@ export function VendorTable() {
   })
 
   const onMutationError = (verb: string) => (err: unknown) =>
-    toast.error(err instanceof Error ? err.message : `Failed to ${verb} vendor`)
+    toast.error(err instanceof Error ? err.message : `Failed to ${verb} vendor`, {
+      duration: verb === "delete" ? 12_000 : undefined,
+    })
 
   const invalidate = () =>
     qc.invalidateQueries({ queryKey: queryKeys.admin.vendorsBase })
 
   const createMut = useMutation({
-    mutationFn: (input: AdminCreateVendorInput) => adminCreateVendor(input),
+    mutationFn: async (input: AdminCreateVendorInput) =>
+      unwrapResult(await adminCreateVendor(input)),
     onSuccess: () => { invalidate(); setFormOpen(false); toast.success("Vendor created") },
     onError: onMutationError("create"),
   })
 
   const updateMut = useMutation({
-    mutationFn: ({ id, input }: { id: string; input: AdminCreateVendorInput }) => adminUpdateVendor(id, input),
+    mutationFn: async ({ id, input }: { id: string; input: AdminUpdateVendorInput }) =>
+      unwrapResult(await adminUpdateVendor(id, input)),
     onSuccess: () => { invalidate(); setEditing(null); toast.success("Vendor updated") },
     onError: onMutationError("update"),
   })
 
   const deleteMut = useMutation({
-    mutationFn: (id: string) => adminDeleteVendor(id),
+    mutationFn: async (input: AdminDeleteTenantInput) =>
+      unwrapResult(await adminDeleteVendor(input)),
     onSuccess: () => { invalidate(); setDeleting(null); toast.success("Vendor deleted") },
     onError: onMutationError("delete"),
   })
 
   const columns = getAdminVendorColumns(
-    (v) => { setEditing(v); setFormData({ name: v.name, code: v.code ?? "", contactName: v.contactName ?? "", contactEmail: v.contactEmail ?? "" }) },
-    (v) => setDeleting(v)
+    (v) => { const initial = vendorEditForm(v); setEditing({ row: v, initial }); setFormData(initial) },
+    (v) => setDeleting(v),
+    (v) => router.push(`/admin/users?vendorId=${encodeURIComponent(v.id)}`),
   )
 
   const handleSubmit = async () => {
-    const input = formData as AdminCreateVendorInput
     try {
       if (editing) {
-        await updateMut.mutateAsync({ id: editing.id, input })
+        const input = vendorUpdatePayload(editing.initial, formData)
+        if (Object.keys(input).length === 0) {
+          setEditing(null)
+          toast.info("No changes to save")
+          return
+        }
+        await updateMut.mutateAsync({ id: editing.row.id, input })
       } else {
-        await createMut.mutateAsync(input)
+        await createMut.mutateAsync(vendorCreatePayload(formData))
       }
     } catch {}
   }
@@ -170,8 +224,8 @@ export function VendorTable() {
                 <Users className="h-5 w-5 text-blue-700 dark:text-blue-400" />
               </div>
               <div>
-                <p className="text-2xl font-bold">{stat(data?.repTotal)}</p>
-                <p className="text-xs text-muted-foreground">Sales Reps</p>
+                <p className="text-2xl font-bold">{stat(data?.userTotal)}</p>
+                <p className="text-xs text-muted-foreground">Vendor Users</p>
               </div>
             </div>
           </CardContent>
@@ -184,7 +238,7 @@ export function VendorTable() {
               </div>
               <div>
                 <p className="text-2xl font-bold">{stat(data?.contractTotal)}</p>
-                <p className="text-xs text-muted-foreground">Total Contracts</p>
+                <p className="text-xs text-muted-foreground">Contracts (all statuses)</p>
               </div>
             </div>
           </CardContent>
@@ -209,7 +263,7 @@ export function VendorTable() {
                 className="pl-8"
               />
             </div>
-            <Button size="sm" className="gap-2" onClick={() => { setFormData({}); setFormOpen(true) }}>
+            <Button size="sm" className="gap-2" onClick={() => { setFormData(EMPTY_VENDOR_FORM); setFormOpen(true) }}>
               <Plus className="size-4" /> Add Vendor
             </Button>
           </>
@@ -258,26 +312,48 @@ export function VendorTable() {
         isSubmitting={createMut.isPending || updateMut.isPending}
       >
         <Field label="Vendor Name" required>
-          <Input value={formData.name ?? ""} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="Enter vendor name" />
+          <Input value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="Enter vendor name" />
         </Field>
         <Field label="Code">
-          <Input value={formData.code ?? ""} onChange={(e) => setFormData({ ...formData, code: e.target.value })} placeholder="e.g., STR" />
+          <Input value={formData.code} onChange={(e) => setFormData({ ...formData, code: e.target.value })} placeholder="e.g., STR" />
         </Field>
         <Field label="Contact Name">
-          <Input value={formData.contactName ?? ""} onChange={(e) => setFormData({ ...formData, contactName: e.target.value })} placeholder="Primary contact name" />
+          <Input value={formData.contactName} onChange={(e) => setFormData({ ...formData, contactName: e.target.value })} placeholder="Primary contact name" />
         </Field>
         <Field label="Contact Email">
-          <Input value={formData.contactEmail ?? ""} onChange={(e) => setFormData({ ...formData, contactEmail: e.target.value })} placeholder="admin@vendor.com" />
+          <Input value={formData.contactEmail} onChange={(e) => setFormData({ ...formData, contactEmail: e.target.value })} placeholder="admin@vendor.com" />
         </Field>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Tier">
+            <Select value={formData.tier} onValueChange={(v) => setFormData({ ...formData, tier: v })}>
+              <SelectTrigger aria-label="Tier"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {vendorTiers.map((t) => (
+                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Status">
+            <Select value={formData.status} onValueChange={(v) => setFormData({ ...formData, status: v })}>
+              <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {vendorStatusOptions(editing?.initial.status ?? formData.status).map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {vendorStatusLabel(status)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
       </FormDialog>
-      <ConfirmDialog
-        open={!!deleting}
-        onOpenChange={() => setDeleting(null)}
-        title="Delete Vendor"
-        description={`Are you sure you want to delete "${deleting?.name}"?`}
-        onConfirm={async () => { if (deleting) { try { await deleteMut.mutateAsync(deleting.id) } catch {} } }}
+      <TenantDeleteDialog
+        noun="vendor"
+        target={deleting}
+        onOpenChange={(open) => { if (!open) setDeleting(null) }}
+        onConfirm={async (input) => { try { await deleteMut.mutateAsync(input) } catch {} }}
         isLoading={deleteMut.isPending}
-        variant="destructive"
       />
     </>
   )

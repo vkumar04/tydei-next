@@ -158,7 +158,7 @@ test.describe("admin portal", () => {
     for (const label of [
       "Total Facilities",
       "Total Vendors",
-      "Total Users",
+      "User Accounts",
       "Monthly Revenue",
     ]) {
       await expect(page.getByText(label), `missing stat card: ${label}`).toBeVisible({

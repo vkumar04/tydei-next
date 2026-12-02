@@ -3,7 +3,12 @@
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
-import { buildCptRateSchedule, rateAsOf } from "@/lib/case-costing/cpt-rate-map"
+import { rateAsOf } from "@/lib/case-costing/cpt-rate-map"
+import {
+  loadPayorContractRateSchedule,
+  payorRateEligibleWhere,
+} from "@/lib/case-costing/payor-rate-schedule"
+import { effectivePayorContractStatus } from "@/lib/case-costing/payor-contract-term"
 
 export interface FacilityPayorContract {
   id: string
@@ -22,12 +27,22 @@ export async function getFacilityPayorContracts(): Promise<FacilityPayorContract
   const { facility } = await requireFacility()
 
   const contracts = await prisma.payorContract.findMany({
-    where: {
-      facilityId: facility.id,
-      status: "active",
+    where: payorRateEligibleWhere(facility.id),
+    select: {
+      id: true,
+      payorName: true,
+      payorType: true,
+      contractNumber: true,
+      effectiveDate: true,
+      expirationDate: true,
+      status: true,
+      cptRates: true,
+      implantPassthrough: true,
+      implantMarkup: true,
     },
     orderBy: { payorName: "asc" },
   })
+  const today = new Date()
 
   return serialize(
     contracts.map((c) => ({
@@ -37,7 +52,7 @@ export async function getFacilityPayorContracts(): Promise<FacilityPayorContract
       contractNumber: c.contractNumber,
       effectiveDate: c.effectiveDate.toISOString(),
       expirationDate: c.expirationDate.toISOString(),
-      status: c.status,
+      status: effectivePayorContractStatus(c, today),
       cptRates: (c.cptRates as { cptCode: string; description?: string; rate: number }[]) ?? [],
       implantPassthrough: c.implantPassthrough,
       implantMarkup: Number(c.implantMarkup),
@@ -81,14 +96,14 @@ export async function calculatePayorMargins(input: {
       : {}),
   }
 
-  const [contract, cases] = await Promise.all([
-    prisma.payorContract.findFirstOrThrow({
-      where: { id: input.payorContractId, facilityId: facility.id },
-    }),
+  const [loaded, cases] = await Promise.all([
+    loadPayorContractRateSchedule(facility.id, input.payorContractId),
     prisma.case.findMany({ where: caseWhere, include: { procedures: true } }),
   ])
-
-  const rateSchedule = buildCptRateSchedule([contract])
+  if (!loaded) throw new Error(
+      "calculatePayorMargins: payor contract not found or not rate-eligible (only active and expired contracts price cases)",
+    )
+  const { contract, schedule: rateSchedule } = loaded
 
   let totalEstimatedReimbursement = 0
   let totalSpend = 0

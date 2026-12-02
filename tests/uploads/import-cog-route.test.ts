@@ -20,6 +20,12 @@ const { getSession, denyUnlessPortalWriter, ingestCOGRecordsRows } = vi.hoisted(
 vi.mock("@/lib/auth-server", () => ({
   auth: { api: { getSession: (args: unknown) => getSession(args) } },
 }))
+vi.mock("@/lib/auth/active-session", async () => {
+  const { auth } = await import("@/lib/auth-server")
+  return {
+    getActiveSession: (headers: Headers) => auth.api.getSession({ headers }),
+  }
+})
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }))
 vi.mock("@/lib/api/import-route-auth", () => ({ denyUnlessPortalWriter }))
 vi.mock("@/lib/actions/imports/cog-csv-import", () => ({ ingestCOGRecordsRows }))

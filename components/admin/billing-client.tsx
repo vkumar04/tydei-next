@@ -1,23 +1,33 @@
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { TrendingUp } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { BillingOverview } from "./billing-overview"
 import { InvoiceTable } from "./invoice-table"
 import { formatCurrency } from "@/lib/formatting"
 import {
-  getStripeInvoices,
+  getStripeInvoicePage,
+  getStripeInvoiceSummary,
   getRecurringRevenue,
 } from "@/lib/actions/admin/billing"
 import { queryKeys } from "@/lib/query-keys"
 
 export function BillingClient() {
-  const invoices = useQuery({
-    queryKey: queryKeys.admin.invoices(),
-    queryFn: () => getStripeInvoices({}),
+  const summary = useQuery({
+    queryKey: queryKeys.admin.invoiceSummary(),
+    queryFn: () => getStripeInvoiceSummary(),
   })
+  const invoicePages = useInfiniteQuery({
+    queryKey: queryKeys.admin.invoicePages(),
+    queryFn: ({ pageParam }) =>
+      getStripeInvoicePage(pageParam ? { startingAfter: pageParam } : {}),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  })
+  const invoiceRows = invoicePages.data?.pages.flatMap((p) => p.invoices)
   const revenue = useQuery({
     queryKey: queryKeys.admin.recurringRevenue(),
     queryFn: () => getRecurringRevenue(),
@@ -28,8 +38,8 @@ export function BillingClient() {
 
   return (
     <div className="space-y-6">
-      {invoices.data ? (
-        <BillingOverview summary={invoices.data.summary} />
+      {summary.data ? (
+        <BillingOverview summary={summary.data} />
       ) : (
         <div className="grid gap-4 md:grid-cols-4">
           <Skeleton className="h-[80px] rounded-xl" />
@@ -46,7 +56,9 @@ export function BillingClient() {
             Monthly Recurring Revenue
           </CardTitle>
           <CardDescription>
-            Monthly-normalized recurring prices of active Stripe subscriptions
+            Monthly-normalized flat recurring prices of active and past-due Stripe
+            subscriptions in USD, after recurring discounts. Trialing subscriptions
+            are excluded.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -57,11 +69,16 @@ export function BillingClient() {
             </div>
             <div className="space-y-1">
               <p className="text-sm text-muted-foreground">
-                Active Subscriptions
+                Billable USD Subscriptions
               </p>
               <p className="text-3xl font-bold">
-                {revenue.data?.activeSubscriptions ?? "—"}
+                {revenue.data?.billableSubscriptions ?? "—"}
               </p>
+              {revenue.data && (
+                <p className="text-xs text-muted-foreground">
+                  {`${revenue.data.activeSubscriptions} active, ${revenue.data.pastDueSubscriptions} past due in USD. Excluded: ${revenue.data.trialingSubscriptions} trialing (any currency)${revenue.data.otherCurrencySubscriptions > 0 ? `, ${revenue.data.otherCurrencySubscriptions} billable in other currencies (below)` : ""}.`}
+                </p>
+              )}
             </div>
             <div className="space-y-1">
               <p className="text-sm text-muted-foreground">
@@ -72,17 +89,45 @@ export function BillingClient() {
               </p>
             </div>
           </div>
+          {revenue.data && revenue.data.otherCurrencies.length > 0 && (
+            <p className="mt-4 text-xs text-muted-foreground">
+              {`Not included above (other currencies, never summed with USD): ${revenue.data.otherCurrencies
+                .map((c) => `${c.mrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${c.currency.toUpperCase()} from ${c.subscriptions} subscription${c.subscriptions === 1 ? "" : "s"}`)
+                .join("; ")}`}
+            </p>
+          )}
+          {revenue.data && revenue.data.unpricedItems > 0 && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {`${revenue.data.unpricedItems} tiered or metered subscription item${revenue.data.unpricedItems === 1 ? " is" : "s are"} excluded from MRR because their monthly amount depends on usage.`}
+            </p>
+          )}
         </CardContent>
       </Card>
 
-      {invoices.data ? (
+      {invoiceRows ? (
         <Card>
           <CardHeader>
             <CardTitle>Recent Invoices</CardTitle>
-            <CardDescription>View and manage subscription invoices</CardDescription>
+            <CardDescription>
+              {invoicePages.hasNextPage
+                ? `Showing the newest ${invoiceRows.length.toLocaleString()} invoices, newest first. Search and filters apply to loaded invoices only; load more to see older ones. The totals above are computed separately from Stripe.`
+                : `Showing all ${invoiceRows.length.toLocaleString()} invoices, newest first.`}
+            </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
-            <InvoiceTable invoices={invoices.data.invoices} />
+            <InvoiceTable invoices={invoiceRows} />
+            {invoicePages.hasNextPage && (
+              <div className="flex justify-center p-4">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => invoicePages.fetchNextPage()}
+                  disabled={invoicePages.isFetchingNextPage}
+                >
+                  {invoicePages.isFetchingNextPage ? "Loading..." : "Load more invoices"}
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       ) : (

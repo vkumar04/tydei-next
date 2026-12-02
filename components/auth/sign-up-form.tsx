@@ -10,13 +10,6 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { signUp as authSignUp } from "@/lib/auth"
 import { signUpSchema, type SignUpInput } from "@/lib/validators"
 
@@ -27,11 +20,9 @@ export function SignUpForm() {
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors },
   } = useForm<SignUpInput>({
     resolver: zodResolver(signUpSchema),
-    defaultValues: { role: "facility" },
   })
 
   function onSubmit(data: SignUpInput) {
@@ -74,25 +65,6 @@ export function SignUpForm() {
         />
         {errors.email && (
           <p className="text-xs text-destructive">{errors.email.message}</p>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor="role">Account Type</Label>
-        <Select
-          defaultValue="facility"
-          onValueChange={(val) => setValue("role", val as "facility" | "vendor")}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder="Select type" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="facility">Facility</SelectItem>
-            <SelectItem value="vendor">Vendor</SelectItem>
-          </SelectContent>
-        </Select>
-        {errors.role && (
-          <p className="text-xs text-destructive">{errors.role.message}</p>
         )}
       </div>
 

@@ -27,15 +27,21 @@ export async function POST(request: NextRequest) {
     throw err
   }
 
+  const stripe = getStripe()
   let event: Stripe.Event
 
   try {
-    event = getStripe().webhooks.constructEvent(body, signature, webhookSecret)
+    event = stripe.webhooks.constructEvent(body, signature, webhookSecret)
   } catch {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 })
   }
 
-  await handleStripeWebhook(event)
+  try {
+    await handleStripeWebhook(event, stripe)
+  } catch (err) {
+    console.error("[stripe-webhook] handler failed; Stripe will retry", err, { eventId: event.id, type: event.type })
+    return NextResponse.json({ error: "Webhook handler failed" }, { status: 500 })
+  }
 
   return NextResponse.json({ received: true })
 }

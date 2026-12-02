@@ -16,10 +16,8 @@ import {
   divisionCategoryKeySet,
   categoryInDivisionScope,
 } from "@/lib/divisions/category-scope"
-import {
-  buildCptRateSchedule,
-  resolveCaseReimbursement,
-} from "@/lib/case-costing/cpt-rate-map"
+import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { vendorRelatedFacilityWhere } from "@/lib/vendors/related-facilities"
 import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
@@ -145,7 +143,7 @@ export async function getFacilityCurrentStateForVendor(
   }
 
   const { start, end } = getTrailing12MonthWindow()
-  const [cogRows, cases, payorContracts] = await Promise.all([
+  const [cogRows, cases, cptRateSchedule] = await Promise.all([
     prisma.cOGRecord.findMany({
       where: { facilityId, transactionDate: { gte: start, lte: end } },
       select: { extendedPrice: true },
@@ -159,10 +157,7 @@ export async function getFacilityCurrentStateForVendor(
         procedures: { select: { cptCode: true } },
       },
     }),
-    prisma.payorContract.findMany({
-      where: { facilityId, status: "active" },
-      select: { cptRates: true },
-    }),
+    loadPayorRateSchedule(facilityId),
   ])
 
   let totalSpend = 0
@@ -170,7 +165,6 @@ export async function getFacilityCurrentStateForVendor(
 
   let minSurgeryMs = Number.POSITIVE_INFINITY
   let maxSurgeryMs = Number.NEGATIVE_INFINITY
-  const cptRateSchedule = buildCptRateSchedule(payorContracts)
   let measuredReimbursement = 0
   let casesWithRate = 0
   for (const c of cases) {

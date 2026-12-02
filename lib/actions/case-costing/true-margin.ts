@@ -3,10 +3,8 @@
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
-import {
-  buildCptRateSchedule,
-  resolveCaseReimbursement,
-} from "@/lib/case-costing/cpt-rate-map"
+import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { buildSupplyRebateRuleMap } from "@/lib/actions/case-costing/supply-rebate-rules"
 import { applySupplyRebateRule } from "@/lib/case-costing/attribute-surgeon-rebates"
 
@@ -81,7 +79,7 @@ export async function getTrueMarginReport(
   const periodStart = parseDateOrThrow("periodStart", input.periodStart)
   const periodEnd = parseDateOrThrow("periodEnd", input.periodEnd)
 
-  const [cases, payorContracts] = await Promise.all([
+  const [cases, cptRateSchedule] = await Promise.all([
     prisma.case.findMany({
       where: {
         facilityId: facility.id,
@@ -102,13 +100,8 @@ export async function getTrueMarginReport(
       },
       orderBy: { dateOfSurgery: "asc" },
     }),
-    prisma.payorContract.findMany({
-      where: { facilityId: facility.id, status: "active" },
-      select: { cptRates: true },
-    }),
+    loadPayorRateSchedule(facility.id),
   ])
-
-  const cptRateSchedule = buildCptRateSchedule(payorContracts)
 
   const contractIds = new Set<string>()
   for (const c of cases) {

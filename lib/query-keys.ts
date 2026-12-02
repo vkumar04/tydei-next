@@ -450,11 +450,16 @@ export const queryKeys = {
       filters === undefined
         ? (["admin", "invoices"] as const)
         : (["admin", "invoices", filters] as const),
+    invoicePages: () => ["admin", "invoices", "pages"] as const,
+    invoiceSummary: () => ["admin", "invoices", "summary"] as const,
     recurringRevenue: () => ["admin", "recurringRevenue"] as const,
     payorContracts: (filters?: Record<string, unknown>) =>
       filters === undefined
         ? (["admin", "payorContracts"] as const)
         : (["admin", "payorContracts", filters] as const),
+    payorContractStats: () => ["admin", "payorContracts", "stats"] as const,
+    payorContractDetail: (id: string) =>
+      ["admin", "payorContracts", "detail", id] as const,
   },
   vendorAnalytics: {
     marketShare: (vendorId: string, filters?: Record<string, unknown>) =>

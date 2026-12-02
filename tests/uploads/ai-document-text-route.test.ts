@@ -5,6 +5,12 @@ const getSession = vi.hoisted(() => vi.fn())
 const denyUnlessPortalWriter = vi.hoisted(() => vi.fn<(userId: string, portal: "facility" | "vendor") => Promise<Response | null>>())
 
 vi.mock("@/lib/auth-server", () => ({ auth: { api: { getSession: (a: unknown) => getSession(a) } } }))
+vi.mock("@/lib/auth/active-session", async () => {
+  const { auth } = await import("@/lib/auth-server")
+  return {
+    getActiveSession: (headers: Headers) => auth.api.getSession({ headers }),
+  }
+})
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }))
 vi.mock("@/lib/api/import-route-auth", () => ({ denyUnlessPortalWriter }))
 

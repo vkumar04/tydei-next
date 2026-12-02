@@ -10,7 +10,8 @@ import { formatDate } from "@/lib/formatting"
 
 export function getAdminVendorColumns(
   onEdit: (vendor: AdminVendorRow) => void,
-  onDelete: (vendor: AdminVendorRow) => void
+  onDelete: (vendor: AdminVendorRow) => void,
+  onManageUsers: (vendor: AdminVendorRow) => void,
 ): ColumnDef<AdminVendorRow>[] {
   return [
     {
@@ -28,22 +29,20 @@ export function getAdminVendorColumns(
     },
     {
       id: "tier",
-      accessorFn: (v) => (v.tier === "standard" ? "" : v.tier),
+      accessorFn: (v) => (v.tier === "premium" ? "Premium" : "Standard"),
       header: "Tier",
-      meta: { filterVariant: "none" },
-      cell: ({ row }) =>
-        row.original.tier === "standard" ? (
-          <span
-            className="text-muted-foreground"
-            title="Standard is the schema default. No screen in the app sets a vendor tier, so this is “never promoted”, not “reviewed and left standard”."
+      meta: { filterVariant: "select" },
+      cell: ({ getValue }) => {
+        const label = getValue<string>()
+        return (
+          <Badge
+            variant={label === "Premium" ? "default" : "outline"}
+            title="Set in the vendor's Edit dialog."
           >
-            &mdash;
-          </span>
-        ) : (
-          <Badge variant="default" className="capitalize">
-            {row.original.tier}
+            {label}
           </Badge>
-        ),
+        )
+      },
     },
     {
       id: "status",
@@ -76,11 +75,19 @@ export function getAdminVendorColumns(
       },
     },
     {
-      accessorKey: "repCount",
-      header: () => <div className="text-right">Reps</div>,
-      meta: { filterVariant: "range", filterLabel: "Reps" },
+      accessorKey: "userCount",
+      header: () => <div className="text-right">Users</div>,
+      meta: { filterVariant: "range", filterLabel: "Users" },
       cell: ({ row }) => (
-        <div className="text-right">{row.original.repCount}</div>
+        <div className="text-right">{row.original.userCount}</div>
+      ),
+    },
+    {
+      accessorKey: "divisionCount",
+      header: () => <div className="text-right">Divisions</div>,
+      meta: { filterVariant: "range", filterLabel: "Divisions" },
+      cell: ({ row }) => (
+        <div className="text-right">{row.original.divisionCount}</div>
       ),
     },
     {
@@ -106,7 +113,7 @@ export function getAdminVendorColumns(
         <TableActionMenu
           actions={[
             { label: "Edit", icon: Pencil, onClick: () => onEdit(row.original) },
-            { label: "Manage Reps", icon: Users, onClick: () => {} },
+            { label: "Manage Users", icon: Users, onClick: () => onManageUsers(row.original) },
             { label: "Delete", icon: Trash2, onClick: () => onDelete(row.original), variant: "destructive" },
           ]}
         />
