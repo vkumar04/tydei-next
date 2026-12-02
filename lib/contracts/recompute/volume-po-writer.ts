@@ -57,6 +57,7 @@ export async function computeVolumeFromPurchaseOrders(input: {
   facilityIds?: readonly string[]
   contractEffectiveDate: Date
   contractExpirationDate: Date
+  asOf?: Date
   isTieIn?: boolean
   term: VolumeRebateTermLike
 }): Promise<AccrualWrite> {
@@ -73,6 +74,7 @@ export async function computeVolumeFromPurchaseOrders(input: {
     effectiveStart: term.effectiveStart,
     effectiveEnd: term.effectiveEnd,
     evaluationPeriod: term.evaluationPeriod,
+    asOf: input.asOf,
   })
   if (!grid) {
     return noAccrualWrite()
@@ -166,6 +168,6 @@ export async function computeVolumeFromPurchaseOrders(input: {
     }
   })
 
-  const { rows, sumEarned } = reconcileWithCollected(candidates, preservedCollected)
+  const { rows, sumEarned } = reconcileWithCollected(candidates, preservedCollected, input.asOf)
   return { wipe, rows, sumEarned }
 }

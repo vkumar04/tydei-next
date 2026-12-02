@@ -170,14 +170,34 @@ function overlaps(
   return a.start <= b.end && b.start <= a.end
 }
 
-function overlapDays(
-  a: { start: string; end: string },
-  b: { start: string; end: string },
-): number {
-  const start = a.start > b.start ? a.start : b.start
-  const end = a.end < b.end ? a.end : b.end
-  if (start > end) return 0
+function spanDays(start: string, end: string): number {
   return Math.round((dateFromKey(end).getTime() - dateFromKey(start).getTime()) / 86_400_000) + 1
+}
+
+function distinctDays(ranges: readonly { start: string; end: string }[]): number {
+  const sorted = [...ranges].sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))
+  let total = 0
+  let cur: { start: string; end: string } | null = null
+  for (const r of sorted) {
+    if (cur && dateFromKey(r.start).getTime() <= dateFromKey(cur.end).getTime() + 86_400_000) {
+      if (r.end > cur.end) cur = { start: cur.start, end: r.end }
+      continue
+    }
+    if (cur) total += spanDays(cur.start, cur.end)
+    cur = { ...r }
+  }
+  if (cur) total += spanDays(cur.start, cur.end)
+  return total
+}
+
+function sideSpan(
+  items: readonly { start: string; end: string }[],
+): { start: string; end: string } | null {
+  if (items.length === 0) return null
+  return items.reduce((m, k) => ({
+    start: k.start < m.start ? k.start : m.start,
+    end: k.end > m.end ? k.end : m.end,
+  }))
 }
 
 export function reconcileWithCollected(
@@ -363,17 +383,25 @@ export function reconcileWithCollected(
     }
     const openCands = group.cands.filter(isOpenCand)
     const closedCands = group.cands.filter((i) => !isOpenCand(i))
-    const overlapTotal = (j: number, cands: readonly number[]) =>
-      cands.reduce((m, i) => {
-        const e = entries[j]
-        if (e.termId !== null && e.termId !== keyed[i].c.termId) return m
-        return m + overlapDays(e, keyed[i])
-      }, 0)
+    const openSpan = sideSpan(openCands.map((i) => keyed[i]))
+    const overlapTotal = (j: number, cands: readonly number[]) => {
+      const e = entries[j]
+      return distinctDays(
+        cands.flatMap((i) => {
+          if (e.termId !== null && e.termId !== keyed[i].c.termId) return []
+          const start = e.start > keyed[i].start ? e.start : keyed[i].start
+          const end = e.end < keyed[i].end ? e.end : keyed[i].end
+          return start <= end ? [{ start, end }] : []
+        }),
+      )
+    }
     const netsOpen = (j: number) => {
+      const e = entries[j]
+      if (openSpan && e.start === openSpan.start && e.end === openSpan.end) return true
       const open = overlapTotal(j, openCands)
       const closed = overlapTotal(j, closedCands)
       if (open !== closed) return open > closed
-      return endOfDayUTC(dateFromKey(entries[j].end)).getTime() > asOfMs
+      return endOfDayUTC(dateFromKey(e.end)).getTime() > asOfMs
     }
     const openEnts = group.ents.filter(netsOpen)
     const closedEnts = group.ents.filter((j) => !netsOpen(j))

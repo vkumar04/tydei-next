@@ -13,13 +13,23 @@ export function rebateOutstanding(earned: number, collected: number): number {
   return earned - collected
 }
 
+export function rebatePeriodEnded(
+  row: Pick<OutstandingRebateLike, "payPeriodEnd">,
+  today: Date = new Date(),
+): boolean {
+  if (row.payPeriodEnd == null) return false
+  const end = row.payPeriodEnd instanceof Date ? row.payPeriodEnd : new Date(row.payPeriodEnd)
+  return !Number.isNaN(end.getTime()) && end.getTime() <= today.getTime()
+}
+
 export function sumOutstandingRebates(
   rebates: readonly OutstandingRebateLike[],
   today: Date = new Date(),
 ): number {
+  const ended = rebates.filter((r) => rebatePeriodEnded(r, today))
   return rebateOutstanding(
-    sumEarnedRebatesLifetime(rebates, today),
-    sumCollectedRebates(rebates),
+    sumEarnedRebatesLifetime(ended, today),
+    sumCollectedRebates(ended),
   )
 }
 

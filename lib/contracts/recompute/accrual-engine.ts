@@ -478,7 +478,7 @@ async function recomputeAccrualOnce(
     }
   })
 
-  const toInsert = reconcileWithCollected(spendCandidates, preservedCollected).rows
+  const toInsert = reconcileWithCollected(spendCandidates, preservedCollected, now).rows
 
   const termWrites: AccrualWrite[] = []
   let volumeInserted = 0
@@ -502,6 +502,7 @@ async function recomputeAccrualOnce(
           facilityIds,
           contractEffectiveDate: contract.effectiveDate,
           contractExpirationDate: contract.expirationDate,
+          asOf: now,
           isTieIn,
           carveOutExclusion,
           term: {
@@ -551,6 +552,7 @@ async function recomputeAccrualOnce(
           facilityIds,
           contractEffectiveDate: contract.effectiveDate,
           contractExpirationDate: contract.expirationDate,
+          asOf: now,
           isTieIn,
           term: {
             id: term.id,
@@ -593,6 +595,7 @@ async function recomputeAccrualOnce(
           facilityIds,
           contractEffectiveDate: contract.effectiveDate,
           contractExpirationDate: contract.expirationDate,
+          asOf: now,
           isTieIn,
           term: {
             id: term.id,
@@ -633,6 +636,7 @@ async function recomputeAccrualOnce(
           facilityIds,
           contractEffectiveDate: contract.effectiveDate,
           contractExpirationDate: contract.expirationDate,
+          asOf: now,
           isTieIn,
           term: {
             id: term.id,
@@ -763,6 +767,7 @@ async function recomputeAccrualOnce(
           facilityIds,
           contractEffectiveDate: contract.effectiveDate,
           contractExpirationDate: contract.expirationDate,
+          asOf: now,
           metric,
           metricValue,
           isTieIn,

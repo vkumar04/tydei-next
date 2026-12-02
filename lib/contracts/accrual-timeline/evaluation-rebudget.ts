@@ -3,10 +3,9 @@ import {
   buildWindowedMonthlyAccruals,
   growthBaselineOptions,
   paidShare,
-  payableTierRebate,
   prorateTierLikes,
 } from "@/lib/contracts/accrual"
-import { calculateCumulative, calculateMarginal } from "@/lib/rebates/calculate"
+import { payableRebateAtSpend } from "@/lib/contracts/open-period-payable"
 import {
   buildAccrualWindows,
   endOfDayUTC,
@@ -74,6 +73,22 @@ export function applyEvaluationRebudget(ctx: {
       if (openTailMonth && openTailRow && openTailRow.accruedAmount !== 0) {
         projectedByMonth.set(openTailMonth, openTailRow.accruedAmount)
       }
+      if (grid?.openTail && openTailRow) {
+        const qualifying = spendForWindow(grid.openTail)
+        const paying = paidSpendForWindow(grid.openTail)
+        r.openPeriod = {
+          termId: term.id,
+          periodStart: grid.openTail.periodStart.toISOString(),
+          periodEnd: grid.openTail.periodEnd.toISOString(),
+          qualifyingSpend: qualifying,
+          payingSpend: paying,
+          tierSpend: Math.max(0, qualifying - (openTailRow.growthBaselineApplied ?? 0)),
+          share: paidShare(qualifying, paying),
+          tierAchieved: openTailRow.tierAchieved,
+          rebatePercent: openTailRow.rebatePercent,
+          projected: openTailRow.accruedAmount,
+        }
+      }
       for (let i = 0; i < r.rows.length; i++) {
         const w = byMonth.get(r.rows[i].month)
         r.rows[i] = w
@@ -135,48 +150,55 @@ export function applyEvaluationRebudget(ctx: {
       : Math.max(0, r.series.reduce((s, m) => s + m.spend, 0) - bucketedSpend)
     const tailPaidSpend =
       spendInRange && openTail ? paidSpendForWindow(openTail) : tailSpend
-    if (tailSpend > 0 && r.rows.length > 0) {
-      const widthMonths =
-        r.config.evaluationPeriod === "quarterly"
-          ? 3
-          : r.config.evaluationPeriod === "semi_annual"
-            ? 6
-            : 12
-      const coverage = openTail?.coverage ?? 1
-      const proRated =
-        growthSubtract && r.config.spendBaseline
-          ? r.config.spendBaseline * (widthMonths / 12) * coverage
-          : 0
-      const tailTierSpend = Math.max(0, tailSpend - proRated)
-      const tailTiers = prorateTierLikes(r.config.tiers, coverage)
-      const res =
-        r.config.method === "marginal"
-          ? calculateMarginal(tailTierSpend, tailTiers)
-          : calculateCumulative(tailTierSpend, tailTiers)
-      const tailEarned = payableTierRebate({
-        earned: res.rebateEarned,
-        tiers: tailTiers,
-        method: r.config.method,
+    const widthMonths =
+      r.config.evaluationPeriod === "quarterly"
+        ? 3
+        : r.config.evaluationPeriod === "semi_annual"
+          ? 6
+          : 12
+    const coverage = openTail?.coverage ?? 1
+    const proRated =
+      growthSubtract && r.config.spendBaseline
+        ? r.config.spendBaseline * (widthMonths / 12) * coverage
+        : 0
+    const tailTierSpend = Math.max(0, tailSpend - proRated)
+    const tailShare = paidShare(tailSpend, tailPaidSpend)
+    const tail = payableRebateAtSpend({
+      tierSpend: tailTierSpend,
+      tiers: prorateTierLikes(r.config.tiers, coverage),
+      method: r.config.method,
+      share: tailShare,
+    })
+    const tailEarned = tailSpend > 0 && r.rows.length > 0 ? tail.payable : 0
+    if (openTail && spendInRange) {
+      r.openPeriod = {
+        termId: term.id,
+        periodStart: openTail.periodStart.toISOString(),
+        periodEnd: openTail.periodEnd.toISOString(),
+        qualifyingSpend: tailSpend,
+        payingSpend: tailPaidSpend,
         tierSpend: tailTierSpend,
-        tierAchieved: res.tierAchieved,
-        share: paidShare(tailSpend, tailPaidSpend),
-      })
-      if (tailEarned > 0) {
-        const last = r.rows.length - 1
-        const lastMonth = r.rows[last].month
-        projectedByMonth.set(
-          lastMonth,
-          (projectedByMonth.get(lastMonth) ?? 0) + tailEarned,
-        )
-        r.rows[last] = {
-          ...r.rows[last],
-          accruedAmount: r.rows[last].accruedAmount + tailEarned,
-          tierAchieved: res.tierAchieved,
-          rebatePercent: res.rebatePercent,
-          growthBaselineApplied:
-            (r.rows[last].growthBaselineApplied ?? 0) +
-            Math.max(0, tailSpend - tailTierSpend),
-        }
+        share: tailShare,
+        tierAchieved: tail.tierAchieved,
+        rebatePercent: tail.rebatePercent,
+        projected: tailEarned > 0 ? tailEarned : 0,
+      }
+    }
+    if (tailEarned > 0) {
+      const last = r.rows.length - 1
+      const lastMonth = r.rows[last].month
+      projectedByMonth.set(
+        lastMonth,
+        (projectedByMonth.get(lastMonth) ?? 0) + tailEarned,
+      )
+      r.rows[last] = {
+        ...r.rows[last],
+        accruedAmount: r.rows[last].accruedAmount + tailEarned,
+        tierAchieved: tail.tierAchieved,
+        rebatePercent: tail.rebatePercent,
+        growthBaselineApplied:
+          (r.rows[last].growthBaselineApplied ?? 0) +
+          Math.max(0, tailSpend - tailTierSpend),
       }
     }
   }

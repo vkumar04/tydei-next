@@ -73,6 +73,15 @@ export function RebateForecastCard({
         <div className="flex items-center justify-between">
           <CardTitle>Rebate Forecast (next {forecastMonths} mo)</CardTitle>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            {data?.openPeriodProjected != null ? (
+              <span data-testid="rebate-forecast-open-period">
+                Projected this period{" "}
+                <span className="font-medium text-foreground">
+                  {fmtUsd(data.openPeriodProjected)}
+                </span>
+                {" "}• not yet earned •
+              </span>
+            ) : null}
             {data ? (
               <>
                 <span>
@@ -98,11 +107,6 @@ export function RebateForecastCard({
           <ChartFrame className="h-72">
             {({ width, height }) => (
               <AreaChart width={width} height={height} data={series}>
-                {/* Recharts SVG attrs don't resolve hsl(var(--*)) tokens
-                    (the project's --primary is oklch, so wrapping it in
-                    hsl(...) emits invalid CSS and the chart renders
-                    invisible). Sticking to literal slate/blue hex like
-                    the cashflow + score cards to keep dark-mode legibility. */}
                 <CartesianGrid
                   strokeDasharray="3 3"
                   stroke="#64748b"
@@ -155,7 +159,7 @@ export function RebateForecastCard({
                 <Area
                   type="monotone"
                   dataKey="actual"
-                  name="Actual rebate"
+                  name="Accrued (incl. open-period projection)"
                   stroke="#3b82f6"
                   strokeWidth={2}
                   fill="#3b82f6"

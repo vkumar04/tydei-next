@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest"
+import { openPeriodTierStep, payableRebateAtSpend } from "@/lib/contracts/open-period-payable"
+import { buildRebateOpportunities } from "@/lib/rebate-optimizer/engine"
+import type { TierLike } from "@/lib/rebates/calculate"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const percentTiers: TierLike[] = [
+  { tierNumber: 1, spendMin: 0, rebateValue: 10 },
+  { tierNumber: 2, spendMin: 150_000, rebateValue: 15 },
+]
+
+function optimizerCurrentRebate(spend: number, share: number, fixedTop = false) {
+  const { opportunities } = buildRebateOpportunities(
+    [
+      {
+        contractId: "c",
+        contractName: "c",
+        vendorId: "v",
+        vendorName: "v",
+        endDate: null,
+        terms: [
+          {
+            termId: "t",
+            kind: "SPEND_REBATE",
+            method: "CUMULATIVE",
+            boundaryRule: "EXCLUSIVE",
+            paidShare: share,
+            tiers: [
+              { tierNumber: 1, tierName: null, thresholdMin: 0, thresholdMax: null, rebateValue: 10 },
+              {
+                tierNumber: 2,
+                tierName: null,
+                thresholdMin: 150_000,
+                thresholdMax: null,
+                rebateValue: fixedTop ? 0 : 15,
+                fixedRebateAmount: fixedTop ? 30_000 : null,
+              },
+              { tierNumber: 3, tierName: null, thresholdMin: 400_000, thresholdMax: null, rebateValue: 20 },
+            ],
+          },
+        ],
+      },
+    ],
+    new Map([["contract:c", spend]]),
+    { now: new Date("2026-12-01T00:00:00Z") },
+  )
+  return opportunities[0]!
+}
+
+describe("open-period payable rules", () => {
+  it("spend only: pays the tier on matched spend", () => {
+    const r = payableRebateAtSpend({ tierSpend: 100_000, tiers: percentTiers, method: "cumulative", share: 1 })
+    expect(r.payable).toBeCloseTo(10_000, 6)
+    expect(r.tierAchieved).toBe(1)
+    expect(optimizerCurrentRebate(100_000, 1).currentRebate).toBeCloseTo(r.payable, 6)
+  })
+
+  it("partial carve: qualifies on all matched spend and pays on the non-carved share", () => {
+    const r = payableRebateAtSpend({ tierSpend: 160_000, tiers: percentTiers, method: "cumulative", share: 0.625 })
+    expect(r.tierAchieved).toBe(2)
+    expect(r.payable).toBeCloseTo(15_000, 6)
+    expect(optimizerCurrentRebate(160_000, 0.625).currentRebate).toBeCloseTo(15_000, 6)
+  })
+
+  it("carve-out: every SKU carved pays nothing on a percent tier", () => {
+    const r = payableRebateAtSpend({ tierSpend: 80_000, tiers: percentTiers, method: "cumulative", share: 0 })
+    expect(r.payable).toBe(0)
+    expect(optimizerCurrentRebate(80_000, 0).currentRebate).toBe(0)
+  })
+
+  it("fixed tiers pay in full whatever the carved share", () => {
+    const fixed: TierLike[] = [
+      { tierNumber: 1, spendMin: 0, rebateValue: 10 },
+      { tierNumber: 2, spendMin: 150_000, rebateValue: 0, fixedRebateAmount: 30_000 },
+    ]
+    const r = payableRebateAtSpend({ tierSpend: 200_000, tiers: fixed, method: "cumulative", share: 0.25 })
+    expect(r.payable).toBe(30_000)
+    expect(optimizerCurrentRebate(200_000, 0.25, true).currentRebate).toBe(30_000)
+  })
+
+  it("the next-tier step scales the uplift by the paid share", () => {
+    const step = openPeriodTierStep({ tierSpend: 100_000, share: 0.5 }, percentTiers, "cumulative")
+    expect(step.currentTier).toBe(1)
+    expect(step.nextTier?.tierNumber).toBe(2)
+    expect(step.spendGap).toBe(50_000)
+    expect(step.currentPayable).toBeCloseTo(5_000, 6)
+    expect(step.payableAtNext).toBeCloseTo(11_250, 6)
+    expect(step.additional).toBeCloseTo(6_250, 6)
+    const opp = optimizerCurrentRebate(100_000, 0.5)
+    expect(opp.currentRebate).toBeCloseTo(step.currentPayable, 6)
+    expect(opp.additionalRebate).toBeCloseTo(step.additional, 6)
+  })
+})
+
+describe("projection surfaces read the canonical open-period helpers", () => {
+  const src = (p: string) => readFileSync(join(__dirname, "..", "..", "..", p), "utf8")
+
+  it.each([
+    ["lib/rebate-optimizer/facility-opportunities.ts", "loadContractOpenPeriodProjection"],
+    ["lib/actions/rebate-optimizer-engine.ts", "loadContractOpenPeriodProjection"],
+    ["lib/contracts/rebate-forecast-data.ts", "buildAccrualTimelineForContract"],
+    ["lib/actions/contracts/get-contract.ts", "loadContractOpenPeriodProjection"],
+    ["components/facility/contracts/contract-terms-page-client.tsx", "termPaidShare={contract?.termPaidShare}"],
+  ])("%s", (p, needle) => {
+    expect(src(p)).toContain(needle)
+  })
+
+  it("no projection surface reads vendor-wide spend through the old spend map", () => {
+    expect(src("lib/actions/rebate-optimizer.ts")).not.toContain("loadOptimizerSpendMap")
+    expect(src("lib/actions/rebate-optimizer-engine.ts")).not.toContain("loadOptimizerSpendMap")
+    expect(src("lib/actions/contracts/get-contract.ts")).not.toContain("termScopedSpendWhere")
+  })
+})

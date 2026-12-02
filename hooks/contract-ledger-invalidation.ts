@@ -15,11 +15,13 @@ export function contractLedgerQueryKeys(contractId: string): readonly QueryKey[]
   ]
 }
 
-export function invalidateContractLedgerQueries(
+export async function invalidateContractLedgerQueries(
   queryClient: QueryClient,
   contractId: string,
-): void {
-  for (const queryKey of contractLedgerQueryKeys(contractId)) {
-    void queryClient.invalidateQueries({ queryKey })
-  }
+): Promise<void> {
+  await Promise.all(
+    contractLedgerQueryKeys(contractId).map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey }),
+    ),
+  )
 }

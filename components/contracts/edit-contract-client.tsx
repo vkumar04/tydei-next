@@ -277,7 +277,7 @@ function EditContractForm({
       const message = err instanceof Error ? err.message : String(err)
       toast.error(`Saved, but the rebate recompute failed: ${message}`)
     }
-    invalidateContractLedgerQueries(queryClient, contractId)
+    await invalidateContractLedgerQueries(queryClient, contractId)
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all }),
       queryClient.invalidateQueries({ queryKey: queryKeys.contractTerms.list(contractId) }),

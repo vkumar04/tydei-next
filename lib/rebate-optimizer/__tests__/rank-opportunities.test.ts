@@ -18,6 +18,7 @@ function opp(overrides: Partial<RebateOpportunity>): RebateOpportunity {
     currentRebatePercent: 0,
     nextRebatePercent: 0,
     topTierRebatePercent: 0,
+    contractProjected: null,
     topTierThreshold: 100_000,
     ...overrides,
   }
@@ -25,10 +26,6 @@ function opp(overrides: Partial<RebateOpportunity>): RebateOpportunity {
 
 describe("rankOpportunities", () => {
   it("drops opportunities with projectedAdditionalRebate === 0", () => {
-    // The bug case: Smith & Nephew / Arthrex showed "Increase spend by $0
-    // to reach Tier 1 and earn an additional $0 in rebates" because the
-    // contract's tier-progress evaluated to a zero rebate delta. Those
-    // entries are not actionable opportunities.
     const result = rankOpportunities([
       opp({ contractId: "zero-1", projectedAdditionalRebate: 0 }),
       opp({ contractId: "real", projectedAdditionalRebate: 5_000 }),
@@ -38,8 +35,6 @@ describe("rankOpportunities", () => {
   })
 
   it("drops opportunities with negative projectedAdditionalRebate", () => {
-    // Defensive: tier-rate regressions could in theory produce a negative
-    // delta. Never list those as opportunities.
     const result = rankOpportunities([
       opp({ contractId: "neg", projectedAdditionalRebate: -100 }),
       opp({ contractId: "pos", projectedAdditionalRebate: 200 }),
@@ -57,8 +52,6 @@ describe("rankOpportunities", () => {
   })
 
   it("returns an empty array when all opportunities are zero-rebate", () => {
-    // Equivalent to the user's "No ranked opportunities available yet."
-    // empty-state copy in opportunities-recommendations.tsx.
     const result = rankOpportunities([
       opp({ contractId: "z1", projectedAdditionalRebate: 0 }),
       opp({ contractId: "z2", projectedAdditionalRebate: 0 }),
@@ -67,9 +60,6 @@ describe("rankOpportunities", () => {
   })
 
   it("preserves the rest of the opportunity object on the surviving entries", () => {
-    // The hook chain (sortedOpportunities → OpportunitiesRecommendations
-    // → calculator dialog) reads many fields. Filter + sort must not
-    // mutate or shape-shift the entries.
     const input = opp({
       contractId: "keep",
       contractName: "Tie-In Contract",

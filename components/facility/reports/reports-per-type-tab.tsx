@@ -1,6 +1,7 @@
 "use client"
 
 import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
+import { OutstandingAmount } from "@/components/contracts/outstanding-amount"
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
@@ -327,7 +328,7 @@ function renderCells(tab: PerTypeTab, row: ContractAggregate) {
             {formatCurrency(row.rebateCollected)}
           </td>
           <td className="px-4 py-3 text-right">
-            {formatCurrency(uncollected)}
+            <OutstandingAmount amount={uncollected} />
           </td>
         </>
       )

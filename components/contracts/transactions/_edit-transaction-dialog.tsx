@@ -95,7 +95,7 @@ function EditTransactionForm({
         notes,
       })
       toast.success("Row updated")
-      invalidateContractLedgerQueries(queryClient, contractId)
+      void invalidateContractLedgerQueries(queryClient, contractId)
       onOpenChange(false)
     } catch {
       toast.error("Failed to update row")

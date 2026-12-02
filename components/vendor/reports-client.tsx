@@ -22,6 +22,7 @@ import {
   getVendorContractRoster,
 } from "@/lib/actions/vendor-reports"
 import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
+import { presentOutstanding } from "@/lib/contracts/rebate-outstanding"
 import {
   formatExportDate,
   formatExportDollars,
@@ -32,24 +33,6 @@ import type {
   ReportType,
   ReportTypeId,
 } from "@/components/vendor/reports/reports-types"
-
-/**
- * Vendor Reports hub.
- *
- * Cards (4):
- *   1. Rebate Statement     — getVendorRebateStatement(start, end) → CSV
- *   2. Performance Summary  — getVendorPerformanceSummary(start, end) → CSV
- *   3. Contract Roster      — getVendorContractRoster() → CSV
- *   4. Purchase Leakage     — anchor scroll to the existing leakage
- *      card below (the real audit lives there with its own date range).
- *
- * Each generate-button immediately fetches via a TanStack mutation +
- * downloads a CSV using the canonical `toCSV` + `buildReportFilename`
- * helpers (same pattern as the price-discrepancy export, commit
- * 3a872c6). On success, the report is appended to the
- * RecentReportsTable so the user can see what they generated this
- * session — no fake setInterval progress, no fake .pdf size.
- */
 
 const reportTypes: ReportType[] = [
   {
@@ -87,19 +70,10 @@ const reportTypes: ReportType[] = [
 ]
 
 interface VendorReportsClientProps {
-  // vendorId is read by the CSV-export server actions via the auth gate
-  // (`requireVendor`), so those don't need it threaded through. It IS
-  // passed to the Contract Performance Details hub below, which keys its
-  // TanStack queries by vendor (`queryKeys.vendorReports.*`).
   vendorId: string
-  // Real facilities this vendor relates to, fetched server-side. Drives
-  // the Facility filter in the control bar (replaces the old hardcoded
-  // mock-hospital list).
   facilities: { id: string; name: string }[]
 }
 
-// Default window: trailing 90 days. Each card uses this; future work
-// can hoist a per-card date picker.
 function defaultPeriod(): { start: Date; end: Date } {
   const end = new Date()
   const start = new Date(end)
@@ -159,12 +133,24 @@ export function VendorReportsClient({
               format: (v) => formatExportDollars(v as number),
             },
             {
-              key: "outstanding",
+              key: "outstandingDue",
               label: "Outstanding",
               format: (v) => formatExportDollars(v as number),
             },
+            {
+              key: "outstandingCredit",
+              label: "Credit (overpaid)",
+              format: (v) => formatExportDollars(v as number),
+            },
           ],
-          rows,
+          rows: rows.map((r) => {
+            const view = presentOutstanding(r.outstanding)
+            return {
+              ...r,
+              outstandingDue: view.kind === "credit" ? 0 : view.magnitude,
+              outstandingCredit: view.kind === "credit" ? view.magnitude : 0,
+            }
+          }),
         })
       } else if (report.id === "performance") {
         const rows = await getVendorPerformanceSummary(startISO, endISO)
@@ -240,9 +226,6 @@ export function VendorReportsClient({
           rows,
         })
       } else {
-        // Leakage card: scroll the user to the existing card (which has
-        // its own date controls and live table). Throw a sentinel so
-        // the onSuccess path skips the download.
         const el = document.getElementById("vendor-purchase-leakage")
         if (el) el.scrollIntoView({ behavior: "smooth", block: "start" })
         throw new Error("__leakage_scroll__")
@@ -277,9 +260,6 @@ export function VendorReportsClient({
     },
   })
 
-  // PDF path — renders server-side via the shared generator (lib/pdf.ts →
-  // /api/reports/pdf "vendor-report"). Same data the CSV cards fetch, now a
-  // real PDF (Vick 2026-06-22 "not making this into a PDF").
   const pdfMutation = useMutation({
     mutationFn: async (report: ReportType) => {
       const { start, end } = defaultPeriod()
@@ -334,7 +314,6 @@ export function VendorReportsClient({
     report: ReportType,
     format: "pdf" | "csv" = "pdf",
   ) => {
-    // Purchase Leakage has no tabular action — scroll to its live audit card.
     if (report.id === "leakage") {
       const el = document.getElementById("vendor-purchase-leakage")
       if (el) el.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -346,8 +325,6 @@ export function VendorReportsClient({
   }
 
   const handleDownload = (report: RecentReport) => {
-    // Recent-reports table re-download: not stored server-side, so we
-    // hint the user to regenerate from the card above.
     toast.info("Re-generate from the card above to download again.", {
       description: report.name,
     })
@@ -417,11 +394,6 @@ export function VendorReportsClient({
         }}
       />
 
-      {/* Contract Performance Details — full Reports Hub parity with the
-          facility side, vendor-scoped (Overview / per-contract-type /
-          By Rebate Type / Calculations). Sits above the CSV export grid
-          so the rich interactive surface is the first thing a vendor
-          sees; the CSV exports below remain for download workflows. */}
       <section className="space-y-4">
         <div>
           <h2 className="text-lg font-semibold">Contract Performance Details</h2>
@@ -446,10 +418,6 @@ export function VendorReportsClient({
         onDownload={handleDownload}
       />
 
-      {/* v0-port: vendor-side leakage audit (off-contract /
-          out-of-period / price-variance purchases of this vendor's
-          product). The Purchase Leakage card on the type grid scrolls
-          here. */}
       <div id="vendor-purchase-leakage">
         <VendorPurchaseLeakageCard vendorId={vendorId} />
       </div>

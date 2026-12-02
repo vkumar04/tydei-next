@@ -10,12 +10,13 @@ import {
   sumEarnedRebatesYTD,
 } from "@/lib/contracts/rebate-earned-filter"
 import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
-import { termScopedSpendWhere } from "@/lib/contracts/term-scoped-spend-filter"
+import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
+import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import {
-  accrualSpendWhere,
-  excludeCarvedOutSpend,
-  loadCarveOutSpendExclusion,
-} from "@/lib/contracts/accrual-spend-filter"
+  loadContractOpenPeriodProjection,
+  loadTermOpenWindowSpend,
+  openPeriodTermState,
+} from "@/lib/contracts/open-period-projection"
 import { paidShare } from "@/lib/contracts/accrual"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
@@ -136,58 +137,31 @@ export async function getContract(
     periodSpend > 0 ? periodSpend : cogSpend > 0 ? cogSpend : cogVendorSpend
 
   const termScopedSpend: Record<string, number> = {}
-  const termSpendAggs = await Promise.all(
-    (contract.terms ?? []).map((t) =>
-      prisma.cOGRecord.aggregate({
-        where: termScopedSpendWhere({
-          facilityId: spendFacilityIds,
-          vendorIds: detailVendorIds,
-          term: t,
-          contract,
-          cogCategoryUniverse: detailCogUniverse,
-          asOf: today,
-        }),
-        _sum: { extendedPrice: true },
-      }),
-    ),
-  )
-  ;(contract.terms ?? []).forEach((t, i) => {
-    termScopedSpend[t.id] = Number(termSpendAggs[i]?._sum.extendedPrice ?? 0)
-  })
-
   const termPaidShare: Record<string, number> = {}
-  const carveOutExclusion = await loadCarveOutSpendExclusion(contract.id, contract.terms ?? [])
-  if (carveOutExclusion) {
-    const tieredTerms = (contract.terms ?? []).filter(
-      (t) => t.termType !== "carve_out" && t.tiers.length > 0,
-    )
-    const matchedRows = await Promise.all(
-      tieredTerms.map((t) =>
-        prisma.cOGRecord.findMany({
-          where: {
-            ...termScopedSpendWhere({
-              facilityId: spendFacilityIds,
-              vendorIds: detailVendorIds,
-              term: t,
-              contract,
-              cogCategoryUniverse: detailCogUniverse,
-              asOf: today,
-            }),
-            ...accrualSpendWhere(contract.id),
-          },
-          select: { vendorItemNo: true, transactionDate: true, extendedPrice: true },
-        }),
-      ),
-    )
-    tieredTerms.forEach((t, i) => {
-      const rows = matchedRows[i] ?? []
-      const qualifying = rows.reduce((s, r) => s + Number(r.extendedPrice ?? 0), 0)
-      const paying = excludeCarvedOutSpend(rows, carveOutExclusion).reduce(
-        (s, r) => s + Number(r.extendedPrice ?? 0),
-        0,
-      )
-      termPaidShare[t.id] = paidShare(qualifying, paying)
-    })
+  const terms = contract.terms ?? []
+  if (terms.length > 0) {
+    const openProjection = terms.some((t) => hasSpendDollarTierLadder(t))
+      ? await loadContractOpenPeriodProjection(contract, facility.id, today)
+      : null
+    const carveOutExclusion = await loadCarveOutSpendExclusion(contract.id, terms)
+    for (const t of terms) {
+      const state =
+        openProjection && hasSpendDollarTierLadder(t)
+          ? openPeriodTermState(openProjection, t.id)
+          : null
+      const spend = state
+        ? { qualifying: state.qualifyingSpend, paying: state.payingSpend }
+        : await loadTermOpenWindowSpend({
+            contract,
+            term: t,
+            facilityIds: spendFacilityIds,
+            cogCategoryUniverse: detailCogUniverse,
+            carveOutExclusion,
+            asOf: today,
+          })
+      termScopedSpend[t.id] = spend.qualifying
+      termPaidShare[t.id] = spend.qualifying > 0 ? paidShare(spend.qualifying, spend.paying) : 1
+    }
   }
 
   const additionalVendors =

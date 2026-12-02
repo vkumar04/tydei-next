@@ -157,7 +157,7 @@ function AddTransactionButtons({
           { duration: 12_000 },
         )
       }
-      invalidateContractLedgerQueries(queryClient, contractId)
+      void invalidateContractLedgerQueries(queryClient, contractId)
     },
     onError: () => {
       toast.error("Failed to recompute earned rebates")
@@ -455,7 +455,7 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
   const paymentCount = creditPayments.filter((r) => r.kind === "payment").length
 
   function invalidateLedger() {
-    invalidateContractLedgerQueries(queryClient, contractId)
+    void invalidateContractLedgerQueries(queryClient, contractId)
   }
 
   const uncollect = useMutation({

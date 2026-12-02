@@ -38,7 +38,8 @@ import { assembleTimelineRows } from "./assemble-rows"
 import { buildTermConfigs } from "./term-configs"
 import { buildVolumeSeriesState } from "./volume-series"
 import { withTimelineTotals } from "./timeline-totals"
-import type { AccrualContract, OverlayRebateRow } from "./types"
+import type { AccrualContract, OverlayRebateRow, PerTermResult } from "./types"
+import type { OpenPeriodTermProjection } from "@/lib/contracts/open-period-payable"
 
 async function carveOutProjectionRows(
   contract: AccrualContract,
@@ -102,6 +103,7 @@ async function buildAccrualTimelineRows(
       }>,
       cumulativeReset: "monthly" as const,
       isVolumeRebate,
+      openPeriods: [] as OpenPeriodTermProjection[],
     })
   }
 
@@ -116,6 +118,7 @@ async function buildAccrualTimelineRows(
       }>,
       cumulativeReset: "monthly" as const,
       isVolumeRebate,
+      openPeriods: [] as OpenPeriodTermProjection[],
     })
   }
 
@@ -176,7 +179,7 @@ async function buildAccrualTimelineRows(
   )
 
   if (termsWithTiers.length === 0) {
-    return buildOverlayOnlyTimeline({
+    const overlayOnly = await buildOverlayOnlyTimeline({
       contract,
       facilityIds,
       isVolumeRebate,
@@ -186,6 +189,7 @@ async function buildAccrualTimelineRows(
       marketShareDisplay,
       carveOutExclusion,
     })
+    return { ...overlayOnly, openPeriods: [] as OpenPeriodTermProjection[] }
   }
 
   const termConfigs = buildTermConfigs(termsWithTiers)
@@ -232,7 +236,7 @@ async function buildAccrualTimelineRows(
     unionSpendSeries.map((s) => [s.month, s.spend]),
   )
 
-  const perTermResults = termsWithTiers.map((term, idx) => {
+  const perTermResults: PerTermResult[] = termsWithTiers.map((term, idx) => {
     const termScope = { appliesTo: term.appliesTo, categories: term.categories }
     const termCategoryWhere = buildCategoryWhereClause(
       termScope,
@@ -287,7 +291,13 @@ async function buildAccrualTimelineRows(
     carveOutExclusion,
   })
 
-  return assembleTimelineRows({
+  const openPeriods = perTermResults.flatMap((r) =>
+    r.openPeriod && hasSpendDollarTierLadder(termsWithTiers[r.termIndex])
+      ? [r.openPeriod]
+      : [],
+  )
+
+  const assembled = assembleTimelineRows({
     contract,
     termsWithTiers,
     VOLUME_WALK_TERM_TYPES,
@@ -303,4 +313,5 @@ async function buildAccrualTimelineRows(
     marketShareDisplay,
     isVolumeRebate,
   })
+  return { ...assembled, openPeriods }
 }

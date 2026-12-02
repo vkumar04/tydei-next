@@ -38,7 +38,7 @@ describe("recompute preserves collected rows per TERM via Rebate.termId", () => 
   it("loads the collected ledger keyed by the spend terms' ids", () => {
     expect(SRC).toContain("loadPreservedCollectedPeriods({")
     expect(SRC).toMatch(/termIds:\s*spendTermIds/)
-    expect(SRC).toContain("reconcileWithCollected(spendCandidates, preservedCollected)")
+    expect(SRC).toContain("reconcileWithCollected(spendCandidates, preservedCollected, now)")
   })
 
   it("no longer parses the applied rate out of the note", () => {
