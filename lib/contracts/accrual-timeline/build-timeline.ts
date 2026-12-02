@@ -16,6 +16,7 @@ import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-univer
 import {
   accrualSpendWhere,
   excludeCarvedOutSpend,
+  latestSpendDateWithin,
   loadCarveOutSpendExclusion,
   spendWithin,
 } from "@/lib/contracts/accrual-spend-filter"
@@ -284,6 +285,8 @@ async function buildAccrualTimelineRows(
         spendWithin(cogRecords, categorySet, from, to),
       paidSpendInRange: (from: Date, to: Date) =>
         spendWithin(paidCogRecords, categorySet, from, to),
+      latestSpendInRange: (from: Date, to: Date) =>
+        latestSpendDateWithin(cogRecords, categorySet, from, to),
     }
   })
 

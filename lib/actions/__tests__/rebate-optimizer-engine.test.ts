@@ -3,6 +3,7 @@ import {
   setNoOpenPeriod,
   setOpenPeriodFailure,
   setOpenPeriodEnd,
+  setOpenPeriodLatestSpendDate,
   setOpenPeriodSpend,
   setOpenPeriodStart,
 } from "@/tests/support/open-period-projection-fake"
@@ -44,6 +45,7 @@ type CogAggRow = { vendorId: string; _sum: { extendedPrice: number } }
 let contractRows: Contract[] = []
 let cogAggRows: CogAggRow[] = []
 let lastContractWhere: Record<string, unknown> | null = null
+let feedDate: string | null | undefined = undefined
 
 vi.mock("@/lib/contracts/open-period-projection", async () =>
   (await import("@/tests/support/open-period-projection-fake")).fakeOpenPeriodProjectionModule(),
@@ -64,6 +66,14 @@ vi.mock("@/lib/db", () => ({
       ),
     },
     cOGRecord: {
+      aggregate: vi.fn(
+        async ({ where }: { where: { transactionDate: { lte: Date } } }) => ({
+          _max: {
+            transactionDate:
+              feedDate === undefined ? where.transactionDate.lte : feedDate === null ? null : new Date(feedDate),
+          },
+        }),
+      ),
       groupBy: vi.fn(
         async ({
           where,
@@ -90,6 +100,9 @@ import { buildFacilityEngineOpportunities } from "@/lib/rebate-optimizer/engine-
 import { loadContractOpenPeriodProjection } from "@/lib/contracts/open-period-projection"
 import { openPeriodTierProgress } from "@/lib/contracts/open-period-tier-progress"
 import type { AccrualContract } from "@/lib/contracts/accrual-timeline/types"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { TierProgressProjectionCard } from "@/components/shared/reports/tier-progress-projection-card"
 
 function makeTier(
   tierNumber: number,
@@ -117,6 +130,7 @@ beforeEach(() => {
   contractRows = []
   cogAggRows = []
   lastContractWhere = null
+  feedDate = undefined
 })
 
 describe("getRebateOpportunities (engine-wired)", () => {
@@ -686,6 +700,120 @@ describe("missed-tier alerts project from days elapsed in the open period", () =
     expect(await missedKinds("2026-11-01T00:00:00Z")).toEqual(["c-reach"])
   })
 
+  async function tabProgress(contract: Contract, asOf: Date, feed: Date | null) {
+    const accrual = contract as unknown as AccrualContract
+    return openPeriodTierProgress(
+      accrual,
+      await loadContractOpenPeriodProjection(accrual, "fac-1", asOf),
+      asOf,
+      feed,
+    )!
+  }
+
+  it("alerts on a dormant contract whose vendor stopped buying while the facility feed stays current", async () => {
+    contractRows = [ladderContract(1_000_000)]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 10_000 } }]
+    setOpenPeriodStart("2026-10-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+    setOpenPeriodLatestSpendDate("2026-10-15T00:00:00.000Z")
+    feedDate = "2026-11-29T00:00:00.000Z"
+
+    expect(await missedKinds("2026-12-01T00:00:00Z")).toEqual(["c-reach"])
+  })
+
+  it("alerts on day 85 of a 92-day quarter with $0 spend when the facility feed is current", async () => {
+    const contract = ladderContract(100_000)
+    contractRows = [contract]
+    cogAggRows = []
+    setOpenPeriodStart("2026-10-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+    setOpenPeriodLatestSpendDate(null)
+    feedDate = "2026-12-23T00:00:00.000Z"
+    const asOf = new Date("2026-12-25T00:00:00Z")
+
+    const progress = await tabProgress(contract, asOf, new Date(feedDate))
+    expect(progress.daysElapsed).toBe(85)
+    expect(progress.reachJudgeable).toBe(true)
+    expect(progress.reachableThisPeriod).toBe(false)
+    expect(await missedKinds(asOf.toISOString())).toEqual(["c-reach"])
+  })
+
+  it("alerts when the vendor stopped buying mid-window, pacing on the wall clock", async () => {
+    contractRows = [ladderContract(100_000)]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 40_000 } }]
+    setOpenPeriodStart("2026-10-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+    setOpenPeriodLatestSpendDate("2026-11-05T00:00:00.000Z")
+    feedDate = "2026-12-20T00:00:00.000Z"
+
+    expect(await missedKinds("2026-12-22T00:00:00Z")).toEqual(["c-reach"])
+  })
+
+  it("waits for recent purchase data when the facilities' whole COG feed is older than 14 days", async () => {
+    const contract = ladderContract(1_000_000)
+    contractRows = [contract]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 10_000 } }]
+    setOpenPeriodStart("2026-10-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+    setOpenPeriodLatestSpendDate("2026-11-01T00:00:00.000Z")
+    feedDate = "2026-11-01T00:00:00.000Z"
+    const asOf = new Date("2026-12-01T00:00:00Z")
+
+    expect(await missedKinds(asOf.toISOString())).toEqual([])
+    const progress = await tabProgress(contract, asOf, new Date(feedDate))
+    expect(progress.reachUnjudgeableReason).toBe("data_stale")
+    const html = renderToStaticMarkup(createElement(TierProgressProjectionCard, { progress }))
+    expect(html).toContain("Waiting for recent purchase data to project Tier")
+    expect(html).toContain("the newest purchase data on file is from")
+
+    feedDate = "2026-11-20T00:00:00.000Z"
+    expect(await missedKinds(asOf.toISOString())).toEqual(["c-reach"])
+  })
+
+  it("waits for purchase data when the facilities have imported no COG at all", async () => {
+    contractRows = [ladderContract(1_000_000)]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 10_000 } }]
+    setOpenPeriodStart("2026-10-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+    feedDate = null
+
+    expect(await missedKinds("2026-12-01T00:00:00Z")).toEqual([])
+  })
+
+  it("does not overstate the time left when the last purchase was 12 days ago and 7 real days remain", async () => {
+    const contract = ladderContract(78_000)
+    contractRows = [contract]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 48_000 } }]
+    setOpenPeriodStart("2026-12-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+    setOpenPeriodLatestSpendDate("2026-12-13T00:00:00.000Z")
+    feedDate = "2026-12-24T00:00:00.000Z"
+    const asOf = new Date("2026-12-25T00:00:00Z")
+
+    const progress = await tabProgress(contract, asOf, new Date(feedDate))
+    expect(progress.daysElapsed).toBe(24)
+    expect(progress.periodDays - progress.daysElapsed).toBeCloseTo(7, 6)
+    expect(progress.reachableThisPeriod).toBe(false)
+    expect(await missedKinds(asOf.toISOString())).toEqual(["c-reach"])
+  })
+
+  it("paces the alert and the vendor tab on the wall clock when the facility feed is current", async () => {
+    const contract = ladderContract(100_000)
+    contractRows = [contract]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 61_000 } }]
+    setOpenPeriodStart("2026-10-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+    setOpenPeriodLatestSpendDate("2026-10-31T00:00:00.000Z")
+    feedDate = "2026-11-10T00:00:00.000Z"
+    const asOf = new Date("2026-11-12T00:00:00Z")
+
+    const progress = await tabProgress(contract, asOf, new Date(feedDate))
+    expect(progress.daysElapsed).toBe(42)
+    expect(progress.reachJudgeable).toBe(true)
+    expect(progress.reachableThisPeriod).toBe(true)
+    expect(await missedKinds(asOf.toISOString())).toEqual([])
+  })
+
   it.each([
     { label: "contract expiration", overrides: { expirationDate: new Date("2026-11-15T00:00:00Z") }, term: {} },
     { label: "term effectiveEnd", overrides: {}, term: { effectiveEnd: new Date("2026-11-15T00:00:00Z") } },
@@ -697,12 +825,7 @@ describe("missed-tier alerts project from days elapsed in the open period", () =
     setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
     const asOf = new Date("2026-11-01T00:00:00Z")
 
-    const accrual = contract as unknown as AccrualContract
-    const progress = openPeriodTierProgress(
-      accrual,
-      await loadContractOpenPeriodProjection(accrual, "fac-1", asOf),
-      asOf,
-    )!
+    const progress = await tabProgress(contract, asOf, asOf)
     expect(progress.periodEnd).toBe("2026-11-15T23:59:59.999Z")
     expect(progress.reachJudgeable).toBe(true)
     expect(progress.reachableThisPeriod).toBe(false)

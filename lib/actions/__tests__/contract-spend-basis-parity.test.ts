@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { formatTierDollarAnnotation } from "@/lib/contracts/tier-rebate-label"
 import { formatCurrency } from "@/lib/formatting"
 import { termTierBasis, type TermTierState } from "@/lib/contracts/term-tier-basis"
-import { calculateRenewalRisk } from "@/lib/contracts/performance"
+import { calculateRenewalRisk } from "@/lib/contracts/renewal-risk"
 
 type CogRow = {
   facilityId: string
@@ -132,7 +132,8 @@ vi.mock("@/lib/db", () => ({
     cOGRecord: {
       findMany: vi.fn(async ({ where }: { where: CogWhere }) => rowsWhere(where)),
       aggregate: vi.fn(async ({ where }: { where: CogWhere }) => ({
-        _sum: { extendedPrice: sumWhere(where) },
+        _sum: { extendedPrice: sumWhere(where), quantity: null },
+        _max: { transactionDate: null },
       })),
       groupBy: vi.fn(async () => [
         { category: "Joint Replacement" },
@@ -142,6 +143,8 @@ vi.mock("@/lib/db", () => ({
     vendor: { findMany: vi.fn(async () => []) },
     contractPricing: { findMany: vi.fn(async () => []) },
     rebate: { findMany: vi.fn(async () => []) },
+    alert: { count: vi.fn(async () => 0) },
+    invoiceLineItem: { findMany: vi.fn(async () => []) },
   },
 }))
 
@@ -375,9 +378,7 @@ describe("renewal risk reads the last closed period's rebate utilization", () =>
   const riskWith = (rebateUtilizationPct: number | undefined) =>
     calculateRenewalRisk({
       daysRemaining,
-      compliancePct: 100,
       avgPriceVariancePct: 0,
-      avgResponseTimeHours: 0,
       rebateUtilizationPct,
       openIssues: 0,
     })

@@ -7,18 +7,30 @@ import { serialize } from "@/lib/serialize"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 import { contractAccrualFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
-import { loadTermOpenWindowSpend } from "@/lib/contracts/open-period-projection"
 import {
-  buildThresholdOpportunity,
+  latestFeedDateFor,
+  loadFacilityFeedDates,
+} from "@/lib/contracts/facility-feed-freshness"
+import { mapInBatchesSettled } from "@/lib/utils/map-in-batches"
+import {
   sortThresholdOpportunities,
   type ThresholdOpportunity,
 } from "@/lib/rebate-optimizer/threshold-opportunities"
+import { THRESHOLD_TERM_TYPES } from "@/lib/contracts/threshold-tier-payout"
+import {
+  loadContractThresholdOpportunities,
+  thresholdOptimizerContractSelect,
+} from "@/lib/rebate-optimizer/threshold-opportunity-loader"
 
 export type { ThresholdOpportunity } from "@/lib/rebate-optimizer/threshold-opportunities"
 
+const THRESHOLD_OPTIMIZER_CONCURRENCY = 4
+
 export async function getThresholdOpportunities(): Promise<ThresholdOpportunity[]> {
+  let facilityId: string | null = null
   try {
     const { facility } = await requireFacility()
+    facilityId = facility.id
     const asOf = new Date()
     const contracts = await prisma.contract.findMany({
       where: {
@@ -26,77 +38,56 @@ export async function getThresholdOpportunities(): Promise<ThresholdOpportunity[
         ...inForceContractWhere(asOf),
         terms: {
           some: {
-            termType: { in: ["compliance_rebate", "market_share"] },
+            termType: { in: THRESHOLD_TERM_TYPES },
             tiers: { some: {} },
           },
         },
       },
-      select: {
-        id: true,
-        name: true,
-        facilityId: true,
-        effectiveDate: true,
-        expirationDate: true,
-        complianceRate: true,
-        currentMarketShare: true,
-        vendor: { select: { name: true } },
-        contractFacilities: { select: { facilityId: true } },
-        terms: {
-          where: {
-            termType: { in: ["compliance_rebate", "market_share"] },
-            tiers: { some: {} },
-          },
-          select: {
-            id: true,
-            termName: true,
-            termType: true,
-            evaluationPeriod: true,
-            effectiveStart: true,
-            effectiveEnd: true,
-            appliesTo: true,
-            categories: true,
-            tiers: {
-              orderBy: { tierNumber: "asc" },
-              select: {
-                tierNumber: true,
-                spendMin: true,
-                rebateValue: true,
-                rebateType: true,
-              },
-            },
-          },
-        },
-      },
+      select: thresholdOptimizerContractSelect,
     })
 
-    const result: ThresholdOpportunity[] = []
-    for (const c of contracts) {
-      const facilityIds = contractAccrualFacilityIds(c, facility.id)
-      const cogCategoryUniverse = await facilityCogCategoryUniverse(facilityIds)
-      for (const t of c.terms) {
-        const raw = t.termType === "market_share" ? c.currentMarketShare : c.complianceRate
-        if (raw === null) continue
-        const openWindow = await loadTermOpenWindowSpend({
-          contract: c,
-          term: t,
-          facilityIds,
-          cogCategoryUniverse,
-          carveOutExclusion: null,
-          asOf,
-        })
-        const opportunity = buildThresholdOpportunity({
-          contract: { id: c.id, name: c.name, vendorName: c.vendor.name },
-          term: t,
-          metricValue: Number(raw),
-          openWindowMatchedSpend: openWindow.qualifying,
-        })
-        if (opportunity) result.push(opportunity)
+    const universeByFacilitySet = new Map<string, Promise<string[]>>()
+    const cogCategoryUniverse = (facilityIds: readonly string[]) => {
+      const key = [...facilityIds].sort().join(",")
+      let universe = universeByFacilitySet.get(key)
+      if (!universe) {
+        universe = facilityCogCategoryUniverse(facilityIds)
+        universeByFacilitySet.set(key, universe)
       }
+      return universe
+    }
+    const facilityIdsByContract = new Map(
+      contracts.map((c) => [c.id, contractAccrualFacilityIds(c, facility.id)]),
+    )
+    const feedDates = await loadFacilityFeedDates(
+      [...facilityIdsByContract.values()].flat(),
+      asOf,
+    )
+
+    const settled = await mapInBatchesSettled(contracts, THRESHOLD_OPTIMIZER_CONCURRENCY, (c) =>
+      loadContractThresholdOpportunities({
+        contract: c,
+        callerFacilityId: facility.id,
+        asOf,
+        latestFeedDate: latestFeedDateFor(feedDates, facilityIdsByContract.get(c.id) ?? []),
+        cogCategoryUniverse,
+      }),
+    )
+    const rows: ThresholdOpportunity[] = []
+    for (const r of settled) {
+      if (r.ok) {
+        rows.push(...r.value)
+        continue
+      }
+      console.error("[getThresholdOpportunities]", r.error, {
+        facilityId: facility.id,
+        contractId: r.item.id,
+      })
     }
 
-    return serialize(sortThresholdOpportunities(result))
+    return serialize(sortThresholdOpportunities(rows))
   } catch (err) {
-    console.error("[getThresholdOpportunities]", err)
+    console.error("[getThresholdOpportunities]", err, { facilityId })
     throw err
   }
 }

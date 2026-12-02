@@ -1,8 +1,7 @@
 "use client"
 
-import { useMountTime } from "@/hooks/use-mount-time"
 import { keyedBy } from "@/lib/utils/keyed-list"
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Check, Copy } from "lucide-react"
 import {
@@ -32,10 +31,7 @@ import { formatCurrency, formatDate, formatCalendarDate } from "@/lib/formatting
 import { getRebateCalculationAudit } from "@/lib/actions/reports/audit-trail"
 import { StatCard } from "@/components/shared/stats/stat-card"
 import { queryKeys } from "@/lib/query-keys"
-import {
-  computeTierProgressProjection,
-  type TierRow,
-} from "@/lib/reports/tier-progress-projection"
+import { TierProgressProjectionCard } from "@/components/shared/reports/tier-progress-projection-card"
 import type { ReportsContract } from "./reports-types"
 
 export interface ReportsCalculationsTabProps {
@@ -97,34 +93,7 @@ function CalculationsForContract({
     queryFn: () => getRebateCalculationAudit(contractId),
   })
 
-  const mountTime = useMountTime()
-  const projection = useMemo(() => {
-    if (!data) return null
-    const tiers: TierRow[] = data.tiers.map((t, idx) => ({
-      tierNumber: idx + 1,
-      tierName: t.name,
-      thresholdMin: t.minSpend,
-      thresholdMax: t.maxSpend,
-      rebateValue: t.rebateRate,
-    }))
-
-    const now = mountTime
-    const threeMonthsAgo = new Date(
-      now.getFullYear(),
-      now.getMonth() - 3,
-      now.getDate(),
-    )
-    const recentSpend = data.inclusions
-      .filter((i) => new Date(i.date).getTime() >= threeMonthsAgo.getTime())
-      .reduce((s, i) => s + i.amount, 0)
-    const monthlySpendRate = recentSpend / 3
-
-    return computeTierProgressProjection({
-      currentSpend: data.calc.totalEligibleSpend,
-      tiers,
-      monthlySpendRate,
-    })
-  }, [data, mountTime])
+  const progress = data?.openPeriod ?? null
 
   if (isLoading || !data) {
     return <Skeleton className="h-[600px] rounded-xl" />
@@ -280,41 +249,7 @@ function CalculationsForContract({
         </CardContent>
       </Card>
 
-      {projection &&
-        projection.projection !== null &&
-        projection.nextTierName !== null && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Tier Progress Projection</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-3 md:grid-cols-4">
-                <Stat
-                  label="Current Spend"
-                  value={formatCurrency(projection.currentSpend)}
-                />
-                <Stat
-                  label="Next Tier"
-                  value={projection.nextTierName ?? "—"}
-                />
-                <Stat
-                  label="Spend Needed"
-                  value={formatCurrency(projection.spendNeeded)}
-                />
-                <Stat
-                  label="Additional Rebate If Reached"
-                  value={formatCurrency(
-                    projection.additionalRebateIfReached ?? 0,
-                  )}
-                  accent="text-green-600 dark:text-green-400"
-                />
-              </div>
-              <p className="mt-3 text-sm text-muted-foreground">
-                {projection.projection}
-              </p>
-            </CardContent>
-          </Card>
-        )}
+      {progress ? <TierProgressProjectionCard progress={progress} /> : null}
 
       <Card>
         <CardHeader>

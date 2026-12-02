@@ -55,3 +55,21 @@ export function expandCategoriesToCogVariants(
   }
   return Array.from(out)
 }
+
+export function thresholdTermCategoryNames(
+  term: Pick<CategoryScopedTermLike, "appliesTo" | "categories">,
+  contractCategoryName: string | null | undefined,
+): string[] {
+  if (term.appliesTo === "specific_category" && term.categories && term.categories.length > 0) {
+    return Array.from(new Set(term.categories))
+  }
+  return contractCategoryName ? [contractCategoryName] : []
+}
+
+export function categoryNamesWhereClause(
+  names: readonly string[],
+  cogCategoryUniverse: readonly string[],
+): { category?: { in: string[] } } {
+  if (names.length === 0) return {}
+  return { category: { in: expandCategoriesToCogVariants(names, cogCategoryUniverse) } }
+}

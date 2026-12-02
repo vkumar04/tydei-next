@@ -30,6 +30,7 @@ import {
   type OpportunityWhatIf,
 } from "@/lib/rebate-optimizer/what-if"
 import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
+import { isThresholdTermType } from "@/lib/contracts/threshold-tier-payout"
 
 export interface RebateOpportunity {
   contractId: string
@@ -263,6 +264,9 @@ export async function buildFacilityRebateOpportunities(
         facilityIds,
         cogCategoryUniverse,
         carveOutExclusion,
+        thresholdContractCategoryName: isThresholdTermType(term.termType)
+          ? (contract.productCategory?.name ?? null)
+          : undefined,
         asOf: now,
       })
       if (!spend.open) continue

@@ -8,8 +8,15 @@ import {
 import type { RebateTier } from "@/lib/rebates/engine/types"
 import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
 import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
-import { thresholdTierPayout } from "@/lib/contracts/threshold-tier-payout"
-import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
+import {
+  marketShareTierPeriodPayment,
+  thresholdPaidSpendBase,
+  thresholdTierPayout,
+} from "@/lib/contracts/threshold-tier-payout"
+import {
+  expandCategoriesToCogVariants,
+  thresholdTermCategoryNames,
+} from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
   accrualSpendWhere,
@@ -17,7 +24,6 @@ import {
   isCarvedOutSpendRow,
   type CarveOutSpendExclusion,
 } from "@/lib/contracts/accrual-spend-filter"
-import { paidShare } from "@/lib/contracts/accrual"
 import { AUTO_THRESHOLD_PREFIX } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 import {
   loadPreservedCollectedPeriods,
@@ -250,8 +256,7 @@ export async function computeThresholdAccrualForTerm(input: {
     paidSpend: number,
     coverage: number,
   ): number =>
-    Math.max(0, qualifyingSpend - growthBaselinePerPeriod * coverage) *
-    paidShare(qualifyingSpend, paidSpend)
+    thresholdPaidSpendBase({ qualifyingSpend, paidSpend, quantity: 0, coverage, growthBaselinePerPeriod })
 
   const grid = buildThresholdEvaluationWindows({
     contractEffectiveDate: input.contractEffectiveDate,
@@ -311,14 +316,7 @@ export async function computeThresholdAccrualForTerm(input: {
     unitsInScope: 0,
   }))
 
-  const scopedCategoryNames =
-    term.appliesTo === "specific_category" &&
-    Array.isArray(term.categories) &&
-    term.categories.length > 0
-      ? Array.from(new Set(term.categories))
-      : term.categoryName
-        ? [term.categoryName]
-        : []
+  const scopedCategoryNames = thresholdTermCategoryNames(term, term.categoryName)
 
   const perBucketShare = new Map<
     number,
@@ -357,17 +355,19 @@ export async function computeThresholdAccrualForTerm(input: {
       }
       const windowRawTier = term.tiers.find(
         (t) => t.tierNumber === windowAchieved.tierNumber,
+      ) ?? { rebateValue: windowAchieved.rebateValue, rebateType: null }
+      r.periodPayment = marketShareTierPeriodPayment(
+        windowRawTier,
+        {
+          qualifyingSpend: qualifyingContractSpend,
+          paidSpend: contractSpend,
+          quantity: contractQuantity,
+          coverage: r.window.coverage,
+          growthBaselinePerPeriod,
+        },
+        contractId,
+        "recompute-threshold-accrual",
       )
-      const isPerUnit =
-        windowRawTier?.rebateType === "fixed_rebate_per_unit" ||
-        windowRawTier?.rebateType === "per_procedure_rebate"
-      r.periodPayment =
-        windowRawTier?.rebateType === "percent_of_spend"
-          ? paidSpendBase(qualifyingContractSpend, contractSpend, r.window.coverage) *
-            Number(windowRawTier.rebateValue ?? 0)
-          : isPerUnit
-            ? contractQuantity * Number(windowRawTier.rebateValue ?? 0)
-            : fixedTierPayout(windowAchieved.rebateValue, qualifyingContractSpend)
     }
   } else if (isMarketSharePercentOfSpend && term.vendorId && results.length > 0) {
     const categoryFilter = await buildScopedCategoryFilter(

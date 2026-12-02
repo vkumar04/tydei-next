@@ -6,7 +6,11 @@ import {
   type ContractOpenPeriodProjection,
 } from "@/lib/contracts/open-period-projection"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
-import { tierReach, tierReachWindow } from "@/lib/contracts/tier-reach"
+import {
+  tierReach,
+  tierReachWindow,
+  type TierReachUnjudgeableReason,
+} from "@/lib/contracts/tier-reach"
 
 type AccrualTerm = AccrualContract["terms"][number]
 
@@ -31,6 +35,9 @@ export interface OpenPeriodTierProgress {
   monthsToNextTier: number | null
   reachableThisPeriod: boolean
   reachJudgeable: boolean
+  reachUnjudgeableReason: TierReachUnjudgeableReason | null
+  latestSpendDate: string | null
+  latestFeedDate: string | null
 }
 
 export function openPeriodLadderTerm<T extends AccrualTerm>(
@@ -44,6 +51,7 @@ export function openPeriodTierProgress(
   contract: TierProgressContract,
   projection: ContractOpenPeriodProjection,
   asOf: Date,
+  latestFeedDate: Date | null,
 ): OpenPeriodTierProgress | null {
   const term = openPeriodLadderTerm(contract.terms, projection)
   if (!term) return null
@@ -58,7 +66,13 @@ export function openPeriodTierProgress(
     termEffectiveStart: term.effectiveStart,
     termEffectiveEnd: term.effectiveEnd,
   })
-  const reach = tierReach({ spent: state.tierSpend, spendGap: step.spendGap, window, asOf })
+  const reach = tierReach({
+    spent: state.tierSpend,
+    spendGap: step.spendGap,
+    window,
+    asOf,
+    latestFeedDate,
+  })
   return {
     termId: term.id,
     periodStart: window.start.toISOString(),
@@ -77,5 +91,8 @@ export function openPeriodTierProgress(
       step.nextTier && Number.isFinite(reach.monthsToReach) ? reach.monthsToReach : null,
     reachableThisPeriod: step.nextTier ? reach.reachable : false,
     reachJudgeable: reach.judgeable,
+    reachUnjudgeableReason: reach.unjudgeableReason,
+    latestSpendDate: state.latestSpendDate,
+    latestFeedDate: latestFeedDate ? latestFeedDate.toISOString() : null,
   }
 }

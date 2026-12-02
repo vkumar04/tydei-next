@@ -125,3 +125,26 @@ export function spendWithin(
   }
   return sum
 }
+
+export function latestSpendDateWithin(
+  rows: ReadonlyArray<{
+    transactionDate: Date | null
+    category?: string | null
+  }>,
+  categories: ReadonlySet<string> | null,
+  from: Date,
+  to: Date,
+): Date | null {
+  const fromMs = from.getTime()
+  const toMs = to.getTime()
+  let latest = -Infinity
+  for (const r of rows) {
+    const d = r.transactionDate
+    if (!d) continue
+    const t = d.getTime()
+    if (t < fromMs || t > toMs || t <= latest) continue
+    if (categories && !categories.has(r.category ?? "")) continue
+    latest = t
+  }
+  return Number.isFinite(latest) ? new Date(latest) : null
+}

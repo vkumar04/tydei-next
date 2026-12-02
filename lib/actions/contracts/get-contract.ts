@@ -29,6 +29,7 @@ import {
   cogFacilityWhere,
   contractAccrualFacilityIds,
 } from "@/lib/contracts/contract-facility-scope"
+import { isThresholdTermType } from "@/lib/contracts/threshold-tier-payout"
 
 export async function getContract(
   id: string,
@@ -158,6 +159,9 @@ export async function getContract(
             facilityIds: spendFacilityIds,
             cogCategoryUniverse: detailCogUniverse,
             carveOutExclusion,
+            thresholdContractCategoryName: isThresholdTermType(t.termType)
+              ? (contract.productCategory?.name ?? null)
+              : undefined,
             asOf: today,
           })
       termScopedSpend[t.id] = spend.qualifying

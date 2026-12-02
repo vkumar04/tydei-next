@@ -7,6 +7,7 @@ import {
   codeTokens,
   isInScope,
   literalTokens,
+  shellCommentLines,
   sourceComments,
   stripComments,
 } from "@/tests/support/source-comments"
@@ -50,13 +51,9 @@ describe("no comments in code files", () => {
   it("shell scripts under scripts/ carry no comments beyond the shebang", () => {
     const offenders: string[] = []
     for (const rel of trackedFiles().filter((f) => f.startsWith("scripts/") && f.endsWith(".sh") && existsSync(path.join(REPO_ROOT, f)))) {
-      const lines = readFileSync(path.join(REPO_ROOT, rel), "utf8").split("\n")
-      lines.forEach((line, i) => {
-        if (i === 0 && line.startsWith("#!")) return
-        if (/^\s*#/.test(line) || /\s#\s/.test(line.replace(/(["'])(?:\\.|(?!\1).)*\1/g, ""))) {
-          offenders.push(`${rel}:${i + 1}: ${line.trim().slice(0, 100)}`)
-        }
-      })
+      for (const c of shellCommentLines(readFileSync(path.join(REPO_ROOT, rel), "utf8"))) {
+        offenders.push(`${rel}:${c.line}: ${c.text.slice(0, 100)}`)
+      }
     }
     expect(offenders).toEqual([])
   })
@@ -72,6 +69,9 @@ describe("no comments in code files", () => {
     expect(isInScope("components/x.tsx")).toBe(true)
     expect(isInScope("postcss.config.mjs")).toBe(true)
     expect(isInScope("app/globals.css")).toBe(true)
+    expect(isInScope("components/legacy.jsx")).toBe(true)
+    expect(isInScope("scripts/tool.mts")).toBe(true)
+    expect(isInScope("scripts/tool.cts")).toBe(true)
   })
 })
 
@@ -142,6 +142,111 @@ describe("comment detection", () => {
   it("scans CSS block comments but not comment-like strings", () => {
     const src = ['a { content: "/* not */"; }', "/* real */", "b { color: red; }"].join("\n")
     expect(flagged("x.css", src)).toEqual(["/* real */"])
+  })
+
+  it("does not read an unquoted url() path as the start of a CSS comment", () => {
+    const src = [
+      "a { background: url(/img/*.png); }",
+      "b { background: URL( /assets/*/x.svg ) no-repeat; }",
+      'c { background: url("/img/*.png"); }',
+      "d { mask: my-url(/x); }",
+      "/* real */",
+      "e { color: red; }",
+    ].join("\n")
+    expect(flagged("x.css", src)).toEqual(["/* real */"])
+  })
+
+  it("does not let an unclosed url( swallow the rest of the file", () => {
+    const src = ["a { background: url(/img/x.png; }", "/* first */", "b { color: red; }", "/* second */"].join("\n")
+    expect(flagged("x.css", src)).toEqual(["/* first */", "/* second */"])
+  })
+
+  it("parses .jsx, .mts and .cts files and catches their comments", () => {
+    expect(flagged("x.jsx", "export const C = () => <div>{/* jsx */}</div> // tail")).toEqual(["/* jsx */", "// tail"])
+    expect(flagged("x.mts", "export const a: number = 1 // tail")).toEqual(["// tail"])
+    expect(flagged("x.cts", "/* lead */\nexport = 1")).toEqual(["/* lead */"])
+  })
+})
+
+describe("shell comment detection", () => {
+  const lines = (src: string) => shellCommentLines(src).map((c) => c.text)
+
+  it("allows the shebang and catches whole-line comments", () => {
+    expect(lines(["#!/usr/bin/env bash", "# whole line", "  # indented", "echo hi"].join("\n"))).toEqual(["# whole line", "# indented"])
+  })
+
+  it("catches trailing comments with and without spacing", () => {
+    expect(lines(["echo a #comment", "echo b # comment", "echo c;# comment", "echo d&&#x", "echo e |#y"].join("\n"))).toEqual([
+      "echo a #comment",
+      "echo b # comment",
+      "echo c;# comment",
+      "echo d&&#x",
+      "echo e |#y",
+    ])
+  })
+
+  it("ignores # inside words, quotes, parameter expansions and escapes", () => {
+    const src = [
+      "echo foo#bar",
+      "echo \"a # b\" 'c #d'",
+      "echo $# ${#arr[@]} ${var#prefix} ${var##*/}",
+      "echo \\#literal",
+      "url=https://x.test/#frag",
+      "echo \"multi",
+      "line # still quoted\"",
+    ].join("\n")
+    expect(lines(src)).toEqual([])
+  })
+
+  it("does not flag # lines inside heredocs, including quoted and tab-stripped delimiters", () => {
+    const src = [
+      "cat <<EOF",
+      "# heredoc body",
+      "EOF",
+      "cat <<'SQL' > out.sql",
+      "-- x # y",
+      "# z",
+      "SQL",
+      "cat <<-\"END\"",
+      "\t# tabbed body",
+      "\tEND",
+      "echo after # real",
+    ].join("\n")
+    expect(lines(src)).toEqual(["echo after # real"])
+  })
+
+  it("does not treat a here-string as a heredoc", () => {
+    expect(lines(["read -r x <<< \"$y\"", "# real"].join("\n"))).toEqual(["# real"])
+  })
+
+  it("ignores # inside a command substitution nested in double quotes", () => {
+    const src = ['x="$(grep "foo # bar" f)"', 'y="$(echo "$(printf "%s" "a # b")")"', 'z="`echo "c # d"`"', "echo done # real"].join("\n")
+    expect(lines(src)).toEqual(["echo done # real"])
+  })
+
+  it("keeps a comment that follows a command substitution spanning lines", () => {
+    const src = ["x=$(", "  echo a # inner", ")", "echo b # outer"].join("\n")
+    expect(lines(src)).toEqual(["echo a # inner", "echo b # outer"])
+  })
+
+  it("does not read a case pattern that starts with # as a comment", () => {
+    const src = ['case "$line" in', "  (#*) continue ;;", "  (*) echo \"$line\" ;;", "esac # real"].join("\n")
+    expect(lines(src)).toEqual(["esac # real"])
+  })
+
+  it("honours escaped quotes inside ANSI-C quoting", () => {
+    expect(lines(["echo $'it\\'s # x'", "echo $'tab\\t#y' # real"].join("\n"))).toEqual(["echo $'tab\\t#y' # real"])
+  })
+
+  it("ignores # inside a braced parameter expansion, even after a space", () => {
+    expect(lines(["echo ${v:- #d}", 'echo "${v:-x #y}"', "echo ${v:-${w:- #z}} # real"].join("\n"))).toEqual([
+      "echo ${v:-${w:- #z}} # real",
+    ])
+  })
+
+  it("reads << inside arithmetic as a shift, not a heredoc, and still catches the comments after it", () => {
+    const src = ["n=$((1<<n))", "# after shift", "(( m = 1 << 2 ))", "echo $m # real"].join("\n")
+    expect(lines(src)).toEqual(["# after shift", "echo $m # real"])
   })
 })
 
