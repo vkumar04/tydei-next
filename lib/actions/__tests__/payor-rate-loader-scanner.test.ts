@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 
 const ROOT = join(__dirname, "..", "..", "..")
-const SCAN_ROOTS = ["lib", "app", "components", "hooks"]
+const SCAN_ROOTS = ["lib", "app", "components", "hooks", "scripts"]
 
 const SCHEDULE_OWNERS = new Set([
   "lib/case-costing/cpt-rate-map.ts",
@@ -93,6 +93,7 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
       "lib/actions/case-costing/surgeons.ts",
       "lib/actions/facility-analysis-data.ts",
       "lib/actions/vendor-prospective.ts",
+      "scripts/qa-sanity.ts",
     ]
     for (const rel of surfaces) {
       const src = readFileSync(join(ROOT, rel), "utf8")

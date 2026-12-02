@@ -74,6 +74,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
+import { PayorContractEditDialog } from "@/components/admin/payor-contract-edit-dialog"
 import {
   getPayorContracts,
   getPayorContractStats,
@@ -185,6 +186,7 @@ export function PayorContractTable() {
   const [selectedContract, setSelectedContract] =
     useState<AdminPayorContractRow | null>(null)
   const [deleting, setDeleting] = useState<AdminPayorContractRow | null>(null)
+  const [editing, setEditing] = useState<AdminPayorContractRow | null>(null)
 
   const [newContract, setNewContract] = useState({
     payorName: "",
@@ -709,7 +711,12 @@ export function PayorContractTable() {
                         >
                           <Eye className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="sm">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Edit ${contract.payorName}`}
+                          onClick={() => setEditing(contract)}
+                        >
                           <Edit className="h-4 w-4" />
                         </Button>
                         <Button
@@ -960,6 +967,14 @@ export function PayorContractTable() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {editing && (
+        <PayorContractEditDialog
+          key={editing.id}
+          contract={editing}
+          onClose={() => setEditing(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={!!deleting}

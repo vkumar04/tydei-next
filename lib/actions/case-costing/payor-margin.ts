@@ -108,7 +108,10 @@ export async function getPayorContractMarginSummary(
       },
       rates,
     )
-    if (lookup.source !== "not_found" && lookup.reimbursement > 0) {
+    if (
+      (lookup.source === "exact" || lookup.source === "cpt_only") &&
+      lookup.reimbursement > 0
+    ) {
       cptMatched++
       estReimbursement += lookup.reimbursement
       matchedSpend += spend

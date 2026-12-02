@@ -1,4 +1,6 @@
 import { prisma } from "../lib/db"
+import { resolveCaseReimbursement } from "../lib/case-costing/cpt-rate-map"
+import { loadPayorRateSchedule } from "../lib/case-costing/payor-rate-schedule"
 import { ContractType, RebateMethod } from "../lib/generated/prisma/enums"
 
 type Invariant = {
@@ -308,37 +310,24 @@ const invariants: Invariant[] = [
         return { ok: true }
       }
 
-      const payorContracts = await prisma.payorContract.findMany({
-        where: { facilityId: facility.id, status: "active" },
-        select: { cptRates: true },
-      })
-      const cptRateMap = new Map<string, number>()
-      for (const pc of payorContracts) {
-        const rates =
-          (pc.cptRates as
-            | Array<{ cpt?: string; cptCode?: string; rate: number }>
-            | null) ?? []
-        for (const r of rates) {
-          const code = r.cptCode ?? r.cpt
-          if (!code || typeof r.rate !== "number") continue
-          const existing = cptRateMap.get(code)
-          if (existing === undefined || r.rate > existing) {
-            cptRateMap.set(code, r.rate)
-          }
-        }
-      }
+      const cptRateSchedule = await loadPayorRateSchedule(facility.id)
 
       const cases = await prisma.case.findMany({
         where: { facilityId: facility.id },
         include: { procedures: { select: { cptCode: true } } },
       })
-      const matched = cases.filter((c) => {
-        if (Number(c.totalReimbursement) > 0) return true
-        if (c.primaryCptCode && cptRateMap.has(c.primaryCptCode)) return true
-        return c.procedures.some(
-          (p) => p.cptCode && cptRateMap.has(p.cptCode),
-        )
-      })
+      const matched = cases.filter(
+        (c) =>
+          resolveCaseReimbursement(
+            {
+              storedReimbursement: Number(c.totalReimbursement),
+              primaryCptCode: c.primaryCptCode,
+              procedureCptCodes: c.procedures.map((p) => p.cptCode),
+            },
+            cptRateSchedule,
+            c.dateOfSurgery,
+          ) > 0,
+      )
       const coverage = matched.length / totalCases
       if (coverage < 0.5) {
         return {

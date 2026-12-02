@@ -55,6 +55,42 @@ describe("getPayorContractMarginSummary", () => {
   })
 })
 
+describe("getPayorContractMarginSummary — only the contract's own CPTs match", () => {
+  beforeEach(() => {
+    m.contractFindFirst.mockResolvedValue({
+      id: "pc-1",
+      payorName: "Aetna",
+      payorType: "commercial",
+      contractNumber: "A-1",
+      status: "active",
+      effectiveDate: new Date("2024-01-01"),
+      expirationDate: new Date("2025-12-31"),
+      cptRates: [
+        { cptCode: "29881", rate: 1000, effectiveDate: "2024-01-01" },
+        { cptCode: "29881", rate: 1100, effectiveDate: "2025-01-01" },
+      ],
+    })
+  })
+
+  it("an in-term case whose CPT the contract does not price is unmatched and adds nothing", async () => {
+    m.caseFindMany.mockResolvedValue([
+      { id: "c1", primaryCptCode: "27447", dateOfSurgery: new Date("2024-05-01"), totalSpend: 800 },
+      { id: "c2", primaryCptCode: null, dateOfSurgery: new Date("2024-05-01"), totalSpend: 50 },
+      { id: "c3", primaryCptCode: "29881", dateOfSurgery: new Date("2025-05-01"), totalSpend: 400 },
+    ])
+    const summary = await getPayorContractMarginSummary("pc-1")
+    expect(summary).toMatchObject({
+      totalCases: 3,
+      cptMatched: 1,
+      estReimbursement: 1100,
+      matchedSpend: 400,
+      unmatchedCases: 2,
+      unmatchedSpend: 850,
+      totalMargin: 700,
+    })
+  })
+})
+
 describe("getPayorContractsForFacility", () => {
   it("labels a contract whose term has ended", async () => {
     m.contractFindMany.mockResolvedValue([
