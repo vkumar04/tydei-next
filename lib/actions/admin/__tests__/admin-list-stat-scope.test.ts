@@ -5,7 +5,6 @@ import { join } from "node:path"
 const vendorFindMany = vi.fn()
 const vendorGroupBy = vi.fn()
 const vendorCount = vi.fn()
-const vendorDivisionCount = vi.fn()
 const contractCount = vi.fn()
 const facilityFindMany = vi.fn()
 const facilityGroupBy = vi.fn()
@@ -19,7 +18,6 @@ vi.mock("@/lib/db", () => ({
       groupBy: (a: unknown) => vendorGroupBy(a),
       count: (a: unknown) => vendorCount(a),
     },
-    vendorDivision: { count: (a: unknown) => vendorDivisionCount(a) },
     contract: { count: (a: unknown) => contractCount(a) },
     facility: {
       findMany: (a: unknown) => facilityFindMany(a),
@@ -38,14 +36,14 @@ import { adminGetFacilities } from "@/lib/actions/admin/facilities"
 
 const PAGE_ROWS = 20
 const PAGE_CONTRACTS = PAGE_ROWS * 3
-const PAGE_REPS = PAGE_ROWS * 2
+const PAGE_VENDOR_USERS = PAGE_ROWS * 2
 
 const SERVER = {
   activeVendors: 199,
   activeOnboarded: 2,
   inactiveVendors: 2,
   inactiveOnboarded: 1,
-  reps: 412,
+  vendorUsers: 412,
   vendorContracts: 1284,
   activeFacilities: 180,
   inactiveFacilities: 21,
@@ -67,7 +65,8 @@ function vendorPage() {
     status: "active",
     tier: "standard",
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
-    _count: { contracts: 3, divisions: 2 },
+    _count: { contracts: 3, divisions: 5 },
+    organization: { _count: { members: 2 } },
   }))
 }
 
@@ -105,7 +104,6 @@ beforeEach(() => {
     },
   ])
   vendorCount.mockResolvedValue(SEARCH_MATCHES)
-  vendorDivisionCount.mockResolvedValue(SERVER.reps)
   contractCount.mockResolvedValue(SERVER.vendorContracts)
   facilityFindMany.mockResolvedValue(facilityPage())
   facilityGroupBy.mockResolvedValue([
@@ -117,18 +115,31 @@ beforeEach(() => {
 })
 
 describe("adminGetVendors — stat scope", () => {
+  beforeEach(() => {
+    memberCount.mockResolvedValue(SERVER.vendorUsers)
+  })
+
   it("returns tenant-wide totals, never the page's sums", async () => {
     const res = await adminGetVendors({})
 
     expect(res.vendors).toHaveLength(PAGE_ROWS)
     expect(res.catalogTotal).toBe(VENDOR_CATALOG)
     expect(res.total).toBe(VENDOR_CATALOG)
-    expect(res.repTotal, "Sales Reps was summed over the page").toBe(SERVER.reps)
-    expect(res.repTotal).not.toBe(PAGE_REPS)
+    expect(res.userTotal, "Vendor Users was summed over the page").toBe(SERVER.vendorUsers)
+    expect(res.userTotal).not.toBe(PAGE_VENDOR_USERS)
     expect(res.contractTotal, "Total Contracts was summed over the page").toBe(
       SERVER.vendorContracts,
     )
     expect(res.contractTotal).not.toBe(PAGE_CONTRACTS)
+  })
+
+  it("counts a vendor's users as its organization members, not its divisions", async () => {
+    const res = await adminGetVendors({})
+    expect(res.vendors[0].userCount).toBe(2)
+    expect(res.vendors[0].divisionCount).toBe(5)
+    expect(vendorFindMany.mock.calls[0][0].include.organization).toEqual({
+      include: { _count: { select: { members: true } } },
+    })
   })
 
   it("counts as Onboarded exactly what the Status column badges Onboarded", async () => {
@@ -149,9 +160,9 @@ describe("adminGetVendors — stat scope", () => {
       VENDOR_CATALOG,
     )
     expect(res.onboardedTotal).toBe(SERVER.activeOnboarded)
-    expect(res.repTotal).toBe(SERVER.reps)
+    expect(res.userTotal).toBe(SERVER.vendorUsers)
     expect(res.contractTotal).toBe(SERVER.vendorContracts)
-    for (const stat of [res.catalogTotal, res.repTotal, res.contractTotal]) {
+    for (const stat of [res.catalogTotal, res.userTotal, res.contractTotal]) {
       expect(stat).not.toBe(SEARCH_MATCHES)
     }
   })
@@ -167,8 +178,8 @@ describe("adminGetVendors — stat scope", () => {
     })
     expect(vendorGroupBy.mock.calls[0][0].where).toEqual(scopeWhere)
     expect(vendorCount.mock.calls[0][0].where).toEqual(listWhere)
-    expect(vendorDivisionCount.mock.calls[0][0].where).toEqual({
-      vendor: { is: scopeWhere },
+    expect(memberCount.mock.calls[0][0].where).toEqual({
+      organization: { vendor: { is: scopeWhere, isNot: null } },
     })
     expect(contractCount.mock.calls[0][0].where).toEqual({
       vendor: { is: scopeWhere },
@@ -177,7 +188,7 @@ describe("adminGetVendors — stat scope", () => {
 
   it("never lets a total escape the status filter and count the whole table", async () => {
     await adminGetVendors({ status: "active" })
-    for (const spy of [vendorDivisionCount, contractCount]) {
+    for (const spy of [memberCount, contractCount]) {
       expect(spy.mock.calls[0][0].where).not.toEqual({})
       expect(spy.mock.calls[0][0]).toHaveProperty("where")
     }
@@ -201,26 +212,28 @@ describe("adminGetVendors — stat scope", () => {
     await adminGetVendors({ search: "stryker" })
     expect(vendorGroupBy).toHaveBeenCalledTimes(1)
     expect(vendorCount).toHaveBeenCalledTimes(1)
-    expect(vendorDivisionCount).toHaveBeenCalledTimes(1)
+    expect(memberCount).toHaveBeenCalledTimes(1)
     expect(contractCount).toHaveBeenCalledTimes(1)
   })
 
-  it("counts reps and contracts once, not once per row", async () => {
+  it("counts users and contracts once, not once per row", async () => {
     await adminGetVendors({})
-    expect(vendorDivisionCount).toHaveBeenCalledTimes(1)
+    expect(memberCount).toHaveBeenCalledTimes(1)
     expect(contractCount).toHaveBeenCalledTimes(1)
   })
 
   it("still routes through the vendor filter when nothing is filtered", async () => {
     await adminGetVendors({})
-    expect(vendorDivisionCount.mock.calls[0][0]).toEqual({ where: { vendor: { is: {} } } })
+    expect(memberCount.mock.calls[0][0]).toEqual({
+      where: { organization: { vendor: { is: {}, isNot: null } } },
+    })
     expect(contractCount.mock.calls[0][0]).toEqual({ where: { vendor: { is: {} } } })
   })
 
   it("reports zeros rather than crashing when the catalog is empty", async () => {
     vendorFindMany.mockResolvedValue([])
     vendorGroupBy.mockResolvedValue([])
-    vendorDivisionCount.mockResolvedValue(0)
+    memberCount.mockResolvedValue(0)
     contractCount.mockResolvedValue(0)
     const res = await adminGetVendors({})
     expect(res.catalogTotal).toBe(0)
@@ -357,8 +370,8 @@ describe.each([
     [
       ["Total Vendors", "catalogTotal"],
       ["Onboarded", "onboardedTotal"],
-      ["Sales Reps", "repTotal"],
-      ["Total Contracts", "contractTotal"],
+      ["Vendor Users", "userTotal"],
+      ["Contracts (all statuses)", "contractTotal"],
     ],
   ],
   [
@@ -368,7 +381,7 @@ describe.each([
       ["Total Facilities", "catalogTotal"],
       ["Active", "activeTotal"],
       ["Total Users", "userTotal"],
-      ["Total Contracts", "contractTotal"],
+      ["Contracts (all statuses)", "contractTotal"],
     ],
   ],
 ] as const)("%s stat row", (file, rows, cardSpec) => {

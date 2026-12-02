@@ -83,7 +83,7 @@ export function PortalShell({
           <SidebarTrigger className="-ml-1" />
 
           <div className="mx-auto w-full min-w-0 max-w-xl">
-            <CommandSearch />
+            {portal !== "admin" && <CommandSearch />}
           </div>
 
           <div className="flex items-center gap-1 justify-self-end">
