@@ -1,6 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { requireAuth, requireAdmin, requireVendor } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { z } from "zod"
@@ -112,7 +113,7 @@ export async function getBenchmark(id: string) {
 
 async function callerVendorIdOrNull(userId: string): Promise<string | null> {
   const member = await prisma.member.findFirst({
-    where: { userId },
+    ...primaryMembershipOf(userId),
     select: { organization: { select: { vendor: { select: { id: true } } } } },
   })
   return member?.organization?.vendor?.id ?? null

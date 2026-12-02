@@ -7,6 +7,7 @@ import { z } from "zod"
 import { auth } from "@/lib/auth-server"
 import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
 import { MB, MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
@@ -372,7 +373,7 @@ Return all fields, using null for any you cannot determine.`,
 
         try {
           const member = await prisma.member.findFirst({
-            where: { userId: session.user.id },
+            ...primaryMembershipOf(session.user.id),
             include: {
               organization: {
                 include: { facility: true, vendor: true },

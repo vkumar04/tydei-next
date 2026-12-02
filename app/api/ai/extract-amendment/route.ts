@@ -8,6 +8,7 @@ import { z } from "zod"
 import { auth } from "@/lib/auth-server"
 import { claudeModel } from "@/lib/ai/config"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { uploadFile } from "@/lib/storage"
 import { rateLimit } from "@/lib/rate-limit"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
@@ -87,7 +88,7 @@ export async function POST(request: Request) {
     }
 
     const member = await prisma.member.findFirst({
-      where: { userId: session.user.id },
+      ...primaryMembershipOf(session.user.id),
       include: { organization: { include: { facility: true } } },
     })
     const facility = member?.organization?.facility

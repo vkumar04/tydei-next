@@ -18,6 +18,9 @@ const {
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    user: {
+      findUnique: async () => ({ role: "facility", deactivatedAt: null }),
+    },
     member: { findFirst: memberFindFirstMock },
     aICredit: {
       findUniqueOrThrow: creditFindUniqueOrThrowMock,

@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth-server"
 import { prisma } from "@/lib/db"
 import type { Facility, UserRole, Vendor } from "@/lib/generated/prisma/client"
 import type { AccessTier } from "@/lib/auth/permissions"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 
 type Session = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>
 
@@ -27,19 +28,20 @@ export async function getPrincipal(): Promise<Principal | null> {
   const [user, member] = await Promise.all([
     prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { role: true },
+      select: { role: true, deactivatedAt: true },
     }),
     prisma.member.findFirst({
-      where: { userId: session.user.id },
+      ...primaryMembershipOf(session.user.id),
       select: {
         accessTier: true,
         organization: { select: { facility: true, vendor: true } },
       },
     }),
   ])
+  if (!user || user.deactivatedAt) return null
   return {
     session,
-    role: user?.role ?? null,
+    role: user.role,
     accessTier: member?.accessTier ?? null,
     facility: member?.organization?.facility ?? null,
     vendor: member?.organization?.vendor ?? null,

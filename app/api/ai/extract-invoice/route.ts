@@ -16,6 +16,7 @@ import { splitPdfByPages } from "@/lib/ai/pdf-chunker"
 import { MAX_PAGES_PER_CHUNK } from "@/lib/ai/contract-extract-chunked"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
 import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
@@ -229,7 +230,7 @@ async function recordExtractUsage(
 ): Promise<void> {
   try {
     const member = await prisma.member.findFirst({
-      where: { userId },
+      ...primaryMembershipOf(userId),
       include: {
         organization: { include: { facility: true, vendor: true } },
       },

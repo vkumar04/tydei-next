@@ -8,10 +8,16 @@ import { Pencil, Trash2, UserCheck, UserX } from "lucide-react"
 import { formatDate } from "@/lib/formatting"
 import type { AdminUserRow } from "@/lib/actions/admin/users"
 
-const roleBadgeVariant: Record<string, "default" | "secondary" | "outline"> = {
-  admin: "default",
+const typeBadgeVariant: Record<AdminUserRow["userType"], "default" | "secondary" | "outline"> = {
+  operator: "default",
   facility: "secondary",
   vendor: "outline",
+}
+
+const tierBadgeVariant: Record<NonNullable<AdminUserRow["accessTier"]>, "default" | "secondary" | "outline"> = {
+  super: "default",
+  advanced: "secondary",
+  user: "outline",
 }
 
 export function getUserColumns(
@@ -44,36 +50,31 @@ export function getUserColumns(
       ),
     },
     {
-      accessorKey: "role",
-      header: "Role",
-      meta: { filterVariant: "select" },
+      accessorKey: "userType",
+      header: "Portal",
+      meta: { filterVariant: "select", filterLabel: "Portal" },
       cell: ({ row }) => (
-        <Badge variant={roleBadgeVariant[row.original.role] ?? "outline"} className="capitalize">
-          {row.original.role}
+        <Badge variant={typeBadgeVariant[row.original.userType] ?? "outline"} className="capitalize">
+          {row.original.userType}
         </Badge>
       ),
     },
     {
-      accessorKey: "userType",
-      header: "Type",
-      meta: { filterVariant: "select", filterLabel: "Type" },
-      accessorFn: (row) =>
-        row.userType ??
-        (row.role === "facility"
-          ? "facility"
-          : row.role === "vendor"
-            ? "vendor"
-            : "operator"),
+      id: "accessTier",
+      header: "Access tier",
+      accessorFn: (row) => (row.role === "admin" ? "platform" : (row.accessTier ?? "none")),
+      meta: { filterVariant: "select", filterLabel: "Access tier" },
       cell: ({ row }) => {
-        const t = row.original.userType ??
-          (row.original.role === "facility"
-            ? "facility"
-            : row.original.role === "vendor"
-              ? "vendor"
-              : "operator")
+        if (row.original.role === "admin") {
+          return <span className="text-xs text-muted-foreground">Platform-wide</span>
+        }
+        const tier = row.original.accessTier
+        if (!tier) {
+          return <span className="text-xs text-muted-foreground">No membership</span>
+        }
         return (
-          <Badge variant="outline" className="capitalize">
-            {t}
+          <Badge variant={tierBadgeVariant[tier]} className="capitalize">
+            {tier}
           </Badge>
         )
       },

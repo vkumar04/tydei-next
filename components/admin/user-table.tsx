@@ -1,9 +1,14 @@
 "use client"
 
-import { useState } from "react"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from "@tanstack/react-query"
 import { toast } from "sonner"
-import { Plus, Users, CheckCircle, Building2, Truck, Loader2 } from "lucide-react"
+import { Plus, Users, CheckCircle, Building2, Truck, Loader2, Search } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -33,6 +38,10 @@ import {
 } from "@/components/ui/select"
 import { getUserColumns } from "./user-columns"
 import {
+  describeAdminTablePage,
+  describeAdminTableControlScope,
+} from "./admin-table-page-summary"
+import {
   adminGetUsers,
   adminCreateUser,
   adminUpdateUser,
@@ -42,114 +51,243 @@ import {
 } from "@/lib/actions/admin/users"
 import { adminGetFacilityOptions } from "@/lib/actions/admin/facilities"
 import { adminGetVendorOptions } from "@/lib/actions/admin/vendors"
+import type { SafeResult } from "@/lib/actions/safe-result"
+import type {
+  AccessTierValue,
+  AdminCreateUserInput,
+  AdminUpdateUserInput,
+  OrgRoleValue,
+} from "@/lib/validators/admin-users"
 import type { UserRole } from "@/lib/generated/prisma/client"
 import { queryKeys } from "@/lib/query-keys"
+
+const USER_NOUN = ["user", "users"] as const
+const SEARCH_DEBOUNCE_MS = 250
+const AUTO = "auto"
+
+const TIER_LABELS: Record<AccessTierValue, string> = {
+  super: "Super — full access, manages the team",
+  advanced: "Advanced — can edit, can't manage settings",
+  user: "User — read-only",
+}
+
+const ORG_ROLE_LABELS: Record<OrgRoleValue, string> = {
+  owner: "Owner",
+  admin: "Admin — can manage the team",
+  member: "Member",
+}
+
+function unwrap<T>(result: SafeResult<T>): T {
+  if (!result.ok) throw new Error(result.error)
+  return result.data
+}
+
+interface EditForm {
+  name: string
+  email: string
+  role: UserRole
+  tenantId: string
+  accessTier: AccessTierValue | ""
+  orgRole: OrgRoleValue | ""
+  confirmRemoveMembership: boolean
+}
+
+function editFormFor(u: AdminUserRow): EditForm {
+  const orgRole = u.orgRole?.split(":")[0]?.trim()
+  return {
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    tenantId: (u.role === "vendor" ? u.vendorId : u.facilityId) ?? "",
+    accessTier: u.accessTier ?? "",
+    orgRole:
+      orgRole === "owner" || orgRole === "admin" || orgRole === "member" ? orgRole : "",
+    confirmRemoveMembership: false,
+  }
+}
+
+function buildUpdateInput(original: AdminUserRow, form: EditForm): AdminUpdateUserInput {
+  const input: AdminUpdateUserInput = {}
+  if (form.name.trim() !== original.name) input.name = form.name.trim()
+  if (form.email.trim().toLowerCase() !== original.email) input.email = form.email.trim()
+  const roleChanged = form.role !== original.role
+  if (roleChanged) input.role = form.role
+  if (form.role === "admin") {
+    if (roleChanged && original.organizationName) {
+      input.confirmRemoveMembership = form.confirmRemoveMembership
+    }
+    return input
+  }
+  const originalTenant = (original.role === "vendor" ? original.vendorId : original.facilityId) ?? ""
+  const tenantChanged = roleChanged || form.tenantId !== originalTenant
+  if (tenantChanged && form.tenantId) {
+    if (form.role === "facility") input.facilityId = form.tenantId
+    else input.vendorId = form.tenantId
+  }
+  const originalOrgRole = editFormFor(original).orgRole
+  if (form.accessTier && (tenantChanged || form.accessTier !== original.accessTier)) {
+    input.accessTier = form.accessTier
+  }
+  if (form.orgRole && (tenantChanged || form.orgRole !== originalOrgRole)) {
+    input.orgRole = form.orgRole
+  }
+  return input
+}
 
 export function UserTable() {
   const qc = useQueryClient()
   const [roleFilter, setRoleFilter] = useState<string>("all")
+  const [page, setPage] = useState(1)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [searchTerm, setSearchTerm] = useState("")
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [editing, setEditing] = useState<AdminUserRow | null>(null)
   const [deleting, setDeleting] = useState<AdminUserRow | null>(null)
-  const [editFormData, setEditFormData] = useState<Record<string, string>>({})
+  const [editForm, setEditForm] = useState<EditForm | null>(null)
 
   const [addOpen, setAddOpen] = useState(false)
   const [addStep, setAddStep] = useState(1)
   const [accessSearch, setAccessSearch] = useState("")
   const [assignableOnly, setAssignableOnly] = useState(true)
   const [addFormData, setAddFormData] = useState<Record<string, string>>({})
-  const [selectedFacilities, setSelectedFacilities] = useState<string[]>([])
-  const [selectedVendors, setSelectedVendors] = useState<string[]>([])
+  const [selectedTenant, setSelectedTenant] = useState("")
+  const [addTier, setAddTier] = useState<AccessTierValue | typeof AUTO>(AUTO)
 
-  const filters =
+  const handleSearchQueryChange = useCallback((next: string) => {
+    setSearchQuery(next)
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
+    searchDebounceRef.current = setTimeout(() => {
+      setSearchTerm(next.trim())
+      setPage(1)
+    }, SEARCH_DEBOUNCE_MS)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
+    }
+  }, [])
+
+  const roleParam: UserRole | undefined =
     roleFilter === "all"
-      ? {}
+      ? undefined
       : roleFilter === "operator"
-        ? { role: "admin" as UserRole }
-        : { role: roleFilter as UserRole }
+        ? "admin"
+        : (roleFilter as UserRole)
+  const filters = { page, search: searchTerm, ...(roleParam ? { role: roleParam } : {}) }
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching } = useQuery({
     queryKey: queryKeys.admin.users(filters),
-    queryFn: () => adminGetUsers(filters),
+    queryFn: async () => unwrap(await adminGetUsers(filters)),
+    placeholderData: keepPreviousData,
   })
 
+  const optionsNeeded = addOpen || !!editing
   const { data: facilityOptionsData } = useQuery({
     queryKey: queryKeys.admin.facilityOptions(),
     queryFn: () => adminGetFacilityOptions(),
-    enabled: addOpen,
+    enabled: optionsNeeded,
   })
 
   const { data: vendorOptionsData } = useQuery({
     queryKey: queryKeys.admin.vendorOptions(),
     queryFn: () => adminGetVendorOptions(),
-    enabled: addOpen,
+    enabled: optionsNeeded,
   })
 
   const onMutationError = (verb: string) => (err: unknown) =>
-    toast.error(err instanceof Error ? err.message : `Failed to ${verb} user`)
+    toast.error(err instanceof Error && err.message ? err.message : `Failed to ${verb} user`)
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: queryKeys.admin.usersBase })
 
   const createMut = useMutation({
-    mutationFn: adminCreateUser,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: queryKeys.admin.usersBase }); resetAddForm(); toast.success("User created — invite sent") },
+    mutationFn: async (input: AdminCreateUserInput) => unwrap(await adminCreateUser(input)),
+    onSuccess: () => { invalidate(); resetAddForm(); toast.success("User created — invite sent") },
     onError: onMutationError("create"),
   })
 
   const updateMut = useMutation({
-    mutationFn: ({ id, input }: { id: string; input: Record<string, string> }) => adminUpdateUser(id, input),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: queryKeys.admin.usersBase }); setEditing(null); toast.success("User updated") },
+    mutationFn: async ({ id, input }: { id: string; input: AdminUpdateUserInput }) =>
+      unwrap(await adminUpdateUser(id, input)),
+    onSuccess: () => { invalidate(); closeEdit(); toast.success("User updated") },
     onError: onMutationError("update"),
   })
 
   const toggleActiveMut = useMutation({
-    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
-      adminSetUserActive(id, active),
+    mutationFn: async ({ id, active }: { id: string; active: boolean }) =>
+      unwrap(await adminSetUserActive(id, active)),
     onSuccess: (_d, v) => {
-      qc.invalidateQueries({ queryKey: queryKeys.admin.usersBase })
+      invalidate()
       toast.success(v.active ? "User reactivated" : "User deactivated — sessions ended")
     },
     onError: onMutationError("update"),
   })
 
   const deleteMut = useMutation({
-    mutationFn: adminDeleteUser,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: queryKeys.admin.usersBase }); setDeleting(null); toast.success("User deleted") },
+    mutationFn: async (id: string) => unwrap(await adminDeleteUser(id)),
+    onSuccess: () => { invalidate(); setDeleting(null); toast.success("User deleted") },
     onError: onMutationError("delete"),
   })
 
+  const facilityOptions = facilityOptionsData ?? []
+  const vendorOptions = vendorOptionsData ?? []
 
   const addRole = (addFormData.role ?? "facility") as UserRole
   const isVendorRole = addRole === "vendor"
   const needsAccessStep = addRole !== "admin"
-  const facilityOptions = facilityOptionsData ?? []
-  const vendorOptions = vendorOptionsData ?? []
   const accessOptions = isVendorRole ? vendorOptions : facilityOptions
   const visibleAccessOptions = accessOptions.filter((o) => {
     if (assignableOnly && !o.canHaveUsers) return false
     const q = accessSearch.trim().toLowerCase()
     return !q || o.name.toLowerCase().includes(q)
   })
-  const selectedAccessIds = isVendorRole ? selectedVendors : selectedFacilities
 
   const step1Complete =
     (addFormData.name ?? "").trim().length >= 2 &&
     /.+@.+\..+/.test(addFormData.email ?? "")
-  const canSubmit = step1Complete && (!needsAccessStep || selectedAccessIds.length > 0)
+  const canSubmit = step1Complete && (!needsAccessStep || selectedTenant !== "")
 
   const STEP_LABELS = ["Details", needsAccessStep ? "Access" : "Review"]
 
+  const closeEdit = () => {
+    setEditing(null)
+    setEditForm(null)
+  }
+
   const columns = getUserColumns(
-    (u) => { setEditing(u); setEditFormData({ name: u.name, email: u.email, role: u.role }) },
+    (u) => { setEditing(u); setEditForm(editFormFor(u)) },
     (u) => setDeleting(u),
-    (u) =>
-      toggleActiveMut.mutate({ id: u.id, active: !!u.deactivatedAt }),
+    (u) => toggleActiveMut.mutate({ id: u.id, active: !!u.deactivatedAt }),
   )
 
+  const editTenantOptions =
+    editForm?.role === "vendor" ? vendorOptions : editForm?.role === "facility" ? facilityOptions : []
+  const editRemovesMembership =
+    !!editing && !!editForm && editForm.role === "admin" && editing.role !== "admin" && !!editing.organizationName
+  const editNeedsTenant =
+    !!editing && !!editForm && editForm.role !== "admin" && editForm.role !== editing.role && !editForm.tenantId
+  const editBlocked =
+    (editRemovesMembership && !editForm?.confirmRemoveMembership) || editNeedsTenant
+
   const handleEditSubmit = async () => {
-    if (editing) {
-      try {
-        await updateMut.mutateAsync({ id: editing.id, input: editFormData })
-      } catch {}
+    if (!editing || !editForm) return
+    if (editNeedsTenant) {
+      toast.error(`Choose the ${editForm.role} this user belongs to.`)
+      return
     }
+    if (editRemovesMembership && !editForm.confirmRemoveMembership) {
+      toast.error("Confirm removing their organization membership first.")
+      return
+    }
+    const input = buildUpdateInput(editing, editForm)
+    if (Object.keys(input).length === 0) {
+      closeEdit()
+      return
+    }
+    try {
+      await updateMut.mutateAsync({ id: editing.id, input })
+    } catch {}
   }
 
   const handleAddSubmit = async () => {
@@ -158,8 +296,9 @@ export function UserTable() {
         name: addFormData.name ?? "",
         email: addFormData.email ?? "",
         role: addRole,
-        facilityIds: isVendorRole || addRole === "admin" ? [] : selectedFacilities,
-        vendorIds: isVendorRole ? selectedVendors : [],
+        facilityId: addRole === "facility" ? selectedTenant : null,
+        vendorId: addRole === "vendor" ? selectedTenant : null,
+        accessTier: addRole !== "admin" && addTier !== AUTO ? addTier : null,
       })
     } catch {}
   }
@@ -168,28 +307,35 @@ export function UserTable() {
     setAddOpen(false)
     setAddStep(1)
     setAddFormData({})
-    setSelectedFacilities([])
-    setSelectedVendors([])
+    setSelectedTenant("")
+    setAddTier(AUTO)
   }
-
-  const toggleFacility = (id: string) => {
-    setSelectedFacilities((prev) =>
-      prev.includes(id) ? prev.filter((f) => f !== id) : [...prev, id]
-    )
-  }
-
-  const toggleVendor = (id: string) => {
-    setSelectedVendors((prev) =>
-      prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]
-    )
-  }
-
-
 
   const users = data?.users ?? []
-  const activeUsers = users.filter((u) => !u.deactivatedAt)
-  const facilityUsers = users.filter((u) => u.role === "facility")
-  const vendorUsers = users.filter((u) => u.role === "vendor")
+  const stats = data?.stats
+  const currentPage = data?.page ?? 1
+  const pageCount = data?.pageCount ?? 1
+  const stat = (value: number | undefined) => value ?? "—"
+
+  const summary = data
+    ? describeAdminTablePage({
+        rowCount: users.length,
+        page: currentPage,
+        pageSize: data.pageSize,
+        total: data.total,
+        catalogTotal: data.catalogTotal,
+        search: data.search,
+        noun: USER_NOUN,
+      })
+    : null
+  const controlScope = data
+    ? describeAdminTableControlScope({
+        rowCount: users.length,
+        pageCount,
+        catalogTotal: data.catalogTotal,
+        noun: USER_NOUN,
+      })
+    : null
 
   return (
     <>
@@ -201,7 +347,7 @@ export function UserTable() {
                 <Users className="h-5 w-5 text-primary" />
               </div>
               <div>
-                <p className="text-2xl font-bold">{users.length}</p>
+                <p className="text-2xl font-bold">{stat(stats?.total)}</p>
                 <p className="text-xs text-muted-foreground">Total Users</p>
               </div>
             </div>
@@ -214,8 +360,8 @@ export function UserTable() {
                 <CheckCircle className="h-5 w-5 text-green-700 dark:text-green-400" />
               </div>
               <div>
-                <p className="text-2xl font-bold">{activeUsers.length}</p>
-                <p className="text-xs text-muted-foreground">Active</p>
+                <p className="text-2xl font-bold">{stat(stats?.active)}</p>
+                <p className="text-xs text-muted-foreground">Active (not deactivated)</p>
               </div>
             </div>
           </CardContent>
@@ -227,7 +373,7 @@ export function UserTable() {
                 <Building2 className="h-5 w-5 text-blue-700 dark:text-blue-400" />
               </div>
               <div>
-                <p className="text-2xl font-bold">{facilityUsers.length}</p>
+                <p className="text-2xl font-bold">{stat(stats?.facility)}</p>
                 <p className="text-xs text-muted-foreground">Facility Users</p>
               </div>
             </div>
@@ -240,7 +386,7 @@ export function UserTable() {
                 <Truck className="h-5 w-5 text-purple-700" />
               </div>
               <div>
-                <p className="text-2xl font-bold">{vendorUsers.length}</p>
+                <p className="text-2xl font-bold">{stat(stats?.vendor)}</p>
                 <p className="text-xs text-muted-foreground">Vendor Users</p>
               </div>
             </div>
@@ -248,27 +394,76 @@ export function UserTable() {
         </Card>
       </div>
 
-      <Tabs value={roleFilter} onValueChange={setRoleFilter} className="mb-4">
+      <Tabs
+        value={roleFilter}
+        onValueChange={(v) => { setRoleFilter(v); setPage(1) }}
+        className="mb-4"
+      >
         <TabsList>
           <TabsTrigger value="all">All</TabsTrigger>
           <TabsTrigger value="facility">Facility</TabsTrigger>
           <TabsTrigger value="vendor">Vendor</TabsTrigger>
-          <TabsTrigger value="operator">Operator</TabsTrigger>
+          <TabsTrigger value="operator">Operator ({stat(stats?.admin)})</TabsTrigger>
         </TabsList>
       </Tabs>
       <DataTable
         columns={columns}
         data={users}
-        searchKey="name"
-        searchPlaceholder="Search users..."
         isLoading={isLoading}
+        pagination={false}
         enableColumnFilters
         filterComponent={
-          <Button size="sm" className="gap-2" onClick={() => { resetAddForm(); setAddOpen(true) }}>
-            <Plus className="size-4" /> Add User
-          </Button>
+          <>
+            <div className="relative flex-1 min-w-[200px] max-w-sm">
+              <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+              <Input
+                placeholder="Search all users by name or email..."
+                aria-label="Search all users"
+                value={searchQuery}
+                onChange={(e) => handleSearchQueryChange(e.target.value)}
+                className="pl-8"
+              />
+            </div>
+            <Button size="sm" className="gap-2" onClick={() => { resetAddForm(); setAddOpen(true) }}>
+              <Plus className="size-4" /> Add User
+            </Button>
+          </>
         }
       />
+
+      {summary && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <p className="text-sm text-muted-foreground">{summary}</p>
+            {controlScope && (
+              <p className="text-xs text-muted-foreground">{controlScope}</p>
+            )}
+          </div>
+          {pageCount > 1 && (
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">
+                Page {currentPage.toLocaleString()} of {pageCount.toLocaleString()}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(Math.max(1, currentPage - 1))}
+                disabled={currentPage <= 1 || isFetching}
+              >
+                Previous
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(Math.min(pageCount, currentPage + 1))}
+                disabled={currentPage >= pageCount || isFetching}
+              >
+                Next
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       <Dialog open={addOpen} onOpenChange={(open) => { if (!open) resetAddForm() }}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-hidden flex flex-col">
@@ -278,7 +473,7 @@ export function UserTable() {
               {addStep === 1
                 ? "Who are they, and what kind of account is this?"
                 : needsAccessStep
-                  ? "Choose which organizations they can access."
+                  ? `Choose the one ${isVendorRole ? "vendor" : "facility"} they belong to and their access tier.`
                   : "Review and send the invite."}
             </DialogDescription>
           </DialogHeader>
@@ -308,20 +503,19 @@ export function UserTable() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label>Role <span className="text-destructive">*</span></Label>
+                  <Label>Portal <span className="text-destructive">*</span></Label>
                   <Select
                     value={addFormData.role ?? "facility"}
                     onValueChange={(v) => {
                       setAddFormData({ ...addFormData, role: v })
-                      setSelectedFacilities([])
-                      setSelectedVendors([])
+                      setSelectedTenant("")
                     }}
                   >
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="facility">Facility</SelectItem>
                       <SelectItem value="vendor">Vendor</SelectItem>
-                      <SelectItem value="admin">Admin</SelectItem>
+                      <SelectItem value="admin">Platform admin</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -335,7 +529,7 @@ export function UserTable() {
             {addStep === 2 && needsAccessStep && (
               <div className="space-y-3">
                 <Label>
-                  {isVendorRole ? "Vendors" : "Facilities"}{" "}
+                  {isVendorRole ? "Vendor" : "Facility"}{" "}
                   <span className="text-destructive">*</span>
                 </Label>
                 <div className="flex flex-wrap items-center gap-2">
@@ -364,8 +558,8 @@ export function UserTable() {
                   {accessOptions.filter((o) => o.canHaveUsers).length} can have
                   users
                 </p>
-                <ScrollArea className="h-64 rounded-md border p-3">
-                  <div className="space-y-2">
+                <ScrollArea className="h-56 rounded-md border p-3">
+                  <div className="space-y-2" role="radiogroup" aria-label={isVendorRole ? "Vendor" : "Facility"}>
                     {visibleAccessOptions.length === 0 && (
                       <p className="p-2 text-sm text-muted-foreground">
                         No {isVendorRole ? "vendors" : "facilities"} match.
@@ -382,12 +576,13 @@ export function UserTable() {
                               : "flex items-center gap-2 rounded p-1 opacity-60"
                           }
                         >
-                          <Checkbox
+                          <input
+                            type="radio"
+                            name="add-user-tenant"
+                            className="size-4 accent-primary"
                             disabled={!selectable}
-                            checked={(isVendorRole ? selectedVendors : selectedFacilities).includes(o.id)}
-                            onCheckedChange={() =>
-                              isVendorRole ? toggleVendor(o.id) : toggleFacility(o.id)
-                            }
+                            checked={selectedTenant === o.id}
+                            onChange={() => setSelectedTenant(o.id)}
                           />
                           <span className="text-sm">{o.name}</span>
                           {!selectable && (
@@ -400,10 +595,27 @@ export function UserTable() {
                     })}
                   </div>
                 </ScrollArea>
-                <p className="text-xs text-muted-foreground">
-                  {selectedAccessIds.length} selected. The first grants
-                  organization membership; any others add scoped access.
-                </p>
+                <div className="space-y-2">
+                  <Label>Access tier</Label>
+                  <Select
+                    value={addTier}
+                    onValueChange={(v) => setAddTier(v as AccessTierValue | typeof AUTO)}
+                  >
+                    <SelectTrigger aria-label="Access tier"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={AUTO}>
+                        Automatic — Super if they&apos;re the first member, otherwise User
+                      </SelectItem>
+                      <SelectItem value="super">{TIER_LABELS.super}</SelectItem>
+                      <SelectItem value="advanced">{TIER_LABELS.advanced}</SelectItem>
+                      <SelectItem value="user">{TIER_LABELS.user}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    A user belongs to exactly one organization. The first member
+                    of an organization also becomes its team admin.
+                  </p>
+                </div>
               </div>
             )}
 
@@ -416,7 +628,7 @@ export function UserTable() {
                 <div className="rounded-lg border border-border bg-muted/50 p-3">
                   <p><span className="text-muted-foreground">Name:</span> {addFormData.name}</p>
                   <p><span className="text-muted-foreground">Email:</span> {addFormData.email}</p>
-                  <p><span className="text-muted-foreground">Role:</span> Admin</p>
+                  <p><span className="text-muted-foreground">Portal:</span> Platform admin</p>
                 </div>
               </div>
             )}
@@ -443,36 +655,134 @@ export function UserTable() {
       </Dialog>
 
       <FormDialog
-        open={!!editing}
-        onOpenChange={(open) => { if (!open) setEditing(null) }}
+        open={!!editing && !!editForm}
+        onOpenChange={(open) => { if (!open) closeEdit() }}
         title="Edit User"
-        description="Modify user details"
+        description="Modify user details, portal, organization and access tier"
         onSubmit={handleEditSubmit}
         isSubmitting={updateMut.isPending}
       >
-        <Field label="Name" required>
-          <Input value={editFormData.name ?? ""} onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })} />
-        </Field>
-        <Field label="Email" required>
-          <Input value={editFormData.email ?? ""} onChange={(e) => setEditFormData({ ...editFormData, email: e.target.value })} />
-        </Field>
-        <Field label="Role" required>
-          <Select value={editFormData.role ?? "facility"} onValueChange={(v) => setEditFormData({ ...editFormData, role: v })}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="admin">Admin</SelectItem>
-              <SelectItem value="facility">Facility</SelectItem>
-              <SelectItem value="vendor">Vendor</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
+        {editing && editForm && (
+          <>
+            <Field label="Name" required>
+              <Input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
+            </Field>
+            <Field label="Email" required>
+              <Input value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} />
+            </Field>
+            <Field label="Portal" required>
+              <Select
+                value={editForm.role}
+                onValueChange={(v) => {
+                  const role = v as UserRole
+                  const fresh = editFormFor(editing)
+                  setEditForm({
+                    ...editForm,
+                    role,
+                    tenantId: role === editing.role ? fresh.tenantId : "",
+                    accessTier: role === editing.role ? fresh.accessTier : "",
+                    orgRole: role === editing.role ? fresh.orgRole : "",
+                    confirmRemoveMembership: false,
+                  })
+                }}
+              >
+                <SelectTrigger aria-label="Portal"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="admin">Platform admin</SelectItem>
+                  <SelectItem value="facility">Facility</SelectItem>
+                  <SelectItem value="vendor">Vendor</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            {editForm.role !== "admin" && (
+              <>
+                <Field label={editForm.role === "vendor" ? "Vendor" : "Facility"} required={editForm.role !== editing.role}>
+                  <Select
+                    value={editForm.tenantId}
+                    onValueChange={(v) => setEditForm({ ...editForm, tenantId: v })}
+                  >
+                    <SelectTrigger aria-label={editForm.role === "vendor" ? "Vendor" : "Facility"}>
+                      <SelectValue placeholder={`Choose a ${editForm.role}`} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {editTenantOptions
+                        .filter((o) => o.canHaveUsers)
+                        .map((o) => (
+                          <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field label="Access tier">
+                  <Select
+                    value={editForm.accessTier}
+                    onValueChange={(v) => setEditForm({ ...editForm, accessTier: v as AccessTierValue })}
+                  >
+                    <SelectTrigger aria-label="Access tier">
+                      <SelectValue placeholder="Automatic" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="super">{TIER_LABELS.super}</SelectItem>
+                      <SelectItem value="advanced">{TIER_LABELS.advanced}</SelectItem>
+                      <SelectItem value="user">{TIER_LABELS.user}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field label="Organization role">
+                  <Select
+                    value={editForm.orgRole}
+                    onValueChange={(v) => setEditForm({ ...editForm, orgRole: v as OrgRoleValue })}
+                  >
+                    <SelectTrigger aria-label="Organization role">
+                      <SelectValue placeholder="Automatic" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="owner">{ORG_ROLE_LABELS.owner}</SelectItem>
+                      <SelectItem value="admin">{ORG_ROLE_LABELS.admin}</SelectItem>
+                      <SelectItem value="member">{ORG_ROLE_LABELS.member}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                {editForm.role !== editing.role && (
+                  <p className="text-xs text-muted-foreground">
+                    Switching portals replaces their current membership
+                    {editing.organizationName ? ` in ${editing.organizationName}` : ""} and
+                    signs them out.
+                  </p>
+                )}
+              </>
+            )}
+            {editRemovesMembership && (
+              <label className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                <Checkbox
+                  checked={editForm.confirmRemoveMembership}
+                  onCheckedChange={(v) =>
+                    setEditForm({ ...editForm, confirmRemoveMembership: v === true })
+                  }
+                  aria-label="Confirm removing organization membership"
+                />
+                <span>
+                  Platform admins have no tenant membership. Saving removes their
+                  membership in {editing.organizationName} and signs them out.
+                </span>
+              </label>
+            )}
+            {editBlocked && (
+              <p className="text-xs text-destructive">
+                {editNeedsTenant
+                  ? `Choose the ${editForm.role} this user belongs to.`
+                  : "Confirm the membership removal to save."}
+              </p>
+            )}
+          </>
+        )}
       </FormDialog>
 
       <ConfirmDialog
         open={!!deleting}
         onOpenChange={() => setDeleting(null)}
         title="Delete User"
-        description={`Are you sure you want to delete "${deleting?.name}"?`}
+        description={`Are you sure you want to delete "${deleting?.name}"? Users with history (audit entries, contracts, payments) can't be deleted — deactivate them instead.`}
         onConfirm={async () => { if (deleting) { try { await deleteMut.mutateAsync(deleting.id) } catch {} } }}
         isLoading={deleteMut.isPending}
         variant="destructive"

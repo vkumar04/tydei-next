@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server"
 import { headers } from "next/headers"
 import { auth } from "@/lib/auth-server"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { rateLimit } from "@/lib/rate-limit"
 import {
   generateContractReport,
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
     }
 
     const member = await prisma.member.findFirst({
-      where: { userId: session.user.id },
+      ...primaryMembershipOf(session.user.id),
       include: { organization: { include: { facility: true, vendor: true } } },
     })
     const userFacility = member?.organization?.facility ?? null

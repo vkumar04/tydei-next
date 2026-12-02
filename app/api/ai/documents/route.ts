@@ -1,5 +1,6 @@
 import { headers } from "next/headers"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { auth } from "@/lib/auth-server"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
@@ -24,7 +25,7 @@ export async function GET() {
   }
 
   const member = await prisma.member.findFirst({
-    where: { userId: session.user.id },
+    ...primaryMembershipOf(session.user.id),
     include: { organization: { include: { facility: true } } },
   })
   const facility = member?.organization?.facility

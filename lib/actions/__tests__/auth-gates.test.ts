@@ -51,6 +51,7 @@ describe("requireAuth", () => {
   it("returns the session when authenticated", async () => {
     const session = { user: { id: "u-1", email: "f@example.com" } }
     authGetSessionMock.mockResolvedValue(session)
+    userFindUniqueMock.mockResolvedValue({ role: "facility", deactivatedAt: null })
 
     await expect(requireAuth()).resolves.toBe(session)
     expect(redirectMock).not.toHaveBeenCalled()
@@ -87,12 +88,12 @@ describe("requireRole", () => {
     expect(redirectMock).toHaveBeenCalledWith("/admin/dashboard")
   })
 
-  it("falls back to the facility default redirect when the user row is missing", async () => {
+  it("treats a missing user row (deleted user) as no session", async () => {
     authGetSessionMock.mockResolvedValue({ user: { id: "u-1" } })
     userFindUniqueMock.mockResolvedValue(null)
 
-    await expect(requireRole("vendor")).rejects.toThrow("REDIRECT:/dashboard")
-    expect(redirectMock).toHaveBeenCalledWith("/dashboard")
+    await expect(requireRole("vendor")).rejects.toThrow("REDIRECT:/login")
+    expect(redirectMock).toHaveBeenCalledWith("/login")
   })
 
   it("redirects to /login (via requireAuth) when unauthenticated", async () => {
@@ -109,7 +110,7 @@ describe("requireFacility", () => {
     const session = { user: { id: "u-1", email: "f@example.com" } }
     authGetSessionMock.mockResolvedValue(session)
     userFindUniqueMock.mockResolvedValue({ role: "facility" })
-    const facility = { id: "fac-1", name: "Lighthouse Surgical Center" }
+    const facility = { id: "fac-1", name: "Lighthouse Surgical Center", status: "active" }
     memberFindFirstMock.mockResolvedValue({
       organization: { facility },
     })
@@ -158,7 +159,7 @@ describe("requireVendor", () => {
     const session = { user: { id: "u-2", email: "v@example.com" } }
     authGetSessionMock.mockResolvedValue(session)
     userFindUniqueMock.mockResolvedValue({ role: "vendor" })
-    const vendor = { id: "vendor-1", name: "Medtronic" }
+    const vendor = { id: "vendor-1", name: "Medtronic", status: "active" }
     memberFindFirstMock.mockResolvedValue({
       organization: { vendor },
     })
