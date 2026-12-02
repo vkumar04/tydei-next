@@ -23,14 +23,8 @@ const ROUTE_GATES = new Set([...ACTION_GATES, "denyUnlessPortalWriter", "denyUnl
 const ROUTE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
 const SKIP_MARKER = "read-only-guard-skip:"
 
-const ALLOWLIST = new Map<string, string>([
-  ["lib/actions/auth.ts#requestPasswordReset", "signed-out password reset request; no session exists to carry a tier"],
-  ["lib/actions/auth.ts#resetPassword", "signed-out password reset by token; no session exists to carry a tier"],
-  [
-    "lib/actions/invitations.ts#acceptOrganizationInvitation",
-    "the invitee is joining an organization, so the tier being granted is the invitation's, not a current membership's",
-  ],
-])
+const ALLOWLIST = new Map<string, string>([])
+const USED_ALLOWLIST = new Set<string>()
 
 interface Hit {
   file: string
@@ -168,7 +162,10 @@ function scanSource(
   for (const f of fns) {
     if (!include(f) || !f.fn.body) continue
     if (!resolve(f.name, "writes", new Set())) continue
-    if (ALLOWLIST.has(`${rel}#${f.name}`)) continue
+    if (ALLOWLIST.has(`${rel}#${f.name}`)) {
+      USED_ALLOWLIST.add(`${rel}#${f.name}`)
+      continue
+    }
     if (resolve(f.name, "gated", new Set())) continue
     const line = sf.getLineAndCharacterOfPosition(f.fn.getStart(sf)).line + 1
     hits.push({ file: rel, fn: f.name, line })
@@ -236,11 +233,12 @@ describe("read-only mutation guard scanner (Part 3 security remediation)", () =>
     expect(hits).toEqual([])
   })
 
-  it("every allowlist entry names an existing exported action and gives a reason", async () => {
+  it("every allowlist entry suppresses a real ungated writer and gives a reason", async () => {
+    USED_ALLOWLIST.clear()
+    await scanActions()
+    await scanRoutes()
     for (const [key, reason] of ALLOWLIST) {
-      const [file, fn] = key.split("#")
-      const text = await fs.readFile(path.join(REPO_ROOT, file), "utf8")
-      expect(text).toMatch(new RegExp(`export async function ${fn}\\b`))
+      expect(USED_ALLOWLIST.has(key) ? key : `unused: ${key}`).toBe(key)
       expect(reason.trim()).not.toBe("")
     }
   })
