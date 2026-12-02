@@ -1,12 +1,5 @@
 "use client"
 
-/**
- * Bug 1/10 follow-up (Vick 2026-06-02): "needs mapping" nudge. When a
- * contract's vendors have category names that resolve to no canonical
- * ProductCategory and have no confirmed mapping, that spend won't
- * attribute on-contract — and today that's silent. Surface it with a
- * one-click path to the Pricing tab's "Map Categories" dialog.
- */
 import { useQuery } from "@tanstack/react-query"
 import { AlertTriangle } from "lucide-react"
 import { getContractCategoryHealth } from "@/lib/actions/cog-category-mapping"

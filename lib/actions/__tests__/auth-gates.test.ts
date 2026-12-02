@@ -1,17 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Session/role auth-gate coverage for the REAL `lib/actions/auth.ts`:
- * `requireAuth`, `requireRole`, `requireFacility`, `requireVendor`,
- * `requireAdmin`.
- *
- * `redirect` (next/navigation) is mocked as a vi.fn that THROWS a tagged
- * `REDIRECT:<url>` sentinel — mirroring Next's real never-returning
- * redirect — so we can assert both the throw AND the exact target path.
- * We mock only the boundary (`@/lib/auth-server`, `@/lib/db`,
- * `next/headers`, `next/navigation`) and use the real `roleConfig`.
- */
-
 const {
   authGetSessionMock,
   userFindUniqueMock,
@@ -81,7 +69,6 @@ describe("requireRole", () => {
 
   it("redirects to the user's role default when the role does NOT match", async () => {
     authGetSessionMock.mockResolvedValue({ user: { id: "u-1" } })
-    // user is a vendor but the gate requires facility
     userFindUniqueMock.mockResolvedValue({ role: "vendor" })
 
     await expect(requireRole("facility")).rejects.toThrow(

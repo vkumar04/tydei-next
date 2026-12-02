@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
 
-// Mock the prisma client used inside the resolver.
 vi.mock("@/lib/db", () => ({
   prisma: {
     productCategory: {

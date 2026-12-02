@@ -6,7 +6,6 @@ export interface TeamInviteProps {
   inviterName: string
   orgName: string
   inviteUrl: string
-  /** Optional role label, e.g. "Admin" — shown when the caller knows it. */
   roleLabel?: string
 }
 

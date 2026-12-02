@@ -1,11 +1,5 @@
 "use server"
 
-// Split from lib/actions/contracts.ts (subsystem F5 decomposition,
-// 2026-08-05). No barrel at the old path — Next.js disallows
-// non-async-function re-exports from "use server" modules. The
-// MergedContract row type + mapPendingStatus live in
-// lib/contracts/merged-contract.ts (pure, non-directive module).
-
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { Prisma } from "@/lib/generated/prisma/client"
@@ -16,27 +10,12 @@ import {
   type MergedContract,
 } from "@/lib/contracts/merged-contract"
 
-// ─── Merged List (system + vendor-submitted pending) ─────────────
-//
-// Returns both system Contract rows and vendor-submitted PendingContract
-// rows in a single array with a typed `source` discriminator. Used by
-// the facility contracts list page (contracts-list-closure §4.0).
-
 export async function getMergedContracts(options?: {
-  /**
-   * Optional 3-way facility filter (canonical doc §7). When set:
-   * - System contracts match `facilityId == filter` OR any
-   *   ContractFacility row has `facilityId == filter`.
-   * - Vendor-submitted pending contracts match on `facilityId == filter`
-   *   only (PendingContract has no multi-facility join yet).
-   */
   facilityFilter?: string | null
 }) {
   const { facility } = await requireFacility()
   const facilityFilter = options?.facilityFilter ?? null
 
-  // Build the system-contracts where clause — base ownership + optional
-  // 3-way filter narrowing.
   const systemWhere: Prisma.ContractWhereInput = {
     AND: [
       contractsOwnedByFacility(facility.id),
@@ -92,8 +71,6 @@ export async function getMergedContracts(options?: {
     effectiveDate: c.effectiveDate,
     expirationDate: c.expirationDate,
     totalValue: Number(c.totalValue),
-    // Contract.score doesn't exist on the current schema; reserved for
-    // future contracts-rewrite scoring subsystem. Always null for now.
     score: null,
   }))
 

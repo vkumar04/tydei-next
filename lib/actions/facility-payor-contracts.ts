@@ -19,26 +19,14 @@ export async function createFacilityPayorContract(input: CreatePayorContractInpu
   const session = await requireFacility()
   await requireCanMutate()
 
-  // Validate the client payload before any of it lands in the DB. NEVER spread
-  // the raw input — a facility user must not be able to set `facilityId` (that
-  // would re-home the row to another tenant); it always comes from the session.
   const parsed = createPayorContractSchema.parse(input)
 
-  // contractNumber is NOT NULL + part of the unique(facilityId, payorName,
-  // contractNumber) key, but executed amendments often have no agreement
-  // number. Derive a stable, human-readable fallback so the upload can save
-  // without forcing the user to invent one.
   const contractNumber =
     parsed.contractNumber?.trim() || `${parsed.payorName} (${parsed.effectiveDate})`
 
-  // cptRates feeds the canonical buildCptRateMap/resolveCaseReimbursement
-  // backfill — validate the array before the JSON write.
   const cptRates = z.array(payorContractRateSchema).parse(parsed.cptRates)
   const grouperRates = parsed.grouperRates
 
-  // The archived-source key must be caller-minted (tenant-provenance
-  // prefix) — same rule as contract documents: a client-supplied key that
-  // isn't verified is a self-authorization vector (review 2026-08-05).
   if (
     parsed.s3Key &&
     !keyBelongsToTenant(parsed.s3Key, [session.facility.id, session.user.id])
@@ -52,7 +40,6 @@ export async function createFacilityPayorContract(input: CreatePayorContractInpu
     data: {
       payorName: parsed.payorName,
       payorType: parsed.payorType,
-      // Tenant scope is session-derived, NEVER from client input.
       facilityId: session.facility.id,
       contractNumber,
       effectiveDate: new Date(parsed.effectiveDate),
@@ -84,14 +71,8 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
   const session = await requireFacility()
   await requireCanMutate()
 
-  // Validate the partial payload. We assign fields explicitly below — NEVER
-  // spread `input` into `data`: a raw spread lets the client set `facilityId`
-  // (re-homing the row to another tenant) and writes `cptRates` JSON unvalidated.
   const parsed = updatePayorContractSchema.parse(input)
 
-  // Explicit allow-list of assignable fields (NEVER spread input, NEVER
-  // facilityId). Record<string, unknown> matches the admin twin's proven
-  // shape and tolerates the JSON-column writes below.
   const data: Record<string, unknown> = {}
   if (parsed.payorName !== undefined) data.payorName = parsed.payorName
   if (parsed.payorType !== undefined) data.payorType = parsed.payorType
@@ -110,8 +91,6 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
   if (parsed.grouperRates) {
     data.grouperRates = JSON.parse(JSON.stringify(parsed.grouperRates))
   }
-  // facilityId is intentionally never assignable here — tenant scope stays
-  // pinned to the session via the compound where below.
 
   const contract = await prisma.payorContract.update({
     where: { id, facilityId: session.facility.id },
@@ -134,9 +113,6 @@ export async function deleteFacilityPayorContract(id: string) {
     where: { id, facilityId: session.facility.id },
   })
 
-  // Best-effort archive cleanup — the row is the only reference home for
-  // payor keys, but guard against duplicates sharing one key, and never
-  // block the user-facing delete (same posture as deleteContractDocument).
   if (existing.s3Key) {
     try {
       const otherRefs = await prisma.payorContract.count({
@@ -168,8 +144,6 @@ export async function importPayorContractRates(
   const session = await requireFacility()
   await requireCanMutate()
 
-  // Validate the incoming rate rows before they reach the cptRates JSON column
-  // — it feeds the canonical buildCptRateMap/resolveCaseReimbursement backfill.
   const validRates = z.array(payorContractRateSchema).parse(rates)
 
   const contract = await prisma.payorContract.findUniqueOrThrow({
@@ -179,9 +153,6 @@ export async function importPayorContractRates(
   const existingRates =
     (contract.cptRates as { cptCode: string; description?: string; rate: number }[]) ?? []
 
-  // Audit L20: dedupe on cptCode — re-importing a rate sheet must replace
-  // the prior rate for a CPT, not append a second entry (downstream rate
-  // maps would otherwise depend on iteration order). Newer rate wins.
   const merged = new Map<
     string,
     { cptCode: string; description?: string; rate: number }
@@ -191,8 +162,7 @@ export async function importPayorContractRates(
   const mergedRates = [...merged.values()]
 
   await prisma.payorContract.update({
-    // auth-scope-scanner-skip: contractId ownership verified above via
-    // findUniqueOrThrow({id, facilityId}) before this re-read by id.
+    // auth-scope-scanner-skip: contractId ownership verified above via findUniqueOrThrow({id, facilityId}) before this re-read by id.
     where: { id: contractId },
     data: { cptRates: JSON.parse(JSON.stringify(mergedRates)) },
   })

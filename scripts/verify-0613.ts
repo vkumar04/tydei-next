@@ -1,7 +1,3 @@
-/**
- * Verify the 2026-06-13 fixes against PROD (Railway) — read-only.
- * Uses the SHIPPED canonical helpers directly.
- */
 import { prisma } from "@/lib/db"
 import { normalizeVolumeTiers, selectAchievedVolumeTier } from "@/lib/contracts/recompute/volume"
 import { computePerPeriodMarketShare, buildThresholdEvaluationWindows } from "@/lib/contracts/recompute/threshold"

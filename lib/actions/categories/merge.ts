@@ -18,20 +18,6 @@ export interface MergeCategoriesResult {
   aliasesMerged: string[]
 }
 
-/**
- * Merge several category-label aliases into one canonical name. Updates
- * COGRecord.category, ContractPricing.category, and PricingFile.category
- * across the facility's data. Idempotent — re-running with the same
- * inputs is a no-op.
- *
- * Why merge-by-rename rather than alias-table: the engine paths (market
- * share, accrual, COG aggregation) all do straight string matching on
- * `category`. Renaming in place keeps every downstream path simple and
- * avoids a lookup layer. The trade-off: aliases are forgotten after the
- * merge — future imports that arrive with the alias label need to be
- * merged again. That's acceptable for the typical workflow where price
- * files are imported a few times and then aggregated continuously.
- */
 export async function mergeCategories(
   input: MergeCategoriesInput,
 ): Promise<MergeCategoriesResult> {
@@ -66,7 +52,6 @@ export async function mergeCategories(
       },
       data: { category: canonical },
     })
-    // PricingFile rows are facility-scoped via the facilityId column.
     const pricingFile = await tx.pricingFile.updateMany({
       where: { facilityId: facility.id, category: { in: aliases } },
       data: { category: canonical },
@@ -78,7 +63,6 @@ export async function mergeCategories(
     }
   })
 
-  // Invalidate every surface that aggregates by category.
   revalidatePath("/dashboard/cog-data")
   revalidatePath("/dashboard/contracts")
   revalidatePath("/dashboard/settings/categories")

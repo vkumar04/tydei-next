@@ -1,20 +1,7 @@
-/**
- * Tests for the canonical tabular reader (read-tabular-file.ts).
- *
- * CSV behavior must stay byte-identical to the pre-2026-06-13 reader.
- * The XLSX/XLS path moved client-side (perf, 2026-06-13): SheetJS now
- * parses the workbook in the browser instead of POSTing to
- * /api/parse-file. We generate a real workbook with SheetJS and assert
- * the reader produces the SAME { headers, rows } the route would have —
- * the header-row scan + dedup is the shared detect-headers module, so
- * the only thing under test here is the SheetJS matrix extraction.
- */
-
 import { describe, expect, it } from "vitest"
 import * as XLSX from "xlsx"
 import { readPricingRows } from "../read-tabular-file"
 
-/** Build a real .xlsx File from an array-of-arrays matrix. */
 function xlsxFile(matrix: (string | number)[][], name = "prices.xlsx"): File {
   const ws = XLSX.utils.aoa_to_sheet(matrix)
   const wb = XLSX.utils.book_new()
@@ -83,7 +70,6 @@ describe("readPricingRows — XLSX (client-side SheetJS, 2026-06-13)", () => {
   })
 
   it("coerces numeric cells to formatted display strings", async () => {
-    // raw:false → numbers come out as their shown string, not a JS number.
     const file = xlsxFile([
       ["Item", "Price"],
       ["SKU-1", 1234.5],
@@ -93,12 +79,6 @@ describe("readPricingRows — XLSX (client-side SheetJS, 2026-06-13)", () => {
   })
 
   it("transparently parses a renamed CSV given an .xlsx extension", async () => {
-    // Behavior change vs the old server route (BENIGN, perf 2026-06-13):
-    // the route's ExcelJS path threw "end of central directory" on a
-    // renamed CSV and we showed a "rename to .csv" hint. SheetJS instead
-    // content-sniffs and parses the CSV — strictly better UX, the file
-    // just works. (The classification branch in the reader still catches
-    // genuinely-corrupt workbooks; see the next test.)
     const file = new File(["Item No,Description,Price\nSKU-1,Widget,9\n"], "fake.xlsx", {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     })
@@ -110,7 +90,6 @@ describe("readPricingRows — XLSX (client-side SheetJS, 2026-06-13)", () => {
   })
 
   it("throws a parse error on a genuinely-corrupt workbook (truncated zip)", async () => {
-    // PK header but no central directory → SheetJS "Unsupported ZIP file".
     const file = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00])], "broken.xlsx", {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     })
@@ -118,7 +97,6 @@ describe("readPricingRows — XLSX (client-side SheetJS, 2026-06-13)", () => {
   })
 
   it("enforces the 100MB cap with the route's message", async () => {
-    // Stub a File whose reported size exceeds the cap without allocating it.
     const fake = {
       name: "huge.xlsx",
       size: 101 * 1024 * 1024,

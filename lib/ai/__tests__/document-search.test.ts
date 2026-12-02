@@ -93,7 +93,6 @@ describe("searchIndexedDocuments", () => {
       makePage({
         documentId: `doc_${i}`,
         pageNumber: i + 1,
-        // Vary the match density so scores are distinct.
         text: `pricing ${"filler ".repeat(i + 1)}pricing`,
       }),
     )
@@ -106,14 +105,12 @@ describe("searchIndexedDocuments", () => {
       makePage({
         documentId: "low",
         pageNumber: 1,
-        // 1 occurrence in a long-ish page → low score.
         text:
           "pricing " + "lorem ipsum dolor sit amet ".repeat(20),
       }),
       makePage({
         documentId: "high",
         pageNumber: 1,
-        // 3 occurrences in a short page → high score.
         text: "pricing pricing pricing",
       }),
       makePage({
@@ -142,12 +139,10 @@ describe("searchIndexedDocuments", () => {
       }),
     ]
     const [hit] = searchIndexedDocuments(pages, "pricing")
-    // 200 before + len("pricing") + 200 after = 407 chars.
     expect(hit.context.length).toBe(407)
     expect(hit.context.startsWith("A")).toBe(true)
     expect(hit.context.endsWith("B")).toBe(true)
     expect(hit.context).toContain("pricing")
-    // matchedText is a smaller ±50 radius.
     expect(hit.matchedText.length).toBeLessThan(hit.context.length)
     expect(hit.matchedText).toContain("pricing")
   })

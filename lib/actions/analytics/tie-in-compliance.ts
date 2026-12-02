@@ -1,12 +1,5 @@
 "use server"
 
-/**
- * Charles audit suggestion (v0-port): Tie-in Bundle Compliance.
- * Wraps `tieInAllOrNothing` + `tieInProportional` with bonus
- * + accelerator tiers (20% / 50% over). Members are derived from the
- * contract's term scopes and YTD spend per scope.
- */
-
 import { prisma } from "@/lib/db"
 import { cacheLife, cacheTag } from "next/cache"
 import {
@@ -104,15 +97,6 @@ async function computeTieInCompliance(
     },
   })
 
-  // Trailing-12-month, category-scoped vendor spend.
-  //
-  // Charles 2026-06-20 ("not sure why it is showing not compliant"): this used
-  // a YTD window with NO category scope, so the basis was both far smaller than
-  // (and scoped differently from) the contract header's "Current Spend (Last 12
-  // Months)". With ~5 months of YTD spend the bundle never met its minimums and
-  // read 0.00% / Not compliant despite real trailing-12mo spend. Align the
-  // window with the header (trailing 12mo) and route the category scope through
-  // the canonical union helper so unrelated vendor spend isn't over-counted.
   const { start: twelveMonthsAgo, end: today } = getTrailing12MonthWindow(now)
   const cogCategoryUniverse = contract.facilityId
     ? await facilityCogCategoryUniverse(contract.facilityId)
@@ -135,9 +119,6 @@ async function computeTieInCompliance(
   })
   const totalSpend = Number(cog._sum.extendedPrice ?? 0)
 
-  // Distribute total spend across terms by minimumPurchaseCommitment
-  // weight (proxy — without per-category COG joins this is the
-  // honest split). When all terms have null commitments, equal split.
   const terms = contract.terms
   const totalMin = terms.reduce(
     (acc, t) => acc + Number(t.minimumPurchaseCommitment ?? 0),
@@ -154,17 +135,6 @@ async function computeTieInCompliance(
     }
   })
 
-  // Bundle base rate = top tier of the first PERCENT-based term; bonus +
-  // accelerator surface from the v0 doc defaults (1% bonus, 1.5x accelerator)
-  // unless the contract opts in to overrides (future field).
-  //
-  // selectBundleBaseRate skips fixed-dollar tiers (a `compliance_rebate`
-  // term's `fixed_rebate` tier carries a DOLLAR amount, not a rate — Charles
-  // 2026-06-07: STK-2025-TIE's $17,500 fixed tier was read as 17,500% then
-  // clamped to 100%). It still clamps a genuinely out-of-range PERCENT value
-  // (Vick 2026-05-30: a spend threshold mis-stored in the rebate column blew a
-  // Zimmer tie-in's headline up to 30,000,000%) and falls back to the v0
-  // default when the contract has no percent tier at all.
   const { baseRate, clamped, rawValue, rawDisplay } = selectBundleBaseRate(terms)
   if (clamped) {
     console.warn("[getTieInCompliance] clamping out-of-range top-tier rebate", {

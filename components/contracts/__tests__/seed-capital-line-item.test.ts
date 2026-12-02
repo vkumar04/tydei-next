@@ -4,10 +4,6 @@ import {
   resolveSeededFinancedTotal,
 } from "@/components/contracts/capital-line-items-editor"
 
-// The financed-total fallback (capitalCost → totalValue → fallback) is shared
-// by the facility new-contract handler AND the vendor submission handler, so
-// the Capital editor seeds the same way no matter which form grabs the
-// capital. Vick "Not grabbing capital still" 2026-06-22.
 describe("resolveSeededFinancedTotal", () => {
   it("prefers an explicit capitalCost", () => {
     expect(
@@ -32,7 +28,6 @@ describe("resolveSeededFinancedTotal", () => {
     expect(
       resolveSeededFinancedTotal({ capitalCost: null, totalValue: null, fallback: 750_000 }),
     ).toBe(750_000)
-    // Vendor form passes no fallback → 0 (never negative / NaN).
     expect(resolveSeededFinancedTotal({})).toBe(0)
     expect(
       resolveSeededFinancedTotal({ capitalCost: -5, totalValue: -1, fallback: -9 }),
@@ -40,11 +35,6 @@ describe("resolveSeededFinancedTotal", () => {
   })
 })
 
-// Regression: the Capital / Leased Items editor must NEVER land empty for a
-// tie_in/capital contract — an empty editor blocks save. Both the AI-extract
-// handler and the manual contractType→tie_in/capital safety net build their
-// seed row through this one helper, so its fallbacks are load-bearing.
-// Vick "AI not grabbing the capital again on the Tie in" 2026-06-22.
 describe("buildSeededCapitalLineItem", () => {
   it("uses the financed total as the contract total and mints a fresh _uid", () => {
     const a = buildSeededCapitalLineItem({ financedTotal: 651900 })

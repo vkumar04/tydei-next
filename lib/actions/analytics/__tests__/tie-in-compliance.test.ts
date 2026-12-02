@@ -1,11 +1,3 @@
-/**
- * BUG 9 (Charles 2026-06-20 "not sure why it is showing not compliant"):
- * the Tie-In Bundle Compliance card used a YTD, uncategorized spend window
- * — far smaller than (and scoped differently from) the contract header's
- * trailing-12mo "Current Spend" — so the bundle read 0.00% / Not compliant
- * despite real spend. These tests lock the trailing-12mo window + that a
- * bundle whose spend clears its minimums reports compliant with a rate.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 interface TermMock {
@@ -90,7 +82,6 @@ describe("getTieInCompliance — BUG 9 window + compliance", () => {
 
   it("reports compliant with a non-zero rate when trailing-12mo spend clears the minimums", async () => {
     const r = await getTieInCompliance("c-1", "all_or_nothing")
-    // $4M trailing-12mo spend vs $400k combined minimum → compliant.
     expect(r.allOrNothing.compliant).toBe(true)
     expect(r.allOrNothing.applicableRate).toBeGreaterThan(0)
     expect(r.allOrNothing.rebateEarned).toBeGreaterThan(0)

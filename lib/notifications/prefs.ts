@@ -12,7 +12,6 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   inAppEnabled: true,
 }
 
-/** Parse the `notificationPrefs` key out of Organization.metadata JSON. */
 export function parseNotificationPrefs(
   metadata: string | null | undefined,
 ): NotificationPreferences {

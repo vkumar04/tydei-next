@@ -20,8 +20,6 @@ export const alertTypeIconConfig: Record<string, { icon: LucideIcon; color: stri
   payment_due: { icon: DollarSign, color: "text-orange-500", label: "Payment Due" },
   pricing_error: { icon: AlertCircle, color: "text-red-500", label: "Pricing Error" },
   compliance: { icon: ShieldAlert, color: "text-amber-500", label: "Compliance" },
-  // 2026-06-09 audit L17: the synthesizer emits these three types but
-  // the UI config lacked entries — rows rendered with no icon/label.
   compliance_drop: { icon: TrendingDown, color: "text-red-500", label: "Compliance Drop" },
   vendor_inactive: { icon: PauseCircle, color: "text-slate-500", label: "Vendor Inactive" },
   tie_in_at_risk: { icon: Link2, color: "text-purple-500", label: "Tie-In At Risk" },

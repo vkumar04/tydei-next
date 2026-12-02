@@ -1,16 +1,5 @@
 "use client"
 
-/**
- * Case Costing → Reports — True Margin (per-procedure) column defs for the
- * shared <DataTable> (per-column filtering, 2026-06-19).
- *
- * Procedure (name + case number) is the `select`/search column; the numeric
- * columns (Revenue, Direct Cost, Rebate Allocation, Effective Cost, Standard %,
- * True %, Improvement) use `range` projecting a NUMBER via `accessorFn` while
- * keeping the colored/badge markup in `cell`. Null margin percents project as 0
- * for filtering but still render as "—".
- */
-
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 
@@ -31,16 +20,6 @@ export const trueMarginColumns: ColumnDef<TrueMarginProcedureRow>[] = [
   {
     accessorKey: "procedureName",
     header: "Procedure",
-    // "text", NOT "select". DataTable assigns the filterFn from this variant
-    // (data-table.tsx:85-99): "select" maps to `arrIncludesSome`, which calls
-    // `filterValue.some(...)`. This column is ALSO the table's `searchKey`, and
-    // the search box sets a plain STRING as its filter value — so the filter fn
-    // called `.some` on a string and threw
-    // `TypeError: filterValue.some is not a function` inside getFilteredRowModel,
-    // which runs during render. One character typed into the search box took the
-    // page to the error boundary. Verified against the installed
-    // @tanstack/table-core. Charles 2026-07-28 sweep (4th-5th instances; the
-    // surgeon-comparison table was the first).
     meta: { filterVariant: "text", filterLabel: "Procedure" },
     cell: ({ row }) => (
       <div className="font-medium">

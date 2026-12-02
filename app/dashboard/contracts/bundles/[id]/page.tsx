@@ -64,9 +64,6 @@ export default async function BundleDetailPage({
         </div>
       </div>
 
-      {/* Compliance summary. Different compliance modes render different
-          fields — everything routes through the oracle-locked
-          `computeBundleStatus` so the numbers here match v0 spec math. */}
       <Card>
         <CardHeader>
           <CardTitle>Compliance status</CardTitle>
@@ -139,7 +136,6 @@ export default async function BundleDetailPage({
         </CardContent>
       </Card>
 
-      {/* Members table */}
       <Card>
         <CardHeader>
           <CardTitle>Members</CardTitle>
@@ -194,7 +190,6 @@ export default async function BundleDetailPage({
         </CardContent>
       </Card>
 
-      {/* Per-member status for all-or-nothing */}
       {status?.allOrNothing?.shortfalls &&
         status.allOrNothing.shortfalls.length > 0 && (
           <Card>
@@ -220,9 +215,6 @@ export default async function BundleDetailPage({
           </Card>
         )}
 
-      {/* Impact analysis — all-or-nothing only (proportional + cross-
-          vendor have different formulas and benefit less from a spend-
-          reallocation sandbox). */}
       {bundle.complianceMode === "all_or_nothing" &&
         bundle.baseRate != null &&
         bundle.members.length > 0 && (

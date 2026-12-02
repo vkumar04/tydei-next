@@ -59,8 +59,6 @@ describe("renewalBriefAskSchema", () => {
   })
 
   it("accepts numeric rank (integer semantics are carried in the description, not runtime checks — Anthropic's JSON Schema validator rejects the `minimum`/`maximum` bounds Zod 4's `.int()` emits, so W1.U-D dropped `.int()` and documents the contract instead)", () => {
-    // Still parses even if the model ever returns 1.5 — the UI treats rank
-    // as a sort key, so a decimal doesn't break anything.
     expect(
       renewalBriefAskSchema.safeParse({ ...validAsk, rank: 1 }).success,
     ).toBe(true)

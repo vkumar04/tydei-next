@@ -101,7 +101,6 @@ export function VendorInvoiceDetailDialog({
                 </p>
                 <div className="flex items-center gap-1.5">
                   <CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />
-                  {/* invoiceDate is @db.Date — UTC-pinned formatter (L19) */}
                   <p className="font-medium text-sm">
                     {formatCalendarDate(invoice.invoiceDate)}
                   </p>
@@ -219,7 +218,6 @@ export function VendorInvoiceDetailDialog({
               </div>
             )}
 
-            {/* H3: facility disputes set disputeStatus, not status */}
             {isDisputedInvoice(invoice) && (
               <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 p-4">
                 <div className="flex items-center gap-2 text-red-800 dark:text-red-300">
@@ -233,10 +231,6 @@ export function VendorInvoiceDetailDialog({
               </div>
             )}
 
-            {/* H4: "Download PDF" + "Submit Invoice" no-op buttons
-                removed — no PDF generation exists, and submission is
-                handled by the Submit Invoice dialog (which calls
-                submitVendorInvoice). */}
             <DialogFooter className="gap-2 sm:gap-0">
               <Button variant="outline" onClick={() => onOpenChange(false)}>
                 Close

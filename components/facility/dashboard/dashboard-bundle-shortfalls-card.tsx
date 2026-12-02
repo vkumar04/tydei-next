@@ -16,11 +16,6 @@ import { getFacilityBundleShortfalls } from "@/lib/actions/bundles-shortfalls"
 import { formatCurrency } from "@/lib/formatting"
 import { queryKeys } from "@/lib/query-keys"
 
-/**
- * Dashboard card listing every tie-in bundle with at least one member
- * below minimum spend. Renders nothing when all bundles are healthy —
- * it's a focus-your-attention signal, not a permanent tile.
- */
 export function DashboardBundleShortfallsCard({ facilityId }: { facilityId: string }) {
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.dashboard.bundleShortfalls(facilityId),

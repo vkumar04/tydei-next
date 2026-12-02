@@ -30,7 +30,6 @@ export function ReportTrendChart({ data, metric, reportType }: ReportTrendChartP
     value: p[metric] ?? 0,
   }))
 
-  // Determine which bars to show based on report type
   const isService = reportType === "service" || reportType === "capital"
   const isTieIn = reportType === "tie_in"
 

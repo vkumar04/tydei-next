@@ -18,11 +18,6 @@ import {
 } from "@/components/ui/alert-dialog"
 import { deleteBundle } from "@/lib/actions/bundles"
 
-/**
- * Delete-with-confirm button for a TieInBundle. Cascades through
- * members via the server action. Redirects to the list page on
- * success.
- */
 export function BundleDeleteButton({
   bundleId,
   bundleLabel,

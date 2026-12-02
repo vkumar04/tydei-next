@@ -1,18 +1,3 @@
-/**
- * Unified rebate engine — SPEND_REBATE (subsystem 2).
- *
- * Pure function: given a SpendRebateConfig and a PeriodData snapshot,
- * returns a standardized RebateResult. Applies spend-basis filtering,
- * optional growth-baseline math, then dispatches to the cumulative or
- * marginal tier calculator. Does NOT perform true-up — that's layered on
- * by the CAPITATED and TIE_IN_CAPITAL callers.
- *
- * ─── Audit fixes applied ──────────────────────────────────────
- * [A1] EXCLUSIVE boundary handled by determineTier (shared util).
- * [A2]/[A3] Marginal bracketing / boundary via calculateMarginalRebate.
- * [A4] amountToNextTier reported against TOTAL spend, not growth-adjusted,
- *      so alerts show the real dollar gap the facility faces.
- */
 import { sortTiersAscending } from "./shared/sort-tiers"
 import { calculateCumulativeRebate } from "./shared/cumulative"
 import { calculateMarginalRebate } from "./shared/marginal"
@@ -28,10 +13,6 @@ import type {
 } from "./types"
 import { zeroResult } from "./types"
 
-/**
- * Filter purchases per `spendBasis` and sum their extendedPrice.
- * Returns the eligible dollar total BEFORE any baseline subtraction.
- */
 function computeEligibleSpend(
   config: SpendRebateConfig,
   periodData: PeriodData,
@@ -63,7 +44,6 @@ function computeEligibleSpend(
       )
     }
     default: {
-      // Exhaustiveness guard.
       const _never: never = config.spendBasis
       void _never
       return 0
@@ -75,14 +55,6 @@ function sumExtendedPrice(purchases: PurchaseRecord[]): number {
   return purchases.reduce((acc, p) => acc + p.extendedPrice, 0)
 }
 
-/**
- * Compute distance from TOTAL spend to the next tier's thresholdMin.
- * Uses the total (pre-baseline) spend per [A4] so downstream alerts
- * reflect the real dollar gap, not a growth-adjusted figure that would
- * under-report how much more spend is required.
- *
- * Returns null when the achieved tier is already the top tier.
- */
 function computeAmountToNextTier(
   achievedTier: RebateTier,
   tiers: RebateTier[],
@@ -103,7 +75,6 @@ export function calculateSpendRebate(
   const periodLabel = options?.periodLabel ?? periodData.periodLabel ?? null
   const warnings: string[] = []
 
-  // ── Edge case: no tiers configured ─────────────────────────────
   if (config.tiers.length === 0) {
     const result = zeroResult("SPEND_REBATE", periodLabel)
     result.warnings.push(
@@ -112,11 +83,9 @@ export function calculateSpendRebate(
     return result
   }
 
-  // ── 1. Eligible spend (pre-baseline, per spendBasis filter) ────
   const eligibleSpendRaw = computeEligibleSpend(config, periodData)
   const eligibleSpend = Math.max(0, eligibleSpendRaw)
 
-  // ── 2. Apply baseline / growth adjustment ──────────────────────
   let adjustedSpend = eligibleSpend
   switch (config.baselineType) {
     case "NONE":
@@ -131,8 +100,6 @@ export function calculateSpendRebate(
           )
           adjustedSpend = eligibleSpend
         } else {
-          // Non-growth-only, baseline missing → treat as no adjustment but
-          // surface a warning so callers notice the data gap.
           warnings.push(
             "PRIOR_YEAR_ACTUAL baseline is missing; evaluating on full eligible spend",
           )
@@ -169,7 +136,6 @@ export function calculateSpendRebate(
     }
   }
 
-  // ── 3. Dispatch to cumulative / marginal calculator ────────────
   let rebateAmount = 0
   let tier: RebateTier | null = null
   let bracketBreakdown: TierResult["bracketBreakdown"] | undefined
@@ -189,13 +155,10 @@ export function calculateSpendRebate(
       config.boundaryRule,
     )
     rebateAmount = totalRebate
-    // For marginal, the "achieved tier" is whatever determineTier returns
-    // against the adjusted spend — needed for amountToNextTier lookups.
     tier = determineTier(adjustedSpend, config.tiers, config.boundaryRule)
     bracketBreakdown = brackets
   }
 
-  // ── 4. Build TierResult (amountToNextTier uses TOTAL spend [A4]) ─
   let tierResult: TierResult | null = null
   if (tier !== null) {
     tierResult = {
@@ -212,7 +175,6 @@ export function calculateSpendRebate(
     }
   }
 
-  // ── 5. Assemble result ─────────────────────────────────────────
   return {
     type: "SPEND_REBATE",
     rebateEarned: rebateAmount,

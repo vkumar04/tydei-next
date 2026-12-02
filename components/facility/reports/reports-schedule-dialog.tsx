@@ -36,13 +36,6 @@ import {
   type CreateReportScheduleActionInput,
 } from "@/lib/actions/reports/schedule"
 
-/**
- * List + create + edit + delete for ReportSchedule rows.
- *
- * Note: the cron delivery of scheduled reports is not wired. The
- * non-dismissable banner at the top of the dialog makes this
- * clear to the user.
- */
 export interface ReportsScheduleDialogProps {
   facilityId: string
   open: boolean
@@ -176,8 +169,6 @@ export function ReportsScheduleDialog({
   function startEdit(row: ReportSchedule) {
     setEditingId(row.id)
     setMode("form")
-    // Best-effort mapping back to spec types. The DB enum collapses
-    // multiple spec types down to shared buckets; fall back to "usage".
     const specType: SpecReportType =
       row.reportType === "spend_analysis" ? "discrepancy" : "usage"
     const specFreq: SpecFrequency =

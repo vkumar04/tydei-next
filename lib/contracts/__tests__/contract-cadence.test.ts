@@ -1,9 +1,3 @@
-/**
- * 2026-06-09 (Charles "Performance period, rebate period — should match"):
- * display surfaces derive the two cadences from the contract's TERMS via
- * deriveContractCadence; the stored columns (set-once defaults
- * monthly/quarterly) are only the fallback for term-less contracts.
- */
 import { describe, it, expect } from "vitest"
 import { deriveContractCadence } from "@/lib/contracts/contract-cadence"
 
@@ -30,9 +24,8 @@ describe("deriveContractCadence", () => {
       ],
       STORED,
     )
-    expect(out.performancePeriod).toBe("quarterly") // 2 vs 1
-    expect(out.rebatePayPeriod).toBe("annual") // 2 vs 1
-    // tie → earliest term
+    expect(out.performancePeriod).toBe("quarterly")
+    expect(out.rebatePayPeriod).toBe("annual")
     const tie = deriveContractCadence(
       [
         { evaluationPeriod: "annual", paymentTiming: "monthly" },

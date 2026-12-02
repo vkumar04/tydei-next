@@ -110,12 +110,6 @@ export function useCaseCostingReport(
   })
 }
 
-/**
- * Per-surgeon rebate contribution — attributes each contract's REAL
- * earned-rebate rate (earned ÷ on-contract COG spend) to the surgeons
- * who used that contract's products. Replaces the legacy flat-3%
- * estimate. Date window matches the cases query.
- */
 export function useSurgeonRebateContribution(
   facilityId: string,
   filters?: Record<string, unknown>,
@@ -127,11 +121,6 @@ export function useSurgeonRebateContribution(
   })
 }
 
-/**
- * Surgeon × Vendor spend (Charles 2026-06-18) — per surgeon, spend with each
- * vendor from case supplies, with on/off-contract compliance. Date window
- * matches the cases query.
- */
 export function useSurgeonVendorSpend(
   facilityId: string,
   filters?: Record<string, unknown>,
@@ -157,10 +146,6 @@ export function usePayorMargins(payorContractId: string | null) {
   })
 }
 
-/**
- * True-margin report — per-procedure margin with proportional rebate
- * allocation per the canonical `allocateRebatesToProcedures` helper.
- */
 export function useTrueMarginReport(
   facilityId: string,
   periodStart: string,

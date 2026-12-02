@@ -23,30 +23,8 @@ export function PerformanceSummary({
 }: {
   periods: PeriodData[]
   totalValue: number
-  /**
-   * 2026-06-08: true when the contract is a carve-out with no real
-   * spend-dollar tier ladder. The Tier Achievement card then shows a
-   * carve-out explanation instead of deriving bogus tier numbers from a
-   * percent-threshold term (Charles "carve out has NOT tiers but it has
-   * tiers 4,3,7"). Carve-out rebate is per-SKU — see the "Carve-out
-   * rebate" card on the Performance tab.
-   */
   carveOutNotice?: boolean
-  /**
-   * Charles 2026-04-25: tier ladder from the contract's first
-   * tiered term. The Tier Achievement panel now derives each
-   * period's tier from the period's `totalSpend` against this
-   * ladder rather than reading `period.tierAchieved` directly,
-   * which can be stale or inconsistent with the timeline.
-   */
   contractTiers: Array<{ tierNumber: number; spendMin: number }>
-  /**
-   * Charles 2026-04-28: drives the subtitle so a quarterly contract
-   * doesn't read "Monthly spend on this contract." The synthetic-
-   * periods fallback in `getContractPeriods` still buckets monthly;
-   * this prop makes the cadence label match the term's evaluation
-   * period the user actually configured.
-   */
   evaluationPeriod?: "monthly" | "quarterly" | "semi_annual" | "annual" | null
 }) {
   if (periods.length === 0) {
@@ -65,12 +43,6 @@ export function PerformanceSummary({
       new Date(a.periodStart).getTime() - new Date(b.periodStart).getTime(),
   )
 
-  // Charles W1.W-C2: chart labels — the bare "Spend by Period" title
-  // wasn't specific enough. Users asked "spend of what?". Now the
-  // subtitle clarifies the scope (this contract only, last N periods),
-  // the bar value shows the dollar amount alongside the "% of contract
-  // value" used to size the bar, and hovering the bar reveals a
-  // tooltip that names the biggest number (max spend period).
   const maxSpend = sorted.reduce(
     (m, p) => Math.max(m, Number(p.totalSpend)),
     0,
@@ -78,7 +50,6 @@ export function PerformanceSummary({
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      {/* Spend Trend */}
       <Card>
         <CardHeader>
           <CardTitle>Spend by Period</CardTitle>
@@ -150,7 +121,6 @@ export function PerformanceSummary({
         </CardContent>
       </Card>
 
-      {/* Tier Achievement */}
       <Card>
         <CardHeader>
           <CardTitle>Tier Achievement</CardTitle>
@@ -177,12 +147,6 @@ export function PerformanceSummary({
           ) : (
           <div className="space-y-3">
             {(() => {
-              // Charles 2026-04-28: when the term is quarterly/semi/annual,
-              // roll the (monthly) period rows up into evaluation-period
-              // buckets so tier qualification matches what the engine
-              // actually does. Without this, a quarterly term with $86K/mo
-              // looks like every month is below a $50K-but-quarterly tier
-              // (it's not — quarterly spend is $258K).
               if (
                 !evaluationPeriod ||
                 evaluationPeriod === "monthly" ||
@@ -210,7 +174,7 @@ export function PerformanceSummary({
               for (const p of sorted) {
                 const start = new Date(p.periodStart)
                 const y = start.getUTCFullYear()
-                const m = start.getUTCMonth() // 0-11
+                const m = start.getUTCMonth()
                 let bucketIdx: number
                 if (widthMonths === 3) bucketIdx = Math.floor(m / 3)
                 else if (widthMonths === 6) bucketIdx = Math.floor(m / 6)
@@ -241,10 +205,6 @@ export function PerformanceSummary({
                   a.periodStart.getTime() - b.periodStart.getTime(),
               )
             })().map((p) => {
-              // Charles 2026-04-25: derive tier from this period's
-              // actual totalSpend against the contract's ladder.
-              // Falls back to p.tierAchieved if the contract has no
-              // tiers (rare; legacy data).
               const periodSpend = Number(p.totalSpend)
               const periodEarned = Number(p.rebateEarned ?? 0)
               let derivedTier: number | null =
@@ -254,18 +214,9 @@ export function PerformanceSummary({
                   (t) => t.spendMin,
                   "EXCLUSIVE",
                 )?.tierNumber ?? null
-              // Charles 2026-04-26 #82: fall back to the persisted
-              // tierAchieved when the spend-vs-ladder walk produced
-              // null. Volume-family terms (volume_rebate, rebate_per_use,
-              // capitated_pricing_rebate) tier on CPT-occurrence counts
-              // not dollar spend, so periodSpend < tier.spendMin doesn't
-              // mean "no tier hit" — the tier was achieved via
-              // occurrences and persisted on the period row.
               if (derivedTier == null && p.tierAchieved != null) {
                 derivedTier = p.tierAchieved
               }
-              // And when there's a single tier on the ladder and the
-              // period earned rebate, the user expects Tier 1 — not N/A.
               if (
                 derivedTier == null &&
                 contractTiers.length === 1 &&

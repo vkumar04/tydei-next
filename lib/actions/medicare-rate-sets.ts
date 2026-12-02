@@ -14,12 +14,6 @@ import {
 } from "@/lib/validators/dividend-proposals"
 import type { MedicareAscRate } from "@/lib/financial-analysis/medicare-asc-rates"
 
-// Vendor-owned uploaded CMS ASC rate tables. These shadow the built-in
-// CY2025 national snapshot when selected; absent, the built-in applies.
-
-/** Must not exceed `medicareAscRatesSchema`'s 2,000-entry cap, or a file
- *  between the two limits parses fine and then dies at the write with a
- *  message about "out-of-range rate values". */
 const MAX_ROWS = 2_000
 
 export interface MedicareRateSetView {
@@ -66,10 +60,6 @@ export interface IngestMedicareRatesResult {
   skipped: number
 }
 
-/**
- * Parse + persist an uploaded CMS ASC rate table under a user-given name.
- * Re-uploading under the same name replaces that set.
- */
 export async function ingestMedicareRateRows(
   rows: Record<string, string>[],
   meta: IngestMedicareRatesMeta,

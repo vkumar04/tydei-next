@@ -13,12 +13,6 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cogQueries } from "@/hooks/cog-queries"
 
-/**
- * Surfaces `classifySpendTrend` (v0 cogs-functionality.md §30) on the
- * COG Data page. Looks at the last 6 months of COG spend and reports
- * whether recent 3-month avg is trending up / down / stable vs the
- * prior 3-month avg. Only renders when there's enough data.
- */
 export function CogSpendTrendCard({ facilityId }: { facilityId: string }) {
   const { data, isLoading } = useQuery(cogQueries.spendTrend(facilityId))
 
@@ -35,10 +29,6 @@ export function CogSpendTrendCard({ facilityId }: { facilityId: string }) {
     )
   }
   if (!data || data.monthlySpend.length < 6) return null
-  // Defensive empty-state guard: if every month has zero spend, don't
-  // render a card — there's no trend to report and percentages would
-  // compute to NaN/Infinity on divide-by-zero. Also covers the case
-  // where a cached response survives a full data wipe.
   const hasAnySpend = data.monthlySpend.some((m) => m > 0)
   if (!hasAnySpend) return null
 
@@ -50,11 +40,6 @@ export function CogSpendTrendCard({ facilityId }: { facilityId: string }) {
       : trend === "down"
         ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-100"
         : "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200"
-  // Charles 2026-04-25 (Bug 15/16 — "hard codex / gibberish"): values
-  // are real, but two big currencies were being crammed into one 1/3-
-  // width grid cell and the display truncated to "$187,—" mid-number.
-  // Switch to compact notation ($3.6M / $187K) so they always fit, and
-  // split the cells in the layout below.
   const fmt = (n: number) =>
     n.toLocaleString("en-US", {
       style: "currency",
@@ -100,11 +85,6 @@ export function CogSpendTrendCard({ facilityId }: { facilityId: string }) {
             </p>
           </div>
         </div>
-        {/*
-         * Charles 2026-04-25 ("these values seem hardcoded"): the
-         * 6-month series feeding the aggregate is now visible so the
-         * user can audit the trend math against their own COG.
-         */}
         <div className="rounded-md border bg-muted/40 p-2.5">
           <p className="text-xs text-muted-foreground">
             Computed from {data.recordCount.toLocaleString()} COG records

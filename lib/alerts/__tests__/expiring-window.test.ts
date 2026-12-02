@@ -1,8 +1,3 @@
-/**
- * Tests for resolveExpiringWindowDays (lib/alerts/expiring-window.ts) —
- * the fold from per-user RenewalAlertSettings rows to the single
- * per-facility expiring_contract window.
- */
 import { describe, it, expect } from "vitest"
 import { resolveExpiringWindowDays } from "../expiring-window"
 

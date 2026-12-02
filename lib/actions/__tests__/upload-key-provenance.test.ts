@@ -1,13 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 
-/**
- * getUploadUrl mints tenant-provenance keys (security review 2026-08-05):
- *   <folder>/<facilityId|vendorId|userId>/<timestamp>-<rand8>-<safeName>
- * The tenant segment backs the ownership checks on client-submitted keys;
- * the random segment makes keys unguessable (the old form was enumerable
- * from a timestamp + filename).
- */
-
 const { memberFindFirstMock, presignMock } = vi.hoisted(() => ({
   memberFindFirstMock: vi.fn(),
   presignMock: vi.fn().mockResolvedValue("https://storage.example/presigned"),
@@ -65,7 +57,6 @@ describe("getUploadUrl key provenance", () => {
     const match = KEY_SHAPE.exec(key)
     expect(match, `${key}`).not.toBeNull()
     expect(match![1]).toBe("fac-1")
-    // Unsafe filename characters are sanitized.
     expect(match![2]).toBe("Q1_Report__final_.pdf")
   })
 

@@ -15,8 +15,6 @@ describe("normalizeCarveOutPercent", () => {
   })
 
   it("normalizes percent-points (>1) into a fraction — the carve-out-file overflow case", () => {
-    // A carve-out file supplying 30 (meaning 30%) would overflow the
-    // Decimal(5,4) column (max 9.9999) and roll back the whole batch.
     expect(normalizeCarveOutPercent(30)).toBeCloseTo(0.3, 10)
   })
 
@@ -27,7 +25,6 @@ describe("normalizeCarveOutPercent", () => {
   })
 
   it("drops values still out of the Decimal(5,4) range after normalization", () => {
-    // 100000 → /100 = 1000, still > 9.9999 → null (would overflow).
     expect(normalizeCarveOutPercent(100000)).toBeNull()
     expect(normalizeCarveOutPercent(-0.5)).toBeNull()
   })

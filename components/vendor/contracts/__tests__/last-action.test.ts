@@ -1,11 +1,3 @@
-/**
- * Unit tests for the "Last Action" date resolver behind the vendor
- * "My Contracts" list column (bugs.rtfd 2026-06-11 B4).
- *
- * The rule: pending submissions show `reviewedAt ?? submittedAt`;
- * real Contract rows show `updatedAt`. Inputs may arrive as Date
- * objects or serialized ISO strings — both must normalize.
- */
 import { describe, it, expect } from "vitest"
 import { resolveLastActionAt } from "@/components/vendor/contracts/last-action"
 

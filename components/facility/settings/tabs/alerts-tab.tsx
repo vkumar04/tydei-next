@@ -1,15 +1,5 @@
 "use client"
 
-/**
- * Facility Settings — "Alerts" tab.
- *
- * Thin shell that hosts the EXISTING per-user renewal alert-settings form
- * (`components/facility/renewals/renewal-alert-settings-form.tsx`). The form
- * owns its own data fetching (`getRenewalAlertSettings`) and persistence
- * (`saveRenewalAlertSettings`) — this tab only provides the Card shell so it
- * matches the other Settings tabs. No logic is duplicated.
- */
-
 import {
   Card,
   CardContent,

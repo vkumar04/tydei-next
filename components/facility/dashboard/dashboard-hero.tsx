@@ -1,23 +1,5 @@
 "use client"
 
-/**
- * Facility dashboard — hero banner.
- *
- * Collapses the previous 6-card KPI grid into one elevated, scannable
- * top-of-page unit that matches the Analysis / Contracts / Rebate
- * Optimizer / AI Assistant pattern shipped earlier in April 2026:
- *
- *   1. Eyebrow + headline sentence ("$X spend tracked across N contracts")
- *   2. Warning pill (pending-alerts count) when non-zero
- *   3. Four hero stats separated by `border-y py-6`:
- *        Active Contracts, Total Spend, Rebates, Pending Alerts
- *      — the same four headings the E2E / visual specs key on.
- *
- * Sublabels carry the companion numbers (on-contract subset, collected
- * subset) so every signal the 6-card grid used to surface is still
- * visible, just compressed into four denser panels.
- */
-
 import { AlertTriangle, LayoutDashboard } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"

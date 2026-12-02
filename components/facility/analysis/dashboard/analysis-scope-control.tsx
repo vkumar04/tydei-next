@@ -1,17 +1,5 @@
 "use client"
 
-/**
- * Facility Analysis dashboard — data-scope control.
- *
- * Lets the CFO choose the COG window the Current State model reads from
- * (preset ranges or a custom date span) and which categories count toward it
- * (choose from the window's categories, or add one that isn't in the data
- * yet — it renders as a zero-spend planning row).
- *
- * Purely presentational: emits the new {@link AnalysisScope} and the parent
- * refetches `getFacilityAnalysisData` with it.
- */
-
 import { useState } from "react"
 import { CalendarRange, ChevronDown, Loader2, Plus, Tags } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -34,10 +22,8 @@ export type AnalysisRangePreset = "12m" | "6m" | "3m" | "ytd" | "custom"
 
 export interface AnalysisScope {
   preset: AnalysisRangePreset
-  /** yyyy-mm-dd bounds; only read when preset is "custom". */
   start: string
   end: string
-  /** Included categories (canonical names). null = all categories. */
   categories: string[] | null
 }
 
@@ -56,18 +42,12 @@ const PRESET_LABELS: Record<AnalysisRangePreset, string> = {
   custom: "Custom range",
 }
 
-/**
- * Resolve a scope's date bounds to ISO strings for the loader. Returns null
- * when the scope is the default trailing-12 (loader default) or a custom
- * range that isn't fully specified yet.
- */
 export function resolveScopeDates(
   scope: AnalysisScope,
 ): { start: string; end: string } | null {
   const now = new Date()
   if (scope.preset === "custom") {
     if (!scope.start || !scope.end) return null
-    // Interpret the picked days in local time, end-inclusive.
     return {
       start: new Date(`${scope.start}T00:00:00`).toISOString(),
       end: new Date(`${scope.end}T23:59:59.999`).toISOString(),
@@ -109,9 +89,7 @@ export function AnalysisScopeControl({
 }: {
   scope: AnalysisScope
   onScopeChange: (scope: AnalysisScope) => void
-  /** Categories present in the window's COG data (spend-desc). */
   availableCategories: string[]
-  /** User-added categories with no COG data (zero-spend planning rows). */
   customCategories: string[]
   onAddCategory: (name: string) => void
   disabled?: boolean
@@ -132,9 +110,6 @@ export function AnalysisScopeControl({
     const next = current.includes(name)
       ? current.filter((c) => c !== name)
       : [...current, name]
-    // Both extremes collapse to null (= no filter): "everything selected"
-    // trivially, and "nothing selected" too — the server treats an empty
-    // list as unfiltered, so labeling it "0 of N" would lie about the data.
     const isAll =
       next.length >= allNames.length && allNames.every((c) => next.includes(c))
     onScopeChange({ ...scope, categories: isAll || next.length === 0 ? null : next })
@@ -153,7 +128,6 @@ export function AnalysisScopeControl({
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
       )}
 
-      {/* ── Date range ─────────────────────────────────────── */}
       <Select
         value={scope.preset}
         onValueChange={(preset) =>
@@ -198,7 +172,6 @@ export function AnalysisScopeControl({
         </div>
       )}
 
-      {/* ── Categories ─────────────────────────────────────── */}
       <Popover>
         <PopoverTrigger asChild>
           <Button

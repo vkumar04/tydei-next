@@ -49,16 +49,12 @@ export function UserTable() {
   const qc = useQueryClient()
   const [roleFilter, setRoleFilter] = useState<string>("all")
 
-  // ─── Edit / Delete state ────────────────────────────────────────
   const [editing, setEditing] = useState<AdminUserRow | null>(null)
   const [deleting, setDeleting] = useState<AdminUserRow | null>(null)
   const [editFormData, setEditFormData] = useState<Record<string, string>>({})
 
-  // ─── Add dialog state ───────────────────────────────────────────
   const [addOpen, setAddOpen] = useState(false)
   const [addStep, setAddStep] = useState(1)
-  // Access-picker filters. Default to hiding tenants that cannot hold users —
-  // in production that is ~199 of 201 vendors.
   const [accessSearch, setAccessSearch] = useState("")
   const [assignableOnly, setAssignableOnly] = useState(true)
   const [addFormData, setAddFormData] = useState<Record<string, string>>({})
@@ -72,17 +68,11 @@ export function UserTable() {
         ? { role: "admin" as UserRole }
         : { role: roleFilter as UserRole }
 
-  // ─── Queries ────────────────────────────────────────────────────
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.admin.users(filters),
     queryFn: () => adminGetUsers(filters),
   })
 
-  // UNPAGINATED, deliberately. These used adminGetFacilities({}) /
-  // adminGetVendors({}), which default to pageSize 20 — so the Access picker
-  // silently showed only the first 20 tenants alphabetically. With 201 vendors
-  // in production and the only assignable one at rank 169, creating a vendor
-  // user was impossible (Charles 2026-07-28). A picker must never paginate.
   const { data: facilityOptionsData } = useQuery({
     queryKey: queryKeys.admin.facilityOptions(),
     queryFn: () => adminGetFacilityOptions(),
@@ -95,10 +85,6 @@ export function UserTable() {
     enabled: addOpen,
   })
 
-  // ─── Mutations ──────────────────────────────────────────────────
-  // Charles 2026-06-20: surface admin mutation failures as toasts instead of
-  // unhandled rejections (the "add a user … times out / switches pages"
-  // symptom — a thrown server action escalated to Next's error boundary).
   const onMutationError = (verb: string) => (err: unknown) =>
     toast.error(err instanceof Error ? err.message : `Failed to ${verb} user`)
 
@@ -131,15 +117,12 @@ export function UserTable() {
   })
 
 
-  // ─── Add-user stepper ───────────────────────────────────────────
   const addRole = (addFormData.role ?? "facility") as UserRole
   const isVendorRole = addRole === "vendor"
-  /** Platform admins aren't tenant-scoped, so there is nothing to assign. */
   const needsAccessStep = addRole !== "admin"
   const facilityOptions = facilityOptionsData ?? []
   const vendorOptions = vendorOptionsData ?? []
   const accessOptions = isVendorRole ? vendorOptions : facilityOptions
-  // Derived during render, not mirrored into state (AGENTS.md).
   const visibleAccessOptions = accessOptions.filter((o) => {
     if (assignableOnly && !o.canHaveUsers) return false
     const q = accessSearch.trim().toLowerCase()
@@ -150,13 +133,10 @@ export function UserTable() {
   const step1Complete =
     (addFormData.name ?? "").trim().length >= 2 &&
     /.+@.+\..+/.test(addFormData.email ?? "")
-  // A scoped user with no organization can't load a portal at all, so the
-  // access step is required for them — but not for admins.
   const canSubmit = step1Complete && (!needsAccessStep || selectedAccessIds.length > 0)
 
   const STEP_LABELS = ["Details", needsAccessStep ? "Access" : "Review"]
 
-  // ─── Columns ────────────────────────────────────────────────────
   const columns = getUserColumns(
     (u) => { setEditing(u); setEditFormData({ name: u.name, email: u.email, role: u.role }) },
     (u) => setDeleting(u),
@@ -164,12 +144,11 @@ export function UserTable() {
       toggleActiveMut.mutate({ id: u.id, active: !!u.deactivatedAt }),
   )
 
-  // ─── Handlers ───────────────────────────────────────────────────
   const handleEditSubmit = async () => {
     if (editing) {
       try {
         await updateMut.mutateAsync({ id: editing.id, input: editFormData })
-      } catch { /* surfaced via onError toast */ }
+      } catch {}
     }
   }
 
@@ -179,12 +158,10 @@ export function UserTable() {
         name: addFormData.name ?? "",
         email: addFormData.email ?? "",
         role: addRole,
-        // Previously collected and thrown away — these now actually grant
-        // access (Member + FacilityAssignment rows).
         facilityIds: isVendorRole || addRole === "admin" ? [] : selectedFacilities,
         vendorIds: isVendorRole ? selectedVendors : [],
       })
-    } catch { /* surfaced via onError toast */ }
+    } catch {}
   }
 
   const resetAddForm = () => {
@@ -209,17 +186,13 @@ export function UserTable() {
 
 
 
-  // ─── Derived ────────────────────────────────────────────────────
   const users = data?.users ?? []
-  // Was `u.role !== "admin"`, i.e. it counted non-admins and called them
-  // "Active". Now that deactivation exists the label can mean what it says.
   const activeUsers = users.filter((u) => !u.deactivatedAt)
   const facilityUsers = users.filter((u) => u.role === "facility")
   const vendorUsers = users.filter((u) => u.role === "vendor")
 
   return (
     <>
-      {/* Stats */}
       <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardContent className="p-4">
@@ -275,7 +248,6 @@ export function UserTable() {
         </Card>
       </div>
 
-      {/* Tabs + Table */}
       <Tabs value={roleFilter} onValueChange={setRoleFilter} className="mb-4">
         <TabsList>
           <TabsTrigger value="all">All</TabsTrigger>
@@ -298,18 +270,6 @@ export function UserTable() {
         }
       />
 
-      {/* ─── Add User (2-step stepper) ───────────────────────────── */}
-      {/*
-        Was a 3-tab form with a password field. Two problems it had:
-          - the admin chose someone else's password, which then had to be
-            communicated out of band and stayed known to the admin;
-          - Access Management and Notifications collected input that
-            handleAddSubmit never sent, so ticking facilities did nothing.
-        Now: two steps that BOTH persist, and the person sets their own
-        password from the invite link. Notification prefs are organization-
-        scoped (Organization.metadata), so they stay in Settings rather than
-        pretending to be a per-user choice here.
-      */}
       <Dialog open={addOpen} onOpenChange={(open) => { if (!open) resetAddForm() }}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-hidden flex flex-col">
           <DialogHeader>
@@ -352,7 +312,6 @@ export function UserTable() {
                   <Select
                     value={addFormData.role ?? "facility"}
                     onValueChange={(v) => {
-                      // Switching role invalidates the other side's picks.
                       setAddFormData({ ...addFormData, role: v })
                       setSelectedFacilities([])
                       setSelectedVendors([])
@@ -379,11 +338,6 @@ export function UserTable() {
                   {isVendorRole ? "Vendors" : "Facilities"}{" "}
                   <span className="text-destructive">*</span>
                 </Label>
-                {/* The full catalog is ~200 vendors, nearly all of them without
-                    an Organization and therefore unselectable. Searching is the
-                    only practical way to reach a specific one; the "assignable
-                    only" default hides the noise without hiding the truth,
-                    since the count below always reports both numbers. */}
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
                     value={accessSearch}
@@ -418,11 +372,6 @@ export function UserTable() {
                       </p>
                     )}
                     {visibleAccessOptions.map((o) => {
-                      // Without an Organization there is nothing for a Member
-                      // row to point at, so the account could never sign in.
-                      // Disable with the reason visible rather than hiding the
-                      // entry — an admin hunting for a name they can see in
-                      // the Vendors list would just think it was missing.
                       const selectable = o.canHaveUsers
                       return (
                         <label
@@ -493,7 +442,6 @@ export function UserTable() {
         </DialogContent>
       </Dialog>
 
-      {/* ─── Edit User Dialog (simple) ───────────────────────────── */}
       <FormDialog
         open={!!editing}
         onOpenChange={(open) => { if (!open) setEditing(null) }}
@@ -520,13 +468,12 @@ export function UserTable() {
         </Field>
       </FormDialog>
 
-      {/* ─── Delete Confirm ──────────────────────────────────────── */}
       <ConfirmDialog
         open={!!deleting}
         onOpenChange={() => setDeleting(null)}
         title="Delete User"
         description={`Are you sure you want to delete "${deleting?.name}"?`}
-        onConfirm={async () => { if (deleting) { try { await deleteMut.mutateAsync(deleting.id) } catch { /* surfaced via onError toast */ } } }}
+        onConfirm={async () => { if (deleting) { try { await deleteMut.mutateAsync(deleting.id) } catch {} } }}
         isLoading={deleteMut.isPending}
         variant="destructive"
       />

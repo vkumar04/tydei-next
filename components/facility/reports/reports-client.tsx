@@ -25,17 +25,6 @@ import type {
   ReportTabKey,
 } from "./reports-types"
 
-/**
- * Reports Hub orchestrator. Uses the "hero + tabs" pattern (matches
- * Analysis, Rebate Optimizer, Contracts, Dashboard):
- *
- *   1. Hero — 4 hero stats + quick-access callouts.
- *   2. ControlBar — vendor/contract/date filters + schedules CTA.
- *   3. Tabs — Overview / per-type / Calculations.
- *
- * Per-tab data fetching lives inside each tab component so the hub
- * stays focused on composition.
- */
 export interface ReportsClientProps {
   facilityId: string
 }
@@ -100,14 +89,6 @@ export function ReportsClient({ facilityId }: ReportsClientProps) {
     [contracts, selectedContractId],
   )
 
-  // Auto-route to a matching tab when a specific contract is picked, and
-  // fall back to overview when the current tab isn't in the available set.
-  //
-  // The auto-route fires ONLY when the contract SELECTION changes (tracked by
-  // id), not on every activeTab change. Previously this effect re-routed to
-  // the contract's type tab whenever `activeTab` changed too, so with a
-  // contract selected, clicking Overview or Calculations snapped straight
-  // back to the type tab — those two tabs were unreachable.
   const [routedContractId, setRoutedContractId] = useState<string | null>(
     null,
   )
@@ -129,7 +110,6 @@ export function ReportsClient({ facilityId }: ReportsClientProps) {
 
   function handleVendorChange(vendorId: string) {
     setSelectedVendorId(vendorId)
-    // Reset contract selection when the vendor changes.
     setSelectedContractId("all")
   }
 

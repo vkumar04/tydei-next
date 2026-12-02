@@ -1,22 +1,3 @@
-/**
- * Prospective analysis — PDF contract clause detection library
- * (spec §subsystem-7).
- *
- * Ports Charles's 25+ clause-category pattern library. Each entry maps a
- * ClauseCategory to a conservative set of regex patterns (2-5 per rule),
- * plus default risk / favorability annotations and a recommended action
- * for when that clause appears with facility-unfriendly language.
- *
- * CONSERVATIVE PATTERNS: we bias toward low false positives. Each pattern
- * combines a keyword with context phrasing so, e.g., "termination" alone
- * isn't enough — we require "termination for convenience" or similar.
- *
- * The 6 `requiredForRiskAnalysis: true` categories (per spec):
- *   termination_for_convenience, audit_rights, indemnification,
- *   limitation_of_liability, force_majeure, governing_law
- * — their ABSENCE is a high-risk signal (missing protective terms).
- */
-
 export type ClauseCategory =
   | "auto_renewal"
   | "termination_for_convenience"
@@ -47,22 +28,15 @@ export type ClauseCategory =
 
 export interface ClauseDetectionRule {
   category: ClauseCategory
-  /** Regex patterns to match clause text. Matches ANY pattern = found. */
   patterns: RegExp[]
-  /** Default risk level when the clause is detected with facility-unfriendly language. */
   defaultRiskLevel: "low" | "medium" | "high"
-  /** Default favorability assessment. */
   defaultFavorability: "facility" | "neutral" | "vendor"
-  /** Categories that SHOULD be present (absence is a risk) — for missing-clause detection. */
   requiredForRiskAnalysis: boolean
-  /** Recommended action if this clause is found with unfriendly language. */
   recommendedAction: string
 }
 
 export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
   {
-    // Auto-renewal / evergreen clauses trap facilities into rollover terms
-    // unless they remember to send timely non-renewal notice.
     category: "auto_renewal",
     patterns: [
       /automatic(ally)?\s+renew/i,
@@ -77,7 +51,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Replace auto-renewal with affirmative opt-in; shorten notice window to 30 days.",
   },
   {
-    // Termination for convenience — facility's exit hatch. Must be present.
     category: "termination_for_convenience",
     patterns: [
       /terminat(e|ion)\s+(for\s+)?convenience/i,
@@ -91,7 +64,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Ensure 30-60 day notice window and no early-termination penalty for the facility.",
   },
   {
-    // Termination for cause — standard, but watch for asymmetric cure periods.
     category: "termination_for_cause",
     patterns: [
       /terminat(e|ion)\s+for\s+(cause|breach|default)/i,
@@ -105,7 +77,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Verify cure period is symmetric (same for both parties) and ≥30 days.",
   },
   {
-    // Price protection — caps vendor's ability to raise prices mid-term.
     category: "price_protection",
     patterns: [
       /price\s+protection/i,
@@ -120,7 +91,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Confirm price cap applies to ALL line-items, not just top tier.",
   },
   {
-    // Minimum commitment — facility must buy X or pay penalty.
     category: "minimum_commitment",
     patterns: [
       /minimum\s+(purchase|volume|commitment|spend)/i,
@@ -134,7 +104,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Tie minimum to historical baseline with a 15-20% safety margin; no shortfall penalty.",
   },
   {
-    // Exclusivity — facility blocked from alternative suppliers.
     category: "exclusivity",
     patterns: [
       /exclusive(ly)?\s+(provider|supplier|vendor|source)/i,
@@ -148,7 +117,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Reject exclusivity or limit to named SKUs with a market-shift escape clause.",
   },
   {
-    // Payment terms — Net 60/90 is facility-friendly; Net 15/30 is vendor-friendly.
     category: "payment_terms",
     patterns: [
       /net\s+\d{1,3}\s+days?/i,
@@ -162,7 +130,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Negotiate to Net 60 or Net 90; add 2% early-pay discount if possible.",
   },
   {
-    // Rebate structure — tiered rebates should be transparent and attainable.
     category: "rebate_structure",
     patterns: [
       /rebate\s+(structure|tier|schedule)/i,
@@ -177,7 +144,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Model actual attainment vs each tier; demand flat % if top tier is unrealistic.",
   },
   {
-    // Audit rights — facility must be able to verify invoices & rebate math.
     category: "audit_rights",
     patterns: [
       /audit\s+rights?/i,
@@ -192,7 +158,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Require ≥2 audits/year at facility's discretion, with 10-business-day response SLA.",
   },
   {
-    // Indemnification — who pays if third party sues. Must be mutual.
     category: "indemnification",
     patterns: [
       /indemnif(y|ication|ies)/i,
@@ -206,7 +171,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Make indemnification mutual; vendor must indemnify for IP + product-liability claims.",
   },
   {
-    // Governing law — jurisdiction matters for dispute logistics + cost.
     category: "governing_law",
     patterns: [
       /governing\s+law/i,
@@ -220,7 +184,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Prefer facility's home state; at minimum require neutral jurisdiction.",
   },
   {
-    // Dispute resolution — arbitration vs litigation, venue, class-action waivers.
     category: "dispute_resolution",
     patterns: [
       /dispute\s+resolution/i,
@@ -235,7 +198,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Prefer mediation before arbitration; avoid class-action waivers.",
   },
   {
-    // Assignment — can vendor sell the contract to a competitor or PE roll-up?
     category: "assignment",
     patterns: [
       /assign(ment)?\s+(of\s+)?(this\s+)?agreement/i,
@@ -249,7 +211,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Require facility's written consent for any assignment; carve out change-of-control.",
   },
   {
-    // Force majeure — protects both parties from unforeseeable events.
     category: "force_majeure",
     patterns: [
       /force\s+majeure/i,
@@ -263,7 +224,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Include pandemic + supply-chain disruption explicitly; cap duration before exit right triggers.",
   },
   {
-    // Confidentiality / NDA — protects facility's operational + patient data.
     category: "confidentiality",
     patterns: [
       /confidential(ity)?/i,
@@ -277,7 +237,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Ensure confidentiality survives termination for ≥5 years; PHI-specific carve-outs.",
   },
   {
-    // Warranty — express warranties are better than 'AS IS' disclaimers.
     category: "warranty",
     patterns: [
       /warrant(y|ies)/i,
@@ -292,7 +251,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Require express warranty of fitness-for-purpose; reject 'AS IS' disclaimers for critical items.",
   },
   {
-    // Limitation of liability — caps vendor exposure. Watch for 1x-fees caps.
     category: "limitation_of_liability",
     patterns: [
       /limitation\s+of\s+liability/i,
@@ -307,7 +265,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Push liability cap to ≥2x annual fees; carve out IP + data-breach + gross negligence.",
   },
   {
-    // IP ownership — critical when vendor creates work product (reports, software).
     category: "ip_ownership",
     patterns: [
       /intellectual\s+property/i,
@@ -321,7 +278,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Facility owns deliverables; vendor retains background IP with perpetual license to facility.",
   },
   {
-    // Most-favored-nation — ensures facility gets vendor's best pricing.
     category: "most_favored_nation",
     patterns: [
       /most\s+favored\s+nation/i,
@@ -336,7 +292,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Add MFN if not present; demand quarterly pricing attestation from vendor.",
   },
   {
-    // Volume commitment — distinct from minimum-commit; measures tier attainment.
     category: "volume_commitment",
     patterns: [
       /volume\s+commitment/i,
@@ -350,7 +305,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Tie commitment to baseline-minus-safety-margin; no penalty for market-driven drops.",
   },
   {
-    // Co-op marketing — vendor requires facility branding/marketing cooperation.
     category: "co_op_marketing",
     patterns: [
       /co[-\s]op\s+(marketing|advertising)/i,
@@ -364,7 +318,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Keep co-op participation optional; facility's branding approval required.",
   },
   {
-    // Data rights — who owns usage / aggregate data from the vendor relationship.
     category: "data_rights",
     patterns: [
       /data\s+(rights|ownership|use)/i,
@@ -379,7 +332,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Facility retains all raw + identifiable data; vendor may use de-identified aggregates only.",
   },
   {
-    // Insurance — required coverage levels (general liability, cyber, product).
     category: "insurance",
     patterns: [
       /insurance\s+(requirements?|coverage)/i,
@@ -394,7 +346,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Require ≥$1M general + $2M cyber + name facility as additional insured.",
   },
   {
-    // Compliance representations — vendor attests to regulatory compliance.
     category: "compliance_reps",
     patterns: [
       /compliance\s+with\s+(all\s+)?(applicable\s+)?(laws|regulations)/i,
@@ -408,7 +359,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Require specific reps for HIPAA, OIG exclusion screening, and state licensure.",
   },
   {
-    // Non-solicitation — protects facility's staff from vendor poaching.
     category: "non_solicitation",
     patterns: [
       /non[-\s]solicitation/i,
@@ -422,7 +372,6 @@ export const CLAUSE_LIBRARY: readonly ClauseDetectionRule[] = [
       "Include mutual 12-month non-solicit covering employees + key contractors.",
   },
   {
-    // GPO affiliation — GPO contract triggers different pricing + admin fees.
     category: "gpo_affiliation",
     patterns: [
       /\bGPO\b/,

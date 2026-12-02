@@ -21,15 +21,8 @@ vi.mock("@/lib/db", () => {
     contract: {
       create: createMock,
       update: updateMock,
-      // Charles W1.Y-B — soft-dedupe lookup. Default no-match (set in
-      // beforeEach) so the existing createContract/updateContract
-      // assertions still reach prisma.contract.create / .update. The
-      // B1 dedupe-window tests override it per-test.
       findFirst: findFirstMock,
       findUniqueOrThrow: findUniqueOrThrowMock,
-      // W2.A.1 H-B: updateContract re-reads the contract after update
-      // to compute the multi-facility recompute set. Tests that touch
-      // updateContract must mock this too.
       findUnique: vi.fn().mockResolvedValue({
         facilityId: "fac-1",
         contractFacilities: [],
@@ -44,10 +37,6 @@ vi.mock("@/lib/db", () => {
       createMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
   }
-  // Bug 10: createContract now wraps its writes in prisma.$transaction.
-  // The mock just runs the interactive callback with the same prisma
-  // object (no isolation/rollback semantics — tests assert writes, not
-  // atomicity).
   prisma.$transaction = async (fn: unknown) =>
     typeof fn === "function"
       ? (fn as (tx: typeof prisma) => Promise<unknown>)(prisma)
@@ -80,8 +69,6 @@ import { idempotencyResetForTests } from "@/lib/idempotency"
 
 beforeEach(() => {
   vi.clearAllMocks()
-  // The in-memory idempotency cache is module-global real code (not
-  // mocked) — drop entries so the B1 cache tests can't leak across tests.
   idempotencyResetForTests()
   findFirstMock.mockResolvedValue(null)
   createMock.mockResolvedValue({ id: "c-1", vendorId: "v-1" })
@@ -137,11 +124,6 @@ describe("updateContract — isGrouped persistence", () => {
   })
 })
 
-// Charles R5.36 P0 — regression guards that every basic-info field
-// the edit form can touch is actually written to prisma. If any branch
-// in `updateContract` silently drops a field (e.g. forgot to translate
-// from input to `updateData`), the UI "save → reload shows old value"
-// bug recurs.
 describe("updateContract — every input field reaches prisma (R5.36 P0)", () => {
   it("persists a full basic-info payload into prisma.contract.update", async () => {
     await updateContract("c-1", {
@@ -190,11 +172,6 @@ describe("updateContract — every input field reaches prisma (R5.36 P0)", () =>
   })
 })
 
-// bugs.rtfd 2026-06-11 B1 — Create Contract pauses for a long post-create
-// pricing-file import (120s transaction timeout in pricing-files.ts). The
-// old 30s dedupe windows (in-memory idempotency TTL + DB soft-dedupe)
-// both expired mid-import, so a second click created a duplicate
-// contract. Both windows must cover the import plus margin (180s).
 describe("createContract dedupe window (bugs.rtfd 2026-06-11 B1)", () => {
   it("DB soft-dedupe: a duplicate submit 90s after the original returns the ORIGINAL contract — prisma create not called", async () => {
     const original = {
@@ -205,10 +182,6 @@ describe("createContract dedupe window (bugs.rtfd 2026-06-11 B1)", () => {
       effectiveDate: new Date("2026-01-01"),
       createdAt: new Date(Date.now() - 90_000),
     }
-    // The mock evaluates the window bound the action sends down: the
-    // 90s-old original is only found if `createdAt.gte` reaches at
-    // least 90s back. With the old 30s window this returns null and
-    // the action writes a duplicate row — the bug.
     findFirstMock.mockImplementation(
       async (args: { where: { createdAt: { gte: Date } } }) =>
         original.createdAt >= args.where.createdAt.gte ? original : null,
@@ -230,7 +203,6 @@ describe("createContract dedupe window (bugs.rtfd 2026-06-11 B1)", () => {
       })
       expect(createMock).toHaveBeenCalledTimes(1)
 
-      // 90s later — mid pricing import under the old 30s TTL.
       nowSpy.mockReturnValue(t0 + 90_000)
       const second = await createContract({
         ...baseCreateInput,

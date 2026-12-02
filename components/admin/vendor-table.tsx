@@ -32,7 +32,6 @@ import type { AdminCreateVendorInput } from "@/lib/validators/admin"
 import { queryKeys } from "@/lib/query-keys"
 
 const VENDOR_NOUN = ["vendor", "vendors"] as const
-/** Same debounce as the contracts list, so the query key never re-keys per keystroke. */
 const SEARCH_DEBOUNCE_MS = 250
 
 export function VendorTable() {
@@ -42,16 +41,6 @@ export function VendorTable() {
   const [deleting, setDeleting] = useState<AdminVendorRow | null>(null)
   const [formData, setFormData] = useState<Partial<AdminCreateVendorInput>>({})
 
-  /**
-   * `page` and `searchTerm` are the only things the client owns; pageSize,
-   * pageCount and the clamped page all come back off the response, so there is
-   * one definition of "a page" and it lives on the server.
-   *
-   * `searchQuery` is what the input shows; `searchTerm` is what the SERVER is
-   * filtering on (debounced) — two states rather than one because the query key
-   * must not re-key on every keystroke. Same shape as
-   * components/contracts/contracts-list-client.tsx.
-   */
   const [page, setPage] = useState(1)
   const [searchQuery, setSearchQuery] = useState("")
   const [searchTerm, setSearchTerm] = useState("")
@@ -62,7 +51,6 @@ export function VendorTable() {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
     searchDebounceRef.current = setTimeout(() => {
       setSearchTerm(next.trim())
-      // A narrower result set must not strand the operator on page 9.
       setPage(1)
     }, SEARCH_DEBOUNCE_MS)
   }, [])
@@ -77,23 +65,12 @@ export function VendorTable() {
   const { data, isLoading, isFetching } = useQuery({
     queryKey: queryKeys.admin.vendors(filters),
     queryFn: () => adminGetVendors(filters),
-    // Keep the current page on screen while the next one loads, so paging and
-    // typing don't flash an empty table.
     placeholderData: keepPreviousData,
   })
 
-  // Charles 2026-06-20: surface admin mutation failures as toasts instead of
-  // unhandled rejections (the "add a vendor … times out / switches pages"
-  // symptom).
   const onMutationError = (verb: string) => (err: unknown) =>
     toast.error(err instanceof Error ? err.message : `Failed to ${verb} vendor`)
 
-  /**
-   * The family prefix, not this page's key: a create/delete changes `total` and
-   * therefore every page, and it must also refresh the Access picker's
-   * unpaginated `vendorOptions()` list — which only prefix-matches because
-   * `vendorsBase` is the bare 2-element array (see lib/query-keys.ts).
-   */
   const invalidate = () =>
     qc.invalidateQueries({ queryKey: queryKeys.admin.vendorsBase })
 
@@ -128,51 +105,15 @@ export function VendorTable() {
       } else {
         await createMut.mutateAsync(input)
       }
-    } catch { /* surfaced via onError toast */ }
+    } catch {}
   }
 
   const vendors = data?.vendors ?? []
-  /**
-   * The server clamps `page` into range, so read it back rather than trusting
-   * local state — deleting the last vendor on the last page otherwise leaves
-   * the pager pointing at a page that no longer exists.
-   */
   const currentPage = data?.page ?? 1
   const pageCount = data?.pageCount ?? 1
 
-  /**
-   * EVERY card below reads a server-side total over the WHOLE vendor catalog.
-   * None of them reduce over `vendors` (one page), and none of them narrow to
-   * the search box either — a card labelled "Total Vendors" answers "how many
-   * vendors are there", which is a question the search box does not change.
-   *
-   * Three passes, because the scope kept moving one level closer without
-   * arriving: the row first read "20 Total Vendors" against 200 real rows;
-   * 2026-07-27 fixed only the first card, putting a true 200 beside a Sales
-   * Reps and Total Contracts still summed over 20; 2026-07-28 moved all four to
-   * the server but computed them inside the search, so typing "stryker" made
-   * the row read "1 / 1 / 0 / 1" under four unqualified "Total …" labels. The
-   * search-scoped count has exactly one home — the page range below the table,
-   * which names both numbers ("of 1 vendor matching “stryker” (of 200 total)").
-   *
-   * "Active" has no card on purpose: `status` is `@default("active")` that
-   * ingestion never sets, so it reports 200 of 200. "Onboarded" — active AND
-   * organization-backed, therefore able to hold users — is what separates a
-   * real tenant from an import artifact, and is the same set the Status column
-   * badges "Onboarded" rather than a looser reading of the same word.
-   *
-   * Renders "—" until the query resolves: a placeholder 0 is also a wrong
-   * number under a confident label.
-   */
   const stat = (value: number | undefined) => value ?? "—"
 
-  /**
-   * The rows are ONE server page. Until 2026-07-28 they were the ONLY server
-   * page — ranks 21–200 of production's 200 vendors, "Stryker" (rank 176, one
-   * of two live production contracts) among them, could not be reached from
-   * this console at all. Both sentences below come from the server response
-   * that produced the rows; neither counts the array on screen.
-   */
   const summary = data
     ? describeAdminTablePage({
         rowCount: vendors.length,
@@ -180,9 +121,6 @@ export function VendorTable() {
         pageSize: data.pageSize,
         total: data.total,
         catalogTotal: data.catalogTotal,
-        // The search the server ECHOED, not `searchTerm`: while the next
-        // request is in flight `keepPreviousData` still shows the previous
-        // rows, and the label has to describe those.
         search: data.search,
         noun: VENDOR_NOUN,
       })
@@ -198,7 +136,6 @@ export function VendorTable() {
 
   return (
     <>
-      {/* Stats */}
       <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardContent className="p-4">
@@ -207,13 +144,6 @@ export function VendorTable() {
                 <Building2 className="h-5 w-5 text-primary" />
               </div>
               <div>
-                {/*
-                  `catalogTotal`, not `total`: `total` is what the SEARCH
-                  matched, and a card reading "1" under "Total Vendors" because
-                  someone typed a name is the same wrong-scope defect as the
-                  page sums it replaced. The search's count lives in the range
-                  sentence under the table.
-                */}
                 <p className="text-2xl font-bold">{stat(data?.catalogTotal)}</p>
                 <p className="text-xs text-muted-foreground">Total Vendors</p>
               </div>
@@ -240,12 +170,6 @@ export function VendorTable() {
                 <Users className="h-5 w-5 text-blue-700 dark:text-blue-400" />
               </div>
               <div>
-                {/*
-                  Was `vendors.filter(v => v.contactName).length` over the page:
-                  page-scoped, and counting a different quantity than the "Reps"
-                  column beside it (which is divisions). `repTotal` is that same
-                  column summed across every vendor, so card and column agree.
-                */}
                 <p className="text-2xl font-bold">{stat(data?.repTotal)}</p>
                 <p className="text-xs text-muted-foreground">Sales Reps</p>
               </div>
@@ -267,13 +191,6 @@ export function VendorTable() {
         </Card>
       </div>
 
-      {/*
-        No `searchKey`: the box below searches in Postgres over every vendor in
-        scope. DataTable's built-in search filters the ROWS IT HOLDS, which is
-        one page — typing "stryker" on page 1 of 10 found nothing and said "No
-        results found." Likewise `pagination={false}`: the page boundary is the
-        server's, and a second client-side pager on top of it would page a page.
-      */}
       <DataTable
         columns={columns}
         data={vendors}
@@ -358,7 +275,7 @@ export function VendorTable() {
         onOpenChange={() => setDeleting(null)}
         title="Delete Vendor"
         description={`Are you sure you want to delete "${deleting?.name}"?`}
-        onConfirm={async () => { if (deleting) { try { await deleteMut.mutateAsync(deleting.id) } catch { /* surfaced via onError toast */ } } }}
+        onConfirm={async () => { if (deleting) { try { await deleteMut.mutateAsync(deleting.id) } catch {} } }}
         isLoading={deleteMut.isPending}
         variant="destructive"
       />

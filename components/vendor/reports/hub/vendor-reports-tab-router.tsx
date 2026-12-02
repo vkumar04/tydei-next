@@ -3,16 +3,6 @@
 import { TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { ReportTabKey, VendorReportsContract } from "./vendor-reports-types"
 
-/**
- * Computes which tabs are visible based on the currently selected
- * contract, and renders the TabsList used by the Vendor Reports Hub.
- *
- * Same rules as the facility hub (`computeAvailableTabs`):
- *   - "all" / no contract → every tab visible.
- *   - Specific contract → only Overview, Calculations, and the tab
- *     matching the contract's type.
- *   - "By Rebate Type" only makes sense at the vendor-wide level.
- */
 export interface VendorReportsTabRouterProps {
   selectedContract: VendorReportsContract | null
 }

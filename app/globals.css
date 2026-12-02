@@ -210,15 +210,6 @@
   }
 }
 
-/*
- * Print-only proposal report (bug-bash C1, 2026-06-11).
- *
- * When a `.proposal-report-print` element is mounted (Upload tab of
- * Evaluate Vendor Proposals), printing shows ONLY the report: everything
- * else — portal shell, sidebar, tabs — is hidden via `visibility`, which
- * the report (a descendant) re-enables on itself. Scoped with :has() so
- * pages without the report keep printing normally.
- */
 @media print {
   body:has(.proposal-report-print) {
     visibility: hidden;
@@ -232,9 +223,6 @@
   }
 }
 
-/* Theme toggle — circular reveal (View Transitions API, 2026-06-18).
-   Disable the default cross-fade so the new theme sweeps in as an expanding
-   circle (animated in theme-toggle.tsx); the new snapshot sits above the old. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
@@ -247,7 +235,6 @@
   z-index: 0;
 }
 
-/* Respect reduced-motion: no theme sweep. */
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(root),

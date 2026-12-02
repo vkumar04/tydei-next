@@ -1,12 +1,3 @@
-/**
- * Charles 2026-06-10 ("still showing categories I mapped away — on the price
- * file this one says Joints Ortho, in mapping I made it Ortho Joints but here
- * it shows Joints ortho"): read-time mapping of display names. Stored
- * ContractTerm.categories / ProductCategory references can predate a
- * confirmed mapping; every surface that renders category names must pass
- * them through applyConfirmedCategoryMapToNames so a superseded name can
- * never be displayed.
- */
 import { describe, it, expect } from "vitest"
 import { applyConfirmedCategoryMapToNames } from "@/lib/categories/resolve"
 

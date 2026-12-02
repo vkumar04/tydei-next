@@ -66,7 +66,6 @@ export interface DividendProposalSnapshot {
   }
 }
 
-/** Save / load / export controls for the Dividend/DCF tab header. */
 export function DividendProposalActions({
   vendorId,
   snapshot,
@@ -78,15 +77,12 @@ export function DividendProposalActions({
   onDeleted,
 }: {
   vendorId: string
-  /** Everything needed to persist the current proposal (minus id/name). */
   snapshot: DividendProposalSnapshot
-  /** Everything needed to render an export (includes computed impact). */
   report: Omit<DividendReportContext, "proposalName">
   currentId: string | null
   currentName: string | null
   onLoad: (proposal: SavedDividendProposal) => void
   onSaved: (proposal: DividendProposalListItem) => void
-  /** Fired after a delete so the parent can drop a dangling currentId. */
   onDeleted: (id: string) => void
 }) {
   const [saveOpen, setSaveOpen] = useState(false)
@@ -209,7 +205,6 @@ export function DividendProposalActions({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* Save dialog */}
       <Dialog open={saveOpen} onOpenChange={setSaveOpen}>
         <DialogContent>
           <DialogHeader>
@@ -235,8 +230,6 @@ export function DividendProposalActions({
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Acme knee system — Q3 proposal"
               onKeyDown={(e) => {
-                // isPending guard: a held Enter must not double-submit and
-                // mint duplicate proposals.
                 if (
                   e.key === "Enter" &&
                   !e.nativeEvent.isComposing &&
@@ -277,7 +270,6 @@ export function DividendProposalActions({
         </DialogContent>
       </Dialog>
 
-      {/* Manage / load dialog */}
       <Dialog open={manageOpen} onOpenChange={setManageOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>

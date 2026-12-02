@@ -1,14 +1,3 @@
-/**
- * Contract pricing CSV export — Charles R5.14.
- *
- * Streams all ContractPricing rows for a given contract as a CSV. Scoped
- * to the caller's facility: we verify the contract belongs to the
- * session's facility before returning any data, so a forged `id` in the
- * URL cannot leak another facility's pricing.
- *
- * Mirrors the shape of `app/api/cog/export/route.ts`.
- */
-
 import { NextResponse } from "next/server"
 import { headers as getHeaders } from "next/headers"
 import { auth } from "@/lib/auth-server"
@@ -25,10 +14,6 @@ const CSV_HEADERS = [
   "expirationDate",
 ] as const
 
-// RFC 4180 — quote if value contains comma, quote, CR, or LF; double embedded
-// quotes. PLUS formula-injection defense: description/category/uom come from
-// uploaded contract pricing files, so neutralize a leading =,+,-,@,tab,CR by
-// prefixing a single quote (security audit 2026-06-21).
 const csvEscape = (raw: unknown): string => {
   if (raw === null || raw === undefined) return ""
   let s = typeof raw === "string" ? raw : String(raw)
@@ -67,8 +52,6 @@ export async function GET(
     )
   }
 
-  // Ensure the contract belongs to the caller's facility before reading
-  // any pricing rows.
   const contract = await prisma.contract.findFirst({
     where: { id, facilityId: facility.id },
     select: { id: true },

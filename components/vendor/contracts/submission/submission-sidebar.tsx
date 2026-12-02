@@ -58,7 +58,6 @@ export function SubmissionSidebar({
 }: SubmissionSidebarProps) {
   return (
     <div className="space-y-6">
-      {/* Vendor Info */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Submitting As</CardTitle>
@@ -76,7 +75,6 @@ export function SubmissionSidebar({
         </CardContent>
       </Card>
 
-      {/* Attached Documents */}
       {(contractFile || pricingFile || uploadedDocs.length > 0) && (
         <Card className="border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/30">
           <CardHeader className="pb-2">
@@ -134,7 +132,6 @@ export function SubmissionSidebar({
         </Card>
       )}
 
-      {/* Pricing File Upload */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
@@ -228,7 +225,6 @@ export function SubmissionSidebar({
         </CardContent>
       </Card>
 
-      {/* Document Upload */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">
@@ -247,7 +243,6 @@ export function SubmissionSidebar({
         </CardContent>
       </Card>
 
-      {/* Submit Button */}
       <Card>
         <CardContent className="pt-6">
           <Button

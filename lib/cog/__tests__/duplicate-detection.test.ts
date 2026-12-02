@@ -4,17 +4,6 @@ import {
   type COGRecordForDedup,
 } from "../duplicate-detection"
 
-/**
- * Full-key dedupe rule (Charles W1.W-A2).
- *
- * Under the new rule, two rows are duplicates only when EVERY compared
- * column matches. The compared columns are:
- *   inventoryNumber, vendorItemNo, transactionDate (day),
- *   quantity, unitCost, extendedPrice
- *
- * Tests below lock that behavior in.
- */
-
 function makeRecord(
   overrides: Partial<COGRecordForDedup> & Pick<COGRecordForDedup, "inventoryNumber">,
 ): COGRecordForDedup {
@@ -174,14 +163,11 @@ describe("detectDuplicates (full-key rule)", () => {
   it("sorts groups by record count desc, then groupKey alphabetical", () => {
     const date = new Date("2026-05-01T00:00:00.000Z")
     const records: COGRecordForDedup[] = [
-      // Group A (3 identical)
       makeRecord({ inventoryNumber: "INV-A", transactionDate: date }),
       makeRecord({ inventoryNumber: "INV-A", transactionDate: date }),
       makeRecord({ inventoryNumber: "INV-A", transactionDate: date }),
-      // Group B (2 identical)
       makeRecord({ inventoryNumber: "INV-B", transactionDate: date }),
       makeRecord({ inventoryNumber: "INV-B", transactionDate: date }),
-      // Group C (2 identical)
       makeRecord({ inventoryNumber: "INV-C", transactionDate: date }),
       makeRecord({ inventoryNumber: "INV-C", transactionDate: date }),
     ]

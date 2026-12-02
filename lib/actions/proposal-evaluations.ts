@@ -1,19 +1,5 @@
 "use server"
 
-/**
- * Facility "Evaluate Proposals" persistence (2026-06-26).
- *
- * Replaces the prior localStorage-only store for scored proposal evaluations
- * with real DB rows (`ProposalEvaluation`), so a facility's evaluations survive
- * refresh / device, can be reopened in a detail dialog, and re-run. The rich
- * engine payload (input / result / clauseAnalysis — the UI `ScoredProposal`
- * shape) rides in the `payload` JSON column, mirroring how the vendor side
- * stores proposal data in `PendingContract.pricingData`.
- *
- * Every action is facility-scoped (`requireFacility` + `facilityId` predicate)
- * and mutations gate on `requireCanMutate` (read-only `user` tier blocked).
- */
-
 import { z } from "zod"
 import { prisma } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -29,11 +15,6 @@ import type { ProposalVerdictSignals } from "@/lib/prospective-analysis/proposal
 
 export type ProposalEvaluationSource = "upload" | "manual"
 
-/**
- * A persisted scored proposal — same shape as the UI `ScoredProposal`
- * (`components/facility/analysis/prospective/types.ts`) so the tabs consume it
- * unchanged.
- */
 export interface SavedProposalEvaluation {
   id: string
   vendorName: string
@@ -42,7 +23,6 @@ export interface SavedProposalEvaluation {
   input: AnalyzeProposalInput
   result: AnalyzeProposalResult
   clauseAnalysis: ClauseAnalysis | null
-  /** Lookback / pricing / legal summaries captured at score time (F-C3). */
   signals: ProposalVerdictSignals | null
 }
 
@@ -55,10 +35,6 @@ export interface SaveProposalEvaluationInput {
   signals?: ProposalVerdictSignals | null
 }
 
-// Validate only the envelope + the two denormalized fields. The deep
-// input/result are engine-produced DISPLAY data (not fed to canonical
-// reducers), so we validate the shape we read and persist the ORIGINAL payload
-// un-stripped (a strict nested schema would drop the rest of the engine output).
 const envelopeSchema = z.object({
   vendorName: z.string().min(1),
   source: z.enum(["upload", "manual"]),
@@ -76,10 +52,6 @@ type EvaluationRow = {
   payload: Prisma.JsonValue
 }
 
-// Structural guard for the READ path: the payload is engine-produced display
-// data persisted as JSON, so a row written by an older shape (or hand-edited)
-// must be dropped from the list instead of crashing every consumer on
-// `result.scores.overall` (bug-bash F-C5). Mirrors what the UI dereferences.
 const readPayloadSchema = z.object({
   input: z.record(z.string(), z.unknown()),
   result: z.object({
@@ -113,8 +85,6 @@ function rowToEvaluation(row: EvaluationRow): SavedProposalEvaluation | null {
   }
 }
 
-/** Write-path variant: the payload was envelope-validated this request, so a
- *  read-back failure is a programming error, not user data. */
 function rowToEvaluationOrThrow(row: EvaluationRow): SavedProposalEvaluation {
   const evaluation = rowToEvaluation(row)
   if (!evaluation) throw new Error("Evaluation payload failed validation")
@@ -191,9 +161,6 @@ export async function updateProposalEvaluation(
     where: { id: existing.id },
     data: {
       vendorName: input.vendorName,
-      // `source` is intentionally NOT updated: provenance is immutable — a
-      // Manual-tab re-run of an uploaded evaluation must not flip its badge
-      // to "Manual" or move it under deleteBySource("manual") (F-C1).
       overallScore: input.result.scores.overall,
       verdict: input.result.recommendation.verdict,
       payload: toPayload(input),
@@ -205,7 +172,6 @@ export async function updateProposalEvaluation(
 export async function deleteProposalEvaluation(id: string): Promise<void> {
   const { facility } = await requireFacility()
   await requireCanMutate()
-  // deleteMany scopes by facilityId — a foreign id deletes nothing (tenant-safe).
   await prisma.proposalEvaluation.deleteMany({
     where: { id, facilityId: facility.id },
   })

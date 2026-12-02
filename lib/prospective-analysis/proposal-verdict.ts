@@ -1,19 +1,6 @@
-/**
- * Proposal verdict synthesizer (Charles 2026-06-10: "take the terms of a PDF
- * and the pricing file that is loaded and compare the pricing and terms to
- * what they have and figure out if it is good").
- *
- * PURE FUNCTION — combines the four independent analysis outputs (term
- * scoring, pricing-file variance vs COG, 12-month lookback vs existing
- * contracts, legal clause risk) into one verdict with explicit, numeric
- * reasons. No IO. Conservative by design: legal critical flags and
- * above-COG pricing can only pull the verdict DOWN, never up.
- */
-
 import { formatCurrency } from "@/lib/formatting"
 
 export interface VerdictPricingSignal {
-  /** Mean variance % across COG-matched lines (negative = cheaper). */
   avgVariancePercent: number
   potentialSavings: number
   itemsWithCOGMatch: number
@@ -23,27 +10,18 @@ export interface VerdictPricingSignal {
 
 export interface VerdictLookbackSignal {
   trailing12moSpend: number
-  /** Projection of the proposal's ladder on real trailing spend. */
   predictedAnnualRebate: number | null
   predictedRatePct: number | null
-  /** Best effective rate across the vendor's existing contracts. */
   bestExistingEffectiveRatePct: number | null
   hasExistingContracts: boolean
 }
 
 export interface VerdictLegalSignal {
-  /** 0-100 weighted aggregate from the canonical clause analyzer. */
   overallRiskScore: number
   overallRiskLevel: string
   criticalFlagCount: number
 }
 
-/**
- * The three side-channel signals bundled for persistence: a saved evaluation
- * carries what the user SAW at score time (lookback / price-file / legal
- * summaries), so the verdict can be re-synthesized identically after a
- * reload and the detail dialog shows the full picture (bug-bash F-C3).
- */
 export interface ProposalVerdictSignals {
   pricing: VerdictPricingSignal | null
   lookback: VerdictLookbackSignal | null
@@ -51,9 +29,7 @@ export interface ProposalVerdictSignals {
 }
 
 export interface ProposalVerdictInput {
-  /** 0-10 overall from the scoring engine; null when scoring didn't run. */
   scoreOverall: number | null
-  /** The scoring engine's own verdict. */
   scoreVerdict: "accept" | "negotiate" | "decline" | null
   pricing: VerdictPricingSignal | null
   lookback: VerdictLookbackSignal | null
@@ -69,10 +45,8 @@ export interface VerdictReason {
 
 export interface ProposalVerdict {
   verdict: VerdictKind
-  /** high = all four signals present; medium = 2-3; low = 0-1. */
   confidence: "high" | "medium" | "low"
   reasons: VerdictReason[]
-  /** What's missing — drives the "add the price file" style nudges. */
   missingInputs: string[]
 }
 
@@ -84,7 +58,6 @@ export function synthesizeProposalVerdict(
   const reasons: VerdictReason[] = []
   const missingInputs: string[] = []
 
-  // ── Term scoring ──────────────────────────────────────────────────
   if (input.scoreOverall !== null && input.scoreVerdict !== null) {
     reasons.push({
       tone:
@@ -99,7 +72,6 @@ export function synthesizeProposalVerdict(
     missingInputs.push("term scoring")
   }
 
-  // ── Pricing vs current COG ────────────────────────────────────────
   let pricingBad = false
   if (input.pricing) {
     const p = input.pricing
@@ -124,7 +96,6 @@ export function synthesizeProposalVerdict(
     missingInputs.push("price file")
   }
 
-  // ── Rebate terms vs what they have ────────────────────────────────
   let rebateWorse = false
   if (input.lookback) {
     const l = input.lookback
@@ -158,7 +129,6 @@ export function synthesizeProposalVerdict(
     missingInputs.push("12-month lookback")
   }
 
-  // ── Legal language ────────────────────────────────────────────────
   let legalCritical = false
   if (input.legal) {
     const g = input.legal
@@ -183,7 +153,6 @@ export function synthesizeProposalVerdict(
     missingInputs.push("legal clause scan")
   }
 
-  // ── Verdict ───────────────────────────────────────────────────────
   const presentSignals = 4 - missingInputs.length
   const confidence: ProposalVerdict["confidence"] =
     presentSignals >= 4 ? "high" : presentSignals >= 2 ? "medium" : "low"

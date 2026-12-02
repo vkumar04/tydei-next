@@ -1,23 +1,3 @@
-/**
- * Aggregates Rebate rows into one bucket per calendar quarter for the
- * "Rebate by Quarter" chart on the contract detail Performance tab
- * (Charles R5.32).
- *
- * Rules — must match the "Rebates Earned (YTD)" card on the same page:
- *   - Earned is summed from `rebateEarned`, bucketed by `payPeriodEnd`
- *     quarter, and ONLY counts rows whose `payPeriodEnd` has already
- *     passed (closed periods). Per AGENTS.md: "Earned counts only
- *     periods where payPeriodEnd <= today".
- *   - Collected is summed from `rebateCollected`, bucketed by
- *     `collectionDate` quarter, and ONLY counts rows with a real
- *     `collectionDate` set. Per AGENTS.md: "collected counts only rows
- *     with a collectionDate set".
- *
- * The output is sorted chronologically by quarter and every quarter that
- * appears in either series gets a row (missing side filled with 0) so
- * recharts renders both bars side-by-side.
- */
-
 export interface RebateRowForQuarterly {
   payPeriodEnd: Date | null
   rebateEarned: number | { toString(): string } | null
@@ -38,7 +18,6 @@ function quarterKey(d: Date): string {
 }
 
 function sortKey(k: string): number {
-  // "2025 Q2" -> 2025 * 10 + 2
   const [yStr, qStr] = k.split(" Q")
   return Number(yStr) * 10 + Number(qStr)
 }

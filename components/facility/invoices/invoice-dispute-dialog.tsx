@@ -19,12 +19,6 @@ import {
   useResolveInvoiceDispute,
 } from "@/hooks/use-invoices"
 
-// ─── Types ──────────────────────────────────────────────────────
-//
-// Invoice-level dispute dialog. Distinct from the line-item dispute
-// dialog (`dispute-dialog.tsx`) — this action flags the entire invoice
-// via `flagInvoiceAsDisputed`, per data-pipeline spec §4.3.
-
 type DisputeStatus = "none" | "disputed" | "resolved" | "rejected"
 
 interface InvoiceDisputeDialogProps {
@@ -37,8 +31,6 @@ interface InvoiceDisputeDialogProps {
   existingNote?: string | null
   onCompleted?: () => void
 }
-
-// ─── Component ──────────────────────────────────────────────────
 
 export function InvoiceDisputeDialog({
   open,
@@ -102,8 +94,6 @@ export function InvoiceDisputeDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {/* Informational banner — spec §4.3 requires we disclose that
-            vendor-side workflow isn't live yet. */}
         <div className="flex gap-2 rounded-md border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-900 dark:bg-blue-950">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
           <div className="space-y-1 text-blue-900 dark:text-blue-100">

@@ -1,18 +1,3 @@
-/**
- * Charles W1.V regression: `recomputeAccrualForContract` must scale
- * `ContractTier.rebateValue` from fraction storage (0.03) to integer
- * percent (3) before feeding the rebate engine. W1.S fixed this boundary
- * for the DISPLAY path (`getAccrualTimeline`) but left the PERSISTENCE
- * path (this action) broken — every Rebate row written was 100× too
- * small.
- *
- * Scenario: one term with `rebateValue = 0.03` (3% stored as fraction,
- * `rebateType = "percent_of_spend"`), vendor spent exactly $10,000 in
- * May 2025. Expected persisted `rebateEarned = $300` (3% × $10K).
- *
- * Pre-fix this would have written $3 (Number(0.03) fed raw to the
- * engine → (10000 × 0.03) / 100 = 3).
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const {
@@ -43,9 +28,6 @@ vi.mock("@/lib/db", () => ({
       deleteMany: rebateDeleteManyMock,
       createMany: rebateCreateManyMock,
       aggregate: vi.fn().mockResolvedValue({ _sum: { rebateEarned: 0 } }),
-      // Charles W1.W-C1: recompute now reads collected rows to skip
-      // their periods. Default to empty so this test's buckets all
-      // insert as before.
       findMany: vi.fn().mockResolvedValue([]),
     },
   },
@@ -99,7 +81,6 @@ describe("recomputeAccrualForContract — rebateValue unit scaling (Charles W1.V
               tierName: null,
               spendMin: 0,
               spendMax: null,
-              // 3% stored as a fraction (the real Prisma shape).
               rebateValue: 0.03,
               rebateType: "percent_of_spend" as const,
             },
@@ -127,17 +108,12 @@ describe("recomputeAccrualForContract — rebateValue unit scaling (Charles W1.V
     }
     expect(args.data).toHaveLength(1)
 
-    // Post-fix: 3% × $10K = $300.
     expect(args.data[0].rebateEarned).toBeCloseTo(300, 2)
 
-    // Pre-fix bug wrote $3 (Number(0.03) passed straight to the engine).
-    // Guard so a future regression never silently re-introduces it.
     expect(args.data[0].rebateEarned).not.toBeCloseTo(3, 2)
   })
 
   it("does NOT scale non-percent rebate types (fixed_rebate stays as-is)", async () => {
-    // Regression guard: fixed_rebate tiers store raw dollar amounts, not
-    // fractions. Scaling them would turn $5,000 into $500,000.
     contractFindUniqueMock.mockResolvedValue({
       id: "c-1",
       vendorId: "v-1",
@@ -179,13 +155,6 @@ describe("recomputeAccrualForContract — rebateValue unit scaling (Charles W1.V
 
     await recomputeAccrualForContract("c-1")
 
-    // Charles iMessage 2026-04-21: the accrual pipeline now fully
-    // supports fixed_rebate — it sets `fixedRebateAmount` on the
-    // TierLike and zeroes rebateValue so the canonical engine short-
-    // circuits to the flat dollar amount. $10,000 of spend against a
-    // $5,000 fixed rebate earns exactly $5,000 (tier qualifies, flat
-    // amount applies once). The old buggy behavior (treating 5000 as
-    // a percent → $500,000 earned) is gone.
     const args = rebateCreateManyMock.mock.calls[0]?.[0] as
       | { data: Array<{ rebateEarned: number }> }
       | undefined

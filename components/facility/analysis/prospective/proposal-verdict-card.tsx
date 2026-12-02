@@ -1,12 +1,5 @@
 "use client"
 
-/**
- * The "is it good?" banner (Charles 2026-06-10) — one verdict synthesized
- * from term scoring + pricing-vs-COG + 12-month lookback + legal language,
- * with every reason spelled out numerically. Renders first, evidence cards
- * below it.
- */
-
 import { keyedBy } from "@/lib/utils/keyed-list"
 import {
   Card,

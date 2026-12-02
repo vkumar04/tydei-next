@@ -1,40 +1,3 @@
-/**
- * Pure renewal alert-settings validator + normalizer.
- *
- * Renewal alert settings are user-provided configuration that drives the
- * renewal alert engine (see `lib/renewals/engine.ts`). This module is the sole
- * gatekeeper between untrusted input (API bodies, form submissions, JSON blobs
- * loaded from the database) and the trusted settings struct consumed by the
- * engine.
- *
- * ─── Rules ──────────────────────────────────────────────────────────
- *
- *   renewalReminderDaysBefore
- *     - non-empty array
- *     - every entry is a positive integer
- *     - max length 5
- *     - duplicates rejected
- *     - auto-sorted descending
- *
- *   expirationAlertDays
- *     - positive integer
- *     - max 365
- *
- *   includeUnderperformingContracts, includeOverperformingContracts
- *     - booleans
- *
- *   notifyChannels
- *     - non-empty array
- *     - every entry is one of "email" | "in_app" | "slack"
- *     - duplicates deduped (order preserved, first occurrence wins)
- *
- * Any violation throws `RenewalAlertSettingsValidationError` with the offending
- * field and a human-readable reason. Missing required fields throw the same
- * error (one per missing field on first discovery).
- *
- * This module is pure. No DB, no I/O.
- */
-
 export interface RenewalAlertSettingsInput {
   renewalReminderDaysBefore: number[]
   expirationAlertDays: number
@@ -67,12 +30,6 @@ type NotifyChannel = (typeof VALID_CHANNELS)[number]
 const MAX_REMINDERS = 5
 const MAX_EXPIRATION_ALERT_DAYS = 365
 
-/**
- * Validate and normalize raw renewal alert-settings input.
- *
- * Returns a new object with: reminders sorted descending, channels deduped
- * (first-wins order preserved). Throws on any violation.
- */
 export function validateRenewalAlertSettings(
   input: unknown,
 ): ValidatedRenewalAlertSettings {

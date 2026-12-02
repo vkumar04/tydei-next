@@ -85,12 +85,10 @@ import {
   type DividendProposalSnapshot,
 } from "@/components/vendor/prospective/dividend/dividend-proposal-actions"
 
-/** Stable key for a group's quarter, used to store scenario volume edits. */
 function quarterKey(group: string, q: PayorQuarter): string {
   return `${group}::${q.year}-Q${q.quarter}`
 }
 
-/** Group names come from uploads with arbitrary casing — never compare raw. */
 function normGroup(name: string): string {
   return name.trim().toLowerCase()
 }
@@ -103,12 +101,6 @@ const DEFAULT_PURCHASE: PurchaseScenario = {
   incrementalCases: 150,
 }
 
-/**
- * Dividend / DCF Impact Report — model a prospective purchase and see how it
- * flows through the facility's steady-state P&L to NOI, the annual owner
- * dividend (distributable cash flow), NPV, payback, and enterprise value.
- * Grounded in payor-reported procedure volume and public Medicare ASC rates.
- */
 export function DividendImpactSection({
   vendorId,
   facilities,
@@ -117,9 +109,7 @@ export function DividendImpactSection({
 }: {
   vendorId: string
   facilities: { id: string; name: string }[]
-  /** A saved proposal to load, set when opened from the Opportunities list. */
   openProposalId?: string | null
-  /** Called once the load has been applied (or has failed), clearing the request. */
   onProposalOpened?: () => void
 }) {
   const [lineItems, setLineItems] = useState<ProformaLineItems>(
@@ -128,29 +118,19 @@ export function DividendImpactSection({
   const [purchase, setPurchase] = useState<PurchaseScenario>(DEFAULT_PURCHASE)
   const [showProforma, setShowProforma] = useState(false)
   const [payorGroupNames, setPayorGroupNames] = useState<string[]>([])
-  // Scenario overrides for individual quarters, keyed `group::YYYY-Qn`, on top
-  // of the payor-reported baseline (new cases, ramping quarters).
   const [quarterEdits, setQuarterEdits] = useState<Record<string, number>>({})
-  // Facility reimbursement level vs. Medicare (Steady State proforma = 1.2×).
   const [percentOfMedicare, setPercentOfMedicare] = useState(
     DEFAULT_PERCENT_OF_MEDICARE,
   )
-  // Manual override of the (blended) public Medicare rate.
   const [medicareRateOverride, setMedicareRateOverride] = useState<
     number | null
   >(null)
-  // "" until the vendor picks one; datasets arrive from the server, so the
-  // effective selection is DERIVED below rather than synced by an effect.
   const [facilityKeySel, setFacilityKeySel] = useState<string>("")
   const [uploadOpen, setUploadOpen] = useState(false)
   const [proformaUploadOpen, setProformaUploadOpen] = useState(false)
   const [ratesUploadOpen, setRatesUploadOpen] = useState(false)
-  // "" = the built-in CY2025 national table.
   const [rateSetId, setRateSetId] = useState<string>("")
-  // Which uploaded P&L the current lineItems came from, so a manual edit is
-  // visibly distinguishable from "as uploaded".
   const [proformaSource, setProformaSource] = useState<string | null>(null)
-  // The saved proposal currently loaded (enables in-place "Save"/"Update").
   const [currentProposalId, setCurrentProposalId] = useState<string | null>(null)
   const [currentProposalName, setCurrentProposalName] = useState<string | null>(
     null,
@@ -163,12 +143,8 @@ export function DividendImpactSection({
     useMedicareRateSets(vendorId)
   const { data: rateOverrides = [] } = useMedicareRateOverrides(vendorId)
 
-  // The uploaded rate table currently applied; undefined = built-in.
   const activeRateSet = rateSets.find((s) => s.id === rateSetId)
 
-  // Derive the effective selection: fall back to the first dataset so the tab
-  // is usable the moment one exists, and so a selection pointing at a deleted
-  // dataset self-heals. `undefined` when the vendor has uploaded nothing yet.
   const activeDataset =
     facilityOptions.find((d) => d.facilityKey === facilityKeySel) ??
     facilityOptions[0]
@@ -182,9 +158,6 @@ export function DividendImpactSection({
     [payorGroupNames, payorGroups],
   )
 
-  // Apply the user's quarter edits on top of the payor baseline, re-deriving
-  // each group's annualized volume through the canonical annualize() so an
-  // edited group is annualized exactly the way the upload parser did it.
   const effectiveSelectedPayors = useMemo<PayorProcedureGroup[]>(
     () =>
       selectedPayors.map((g) => {
@@ -213,8 +186,6 @@ export function DividendImpactSection({
   )
   const hasQuarterEdits = totalSelectedVolume !== baselineSelectedVolume
 
-  // Per-group public Medicare rate, blended by (edited) volume.
-  // Index the rate sources once per change, not once per selected group.
   const resolveRate = useMemo(
     () =>
       createMedicareRateResolver({
@@ -249,10 +220,6 @@ export function DividendImpactSection({
     percentOfMedicare,
   )
 
-  // Derive, don't mirror: when payor groups are selected, the affected-case
-  // baseline IS their combined annualized volume, and incremental cases bill
-  // at exactly the reimbursement the Medicare card displays — including $0
-  // (packaged add-on codes), so the card and the engine can never disagree.
   const groupsSelected = payorGroupNames.length > 0
   const effectivePurchase = useMemo<PurchaseScenario>(
     () => ({
@@ -284,7 +251,6 @@ export function DividendImpactSection({
       ? payorGroupNames.filter((n) => n !== name)
       : [...payorGroupNames, name]
     setPayorGroupNames(next)
-    // Drop any quarter edits for a deselected group so they don't reappear.
     if (removing) {
       setQuarterEdits((edits) =>
         Object.fromEntries(
@@ -319,7 +285,6 @@ export function DividendImpactSection({
     )
   }
 
-  /** Load an uploaded P&L into the editable line items. */
   const applyProforma = (statement: {
     facilityKey: string
     lineItems: ProformaLineItems
@@ -329,11 +294,6 @@ export function DividendImpactSection({
     setProformaSource(statement.facilityLabel)
   }
 
-  // Switching facilities resets the selected procedure groups so stale volume
-  // never leaks across facilities, and swaps in that facility's uploaded P&L.
-  // Critically, a facility with NO uploaded P&L falls back to the example
-  // rather than keeping the previous facility's statement — otherwise one
-  // report would silently mix facility A's P&L with facility B's volume.
   const applyFacility = (key: string) => {
     setFacilityKeySel(key)
     clearPayorGroups()
@@ -349,10 +309,6 @@ export function DividendImpactSection({
     }
   }
 
-  // Restore a saved proposal's full scenario in one shot. The payor dataset
-  // may have changed (re-upload, rename, deletion) since the save, so group
-  // references are reconciled against the CURRENT dataset — case-insensitive,
-  // dropped groups surfaced — instead of silently pointing at nothing.
   const loadProposal = (p: SavedDividendProposal) => {
     const dataset = p.facilityKey
       ? facilityOptions.find((d) => d.facilityKey === p.facilityKey)
@@ -377,8 +333,6 @@ export function DividendImpactSection({
         `${dropped.length} saved procedure group${dropped.length === 1 ? " is" : "s are"} no longer in the dataset and ${dropped.length === 1 ? "was" : "were"} dropped: ${dropped.join(", ")}`,
       )
     }
-    // Re-key quarter edits to the dataset's current group spelling; edits for
-    // dropped groups go with them.
     const edits: Record<string, number> = {}
     for (const [key, volume] of Object.entries(p.payload.quarterEdits)) {
       const sep = key.lastIndexOf("::")
@@ -389,8 +343,6 @@ export function DividendImpactSection({
       }
     }
 
-    // Restore the rate table the proposal was saved against; warn rather than
-    // silently recomputing on the built-in if that table is gone.
     const savedRateSetId = p.payload.medicareRateSetId ?? null
     if (savedRateSetId && !rateSets.some((s) => s.id === savedRateSetId)) {
       toast.warning(
@@ -402,7 +354,6 @@ export function DividendImpactSection({
     }
 
     setLineItems(p.payload.lineItems)
-    // The restored P&L comes from the proposal, not from a live upload.
     setProformaSource(null)
     setPurchase(p.payload.purchase)
     setFacilityKeySel(dataset?.facilityKey ?? "")
@@ -414,10 +365,6 @@ export function DividendImpactSection({
     setCurrentProposalName(p.name)
   }
 
-  // Load a proposal requested from the Opportunities list. Gated on the
-  // datasets and rate sets being settled: loadProposal reconciles the saved
-  // payor groups and rate set against them, so firing mid-fetch would report
-  // every group as "no longer in the dataset" and warn spuriously.
   const readyToLoad = !datasetsLoading && !ratesLoading
   useEffect(() => {
     if (!openProposalId || !readyToLoad) return
@@ -428,8 +375,6 @@ export function DividendImpactSection({
         if (cancelled) return
         if (full) {
           loadProposal(full)
-          // Confirm the arrival: the user clicked on a different tab, so
-          // without this the scenario silently swaps under them.
           toast.success(`Loaded “${full.name}”`)
         } else {
           toast.error("This proposal could not be loaded")
@@ -443,35 +388,21 @@ export function DividendImpactSection({
     return () => {
       cancelled = true
     }
-    // loadProposal closes over live query data; re-running on its identity
-    // would reload on every refetch. The id is the intent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openProposalId, readyToLoad])
 
   const snapshot: DividendProposalSnapshot = {
-    // The DERIVED selection, not the raw state — with auto-fallback the two
-    // differ, and the proposal must record the dataset actually modeled.
     facilityKey: activeDataset?.facilityKey ?? null,
     facilityLabel: activeDataset?.facilityLabel ?? "Unspecified facility",
     payload: {
       lineItems,
-      // Deliberately the EFFECTIVE scenario (derived affectedCases +
-      // caseReimbursement), not the raw inputs: a restored proposal must
-      // reproduce its saved economics even if the grounding dataset later
-      // changes or disappears (loadProposal falls back to these numbers).
       purchase: effectivePurchase,
-      // Snapshot the assumption set these figures were computed under, same
-      // rationale as medicareRateOverrides below: a linked surface must not
-      // have to guess the growth/discount convention behind the saved NPV.
       assumptions: impact.assumptions,
       payorGroupNames,
       quarterEdits,
       percentOfMedicare,
       medicareRateOverride,
       medicareRateSetId: activeRateSet?.id ?? null,
-      // Snapshot the authoritative rates too — they outrank the rate set, so
-      // recording only the set id would let a later rate edit silently change
-      // a saved proposal's figures.
       medicareRateOverrides: rateOverrides.map((r) => ({
         group: r.group,
         label: r.label,
@@ -541,8 +472,6 @@ export function DividendImpactSection({
             setCurrentProposalName(p.name)
           }}
           onDeleted={(id) => {
-            // Deleting the loaded proposal must not leave Save pointing at a
-            // dead row — revert to "Save proposal" (create) mode.
             if (id === currentProposalId) {
               setCurrentProposalId(null)
               setCurrentProposalName(null)
@@ -564,7 +493,6 @@ export function DividendImpactSection({
         </div>
       </div>
 
-      {/* Purchase scenario inputs */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Proposed Purchase</CardTitle>
@@ -574,7 +502,6 @@ export function DividendImpactSection({
           </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {/* Facility payor dataset */}
           <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
             <Label className="text-xs text-muted-foreground">
               Facility payor dataset
@@ -628,7 +555,6 @@ export function DividendImpactSection({
             </span>
           </div>
 
-          {/* Payor-reported procedure groups (multi-select) */}
           <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
             <div className="flex items-center justify-between">
               <Label className="text-xs text-muted-foreground">
@@ -754,7 +680,6 @@ export function DividendImpactSection({
         </CardContent>
       </Card>
 
-      {/* Verdict banner */}
       <div
         className={`flex flex-col gap-3 rounded-lg border p-5 sm:flex-row sm:items-center sm:justify-between ${verdictTone}`}
       >
@@ -783,7 +708,6 @@ export function DividendImpactSection({
         </div>
       </div>
 
-      {/* Payor volume basis */}
       {effectiveSelectedPayors.length > 0 ? (
         <Card>
           <CardHeader className="pb-3">
@@ -817,8 +741,6 @@ export function DividendImpactSection({
               const delta =
                 g.annualizedVolume -
                 (baseline?.annualizedVolume ?? g.annualizedVolume)
-              // Quarter-level comparison, not the annual delta — offsetting
-              // edits (+50 in Q1, −50 in Q2) must still surface Reset.
               const edited =
                 baseline !== undefined &&
                 g.quarters.some((q) => {
@@ -901,7 +823,6 @@ export function DividendImpactSection({
         </Card>
       ) : null}
 
-      {/* Medicare reimbursement basis */}
       {selectedPayors.length > 0 ? (
         <Card>
           <CardHeader className="pb-3">
@@ -921,7 +842,6 @@ export function DividendImpactSection({
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
-            {/* Which rate table applies */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
               <div className="flex flex-col gap-1.5 sm:max-w-md sm:flex-1">
                 <Label className="text-[11px] text-muted-foreground">
@@ -1053,7 +973,6 @@ export function DividendImpactSection({
         </Card>
       ) : null}
 
-      {/* Headline deltas */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <DeltaTile
           label="Net Operating Income"
@@ -1114,7 +1033,6 @@ export function DividendImpactSection({
         />
       </div>
 
-      {/* Before / After P&L */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -1227,7 +1145,6 @@ export function DividendImpactSection({
         </CardContent>
       </Card>
 
-      {/* Enterprise value impact */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Enterprise Value Impact</CardTitle>
@@ -1259,7 +1176,6 @@ export function DividendImpactSection({
         </CardContent>
       </Card>
 
-      {/* Facility P&L: upload the statement, or type it in below. */}
       <div className="flex flex-col gap-2 rounded-lg border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-2">
           <FileSpreadsheet className="mt-0.5 h-4 w-4 text-muted-foreground" />
@@ -1299,7 +1215,6 @@ export function DividendImpactSection({
         </div>
       </div>
 
-      {/* Editable facility proforma */}
       <ProformaEditor
         open={showProforma}
         onOpenChange={setShowProforma}
@@ -1326,8 +1241,6 @@ export function DividendImpactSection({
         onOpenChange={setRatesUploadOpen}
         onImported={(r) => {
           setRateSetId(r.id)
-          // Drop any manual rate override, or the freshly uploaded table
-          // would be selected but have no effect on the displayed rate.
           setMedicareRateOverride(null)
         }}
       />

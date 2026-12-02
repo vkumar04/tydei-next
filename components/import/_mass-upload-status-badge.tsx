@@ -10,7 +10,6 @@ import {
 import { Badge } from "@/components/ui/badge"
 import type { QueuedDocument } from "./_mass-upload-types"
 
-/** Renders a status badge for a queued document. Pure — no component state. */
 export function renderStatusBadge(status: QueuedDocument["status"]): React.ReactNode {
   switch (status) {
     case "pending":

@@ -115,10 +115,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
   const now = useMountTime()
   const dateFrom = getDateFrom(dateRange, now)
   const todayIso = now.toISOString().slice(0, 10)
-  // True-margin needs an explicit window. When the user picks
-  // "All Time" we still need a lower bound — fall back to a wide
-  // 5-year window so stale rebates don't get pulled into the
-  // attribution. Period start defaults to dateFrom, end is today.
   const trueMarginPeriodStart =
     dateFrom ??
     (() => {
@@ -127,21 +123,10 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
       return d.toISOString().slice(0, 10)
     })()
 
-  // Audit H5: the report action now honors the date-range picker — it
-  // previously ignored dateFrom entirely, so "Last Month" still summed
-  // all-time totals into the header cards.
   const { data: report, isLoading } = useCaseCostingReport(
     facilityId,
     dateFrom ? { dateFrom } : undefined
   )
-  // 2026-06-14: the surgeon/procedure/cost/rebate tables aggregate the
-  // CLIENT-side `cases` list, while the header card uses the server-side
-  // `report.totalCases`. A hardcoded `pageSize: 500` silently truncated
-  // those tables for any facility with >500 in-range cases (prod: 674) —
-  // the header read 674 but the surgeon table only covered 500. Drive the
-  // page size off the true in-range count (same facility + dateFrom filter
-  // backs both queries) so the tables cover every case. Floor at 500 while
-  // the report total is still loading.
   const casesPageSize = Math.max(report?.totalCases ?? 0, 500)
   const { data: casesData } = useCases(facilityId, {
     pageSize: casesPageSize,
@@ -150,35 +135,22 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
   const { data: trueMargin, isLoading: trueMarginLoading } =
     useTrueMarginReport(facilityId, trueMarginPeriodStart, todayIso)
 
-  // Per-surgeon attributed rebate (real contract-rebate rates, not a
-  // flat 3%). Computed server-side over ALL in-range cases — the
-  // `useCases` payload only carries supply IDs, so the supply-level
-  // attribution must come from the action. Same date window as cases.
   const { data: surgeonRebates } = useSurgeonRebateContribution(
     facilityId,
     dateFrom ? { dateFrom } : undefined
   )
 
-  // Surgeon × Vendor spend (Charles 2026-06-18). Same server-side date window.
   const { data: surgeonVendorSpend, isLoading: svsLoading } =
     useSurgeonVendorSpend(facilityId, dateFrom ? { dateFrom } : undefined)
 
   const cases = useMemo(() => casesData?.cases ?? [], [casesData])
 
-  // surgeonName -> attributed rebate dollars. The surgeon FILTER below
-  // narrows this by name; the PROCEDURE filter can't apply here because
-  // attribution is computed at surgeon (not CPT) granularity — picking a
-  // procedure leaves the per-surgeon rebate at its full-history value.
   const rebateMap = useMemo(() => {
     const m = new Map<string, number>()
     for (const r of surgeonRebates ?? []) m.set(r.name, r.attributedRebate)
     return m
   }, [surgeonRebates])
 
-  // Audit M11: the Surgeon / Procedure dropdowns previously did nothing —
-  // every stats memo consumed the unfiltered list. Filter once here; the
-  // dropdown OPTION lists below intentionally use the unfiltered array so
-  // a selection doesn't collapse the available choices.
   const filteredCases = useMemo(
     () =>
       cases.filter(
@@ -190,7 +162,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
     [cases, selectedSurgeon, selectedProcedure]
   )
 
-  // ─── Surgeon Performance Data ──────────────────────────────────
   const surgeonStats = useMemo(() => {
     const map = new Map<
       string,
@@ -230,7 +201,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
       .sort((a, b) => b.totalSpend - a.totalSpend)
   }, [filteredCases])
 
-  // ─── CPT Procedure Analysis Data ───────────────────────────────
   const cptStats = useMemo(() => {
     const map = new Map<
       string,
@@ -258,7 +228,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
       .sort((a, b) => b.count - a.count)
   }, [filteredCases])
 
-  // ─── Monthly Summary Table Data ────────────────────────────────
   const monthlySummary = useMemo(() => {
     const map = new Map<
       string,
@@ -283,7 +252,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
       }))
   }, [filteredCases])
 
-  // ─── Rebate Contribution Data ──────────────────────────────────
   const rebateStats = useMemo(() => {
     const map = new Map<
       string,
@@ -302,21 +270,12 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
         name,
         cases: d.cases,
         spend: d.spend,
-        // Real attribution: the contract-rebate dollars the action
-        // attributed to this surgeon from their on-contract supply
-        // usage. Replaces the invented flat 3% of spend.
         estRebate: rebateMap.get(name) ?? 0,
         complianceRate: d.cases > 0 ? (d.compliant / d.cases) * 100 : 0,
       }))
       .sort((a, b) => b.estRebate - a.estRebate)
   }, [filteredCases, rebateMap])
 
-  // 2026-06-09 audit BLOCKER: these three useMemos previously sat BELOW
-  // the isLoading/!report early returns — first render mounted N hooks,
-  // data arriving mounted N+3, and React threw "Rendered more hooks than
-  // during the previous render" (minified #310), hard-crashing the page
-  // the moment data loaded. Hooks must run unconditionally, before any
-  // early return. Same prod-crash class as the Analysis fix (#54).
   const surgeonOptions = useMemo(() => {
     const set = new Set<string>()
     for (const c of cases) if (c.surgeonName) set.add(c.surgeonName)
@@ -352,7 +311,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
 
   return (
     <div className="space-y-6">
-      {/* Header — stacks on mobile so the actions don't overflow the title */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3">
           <Button
@@ -391,7 +349,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
         </div>
       </div>
 
-      {/* Filters */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
@@ -492,7 +449,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
         </CardContent>
       </Card>
 
-      {/* Summary Stats */}
       <div className="grid gap-4 md:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -550,10 +506,8 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
         </Card>
       </div>
 
-      {/* Cost Distribution Chart */}
       <CostDistributionChart cases={filteredCases} />
 
-      {/* Report Tabs */}
       <Tabs
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as ReportTab)}
@@ -586,7 +540,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           </TabsTrigger>
         </TabsList>
 
-        {/* ─── Tab 1: Surgeon Comparison ─────────────────────────── */}
         <TabsContent value="surgeon-comparison">
           <Card>
             <CardHeader>
@@ -610,7 +563,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           </Card>
         </TabsContent>
 
-        {/* ─── Tab 2: Procedure Analysis ─────────────────────────── */}
         <TabsContent value="procedure-analysis">
           <Card>
             <CardHeader>
@@ -634,7 +586,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           </Card>
         </TabsContent>
 
-        {/* ─── Tab 3: Cost Trends ────────────────────────────────── */}
         <TabsContent value="cost-trends" className="space-y-6">
           {report.monthlyCosts.length > 0 && (
             <ChartCard title="Monthly Costs" description="Spend vs. reimbursement by month">
@@ -707,7 +658,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           </Card>
         </TabsContent>
 
-        {/* ─── Tab 4: Rebate Contribution ────────────────────────── */}
         <TabsContent value="rebate-contribution">
           <Card>
             <CardHeader>
@@ -755,7 +705,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           </Card>
         </TabsContent>
 
-        {/* ─── Tab 5: True Margin ────────────────────────────────── */}
         <TabsContent value="true-margin" className="space-y-4">
           <Card>
             <CardHeader>
@@ -783,7 +732,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                 </p>
               ) : (
                 <>
-                  {/* Aggregate summary row */}
                   <div className="mb-4 grid gap-4 sm:grid-cols-3">
                     <div className="rounded-lg border bg-muted/50 p-3">
                       <p className="text-xs text-muted-foreground">
@@ -887,7 +835,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           </Card>
         </TabsContent>
 
-        {/* ─── Tab 6: Surgeon Vendor Spend ───────────────────────── */}
         <TabsContent value="surgeon-vendor-spend" className="space-y-4">
           <Card>
             <CardHeader>

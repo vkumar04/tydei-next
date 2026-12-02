@@ -56,7 +56,6 @@ export function CommandSearch() {
   const [loading, setLoading] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Cmd+K / Ctrl+K keyboard shortcut
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
@@ -68,7 +67,6 @@ export function CommandSearch() {
     return () => document.removeEventListener("keydown", onKeyDown)
   }, [])
 
-  // Debounced search
   const handleSearch = useCallback((value: string) => {
     setQuery(value)
 
@@ -114,14 +112,12 @@ export function CommandSearch() {
 
   return (
     <>
-      {/* Search trigger — mirrors the original static input */}
       <button
         type="button"
         onClick={() => setOpen(true)}
         className="relative flex h-9 w-full min-w-0 items-center rounded-lg border bg-background pl-9 pr-3 text-sm text-muted-foreground hover:bg-accent/50 transition-colors"
       >
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        {/* Short label on mobile so the header stays one line; full text on ≥sm. */}
         <span className="truncate sm:hidden">Search…</span>
         <span className="hidden truncate sm:inline">
           Search contracts, vendors, COG, POs, invoices, alerts...
@@ -131,14 +127,11 @@ export function CommandSearch() {
         </kbd>
       </button>
 
-      {/* Command dialog */}
       <CommandDialog
         open={open}
         onOpenChange={setOpen}
         title="Global Search"
         description="Search contracts, vendors, alerts, POs, invoices, COG items, categories, and report schedules"
-        // Results are already filtered server-side by globalSearch; disable
-        // cmdk's built-in client filter so it doesn't hide our results.
         shouldFilter={false}
       >
         <CommandInput

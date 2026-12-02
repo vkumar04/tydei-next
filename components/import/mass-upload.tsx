@@ -24,8 +24,6 @@ import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
 
-// ─── Types (ported from v0) ──────────────────────────────────────
-
 export type { DocumentType, QueuedDocument } from "./_mass-upload-types"
 import type {
   DocumentType,
@@ -62,14 +60,12 @@ export function MassUpload({
   const [userInstructions, setUserInstructions] = useState("")
   const [showInstructionsInput, setShowInstructionsInput] = useState(false)
 
-  // Ref for async status tracking (avoids stale-closure issues)
   const documentStatusRef = useRef<Map<string, QueuedDocument["status"]>>(new Map())
   const documentsRef = useRef<QueuedDocument[]>([])
   useLayoutEffect(() => {
     documentsRef.current = documents
   }, [documents])
 
-  // ── File input handling ────────────────────────────────────────
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     setIsDragging(true)
@@ -138,7 +134,6 @@ export function MassUpload({
     setDocuments((prev) => prev.map((d) => (d.id === id ? { ...d, ...updates } : d)))
   }
 
-  // ── Process the whole queue ────────────────────────────────────
   const processAllDocuments = async () => {
     if (documents.length === 0) return
     setIsProcessing(true)
@@ -170,7 +165,6 @@ export function MassUpload({
           setCurrentAnswers({})
           setQuestionDialogOpen(true)
 
-          // Wait until the user answers (or timeout after 2 minutes).
           await new Promise<void>((resolve) => {
             const check = setInterval(() => {
               const status = documentStatusRef.current.get(doc.id)
@@ -188,7 +182,6 @@ export function MassUpload({
           updateDocument(doc.id, { status: "extracting", progress: 60 })
         }
 
-        // For PDF contracts/amendments, run extraction.
         const currentDoc =
           documentsRef.current.find((d) => d.id === doc.id) ?? doc
         const isPdf = /\.pdf$/i.test(currentDoc.file.name)
@@ -197,11 +190,6 @@ export function MassUpload({
           try {
             updateDocument(doc.id, { status: "extracting", progress: 70 })
             const result = await extractContract(currentDoc, userInstructions)
-            // extract-contract returns the FLAT `extracted` shape
-            // (capitalCost/termMonths/…). ingestExtractedContracts reads the
-            // RICH `tieInDetails` shape, so lift flat→rich here — otherwise a
-            // perfectly-extracted capital value is dropped at import (Vick
-            // 2026-06-15 "still not getting the capital").
             const rawExtract =
               (result?.richExtracted as Record<string, unknown> | undefined) ??
               (result?.extracted as Record<string, unknown> | undefined) ??
@@ -317,12 +305,10 @@ export function MassUpload({
     const { totalCreated, totalFailed, errorMessages, groupCounts } =
       await commitCompletedDocuments(completed)
 
-    // Optional callback for callers that want to react to completion.
     if (onComplete) {
       onComplete(completed)
     }
 
-    // Invalidate relevant caches so whatever page is in view refreshes.
     queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
     queryClient.invalidateQueries({ queryKey: queryKeys.invoices.all })
     queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all })
@@ -331,13 +317,11 @@ export function MassUpload({
     queryClient.invalidateQueries({ queryKey: queryKeys.cases.payorMarginOptions() })
     queryClient.invalidateQueries({ queryKey: queryKeys.cases.payorMarginSummaryBase })
 
-    // Reset + close the dialog
     onOpenChange(false)
     setDocuments([])
     setStep("upload")
     setOverallProgress(0)
 
-    // Final toast reflects what was actually persisted.
     if (totalCreated > 0 && totalFailed === 0) {
       toast.success(
         `Imported ${totalCreated} document${totalCreated !== 1 ? "s" : ""}`,
@@ -362,10 +346,6 @@ export function MassUpload({
         description: errorMessages.slice(0, 3).join(" · "),
       })
     } else {
-      // Nothing routed through an ingest action — the completed docs were
-      // all types we don't persist inline yet (cog_report / pricing_schedule /
-      // purchase_order). Keep them in the queue's onComplete callback and
-      // toast that classification is done.
       toast.success(
         `${completed.length} document${
           completed.length !== 1 ? "s" : ""
@@ -417,7 +397,6 @@ export function MassUpload({
                   isProcessing={isProcessing}
                 />
 
-                {/* Overall progress */}
                 {documents.length > 0 && (
                   <MassUploadProgressSummary
                     completedCount={statusCounts.completed}

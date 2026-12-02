@@ -1,15 +1,3 @@
-/**
- * Regression — Bug 7/11 (Vick 2026-06-02): "for group contract it is not
- * counting the other groups it is only counting the main vendor" and
- * "it is messing with the market share ... showing very little now."
- *
- * `getCategoryMarketShareForVendor` previously passed only the single
- * input vendorId to the share engine, so a GROUPED contract's share
- * numerator dropped every additional vendor. When a contractId is
- * supplied and the contract is grouped, the numerator must sum spend
- * across the full vendor set (vendorId + additionalVendorIds), while the
- * denominator stays the whole category market.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 const FACILITY_ID = "f_lighthouse"
@@ -17,7 +5,6 @@ const MAIN_VENDOR = "v_main"
 const GROUP_VENDOR = "v_group"
 const OTHER_VENDOR = "v_other"
 
-// All three compete in one category. Group (main + additional) = 90 of 100.
 const fixture = [
   {
     vendorId: MAIN_VENDOR,
@@ -61,13 +48,9 @@ vi.mock("@/lib/db", () => ({
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => groupedContract),
     },
-    // Charles 2026-06-07: callers now load confirmed CategoryMapping rules.
-    // None in this fixture, so grouping behavior is unchanged.
     categoryMapping: {
       findMany: vi.fn(async () => []),
     },
-    // mappedCategoryUniverse (bugs.rtfd 2026-06-13): empty → display filter is
-    // a no-op, so grouping behavior is unchanged.
     contractPricing: {
       findMany: vi.fn(async () => []),
     },
@@ -102,7 +85,6 @@ describe("market-share group widening (Bug 7/11)", () => {
     })
     const ortho = result.rows.find((r) => r.category === "Joints-Ortho")
     expect(ortho).toBeDefined()
-    // Group = main (60) + additional (30) = 90 of 100 = 90%.
     expect(ortho!.vendorSpend).toBe(90)
     expect(ortho!.categoryTotal).toBe(100)
     expect(ortho!.sharePct).toBeCloseTo(90, 6)

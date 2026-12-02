@@ -14,12 +14,6 @@ import { formatCurrency } from "@/lib/formatting"
 import { getRebateBreakdownByType } from "@/lib/actions/reports/by-rebate-type"
 import { queryKeys } from "@/lib/query-keys"
 
-/**
- * Charles 2026-04-25 (audit follow-up): facility-wide rebate
- * breakdown by termType. Reads persisted Rebate rows + parses each
- * row's auto-* notes prefix to attribute it to the writer that
- * produced it (spend / volume / PO / threshold / invoice / manual).
- */
 export function ReportsByRebateTypeTab() {
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.reports.byRebateType(),

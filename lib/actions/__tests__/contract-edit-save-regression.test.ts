@@ -1,26 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// Charles W1.Y-A — the contract-edit flow persists "only the beginning
-// values" on reload. W1.W-E (commit 19b38ab) fixed contractType flips +
-// adding a brand-new term, but other field domains are still dropped.
-//
-// This test mirrors the save sequence the edit-contract client runs
-// (updateContract → updateContractTerm → upsertContractTiers per term)
-// and asserts that every field domain the form can edit lands in the
-// corresponding prisma call. A drop in ANY domain fails the test for
-// that specific field — the failed assertion names it so the
-// diagnostic row of "which field domain reverts" is self-documenting.
-//
-// Domains covered:
-//   - Contract scalar (name, description, dates, values, cadence, flags)
-//   - Contract multi-facility + category joins
-//   - Contract tie-in capital (W1.T — 6 columns on Contract)
-//   - Contract amortization shape (symmetrical vs custom)
-//   - Contract `additionalFacilityIds` (multi-facility picker)
-//   - Term scalar (evaluationPeriod, paymentTiming, appliesTo,
-//     rebateMethod, baselines, scope)
-//   - Tier (spendMin, spendMax, volumeMin/Max, rebateType, rebateValue)
-
 const {
   contractFindUniqueOrThrowMock,
   contractFindUniqueMock,
@@ -92,7 +71,6 @@ vi.mock("@/lib/db", () => {
     contractTerm: {
       update: termUpdateMock,
       findUnique: termFindUniqueMock,
-      // Round-9 BLOCKER: contract-terms ownership check.
       findUniqueOrThrow: vi
         .fn()
         .mockResolvedValue({ contractId: "c-1" }),
@@ -106,8 +84,6 @@ vi.mock("@/lib/db", () => {
       createMany: termProductCreateManyMock,
     },
     productCategory: {
-      // resolveCategoryIdsToNames calls findMany. Empty mock is fine —
-      // the resolver falls through to pass-through when nothing matches.
       findMany: vi.fn().mockResolvedValue([]),
     },
   }
@@ -152,8 +128,6 @@ import {
   upsertContractTiers,
 } from "@/lib/actions/contract-terms"
 
-// "Beginning" row as loaded by the edit form. All asserted edits below
-// are DIFFERENT from these baseline values.
 const baseline = {
   id: "c-1",
   vendorId: "v-1",
@@ -199,10 +173,7 @@ beforeEach(() => {
 
 describe("contract edit save persists every field domain", () => {
   it("persists every field domain on a contract edit (Charles iMessage 2026-04-20)", async () => {
-    // STEP 1 — mirror `handleSave`'s contract-level update. This is
-    // `await updateMutation.mutateAsync({ id, data: {...values, ...capital} })`.
     await updateContract("c-1", {
-      // BASIC info
       name: "EDITED-NAME",
       contractNumber: "EDITED-123",
       vendorId: "v-2",
@@ -212,34 +183,25 @@ describe("contract edit save persists every field domain", () => {
       notes: "Edited notes",
       gpoAffiliation: "HPG",
 
-      // Dates + renewal
       effectiveDate: "2025-01-01",
       expirationDate: "2028-01-01",
       autoRenewal: true,
       terminationNoticeDays: 60,
 
-      // Value / rebate policy
       totalValue: 1_234_567,
       annualValue: 411_522.33,
       performancePeriod: "quarterly",
       rebatePayPeriod: "quarterly",
 
-      // Scope — multi-facility + categories
       isMultiFacility: true,
       isGrouped: false,
       facilityIds: ["fac-1", "fac-2"],
       additionalFacilityIds: ["fac-3"],
       categoryIds: ["cat-1", "cat-2"],
 
-      // Charles audit suggestion #4 (v0-port): legacy capital fields
-      // removed from updateContract — capital lives in
-      // ContractCapitalLineItem rows now. Only amortizationShape
-      // survives at the contract level.
       amortizationShape: "symmetrical",
     })
 
-    // STEP 2 — mirror `handleSave`'s per-term update loop. This is
-    // `await updateContractTerm(term.id, {...})`.
     await updateContractTerm("term-1", {
       termName: "EDITED-TERM",
       termType: "spend_rebate",
@@ -258,7 +220,6 @@ describe("contract edit save persists every field domain", () => {
       minimumPurchaseCommitment: 250_000,
     })
 
-    // STEP 3 — mirror `handleSave`'s `upsertContractTiers(term.id, term.tiers)`.
     await upsertContractTiers("term-1", [
       {
         tierNumber: 1,
@@ -275,18 +236,12 @@ describe("contract edit save persists every field domain", () => {
       },
     ])
 
-    // ───────────────────────────────────────────────────────────
-    // Assertions per domain — a failed line names the dropped field.
-    // ───────────────────────────────────────────────────────────
-
-    // Contract-level: exactly one update, with every domain in data.
     expect(contractUpdateMock).toHaveBeenCalledTimes(1)
     const contractData = contractUpdateMock.mock.calls[0][0].data as Record<
       string,
       unknown
     >
 
-    // Contract scalar — BASIC info
     expect(contractData.name).toBe("EDITED-NAME")
     expect(contractData.contractNumber).toBe("EDITED-123")
     expect(contractData.contractType).toBe("tie_in")
@@ -295,7 +250,6 @@ describe("contract edit save persists every field domain", () => {
     expect(contractData.notes).toBe("Edited notes")
     expect(contractData.gpoAffiliation).toBe("HPG")
 
-    // Contract scalar — dates + renewal
     expect((contractData.effectiveDate as Date).toISOString().slice(0, 10)).toBe(
       "2025-01-01",
     )
@@ -305,22 +259,16 @@ describe("contract edit save persists every field domain", () => {
     expect(contractData.autoRenewal).toBe(true)
     expect(contractData.terminationNoticeDays).toBe(60)
 
-    // Contract scalar — value / rebate policy
     expect(contractData.totalValue).toBe(1_234_567)
     expect(contractData.annualValue).toBe(411_522.33)
     expect(contractData.performancePeriod).toBe("quarterly")
     expect(contractData.rebatePayPeriod).toBe("quarterly")
 
-    // Contract scalar — flags
     expect(contractData.isGrouped).toBe(false)
     expect(contractData.isMultiFacility).toBeDefined()
 
-    // Capital / amortization — only amortizationShape survives at the
-    // contract level after the v0-port (line items own the rest).
     expect(contractData.amortizationShape).toBe("symmetrical")
 
-    // Multi-facility + category join tables — deleteMany + createMany
-    // with the right row counts means both domains landed.
     expect(facilityCreateManyMock).toHaveBeenCalledWith({
       data: [
         { contractId: "c-1", facilityId: "fac-1" },
@@ -334,14 +282,6 @@ describe("contract edit save persists every field domain", () => {
       ],
     })
 
-    // `additionalFacilityIds` — the multi-facility picker's companion
-    // array. createContract persists these via ContractFacility.createMany
-    // (lib/actions/contracts.ts:703). updateContract does NOT — so any
-    // facility the user added on edit via that picker reverts to the
-    // "beginning" on reload. This is the field-domain drop Charles hit.
-    // The assertion below fails on current main: facilityCreateMany is
-    // called ONCE with the facilityIds array only, and no second call
-    // carries fac-3.
     const facilityCreateCalls = facilityCreateManyMock.mock.calls.map(
       (c) => c[0] as { data: Array<{ facilityId: string }> },
     )
@@ -350,7 +290,6 @@ describe("contract edit save persists every field domain", () => {
     )
     expect(allAddedFacilityIds).toContain("fac-3")
 
-    // Term-level: exactly one update, with every term-scalar domain.
     expect(termUpdateMock).toHaveBeenCalledTimes(1)
     const termData = termUpdateMock.mock.calls[0][0].data as Record<
       string,
@@ -374,12 +313,8 @@ describe("contract edit save persists every field domain", () => {
     expect(termData.growthBaselinePercent).toBe(12.5)
     expect(termData.desiredMarketShare).toBe(65)
     expect(termData.minimumPurchaseCommitment).toBe(250_000)
-    // `scopedCategoryIds` is persisted via the `categories` column on
-    // ContractTerm (see contract-terms.ts:197-199). Assert that column
-    // round-trips — a drop here means the scope picker reverts.
     expect(termData.categories).toEqual(["cat-1"])
 
-    // Tier-level: exactly two creates after one deleteMany.
     expect(tierDeleteManyMock).toHaveBeenCalledWith({
       where: { termId: "term-1" },
     })

@@ -15,9 +15,6 @@ import {
 } from "@/lib/validators/dividend-proposals"
 import type { ProformaLineItems } from "@/lib/financial-analysis/proforma-pnl"
 
-// Vendor-owned uploaded facility P&L statements for the Dividend/DCF tab.
-// Every read and write is scoped to the caller's own vendor.
-
 const MAX_MATRIX_ROWS = 5_000
 
 export interface ProformaStatementView {
@@ -39,8 +36,6 @@ export async function listProformaStatements(): Promise<ProformaStatementView[]>
   })
   return serialize(
     rows.flatMap((row) => {
-      // Tolerant read: a row whose shape drifted is dropped from the list
-      // rather than crashing the tab.
       const parsed = proformaLineItemsSchema.safeParse(row.lineItems)
       if (!parsed.success) {
         console.error("[listProformaStatements] stale lineItems shape", {
@@ -73,11 +68,6 @@ export interface IngestProformaResult {
   lineItems: ProformaLineItems
 }
 
-/**
- * Parse + persist an uploaded Steady State Proforma for one facility. The
- * matrix comes from /api/import-proforma (file bytes never cross the RSC
- * wire). Re-uploading for the same facility replaces the statement.
- */
 export async function ingestProformaMatrix(
   matrix: string[][],
   meta: IngestProformaMeta,
@@ -118,9 +108,6 @@ export async function ingestProformaMatrix(
   }
 
   const parsed = parseProformaMatrix(matrix)
-  // A statement REPLACES all 21 fields, so a barely-recognized file would
-  // silently zero the rest and produce a confidently wrong NOI. Require the
-  // lines the model actually depends on, not merely "something matched".
   const MIN_MATCHED = 5
   const required = [
     ["standardBillingRevenue", "standard billing revenue"],

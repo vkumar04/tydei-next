@@ -1,16 +1,3 @@
-/**
- * Tests for `localFallbackMap` in lib/actions/imports/shared.ts
- * (Charles W2.C-C). The mass-upload path uses this fallback when the
- * AI mapper is unavailable.
- *
- * Bug: the original match test was `n.includes(k) || n.includes(l)`
- * — asymmetric. When the header is SHORT ("Vendor", "Date Ordered")
- * and the target label is LONG ("Vendor / Supplier Name", "Catalog /
- * Product Reference / Vendor Item Number"), the normalised header
- * doesn't include the normalised label (the long string doesn't fit
- * into the short one). The reverse check — label.includes(header) —
- * was missing, so common real-world CSVs dropped through to no match.
- */
 import { describe, it, expect } from "vitest"
 import { localFallbackMap } from "@/lib/actions/imports/shared"
 
@@ -26,9 +13,6 @@ describe("localFallbackMap — symmetric includes (W2.C-C)", () => {
 
   it("maps a short header 'Date Ordered' against the real cog-csv-import label 'Date Ordered / Transaction Date'", () => {
     const headers = ["Vendor", "Date Ordered"]
-    // This is the *exact* target-field label used by
-    // lib/actions/imports/cog-csv-import.ts — grepping the codebase
-    // for real production labels is the only reproducer that matters.
     const targets = [
       {
         key: "transactionDate",

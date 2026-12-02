@@ -1,15 +1,5 @@
 "use client"
 
-/**
- * Case Costing — Surgeons tab.
- *
- * Renders the "Facility payor mix" card above the surgeon-scorecards table.
- * The scorecards table is migrated to the shared <DataTable> with per-column
- * filtering (2026-06-19); column defs live in `surgeon-scorecard-columns.tsx`.
- *
- * Pure presentational — server action calls are in the orchestrator.
- */
-
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { DataTable } from "@/components/shared/tables/data-table"
 import { EmptyState } from "@/components/shared/empty-state"

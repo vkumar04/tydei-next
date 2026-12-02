@@ -6,16 +6,6 @@ import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/lib/formatting"
 import type { VendorProposal } from "@/lib/actions/prospective"
 
-/**
- * Hero banner for the vendor Prospective page. Mirrors `AnalysisHero` /
- * `RebateOptimizerHero`:
- *
- *   1. Label + headline + status badge
- *   2. Three big-number KPIs separated by `border-y py-6`
- *   3. Coaching bullets on the left + best-prospect callout on the right
- *
- * Replaces the four-card `TopMetrics` grid — same numbers, one elevated plane.
- */
 export interface ProspectiveHeroProps {
   proposals: VendorProposal[]
   totalProposals: number
@@ -41,10 +31,6 @@ export function ProspectiveHero({
         p.dealScore.recommendation === "strong_accept"),
   ).length
 
-  // Pipeline stages (derived server-side): these proposals are internal
-  // analysis drafts — `status` is honestly always "draft" (audit M7), so the
-  // funnel tracks draft → scored → analyzed instead of counting a
-  // submitted/accepted lifecycle that can never occur (bug-bash D7).
   const inProgress = proposals.filter((p) => p.stage !== "analyzed").length
   const analyzed = proposals.filter((p) => p.stage === "analyzed").length
 

@@ -11,12 +11,6 @@ export interface MyAccount {
   emailVerified: boolean
 }
 
-/**
- * Returns the session user's own identity fields. Self-scoped — there is
- * no tenant boundary to enforce (a user can always read their own
- * account), but we still resolve the id from the session, never from a
- * client-supplied argument.
- */
 export async function getMyAccount(): Promise<MyAccount> {
   const session = await auth.api.getSession({ headers: await headers() })
   if (!session) {

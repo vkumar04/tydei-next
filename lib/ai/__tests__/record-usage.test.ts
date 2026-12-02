@@ -43,7 +43,6 @@ describe("recordClaudeUsage", () => {
       rolloverCredits: 0,
     })
     pr.$transaction.mockImplementation(async (ops: unknown[]) => {
-      // Return shape: [createResult, updateResult]
       void ops
       return [
         { id: "usage-1" },

@@ -18,11 +18,6 @@ import {
 } from "@/lib/financial-analysis/proforma-pnl"
 import { MoneyInput } from "./primitives"
 
-/**
- * Collapsible full Steady State Proforma editor — every operating line is
- * editable so the analysis can run on the facility's actual statement instead
- * of the 1.2×-Medicare default.
- */
 export function ProformaEditor({
   open,
   onOpenChange,
@@ -34,8 +29,6 @@ export function ProformaEditor({
   lineItems: ProformaLineItems
   onChange: (patch: Partial<ProformaLineItems>) => void
 }) {
-  // Canonical resolver, not a hand-rolled reducer — the NOI shown here must
-  // be byte-identical to the engine's.
   const resolved = resolvePnL(lineItemsToProforma(lineItems))
   const noi = resolved.netOperatingIncome
 
@@ -58,7 +51,6 @@ export function ProformaEditor({
         <CollapsibleContent>
           <Separator />
           <div className="space-y-6 p-6">
-            {/* Revenue */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold">Revenue</span>
@@ -86,7 +78,6 @@ export function ProformaEditor({
 
             <Separator />
 
-            {/* Variable expenses */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold">Variable Expenses</span>
@@ -148,7 +139,6 @@ export function ProformaEditor({
 
             <Separator />
 
-            {/* Fixed expenses */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold">Fixed Expenses</span>
@@ -207,7 +197,6 @@ export function ProformaEditor({
 
             <Separator />
 
-            {/* Volume + NOI summary */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <MoneyInput
                 label="Case volume"

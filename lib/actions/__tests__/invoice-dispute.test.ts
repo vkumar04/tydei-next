@@ -1,10 +1,3 @@
-/**
- * Tests for flagInvoiceAsDisputed + resolveInvoiceDispute —
- * the facility-side invoice dispute actions (data-pipeline subsystem 3).
- *
- * Exercises ownership scoping, status guards, note persistence,
- * and audit-log emission with mocked prisma + auth + audit.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type InvoiceRow = {
@@ -78,8 +71,6 @@ vi.mock("next/cache", () => ({
   revalidatePath: (p: string) => revalidatePathMock(p),
 }))
 
-// serialize is pure — leave real impl in place.
-
 import {
   flagInvoiceAsDisputed,
   resolveInvoiceDispute,
@@ -116,7 +107,6 @@ describe("flagInvoiceAsDisputed", () => {
     expect(lastUpdate?.data.disputeStatus).toBe("disputed")
     expect(lastUpdate?.data.disputeNote).toBe("Price mismatch on line 3")
     expect(lastUpdate?.data.disputeAt).toBeInstanceOf(Date)
-    // Returned value is serialized — Date → ISO string
     expect(typeof result.disputeAt).toBe("string")
     expect(revalidatePathMock).toHaveBeenCalledWith(
       "/dashboard/invoice-validation"

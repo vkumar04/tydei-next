@@ -1,15 +1,3 @@
-/**
- * Tests for the proposal-feed split (2026-06-09):
- *
- *   - createProposal persists a draft PendingContract row (NOT a
- *     masquerade Alert) and fans out a real in-app notification.
- *   - getVendorProposals reads the real source (draft PendingContract
- *     rows) plus a tolerant legacy read of pre-split Alert rows.
- *   - deleteProposal deletes the PendingContract row, falling back to
- *     legacy alert cleanup for historic proposals.
- *   - getVendorAlerts excludes legacy masquerade rows from both the
- *     list and the hero counts.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { excludeVendorProposalAlerts } from "@/lib/alerts/vendor-proposal-filter"
 
@@ -77,7 +65,6 @@ beforeEach(() => {
   mocks.notificationCreateMany.mockResolvedValue({ count: 0 })
 })
 
-// Flush the fire-and-forget notification promise.
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
 describe("createProposal", () => {
@@ -106,12 +93,11 @@ describe("createProposal", () => {
     expect(data.vendorId).toBe("vend-1")
     expect(data.pricingData.kind).toBe("vendor_proposal")
     expect(data.pricingData.facilityIds).toEqual(["f-1", "f-2"])
-    // The masquerade Alert write is GONE.
     expect(mocks.alertCreate).not.toHaveBeenCalled()
 
     expect(result.id).toBe("pc-1")
     expect(result.itemCount).toBe(2)
-    expect(result.totalProposedCost).toBe(250) // 100*2 + 50*1
+    expect(result.totalProposedCost).toBe(250)
   })
 
   it("fans out a real in-app notification to vendor org members", async () => {
@@ -176,7 +162,6 @@ describe("getVendorProposals", () => {
     expect(rows[1].itemCount).toBe(2)
     expect(rows[1].facilityIds).toEqual(["f-2", "f-3"])
 
-    // Real source: vendor-scoped draft rows with the discriminator.
     const pendingWhere = mocks.pendingFindMany.mock.calls[0][0].where
     expect(pendingWhere.vendorId).toBe("vend-1")
     expect(pendingWhere.status).toBe("draft")
@@ -184,8 +169,6 @@ describe("getVendorProposals", () => {
       path: ["kind"],
       equals: "vendor_proposal",
     })
-    // Legacy read carries the metadata discriminator (so a stray
-    // compliance alert without it can never masquerade as a proposal).
     const alertWhere = mocks.alertFindMany.mock.calls[0][0].where
     expect(alertWhere.metadata).toEqual({
       path: ["type"],
@@ -202,7 +185,6 @@ describe("deleteProposal", () => {
 
     expect(mocks.pendingDelete).toHaveBeenCalledWith({ where: { id: "pc-1" } })
     expect(mocks.alertDelete).not.toHaveBeenCalled()
-    // Lookup was vendor-scoped + discriminated.
     const where = mocks.pendingFindFirst.mock.calls[0][0].where
     expect(where.vendorId).toBe("vend-1")
     expect(where.status).toBe("draft")
@@ -216,8 +198,6 @@ describe("deleteProposal", () => {
 
     expect(mocks.pendingDelete).not.toHaveBeenCalled()
     expect(mocks.alertDelete).toHaveBeenCalledWith({ where: { id: "al-1" } })
-    // Legacy lookup is vendor-scoped + discriminated, so deleteProposal
-    // can never delete a REAL alert by id.
     const where = mocks.alertFindFirst.mock.calls[0][0].where
     expect(where.vendorId).toBe("vend-1")
     expect(where.metadata).toEqual({

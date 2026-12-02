@@ -1,6 +1,5 @@
 import { ImageResponse } from "next/og"
 
-// Apple touch icon — same TYDEi brand mark, sized for iOS home screen.
 export const size = { width: 180, height: 180 }
 export const contentType = "image/png"
 

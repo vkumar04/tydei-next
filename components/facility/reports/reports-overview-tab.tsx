@@ -23,10 +23,6 @@ import { getReportsOverview } from "@/lib/actions/reports/overview"
 import { StatCard } from "@/components/shared/stats/stat-card"
 import type { ReportsDateRange } from "./reports-types"
 
-/**
- * Overview tab: lifecycle pie chart + monthly spend/rebate bar chart +
- * top-line stats. All data pulled from `getReportsOverview`.
- */
 export interface ReportsOverviewTabProps {
   facilityId: string
   dateRange: ReportsDateRange
@@ -68,7 +64,6 @@ export function ReportsOverviewTab({
 
   return (
     <div className="space-y-6">
-      {/* Top-line stats */}
       <div className="grid gap-4 md:grid-cols-3">
         <StatCard label="Total Contracts" value={String(data.stats.totalContracts)} />
         <StatCard
@@ -83,7 +78,6 @@ export function ReportsOverviewTab({
       </div>
 
       <div className="grid gap-6 md:grid-cols-2">
-        {/* Lifecycle pie */}
         <Card>
           <CardHeader>
             <CardTitle>Contract Lifecycle</CardTitle>
@@ -125,7 +119,6 @@ export function ReportsOverviewTab({
           </CardContent>
         </Card>
 
-        {/* Monthly trend bar chart */}
         <Card>
           <CardHeader>
             <CardTitle>Monthly Spend &amp; Rebate</CardTitle>

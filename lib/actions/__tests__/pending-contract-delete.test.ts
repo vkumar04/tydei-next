@@ -1,14 +1,3 @@
-/**
- * deletePendingContract (bugs.rtfd 2026-06-11 B2).
- *
- * Vendors couldn't remove a submitted / rejected / revision-requested
- * submission from "My Contracts". The action must:
- *  - delete non-approved submissions owned by the calling vendor
- *  - REFUSE approved submissions (they back a real, possibly active,
- *    Contract row — active contracts are NEVER deletable)
- *  - REFUSE another vendor's submission (requireVendor scoping: the
- *    lookup is id + vendorId, so a foreign id is simply not found)
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const {
@@ -80,7 +69,6 @@ describe("deletePendingContract (bugs.rtfd 2026-06-11 B2)", () => {
 
     await deletePendingContract("pend-1")
 
-    // Scoped lookup: id AND the session vendor's id, never trust the client.
     expect(pendingFindFirstMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "pend-1", vendorId: "ven-1" }),
@@ -129,8 +117,6 @@ describe("deletePendingContract (bugs.rtfd 2026-06-11 B2)", () => {
   })
 
   it("REFUSES another vendor's submission (vendor-scoped lookup finds nothing)", async () => {
-    // The where clause includes vendorId: ven-1, so a row owned by ven-2
-    // is simply not found.
     pendingFindFirstMock.mockResolvedValue(null)
 
     await expect(deletePendingContract("pend-foreign")).rejects.toThrow(

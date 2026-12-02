@@ -43,7 +43,6 @@ describe("computePriceReductionLines — [A7] per-line breakdown", () => {
 
     expect(lines).toHaveLength(2)
 
-    // Line 1: original 100, effective 80, reduction per unit 20 × 5 = 100
     expect(lines[0]).toMatchObject({
       referenceNumber: "REF-A",
       originalUnitPrice: 100,
@@ -52,7 +51,6 @@ describe("computePriceReductionLines — [A7] per-line breakdown", () => {
       totalLineReduction: 100,
     })
 
-    // Line 2: original 150, effective 80, reduction per unit 70 × 5 = 350
     expect(lines[1]).toMatchObject({
       referenceNumber: "REF-B",
       originalUnitPrice: 150,

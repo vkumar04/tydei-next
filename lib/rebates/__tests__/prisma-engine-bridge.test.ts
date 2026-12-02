@@ -1,12 +1,3 @@
-/**
- * Bridge: Prisma `ContractTerm` + `ContractTier` → engine `RebateConfig`.
- *
- * Covers the happy-path mapping per termType plus the null-fallback
- * cases that callers rely on to know when to fall back to a hand-rolled
- * path.
- *
- * Reference: lib/rebates/prisma-engine-bridge.ts
- */
 import { describe, it, expect } from "vitest"
 import { Prisma } from "@/lib/generated/prisma/client"
 import type {
@@ -205,9 +196,6 @@ describe("buildRebateConfigFromPrisma — unit scaling", () => {
   })
 
   it("scales fixed_rebate_per_unit dollar value by 100 (engine's /100 yields count × $X)", () => {
-    // VOLUME_REBATE: tier rebateValue=$50/unit. Engine math is
-    // (occurrences × tier.rebateValue) / 100. For the engine to output
-    // $50 per occurrence, tier.rebateValue must arrive as 5000.
     const cfg = buildRebateConfigFromPrisma(
       term({ termType: "volume_rebate", cptCodes: ["66984"] }, [
         tier({
@@ -240,11 +228,6 @@ describe("buildRebateConfigFromPrisma — unit scaling", () => {
 
 describe("buildRebateConfigFromPrisma — engine math equivalence", () => {
   it("VOLUME_REBATE per-unit tier × engine == production count × rebateValue", async () => {
-    // Production volume writer (lib/contracts/recompute/volume.ts:244):
-    //   rebate = occurrences × tier.rebateValue (raw dollars-per-unit)
-    // Engine (calculateVolumeRebate via shared cumulative helpers):
-    //   rebate = (occurrences × tier.rebateValue) / 100
-    // The bridge ×100 scaling makes these equal.
     const { calculateRebate } = await import("@/lib/rebates/engine")
     const cfg = buildRebateConfigFromPrisma(
       term({ termType: "volume_rebate", cptCodes: ["66984"] }, [
@@ -258,7 +241,6 @@ describe("buildRebateConfigFromPrisma — engine math equivalence", () => {
     )
     expect(cfg!.type).toBe("VOLUME_REBATE")
 
-    // 10 occurrences × $50 = $500 expected
     const purchases = Array.from({ length: 10 }, (_, i) => ({
       referenceNumber: `ref-${i}`,
       quantity: 1,

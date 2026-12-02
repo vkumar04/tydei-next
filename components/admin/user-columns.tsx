@@ -97,9 +97,6 @@ export function getUserColumns(
         <TableActionMenu
           actions={[
             { label: "Edit", icon: Pencil, onClick: () => onEdit(row.original) },
-            // Deactivation is the offboarding path that actually works:
-            // audit_log.userId is RESTRICT, so deleting anyone who has done
-            // something throws — and the audit trail needs its actor.
             {
               label: row.original.deactivatedAt ? "Reactivate" : "Deactivate",
               icon: row.original.deactivatedAt ? UserCheck : UserX,

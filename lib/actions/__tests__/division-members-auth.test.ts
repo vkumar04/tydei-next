@@ -1,24 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { Prisma } from "@/lib/generated/prisma/client"
 
-/**
- * IDOR + permission-gate coverage for vendor division-member CRUD
- * (`lib/actions/division-members.ts`).
- *
- * Two invariants per action:
- *   1. write is gated by `requireCan("members.manage")` (only Super passes);
- *      when it throws, NO prisma write may run.
- *   2. every write is scoped to the caller's OWN vendor — division ids and
- *      user ids from the client are re-verified server-side before any
- *      mutation; a foreign id is rejected (count 0 or guard miss), never a
- *      bare `where: { id }`.
- *
- * `attachUserToDivision` additionally re-verifies the target user is a
- * member of the caller's vendor org (cross-tenant attach guard), inside a
- * `$transaction`. We invoke the txn callback with a mock `tx` exposing the
- * three models the source touches.
- */
-
 const {
   divisionCreateMock,
   divisionUpdateManyMock,
@@ -81,8 +63,6 @@ import {
   detachUserFromDivision,
 } from "@/lib/actions/division-members"
 
-// A `tx` object exposing exactly the models the source reaches for inside
-// `$transaction`. `transactionMock` invokes its callback with this object.
 const tx = {
   vendorDivision: {
     findFirst: txDivisionFindFirstMock,
@@ -269,18 +249,16 @@ describe("attachUserToDivision", () => {
   })
 
   it("happy path: upserts once when both guards pass", async () => {
-    txDivisionFindFirstMock.mockResolvedValue({ id: "div-1" }) // division owned
-    txMemberFindFirstMock.mockResolvedValue({ id: "mem-1" }) // user is member
+    txDivisionFindFirstMock.mockResolvedValue({ id: "div-1" })
+    txMemberFindFirstMock.mockResolvedValue({ id: "mem-1" })
     txDivisionMemberUpsertMock.mockResolvedValue({})
 
     await attachUserToDivision("div-1", "user-1")
 
-    // Guard 1 scoped to caller's vendor.
     expect(txDivisionFindFirstMock.mock.calls[0][0].where).toEqual({
       id: "div-1",
       vendorId: "vendor-caller",
     })
-    // Guard 2 scoped to caller's org.
     expect(txMemberFindFirstMock.mock.calls[0][0].where).toEqual({
       userId: "user-1",
       organizationId: "org-caller",
@@ -292,7 +270,7 @@ describe("attachUserToDivision", () => {
   })
 
   it("IDOR: rejects a cross-tenant division id (guard 1 miss) — no upsert", async () => {
-    txDivisionFindFirstMock.mockResolvedValue(null) // foreign division
+    txDivisionFindFirstMock.mockResolvedValue(null)
 
     await expect(
       attachUserToDivision("div-foreign", "user-1"),
@@ -303,8 +281,8 @@ describe("attachUserToDivision", () => {
   })
 
   it("IDOR: rejects a non-member user id (guard 2 miss) — no upsert", async () => {
-    txDivisionFindFirstMock.mockResolvedValue({ id: "div-1" }) // division owned
-    txMemberFindFirstMock.mockResolvedValue(null) // user NOT in caller's org
+    txDivisionFindFirstMock.mockResolvedValue({ id: "div-1" })
+    txMemberFindFirstMock.mockResolvedValue(null)
 
     await expect(
       attachUserToDivision("div-1", "user-foreign"),
@@ -327,7 +305,7 @@ describe("detachUserFromDivision", () => {
   })
 
   it("happy path: deletes the membership row after the division guard passes", async () => {
-    txDivisionFindFirstMock.mockResolvedValue({ id: "div-1" }) // division owned
+    txDivisionFindFirstMock.mockResolvedValue({ id: "div-1" })
     txDivisionMemberDeleteManyMock.mockResolvedValue({ count: 1 })
 
     await detachUserFromDivision("div-1", "user-1")
@@ -343,7 +321,7 @@ describe("detachUserFromDivision", () => {
   })
 
   it("IDOR: rejects a cross-tenant division id (guard miss) — no delete", async () => {
-    txDivisionFindFirstMock.mockResolvedValue(null) // foreign division
+    txDivisionFindFirstMock.mockResolvedValue(null)
 
     await expect(
       detachUserFromDivision("div-foreign", "user-1"),

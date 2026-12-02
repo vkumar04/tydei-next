@@ -4,9 +4,6 @@ import { backfillCOGEnrichment } from "@/lib/actions/cog-import/backfill"
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findMany: vi.fn() },
-    // `groupBy` was added by R5.30 (backfill reports the post-match
-    // distribution via the transition matrix) — keep it mocked so the
-    // test doesn't fall over on the real Prisma client.
     cOGRecord: { count: vi.fn(), groupBy: vi.fn() },
   },
 }))
@@ -36,8 +33,8 @@ describe("backfillCOGEnrichment", () => {
       { id: "c3", vendorId: "v2", additionalVendorIds: [] },
     ])
     ;(prisma.cOGRecord.count as any)
-      .mockResolvedValueOnce(571) // before
-      .mockResolvedValueOnce(420) // after — fewer pending
+      .mockResolvedValueOnce(571)
+      .mockResolvedValueOnce(420)
     ;(prisma.cOGRecord.groupBy as any).mockResolvedValue([
       { matchStatus: "on_contract", _count: 400 },
       { matchStatus: "off_contract_item", _count: 100 },
@@ -48,7 +45,7 @@ describe("backfillCOGEnrichment", () => {
 
     const result = await backfillCOGEnrichment()
 
-    expect(recomputeMock).toHaveBeenCalledTimes(2) // distinct vendors
+    expect(recomputeMock).toHaveBeenCalledTimes(2)
     expect(recomputeMock).toHaveBeenCalledWith("v1", "fac-1")
     expect(recomputeMock).toHaveBeenCalledWith("v2", "fac-1")
     expect(result).toEqual({

@@ -8,15 +8,6 @@ import { formatCurrency } from "@/lib/formatting"
 import { getVendorCarveOutRebate } from "@/lib/actions/contracts/carve-out"
 import { queryKeys } from "@/lib/query-keys"
 
-/**
- * 2026-06-09 facility→vendor feature port ("copy similar features from
- * facilities to the vendor side"): the facility Performance tab shows a
- * "Carve-out rebate" tile (per-SKU rebate + eligible spend + effective
- * rate) — the vendor portal had NO carve-out surface even though the
- * vendor's flagship prod contract is a carve-out tie-in. Same engine via
- * the vendor-scoped getVendorCarveOutRebate. Self-hides when the contract
- * has no carve-out lines.
- */
 export function VendorCarveOutCard({ contractId }: { contractId: string }) {
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.contracts.vendorCarveOut(contractId),
@@ -60,8 +51,6 @@ export function VendorCarveOutCard({ contractId }: { contractId: string }) {
       </CardHeader>
       <CardContent className="space-y-1">
         <p className="text-xs text-muted-foreground">
-          {/* Carve-out = per-SKU rate from the pricing file applied to
-              matched spend — same engine the facility portal shows. */}
           {lineCount} carved-out SKU{lineCount === 1 ? "" : "s"} ·{" "}
           {formatCurrency(eligibleSpend)} eligible spend
         </p>

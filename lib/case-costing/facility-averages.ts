@@ -1,39 +1,16 @@
-/**
- * Case costing — facility baseline averages.
- *
- * (Subsystem 0 — baseline metrics).
- *
- * Pure function — computes facility-wide averages used as a comparison
- * baseline ("Dr. Smith's avg case cost is 12% below facility avg").
- */
-
 export interface FacilityAverages {
   avgCaseCost: number
   avgReimbursementPerCase: number
   avgMarginPct: number
-  /** null when no case reports a duration (all missing/null). */
   avgTimeInOrMinutes: number | null
 }
 
 export interface CaseForAverages {
   totalSpend: number
   totalReimbursement: number
-  /** Case duration in minutes. Optional / nullable. */
   timeInOrMinutes?: number | null
 }
 
-/**
- * Compute facility baseline averages.
- *
- *   avgCaseCost             = Σ totalSpend / count
- *   avgReimbursementPerCase = Σ totalReimbursement / count
- *   avgMarginPct            = ((Σ reimbursement − Σ spend) / Σ reimbursement) × 100
- *                             (sum-method, not per-case average; 0 when reimb=0)
- *   avgTimeInOrMinutes      = mean of defined timeInOrMinutes values,
- *                             null if none are defined.
- *
- * Zero cases → all numeric fields 0, avgTimeInOrMinutes null.
- */
 export function computeFacilityAverages(input: {
   cases: CaseForAverages[]
 }): FacilityAverages {

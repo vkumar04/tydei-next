@@ -11,15 +11,6 @@ import { computeBundleStatus } from "@/lib/contracts/bundle-compute"
 import { reportServerError } from "@/lib/errors/report"
 import { z } from "zod"
 
-// ─── Ownership guards ───────────────────────────────────────────────
-//
-// TieInBundle has no facilityId of its own — it belongs to a facility
-// transitively through its `primaryContract`. Every read/mutation that
-// takes a bundleId or a contractId from the client MUST verify the
-// caller's facility owns it, or a tenant can read/corrupt/delete another
-// facility's bundle (which drives rebate-compliance math). These throw
-// on a foreign id; callers run them right after requireFacility().
-
 async function assertBundleOwnedByFacility(
   facilityId: string,
   bundleId: string,
@@ -45,8 +36,6 @@ async function assertContractsOwnedByFacility(
     throw new Error("One or more contracts are not owned by this facility")
   }
 }
-
-// ─── Schemas ───────────────────────────────────────────────────────
 
 const bundleModeSchema = z.enum([
   "all_or_nothing",
@@ -76,8 +65,6 @@ const createBundleSchema = z.object({
 
 export type CreateBundleInput = z.infer<typeof createBundleSchema>
 
-// ─── Reads ─────────────────────────────────────────────────────────
-
 export async function listBundles() {
   try {
     const { facility } = await requireFacility()
@@ -104,9 +91,6 @@ export async function listBundles() {
     })
     return serialize(bundles)
   } catch (err) {
-    // redirect()/notFound() signal via a thrown control-flow exception. The
-    // requireX() guards above use redirect(), so wrapping err in a new Error
-    // below would swallow the navigation and surface a bogus failure instead.
     unstable_rethrow(err)
     console.error("[listBundles]", err)
     throw err
@@ -116,9 +100,6 @@ export async function listBundles() {
 export async function getBundle(bundleId: string) {
   try {
     const { facility } = await requireFacility()
-    // Scope the read to bundles whose primary contract this facility owns —
-    // a foreign bundleId returns null (handled below), never another
-    // tenant's config.
     const bundle = await prisma.tieInBundle.findFirst({
       where: {
         id: bundleId,
@@ -149,21 +130,12 @@ export async function getBundle(bundleId: string) {
     const status = await computeBundleStatus(prisma, bundleId, facility.id)
     return serialize({ bundle, status })
   } catch (err) {
-    // redirect()/notFound() signal via a thrown control-flow exception. The
-    // requireX() guards above use redirect(), so wrapping err in a new Error
-    // below would swallow the navigation and surface a bogus failure instead.
     unstable_rethrow(err)
     console.error("[getBundle]", err, { bundleId })
     throw err
   }
 }
 
-/**
- * All bundles the given contract participates in, flagged as
- * primary-vs-member. Used by the contract-detail memberships card so
- * member-but-not-primary relationships are surfaced (cross-vendor
- * bundles especially — where the contract isn't the primary).
- */
 export async function getBundleMembershipsForContract(contractId: string) {
   try {
     const { facility } = await requireFacility()
@@ -200,16 +172,11 @@ export async function getBundleMembershipsForContract(contractId: string) {
     }))
     return serialize(rows)
   } catch (err) {
-    // redirect()/notFound() signal via a thrown control-flow exception. The
-    // requireX() guards above use redirect(), so wrapping err in a new Error
-    // below would swallow the navigation and surface a bogus failure instead.
     unstable_rethrow(err)
     console.error("[getBundleMembershipsForContract]", err, { contractId })
     throw err
   }
 }
-
-// ─── Writes ────────────────────────────────────────────────────────
 
 export async function createBundle(input: CreateBundleInput) {
   try {
@@ -217,16 +184,11 @@ export async function createBundle(input: CreateBundleInput) {
     await requireCanMutate()
     const data = createBundleSchema.parse(input)
 
-    // Ownership: the primary contract and every member contract must
-    // belong to the caller's facility — otherwise a tenant could attach a
-    // bundle to another facility's contract.
     await assertContractsOwnedByFacility(facility.id, [
       data.primaryContractId,
       ...data.members.map((m) => m.contractId).filter((id): id is string => !!id),
     ])
 
-    // Cross-vendor members must carry vendorId + rebateContribution.
-    // All-or-nothing / proportional members must carry contractId.
     for (const m of data.members) {
       if (data.complianceMode === "cross_vendor") {
         if (!m.vendorId || m.rebateContribution == null) {
@@ -268,9 +230,6 @@ export async function createBundle(input: CreateBundleInput) {
     revalidatePath("/dashboard/contracts/bundles")
     return serialize(bundle)
   } catch (err) {
-    // redirect()/notFound() signal via a thrown control-flow exception. The
-    // requireX() guards above use redirect(), so wrapping err in a new Error
-    // below would swallow the navigation and surface a bogus failure instead.
     unstable_rethrow(err)
     const { errorId } = reportServerError("createBundle", err, {
       primaryContractId: input.primaryContractId,
@@ -298,11 +257,6 @@ const updateBundleSchema = z.object({
 
 export type UpdateBundleInput = z.infer<typeof updateBundleSchema>
 
-/**
- * Scalar-only bundle update. Member rewiring goes through
- * delete+recreate (the oracle-locked compute path doesn't care how
- * members got there, but the audit trail is cleaner this way).
- */
 export async function updateBundle(input: UpdateBundleInput) {
   try {
     const { facility } = await requireFacility()
@@ -334,9 +288,6 @@ export async function updateBundle(input: UpdateBundleInput) {
     revalidatePath("/dashboard/contracts/bundles")
     revalidatePath(`/dashboard/contracts/bundles/${data.bundleId}`)
   } catch (err) {
-    // redirect()/notFound() signal via a thrown control-flow exception. The
-    // requireX() guards above use redirect(), so wrapping err in a new Error
-    // below would swallow the navigation and surface a bogus failure instead.
     unstable_rethrow(err)
     const { errorId } = reportServerError("updateBundle", err, {
       bundleId: input.bundleId,
@@ -358,9 +309,6 @@ export async function deleteBundle(bundleId: string) {
     await prisma.tieInBundle.delete({ where: { id: bundleId } })
     revalidatePath("/dashboard/contracts/bundles")
   } catch (err) {
-    // redirect()/notFound() signal via a thrown control-flow exception. The
-    // requireX() guards above use redirect(), so wrapping err in a new Error
-    // below would swallow the navigation and surface a bogus failure instead.
     unstable_rethrow(err)
     const { errorId } = reportServerError("deleteBundle", err, { bundleId })
     throw new Error(

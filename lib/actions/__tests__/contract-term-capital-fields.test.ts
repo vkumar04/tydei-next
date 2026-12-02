@@ -1,11 +1,3 @@
-/**
- * Wave B (tie-in parity) — ContractTerm persists three new capital
- * fields: downPayment, paymentCadence, minimumPurchaseCommitment. The
- * tests here assert both the server-action write path (createContractTerm
- * / updateContractTerm) forwards the fields through to Prisma, and that
- * the amortization-schedule helper subtracts downPayment from
- * capitalCost before invoking the pure engine.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const {
@@ -29,7 +21,6 @@ const {
 vi.mock("@/lib/db", () => {
   const prisma = {
     contract: {
-      // Round-9 BLOCKER: ownership check before mutate.
       findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "c-1" }),
     },
     contractTerm: {
@@ -110,15 +101,12 @@ describe("createContractTerm — Charles W1.T: capital fields stripped, term-onl
     })
 
     const callData = createMock.mock.calls[0][0].data
-    // Charles W1.T — capital fields are contract-level now; they must
-    // not leak into the ContractTerm create payload.
     expect(callData.capitalCost).toBeUndefined()
     expect(callData.interestRate).toBeUndefined()
     expect(callData.termMonths).toBeUndefined()
     expect(callData.downPayment).toBeUndefined()
     expect(callData.paymentCadence).toBeUndefined()
     expect(callData.amortizationShape).toBeUndefined()
-    // Per-term fields stay.
     expect(callData.minimumPurchaseCommitment).toBe(1_320_000)
   })
 
@@ -152,10 +140,8 @@ describe("updateContractTerm — Charles W1.T: capital fields stripped from upda
     })
 
     const callData = updateMock.mock.calls[0][0].data
-    // Capital fields must be stripped from the term-update payload.
     expect(callData.downPayment).toBeUndefined()
     expect(callData.paymentCadence).toBeUndefined()
-    // Per-term fields stay.
     expect(callData.minimumPurchaseCommitment).toBe(500_000)
   })
 })
@@ -171,7 +157,6 @@ describe("buildScheduleForTerm — downPayment reduces opening balance", () => {
     })
 
     expect(schedule).toHaveLength(12)
-    // Opening balance on period 1 equals capitalCost - downPayment.
     expect(schedule[0]!.openingBalance).toBe(80_000)
   })
 

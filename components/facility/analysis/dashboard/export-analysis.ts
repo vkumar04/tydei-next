@@ -1,12 +1,3 @@
-/**
- * Export of the facility "Current State" CFO analysis. The dashboard
- * recalculates live from the sliders, so the export captures the CURRENT
- * client model (`DashboardModel`), not a server snapshot. CSV builds in the
- * browser (pull into Excel); the PDF serializes the model into an
- * `AnalysisReportPayload` and POSTs it to /api/reports/pdf, which renders it
- * server-side (all PDF generation is backend-only — Vick 2026-07-02).
- */
-
 import { toast } from "sonner"
 import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
 import { formatCurrency } from "@/lib/formatting"
@@ -29,12 +20,6 @@ function triggerDownload(blob: Blob, filename: string): void {
 const pct1 = (n: number) => `${n.toFixed(1)}%`
 const pct0 = (n: number) => `${Math.round(n)}%`
 
-/**
- * Plain-English narrative tying the numbers together — spend → revenue →
- * EBITDA → DCF (explicit + terminal), then the prospective-saving lift. The
- * export "tells the story of the data" instead of dumping bare tables (Vick
- * 2026-06-22).
- */
 export function buildNarrative(
   model: DashboardModel,
   assumptions: FacilityModelAssumptions,
@@ -68,12 +53,6 @@ export function buildNarrative(
   return state + lift
 }
 
-// ─── CSV ────────────────────────────────────────────────────────
-
-/**
- * Pure CSV builder — exported so the "exports carry the full picture" rule is
- * testable without a DOM download.
- */
 export function buildAnalysisCsv(
   model: DashboardModel,
   assumptions: FacilityModelAssumptions,
@@ -173,8 +152,6 @@ export function buildAnalysisCsv(
     ],
     rows: impact.enterpriseValue as unknown as Record<string, unknown>[],
   })
-
-  // ── AI Prospective Impact Engine layer (parity with the PDF + dashboard) ──
 
   const opportunityScore = toCSV({
     columns: [
@@ -331,16 +308,6 @@ export function downloadAnalysisCsv(
   )
 }
 
-// ─── PDF (rendered SERVER-SIDE via /api/reports/pdf) ────────────
-//
-// All PDF generation is backend-only (Vick 2026-07-02): the client serializes
-// the live model into an AnalysisReportPayload, POSTs it to /api/reports/pdf
-// (type: "analysis", facility-scoped), and downloads the returned blob.
-
-/**
- * Pure payload builder — exported so tests can assert the snapshot carries
- * every dashboard section the server generator renders.
- */
 export function buildAnalysisPdfPayload(
   model: DashboardModel,
   assumptions: FacilityModelAssumptions,

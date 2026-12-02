@@ -1,18 +1,3 @@
-/**
- * Regression tests for the vendor proposal-builder file uploads
- * (bugs 2026-06-13, screenshots: "Pricing file must have a product name
- * or reference number column" / "Usage file must have a product name
- * column" on the REAL price/usage files).
- *
- * Root cause: file-handlers.ts hand-rolled both the file parsing
- * (FileReader.readAsText — XLSX impossible, no BOM strip, no CRLF
- * normalization) and a third copy of the header-alias lists, which
- * missed "ReferenceNumber"-class SKU headers. Column resolution must go
- * through the canonical lists in lib/utils/parse-pricing-file.ts
- * (invariants table: "Pricing-file header detection") and file reading
- * through the shared readPricingRows.
- */
-
 import { describe, expect, it } from "vitest"
 import {
   mapPricingRows,
@@ -39,8 +24,6 @@ function rowsFor(
 
 describe("mapPricingRows — canonical header detection", () => {
   it("parses the exact real-world header row (ReferenceNumber + ' Price')", () => {
-    // The header row /api/parse-file returns for the Arthrex price file
-    // — the one the 2026-06-13 screenshots show being rejected.
     const headers = ["ReferenceNumber", "Description", "Product Catgory", "UOM", " Price"]
     const result = mapPricingRows(
       headers,
@@ -58,10 +41,7 @@ describe("mapPricingRows — canonical header detection", () => {
       proposedPrice: 3360,
       fromPricingFile: true,
     })
-    // "$260.00" → 260 ($/comma stripping preserved)
     expect(result.products[1].proposedPrice).toBe(260)
-    // "Product Catgory" (real-world typo header) resolves via the
-    // canonical CATEGORY_ALIASES and is counted + detected.
     expect(result.distinctCategories).toEqual(["Joints-Ortho"])
     expect(result.detectedCategory).toBe("Joints-Ortho")
   })
@@ -120,13 +100,10 @@ describe("mapPricingRows — canonical header detection", () => {
       proposedPrice: 1200,
       projectedVolume: 10,
     })
-    // Spend is priced off the PROPOSED price, never the current one.
     expect(result.totalSpend).toBe(12_000)
   })
 
   it("does not let the contains-'price' fallback claim a Current Price column as the proposed price", () => {
-    // No proposed-price column at all — the legacy contains-"price"
-    // fallback must skip the column already resolved as current price.
     const headers = ["Product Name", "Current Price", "Qty"]
     const result = mapPricingRows(
       headers,
@@ -178,7 +155,6 @@ describe("mapUsageRows — usage-file columns", () => {
     )
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    // One product aggregated by ref, two months of usage.
     expect(result.products).toHaveLength(1)
     const p = result.products[0]
     expect(p).toMatchObject({
@@ -188,7 +164,6 @@ describe("mapUsageRows — usage-file columns", () => {
       historicalAvgVolume: 6,
     })
     expect(p.monthlyUsage?.map((m) => m.month)).toEqual(["2025-03", "2025-04"])
-    // No extended-cost column → revenue = unitCost * qty per tx.
     expect(p.monthlyUsage?.[0]).toMatchObject({ volume: 5, revenue: 1300 })
     expect(result.totalVolume).toBe(6)
     expect(result.totalRevenue).toBe(1560)
@@ -208,7 +183,6 @@ describe("mapUsageRows — usage-file columns", () => {
   })
 
   it("returns ok:false when no product name column exists (toast path)", () => {
-    // Ref-only usage files fail the gate, as before the rewrite.
     const headers = ["ReferenceNumber", "Quantity", "Unit Cost"]
     const result = mapUsageRows(headers, rowsFor(headers, [["AR-1", "1", "10"]]))
     expect(result).toEqual({ ok: false, reason: "missing-name" })
@@ -252,9 +226,6 @@ describe("readPricingRows — CSV front-end the handlers now share", () => {
 
 describe("mapPricingRows / mapUsageRows — mappingOverride (uploader improvements 1, 2026-06-13)", () => {
   it("mapPricingRows: override wins over auto-detect", () => {
-    // "Description" / "SKU" / "Price" would all auto-detect; the user's
-    // mapping deliberately routes name to the oddball "Line Label"
-    // column and price to "Quote $".
     const headers = ["Description", "SKU", "Price", "Line Label", "Quote $", "Ct"]
     const result = mapPricingRows(
       headers,
@@ -290,9 +261,6 @@ describe("mapPricingRows / mapUsageRows — mappingOverride (uploader improvemen
   })
 
   it("mapUsageRows: override wins over auto-detect (the Inventory Number case)", () => {
-    // Charles's invoice export: "Inventory Number" matches no canonical
-    // alias, so auto-detect leaves ref unmapped — the mapping dialog
-    // lets the user claim it manually.
     const headers = [
       "Inventory Description", "Inventory Number", "Invoice Date",
       "Invoice Quantity", "Invoice Price", "Item Extended Cost",
@@ -341,21 +309,11 @@ describe("mapPricingRows / mapUsageRows — mappingOverride (uploader improvemen
 })
 
 describe("invoice-line exports aggregate per SKU (Charles 2026-06-30, SYK Usage ONLY.xlsx)", () => {
-  // The real facility export is a raw invoice-line dump: one row per
-  // invoice LINE, the same SKU repeating across dates, 43 columns
-  // (InvoicePrice / InvoiceQuantity / UnitCost / VoucheredTotal / …).
-  // Before the fix, mapPricingRows emitted one product PER ROW and the
-  // usage merge then stamped every duplicate row with the SKU's TOTAL
-  // 12-month volume — measured $111M totalProposedCost from a $3.9M
-  // book on the real file. Item count must equal DISTINCT SKUs, volume
-  // Σ qty, spend Σ extended.
   const headers = [
     "InvoiceNo", "InvoiceDate", "VendorName", "InventoryDescription",
     "VendorItemNo", "InvoicePrice", "InvoiceQuantity", "UnitCost",
     "VoucheredQty", "VoucheredPrice", "VoucheredTotal",
   ]
-  // 4 lines, 2 distinct SKUs. Row 3 carries SKU whitespace drift
-  // ("5536 -B-500") that only normalizeSku folds.
   const data = [
     ["1001", "1/15/2025", "Stryker", "TRIATHLON BASEPLATE", "5536-B-500", "1400.00", "2", "1400.00", "2", "1400.00", "2800.00"],
     ["1002", "2/03/2025", "Stryker", "TRIATHLON BASEPLATE", "5536-B-500", "1400.00", "3", "1400.00", "3", "1400.00", "4200.00"],
@@ -364,25 +322,20 @@ describe("invoice-line exports aggregate per SKU (Charles 2026-06-30, SYK Usage 
   ]
 
   it("mapUsageRows: item count = distinct SKUs, volume = Σ qty, spend = Σ extended", () => {
-    // Auto-detect path — the exact resolution the real file gets:
-    // name→InventoryDescription (contains "description"), ref→VendorItemNo
-    // (canonical exact), qty→InvoiceQuantity, unitCost→UnitCost.
     const result = mapUsageRows(headers, rowsFor(headers, data))
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    expect(result.products).toHaveLength(2) // distinct SKUs, NOT 4 rows
-    expect(result.totalVolume).toBe(8) // Σ InvoiceQuantity
-    expect(result.totalRevenue).toBe(12_400) // Σ VoucheredTotal (= Σ unitCost×qty)
+    expect(result.products).toHaveLength(2)
+    expect(result.totalVolume).toBe(8)
+    expect(result.totalRevenue).toBe(12_400)
     expect(result.processedRows).toBe(4)
 
     const baseplate = result.products.find((p) => p.refNumber === "5536-B-500")
     expect(baseplate).toBeDefined()
-    // All three baseplate lines (incl. the whitespace-drift SKU) fold
-    // into ONE product via normalizeSku.
     expect(baseplate).toMatchObject({
       projectedVolume: 6,
       historicalAvgVolume: 6,
-      historicalAvgPrice: 1400, // Σ extended ÷ Σ qty (8400 / 6)
+      historicalAvgPrice: 1400,
     })
     expect(baseplate?.monthlyUsage?.map((m) => m.month)).toEqual([
       "2025-01",
@@ -402,20 +355,17 @@ describe("invoice-line exports aggregate per SKU (Charles 2026-06-30, SYK Usage 
     })
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    expect(result.products).toHaveLength(2) // distinct SKUs, NOT 4 rows
+    expect(result.products).toHaveLength(2)
     const baseplate = result.products.find((p) => p.refNumber === "5536-B-500")
     expect(baseplate).toMatchObject({
-      proposedPrice: 1400, // spend-weighted: Σ price×qty ÷ Σ qty
-      projectedVolume: 6, // Σ qty across the SKU's rows
+      proposedPrice: 1400,
+      projectedVolume: 6,
     })
-    expect(result.totalSpend).toBe(12_400) // Σ extended, file total
+    expect(result.totalSpend).toBe(12_400)
     expect(result.totalVolume).toBe(8)
   })
 
   it("mapPricingRows: still dedupes when no qty column maps (auto-detect on the real headers)", () => {
-    // The real dropzone auto-resolution for this file leaves qty null
-    // (no exact QTY alias) — item count must STILL be distinct SKUs,
-    // with the unit price a simple average of the SKU's listed prices.
     const result = mapPricingRows(headers, rowsFor(headers, data))
     expect(result.ok).toBe(true)
     if (!result.ok) return
@@ -430,14 +380,14 @@ describe("invoice-line exports aggregate per SKU (Charles 2026-06-30, SYK Usage 
     const result = mapPricingRows(
       h,
       rowsFor(h, [
-        ["Widget", "W-1", "100", "3"], // 300
-        ["Widget", "W-1", "80", "1"], // 80
+        ["Widget", "W-1", "100", "3"],
+        ["Widget", "W-1", "80", "1"],
       ]),
     )
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.products).toHaveLength(1)
-    expect(result.products[0].proposedPrice).toBe(95) // 380 / 4
+    expect(result.products[0].proposedPrice).toBe(95)
     expect(result.products[0].projectedVolume).toBe(4)
     expect(result.totalSpend).toBe(380)
   })
@@ -464,14 +414,13 @@ describe("invoice-line exports aggregate per SKU (Charles 2026-06-30, SYK Usage 
     await handleUsageRowsImport(headers, rowsFor(headers, data), usageMapping, () => {}, setState)
     await handlePricingRowsImport(headers, rowsFor(headers, data), pricingMapping, () => {}, setState)
 
-    // What createProposal would persist: itemCount + Σ price × qty.
     const items = state.products.filter((p) => p.proposedPrice > 0)
     const totalCost = items.reduce(
       (s, p) => s + p.proposedPrice * (p.projectedVolume || 1),
       0,
     )
-    expect(items).toHaveLength(2) // distinct SKUs
-    expect(totalCost).toBe(12_400) // the true book — NOT duplicate-count × volume
+    expect(items).toHaveLength(2)
+    expect(totalCost).toBe(12_400)
   })
 })
 
@@ -500,11 +449,6 @@ function makeBuilderState(overrides: Partial<NewProposalState> = {}): NewProposa
 }
 
 describe("projectedSpend is a USER-OWNED assumption — files only SEED it", () => {
-  // Vick: the proposals list showed a different number than the value he
-  // typed into "Projected Annual Spend". Uploads used to overwrite (pricing)
-  // or add to (usage / text-parse) the typed value; the rule is now
-  // seed-when-0, never mutate.
-
   function makeState(overrides: Partial<NewProposalState> = {}): NewProposalState {
     return {
       proposalName: "",
@@ -529,7 +473,6 @@ describe("projectedSpend is a USER-OWNED assumption — files only SEED it", () 
     }
   }
 
-  /** Captures functional setState updates the handlers dispatch. */
   function stateHarness(initial: NewProposalState) {
     let state = initial
     const setState: React.Dispatch<React.SetStateAction<NewProposalState>> = (
@@ -560,14 +503,13 @@ describe("projectedSpend is a USER-OWNED assumption — files only SEED it", () 
     const harness = stateHarness(makeState({ projectedSpend: 250_000 }))
     await handlePricingRowsImport(
       pricingHeaders,
-      rowsFor(pricingHeaders, [["Widget", "100", "5"]]), // catalog total 500
+      rowsFor(pricingHeaders, [["Widget", "100", "5"]]),
       pricingMapping,
       noopProgress,
       harness.setState,
     )
     expect(harness.state.products).toHaveLength(1)
     expect(harness.state.projectedSpend).toBe(250_000)
-    // Volume is still derived from the file.
     expect(harness.state.projectedVolume).toBe(5)
   })
 
@@ -599,7 +541,7 @@ describe("projectedSpend is a USER-OWNED assumption — files only SEED it", () 
     const harness = stateHarness(makeState({ projectedSpend: 250_000 }))
     await handleUsageRowsImport(
       usageHeaders,
-      rowsFor(usageHeaders, [["Widget", "4", "10"]]), // revenue 40
+      rowsFor(usageHeaders, [["Widget", "4", "10"]]),
       usageMapping,
       noopProgress,
       harness.setState,
@@ -612,17 +554,12 @@ describe("projectedSpend is a USER-OWNED assumption — files only SEED it", () 
     const rows = rowsFor(usageHeaders, [["Widget", "4", "10"]])
     await handleUsageRowsImport(usageHeaders, rows, usageMapping, noopProgress, harness.setState)
     expect(harness.state.projectedSpend).toBe(40)
-    // Re-upload the same file: used to become 80 (prev + totalRevenue).
     await handleUsageRowsImport(usageHeaders, rows, usageMapping, noopProgress, harness.setState)
     expect(harness.state.projectedSpend).toBe(40)
   })
 })
 
 describe("usage↔pricing merge matches SKUs EXACTLY (no substring cross-match)", () => {
-  // Follow-up to the Charles round-3 aggregation fix: the old mutual
-  // includes() match folded one SKU's volume onto a near-identical ref
-  // (…500 vs …5000) or a name that merely contained another.
-
   function makeState(overrides: Partial<NewProposalState> = {}): NewProposalState {
     return {
       proposalName: "",
@@ -701,9 +638,7 @@ describe("usage↔pricing merge matches SKUs EXACTLY (no substring cross-match)"
         .filter((p) => p.fromPricingFile)
         .map((p) => [p.refNumber, p]),
     )
-    // Exact ref merged: gets the usage volume.
     expect(byRef["ABC-500"]?.projectedVolume).toBe(700)
-    // Near-identical ref did NOT: keeps its own file quantity.
     expect(byRef["ABC-5000"]?.projectedVolume).toBe(1)
   })
 

@@ -2,13 +2,6 @@ import type { Page } from "@playwright/test"
 
 export const SIGN_IN_ENDPOINT = "/api/auth/sign-in/email"
 
-/**
- * better-auth caps `/sign-in/email` at 10 per 60s per IP
- * (`lib/auth-server.ts` rateLimit.customRules). Back-to-back Playwright
- * projects share that window, so a run can open against a limiter that is
- * already exhausted. A 429 produces no redirect, which previously surfaced
- * as an opaque `waitForURL` timeout.
- */
 const RATE_LIMIT_WINDOW_MS = 60_000
 const MAX_ATTEMPTS = 3
 

@@ -7,12 +7,9 @@ import { Input } from "@/components/ui/input"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { formatCurrency } from "@/lib/formatting"
 
-// Small presentational pieces shared across the Dividend/DCF tab.
-
 export const GOOD_TONE = "text-emerald-600 dark:text-emerald-400"
 export const BAD_TONE = "text-red-600 dark:text-red-400"
 
-/** Labeled numeric input with an optional currency prefix and hint line. */
 export function MoneyInput({
   label,
   value,
@@ -53,7 +50,6 @@ export function MoneyInput({
   )
 }
 
-/** Headline delta stat card (NOI / dividend / NPV / payback). */
 export function DeltaTile({
   label,
   value,
@@ -65,7 +61,6 @@ export function DeltaTile({
   value: string
   sub?: string
   icon: React.ElementType
-  /** null = neutral tone. */
   positive: boolean | null
 }) {
   const tone =
@@ -88,7 +83,6 @@ export function DeltaTile({
   )
 }
 
-/** A single before → after P&L row with a tone-colored delta. */
 export function PnlRow({
   label,
   before,
@@ -102,7 +96,6 @@ export function PnlRow({
   after: number
   bold?: boolean
   indent?: boolean
-  /** For expense lines, a decrease is good. */
   invertGood?: boolean
 }) {
   const delta = after - before

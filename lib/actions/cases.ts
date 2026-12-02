@@ -16,8 +16,6 @@ import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-
 import { computeStaleDateShift } from "@/lib/case-costing/normalize-stale-case-dates"
 import { computeMissingPayorAssignment } from "@/lib/case-costing/assign-missing-payor"
 
-// ─── Types ──────────────────────────────────────────────────────
-
 export interface CaseWithRelations {
   id: string
   caseNumber: string
@@ -69,8 +67,6 @@ export interface SurgeonScorecard {
   onContractPercent: number
   trend: "up" | "down"
   topProcedures: { cptCode: string; count: number }[]
-  // v0 doc §8 surgeon score inputs (Tier-3 #20). Null when no cases
-  // have demographics filled in. Avg case time is in minutes.
   payorMixPct: number | null
   bmiUnder40Pct: number | null
   ageUnder65Pct: number | null
@@ -110,8 +106,6 @@ export interface CaseCostingReport {
   monthlyCosts: { month: string; spend: number; reimbursement: number }[]
   topSurgeons: { name: string; cases: number; spend: number }[]
 }
-
-// ─── Get Cases ──────────────────────────────────────────────────
 
 export async function getCases(input: {
   facilityId?: string
@@ -153,20 +147,12 @@ export async function getCases(input: {
       take: pageSize,
     }),
     prisma.case.count({ where }),
-    // Live payor-contract CPT rate lookup. Build a single CPT → best-rate
-    // map from every active facility payor contract so every case row can
-    // compute its expected reimbursement without the user manually
-    // selecting a payor. Overrides Case.totalReimbursement (which is 0 in
-    // most seed states) when we have a rate match.
     prisma.payorContract.findMany({
       where: { facilityId: facility.id, status: "active" },
       select: { cptRates: true },
     }),
   ])
 
-  // Canonical CPT-rate map (audit H5) — shared with the facility-averages
-  // hero, payor-margin calculator, and the case-costing report so every
-  // surface backfills reimbursement identically.
   const cptRateSchedule = buildCptRateSchedule(payorContracts)
 
   return serialize({
@@ -199,8 +185,6 @@ export async function getCases(input: {
     total,
   })
 }
-
-// ─── Get Single Case ────────────────────────────────────────────
 
 export async function getCase(id: string): Promise<CaseDetail> {
   const { facility } = await requireFacility()
@@ -242,34 +226,26 @@ export async function getCase(id: string): Promise<CaseDetail> {
   })
 }
 
-// ─── Date Helper ───────────────────────────────────────────────
-
-/** Parse a date string (MM/DD/YYYY or YYYY-MM-DD) into a UTC Date object */
 function parseDateToUTC(raw: string): Date {
   const trimmed = raw.trim()
 
-  // MM/DD/YYYY or M/D/YYYY
   const slashMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
   if (slashMatch) {
     const [, m, d, y] = slashMatch
     return new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)))
   }
 
-  // YYYY-MM-DD
   const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)
   if (isoMatch) {
     const [, y, m, d] = isoMatch
     return new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)))
   }
 
-  // Fallback — use native parser but guard against Invalid Date
   const parsed = new Date(trimmed)
   if (!isNaN(parsed.getTime())) return parsed
 
-  return new Date() // last resort: today
+  return new Date()
 }
-
-// ─── Import Cases ───────────────────────────────────────────────
 
 export async function importCases(input: {
   facilityId?: string
@@ -277,12 +253,6 @@ export async function importCases(input: {
 }): Promise<{
   imported: number
   errors: number
-  /**
-   * caseNumber → Case.id for every input case that now exists at this
-   * facility (newly created OR pre-existing skipDuplicates hits). The
-   * import dialog uses this to persist supplies/procedures per case
-   * after the case rows land (audit H4).
-   */
   caseIds: Record<string, string>
 }> {
   const { facility, user } = await requireFacility()
@@ -292,13 +262,6 @@ export async function importCases(input: {
   let errors = 0
   const BATCH = 500
 
-  // 2026-06-15: when an entire upload is dated outside the trailing 12
-  // months (the Dec-2023 demo export, re-imported in 2026), spread the
-  // cases across the recent window so the case-costing reports / dashboard
-  // / surgeon+financial tabs — all defaulting to the last 12 months —
-  // actually show data. Computed over the WHOLE upload (needs min/max +
-  // ordering), conservative (no-op when the newest case is already recent),
-  // and durable across re-imports. See lib/case-costing/normalize-stale-case-dates.
   const dateShift = computeStaleDateShift(
     input.cases.map((c) => ({
       caseNumber: c.caseNumber,
@@ -312,10 +275,6 @@ export async function importCases(input: {
     )
   }
 
-  // 2026-06-15: same idea for payor. When the upload has NO payor/insurance
-  // column at all, assign a realistic payor mix so the Surgeons + Facility
-  // payor-mix surfaces aren't "No payor data". No-op when the file carries
-  // any payor — real data is never overwritten. See assign-missing-payor.
   const payorAssignment = computeMissingPayorAssignment(
     input.cases.map((c) => ({
       caseNumber: c.caseNumber,
@@ -332,23 +291,12 @@ export async function importCases(input: {
     const batch = input.cases.slice(i, i + BATCH)
     try {
       const result = await prisma.case.createMany({
-        // 2026-06-09 audit: with the per-facility unique
-        // (facilityId_caseNumber), a duplicate row no longer fails the
-        // whole 500-row batch as opaque "errors" — re-imports skip
-        // already-imported cases instead.
         skipDuplicates: true,
         data: batch.map((caseData) => {
           const spend = caseData.totalSpend
 
-          // Only use reimbursement when explicitly provided (i.e. calculated
-          // from an actual payor contract). Don't auto-estimate from CPT here
-          // — that makes margins appear on the dashboard even when no payor
-          // contract is loaded.
           const reimburse = caseData.totalReimbursement ?? 0
 
-          // Parse date: handle MM/DD/YYYY, YYYY-MM-DD, and fallback.
-          // When the whole upload is stale, use the normalized date so the
-          // trailing-12mo report surfaces aren't empty (see dateShift above).
           const dateOfSurgery =
             dateShift?.get(caseData.caseNumber) ??
             parseDateToUTC(caseData.dateOfSurgery)
@@ -365,12 +313,6 @@ export async function importCases(input: {
             margin: reimburse - spend,
             timeInOr: caseData.timeInOr,
             timeOutOr: caseData.timeOutOr,
-            // 2026-06-14: thread the payor/insurance class through so the
-            // Surgeons + Facility payor-mix surfaces have data. Store the
-            // raw carrier string trimmed; `classifyPayorClass` buckets it
-            // at read time. Blank → null (counts as casesWithoutPayor).
-            // 2026-06-15: when the whole upload lacks a payor column, fall
-            // back to the assigned demo payor (see payorAssignment above).
             payorClass:
               caseData.payorClass?.trim() ||
               payorAssignment?.get(caseData.caseNumber) ||
@@ -384,9 +326,6 @@ export async function importCases(input: {
     }
   }
 
-  // Resolve caseNumber → id so the caller can attach supplies/procedures.
-  // Includes pre-existing cases (skipDuplicates) on purpose: a re-import
-  // should still be able to enrich cases that already exist.
   const caseIds: Record<string, string> = {}
   const caseNumbers = input.cases.map((c) => c.caseNumber)
   for (let i = 0; i < caseNumbers.length; i += BATCH) {
@@ -410,29 +349,15 @@ export async function importCases(input: {
   return { imported, errors, caseIds }
 }
 
-// ─── Recompute supply on-contract status ───────────────────────
-
-/**
- * Re-match every CaseSupply at the active facility against its priced
- * contracts and stamp `isOnContract` + `contractId`. 2026-06-14: case
- * import never triggered this (only contract CRUD + COG import did), so a
- * fresh case upload left every supply "off-contract" → flat 0% compliance
- * until an unrelated contract edit. The case-import dialog now calls this
- * after supplies land so On-Contract %/compliance reflect the new cases.
- */
 export async function recomputeSupplyContractStatus(): Promise<{
   scanned: number
   flippedOn: number
   flippedOff: number
 }> {
   const { facility } = await requireFacility()
-  // Writes CaseSupply.isOnContract/contractId — block read-only `user` tier
-  // (every sibling mutation in this file gates the same way; audit 2026-06-21).
   await requireCanMutate()
   return recomputeCaseSupplyContractStatus(prisma, facility.id)
 }
-
-// ─── Delete All Cases (clear prior case-costing data) ──────────
 
 export async function deleteAllCases(): Promise<{ deleted: number }> {
   const { facility, user } = await requireFacility()
@@ -452,8 +377,6 @@ export async function deleteAllCases(): Promise<{ deleted: number }> {
   return { deleted: result.count }
 }
 
-// ─── Import Case Supplies ───────────────────────────────────────
-
 export async function importCaseSupplies(input: {
   caseId: string
   supplies: CaseSupplyInput[]
@@ -461,7 +384,6 @@ export async function importCaseSupplies(input: {
   const { facility } = await requireFacility()
   await requireCanMutate()
 
-  // Verify case belongs to this facility
   await prisma.case.findUniqueOrThrow({
     where: { id: input.caseId, facilityId: facility.id },
     select: { id: true },
@@ -470,10 +392,6 @@ export async function importCaseSupplies(input: {
   let imported = 0
   let matched = 0
 
-  // Re-import idempotency (audit M13): skip rows that exactly match a
-  // supply already on the case (vendorItemNo + extendedCost). Only
-  // PRE-EXISTING rows are deduped — two identical rows within the same
-  // payload stay legitimate (e.g. two identical implants, qty 1 each).
   const existingSupplies = await prisma.caseSupply.findMany({
     where: { caseId: input.caseId },
     select: { vendorItemNo: true, extendedCost: true },
@@ -514,21 +432,11 @@ export async function importCaseSupplies(input: {
   return { imported, matched }
 }
 
-// ─── Import Case Procedures ─────────────────────────────────────
-
 export interface CaseProcedureInput {
   cptCode: string
   description?: string
 }
 
-/**
- * Batch-insert procedure rows for one case (audit H4 — the import
- * dialog previously parsed procedure files and persisted nothing
- * beyond `primaryCptCode`). Mirrors `importCaseSupplies`: facility
- * scoping via `requireFacility` + case-ownership verification before
- * any write. Re-import idempotent: rows whose (caseId, cptCode) pair
- * already exists are skipped (audit M13).
- */
 export async function importCaseProcedures(input: {
   caseId: string
   procedures: CaseProcedureInput[]
@@ -536,7 +444,6 @@ export async function importCaseProcedures(input: {
   const { facility } = await requireFacility()
   await requireCanMutate()
 
-  // Verify case belongs to this facility
   await prisma.case.findUniqueOrThrow({
     where: { id: input.caseId, facilityId: facility.id },
     select: { id: true },
@@ -577,8 +484,6 @@ export async function importCaseProcedures(input: {
   return { imported, skipped }
 }
 
-// ─── Surgeon Scorecards ─────────────────────────────────────────
-
 export async function getSurgeonScorecards(
   _facilityId?: string
 ): Promise<SurgeonScorecard[]> {
@@ -608,7 +513,7 @@ export async function getSurgeonScorecards(
     const end = outH * 60 + outM
     const diff = end - start
     if (!Number.isFinite(diff)) return null
-    return diff > 0 ? diff : diff + 24 * 60 // wrap past-midnight
+    return diff > 0 ? diff : diff + 24 * 60
   }
 
   function ageAtSurgery(dob: Date | null, surg: Date) {
@@ -629,7 +534,6 @@ export async function getSurgeonScorecards(
       onContract: number
       totalSupplies: number
       cptCounts: Map<string, number>
-      // demographic accumulators
       payorTotal: number
       payorCommercial: number
       bmiTotal: number
@@ -747,8 +651,6 @@ export async function getSurgeonScorecards(
   }))
 }
 
-// ─── CPT Analysis ───────────────────────────────────────────────
-
 export async function getCPTAnalysis(
   _facilityId?: string
 ): Promise<CPTCodeAnalysis[]> {
@@ -803,8 +705,6 @@ export async function getCPTAnalysis(
     }))
     .sort((a, b) => b.caseCount - a.caseCount))
 }
-
-// ─── Compare Surgeons ───────────────────────────────────────────
 
 export async function compareSurgeons(input: {
   facilityId?: string
@@ -882,8 +782,6 @@ export async function compareSurgeons(input: {
   return serialize({ surgeons: input.surgeonNames, dimensions, barData })
 }
 
-// ─── Case Costing Report ────────────────────────────────────────
-
 export async function getCaseCostingReportData(input: {
   facilityId?: string
   surgeonName?: string
@@ -906,10 +804,6 @@ export async function getCaseCostingReportData(input: {
       : {}),
   }
 
-  // Audit H5: the report previously summed the raw stored
-  // totalReimbursement (0 in most prod states) while the case tables
-  // beside it backfilled from live PayorContract CPT rates — producing a
-  // contradictory "Avg Margin". Use the same canonical rate-map fallback.
   const [cases, payorContracts] = await Promise.all([
     prisma.case.findMany({
       where,
@@ -944,7 +838,6 @@ export async function getCaseCostingReportData(input: {
     (c) => c.complianceStatus === "compliant"
   ).length
 
-  // Monthly breakdown
   const monthlyMap = new Map<string, { spend: number; reimbursement: number }>()
   for (const c of cases) {
     const month = c.dateOfSurgery.toISOString().slice(0, 7)
@@ -954,7 +847,6 @@ export async function getCaseCostingReportData(input: {
     monthlyMap.set(month, entry)
   }
 
-  // Top surgeons
   const surgeonMap = new Map<string, { cases: number; spend: number }>()
   for (const c of cases) {
     if (!c.surgeonName) continue

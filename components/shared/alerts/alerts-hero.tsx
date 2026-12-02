@@ -6,19 +6,6 @@ import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
-/**
- * Hero banner for the facility Alerts page. Collapses what were previously
- * a plain page header + four stacked summary cards into one elevated,
- * scannable top-of-page unit:
- *
- *   1. Eyebrow + headline sentence (how many unresolved, what needs action)
- *   2. Status pill ("All clear" / "Action needed") + "Mark All Read" action
- *   3. Four hero stats separated by `border-y py-6`:
- *        Off-Contract, Expiring, Rebates Due, Total Unresolved
- *
- * No Card wrapper — this is a top-level hero. The rounded border + shadow
- * render as an elevated plane rather than another box among boxes.
- */
 export interface AlertsHeroProps {
   offContractCount: number
   expiringCount: number

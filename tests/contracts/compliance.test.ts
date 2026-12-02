@@ -78,7 +78,7 @@ describe("evaluatePurchaseCompliance", () => {
     const purchase: CompliancePurchase = {
       vendorId: "v1",
       vendorItemNo: "SKU-A",
-      unitPrice: 110, // 10% overcharge
+      unitPrice: 110,
       purchaseDate: new Date("2026-04-01"),
     }
     const result = evaluatePurchaseCompliance(purchase, [activeContract], today)
@@ -90,7 +90,7 @@ describe("evaluatePurchaseCompliance", () => {
     const purchase: CompliancePurchase = {
       vendorId: "v1",
       vendorItemNo: "SKU-A",
-      unitPrice: 99, // 1% under
+      unitPrice: 99,
       purchaseDate: new Date("2026-04-01"),
     }
     const result = evaluatePurchaseCompliance(purchase, [activeContract], today)
@@ -112,13 +112,13 @@ describe("calculateComplianceRate", () => {
 
   it("calculates partial compliance with violation breakdown", () => {
     const purchases: CompliancePurchase[] = [
-      { vendorId: "v1", vendorItemNo: "SKU-A", unitPrice: 100, purchaseDate: today }, // good
-      { vendorId: "v1", vendorItemNo: "SKU-X", unitPrice: 20, purchaseDate: today }, // unapproved
-      { vendorId: "v9", vendorItemNo: "SKU-X", unitPrice: 20, purchaseDate: today }, // off contract
-      { vendorId: "v1", vendorItemNo: "SKU-A", unitPrice: 115, purchaseDate: today }, // price variance
+      { vendorId: "v1", vendorItemNo: "SKU-A", unitPrice: 100, purchaseDate: today },
+      { vendorId: "v1", vendorItemNo: "SKU-X", unitPrice: 20, purchaseDate: today },
+      { vendorId: "v9", vendorItemNo: "SKU-X", unitPrice: 20, purchaseDate: today },
+      { vendorId: "v1", vendorItemNo: "SKU-A", unitPrice: 115, purchaseDate: today },
     ]
     const result = calculateComplianceRate(purchases, [activeContract], today)
-    expect(result.compliancePercent).toBe(25) // 1 of 4
+    expect(result.compliancePercent).toBe(25)
     expect(result.violationCounts.off_contract).toBe(1)
     expect(result.violationCounts.unapproved_item).toBe(1)
     expect(result.violationCounts.price_variance).toBe(1)
@@ -136,7 +136,7 @@ describe("calculateMarketShare", () => {
     const result = calculateMarketShare(30_000, 100_000, 25)
     expect(result.currentMarketShare).toBe(30)
     expect(result.commitmentMet).toBe(true)
-    expect(result.gap).toBe(5) // exceeding by 5pp
+    expect(result.gap).toBe(5)
   })
 
   it("flags under-commitment with negative gap", () => {

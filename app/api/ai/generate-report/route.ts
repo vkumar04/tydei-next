@@ -1,15 +1,3 @@
-/**
- * POST /api/ai/generate-report
- *
- * Thin wrapper over `generateReportFromPrompt` server action. The action
- * owns:
- *   - facility auth
- *   - deterministic report-type classification
- *   - Claude call + structured output parsing
- *   - audit logging
- *
- * This route just handles JSON plumbing + rate limiting.
- */
 import { headers } from "next/headers"
 import { z } from "zod"
 import { auth } from "@/lib/auth-server"

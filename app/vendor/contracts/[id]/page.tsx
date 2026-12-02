@@ -21,9 +21,6 @@ export default async function VendorContractDetailPage({ params }: Props) {
     throw err
   }
 
-  // 2026-04-26 perf pass: bundled Performance-tab analytics prefetch
-  // (mirrors the facility wrapper). React `cache()` on
-  // requireContractScope dedupes the inner ownership checks.
   let initialPerformanceBundle: Awaited<
     ReturnType<typeof getContractPerformanceBundle>
   > | null = null

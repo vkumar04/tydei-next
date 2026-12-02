@@ -5,30 +5,13 @@ import { Download, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 
-/**
- * "Download PDF" for the Contract Performance Details report. Shared by the
- * facility and vendor Reports Hubs — POSTs the current view (active per-type
- * tab + date range + optional drilled contract) to /api/reports/pdf, which
- * renders the header band + per-period tables server-side (jsPDF). Charts
- * are not embedded (table-fidelity export).
- *
- * `reportType === null` ⇒ the active tab isn't a contract-performance tab,
- * so the button is disabled.
- */
-
 export type ReportPdfType = "usage" | "service" | "capital" | "tie_in" | "grouped"
 
 interface ReportPdfButtonProps {
   scope: "facility" | "vendor"
   reportType: ReportPdfType | null
   dateRange: { from: string; to: string }
-  /**
-   * Vendor scope only: narrow the export to a single facility ("all" or a
-   * specific id). Ignored on facility scope (the action is already facility-
-   * scoped) and when "all".
-   */
   facilityId?: string
-  /** Drill-down: export a single contract instead of all of this type. */
   contractId?: string
 }
 
@@ -104,11 +87,6 @@ export function ReportPdfButton({
   )
 }
 
-/**
- * Maps a Reports-Hub tab key to the server reportType the PDF supports
- * (pricing-only shares the usage period shape). Returns null for tabs that
- * aren't per-contract-performance (overview / by-rebate-type / calculations).
- */
 export function tabToPdfReportType(tab: string): ReportPdfType | null {
   switch (tab) {
     case "usage":

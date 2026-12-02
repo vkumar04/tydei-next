@@ -1,16 +1,3 @@
-/**
- * Tests for the error-surface instrumentation in `bulkImportCOGRecords`
- * (Charles W2.C-B). Prior to the fix, a failing `prisma.cOGRecord.
- * createMany` (or the overwrite transaction) was caught with an
- * anonymous `catch {}` that incremented `errors` but swallowed the
- * underlying Prisma exception. Result: Charles saw "144 errors, 0
- * imported" with nothing in the server log to debug.
- *
- * This suite mocks `prisma.cOGRecord.createMany` to throw and asserts
- * BOTH that `errors` is counted correctly AND that `console.error` was
- * called with the error, batchSize, and at least one sample record so
- * ops has a real debugging surface.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import type { BulkImportInput } from "@/lib/validators/cog-records"
 
@@ -104,20 +91,16 @@ describe("bulkImportCOGRecords — W2.C-B error surface", () => {
 
     const result = await bulkImportCOGRecords(makeInput(3))
 
-    // All three rows counted as errors.
     expect(result.errors).toBe(3)
     expect(result.imported).toBe(0)
 
-    // Instrumentation must surface the real exception + batch context.
     expect(errorSpy).toHaveBeenCalled()
     const calls = errorSpy.mock.calls
-    // Find the [bulkImportCOGRecords] call (there may also be warns).
     const importErr = calls.find((args) =>
       typeof args[0] === "string" &&
       args[0].includes("[bulkImportCOGRecords]"),
     )
     expect(importErr, "[bulkImportCOGRecords] console.error call").toBeDefined()
-    // Payload should contain the thrown error + batch size + sample(s).
     const payload = importErr?.[1] as {
       error: unknown
       batchSize: number
@@ -134,8 +117,6 @@ describe("bulkImportCOGRecords — W2.C-B error surface", () => {
       .spyOn(console, "error")
       .mockImplementation(() => {})
 
-    // Two inputs: findMany returns an 'existing' row for each so they
-    // route into the overwrite branch.
     const input: BulkImportInput = {
       facilityId: "fac-1",
       duplicateStrategy: "overwrite",

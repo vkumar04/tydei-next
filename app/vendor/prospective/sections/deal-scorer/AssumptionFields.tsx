@@ -15,8 +15,6 @@ import { Trash2, Plus } from "lucide-react"
 
 import { ALL_CATEGORIES } from "./construct-form"
 
-/** Facility estimated spend, ONE ROW PER CATEGORY (Charles 2026-07-05
- *  "should be able to enter more than one category spend"). */
 interface CategorySpendRow {
   _uid: string
   category: string
@@ -35,9 +33,6 @@ interface AssumptionFieldsProps {
   categorySpends: CategorySpendRow[]
   setCategorySpends: Dispatch<SetStateAction<CategorySpendRow[]>>
   benchmarkCategories: string[]
-  /** Seeds a BLANK spend row from the loaded usage + price files (or two-way
-   *  actuals) — see estimate-category-spend.ts; the parent binds the loaded
-   *  reference maps. */
   estimateCategorySpendFromFiles: (category: string) => number
   internalUnitCost: string
   setInternalUnitCost: Dispatch<SetStateAction<string>>
@@ -150,9 +145,6 @@ export function AssumptionFields({
               value={row.category || ALL_CATEGORIES}
               onValueChange={(v) => {
                 const category = v === ALL_CATEGORIES ? "" : v
-                // Seed a BLANK spend from the loaded usage + price files
-                // (or two-way actuals) — an editable starting point, never
-                // clobbering a typed value (bugs.rtfd 2026-07-07).
                 const seeded = estimateCategorySpendFromFiles(category)
                 setCategorySpends((prev) =>
                   prev.map((r) =>

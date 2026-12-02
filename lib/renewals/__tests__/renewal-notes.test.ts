@@ -47,7 +47,6 @@ describe("validateRenewalNote", () => {
   it("rejects non-object input", () => {
     expect(() => validateRenewalNote(null)).toThrow(RenewalNoteValidationError)
     expect(() => validateRenewalNote("string")).toThrow(RenewalNoteValidationError)
-    // Arrays pass the typeof-object check but fail at contractId missing.
     expect(() => validateRenewalNote([])).toThrow(/contractId/)
   })
 

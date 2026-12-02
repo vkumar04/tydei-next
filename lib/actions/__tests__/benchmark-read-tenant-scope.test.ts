@@ -1,13 +1,3 @@
-/**
- * Tenant isolation for the benchmark READ path (security audit 2026-07-05).
- *
- * Since 2026-06-12 `importVendorBenchmarks` writes vendor-PRIVATE rows
- * (`source: "vendor_upload"`, `vendorId: <that vendor>`) into ProductBenchmark,
- * so `getBenchmarks` / `getBenchmark` may no longer return the whole table to
- * any logged-in user. National rows (`vendorId: null`) are readable by
- * everyone; a vendor additionally reads its OWN uploads; a facility/admin
- * caller sees national rows only. We assert the WHERE carries that scope.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -37,8 +27,6 @@ import { getBenchmarks, getBenchmark } from "@/lib/actions/benchmarks"
 type WhereShape = { AND?: unknown[]; OR?: Array<{ vendorId: string | null }> }
 
 function tenantOrOf(where: WhereShape): Array<{ vendorId: string | null }> {
-  // getBenchmarks nests the tenant scope as the first AND clause; getBenchmark
-  // puts the OR at the top level.
   const first = where.AND?.[0] as { OR?: Array<{ vendorId: string | null }> }
   return (first?.OR ?? where.OR ?? []) as Array<{ vendorId: string | null }>
 }
@@ -61,7 +49,6 @@ describe("getBenchmarks — tenant scope", () => {
     expect(or).toEqual(
       expect.arrayContaining([{ vendorId: null }, { vendorId: "vend-1" }]),
     )
-    // Never an unscoped read.
     expect(or.length).toBe(2)
   })
 
@@ -94,7 +81,6 @@ describe("getBenchmark(id) — tenant scope", () => {
     await getBenchmark("b-1")
     const where = mocks.benchmarkFindFirstOrThrow.mock.calls[0]![0]
       .where as WhereShape
-    // Only national rows in scope → a vendor_upload id findFirst-throws.
     expect(tenantOrOf(where)).toEqual([{ vendorId: null }])
   })
 })

@@ -48,10 +48,6 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false)
 
 
-  // M17: fetch ONCE, unfiltered — hero stats and tab counts derive
-  // from the full set; the status tab slices client-side below
-  // (mirrors the facility page). M8: single large page (server cap
-  // 200) since this surface doesn't paginate yet.
   const { data, isLoading } = useVendorInvoices(vendorId, { pageSize: 200 })
 
   const allInvoices = useMemo(
@@ -59,7 +55,6 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
     [data],
   )
 
-  // Facility options derived from current result set.
   const facilities = useMemo(() => {
     const map = new Map<string, string>()
     for (const inv of allInvoices) {
@@ -69,9 +64,6 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }))
   }, [allInvoices])
 
-  // Apply client-side search + facility + status tab. "Sent" aliases
-  // draft/submitted/pending; "Disputed" includes facility-side
-  // disputeStatus flags (H3).
   const invoices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return allInvoices.filter((inv) => {
@@ -99,7 +91,6 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
     })
   }, [allInvoices, facilityFilter, searchQuery, statusFilter])
 
-  // Hero stats derived from the full dataset, not the filtered view.
   const heroStats = useMemo(() => {
     let totalInvoiced = 0
     let paidAmount = 0
@@ -108,7 +99,6 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
     for (const inv of allInvoices) {
       const amt = Number(inv.totalInvoiceCost ?? 0)
       totalInvoiced += amt
-      // H3: facility disputes live in disputeStatus, not status.
       const disputed = isDisputedInvoice(inv)
       if (disputed) disputedCount += 1
       if (inv.status === "paid") paidAmount += amt
@@ -145,7 +135,6 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
       ) {
         sent += 1
       }
-      // H3: count facility-side disputeStatus flags too.
       if (isDisputedInvoice(inv)) disputed += 1
     }
     counts.submitted = sent
@@ -191,11 +180,6 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
       ),
     },
     {
-      // accessorFn + explicit id (required with accessorFn per TanStack v8
-      // column-def docs): the faceted "select" filter builds its options from
-      // the ACCESSOR's values, so keying on raw `status` offered the storage
-      // spelling ("partially_paid") while the cells rendered the human label.
-      // Deriving the accessor makes the filter list what the user actually sees.
       id: "status",
       accessorFn: (row) => (statusConfig[row.status] ?? statusConfig.pending).label,
       header: "Status",
@@ -219,7 +203,6 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
       cell: ({ row }) => (
         <div className="flex items-center gap-1.5 text-muted-foreground">
           <CalendarDays className="h-3.5 w-3.5" />
-          {/* invoiceDate is @db.Date — UTC-pinned formatter (L19) */}
           <span className="text-sm">
             {formatCalendarDate(row.original.invoiceDate)}
           </span>
@@ -258,8 +241,6 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
       id: "priority",
       header: "Priority",
       meta: { filterVariant: "select", filterLabel: "Priority" },
-      // v0 doc invoice-validation §8: classify by |variance|.
-      // |pct| > 5 → high, > 2 → medium, > 0 → low, else none.
       accessorFn: (row) =>
         classifyInvoicePriority({ variancePct: row.variancePercent ?? 0 }),
       cell: ({ row }) => {
@@ -306,15 +287,6 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
               <Eye className="mr-2 h-4 w-4" />
               View Details
             </DropdownMenuItem>
-            {/* H4: "Download PDF" no-op menu item removed — no PDF
-                generation exists yet. */}
-            {/* 2026-04-26 (V1-M4): "Submit" + "Delete" menu items removed
-                from the vendor invoice list. Submit is handled by the
-                Submit Invoice dialog (which calls submitVendorInvoice).
-                Delete called the facility-only deleteInvoice action and
-                always 401'd from a vendor session — pure UX dead-end.
-                A vendor-scoped delete action can be added later if the
-                product needs it; until then the row is just non-destructive. */}
           </DropdownMenuContent>
         </DropdownMenu>
       ),

@@ -16,9 +16,6 @@ export default async function EditContractPage({
   const [vendors, categories, mappedCategories] = await Promise.all([
     getVendors(),
     getCategories(),
-    // bugs.rtfd 2026-06-13: term picker offers the mapped-category universe
-    // (confirmed CategoryMapping targets ∪ price-file categories), unioned
-    // with this contract's persisted ContractPricing categories.
     mappedCategoryUniverse(facility.id),
   ])
 

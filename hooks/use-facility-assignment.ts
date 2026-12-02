@@ -9,13 +9,6 @@ import {
   unassignFacilityFromUser,
 } from "@/lib/actions/facility-assignment"
 
-/**
- * TanStack Query hooks for per-user facility assignment (Settings/Users).
- * Reads key off the `facilityAssignment.forOrg(orgId)` family; every
- * mutation invalidates the whole `facilityAssignment.base` prefix so the
- * assignment matrix refreshes.
- */
-
 export function useFacilityAssignments(orgId: string) {
   return useQuery({
     queryKey: queryKeys.facilityAssignment.forOrg(orgId),

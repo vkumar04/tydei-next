@@ -7,7 +7,6 @@ import {
   type VendorContractBenefit,
 } from "../contract-contribution"
 
-// Floating-point tolerance for proportional-allocation math.
 const EPSILON = 1e-9
 
 describe("allocateContractBenefitsToProcedures", () => {
@@ -22,23 +21,19 @@ describe("allocateContractBenefitsToProcedures", () => {
       {
         vendorId: "vendor-1",
         totalVendorSpend: 4000,
-        rebateAmount: 400, // 10% of spend
-        priceReductionAmount: 200, // 5% of spend
+        rebateAmount: 400,
+        priceReductionAmount: 200,
       },
       {
         vendorId: "vendor-2",
         totalVendorSpend: 2000,
-        rebateAmount: 100, // 5% of spend
-        priceReductionAmount: 80, // 4% of spend
+        rebateAmount: 100,
+        priceReductionAmount: 80,
       },
     ]
 
     const result = allocateContractBenefitsToProcedures({ procedures, vendors })
 
-    // Per-procedure expectations:
-    // proc-A gets vendor-1: 1000/4000 × (400 + 200) = 150
-    //         vendor-2:  500/2000 × (100 +  80) = 45
-    //         total = 195  (rebate 25% of 400 + 25% of 100 = 125; priceReduction 50 + 20 = 70)
     const procA = result.allocations.get("proc-A")
     expect(procA).toBeDefined()
     expect(procA!.rebateAllocation).toBeCloseTo(100 + 25, 9)
@@ -47,31 +42,28 @@ describe("allocateContractBenefitsToProcedures", () => {
 
     const procB = result.allocations.get("proc-B")
     expect(procB).toBeDefined()
-    expect(procB!.rebateAllocation).toBeCloseTo(300, 9) // 75% of 400
-    expect(procB!.priceReductionAllocation).toBeCloseTo(150, 9) // 75% of 200
+    expect(procB!.rebateAllocation).toBeCloseTo(300, 9)
+    expect(procB!.priceReductionAllocation).toBeCloseTo(150, 9)
     expect(procB!.totalContractBenefit).toBeCloseTo(450, 9)
 
     const procC = result.allocations.get("proc-C")
     expect(procC).toBeDefined()
-    expect(procC!.rebateAllocation).toBeCloseTo(75, 9) // 75% of 100
-    expect(procC!.priceReductionAllocation).toBeCloseTo(60, 9) // 75% of 80
+    expect(procC!.rebateAllocation).toBeCloseTo(75, 9)
+    expect(procC!.priceReductionAllocation).toBeCloseTo(60, 9)
     expect(procC!.totalContractBenefit).toBeCloseTo(135, 9)
 
-    // Sum checks — rebates.
     const totalRebate = Array.from(result.allocations.values()).reduce(
       (s, a) => s + a.rebateAllocation,
       0,
     )
     expect(totalRebate).toBeCloseTo(400 + 100, 9)
 
-    // Sum checks — price reductions.
     const totalPriceReduction = Array.from(result.allocations.values()).reduce(
       (s, a) => s + a.priceReductionAllocation,
       0,
     )
     expect(totalPriceReduction).toBeCloseTo(200 + 80, 9)
 
-    // Sum checks — totalContractBenefit per-procedure equals rebate + priceReduction per-procedure.
     for (const alloc of result.allocations.values()) {
       expect(alloc.totalContractBenefit).toBeCloseTo(
         alloc.rebateAllocation + alloc.priceReductionAllocation,
@@ -139,7 +131,6 @@ describe("allocateContractBenefitsToProcedures", () => {
     expect(result.allocations.get("proc-B")?.rebateAllocation).toBe(0)
     expect(result.allocations.get("proc-B")?.priceReductionAllocation).toBe(0)
 
-    // Vendor roll-ups still exist but are 0.
     expect(result.vendorRebateAllocations.get("vendor-1")).toBe(0)
     expect(result.vendorPriceReductionAllocations.get("vendor-1")).toBe(0)
   })
@@ -167,8 +158,8 @@ describe("allocateContractBenefitsToProcedures", () => {
 
     expect(procA.rebateAllocation).toBe(0)
     expect(procB.rebateAllocation).toBe(0)
-    expect(procA.priceReductionAllocation).toBeCloseTo(60, 9) // 25% of 240
-    expect(procB.priceReductionAllocation).toBeCloseTo(180, 9) // 75% of 240
+    expect(procA.priceReductionAllocation).toBeCloseTo(60, 9)
+    expect(procB.priceReductionAllocation).toBeCloseTo(180, 9)
     expect(procA.totalContractBenefit).toBeCloseTo(60, 9)
     expect(procB.totalContractBenefit).toBeCloseTo(180, 9)
 
@@ -225,8 +216,6 @@ describe("calculateMarginsV2", () => {
       },
     )
 
-    // standardMargin = 10000 - 7000 = 3000
-    // trueMargin = 3000 + 600 = 3600
     expect(result.standardMargin).toBe(3000)
     expect(result.trueMargin).toBe(3600)
     expect(result.totalContractBenefit).toBe(600)
@@ -253,7 +242,6 @@ describe("calculateMarginsV2", () => {
   })
 
   it("[A9] returns 0 percent margins when revenue rounds to 0 via negative reimbursement guard", () => {
-    // Defensive: a zeroed case with zero costs must still produce 0 percents.
     const result = calculateMarginsV2(
       { reimbursement: 0, costs: 0 },
       { rebateAllocation: 0, priceReductionAllocation: 0 },
@@ -270,7 +258,7 @@ describe("calculateMarginsV2", () => {
       {
         rebateAllocation: 10,
         priceReductionAllocation: 20,
-        totalContractBenefit: 50, // caller-supplied override
+        totalContractBenefit: 50,
       },
     )
     expect(result.totalContractBenefit).toBe(50)

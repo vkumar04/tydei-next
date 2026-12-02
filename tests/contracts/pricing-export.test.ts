@@ -1,9 +1,3 @@
-/**
- * Pricing CSV export endpoint — Charles R5.14.
- *
- * Verifies facility scoping: returns CSV for a contract that belongs to
- * the caller's facility, 403 for one that doesn't.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const contractFindFirst = vi.fn()
@@ -27,7 +21,6 @@ vi.mock("next/headers", () => ({
   headers: vi.fn(async () => new Headers()),
 }))
 
-// Import route AFTER mocks.
 import { GET } from "@/app/api/contracts/[id]/pricing/export/route"
 
 function mkReq() {
@@ -56,7 +49,6 @@ describe("GET /api/contracts/[id]/pricing/export", () => {
     contractFindFirst.mockResolvedValue(null)
     const res = await GET(mkReq(), mkParams("c-other"))
     expect(res.status).toBe(403)
-    // Confirm the scope filter was applied.
     expect(contractFindFirst).toHaveBeenCalledWith({
       where: { id: "c-other", facilityId: "fac-a" },
       select: { id: true },
@@ -91,7 +83,6 @@ describe("GET /api/contracts/[id]/pricing/export", () => {
     expect(lines[0]).toBe(
       "vendorItemNo,description,category,unitPrice,listPrice,uom,effectiveDate,expirationDate",
     )
-    // RFC 4180 quoting for the comma-containing description.
     expect(lines[1]).toBe(
       'ABC-1,"Widget, with, comma",Implant,12.50,20.00,EA,2026-01-01,',
     )

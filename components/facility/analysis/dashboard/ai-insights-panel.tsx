@@ -13,8 +13,6 @@ interface AiInsightsPanelProps {
   onGenerate: () => void
 }
 
-/** On-demand AI narrative layer for the facility dashboard. The deterministic
- *  cards below own the numbers; this panel explains them and recommends action. */
 export function AiInsightsPanel({
   insights,
   isPending,

@@ -1,8 +1,6 @@
 import { jsPDF } from "jspdf"
 import { formatCurrency } from "@/lib/formatting"
 
-// ─── jspdf-autotable extends the doc with lastAutoTable ──────────
-
 interface AutoTableDoc extends jsPDF {
   lastAutoTable?: { finalY: number }
 }
@@ -16,8 +14,6 @@ export function toBytes(doc: jsPDF): Uint8Array {
   return new Uint8Array(buf)
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────
-
 export const fmtCurrency = formatCurrency
 
 export function fmtDate(date: Date | string): string {
@@ -29,8 +25,7 @@ export function fmtDate(date: Date | string): string {
 }
 
 export function addHeader(doc: jsPDF, title: string, subtitle?: string) {
-  // Brand header bar
-  doc.setFillColor(15, 23, 42) // slate-900
+  doc.setFillColor(15, 23, 42)
   doc.rect(0, 0, doc.internal.pageSize.getWidth(), 28, "F")
 
   doc.setFont("helvetica", "bold")
@@ -45,7 +40,6 @@ export function addHeader(doc: jsPDF, title: string, subtitle?: string) {
     align: "right",
   })
 
-  // Title
   doc.setTextColor(15, 23, 42)
   doc.setFont("helvetica", "bold")
   doc.setFontSize(16)

@@ -18,11 +18,6 @@ import {
   type PeriodRange,
 } from "@/lib/dates/period-range"
 
-/**
- * Horizontal control bar for the vendor Performance page. Houses the
- * time-range selector and the export action so the tabs below are
- * uncluttered.
- */
 export interface PerformanceControlBarProps {
   timeRange: PeriodRange
   onTimeRangeChange: (next: PeriodRange) => void

@@ -1,15 +1,5 @@
 "use server"
 
-/**
- * Charles audit suggestion #4 (v0-port): per-asset capital line item
- * server actions. CRUD on `ContractCapitalLineItem` for the multi-
- * item tie-in flow that mirrors v0's `LeasedServiceItem[]` shape.
- *
- * Auth pattern: every mutation gates by facility ownership of the
- * parent contract via contractOwnershipWhere. The auth-scope
- * scanner test verifies this.
- */
-
 import { z } from "zod"
 import { Prisma } from "@/lib/generated/prisma/client"
 import { prisma } from "@/lib/db"
@@ -35,7 +25,6 @@ const lineItemInputSchema = z.object({
 
 export type CapitalLineItemInput = z.infer<typeof lineItemInputSchema>
 
-/** List items for a contract (read). */
 export async function getCapitalLineItems(contractId: string) {
   const { facility } = await requireFacility()
   await prisma.contract.findFirstOrThrow({
@@ -49,7 +38,6 @@ export async function getCapitalLineItems(contractId: string) {
   return serialize(rows)
 }
 
-/** Create a new line item on a contract. */
 export async function createCapitalLineItem(
   contractId: string,
   input: CapitalLineItemInput,
@@ -81,11 +69,6 @@ export async function createCapitalLineItem(
   return serialize(row)
 }
 
-/**
- * Error-as-value variant of createCapitalLineItem — returns the failure
- * reason as a serializable value so it survives Next.js 16's production
- * Server Action error redaction. See lib/actions/safe-result.ts.
- */
 export async function createCapitalLineItemSafe(
   contractId: string,
   input: CapitalLineItemInput,
@@ -97,14 +80,12 @@ export async function createCapitalLineItemSafe(
   )
 }
 
-/** Update an existing line item. */
 export async function updateCapitalLineItem(
   itemId: string,
   input: Partial<CapitalLineItemInput>,
 ) {
   const { facility } = await requireFacility()
   await requireCanMutate()
-  // Resolve parent contract through the row to verify ownership.
   const existing = await prisma.contractCapitalLineItem.findUniqueOrThrow({
     where: { id: itemId, contract: contractsOwnedByFacility(facility.id) },
     select: { contractId: true },
@@ -148,7 +129,6 @@ export async function updateCapitalLineItem(
   return serialize(row)
 }
 
-/** Delete a line item. */
 export async function deleteCapitalLineItem(itemId: string) {
   const { facility } = await requireFacility()
   await requireCanMutate()

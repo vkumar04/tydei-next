@@ -1,17 +1,5 @@
 "use client"
 
-/**
- * Vendor pitch view — a target facility's "Current State" financials.
- *
- * Surfaces the same Current Vendor Spend / Net Revenue / EBITDA / DCF cards
- * the facility CFO sees (Vick 2026-06-22: "these numbers are relevant for
- * each facility a vendor is pitching"), scoped to ONE facility the vendor
- * has a relationship with. Reuses the facility-Analysis model
- * (`computeFacilityProspectiveModel`) and presentational cards verbatim so
- * the two surfaces can never drift; only the data seed is vendor-scoped
- * (`getFacilityCurrentStateForVendor` → measurable seeds, no competitor mix).
- */
-
 import { useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
@@ -46,11 +34,6 @@ interface FacilityOption {
   name: string
 }
 
-/**
- * The facility's current financial picture as the export needs it. The panel
- * emits this to the parent (Opportunity Engine) so the page-level "Export"
- * includes the Facility Current State, not just the deal scenario.
- */
 export interface FacilityCurrentStateSnapshot {
   facilityName: string
   currentVendorSpend: number
@@ -70,7 +53,6 @@ export interface FacilityCurrentStateSnapshot {
   dcfProjectionYears: number
 }
 
-/** Supply cost as a share of revenue for the manual-mode fallback seed. */
 const IMPLIED_SUPPLY_COST_PCT = 0.3
 
 export function FacilityCurrentStatePanel({
@@ -83,35 +65,14 @@ export function FacilityCurrentStatePanel({
 }: {
   vendorId: string
   facilities: FacilityOption[]
-  /**
-   * When the parent's deal scenario targets a known facility, the panel
-   * follows it — otherwise the exported report can pair Facility A's
-   * current-state figures with a Facility B deal scenario (bug-bash V-B1).
-   * The user can still switch manually after a sync.
-   */
   syncFacilityId?: string | null
-  /**
-   * One-page flow: the facility came from the proposal/deal above, so lock
-   * the selector to it (read-only) — don't re-ask (Charles 2026-07-06
-   * "asks you to enter your facility twice").
-   */
   locked?: boolean
-  /**
-   * Vendor's facility-supply-spend estimate from the Deal Scorer. When set
-   * (one-page flow, post-Analyze), it pre-fills the editable "Facility supply
-   * spend" so the vendor doesn't re-type an estimate they already entered
-   * (Charles 2026-07-06 option B). Null → the panel keeps its own real/zero
-   * seed from the facility data query.
-   */
   seedSupplySpend?: number | null
-  /** Emits the current facility model so the parent export can include it. */
   onSnapshotChange?: (snapshot: FacilityCurrentStateSnapshot | null) => void
 }) {
   const [facilityId, setFacilityId] = useState<string>(
     () => syncFacilityId ?? facilities[0]?.id ?? "",
   )
-  // One-shot follow per scenario-facility change (external command, not a
-  // derived mirror — manual re-selection afterwards is preserved).
   const [lastSyncedFacilityId, setLastSyncedFacilityId] = useState<
     string | null
   >(syncFacilityId ?? null)
@@ -212,31 +173,15 @@ export function FacilityCurrentStatePanel({
   )
 }
 
-/**
- * Inner model: holds the assumption + Net Revenue control state, seeded from
- * `data`. Remounted via `key={facilityId}` on facility change so state resets
- * cleanly without a reset effect (AGENTS.md "derive, don't mirror").
- *
- * Seed logic mirrors `analysis-dashboard-client.tsx` (seedAssumptions /
- * seedRevenue) — kept local because the vendor data shape omits the facility
- * breakdown; the meaningful reuse is the model + the cards.
- */
 function FacilityCurrentStateModel({
   data,
   seedSupplySpend = null,
   onSnapshotChange,
 }: {
   data: VendorFacilityCurrentState
-  /** Vendor's Deal-Scorer supply-spend estimate; pre-fills the editable spend
-   *  when the facility data query has none (option B). */
   seedSupplySpend?: number | null
   onSnapshotChange?: (snapshot: FacilityCurrentStateSnapshot | null) => void
 }) {
-  // Use the facility's REAL spend + case count — never a fabricated seed —
-  // so a sparse facility shows honest (possibly zero) figures, not demo data.
-  // Exception: the vendor's OWN Deal-Scorer estimate (`seedSupplySpend`) may
-  // pre-fill the editable supply spend so they don't re-type it (option B);
-  // it's the vendor's own input, not a fabricated/cross-side number.
   const seededSpend =
     seedSupplySpend && seedSupplySpend > 0
       ? seedSupplySpend
@@ -246,9 +191,6 @@ function FacilityCurrentStateModel({
     data.reimbursementCoverage.withRate > 0
       ? data.measuredReimbursement / data.reimbursementCoverage.withRate
       : 0
-  // Actuals only when reimbursement is coherent (exceeds supply spend); else
-  // Manual, seeded from the real per-covered-case average (NOT the spend÷30%
-  // proxy) so EBITDA doesn't collapse onto vendor spend.
   const revenueIsImplied = data.measuredReimbursement <= data.currentVendorSpend
   const impliedPerCase =
     cases > 0 ? data.currentVendorSpend / IMPLIED_SUPPLY_COST_PCT / cases : 0
@@ -277,16 +219,11 @@ function FacilityCurrentStateModel({
     [assumptions, effectiveNetRevenue],
   )
 
-  // No negotiated saving here — this is the facility's CURRENT state; the
-  // deal scenario lives in the Opportunity Engine below.
   const model = useMemo(
     () => computeFacilityProspectiveModel(effectiveAssumptions, 0),
     [effectiveAssumptions],
   )
 
-  // Emit the live snapshot so the Opportunity Engine's page-level Export can
-  // include this Facility Current State. Deps are the computed model +
-  // assumptions; onSnapshotChange is a stable setState, so no loop.
   useEffect(() => {
     onSnapshotChange?.({
       facilityName: data.facilityName,
@@ -315,12 +252,6 @@ function FacilityCurrentStateModel({
     avgReimbursementPerCase,
   ])
 
-  // Honest vendor-side copy: the spend figure is the FACILITY'S total supply
-  // spend, sourced from the facility's shared data over a two-way connection
-  // — never "your data", and never present at all on a one-way connection
-  // (Charles 2026-06-30 "this spend and revenue number are both wrong or
-  // hard coded … it says '1 way' so it should not be pulling anything from
-  // the other side").
   const twoWay = data.mode === "two_way"
   const seededFromDeal = Boolean(seedSupplySpend && seedSupplySpend > 0)
   const spendSublabel = twoWay

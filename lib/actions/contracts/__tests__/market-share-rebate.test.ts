@@ -1,14 +1,3 @@
-/**
- * Integration tests for `getMarketShareRebateForContract`.
- *
- * Mocks Prisma + auth at the module boundary; builds in-memory contract /
- * term / tier / COG fixtures that exercise the bridge → engine path.
- *
- * The wrapper computes vendor + total category spend from COG and feeds
- * them to the canonical market-share engine. Engine math correctness is
- * covered by per-engine unit tests; these assertions just lock down that
- * the wrapper assembles the right RebateConfig + PeriodData.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type FakeTier = {
@@ -147,15 +136,12 @@ describe("getMarketShareRebateForContract", () => {
       terms: [
         makeTerm({
           tiers: [
-            // Tiers in market-share % terms; rebateValue is fraction at
-            // Prisma boundary (×100 by bridge to integer percent).
             makeTier({ tierNumber: 1, spendMin: 0, spendMax: 50, rebateValue: 0.02 }),
             makeTier({ tierNumber: 2, spendMin: 50, spendMax: null, rebateValue: 0.05 }),
           ],
         }),
       ],
     }
-    // Vendor v-1 owns 80k of 100k total → 80% share → tier 2.
     cogFixture = [
       {
         vendorId: "v-1",
@@ -183,7 +169,6 @@ describe("getMarketShareRebateForContract", () => {
     expect(r.diagnostics.totalCategorySpend).toBe(100_000)
     expect(r.diagnostics.vendorCategorySpend).toBe(80_000)
     expect(r.diagnostics.category).toBe("Cardiology")
-    // Tier 2 is the highest-tier qualified at 80% share.
     expect(r.result?.tierResult?.tier.tierNumber).toBe(2)
   })
 
@@ -202,7 +187,6 @@ describe("getMarketShareRebateForContract", () => {
         }),
       ],
     }
-    // Vendor v-1 owns 10k of 100k total → 10% share → no tier qualifies.
     cogFixture = [
       {
         vendorId: "v-1",
@@ -244,7 +228,7 @@ describe("getMarketShareRebateForContract", () => {
         }),
       ],
     }
-    cogFixture = [] // no COG rows → no totalCategorySpend → engine errors
+    cogFixture = []
     const r = await getMarketShareRebateForContract({ contractId: "c-1" })
     expect(r.result).not.toBeNull()
     expect(r.result?.errors.length ?? 0).toBeGreaterThan(0)

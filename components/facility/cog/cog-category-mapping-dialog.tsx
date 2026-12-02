@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Category Mapping dialog — the category twin of the Vendor Mapping
- * dialog (#4, Vick 2026-05-31). Lets the user map COG category variants
- * ("JOINT", "CONSTRUCTS-JOINT-Hip") to one canonical category
- * ("Ortho-Joints"), the same way vendor names are mapped. Retags existing
- * rows + persists a confirmed rule the import resolver applies going
- * forward.
- */
 import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Check, ChevronDown, Loader2, X } from "lucide-react"
@@ -56,9 +48,6 @@ import { COG_INVALIDATE } from "@/hooks/use-cog"
 import { cn } from "@/lib/utils"
 import { formatCurrency } from "@/lib/formatting"
 
-// Sentinel for the "Keep as-is" target — maps the source category to
-// itself so it counts as a confirmed/recognized mapping rather than
-// showing "Unmapped" (mirrors the pricing remap dialog's KEEP_AS_IS).
 const KEEP_AS_IS = "__keep__"
 
 interface Props {
@@ -196,9 +185,6 @@ function MappingRow({
       for (const key of COG_INVALIDATE) {
         queryClient.invalidateQueries({ queryKey: key })
       }
-      // Kept broad: a category remap retro-rewrites scoped spend across
-      // every contract carrying that category — the affected contract ids
-      // aren't known here, so refresh the whole contracts family.
       queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
     },
     onError: (err) => {
@@ -206,28 +192,14 @@ function MappingRow({
     },
   })
 
-  // Targets: the canonical category list, minus this row's own name (the
-  // own-name case is offered as the dedicated "Keep as-is" option below so
-  // it reads as confirming the current name rather than a remap).
   const options = useMemo(
     () => categories.filter((c) => c.toLowerCase() !== row.category.toLowerCase()),
     [categories, row.category],
   )
 
-  // "Keep as-is" is selected when the pending target equals this row's own
-  // category name (a self-mapping). Persisting it writes a confirmed
-  // CategoryMapping where contractCategory === cogCategory, so the resolver
-  // treats the category as recognized instead of leaving it "Unmapped".
   const isKeepAsIs =
     pending !== null && pending.toLowerCase() === row.category.toLowerCase()
 
-  // Charles 2026-06-09 ("Says unmapped here instead of Keep as is"):
-  // a category that IS a canonical ProductCategory name (typically the
-  // TARGET of his other mappings — "Ortho-Joints", "Spine", …) has no
-  // mapping rule of its own, but it isn't "Unmapped" — the resolver
-  // recognizes exact canonical names as-is. Labeling these "Unmapped"
-  // reads like every row still needs fixing. Display-only: no rule is
-  // written until the user explicitly picks "Keep as-is" + Apply.
   const isCanonicalAsIs =
     pending === null &&
     categories.some(
@@ -290,7 +262,6 @@ function MappingRow({
                     <CommandItem
                       value={`${KEEP_AS_IS} ${row.category}`}
                       onSelect={() => {
-                        // Self-map: confirm this category's own name.
                         setPending(row.category)
                         setOpen(false)
                       }}
@@ -354,8 +325,6 @@ function MappingRow({
             </Button>
           )}
         </div>
-        {/* Bug 1/10 follow-up: pre-proposed canonical target for unmapped
-            rows. One click fills it in; the user still presses Apply. */}
         {pending === null && row.suggestedTarget && (
           <button
             type="button"

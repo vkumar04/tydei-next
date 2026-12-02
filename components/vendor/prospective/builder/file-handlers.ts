@@ -15,21 +15,6 @@ import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import type { NewProposalState, ProposalProduct, FileUploadProgressState, TermSuggestionsState } from "./types"
 import { roundToCents } from "@/lib/money/round"
 
-// ─── File parsing + column resolution ─────────────────────────────
-// Bugs 2026-06-13 ("Pricing file must have a product name or reference
-// number column" / "Usage file must have a product name column" on the
-// real vendor exports): this file used to hand-roll BOTH the file
-// parsing (FileReader.readAsText — XLSX read as binary garbage, no BOM
-// strip, no CRLF normalization) AND a third copy of the header-alias
-// lists, which missed "ReferenceNumber"-class SKU headers. Parsing now
-// goes through the shared <PricingFileDropzone> (readPricingRows: CSV
-// client-side with BOM/CRLF/quote handling; XLSX/XLS via
-// /api/parse-file) and column detection through the canonical alias
-// lists in lib/utils/parse-pricing-file.ts (invariants table:
-// "Pricing-file header detection") — NEVER inline a copy. Builder-only
-// extras ("Product Name", proposed_price, cost-basis, the usage-file
-// columns) stay here as SECONDARY aliases behind the canonical lists.
-
 function findExact(normHeaders: string[], aliases: string[]): number {
   for (const alias of aliases) {
     const idx = normHeaders.indexOf(norm(alias))
@@ -43,16 +28,9 @@ function findContains(normHeaders: string[], needles: string[]): number {
   return normHeaders.findIndex((h) => normNeedles.some((n) => h.includes(n)))
 }
 
-// Builder-specific SECONDARY aliases (canonical lists come first).
 const NAME_ALIASES = [...DESCRIPTION_ALIASES, "product_name", "name", "product"]
 const QTY_ALIASES = ["quantity", "qty", "volume", "units", "quantity_ordered"]
 const COST_BASIS_ALIASES = ["cost_basis", "cog", "cost_of_goods", "vendor_cost"]
-// What the facility pays TODAY — feeds the Deal Scorer's Current-column
-// prefill (ProposalProduct.currentPrice). There is no canonical
-// current-price list in lib/utils/parse-pricing-file.ts (the analyzer
-// keeps its own too), so these are builder-local. Deliberately NOT
-// including bare "cost"/"unit_cost": in a builder pricing file those
-// mean the proposed price (UNIT_PRICE_ALIASES).
 const CURRENT_PRICE_ALIASES = [
   "current_price",
   "current price",
@@ -65,23 +43,12 @@ const CURRENT_PRICE_ALIASES = [
 function findCategoryIdx(normHeaders: string[]): number {
   const exact = findExact(normHeaders, CATEGORY_ALIASES)
   if (exact >= 0) return exact
-  // Pre-existing contains-fallback so "Type" / "Class"-flavored headers
-  // still count as a category column.
   return findContains(normHeaders, ["category", "type", "class"])
 }
-
-// ─── Field specs for the shared <PricingFileDropzone> ──────────────
-// (uploader improvements 1, 2026-06-13). Aliases IMPORT the canonical
-// lists; `contains` carries the builder's legacy substring fallbacks so
-// auto-detection in the mapping dialog matches what the mappers do.
 
 export const BUILDER_PRICING_UPLOAD_SPECS: UploadFieldSpec[] = [
   { key: "name", label: "Product name", aliases: NAME_ALIASES, kind: "text" },
   { key: "ref", label: "Reference number", aliases: ITEM_NUMBER_ALIASES, kind: "text" },
-  // Order matters: currentPrice resolves BEFORE the proposed price so
-  // resolveMapping's claimed-header exclusion keeps the broad price
-  // aliases / contains-"price" fallback from stealing a "Current Price"
-  // column (mirrors ANALYZER_PRICE_FILE_SPECS).
   {
     key: "currentPrice",
     label: "Current price (what the facility pays today)",
@@ -106,11 +73,6 @@ export const BUILDER_PRICING_UPLOAD_SPECS: UploadFieldSpec[] = [
   },
 ]
 
-/**
- * "Either of two" can't be a per-field `required` — the pricing file
- * needs a product name OR a reference number. Wired into the dropzone's
- * `validate` prop.
- */
 export function validateBuilderPricingMapping(
   mapping: ResolvedMapping,
 ): string | null {
@@ -125,7 +87,6 @@ export const BUILDER_USAGE_UPLOAD_SPECS: UploadFieldSpec[] = [
     key: "name",
     label: "Product name",
     aliases: NAME_ALIASES,
-    // Legacy fallback: anything "productname"/"description"-flavored.
     contains: ["productname", "description"],
     required: true,
     kind: "text",
@@ -161,7 +122,6 @@ export const BUILDER_USAGE_UPLOAD_SPECS: UploadFieldSpec[] = [
   {
     key: "extendedCost",
     label: "Extended cost (line total)",
-    // Exact-only legacy matches (h === "total" / "cost" / "revenue").
     aliases: ["total", "cost", "revenue"],
     contains: [
       "extended", "totalcost", "linetotal", "amount", "spend",
@@ -180,8 +140,6 @@ export const BUILDER_USAGE_UPLOAD_SPECS: UploadFieldSpec[] = [
   { key: "vendor", label: "Vendor", aliases: [], contains: ["vendor"], kind: "text" },
 ]
 
-// Self-service failure toasts (bugs 2026-06-13): show the headers we
-// actually saw so the user can fix the file without filing a bug.
 function headerPreview(headers: string[]): string {
   return (
     headers
@@ -193,20 +151,10 @@ function headerPreview(headers: string[]): string {
 
 const parseMoney = (v: string): number => parseFloat(v.replace(/[$,]/g, "")) || 0
 
-/**
- * Aggregation key for a file row: the normalized SKU when a reference
- * number exists (canonical `normalizeSku` — SKUs must never be compared
- * raw, AGENTS.md), else the lowercased product name. One key = one
- * proposal product, no matter how many invoice LINES the file has.
- */
-/** Round to cents — seeded dollar figures must not carry float tails
- *  (Charles 2026-07-05: "3924864.7300000004" in Projected Annual Spend). */
 const toCents = (n: number): number => roundToCents(n)
 
 const productKey = (refNumber: string | undefined, productName: string): string =>
   normalizeSku(refNumber) || productName.trim().toLowerCase()
-
-// ─── Pricing rows → proposal products (pure; unit-tested) ─────────
 
 export interface MappedPricing {
   products: ProposalProduct[]
@@ -223,11 +171,6 @@ export type MapPricingResult =
 export function mapPricingRows(
   headers: string[],
   rows: Record<string, string>[],
-  /**
-   * From the shared <PricingFileDropzone> mapping dialog — when
-   * provided, the user's columns FULLY replace auto-detection
-   * (uploader improvements 1, 2026-06-13).
-   */
   mappingOverride?: ResolvedMapping,
 ): MapPricingResult {
   const normHeaders = headers.map(norm)
@@ -250,12 +193,7 @@ export function mapPricingRows(
   } else {
     nameIdx = findExact(normHeaders, NAME_ALIASES)
     refIdx = findExact(normHeaders, ITEM_NUMBER_ALIASES)
-    // Current price resolves first so the contains-"price" fallback
-    // below can't claim a "Current Price" column as the proposed price.
     currentPriceIdx = findExact(normHeaders, CURRENT_PRICE_ALIASES)
-    // proposed_price first (a proposal file's own column), then the
-    // canonical price list, then the legacy contains-"price" fallback so
-    // headers like "List Price" still resolve as they did before.
     priceIdx = findExact(normHeaders, [
       "proposed_price",
       "proposedprice",
@@ -278,25 +216,14 @@ export function mapPricingRows(
   const get = (row: Record<string, string>, idx: number): string =>
     idx >= 0 ? (row[headers[idx]] ?? "") : ""
 
-  // Per-SKU aggregation (Charles 2026-06-30, "SYK Usage ONLY.xlsx"):
-  // real facility exports are raw INVOICE-LINE dumps — the same SKU
-  // repeats across dates. Emitting one product per ROW turned a 601-SKU
-  // book into thousands of "items", and the usage merge then assigned
-  // each duplicate row the SKU's TOTAL 12-month volume, inflating
-  // totalProposedCost by the duplicate count (measured $111M from a
-  // $3.9M book). One SKU = one product: Σ qty, spend-weighted unit
-  // price. Genuine pricing files (unique SKUs) behave exactly as before.
   interface PricingAgg {
     productName: string
     refNumber?: string
     currentPrice?: number
     costBasis?: number
     sumQty: number
-    /** Σ price×qty over rows with price>0 AND qty>0 (weighted numerator). */
     sumPriceTimesQty: number
-    /** Σ qty over rows with price>0 AND qty>0 (weighted denominator). */
     qtyWithPrice: number
-    /** Simple-average fallback for files without a qty column. */
     sumPrice: number
     priceCount: number
   }
@@ -337,7 +264,6 @@ export function mapPricingRows(
       }
       grouped.set(key, agg)
     } else {
-      // First positive value wins for the optional per-product fields.
       if (agg.currentPrice == null && currentPrice != null) agg.currentPrice = currentPrice
       if (agg.costBasis == null && costBasis != null) agg.costBasis = costBasis
       if (!agg.refNumber && refNumber) agg.refNumber = refNumber
@@ -358,8 +284,6 @@ export function mapPricingRows(
 
   const products: ProposalProduct[] = []
   for (const agg of grouped.values()) {
-    // Unit price: spend-weighted (Σ price×qty ÷ Σ qty) when quantities
-    // exist, else the simple average of the SKU's listed prices.
     const proposedPrice =
       agg.qtyWithPrice > 0
         ? agg.sumPriceTimesQty / agg.qtyWithPrice
@@ -387,27 +311,12 @@ export function mapPricingRows(
   return { ok: true, products, totalSpend, totalVolume, distinctCategories, detectedCategory }
 }
 
-/**
- * Downstream import for the builder's pricing upload (uploader
- * improvements 1, 2026-06-13): the shared <PricingFileDropzone> owns
- * file reading + column mapping and hands us parsed rows + the
- * confirmed mapping. Everything downstream (merge with usage, #66
- * category auto-select, toasts) is unchanged from the pre-dropzone
- * handlePricingFileUpload.
- */
 export async function handlePricingRowsImport(
   headers: string[],
   rows: Record<string, string>[],
   mapping: ResolvedMapping,
   setFileUploadProgress: React.Dispatch<React.SetStateAction<FileUploadProgressState>>,
   setNewProposal: React.Dispatch<React.SetStateAction<NewProposalState>>,
-  /**
-   * Charles 2026-04-26 (#66): when supplied, every distinct category
-   * found in the pricing file is appended to the user's custom-
-   * category list AND auto-selected on the proposal — so the vendor
-   * doesn't have to manually retype categories that the upload
-   * already discovered.
-   */
   setCustomCategories?: React.Dispatch<React.SetStateAction<string[]>>,
 ) {
   setFileUploadProgress({ isLoading: true, type: "pricing", progress: 30, message: "Parsing pricing data..." })
@@ -416,8 +325,6 @@ export async function handlePricingRowsImport(
       const mapped = mapPricingRows(headers, rows, mapping)
 
       if (!mapped.ok) {
-        // Unreachable through the dropzone (validateBuilderPricingMapping
-        // blocks Import) — kept as a guard for programmatic callers.
         setFileUploadProgress({ isLoading: false, type: null, progress: 0, message: "" })
         toast.error(
           `Pricing file must have a product name or reference number column — found: ${headerPreview(headers)}`,
@@ -435,9 +342,6 @@ export async function handlePricingRowsImport(
         return
       }
 
-      // Charles 2026-04-26 (#66): append every distinct category from
-      // the pricing file to the proposal's selected categories so the
-      // vendor doesn't have to re-add them manually.
       if (distinctCategories.length > 0 && setCustomCategories) {
         setCustomCategories((prev) => {
           const existing = new Set(prev.map((c) => c.toLowerCase()))
@@ -462,13 +366,6 @@ export async function handlePricingRowsImport(
 
           let matched = 0
           for (const product of products) {
-            // EXACT normalized matching only (2026-07-04 follow-up): the old
-            // mutual-substring match cross-matched near-identical SKUs
-            // (…500 vs …5000) and near-identical names, folding one
-            // product's volume onto another. When BOTH sides carry a ref,
-            // the refs decide — names are only consulted when a ref is
-            // missing on either side, and then only as exact (normalized)
-            // equality.
             const usageMatch = existingUsage.find(u => {
               const usageRef = normalizeRef(u.refNumber || "")
               const pricingRef = normalizeRef(product.refNumber || "")
@@ -496,17 +393,12 @@ export async function handlePricingRowsImport(
           })
         }
 
-        // Auto-select every distinct category from the pricing file
-        // alongside whatever the vendor already had selected.
         const mergedCategories = Array.from(
           new Set([...prev.productCategories, ...distinctCategories]),
         )
         return {
           ...prev,
           products: mergedProducts,
-          // projectedSpend is a USER-OWNED assumption (Vick: "list ≠
-          // entered value") — files only SEED it when it's still 0,
-          // never overwrite a typed value.
           projectedSpend: prev.projectedSpend > 0 ? prev.projectedSpend : toCents(totalSpend),
           projectedVolume: mergedVolume,
           productCategory:
@@ -519,11 +411,6 @@ export async function handlePricingRowsImport(
       })
 
       setFileUploadProgress({ isLoading: false, type: null, progress: 100, message: "" })
-      // Charles 2026-04-26: explicit category-detection feedback. Users
-      // were uploading pricing files and seeing nothing about categories
-      // (#66 wired the wiring, but if the CSV had no Category/Type/Class
-      // column, nothing surfaces and the user thinks validation
-      // silently failed). Tell them either way.
       if (distinctCategories.length > 0) {
         toast.success(
           `Loaded ${products.length} products. Detected ${distinctCategories.length} categor${distinctCategories.length === 1 ? "y" : "ies"}: ${distinctCategories.slice(0, 4).join(", ")}${distinctCategories.length > 4 ? "…" : ""}. Review the Product Categories chips above to confirm.`,
@@ -542,10 +429,6 @@ export async function handlePricingRowsImport(
   }
 }
 
-// ─── Usage rows → proposal products (pure; unit-tested) ───────────
-
-/** 50k-row cap (was a 50k-LINE cap on the raw CSV text pre-2026-06-13;
- *  now applies to parsed data rows so XLSX files get the same guard). */
 export const MAX_USAGE_ROWS = 50_000
 
 export interface MappedUsage {
@@ -553,7 +436,6 @@ export interface MappedUsage {
   totalVolume: number
   totalRevenue: number
   detectedCategory: string | null
-  /** transaction rows aggregated (rows with a product name, post-cap) */
   processedRows: number
   truncated: boolean
 }
@@ -565,11 +447,6 @@ export type MapUsageResult =
 export function mapUsageRows(
   headers: string[],
   rows: Record<string, string>[],
-  /**
-   * From the shared <PricingFileDropzone> mapping dialog — when
-   * provided, the user's columns FULLY replace auto-detection
-   * (uploader improvements 1, 2026-06-13).
-   */
   mappingOverride?: ResolvedMapping,
 ): MapUsageResult {
   const normHeaders = headers.map(norm)
@@ -594,8 +471,6 @@ export function mapUsageRows(
   } else {
     vendorIdx = findContains(normHeaders, ["vendor"])
     dateIdx = findContains(normHeaders, ["date", "ordered"])
-    // Canonical description aliases first; then the legacy contains
-    // behavior ("Product Name" / anything "product" that isn't a ref).
     nameIdx = findExact(normHeaders, NAME_ALIASES)
     if (nameIdx === -1) {
       nameIdx = normHeaders.findIndex(
@@ -611,14 +486,10 @@ export function mapUsageRows(
     }
     qtyIdx = findExact(normHeaders, QTY_ALIASES)
     if (qtyIdx === -1) qtyIdx = findContains(normHeaders, ["quantity", "qty"])
-    // "Unit Cost" must keep resolving as the per-unit price (as today);
-    // the generic contains-"price" fallback comes last.
     unitCostIdx = findExact(normHeaders, ["unit_cost", "unit_price"])
     if (unitCostIdx === -1) {
       unitCostIdx = findContains(normHeaders, ["unitcost", "unitprice", "price"])
     }
-    // Existing extended-cost alias set, normalized (e.g. "total cost" →
-    // "totalcost").
     extendedCostIdx = normHeaders.findIndex(
       (h) =>
         [
@@ -661,8 +532,6 @@ export function mapUsageRows(
     if (!productName) continue
 
     const refNumber = refIdx !== -1 ? get(row, refIdx).trim() || undefined : undefined
-    // normalizeSku key (was raw .toLowerCase()): SKU case/whitespace
-    // variants across invoice lines must land in the SAME product.
     const key = productKey(refNumber, productName)
 
     if (!productUsageMap[key]) {
@@ -740,9 +609,6 @@ export function mapUsageRows(
 
     const totalVol = monthlyUsage.reduce((sum, m) => sum + m.volume, 0)
     const totalRev = monthlyUsage.reduce((sum, m) => sum + m.revenue, 0)
-    // Historical unit price = Σ extended ÷ Σ qty (spend-weighted). The
-    // old unweighted mean-of-monthly-means over- or under-stated the
-    // price whenever volume was uneven across months.
     const avgPrice =
       totalVol > 0
         ? totalRev / totalVol
@@ -770,7 +636,6 @@ export function mapUsageRows(
     totalRevenue += totalRev
   }
 
-  // Highest-revenue products first (matches the pre-2026-06-13 order).
   products.sort((a, b) => {
     const aRev = a.monthlyUsage?.reduce((sum, m) => sum + m.revenue, 0) || 0
     const bRev = b.monthlyUsage?.reduce((sum, m) => sum + m.revenue, 0) || 0
@@ -785,13 +650,6 @@ export function mapUsageRows(
   return { ok: true, products, totalVolume, totalRevenue, detectedCategory, processedRows, truncated }
 }
 
-/**
- * Downstream import for the builder's usage upload (uploader
- * improvements 1, 2026-06-13): rows + confirmed mapping arrive from the
- * shared <PricingFileDropzone>; the aggregation, pricing-merge and
- * toast behavior is unchanged from the pre-dropzone
- * handleUsageFileUpload.
- */
 export async function handleUsageRowsImport(
   headers: string[],
   rows: Record<string, string>[],
@@ -807,15 +665,11 @@ export async function handleUsageRowsImport(
         progress: 30,
         message: `Processing ${rowCount.toLocaleString()} row${rowCount === 1 ? "" : "s"}...`,
       })
-      // Yield once so the progress state paints before the synchronous
-      // aggregation pass over (up to) 50k rows.
       await new Promise(resolve => setTimeout(resolve, 0))
 
       const mapped = mapUsageRows(headers, rows, mapping)
 
       if (!mapped.ok) {
-        // Unreachable through the dropzone (name is `required` on the
-        // usage spec) — kept as a guard for programmatic callers.
         setFileUploadProgress({ isLoading: false, type: null, progress: 0, message: "" })
         toast.error(
           `Usage file must have a product name column — found: ${headerPreview(headers)}`,
@@ -873,8 +727,6 @@ export async function handleUsageRowsImport(
           return {
             ...prev,
             products: updatedProducts,
-            // Seed-only (user-owned assumption): a usage upload used to
-            // ADD to projectedSpend, so a re-upload double-counted.
             projectedSpend: prev.projectedSpend > 0 ? prev.projectedSpend : toCents(totalRevenue),
             projectedVolume: prev.projectedVolume + totalVolume,
             totalOpportunity: prev.totalOpportunity + totalRevenue,
@@ -885,7 +737,6 @@ export async function handleUsageRowsImport(
           return {
             ...prev,
             products: [...prev.products, ...products],
-            // Seed-only (user-owned assumption) — same rule as above.
             projectedSpend: prev.projectedSpend > 0 ? prev.projectedSpend : toCents(totalRevenue),
             projectedVolume: prev.projectedVolume + totalVolume,
             totalOpportunity: prev.totalOpportunity + totalRevenue,
@@ -923,7 +774,6 @@ export function generateTermsFromNotes(
   const negotiationAdvice: string[] = []
   const riskFactors: string[] = []
 
-  // ── Parse context signals from the notes ──────────────────────
   const spendMatch = newProposal.aiNotes.match(/\$?([\d,.]+)\s*(million|m|k|thousand)?\s*(annual\s*)?(spend|revenue)?/i)
   const shareMatch = newProposal.aiNotes.match(/(\d+)\s*%?\s*(?:market\s*)?share/i)
   const yearMatch = newProposal.aiNotes.match(/(\d+)\s*-?\s*year/i)
@@ -936,7 +786,6 @@ export function generateTermsFromNotes(
   const contractYears = yearMatch ? parseInt(yearMatch[1]) : 0
   const sharePercent = shareMatch ? parseInt(shareMatch[1]) : hasExclusivity ? 70 : 0
 
-  // ── Spend rebate ──────────────────────────────────────────────
   if (spendMatch || notes.includes("spend") || notes.includes("annual")) {
     let targetValue = newProposal.projectedSpend || 500000
     if (spendMatch && spendMatch[1]) {
@@ -971,7 +820,6 @@ export function generateTermsFromNotes(
     )
   }
 
-  // ── Market share commitment ───────────────────────────────────
   if (shareMatch || hasExclusivity || notes.includes("market share") || notes.includes("partnership")) {
     generatedTerms.push({
       id: `suggested-share-${Date.now()}`,
@@ -1002,7 +850,6 @@ export function generateTermsFromNotes(
     )
   }
 
-  // ── Contract length ───────────────────────────────────────────
   if (yearMatch) {
     const years = parseInt(yearMatch[1])
     setNewProposal(prev => ({ ...prev, contractLength: years * 12 }))
@@ -1026,7 +873,6 @@ export function generateTermsFromNotes(
     }
   }
 
-  // ── Growth incentive ──────────────────────────────────────────
   if (hasGrowth) {
     generatedTerms.push({
       id: `suggested-growth-${Date.now()}`,
@@ -1048,7 +894,6 @@ export function generateTermsFromNotes(
     )
   }
 
-  // ── Tiered volume rebate ──────────────────────────────────────
   if (hasTiered) {
     generatedTerms.push({
       id: `suggested-tiered-${Date.now()}`,
@@ -1058,7 +903,6 @@ export function generateTermsFromNotes(
       targetValue: newProposal.projectedVolume || 100,
       rebatePercent: 0,
       rebateType: "percent",
-      // Tier mins are UNITS (volume targetType); values are percent-of-spend.
       tiers: [
         { _uid: crypto.randomUUID(), min: 100, value: 1 },
         { _uid: crypto.randomUUID(), min: 250, value: 2 },
@@ -1075,7 +919,6 @@ export function generateTermsFromNotes(
     )
   }
 
-  // ── Competitive context signals ───────────────────────────────
   let competitiveStrategy: string | null = null
   if (hasCompetitor) {
     competitiveStrategy = "A competitor is in the picture. Focus on total value of partnership (service, reliability, clinical support) rather than matching price point-for-point. If you must match pricing, do it through rebate structures that lock in volume rather than straight price reductions that erode your ASP."
@@ -1085,7 +928,6 @@ export function generateTermsFromNotes(
     riskFactors.push("Competing offer present. Avoid a race-to-the-bottom on price — differentiate on service and total cost of ownership.")
   }
 
-  // ── Urgency assessment ────────────────────────────────────────
   let urgencyAssessment: string | null = null
   if (hasUrgency) {
     urgencyAssessment = "The deal has time pressure. This can work in your favor — offer a limited-time signing bonus (e.g., additional 0.5% rebate for signing within 2 weeks) to create urgency while maintaining your standard pricing structure."
@@ -1095,7 +937,6 @@ export function generateTermsFromNotes(
     riskFactors.push("Urgency may be artificial negotiation pressure. Verify the timeline before making concessions.")
   }
 
-  // ── Relationship context ──────────────────────────────────────
   if (hasRelationship) {
     negotiationAdvice.push(
       "Leverage the existing relationship — propose a loyalty tier or renewal bonus that rewards continued partnership."
@@ -1107,7 +948,6 @@ export function generateTermsFromNotes(
     })
   }
 
-  // ── Determine deal strength ───────────────────────────────────
   let strengthPoints = 0
   if (contractYears >= 2) strengthPoints += 2
   if (sharePercent >= 50) strengthPoints += 2
@@ -1123,7 +963,6 @@ export function generateTermsFromNotes(
     : dealStrength === "moderate" ? "5-8% off list"
     : "8-12% off list (competitive situation)"
 
-  // ── Apply terms to proposal ───────────────────────────────────
   if (generatedTerms.length > 0) {
     setNewProposal(prev => {
       const existingTypes = prev.terms.map(t => t.termType)
@@ -1156,7 +995,6 @@ export function generateTermsFromNotes(
     toast.info("Added a standard spend rebate term. Add more details to your notes for specific suggestions.")
   }
 
-  // ── Always add general advice if none was generated ───────────
   if (negotiationAdvice.length === 0) {
     negotiationAdvice.push(
       "Push for: Multi-year commitment in exchange for better rebate tiers.",

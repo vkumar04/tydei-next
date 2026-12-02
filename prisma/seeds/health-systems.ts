@@ -34,7 +34,6 @@ export async function seedHealthSystems(prisma: PrismaClient) {
     },
   })
 
-  // --- Lighthouse facilities (3) ---
   const lighthouseSurgical = await prisma.facility.create({
     data: {
       name: "Lighthouse Surgical Center",
@@ -74,7 +73,6 @@ export async function seedHealthSystems(prisma: PrismaClient) {
     },
   })
 
-  // --- Heritage facilities (3) ---
   const heritageRegional = await prisma.facility.create({
     data: {
       name: "Heritage Regional Medical Center",
@@ -114,7 +112,6 @@ export async function seedHealthSystems(prisma: PrismaClient) {
     },
   })
 
-  // --- Summit facilities (2) ---
   const summitGeneral = await prisma.facility.create({
     data: {
       name: "Summit General Hospital",

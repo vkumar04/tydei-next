@@ -13,24 +13,6 @@ import type { ReactNode } from "react"
 
 import { appUrl } from "@/lib/site-url"
 
-/**
- * The one shell every TYDEi email renders inside.
- *
- * Theme: these hex values are the app's own design tokens from
- * `app/globals.css`, converted from oklch. Email clients don't support
- * CSS variables or oklch(), so the conversion has to be baked in here —
- * this file is the single place that happens. If the brand palette
- * changes in globals.css, re-convert and update `colors` below.
- *
- *   --primary          oklch(0.57 0.1902 32)      -> #cf3a21
- *   --accent           oklch(0.9204 0.0203 238.7) -> #d9e7f1
- *   --foreground       oklch(0.2809 0 0)          -> #292929
- *   --muted-foreground oklch(0.4999 0.0154 251.7) -> #5d646c
- *   --border           oklch(0.9209 0.0035 247.9) -> #e3e5e7
- *   --background       oklch(0.9846 0.0017 247.8) -> #f9fafb
- *   dark surface       oklch(0.2188 0.0148 248.5) -> #151b21
- */
-
 export const colors = {
   primary: "#cf3a21",
   primaryHover: "#f76046",
@@ -84,15 +66,9 @@ const FONT_STACK =
   "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 
 interface LayoutProps {
-  /** Inbox preview line. Falls back to the title when omitted. */
   preview?: string
   title: string
   children: ReactNode
-  /**
-   * Transactional mail (password reset, verification, invitations) is not
-   * governed by notification preferences, so it must not carry the
-   * "change your preferences" footer — that would be misleading.
-   */
   footer?: "preferences" | "transactional"
 }
 
@@ -126,8 +102,6 @@ export function Layout({
               padding: 0,
             }}
           >
-            {/* Brand bar — mirrors the in-app mark: rounded square in
-                primary with a white "T", wordmark alongside. */}
             <Section style={{ backgroundColor: colors.dark, padding: "20px 32px" }}>
               <table cellPadding={0} cellSpacing={0} role="presentation">
                 <tbody>
@@ -213,7 +187,6 @@ export function Layout({
   )
 }
 
-/** Pill used for alert severity and renewal urgency. */
 export function SeverityBadge({ severity }: { severity: string }) {
   const palette: Record<string, { bg: string; text: string }> = {
     high: { bg: "#fdeceb", text: "#cf3a21" },
@@ -240,7 +213,6 @@ export function SeverityBadge({ severity }: { severity: string }) {
   )
 }
 
-/** Label/value row used by the renewal and pending-contract templates. */
 export function MetaRow({ label, value }: { label: string; value: string }) {
   return (
     <Text style={metaLine}>
@@ -249,7 +221,6 @@ export function MetaRow({ label, value }: { label: string; value: string }) {
   )
 }
 
-/** Stat tile used by the weekly digest. */
 export function StatTile({
   label,
   value,

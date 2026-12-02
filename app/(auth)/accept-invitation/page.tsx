@@ -9,23 +9,6 @@ import { AcceptInvitationForm } from "@/components/auth/accept-invitation-form"
 import { Button } from "@/components/ui/button"
 import { auth } from "@/lib/auth-server"
 
-/**
- * Landing page for the invitation email's "Accept invitation" button.
- *
- * Until 2026-07-26 this route did not exist, so every invitation link 404'd.
- * The invite mail points here as `/accept-invitation?id=<invitationId>`.
- *
- * Four states are handled explicitly:
- *   - no/blank id            → generic invalid message
- *   - signed out             → bounce to /login with a callbackUrl back here,
- *                              so the user returns to this page after auth
- *   - signed in, wrong user  → tell them which address the invite is for
- *                              rather than silently failing on accept
- *   - signed in, right user  → show org + role, accept on click
- *
- * The accept itself is a client action (better-auth needs session cookies),
- * so this server component only resolves state and hands off.
- */
 async function AcceptInvitationContent({
   searchParams,
 }: {
@@ -50,15 +33,11 @@ async function AcceptInvitationContent({
   const session = await auth.api.getSession({ headers: requestHeaders })
 
   if (!session) {
-    // Come back here after signing in. `callbackUrl` is the same param the
-    // proxy uses for protected pages.
     redirect(
       `/login?callbackUrl=${encodeURIComponent(`/accept-invitation?id=${id}`)}`,
     )
   }
 
-  // The invitation lookup is session-scoped by better-auth; an id belonging
-  // to someone else surfaces here as an error rather than leaking details.
   let invitation: Awaited<ReturnType<typeof auth.api.getInvitation>> | null = null
   let lookupFailed = false
   try {

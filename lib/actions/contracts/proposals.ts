@@ -7,13 +7,6 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
 
-/**
- * Charles 2026-04-25 (audit follow-up — Vendor mirror Phase 3):
- * notify the vendor org when a ContractChangeProposal is acted on.
- * Mirrors the pending-contract notification pattern: in-app row +
- * email (best-effort), with a deep link back to the contract so
- * the vendor can see the applied changes.
- */
 async function notifyVendorOfProposalDecision(input: {
   proposalId: string
   vendorId: string
@@ -59,12 +52,6 @@ async function notifyVendorOfProposalDecision(input: {
   }
 }
 
-// ─── Queries ─────────────────────────────────────────────────────
-
-/**
- * Fetch pending vendor-submitted ContractChangeProposals for a given
- * contract, scoped to the current facility.
- */
 export async function getPendingProposalsForContract(contractId: string) {
   const { facility } = await requireFacility()
   const proposals = await prisma.contractChangeProposal.findMany({
@@ -78,15 +65,6 @@ export async function getPendingProposalsForContract(contractId: string) {
   return serialize(proposals)
 }
 
-// ─── Mutations ───────────────────────────────────────────────────
-
-/**
- * Approve a pending proposal. Atomically applies any `contract_edit`
- * field changes to the contract and flips the proposal status to
- * "approved". Term-shape proposals (term_change / new_term / remove_term)
- * flip status only — term persistence is handled by the dedicated
- * contract-terms actions once approved upstream.
- */
 export async function approveContractChangeProposal(
   proposalId: string,
 ): Promise<void> {
@@ -138,9 +116,6 @@ export async function approveContractChangeProposal(
     },
   })
 
-  // Charles 2026-04-25 (audit follow-up — Vendor mirror Phase 3):
-  // notify the vendor org that their proposal was acted on, both
-  // via in-app notification and email when configured.
   await notifyVendorOfProposalDecision({
     proposalId,
     vendorId: proposal.vendorId,
@@ -150,9 +125,6 @@ export async function approveContractChangeProposal(
   })
 }
 
-/**
- * Reject a pending proposal with a required reviewer note.
- */
 export async function rejectContractChangeProposal(
   proposalId: string,
   notes: string,
@@ -198,9 +170,6 @@ export async function rejectContractChangeProposal(
   })
 }
 
-/**
- * Send a pending proposal back to the vendor for revision.
- */
 export async function requestProposalRevision(
   proposalId: string,
   notes: string,
@@ -248,15 +217,6 @@ export async function requestProposalRevision(
   })
 }
 
-/**
- * Counter-propose: facility rejects the vendor's terms but offers an
- * alternative (captured in `notes`, and eventually a structured
- * counter-terms payload once the full flow is designed — W1.3 stub).
- *
- * Behaviorally similar to `requestProposalRevision` (ball is in the
- * vendor's court), but uses the distinct `countered` enum value so UIs
- * can render it differently ("Counter-proposed" vs "Revision Requested").
- */
 export async function counterContractChangeProposal(
   proposalId: string,
   notes: string,
@@ -299,20 +259,6 @@ export async function counterContractChangeProposal(
   })
 }
 
-// ─── Internals ───────────────────────────────────────────────────
-
-/**
- * Whitelist of `Contract` fields that an approved contract_edit
- * proposal is allowed to mutate. Keeps the approve path from turning
- * into an arbitrary field-write primitive.
- *
- * Charles 2026-04-25 (vendor-mirror Phase 3 follow-up):
- * - Renamed `startDate`/`endDate` to match the actual `Contract`
- *   schema (`effectiveDate`/`expirationDate`).
- * - Extended with the Phase-2 vendor field-parity columns so that
- *   contract_edit proposals submitted by vendors actually apply on
- *   approve instead of being silently dropped.
- */
 const ALLOWED_CONTRACT_EDIT_FIELDS: ReadonlySet<ContractEditField> = new Set([
   "name",
   "vendorName",
@@ -321,7 +267,6 @@ const ALLOWED_CONTRACT_EDIT_FIELDS: ReadonlySet<ContractEditField> = new Set([
   "effectiveDate",
   "expirationDate",
   "notes",
-  // Phase-2 vendor-editable contract fields:
   "contractNumber",
   "annualValue",
   "gpoAffiliation",
@@ -329,10 +274,6 @@ const ALLOWED_CONTRACT_EDIT_FIELDS: ReadonlySet<ContractEditField> = new Set([
   "rebatePayPeriod",
   "autoRenewal",
   "terminationNoticeDays",
-  // Charles audit suggestion #4 (v0-port): legacy capital fields removed.
-  // Capital lives in ContractCapitalLineItem rows. A vendor proposing a
-  // capital edit must do so per-line-item (future flow). amortizationShape
-  // is the only contract-level capital field that survives.
   "amortizationShape",
 ])
 
@@ -372,11 +313,6 @@ function isAllowedField(name: string): name is ContractEditField {
   return (ALLOWED_CONTRACT_EDIT_FIELDS as ReadonlySet<string>).has(name)
 }
 
-/**
- * Coerce a JSON-shaped value into the right Prisma type for the given
- * Contract field. Returns `undefined` if the value can't be coerced —
- * caller drops the field rather than writing a bad value.
- */
 function coerceFieldValue(
   field: ContractEditField,
   raw: unknown,
@@ -393,10 +329,6 @@ function coerceFieldValue(
     return undefined
   }
   if (DECIMAL_FIELDS.has(field)) {
-    // Charles audit suggestion #4 (v0-port): interestRate moved to
-    // ContractCapitalLineItem; no DECIMAL_FIELDS entries currently
-    // need a percent→fraction conversion (totalValue + annualValue
-    // are both raw dollars).
     if (typeof raw === "number" && Number.isFinite(raw)) {
       return new Prisma.Decimal(raw)
     }
@@ -427,7 +359,6 @@ function coerceFieldValue(
     }
     return undefined
   }
-  // Plain string-or-enum fields: pass through if it's a string.
   if (typeof raw === "string") return raw
   if (typeof raw === "number" || typeof raw === "boolean") return String(raw)
   return undefined
@@ -450,9 +381,6 @@ function extractContractUpdateData(
   }
 
   if (Array.isArray(changes)) {
-    // Vendor form emits `{ field, currentValue, proposedValue }`.
-    // Older clients / facility-side helpers may emit `{ field, newValue }`.
-    // Prefer `proposedValue` and fall back to `newValue` for compat.
     for (const entry of changes) {
       if (entry === null || typeof entry !== "object") continue
       const row = entry as Record<string, unknown>

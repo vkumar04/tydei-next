@@ -137,7 +137,7 @@ describe("aggregateDiscrepancies — dispute rollup", () => {
       rec({ disputeStatus: "disputed" }),
       rec({ disputeStatus: "disputed" }),
       rec({ disputeStatus: "resolved" }),
-      rec({ disputeStatus: null }), // treated as "none"
+      rec({ disputeStatus: null }),
     ]
     const r = aggregateDiscrepancies(records)
     expect(r.overall.disputeRollup).toEqual({

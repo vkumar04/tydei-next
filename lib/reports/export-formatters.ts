@@ -1,24 +1,4 @@
-/**
- * Per-report-type CSV row formatters.
- *
- * Each {@link ReportType} has a fixed column template defined in
- * {@link REPORT_COLUMN_TEMPLATES} (see `lib/ai/report-classifier.ts`).
- * The `to*CSV` helpers in this file project typed row objects onto
- * those canonical column headers, returning a flat string-only
- * `Record<string, string>` that drops directly into {@link toCSV}.
- *
- * Pure functions only — no I/O, no synthesis of unknown data.
- *
- * Formatting rules:
- *   - Dates:    YYYY-MM-DD (UTC calendar day)
- *   - Dollars:  "1234.56" (no $, no thousands separators — CSVs reparse better)
- *   - Percent:  "12.3"    (no % sign)
- *   - Null/undefined → ""
- */
-
 import type { ReportType } from "@/lib/ai/report-classifier"
-
-// ----- Row shapes --------------------------------------------------------
 
 export interface ContractPerformanceRow {
   vendor: string
@@ -68,27 +48,20 @@ export interface CustomReportRow {
   status: string
 }
 
-// ----- Primitive formatters ---------------------------------------------
-
-/** Format a Date as YYYY-MM-DD (UTC) for CSV export. */
 export function formatExportDate(d: Date): string {
   if (!(d instanceof Date) || Number.isNaN(d.getTime())) return ""
   return d.toISOString().slice(0, 10)
 }
 
-/** Format dollars as "1234.56" (no $ or commas — CSVs reparse better). */
 export function formatExportDollars(n: number): string {
   if (typeof n !== "number" || !Number.isFinite(n)) return ""
   return n.toFixed(2)
 }
 
-/** Format percent as "12.3" (no % sign). */
 export function formatExportPercent(n: number): string {
   if (typeof n !== "number" || !Number.isFinite(n)) return ""
   return n.toFixed(1)
 }
-
-// ----- Typed-row → flat CSV record --------------------------------------
 
 export function toContractPerformanceCSV(
   row: ContractPerformanceRow,
@@ -164,8 +137,4 @@ export function toCustomReportCSV(
   }
 }
 
-/**
- * Re-export `ReportType` for convenience so callers that only import
- * this module can still discriminate on type.
- */
 export type { ReportType }

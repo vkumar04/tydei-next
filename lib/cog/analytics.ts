@@ -1,15 +1,3 @@
-/**
- * COG analytics helpers — vendor key normalization, on/off contract
- * split, trend classification. Pure functions. v0 spec from
- * docs/cogs-functionality.md + docs/contract-renewals §9.
- */
-
-/**
- * Vendor key normalization — "Medtronic, Inc." → "medtronic".
- * Lowercase, trim, split on whitespace/comma, take first token, strip
- * non-alphanumeric. Used for matching COG vendor names to canonical
- * Vendor rows when the source data carries free-text vendor names.
- */
 export function normalizeVendorKey(raw: string): string {
   return (
     raw
@@ -20,10 +8,6 @@ export function normalizeVendorKey(raw: string): string {
   )
 }
 
-/**
- * On/off contract spend split + compliance %.
- * Pure function over a pre-loaded set of COG rows.
- */
 export interface ContractSplitResult {
   onContractSpend: number
   offContractSpend: number
@@ -47,14 +31,6 @@ export function contractSpendSplit(
   }
 }
 
-/**
- * Spend trend: last 3 months vs prior 3 months.
- *   change > 10%  → "up"
- *   change < -10% → "down"
- *   else          → "stable"
- * Returns { changePct: 0, trend: "stable" } when fewer than 6
- * data points are available.
- */
 export function classifySpendTrend(monthlySpend: number[]): {
   changePct: number
   trend: "up" | "down" | "stable"

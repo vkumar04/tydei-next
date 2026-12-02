@@ -1,37 +1,11 @@
-/**
- * Public Medicare Ambulatory Surgical Center (ASC) payment rates by procedure
- * group — CMS ASC national average allowable for a representative primary
- * CPT/HCPCS per group, reflecting the CY2025 ASC fee schedule (+2.9% market-
- * basket update over CY2024).
- *
- * Facilities are reimbursed at a negotiated PERCENT OF MEDICARE (the Steady
- * State Proforma is modeled at 1.2× / 120%); effective reimbursement per case
- * = medicareRate × (percentOfMedicare / 100). `percentOfMedicare` is a WHOLE
- * percent (120, not 1.2) — same denomination as the %-of-Medicare band in
- * `managed-care-predictor.ts`, which owns *predicting* that percent; this
- * module owns the public base-rate DOLLARS it applies to.
- *
- * National averages — actuals vary by locality and payer contract, so every
- * rate is overridable in the UI. Packaged add-ons (navigation) carry $0
- * separate ASC payment; drug codes (J-codes) are ASP-based per-course.
- */
 export interface MedicareAscRate {
-  /** Procedure group name — matches payor volume procedure groups exactly. */
   group: string
-  /**
-   * Optional display name. The `group` stays the join key against payor
-   * volume; this is what a user renamed the row to for readability.
-   */
   label?: string
-  /** Representative primary CPT/HCPCS code for the group. */
   code: string
-  /** CMS ASC national average payment rate for that code, USD. */
   medicareRate: number
-  /** Optional note (e.g. packaged add-on, ASP-based drug). */
   note?: string
 }
 
-/** Default facility reimbursement level vs. Medicare (Steady State = 1.2×). */
 export const DEFAULT_PERCENT_OF_MEDICARE = 120
 
 const RATES: MedicareAscRate[] = [
@@ -117,10 +91,6 @@ const RATES: MedicareAscRate[] = [
   { group: "Other Sports Med", code: "CPT 29999", medicareRate: 3500 },
 ]
 
-// Group names arrive from uploaded payor files with arbitrary casing and
-// stray whitespace — the project rule (category names are never compared
-// raw) applies here too, or "Rotator Cuff Repair" would silently miss the
-// "ROTATOR CUFF REPAIR" table entry and understate the reimbursement.
 function normalizeGroupName(group: string): string {
   return group.trim().toLowerCase()
 }
@@ -135,68 +105,26 @@ export function getAllMedicareAscRates(): MedicareAscRate[] {
   return RATES
 }
 
-/**
- * Where a resolved rate came from. Ordered by authority — the UI shows this
- * so a rep knows which figures are trustworthy before quoting them.
- *
- * `estimate` is the honest label for the built-in table: only the total-knee
- * and total-hip anchors are verified CMS figures, the rest are reasonable
- * placeholders. Charles 2026-08-11: "need to be able to adjust these".
- */
 export type MedicareRateSource = "authoritative" | "uploaded" | "estimate"
 
 export interface ResolvedMedicareRate extends MedicareAscRate {
   source: MedicareRateSource
 }
 
-/** A per-group authoritative override, entered by hand. */
 export interface MedicareRateOverrideInput {
   group: string
   label?: string
   code: string
   medicareRate: number
   note?: string
-  /**
-   * Whether a human actually entered this rate. A label/note-only edit stores
-   * an override for presentation but leaves the NUMBER unverified, so the row
-   * keeps its underlying source. Defaults true for older rows, which could
-   * only be created by entering a rate.
-   */
   rateEntered?: boolean
 }
 
 export interface MedicareRateSources {
-  /** Hand-entered per-group values — the most deliberate signal, wins. */
   overrides?: MedicareRateOverrideInput[] | null
-  /** An uploaded CMS table (newer year, or locality-adjusted). */
   uploaded?: MedicareAscRate[] | null
 }
 
-/**
- * THE canonical rate lookup. Precedence, most authoritative first:
- *
- *   1. `authoritative` — a hand-entered override for this group
- *   2. `uploaded`      — a row in the selected uploaded rate table
- *   3. `estimate`      — the built-in CY2025 national snapshot
- *
- * Every surface resolves through this, so the number shown on the Medicare
- * card, the number the engine bills incremental cases at, and the number a
- * saved proposal recomputes on can never disagree.
- *
- * Group matching is case/whitespace-insensitive at every tier — uploaded and
- * hand-entered group names come from human input.
- */
-/**
- * Build an indexed lookup over the supplied sources ONCE.
- *
- * The naive form linear-scanned overrides then uploaded on every group, and
- * `listEffectiveMedicareRates` calls it per row — O(rows x sources), which
- * measured 39ms for a 2,000-row uploaded table (a supported upload size).
- * Indexing first makes the whole merge O(n).
- *
- * Prefer this whenever resolving more than one group; `resolveMedicareAscRate`
- * is the single-lookup convenience wrapper.
- */
 export function createMedicareRateResolver(
   sources: MedicareRateSources = {},
 ): (group: string) => ResolvedMedicareRate | undefined {
@@ -216,14 +144,9 @@ export function createMedicareRateResolver(
     const builtIn = getMedicareAscRate(group)
 
     if (override) {
-      // A hand-entered RATE is authoritative and wins outright.
       if (override.rateEntered !== false) {
         return { ...override, source: "authoritative" }
       }
-      // Presentation-only override: keep the user's label/note/code, but the
-      // NUMBER — and therefore the trust badge — still belongs to the tier
-      // underneath. Painting "Authoritative" on an unverified placeholder
-      // because someone renamed the row would actively mislead.
       const underlying = uploaded ?? builtIn
       if (!underlying) return undefined
       return {
@@ -240,22 +163,6 @@ export function createMedicareRateResolver(
   }
 }
 
-/**
- * THE canonical rate lookup for a SINGLE group. Precedence, most
- * authoritative first:
- *
- *   1. `authoritative` - a hand-entered override for this group
- *   2. `uploaded`      - a row in the selected uploaded rate table
- *   3. `estimate`      - the built-in CY2025 national snapshot
- *
- * Every surface resolves through this (or `createMedicareRateResolver` when
- * resolving many), so the number shown on the Medicare card, the number the
- * engine bills incremental cases at, and the number a saved proposal
- * recomputes on can never disagree.
- *
- * Group matching is case/whitespace-insensitive at every tier - uploaded and
- * hand-entered group names come from human input.
- */
 export function resolveMedicareAscRate(
   group: string,
   sources: MedicareRateSources = {},
@@ -263,11 +170,6 @@ export function resolveMedicareAscRate(
   return createMedicareRateResolver(sources)(group)
 }
 
-/**
- * The merged table the rate editor renders: every built-in group, plus any
- * uploaded or hand-added group that isn't in it, each carrying its source.
- * Sorted by display name.
- */
 export function listEffectiveMedicareRates(
   sources: MedicareRateSources = {},
 ): ResolvedMedicareRate[] {
@@ -292,7 +194,6 @@ export function listEffectiveMedicareRates(
   )
 }
 
-/** Effective facility reimbursement per case = Medicare rate × % of Medicare. */
 export function effectiveReimbursementPerCase(
   medicareRate: number,
   percentOfMedicare: number,

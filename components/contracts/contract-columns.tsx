@@ -31,17 +31,8 @@ type ContractWithVendor = Contract & {
   facility: Pick<Facility, "id" | "name"> | null
   rebateEarned?: number
   rebateCollected?: number
-  /**
-   * Trailing-12-month spend attached by `getContracts` (Charles W1.J).
-   * Mirrors the R5.28 cascade from `getContract`:
-   *   ContractPeriod → COG-by-contract → COG-by-vendor.
-   * Charles W1.X-D: this is now the single source for the Spend column
-   * (getContractMetricsBatch's lifetime aggregate was removed).
-   */
   currentSpend?: number
-  /** Optional: when `getContracts` selects `_count.contractFacilities`. */
   _count?: { contractFacilities?: number }
-  /** Optional: when the join is included directly. */
   contractFacilities?: { id: string }[]
 }
 
@@ -73,9 +64,7 @@ function SortableHeader({
     toggleSorting: (desc?: boolean) => void
   }
   align?: "left" | "right"
-  /** Optional explanatory tooltip rendered next to the label. */
   tooltip?: string
-  /** A11y label for the help trigger; defaults to `${label} help`. */
   tooltipAriaLabel?: string
 }) {
   const sorted = column.getIsSorted()
@@ -255,12 +244,6 @@ export function getContractColumns(
         />
       ),
     },
-    // Score column removed 2026-04-23 (Bug 15) — Charles: "What is this
-    // score based on? Not sure we need that." The underlying
-    // Contract.score value is still computed server-side and remains
-    // available on the detail page's radar chart; dropping it from the
-    // list column keeps the grade out of the primary surface where
-    // its provenance was unclear.
     {
       accessorKey: "effectiveDate",
       header: ({ column }) => (
@@ -295,11 +278,6 @@ export function getContractColumns(
     },
     {
       id: "currentSpend",
-      // Charles W1.X-D: single source. `currentSpend` is populated by
-      // `getContracts` via the R5.28 trailing-12mo cascade; the old
-      // `?? metricsSpend` fallback (from getContractMetricsBatch) was
-      // shadowing the canonical value and drove the list-vs-detail drift
-      // Charles reported on 2026-04-20.
       accessorFn: (row) => row.currentSpend ?? 0,
       meta: { filterVariant: "range", filterLabel: "Spend (Last 12 Months)" },
       header: ({ column }) => (
@@ -323,13 +301,6 @@ export function getContractColumns(
     },
     {
       id: "rebateEarned",
-      // Charles W1.X-D: single source. `rebateEarned` is the canonical
-      // figure from `getContracts`. Charles iMessage 2026-04-20 N13:
-      // the list column now reads LIFETIME (via `sumEarnedRebatesLifetime`
-      // in lib/actions/contracts.ts) because many rebates earn on the
-      // last day of the year and a YTD column underrepresented small
-      // contracts. Contract detail still carries a YTD card for
-      // compliance reporting.
       accessorFn: (row) => Number(row.rebateEarned ?? 0),
       meta: { filterVariant: "range", filterLabel: "Rebate Earned (Lifetime)" },
       header: ({ column }) => (

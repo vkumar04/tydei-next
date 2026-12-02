@@ -1,16 +1,3 @@
-/**
- * Pure-logic tests for the Price Discrepancy report's DEFAULT tab
- * (repo convention: component logic is tested as exported pure
- * functions — vitest runs in a node environment, so there is no render
- * testing).
- *
- * The tab used to reduce over `getPriceDiscrepancies()` (capped at 1,500
- * rows, ordered by variance % DESC) and print the result as the
- * facility's totals. It now reads `getPriceVarianceSeverityBreakdown`,
- * and everything it still truncates for display — the vendor table's
- * top 20, the major-line top 25 — has to SAY what it left out. These
- * tests pin the captions and the slice arithmetic.
- */
 import { describe, it, expect } from "vitest"
 import {
   VENDOR_ROW_LIMIT,
@@ -45,8 +32,6 @@ function vendorRow(
 
 describe("buildSeverityCardSubtitle", () => {
   it("names both directions instead of one netted impact", () => {
-    // Production snapshot, major band: netting these gives −$2.28M and
-    // erases the $1.9M that is actually recoverable.
     const subtitle = buildSeverityCardSubtitle({
       overchargeTotal: 1_901_306.94,
       underchargeTotal: 4_176_877.37,
@@ -65,8 +50,6 @@ describe("buildSeverityCardSubtitle", () => {
 
 describe("buildBandCoverageNotice", () => {
   it("names the off-contract lines the three bands cannot cover", () => {
-    // 44,812 discrepancy lines, only 5,781 of them banded: three cards
-    // adding to 5,781 must not read as the facility's whole set.
     const notice = buildBandCoverageNotice({
       totalLines: 44_812,
       bandedLines: 5_781,
@@ -101,7 +84,6 @@ describe("splitVendorRows", () => {
 
     expect(split.shown.map((v) => v.vendorName)).toEqual(["A", "B"])
     expect(split.hidden.vendors).toBe(2)
-    // The remainder is computed, never estimated or elided as "…more".
     expect(split.hidden.overchargeTotal).toBe(35)
     expect(split.hidden.underchargeTotal).toBe(3)
     expect(split.hidden.lines).toBe(5)
@@ -115,7 +97,6 @@ describe("splitVendorRows", () => {
     expect(split.facilityTotals.underchargeTotal).toBe(18)
     expect(split.facilityTotals.lines).toBe(14)
     expect(split.facilityTotals.majorLines).toBe(3)
-    // shown + hidden must reconstitute the whole, or the footer is lying.
     const shownOver = split.shown.reduce((s, v) => s + v.overchargeTotal, 0)
     expect(shownOver + split.hidden.overchargeTotal).toBe(
       split.facilityTotals.overchargeTotal,
@@ -170,11 +151,8 @@ describe("buildMajorLineNotice", () => {
   it("labels the top-N and the ranking it used", () => {
     const notice = buildMajorLineNotice({ shown: 25, total: 3_346 })
     expect(notice).toContain("Top 25 of 3,346")
-    // Ranked on magnitude across BOTH directions, so a reader does not
-    // assume every row is an overcharge.
     expect(notice).toContain("absolute dollar impact")
     expect(notice).toContain("discounts")
-    // ...and the cards above are not truncated the same way.
     expect(notice).toContain("cover all 3,346")
   })
 
@@ -184,18 +162,12 @@ describe("buildMajorLineNotice", () => {
   })
 
   it("stays silent when there is nothing to rank at all", () => {
-    // Otherwise the card printed "Top 0 of 199 major-severity lines…"
-    // straight above "No major-severity lines detected. Good news!".
     expect(buildMajorLineNotice({ shown: 0, total: 199 })).toBeNull()
   })
 })
 
 describe("buildMajorLineEmptyMessage", () => {
   it("does not claim an empty band when the band is not empty", () => {
-    // The drill-down reads the two `savingsAmount` extremes, and
-    // enrichment nulls that column when its kit-vs-component sanity
-    // check fires — so an empty list can sit beside a Major card
-    // reading 199. Saying "Good news!" there is a lie.
     const message = buildMajorLineEmptyMessage({ majorLines: 199 })
     expect(message).not.toContain("Good news")
     expect(message).toContain("199")
@@ -231,10 +203,6 @@ describe("buildSeverityCardScopeLine", () => {
   })
 
   it("explains why the Minor band reads zero instead of implying none exist", () => {
-    // PRICE_VARIANCE_THRESHOLD is 2%, so anything inside ±2% is matched
-    // `on_contract` and never enters the price_variance /
-    // off_contract_item set this report aggregates. Both the dev seed
-    // and the production snapshot have exactly 0 minor lines, forever.
     const line = buildSeverityCardScopeLine({
       severity: "minor",
       lines: 0,

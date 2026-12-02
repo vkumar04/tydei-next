@@ -42,12 +42,6 @@ interface Props {
   vendorId: string
 }
 
-/**
- * The distribution columns a bare "Construct | National Avg Price" file
- * can't fill. Kept as DATA (not inline JSX) so the <TableHead>/<TableCell>
- * pair, the visibility rule and the omitted-column footnote all read from
- * one list and can't drift apart. Charles 2026-07-27.
- */
 interface DistributionColumn {
   key: keyof Pick<
     VendorBenchmarkRow,
@@ -66,10 +60,6 @@ interface DistributionColumn {
 }
 
 const DISTRIBUTION_COLUMNS: DistributionColumn[] = [
-  // Current + Units aren't distribution points — they're the deal baseline
-  // the Deal Scorer seeds Current/Volume from (Charles 2026-07-29). They ride
-  // this list because the show-only-when-populated rule and the
-  // omitted-column footnote are exactly what they need too.
   { key: "currentPrice", label: "Current", format: formatCurrency },
   {
     key: "annualUnits",
@@ -90,7 +80,6 @@ const DISTRIBUTION_COLUMNS: DistributionColumn[] = [
   },
 ]
 
-/** "A", "A and B", "A, B and C" — for naming columns in prose. */
 function andList(parts: string[]): string {
   if (parts.length <= 1) return parts[0] ?? ""
   return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`
@@ -99,17 +88,8 @@ function andList(parts: string[]): string {
 export function BenchmarksSection({ vendorId }: Props) {
   const { data: benchmarks, isLoading } = useVendorBenchmarks(vendorId)
   const importMutation = useImportVendorBenchmarks(vendorId)
-  // Charles 2026-07-04 ("This still needs to be fixed" — every imported row
-  // showed Uncategorized): real benchmark files often carry no category
-  // column, which strands the per-category surfaces (Benchmark Position,
-  // category picker). Applied only to rows WITHOUT their own category.
   const [defaultCategory, setDefaultCategory] = useState("")
 
-  // "Need to be able to add data for the benchmarks" (Vick 2026-06-12),
-  // reworked onto the shared <PricingFileDropzone> (uploader improvements
-  // 1+2, 2026-06-13): CSV/XLSX upload → parse → mapping/preview dialog
-  // (column-mapper fallback when headers don't auto-resolve) →
-  // vendor-scoped bulk import.
   const dropzoneRef = useRef<PricingFileDropzoneHandle>(null)
 
   const handleImport = useCallback(
@@ -121,18 +101,11 @@ export function BenchmarksSection({ vendorId }: Props) {
     ) => {
       const parsed = mapBenchmarkRows(meta.headers, rows, mapping)
       if (parsed.items.length === 0) {
-        // Keep this self-service: item numbers mapped but every row was
-        // dropped for missing price data (the dialog already enforces
-        // the item-number column itself).
         toast.error(
           "Benchmark import: no usable rows — every row is missing price data (national avg, percentile, min, max or current price).",
         )
         return
       }
-      // Feature 5: chunked import with progress. mutateAsync so the dropzone
-      // dialog stays open (and shows the progress bar) until every chunk
-      // lands; rethrow on failure so the dialog keeps the file mapped for a
-      // retry (importInChunks' message names how many rows already landed).
       const fallback = defaultCategory.trim()
       const items = fallback
         ? parsed.items.map((it) =>
@@ -147,27 +120,11 @@ export function BenchmarksSection({ vendorId }: Props) {
     [importMutation, defaultCategory],
   )
 
-  // The existing confirm copy ("N rows parsed, M with a national average
-  // price") now lives in the mapping dialog's confirm step.
-  //
-  // Charles 2026-07-27 ("Benchmarks still do not have all of the information
-  // as they should"): only `itemNumber` is `required`, so a two-column
-  // Construct/National-Avg file cleared the dialog under a reassuring "all
-  // columns detected" and imported with every distribution field null — which
-  // he read as the app losing his data. Name the columns the file DOESN'T
-  // carry, before he imports.
   const confirmCopy = useCallback(
     (rows: Record<string, string>[], mapping: ResolvedMapping): string => {
-      // Headers are recoverable from the mapping's claimed columns plus
-      // the row keys; mapBenchmarkRows only reads mapped columns when an
-      // override is passed, so row-key order is irrelevant here.
       const headers = Object.keys(rows[0] ?? {})
       const parsed = mapBenchmarkRows(headers, rows, mapping)
       const fallback = defaultCategory.trim()
-      // A category gap isn't a gap when the default category above fills it.
-      // With nothing importable, EVERY field reads as a gap — that list is
-      // noise on top of the "no price data" sentence, which already says
-      // what's wrong, so hold it back until at least one row survives.
       const gaps =
         parsed.items.length === 0
           ? []
@@ -180,9 +137,6 @@ export function BenchmarksSection({ vendorId }: Props) {
         (parsed.droppedNoPrice > 0
           ? ` ${parsed.droppedNoPrice} row${parsed.droppedNoPrice === 1 ? " will be" : "s will be"} skipped (no price data).`
           : "") +
-        // Distinguishes a mis-mapped column from a missing one: without this,
-        // a "Units" column that actually holds dollar spend would import as
-        // blank and the gap sentence below would claim the file never had it.
         (parsed.outOfRange > 0
           ? ` ${parsed.outOfRange} value${parsed.outOfRange === 1 ? "" : "s"} too large to store will be left blank — check that each column is mapped to the right field.`
           : "") +
@@ -199,10 +153,6 @@ export function BenchmarksSection({ vendorId }: Props) {
 
   const busy = importMutation.isPending
 
-  // Derived, never mirrored into state: a distribution column is shown only
-  // when at least one loaded row carries it. Six columns of "—" is what made
-  // Charles read a two-column upload as lost data (2026-07-27); the footnote
-  // below names what's hidden and how to supply it.
   const { visibleDistribution, omittedDistribution } = useMemo(() => {
     const rows = benchmarks ?? []
     const visible = DISTRIBUTION_COLUMNS.filter((col) =>
@@ -216,8 +166,6 @@ export function BenchmarksSection({ vendorId }: Props) {
     }
   }, [benchmarks])
 
-  // Says out loud what the hidden columns are and how to get them back —
-  // a table that quietly narrows is no clearer than a table of dashes.
   const omittedNote = useMemo(() => {
     if (omittedDistribution.length === 0) return null
     const one = omittedDistribution.length === 1
@@ -230,9 +178,6 @@ export function BenchmarksSection({ vendorId }: Props) {
     )
   }, [omittedDistribution])
 
-  // Header-only CSV of every column the parser reads, built from
-  // BENCHMARK_UPLOAD_SPECS at click time so it can't drift from the parser.
-  // Blob + object URL — no file-saving dependency (conventions: no new deps).
   const downloadTemplate = useCallback(() => {
     const url = URL.createObjectURL(
       new Blob([buildBenchmarkTemplateCsv()], {

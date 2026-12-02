@@ -1,20 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Charles audit — settings.ts role-escalation BLOCKER coverage.
- *
- * These tests exercise the security boundary, not the business logic:
- * - C1 inviteVendorTeamMember cross-org guard
- * - C2 inviteTeamMember role enum (no "owner")
- * - C3a updateTeamMemberRole last-admin protection
- * - C3b removeTeamMember last-admin protection
- * - B3  getVendorTeamMembers cross-org guard
- * - M1  updateVendorProfile requires admin (UserRole)
- *
- * The mocks are small on purpose — each test stubs only the prisma
- * lookups its action touches.
- */
-
 const {
   memberFindFirstMock,
   memberFindManyMock,
@@ -108,7 +93,6 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
   describe("C1 inviteVendorTeamMember", () => {
     it("rejects when caller is not a member of the target organization", async () => {
       asUser("u-stryker", "vendor")
-      // assertCallerCanManage → assertCallerIsMember miss
       memberFindFirstMock.mockResolvedValue(null)
 
       await expect(
@@ -187,12 +171,12 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
         organizationId: "org-1",
         role: "owner",
       })
-      memberFindFirstMock.mockResolvedValue({ role: "owner" }) // caller can manage
+      memberFindFirstMock.mockResolvedValue({ role: "owner" })
       memberFindUniqueMock.mockResolvedValue({
         role: "owner",
         organizationId: "org-1",
       })
-      memberFindManyMock.mockResolvedValue([{ role: "owner" }]) // only one admin/owner left
+      memberFindManyMock.mockResolvedValue([{ role: "owner" }])
 
       await expect(
         updateTeamMemberRole("m-self", "member"),
@@ -233,9 +217,9 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
       asUser("u-admin", "facility")
       memberFindUniqueOrThrowMock.mockResolvedValue({
         organizationId: "org-1",
-        role: "owner", // target is the owner
+        role: "owner",
       })
-      memberFindFirstMock.mockResolvedValue({ role: "admin" }) // caller is admin
+      memberFindFirstMock.mockResolvedValue({ role: "admin" })
 
       await expect(
         updateTeamMemberRole("m-owner", "member"),
@@ -296,9 +280,6 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
     })
 
     it("2026-06-09: last-admin protection counts vendor sub-roled admins by BASE segment", async () => {
-      // Vendor org where the only admin is "admin:owner" — pre-fix the
-      // raw `role IN ('admin','owner')` count missed sub-roled admins
-      // entirely (target early-returned, no protection).
       asUser("u-vendor-admin", "vendor")
       memberFindUniqueOrThrowMock.mockResolvedValue({
         organizationId: "org-v",
@@ -324,12 +305,10 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
   describe("B3 getVendorTeamMembers", () => {
     it("rejects when the caller is not a member of the target organization", async () => {
       asUser("u-stryker", "vendor")
-      // requireVendor's lookup
       memberFindFirstMock
         .mockResolvedValueOnce({
           organization: { vendor: { id: "v-stryker" } },
         })
-        // assertCallerIsMember miss
         .mockResolvedValueOnce(null)
 
       await expect(
@@ -365,7 +344,6 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
       })
       vendorUpdateMock.mockResolvedValue({})
 
-      // Caller passes a FOREIGN vendor id; the write must target v-own.
       await expect(
         updateVendorProfile("v-foreign", input),
       ).resolves.toBeUndefined()
@@ -425,7 +403,7 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
       const call = organizationUpdateMock.mock.calls[0][0]
       expect(call.where).toEqual({ id: "org-session" })
       const written = JSON.parse(call.data.metadata)
-      expect(written.keep).toBe("me") // other metadata keys preserved
+      expect(written.keep).toBe("me")
       expect(written.notificationPrefs).toEqual(PREFS)
     })
 

@@ -1,16 +1,3 @@
-/**
- * Integration tests for `getTieInCapitalForContractPeriod`.
- *
- * Mocks Prisma + auth at the module boundary. The wrapper builds a
- * `TieInCapitalConfig` per capital line item + the contract's first
- * SPEND_REBATE-shaped term, runs the per-period evaluator per line,
- * and aggregates the per-line results.
- *
- * Engine math correctness is covered by per-engine unit tests; these
- * assertions lock down (a) that the wrapper assembles the right
- * config(s), (b) that the multi-line aggregation totals are correct,
- * and (c) the no-line / wrong-type guards.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type FakeTier = {
@@ -186,19 +173,18 @@ describe("getTieInCapitalForContractPeriod", () => {
             tierNumber: 1,
             spendMin: 0,
             spendMax: null,
-            rebateValue: 0.5, // 50% — guarantees rebate covers monthly amort
+            rebateValue: 0.5,
           }),
         ]),
       ],
       capitalLineItems: [
         makeCapitalItem({
           contractTotal: 120_000,
-          interestRate: 0, // monthly amort = 10k
+          interestRate: 0,
           termMonths: 12,
         }),
       ],
     }
-    // Massive spend → 50% rebate covers the 10k monthly amort easily.
     cogFixture = [
       {
         inventoryNumber: "SKU-A",
@@ -217,14 +203,10 @@ describe("getTieInCapitalForContractPeriod", () => {
     expect(r.result?.type).toBe("TIE_IN_CAPITAL")
     expect(r.result?.amortizationEntry).not.toBeNull()
     expect(r.result?.amortizationEntry?.amortizationDue).toBeCloseTo(10_000, 2)
-    // rebate >> scheduled → trueUpAdjustment <= 0 (over-accrued / surplus).
     expect(r.result?.trueUpAdjustment).toBeLessThanOrEqual(0)
-    // No CARRY_FORWARD shortfall warning when no shortfall.
     expect(
       r.result?.warnings.some((w) => w.includes("carried forward")),
     ).toBe(false)
-    // Multi-line aggregation shape — single-line case populates a
-    // 1-entry perLine and totals that match the single line.
     expect(r.perLine).toHaveLength(1)
     expect(r.perLine[0]?.lineItemId).toBe("cli-1")
     expect(r.totalScheduledAmortizationDue).toBeCloseTo(10_000, 2)
@@ -245,7 +227,7 @@ describe("getTieInCapitalForContractPeriod", () => {
             tierNumber: 1,
             spendMin: 0,
             spendMax: null,
-            rebateValue: 0.01, // 1% — tiny rebate, will undershoot 10k amort
+            rebateValue: 0.01,
           }),
         ]),
       ],
@@ -263,7 +245,7 @@ describe("getTieInCapitalForContractPeriod", () => {
         category: null,
         quantity: 1,
         unitCost: 50_000,
-        extendedPrice: 50_000, // 1% = 500 → 9500 shortfall vs 10k amort
+        extendedPrice: 50_000,
         transactionDate: new Date("2026-02-01"),
       },
     ]
@@ -273,17 +255,12 @@ describe("getTieInCapitalForContractPeriod", () => {
     })
     expect(r.result).not.toBeNull()
     expect(r.result?.trueUpAdjustment).toBeGreaterThan(0)
-    // Wrapper hard-codes shortfallHandling: "CARRY_FORWARD" → carried-forward warning.
     expect(
       r.result?.warnings.some((w) => w.includes("carried forward")),
     ).toBe(true)
   })
 
   it("multi-line capital → per-line breakdown + aggregated totals", async () => {
-    // Note: a parallel commit (0812f29 "feat(rebates): multi-line tie-in
-    // capital per-period wrapper") replaced the original "skip with
-    // skipReason" behavior with per-line iteration + aggregation. This
-    // test pins the new aggregated-totals shape.
     contractFixture = {
       id: "c-1",
       name: "Tie-in c-1",
@@ -317,23 +294,15 @@ describe("getTieInCapitalForContractPeriod", () => {
       },
     ]
     const r = await getTieInCapitalForContractPeriod({ contractId: "c-1" })
-    // result is now the FIRST line's engineResult (backward shape).
     expect(r.result).not.toBeNull()
     expect(r.perLine).toHaveLength(2)
     expect(r.perLine[0]?.lineItemId).toBe("cli-1")
     expect(r.perLine[1]?.lineItemId).toBe("cli-2")
-    // 120k @ 0% over 12m → 10k/m; 60k @ 0% over 12m → 5k/m. Total = 15k.
     expect(r.totalScheduledAmortizationDue).toBeCloseTo(15_000, 2)
-    // 50% rebate on $1M spend per line >> per-line amorts → no shortfall on either line.
     expect(r.perLine[0]?.engineResult.trueUpAdjustment).toBeLessThanOrEqual(0)
     expect(r.perLine[1]?.engineResult.trueUpAdjustment).toBeLessThanOrEqual(0)
     expect(r.totalShortfall).toBe(0)
-    // result deep-equals perLine[0].engineResult — backward-compat
-    // single-result handle. Use toStrictEqual not toBe: the wrapper
-    // passes the return value through `serialize`, which deep-clones,
-    // so reference equality won't hold.
     expect(r.result).toStrictEqual(r.perLine[0]?.engineResult)
-    // diagnostics carry no skipReason on the eligible-multi-line path.
     expect(r.diagnostics.skipReason).toBeUndefined()
   })
 
@@ -351,13 +320,11 @@ describe("getTieInCapitalForContractPeriod", () => {
             tierNumber: 1,
             spendMin: 0,
             spendMax: null,
-            rebateValue: 0.01, // 1% rebate
+            rebateValue: 0.01,
           }),
         ]),
       ],
       capitalLineItems: [
-        // Line A: $12k / 12mo → 1k/mo. With 1% rebate on 100k spend
-        // = $1k earned. EXACTLY covers line A amort.
         makeCapitalItem({
           id: "cli-A",
           description: "Cheap device",
@@ -365,8 +332,6 @@ describe("getTieInCapitalForContractPeriod", () => {
           interestRate: 0,
           termMonths: 12,
         }),
-        // Line B: $120k / 12mo → 10k/mo. 1% on 100k spend = $1k →
-        // 9k shortfall vs B's 10k amort.
         makeCapitalItem({
           id: "cli-B",
           description: "Expensive device",
@@ -382,7 +347,7 @@ describe("getTieInCapitalForContractPeriod", () => {
         category: null,
         quantity: 1,
         unitCost: 100_000,
-        extendedPrice: 100_000, // 1% = $1000 earned per line
+        extendedPrice: 100_000,
         transactionDate: new Date("2026-02-01"),
       },
     ]
@@ -391,18 +356,11 @@ describe("getTieInCapitalForContractPeriod", () => {
       periodNumber: 1,
     })
     expect(r.perLine).toHaveLength(2)
-    // Line A: 1k earned vs 1k amort → trueUp = 0
     expect(r.perLine[0]?.engineResult.trueUpAdjustment).toBeCloseTo(0, 2)
-    // Line B: 1k earned vs 10k amort → trueUp = +9k (shortfall)
     expect(r.perLine[1]?.engineResult.trueUpAdjustment).toBeCloseTo(9_000, 2)
-    // Total shortfall sums positive trueUps only: 9k from B.
     expect(r.totalShortfall).toBeCloseTo(9_000, 2)
-    // Total amort: 1k + 10k = 11k.
     expect(r.totalScheduledAmortizationDue).toBeCloseTo(11_000, 2)
-    // Total rebate applied is the SUM across lines (each line evals
-    // the same shared engine on the same COG). 1k * 2 = 2k.
     expect(r.totalRebateApplied).toBeCloseTo(2_000, 2)
-    // Warnings include the carry-forward for line B.
     expect(r.warnings.some((w) => w.includes("carried forward"))).toBe(true)
   })
 

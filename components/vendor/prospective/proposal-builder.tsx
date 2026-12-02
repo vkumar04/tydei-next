@@ -54,25 +54,9 @@ interface ProposalBuilderProps {
   facilities: { id: string; name: string }[]
   editingProposalId?: string | null
   onClose?: () => void
-  /** Called after a proposal is saved via the explicit Save button, with the
-   *  created row — lets the parent continue into the Deal Scorer. */
   onProposalCreated?: (proposal: VendorProposal) => void
-  /**
-   * One-page flow (Charles 2026-07-06): hide the explicit Save button — the
-   * Deal Scorer's "Analyze deal" drives the save via the imperative handle so
-   * there is no mid-page commit. `onAutoAttach` fires when that bridge save
-   * lands, so the parent can attach the proposal WITHOUT collapsing the
-   * builder or resetting the form.
-   */
   embedded?: boolean
   onAutoAttach?: (proposal: VendorProposal) => void
-  /**
-   * One-page flow (Charles 2026-07-06 "categories not coming over" / "entering
-   * facility twice"): stream the builder's LIVE category + facility selection
-   * to the parent so the Deal Scorer + Opportunity Engine below can inherit
-   * them BEFORE "Analyze deal" persists the proposal. Without this the builder
-   * is a one-way sink and the sections below stay empty until Analyze.
-   */
   onDraftChange?: (draft: {
     productCategories: string[]
     facilityId: string | null
@@ -80,7 +64,6 @@ interface ProposalBuilderProps {
   }) => void
 }
 
-/** Imperative surface for the one-page "Analyze deal" bridge. */
 export interface ProposalBuilderHandle {
   submit: () => Promise<VendorProposal | null>
   hasContent: () => boolean
@@ -97,10 +80,6 @@ export const ProposalBuilder = forwardRef<
   const updateMutation = useUpdateProposal()
   const { data: editDetail, isFetching: editDetailFetching } =
     useVendorProposalDetail(editingProposalId ?? null)
-  // Division picker (hard isolation): a member attached to 2+ divisions
-  // chooses which division the new proposal belongs to — otherwise the server
-  // stamps their only division (restricted) or null (enterprise). "" = let
-  // the server default.
   const { data: myDivisions } = useMyVendorDivisions()
   const [vendorDivisionId, setVendorDivisionId] = useState<string>("")
   const showDivisionPicker =
@@ -148,11 +127,6 @@ export const ProposalBuilder = forwardRef<
     aiNotes: "",
   })
 
-  // Stream live category + facility selection up to the one-page parent so the
-  // Deal Scorer + Opportunity Engine inherit them before Analyze (Charles
-  // 2026-07-06). Ref-hold the callback so its identity churn doesn't re-fire;
-  // depend only on the actual values. Categories live in EITHER the single
-  // `productCategory` (legacy) or the `productCategories` array — merge both.
   const onDraftChangeRef = useRef(onDraftChange)
   onDraftChangeRef.current = onDraftChange
   const draftCategoriesKey = [
@@ -174,19 +148,11 @@ export const ProposalBuilder = forwardRef<
       facilityId: newProposal.facilityId || null,
       facilityName: newProposal.facilityName || null,
     })
-    // draftCategoriesKey collapses the category array to a primitive dep.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftCategoriesKey, newProposal.facilityId, newProposal.facilityName])
 
-  // Edit flow: hydrate the form from the saved proposal once its detail loads.
-  // (The Deal Scorer / Opportunity data on the proposal is preserved server-side
-  // by updateProposal — we only re-edit the builder fields here.)
   const hydratedRef = useRef<string | null>(null)
   useEffect(() => {
-    // Gate on !isFetching: after a save + invalidation, React Query hands back
-    // the STALE cached detail synchronously while refetching — hydrating from
-    // it (and one-shot-locking via the ref) would re-edit outdated values and
-    // clobber the prior save on submit (bug-bash V-C3).
     if (
       !editingProposalId ||
       !editDetail ||
@@ -207,8 +173,6 @@ export const ProposalBuilder = forwardRef<
       isGrouped: Boolean(editDetail.divisions && editDetail.divisions.length > 0),
       divisions: editDetail.divisions ?? [],
       contractLength: editDetail.contractLengthMonths ?? prev.contractLength,
-      // Round-trip survival (bug-bash V-C4): keep the saved start date and
-      // payment terms so re-saving doesn't silently rewrite/drop them.
       startDate: editDetail.startDate ?? prev.startDate,
       paymentTerms: editDetail.paymentTerms ?? prev.paymentTerms,
       projectedSpend: editDetail.projectedSpend ?? 0,
@@ -231,9 +195,6 @@ export const ProposalBuilder = forwardRef<
         targetType: (t.targetType as ProspectiveTerm["targetType"]) ?? "spend",
         targetValue: t.targetValue ?? 0,
         rebatePercent: t.rebatePercent ?? 0,
-        // Round-trip survival (Wave 1.C): rebateType + tiers used to be reset
-        // here — a saved tier ladder vanished on every edit. Historic rows
-        // (no rebateType) are percent; tier rows re-mint their UI-only _uid.
         rebateType: t.rebateType ?? "percent",
         tiers: (t.tiers ?? []).map((tier) => ({
           _uid: crypto.randomUUID(),
@@ -276,20 +237,11 @@ export const ProposalBuilder = forwardRef<
       return {
         ...prev,
         products: prev.products.filter(p => p.benchmarkId !== benchmarkId),
-        // projectedSpend is a USER-OWNED assumption that uploads only
-        // seed — removing a product must not silently mutate it (Vick:
-        // "list ≠ entered value"). Volume stays derived.
         projectedVolume: prev.projectedVolume - (product?.projectedVolume || 0),
       }
     })
   }
 
-  // Uploader improvements 1 (2026-06-13): both file inputs are now the
-  // shared <PricingFileDropzone> (rendered in ProductsSection), which
-  // owns file reading + the column-mapping/preview dialog. These
-  // handlers receive the parsed rows + confirmed mapping and run the
-  // unchanged downstream import (merge, aggregation, #66 category
-  // auto-select, toasts). Errors are caught + toasted inside.
   const handlePricingImport = (
     rows: Record<string, string>[],
     mapping: ResolvedMapping,
@@ -318,14 +270,10 @@ export const ProposalBuilder = forwardRef<
     )
 
   const handleGenerateTermsFromNotes = useCallback(() => {
-    // Synchronous keyword heuristics — no artificial "analyzing" delay.
     const suggestions = generateTermsFromNotes(newProposal, setNewProposal)
     setTermSuggestions({ data: suggestions })
   }, [newProposal])
 
-  // Per-term rebate/savings estimate through the ONE tested module (Wave 1.C
-  // — replaced the inline calculateEstimatedRebate that paid volume terms
-  // spend×%, paid $0 for market_share/price_reduction, and ignored tiers).
   const termEstimate = useMemo(
     () =>
       estimateProposalTerms(
@@ -367,23 +315,13 @@ export const ProposalBuilder = forwardRef<
     })
     createdIdRef.current = null
   }
-  // Cancel: reset + let the parent navigate away.
   const handleResetAndClose = () => {
     resetForm()
     onClose?.()
   }
 
-  // The row THIS builder session is bound to — subsequent saves UPDATE it
-  // instead of minting a duplicate draft per click (bugs.rtfd 2026-07-07
-  // explicit-save flow). It is deliberately NOT reset by any effect: the
-  // one-page workspace remounts the builder with a fresh session key when the
-  // vendor starts a new proposal (lib/prospective/builder-session.ts), so the
-  // binding dies with the session that owns it.
   const createdIdRef = useRef<string | null>(null)
 
-  // Core persist — validation + create/update. Returns the proposal (or null
-  // on a validation miss). No navigation side-effects, so both the explicit
-  // Save button AND the one-page "Analyze deal" bridge can call it.
   const persist = async (): Promise<VendorProposal | null> => {
     if (!newProposal.productCategory && newProposal.productCategories.length === 0) {
       toast.error("Please select at least one product category")
@@ -415,16 +353,12 @@ export const ProposalBuilder = forwardRef<
     }
 
     try {
-      // Shared builder payload — Charles 2026-04-26 #67: carry the rich fields
-      // so the detail dialog renders what the builder collected.
       const payload = {
         name: newProposal.proposalName.trim() || undefined,
         facilityIds: facilityIds.length > 0 ? facilityIds : ["none"],
         pricingItems,
         terms: {
           contractLength: newProposal.contractLength,
-          // Editing keeps the hydrated start date; only a NEW proposal
-          // defaults to today (V-C4 — edit used to reset it).
           startDate:
             newProposal.startDate ?? new Date().toISOString().split("T")[0]!,
           paymentTerms: newProposal.paymentTerms,
@@ -436,7 +370,6 @@ export const ProposalBuilder = forwardRef<
             : newProposal.productCategory
               ? [newProposal.productCategory]
               : undefined,
-        // Grouped-proposal division labels were silently dropped on save.
         divisions:
           newProposal.divisions && newProposal.divisions.length > 0
             ? newProposal.divisions
@@ -454,9 +387,6 @@ export const ProposalBuilder = forwardRef<
                 targetType: t.targetType,
                 targetValue: t.targetValue,
                 rebatePercent: t.rebatePercent,
-                // Wave 1.C: rebateType + tiers used to be STRIPPED here, so a
-                // built ladder never persisted. The UI-only _uid stays out of
-                // the payload (persist boundary — AGENTS.md list-key rule).
                 rebateType: t.rebateType,
                 tiers:
                   t.tiers.length > 0
@@ -465,8 +395,6 @@ export const ProposalBuilder = forwardRef<
               }))
             : undefined,
       }
-      // Edit an existing proposal in place (opened for edit OR already
-      // created by a prior save in this session), or create a new draft.
       const target = resolveProposalPersistTarget(
         editingProposalId,
         createdIdRef.current,
@@ -484,19 +412,13 @@ export const ProposalBuilder = forwardRef<
                 ? vendorDivisionId || (myDivisions?.divisions[0]?.id ?? null)
                 : null,
             })
-      // Bind unconditionally (Charles 2026-07-27). The old `if
-      // (!editingProposalId)` guard meant an edit session left the ref null
-      // and the bound row lived in two places at once — with the session key
-      // now owning the reset, one place is enough and the two can't drift.
       createdIdRef.current = created.id
       return created
     } catch {
-      // Error toast handled by mutation
       return null
     }
   }
 
-  // Explicit Save button (non-embedded flow): persist, then reset + hand off.
   const submitProposal = async () => {
     const created = await persist()
     if (!created) return
@@ -504,10 +426,6 @@ export const ProposalBuilder = forwardRef<
     onProposalCreated?.(created)
   }
 
-  // Imperative save for the one-page flow — the Deal Scorer's "Analyze deal"
-  // calls this so there is no separate mid-page Save button (Charles
-  // 2026-07-06 "it says to save the deal before the end"). Keeps the form
-  // intact (no reset) and attaches the proposal without collapsing.
   useImperativeHandle(ref, () => ({
     submit: async () => {
       const created = await persist()
@@ -624,11 +542,6 @@ export const ProposalBuilder = forwardRef<
         {score && <DealScoreView score={score} />}
 
         {embedded ? (
-          // One-page flow: "Analyze deal" below still saves + scores in one
-          // action, but the vendor can ALSO save the work-in-progress
-          // explicitly ("There is no where to save a proposal you are working
-          // on", bugs.rtfd 2026-07-07). Save keeps the form open — it just
-          // persists and attaches the proposal below.
           <div className="flex flex-wrap items-center justify-end gap-3">
             <p className="text-xs text-muted-foreground">
               <strong>Analyze deal</strong> below saves and scores in one step

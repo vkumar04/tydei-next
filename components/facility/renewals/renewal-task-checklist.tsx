@@ -1,15 +1,5 @@
 "use client"
 
-/**
- * Renewal prep checklist — persistent task list for a single contract's
- * renewal drawer (plan 2026-04-19 §W1.6).
- *
- * Loads the 5-task merged view via `getRenewalTasks`, mutating via
- * `toggleRenewalTask`. Persisted rows override the auto-complete
- * fallback computed from `commitmentMet`. Completed tasks show an
- * audit line with the completer's name and relative time.
- */
-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { formatDistanceToNow } from "date-fns"
@@ -24,7 +14,6 @@ import {
 
 interface RenewalTaskChecklistProps {
   contractId: string
-  /** 0-100+; feeds the auto-complete fallback on un-persisted tasks. */
   commitmentMet: number
 }
 

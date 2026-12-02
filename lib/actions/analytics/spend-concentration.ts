@@ -1,14 +1,5 @@
 "use server"
 
-/**
- * Charles audit suggestion (v0-port): Spend Concentration (HHI) for
- * the facility. Routes vendor-spend totals through `spendConcentration`
- * to produce the HHI + Low/Moderate/High classification + top-vendor +
- * top-3 concentration.
- *
- * v0 doc §9: HHI < 1500 = Low, < 2500 = Moderate, ≥ 2500 = High.
- */
-
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
@@ -63,9 +54,6 @@ async function _getFacilitySpendConcentrationImpl(input?: {
 
   const result = spendConcentration(vendorSpends)
 
-  // 2026-06-08 (Charles "Top vendor share … should have the names of the
-  // vendors as well"): spendConcentration returns name-free aggregates.
-  // Attach the named top-5 so the dashboard card can label the shares.
   const total = Array.from(byId.values()).reduce((s, v) => s + v, 0)
   const topVendors = Array.from(byId.entries())
     .map(([id, spend]) => ({

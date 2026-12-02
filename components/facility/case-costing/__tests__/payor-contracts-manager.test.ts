@@ -1,10 +1,3 @@
-/**
- * Pure-logic tests for the PayorContractsManager helpers (repo
- * convention: component logic is tested as exported pure functions —
- * vitest runs in a node environment, so there is no render testing).
- * The manual-rate parser feeds both the "New Contract" save path and
- * the "Add to Existing" import path.
- */
 import { describe, it, expect } from "vitest"
 import { parseCPTRatesFromText } from "@/components/facility/case-costing/payor-contracts-manager"
 

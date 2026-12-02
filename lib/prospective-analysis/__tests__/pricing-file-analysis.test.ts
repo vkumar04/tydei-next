@@ -1,12 +1,3 @@
-/**
- * Tests for analyzePricingFile — pricing-file analyzer (spec §subsystem-2).
- *
- * Covers: empty input, fully-matched items, fully-unmatched items,
- * mixed match, savings-opportunity gating (only when variance<0 AND
- * qty>0), null-qty handling, summary counts + totals, and avg
- * variance % across matched items only.
- */
-
 import { describe, it, expect } from "vitest"
 import {
   analyzePricingFile,
@@ -48,8 +39,8 @@ describe("analyzePricingFile", () => {
 
   it("all items matched — computes variance, variancePercent, savings", () => {
     const result = analyzePricingFile([
-      item("A", 8, 10, 100), // -2 variance, -20%, savings = 200
-      item("B", 12, 10, 50), // +2 variance, +20%, no savings
+      item("A", 8, 10, 100),
+      item("B", 12, 10, 50),
     ])
     const [a, b] = result.lines
     expect(a?.variance).toBe(-2)
@@ -62,7 +53,7 @@ describe("analyzePricingFile", () => {
     expect(result.summary.itemsWithoutCOGMatch).toBe(0)
     expect(result.summary.itemsBelowCOG).toBe(1)
     expect(result.summary.itemsAboveCOG).toBe(1)
-    expect(result.summary.avgVariancePercent).toBe(0) // (-20 + 20) / 2
+    expect(result.summary.avgVariancePercent).toBe(0)
     expect(result.summary.potentialSavings).toBe(200)
   })
 
@@ -89,29 +80,27 @@ describe("analyzePricingFile", () => {
 
   it("mixed matched/unmatched — summary counts + spend totals", () => {
     const result = analyzePricingFile([
-      item("A", 8, 10, 100), // matched, below
-      item("B", 12, 10, 50), // matched, above
-      item("C", 5, null, 200), // unmatched
-      item("D", 10, 10, 10), // matched, equal (variance=0 → neither below nor above)
+      item("A", 8, 10, 100),
+      item("B", 12, 10, 50),
+      item("C", 5, null, 200),
+      item("D", 10, 10, 10),
     ])
     expect(result.summary.totalItems).toBe(4)
     expect(result.summary.itemsWithCOGMatch).toBe(3)
     expect(result.summary.itemsWithoutCOGMatch).toBe(1)
     expect(result.summary.itemsBelowCOG).toBe(1)
     expect(result.summary.itemsAboveCOG).toBe(1)
-    // Proposed spend = 8×100 + 12×50 + 5×200 + 10×10 = 800+600+1000+100 = 2500
     expect(result.summary.totalProposedAnnualSpend).toBe(2500)
-    // Current spend (matched only) = 10×100 + 10×50 + 10×10 = 1000+500+100 = 1600
     expect(result.summary.totalCurrentAnnualSpend).toBe(1600)
   })
 
   it("savingsOpportunity requires variance<0 AND qty>0", () => {
     const result = analyzePricingFile([
-      item("A", 8, 10, 100), // -2 × 100 = 200 savings
-      item("B", 8, 10, 0), // qty=0 → null
-      item("C", 8, 10, null), // qty null → null
-      item("D", 12, 10, 100), // variance>0 → null
-      item("E", 10, 10, 100), // variance=0 → null
+      item("A", 8, 10, 100),
+      item("B", 8, 10, 0),
+      item("C", 8, 10, null),
+      item("D", 12, 10, 100),
+      item("E", 10, 10, 100),
     ])
     const [a, b, c, d, e] = result.lines
     expect(a?.savingsOpportunity).toBe(200)
@@ -130,12 +119,11 @@ describe("analyzePricingFile", () => {
 
   it("avgVariancePercent averages only matched items", () => {
     const result = analyzePricingFile([
-      item("A", 5, 10, 100), // -50%
-      item("B", 15, 10, 100), // +50%
-      item("C", 5, 10, 100), // -50%
-      item("D", 999, null, 100), // unmatched — should NOT pull the average
+      item("A", 5, 10, 100),
+      item("B", 15, 10, 100),
+      item("C", 5, 10, 100),
+      item("D", 999, null, 100),
     ])
-    // avg over matched three: (-50 + 50 + -50) / 3 = -50/3
     expect(result.summary.avgVariancePercent).toBeCloseTo(-50 / 3, 10)
   })
 
@@ -152,10 +140,10 @@ describe("analyzePricingFile", () => {
 
   it("potentialSavings sums only negative-variance matched items with qty>0", () => {
     const result = analyzePricingFile([
-      item("A", 2, 10, 100), // savings 800
-      item("B", 5, 10, 50), // savings 250
-      item("C", 5, 10, 0), // qty=0 skipped
-      item("D", 20, 10, 1000), // above COG skipped
+      item("A", 2, 10, 100),
+      item("B", 5, 10, 50),
+      item("C", 5, 10, 0),
+      item("D", 20, 10, 1000),
     ])
     expect(result.summary.potentialSavings).toBe(1050)
   })
@@ -172,8 +160,6 @@ describe("analyzePricingFile", () => {
   })
 
   it("handles currentPrice=0 without NaN/Infinity in variancePercent", () => {
-    // Defensive: caller shouldn't pass 0 as a real COG, but if they do,
-    // the module must not emit NaN (it would poison summary avg).
     const result = analyzePricingFile([item("A", 5, 0, 10)])
     const line = result.lines[0]!
     expect(line.currentPrice).toBe(0)

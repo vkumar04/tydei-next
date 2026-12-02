@@ -7,12 +7,6 @@ import {
   pendingContractDecisionEmail,
 } from "@/lib/emails/render"
 
-// ─── Helpers ────────────────────────────────────────────────────
-
-/**
- * Returns an array of email addresses for all members of the organization
- * linked to a given facility.
- */
 async function getFacilityMemberEmails(facilityId: string): Promise<string[]> {
   const facility = await prisma.facility.findUnique({
     where: { id: facilityId },
@@ -32,11 +26,6 @@ async function getFacilityMemberEmails(facilityId: string): Promise<string[]> {
   )
 }
 
-/**
- * Charles 2026-04-25: peer of `getFacilityMemberEmails` returning
- * userIds for the in-app Notification fanout. Same query shape;
- * different projection.
- */
 async function getFacilityMemberUserIds(facilityId: string): Promise<string[]> {
   const facility = await prisma.facility.findUnique({
     where: { id: facilityId },
@@ -69,12 +58,6 @@ async function getVendorMemberUserIds(vendorId: string): Promise<string[]> {
   return vendor?.organization?.members.map((m) => m.user.id) ?? []
 }
 
-/**
- * Charles 2026-04-25 (vendor-mirror Phase 1): same as
- * `getFacilityMemberEmails` but for vendor orgs. Used to notify the
- * vendor when their pending submission is approved / rejected /
- * revision-requested.
- */
 async function getVendorMemberEmails(vendorId: string): Promise<string[]> {
   const vendor = await prisma.vendor.findUnique({
     where: { id: vendorId },
@@ -91,13 +74,6 @@ async function getVendorMemberEmails(vendorId: string): Promise<string[]> {
   return vendor?.organization?.members.map((m) => m.user.email) ?? []
 }
 
-// ─── Pending-contract notifications (vendor-mirror Phase 1) ─────
-
-/**
- * Send a notification to every member of the facility's org when a
- * vendor submits a pending contract for review. Best-effort — failures
- * log but never block the submission. Charles 2026-04-25.
- */
 export async function notifyFacilityOfPendingContract(input: {
   facilityId: string
   contractName: string
@@ -105,16 +81,8 @@ export async function notifyFacilityOfPendingContract(input: {
   facilityName?: string | null
   pendingId: string
 }): Promise<{ sent: number }> {
-  // Charles audit round-9 BLOCKER: this is intended as a post-write
-  // hook called by createPendingContract (which authenticates).
-  // Adding requireAuth makes the RPC surface non-anonymous so an
-  // attacker can't fire spoofed pending-contract notifications by
-  // enumerating facilityIds.
   await requireAuth()
   try {
-    // In-app: write a Notification row per facility-org member so
-    // the top-bar bell surfaces it even if email is misconfigured.
-    // Charles 2026-04-25 (audit follow-up).
     const userIds = await getFacilityMemberUserIds(input.facilityId)
     if (userIds.length > 0) {
       void createInAppNotificationsInternal({
@@ -144,38 +112,15 @@ export async function notifyFacilityOfPendingContract(input: {
   }
 }
 
-/**
- * Send a notification to every member of the vendor's org when the
- * facility approves / rejects / requests revisions on a pending
- * contract. Best-effort. Charles 2026-04-25.
- */
 export async function notifyVendorOfPendingDecision(input: {
   contractName: string
   vendorName: string
   facilityName?: string | null
   pendingId: string
-  /**
-   * Charles audit pass-4 round-3: when decision === "approved", the
-   * pending row is in terminal state and the edit page is stale —
-   * the vendor should land on the new approved Contract instead.
-   */
   approvedContractId?: string | null
   decision: "approved" | "rejected" | "revision_requested"
   reviewNotes?: string | null
 }): Promise<{ sent: number }> {
-  // Charles audit Iter3-B1 (CRITICAL — confirmed exploit): pre-fix
-  // this action accepted `vendorId` from input under requireAuth()
-  // only, so Stryker user wrote a fake "Submission approved:
-  // SPOOF-FROM-STRYKER" notification + email into Medtronic's inbox
-  // via a direct Server Action call.
-  //
-  // Hardened path: the caller MUST be a member of the facility-org
-  // that owns the pending contract referenced by `pendingId`. The
-  // `vendorId` is then DERIVED from the row, never trusted from the
-  // wire. This matches the actual call sites
-  // (approve/reject/requestRevision in pending-contracts.ts) which
-  // are all `requireFacility()`-gated and operate on a row they just
-  // looked up by `{ id, facilityId: facility.id }`.
   const session = await requireFacility()
   const pending = await prisma.pendingContract.findUniqueOrThrow({
     where: { id: input.pendingId },

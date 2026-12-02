@@ -50,7 +50,6 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
 
   return (
     <div className="space-y-6">
-      {/* Overall Stats */}
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
           <CardHeader className="pb-2">
@@ -103,9 +102,7 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
         </Card>
       </div>
 
-      {/* Charts row */}
       <div className="grid gap-4 lg:grid-cols-2">
-        {/* Market Share Trend */}
         {data.trend.length > 0 && (
           <ChartCard title="Market Share Trend" description="Your overall market share over time">
             <ResponsiveContainer width="100%" height={300}>
@@ -139,7 +136,6 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
           </ChartCard>
         )}
 
-        {/* Market Share by Facility bar chart */}
         <ChartCard title="Market Share by Facility" description="Your share at each facility">
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={data.byFacility} layout="vertical">
@@ -170,7 +166,6 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
         </ChartCard>
       </div>
 
-      {/* Category Breakdown with PieChart */}
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard title="Market Share by Category" description="Your sales as a share of facility category spend">
           <ResponsiveContainer width="100%" height={300}>
@@ -193,7 +188,6 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
           </ResponsiveContainer>
         </ChartCard>
 
-        {/* Category cards with progress */}
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Category Breakdown</CardTitle>
@@ -260,7 +254,6 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
         </Card>
       </div>
 
-      {/* Growth Opportunities */}
       <Card>
         <CardHeader>
           <CardTitle>Growth Opportunities</CardTitle>

@@ -5,26 +5,6 @@ import {
   type TermFormValues,
 } from "@/lib/validators/contract-terms"
 
-/**
- * Regression guard for Bug 7 ("second contract term not created").
- *
- * The bug had been attributed to client-side accidents (trash icon,
- * edits during review), but the code-reviewer flagged the need for a
- * permanent invariant check on the server side. This test asserts:
- *
- *   - `createContractSchema.parse` accepts a valid multi-term payload
- *     unchanged.
- *   - `termFormSchema.parse` accepts each term individually, including
- *     ones with empty `effectiveEnd` (evergreen) and the "Distal
- *     Extremities"-style single-tier shape.
- *   - The parsed payload produces N terms, not 1 (i.e. schema doesn't
- *     silently dedupe).
- *
- * This won't catch every class of dropped-term bug (e.g. a rogue
- * `.slice(0,1)` in a client form), but it locks down the validator
- * layer so Bug 7 cannot reappear through schema changes.
- */
-
 const validContractPayload = {
   name: "Preferred Supplier-Provider Rebate Agreement",
   contractNumber: "1000010442",
@@ -112,17 +92,10 @@ describe("Bug 7 regression — multi-term AI-extract payload round-trip", () => 
     expect(terms).toHaveLength(2)
     expect(terms[0].termName).toBe("Qualified Annual Spend Rebate")
     expect(terms[1].termName).toBe("Distal Extremities Spend Rebate")
-    // Guard against silent de-dup by tierNumber collision — they're
-    // both tierNumber=1 on different terms.
     expect(terms[0].tiers[0].tierNumber).toBe(1)
     expect(terms[1].tiers[0].tierNumber).toBe(1)
   })
 
-  // Charles 2026-04-26: dropped the `annualValue <= totalValue` refine.
-  // The form now ALWAYS computes annualValue from totalValue ÷ contract
-  // years (read-only computed field), so the refine error became
-  // confusing — the system owns the field, no need to gate it. Test
-  // now asserts the schema is permissive on this dimension.
   it("createContractSchema accepts annualValue > totalValue (computed by form)", () => {
     const formerlyBad = { ...validContractPayload, annualValue: 6_000_000 }
     expect(() => createContractSchema.parse(formerlyBad)).not.toThrow()

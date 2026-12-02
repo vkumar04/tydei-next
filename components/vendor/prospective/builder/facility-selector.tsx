@@ -47,7 +47,6 @@ export function FacilitySelector({
 }: FacilitySelectorProps) {
   return (
     <>
-      {/* Multi-facility and Grouped Options */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-lg border bg-muted/30">
         <div className="flex items-center gap-3">
           <Checkbox
@@ -91,7 +90,6 @@ export function FacilitySelector({
         </div>
       </div>
 
-      {/* Group Name (if grouped) */}
       {newProposal.isGrouped && (
         <div className="space-y-2">
           <Label>Group Name *</Label>
@@ -103,7 +101,6 @@ export function FacilitySelector({
         </div>
       )}
 
-      {/* Basic Info */}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label>{newProposal.isMultiFacility ? "Primary Facility *" : "Facility *"}</Label>
@@ -165,7 +162,6 @@ export function FacilitySelector({
             </div>
           )}
 
-          {/* Multi-facility selection */}
           {newProposal.isMultiFacility && (
             <div className="mt-3 p-3 rounded-lg border bg-muted/20">
               <Label className="text-xs text-muted-foreground mb-2 block">Additional Facilities</Label>
@@ -237,7 +233,6 @@ export function FacilitySelector({
             </div>
           ) : (
             <div className="space-y-2">
-              {/* Multi-select category checkboxes */}
               <div className="flex flex-wrap gap-2 p-3 rounded-lg border bg-muted/20 max-h-[150px] overflow-y-auto">
                 {allCategories.map(cat => (
                   <label
@@ -288,7 +283,6 @@ export function FacilitySelector({
             </div>
           )}
 
-          {/* Divisions input for grouped proposals */}
           {newProposal.isGrouped && (
             <div className="mt-3 p-3 rounded-lg border bg-muted/20">
               <Label className="text-xs text-muted-foreground mb-2 block">Organization Divisions</Label>
@@ -296,9 +290,6 @@ export function FacilitySelector({
                 placeholder="e.g., Orthopedics, Cardiology, Neurology"
                 defaultValue=""
                 onBlur={(e) => {
-                  // Audit L13: divisions get their own key — they used to
-                  // overwrite productCategories, silently destroying the
-                  // user's category selection.
                   const divisions = e.target.value.split(",").map(d => d.trim()).filter(d => d)
                   setNewProposal(prev => ({ ...prev, divisions }))
                 }}

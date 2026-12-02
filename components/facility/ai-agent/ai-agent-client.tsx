@@ -1,17 +1,5 @@
 "use client"
 
-/**
- * Root client for `/dashboard/ai-agent`. Renders three tabs:
- *
- *   1. Chat       — streaming chat via `/api/ai/chat` (Claude Opus)
- *   2. Documents  — list / search / upload indexed contract docs
- *   3. Reports    — structured report generation via `/api/ai/generate-report`
- *
- * Data flow is strictly UI / route / server-action. Server actions in
- * `lib/actions/ai/*` are untouched; route handlers in `app/api/ai/*`
- * are thin wrappers over those actions plus auth + rate limiting.
- */
-
 import { useState } from "react"
 import {
   Bot,

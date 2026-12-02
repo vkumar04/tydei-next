@@ -7,8 +7,6 @@ import type {
   SpendRebateConfig,
 } from "../types"
 
-// ─── Fixtures ──────────────────────────────────────────────────
-// Bronze / Silver / Gold ladder used throughout: 0-50k @ 2%, 50k-100k @ 4%, 100k+ @ 6%.
 const BSG_TIERS: RebateTier[] = [
   { tierNumber: 1, tierName: "Bronze", thresholdMin: 0, thresholdMax: 50_000, rebateValue: 2 },
   { tierNumber: 2, tierName: "Silver", thresholdMin: 50_000, thresholdMax: 100_000, rebateValue: 4 },
@@ -98,8 +96,6 @@ describe("calculateSpendRebate — spendBasis filtering", () => {
       baselineType: "NONE",
     }
     const periodData: PeriodData = {
-      // totalSpend is the source of truth for ALL_SPEND even when the
-      // purchases array is empty or inconsistent.
       purchases: [mkPurchase({ extendedPrice: 999 })],
       totalSpend: 60_000,
     }
@@ -128,9 +124,7 @@ describe("calculateSpendRebate — spendBasis filtering", () => {
     }
     const result = calculateSpendRebate(config, periodData)
     expect(result.eligibleSpend).toBe(55_000)
-    // 55k under EXCLUSIVE with tier2 starting at 50k: tier 2 achieved
     expect(result.tierResult?.tier.tierNumber).toBe(2)
-    // cumulative rebate: 55k × 4% = 2200
     expect(result.rebateEarned).toBe(2_200)
   })
 
@@ -197,12 +191,9 @@ describe("calculateSpendRebate — baseline / growth adjustment", () => {
       priorYearActualSpend: 60_000,
     }
     const result = calculateSpendRebate(config, periodData)
-    // growth-adjusted = 40k → Bronze (tier 1) @ 2% = $800
     expect(result.tierResult?.tier.tierNumber).toBe(1)
     expect(result.rebateEarned).toBe(800)
-    // eligibleSpend is the pre-baseline figure per spec
     expect(result.eligibleSpend).toBe(100_000)
-    // thresholdReached is the adjusted spend
     expect(result.tierResult?.thresholdReached).toBe(40_000)
   })
 
@@ -221,7 +212,6 @@ describe("calculateSpendRebate — baseline / growth adjustment", () => {
       totalSpend: 80_000,
     }
     const result = calculateSpendRebate(config, periodData)
-    // adjusted = 55k → Silver @ 4% = 2200
     expect(result.tierResult?.tier.tierNumber).toBe(2)
     expect(result.rebateEarned).toBe(2_200)
   })
@@ -239,13 +229,11 @@ describe("calculateSpendRebate — baseline / growth adjustment", () => {
     const periodData: PeriodData = {
       purchases: [],
       totalSpend: 80_000,
-      // priorYearActualSpend deliberately omitted
     }
     const result = calculateSpendRebate(config, periodData)
     expect(result.warnings).toContain(
       "Growth-only spend rebate is missing baseline; falling back to full eligible spend",
     )
-    // evaluated on full 80k → Silver @ 4% = 3200
     expect(result.rebateEarned).toBe(3_200)
     expect(result.tierResult?.thresholdReached).toBe(80_000)
   })
@@ -265,8 +253,6 @@ describe("calculateSpendRebate — baseline / growth adjustment", () => {
       totalSpend: 40_000,
     }
     const result = calculateSpendRebate(config, periodData)
-    // adjusted = max(0, 40k - 100k) = 0 → no tier qualifies (below tier1.min=0? Actually tier1 min=0 with EXCLUSIVE => value >= 0 qualifies)
-    // Bronze min=0 with EXCLUSIVE → 0 >= 0 → tier 1 qualifies → rebate = 0 × 2% = 0
     expect(result.rebateEarned).toBe(0)
   })
 })
@@ -287,9 +273,6 @@ describe("calculateSpendRebate — amountToNextTier [A4]", () => {
       priorYearActualSpend: 50_000,
     }
     const result = calculateSpendRebate(config, periodData)
-    // adjusted = 25k → Bronze (tier 1); next tier at 50k
-    // [A4] amountToNextTier = 50_000 - totalSpend(75_000) = negative → clamped to 0.
-    // This proves the calc is against TOTAL, not adjusted (25k → distance would be 25k).
     expect(result.tierResult?.tier.tierNumber).toBe(1)
     expect(result.tierResult?.amountToNextTier).toBe(0)
   })
@@ -326,7 +309,6 @@ describe("calculateSpendRebate — amountToNextTier [A4]", () => {
       totalSpend: 75_000,
     }
     const result = calculateSpendRebate(config, periodData)
-    // tier 2 achieved; next tier 3 at 100k; distance = 25k
     expect(result.tierResult?.amountToNextTier).toBe(25_000)
   })
 })

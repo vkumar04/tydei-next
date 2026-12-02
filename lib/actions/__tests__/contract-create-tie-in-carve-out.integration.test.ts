@@ -1,15 +1,3 @@
-/**
- * Integration test for the Bugs.rtfd 2026-05-25 Mako tie-in carve-out
- * create failure. Drives the REAL createContract action against the
- * REAL local Prisma DB with the exact payload shape that 500'd in prod
- * (negative spendMax inside the embedded Carve Out term).
- *
- * Skipped unless RUN_INTEGRATION=1 — same convention as the other
- * .integration.test.ts files. Run:
- *
- *   RUN_INTEGRATION=1 bunx vitest run \
- *     lib/actions/__tests__/contract-create-tie-in-carve-out
- */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest"
 import { prisma } from "@/lib/db"
 
@@ -22,7 +10,6 @@ const skip = process.env.RUN_INTEGRATION !== "1"
 const d = skip ? describe.skip : describe
 
 vi.mock("@/lib/actions/auth", async () => {
-  // Resolved lazily so the IDs picked in beforeAll land in the mock.
   return {
     requireFacility: vi.fn(async () => ({
       facility: { id: facilityId, name: "Lighthouse Surgical Center" },
@@ -33,9 +20,6 @@ vi.mock("@/lib/actions/auth", async () => {
   }
 })
 
-// next/cache helpers require a real request context — fake them for
-// this script-driven integration test so the post-write revalidate
-// calls don't crash the action.
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
   revalidateTag: vi.fn(),
@@ -43,7 +27,6 @@ vi.mock("next/cache", () => ({
   unstable_cache: <T,>(fn: T): T => fn,
 }))
 
-// Import AFTER the mock so createContract picks it up.
 const { createContract } = await import("@/lib/actions/contracts/create")
 
 d("createContract — Mako tie-in carve-out (Bugs.rtfd 2026-05-25)", () => {
@@ -64,8 +47,6 @@ d("createContract — Mako tie-in carve-out (Bugs.rtfd 2026-05-25)", () => {
 
   afterAll(async () => {
     for (const id of created) {
-      // No onDelete: Cascade on term→contract in the schema, so delete
-      // tiers + terms first to avoid FK violation on contract.delete.
       await prisma.contractTier
         .deleteMany({ where: { term: { contractId: id } } })
         .catch(() => {})
@@ -110,7 +91,7 @@ d("createContract — Mako tie-in carve-out (Bugs.rtfd 2026-05-25)", () => {
             {
               tierNumber: 1,
               spendMin: 0,
-              spendMax: -1, // AI-extracted "no upper bound" sentinel — was 500ing
+              spendMax: -1,
               rebateType: "percent_of_spend",
               rebateValue: 0,
             },
@@ -125,9 +106,6 @@ d("createContract — Mako tie-in carve-out (Bugs.rtfd 2026-05-25)", () => {
       created.push(result.id as string)
     }
 
-    // Verify the term + tier landed correctly; the negative spendMax
-    // should be NULL in the DB (coerced from -1 → undefined by the
-    // validator, then to NULL by the Prisma write).
     const id = (result as { id: string }).id
     const persisted = await prisma.contract.findUniqueOrThrow({
       where: { id },

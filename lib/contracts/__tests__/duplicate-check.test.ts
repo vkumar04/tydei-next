@@ -86,9 +86,7 @@ describe("isContractDuplicate", () => {
   })
 
   it("treats null expiration as indefinite and overlaps anything after effective", () => {
-    // Existing contract effective 2026-01-01 with no expiration.
     const existing = baseExisting({ id: "c-forever", expirationDate: null })
-    // New contract far in the future still conflicts.
     const res = isContractDuplicate(
       baseInput({
         effectiveDate: d("2030-01-01"),
@@ -125,7 +123,6 @@ describe("isContractDuplicate", () => {
   })
 
   it("ignores inactive contracts even when everything else matches", () => {
-    // Inactive candidate appears first; active candidate appears second.
     const res = isContractDuplicate(baseInput(), [
       baseExisting({ id: "c-inactive", status: "expired" }),
       baseExisting({ id: "c-active" }),

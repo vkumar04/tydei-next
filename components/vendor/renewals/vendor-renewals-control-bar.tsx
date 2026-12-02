@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Control bar for the vendor Renewals page.
- *
- * Mirrors `components/facility/renewals/renewals-control-bar.tsx` but
- * swaps the vendor filter for a facility filter (vendor-side semantics)
- * and the status options match the page's pipeline tabs.
- */
-
 import { Calendar, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -84,7 +76,6 @@ export function VendorRenewalsControlBar({
             <SelectItem value="in_progress">
               In Progress ({counts.in_progress})
             </SelectItem>
-            {/* Audit L20: >180-days-out is "Healthy", not "Renewed". */}
             <SelectItem value="renewed">
               Healthy ({counts.renewed})
             </SelectItem>

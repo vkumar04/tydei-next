@@ -57,12 +57,8 @@ export function ProspectiveImpactSection({
 }: {
   impact: ProspectiveImpact
   currentVendorSpend: number
-  /** Called with an absolute $ savings figure. */
   onSavingsChange: (savings: number) => void
 }) {
-  // Deal-scenario levers (the facility/buyer lens on the vendor Opportunity
-  // Engine, Vick 2026-06-21): model a proposed deal instead of a flat savings %.
-  // Levers held as integer percents; the derived saving drives the impact below.
   const [priceChangePct, setPriceChangePct] = useState(-5)
   const [conversionPct, setConversionPct] = useState(50)
   const [volumeGrowthPct, setVolumeGrowthPct] = useState(0)
@@ -73,7 +69,6 @@ export function ProspectiveImpactSection({
     conversionPct: conversionPct / 100,
     volumeGrowthPct: volumeGrowthPct / 100,
   })
-  // Push the derived saving up so the impact cards + EV recompute from the deal.
   useEffect(() => {
     onSavingsChange(derivedSavings)
   }, [derivedSavings, onSavingsChange])
@@ -91,7 +86,6 @@ export function ProspectiveImpactSection({
         </p>
       </CardHeader>
       <CardContent className="space-y-6">
-        {/* Deal Scenario levers */}
         <div className="rounded-lg border p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-semibold">Deal Scenario</span>
@@ -131,7 +125,6 @@ export function ProspectiveImpactSection({
           </div>
         </div>
 
-        {/* 4 impact cards */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <ImpactCard
             icon={Gauge}
@@ -162,7 +155,6 @@ export function ProspectiveImpactSection({
           />
         </div>
 
-        {/* Enterprise Value Impact */}
         <div>
           <h3 className="text-sm font-semibold">
             Enterprise Value Impact (EV = EBITDA × Multiple)

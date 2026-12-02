@@ -42,13 +42,6 @@ import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 type ContractDetail = Awaited<ReturnType<typeof getVendorContractDetail>>
 
-/**
- * Extra tab merged into this component's single tab bar by the detail page
- * (Accruals / Amortization / Performance / Pricing / Documents). Keeping ONE
- * tab bar here — instead of the detail page wrapping this in a second outer
- * Tabs — fixes the doubled tab bar / duplicate "Overview" (Vick 2026-06-22
- * "the contract UI changed on the vendor side when you click in").
- */
 export interface VendorContractExtraTab {
   value: string
   label: string
@@ -58,9 +51,7 @@ export interface VendorContractExtraTab {
 
 interface VendorContractOverviewProps {
   contract: ContractDetail
-  /** Appended to this component's tab bar (detail page parity surfaces). */
   extraTabs?: VendorContractExtraTab[]
-  /** Extra content appended inside the Overview tab (e.g. tie-in split). */
   overviewExtra?: React.ReactNode
 }
 
@@ -84,10 +75,6 @@ export function VendorContractOverview({
   const [activeTab, setActiveTab] = useState("overview")
   const contractNumber = displayContractNumber(contract)
 
-  // Charles audit round-1 vendor C4: lifetime totals come from the
-  // server-side aggregate over the FULL period table — reducing
-  // over `contract.periods` was capped at the most-recent 4 rows
-  // (the ledger slice) and silently under-reported lifetime numbers.
   const mountTime = useMountTime()
   const summary = useMemo(() => {
     const lifetime = contract.lifetimeTotals ?? {
@@ -108,7 +95,6 @@ export function VendorContractOverview({
 
   return (
     <div className="space-y-6">
-      {/* Contract Header */}
       <Card>
         <CardContent className="pt-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -152,7 +138,6 @@ export function VendorContractOverview({
         </CardContent>
       </Card>
 
-      {/* Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card>
           <CardContent className="pt-4">
@@ -187,9 +172,6 @@ export function VendorContractOverview({
               <span className="text-sm text-muted-foreground">Rebate Earned</span>
             </div>
             <div className="text-2xl font-bold mt-1">{formatCurrency(summary.rebateEarned)}</div>
-            {/* Charles audit round-3 vendor: surface lifetime collected
-                alongside earned so vendor sees what's actually been
-                paid out. */}
             <p className="text-xs text-muted-foreground mt-0.5">
               {formatCurrency(summary.rebateCollected)} collected
               {summary.spendToDate > 0 && (
@@ -217,7 +199,6 @@ export function VendorContractOverview({
         </Card>
       </div>
 
-      {/* Content Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
           <TabsTrigger value="overview">
@@ -244,7 +225,6 @@ export function VendorContractOverview({
           ))}
         </TabsList>
 
-        {/* Overview Tab */}
         <TabsContent value="overview">
           <Card>
             <CardHeader>
@@ -267,9 +247,6 @@ export function VendorContractOverview({
 
               <InfoRow icon={DollarSign} label="Total Value" value={formatCurrency(Number(contract.totalValue))} />
               <InfoRow icon={DollarSign} label="Annual Value" value={formatCurrency(Number(contract.annualValue))} />
-              {/* 2026-06-09 ("performance period, rebate period should
-                  match"): derive from the terms via the canonical helper —
-                  see lib/contracts/contract-cadence.ts. */}
               <InfoRow label="Performance Period" value={<span className="capitalize">{deriveContractCadence(contract.terms, contract).performancePeriod.replace("_", " ")}</span>} />
               <InfoRow label="Rebate Pay Period" value={<span className="capitalize">{deriveContractCadence(contract.terms, contract).rebatePayPeriod.replace("_", " ")}</span>} />
 
@@ -301,7 +278,6 @@ export function VendorContractOverview({
           {overviewExtra}
         </TabsContent>
 
-        {/* Terms Tab */}
         <TabsContent value="terms">
           <Card>
             <CardHeader>
@@ -346,21 +322,12 @@ export function VendorContractOverview({
                         </div>
                       </div>
 
-                      {/* 2026-06-09 vendor audit: carve_out terms earn via
-                          per-SKU rates on the pricing file, not tiers — their
-                          tier rows are phantom scaffolds (rebateValue 0). The
-                          facility portal suppresses this ladder
-                          (contract-terms-display.tsx); mirror it so the
-                          vendor doesn't see seven bogus "0.0%" tiers. */}
                       {term.termType !== "carve_out" && term.tiers && term.tiers.length > 0 && (
                         <div className="space-y-2">
                           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Tiers</p>
                           {term.tiers.map((tier) => (
                             <div key={tier.id} className="flex items-center gap-3 rounded-md border p-2.5 bg-muted/30">
                               <Badge variant="outline" className="shrink-0 text-xs">
-                                {/* Charles audit round-3 vendor: surface
-                                    tierName when present (e.g. "Bronze") so
-                                    the vendor sees what facility sees. */}
                                 {tier.tierName ?? `Tier ${tier.tierNumber}`}
                               </Badge>
                               <div className="flex-1 flex justify-between text-sm">
@@ -369,13 +336,6 @@ export function VendorContractOverview({
                                   {tier.spendMax ? ` - ${formatCurrency(Number(tier.spendMax))}` : "+"}
                                 </span>
                                 <span className="font-medium">
-                                  {/*
-                                   * Charles 2026-04-25: ContractTier.rebateValue
-                                   * is stored as a fraction (0.03 = 3%); displaying
-                                   * `Number(tier.rebateValue).toFixed(1)` rendered
-                                   * "0.0%" on every tier in the vendor portal.
-                                   * Route through the canonical scaler.
-                                   */}
                                   {tier.rebateType === "percent_of_spend"
                                     ? `${toDisplayRebateValue("percent_of_spend", Number(tier.rebateValue)).toFixed(1)}%`
                                     : formatCurrency(Number(tier.rebateValue), true)}
@@ -393,7 +353,6 @@ export function VendorContractOverview({
           </Card>
         </TabsContent>
 
-        {/* Transactions Tab */}
         <TabsContent value="transactions">
           <Card>
             <CardHeader>
@@ -453,11 +412,6 @@ export function VendorContractOverview({
                   </TableBody>
                 </Table>
               ) : contract.rebates && contract.rebates.length > 0 ? (
-                /* Charles 2026-04-26 #71: ContractPeriod is sparse on
-                   prod (Stryker at Lighthouse has $25K rebate earned but
-                   0 ContractPeriod rows). Fall back to the canonical
-                   Rebate ledger so vendors see the same earnings the
-                   header card sums. */
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -514,7 +468,6 @@ export function VendorContractOverview({
           </Card>
         </TabsContent>
 
-        {/* Amendments Tab */}
         <TabsContent value="amendments">
           <Card>
             <CardHeader>

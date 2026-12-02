@@ -8,24 +8,10 @@ import type { ContractPeriodRow } from "./report-columns"
 interface ReportPeriodTableProps {
   periods: ContractPeriodRow[]
   reportType: string
-  /**
-   * Canonical Rebate-table totals passed by the parent when available
-   * (Charles 2026-04-23 audit). When present these OVERRIDE the
-   * periods-reduce totals on the footer row so the report reconciles
-   * with the Contract Detail header and the Dashboard. Older callers
-   * that don't pass them fall back to the original reduce.
-   */
   canonicalTotals?: {
     rebateEarned: number
     rebateCollected: number
   }
-  /**
-   * Current remaining capital balance for tie-in/capital contracts (the same
-   * figure the header band shows). When provided, the tie-in "Balance" column
-   * shows the running remaining balance per period — anchored so the most
-   * recent period equals this value — instead of the always-$0 paymentExpected
-   * (Vick 2026-06-22 "balance not coming over").
-   */
   capitalRemainingBalance?: number | null
 }
 
@@ -39,12 +25,6 @@ export function ReportPeriodTable({
   const isService = reportType === "service" || reportType === "capital"
   const isTieIn = reportType === "tie_in"
 
-  // Running remaining capital balance per period (tie-in). Each period's
-  // capital paydown ≈ paymentActual + rebateEarned (rebate is applied to
-  // capital on a tie-in). Anchor the most-recent period's ENDING balance to
-  // the contract's current remaining balance, then add each later period's
-  // paydown back as we walk to older periods — so the column reconciles with
-  // the header's Capital Balance regardless of the report window.
   const endingBalanceByIndex = useMemo<number[] | null>(
     () =>
       capitalRemainingBalance == null
@@ -133,9 +113,6 @@ export function ReportPeriodTable({
               {isTieIn && (
                 <>
                   <td className="px-3 py-3 text-right">{formatCurrency(row.totalSpend)}</td>
-                  {/* Spend Actual = realized spend (totalSpend); tie-in spend periods
-                      carry no paymentActual, so reading it here always showed $0
-                      while the footer (line ~153) correctly used totalSpend. */}
                   <td className="px-3 py-3 text-right">{formatCurrency(row.totalSpend)}</td>
                   <td className="px-3 py-3 text-right">{row.totalVolume}</td>
                   <td className="px-3 py-3 text-right">{row.totalVolume}</td>
@@ -180,10 +157,6 @@ export function ReportPeriodTable({
             )}
             {isTieIn && (
               <>
-                {/* Columns: Spend Target | Spend Actual | Vol Target | Vol
-                    Actual | Rebate Earned | Rebate Collected | Payment Actual
-                    | Balance — each total aligned to its column (was
-                    misaligned: spend total fell under Vol Actual). */}
                 <td className="px-3 py-3 text-right font-medium">{formatCurrency(totalSpend)}</td>
                 <td className="px-3 py-3 text-right font-medium">{formatCurrency(totalSpend)}</td>
                 <td className="px-3 py-3 text-right font-medium">-</td>

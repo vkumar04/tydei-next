@@ -1,17 +1,3 @@
-/**
- * Facility Analysis dashboard — view-model builder.
- *
- * One pure function, {@link buildDashboardModel}, turns the assumption state
- * (sliders + top-line seeds + the negotiated supply saving) into every number
- * the dashboard renders. All UI components are purely presentational and read
- * from the returned {@link DashboardModel} — there is no per-component math.
- *
- * Fully assumption-driven (Vick, 2026-06-21): the category / vendor / procedure
- * breakdowns are seeded as PROPORTIONS of the editable top-line spend &
- * revenue, so moving any slider re-flows every table instantly. The seed
- * mirrors the orthopedic mix in Charles's screenshots.
- */
-
 import {
   computeFacilityProspectiveModel,
   type FacilityModelAssumptions,
@@ -39,23 +25,16 @@ import {
 } from "@/lib/financial-analysis/managed-care-predictor"
 import type { FacilityAnalysisData } from "@/lib/actions/facility-analysis-data"
 
-// ─── Seed proportions (mirror the screenshot ortho mix) ─────────
-
 interface CategorySeed {
   category: string
-  /** Share of total vendor spend. */
   spendShare: number
-  /** Average selling price for the category. */
   asp: number
-  /** Share of total surgical volume (proxy for physician behavior change). */
   volumeShare: number
-  /** Baseline contribution margin %, fraction. */
   marginPct: number
 }
 
 interface VendorSeed {
   vendor: string
-  /** Share of total vendor spend. */
   spendShare: number
 }
 
@@ -77,8 +56,6 @@ export const VENDOR_SEED: VendorSeed[] = [
   { vendor: "Smith & Nephew", spendShare: 0.0818 },
   { vendor: "Arthrex", spendShare: 0.0641 },
 ]
-
-// ─── View-model row types ───────────────────────────────────────
 
 export interface CategoryAspRow {
   category: string
@@ -107,29 +84,22 @@ export interface CategoryImpactRow {
   annualImpact: number
   impactPerCase: number
   marginPct: number
-  /** Margin after the prospective saving, fraction. */
   newMarginPct: number
 }
 
-// ─── AI-layer strategic inputs (sliders/toggles on the page) ────
-
 export interface DashboardAiInputs {
-  /** Top-vendor concentration, fraction (0–1). */
   vendorConcentrationPct: number
   cashFlowTimingScore: number
   growthAlignmentScore: number
   technologyEnablementScore: number
-  /** Waterfall levers ($). */
   implantSavings: number
   rebateValue: number
   growthImpact: number
   laborSavings: number
   throughputImpact: number
   evMultiple: number
-  /** Payback. */
   investmentCost: number
   expectedAnnualBenefit: number
-  /** Managed care. */
   caseMixAcuity: number
   outcomesScore: number
   marketStrength: number
@@ -167,8 +137,6 @@ export const DEFAULT_AI_INPUTS: DashboardAiInputs = {
   marketStrength: 0.65,
 }
 
-// ─── Builder ────────────────────────────────────────────────────
-
 export function buildDashboardModel(
   assumptions: FacilityModelAssumptions,
   annualSupplySavings: number,
@@ -184,13 +152,9 @@ export function buildDashboardModel(
   const netRevenue = assumptions.netRevenue
   const totalVolume = assumptions.annualCaseVolume
 
-  // Breakdown source: real DB shares when the facility has COG, else the
-  // representative seed mix. Both carry { spendShare, asp, volumeShare,
-  // marginPct } so spend re-flows when the spend slider moves.
   const categorySource = data?.hasData ? data.categories : CATEGORY_SEED
   const vendorSource = data?.hasData ? data.vendors : VENDOR_SEED
 
-  // Category Spend & ASP.
   const categoryAsp: CategoryAspRow[] = categorySource.map((c) => ({
     category: c.category,
     spend: totalSpend * c.spendShare,
@@ -198,14 +162,12 @@ export function buildDashboardModel(
     share: c.spendShare,
   }))
 
-  // Vendor Market Share.
   const vendorShare: VendorShareRow[] = vendorSource.map((v) => ({
     vendor: v.vendor,
     spend: totalSpend * v.spendShare,
     share: v.spendShare,
   }))
 
-  // Contribution Margin by Procedure — revenue allocated by volume share.
   const contributionMargin: ContributionMarginRow[] = categorySource.map((c) => {
     const categoryRevenue = netRevenue * c.volumeShare
     const cases = Math.round(totalVolume * c.volumeShare)
@@ -218,7 +180,6 @@ export function buildDashboardModel(
     }
   })
 
-  // Individual Impact by Category & Case — savings allocated by spend share.
   const savings = prospective.impact.annualSupplySavings
   const categoryImpact: CategoryImpactRow[] = categorySource.map((c) => {
     const annualImpact = savings * c.spendShare
@@ -236,7 +197,6 @@ export function buildDashboardModel(
     }
   })
 
-  // AI layer.
   const opportunityScore = computeFacilityOpportunityScore({
     model: prospective,
     vendorConcentrationPct:

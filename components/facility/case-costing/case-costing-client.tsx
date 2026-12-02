@@ -1,20 +1,5 @@
 "use client"
 
-/**
- * Case Costing — client orchestrator (≤250 lines).
- *
- * Renders the "hero + tabs" pattern (matching Analysis, Rebate Optimizer,
- * Contracts, Dashboard):
- *   - CaseCostingHero: 4 KPIs sourced from facility averages + compliance
- *     summary (no extra server round-trips — reuses the data the tabs already
- *     fetch).
- *   - Action strip (Reports / Upload).
- *   - PayorContractMarginCard.
- *   - CaseCostingTabs.
- *
- * All data fetching lives in `@/lib/actions/case-costing/*` server actions;
- * filter / sort / derivation logic lives in `@/lib/case-costing/*` pure helpers.
- */
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
@@ -65,8 +50,6 @@ export function CaseCostingClient({
   const [deleteOpen, setDeleteOpen] = useState(false)
   const deleteAll = useDeleteAllCases()
 
-  // Cases list tab — filters live here so both the filters bar and the table
-  // can read/mutate the same object.
   const [caseFilters, setCaseFilters] = useState<GetCasesForFacilityFilters>({})
 
   const casesQuery = useQuery(caseCostingQueries.cases(facilityId, caseFilters))
@@ -158,8 +141,6 @@ export function CaseCostingClient({
                   className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                   disabled={deleteAll.isPending}
                   onClick={(e) => {
-                    // Keep the dialog open until the mutation resolves so the
-                    // user sees the pending state; close on success.
                     e.preventDefault()
                     deleteAll.mutate(undefined, {
                       onSuccess: () => {

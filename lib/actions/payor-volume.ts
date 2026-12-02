@@ -18,11 +18,6 @@ import {
   type IngestPayorVolumeMeta,
 } from "@/lib/validators/dividend-proposals"
 
-// Vendor-owned payor-volume datasets for the Dividend/DCF tab. The vendor rep
-// uploads a payor-reported procedure-volume file per facility (connected or
-// ad-hoc prospect); rows never reach the facility portal. All reads/writes are
-// scoped to the caller's vendor.
-
 const MAX_ROWS = 50_000
 const MAX_GROUPS = 500
 
@@ -66,11 +61,6 @@ export interface IngestPayorVolumeResult {
   totalAnnualizedVolume: number
 }
 
-/**
- * Parse + persist an uploaded payor volume file for one facility. Rows come
- * from the /api/import-payor-volume route (file bytes never cross the RSC
- * wire). Re-uploading for the same facility replaces the dataset.
- */
 export async function ingestPayorVolumeRows(
   rows: Record<string, string>[],
   meta: IngestPayorVolumeMeta,
@@ -92,8 +82,6 @@ export async function ingestPayorVolumeRows(
   let facilityKey: string
   let facilityLabel: string
   if (parsedMeta.facilityId) {
-    // The facility must be one this vendor legitimately works with — the same
-    // visibility predicate that feeds the facility picker.
     const facility = await prisma.facility.findFirst({
       where: {
         id: parsedMeta.facilityId,
@@ -124,8 +112,6 @@ export async function ingestPayorVolumeRows(
     )
   }
 
-  // Write-time shape gate: the Json column only ever holds validated groups
-  // (finite bounded volumes, sane years/quarters), so reads can cast.
   const validGroups = payorProcedureGroupsSchema.safeParse(parsed.groups)
   if (!validGroups.success) {
     throw new ImportValidationError(

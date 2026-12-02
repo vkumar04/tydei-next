@@ -11,11 +11,6 @@ export const createPendingContractSchema = z.object({
   effectiveDate: z.string().optional(),
   expirationDate: z.string().optional(),
   totalValue: z.number().min(0).optional(),
-  // Charles 2026-04-25 (vendor-mirror Phase 2): field-parity columns
-  // now backed by real DB columns on PendingContract. The vendor
-  // submission UI was already collecting these in local state but
-  // the server boundary dropped them — all optional so older clients
-  // stay compatible.
   contractNumber: z.string().optional(),
   annualValue: z.number().min(0).optional(),
   gpoAffiliation: z.string().optional(),
@@ -27,18 +22,12 @@ export const createPendingContractSchema = z.object({
     .optional(),
   autoRenewal: z.boolean().optional(),
   terminationNoticeDays: z.number().int().min(0).optional(),
-  // Charles 2026-04-25 (vendor-mirror Phase 2 cont.): capital tie-in
-  // fields. Persisted as their own columns so vendor submissions of
-  // capital/tie-in contracts carry through approval cleanly.
   capitalCost: z.number().min(0).optional(),
   interestRate: z.number().min(0).max(1).optional(),
   termMonths: z.number().int().min(0).optional(),
   downPayment: z.number().min(0).optional(),
   paymentCadence: z.enum(["monthly", "quarterly", "semi_annual", "annual"]).optional(),
   amortizationShape: z.enum(["symmetrical", "custom"]).optional(),
-  // Charles audit suggestion #4 (v0-port): multi-item capital on
-  // vendor submission. Each item mirrors v0's LeasedServiceItem +
-  // tydei's ContractCapitalLineItem.
   capitalLineItems: z
     .array(
       z.object({
@@ -56,15 +45,6 @@ export const createPendingContractSchema = z.object({
       }),
     )
     .optional(),
-  // Charles 2026-04-25 (vendor-mirror Phase 3 follow-up — B5):
-  // schema-gate the `terms` blob so a partial term (missing tiers,
-  // wrong shape, etc.) can't silently land in the DB and then approve
-  // into a contract with an empty rebate ladder. The shape carries
-  // every field the engine needs — spend / growth / volume_rebate /
-  // market_share — so vendors submitting volume- or market-share-style
-  // contracts don't silently lose volumeBaseline / desiredMarketShare /
-  // volumeMin / volumeMax / marketShareMin / marketShareMax at this
-  // boundary (zod default-strict drops unknown keys).
   terms: z
     .array(
       z.object({
@@ -81,11 +61,6 @@ export const createPendingContractSchema = z.object({
         growthBaselinePercent: z
           .union([z.number(), z.string(), z.null()])
           .optional(),
-        // volume_rebate / market_share / scope-style fields. Pre-fix
-        // these were stripped here; post-approve the engines
-        // (recompute-volume-accrual, recompute-threshold-accrual)
-        // matched against missing volumeMin/volumeMax/marketShareMin/
-        // marketShareMax columns and computed $0 forever.
         volumeBaseline: z
           .union([z.number(), z.string(), z.null()])
           .optional(),
@@ -107,8 +82,6 @@ export const createPendingContractSchema = z.object({
               spendMax: z
                 .union([z.number(), z.string(), z.null()])
                 .optional(),
-              // Per-tier volume + market-share thresholds. Same
-              // null/numeric/string shape as spendMin/spendMax.
               volumeMin: z
                 .union([z.number(), z.string(), z.null()])
                 .optional(),
@@ -129,12 +102,6 @@ export const createPendingContractSchema = z.object({
       }),
     )
     .optional(),
-  // Attached documents. `url` is a STORAGE KEY, never an absolute URL —
-  // these rows copy verbatim into ContractDocument on approval, where they
-  // become download targets on the counterparty's Documents tab. The
-  // scheme ban kills the stored-phishing vector at write time; key
-  // OWNERSHIP (the caller minted it) is enforced in the actions, which
-  // know the caller's tenant. Replaces the old `z.any()` (review 2026-08-05).
   documents: z
     .array(
       z.object({

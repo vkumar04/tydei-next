@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@/lib/generated/prisma/client"
 
-const dataDate = new Date(2025, 11, 1) // Dec 2025
+const dataDate = new Date(2025, 11, 1)
 
 export async function seedBenchmarks(prisma: PrismaClient) {
   await prisma.productBenchmark.createMany({

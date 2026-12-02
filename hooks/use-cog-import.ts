@@ -25,19 +25,9 @@ const TARGET_FIELDS = [
   { key: "unitCost", label: "Unit Cost", required: true },
   { key: "extendedPrice", label: "Extended Price", required: false },
   { key: "quantity", label: "Quantity", required: false },
-  // Charles iMessage 2026-04-20 N6: "The multiplier is not in the
-  // mapping screens and everything is x1 when I know on the COGs many
-  // are not just x1." When mapped, the parser multiplies extendedPrice
-  // by this value — the COG table's Multiplier column (which computes
-  // extended / (unitCost × quantity)) then renders the real multiplier
-  // instead of always-1.00×.
   { key: "multiplier", label: "Multiplier (case pack / units per line)", required: false },
   { key: "transactionDate", label: "Transaction Date", required: true },
   { key: "category", label: "Category", required: false },
-  // Charles iMessage 2026-04-20 N9: "PO number needs to be a part of
-  // the mapping columns here as well when the file is loading." The
-  // backend parser already accepts poNumber and the COGRecord row has
-  // the column — just wasn't exposed in the UI.
   { key: "poNumber", label: "Purchase Order Number", required: false },
 ] as const
 
@@ -60,7 +50,6 @@ export function useCOGImport() {
 
   const setParsedData = useCallback(
     async (headers: string[], rows: Record<string, string>[]) => {
-      // Show loading state while Gemini maps columns
       setState((prev) => ({
         ...prev,
         headers,
@@ -76,7 +65,6 @@ export function useCOGImport() {
           step: "map",
         }))
       } catch {
-        // If AI fails, proceed to manual mapping with empty mapping
         setState((prev) => ({
           ...prev,
           mapping: {},
@@ -119,18 +107,16 @@ export function useCOGImport() {
           )
           extendedPrice = Number.isFinite(rawExt) && rawExt !== 0 ? rawExt : undefined
         }
-        // Fallback: calculate extendedPrice from unitCost * quantity when not provided
         if (extendedPrice === undefined && unitCost > 0) {
           extendedPrice = unitCost * qty
         }
 
-        // Normalise the transaction date to ISO format so the server can parse it
         const rawDate = (row[mapping.transactionDate ?? ""] ?? "").trim()
         let transactionDate = rawDate
         if (rawDate) {
           const d = new Date(rawDate)
           if (!isNaN(d.getTime())) {
-            transactionDate = d.toISOString().slice(0, 10) // YYYY-MM-DD
+            transactionDate = d.toISOString().slice(0, 10)
           }
         }
 
@@ -145,9 +131,6 @@ export function useCOGImport() {
           quantity: qty,
           transactionDate,
           category: row[mapping.category ?? ""] || undefined,
-          // Charles 2026-04-25: PO number was being silently dropped here
-          // even when the user mapped it; the mapping was discoverable
-          // (TARGET_FIELDS exposes it) but the projection didn't read it.
           poNumber: row[mapping.poNumber ?? ""] || undefined,
         }
       })
@@ -167,7 +150,6 @@ export function useCOGImport() {
     []
   )
 
-  /** After column mapping, go to vendor match (if vendor names exist) or duplicate check */
   const goToVendorMatch = useCallback(() => {
     const records = buildRecords()
     const hasVendorNames = records.some((r) => r.vendorName)
@@ -178,17 +160,8 @@ export function useCOGImport() {
     }))
   }, [buildRecords])
 
-  /** After vendor matching, proceed to duplicate check */
   const goToDuplicateCheck = useCallback(() => {
     setState((prev) => {
-      // 2026-06-09 (Charles "I mapped 'smith and nephew' and 'Smith and
-      // Nephew' as the same but get different numbers"): vendorMappings was
-      // keyed by the RAW vendor name, and this apply step looked it up by raw
-      // name too. So records whose casing differed from the mapped key kept a
-      // different / no vendorId — the same vendor split across two vendorIds on
-      // the persisted COGRecord rows, and every vendorId-keyed aggregation
-      // (market share, vendor spend) under-merged. Resolve case-insensitively
-      // so every casing of a mapped name collapses to ONE vendorId.
       const normalizedMappings = new Map<string, string>()
       for (const [name, vid] of Object.entries(prev.vendorMappings)) {
         normalizedMappings.set(name.trim().toLowerCase(), vid)

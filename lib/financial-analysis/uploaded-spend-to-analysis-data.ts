@@ -1,18 +1,3 @@
-/**
- * Turn an uploaded pricing/spend file into the `FacilityAnalysisData` shape the
- * Current State dashboard models on — so a facility can run the CFO analysis
- * against contract/pricing data they upload, not just live COG (Vick 2026-06-21).
- *
- * Pure. The UI projects parsed rows (+ the column mapping) into
- * `UploadedSpendLine[]`; this aggregates them into category/vendor breakdowns
- * with the same shares/ASP shape `getFacilityAnalysisData` produces, so the
- * deterministic model + AI layer work identically on uploaded data.
- *
- * Spend per line = explicit `spend` (extended/total) when present, else
- * `unitPrice × (quantity ?? 1)`. Revenue is implied from spend (a pricing file
- * has no revenue), consistent with the live-COG path.
- */
-
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import type {
   FacilityAnalysisData,
@@ -25,7 +10,6 @@ export interface UploadedSpendLine {
   vendor?: string | null
   unitPrice?: number | null
   quantity?: number | null
-  /** Explicit extended/total spend, if the file has it. */
   spend?: number | null
 }
 
@@ -91,8 +75,6 @@ export function aggregateUploadedSpend(
 
   return {
     currentVendorSpend: totalSpend,
-    // An uploaded file has no time dimension — treat it as an annual figure
-    // (12-month semantics), matching how the dashboard always modeled it.
     windowStart: "",
     windowEnd: "",
     windowMonths: 12,
@@ -101,8 +83,6 @@ export function aggregateUploadedSpend(
     availableCategories: [...categoryAgg.keys()],
     netRevenue: totalSpend / IMPLIED_SUPPLY_COST_PCT,
     revenueIsImplied: true,
-    // Uploaded spend files carry no case reimbursement — Actuals is empty,
-    // so the Net Revenue control opens in Manual mode.
     measuredReimbursement: 0,
     reimbursementCoverage: { withRate: 0, totalCases: 0 },
     avgCoveredCaseReimbursement: 0,

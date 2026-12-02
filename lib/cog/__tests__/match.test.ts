@@ -5,10 +5,6 @@ import {
 } from "@/lib/cog/match"
 
 const ctx: ResolveContext = {
-  // The resolver normalizes its lookup key with normalizeSku, and the
-  // production caller (lib/cog/recompute.ts) builds this map with the same
-  // helper. So the map MUST be keyed on the normalized SKU. normalizeSku is
-  // conservative (folds case + whitespace, PRESERVES hyphens): "STK-1" → "stk-1".
   pricingByVendorItem: new Map([
     [
       "stk-1",
@@ -97,12 +93,11 @@ describe("resolveContractForCOG cascade", () => {
       {
         vendorItemNo: "STK-1",
         vendorId: "v-stryker",
-        transactionDate: new Date("2028-01-01"), // after effectiveEnd
+        transactionDate: new Date("2028-01-01"),
         vendorName: "stryker",
       },
       ctx,
     )
-    // All three cascade steps reject on date — resolver returns none.
     expect(r.mode).toBe("none")
     expect(r.contractId).toBeNull()
   })
@@ -112,8 +107,6 @@ describe("resolveContractForCOG cascade", () => {
       {
         vendorItemNo: "STK-1",
         vendorId: "v-stryker",
-        // Prisma types transactionDate as Date; cast null to model the
-        // defensive guard in the resolver.
         transactionDate: null as unknown as Date,
         vendorName: "stryker",
       },

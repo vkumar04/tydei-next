@@ -1,13 +1,3 @@
-/**
- * Pure builder that turns selected contracts into the rows rendered by
- * the side-by-side compare modal. Kept isolated from React so the row
- * structure is unit-testable.
- *
- * Each row represents one metric (e.g. "Vendor"); each value slot maps
- * positionally to the contract at the same index in the input array,
- * so the modal can render a stable `metric -> columns` table.
- */
-
 export interface CompareContract {
   id: string
   name: string
@@ -22,9 +12,7 @@ export interface CompareContract {
 }
 
 export interface CompareRow {
-  /** Human-readable metric label. */
   label: string
-  /** One rendered value per input contract, in the same order. */
   values: string[]
 }
 

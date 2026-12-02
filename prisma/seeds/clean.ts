@@ -3,7 +3,6 @@ import type { PrismaClient } from "@/lib/generated/prisma/client"
 export async function clean(prisma: PrismaClient) {
   console.log("  Clearing existing data...")
 
-  // Delete in reverse FK order to avoid constraint violations
   await prisma.auditLog.deleteMany()
   await prisma.aIUsageRecord.deleteMany()
   await prisma.aICredit.deleteMany()

@@ -14,10 +14,6 @@ import {
   type PricingOnlyItem,
 } from "../per-type-aggregators"
 
-// ---------------------------------------------------------------------------
-// Usage Report
-// ---------------------------------------------------------------------------
-
 describe("buildUsageReport", () => {
   it("computes rebateRate and collectionRate on happy path", () => {
     const input: UsagePeriodInput[] = [
@@ -81,10 +77,6 @@ describe("buildUsageReport", () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Service Report
-// ---------------------------------------------------------------------------
-
 describe("buildServiceReport", () => {
   it("computes signed variances on happy path", () => {
     const input: ServicePeriodInput[] = [
@@ -116,10 +108,6 @@ describe("buildServiceReport", () => {
     expect(row.balanceVariance).toBe(0)
   })
 })
-
-// ---------------------------------------------------------------------------
-// Tie-In Report
-// ---------------------------------------------------------------------------
 
 describe("buildTieInReport", () => {
   it("computes spend and volume attainment percentages", () => {
@@ -160,10 +148,6 @@ describe("buildTieInReport", () => {
     expect(row.volumeAttainmentPct).toBe(0)
   })
 })
-
-// ---------------------------------------------------------------------------
-// Capital Report
-// ---------------------------------------------------------------------------
 
 describe("buildCapitalReport", () => {
   it("computes payment variance per row", () => {
@@ -214,10 +198,6 @@ describe("buildCapitalReport", () => {
     expect(buildCapitalReport([])).toEqual([])
   })
 })
-
-// ---------------------------------------------------------------------------
-// Grouped Report
-// ---------------------------------------------------------------------------
 
 describe("buildGroupedReport", () => {
   it("computes share-of-group spend per period independently", () => {
@@ -306,10 +286,6 @@ describe("buildGroupedReport", () => {
     expect(row.shareOfGroupSpend).toBeCloseTo(100)
   })
 })
-
-// ---------------------------------------------------------------------------
-// Pricing-Only Report
-// ---------------------------------------------------------------------------
 
 describe("buildPricingOnlyReport", () => {
   it("computes signed per-unit + total + percent variances", () => {

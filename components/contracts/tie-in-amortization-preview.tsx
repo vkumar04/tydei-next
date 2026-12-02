@@ -1,31 +1,5 @@
 "use client"
 
-/**
- * Wave D — inline amortization preview for the contract-terms entry form.
- *
- * Renders directly inside the Tie-In Capital Schedule block between the
- * Wave B cadence/min-purchase row and the Wave C shortfall-handling
- * select. Two modes:
- *
- *   - symmetrical: live-computes the PMT schedule via
- *     `buildScheduleForTerm` (pure engine, no I/O) and shows a read-only
- *     table. This is the schedule Charles flagged as "not showing" —
- *     the engine always existed but no UI surfaced it during entry.
- *
- *   - custom: hides the read-only view and renders an editable table,
- *     one row per scheduled period, with a currency input for
- *     amortizationDue. The closing balance updates reactively as the
- *     user edits so mismatches surface immediately. A mismatch banner
- *     nags when the sum of amortizationDue deviates from the
- *     symmetrical target (capitalCost - downPayment + totalInterest).
- *
- * The component is purely presentational — it receives the term values
- * and bubbles edits through `onCustomRowsChange`. Persistence runs on
- * save via `updateContractTerm` / `createContractTerm` (Wave D write
- * path). A collapsible wrapper keeps the panel out of the way when
- * terms don't need capital scheduling.
- */
-
 import { useMemo, useState } from "react"
 import { useMountTime } from "@/hooks/use-mount-time"
 import { ChevronDown, ChevronRight } from "lucide-react"
@@ -50,10 +24,8 @@ interface TieInAmortizationPreviewProps {
   interestRate: number | null | undefined
   termMonths: number | null | undefined
   paymentCadence: "monthly" | "quarterly" | "semi_annual" | "annual" | undefined
-  /** ISO yyyy-mm-dd from the term's effectiveStart — used to date rows. */
   effectiveStart: string
   amortizationShape: "symmetrical" | "custom"
-  /** Present when shape === "custom"; indexed by periodNumber. */
   customRows?: CustomRow[]
   onCustomRowsChange: (rows: CustomRow[]) => void
 }
@@ -107,8 +79,6 @@ export function TieInAmortizationPreview({
   const cadence = paymentCadence ?? "monthly"
   const mountTime = useMountTime()
 
-  // Build a live symmetrical schedule — used both as the read-only
-  // preview and as the seed for custom-mode rows when the user flips.
   const symmetricalSchedule = useMemo(() => {
     const entries = buildScheduleForTerm({
       capitalCost,
@@ -141,18 +111,10 @@ export function TieInAmortizationPreview({
     Number(capitalCost) <= 0 ||
     Number(termMonths) <= 0
 
-  // Derive the custom-mode table rows:
-  //   - if user has edits in customRows use those amounts
-  //   - otherwise seed from symmetricalSchedule so the table is never
-  //     empty the moment the user flips modes
   const customDisplayRows = useMemo(() => {
     if (symmetricalSchedule.length === 0) return []
     const start = effectiveStart ? new Date(effectiveStart) : mountTime
     const step = monthsPerPeriod(cadence)
-    // 2026-06-08: derive the per-period interest from `step` (months per
-    // period) instead of a parallel cadence→divisor list that omitted
-    // semi_annual (it fell into the /12 monthly branch). annualRate × months
-    // ÷ 12 = per-period rate for any cadence.
     const interestPerPeriod = (Number(interestRate ?? 0) * step) / 12
 
     let opening = Math.max(
@@ -200,8 +162,6 @@ export function TieInAmortizationPreview({
     mountTime,
   ])
 
-  // Target sum: engine-PMT total across all periods, which already
-  // equals (capitalCost − downPayment) + total interest charges.
   const targetTotal = useMemo(
     () => symmetricalSchedule.reduce((a, r) => a + r.amortizationDue, 0),
     [symmetricalSchedule],

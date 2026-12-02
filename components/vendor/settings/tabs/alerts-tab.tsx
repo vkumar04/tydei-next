@@ -1,27 +1,5 @@
 "use client"
 
-/**
- * Vendor Settings — "Alerts" tab.
- *
- * Vendor-side parity with the facility renewal alert-settings form
- * (`components/facility/renewals/renewal-alert-settings-form.tsx`). A thin
- * parity form is used here rather than reusing the facility form directly,
- * because that form is tightly facility-bound: it imports the facility-scoped
- * action (`getRenewalAlertSettings` / `saveRenewalAlertSettings`) directly and
- * hard-codes a static `["renewals", "alert-settings"]` query key with no seam
- * to swap in the vendor action. This form mirrors its shape/validation exactly
- * but reads/writes through the vendor action
- * (`lib/actions/vendor-renewals/alert-settings.ts`) and keys off the
- * per-user `queryKeys.renewalAlertSettings` factory entries.
- *
- * Server-side shape (see the action) is identical to the facility side:
- *   renewalReminderDaysBefore: number[]  (max 5 positive ints, no dupes)
- *   expirationAlertDays:       number    (1..365)
- *   includeUnderperformingContracts: boolean
- *   includeOverperformingContracts:  boolean
- *   notifyChannels: ("email" | "in_app" | "slack")[]  (non-empty, deduped)
- */
-
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSession } from "@/lib/auth"
@@ -91,8 +69,6 @@ export function AlertsTab() {
   const userId = session?.user?.id
 
   const { data, isLoading, isError } = useQuery({
-    // Per-user key; `enabled` guards until the session resolves so the
-    // factory key always has a real userId.
     queryKey: userId
       ? queryKeys.renewalAlertSettings.detail(userId)
       : queryKeys.renewalAlertSettings.base,
@@ -115,7 +91,6 @@ export function AlertsTab() {
       notifyChannels: Channel[]
     }) => saveVendorRenewalAlertSettings(input),
     onSuccess: () => {
-      // Prefix-invalidate the whole per-user family.
       void qc.invalidateQueries({
         queryKey: queryKeys.renewalAlertSettings.base,
       })

@@ -6,11 +6,6 @@ import { Label } from "@/components/ui/label"
 import { FileUploadDialog } from "./file-upload-dialog"
 import type { IngestMedicareRatesResult } from "@/lib/actions/medicare-rate-sets"
 
-/**
- * Upload a CMS ASC rate table that shadows the built-in CY2025 national
- * snapshot (Charles 2026-08-10). Named sets, so a rep can hold a publication
- * year and a locality-adjusted table side by side and pick which applies.
- */
 export function MedicareRatesUploadDialog({
   open,
   onOpenChange,

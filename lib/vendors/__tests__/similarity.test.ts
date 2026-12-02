@@ -39,7 +39,6 @@ describe("similarityRatio", () => {
   })
 
   it("returns raw levenshtein-based ratio for 'Acme' vs 'Acme Corp' (~0.44)", () => {
-    // distance = 5 (append " corp"), max length = 9 → 1 - 5/9 ≈ 0.4444
     const ratio = similarityRatio("Acme", "Acme Corp")
     expect(ratio).toBeCloseTo(0.4444, 3)
   })
@@ -68,7 +67,6 @@ describe("normalizeVendorName", () => {
   })
 
   it("collapses whitespace introduced by punctuation stripping", () => {
-    // '&' is treated as punctuation → space, then whitespace collapses
     expect(normalizeVendorName("Johnson & Johnson")).toBe("johnson johnson")
   })
 })
@@ -103,7 +101,6 @@ describe("proposeVendorMatches", () => {
   })
 
   it("caps results to topN", () => {
-    // Many similarly-named candidates — expect topN=2 enforcement
     const many: VendorCandidate[] = [
       { id: "a1", name: "Acme" },
       { id: "a2", name: "Acme" },
@@ -129,9 +126,7 @@ describe("proposeVendorMatches", () => {
   })
 
   it("defaults minConfidence to 0.7", () => {
-    // "Stryker" vs normalized "stryker orthopaedics" — similarity below 0.7
     const results = proposeVendorMatches("Stryker", candidates)
-    // The default threshold should exclude the partial match on v1
     const stryker = results.find((r) => r.candidate.id === "v1")
     expect(stryker).toBeUndefined()
   })

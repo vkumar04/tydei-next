@@ -26,12 +26,6 @@ export function useRenewalSummary(contractId: string) {
   })
 }
 
-/**
- * Lazy-load the real per-year performance history for a single contract
- * — kicks in only when the renewals detail modal opens (W1.1 fix).
- *
- * Pass `null` when nothing is selected to keep the query disabled.
- */
 export function useContractPerformanceHistory(contractId: string | null) {
   return useQuery({
     queryKey: queryKeys.renewals.performanceHistory(contractId ?? ""),
@@ -40,13 +34,6 @@ export function useContractPerformanceHistory(contractId: string | null) {
   })
 }
 
-/**
- * Vendor — submit a renewal proposal.
- *
- * Writes a `ContractChangeProposal` (proposalType `contract_edit`,
- * status `pending`, semantic `kind: "renewal"` in `changes`). Replaces
- * the legacy `useInitiateRenewal` mutation (plan W1.4).
- */
 export function useSubmitRenewalProposal() {
   return useToastMutation(
     (input: {

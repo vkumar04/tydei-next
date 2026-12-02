@@ -37,22 +37,6 @@ interface PendingContractEditClientProps {
   pendingContractId: string
 }
 
-/**
- * Charles 2026-04-25 (audit C3): hydrate the pending contract's
- * JSON `terms` column into TermFormValues for editing. Mirrors the
- * defaults used by extractPendingTerms in lib/actions/pending-contracts.ts
- * so a round-trip through edit -> save preserves the vendor's
- * original submission shape.
- *
- * Charles 2026-04-25 (audit Bug 1): Pre-fix this function silently
- * dropped every term-level baseline / scope / volume / market-share
- * field and every per-tier volume/market-share threshold. When a
- * vendor opened a growth/volume/market-share contract to fix a typo,
- * `handleSave` would then PUT `terms: contractTerms` back to the
- * server and zero every dropped field. Now we mirror the full
- * TermFormValues shape — every field `extractPendingTerms` reads on
- * the server side is preserved through the edit round-trip.
- */
 function coerceNumberOrUndefined(v: unknown): number | undefined {
   if (typeof v === "number" && Number.isFinite(v)) return v
   if (typeof v === "string") {
@@ -98,8 +82,6 @@ function hydrateTermsForForm(termsJson: unknown): TermFormValues[] {
           typeof tier.rebateType === "string"
             ? (tier.rebateType as TermFormValues["tiers"][number]["rebateType"])
             : "percent_of_spend"
-        // Charles audit round-1 vendor C2: tierName must round-trip
-        // too — same data-loss class as the broader hydrate fix.
         return {
           tierNumber,
           tierName:
@@ -139,9 +121,6 @@ function hydrateTermsForForm(termsJson: unknown): TermFormValues[] {
         typeof t.effectiveStart === "string" ? t.effectiveStart : "",
       effectiveEnd:
         typeof t.effectiveEnd === "string" ? t.effectiveEnd : "",
-      // Charles 2026-04-25 (audit Bug 1): term-level baseline + scope
-      // + procedure fields. Pre-fix these were dropped on hydrate, so
-      // a vendor "fix typo" save zeroed them.
       volumeType:
         typeof t.volumeType === "string"
           ? (t.volumeType as TermFormValues["volumeType"])
@@ -159,21 +138,6 @@ function hydrateTermsForForm(termsJson: unknown): TermFormValues[] {
   return out
 }
 
-// Charles 2026-04-25 (audit follow-up): the local STATUS_CONFIG that
-// previously lived here was a Charles W1.R-style drift hazard — the
-// canonical `pendingContractStatusConfig` already adds className tints
-// for approved/revision_requested that this surface was missing. Use
-// the canonical helper so badges look consistent with every other
-// pending-contract surface (vendor list, facility review).
-
-// Charles 2026-04-25 (audit follow-up): the prior list was bogus —
-// "gpo", "direct", "local", "custom" are NOT members of the
-// `ContractType` enum. Saving with any of those values would throw
-// a Zod validation error at the server boundary. Match the actual
-// schema enum so the dropdown is round-trippable.
-// Order per Charles (Bugs.rtfd 2026-05-25). Match the facility
-// manual-entry order in components/contracts/_form/_basic-
-// information-card.tsx so the picker is consistent across surfaces.
 const CONTRACT_TYPES = [
   { value: "pricing_only", label: "Pricing Only" },
   { value: "usage", label: "Usage" },
@@ -198,10 +162,6 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
   const [expirationDate, setExpirationDate] = useState("")
   const [totalValue, setTotalValue] = useState("")
   const [notes, setNotes] = useState("")
-  // Charles 2026-04-25 (audit follow-up): Phase-2 fields. The prior
-  // edit form dropped all of these on save even though the schema +
-  // validator + create path support them — vendor revisions
-  // couldn't actually revise most of what was originally submitted.
   const [contractNumber, setContractNumber] = useState("")
   const [annualValue, setAnnualValue] = useState("")
   const [autoRenewal, setAutoRenewal] = useState(false)
@@ -219,11 +179,6 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
   const [amortizationShape, setAmortizationShape] = useState<
     "symmetrical" | "custom"
   >("symmetrical")
-  // Charles 2026-04-25 (audit C3): the prior edit form had no UI for
-  // `terms`, so a vendor responding to "fix tier 2 rebate %" had to
-  // withdraw + resubmit, losing thread continuity. Hydrated from the
-  // pending contract's JSON column on load and persisted via the same
-  // updatePendingContract action (which already accepts `terms`).
   const [contractTerms, setContractTerms] = useState<TermFormValues[]>([])
   const [saving, setSaving] = useState(false)
 
@@ -282,10 +237,6 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
     setContractTerms(hydrateTermsForForm(contract.terms))
   }
 
-  // Charles 2026-06-10: rejected submissions are editable too — the whole
-  // point of the facility's review notes is that the vendor fixes the
-  // submission and RESUBMITS. Saving from rejected / revision_requested
-  // flips the row back to `submitted` via resubmitPendingContract.
   const isEditable =
     contract?.status === "draft" ||
     contract?.status === "revision_requested" ||
@@ -304,9 +255,6 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
         expirationDate: expirationDate || undefined,
         totalValue: totalValue ? Number(totalValue) : undefined,
         notes: notes || undefined,
-        // Charles 2026-04-25 (audit follow-up): persist the Phase-2
-        // fields on save so the revision loop preserves vendor's
-        // original submission instead of silently zeroing them.
         contractNumber: contractNumber || undefined,
         annualValue: annualValue ? Number(annualValue) : undefined,
         autoRenewal,
@@ -330,7 +278,7 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
           ? {
               capitalCost: capitalCost ? Number(capitalCost) : undefined,
               interestRate: interestRate
-                ? Number(interestRate) / 100 // UI = %, schema = fraction
+                ? Number(interestRate) / 100
                 : undefined,
               termMonths: termMonths ? Number(termMonths) : undefined,
               downPayment: downPayment ? Number(downPayment) : undefined,
@@ -338,17 +286,9 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
               amortizationShape,
             }
           : {}),
-        // Charles 2026-04-25 (audit C3): persist edited terms back to
-        // the JSON column. updatePendingContract already accepts
-        // `terms` (validator typed as z.any().optional(); action
-        // forwards verbatim to Prisma). Sending an empty array is
-        // meaningful — it clears all terms — so we always send the
-        // current array rather than gating on length.
         terms: contractTerms,
       }
       await updatePendingContract(pendingContractId, updates)
-      // Rejected / revision-requested rows go back into the facility's
-      // review queue on save (Charles 2026-06-10).
       if (needsResubmit) {
         await resubmitPendingContract(pendingContractId)
       }
@@ -695,16 +635,6 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
         </CardContent>
       </Card>
 
-      {/*
-       * Charles 2026-04-25 (audit C3): terms editor. When the
-       * contract isn't editable (approved/rejected/withdrawn) we
-       * still want the vendor to SEE the terms — render disabled
-       * via the wrapper container's pointer-events suppression so
-       * the existing ContractTermsEntry component can stay
-       * unchanged. The save button moves below this card so it
-       * commits both Phase-2 scalars and edited terms in one
-       * round-trip.
-       */}
       {isEditable ? (
         <ContractTermsCard
           contractTerms={contractTerms}

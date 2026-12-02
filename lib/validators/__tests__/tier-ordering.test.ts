@@ -1,11 +1,3 @@
-/**
- * Charles 2026-04-28 Bug #3: tier-ordering validator was too strict.
- * The natural pattern "Tier 1: $0-$50K, Tier 2: $50K-∞" was rejected
- * even though neither rebate engine double-counts at the boundary.
- * These tests pin the relaxed semantics:
- *   - boundary equality (cur.spendMin == prev.spendMax) is OK
- *   - strict overlap (cur.spendMin < prev.spendMax) is rejected
- */
 import { describe, it, expect } from "vitest"
 import { z } from "zod"
 import { refineTierOrdering } from "../contract-terms"
@@ -25,7 +17,6 @@ function validate(
   const ctx = {
     addIssue: (issue: z.ZodIssue) => issues.push(issue),
   } as unknown as z.RefinementCtx
-  // Defaults to satisfy TierInput shape.
   refineTierOrdering(
     tiers.map((t) => ({
       tierNumber: t.tierNumber,

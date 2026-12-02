@@ -1,13 +1,3 @@
-/**
- * Pure-logic tests for the Price Discrepancy table's truncation notice
- * (repo convention: component logic is tested as exported pure functions
- * — vitest runs in a node environment, so there is no render testing).
- *
- * `getPriceDiscrepancies` returns at most `rowCap` (1,500) rows. A silent
- * cap is the bug this notice exists to close: the table must say how many
- * of how many it is showing, and must say that the CSV export shares the
- * cap while the summary cards above it do not.
- */
 import { describe, it, expect } from "vitest"
 import {
   buildDiscrepancySampleNotice,
@@ -27,10 +17,6 @@ describe("buildDiscrepancySampleNotice", () => {
   })
 
   it("says the sample is biased, not just short", () => {
-    // getPriceDiscrepancies orders by variancePercent DESC (nulls last):
-    // the surviving rows are the biggest OVERCHARGES, so undercharges and
-    // off-contract rows are the first casualties of the cap. "1,500 of
-    // 4,182" alone would read as a representative slice.
     const notice = buildDiscrepancySampleNotice({
       loaded: 1500,
       total: 4182,
@@ -76,9 +62,6 @@ describe("buildDiscrepancySampleNotice", () => {
 
 describe("buildDiscrepancyTotalSubtitle", () => {
   it("names the leftover bucket so the three facility-wide counts reconcile", () => {
-    // 4,182 total = 973 overcharge + 209 undercharge + 3,000 with no
-    // dollar impact. Without the third number the two dollar cards look
-    // like they should add to the total and visibly do not.
     expect(buildDiscrepancyTotalSubtitle(3000)).toBe(
       "facility-wide · 3,000 with no dollar impact",
     )

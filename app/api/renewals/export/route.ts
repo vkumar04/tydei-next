@@ -11,14 +11,6 @@ import {
   type RenewalEvent,
 } from "@/lib/renewals/ics-export"
 
-/**
- * GET /api/renewals/export
- *
- * Streams an RFC 5545 `.ics` file of the caller's upcoming renewals.
- * Facility users get every contract owned by their facility; vendor
- * users get every contract owned by their vendor. Window defaults to
- * 365 days and may be overridden with `?windowDays=N`.
- */
 export async function GET(request: NextRequest) {
   await connection()
   try {

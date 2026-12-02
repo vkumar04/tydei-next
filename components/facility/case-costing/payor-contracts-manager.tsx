@@ -63,22 +63,12 @@ interface PayorContractsManagerProps {
   facilityId: string
 }
 
-/**
- * Parse manually-entered CPT rate lines. Exported for unit tests
- * (repo convention: component logic is tested as pure functions —
- * see components/contracts/specific-items-picker).
- *
- * Accepted line shapes:
- *   `99213, Office Visit, 150.00`   (comma / pipe / tab separated)
- *   `99213 $150.00`                 (code + rate, no description)
- */
 export function parseCPTRatesFromText(
   text: string,
 ): { cptCode: string; description: string; rate: number }[] {
   const rates: { cptCode: string; description: string; rate: number }[] = []
   const lines = text.split("\n").filter((l) => l.trim())
   for (const line of lines) {
-    // Match: 99213, Office Visit, 150.00 or 99213 | Office Visit | 150.00 or 99213  Office Visit  $150
     const match = line.match(/(\d{5})\s*[,|\t]\s*(.+?)\s*[,|\t]\s*\$?([\d,]+\.?\d*)/)
     if (match) {
       rates.push({
@@ -88,7 +78,6 @@ export function parseCPTRatesFromText(
       })
       continue
     }
-    // Match: 99213 $150.00 (no description)
     const simple = line.match(/(\d{5})\s+\$?([\d,]+\.?\d*)/)
     if (simple) {
       rates.push({
@@ -108,13 +97,11 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
   const importRatesMutation = useImportPayorRates()
   const canMutate = useCanMutate()
 
-  // Dialog state
   const [showUploadDialog, setShowUploadDialog] = useState(false)
   const [uploadTab, setUploadTab] = useState<"new" | "add-rates">("new")
   const [showPreviewDialog, setShowPreviewDialog] = useState(false)
   const [previewContractId, setPreviewContractId] = useState<string | null>(null)
 
-  // Form state
   const [payorName, setPayorName] = useState("")
   const [contractNumber, setContractNumber] = useState("")
   const [payorType, setPayorType] = useState<"commercial" | "medicare_advantage" | "medicaid_managed" | "workers_comp">("commercial")
@@ -122,21 +109,16 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
   const [expirationDate, setExpirationDate] = useState("")
   const [notes, setNotes] = useState("")
 
-  // AI extraction state
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [isExtracting, setIsExtracting] = useState(false)
   const [extractionProgress, setExtractionProgress] = useState(0)
   const [extractedRates, setExtractedRates] = useState<{ cptCode: string; description?: string; rate: number; effectiveDate?: string }[]>([])
   const [extractedGroupers, setExtractedGroupers] = useState<{ grouperName: string; rate: number; cptCodes: string[] }[]>([])
   const [extractionDone, setExtractionDone] = useState(false)
-  // Storage key the extract route archived the source PDF under — persisted
-  // on save so the object stays referenced (storage audit 2026-08-05).
   const [archivedS3Key, setArchivedS3Key] = useState<string | null>(null)
 
-  // Manual text entry
   const [rateText, setRateText] = useState("")
 
-  // Add-rates state
   const [selectedContractId, setSelectedContractId] = useState("")
 
   const previewContract = contracts?.find((c) => c.id === previewContractId)
@@ -161,7 +143,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
 
   const [extractionStep, setExtractionStep] = useState("")
 
-  // Handle AI extraction
   async function handleExtract() {
     if (!selectedFile) return
     setIsExtracting(true)
@@ -196,18 +177,13 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
       }
 
       const { extracted, s3Key } = await res.json()
-      // Keep the archive key the route minted — it's persisted on save so
-      // the source document stays referenced instead of orphaning.
       if (typeof s3Key === "string" && s3Key) setArchivedS3Key(s3Key)
 
-      // Auto-fill form fields from extraction
       if (extracted.payorName) setPayorName(extracted.payorName)
       if (extracted.contractNumber) setContractNumber(extracted.contractNumber)
       if (extracted.effectiveDate) setEffectiveDate(extracted.effectiveDate)
       if (extracted.expirationDate) setExpirationDate(extracted.expirationDate)
 
-      // Map extracted CPT rates — preserve per-year effectiveDate so
-      // multi-year contracts keep one rate row per (CPT, contract year).
       const rates = (extracted.cptRates ?? []).map((r: { cptCode: string; description?: string | null; rate: number; effectiveDate?: string | null }) => ({
         cptCode: r.cptCode,
         description: r.description ?? "",
@@ -216,10 +192,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
       }))
       setExtractedRates(rates)
 
-      // Map extracted grouper/case rates (shape differs from the save
-      // schema): {groupNumber, description, rate} → {grouperName, rate,
-      // cptCodes}. These were previously dropped on save — ASC contracts
-      // like the Anthem amendment reimburse primarily by grouper.
       const groupers = (extracted.grouperRates ?? []).map(
         (g: { groupNumber: number; description?: string | null; rate: number }) => ({
           grouperName: g.description?.trim() || `Grouper ${g.groupNumber}`,
@@ -240,17 +212,12 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
     }
   }
 
-  // Handle save new contract
   async function handleSaveContract() {
-    // contractNumber is intentionally NOT required — executed amendments
-    // (e.g. the Anthem ASC amendment) carry no agreement number; the server
-    // derives a stable fallback from payor + effective date.
     if (!payorName || !effectiveDate || !expirationDate) {
       toast.error("Please fill in payor name, effective date, and expiration date")
       return
     }
 
-    // Combine extracted + manually entered rates
     const manualRates = rateText ? parseCPTRatesFromText(rateText) : []
     const allRates = [...extractedRates, ...manualRates]
 
@@ -276,7 +243,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
     resetForm()
   }
 
-  // Handle add rates to existing contract
   async function handleAddRates() {
     if (!selectedContractId) {
       toast.error("Please select a contract")
@@ -304,7 +270,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-lg font-semibold">Payor Reimbursement Rates</h3>
@@ -320,7 +285,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
         </ReadOnlyGuard>
       </div>
 
-      {/* Summary Stats */}
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
           <CardContent className="pt-6">
@@ -346,7 +310,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
         </Card>
       </div>
 
-      {/* Contract List */}
       {isLoading ? (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground">
@@ -425,7 +388,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
         </div>
       )}
 
-      {/* Upload Dialog */}
       <Dialog
         open={showUploadDialog}
         onOpenChange={(open) => {
@@ -448,7 +410,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
             </TabsList>
 
             <TabsContent value="new" className="space-y-4 mt-4">
-              {/* Contract Details Form */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Payor Name *</Label>
@@ -499,7 +460,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                 </div>
               </div>
 
-              {/* File Upload */}
               <div className="space-y-2">
                 <Label className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-primary" />
@@ -576,7 +536,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                 )}
               </div>
 
-              {/* Extracted Rates Preview */}
               {extractedRates.length > 0 && (
                 <Alert>
                   <CheckCircle2 className="h-4 w-4" />
@@ -586,7 +545,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                 </Alert>
               )}
 
-              {/* Manual Rate Entry */}
               <div className="space-y-2">
                 <Label>Manual CPT Rate Entry</Label>
                 <Textarea
@@ -600,7 +558,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                 </p>
               </div>
 
-              {/* Notes */}
               <div className="space-y-2">
                 <Label>Notes</Label>
                 <Input
@@ -628,7 +585,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                 </Select>
               </div>
 
-              {/* Same file upload + text entry for rates */}
               <div className="space-y-2">
                 <Label className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-primary" />
@@ -712,7 +668,6 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
         </DialogContent>
       </Dialog>
 
-      {/* Preview Dialog */}
       <Dialog open={showPreviewDialog} onOpenChange={setShowPreviewDialog}>
         <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>

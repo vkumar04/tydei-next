@@ -1,26 +1,3 @@
-/**
- * Unified rebate engine — VOLUME_REBATE (subsystem 3).
- *
- * Pure function: given a VolumeRebateConfig and a PeriodData snapshot,
- * returns a standardized RebateResult. Counts CPT-code occurrences among
- * purchases (deduplicated per [A5]), optionally applies an occurrence-
- * denominated baseline, then either:
- *   - multiplies by a fixed-per-occurrence rate (no tier lookup), OR
- *   - dispatches to the cumulative or marginal tier calculator.
- *
- * Does NOT perform true-up — that's layered on by the CAPITATED and
- * TIE_IN_CAPITAL callers.
- *
- * ─── Audit fixes applied ──────────────────────────────────────
- * [A1] EXCLUSIVE boundary handled by determineTier (shared util).
- * [A2]/[A3] Marginal bracketing / boundary via calculateMarginalRebate.
- * [A4] amountToNextTier reported against TOTAL occurrences (pre-baseline)
- *      so alerts show the real volume gap the facility faces.
- * [A5] Dedup prefers `caseId + cptCode`; falls back to `YYYY-MM-DD(purchaseDate) + cptCode`
- *      when caseId is missing. Baselines (priorYearActualSpend and
- *      negotiatedBaseline) are interpreted as OCCURRENCES, not dollars —
- *      the PeriodData field name is re-used for convenience.
- */
 import { sortTiersAscending } from "./shared/sort-tiers"
 import { calculateCumulativeRebate } from "./shared/cumulative"
 import { calculateMarginalRebate } from "./shared/marginal"
@@ -36,10 +13,6 @@ import type {
 } from "./types"
 import { zeroResult } from "./types"
 
-/**
- * Format a Date as YYYY-MM-DD using UTC components. Used as the
- * fallback-dedup component when a purchase has no caseId.
- */
 function formatDateKey(date: Date): string {
   const y = date.getUTCFullYear()
   const m = String(date.getUTCMonth() + 1).padStart(2, "0")
@@ -47,20 +20,6 @@ function formatDateKey(date: Date): string {
   return `${y}-${m}-${d}`
 }
 
-/**
- * Count CPT occurrences across purchases with [A5] dedup semantics.
- *
- * [A5] Dedup key preference:
- *   1. `caseId + cptCode` — same case + same CPT = 1 occurrence no matter
- *      how many line items (e.g. a lens + lens inserter both billed under
- *      the same case should count once).
- *   2. When `caseId` is missing, fall back to `YYYY-MM-DD + cptCode`.
- *      This approximates "same procedure on same day" without cross-day
- *      collisions.
- *
- * Purchases whose cptCode is null/undefined or not in `cptCodes` are
- * ignored entirely.
- */
 function countCptOccurrences(
   purchases: PurchaseRecord[],
   cptCodes: string[],
@@ -74,8 +33,6 @@ function countCptOccurrences(
     if (cpt == null) continue
     if (!allowed.has(cpt)) continue
 
-    // [A5] Prefer caseId when present; otherwise fall back to a
-    // date-based key so same-day duplicates still collapse.
     const key =
       purchase.caseId != null && purchase.caseId !== ""
         ? `case:${purchase.caseId}|cpt:${cpt}`
@@ -87,13 +44,6 @@ function countCptOccurrences(
   return seen.size
 }
 
-/**
- * Compute distance from TOTAL occurrences to the next tier's thresholdMin.
- * Uses total (pre-baseline) occurrences per [A4] — alerts should reflect
- * the real volume gap, not a growth-adjusted figure.
- *
- * Returns null when the achieved tier is already the top tier.
- */
 function computeAmountToNextTier(
   achievedTier: RebateTier,
   tiers: RebateTier[],
@@ -114,7 +64,6 @@ export function calculateVolumeRebate(
   const periodLabel = options?.periodLabel ?? periodData.periodLabel ?? null
   const warnings: string[] = []
 
-  // ── Edge case: no CPT codes configured ─────────────────────────
   if (config.cptCodes.length === 0) {
     const result = zeroResult("VOLUME_REBATE", periodLabel)
     result.warnings.push(
@@ -123,8 +72,6 @@ export function calculateVolumeRebate(
     return result
   }
 
-  // ── Edge case: no tiers AND no fixed-per-occurrence rate ───────
-  // Without either, there's no way to translate occurrences into dollars.
   if (
     config.tiers.length === 0 &&
     (config.fixedRebatePerOccurrence == null)
@@ -136,22 +83,17 @@ export function calculateVolumeRebate(
     return result
   }
 
-  // ── 1. Count CPT occurrences ([A5] dedup) ──────────────────────
   const totalOccurrences = countCptOccurrences(
     periodData.purchases,
     config.cptCodes,
   )
 
-  // ── 2. Apply baseline / growth adjustment ([A5] baselines in occurrences) ─
   let adjustedOccurrences = totalOccurrences
   switch (config.baselineType) {
     case "NONE":
       adjustedOccurrences = totalOccurrences
       break
     case "PRIOR_YEAR_ACTUAL": {
-      // [A5] priorYearActualSpend is re-used here as PRIOR-YEAR OCCURRENCES,
-      // not dollars. Caller is responsible for populating it with an
-      // occurrence count when config.type is VOLUME_REBATE.
       const baseline = periodData.priorYearActualSpend
       if (baseline == null) {
         if (config.growthOnly === true) {
@@ -171,7 +113,6 @@ export function calculateVolumeRebate(
       break
     }
     case "NEGOTIATED_FIXED": {
-      // [A5] negotiatedBaseline is in occurrences for VOLUME_REBATE.
       const baseline = config.negotiatedBaseline
       if (baseline == null) {
         if (config.growthOnly === true) {
@@ -197,13 +138,10 @@ export function calculateVolumeRebate(
     }
   }
 
-  // ── 3a. Fixed-per-occurrence path (no tier lookup) ─────────────
   if (config.fixedRebatePerOccurrence != null) {
     const rate = config.fixedRebatePerOccurrence
     const rebateAmount = adjustedOccurrences * rate
 
-    // Synthesize a tier row so downstream consumers get a consistent
-    // TierResult shape. tierNumber = 0 signals "not a real tier".
     const syntheticTier: RebateTier = {
       tierNumber: 0,
       tierName: "FIXED_PER_OCCURRENCE",
@@ -232,7 +170,6 @@ export function calculateVolumeRebate(
     }
   }
 
-  // ── 3b. Tier path (cumulative / marginal) ──────────────────────
   let rebateAmount = 0
   let tier: RebateTier | null = null
   let bracketBreakdown: TierResult["bracketBreakdown"] | undefined
@@ -252,13 +189,10 @@ export function calculateVolumeRebate(
       config.boundaryRule,
     )
     rebateAmount = totalRebate
-    // For marginal, the "achieved tier" is whatever determineTier returns
-    // against the adjusted occurrences — needed for amountToNextTier lookups.
     tier = determineTier(adjustedOccurrences, config.tiers, config.boundaryRule)
     bracketBreakdown = brackets
   }
 
-  // ── 4. Build TierResult (amountToNextTier uses TOTAL occurrences [A4]) ─
   let tierResult: TierResult | null = null
   if (tier !== null) {
     tierResult = {
@@ -275,7 +209,6 @@ export function calculateVolumeRebate(
     }
   }
 
-  // ── 5. Assemble result ─────────────────────────────────────────
   return {
     type: "VOLUME_REBATE",
     rebateEarned: rebateAmount,

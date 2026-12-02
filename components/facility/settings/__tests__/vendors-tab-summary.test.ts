@@ -1,19 +1,5 @@
-/**
- * The row-count sentence under the vendor table.
- *
- * Facility Settings → Vendors used to render one 100-row page of a 200-vendor
- * catalog with no pager and no count, so ranks 101–200 (including "Stryker" at
- * 176, which holds a live contract) were unreachable AND unmentioned. A silent
- * cap is the bug; a labelled one is a feature — so this helper is the label,
- * and every number in it must come from the server response that produced the
- * rows, never from the length of the page.
- *
- * `describeVendorPage` is pure, so it is tested directly the way
- * `specific-items-picker`'s helpers are.
- */
 import { describe, it, expect, vi } from "vitest"
 
-// The tab imports server actions; keep the module graph out of this test.
 vi.mock("@/lib/actions/vendors", () => ({
   getVendorList: vi.fn(),
   createVendor: vi.fn(),
@@ -37,7 +23,6 @@ describe("describeVendorPage", () => {
       search: "",
     })
     expect(label).toBe("Showing 1–25 of 200 vendors")
-    // The exact regression: "200" must appear as the total, "25" must not.
     expect(label).not.toBe("Showing 1–25 of 25 vendors")
   })
 
@@ -92,9 +77,6 @@ describe("describeVendorPage", () => {
   })
 
   it("never renders a backwards range when the page holds no rows", () => {
-    // `total` and the rows come from two round trips; a delete between them can
-    // leave a non-empty total with an empty page. The old arithmetic would have
-    // said "Showing 26–25 of 200 vendors".
     const label = describeVendorPage({
       rowCount: 0,
       page: 2,

@@ -1,9 +1,3 @@
-/**
- * Bug 1/10 follow-up (Vick 2026-06-02): the Category Mapping dialog
- * pre-proposes a canonical target for unmapped categories so the user
- * confirms instead of typing. These are the REAL Arthrex price-file
- * categories vs the seeded ProductCategory names.
- */
 import { describe, it, expect } from "vitest"
 import { scoreCategoryMatch } from "@/lib/categories/category-suggest"
 

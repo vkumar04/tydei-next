@@ -17,26 +17,14 @@ interface TableAction {
   icon?: LucideIcon
   onClick: () => void
   variant?: "default" | "destructive"
-  /** Render a `<DropdownMenuSeparator>` immediately before this item. */
   separatorBefore?: boolean
 }
 
 interface TableActionMenuProps {
   actions: TableAction[]
-  /**
-   * Optional header label (with a trailing separator) above the items —
-   * e.g. "Actions". Mirrors the hand-rolled column dropdowns.
-   */
   label?: string
-  /**
-   * Stop click propagation on the trigger, content, and each item. Required
-   * when the row itself navigates on click so menu interactions don't also
-   * fire the row handler.
-   */
   stopPropagation?: boolean
-  /** Trigger button size (defaults to the compact `icon-xs`). */
   triggerSize?: "icon-xs" | "icon" | "sm"
-  /** Extra classes on the trigger button. */
   triggerClassName?: string
 }
 

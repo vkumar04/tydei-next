@@ -4,8 +4,6 @@ import type {
   TermType as PrismaTermType,
 } from "@/lib/generated/prisma/client"
 
-// ─── Structured definitions for tooltips ────────────────────────
-
 export const contractTypeDefinitions = {
   usage: {
     label: "Usage-Based",
@@ -159,8 +157,6 @@ export type RebateTypeKey = keyof typeof rebateTypeDefinitions
 export type TierStructure = keyof typeof tierStructureDefinitions
 export type PerformancePeriodKey = keyof typeof performancePeriodDefinitions
 
-// ─── Flat definition map (legacy / simple tooltips) ─────────────
-
 export const CONTRACT_DEFINITIONS: Record<string, string> = {
   spend_rebate:
     "A rebate earned when cumulative spend reaches defined thresholds during the evaluation period. Higher spend tiers typically yield larger rebate percentages.",
@@ -205,11 +201,6 @@ export const CONTRACT_DEFINITIONS: Record<string, string> = {
   annual_value:
     "The estimated annual dollar value of the contract, used for budgeting and comparing contracts of different durations on a normalized basis.",
 }
-
-// ─── Enum-coverage definitions (Subsystem 9.11) ─────────────────
-// Keyed by the Prisma enum values; compile-time exhaustive via
-// `Record<EnumType, Definition>`. If the Prisma schema changes,
-// the compiler forces this map to stay in sync.
 
 export interface Definition {
   label: string
@@ -290,9 +281,6 @@ export const TERM_TYPE_DEFINITIONS: Record<PrismaTermType, Definition> = {
     label: "Payment Rebate",
     description: "Rebate triggered by payment timing or method.",
   },
-  // `growth_rebate` retired 2026-05-25 — growth is now a property of
-  // spend_rebate via growthOnly=true. See prisma/migrations/
-  // 20260525120000_drop_growth_rebate_term_type/.
   compliance_rebate: {
     label: "Compliance Rebate",
     description: "Rebate for meeting compliance requirements.",
@@ -330,15 +318,6 @@ export const REBATE_TYPE_DEFINITIONS: Record<PrismaRebateType, Definition> = {
   },
 }
 
-// ─── Rebate-eligibility predicate ──────────────────────────────────
-//
-// Charles R5.6: "on this pricing only contract it is showing rebates
-// and transactions when none were entered in when creating it." Certain
-// contract types are fundamentally NOT rebate-bearing — they're either
-// flat-price agreements (pricing_only) or lump-sum buys (capital) where
-// tier math and accrual ledgers don't apply. This predicate is the
-// canonical gate used by the accrual engine and seed helpers so phantom
-// rebate rows can't be written against price-only deals.
 export function contractTypeEarnsRebates(
   contractType: PrismaContractType,
 ): boolean {

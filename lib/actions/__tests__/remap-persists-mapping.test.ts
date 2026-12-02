@@ -1,9 +1,3 @@
-/**
- * #1 (Vick 2026-05-31): remapping a vendor name must PERSIST a confirmed
- * per-facility rule (so future imports auto-apply it), and unmapping must
- * remove it. We mock prisma + the recompute/refresh side effects and only
- * assert the VendorNameMapping write.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const cogFindMany = vi.fn(async (_a?: unknown) => [] as { vendorId: string | null }[])

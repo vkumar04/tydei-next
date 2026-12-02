@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Pricing tab — the 4th tab (Upload / Manual / Proposals / Pricing / Compare).
- *
- * Composes the pricing-file upload dropzone + a list of all prior in-session
- * pricing analyses. The upload sub-component already renders the most
- * recent analysis in detail; this wrapper adds a picker for older ones.
- */
-
 import { useMemo, useState } from "react"
 import {
   Card,
@@ -40,8 +32,6 @@ export function PricingTab({
     analyses[0]?.id ?? null,
   )
 
-  // Keep activeId in sync when the list changes — always show the newest
-  // when no explicit pick.
   const active = useMemo(() => {
     if (activeId) {
       const found = analyses.find((a) => a.id === activeId)

@@ -13,23 +13,7 @@ import {
 } from "@/components/ui/select"
 import type { ReportType, ReportTypeId } from "./reports-types"
 
-/**
- * Flat control bar for the vendor Reports hub.
- *
- * Row 1 — facility filter, search, "New Report" CTA.
- * Row 2 — category chip group (All / Performance / Rebates / Spend /
- * Compliance) that drives the active tab.
- *
- * Mirrors the theme-token vocabulary used by
- * `components/facility/reports/reports-control-bar.tsx`.
- */
 export interface VendorReportsControlBarProps {
-  /**
-   * Real facilities this vendor relates to (fetched server-side via
-   * `getVendorRelatedFacilities`). Rendered after the "All Facilities"
-   * sentinel. Was previously a hardcoded mock-hospital list, which is
-   * why the real demo facility never showed up (Vick 2026-06-15).
-   */
   facilities: { id: string; name: string }[]
   selectedFacility: string
   onFacilityChange: (facility: string) => void

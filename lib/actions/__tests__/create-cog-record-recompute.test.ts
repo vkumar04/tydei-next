@@ -1,11 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// W2.A.1 H-G — createCOGRecord single-row insert must invoke
-// recomputeMatchStatusesForVendor for the inserted row's vendor +
-// facility. Without it, every manually-added row sits at
-// matchStatus=pending until a separate import/backfill runs, which
-// defeats the whole point of inline manual entry.
-
 const { createMock, recomputeMock, logAuditMock } = vi.hoisted(() => ({
   createMock: vi.fn(),
   recomputeMock: vi.fn(),

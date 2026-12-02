@@ -1,29 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 
-/**
- * A denied guard must REDIRECT during a render and THROW inside a Server
- * Action (audit 2026-07-26).
- *
- * Why the split matters: per the Next docs a `redirect()` from a Server Action
- * "navigates the router". Server Actions are also how this app does its client
- * data reads (TanStack Query calls them directly), so a background poll that
- * fails its guard doesn't show an error — it YANKS THE USER OFF THE PAGE,
- * seconds after it rendered, with nothing to explain it. That is exactly how
- * the notification-bell bug presented: an operator clicked Users, landed, and
- * got thrown back to the dashboard by a poll they never saw.
- *
- * During a render, redirect() is still correct and stays.
- *
- * The two are told apart by the `Next-Action` header the client dispatcher
- * sets on every Server Action POST — verified against a running dev server as
- * present on 11/11 action calls and absent on 17/17 renders.
- *
- * This only picks the SHAPE of a denial. Access is refused either way, so a
- * wrong answer can never grant access.
- */
-
 const redirect = vi.fn((url: string) => {
-  // Mirror the real thing: redirect() throws a control-flow exception.
   const err = new Error(`NEXT_REDIRECT:${url}`)
   err.name = "NEXT_REDIRECT"
   throw err
@@ -79,7 +56,6 @@ describe("denial during a page render", () => {
     asRender()
     userFindUnique.mockResolvedValueOnce({ role: "facility" })
     await expect(requireRole("admin")).rejects.toThrow(/NEXT_REDIRECT/)
-    // A facility user asking for admin lands on the facility dashboard.
     expect(redirect).toHaveBeenCalledWith("/dashboard")
   })
 })

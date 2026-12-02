@@ -28,7 +28,6 @@ describe("computeOpportunityEngine", () => {
       priceChangePct: 0,
       expectedVolumeGrowthPct: 0,
     })
-    // No price/volume change → blended share ≈ target share.
     expect(r.blendedMarketShare).toBeCloseTo(0.6, 2)
   })
 

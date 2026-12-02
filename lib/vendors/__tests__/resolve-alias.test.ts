@@ -1,12 +1,3 @@
-/**
- * Charles 2026-07-27: "In settings on the vendor side, I have a company name,
- * example Stryker. How does it know on the facility side what contract to pull
- * in when multiple names are used?"
- *
- * Pass 1a (VendorAlias — the vendor's own declaration) and Pass 1b (normalized
- * key on the vendor's own name). Both are EXACT on the normalized key; fuzzy
- * matching stays behind them as a last resort.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { vendorNameKey } from "@/lib/vendors/normalize"
 
@@ -57,17 +48,6 @@ describe("resolveVendorId — Pass 1b, normalized-key on the vendor's own name",
   })
 
   it("does not itself resolve an ambiguous normalized key", async () => {
-    // Two vendors collide on the key, so Pass 1b must NOT pick one — over-
-    // merging cross-attributes one company's spend to another's contract and
-    // inflates rebate accrual, which is a financial error rather than a
-    // reporting gap.
-    //
-    // It still falls through to the PRE-EXISTING 0.7 fuzzy pass, which does
-    // guess here (any two names sharing a normalized key are also ~1.0 similar,
-    // so no fixture can separate them). That is unchanged legacy behavior and
-    // deliberately left alone; what this pins is that the new pass adds no NEW
-    // deterministic wrong answer. Asserting equality with matchVendorByAlias is
-    // exactly that claim.
     const vendors = [
       { id: "v-a", name: "Apex Medical Inc", displayName: null },
       { id: "v-b", name: "Apex Medical LLC", displayName: null },
@@ -82,7 +62,6 @@ describe("resolveVendorId — Pass 1b, normalized-key on the vendor's own name",
 
   it("never matches on an empty key", async () => {
     const { resolveVendorId } = await import("@/lib/vendors/resolve")
-    // "Inc." normalizes to "" — it must not collapse onto any vendor.
     expect(await resolveVendorId("Inc.", { createMissing: false })).toBeNull()
   })
 })
@@ -96,8 +75,6 @@ describe("resolveVendorId — Pass 1a, vendor-declared aliases", () => {
   })
 
   it("resolves the spellings that used to mint duplicate vendors", async () => {
-    // Verified against the live DB: these were 7 of the 11 spellings that
-    // returned null pre-fix, each one silently creating its own Vendor row.
     const declared = [
       "Stryker Sales Corp",
       "Howmedica Osteonics",
@@ -117,14 +94,6 @@ describe("resolveVendorId — Pass 1a, vendor-declared aliases", () => {
   })
 
   it("ignores an alias whose vendor no longer exists", async () => {
-    // Same dangling-id guard as Pass 0 — a deleted vendor must not strand
-    // resolution on an id that is no longer in the vendor list.
-    //
-    // The name must be one the LATER passes cannot rescue, or this asserts
-    // nothing. It originally used "Howmedica Osteonics", which was then added to
-    // the curated VENDOR_ALIASES list — so Pass 2 legitimately resolved it to
-    // Stryker and this failed for the right reason. Use a name that is in
-    // neither the curated list nor fuzzy range of any vendor.
     const ORPHAN = "Zenith Orthopedic Supply"
     aliasFindMany.mockResolvedValue(aliasRows("v-deleted", [ORPHAN]))
     const { resolveVendorId } = await import("@/lib/vendors/resolve")
@@ -132,7 +101,6 @@ describe("resolveVendorId — Pass 1a, vendor-declared aliases", () => {
   })
 
   it("lets a confirmed per-facility mapping still win over an alias", async () => {
-    // Pass 0 is the facility's own explicit override and outranks everything.
     vendorFindMany.mockResolvedValue([
       STRYKER,
       { id: "v-other", name: "Other Ortho", displayName: null },

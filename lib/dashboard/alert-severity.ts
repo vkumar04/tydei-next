@@ -1,10 +1,3 @@
-/**
- * Facility dashboard — alert summary helpers.
- *
- * Pure aggregation over Alert rows. The server-action layer passes the
- * trimmed-down row projection in; this file has no Prisma imports.
- */
-
 export type AlertPriority = "high" | "medium" | "low"
 
 export type AlertStatus = "new_alert" | "read" | "resolved" | "dismissed"
@@ -22,12 +15,10 @@ export interface AlertSummaryInput {
 }
 
 export interface AlertSummary {
-  /** new_alert + read statuses. */
   totalUnresolved: number
   highPriority: number
   mediumPriority: number
   lowPriority: number
-  /** Count per alertType, unresolved only. */
   byType: Record<string, number>
 }
 
@@ -36,12 +27,6 @@ const UNRESOLVED_STATUSES: ReadonlySet<AlertStatus> = new Set<AlertStatus>([
   "read",
 ])
 
-/**
- * Aggregate the dashboard alerts summary section.
- *
- * Only unresolved alerts (status ∈ {new_alert, read}) contribute to any
- * of the returned counts. Resolved/dismissed rows are silently ignored.
- */
 export function summarizeAlerts(input: AlertSummaryInput): AlertSummary {
   let totalUnresolved = 0
   let highPriority = 0

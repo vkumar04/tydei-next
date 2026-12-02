@@ -14,12 +14,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-/**
- * Horizontal control bar for the Vendor Invoices page. Mirrors the
- * facility `InvoiceValidationControlBar` — search, facility filter, and
- * "New invoice" CTA live inline so the tab strip below only owns the
- * status axis (draft / sent / paid / disputed).
- */
 interface FacilityOption {
   id: string
   name: string

@@ -14,16 +14,9 @@ import {
   type PurchaseScenario,
 } from "../proforma-pnl"
 
-// A saved DividendProposal.payload is a write-through cache, never a second
-// source of truth: these helpers must RECOMPUTE from the payload through the
-// live engine. Every expectation below is either derived by running
-// `computePurchaseDividendImpact` in the test (pinning the helper as a pure
-// delegate) or a literal hand-derived from the statement parity baseline in
-// proforma-pnl.test.ts.
 const LINE_ITEMS = DEFAULT_PROFORMA_LINE_ITEMS
 const PROFORMA = lineItemsToProforma(LINE_ITEMS)
 
-/** Robot: $1.5M outlay, $120K/yr service, 200 incremental cases at blended rate. */
 const ROBOT: PurchaseScenario = {
   ...EMPTY_PURCHASE_SCENARIO,
   productName: "Robot",
@@ -32,7 +25,6 @@ const ROBOT: PurchaseScenario = {
   recurringAnnualCost: 120_000,
 }
 
-/** A realistic saved payload — provenance fields included, as the UI writes them. */
 function payloadFor(
   purchase: PurchaseScenario,
   assumptions?: DividendAssumptions,
@@ -76,12 +68,10 @@ describe("resolveDividendProposalSummary — pure delegate to the engine", () =>
     const summary = resolveDividendProposalSummary(payloadFor(ROBOT))
 
     expect(summary).not.toBeNull()
-    // Relationship, not a literal: net = operating − annual capital charge.
     expect(summary?.annualDividendImpact).toBeCloseTo(
       engine.operatingDividendImpact - engine.annualCapitalCharge,
       6,
     )
-    // …and it is NOT the pre-PR operating-only figure.
     expect(engine.annualCapitalCharge).toBeGreaterThan(0)
     expect(summary?.annualDividendImpact).not.toBe(engine.operatingDividendImpact)
   })
@@ -107,11 +97,6 @@ describe("resolveDividendProposalSummary — pure delegate to the engine", () =>
   })
 })
 
-// ─── REGRESSION: the verdict must follow the NET number ───────────────
-// Pre-fix, the saved `summary` columns were read straight off the row and held
-// the OPERATING dividend impact (+$354,838.40 → "accretive") no matter how
-// large the outlay. A $5M robot amortized over the 5-yr horizon carries a
-// $1,000,000/yr charge, so the honest net is −$645,161.60 → "dilutive".
 describe("resolveDividendProposalSummary — capital-heavy verdict flip (regression)", () => {
   const heavyRobot: PurchaseScenario = { ...ROBOT, capitalOutlay: 5_000_000 }
 
@@ -121,10 +106,8 @@ describe("resolveDividendProposalSummary — capital-heavy verdict flip (regress
       heavyRobot,
       DEFAULT_DIVIDEND_ASSUMPTIONS,
     )
-    // ΔNOI = 200 cases × $2,817.75 contribution − $120,000 recurring = $443,548;
-    // × 80% distributable = $354,838.40 of operating dividend — accretive alone.
     expect(engine.operatingDividendImpact).toBe(354_838.4)
-    expect(engine.annualCapitalCharge).toBe(1_000_000) // $5M ÷ the 5-yr horizon
+    expect(engine.annualCapitalCharge).toBe(1_000_000)
 
     const summary = resolveDividendProposalSummary(payloadFor(heavyRobot))
     expect(summary?.annualDividendImpact).toBe(-645_161.6)
@@ -133,7 +116,6 @@ describe("resolveDividendProposalSummary — capital-heavy verdict flip (regress
 
   it("the same purchase at $1.5M stays accretive — the flip is the capital, not the product", () => {
     const summary = resolveDividendProposalSummary(payloadFor(ROBOT))
-    // $1.5M ÷ 5 = $300,000/yr charge → $354,838.40 − $300,000 = $54,838.40.
     expect(summary?.annualDividendImpact).toBe(54_838.4)
     expect(summary?.verdict).toBe("accretive")
   })
@@ -148,9 +130,7 @@ describe("computeDividendImpactFromPayload — capital useful life", () => {
     const impact = computeDividendImpactFromPayload(
       payloadFor(ROBOT, tenYearHorizon),
     )
-    // $1,500,000 ÷ 10 projection years — the horizon, not a hard-coded 5.
     expect(impact?.annualCapitalCharge).toBe(150_000)
-    // $354,838.40 operating − $150,000 charge.
     expect(impact?.annualDividendImpact).toBe(204_838.4)
   })
 
@@ -158,9 +138,7 @@ describe("computeDividendImpactFromPayload — capital useful life", () => {
     const impact = computeDividendImpactFromPayload(
       payloadFor({ ...ROBOT, capitalUsefulLifeYears: 4 }),
     )
-    // $1,500,000 ÷ 4 = $375,000/yr, despite the 5-yr DCF horizon.
     expect(impact?.annualCapitalCharge).toBe(375_000)
-    // $354,838.40 operating − $375,000 charge → the shorter life flips it.
     expect(impact?.annualDividendImpact).toBe(-20_161.6)
     expect(impact?.verdict).toBe("dilutive")
   })
@@ -218,8 +196,6 @@ describe("resolveDividendProposalSummary — the saved assumption set drives the
       netPresentValue: underCustom.netPresentValue,
       paybackYears: underCustom.paybackYears,
     })
-    // Guard the guard: a defaults-only recompute would be a different number,
-    // which is exactly the cross-surface divergence this pins shut.
     expect(underCustom.netPresentValue).not.toBe(underDefaults.netPresentValue)
     expect(summary?.netPresentValue).not.toBe(underDefaults.netPresentValue)
     expect(summary?.annualDividendImpact).not.toBe(
@@ -230,9 +206,7 @@ describe("resolveDividendProposalSummary — the saved assumption set drives the
   it("ΔNOI is assumption-independent; the dividend and NPV are not", () => {
     const underCustom = resolveDividendProposalSummary(payloadFor(ROBOT, custom))
     const underDefaults = resolveDividendProposalSummary(payloadFor(ROBOT))
-    // NOI is pure operations — no assumption touches it.
     expect(underCustom?.noiImpact).toBe(underDefaults?.noiImpact)
-    // 60% distributable over a 7-yr life: $443,548 × 0.6 − $1.5M ÷ 7.
     expect(underCustom?.annualDividendImpact).toBeCloseTo(
       443_548 * 0.6 - 1_500_000 / 7,
       2,

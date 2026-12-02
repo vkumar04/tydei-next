@@ -1,14 +1,3 @@
-/**
- * Full-key rule — focused 3-case spec per Charles W1.W-A2 plan.
- *
- * Complements the broader `duplicate-detection.test.ts` suite. These
- * three assertions are the canonical behavior:
- *
- *   1. All compared columns identical → duplicate
- *   2. One column different → NOT a duplicate
- *   3. Null fields treated as their own bucket (two nulls match, a
- *      null does not match a non-null)
- */
 import { describe, it, expect } from "vitest"
 import { detectDuplicates, type COGRecordForDedup } from "../duplicate-detection"
 

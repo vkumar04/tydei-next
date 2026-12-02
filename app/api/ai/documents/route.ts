@@ -1,14 +1,3 @@
-/**
- * GET /api/ai/documents
- *
- * Lists `ContractDocument` rows for contracts owned by or shared with
- * the caller's facility. Returns AI-indexing metadata (indexStatus,
- * indexedAt, page count) so the Documents tab can render badges + row
- * counts without a second roundtrip.
- *
- * This is UI-only scope — we don't edit `lib/actions/ai/*`, so the
- * fetch lives here with facility-scoped prisma queries.
- */
 import { headers } from "next/headers"
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth-server"

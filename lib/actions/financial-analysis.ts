@@ -1,19 +1,5 @@
 "use server"
 
-/**
- * Financial-analysis server actions.
- *
- * Wires the pure engines in `lib/financial-analysis/*` onto Prisma-backed
- * contract data. Each action:
- *
- *   1. Enforces facility scope via `requireFacility` + the shared
- *      `contractOwnershipWhere` predicate.
- *   2. Loads the contract + any indexed PDF text needed for clause risk.
- *   3. Delegates the math to the pure engines (ROI, clause-risk
- *      adjustment, narrative builder).
- *   4. Serializes Decimals/Dates before returning to the client.
- */
-
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
@@ -33,8 +19,6 @@ import {
 } from "@/lib/financial-analysis/narrative"
 import { analyzePDFContract } from "@/lib/prospective-analysis/pdf-clause-analyzer"
 
-// ─── Types ───────────────────────────────────────────────────────
-
 export interface AnalyzeCapitalContractInput {
   contractId: string
   discountRate: number
@@ -52,14 +36,6 @@ export interface AnalyzeCapitalContractResult {
   riskAdjustedNPV: AdjustedNPV | null
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────
-
-/**
- * Compute contract term length in whole years from effective/expiration
- * dates. Rounds to the nearest whole year (minimum 1). Uses UTC-safe
- * millisecond diff so timezone drift doesn't flip the year count at
- * midnight.
- */
 function contractYears(effective: Date, expiration: Date): number {
   const ms = expiration.getTime() - effective.getTime()
   if (!Number.isFinite(ms) || ms <= 0) return 1
@@ -67,12 +43,6 @@ function contractYears(effective: Date, expiration: Date): number {
   return Math.max(1, Math.round(years))
 }
 
-/**
- * Convert the full clause analysis findings into the subset the
- * clause-risk-adjustment engine consumes. We pass through category,
- * found, riskLevel, favorability + a stable findingId the UI can link
- * to (category name is unique per document, so we reuse it).
- */
 function toClauseFindingsForRisk(
   findings: Array<{
     category: string
@@ -90,20 +60,6 @@ function toClauseFindingsForRisk(
   }))
 }
 
-// ─── analyzeCapitalContract ──────────────────────────────────────
-
-/**
- * Produce the full financial-analysis payload for a capital contract:
- *
- *   - ROI (NPV, IRR, depreciation, rebates, price-lock cost, cashflows).
- *   - Clause-risk-adjusted NPV when the contract has an indexed PDF
- *     document whose pages contain any clause findings (otherwise null).
- *   - Deterministic narrative (headline, verdict, bullets, risks, cta)
- *     that the UI can render directly without an LLM call.
- *
- * Scope: the contract must belong to (or be shared with) the caller's
- * active facility — non-matches raise via `findFirstOrThrow`.
- */
 export async function analyzeCapitalContract(
   input: AnalyzeCapitalContractInput,
 ): Promise<AnalyzeCapitalContractResult> {
@@ -146,13 +102,6 @@ export async function analyzeCapitalContract(
     marketDeclineRate: input.marketDeclineRate,
   })
 
-  // ─── Clause risk adjustment (optional) ──────────────────────────
-  //
-  // Only applied when the contract has at least one indexed document
-  // with page text AND the clause analyzer surfaces at least one
-  // found clause (otherwise the "adjustment set" collapses to just
-  // the always-on missing-clause defaults, which would misleadingly
-  // penalize contracts whose PDFs simply haven't been indexed yet).
   let riskAdjustedNPV: AdjustedNPV | null = null
   const pdfText = contract.documents
     .flatMap((d) => d.pages.map((p) => p.text))

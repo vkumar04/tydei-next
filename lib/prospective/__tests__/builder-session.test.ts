@@ -5,36 +5,12 @@ import {
   resolveProposalPersistTarget,
 } from "@/lib/prospective/builder-session"
 
-/**
- * Regression cover for the silent proposal overwrite (Charles 2026-07-27
- * "after creating a proposal it should be able to be saved and you can go back
- * and look at it again").
- *
- * The one-page workspace keeps ONE <ProposalBuilder> mounted for the visit, and
- * the builder binds the row its save created so a second save updates it
- * instead of minting a duplicate. "New proposal" reused that mounted builder
- * AND its stale binding, so the next save ran updateProposal on the proposal
- * just finished — one row where the vendor made two.
- *
- * The `simulateWorkspace` harness below is the workspace's own control flow
- * with the React parts stripped out: the session key decides when the builder
- * remounts (dropping its binding), and `resolveProposalPersistTarget` decides
- * create-vs-update. The load-bearing assertion is the LAST one in
- * "creating twice" — two distinct proposal ids, not one overwritten row.
- */
-
 type SaveOutcome = { mode: "create" | "update"; proposalId: string }
 
-/**
- * Minimal stand-in for the mounted builder + workspace. Mirrors
- * ProposalStepper (`key={builderSessionKey(editingProposalId, nonce)}`) and
- * ProposalBuilder (`createdIdRef`, bound unconditionally after a persist).
- */
 function simulateWorkspace() {
   let nonce = 0
   let editingProposalId: string | null = null
   let mountedKey: string | null = null
-  // The mounted builder's binding — dies with the builder it belongs to.
   let boundProposalId: string | null = null
   let nextId = 1
 
@@ -46,18 +22,15 @@ function simulateWorkspace() {
   }
 
   return {
-    /** "New proposal" — bumps the nonce, which remounts the builder. */
     newProposal() {
       editingProposalId = null
       nonce += 1
       mountIfKeyChanged()
     },
-    /** Opening a saved proposal from the Opportunities card. */
     openSavedProposal(proposalId: string) {
       editingProposalId = proposalId
       mountIfKeyChanged()
     },
-    /** One "Save proposal" / bridged "Analyze deal" commit. */
     save(): SaveOutcome {
       mountIfKeyChanged()
       const target = resolveProposalPersistTarget(
@@ -88,8 +61,6 @@ describe("builderSessionKey", () => {
   })
 
   it("distinguishes reopening the same proposal after a new-proposal detour", () => {
-    // p1 → New → p1 again must remount, or the second visit inherits the
-    // first visit's builder state.
     expect(builderSessionKey("p1", 0)).not.toBe(builderSessionKey("p1", 1))
   })
 })
@@ -122,11 +93,9 @@ describe("proposal builder session — create / re-create / reopen", () => {
     const first = ws.save()
     expect(first.mode).toBe("create")
 
-    // Same session, second click of Save: bound row is UPDATED, no duplicate.
     const firstAgain = ws.save()
     expect(firstAgain).toEqual({ mode: "update", proposalId: first.proposalId })
 
-    // "New proposal" → a fresh session, a fresh builder, no binding.
     ws.newProposal()
     const second = ws.save()
 
@@ -151,7 +120,6 @@ describe("proposal builder session — create / re-create / reopen", () => {
     ws.newProposal()
     const created = ws.save()
 
-    // Leave, come back via the Opportunities card.
     ws.newProposal()
     ws.openSavedProposal(created.proposalId)
     const reopened = ws.save()

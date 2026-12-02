@@ -1,27 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 
-/**
- * `adminCreateUser` — invite-based onboarding.
- *
- * History, because it explains every assertion here:
- *
- *  1. Originally `prisma.user.create({ ...userData, emailVerified: true })`
- *     with the password destructured away. No credential, no email, and the
- *     address stored verbatim — and better-auth lowercases before an exact
- *     match, so a mixed-case row was invisible to sign-in AND to password
- *     reset, which fails silently by design.
- *  2. The first fix routed through `auth.api.signUpEmail`, which sends the
- *     verification mail INSIDE the call and AFTER the user row commits. A mail
- *     failure threw out of a half-finished create: user exists, role never
- *     applied, retry blocked by "already exists". It also created a Session
- *     for the new user.
- *  3. Now: no password at all. The admin never chooses someone else's
- *     credential; the account is created without one and an invite carries a
- *     set-password link. The Access step's selections finally persist as
- *     Member + FacilityAssignment rows — before this they were collected in
- *     the UI and thrown away, exactly like the password.
- */
-
 const createUser = vi.fn()
 const createVerificationValue = vi.fn()
 const userUpdate = vi.fn()
@@ -132,22 +110,16 @@ describe("no password is ever set by the admin", () => {
   it("mints a set-password token and emails a link that carries it", async () => {
     await adminCreateUser({ ...FACILITY_USER })
     const identifier = createVerificationValue.mock.calls[0][0].identifier as string
-    // better-auth's own reset record, so its existing endpoint consumes it and
-    // creates the missing credential on first use.
     expect(identifier.startsWith("reset-password:")).toBe(true)
     const token = identifier.split(":")[1]
 
     const url = accountInviteEmail.mock.calls[0][0].url as string
     expect(url).toContain(`token=${token}`)
-    // Only changes the page copy to "Set your password".
     expect(url).toContain("invite=1")
     expect(sendEmail).toHaveBeenCalledTimes(1)
   })
 
   it("marks the address verified so the invite isn't a dead end", async () => {
-    // requireEmailVerification blocks sign-in, and better-auth's resetPassword
-    // does NOT set emailVerified — so an unverified invitee would set a
-    // password and still be locked out.
     await adminCreateUser({ ...FACILITY_USER })
     expect(createUser.mock.calls[0][0].emailVerified).toBe(true)
   })
@@ -161,9 +133,6 @@ describe("the Access step actually grants access", () => {
       `without a Member row requireFacility finds no org and the account cannot load a portal at all`,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
-        // accessTier is written EXPLICITLY as least-privilege. Member.accessTier
-        // is @default(super) in the schema, so omitting it silently provisioned
-        // every admin-created user as a super (Charles 2026-07-28 sweep).
         data: [
           {
             organizationId: "org-1",
@@ -208,7 +177,6 @@ describe("the Access step actually grants access", () => {
         ],
       }),
     )
-    // Facility assignments are a facility-side concept only.
     expect(assignmentCreateMany).not.toHaveBeenCalled()
   })
 

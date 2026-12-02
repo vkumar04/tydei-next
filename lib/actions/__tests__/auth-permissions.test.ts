@@ -1,21 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Access-tier permission-gate coverage for the REAL
- * `lib/actions/auth-permissions.ts`. We mock only the session + DB
- * boundary (`@/lib/auth-server`, `@/lib/db`, `next/headers`) and exercise
- * the real `can()` matrix (`lib/auth/permissions.ts`) and the real
- * `AccessDeniedError` (`lib/auth/access-error.ts`).
- *
- * Covered:
- *   - getCurrentAccessContext: unauthenticated → null; tier resolved from
- *     Member.accessTier; defaults to `super` when no member row; side
- *     inferred from User.role (`vendor` → vendor, else facility).
- *   - requireCan(perm): per-tier pass/throw matrix + the surface-specific
- *     AccessDeniedError messages + the unauthenticated throw.
- *   - requireCanMutate(): super/advanced pass, user throws.
- */
-
 import type { AccessTier } from "@/lib/auth/permissions"
 
 const { authGetSessionMock, memberFindFirstMock, userFindUniqueMock } =
@@ -25,11 +9,6 @@ const { authGetSessionMock, memberFindFirstMock, userFindUniqueMock } =
     userFindUniqueMock: vi.fn(),
   }))
 
-// tests/setup.ts globally stubs the access-tier gates so the ~100 action
-// tests don't need to mock the session boundary. THIS suite tests the REAL
-// gate logic, so undo that global mock for this file (vi.unmock is hoisted
-// and, per the Vitest docs, is meant for unmocking modules defined in
-// setupFiles). Our static imports below then resolve to the real module.
 vi.unmock("@/lib/actions/auth-permissions")
 
 vi.mock("@/lib/db", () => ({
@@ -53,11 +32,6 @@ import {
 import { AccessDeniedError } from "@/lib/auth/access-error"
 import type { Permission } from "@/lib/auth/permissions"
 
-/**
- * Stub the session + DB lookups so getCurrentAccessContext resolves to the
- * given tier/role. `accessTier: null` simulates "no member row" (defaults
- * to super); `role` drives the `side` inference.
- */
 function asTier(
   tier: AccessTier | null,
   role: "facility" | "vendor" | "admin" = "facility",

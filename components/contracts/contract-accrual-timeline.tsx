@@ -11,16 +11,9 @@ import { queryKeys } from "@/lib/query-keys"
 
 interface ContractAccrualTimelineProps {
   contractId: string
-  /** Charles 2026-04-26 #62: optional override so the vendor portal
-   *  can pass `getVendorAccrualTimeline` (vendor-scoped) and reuse
-   *  this whole UI. Defaults to the facility-scoped action. */
   fetcher?: (
     contractId: string,
   ) => ReturnType<typeof getAccrualTimeline>
-  /** When the contract has a `carve_out` term it earns rebate per
-   *  matched line item (carveOutPercent), not via spend tiers — so the
-   *  "no tiers" empty state is misleading. Lets the parent flag it so
-   *  the empty state reads correctly. */
   hasCarveOutTerm?: boolean
 }
 
@@ -62,9 +55,6 @@ export function ContractAccrualTimeline({
     )
   }
 
-  // 2026-06-10: evaluation-period subtotal rows are interleaved with the
-  // monthly rows (Charles "the monthly data was removed") — they restate
-  // the months around them, so sums MUST skip them or double-count.
   const isSubtotal = (r: (typeof data.rows)[number]): boolean =>
     Boolean((r as unknown as { isPeriodSubtotal?: boolean }).isPeriodSubtotal)
   const monthRows = data.rows.filter((r) => !isSubtotal(r))
@@ -75,10 +65,6 @@ export function ContractAccrualTimeline({
   const latest = data.rows[data.rows.length - 1]
   const termLabels = data.termLabels ?? []
   const isMultiTerm = termLabels.length > 1
-  // Charles 2026-04-23 — column header advertises the reset cadence so
-  // users don't misread a quarterly-eval contract's cumulative as
-  // lifetime. `cumulativeReset` is undefined on empty-rows early returns
-  // and "lifetime" for multi-term contracts.
   const resetLabel: Record<string, string> = {
     monthly: "month-to-date",
     quarterly: "quarter-to-date",
@@ -91,18 +77,9 @@ export function ContractAccrualTimeline({
       ? `Cumulative (${resetLabel[data.cumulativeReset] ?? "lifetime"})`
       : "Cumulative"
 
-  // Bug 3 (2026-05-17): when ANY term on the contract is a
-  // volume_rebate, surface a "Volume (units)" column alongside Spend so
-  // users can see the qty that drove tier achievement. Tier ladder
-  // thresholds for volume contracts are units, not dollars; the
-  // accompanying Volume column makes the math legible.
   const isVolumeRebate =
     "isVolumeRebate" in data ? Boolean(data.isVolumeRebate) : false
 
-  // bugs.rtfd 2026-06-13 M (Charles "show the market share at the time of
-  // rebate in a column"): rows on market-share contracts carry the share
-  // of the evaluation window each month belongs to. Render the column
-  // only when at least one row has a value.
   const rowMarketShare = (row: (typeof data.rows)[number]): number | null => {
     const v = (row as unknown as { marketSharePercent?: number | null })
       .marketSharePercent
@@ -110,9 +87,6 @@ export function ContractAccrualTimeline({
   }
   const hasMarketShare = data.rows.some((r) => rowMarketShare(r) != null)
 
-  // Bug 3 / leftover from bug #16: the Rate column previously rendered
-  // "—" for any non-percent tier. Surface a clean label for each
-  // rebate type so users can read what they're earning at a glance.
   const formatRate = (
     rebateType: string | null | undefined,
     rebatePercent: number,
@@ -152,8 +126,6 @@ export function ContractAccrualTimeline({
           )}
         </div>
         <Badge variant="secondary" className="shrink-0">
-          {/* 2026-06-10: monthly rows are back (with period subtotal rows
-              interleaved) — count the months, not the subtotals. */}
           {`${monthRows.length} month${monthRows.length === 1 ? "" : "s"}`}
         </Badge>
       </CardHeader>
@@ -180,11 +152,6 @@ export function ContractAccrualTimeline({
               {data.rows.map((row) => {
                 const contributions = row.termContributions ?? []
                 const subtotal = isSubtotal(row)
-                // Only render per-term breakdown when the contract has
-                // more than one rebate term AND at least one contribution
-                // exists. Single-term contracts keep the compact display.
-                // Subtotal rows stay compact — their months above carry
-                // the breakdown.
                 const showBreakdown =
                   isMultiTerm && contributions.length > 0 && !subtotal
                 return (
@@ -204,10 +171,6 @@ export function ContractAccrualTimeline({
                     </td>
                     <td className="py-2 text-right tabular-nums">
                       {formatCurrency(Number(row.cumulativeSpend))}
-                      {/* bugs.rtfd 2026-06-13 ("not taking the 500K growth
-                          baseline into account"): when a growth baseline was
-                          subtracted before the rate applied, show the basis so
-                          rate × basis = accrued reconciles. */}
                       {(() => {
                         const baseline = Number(
                           (row as unknown as { growthBaselineApplied?: number })
@@ -268,10 +231,6 @@ export function ContractAccrualTimeline({
                         <div className="flex flex-col gap-0.5 text-xs">
                           {contributions.map((c) => {
                             const pct = Number(c.rebatePercent)
-                            // Bug #16: fixed-rebate tiers ride through the
-                            // engine with rebatePercent=0; show a flat
-                            // dash rather than "0.00%" so the column
-                            // reads cleanly across mixed term types.
                             return (
                               <span key={c.termIndex} className="tabular-nums">
                                 <span className="text-muted-foreground mr-1">

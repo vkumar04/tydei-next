@@ -1,10 +1,3 @@
-/**
- * Shape tests for the vendor-proposal where-fragments — the Alert side
- * (lib/alerts/vendor-proposal-filter.ts) and the PendingContract side
- * (lib/prospective/proposal-rows.ts). Pins the Prisma JSON null-
- * semantics OR (mirrors spend-target-filter): a naive NOT-equals
- * filter silently excludes every row whose metadata lacks the key.
- */
 import { describe, it, expect } from "vitest"
 import { Prisma } from "@/lib/generated/prisma/client"
 import {

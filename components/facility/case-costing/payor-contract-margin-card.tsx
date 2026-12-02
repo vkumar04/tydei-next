@@ -1,11 +1,5 @@
 "use client"
 
-/**
- * Payor Contract Margin card — /dashboard/case-costing.
- *
- * Renders a payor-contract picker and three stat tiles (Est.
- * Reimbursement / CPT Matched / Total Margin) with a summary card below.
- */
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {

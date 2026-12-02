@@ -2,10 +2,6 @@ import { describe, it, expect } from "vitest"
 import { toCSV, buildReportFilename } from "../csv-export"
 
 describe("toCSV — formula-injection defense (2026-06-17 security fix)", () => {
-  // Spreadsheet apps execute a cell whose text starts with = + - @ (or a
-  // leading tab/CR). Exported values include user/vendor-supplied free text
-  // (item descriptions, vendor names), so those must be neutralized with a
-  // leading single quote before quoting.
   const cases: Array<[string, string]> = [
     ["=HYPERLINK(\"http://evil\",\"x\")", "'=HYPERLINK"],
     ["+1+1", "'+1+1"],
@@ -84,7 +80,6 @@ describe("toCSV", () => {
       columns: [{ key: "desc", label: "Description" }],
       rows: [{ desc: "line1\nline2" }],
     })
-    // The entire cell remains quoted; the internal newline is preserved literally.
     expect(csv).toContain('"line1\nline2"')
   })
 

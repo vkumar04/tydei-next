@@ -48,12 +48,6 @@ function reasonBadge(reason: string) {
   )
 }
 
-/**
- * Vendor-side leakage report — COG records attributed to this vendor
- * that are off-contract, out-of-period, or significantly off-price.
- * Aimed at sales / contract-management teams who want to pursue
- * under-utilized contracts.
- */
 export function VendorPurchaseLeakageCard({ vendorId }: { vendorId: string }) {
   const [from, setFrom] = useState(ninetyDaysAgoIso)
   const [to, setTo] = useState(todayIso)

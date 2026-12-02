@@ -12,12 +12,6 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cogQueries } from "@/hooks/cog-queries"
 
-/**
- * Surfaces `calculateSpendConcentration` (Herfindahl-Hirschman Index)
- * on the COG Data page. Shows concentration level badge + top-vendor
- * share + top-3 share. Useful for surfacing at-risk concentration on
- * high-spend facilities where a single vendor dominates.
- */
 export function CogVendorConcentrationCard({
   facilityId,
 }: {
@@ -87,13 +81,6 @@ export function CogVendorConcentrationCard({
             </p>
           </div>
         </div>
-        {/*
-         * Charles 2026-04-25 ("these values seem hardcoded"): the
-         * percentages above looked too clean without context. Render
-         * the underlying vendor breakdown — concrete names + dollars
-         * — so the user can audit the math against their own COG
-         * data and see this is not a static widget.
-         */}
         {data.topVendors.length > 0 && (
           <div className="rounded-md border bg-muted/40 p-2.5">
             <p className="text-xs text-muted-foreground">

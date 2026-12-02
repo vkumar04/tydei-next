@@ -1,17 +1,3 @@
-/**
- * SCOPE BUG (2026-07-28): `evaluatePurchaseCompliance` capped its COG read
- * at 500 rows ordered `transactionDate desc`, then reported
- * `totalPurchases: cog.length` and `complianceRatePct = compliant / 500`.
- * The Per-Purchase Compliance Audit card therefore read
- * "<n> of 500 purchases" for every facility/date-range with more than 500
- * rows — a compliance RATE over an arbitrary recency-ordered sample,
- * labelled as the facility's audit — and the Critical/Warning counters
- * flat-lined at the cap.
- *
- * These tests pin the split: the counters are computed over EVERY row in
- * the window, `audits` stays a labelled sample, and a rate is never
- * divided by the sample size.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type CogRow = {
@@ -42,7 +28,6 @@ const cogFindManyMock = vi.fn(
     cursor?: { id: string }
     skip?: number
   }): Promise<CogRow[]> => {
-    // Emulate Prisma keyset pagination over the fixture in fixture order.
     const start = args.cursor
       ? cogRows.findIndex((r) => r.id === args.cursor!.id) + (args.skip ?? 0)
       : 0
@@ -74,7 +59,6 @@ import { evaluatePurchaseCompliance } from "@/lib/actions/analytics/purchase-com
 
 const WINDOW = { fromDate: "2026-01-01", toDate: "2026-12-31" }
 
-/** `n` purchases from a vendor with no contract → all CRITICAL. */
 function offContractRows(n: number, prefix = "cog"): CogRow[] {
   return Array.from({ length: n }, (_, i) => ({
     id: `${prefix}-${i}`,
@@ -87,7 +71,6 @@ function offContractRows(n: number, prefix = "cog"): CogRow[] {
   }))
 }
 
-/** `n` purchases from an on-contract vendor at the contract price. */
 function compliantRows(n: number, prefix = "ok"): CogRow[] {
   return Array.from({ length: n }, (_, i) => ({
     id: `${prefix}-${i}`,
@@ -132,7 +115,6 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
 
     const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 500 })
 
-    // Every row is a purchase from a vendor with no contract.
     expect(report.criticalCount).toBe(1200)
     expect(report.byType.OFF_CONTRACT_VENDOR).toBe(1200)
     expect(report.compliantPurchases).toBe(0)
@@ -140,8 +122,6 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   })
 
   it("the rate's denominator is the window, never the capped sample", async () => {
-    // First 500 rows (the whole sample) are clean; the 700 behind them
-    // are not. The old code divided 500 by 500 and reported 100%.
     cogRows = [...compliantRows(500), ...offContractRows(700)]
 
     const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 500 })
@@ -150,7 +130,6 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
     expect(report.audits.every((a) => a.isCompliant)).toBe(true)
     expect(report.totalPurchases).toBe(1200)
     expect(report.compliantPurchases).toBe(500)
-    // 500 / 1200 = 41.7%, NOT 100%.
     expect(report.complianceRatePct).toBe(41.7)
   })
 
@@ -174,9 +153,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
     const takes = cogFindManyMock.mock.calls.map(
       ([args]) => (args as { take: number }).take,
     )
-    // No round trip is bounded by the audit-sample size.
     expect(takes).not.toContain(500)
-    // 4500 rows cannot come back in one chunk.
     expect(cogFindManyMock.mock.calls.length).toBeGreaterThan(1)
     const cursors = cogFindManyMock.mock.calls
       .slice(1)

@@ -4,8 +4,6 @@ import {
   type ProposalNarrativeInput,
 } from "@/components/facility/analysis/prospective/proposal-narrative"
 
-// The prospective proposal report must tell the story, not just list tables
-// (Vick 2026-06-22 "same pdf changes on the prospective side").
 const full: ProposalNarrativeInput = {
   vendorName: "Stryker",
   verdict: {

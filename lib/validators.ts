@@ -1,7 +1,5 @@
 import { z } from "zod"
 
-// ─── Enum Validators ──────────────────────────────────────────────
-
 export const UserRoleSchema = z.enum(["facility", "vendor", "admin"])
 export const ContractTypeSchema = z.enum(["usage", "capital", "service", "tie_in", "grouped", "pricing_only"])
 export const ContractStatusSchema = z.enum(["active", "expired", "expiring", "draft", "pending"])
@@ -19,8 +17,6 @@ export const FacilityTypeSchema = z.enum(["hospital", "asc", "clinic", "surgery_
 export const VendorTierSchema = z.enum(["standard", "premium"])
 export const ConnectionStatusSchema = z.enum(["pending", "accepted", "rejected", "expired"])
 export const PendingContractStatusSchema = z.enum(["draft", "submitted", "approved", "rejected", "revision_requested", "withdrawn"])
-
-// ─── Login / Auth Validators ──────────────────────────────────────
 
 export const loginSchema = z.object({
   email: z.email("Invalid email"),
@@ -50,7 +46,6 @@ export const resetPasswordSchema = z.object({
   path: ["confirmPassword"],
 })
 
-// Public marketing contact form (app/(marketing)/contact).
 export const contactSchema = z.object({
   name: z.string().trim().min(1, "Please enter your name").max(120, "Name is too long"),
   email: z.email("Enter a valid email address"),

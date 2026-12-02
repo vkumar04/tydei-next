@@ -1,8 +1,3 @@
-/**
- * Pure-logic tests for the SpecificItemsPicker helpers — toggle and filter.
- * The picker itself is a thin shadcn UI shell over these two functions, so
- * locking in the logic here is enough to prevent regressions.
- */
 import { describe, it, expect } from "vitest"
 import {
   toggleVendorItem,

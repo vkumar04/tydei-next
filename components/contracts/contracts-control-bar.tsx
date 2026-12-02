@@ -11,17 +11,6 @@ import { ContractFilters } from "@/components/contracts/contract-filters"
 import { ReadOnlyGuard } from "@/components/shared/auth/can"
 import type { FacilityScope } from "@/lib/actions/contracts-auth"
 
-/**
- * Horizontal control bar for the contracts-list page. Consolidates what
- * used to be a nested Tabs row, a standalone Filters card, and a header
- * CTA into one elevated toolbar:
- *
- *   [Scope toggle] [Search] [Status/Type filters] [CSV] [New contract]
- *
- * The 3-way Facility Scope is demoted from nested Tabs to a segmented
- * Tabs-as-toggle control because the tabs had no unique body — all three
- * scopes render the same table with different data.
- */
 export interface ContractsControlBarProps {
   facilityScope: FacilityScope
   onFacilityScopeChange: (next: FacilityScope) => void

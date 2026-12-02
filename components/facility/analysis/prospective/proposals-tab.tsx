@@ -1,10 +1,5 @@
 "use client"
 
-/**
- * Proposals tab — list of all session-scoped scored proposals with quick
- * select for the comparison tab (spec §subsystem-4).
- */
-
 import {
   Card,
   CardContent,
@@ -33,7 +28,6 @@ interface ProposalsTabProps {
   onToggleCompare: (id: string) => void
   onOpenCompare: () => void
   onRemove: (id: string) => void
-  /** Reopen an evaluation's inputs in the Manual tab to edit + re-score. */
   onRerun?: (proposal: ScoredProposal) => void
 }
 

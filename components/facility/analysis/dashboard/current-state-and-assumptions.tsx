@@ -18,8 +18,6 @@ import { cn } from "@/lib/utils"
 import { usdCompact } from "./format"
 import { SliderField } from "./slider-field"
 
-// ─── Current State cards ────────────────────────────────────────
-
 function StatCard({
   icon: Icon,
   label,
@@ -51,12 +49,6 @@ export function CurrentStateCards({
   spendSublabel = "Total annual supply spend",
 }: {
   current: CurrentFinancialState
-  /**
-   * Overridable ONLY so the vendor-side Facility Current State panel can
-   * label this figure honestly (it is the FACILITY'S total supply spend
-   * there, sourced via a two-way connection — not "your data"). Facility
-   * surfaces keep the defaults.
-   */
   spendLabel?: string
   spendSublabel?: string
 }) {
@@ -92,21 +84,16 @@ export function CurrentStateCards({
   )
 }
 
-// ─── Net Revenue control (Actuals vs Manual) ────────────────────
-
 export type RevenueMode = "actuals" | "manual"
 
 export interface RevenueControl {
   mode: RevenueMode
   onModeChange: (mode: RevenueMode) => void
-  /** Manual mode input: average reimbursement per case. */
   avgReimbursementPerCase: number
   onAvgReimbursementChange: (value: number) => void
-  /** Actuals figure: summed case-costing reimbursement. */
   measuredReimbursement: number
   coverage: { withRate: number; totalCases: number }
   annualCaseVolume: number
-  /** The effective net revenue currently driving the model. */
   netRevenue: number
 }
 
@@ -151,10 +138,6 @@ function RevenueField({ revenue }: { revenue: RevenueControl }) {
           <div className="text-lg font-bold tabular-nums">
             {usdCompact(revenue.measuredReimbursement)}
           </div>
-          {/* Wording must hold for BOTH callers: the facility dashboard
-              (window-scoped, annualized) and the vendor-side Facility
-              Current State panel (lifetime figures) — say "annual", not
-              "annualized from the selected window". */}
           <p className="text-xs text-muted-foreground">
             Annual case-costing reimbursement ·{" "}
             {revenue.coverage.withRate.toLocaleString("en-US")} of{" "}
@@ -190,8 +173,6 @@ function RevenueField({ revenue }: { revenue: RevenueControl }) {
   )
 }
 
-// ─── Financial Assumptions ──────────────────────────────────────
-
 export function FinancialAssumptionsCard({
   assumptions,
   onChange,
@@ -204,19 +185,9 @@ export function FinancialAssumptionsCard({
   assumptions: FacilityModelAssumptions
   onChange: (next: FacilityModelAssumptions) => void
   revenue: RevenueControl
-  /**
-   * Overridable ONLY for the vendor-side Facility Current State panel, where
-   * the spend figure is the FACILITY'S data (two-way connection) or absent
-   * entirely (one-way) — "from your data" would be a lie there. Facility
-   * surfaces keep the defaults.
-   */
   description?: string
   spendRowLabel?: string
   spendSourceNote?: string
-  /** One-way vendor view (Vick 2026-07-04 "when it is a one way it should
-   *  be able to enter in the supply spend manually"): the spend figure has
-   *  no data source, so it becomes an editable manual assumption. Facility
-   *  surfaces and two-way keep the read-only default. */
   spendEditable?: boolean
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false)
@@ -236,8 +207,6 @@ export function FinancialAssumptionsCard({
         <p className="text-sm text-muted-foreground">{description}</p>
       </CardHeader>
       <CardContent className="space-y-5">
-        {/* Vendor spend is tracked; annual cases seed from case-costing data
-            but are editable so you can enter an actual / projected volume. */}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-md bg-muted/40 px-3 py-2 text-sm">
           {spendEditable ? (
             <label className="flex items-center gap-2 text-muted-foreground">
@@ -289,7 +258,6 @@ export function FinancialAssumptionsCard({
           </label>
         </div>
 
-        {/* The three figures only the facility knows */}
         <div className="grid gap-x-8 gap-y-5 md:grid-cols-3">
           <RevenueField revenue={revenue} />
           <SliderField
@@ -314,7 +282,6 @@ export function FinancialAssumptionsCard({
           />
         </div>
 
-        {/* DCF mechanics — defaulted, opened only if you want to tune them */}
         <div>
           <button
             type="button"

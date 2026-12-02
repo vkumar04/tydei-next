@@ -1,10 +1,3 @@
-/**
- * Pure scoring helpers for the proposal analyzer (extracted verbatim from
- * upload-proposal-tab.tsx). No React, no server actions — just the term
- * filter, price-vs-market conversion, scoring-input mapper, and variant
- * derivation the upload flow feeds into the deal-score engine.
- */
-
 import type { AnalyzeProposalInput } from "@/lib/actions/prospective-analysis"
 import type { PricingFileAnalysis } from "@/lib/prospective-analysis/pricing-file-analysis"
 import type { ContractVariant } from "@/lib/contracts/clause-risk-analyzer"
@@ -48,16 +41,6 @@ export interface ExtractedContract {
   }[]
 }
 
-/**
- * Spend-dollar rebate terms — the family whose tiers feed BOTH the proposal
- * score's top-tier rate AND the 12-month lookback projection. Broadened from
- * the original 3-value set so the AI's varied spend-rebate labels (percent_of_
- * spend, spend_based, usage, "Spend Rebate", …) aren't silently dropped — that
- * was why proposal tiers "weren't being picked up like contracts" (Vick
- * 2026-06-22). market_share / volume / carve-out / fixed / per-procedure tiers
- * stay EXCLUDED: they store %/count thresholds or pay per-SKU, not spend
- * dollars (the recurring type-confusion class).
- */
 const SPEND_DOLLAR_TERM_TYPES = new Set([
   "spend_rebate",
   "growth_rebate",
@@ -74,14 +57,6 @@ export function isSpendDollarTerm(termType: string | null | undefined): boolean 
   return SPEND_DOLLAR_TERM_TYPES.has(norm)
 }
 
-/**
- * Proposal price competitiveness fed to the scoring engine (audit P1#6 — was
- * hardcoded 0). The engine's `priceVsMarket` is POSITIVE when cheaper (a
- * discount → higher competitiveness; sign locked by scoring.test.ts). The
- * price file's `avgVariancePercent` is (proposed − current)/current, which is
- * NEGATIVE when cheaper — so NEGATE it into a savings%. Returns 0 when no
- * COG-matched price file has been analyzed.
- */
 export function priceVsMarketFromAnalysis(
   analysis: PricingFileAnalysis | null,
 ): number {
@@ -89,28 +64,12 @@ export function priceVsMarketFromAnalysis(
   return -(Math.round(analysis.summary.avgVariancePercent * 10) / 10)
 }
 
-/**
- * Map AI-extracted contract data to a scoring input with reasonable
- * fallbacks. Users can re-enter via the manual tab if any field needs
- * refinement — this path optimizes for "drop a PDF, see a verdict".
- */
 export function buildScoringInput(
   extracted: ExtractedContract,
   currentSpend: number,
-  /**
-   * Proposal price vs the facility's current COG price, as a percent —
-   * POSITIVE = cheaper than current = better score (the engine's convention,
-   * sign locked by scoring.test.ts; `priceVsMarketFromAnalysis` above already
-   * negated the raw variance). Sourced from the uploaded price file's
-   * COG-matched variance when available; 0 when no price file has been
-   * analyzed (audit P1#6 — was hardcoded 0).
-   */
   priceVsMarketPct = 0,
 ): AnalyzeProposalInput {
   const proposedAnnualSpend = extracted.totalValue ?? currentSpend * 1
-  // Only spend-dollar terms contribute the top-tier rate / min-spend — a
-  // market_share 50% tier must not masquerade as a spend rebate rate (kept in
-  // lockstep with the lookback's extractedTiers filter below).
   const spendTiers = extracted.terms
     .filter((t) => isSpendDollarTerm(t.termType))
     .flatMap((t) => t.tiers)
@@ -120,8 +79,6 @@ export function buildScoringInput(
   const topTierMinSpend =
     spendTiers.map((t) => t.spendMin ?? 0).reduce((max, v) => (v > max ? v : max), 0) || 0
 
-  // Contract duration in years — rough parse; clamp to [1, 20] so a
-  // hallucinated / mis-parsed date range can't drive a 500-year term.
   let termYears = 3
   if (extracted.effectiveDate && extracted.expirationDate) {
     const start = new Date(extracted.effectiveDate).getTime()
@@ -149,11 +106,6 @@ export function buildScoringInput(
   }
 }
 
-/**
- * Auto-derive the clause-analyzer variant from the extracted contract so
- * the user doesn't have to know the taxonomy (review of the old UI: the
- * upfront "Contract variant" select was a major usability complaint).
- */
 export function deriveContractVariant(extracted: ExtractedContract): ContractVariant {
   const termTypes = new Set(
     (extracted.terms ?? []).map((t) => String(t.termType ?? "").trim()),

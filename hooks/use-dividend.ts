@@ -18,9 +18,6 @@ import {
   resetMedicareRateOverrides,
 } from "@/lib/actions/medicare-rate-overrides"
 
-// TanStack Query hooks for the Dividend/DCF tab. Keys come from the
-// query-keys factory; mutations invalidate the shared `prospective` prefix.
-
 export function useDividendProposals(vendorId: string) {
   return useQuery(vendorProspectiveQueries.dividendProposals(vendorId))
 }
@@ -29,12 +26,10 @@ export function usePayorVolumeDatasets(vendorId: string) {
   return useQuery(vendorProspectiveQueries.payorVolumeDatasets(vendorId))
 }
 
-/** Uploaded facility P&L statements, keyed by the payor-volume facilityKey. */
 export function useProformaStatements(vendorId: string) {
   return useQuery(vendorProspectiveQueries.proformaStatements(vendorId))
 }
 
-/** Uploaded CMS ASC rate tables that shadow the built-in snapshot. */
 export function useMedicareRateSets(vendorId: string) {
   return useQuery(vendorProspectiveQueries.medicareRateSets(vendorId))
 }
@@ -55,7 +50,6 @@ export function useDeleteDividendProposal() {
   })
 }
 
-/** Hand-entered authoritative rates; these beat uploaded sets and built-ins. */
 export function useMedicareRateOverrides(vendorId: string) {
   return useQuery(vendorProspectiveQueries.medicareRateOverrides(vendorId))
 }
@@ -88,7 +82,6 @@ export function useResetMedicareRateOverrides() {
   })
 }
 
-/** Link a saved DCF proposal to a contract (contract DCF Analysis tab). */
 export function useLinkDcfProposal() {
   const qc = useQueryClient()
   return useToastMutation(linkDcfProposalToContract, {

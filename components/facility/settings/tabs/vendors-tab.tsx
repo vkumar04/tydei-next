@@ -29,23 +29,11 @@ import {
 } from "@/components/ui/table"
 import { toast } from "sonner"
 
-/**
- * The sentence under the table. It exists because this screen used to show
- * `pageSize: 100` rows out of a 200-vendor catalog with no pager and no count:
- * everything from rank 101 (KOVEN) to 200 (Zimmer US, Inc.) was unreachable,
- * including "Stryker" at rank 176, which holds a live contract. A truncation
- * the UI cannot see is the bug — so every number below comes from the server
- * response that produced the rows, never from `vendors.length`.
- */
 export function describeVendorPage(input: {
-  /** Rows actually rendered right now (the page). */
   rowCount: number
-  /** Page the server served, 1-based. */
   page: number
   pageSize: number
-  /** Rows matching the active search, across ALL pages. */
   total: number
-  /** Rows in the whole catalog, ignoring the search. */
   catalogTotal: number
   search: string
 }): string {
@@ -60,9 +48,6 @@ export function describeVendorPage(input: {
   }
 
   if (rowCount === 0) {
-    // `total` says rows exist but this page holds none — rows were deleted
-    // between the server's count and its read. Say so, rather than deriving a
-    // backwards range ("Showing 26–25") from two disagreeing numbers.
     return `No vendors on page ${page.toLocaleString()} — ${total.toLocaleString()} ${noun} in total.`
   }
 
@@ -92,14 +77,10 @@ export function VendorsTab() {
   const { data, isLoading, isFetching } = useQuery({
     queryKey: queryKeys.vendors.list(filters),
     queryFn: () => getVendorList(filters),
-    // Keep the previous page on screen while the next one loads, so paging
-    // doesn't flash an empty table.
     placeholderData: keepPreviousData,
   })
 
   const mutationError = (verb: string) => (err: unknown) =>
-    // Surface the server's reason — the duplicate-name guard in `createVendor`
-    // names the vendor that already exists, which is the whole point of it.
     toast.error(err instanceof Error ? err.message : `Failed to ${verb} vendor`)
 
   const createMut = useMutation({
@@ -153,19 +134,10 @@ export function VendorsTab() {
   }
 
   const vendors = data?.vendors ?? []
-  // Every count below is the server's, over the same `where` that produced the
-  // rows. `vendors.length` is the size of ONE page and must never stand in for
-  // any of them.
   const total = data?.total ?? 0
   const catalogTotal = data?.catalogTotal ?? total
-  // The server clamps `page` into range, so read it back rather than trusting
-  // local state — otherwise deactivating the last row on the last page leaves
-  // the label pointing at a page that no longer exists.
   const currentPage = data?.page ?? page
   const pageCount = data?.pageCount ?? 1
-  // Until the first response lands there is no count to quote. `catalogTotal`
-  // falls back to 0, and "0 vendors in the catalog" is a made-up number wearing
-  // an authoritative label — so quote nothing instead.
   const catalogCount = data ? catalogTotal.toLocaleString() : null
   const summary = describeVendorPage({
     rowCount: vendors.length,
@@ -173,9 +145,6 @@ export function VendorsTab() {
     pageSize: data?.pageSize ?? VENDOR_PAGE_SIZE,
     total,
     catalogTotal,
-    // The server echoes the search it applied. While the next keystroke's page
-    // is in flight `keepPreviousData` still shows the previous rows, and the
-    // label has to describe THOSE rows — not the search that hasn't landed yet.
     search: data?.search ?? "",
   })
 
@@ -187,13 +156,6 @@ export function VendorsTab() {
             <CardTitle className="flex items-center gap-2">
               <Building2 className="h-5 w-5" /> Vendors
             </CardTitle>
-            {/*
-              The count beside this label is the whole `Vendor` table: the model
-              has no owning-tenant column and `getVendorList` applies no facility
-              clause, so "connected to your facility" described a narrower scope
-              than the number (and than the rows) ever came from. The label now
-              names the scope it is actually counting.
-            */}
             <CardDescription>
               {catalogCount
                 ? `Shared vendor catalog — ${catalogCount} vendors`

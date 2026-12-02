@@ -1,11 +1,5 @@
 "use server"
 
-/**
- * AI agent — report generator server action.
- *
- * Wraps the pure report classifier + column template + streaming Claude
- * call. Returns a structured GeneratedReport for the UI to render + export.
- */
 import { generateText, Output } from "ai"
 import { z } from "zod"
 import { requireFacility } from "@/lib/actions/auth"
@@ -27,22 +21,10 @@ export interface GeneratedReport {
   data: Array<Record<string, string | number>>
   generatedAt: string
   reportType: ReportType
-  /** Filename suggestion for download: `${title}_${YYYY-MM-DD}.csv` */
   filename: string
-  /** Free-text notes from the model (limitations, assumptions). */
   notes: string | null
 }
 
-/**
- * Generate a structured report from a natural-language prompt.
- *
- * Flow:
- *   1. Classify prompt deterministically → reportType
- *   2. Pin the column template from REPORT_COLUMN_TEMPLATES[type]
- *   3. Ask Claude for structured output (rows matching the columns)
- *   4. Log audit with type + row count
- *   5. Return the report + filename suggestion
- */
 export async function generateReportFromPrompt(input: {
   prompt: string
 }): Promise<GeneratedReport> {
@@ -51,7 +33,6 @@ export async function generateReportFromPrompt(input: {
   const reportType = classifyReportPrompt(input.prompt)
   const columns = REPORT_COLUMN_TEMPLATES[reportType]
 
-  // Zod shape for the expected structured output.
   const shape: Record<string, z.ZodTypeAny> = {}
   for (const col of columns) {
     shape[col] = z.union([z.string(), z.number()])
@@ -72,13 +53,9 @@ export async function generateReportFromPrompt(input: {
       output: Output.object({ schema: reportSchema }),
       system: systemPrompt,
       prompt: input.prompt,
-      // Schema caps rows at 200; 8k output tokens covers that.
       maxOutputTokens: 8000,
       providerOptions: {
         anthropic: {
-          // Cache the static system prompt — it varies only by
-          // reportType (one of N enums), so calls of the same type
-          // hit the cache.
           cacheControl: { type: "ephemeral" as const },
         },
       },
@@ -99,9 +76,6 @@ export async function generateReportFromPrompt(input: {
       },
     })
 
-    // Narrow the unknown-indexed output to the string|number record
-    // shape our public type promises — the Zod schema enforces this
-    // at runtime, so the cast is safe.
     const data = output.data as Array<Record<string, string | number>>
 
     try {
@@ -130,16 +104,11 @@ export async function generateReportFromPrompt(input: {
       notes: output.notes ?? null,
     })
   } catch (err) {
-    // Per AGENTS.md "AI-action error path": log the raw exception server-side
-    // before we degrade to a placeholder report, so prod still has a debug
-    // trail (the user-facing path hides this failure in the "notes" field).
     console.error("[generateReportFromPrompt]", err, {
       userId: session.user.id,
       reportType,
       promptLength: input.prompt.length,
     })
-    // Degrade gracefully — return an empty report with an error note
-    // so the UI can show something instead of throwing.
     const generatedAt = new Date().toISOString()
     const title = `${reportType
       .replace(/_/g, " ")

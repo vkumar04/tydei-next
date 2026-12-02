@@ -10,13 +10,6 @@ import { formatCurrency } from "@/lib/formatting"
 import { getVendorContractPricing } from "@/lib/actions/pricing-files"
 import { queryKeys } from "@/lib/query-keys"
 
-/**
- * 2026-06-09 facility→vendor UI parity ("the UI on vendor side needs to
- * function more like the facility side"): the facility contract detail has a
- * Pricing tab; the vendor portal had none — vendors couldn't see the price
- * list governing their own contract. Read-only by design (pricing mutations
- * stay facility-gated).
- */
 export function VendorPricingTable({ contractId }: { contractId: string }) {
   const [search, setSearch] = useState("")
   const { data, isLoading } = useQuery({

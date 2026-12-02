@@ -1,12 +1,3 @@
-/**
- * Tests for recomputeInvoiceVariance + recomputeAllInvoiceVariances —
- * the data-pipeline subsystem 1 server actions that bridge the pure
- * `computeInvoiceVariances` helper to Prisma.
- *
- * All external deps are mocked (prisma, requireFacility) so these
- * tests exercise the action's control flow, upsert keying, ownership
- * scope, and pass-through to the pure helper.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type InvoiceRow = {
@@ -65,10 +56,6 @@ const invoiceFindMany = vi.fn(
   },
 )
 
-// H2: the action now fetches pricing for the vendor's active,
-// FACILITY-scoped contracts (incl. grouped additionalVendorIds) with a
-// deterministic orderBy, and matches SKUs in JS at the normalizeSku
-// boundary — no `vendorItemNo: { in }` clause anymore.
 const contractPricingFindMany = vi.fn(
   async ({
     where,
@@ -114,8 +101,6 @@ const varianceUpsert = vi.fn(async (args: UpsertCall) => {
   return varianceStore[key]
 })
 
-// M9: stale-row purge — delete rows for the invoice's line items that
-// the engine no longer produces.
 const varianceDeleteMany = vi.fn(
   async (args: {
     where: { invoiceLineItemId: { in: string[]; notIn?: string[] } }
@@ -190,9 +175,6 @@ vi.mock("@/lib/db", () => {
         where: { invoiceLineItemId: { in: string[]; notIn?: string[] } }
       }) => varianceDeleteMany(args),
     },
-    // recomputeInvoiceVariance now wraps its upsert+deleteMany in an
-    // interactive transaction; the mock runs the callback against the
-    // same client so the spies above still fire.
     $transaction: (fn: (tx: PrismaMock) => Promise<unknown>) =>
       fn(prismaMock),
   }
@@ -236,22 +218,18 @@ describe("recomputeInvoiceVariance — happy path", () => {
       facilityId: "fac-1",
       vendorId: "vnd-1",
       lineItems: [
-        // v0 severity bands: ≤2 acceptable / ≤5 warning / >5 critical.
-        // overcharge — 105 vs 100 → +5% (warning boundary)
         {
           id: "li-1",
           vendorItemNo: "SKU-A",
           invoicePrice: 105,
           invoiceQuantity: 2,
         },
-        // undercharge — 45 vs 50 → -10% (critical)
         {
           id: "li-2",
           vendorItemNo: "SKU-B",
           invoicePrice: 45,
           invoiceQuantity: 4,
         },
-        // small overcharge — 102 vs 100 → +2% (acceptable boundary)
         {
           id: "li-3",
           vendorItemNo: "SKU-C",
@@ -442,10 +420,8 @@ describe("recomputeInvoiceVariance — idempotency", () => {
 
     expect(first.variancesWritten).toBe(1)
     expect(second.variancesWritten).toBe(1)
-    // Both calls go through upsert — store only ever holds one entry
     expect(Object.keys(varianceStore)).toEqual(["li-1"])
     expect(varianceUpsert).toHaveBeenCalledTimes(2)
-    // Every call scopes the unique key to invoiceLineItemId
     for (const call of upsertCalls) {
       expect(call.where).toEqual({ invoiceLineItemId: "li-1" })
     }
@@ -494,7 +470,6 @@ describe("recomputeInvoiceVariance — contract scoping", () => {
         },
       ],
     })
-    // Pricing row exists but belongs to a *different* vendor — must be ignored.
     pricingRows = [
       {
         contractId: "ct-other",
@@ -597,7 +572,6 @@ describe("recomputeAllInvoiceVariances", () => {
         },
       ],
     })
-    // Different facility — should be skipped entirely.
     seedInvoice({
       id: "inv-other",
       facilityId: "fac-other",
@@ -626,7 +600,6 @@ describe("recomputeAllInvoiceVariances", () => {
 
     expect(result.invoicesProcessed).toBe(2)
     expect(result.totalVariancesWritten).toBe(3)
-    // Foreign invoice's line item should never show up.
     expect(Object.keys(varianceStore).sort()).toEqual([
       "li-A1",
       "li-B1",

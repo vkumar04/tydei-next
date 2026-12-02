@@ -7,17 +7,11 @@ function surgDate(monthsAgo: number, day: number) {
   return new Date(now.getFullYear(), now.getMonth() - monthsAgo, day)
 }
 
-// ─── Real-world demographic benchmarks (Tier-3 #20 / v0 §8) ────────
-//
-// Sources: CMS National Health Expenditure Accounts (payor mix),
-// CDC obesity prevalence by age/specialty, AAOS volume statistics.
-// Distributions per CPT family — orthopedic / spine / cardiac / sports.
-
 type CptFamily = "tka_tha" | "spine" | "sports" | "cardiac" | "neuro" | "general"
 
 function cptFamily(cpt: string): CptFamily {
   if (cpt.startsWith("27") && (cpt === "27447" || cpt === "27130")) return "tka_tha"
-  if (cpt.startsWith("27")) return "general" // hip fracture, etc.
+  if (cpt.startsWith("27")) return "general"
   if (cpt.startsWith("22") || cpt.startsWith("63")) return "spine"
   if (cpt.startsWith("29")) return "sports"
   if (cpt.startsWith("33")) return "cardiac"
@@ -26,7 +20,6 @@ function cptFamily(cpt: string): CptFamily {
 }
 
 const PAYOR_DIST: Record<CptFamily, Array<[string, number]>> = {
-  // [payorClass, weight] per family. Weights need not sum to 1.
   tka_tha:  [["medicare", 60], ["commercial", 20], ["blue_cross", 12], ["aetna", 4], ["united", 3], ["medicaid", 1]],
   spine:    [["medicare", 35], ["commercial", 30], ["blue_cross", 18], ["aetna", 7], ["united", 6], ["medicaid", 4]],
   sports:   [["commercial", 35], ["blue_cross", 22], ["aetna", 12], ["united", 12], ["medicare", 12], ["medicaid", 7]],
@@ -45,7 +38,7 @@ const AGE_DIST: Record<CptFamily, { meanAge: number; pctUnder65: number }> = {
 }
 
 const BMI_DIST: Record<CptFamily, { meanBmi: number; pctUnder40: number }> = {
-  tka_tha: { meanBmi: 32, pctUnder40: 75 }, // higher BMI → arthritis risk
+  tka_tha: { meanBmi: 32, pctUnder40: 75 },
   spine:   { meanBmi: 30, pctUnder40: 82 },
   sports:  { meanBmi: 27, pctUnder40: 95 },
   cardiac: { meanBmi: 30, pctUnder40: 85 },
@@ -66,16 +59,14 @@ function pickPayor(family: CptFamily, rng: () => number): string {
 
 function pickAgeYears(family: CptFamily, rng: () => number): number {
   const { meanAge } = AGE_DIST[family]
-  // Triangular-ish distribution around meanAge ±20 years.
-  const r = rng() + rng() + rng() - 1.5 // ~normal-ish, mean 0
+  const r = rng() + rng() + rng() - 1.5
   const age = meanAge + r * 12
   return Math.max(18, Math.min(95, Math.round(age)))
 }
 
 function pickBmi(family: CptFamily, rng: () => number): number {
   const { meanBmi, pctUnder40 } = BMI_DIST[family]
-  // Bias the tail so the under-40 % roughly matches the published value.
-  const tail = rng() * 100 > pctUnder40 ? rng() * 12 : 0 // possibly >40
+  const tail = rng() * 100 > pctUnder40 ? rng() * 12 : 0
   const r = rng() + rng() + rng() - 1.5
   const bmi = meanBmi + r * 4 + tail
   return Math.max(18, Math.min(60, Math.round(bmi * 10) / 10))
@@ -84,12 +75,10 @@ function pickBmi(family: CptFamily, rng: () => number): number {
 function dobForAge(age: number, surgDate: Date): Date {
   const d = new Date(surgDate)
   d.setFullYear(d.getFullYear() - age)
-  // Random day-of-year offset within the birth year.
   d.setDate(d.getDate() - Math.floor(Math.random() * 365))
   return d
 }
 
-// Tiny seedable RNG so reseeds are deterministic per case-number.
 function mulberry32(seed: number) {
   return function () {
     let t = (seed += 0x6d2b79f5)
@@ -127,7 +116,6 @@ export async function seedCases(
     procedures: Array<{ cptCode: string; procedureDescription: string }>
     supplies: Array<{ materialName: string; vendorItemNo: string; usedCost: number; quantity: number; isOnContract: boolean }>
   }> = [
-    // --- Total Knee Replacements ---
     {
       caseNumber: "CS-2025-001", facilityId: f.lighthouseSurgical.id, surgeonName: "Dr. Robert Kim",
       dateOfSurgery: surgDate(1, 8), timeInOr: "07:30", timeOutOr: "09:45", primaryCptCode: "27447",
@@ -155,7 +143,6 @@ export async function seedCases(
         { materialName: "X3 Poly Liner", vendorItemNo: "STK-X3L-001", usedCost: 1200, quantity: 1, isOnContract: true },
       ],
     },
-    // --- Total Hip Replacement ---
     {
       caseNumber: "CS-2025-003", facilityId: f.lighthouseSurgical.id, surgeonName: "Dr. Susan Patel",
       dateOfSurgery: surgDate(1, 10), timeInOr: "07:00", timeOutOr: "09:30", primaryCptCode: "27130",
@@ -169,7 +156,6 @@ export async function seedCases(
         { materialName: "X3 Poly Liner", vendorItemNo: "STK-X3L-001", usedCost: 1200, quantity: 1, isOnContract: true },
       ],
     },
-    // --- Knee Arthroscopy ---
     {
       caseNumber: "CS-2025-004", facilityId: f.lighthouseSurgical.id, surgeonName: "Dr. Mark Tanaka",
       dateOfSurgery: surgDate(0, 5), timeInOr: "13:00", timeOutOr: "14:15", primaryCptCode: "29881",
@@ -184,7 +170,6 @@ export async function seedCases(
         { materialName: "Linvatec Shaver Blade 4.5mm", vendorItemNo: "CNMD-LSB-45", usedCost: 245, quantity: 1, isOnContract: false },
       ],
     },
-    // --- ACL Reconstruction ---
     {
       caseNumber: "CS-2025-005", facilityId: f.lighthouseSurgical.id, surgeonName: "Dr. Mark Tanaka",
       dateOfSurgery: surgDate(0, 12), timeInOr: "07:30", timeOutOr: "09:45", primaryCptCode: "29888",
@@ -199,7 +184,6 @@ export async function seedCases(
         { materialName: "SpeedBridge Implant System", vendorItemNo: "ART-SBI-001", usedCost: 720, quantity: 1, isOnContract: true },
       ],
     },
-    // --- Lumbar Fusion ---
     {
       caseNumber: "CS-2025-006", facilityId: f.lighthouseCommunity.id, surgeonName: "Dr. James Rivera",
       dateOfSurgery: surgDate(1, 20), timeInOr: "07:00", timeOutOr: "11:30", primaryCptCode: "22612",
@@ -215,7 +199,6 @@ export async function seedCases(
         { materialName: "INFUSE Bone Graft Large Kit", vendorItemNo: "MDT-IBG-001", usedCost: 3400, quantity: 1, isOnContract: true },
       ],
     },
-    // --- Cervical Disc Replacement ---
     {
       caseNumber: "CS-2025-007", facilityId: f.lighthouseCommunity.id, surgeonName: "Dr. James Rivera",
       dateOfSurgery: surgDate(0, 18), timeInOr: "08:00", timeOutOr: "10:00", primaryCptCode: "22856",
@@ -227,7 +210,6 @@ export async function seedCases(
         { materialName: "PRESTIGE LP Cervical Disc", vendorItemNo: "MDT-PLP-001", usedCost: 6200, quantity: 1, isOnContract: true },
       ],
     },
-    // --- Hip Fracture Fixation ---
     {
       caseNumber: "CS-2025-008", facilityId: f.summitGeneral.id, surgeonName: "Dr. Angela Frost",
       dateOfSurgery: surgDate(1, 3), timeInOr: "09:00", timeOutOr: "10:45", primaryCptCode: "27245",
@@ -241,7 +223,6 @@ export async function seedCases(
         { materialName: "3.5mm LCP Plate 8-hole", vendorItemNo: "DPS-LCP-835", usedCost: 890, quantity: 1, isOnContract: true },
       ],
     },
-    // --- Craniotomy Tumor Resection ---
     {
       caseNumber: "CS-2025-009", facilityId: f.lighthouseCommunity.id, surgeonName: "Dr. Priya Sharma",
       dateOfSurgery: surgDate(2, 12), timeInOr: "06:30", timeOutOr: "12:00", primaryCptCode: "61510",
@@ -255,7 +236,6 @@ export async function seedCases(
         { materialName: "Mayfield Skull Clamp Pins", vendorItemNo: "ILS-MSC-001", usedCost: 95, quantity: 3, isOnContract: false },
       ],
     },
-    // --- Rotator Cuff Repair ---
     {
       caseNumber: "CS-2025-010", facilityId: f.rockyMountain.id, surgeonName: "Dr. Tyler Brooks",
       dateOfSurgery: surgDate(1, 22), timeInOr: "11:00", timeOutOr: "12:30", primaryCptCode: "29827",
@@ -268,7 +248,6 @@ export async function seedCases(
         { materialName: "FiberWire #2 Suture Pack", vendorItemNo: "ART-FW2-001", usedCost: 85, quantity: 4, isOnContract: false },
       ],
     },
-    // --- Lateral Lumbar Interbody Fusion (XLIF) ---
     {
       caseNumber: "CS-2025-011", facilityId: f.summitGeneral.id, surgeonName: "Dr. Nathan Cole",
       dateOfSurgery: surgDate(1, 28), timeInOr: "07:00", timeOutOr: "10:30", primaryCptCode: "22558",
@@ -282,7 +261,6 @@ export async function seedCases(
         { materialName: "Reline Pedicle Screw 6.5x50", vendorItemNo: "NUV-RPS-6550", usedCost: 480, quantity: 6, isOnContract: false },
       ],
     },
-    // --- Zimmer Biomet Knee at Heritage ---
     {
       caseNumber: "CS-2025-012", facilityId: f.heritageRegional.id, surgeonName: "Dr. Laura Mendez",
       dateOfSurgery: surgDate(0, 20), timeInOr: "07:30", timeOutOr: "09:30", primaryCptCode: "27447",
@@ -297,19 +275,15 @@ export async function seedCases(
     },
   ]
 
-  // Build case rows + 7 additional clones per surgeon so the surgeon
-  // dialog has enough volume for the radar/peer-variance surfaces to
-  // be meaningful (12 cases per surgeon × 9 surgeons ≈ 100+ rows).
-  // Each clone shifts the date back a month and tweaks spend ±15%.
   const allCases: Array<typeof casesData[number]> = []
   for (const base of casesData) {
     allCases.push(base)
     const seed = seedFromCaseNo(base.caseNumber)
     const rng = mulberry32(seed)
     for (let i = 1; i <= 7; i++) {
-      const monthShift = i * 2 // every 2 months back
-      const spendJitter = 0.85 + rng() * 0.3 // ±15%
-      const reimbJitter = 0.9 + rng() * 0.2 // ±10%
+      const monthShift = i * 2
+      const spendJitter = 0.85 + rng() * 0.3
+      const reimbJitter = 0.9 + rng() * 0.2
       allCases.push({
         ...base,
         caseNumber: `${base.caseNumber}-V${i}`,

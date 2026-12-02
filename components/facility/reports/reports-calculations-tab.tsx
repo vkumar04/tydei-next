@@ -38,11 +38,6 @@ import {
 } from "@/lib/reports/tier-progress-projection"
 import type { ReportsContract } from "./reports-types"
 
-/**
- * Calculations tab — full rebate calculation audit trail.
- * Renders contract info, tier structure, formula, included POs,
- * excluded POs (grouped by category), and a tier-progress projection.
- */
 export interface ReportsCalculationsTabProps {
   contracts: ReportsContract[]
   selectedContract: ReportsContract | null
@@ -105,9 +100,6 @@ function CalculationsForContract({
   const mountTime = useMountTime()
   const projection = useMemo(() => {
     if (!data) return null
-    // Map the audit tiers to the projection helper's shape. The
-    // audit tiers carry `minSpend` + `rebateRate`; the helper wants
-    // `thresholdMin` + `rebateValue`.
     const tiers: TierRow[] = data.tiers.map((t, idx) => ({
       tierNumber: idx + 1,
       tierName: t.name,
@@ -116,7 +108,6 @@ function CalculationsForContract({
       rebateValue: t.rebateRate,
     }))
 
-    // Trailing-3-month spend rate from inclusions.
     const now = mountTime
     const threeMonthsAgo = new Date(
       now.getFullYear(),
@@ -141,7 +132,6 @@ function CalculationsForContract({
 
   return (
     <div className="space-y-6">
-      {/* Contract info */}
       <Card>
         <CardHeader>
           <div className="flex items-start justify-between">
@@ -164,7 +154,6 @@ function CalculationsForContract({
         </CardHeader>
       </Card>
 
-      {/* Tier structure */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -229,7 +218,6 @@ function CalculationsForContract({
         </CardContent>
       </Card>
 
-      {/* Formula */}
       <Card>
         <CardHeader>
           <CardTitle>Rebate Calculation</CardTitle>
@@ -292,7 +280,6 @@ function CalculationsForContract({
         </CardContent>
       </Card>
 
-      {/* Tier progress projection */}
       {projection &&
         projection.projection !== null &&
         projection.nextTierName !== null && (
@@ -329,7 +316,6 @@ function CalculationsForContract({
           </Card>
         )}
 
-      {/* Included POs */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -369,7 +355,6 @@ function CalculationsForContract({
         </CardContent>
       </Card>
 
-      {/* Excluded POs */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -460,7 +445,6 @@ function FormulaBlock({ label, text }: { label: string; text: string }) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     } catch {
-      /* noop */
     }
   }
 

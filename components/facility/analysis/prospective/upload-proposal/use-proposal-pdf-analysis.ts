@@ -36,14 +36,6 @@ import {
 } from "./verdict-signals"
 import type { AnalysisSessionRefs } from "./analysis-session"
 
-/**
- * Contract-PDF pipeline of the proposal analyzer (extracted verbatim from
- * upload-proposal-tab.tsx): extract → score → 12-month lookback → legal
- * scan, plus the manual clause-paste fallback and the R2 re-run-lookback-
- * on-vendor-change effect. Shares the session refs with the pricing
- * pipeline so the reset-generation guard and the pricing-then-PDF score
- * feed keep working across both.
- */
 export function useProposalPdfAnalysis({
   session,
   vendors,
@@ -81,7 +73,6 @@ export function useProposalPdfAnalysis({
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null)
   const [clauseText, setClauseText] = useState("")
   const [side, setSide] = useState<UserSide>("FACILITY")
-  // "auto" = derive from the extracted contract; a manual pick wins.
   const [variantOverride, setVariantOverride] = useState<
     ContractVariant | "auto"
   >("auto")
@@ -90,15 +81,10 @@ export function useProposalPdfAnalysis({
     extractedClauseCount: number
     truncated: boolean
   } | null>(null)
-  // Charles 2026-06-10: 12-month lookback projection + price-file analysis.
   const [lookback, setLookback] = useState<VendorLookbackComparison | null>(
     null,
   )
   const [lookbackLoading, setLookbackLoading] = useState(false)
-  // Bug-round 2026-06-12 R2: vendor precedence. The PDF-detected vendor name
-  // (raw, from extraction) and the extracted spend tiers are kept so the
-  // lookback can be RE-RUN when the user changes the dropdown after the PDF
-  // already resolved a different vendor — a manual selection wins everywhere.
   const [detectedVendorName, setDetectedVendorName] = useState<string | null>(
     null,
   )
@@ -106,7 +92,6 @@ export function useProposalPdfAnalysis({
     LookbackExtractedTier[] | null
   >(null)
 
-  // ── Manual clause paste (fallback for scanned PDFs) ─────────────────
   const handleAnalyzeClauses = useCallback(async () => {
     const trimmed = clauseText.trim()
     if (!trimmed) {
@@ -125,7 +110,6 @@ export function useProposalPdfAnalysis({
         if (resetGenRef.current === gen) setClauseAnalysis(result)
       })
       .catch(() => {
-        // mutation toast handles user-facing error
       })
 
     const canonical = canonicalMutation
@@ -139,7 +123,6 @@ export function useProposalPdfAnalysis({
         if (resetGenRef.current === gen) setCanonicalResult(result)
       })
       .catch(() => {
-        // mutation toast handles user-facing error
       })
 
     await Promise.all([legacy, canonical])
@@ -154,7 +137,6 @@ export function useProposalPdfAnalysis({
     resetGenRef,
   ])
 
-  // ── Contract PDF: extract → score → lookback → legal scan ───────────
   const handleFile = useCallback(
     async (file: File) => {
       const ext = file.name.split(".").pop()?.toLowerCase()
@@ -191,9 +173,6 @@ export function useProposalPdfAnalysis({
         }
         const extracted = json.extracted
 
-        // Spend-dollar tiers feed BOTH the lookback projection and the score's
-        // top-tier rate (shared isSpendDollarTerm filter — broadened so the
-        // AI's varied spend-rebate labels aren't dropped).
         const extractedTiers: LookbackExtractedTier[] = (extracted.terms ?? [])
           .filter((t) => isSpendDollarTerm(t.termType))
           .flatMap((t) =>
@@ -203,13 +182,8 @@ export function useProposalPdfAnalysis({
               rebateValue: tier.rebateValue ?? 0,
             })),
           )
-        // R2: keep the detection + tiers around so a PDF-vs-selection conflict
-        // is visible and the lookback can re-run on a later vendor change.
         setDetectedVendorName(extracted.vendorName?.trim() || null)
         setExtractedSpendTiers(extractedTiers)
-        // Honesty (audit P1): if the PDF had rebate tiers but none are
-        // spend-dollar (e.g. market-share / per-unit), say so — the 12-month
-        // projection covers spend-rebate ladders only, so it'll read empty.
         const totalTierCount = (extracted.terms ?? []).reduce(
           (n, t) => n + (t.tiers?.length ?? 0),
           0,
@@ -220,11 +194,6 @@ export function useProposalPdfAnalysis({
           )
         }
 
-        // Run the 12-month lookback FIRST so the score's currentSpend baseline
-        // is the facility's REAL trailing-12mo spend with this vendor — not the
-        // proposed contract total, which inflated savings/confidence on known
-        // vendors (audit P0). Lookback failures fall back to the proposed total
-        // and never block scoring.
         setLookbackLoading(true)
         setLookback(null)
         lookbackRequestedVendorRef.current = selectedVendorId
@@ -240,8 +209,6 @@ export function useProposalPdfAnalysis({
           setLookback(lb)
           lookbackResult = lb
           trailingSpend = lb.trailing12moSpend
-          // PDF auto-detection only FILLS THE GAP — reflect it in the dropdown
-          // so the user sees which vendor the analysis is running as.
           if (!selectedVendorIdRef.current && lb.vendorId) {
             const inList = vendors.some((v) => v.id === lb.vendorId)
             const byName = inList
@@ -259,13 +226,8 @@ export function useProposalPdfAnalysis({
           setLookbackLoading(false)
         }
 
-        // Baseline = real trailing-12mo actuals when the vendor is known; else
-        // the proposed total (spec §2: unknown vendors have no actuals).
         const currentSpend =
           trailingSpend > 0 ? trailingSpend : (extracted.totalValue ?? 0)
-        // Feed price-vs-market into the score when a price file was already
-        // analyzed (pricing-then-PDF order); the price-file handler re-scores
-        // for the PDF-then-pricing order.
         const input = buildScoringInput(
           extracted,
           currentSpend,
@@ -273,7 +235,7 @@ export function useProposalPdfAnalysis({
         )
 
         const result = await analyzeMutation.mutateAsync(input)
-        if (resetGenRef.current !== gen) return // Start over won the race
+        if (resetGenRef.current !== gen) return
 
         const scored: ScoredProposal = {
           id: `upl-${Date.now().toString(36)}`,
@@ -283,9 +245,6 @@ export function useProposalPdfAnalysis({
           input,
           result,
           clauseAnalysis: null,
-          // Persist what the user is about to SEE (F-C3): lookback + any
-          // already-analyzed price file. The legal scan attaches below once
-          // it completes.
           signals: {
             lookback: lookbackSignalFrom(lookbackResult),
             pricing: pricingSignalFrom(pricingAnalysisRef.current),
@@ -296,8 +255,6 @@ export function useProposalPdfAnalysis({
         onPhaseChange("complete")
         toast.success("Proposal scored")
 
-        // Legal language scan — auto-runs with the auto-derived variant
-        // (manual override from the Advanced section wins).
         const pdfText = json.pdfText?.trim() ?? ""
         if (pdfText.length > 0) {
           try {
@@ -317,9 +274,6 @@ export function useProposalPdfAnalysis({
             })
             if (resetGenRef.current !== gen) return
             setCanonicalResult(canonical)
-            // Attach the legal summary onto the persisted evaluation — the
-            // orchestrator resolves this to an UPDATE of the just-saved row
-            // (same client id), so View-after-reload has the legal signal.
             onProposalScored({
               ...scored,
               signals: {
@@ -334,7 +288,6 @@ export function useProposalPdfAnalysis({
               } checked`,
             )
           } catch {
-            // useExtractAndAnalyzeCanonical surfaces a toast already.
           }
         } else {
           toast.message(
@@ -342,7 +295,7 @@ export function useProposalPdfAnalysis({
           )
         }
       } catch (err) {
-        if (resetGenRef.current !== gen) return // post-reset phase stays idle
+        if (resetGenRef.current !== gen) return
         const msg = err instanceof Error ? err.message : "Analysis failed"
         toast.error(msg)
         onPhaseChange("error")
@@ -386,9 +339,6 @@ export function useProposalPdfAnalysis({
     input.click()
   }, [handleFile])
 
-  // ── R2: changing the Vendor dropdown AFTER the PDF analysis re-runs the
-  // lookback as the selected vendor — the manual pick wins everywhere, not
-  // just on the next upload.
   useEffect(() => {
     if (!selectedVendorId || !extractedSpendTiers) return
     if (lookbackLoading) return
@@ -422,10 +372,6 @@ export function useProposalPdfAnalysis({
     resetGenRef,
   ])
 
-  // ── Start over (bug-bash C1): the PDF/clause half of the full clear.
-  // The tab bumps resetGenRef FIRST, then calls this — it must clear
-  // every PDF-pipeline atom AND the lookback-request session ref (a
-  // partial clear resurrects the stale-verdict bug).
   const resetPdfAnalysis = useCallback(() => {
     setClauseAnalysis(null)
     setUploadedFileName(null)

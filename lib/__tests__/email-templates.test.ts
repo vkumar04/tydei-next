@@ -4,22 +4,6 @@ import { join } from "node:path"
 
 import * as emails from "@/lib/emails/render"
 
-/**
- * Two things this file guards.
- *
- * 1. Every template renders to real HTML with a real subject. React Email
- *    templates fail at RUNTIME, not typecheck — a bad prop shows up as
- *    "undefined" in someone's inbox, not as a compile error.
- *
- * 2. `sendInvitationEmail` stays configured on the better-auth organization
- *    plugin. Before 2026-07-26 it was absent: `inviteTeamMember` wrote an
- *    Invitation row via `auth.api.createInvitation` and NO email was ever
- *    sent — the `teamInviteEmail` template existed with zero callers, and
- *    the invite dialog cheerfully reported "Sending…". better-auth only
- *    mails when that option is present, so deleting it fails silently and
- *    invisibly. That is exactly the shape that needs a test.
- */
-
 const ROOT = join(import.meta.dirname, "..", "..")
 
 const LEAKS = ["undefined", "[object Object]", "NaN"]
@@ -33,7 +17,6 @@ function assertClean(name: string, r: { subject: string; html: string; text: str
       false,
     )
   }
-  // Brand mark + CTA colour — catches the layout silently losing its theme.
   expect(r.html, `${name}: missing brand colour`).toContain("#cf3a21")
 }
 
@@ -69,8 +52,6 @@ describe("email templates render", () => {
       userName: "Vick",
     })
     assertClean("change-email-confirmation", r)
-    // The whole point of this mail is that the CURRENT inbox can see which
-    // address the account would move to before approving.
     expect(r.html).toContain("new@example.com")
     expect(r.html).toContain("https://tydei.com/v/change")
   })
@@ -146,7 +127,6 @@ describe("email templates render", () => {
       message: '<script>alert("xss")</script> & "quoted"',
     })
     assertClean("contact-form", r)
-    // React escapes by construction; the raw tag must never reach the inbox.
     expect(r.html).not.toContain("<script>")
     expect(r.html).toContain("&lt;script&gt;")
   })

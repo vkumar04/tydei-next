@@ -23,13 +23,6 @@ export function AlertBell({
   vendorId,
   initialCount = 0,
 }: AlertBellProps) {
-  // `admin` is neither a facility nor a vendor. This collapsed it to
-  // "facility", so an admin would call getOpenAlertCount({portalType:
-  // "facility"}) -> requireFacility() -> redirect() and get bounced off the
-  // page. It is inert today only because the admin layout happens to pass no
-  // facilityId, leaving entityId empty and the query disabled — an accident,
-  // not a guard. Make it explicit: the operator console has no alert scope.
-  // (Same root cause as the NotificationBell bug, audit 2026-07-26.)
   const portalType = portal === "vendor" ? "vendor" : "facility"
   const entityId = (portal === "vendor" ? vendorId : facilityId) ?? ""
   const scopedToAnEntity = portal !== "admin" && !!entityId
@@ -38,12 +31,6 @@ export function AlertBell({
 
   const { data: count } = useQuery({
     queryKey: queryKeys.alerts.unreadCount(portalType, entityId),
-    // Route Handler, NOT the Server Action — see app/api/alerts/unread-count.
-    // A queued 30s poll keeps posting to the route that queued it after you
-    // navigate away, and its response can commit that route's RSC payload.
-    // The endpoint derives the portal scope from the session, so no ids are
-    // sent: the previous facilityId/vendorId arguments were already
-    // deprecated and ignored server-side.
     queryFn: async (): Promise<number> => {
       const res = await fetch("/api/alerts/unread-count")
       if (!res.ok) throw new Error(`Alert count failed: ${res.status}`)

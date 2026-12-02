@@ -1,14 +1,5 @@
 "use client"
 
-/**
- * Facility Analysis dashboard — presentational tables.
- *
- * Four PURE table/card components. No state, no fetching, no math — they take
- * already-computed rows from {@link buildDashboardModel} and render shadcn
- * tables in the financial-dashboard look (muted subtitles, right-aligned
- * tabular-nums numeric columns).
- */
-
 import {
   Card,
   CardContent,
@@ -37,11 +28,8 @@ import type {
 } from "@/components/facility/analysis/dashboard/model"
 
 const NUM = "text-right tabular-nums"
-/** Unknowable cell (e.g. a per-case figure with no case volume) — not a zero. */
 const EMPTY_CELL = "—"
 
-/** Fixed-height scroll region so the side-by-side cards stay aligned while a
- *  long list scrolls. The header stays pinned via sticky positioning. */
 const SCROLL = "h-[360px] overflow-y-auto"
 const STICKY_HEAD = "sticky top-0 z-10 bg-card"
 
@@ -137,11 +125,6 @@ export function ContributionMarginTable({
         </p>
       </CardHeader>
       <CardContent>
-        {/* Charles 2026-07-27 ("everything is 0"): a facility with no
-            case-costing data has no per-case figures, and rendering those as a
-            literal "0 / $0" reads as broken data rather than absent data. Show
-            an em-dash for the genuinely-unknowable cells; the revenue-derived
-            columns beside them are real and must still render. */}
         {rows.length > 0 && rows.every((r) => r.cases === 0) && (
           <p className="mb-3 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
             No case volume on file — per-case columns are unavailable. Import
@@ -214,9 +197,6 @@ export function IndividualImpactTable({
             {rows.map((row) => (
               <TableRow key={row.category}>
                 <TableCell className="font-medium">{row.category}</TableCell>
-                {/* See ContributionMarginTable — an unknown per-case figure is
-                    an em-dash, not a zero. Annual Impact beside it is
-                    spend-derived and stays real. */}
                 <TableCell className={NUM}>
                   {row.cases > 0 ? formatNumber(row.cases) : EMPTY_CELL}
                 </TableCell>

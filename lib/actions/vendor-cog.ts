@@ -1,20 +1,5 @@
 "use server"
 
-/**
- * Vendor-owned COG reads (1-way mode).
- *
- * `getVendorCogRecords` + `getVendorCogStats` read the VENDOR's own
- * `VendorCogRecord` rows. Every read is scoped through the ONE canonical
- * filter `vendorCogScopedByDivisions` (`lib/contracts/vendor-cog-scope.ts`)
- * with the caller's accessible divisions resolved by `callerVendorDivisionIds`
- * — hard division isolation, same `undefined / [] / [ids]` semantics as the
- * contract-vendor helpers. Decimal/Date values are `serialize()`d before
- * crossing to the client.
- *
- * This NEVER touches the facility-scoped `COGRecord` table — vendor COG is a
- * separate, vendor-owned surface.
- */
-
 import { requireVendor } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
@@ -42,11 +27,8 @@ export interface VendorCogRecordRow {
 }
 
 export interface VendorCogFilters {
-  /** Free-text match on SKU / description / vendor item number. */
   search?: string
-  /** Exact (canonical) category filter. */
   category?: string
-  /** Max rows returned (most recent first). */
   limit?: number
 }
 
@@ -54,15 +36,10 @@ export interface VendorCogStats {
   totalRecords: number
   totalSpend: number
   onContractCount: number
-  /** Distinct category names present in the vendor's COG. */
   categoryCount: number
-  /** Most recent transaction date (ISO), or null when no rows. */
   latestTransactionDate: string | null
 }
 
-/**
- * List the caller-vendor's COG rows, division-scoped, newest first.
- */
 export async function getVendorCogRecords(
   filters: VendorCogFilters = {},
 ): Promise<VendorCogRecordRow[]> {
@@ -109,14 +86,9 @@ export async function getVendorCogRecords(
     },
   })
 
-  // serialize() converts Decimal→number at runtime; the static type is
-  // identity, so route through `unknown` to land on the number-typed row.
   return serialize(rows) as unknown as VendorCogRecordRow[]
 }
 
-/**
- * Aggregate summary for the caller-vendor's COG (division-scoped).
- */
 export async function getVendorCogStats(): Promise<VendorCogStats> {
   const session = await requireVendor()
   const divisionIds = await callerVendorDivisionIds(
@@ -155,12 +127,6 @@ export async function getVendorCogStats(): Promise<VendorCogStats> {
   }
 }
 
-/**
- * Re-match the caller-vendor's COG against its OWN contracts so "On Contract"
- * + savings populate (Charles 2026-06-20). Division-scoped + read-only-gated.
- * Used by the COGS-tab "Recompute" button for COG imported before the matcher
- * existed.
- */
 export async function recomputeVendorCogMatches(): Promise<{
   total: number
   onContract: number

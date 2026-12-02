@@ -28,12 +28,6 @@ import {
 } from "@/lib/validators/account"
 import { toast } from "sonner"
 
-/**
- * Per-user account/profile editor (name / email / password). Self-scoped:
- * every signed-in user edits their OWN account, so this card is NOT
- * gated by access tier. Mounted from the facility + vendor Settings
- * Profile tabs.
- */
 export function AccountProfileCard() {
   const { data: account, isLoading } = useMyAccount()
 
@@ -41,8 +35,6 @@ export function AccountProfileCard() {
   const changeEmail = useChangeAccountEmail()
   const changePassword = useChangeAccountPassword()
 
-  // Local form state — seeded from the loaded account via `key` reset on
-  // the inner form (derive, don't mirror).
   const [name, setName] = useState("")
   const [newEmail, setNewEmail] = useState("")
   const [emailSent, setEmailSent] = useState(false)
@@ -86,8 +78,6 @@ export function AccountProfileCard() {
     )
   }
 
-  // `key={account.id}` on the wrapper resets the uncontrolled defaults
-  // when the account first loads.
   function handleSaveName() {
     const parsed = updateAccountNameSchema.safeParse({ name })
     if (!parsed.success) {
@@ -142,7 +132,6 @@ export function AccountProfileCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        {/* ── Name ─────────────────────────────────────────────── */}
         <div className="space-y-3">
           <h3 className="text-sm font-medium">Name</h3>
           <div className="space-y-2">
@@ -165,7 +154,6 @@ export function AccountProfileCard() {
 
         <Separator />
 
-        {/* ── Email ────────────────────────────────────────────── */}
         <div className="space-y-3">
           <h3 className="text-sm font-medium">Email address</h3>
           <div className="flex items-center gap-3 rounded-lg border p-3">
@@ -217,7 +205,6 @@ export function AccountProfileCard() {
 
         <Separator />
 
-        {/* ── Password ─────────────────────────────────────────── */}
         <div className="space-y-3">
           <h3 className="text-sm font-medium">Password</h3>
           <div className="space-y-2">

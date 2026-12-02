@@ -44,9 +44,6 @@ import {
   CATEGORY_ALIASES,
 } from "@/lib/utils/parse-pricing-file"
 
-// Field specs for the shared <PricingFileDropzone>. Built from the canonical
-// header-alias lists (invariants table: "Pricing-file header detection") plus
-// vendor-COG-only extras — NEVER inline a copy of the canonical aliases.
 const VENDOR_COG_UPLOAD_SPECS: UploadFieldSpec[] = [
   {
     key: "inventoryNumber",
@@ -141,16 +138,7 @@ const VENDOR_COG_UPLOAD_SPECS: UploadFieldSpec[] = [
 
 export interface CogsTabProps {
   vendorId: string
-  /**
-   * Vendor COGS is only meaningful in 1-way mode (the vendor owns the COG
-   * data). The parent decides; this tab renders an explanatory empty state
-   * when not enabled.
-   */
   isOneWay: boolean
-  /**
-   * Active division to stamp imported rows with (hard isolation). Null =
-   * vendor-wide. The parent passes the division switcher's selection.
-   */
   activeDivisionId?: string | null
 }
 
@@ -167,8 +155,6 @@ export function CogsTab({ vendorId, isOneWay, activeDivisionId }: CogsTabProps) 
       mapping: ResolvedMapping,
       meta: { fileName: string; headers: string[] },
     ) => {
-      // Pass the user-confirmed dropzone mapping straight to the server
-      // action — it resolves columns through the shared field-spec resolver.
       await importMutation.mutateAsync({
         rows,
         opts: {
@@ -225,7 +211,6 @@ export function CogsTab({ vendorId, isOneWay, activeDivisionId }: CogsTabProps) 
 
   return (
     <div className="space-y-6">
-      {/* Stats summary */}
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardHeader className="pb-2">
@@ -271,7 +256,6 @@ export function CogsTab({ vendorId, isOneWay, activeDivisionId }: CogsTabProps) 
         </Card>
       </div>
 
-      {/* Records table + upload */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -284,8 +268,6 @@ export function CogsTab({ vendorId, isOneWay, activeDivisionId }: CogsTabProps) 
             division.
           </CardDescription>
           <CardAction className="flex items-center gap-2">
-            {/* Re-match existing COG against the vendor's own contracts so
-                "On Contract" populates for rows imported before the matcher. */}
             <Button
               variant="outline"
               size="sm"

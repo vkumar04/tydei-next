@@ -1,27 +1,3 @@
-/**
- * Charles W1.Y-D — Capital retirement needed math (tie-in-specific).
- *
- * Pure reducer. Given remaining capital (capitalAmount − rebatesApplied),
- * months left on the amortization schedule, and the current tier rebate %,
- * returns the monthly and annual spend needed to retire the capital at the
- * current pace.
- *
- * Inputs:
- *   - capitalAmount: full capital entered on the contract terms.
- *   - rebatesApplied: canonical `sumRebateAppliedToCapital` output.
- *   - monthsRemaining: remaining periods on the amortization schedule.
- *   - rebatePercent: current tier rate, as integer percent (5 = 5%).
- *
- * Outputs:
- *   - remainingCapital: capitalAmount − rebatesApplied (floored at 0).
- *   - monthlySpendNeeded / annualSpendNeeded: spend at current tier rate
- *     to close the remaining capital across monthsRemaining. Null when the
- *     tier rate is zero or months remaining is zero (math undefined).
- *
- * Used by the Capital Amortization card ("Annual Spend Needed to Retire
- * Capital" tile, tie-in only).
- */
-
 export interface CapitalRetirementNeededInput {
   capitalAmount: number
   rebatesApplied: number

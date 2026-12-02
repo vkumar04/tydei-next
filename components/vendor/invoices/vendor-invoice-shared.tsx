@@ -9,11 +9,6 @@ import {
   FileUp,
 } from "lucide-react"
 
-/**
- * Shared status + row types for the Vendor Invoices surface.
- * Kept as a sibling so the list, hero, and dialog stay in sync
- * on the status vocabulary.
- */
 export type InvoiceStatus =
   | "draft"
   | "submitted"
@@ -31,11 +26,6 @@ export type InvoiceRow = {
   invoiceDate: Date | string
   totalInvoiceCost: number | string | null
   status: string
-  /**
-   * H3: facility-side flagInvoiceAsDisputed sets disputeStatus (NOT
-   * status) — vendor surfaces must check BOTH:
-   * `status === "disputed" || disputeStatus === "disputed"`.
-   */
   disputeStatus?: "none" | "disputed" | "resolved" | "rejected"
   lineItemCount: number
   flaggedCount: number
@@ -43,8 +33,6 @@ export type InvoiceRow = {
   variancePercent: number
 }
 
-/** H3: an invoice is disputed if either the lifecycle status or the
- * facility-side dispute flag says so. */
 export function isDisputedInvoice(inv: {
   status: string
   disputeStatus?: string | null

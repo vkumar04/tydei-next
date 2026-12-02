@@ -46,9 +46,6 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
     queryFn: () => getVendorMarketShare({ vendorId }),
   })
 
-  // ─── Derive view models ─────────────────────────────────────
-  // Sections are pure views; this client owns all data shaping.
-
   const stats = useMemo<MarketShareStats | null>(() => {
     if (!data) return null
     const totalCategories = data.byCategory.length
@@ -58,9 +55,6 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
       totalMarketSpend > 0
         ? Math.round((totalVendorSpend / totalMarketSpend) * 1000) / 10
         : 0
-    // 2026-06-09 audit: these were fake — byFacility.length labeled as
-    // "active contracts" and a hardcoded rank of 1. The action now returns
-    // the real contract count + the vendor's spend rank in scope.
     const activeContracts = data.activeContracts
     const revenueRank = data.revenueRank ?? 0
     return {
@@ -75,7 +69,6 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
 
   const categoryRows = useMemo<CategoryRow[]>(() => {
     if (!data) return []
-    // Consolidate merged categories into their target bucket.
     const consolidated = new Map<string, { vendorShare: number; totalMarket: number }>()
     for (const c of data.byCategory) {
       const target = mergedCategories.get(c.category) ?? c.category
@@ -145,8 +138,6 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
       return next
     })
   }, [])
-
-  // ─── Render ─────────────────────────────────────────────────
 
   return (
     <div className="space-y-6">

@@ -1,13 +1,3 @@
-/**
- * toRichExtractedContract — flat→rich capital lift.
- *
- * 2026-06-15 (Vick "still not getting the capital"): the /api/ai/
- * extract-contract route returns the FLAT ExtractedContractData
- * (capitalCost/termMonths/…), but ingestExtractedContracts reads the RICH
- * tieInDetails shape. The mass-upload boundary cast flat→rich, so a
- * correctly-extracted capital value (ROSA tie-in's $785,195) was dropped at
- * import. These tests pin the lift so it can't silently regress.
- */
 import { describe, it, expect } from "vitest"
 import { toRichExtractedContract } from "@/lib/ai/contract-extract-mapper"
 
@@ -34,7 +24,7 @@ describe("toRichExtractedContract", () => {
 
   it("is idempotent — keeps an existing non-null tieInDetails", () => {
     const rich = toRichExtractedContract({
-      capitalCost: 123, // should be ignored in favor of existing tieInDetails
+      capitalCost: 123,
       tieInDetails: {
         capitalEquipmentValue: 999,
         payoffPeriodMonths: null,

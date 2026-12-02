@@ -7,12 +7,10 @@ interface ParsedData {
   rows: Record<string, string>[]
 }
 
-/** Parse a CSV string into headers + rows (all values as strings). */
 function parseCsvText(text: string): ParsedData {
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "")
   if (lines.length === 0) throw new Error("File contains no data")
 
-  // Simple CSV parsing that handles quoted fields with commas
   function splitCsvLine(line: string): string[] {
     const result: string[] = []
     let current = ""
@@ -22,7 +20,7 @@ function parseCsvText(text: string): ParsedData {
       if (char === '"') {
         if (inQuotes && line[i + 1] === '"') {
           current += '"'
-          i++ // skip escaped quote
+          i++
         } else {
           inQuotes = !inQuotes
         }
@@ -57,7 +55,6 @@ function parseCsvText(text: string): ParsedData {
   return { headers: headers.filter((h) => h !== ""), rows }
 }
 
-/** Detect whether a file is CSV by extension or MIME type. */
 function isCsvFile(file: File): boolean {
   const ext = file.name.split(".").pop()?.toLowerCase()
   return ext === "csv" || file.type === "text/csv"
@@ -76,11 +73,9 @@ export function useFileParser() {
       let parsed: ParsedData
 
       if (isCsvFile(file)) {
-        // CSV: parse client-side (no Node.js dependencies needed)
         const text = await file.text()
         parsed = parseCsvText(text)
       } else {
-        // Excel (.xlsx / .xls): send to server-side API route
         const formData = new FormData()
         formData.append("file", file)
 

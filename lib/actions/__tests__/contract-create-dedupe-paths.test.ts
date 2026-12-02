@@ -1,13 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// Charles W1.Y-B — dedupe across every submit path that creates a contract.
-// Complements `contract-create-idempotency.test.ts` (which locks in the
-// W1.W-E1 in-memory cache) by asserting the SAME idempotency contract
-// holds across every client surface listed in the plan — even the ones
-// that don't exist yet. Each path here is a regression lock: if a future
-// surface is added that forgets to thread an idempotency key through,
-// it will fail `it.each` parity with the existing manual-form path.
-
 const {
   createMock,
   findFirstMock,
@@ -92,8 +84,6 @@ function buildValidCreateInput() {
 beforeEach(() => {
   vi.clearAllMocks()
   idempotencyResetForTests()
-  // Each `prisma.contract.create` gets a unique id so we can see how
-  // many writes actually reached the DB.
   let idCounter = 0
   createMock.mockImplementation(() => {
     idCounter += 1
@@ -106,7 +96,6 @@ beforeEach(() => {
       createdAt: new Date(),
     })
   })
-  // Default: no pre-existing recent dup. Individual tests override.
   findFirstMock.mockResolvedValue(null)
   findUniqueOrThrowMock.mockResolvedValue({ id: "c-1" })
   recomputeVendorMock.mockResolvedValue(undefined)
@@ -115,10 +104,6 @@ beforeEach(() => {
 })
 
 describe("contract-create dedupe across submit paths (Charles W1.Y-B)", () => {
-  // Every path the plan enumerated. Today there is ONE actual UI caller
-  // (`components/contracts/new-contract-client.tsx`) but this test locks
-  // in the contract: whatever submit path lands in the future, sending
-  // the same idempotency key twice must write exactly one row.
   it.each([
     ["manual new-contract form"],
     ["AI extract review submit"],
@@ -140,19 +125,11 @@ describe("contract-create dedupe across submit paths (Charles W1.Y-B)", () => {
 
 describe("contract-create DB soft-dedupe fallback (Charles W1.Y-B)", () => {
   it("Charles iMessage 2026-04-20: double-submit produces exactly one contract", async () => {
-    // No idempotency key — simulates the TTL-expired replay or a second
-    // submit path that forgot to thread the key through. The server
-    // MUST still dedupe based on `(facilityId, vendorId, name,
-    // effectiveDate)` created within the dedupe window (180s as of
-    // bugs.rtfd 2026-06-11 B1).
     const input = buildValidCreateInput()
 
-    // First call: no recent dup, write goes through.
     findFirstMock.mockResolvedValueOnce(null)
     const first = await createContract(input)
 
-    // Second call: the freshly-written row is now "recent" per the
-    // dedupe window.
     findFirstMock.mockResolvedValueOnce({
       id: first.id,
       facilityId: "fac-1",
@@ -170,14 +147,9 @@ describe("contract-create DB soft-dedupe fallback (Charles W1.Y-B)", () => {
   it("does NOT dedupe when the earlier contract is older than the dedupe window", async () => {
     const input = buildValidCreateInput()
 
-    // First call — no recent dup.
     findFirstMock.mockResolvedValueOnce(null)
     const first = await createContract(input)
 
-    // Second call — DB lookup returns nothing because the row is
-    // outside the dedupe window (the server's `gte` clause filters it
-    // out on the real path; here we just confirm that when the lookup
-    // is empty, we fall through to the create).
     findFirstMock.mockResolvedValueOnce(null)
     const second = await createContract(input)
 
@@ -185,10 +157,6 @@ describe("contract-create DB soft-dedupe fallback (Charles W1.Y-B)", () => {
     expect(createMock).toHaveBeenCalledTimes(2)
   })
 
-  // bugs.rtfd 2026-06-11 B1: window widened 30s → 180s so it outlasts
-  // the post-create pricing-file import (120s transaction timeout in
-  // lib/actions/pricing-files.ts) plus margin — a second click mid-import
-  // previously fell outside both dedupe layers and wrote a duplicate.
   it("scopes the lookup to (facility, vendor, name, effectiveDate) and a 180s createdAt window", async () => {
     const input = buildValidCreateInput()
 
@@ -206,8 +174,6 @@ describe("contract-create DB soft-dedupe fallback (Charles W1.Y-B)", () => {
 
     const gte = args.where.createdAt.gte as Date
     expect(gte).toBeInstanceOf(Date)
-    // gte should be ~180s (CREATE_DEDUPE_WINDOW_MS) before now. Allow
-    // for a little slop.
     const delta = before - gte.getTime()
     expect(delta).toBeGreaterThanOrEqual(179_000)
     expect(delta).toBeLessThanOrEqual(181_000 + (after - before))

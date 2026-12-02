@@ -1,5 +1,3 @@
-// Pure data shapes for MassUpload — no JSX, no component state.
-
 export type DocumentType =
   | "contract"
   | "amendment"

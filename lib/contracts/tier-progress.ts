@@ -1,12 +1,3 @@
-/**
- * Tier-progression calculator. Given a contract's tiers and current
- * cumulative spend, returns the currently-achieved tier, the next tier
- * (if any), percent-progress through the current bracket, the dollar
- * amount to the next tier, and a projected-additional-rebate estimate
- * that accounts for cumulative vs marginal method.
- *
- * Spec section 3 of contract-calculations.md.
- */
 import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import {
   calculateCumulative,
@@ -26,11 +17,8 @@ export interface TierProgressTierInfo {
 export interface TierProgressResult {
   currentTier: TierProgressTierInfo | null
   nextTier: TierProgressTierInfo | null
-  /** 0-100. Progress through the current tier's bracket toward the next tier's spendMin. */
   progressPercent: number
-  /** Dollars to go until the next tier's spendMin is hit. 0 when at top tier. */
   amountToNextTier: number
-  /** Hypothetical: total rebate at next tier's spendMin − total rebate right now. */
   projectedAdditionalRebate: number
 }
 
@@ -70,12 +58,6 @@ export function calculateTierProgress(
 
   const sorted = [...tiers].sort((a, b) => n(a.spendMin) - n(b.spendMin))
 
-  // Charles iMessage 2026-04-20: when spend hasn't reached tier 1's
-  // spendMin, NO tier is current (the contract is "below baseline").
-  // The tier-progress card must reflect that — previously it defaulted
-  // to tier 1 as current, which paired with the dollar-annotation
-  // helper to show a bogus "earning $X" label at e.g. $1.5M against a
-  // $5.3M baseline.
   const lowestMin = n(sorted[0].spendMin)
   if (currentSpend < lowestMin) {
     const firstTier = toInfo(sorted[0])
@@ -91,7 +73,6 @@ export function calculateTierProgress(
     }
   }
 
-  // Find highest tier whose spendMin is met.
   const resolved = resolveTierBy(
     currentSpend,
     sorted,
@@ -125,8 +106,6 @@ export function calculateTierProgress(
   )
   const amountToNextTier = Math.max(0, bracketEnd - currentSpend)
 
-  // Project: what if the user spent exactly enough to hit nextTier.spendMin?
-  // Re-run the rebate engine at that spend and take the delta.
   const engine = method === "marginal" ? calculateMarginal : calculateCumulative
   const rebateNow = engine(currentSpend, tiers).rebateEarned
   const rebateAtNextTier = engine(bracketEnd, tiers).rebateEarned

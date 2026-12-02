@@ -43,8 +43,6 @@ const TERM_TYPES = [
 const labelForType = (value: ProspectiveTerm["termType"]): string =>
   TERM_TYPES.find((t) => t.value === value)?.label ?? value
 
-// Target metric options — spend thresholds are DOLLARS, volume thresholds are
-// UNITS, market-share thresholds are PERCENTS (AGENTS.md type-confusion rule).
 const TARGET_TYPES: { value: ProspectiveTerm["targetType"]; label: string }[] = [
   { value: "spend", label: "Spend ($)" },
   { value: "volume", label: "Volume (units)" },
@@ -110,8 +108,6 @@ export function ContractTerms({
   updateTerm,
   estimate,
 }: ContractTermsProps) {
-  // Tier-row mutations route through updateTerm; rows keyed + deleted by the
-  // stable UI-only _uid (AGENTS.md list-key rule — never the array index).
   const addTier = (term: ProspectiveTerm) =>
     updateTerm(term.id, {
       tiers: [...term.tiers, { _uid: crypto.randomUUID(), min: 0, value: 0 }],
@@ -172,21 +168,12 @@ export function ContractTerms({
                       value={term.termType}
                       onValueChange={(v) => {
                         const termType = v as ProspectiveTerm["termType"]
-                        // Keep the target metric in sync with the term type;
-                        // the user can still override it afterwards.
                         updateTerm(term.id, {
                           termType,
                           targetType: defaultTargetTypeForTermType(termType),
                         })
                       }}
                     >
-                      {/* Radix clones the selected SelectItem's children into
-                          the trigger — with the rich two-line item content
-                          below, that rendered the whole description sentence
-                          in the (w-fit) trigger and blew up the grid row.
-                          Passing plain-label children to <SelectValue> pins
-                          what the trigger displays (Radix: "Controlling the
-                          value displayed in the trigger"). */}
                       <SelectTrigger className="w-full">
                         <SelectValue>{labelForType(term.termType)}</SelectValue>
                       </SelectTrigger>
@@ -266,8 +253,6 @@ export function ContractTerms({
                   </div>
                 </div>
 
-                {/* Tier ladder — optional; when present it overrides the flat
-                    rate. Thresholds are in the target metric's units. */}
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between">
                     <Label className="text-xs flex items-center gap-1 text-muted-foreground">
@@ -352,8 +337,6 @@ export function ContractTerms({
         )}
       </div>
 
-      {/* Estimated Impact — rebate and price-reduction savings are DIFFERENT
-          things and are shown separately (price_reduction never pays rebate). */}
       {newProposal.terms.length > 0 && (
         <Card className="bg-green-50 dark:bg-green-950/20 border-green-200 dark:border-green-800">
           <CardContent className="pt-4 space-y-3">

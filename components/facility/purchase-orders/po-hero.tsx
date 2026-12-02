@@ -6,18 +6,6 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 
-/**
- * Hero banner for the facility Purchase Orders list page. Collapses the
- * four stacked KPI cards from the old layout into one elevated, scannable
- * unit that mirrors the "hero + tabs" pattern used on the contracts and
- * rebate-optimizer pages.
- *
- * Numbers shown:
- *   - Total POs (lifetime count across the facility)
- *   - On-Contract Spend (sum of totalCost where a contract is linked)
- *   - Off-Contract Spend (sum of totalCost where contract is null)
- *   - Pending Approval (count of POs in `pending` status)
- */
 export interface POHeroProps {
   totalPOs: number
   onContractSpend: number
@@ -35,9 +23,6 @@ export function POHero({
   totalValue,
   isLoading,
 }: POHeroProps) {
-  // H2 (2026-06-09 audit): compute the share from the same two server-stat
-  // inputs (on + off) rather than mixing a page-row reduce with the server
-  // total, which disagreed once the list was paginated.
   const spendTotal = onContractSpend + offContractSpend
   const offContractShare =
     spendTotal > 0 ? Math.round((offContractSpend / spendTotal) * 100) : 0

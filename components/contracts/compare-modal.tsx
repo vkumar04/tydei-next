@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Side-by-side comparison modal for 2-5 selected contracts.
- *
- * Wired from `contracts-list-client.tsx` when the user has multi-selected
- * contracts in the Compare tab. The actual row shape is built in the pure
- * {@link buildCompareRows} helper so the rendering logic stays trivial.
- */
-
 import {
   Dialog,
   DialogContent,

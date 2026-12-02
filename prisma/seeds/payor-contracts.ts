@@ -22,14 +22,12 @@ export async function seedPayorContracts(
         expirationDate: twoYearsFromNow,
         status: "active",
         cptRates: [
-          // Joint replacement
           { cpt: "27447", description: "Total Knee Arthroplasty", rate: 18500 },
           { cpt: "27130", description: "Total Hip Arthroplasty", rate: 19200 },
           { cpt: "27125", description: "Hip Hemiarthroplasty", rate: 14800 },
           { cpt: "27236", description: "Open Treatment Femoral Fracture", rate: 12400 },
           { cpt: "27487", description: "Revision Total Knee", rate: 22600 },
           { cpt: "27486", description: "Revision Total Hip", rate: 24100 },
-          // Arthroscopy — knee/shoulder
           { cpt: "29881", description: "Knee Arthroscopy w/ Meniscectomy", rate: 4800 },
           { cpt: "29880", description: "Knee Arthroscopy - Medial+Lateral", rate: 5100 },
           { cpt: "29888", description: "ACL Reconstruction", rate: 8200 },
@@ -37,12 +35,10 @@ export async function seedPayorContracts(
           { cpt: "29827", description: "Shoulder Arthroscopy w/ Rotator Cuff Repair", rate: 7400 },
           { cpt: "29828", description: "Shoulder Arthroscopy - Biceps Tenodesis", rate: 4600 },
           { cpt: "29914", description: "Hip Arthroscopy", rate: 5800 },
-          // Spine
           { cpt: "22551", description: "Cervical Spinal Fusion", rate: 21000 },
           { cpt: "22612", description: "Lumbar Spinal Fusion", rate: 22800 },
           { cpt: "63030", description: "Lumbar Laminotomy", rate: 8200 },
           { cpt: "62321", description: "Lumbar Epidural Injection", rate: 850 },
-          // General
           { cpt: "64721", description: "Carpal Tunnel Release", rate: 2400 },
           { cpt: "G0260", description: "Sacroiliac Joint Injection", rate: 620 },
         ],

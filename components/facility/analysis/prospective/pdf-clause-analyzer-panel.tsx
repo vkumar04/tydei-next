@@ -1,15 +1,5 @@
 "use client"
 
-/**
- * PDF clause analyzer panel (spec §subsystem-7).
- *
- * Renders a ClauseAnalysis from `analyzeUploadedPDF`:
- *   - Overall risk score + headline summary
- *   - Missing-high-risk alerts
- *   - Per-category findings table (category · risk · favorability · quote)
- *   - Export-to-markdown button
- */
-
 import { useMemo } from "react"
 import {
   Card,

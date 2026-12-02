@@ -1,14 +1,5 @@
 "use client"
 
-/**
- * Prospective-analysis orchestrator (spec §subsystem-5).
- *
- * Owns shared state (scored proposals, pricing analyses, selected vendor,
- * comparison selection, analysis phase) and delegates all UI to
- * {@link ProspectiveTabs}. Kept under 200 lines — the mega-file split is
- * the point of subsystem-5.
- */
-
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import type {
@@ -37,12 +28,6 @@ interface ProspectiveClientProps {
   initialTab: string | null
 }
 
-/**
- * Exported so AnalysisPageClient can decide whether an incoming ?tab= is real
- * before switching the OUTER view to Evaluate Proposals. One list, one source of
- * truth — duplicating it is how `?tab=analytics` (a tab removed on 2026-07-27)
- * would start opening a view it no longer belongs to.
- */
 export const VALID_TABS: ProspectiveTabId[] = [
   "upload",
   "manual",
@@ -71,9 +56,6 @@ export function ProspectiveClient({
   const [activeTab, setActiveTab] = useState<ProspectiveTabId>(() =>
     asTab(initialTab ?? (initialCompareId ? "compare" : null)),
   )
-  // Scored proposals are now DB-backed (ProposalEvaluation) so they survive
-  // refresh / device and can be reopened + re-run (2026-06-26 — was
-  // localStorage). Pricing-file analyses stay localStorage for now.
   const { data: evaluations } = useProposalEvaluations()
   const scoredProposals = useMemo<ScoredProposal[]>(
     () => evaluations ?? [],
@@ -84,25 +66,14 @@ export function ProspectiveClient({
   const { mutate: deleteEvaluation } = useDeleteProposalEvaluation()
   const { mutate: deleteEvaluationsBySource } =
     useDeleteProposalEvaluationsBySource()
-  // The just-scored proposal — kept for the inline Upload/Manual result render
-  // so it shows immediately, before the list query refetches.
   const [lastScored, setLastScored] = useState<ScoredProposal | null>(null)
-  // Maps the just-scored proposal's client-minted id (`upl-…`/`man-…`) to the
-  // persisted row id, so a follow-on score of the SAME proposal (the price-file
-  // re-score) UPDATEs that row instead of creating a duplicate, and delete can
-  // clear the inline render (bug-bash F-B1 / F-C7).
   const savedIdRef = useRef<{ clientId: string; serverId: string } | null>(
     null,
   )
-  // In-flight create for a client id — a follow-on score of the SAME proposal
-  // (price-file re-score, legal-scan attach) arriving before the save
-  // round-trips chains onto this promise as an UPDATE instead of racing into
-  // a second create.
   const pendingSaveRef = useRef<{
     clientId: string
     promise: Promise<{ id: string } | null>
   } | null>(null)
-  // A saved evaluation reopened in the Manual tab for edit + re-score.
   const [rerunTarget, setRerunTarget] = useState<ScoredProposal | null>(null)
   const [pricingAnalyses, setPricingAnalyses] = usePersistedState<
     PricingFileAnalysisRecord[]
@@ -115,12 +86,9 @@ export function ProspectiveClient({
   )
   const [phase, setPhase] = useState<AnalysisPhase>("idle")
 
-  // Latest scored proposal — used by Upload + Manual tabs for local render.
-  // Prefer the just-scored one (instant), fall back to the newest persisted.
   const latestScored =
     lastScored ?? (scoredProposals.length > 0 ? scoredProposals[0]! : null)
 
-  // Sync active tab → ?tab= URL param so reloads stay put.
   useEffect(() => {
     const current = searchParams?.get("tab")
     if (current !== activeTab) {
@@ -142,12 +110,6 @@ export function ProspectiveClient({
         clauseAnalysis: p.clauseAnalysis,
         signals: p.signals ?? null,
       }
-      // Resolve which persisted row this score belongs to: an explicit
-      // editingId (Manual-tab re-run), the proposal's own id when it's already
-      // a persisted row (re-score after reload), or the just-saved row for the
-      // same client id (price-file re-score before/after the list refetched).
-      // Only when none match is this a NEW evaluation (F-B1: the price-file
-      // re-score used to fall through here and persist a duplicate row).
       const targetId =
         editingId ??
         (!isUnsavedEvaluationId(p.id)
@@ -158,11 +120,7 @@ export function ProspectiveClient({
       if (targetId) {
         updateEvaluation({ id: targetId, input: payload })
         savedIdRef.current = { clientId: p.id, serverId: targetId }
-        // Manual re-run: STAY in edit mode (rerunTarget keeps the same id, so
-        // the form isn't remounted) — iterative tweak-and-rescore keeps
-        // updating the same row (F-C2). Cancel / tab-switch exits.
       } else if (pendingSaveRef.current?.clientId === p.id) {
-        // Save still in flight for this proposal — chain as an update.
         const prior = pendingSaveRef.current.promise
         pendingSaveRef.current = {
           clientId: p.id,
@@ -175,8 +133,6 @@ export function ProspectiveClient({
         const promise = saveEvaluationAsync(payload)
           .then((row) => {
             savedIdRef.current = { clientId: p.id, serverId: row.id }
-            // Adopt the server id so follow-on re-scores and deletes resolve
-            // to the persisted row.
             setLastScored((prev) =>
               prev?.id === p.id
                 ? { ...prev, id: row.id, createdAt: row.createdAt }
@@ -200,8 +156,6 @@ export function ProspectiveClient({
     setRerunTarget(null)
   }, [])
 
-  // Leaving the Manual tab exits edit mode — otherwise a later, unrelated
-  // manual score would silently UPDATE the reopened evaluation (F-C1).
   const handleTabChange = useCallback((tab: ProspectiveTabId) => {
     setRerunTarget((prev) => (tab === "manual" ? prev : null))
     setActiveTab(tab)
@@ -219,11 +173,6 @@ export function ProspectiveClient({
     [deleteEvaluation],
   )
 
-  // Start-over for the Upload tab (bug-bash C1: "clear the data and start
-  // over"). Drops every upload-sourced proposal — removing only the newest
-  // would promote an OLDER upload to `latestScored` and resurrect a stale
-  // verdict, the exact failure mode the reset exists to avoid. Manual-tab
-  // proposals are untouched.
   const handleUploadReset = useCallback(() => {
     const removedIds = new Set(
       scoredProposals.filter((p) => p.source === "upload").map((p) => p.id),

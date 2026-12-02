@@ -278,11 +278,6 @@ export function PerformanceRebatesTab({
               </div>
             </div>
             {(() => {
-              // Charles V2 audit replaced the hard-coded "$2M to unlock
-              // Tier 2 / $750K to go" copy with the real next
-              // unachieved tier from `displayedRebateTiers`. When every
-              // tier is hit (or none are configured), we render
-              // contextual copy instead of a fake target.
               const nextTier = displayedRebateTiers.find((t) => !t.achieved)
               if (!nextTier) {
                 return (

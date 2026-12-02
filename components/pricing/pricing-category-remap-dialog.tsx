@@ -1,21 +1,5 @@
 "use client"
 
-/**
- * Pricing-upload category realign step (Charles 2026-06-06).
- *
- * After a pricing file is parsed, the detected category names may not match
- * the system's canonical categories — so the importer silently coins new
- * ones and the file's spend never lines up with COG / market-share. This
- * dialog lets the user realign each detected category to a canonical one
- * (or keep it as-is) BEFORE import. The chosen map is handed back to the
- * caller as a raw-detected → canonical `Record<string,string>` and threaded
- * into the import action (`importContractPricing` / `bulkImportPricingFiles`),
- * where `applyCategoryRemap` applies it ahead of canonicalization.
- *
- * Mirrors the COG Category Mapping dialog's row UX (source name + target
- * combobox + one-click suggested chip).
- */
-
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Check, ChevronDown, Loader2 } from "lucide-react"
@@ -59,12 +43,9 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   detectedCategories: string[]
-  /** Called with the raw-detected → canonical remap (only entries the user
-   *  realigned away from keep-as-is). Empty map = keep everything as detected. */
   onApply: (remap: Record<string, string>) => void
 }
 
-// Sentinel value for the "Keep as-is" option (no remap for this category).
 const KEEP_AS_IS = "__keep__"
 
 export function PricingCategoryRemapDialog({
@@ -73,9 +54,6 @@ export function PricingCategoryRemapDialog({
   detectedCategories,
   onApply,
 }: Props) {
-  // bugs.rtfd 2026-06-14: include superseded sources so every canonical name
-  // (e.g. Ortho-Joints) is selectable as a "Map to" target. Distinct query key
-  // from the de-cluttered `categories.all` so the two lists don't collide.
   const categoriesQuery = useQuery({
     queryKey: [...queryKeys.categories.all, "all-incl-superseded"] as const,
     queryFn: () => getCategories({ includeSuperseded: true }),
@@ -87,10 +65,8 @@ export function PricingCategoryRemapDialog({
     [categoriesQuery.data],
   )
 
-  // raw-detected category → chosen target (KEEP_AS_IS or a canonical name).
   const [choices, setChoices] = useState<Record<string, string>>({})
 
-  // Reset choices whenever the dialog (re)opens with a new file's categories.
   const [choicesFor, setChoicesFor] = useState({ open, detectedCategories })
   if (
     choicesFor.open !== open ||

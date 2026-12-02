@@ -1,14 +1,3 @@
-/**
- * PO field-persistence batch (2026-06-10).
- *
- * 1. createPurchaseOrder persists the procedure/patient/billing/GL header
- *    fields and per-line lotNumber/serialNumber that the create form
- *    collected but the action previously discarded.
- * 2. Empty optional fields normalize to null (not "" rows).
- * 3. getVendorPurchaseOrders (vendor read path) uses an explicit select
- *    that EXCLUDES the patient fields — vendors must never see
- *    patientMrn / patientInitials / procedureDate.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const {
@@ -143,7 +132,7 @@ describe("createPurchaseOrder — patient/billing/GL field persistence", () => {
   it("normalizes omitted/empty optional fields to null", async () => {
     await createPurchaseOrder({
       ...baseInput,
-      patientMrn: "  ", // whitespace-only → trimmed → null
+      patientMrn: "  ",
     })
 
     const data = poCreateMock.mock.calls[0][0].data
@@ -171,10 +160,6 @@ describe("createPurchaseOrder — patient/billing/GL field persistence", () => {
 })
 
 describe("getVendorPurchaseOrders — PHI exclusion", () => {
-  // A full DB row as it now exists, INCLUDING patient fields. The mock
-  // emulates Prisma `select` semantics: only selected keys come back, so
-  // if the action ever regresses to include/full-row, the patient fields
-  // leak into the result and the assertions below fail.
   const FULL_ROW: Record<string, unknown> = {
     id: "po-1",
     poNumber: "PO-00001",
@@ -203,7 +188,7 @@ describe("getVendorPurchaseOrders — PHI exclusion", () => {
   beforeEach(() => {
     poFindManyMock.mockImplementation(
       async (args: { select?: Record<string, unknown> }) => {
-        if (!args.select) return [FULL_ROW] // full-row regression path
+        if (!args.select) return [FULL_ROW]
         const row: Record<string, unknown> = {}
         for (const key of Object.keys(args.select)) {
           if (args.select[key]) row[key] = FULL_ROW[key]
@@ -237,7 +222,6 @@ describe("getVendorPurchaseOrders — PHI exclusion", () => {
         expect(order).not.toHaveProperty(field)
       }
     }
-    // sanity: the row still has the vendor-facing fields
     expect(result.orders[0].poNumber).toBe("PO-00001")
     expect(result.orders[0].facilityName).toBe("Lighthouse Surgical Center")
   })

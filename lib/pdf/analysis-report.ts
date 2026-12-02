@@ -3,18 +3,10 @@ import autoTable from "jspdf-autotable"
 import { formatCompactCurrency } from "@/lib/formatting"
 import { fmtCurrency, getFinalY, toBytes } from "./shared"
 
-// ─── Facility Analysis dashboard export (Current State Analysis) ──
-//
-// The dashboard recalculates live from client-side sliders, so the client
-// serializes the CURRENT model into this payload and POSTs it to
-// /api/reports/pdf (type: "analysis"); the layout renders here server-side
-// (Vick 2026-07-02 "make all pdf gen backend only").
-
 export interface AnalysisReportAssumptions {
   netRevenue: number
   currentVendorSpend: number
   annualCaseVolume: number
-  /** Fractions (0.28 = 28%). */
   ebitdaMarginPct: number
   dcfPctOfEbitda: number
   discountRatePct: number
@@ -24,9 +16,7 @@ export interface AnalysisReportAssumptions {
 }
 
 export interface AnalysisReportPayload {
-  /** e.g. "Live COG" or "Uploaded file: <name>". */
   sourceLabel: string
-  /** Pre-built plain-English narrative (buildNarrative, client-side). */
   narrative: string
   current: {
     vendorSpend: number
@@ -68,7 +58,6 @@ export interface AnalysisReportPayload {
     futureEv: number
     incrementalEv: number
   }[]
-  /** AI Prospective Impact Engine summary row values. */
   ai: {
     opportunityOverall: number
     opportunityTopPercentile: number
@@ -76,7 +65,6 @@ export interface AnalysisReportPayload {
     waterfallIncrementalEv: number
     managedCareLowPct: number
     managedCareHighPct: number
-    /** Conservative / Expected / Aggressive payback years (null = n/a). */
     paybackYears: (number | null)[]
   }
   conversionTargets: {
@@ -117,7 +105,6 @@ export function generateAnalysisReportPDF(
   doc.setTextColor(0)
   y += 18
 
-  // Narrative — tell the story before the tables.
   doc.setFontSize(10)
   const narrativeLines = doc.splitTextToSize(payload.narrative, 515) as string[]
   doc.text(narrativeLines, margin, y)
@@ -125,7 +112,6 @@ export function generateAnalysisReportPDF(
 
   const afterTable = (fallback: number) => getFinalY(doc, fallback + 20)
 
-  // KPI summary
   autoTable(doc, {
     startY: y,
     head: [["Current Vendor Spend", "Net Revenue", "EBITDA", "DCF (EV)"]],

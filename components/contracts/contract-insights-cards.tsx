@@ -33,7 +33,6 @@ export function ContractInsightsCards({ contractId }: ContractInsightsCardsProps
 
   return (
     <div className="grid gap-4 md:grid-cols-3">
-      {/* Compliance */}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-medium">Compliance Rate</CardTitle>
@@ -87,7 +86,6 @@ export function ContractInsightsCards({ contractId }: ContractInsightsCardsProps
         </CardContent>
       </Card>
 
-      {/* Market Share */}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-medium">Market Share</CardTitle>
@@ -133,7 +131,6 @@ export function ContractInsightsCards({ contractId }: ContractInsightsCardsProps
         </CardContent>
       </Card>
 
-      {/* Price Variance */}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-medium">Price Variance</CardTitle>

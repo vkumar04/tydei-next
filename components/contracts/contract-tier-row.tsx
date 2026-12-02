@@ -30,21 +30,9 @@ interface ContractTierRowProps {
   index: number
   onChange: (tier: TierInput) => void
   onRemove: () => void
-  /**
-   * Charles 2026-04-25 audit C5: parent term's termType so the
-   * Min/Max labels read "Occurrences"/"PO Count"/"Invoices"/"% Achieved"
-   * for non-spend ladders instead of the misleading "Spend Min/Max".
-   */
   termType?: string
 }
 
-// bugs.rtfd 2026-06-14 ("Per volume per unit math is off"): count-based
-// ladders (occurrences / PO count / invoices) must store their threshold in
-// the `volumeMin`/`volumeMax` Int columns — the volume engine reads those
-// FIRST and only falls back to spendMin for legacy rows. The form historically
-// wrote every threshold to spendMin (a Decimal), so volume tiers carried
-// volumeMin=null and the engine ran on the fallback. Binding count thresholds
-// to volumeMin makes the data model correct and the tier math unambiguous.
 const COUNT_THRESHOLD_TERMS = new Set([
   "volume_rebate",
   "rebate_per_use",
@@ -66,12 +54,6 @@ function thresholdLabels(termType: string | undefined): { min: string; max: stri
       return { min: "Min PO Count", max: "Max PO Count" }
     case "payment_rebate":
       return { min: "Min Invoices", max: "Max Invoices" }
-    // Charles 2026-04-25 audit re-pass F3 — for threshold-style
-    // payouts (compliance / market_share) the engine matches tiers
-    // EXCLUSIVE-style. If both Min and Max % are set and the metric
-    // value lands above the highest tier's spendMax, the tier match
-    // returns null and the row silently pays $0. Render Min only;
-    // spendMax stays null which the engine treats as +∞.
     case "compliance_rebate":
     case "market_share":
       return { min: "Threshold % Achieved", max: null, suffix: "%" }
@@ -89,35 +71,6 @@ const rebateTypes = [
   { value: "per_procedure_rebate", label: "Per Procedure" },
 ] as const
 
-/**
- * Per-termType filter for the rebate-type picker.
- *
- * Bug #6: count-based / threshold-based termTypes (volume_rebate,
- * rebate_per_use, capitated_pricing_rebate, market_share,
- * compliance_rebate, fixed_fee, payment_rebate, po_rebate) measure
- * achievement in occurrences or percent points — there is no dollar
- * "spend" base for the rebate engine to apply a percent against.
- * Allowing percent_of_spend on those tiers caused the engine to read
- * a fractional rebateValue (0.05 = 5%) as $0.05 per period or per
- * occurrence, producing wildly low numbers (the user reported "Volume
- * and market share rebates calculate incorrect").
- *
- * Lock the picker to dollar-shaped rebate types for those termTypes.
- * price_reduction stays locked to its single "% off contract price"
- * variant. spend / growth rebates keep the full menu.
- */
-// Bug #16 (2026-05-08, Vick iMessage): re-enabled "% of Spend" on
-// market_share. Bug #17 (2026-05-08, Vick): re-enabled "% of Spend"
-// on volume_rebate now that `recomputeVolumeFromCogRecords`
-// (lib/contracts/recompute/volume.ts) computes a per-period dollar
-// base from in-scope COG records and dispatches per-tier on
-// `rebateType` (percent_of_spend → spend × percent; fixed_rebate →
-// flat $; per-unit/per-procedure → qty × rate).
-//
-// The locked membership is the shared NON_PERCENT_TIER_TERM_TYPES
-// (_form/_term-type-config.ts) — also used by the term form's mount
-// self-heal and type-change cascade, so the three consumers can't
-// drift apart.
 const dollarOnlyRebateTypes = rebateTypes.filter(
   (rt) => rt.value !== "percent_of_spend",
 )
@@ -129,10 +82,6 @@ function rebateTypesForTerm(
     return [{ value: "percent_of_spend", label: "% off contract price" }]
   }
   if (termType && NON_PERCENT_TIER_TERM_TYPES.has(termType)) {
-    // Preserve a legacy `percent_of_spend` option in the picker when the
-    // tier already carries that value, so the user can SEE the
-    // mis-shaped row and re-pick a compatible type. Without this, the
-    // Select would render with no visible value and look broken.
     if (currentRebateType === "percent_of_spend") {
       return [
         ...dollarOnlyRebateTypes,
@@ -141,12 +90,6 @@ function rebateTypesForTerm(
     }
     return dollarOnlyRebateTypes
   }
-  // Bug #25 (2026-05-11, Vick): on volume_rebate the generic
-  // "Fixed Rebate" label confused users into entering a per-unit
-  // value as a flat amount. Re-label the options in volume context
-  // so the per-unit nature is obvious and "$ per Unit" reads first.
-  // (The underlying enum values are unchanged — only the user-
-  // visible labels differ.)
   if (termType === "volume_rebate") {
     return [
       { value: "fixed_rebate_per_unit", label: "$ per Unit (qty × rate)" },
@@ -170,12 +113,6 @@ export function ContractTierRow({
   const isCountThreshold = usesCountThreshold(termType)
   const fieldId = useId()
 
-  // The DB stores percent_of_spend as a fraction (0.03 = 3%) but we
-  // want the user to type plain percent. Charles R5.25: typing "3"
-  // here used to save as 3, which the rebate engine treated as 300%
-  // because it scales × 100 at the Prisma boundary. We denormalize on
-  // load and re-normalize on save so the on-wire model stays a
-  // fraction while the input stays percent.
   const displayValue = toDisplayRebateValue(tier.rebateType, tier.rebateValue)
 
   return (
@@ -184,10 +121,6 @@ export function ContractTierRow({
         Tier {index + 1}
       </span>
 
-      {/* Charles audit round-4 vendor BLOCKER: tierName has no UI
-          input anywhere. The schema + hydrate + approve all carry
-          the field but the form never let the user populate it.
-          Optional friendly label like "Bronze / Silver / Gold". */}
       <div className="space-y-1">
         <label htmlFor={`${fieldId}-label`} className="text-xs text-muted-foreground">Label (optional)</label>
         <Input
@@ -275,10 +208,6 @@ export function ContractTierRow({
           value={tier.rebateType}
           onValueChange={(v) => {
             const nextType = v as TierInput["rebateType"]
-            // When toggling between percent and dollar modes, re-map
-            // the stored value so the displayed number stays the
-            // user's intent. E.g. switching from "3% of spend" (stored
-            // 0.03) to "fixed $3" should land on 3, not 0.03.
             const nextStoredValue = fromDisplayRebateValue(
               nextType,
               toDisplayRebateValue(tier.rebateType, tier.rebateValue),
@@ -346,10 +275,6 @@ export function ContractTierRow({
             </span>
           )}
         </div>
-        {/* Bug 2026-05-20 (Vick): if a legacy/AI-extracted row stored a
-            value outside 0-1 for %-of-spend, the display shows nonsense
-            like "80029%". Flag inline so the user knows the row needs
-            a fix (the validator now blocks new saves above 100%). */}
         {isPercent && displayValue > 100 && (
           <p className="text-xs text-destructive">
             Stored value is {displayValue.toFixed(0)}% — likely a legacy/AI

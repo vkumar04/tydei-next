@@ -1,12 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { parsePayorVolumeRows } from "../parse-payor-volume-rows"
 
-/**
- * Regression: the quarter fallback used an UNANCHORED `/q?\s*([1-4])/i`. The
- * engine retried at every start position and `\s*` rescanned the whitespace
- * run from each — quadratic. A 200KB cell of spaces blocked the event loop
- * for ~17s, and the payor-volume route accepts a 20MB file.
- */
 describe("payor volume quarter parsing — ReDoS regression", () => {
   it("a huge whitespace quarter cell parses in constant time", () => {
     const rows = [
@@ -20,10 +14,7 @@ describe("payor volume quarter parsing — ReDoS regression", () => {
     const t0 = performance.now()
     const result = parsePayorVolumeRows(rows)
     const elapsed = performance.now() - t0
-    // Pre-fix this took ~17,000ms. Generous ceiling so the test is not flaky
-    // on a loaded machine while still failing hard on a quadratic regression.
     expect(elapsed).toBeLessThan(250)
-    // Unparseable quarter → the row is skipped, not guessed at.
     expect(result.groups).toHaveLength(0)
   })
 

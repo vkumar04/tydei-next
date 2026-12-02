@@ -7,12 +7,6 @@ import type {
   VolumeRebateConfig,
 } from "../types"
 
-// ─── Fixtures ──────────────────────────────────────────────────
-// Volume-tier ladder used throughout: 0-10 @ 1%, 10-50 @ 2%, 50+ @ 3%.
-// Rates are percent-of-occurrences (occurrence × rate / 100) to match
-// the shared cumulative/marginal math — i.e. "$1 per occurrence at 1%"
-// is conceptually the same as rebateValue=1; the test assertions below
-// pre-compute the exact dollar values they expect.
 const VOLUME_TIERS: RebateTier[] = [
   { tierNumber: 1, tierName: "V1", thresholdMin: 0, thresholdMax: 10, rebateValue: 1 },
   { tierNumber: 2, tierName: "V2", thresholdMin: 10, thresholdMax: 50, rebateValue: 2 },
@@ -41,7 +35,6 @@ function mkPeriod(purchases: PurchaseRecord[], overrides?: Partial<PeriodData>):
   }
 }
 
-// ─── [A5] Dedup rules ──────────────────────────────────────────
 describe("calculateVolumeRebate — [A5] dedup semantics", () => {
   const baseConfig: VolumeRebateConfig = {
     type: "VOLUME_REBATE",
@@ -50,7 +43,7 @@ describe("calculateVolumeRebate — [A5] dedup semantics", () => {
     tiers: VOLUME_TIERS,
     cptCodes: ["99213"],
     baselineType: "NONE",
-    fixedRebatePerOccurrence: 10, // $10 per occurrence — makes asserts simple
+    fixedRebatePerOccurrence: 10,
   }
 
   it("same caseId + same cpt across 3 purchases → 1 occurrence", () => {
@@ -115,14 +108,13 @@ describe("calculateVolumeRebate — [A5] dedup semantics", () => {
   })
 })
 
-// ─── Fixed-per-occurrence path ─────────────────────────────────
 describe("calculateVolumeRebate — fixed-per-occurrence mode", () => {
   it("10 occurrences × $50 = $500, no tier lookup (synthetic tier populated)", () => {
     const config: VolumeRebateConfig = {
       type: "VOLUME_REBATE",
       method: "CUMULATIVE",
       boundaryRule: "EXCLUSIVE",
-      tiers: VOLUME_TIERS, // present, but should be IGNORED
+      tiers: VOLUME_TIERS,
       cptCodes: ["99213"],
       baselineType: "NONE",
       fixedRebatePerOccurrence: 50,
@@ -140,7 +132,7 @@ describe("calculateVolumeRebate — fixed-per-occurrence mode", () => {
     expect(result.tierResult?.thresholdReached).toBe(10)
     expect(result.tierResult?.rebateAmount).toBe(500)
     expect(result.tierResult?.tier.rebateValue).toBe(50)
-    expect(result.tierResult?.tier.tierNumber).toBe(0) // synthetic sentinel
+    expect(result.tierResult?.tier.tierNumber).toBe(0)
     expect(result.tierResult?.amountToNextTier).toBeNull()
     expect(result.errors).toEqual([])
   })
@@ -164,7 +156,6 @@ describe("calculateVolumeRebate — fixed-per-occurrence mode", () => {
   })
 })
 
-// ─── Cumulative tier path ──────────────────────────────────────
 describe("calculateVolumeRebate — cumulative tier math", () => {
   it("45 occurrences on [0-10@1, 10-50@2, 50+@3] → tier 2, rebate 45 × 2 / 100 = 0.9", () => {
     const config: VolumeRebateConfig = {
@@ -179,9 +170,6 @@ describe("calculateVolumeRebate — cumulative tier math", () => {
       mkPurchase({ cptCode: "99213", caseId: `C-${i}` }),
     )
     const result = calculateVolumeRebate(config, mkPeriod(purchases))
-    // Shared cumulative util uses (amount × rate / 100). 45 × 2 / 100 = 0.9.
-    // The spec describes this as "$90" which presumes a percent-aware shape;
-    // math-wise we assert what the engine actually produces.
     expect(result.tierResult?.tier.tierNumber).toBe(2)
     expect(result.rebateEarned).toBeCloseTo(0.9, 10)
     expect(result.tierResult?.thresholdReached).toBe(45)
@@ -189,7 +177,6 @@ describe("calculateVolumeRebate — cumulative tier math", () => {
   })
 })
 
-// ─── Marginal tier path ────────────────────────────────────────
 describe("calculateVolumeRebate — marginal tier math", () => {
   it("45 occurrences marginal → bracket breakdown 10×1 + 35×2; rebate = 10×1/100 + 35×2/100", () => {
     const config: VolumeRebateConfig = {
@@ -216,7 +203,6 @@ describe("calculateVolumeRebate — marginal tier math", () => {
   })
 })
 
-// ─── Growth-based evaluation ───────────────────────────────────
 describe("calculateVolumeRebate — growth baseline (occurrences)", () => {
   it("PRIOR_YEAR_ACTUAL: 50 this period, 30 prior → tier evaluated on 20 occurrences", () => {
     const config: VolumeRebateConfig = {
@@ -233,10 +219,9 @@ describe("calculateVolumeRebate — growth baseline (occurrences)", () => {
     const period: PeriodData = {
       purchases,
       totalSpend: 0,
-      priorYearActualSpend: 30, // [A5] re-used as "prior year occurrences"
+      priorYearActualSpend: 30,
     }
     const result = calculateVolumeRebate(config, period)
-    // Adjusted occurrences = 20 → tier 2 (10-50) @ 2%.
     expect(result.tierResult?.thresholdReached).toBe(20)
     expect(result.tierResult?.tier.tierNumber).toBe(2)
     expect(result.rebateEarned).toBeCloseTo((20 * 2) / 100, 10)
@@ -257,7 +242,6 @@ describe("calculateVolumeRebate — growth baseline (occurrences)", () => {
       mkPurchase({ cptCode: "99213", caseId: `C-${i}` }),
     )
     const result = calculateVolumeRebate(config, mkPeriod(purchases))
-    // Adjusted = 5; fixed-rate path → 5 × $100 = $500.
     expect(result.rebateEarned).toBe(500)
     expect(result.tierResult?.thresholdReached).toBe(5)
   })
@@ -299,12 +283,8 @@ describe("calculateVolumeRebate — growth baseline (occurrences)", () => {
   })
 })
 
-// ─── [A4] amountToNextTier uses TOTAL occurrences ─────────────
 describe("calculateVolumeRebate — [A4] amountToNextTier", () => {
   it("reflects TOTAL occurrences, not growth-adjusted occurrences", () => {
-    // Total = 45; baseline = 20 → adjusted = 25 (tier 2).
-    // Next tier threshold = 50. amountToNextTier should be 50 - 45 = 5
-    // (from the TOTAL, not 50 - 25 = 25 from adjusted).
     const config: VolumeRebateConfig = {
       type: "VOLUME_REBATE",
       method: "CUMULATIVE",
@@ -318,8 +298,8 @@ describe("calculateVolumeRebate — [A4] amountToNextTier", () => {
       mkPurchase({ cptCode: "99213", caseId: `C-${i}` }),
     )
     const result = calculateVolumeRebate(config, mkPeriod(purchases))
-    expect(result.tierResult?.thresholdReached).toBe(25) // adjusted
-    expect(result.tierResult?.amountToNextTier).toBe(5) // 50 - 45 (TOTAL)
+    expect(result.tierResult?.thresholdReached).toBe(25)
+    expect(result.tierResult?.amountToNextTier).toBe(5)
   })
 
   it("returns null amountToNextTier when achieved tier is top", () => {
@@ -340,7 +320,6 @@ describe("calculateVolumeRebate — [A4] amountToNextTier", () => {
   })
 })
 
-// ─── Edge cases ────────────────────────────────────────────────
 describe("calculateVolumeRebate — edge cases", () => {
   it("empty cptCodes → zero rebate + warning", () => {
     const config: VolumeRebateConfig = {

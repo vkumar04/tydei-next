@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// Captured state for the mocked PayorContract row + the update payload.
 let storedCptRates: unknown[] = []
 let lastUpdateData: { cptRates?: unknown } | null = null
 
@@ -41,7 +40,6 @@ describe("importCPTRates input validation (best-practices sweep)", () => {
   it("drops a malformed row (missing cpt/cptCode) and persists only valid rows", async () => {
     const result = await importCPTRates("pc-1", [
       { cptCode: "29881", rate: 1200, description: "Knee scope" },
-      // malformed: no cpt/cptCode at all
       { rate: 999 } as never,
     ])
 

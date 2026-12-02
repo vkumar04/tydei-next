@@ -1,12 +1,3 @@
-/**
- * Tests for the renewals performance-history server action (W1.1).
- *
- * Guards two cases:
- *   1. ContractPeriod rows present → aggregated rows returned.
- *   2. Zero rows → `[]`, so the detail modal renders the "insufficient
- *      history" empty state instead of synthesizing numbers.
- */
-
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const { findManyMock, rebateFindManyMock, contractFindFirstMock } = vi.hoisted(
@@ -25,9 +16,6 @@ vi.mock("@/lib/db", () => ({
     rebate: {
       findMany: rebateFindManyMock,
     },
-    // 2026-06-09 audit BLOCKER fix: the action now derives tenant scope
-    // from the session member and verifies contract ownership before
-    // reading periods.
     member: {
       findFirst: vi.fn().mockResolvedValue({
         organization: { facility: { id: "fac-1" }, vendor: null },
@@ -55,7 +43,6 @@ describe("getContractPerformanceHistory", () => {
     rebateFindManyMock.mockReset()
     rebateFindManyMock.mockResolvedValue([])
     contractFindFirstMock.mockReset()
-    // Default: the contract IS owned by the session facility.
     contractFindFirstMock.mockResolvedValue({ id: "c-owned" })
   })
 

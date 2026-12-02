@@ -57,7 +57,6 @@ describe("sortCases", () => {
   })
 
   it("is stable: preserves input order on ties", () => {
-    // a and d share same date; input order is a before d → stable keeps a,d
     const r = sortCases(cases, "dateOfSurgery", "asc")
     const ids = r.map((c) => c.id)
     const aIdx = ids.indexOf("a")
@@ -112,21 +111,17 @@ describe("sortCases", () => {
   })
 
   it("sorts by margin (reimb - spend) desc", () => {
-    // margins: a=10_000, b=10_000, c=-5_000, d=4_000
     const r = sortCases(cases, "margin", "desc")
-    // a,b tie → stable input order a before b
     expect(r.map((c) => c.id)).toEqual(["a", "b", "d", "c"])
   })
 
   it("sorts by marginPercent — divide-by-zero → 0", () => {
-    // percent: a=50, b=40, c=0 (reimb=0), d=~33.33
     const r = sortCases(cases, "marginPercent", "desc")
     expect(r.map((c) => c.id)).toEqual(["a", "b", "d", "c"])
   })
 
   it("marginPercent asc puts negative/zero margins first", () => {
     const r = sortCases(cases, "marginPercent", "asc")
-    // c=0, d≈33.33, b=40, a=50
     expect(r.map((c) => c.id)).toEqual(["c", "d", "b", "a"])
   })
 

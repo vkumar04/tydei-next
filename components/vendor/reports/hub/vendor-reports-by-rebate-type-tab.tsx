@@ -14,15 +14,8 @@ import { formatCurrency } from "@/lib/formatting"
 import { queryKeys } from "@/lib/query-keys"
 import { getVendorRebateBreakdownByType } from "@/lib/actions/vendor-reports/by-rebate-type"
 
-/**
- * Vendor "By Rebate Type" tab — mirror of the facility
- * `ReportsByRebateTypeTab`. Reads persisted Rebate rows across the
- * vendor's contracts and attributes each to the writer that produced it
- * (spend / volume / PO / threshold / invoice / manual).
- */
 export interface VendorReportsByRebateTypeTabProps {
   vendorId: string
-  /** "all" or a specific facility id (Reports Hub facility selector). */
   facilityId: string
 }
 

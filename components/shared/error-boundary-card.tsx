@@ -1,16 +1,5 @@
 "use client"
 
-/**
- * Shared error-boundary UI for /dashboard, /vendor, /admin segments.
- *
- * Charles 2026-04-28 Bug #2 ("An error occurred in the Server
- * Components render. The specific message is omitted in production
- * builds…"). In prod, error.message is generic and useless; the
- * digest hash is the only handle into Vercel runtime logs. Surface
- * it prominently so users can copy + share, and console-log it on
- * mount so it lands in browser DevTools too.
- */
-
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 
@@ -21,7 +10,6 @@ export function ErrorBoundaryCard({
 }: {
   error: Error & { digest?: string }
   retry: () => void
-  /** Logged with the digest so multi-segment apps can be triaged. */
   segment: string
 }) {
   const [copied, setCopied] = useState(false)

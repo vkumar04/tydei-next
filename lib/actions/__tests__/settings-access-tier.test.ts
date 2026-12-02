@@ -1,28 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Access-tier gating coverage for the NEW Settings/Users behavior in
- * `lib/actions/settings.ts`. This complements (and does NOT duplicate)
- * `settings.test.ts`, which already covers invite-role enums, last-admin,
- * owner-protection, and cross-org scope.
- *
- * What is NEW here:
- *   - `updateMemberAccessTier(memberId, tier)` — zod enum, the
- *     `requireCan("members.manage")` gate, org-scope (`assertCallerCanManage`),
- *     and owner-protection.
- *   - the `requireCan("settings.manage")` gate on settings writes
- *     (`updateFacilityProfile`, `updateFeatureFlags`).
- *   - the `requireCan("members.manage")` gate on member writes
- *     (`inviteTeamMember`).
- *
- * Mocking strategy: `@/lib/actions/auth-permissions` is mocked so each test
- * controls `requireCan`'s outcome (resolve for Super, throw an
- * AccessDeniedError-shaped error for Advanced/User). When the gate throws we
- * assert the DOWNSTREAM prisma / better-auth mocks were never called — so the
- * gate ORDER (before or after the org/owner checks) doesn't matter to the
- * assertion.
- */
-
 const {
   memberFindFirstMock,
   memberFindManyMock,
@@ -53,8 +30,6 @@ const {
   requireCanMock: vi.fn(),
 }))
 
-// AccessDeniedError-shaped error so tests can throw exactly what the real
-// `requireCan` throws.
 class AccessDeniedError extends Error {
   constructor(message: string) {
     super(message)
@@ -112,16 +87,13 @@ import {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  // Default: caller IS authenticated; tests override as needed.
   requireAuthMock.mockResolvedValue({ user: { id: "u-super" } })
 })
 
-/** Super caller: every capability gate resolves. */
 function grantCapability() {
   requireCanMock.mockResolvedValue({ tier: "super", side: "facility" })
 }
 
-/** Advanced/User caller: the capability gate throws like the real one. */
 function denyCapability(message = "Managing members requires a Super User") {
   requireCanMock.mockRejectedValue(new AccessDeniedError(message))
 }
@@ -133,7 +105,6 @@ describe("updateMemberAccessTier — access-tier gating", () => {
       updateMemberAccessTier("m-1", "godmode"),
     ).rejects.toThrow()
 
-    // Zod parse happens first; no capability check, no member read/write.
     expect(requireCanMock).not.toHaveBeenCalled()
     expect(memberFindUniqueOrThrowMock).not.toHaveBeenCalled()
     expect(memberUpdateMock).not.toHaveBeenCalled()
@@ -166,12 +137,10 @@ describe("updateMemberAccessTier — access-tier gating", () => {
 
   it("Super caller + valid tier + owns the org → member.update with { accessTier }", async () => {
     grantCapability()
-    // target member lookup
     memberFindUniqueOrThrowMock.mockResolvedValue({
       organizationId: "org-1",
       role: "member",
     })
-    // assertCallerCanManage → caller is an admin/owner of org-1
     memberFindFirstMock.mockResolvedValue({ role: "owner" })
     memberFindManyMock.mockResolvedValue([{ id: "m-target" }, { id: "m-other" }])
     memberUpdateMock.mockResolvedValue({})
@@ -192,9 +161,8 @@ describe("updateMemberAccessTier — access-tier gating", () => {
     grantCapability()
     memberFindUniqueOrThrowMock.mockResolvedValue({
       organizationId: "org-1",
-      role: "owner", // target is the owner
+      role: "owner",
     })
-    // caller can manage the org but is only an admin
     memberFindFirstMock.mockResolvedValue({ role: "admin" })
 
     await expect(
@@ -210,7 +178,6 @@ describe("updateMemberAccessTier — access-tier gating", () => {
       organizationId: "org-foreign",
       role: "member",
     })
-    // assertCallerIsMember miss → not a member of org-foreign
     memberFindFirstMock.mockResolvedValue(null)
 
     await expect(

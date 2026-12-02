@@ -18,8 +18,6 @@ import { contractQueries } from "@/hooks/contracts-queries"
 import { postImportJson } from "@/lib/api/post-import"
 import type { CreatePendingContractInput } from "@/lib/validators/pending-contracts"
 
-// ─── Vendor Hooks ───────────────────────────────────────────────
-
 export function useVendorPendingContracts(vendorId: string) {
   return useQuery(renewalsQueries.vendorPendingContracts(vendorId))
 }
@@ -52,12 +50,6 @@ export function useWithdrawPendingContract() {
   })
 }
 
-/**
- * Bug-bash 2026-06-11 B2: vendors can remove a non-approved submission
- * (submitted / rejected / revision_requested / draft / withdrawn) from
- * "My Contracts". Active contracts are never deletable — the server
- * action guards `approved`, and real Contract rows never reach it.
- */
 export function useDeletePendingContract() {
   return useToastMutation(deletePendingContract, {
     invalidate: [queryKeys.pendingContracts.all],
@@ -66,22 +58,10 @@ export function useDeletePendingContract() {
   })
 }
 
-// ─── Facility Hooks ─────────────────────────────────────────────
-
 export function useFacilityPendingContracts(facilityId: string) {
   return useQuery(contractQueries.facilityPending(facilityId))
 }
 
-/**
- * Charles 2026-05-25 (latest-patterns audit): approving a pending contract
- * creates a new `Contract` row that touches multiple aggregating surfaces
- * on the facility's UI: dashboard KPIs, alerts (renewal / off-contract
- * watchers), purchase-order compliance counts, COG match-status stats,
- * and the contract-list itself. Per TanStack Query v5 docs, the canonical
- * pattern is to invalidate every key whose data the mutation could have
- * changed. Returning the Promise from `onSuccess` keeps the mutation in
- * `pending` state until all refetches settle so the UI stays consistent.
- */
 function invalidateAllContractDownstream(qc: ReturnType<typeof useQueryClient>) {
   return Promise.all([
     qc.invalidateQueries({ queryKey: queryKeys.pendingContracts.all }),

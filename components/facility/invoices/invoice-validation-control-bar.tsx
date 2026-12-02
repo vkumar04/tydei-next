@@ -14,16 +14,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-/**
- * Horizontal control bar for the Invoice Validation page. Mirrors
- * `OptimizerControlBar` — search, vendor filter, dispute-only toggle,
- * "Upload invoice" + "Export" CTAs live inline so the tabs below don't
- * carry a per-panel filter row.
- *
- * The tab strip itself owns the status axis (awaiting / flagged /
- * approved / disputed); the top-level `statusFilter` from the old
- * layout is consumed by the tab handler.
- */
 interface Vendor {
   id: string
   name: string

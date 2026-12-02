@@ -1,18 +1,6 @@
-/**
- * Tie-in contract engine: bundle compliance + bonus rebate math.
- *
- * Spec section 4 of contract-calculations.md. Three modes:
- * - All-or-nothing: every member must meet its minimum. If yes,
- *   base-rebate × bonusMultiplier. If any misses, base rebate only.
- * - Proportional: each member's compliance % is capped at 100 and
- *   weighted into an overall bundle compliance %. No bonus.
- * - Cross-vendor: same as all-or-nothing but with an additive facility
- *   bonus percent when every vendor is compliant.
- */
-
 export interface TieInMember {
   contractId: string
-  weightPercent: number // 0-100, summing to ~100 across the bundle
+  weightPercent: number
   minimumSpend?: number | null
 }
 
@@ -80,7 +68,6 @@ export function evaluateAllOrNothing(
 
   const baseRebate = sumPerformance(performance)
   const compliant = failingMembers.length === 0
-  // When bonusMultiplier is e.g. 1.1, base × 1.1 = base + 10% bonus.
   const multiplier = opts.bonusMultiplier ?? 1
   const bonusRebate = compliant ? baseRebate * (multiplier - 1) : 0
   const totalRebate = baseRebate + bonusRebate

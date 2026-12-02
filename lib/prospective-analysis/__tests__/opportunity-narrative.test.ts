@@ -6,11 +6,6 @@ import {
   type OpportunityNarrativeInput,
 } from "@/lib/prospective-analysis/opportunity-narrative"
 
-// The Opportunity Engine export must "tell the story of the data" the same way
-// the facility Analysis export does (Vick, item 5): who/where → the facility
-// today → the proposed deal → what winning it is worth → the recommended
-// offer, honest about assumptions when data is missing.
-
 const scenario: OpportunityNarrativeInput["scenario"] = {
   division: "Ortho",
   facility: "Lighthouse Surgical Center",
@@ -105,10 +100,7 @@ describe("buildOpportunityNarrative", () => {
 
     it("summarizes the constructs: count, volume, target-vs-current, blended rebate", () => {
       expect(paragraphs[2]).toContain("200 units/yr")
-      // Current spend 3200×120 + 2000×80 = 544,000; target 2950×120 + 1900×80
-      // = 506,000 → 7.0% below current.
       expect(paragraphs[2]).toContain("7.0% below current pricing")
-      // Spend-weighted rebate at Target: (3×354,000 + 2×152,000)/506,000 = 2.7%.
       expect(paragraphs[2]).toContain("2.7% blended rebate")
     })
 
@@ -187,15 +179,11 @@ describe("buildOpportunityNarrative", () => {
     })
     expect(paragraphs[0]).toContain("3.0% price increase")
     expect(paragraphs[1]).toContain("a manual assumption")
-    // Negative incremental keeps its sign — never a bogus "+-$500.0K".
     expect(paragraphs[2]).toContain("(-$500.0K)")
     expect(paragraphs[2]).not.toContain("+-")
   })
 })
 
-// John's two-format ask (bugs.rtfd 2026-07-07): the facility-facing report
-// must carry NONE of the vendor-internal levers — no win probability, no
-// opportunity score, no recommended offer, no Floor/Target ladder.
 describe("buildFacilityProposalNarrative", () => {
   it("tells the facility the offer story without any vendor-internal levers", () => {
     const paragraphs = buildFacilityProposalNarrative({
@@ -206,7 +194,6 @@ describe("buildFacilityProposalNarrative", () => {
     expect(all).toContain("Lighthouse Surgical Center")
     expect(all).toContain("5.0% below current levels")
     expect(all).toMatch(/annual savings/)
-    // Vendor-internal levers must never leak into the facility version.
     expect(all).not.toMatch(/win probability/i)
     expect(all).not.toMatch(/score/i)
     expect(all).not.toMatch(/recommended (action|offer)/i)
@@ -221,7 +208,6 @@ describe("buildFacilityProposalNarrative", () => {
       constructs: [],
     })
     expect(paragraphs.join(" ")).toContain("50.0% category commitment")
-    // No constructs → no per-product paragraph, but the story still opens.
     expect(paragraphs.length).toBe(2)
   })
 })

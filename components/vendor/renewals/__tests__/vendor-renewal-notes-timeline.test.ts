@@ -1,12 +1,3 @@
-/**
- * Unit tests for the pure display helpers that drive the vendor
- * renewal-notes timeline (W1.8).
- *
- * The timeline component itself is a thin TanStack-query shell over
- * `listRenewalNotesForVendor` + the two helpers below. Locking in
- * initials / display-name behavior here keeps the UI stable against
- * legacy `RenewalNote` rows that lack an `author.name` (seed data).
- */
 import { describe, it, expect } from "vitest"
 import {
   authorInitials,

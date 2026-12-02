@@ -1,17 +1,3 @@
-/**
- * Canonical alert COUNTS aggregator — shared by the facility (`getAlerts`)
- * and vendor (`getVendorAlerts`) actions so the hero/badge math lives in one
- * place. The caller passes its OWN tenant-scoped `baseScope` (facility/vendor
- * + portal + the relevant non-inbox exclusions) so tenant isolation stays
- * explicit at each call site; this helper only owns the groupBy + reduction.
- *
- *   - byStatus    — every status (incl. resolved/dismissed)
- *   - bySeverity  — ACTIVE (new_alert|read) rows only
- *   - byType      — ACTIVE rows only
- *   - activeTotal — ACTIVE row count
- *   - unread      — new_alert row count
- */
-
 import { prisma } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 

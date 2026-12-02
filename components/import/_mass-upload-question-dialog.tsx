@@ -31,7 +31,6 @@ interface MassUploadQuestionDialogProps {
   onSubmit: () => void
 }
 
-/** Per-document Question Dialog — fully props-driven; parent owns all state. */
 export function MassUploadQuestionDialog({
   open,
   onOpenChange,

@@ -18,8 +18,6 @@ import {
 import { toast } from "sonner"
 
 export function PriceDiscrepancyClient() {
-  // Server prefetched into a HydrationBoundary in page.tsx, so this
-  // query is hot on first render (no loading flash on hard navigation).
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.reports.priceDiscrepancies("current"),
     queryFn: () => getPriceDiscrepancies("current"),

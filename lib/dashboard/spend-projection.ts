@@ -1,17 +1,5 @@
-/**
- * Facility dashboard — monthly spend projection helper.
- *
- * Pure function. Consumes 6-12 months of historical spend plus a
- * partial current-month total and produces the canonical projection
- * widget payload: annual projection, trailing 3-month average, trend
- * signal, and current-month-to-date figure.
- *
- * No Prisma/date-fns imports. Month strings use the canonical YYYY-MM
- * format so inputs are storage-agnostic.
- */
-
 export interface MonthlySpendObservation {
-  month: string // YYYY-MM
+  month: string
   spend: number
 }
 
@@ -20,17 +8,15 @@ export interface SpendProjection {
   trailing3MonthAvg: number
   currentMonthToDate: number
   remainingMonthsInYear: number
-  /** Signal: "UP" when trailing 3-month avg > prior 3-month avg by >5%, "DOWN" <-5%, else "FLAT". */
   trend: "UP" | "DOWN" | "FLAT"
 }
 
 export interface SpendProjectionInput {
-  history: MonthlySpendObservation[] // last 6-12 months
-  currentMonthToDate: number // current-month partial spend
+  history: MonthlySpendObservation[]
+  currentMonthToDate: number
   referenceDate?: Date
 }
 
-/** Return YYYY-MM for a date, using UTC to avoid timezone drift. */
 function toYearMonth(d: Date): string {
   const year = d.getUTCFullYear().toString().padStart(4, "0")
   const month = (d.getUTCMonth() + 1).toString().padStart(2, "0")
@@ -44,26 +30,6 @@ function meanOf(values: number[]): number {
   return sum / values.length
 }
 
-/**
- * Project annualized spend from recent monthly history and current
- * month-to-date.
- *
- * Algorithm:
- *   1. Sort history ascending by month (YYYY-MM string compare).
- *   2. Strip any observation whose month === current month
- *      (callers sometimes include a partial row that would double-count
- *      against currentMonthToDate).
- *   3. trailing3MonthAvg = mean of last 3 full months in history.
- *   4. prior3MonthAvg = mean of months 4-6 from end.
- *   5. trend: delta = (trailing - prior) / prior × 100
- *        > 5 → UP, < -5 → DOWN, else FLAT. FLAT when prior == 0.
- *   6. remainingMonthsInYear = 12 - referenceDate.getUTCMonth() - 1
- *      (excludes current month).
- *   7. projectedAnnualSpend =
- *        sum(full months in history this year) +
- *        currentMonthToDate +
- *        (remainingMonthsInYear × trailing3MonthAvg)
- */
 export function projectAnnualSpend(
   input: SpendProjectionInput,
 ): SpendProjection {

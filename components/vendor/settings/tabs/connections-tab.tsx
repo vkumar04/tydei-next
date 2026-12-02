@@ -42,7 +42,6 @@ export interface ConnectionsTabProps {
   inviteFacilityDialogOpen: boolean
   onSetInviteFacilityDialogOpen: (open: boolean) => void
   newInviteFacilityName: string
-  /** Typeahead matches for the invite dialog (see the note beside the input). */
   inviteMatches: { id: string; name: string; related: boolean }[]
   selectedFacilityId: string | null
   onSetSelectedFacilityId?: (id: string | null) => void
@@ -53,7 +52,6 @@ export interface ConnectionsTabProps {
   onAcceptConnection: (id: string) => void
   onRejectConnection: (id: string) => void
   onRemoveConnection: (id: string) => void
-  /** Vendor sets 1-way vs 2-way mode for an accepted connection. */
   onSetConnectionMode: (id: string, mode: ConnectionMode) => void
 }
 
@@ -121,13 +119,6 @@ export function ConnectionsTab({
                       onSetSelectedFacilityId?.(null)
                     }}
                   />
-                  {/* Charles 2026-07-28 ("invites not working"): the name was
-                      matched by EXACT case-insensitive equality, so "Lighthouse"
-                      failed against "Lighthouse Surgical Center". A looser string
-                      match would be worse — "Lighthouse" also matches
-                      "Lighthouse Community Hospital", and guessing between them
-                      connects the vendor to the wrong tenant. So: suggest, and
-                      send the id of whichever the user picks. */}
                   {selectedFacilityId ? (
                     <p className="text-xs text-emerald-600">
                       Will invite <span className="font-medium">{newInviteFacilityName}</span>.
@@ -313,9 +304,6 @@ export function ConnectionsTab({
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          {/* 1-way = contracts stay private, vendor uses own
-                              COGs; 2-way = contracts flow to the facility.
-                              (Charles: vendor had no place to choose this.) */}
                           <Select
                             value={connection.mode}
                             onValueChange={(v) =>

@@ -8,7 +8,6 @@ import type {
   TierPriceReductionConfig,
 } from "../types"
 
-// ─── Helpers ───────────────────────────────────────────────────
 function mkPurchase(overrides: Partial<PurchaseRecord>): PurchaseRecord {
   return {
     referenceNumber: "REF-DEFAULT",
@@ -69,7 +68,6 @@ describe("calculateCapitated — cap math without embedded rebate", () => {
     const purchases: PurchaseRecord[] = [
       mkPurchase({ referenceNumber: "A", extendedPrice: 30_000 }),
       mkPurchase({ referenceNumber: "B", extendedPrice: 20_000 }),
-      // Out-of-group purchase should be excluded from groupSpend.
       mkPurchase({ referenceNumber: "OTHER", extendedPrice: 999_999 }),
     ]
     const result = calculateCapitated(config, mkPeriod(purchases))
@@ -138,7 +136,7 @@ describe("calculateCapitated — embedded SpendRebateConfig", () => {
           tierNumber: 1,
           thresholdMin: 0,
           thresholdMax: null,
-          rebateValue: 3, // 3%
+          rebateValue: 3,
         },
       ],
       spendBasis: "ALL_SPEND",
@@ -161,7 +159,6 @@ describe("calculateCapitated — embedded SpendRebateConfig", () => {
     expect(result.rebateEarned).toBeCloseTo(2_400, 6)
     expect(result.priceReductionValue).toBe(0)
     expect(result.tierResult?.tier.tierNumber).toBe(1)
-    // Cap overage warning present.
     expect(result.warnings.some((w) => w.includes("exceeded period cap"))).toBe(
       true,
     )
@@ -169,9 +166,6 @@ describe("calculateCapitated — embedded SpendRebateConfig", () => {
   })
 
   it("[A8] embedded config with REFERENCE_NUMBER basis is normalized to ALL_SPEND — no double-filter", () => {
-    // If the sub-engine were to re-filter on referenceNumbers = ["Z"], it
-    // would return 0. The normalization forces ALL_SPEND so it computes
-    // on the full $50K filtered slice → 10% × $50K = $5,000.
     const embedded: SpendRebateConfig = {
       type: "SPEND_REBATE",
       method: "CUMULATIVE",
@@ -184,8 +178,6 @@ describe("calculateCapitated — embedded SpendRebateConfig", () => {
           rebateValue: 10,
         },
       ],
-      // These filters would eliminate every in-group purchase if the
-      // sub-engine honored them. The capitated engine must strip them.
       spendBasis: "REFERENCE_NUMBER",
       referenceNumbers: ["Z-NOT-IN-GROUP"],
       baselineType: "NONE",
@@ -227,7 +219,6 @@ describe("calculateCapitated — embedded SpendRebateConfig", () => {
     ]
     const result = calculateCapitated(config, mkPeriod(purchases))
 
-    // The sub-engine emits "no tiers configured" warning when tiers is empty.
     expect(
       result.warnings.some(
         (w) => w.startsWith("Embedded: ") && w.includes("no tiers configured"),
@@ -247,7 +238,7 @@ describe("calculateCapitated — embedded TierPriceReductionConfig", () => {
           thresholdMin: 0,
           thresholdMax: null,
           rebateValue: 0,
-          reducedPrice: 80, // cut unit price to $80
+          reducedPrice: 80,
         },
       ],
       spendBasis: "ALL_SPEND",
@@ -259,8 +250,6 @@ describe("calculateCapitated — embedded TierPriceReductionConfig", () => {
       periodCap: 100_000,
       embeddedRebate: embedded,
     }
-    // 2 purchases @ 100 unit price × 10 units = $1000 each → $2000 total,
-    // reducedPrice = $80 → reduction of $20/unit × 20 units = $400.
     const purchases: PurchaseRecord[] = [
       mkPurchase({
         referenceNumber: "A",
@@ -274,7 +263,6 @@ describe("calculateCapitated — embedded TierPriceReductionConfig", () => {
         unitPrice: 100,
         extendedPrice: 1_000,
       }),
-      // Out-of-group noise should not appear in priceReductionLines.
       mkPurchase({
         referenceNumber: "NOT-IN-GROUP",
         quantity: 5,
@@ -308,10 +296,9 @@ describe("calculateCapitated — embedded TierPriceReductionConfig", () => {
           thresholdMin: 0,
           thresholdMax: null,
           rebateValue: 0,
-          priceReductionPercent: 0.1, // 10% off
+          priceReductionPercent: 0.1,
         },
       ],
-      // This filter would exclude every in-group purchase if honored.
       spendBasis: "PRODUCT_CATEGORY",
       productCategory: "DOES_NOT_EXIST",
       trigger: "RETROACTIVE",
@@ -334,7 +321,6 @@ describe("calculateCapitated — embedded TierPriceReductionConfig", () => {
     const result = calculateCapitated(config, mkPeriod(purchases))
 
     expect(result.eligibleSpend).toBe(500)
-    // 10% of $500 = $50 reduction.
     expect(result.priceReductionValue).toBeCloseTo(50, 6)
     expect(result.priceReductionLines).toHaveLength(1)
     expect(result.errors).toEqual([])

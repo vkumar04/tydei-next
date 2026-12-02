@@ -24,12 +24,6 @@ interface Change {
   proposedValue: string
 }
 
-/**
- * Charles 2026-04-25 audit re-pass: must mirror
- * `ALLOWED_CONTRACT_EDIT_FIELDS` in
- * `lib/actions/contracts/proposals.ts`. Free-text input previously
- * meant any typo silently dropped the change on approve.
- */
 const CONTRACT_EDIT_FIELD_OPTIONS: ReadonlyArray<{
   value: string
   label: string
@@ -48,11 +42,6 @@ const CONTRACT_EDIT_FIELD_OPTIONS: ReadonlyArray<{
   { value: "rebatePayPeriod", label: "Rebate pay period" },
   { value: "autoRenewal", label: "Auto-renewal" },
   { value: "terminationNoticeDays", label: "Termination notice (days)" },
-  // Charles audit suggestion #4 (v0-port): legacy capital fields
-  // (capitalCost / interestRate / termMonths / downPayment /
-  // paymentCadence) removed — capital lives in
-  // ContractCapitalLineItem. Edits to capital must go through the
-  // line-item flow (future per-item proposal type).
   { value: "amortizationShape", label: "Amortization shape" },
 ]
 

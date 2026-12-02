@@ -52,7 +52,6 @@ export function usePricingImport() {
 
   const setParsedData = useCallback(
     async (headers: string[], rows: Record<string, string>[]) => {
-      // Show a "mapping..." loading state while Gemini works
       setState((prev) => ({
         ...prev,
         headers,
@@ -68,7 +67,6 @@ export function usePricingImport() {
           step: "map",
         }))
       } catch {
-        // If AI fails, still proceed to manual mapping with empty mapping
         setState((prev) => ({
           ...prev,
           mapping: {},
@@ -186,7 +184,6 @@ export function usePricingImport() {
   }, [buildRecords, detectDuplicates])
 
   const goToPreview = useCallback(() => {
-    // If coming from duplicate_check, records are already built
     if (state.step === "duplicate_check") {
       setState((prev) => ({ ...prev, step: "preview" }))
       return

@@ -1,12 +1,5 @@
 "use server"
 
-/**
- * Pricing file ingest.
- *
- * Extracted from lib/actions/mass-upload.ts during F16 tech debt split.
- * Vendor resolution: filename hint (code → full name) → Manufacturer
- * column → Unknown fallback.
- */
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
@@ -21,16 +14,6 @@ import {
 } from "./shared"
 
 export async function ingestPricingFile(input: {
-  /**
-   * Either an array of row objects OR a JSON-encoded string of the
-   * same array. Bug 2026-05-18 (Vick "Primary full COG.xlsx" import
-   * failing with "Maximum array nesting exceeded"): the RSC
-   * deserializer caps cumulative array leaves at 1M. A 46k-row
-   * pricing file with ~25 columns each = 1.15M leaves and trips the
-   * limit before the action ever runs. Callers with large datasets
-   * should send `rowsJson` (a single string arg bypasses the array
-   * counter); small callers can keep using `rows` as-is.
-   */
   rows?: Record<string, string>[]
   rowsJson?: string
   fileName?: string
@@ -47,8 +30,6 @@ export async function ingestPricingFile(input: {
       ? (JSON.parse(input.rowsJson) as Record<string, string>[])
       : [])
 
-  // Vendor resolution: filename hint first (match vendor.code + full name),
-  // then Manufacturer column, then Unknown fallback.
   const explicitVendor = input.vendorHint?.trim()
   const hint = input.fileName ?? ""
   let vendorId: string | null = explicitVendor
@@ -61,7 +42,6 @@ export async function ingestPricingFile(input: {
     })
     const lowerHint = hint.toLowerCase()
 
-    // Pass 1: match vendor.code (e.g. "ART" → Arthrex, "MDT" → Medtronic).
     for (const v of vendors) {
       if (!v.code) continue
       const code = v.code.toLowerCase()
@@ -71,7 +51,6 @@ export async function ingestPricingFile(input: {
       }
     }
 
-    // Pass 2: fallback to full-name token match.
     if (!vendorId) {
       const SKIP_TOKENS = new Set(["cog", "the", "inc", "llc", "corp", "co"])
       for (const v of vendors) {
@@ -97,7 +76,6 @@ export async function ingestPricingFile(input: {
       firstRow["manufacturer"] ??
       ""
     if (maybeVendor.trim()) {
-      // #1: apply this facility's confirmed vendor-name mappings.
       vendorId = await findOrCreateVendorByName(maybeVendor.trim(), {
         facilityId,
       })
@@ -116,13 +94,6 @@ export async function ingestPricingFile(input: {
     headers,
     [
       {
-        // 2026-05-25 (Charles Bugs.rtfd: "Carve out xls price file not
-        // working"): the SYK Carve out workbook ships a header
-        // "Reference numer" (typo, missing 'b'). The fuzzy fallback
-        // matcher in localFallbackMap does substring matching against
-        // the *concatenated normalized label*, so adding the typo'd
-        // alias here lets the typo'd header match without changing
-        // the matcher itself.
         key: "vendorItemNo",
         label:
           "Vendor Item Number / Catalog Number / Reference / Reference Number / Reference Numer / Ref No / SKU / Item No / Part No",
@@ -187,11 +158,6 @@ export async function ingestPricingFile(input: {
       const expirationDate =
         parseDate(get(row, mapping, "expirationDate")) ?? undefined
 
-      // Normalize carve-out percent: user-supplied values may arrive as
-      // "30", "30%", or "0.30". We store as a fraction (0.30 = 30%) per
-      // the PricingFile.carveOutPercent column convention documented in
-      // components/contracts/pricing-column-mapper.tsx:42 and consumed
-      // by lib/contracts/recompute/carve-out.ts.
       const rawCarveOutPercent = get(row, mapping, "carveOutPercent")
       const carveOutPercent = (() => {
         if (!rawCarveOutPercent) return null
@@ -199,8 +165,6 @@ export async function ingestPricingFile(input: {
         if (!cleaned) return null
         const n = parseFloat(cleaned)
         if (!Number.isFinite(n)) return null
-        // Values > 1 are assumed percent-points (30 → 0.30); values ≤ 1
-        // are already fractions.
         return n > 1 ? n / 100 : n
       })()
 

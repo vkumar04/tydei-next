@@ -1,21 +1,3 @@
-/**
- * Real-Postgres parity test for `getContracts` trailing-12mo
- * cascade. Replaces the mock-based parity test that couldn't catch
- * SQL-level changes (e.g. yesterday's CTE rewrite that I rolled back
- * because the mock didn't speak `$queryRaw`).
- *
- * Spins up a disposable Postgres container + applies the migration
- * baseline + seeds a small fixture (1 facility, 1 vendor, 1
- * contract, 1 ContractPeriod, several COG rows in window) + runs
- * `getContracts` and asserts the trailing-12mo precedence:
- *
- *   1. ContractPeriod._sum.totalSpend (when present)
- *   2. else COGRecord._sum.extendedPrice WHERE contractId
- *   3. else COGRecord._sum.extendedPrice WHERE vendorId
- *
- * Skipped unless RUN_INTEGRATION=1 — Docker startup is slow.
- */
-
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import { PrismaClient } from "@/lib/generated/prisma/client"
 import { Pool } from "pg"
@@ -30,13 +12,6 @@ const d = skip ? describe.skip : describe
 
 let ctx: Awaited<ReturnType<typeof setupTestDb>>
 let prisma: PrismaClient
-// Module-scoped so afterAll can close it. The pool is created HERE, not by
-// Prisma, so `prisma.$disconnect()` does not end it — it only releases
-// Prisma's handle. Leaving the pool open meant its idle connections were
-// still attached when the container stopped, and Postgres killed them with
-// `57P01: terminating connection due to administrator command`. Vitest
-// surfaced that as an unhandled error and exited 1 even though all tests
-// passed.
 let pool: Pool | undefined
 
 d("getContracts trailing-12mo cascade (real Postgres)", () => {
@@ -48,7 +23,6 @@ d("getContracts trailing-12mo cascade (real Postgres)", () => {
   }, 90_000)
 
   afterAll(async () => {
-    // Order matters: release Prisma, drain the pool, THEN stop the container.
     await prisma?.$disconnect()
     await pool?.end()
     if (ctx) await teardownTestDb(ctx)
@@ -76,7 +50,6 @@ d("getContracts trailing-12mo cascade (real Postgres)", () => {
       },
     })
 
-    // Seed a ContractPeriod row in window — should win precedence.
     await prisma.contractPeriod.create({
       data: {
         contractId: contract.id,
@@ -87,8 +60,6 @@ d("getContracts trailing-12mo cascade (real Postgres)", () => {
       },
     })
 
-    // Also seed COG rows — these should be IGNORED because the
-    // ContractPeriod rollup wins for trailing-12mo.
     await prisma.cOGRecord.create({
       data: {
         facilityId: facility.id,
@@ -103,9 +74,6 @@ d("getContracts trailing-12mo cascade (real Postgres)", () => {
       },
     })
 
-    // Verify directly — getContracts requires a real auth session
-    // which we don't have in a testcontainer, so we exercise the
-    // raw query the action depends on.
     const periodAgg = await prisma.contractPeriod.groupBy({
       by: ["contractId"],
       where: {
@@ -119,7 +87,6 @@ d("getContracts trailing-12mo cascade (real Postgres)", () => {
     })
     expect(Number(periodAgg[0]._sum.totalSpend)).toBe(9_999)
 
-    // Cleanup
     await prisma.cOGRecord.deleteMany({ where: { facilityId: facility.id } })
     await prisma.contractPeriod.deleteMany({ where: { contractId: contract.id } })
     await prisma.contract.delete({ where: { id: contract.id } })

@@ -10,7 +10,6 @@ import {
 } from "../proforma-pnl"
 
 const PROFORMA = lineItemsToProforma(DEFAULT_PROFORMA_LINE_ITEMS)
-// 4% below $10M cumulative, 6% above — so growth steps the tier up.
 const TIERS = [
   { spendMin: 0, spendMax: 10_000_000, rebateValue: 4 },
   { spendMin: 10_000_000, spendMax: null, rebateValue: 6 },
@@ -48,7 +47,6 @@ describe("computeContractDcfProjection", () => {
 
   it("steps the rebate tier up as CUMULATIVE spend crosses the threshold", () => {
     const p = run()
-    // Cumulative: 4.0M, 8.2M, 12.61M… → tier 2 from year 3.
     expect(p.years[0].tierAchieved).toBe(1)
     expect(p.years[1].tierAchieved).toBe(1)
     expect(p.years[2].tierAchieved).toBe(2)
@@ -74,7 +72,6 @@ describe("computeContractDcfProjection", () => {
       0,
     )
     expect(p.netPresentValue).toBeCloseTo(discounted - 1_500_000, 2)
-    // Year-1 cumulative PV starts from -capital, not 0.
     expect(p.years[0].cumulativePresentValue).toBeCloseTo(
       -1_500_000 + p.years[0].presentValue,
       2,
@@ -113,12 +110,6 @@ describe("computeContractDcfProjection", () => {
   })
 })
 
-// A proposal whose operating dividend is made ENTIRELY of components the old
-// per-year re-run left flat: savings on affected cases and a recurring annual
-// cost. incrementalCases is 0, so the only thing the old code scaled by the
-// growth factor was zero — every year printed the same operating dividend.
-//   ΔNOI = 1,200 x $400 saved − $250,000 recurring = +$230,000
-//   operating dividend = $230,000 x 0.8 distributable = $184,000
 const OPERATING_ONLY_PURCHASE: PurchaseScenario = {
   ...EMPTY_PURCHASE_SCENARIO,
   productName: "Service-heavy console",
@@ -131,7 +122,6 @@ const OPERATING_ONLY_PURCHASE: PurchaseScenario = {
 
 describe("computeContractDcfProjection — parity with the Dividend/DCF tab", () => {
   it("with an EMPTY ladder and no growth override, NPV EQUALS the proposal's own NPV", () => {
-    // THE central identity: the contract tab must not restate the proposal.
     const p = computeContractDcfProjection({
       proforma: PROFORMA,
       purchase: OPERATING_ONLY_PURCHASE,
@@ -167,13 +157,12 @@ describe("computeContractDcfProjection — parity with the Dividend/DCF tab", ()
   })
 
   it("proposalNetPresentValue is the proposal's OWN NPV at the applied growth", () => {
-    const p = run() // usageGrowthPercent: 5
+    const p = run()
     const proposal = computePurchaseDividendImpact(PROFORMA, PURCHASE, {
       ...DEFAULT_DIVIDEND_ASSUMPTIONS,
       cashFlowGrowthPct: 0.05,
     })
     expect(p.proposalNetPresentValue).toBe(proposal.netPresentValue)
-    // The ladder never moves the proposal half.
     expect(run({ tiers: [] }).proposalNetPresentValue).toBe(
       p.proposalNetPresentValue,
     )
@@ -183,7 +172,6 @@ describe("computeContractDcfProjection — parity with the Dividend/DCF tab", ()
     for (const p of [run(), run({ tiers: [] }), run({ usageGrowthPercent: 15 })]) {
       expect(p.netPresentValue).toBe(p.proposalNetPresentValue + p.totalRebatePv)
     }
-    // With a real ladder the contract is strictly additive on top.
     const withLadder = run()
     expect(withLadder.totalRebatePv).toBeGreaterThan(0)
     expect(withLadder.netPresentValue).toBeGreaterThan(
@@ -210,7 +198,6 @@ describe("computeContractDcfProjection — the growth rate actually applied", ()
   it("an override REPLACES cashFlowGrowthPct — 5 stays 5, never 8", () => {
     const p = run({ usageGrowthPercent: 5 })
     expect(p.growthPercent).toBe(5)
-    // 5% layered on top of the proposal's 3% would compound to 8.15%.
     expect(p.growthPercent).not.toBe(8)
     expect(p.years[4].contractSpend).toBeCloseTo(4_000_000 * 1.05 ** 4, 6)
     expect(p.years[4].contractSpend).not.toBeCloseTo(
@@ -242,8 +229,6 @@ describe("computeContractDcfProjection — the operating stream grows with the s
       OPERATING_ONLY_PURCHASE,
       DEFAULT_DIVIDEND_ASSUMPTIONS,
     )
-    // 1,200 affected cases x $400 saved − $250,000 recurring = $230,000 ΔNOI,
-    // x 0.8 distributable = $184,000.
     expect(proposal.operatingDividendImpact).toBe(184_000)
     expect(p.years[0].operatingDividend).toBe(184_000)
   })
@@ -259,9 +244,6 @@ describe("computeContractDcfProjection — the operating stream grows with the s
 
   it("REGRESSION: the old per-year re-run left those components FLAT forever", () => {
     const p = runOperating(5)
-    // What the old code computed for year 5: the proposal re-run with the
-    // incremental case count grown. With no incremental cases that is the
-    // year-1 figure again — flat, no matter where the slider sits.
     const oldYear5 = computePurchaseDividendImpact(
       PROFORMA,
       {
@@ -288,8 +270,6 @@ describe("computeContractDcfProjection — the operating stream grows with the s
 })
 
 describe("computeContractDcfProjection — qualifying-spend narrowing passes through", () => {
-  // One flat 4% tier from dollar zero, so the rebate is a clean 4% of whatever
-  // the helper decides is qualifying. Zero growth keeps every year identical.
   const FLAT_TIER = [{ spendMin: 0, spendMax: null, rebateValue: 4 }]
   const runSpend = (
     over: Partial<Parameters<typeof computeContractDcfProjection>[0]> = {},
@@ -316,9 +296,7 @@ describe("computeContractDcfProjection — qualifying-spend narrowing passes thr
     expect(p.years[0].qualifyingSpend).toBe(200_000)
     expect(p.years[0].growthBaselineApplied).toBe(4_000_000)
     expect(p.years[0].rebate).toBeCloseTo(8_000, 6)
-    // Flat spend ⇒ the same $200,000 slice every year: 5 x $8,000.
     expect(p.totalRebate).toBeCloseTo(40_000, 6)
-    // Unbaselined, the whole $4.2M earns: 4% x $4.2M = $168,000/yr.
     expect(runSpend().years[0].rebate).toBeCloseTo(168_000, 6)
   })
 
@@ -335,7 +313,6 @@ describe("computeContractDcfProjection — qualifying-spend narrowing passes thr
     const p = runSpend({ periodCap: 1_000_000 })
     expect(p.years[0].contractSpend).toBe(4_200_000)
     expect(p.years[0].qualifyingSpend).toBe(1_000_000)
-    // 4% x $1.0M = $40,000/yr, five years.
     expect(p.years[0].rebate).toBeCloseTo(40_000, 6)
     expect(p.totalRebate).toBeCloseTo(200_000, 6)
     expect(p.totalRebate).toBeLessThan(runSpend().totalRebate)

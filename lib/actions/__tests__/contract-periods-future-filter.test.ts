@@ -1,21 +1,3 @@
-/**
- * Tests for the Charles W1.Q ledger filter.
- *
- * `getContractRebates` backs the contract detail Transactions tab. Per
- * AGENTS.md doctrine, earned rebates are only counted when
- * `payPeriodEnd <= today` — but the ledger query historically returned
- * *all* Rebate rows for a contract, so future-dated auto-accrual rows
- * (seeded or written by a pre-R5.26 script) leaked into the visible
- * list even though the aggregations excluded them.
- *
- * This test pins system time and asserts:
- *   1. Future-dated rows are excluded from the returned rows.
- *   2. A row with `payPeriodEnd === today` is still included (the
- *      boundary matches the `<= today` rule).
- *   3. The `where` clause passed to Prisma carries the explicit
- *      `payPeriodEnd: { lte: today }` filter so the filter happens at
- *      the DB boundary, not after-the-fact in JS.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 type RebateRow = {
@@ -68,7 +50,6 @@ vi.mock("@/lib/serialize", () => ({
 import { getContractRebates } from "@/lib/actions/contract-periods"
 
 describe("getContractRebates — future-dated row filter (Charles W1.Q)", () => {
-  // Pin today = 2026-04-19 (matches the Charles ticket's "today").
   const FIXED_NOW = new Date("2026-04-19T12:00:00Z")
 
   beforeEach(() => {
@@ -91,17 +72,11 @@ describe("getContractRebates — future-dated row filter (Charles W1.Q)", () => 
     const args = rebateFindManyMock.mock.calls[0][0] as FindManyArgs
     expect(args.where.contractId).toBe("c-1")
     expect(args.where.payPeriodEnd).toBeDefined()
-    // The filter bound should equal "now" at the time of the call.
     expect(args.where.payPeriodEnd?.lte.getTime()).toBe(FIXED_NOW.getTime())
   })
 
   it("returns only the 3 past rows when 2 of the 5 DB rows are future-dated", async () => {
-    // Simulate Prisma's filter by keying off the `payPeriodEnd.lte`
-    // argument the action provides. The test harness doesn't run a real
-    // DB; it verifies getContractRebates wires the filter through and
-    // returns the filtered set Prisma would give back.
     const allRows: RebateRow[] = [
-      // Past — included
       {
         id: "r1",
         rebateEarned: 100,
@@ -132,7 +107,6 @@ describe("getContractRebates — future-dated row filter (Charles W1.Q)", () => 
         notes: "[auto-accrual]",
         createdAt: new Date("2026-04-01"),
       },
-      // Future — excluded
       {
         id: "r4",
         rebateEarned: 9999,
@@ -166,7 +140,6 @@ describe("getContractRebates — future-dated row filter (Charles W1.Q)", () => 
     expect(result).toHaveLength(3)
     const ids = result.map((r) => r.id).sort()
     expect(ids).toEqual(["r1", "r2", "r3"])
-    // Future ids are absent.
     expect(ids).not.toContain("r4")
     expect(ids).not.toContain("r5")
   })
@@ -177,7 +150,7 @@ describe("getContractRebates — future-dated row filter (Charles W1.Q)", () => 
       rebateEarned: 500,
       rebateCollected: 0,
       payPeriodStart: new Date("2026-04-01"),
-      payPeriodEnd: FIXED_NOW, // exactly today
+      payPeriodEnd: FIXED_NOW,
       collectionDate: null,
       notes: "[auto-accrual]",
       createdAt: FIXED_NOW,

@@ -1,17 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Analysis data scope — date window + category filter (2026-08-05).
- *
- * The Current State dashboard's vendor-spend figure is scoped by a date range
- * and an optional category selection. Pins:
- *   - default window annualizes to exactly the raw total (12-month snap)
- *   - a custom window's months/avg/annualized math
- *   - the category filter drops out-of-selection rows from every total while
- *     `availableCategories` still lists everything in the window
- *   - category matching is canonicalized, never raw equality
- */
-
 const { cogFindManyMock, caseFindManyMock, payorFindManyMock } = vi.hoisted(
   () => ({
     cogFindManyMock: vi.fn(),
@@ -78,11 +66,9 @@ describe("getFacilityAnalysisData — scope", () => {
       start: "2026-05-05T00:00:00.000Z",
       end: "2026-08-05T00:00:00.000Z",
     })
-    // ~3 months of span.
     expect(d.windowMonths).toBeGreaterThan(2.9)
     expect(d.windowMonths).toBeLessThan(3.1)
     expect(d.annualizedVendorSpend).toBeCloseTo(d.avgMonthlySpend * 12, 6)
-    // The window is passed through to the COG query.
     const where = cogFindManyMock.mock.calls[0][0].where
     expect(where.transactionDate.gte.toISOString()).toBe(
       "2026-05-05T00:00:00.000Z",
@@ -100,14 +86,11 @@ describe("getFacilityAnalysisData — scope", () => {
 
   it("category filter scopes every total, canonicalized on both sides", async () => {
     const d = await getFacilityAnalysisData({ categories: ["SPINE"] })
-    // Both spellings of spine count; trauma and uncategorized do not.
     expect(d.currentVendorSpend).toBe(1000)
     expect(d.categories).toHaveLength(1)
     expect(d.categories[0].spendShare).toBe(1)
-    // Vendor breakdown follows the same subset (Beta only sold trauma).
     expect(d.vendors).toHaveLength(1)
     expect(d.vendors[0].vendor).toBe("Alpha")
-    // The picker still sees everything in the window, incl. the bucket.
     expect(d.availableCategories.length).toBe(3)
   })
 
@@ -117,7 +100,6 @@ describe("getFacilityAnalysisData — scope", () => {
     expect(d.availableCategories).toContain(UNCATEGORIZED_CATEGORY)
     const bucket = d.categories.find((c) => c.category === UNCATEGORIZED_CATEGORY)
     expect(bucket?.spendShare).toBeCloseTo(100 / 1400, 6)
-    // Shares reconcile to the headline: they sum to exactly 1.
     const shareSum = d.categories.reduce((s2, c) => s2 + c.spendShare, 0)
     expect(shareSum).toBeCloseTo(1, 6)
   })
@@ -147,7 +129,6 @@ describe("getFacilityAnalysisData — scope", () => {
         procedures: [],
       },
     ])
-    // 36-month window: 1 case × 12/36 = 0.33 → would round to 0.
     const d = await getFacilityAnalysisData({
       start: "2023-08-05T00:00:00.000Z",
       end: "2026-08-05T00:00:00.000Z",
@@ -165,8 +146,6 @@ describe("getFacilityAnalysisData — scope", () => {
   })
 
   it("revenue gate and case figures share the window's time base", async () => {
-    // Window reimbursement $300 over ~3 months annualizes to ~$1.2K — still
-    // below the ~$5.6K annualized spend run rate, so revenue stays IMPLIED.
     caseFindManyMock.mockResolvedValue([
       {
         totalSpend: 500,
@@ -180,7 +159,6 @@ describe("getFacilityAnalysisData — scope", () => {
       start: "2026-05-05T00:00:00.000Z",
       end: "2026-08-05T00:00:00.000Z",
     })
-    // Cases honor the same window as spend.
     const caseWhere = caseFindManyMock.mock.calls[0][0].where
     expect(caseWhere.dateOfSurgery.gte.toISOString()).toBe(
       "2026-05-05T00:00:00.000Z",
@@ -189,11 +167,9 @@ describe("getFacilityAnalysisData — scope", () => {
       "2026-08-05T00:00:00.000Z",
     )
     expect(d.revenueIsImplied).toBe(true)
-    // The implied proxy is annual too: annualized-unfiltered spend ÷ 0.3.
     const annualizedUnfiltered = (1400 / d.windowMonths) * 12
     expect(d.netRevenue).toBeCloseTo(annualizedUnfiltered / 0.3, 6)
     expect(d.netRevenue).toBeGreaterThan(d.annualizedVendorSpend)
-    // Summed figures annualize; per-case and coverage stay raw.
     expect(d.measuredReimbursement).toBeCloseTo(300 * (12 / d.windowMonths), 4)
     expect(d.annualCaseVolume).toBe(Math.round(1 * (12 / d.windowMonths)))
     expect(d.reimbursementCoverage).toEqual({ withRate: 1, totalCases: 1 })
@@ -210,9 +186,6 @@ describe("getFacilityAnalysisData — scope", () => {
         procedures: [],
       },
     ])
-    // Reimbursement $1,200 > trauma-only spend $300, but < the facility's
-    // unfiltered $1,400 — the gate must not flip just because the user
-    // narrowed the category selection.
     const d = await getFacilityAnalysisData({ categories: ["Trauma"] })
     expect(d.currentVendorSpend).toBe(300)
     expect(d.revenueIsImplied).toBe(true)

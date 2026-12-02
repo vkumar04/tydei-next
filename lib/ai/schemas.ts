@@ -1,14 +1,5 @@
 import { z } from "zod"
 
-// ─── Helpers ──────────────────────────────────────────────────────
-
-/**
- * Some Claude responses return literal string "null" / "N/A" / ""
- * for optional fields instead of JSON null. The structured-output
- * tool-mode is more permissive than outputFormat, so we sanitize
- * before validation. Use as `coerceOptionalNumber()` in any
- * `.optional()` number slot the model commonly stringifies.
- */
 function coerceOptionalNumber() {
   return z.preprocess((v) => {
     if (v === null || v === undefined) return undefined
@@ -17,7 +8,6 @@ function coerceOptionalNumber() {
       if (trimmed === "" || trimmed === "null" || trimmed === "n/a") {
         return undefined
       }
-      // Strip $ and commas; let Number() handle the rest.
       const cleaned = v.replace(/[$,]/g, "").trim()
       const n = Number(cleaned)
       return Number.isFinite(n) ? n : undefined
@@ -44,8 +34,6 @@ function coerceOptionalString() {
   }, z.string().optional())
 }
 
-// ─── Contract Extraction Schema ──────────────────────────────────
-
 export const extractedContractSchema = z.object({
   contractName: z.string().describe("The name or title of the contract"),
   contractNumber: coerceOptionalString().describe("Contract number, agreement number, or reference ID if present"),
@@ -66,11 +54,6 @@ export const extractedContractSchema = z.object({
   totalValue: coerceOptionalNumber().describe(
     "Total committed or expected contract value in dollars (Total Contract Value, ceiling, or commitment over the full term). Do NOT use rebate tier thresholds, minimum spend qualifications (e.g. 'minimum QAS threshold of $5,300,000'), tier breakpoints, capital costs, or rebate dollar caps. If only a threshold appears and no committed total is stated, return null instead of guessing.",
   ),
-  // Charles 2026-04-29 Bug B: capital/tie-in PDFs were silently dropped
-  // on the floor — the rich schema's tieInDetails had only
-  // capitalEquipmentValue + payoffPeriodMonths, and the mapper squashed
-  // capitalEquipmentValue into totalValue. Now the legacy shape exposes
-  // granular capital fields the form actually has inputs for.
   capitalCost: coerceOptionalNumber().describe(
     "Cost / purchase price of the capital equipment in dollars. Use for capital and tie_in contract types. Look for 'purchase price', 'equipment cost', 'capital amount', 'system cost'. Distinct from totalValue — totalValue is the multi-year commitment ceiling; capitalCost is the one-time equipment price.",
   ),
@@ -87,12 +70,6 @@ export const extractedContractSchema = z.object({
     .describe(
       "Capital payment cadence. Look for 'monthly payments', 'quarterly installments', 'annual draw'.",
     ),
-  // Charles 2026-06-20: the AI captured every other term but never the
-  // contract-level rebate pay period, so the form always fell back to its
-  // "monthly" default. The single-PDF route extracts via jsonTool mode, which
-  // the route comment notes "avoids the 24-optional-param limit", so this can
-  // be optional without tripping the cap — and optional keeps legacy
-  // constructors/merger paths from having to thread the field.
   rebatePayPeriod: z
     .enum(["monthly", "quarterly", "semi_annual", "annual"])
     .nullable()
@@ -113,15 +90,6 @@ export const extractedContractSchema = z.object({
     .describe(
       "All product categories covered by this contract - contracts often cover multiple categories like Ortho Spine, Ortho Trauma, Sports Medicine, etc."
     ),
-  /**
-   * Per-field confidence map (0-1). The model self-rates which fields
-   * it's least certain about, so the review dialog can highlight low-
-   * confidence fields in red and the user reviews those first.
-   * Optional — older extracts won't have it.
-   * Keys: contractName, contractNumber, vendorName, contractType,
-   * effectiveDate, expirationDate, totalValue, productCategories,
-   * description, terms.
-   */
   fieldConfidences: z
     .record(z.string(), z.number().min(0).max(1))
     .optional()
@@ -132,14 +100,6 @@ export const extractedContractSchema = z.object({
     z.object({
       termName: z.string().describe("Name of the term/tier structure"),
       termType: z.string().describe("Type: spend_rebate, volume_rebate, etc."),
-      // Charles 2026-04-25 (audit C2): the AI extractor previously only
-      // returned termType — the rest of the term shape (baselineType,
-      // evaluationPeriod, paymentTiming, appliesTo, rebateMethod) was
-      // hardcoded to spend_based / cumulative regardless of what kind
-      // of term the contract described, so volume / market-share /
-      // capitated extracts were silently mistyped. These are optional
-      // hints; the consumer falls back to termType-aware defaults when
-      // omitted.
       baselineType: z
         .enum(["spend_based", "volume_based", "growth_based"])
         .optional()
@@ -156,12 +116,6 @@ export const extractedContractSchema = z.object({
         .enum(["monthly", "quarterly", "semi_annual", "annual"])
         .optional()
         .describe("How often rebates are paid out."),
-      // Charles 2026-06-06: the accrual engine requires a rigid
-      // PerformancePeriod enum, so variable / irregular rebate timing
-      // can't drive math. Instead we CAPTURE the irregularity as a flag
-      // + free-text, SURFACE it in the review UI for human verification,
-      // and PERSIST the detail to the contract's notes. paymentTiming
-      // above stays the best-guess base cadence.
       hasVariablePayPeriods: z
         .boolean()
         .optional()
@@ -186,10 +140,6 @@ export const extractedContractSchema = z.object({
         .describe(
           "cumulative = top tier's rate applies to the entire qualifying spend; marginal = each tier's rate applies only to the slice within that tier.",
         ),
-      // Charles 2026-04-25 (audit Bug 2): baseline + scope + procedure
-      // hints. Pre-fix the AI mapper dropped these even when present
-      // upstream; the consumer in vendor-contract-submission.tsx
-      // honors each value when defined.
       volumeType: z
         .enum(["product_category", "catalog_cap_based", "procedure_code"])
         .optional()
@@ -229,10 +179,6 @@ export const extractedContractSchema = z.object({
       tiers: z.array(
         z.object({
           tierNumber: z.number().describe("Tier number (1 = lowest)"),
-          // Charles audit round-4 vendor: AI now extracts the
-          // human-readable tier label when the contract uses one
-          // (e.g. "Bronze", "Silver", "Gold"). Optional; null/omitted
-          // when the contract uses pure numeric tiers.
           tierName: z
             .string()
             .nullable()
@@ -241,10 +187,6 @@ export const extractedContractSchema = z.object({
               "Optional human-readable tier label like 'Bronze', 'Silver', 'Gold'. Null/omitted when the contract uses unnamed numeric tiers.",
             ),
           spendMin: coerceOptionalNumber().describe("Minimum spend threshold"),
-          // Charles 2026-04-25 (audit Bug 2): per-tier volume + market-
-          // share thresholds. Without these, volume_rebate /
-          // market_share extracts collapse to a single tier on
-          // submission.
           volumeMin: coerceOptionalNumber().describe(
             "Minimum unit / procedure count for this tier.",
           ),
@@ -255,12 +197,6 @@ export const extractedContractSchema = z.object({
           rebateValue: coerceOptionalNumber().describe(
             "Rebate value (percentage or fixed)",
           ),
-          // 2026-04-26: removed spendMax / volumeMax / marketShareMax —
-          // Anthropic structured-output caps optional params at 24 across
-          // a nested schema. The full schema had 27 (3 over). The consumer
-          // (contract-extract-mapper) defaulted these to undefined anyway
-          // and the rebate engine derives each tier's ceiling from the
-          // next tier's min, so dropping them is functionally equivalent.
         })
       ),
     })
@@ -269,11 +205,7 @@ export const extractedContractSchema = z.object({
 
 export type ExtractedContractData = z.infer<typeof extractedContractSchema>
 
-// ─── Rich Contract Extraction Schema (ported from v0) ────────────
-// Adapted to tydei's Prisma enum casing: lowercase/snake_case.
-
 export const richContractExtractSchema = z.object({
-  // Basic contract info
   contractName: z.string().nullable().describe("The name or title of the contract"),
   contractId: z.string().nullable().describe("The contract ID, contract number, agreement number, or reference number"),
   vendorName: z.string().nullable().describe("The vendor/manufacturer name"),
@@ -292,23 +224,19 @@ export const richContractExtractSchema = z.object({
       "All product categories covered by this contract - contracts often cover multiple categories like Ortho Spine, Ortho Trauma, Sports Medicine, etc."
     ),
 
-  // Dates
   effectiveDate: z.string().nullable().describe("Contract effective/start date in YYYY-MM-DD format"),
   expirationDate: z.string().nullable().describe("Contract expiration/end date in YYYY-MM-DD format"),
 
-  // Rebate pay period
   rebatePayPeriod: z
     .enum(["monthly", "quarterly", "semi_annual", "annual"])
     .nullable()
     .describe("How often rebates are paid"),
 
-  // Contract attributes
   isGroupedContract: z.boolean().nullable().describe("Whether this is a grouped contract with other vendors"),
   isCapitalContract: z.boolean().nullable().describe("Whether this includes capital equipment purchases"),
   isServiceContract: z.boolean().nullable().describe("Whether this is a standalone service contract"),
   isPricingOnly: z.boolean().nullable().describe("Whether this contract is just a pricing file with no rebates"),
 
-  // Facilities
   facilities: z
     .array(
       z.object({
@@ -320,7 +248,6 @@ export const richContractExtractSchema = z.object({
     .nullable()
     .describe("List of facilities covered by this contract"),
 
-  // Terms extracted
   terms: z
     .array(
       z.object({
@@ -338,9 +265,6 @@ export const richContractExtractSchema = z.object({
             "capitated_pricing_rebate",
             "periodic_maintenance",
             "payment_rebate",
-            // `growth_rebate` removed 2026-05-25 — express growth as
-            // spend_rebate + growthOnly=true on the term. See
-            // prisma/migrations/20260525120000_drop_growth_rebate_term_type/.
             "compliance_rebate",
             "fixed_fee",
             "locked_pricing",
@@ -350,14 +274,6 @@ export const richContractExtractSchema = z.object({
         effectiveFrom: z.string().nullable().describe("Term start date"),
         effectiveTo: z.string().nullable().describe("Term end date"),
         performancePeriod: z.enum(["monthly", "quarterly", "semi_annual", "annual"]).nullable(),
-        // Charles 2026-06-06: per-term rebate payout cadence + variable
-        // pay-period capture. The legacy extractedContractSchema term
-        // carries the same trio; the runtime ingest path receives the
-        // legacy shape cast as rich (see mass-upload.tsx handleComplete),
-        // so these must exist on BOTH term shapes or the ingest mapper
-        // drops them. paymentTiming is the best-guess base cadence;
-        // hasVariablePayPeriods + payPeriodDetail capture irregularity
-        // the rigid accrual engine can't model, surfaced for human review.
         paymentTiming: z
           .enum(["monthly", "quarterly", "semi_annual", "annual"])
           .nullable()
@@ -366,7 +282,6 @@ export const richContractExtractSchema = z.object({
         payPeriodDetail: z.string().nullable().optional(),
         volumeType: z.enum(["product_category", "catalog_cap_based", "procedure_code"]).nullable(),
 
-        // Tier structure
         tiers: z
           .array(
             z.object({
@@ -387,7 +302,6 @@ export const richContractExtractSchema = z.object({
           )
           .nullable(),
 
-        // Products/Procedures
         products: z
           .array(
             z.object({
@@ -402,10 +316,6 @@ export const richContractExtractSchema = z.object({
     .nullable()
     .describe("Contract terms and rebate structures"),
 
-  // Tie-In / Capital specific (Charles 2026-04-29 Bug B: the prior
-  // shape had only capitalEquipmentValue + payoffPeriodMonths so the
-  // form's interestRate/termMonths/paymentCadence/downPayment inputs
-  // never auto-filled from the PDF — users had to retype every value.)
   tieInDetails: z
     .object({
       capitalEquipmentValue: z.number().nullable().describe("Value of capital equipment to pay off"),
@@ -418,7 +328,6 @@ export const richContractExtractSchema = z.object({
     .nullable()
     .describe("Details for tie-in / capital contracts"),
 
-  // Additional notes
   specialConditions: z.array(z.string()).nullable().describe("Any special conditions or notes"),
   contactInfo: z
     .object({
@@ -430,8 +339,6 @@ export const richContractExtractSchema = z.object({
 })
 
 export type RichContractExtractData = z.infer<typeof richContractExtractSchema>
-
-// ─── Deal Score Schema ───────────────────────────────────────────
 
 export const dealScoreSchema = z.object({
   financialValue: z
@@ -460,8 +367,6 @@ export const dealScoreSchema = z.object({
 
 export type DealScoreResult = z.infer<typeof dealScoreSchema>
 
-// ─── Supply Match Schema ─────────────────────────────────────────
-
 export const supplyMatchSchema = z.object({
   matchedVendorItemNo: z.string().nullable().describe("Matched vendor item number or null"),
   matchedDescription: z.string().nullable().describe("Matched item description or null"),
@@ -470,8 +375,6 @@ export const supplyMatchSchema = z.object({
 })
 
 export type SupplyMatchResult = z.infer<typeof supplyMatchSchema>
-
-// ─── Payor Contract Extraction Schema ───────────────────────────
 
 export const extractedPayorContractSchema = z.object({
   payorName: z.string().describe("The insurance payor/carrier name"),
@@ -500,12 +403,6 @@ export const extractedPayorContractSchema = z.object({
       rate: z.number().describe("Grouper rate in dollars"),
     })
   ).describe("Case rate / grouper rates if present"),
-  // `.nullish()`, not `.nullable()`: the model OMITS these objects as often
-  // as it emits an explicit null, and a bare `.nullable()` rejects the
-  // omission — which failed the whole extraction with
-  // AI_NoObjectGeneratedError on contracts that extracted fine otherwise
-  // (2 of 3 live runs, 2026-08-05). No consumer reads them yet, so
-  // undefined and null are equivalent downstream.
   implantPolicy: z.object({
     passthrough: z.boolean().describe("Whether implants are passed through at cost"),
     discountPercent: z.number().nullable().describe("Discount percentage if not passthrough"),

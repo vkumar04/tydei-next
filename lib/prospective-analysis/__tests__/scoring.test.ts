@@ -1,11 +1,3 @@
-/**
- * Tests for calculateProposalScores — scoring engine (spec §subsystem-0).
- *
- * Covers each clamp boundary, the additive lock-in penalty, TCO cap,
- * edge cases (currentSpend=0, minimumSpend=0), and the exact weighted
- * overall sum against hand-computed worked examples.
- */
-
 import { describe, it, expect } from "vitest"
 import {
   calculateProposalScores,
@@ -33,11 +25,6 @@ function baseInput(partial: Partial<ProposalInput> = {}): ProposalInput {
 
 describe("calculateProposalScores — worked examples", () => {
   it("perfect-score proposal scores overall ≥ 9", () => {
-    // $100K saved on $500K current → savingsPercent = 20 → costSavings = 10.
-    // priceVsMarket = +10 → priceCompetitiveness = 5 + 10/4 = 7.5.
-    // currentSpend / minimumSpend = 500/100 = 5 → rebate = 25, clamped → 10.
-    // 1-year term, no exclusivity, no MSC, low min → lockIn = 10.
-    // TCO extras all on → 6 + 2 + 1 + 1 = 10.
     const s = calculateProposalScores(
       baseInput({
         proposedAnnualSpend: 400_000,
@@ -58,15 +45,11 @@ describe("calculateProposalScores — worked examples", () => {
     expect(s.rebateAttainability).toBe(10)
     expect(s.lockInRisk).toBe(10)
     expect(s.tco).toBe(10)
-    // 0.3×10 + 0.2×7.5 + 0.2×10 + 0.15×10 + 0.15×10 = 9.5
     expect(s.overall).toBeCloseTo(9.5, 5)
     expect(s.overall).toBeGreaterThanOrEqual(9)
   })
 
   it("decline proposal scores overall ≤ 3", () => {
-    // 0 savings, priceVsMarket = +10 (score 7.5), $1M min on $100K spend
-    // (rebate = (100/1000)×5 = 0.5), 5yr exclusive 90% MSC 85% min
-    // → penalty = 2+3+2+2 = 9 → lockIn = 1; TCO baseline 6.
     const s = calculateProposalScores(
       baseInput({
         proposedAnnualSpend: 100_000,
@@ -87,8 +70,6 @@ describe("calculateProposalScores — worked examples", () => {
     expect(s.rebateAttainability).toBe(0.5)
     expect(s.lockInRisk).toBe(1)
     expect(s.tco).toBe(6)
-    // 0.3×0 + 0.2×7.5 + 0.2×0.5 + 0.15×1 + 0.15×6
-    // = 0 + 1.5 + 0.1 + 0.15 + 0.9 = 2.65
     expect(s.overall).toBeCloseTo(2.65, 5)
     expect(s.overall).toBeLessThanOrEqual(3)
   })
@@ -96,7 +77,6 @@ describe("calculateProposalScores — worked examples", () => {
 
 describe("calculateProposalScores — clamp boundaries", () => {
   it("savingsPercent = 30 clamps costSavings to 10 (upper bound)", () => {
-    // 30% saved → raw score = 15 → clamp → 10.
     const s = calculateProposalScores(
       baseInput({ proposedAnnualSpend: 350_000, currentSpend: 500_000 }),
     )
@@ -104,7 +84,6 @@ describe("calculateProposalScores — clamp boundaries", () => {
   })
 
   it("savingsPercent = -5 clamps costSavings to 0 (lower bound)", () => {
-    // Proposed > current → negative savings → raw negative → clamp → 0.
     const s = calculateProposalScores(
       baseInput({ proposedAnnualSpend: 525_000, currentSpend: 500_000 }),
     )
@@ -141,7 +120,6 @@ describe("calculateProposalScores — lock-in penalty is additive", () => {
   })
 
   it("marketShareCommitment exactly 70 does not penalize", () => {
-    // Boundary: rule says `> 70`, so 70 is safe.
     const s = calculateProposalScores(
       baseInput({ marketShareCommitment: 70 }),
     )
@@ -168,8 +146,6 @@ describe("calculateProposalScores — lock-in penalty is additive", () => {
   })
 
   it("penalty never drives score below 0", () => {
-    // Engineering more penalties than 10 isn't possible with current
-    // rules (max 9), but the floor is part of the formula semantics.
     const s = calculateProposalScores(
       baseInput({
         termYears: 10,
@@ -222,14 +198,6 @@ describe("calculateProposalScores — edge cases", () => {
 
 describe("calculateProposalScores — overall is exact weighted sum", () => {
   it("matches hand-computed weighted formula for mid-tier scores", () => {
-    // Hand-computed inputs that yield clean integer component scores:
-    //   savingsPercent = 10 → costSavings = 5
-    //   priceVsMarket = 0  → priceCompetitiveness = 5
-    //   currentSpend / minSpend = 1 → rebate = 5
-    //   no lock-in penalties → lockIn = 10
-    //   baseline TCO = 6
-    // overall = 0.30×5 + 0.20×5 + 0.20×5 + 0.15×10 + 0.15×6
-    //         = 1.5 + 1.0 + 1.0 + 1.5 + 0.9 = 5.9
     const s = calculateProposalScores(
       baseInput({
         proposedAnnualSpend: 450_000,

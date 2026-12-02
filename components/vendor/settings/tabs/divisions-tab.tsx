@@ -37,9 +37,7 @@ import type {
 } from "@/lib/actions/division-members"
 
 export interface DivisionsTabProps {
-  /** The caller's vendor id — scopes the query keys. */
   vendorId: string
-  /** Super-only management. When false, the tab is read-only. */
   canManage: boolean
 }
 
@@ -57,12 +55,10 @@ export function DivisionsTab({ vendorId, canManage }: DivisionsTabProps) {
   const attachMut = useAttachUserToDivision()
   const detachMut = useDetachUserFromDivision()
 
-  // New-division draft (create form).
   const [newName, setNewName] = useState("")
   const [newCode, setNewCode] = useState("")
   const [newCategories, setNewCategories] = useState("")
 
-  // Per-division edit state (id being edited).
   const [editId, setEditId] = useState<string | null>(null)
   const [editName, setEditName] = useState("")
   const [editCode, setEditCode] = useState("")
@@ -164,7 +160,6 @@ export function DivisionsTab({ vendorId, canManage }: DivisionsTabProps) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        {/* Create form (Super only) */}
         {canManage && (
           <div className="rounded-lg border p-4 space-y-3">
             <div className="grid grid-cols-[1fr_1fr_2fr] gap-3">
@@ -210,7 +205,6 @@ export function DivisionsTab({ vendorId, canManage }: DivisionsTabProps) {
           </div>
         )}
 
-        {/* Division list */}
         {divisionList.length === 0 ? (
           <p className="text-sm text-muted-foreground">No divisions yet.</p>
         ) : (
@@ -302,7 +296,6 @@ export function DivisionsTab({ vendorId, canManage }: DivisionsTabProps) {
                     </div>
                   )}
 
-                  {/* Attached members */}
                   <div className="space-y-2">
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <Users className="h-3.5 w-3.5" />
@@ -332,7 +325,6 @@ export function DivisionsTab({ vendorId, canManage }: DivisionsTabProps) {
                       </div>
                     )}
 
-                    {/* Attach selector */}
                     {canManage && unattached.length > 0 && (
                       <Select
                         value=""

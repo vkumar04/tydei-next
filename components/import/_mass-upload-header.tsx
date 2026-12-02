@@ -13,7 +13,6 @@ interface MassUploadHeaderProps {
   description: string
 }
 
-/** Main dialog header: title, description, and the payor-contracts entry point. */
 export function MassUploadHeader({ title, description }: MassUploadHeaderProps) {
   return (
     <DialogHeader>
@@ -21,12 +20,6 @@ export function MassUploadHeader({ title, description }: MassUploadHeaderProps) 
         <FileStackIcon className="h-5 w-5" /> {title}
       </DialogTitle>
       <DialogDescription>{description}</DialogDescription>
-      {/* bugs.rtfd 2026-06-14 ("need a place to upload pdf payor
-          contracts ... it should just be with uploading of data"):
-          payor contracts have their own PDF→CPT-rate extraction +
-          add/erase file list under Case Costing → Payor Contracts.
-          Surface that entry point from the global data-upload modal so
-          it's discoverable here. */}
       <Link
         href="/dashboard/case-costing?tab=payor-contracts"
         className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"

@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Route error boundary (Charles 2026-07-05 "when I click analyze deal
- * everything goes blank"): an unhandled client exception on this route used
- * to render a BLANK page. Whatever throws from here on, the user gets a
- * readable card, a retry, and the error is logged with its digest so the
- * server logs can be correlated.
- */
-
 import { useEffect } from "react"
 import { AlertTriangle, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"

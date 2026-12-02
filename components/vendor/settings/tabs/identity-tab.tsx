@@ -1,16 +1,5 @@
 "use client"
 
-/**
- * Vendor Identity — the "also known as" list.
- *
- * Charles 2026-07-27: "In settings on the vendor side, I have a company name,
- * example Stryker. How does it know on the facility side what contract to pull
- * in when multiple names are used?" This tab is the answer's UI half: the
- * vendor declares the spellings their name appears under in facility files, and
- * `lib/vendors/resolve.ts` consults them (exact-on-normalized-key) before
- * falling back to fuzzy matching or minting a duplicate Vendor row.
- */
-
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -55,8 +44,6 @@ export function IdentityTab({
     queryFn: () => suggestVendorAliases(),
   })
 
-  // The suggestions key nests under the aliases key, so this one call refreshes
-  // both — a newly added alias must drop out of the suggestion list.
   const invalidate = () =>
     qc.invalidateQueries({
       queryKey: queryKeys.settings.vendorAliases(vendorId),
@@ -95,7 +82,6 @@ export function IdentityTab({
   }
 
   const rows = aliases.data ?? []
-  // Same normalization the server uses, so the badge and the add-guard agree.
   const selfKey = vendorNameKey(vendorName)
 
   return (
@@ -196,11 +182,6 @@ export function IdentityTab({
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{row.alias}</p>
-                  {/* An alias whose key equals the vendor's own name is a
-                      no-op — resolution already handles it. Say so rather than
-                      leaving it looking load-bearing: one of these ("Stryker
-                      Corp") is what made adding "Stryker" fail with a confusing
-                      message. Charles 2026-07-28. */}
                   {row.normalizedAlias === selfKey ? (
                     <p className="truncate text-xs text-amber-600">
                       Redundant — “{vendorName}” already resolves this. Safe to

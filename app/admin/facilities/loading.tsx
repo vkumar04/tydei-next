@@ -1,16 +1,8 @@
 import { Skeleton } from "@/components/ui/skeleton"
 
-/**
- * Admin facilities loading skeleton — mirrors `app/admin/facilities/page.tsx` +
- * `components/admin/facility-table.tsx`: page header (back button + title +
- * subtitle), the 4-card stats grid (md:grid-cols-4, icon box + value + label),
- * then a DataTable (search bar + rows). 2026-06-18: was missing the 4-card
- * stats grid.
- */
 export default function AdminFacilitiesLoading() {
   return (
     <div className="flex flex-col gap-6">
-      {/* Page header */}
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <div className="flex items-center gap-4">
           <Skeleton className="size-9 rounded-md" />
@@ -21,7 +13,6 @@ export default function AdminFacilitiesLoading() {
         </div>
       </div>
 
-      {/* Stats grid */}
       <div className="grid gap-4 md:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
           <div key={i} className="rounded-xl border bg-card p-4">
@@ -36,7 +27,6 @@ export default function AdminFacilitiesLoading() {
         ))}
       </div>
 
-      {/* DataTable */}
       <div className="rounded-xl border bg-card p-4">
         <Skeleton className="mb-4 h-9 w-64" />
         <div className="space-y-3">

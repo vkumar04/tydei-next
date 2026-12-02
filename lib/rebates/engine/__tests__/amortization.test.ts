@@ -18,7 +18,6 @@ describe("buildTieInAmortizationSchedule — zero interest", () => {
       expect(entry.principalDue).toBeCloseTo(8333.333333, 4)
     }
 
-    // Sum of principal ≈ capitalCost and final closing balance ≈ 0.
     const totalPrincipal = schedule.reduce((acc, e) => acc + e.principalDue, 0)
     expect(totalPrincipal).toBeCloseTo(100_000, 6)
     expect(schedule[schedule.length - 1]!.closingBalance).toBeCloseTo(0, 6)
@@ -35,14 +34,10 @@ describe("buildTieInAmortizationSchedule — monthly with interest", () => {
     })
 
     expect(schedule).toHaveLength(36)
-    // Period 1 openingBalance must equal capitalCost exactly.
     expect(schedule[0]!.openingBalance).toBe(100_000)
-    // Known PMT for 100K @ 5%/yr over 36 monthly periods ≈ $2997.09.
     expect(schedule[0]!.amortizationDue).toBeCloseTo(2997.09, 1)
-    // Sum of principalDue across all periods ≈ capitalCost.
     const totalPrincipal = schedule.reduce((acc, e) => acc + e.principalDue, 0)
     expect(totalPrincipal).toBeCloseTo(100_000, 4)
-    // Final closing balance ≈ 0 (floating-point tolerance).
     expect(schedule[schedule.length - 1]!.closingBalance).toBeCloseTo(0, 4)
   })
 })
@@ -58,12 +53,10 @@ describe("buildTieInAmortizationSchedule — quarterly cadence", () => {
 
     expect(schedule).toHaveLength(12)
     expect(schedule[0]!.openingBalance).toBe(250_000)
-    // Each row should have consistent amortizationDue (fixed payment per PMT).
     const pmt = schedule[0]!.amortizationDue
     for (const entry of schedule) {
       expect(entry.amortizationDue).toBeCloseTo(pmt, 6)
     }
-    // Sum of principal ≈ capitalCost.
     const totalPrincipal = schedule.reduce((acc, e) => acc + e.principalDue, 0)
     expect(totalPrincipal).toBeCloseTo(250_000, 4)
     expect(schedule[schedule.length - 1]!.closingBalance).toBeCloseTo(0, 4)
@@ -81,7 +74,6 @@ describe("buildTieInAmortizationSchedule — semi-annual cadence", () => {
 
     expect(schedule).toHaveLength(10)
     expect(schedule[0]!.openingBalance).toBe(300_000)
-    // First-period interest = P × (r / 2) = 300000 × 0.025 = 7500.
     expect(schedule[0]!.interestCharge).toBeCloseTo(7500, 6)
     const totalPrincipal = schedule.reduce((acc, e) => acc + e.principalDue, 0)
     expect(totalPrincipal).toBeCloseTo(300_000, 4)
@@ -100,7 +92,6 @@ describe("buildTieInAmortizationSchedule — annual cadence", () => {
 
     expect(schedule).toHaveLength(5)
     expect(schedule[0]!.openingBalance).toBe(500_000)
-    // First-period interest = P × r = 500000 × 0.06 = 30000.
     expect(schedule[0]!.interestCharge).toBeCloseTo(30_000, 6)
     const totalPrincipal = schedule.reduce((acc, e) => acc + e.principalDue, 0)
     expect(totalPrincipal).toBeCloseTo(500_000, 4)

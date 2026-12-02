@@ -1,16 +1,5 @@
 "use client"
 
-/**
- * Case Costing — Financial tab.
- *
- * Surfaces:
- *   - Facility baseline averages (avg case cost / reimb / margin %)
- *   - A per-surgeon margin-percent comparison bar chart
- *
- * Data comes from the orchestrator via the `FacilityAverages` + `Surgeon[]`
- * props; chart is recharts.
- */
-
 import { useMemo } from "react"
 import {
   BarChart,
@@ -43,7 +32,6 @@ export function FinancialTab({
   isLoading,
 }: FinancialTabProps) {
   const chartData = useMemo(() => {
-    // Top-10 surgeons by case volume so the chart stays legible.
     return [...scorecards]
       .filter((s) => s.totalReimbursement > 0)
       .sort((a, b) => b.caseCount - a.caseCount)

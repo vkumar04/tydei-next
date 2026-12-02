@@ -1,45 +1,17 @@
 "use client"
 
-/**
- * Hero banner for the facility Renewals page.
- *
- * Mirrors the "hero + tabs" pattern used by `AnalysisHero` and
- * `RebateOptimizerHero`:
- *
- *   1. Eyebrow "Renewals" + headline (dynamic) + status pill
- *   2. Four hero numbers: 30d / 60d / 90d / At-Risk
- *   3. Nothing below — the page's narrative is the list itself
- *
- * The four bucket counts are derived from the list rows (which already
- * carry `daysUntilExpiry`), not from the pre-aggregated RenewalSummary
- * — the summary uses ≤30/≤90/≤180 buckets but the hero wants strict
- * 30/60/90 windows. At-Risk count comes through as a prop since it
- * requires commitment data the row shape doesn't carry.
- */
-
 import { CalendarRange } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { renewalsHeadline } from "@/lib/renewals/hero-summary"
 
 export interface RenewalsHeroStats {
-  /**
-   * Already-expired contracts (daysUntilExpiry < 0). Audit L20: split
-   * out of the 30-day bucket so the facility and vendor heroes share
-   * one bucket definition (0–30 = the 30-day window).
-   */
   overdue: number
-  /** Contracts expiring in 0..30 days. */
   expiring30: number
-  /** Contracts expiring in 31..60 days. */
   expiring60: number
-  /** Contracts expiring in 61..90 days. */
   expiring90: number
-  /** Contracts whose commitment is under 80%. */
   atRisk: number
-  /** Total contracts tracked (for context in sublabels). */
   totalContracts: number
-  /** Critical contracts (<14 days) with no renewal brief started. */
   criticalUnstarted: number
 }
 

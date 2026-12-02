@@ -1,12 +1,3 @@
-/**
- * Tests for CLAUSE_LIBRARY — the 25+ clause-category detection library
- * (spec §subsystem-7).
- *
- * Covers: cardinality (≥25 entries), pattern completeness, full
- * ClauseCategory enum coverage, and the spec-mandated set of 6
- * `requiredForRiskAnalysis: true` categories.
- */
-
 import { describe, it, expect } from "vitest"
 import {
   CLAUSE_LIBRARY,

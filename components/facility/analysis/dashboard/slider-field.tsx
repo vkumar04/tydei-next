@@ -11,20 +11,15 @@ import {
 
 interface SliderFieldProps {
   label: string
-  /** Current numeric value (in display units). */
   value: number
   onChange: (value: number) => void
   min: number
   max: number
   step?: number
-  /** Renders the value next to the label, e.g. "30%" or "$41.7M". */
   format: (value: number) => string
-  /** Plain-language explanation shown in an info tooltip next to the label. */
   hint?: string
 }
 
-/** Labelled slider with a live value read-out — the building block of the
- *  Financial Assumptions, Prospective Impact, and Growth Simulator panels. */
 export function SliderField({
   label,
   value,

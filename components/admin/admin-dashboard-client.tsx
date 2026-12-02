@@ -37,18 +37,6 @@ type DashboardPayload = {
   pending: Awaited<ReturnType<typeof getAdminPendingActions>>
 }
 
-/**
- * One Route Handler, not three Server Actions.
- *
- * Actions are dispatched one at a time per client, so these three were
- * serialised anyway — and a queued one keeps POSTing to /admin/dashboard
- * after you click through to /admin/users, where its response commits this
- * route's RSC payload and yanks you back. Plain JSON cannot navigate the
- * router, and the three queries now genuinely run in parallel server-side.
- *
- * The three query keys are kept so existing invalidations still target the
- * right panels; they share one fetch via the promise below.
- */
 export function AdminDashboardClient() {
   const dashboard = useQuery({
     queryKey: queryKeys.admin.stats(),
@@ -100,7 +88,6 @@ export function AdminDashboardClient() {
 
   return (
     <div className="space-y-6">
-      {/* Header — stacks on mobile so the actions don't overlap the title */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Admin Dashboard</h1>
@@ -124,7 +111,6 @@ export function AdminDashboardClient() {
         </div>
       </div>
 
-      {/* Pending Actions Alert */}
       {pendingItems.length > 0 && (
         <Card className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30">
           <CardHeader className="pb-2">
@@ -151,7 +137,6 @@ export function AdminDashboardClient() {
         </Card>
       )}
 
-      {/* Stats Grid */}
       {stats.data ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           <Card>
@@ -230,12 +215,7 @@ export function AdminDashboardClient() {
         </div>
       )}
 
-      {/* Quick Access & Activity */}
-      {/* [&>*]:min-w-0 lets grid items shrink below their content's min-content
-          so the Recent Activity feed's `truncate` actually clips instead of
-          forcing the card (and the whole page) wider than the viewport. */}
       <div className="grid gap-6 md:grid-cols-2 [&>*]:min-w-0">
-        {/* Quick Actions */}
         <Card>
           <CardHeader>
             <CardTitle>Quick Actions</CardTitle>
@@ -281,7 +261,6 @@ export function AdminDashboardClient() {
           </CardContent>
         </Card>
 
-        {/* Recent Activity */}
         {activity.data ? (
           <ActivityFeed activities={activity.data} />
         ) : (
@@ -289,7 +268,6 @@ export function AdminDashboardClient() {
         )}
       </div>
 
-      {/* Platform Stats */}
       <Card>
         <CardHeader>
           <CardTitle>Platform Performance</CardTitle>

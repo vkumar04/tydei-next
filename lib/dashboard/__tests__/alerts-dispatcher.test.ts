@@ -64,7 +64,6 @@ describe("dispatchDashboardAlerts", () => {
       includeTypes: ["off_contract"],
     })
     expect(result.top.map((a) => a.id)).toEqual(["a1", "a2"])
-    // 4 match the filter, 2 selected → 2 more.
     expect(result.moreCount).toBe(2)
   })
 

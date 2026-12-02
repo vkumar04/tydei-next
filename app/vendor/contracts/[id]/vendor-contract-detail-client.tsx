@@ -22,9 +22,6 @@ import { getVendorContractPerformanceHistory } from "@/lib/actions/contracts/per
 import { PerformanceSummary } from "@/components/contracts/tabs/_performance-summary"
 import { VendorPricingTable } from "@/components/vendor/contracts/vendor-pricing-table"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
-// Performance-tab analytics cards are lazy-loaded (recharts is the
-// heaviest single dep on this page). Same pattern as the facility
-// detail client.
 import dynamic from "next/dynamic"
 const RebateForecastCard = dynamic(
   () =>
@@ -75,18 +72,6 @@ interface VendorContractDetailClientProps {
   >
 }
 
-/**
- * Vendor-side contract detail with the v0-port analytics surfaces
- * mirrored from the facility view. The underlying server actions
- * (`getContractCompositeScore`, `getRenewalRisk`, `getRebateForecast`,
- * `getTieInCompliance`, `evaluateServiceSla`) are scope-aware via
- * `requireContractScope` — they verify the vendor owns this contract
- * before reading the COG aggregates pinned to the contract's primary
- * facility.
- *
- * Charles audit round-2 vendor BLOCKER 2 still applies: edit goes
- * through ChangeProposal at /vendor/contracts/[id]/edit.
- */
 export function VendorContractDetailClient({
   contract,
   sessionVendorId,
@@ -95,25 +80,16 @@ export function VendorContractDetailClient({
   const isCapitalLike =
     contract.contractType === "tie_in" || contract.contractType === "capital"
 
-  // 2026-06-09 facility→vendor UI parity: Spend by Period + Tier
-  // Achievement, same data the facility Performance tab shows, scoped
-  // through getVendorContractPeriods (vendor auth, same builder).
   const { data: periods } = useQuery({
     queryKey: queryKeys.contracts.vendorPeriods(contract.id),
     queryFn: () => getVendorContractPeriods(contract.id),
   })
 
-  // Mirror the facility client's tier-term selection (Charles "carve out
-  // has NOT tiers but it has tiers 4,3,7"): the Tier Achievement panel
-  // reads tiers ONLY from a term with a real spend-dollar ladder —
-  // hasSpendDollarTierLadder excludes market_share/compliance (percent
-  // thresholds), volume (count), and carve_out/tie_in placeholder tiers.
   const tierTerm = contract.terms?.find((t) => hasSpendDollarTierLadder(t))
   const carveOutNotice =
     !tierTerm &&
     (contract.terms?.some((t) => t.termType === "carve_out") ?? false)
 
-  // The capital tie-in split that used to sit at the bottom of the Overview tab.
   const overviewExtra = isCapitalLike ? (
     <TieInRebateSplit
       contractId={contract.id}
@@ -122,8 +98,6 @@ export function VendorContractDetailClient({
     />
   ) : null
 
-  // Parity surfaces merged into the ONE tab bar VendorContractOverview owns
-  // (was a second, nested outer Tabs → doubled bar / duplicate "Overview").
   const extraTabs: VendorContractExtraTab[] = [
     {
       value: "dcf",
@@ -253,9 +227,6 @@ export function VendorContractDetailClient({
         }
       />
 
-      {/* ONE tab bar — VendorContractOverview owns Overview/Terms/Transactions/
-          Amendments; the detail-page parity surfaces are merged in via
-          extraTabs (previously a second, nested outer Tabs → doubled bar). */}
       <VendorContractOverview
         contract={contract}
         overviewExtra={overviewExtra}

@@ -48,7 +48,6 @@ describe("computeManagedCarePrediction — strength drives midpoint", () => {
 
   it("strongest facility approaches ~145% of Medicare", () => {
     const strong = computeManagedCarePrediction(STRONG)
-    // BASE 100 + full 45 lift = 145.
     expect(strong.midpointPct).toBeCloseTo(145, 0)
   })
 

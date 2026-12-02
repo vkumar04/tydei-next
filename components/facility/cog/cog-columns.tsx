@@ -18,12 +18,6 @@ type COGRecordWithVendor = COGRecord & {
   _onContract?: boolean
 }
 
-// Visual vocabulary for the 6 match statuses. Colors align with the
-// three-level severity map (minor / moderate / major) from the
-// canonical spec (§2, §4.12 of platform-data-model reconciliation).
-// `description` is the plain-English explanation surfaced in the
-// column tooltip + header legend so facility users can decode the
-// badge without leaving the page.
 export const MATCH_STATUS_META: Record<
   COGMatchStatus,
   { label: string; description: string; className: string }
@@ -67,7 +61,6 @@ export const MATCH_STATUS_META: Record<
   },
 }
 
-// Ordered list so the header legend renders in a stable, logical order.
 const MATCH_STATUS_ORDER: COGMatchStatus[] = [
   "on_contract",
   "price_variance",
@@ -77,8 +70,6 @@ const MATCH_STATUS_ORDER: COGMatchStatus[] = [
   "pending",
 ]
 
-// Variance severity ramp — matches §4.12 of platform-data-model.
-// 0-2% = minor (muted), 2-10% = moderate (amber), ≥10% = major (red).
 const varianceClass = (variance: number | null): string => {
   if (variance === null) return "text-muted-foreground"
   const abs = Math.abs(variance)
@@ -148,9 +139,6 @@ export function getCOGColumns({
         row.original.vendor?.name ?? row.original.vendorName ?? "\u2014",
     },
     {
-      // 2026-06-08 (Charles "No category in the Cog"): the COG table never
-      // rendered a Category column, so even rows with a populated category
-      // (imported or inferred) showed nothing. Render it explicitly.
       accessorKey: "category",
       header: "Category",
       meta: { filterVariant: "select", filterLabel: "Category" },
@@ -184,7 +172,6 @@ export function getCOGColumns({
       ),
     },
     {
-      // Charles W1.W-A (A1): Multiplier column — extendedPrice / (unitCost * qty).
       id: "multiplier",
       header: "Multiplier",
       meta: { filterVariant: "none" },
@@ -224,12 +211,6 @@ export function getCOGColumns({
       ),
     },
     {
-      // Charles 2026-04-30 bug doc: "no column that shows the 'contract'
-      // price as a reference" \u2014 the Variance / Savings columns are
-      // computed against the matched contract's pricing entry, but
-      // there's nothing on screen to anchor what they're being compared
-      // to. Show contractPrice next to Unit Price; em-dash when the row
-      // didn't match a contract entry.
       id: "contractPrice",
       header: "Contract Price",
       accessorFn: (row) =>
@@ -363,8 +344,6 @@ export function getCOGColumns({
       ),
       cell: ({ row }) => {
         const status = row.original.matchStatus as COGMatchStatus | undefined
-        // Fall back to legacy on-contract heuristic for rows not yet
-        // enriched (e.g. schema-new but matchStatus still `pending`).
         let resolved: COGMatchStatus
         if (!status || status === "pending") {
           const onContract =

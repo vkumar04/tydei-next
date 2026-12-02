@@ -1,21 +1,5 @@
 "use server"
 
-/**
- * Vendor "also known as" management.
- *
- * Charles 2026-07-27: "In settings on the vendor side, I have a company name,
- * example Stryker. How does it know on the facility side what contract to pull
- * in when multiple names are used?" The facility-side join is by `vendorId` FK
- * and is exact, so everything depends on ingestion resolving a raw name string
- * to the right vendor. These actions let a vendor declare the spellings their
- * name actually appears under in facility COG / PO / invoice files, so
- * `lib/vendors/resolve.ts` stops minting a duplicate Vendor row per spelling.
- *
- * Tenant isolation: every action resolves the vendor from the SESSION
- * (`requireVendor()`) and never from a client-supplied id, so a vendor can only
- * ever read or mutate its own aliases.
- */
-
 import { prisma } from "@/lib/db"
 import { requireVendor } from "@/lib/actions/auth"
 import { requireCan } from "@/lib/actions/auth-permissions"
@@ -37,7 +21,6 @@ export interface VendorAliasRow {
   createdAt: string
 }
 
-/** The calling vendor's declared aliases, newest first. */
 export async function listVendorAliases(): Promise<VendorAliasRow[]> {
   const { vendor } = await requireVendor()
   const rows = await prisma.vendorAlias.findMany({
@@ -59,13 +42,6 @@ export interface AddVendorAliasResult {
   alias?: VendorAliasRow
 }
 
-/**
- * Declare a new alias for the calling vendor.
- *
- * Refuses an alias already claimed by ANOTHER vendor rather than stealing it:
- * `normalizedAlias` is globally unique precisely so two companies can't both
- * claim "Howmedica Osteonics" and quietly cross-attribute each other's spend.
- */
 export async function addVendorAlias(
   input: unknown,
 ): Promise<AddVendorAliasResult> {
@@ -87,15 +63,6 @@ export async function addVendorAlias(
     }
   }
 
-  // Charles 2026-07-28: typing "Stryker" into the Stryker workspace returned
-  // `"Stryker Corp" is already on your list.` — naming a string the user never
-  // typed, with no hint as to why. Both collapse to the key "stryker".
-  //
-  // The real defect is upstream: "Stryker Corp" should never have been ADDABLE.
-  // It normalizes to the vendor's own name, so resolve.ts Pass 1b already
-  // resolved it and the alias row is a no-op that exists only to block the
-  // genuine entry. Reject redundant aliases up front and say why, so this state
-  // cannot be reached.
   const selfKeys = [vendor.name, vendor.displayName ?? ""]
     .filter(Boolean)
     .map(vendorNameKey)
@@ -113,8 +80,6 @@ export async function addVendorAlias(
   })
   if (existing) {
     if (existing.vendorId === vendor.id) {
-      // Name BOTH spellings when they differ — otherwise the message looks like
-      // a non sequitur.
       return {
         ok: false,
         error:
@@ -146,15 +111,12 @@ export async function addVendorAlias(
   }
 }
 
-/** Remove one of the calling vendor's own aliases. */
 export async function removeVendorAlias(
   aliasId: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const { vendor } = await requireVendor()
   await requireCan("settings.manage")
 
-  // Ownership-scoped delete: the vendorId predicate is what stops a vendor
-  // deleting another vendor's alias by guessing an id.
   const res = await prisma.vendorAlias.deleteMany({
     where: { id: aliasId, vendorId: vendor.id },
   })
@@ -165,31 +127,10 @@ export async function removeVendorAlias(
 }
 
 export interface VendorAliasSuggestion {
-  /** The spelling to add, as it should be displayed. */
   alias: string
-  /** Why we think it belongs to this vendor. */
   reason: string
 }
 
-/**
- * Suggested aliases for the calling vendor (Charles 2026-07-28: "There should
- * be suggestions in the Alias'").
- *
- * Two sources, both deliberately free of facility data:
- *   1. The curated alias list in lib/vendor-aliases.ts, matched to this vendor.
- *   2. Other rows in the GLOBAL Vendor catalog whose name looks like a variant
- *      of this one — those are the duplicate silos ingestion created, and they
- *      are exactly what an alias would consolidate.
- *
- * No COG/PO/invoice counts are returned. A "this alias would rescue N rows"
- * number reads well but is computed over records owned by facilities the caller
- * may have no relationship with, so it would leak another tenant's volume. The
- * Vendor catalog itself is already global — resolve.ts enumerates it for every
- * import — so naming a duplicate record discloses nothing new.
- *
- * Anything already covered (the vendor's own name, an existing alias, or a name
- * claimed by another vendor) is filtered out, so every suggestion is actionable.
- */
 export async function suggestVendorAliases(): Promise<VendorAliasSuggestion[]> {
   const { vendor } = await requireVendor()
 
@@ -223,16 +164,11 @@ export async function suggestVendorAliases(): Promise<VendorAliasSuggestion[]> {
     out.push({ alias, reason })
   }
 
-  // 1. Curated list — keyed by canonical company name.
   for (const [canonical, aliases] of Object.entries(VENDOR_ALIASES)) {
     if (vendorNameKey(canonical) !== selfKey) continue
     for (const a of aliases) push(a, "Known alias for this company")
   }
 
-  // 2. Duplicate Vendor records. Require a shared word OR high similarity, so
-  //    "Stryker Sales Corp" surfaces for Stryker while unrelated companies do
-  //    not. Deliberately narrower than a bare similarity threshold — a wrong
-  //    suggestion invites a cross-company merge, which misattributes spend.
   const selfWords = new Set(selfKey.split(" ").filter((w) => w.length > 2))
   for (const v of allVendors) {
     if (v.id === vendor.id) continue

@@ -1,14 +1,5 @@
 "use client"
 
-/**
- * Case Costing — Surgeon scorecards column defs for the shared <DataTable>.
- *
- * Per-column filtering (2026-06-19): Surgeon + Specialty are faceted
- * `select`; the numeric columns (Cases, Total/Avg spend, Margin %, Score)
- * are `range` and project a NUMBER via `accessorFn` while the colored
- * badge/cell markup stays in `cell`. Payor mix is text-only (no filter).
- */
-
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
@@ -26,9 +17,6 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
   {
     accessorKey: "name",
     header: "Surgeon",
-    // `text` (not `select`) so the global search box (searchKey="name") feeds
-    // a string into the same column's `includesString` filterFn — a `select`
-    // column expects an array filter value and would break under the search.
     meta: { filterVariant: "text", filterLabel: "Surgeon" },
     cell: ({ row }) => (
       <span className="font-medium">{row.original.name}</span>

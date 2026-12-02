@@ -38,10 +38,6 @@ export function useContractForm(options?: UseContractFormOptions) {
       totalValue: 0,
       annualValue: 0,
       description: "",
-      // Charles 2026-06-10: "performance period and rebate pay period should
-      // match" — the defaults must match too, not just the sync-on-change
-      // (review F2: a user who never touched either still created a
-      // monthly/quarterly mismatch).
       performancePeriod: "monthly",
       rebatePayPeriod: "monthly",
       isMultiFacility: false,
@@ -49,9 +45,6 @@ export function useContractForm(options?: UseContractFormOptions) {
       facilityIds: [],
       additionalFacilityIds: [],
       categoryIds: [],
-      // Charles 2026-04-25 (audit follow-up): contract-level metric
-      // defaults. null (not 0) so the engine treats them as
-      // "not tracked" rather than "0% achieved".
       complianceRate: null,
       currentMarketShare: null,
       marketShareCommitment: null,

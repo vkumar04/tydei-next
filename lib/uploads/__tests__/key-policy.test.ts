@@ -5,13 +5,6 @@ import {
 } from "@/lib/uploads/key-policy"
 import { createPendingContractSchema } from "@/lib/validators/pending-contracts"
 
-/**
- * Storage-key provenance policy + pending-document validation
- * (security review 2026-08-05). Together these close the
- * self-authorization hole: a submitter could write any guessable key into
- * their own pending contract's documents JSON and later presign it.
- */
-
 describe("keyTenantSegment / keyBelongsToTenant", () => {
   it("extracts the tenant segment from provenance-format keys", () => {
     expect(
@@ -21,7 +14,6 @@ describe("keyTenantSegment / keyBelongsToTenant", () => {
   })
 
   it("returns null for legacy keys (no tenant segment) and junk", () => {
-    // Legacy: <folder>/<timestamp>-<name> — one path level only.
     expect(keyTenantSegment("contracts/1775265753375-CogsART.pdf")).toBeNull()
     expect(keyTenantSegment("contracts/")).toBeNull()
     expect(keyTenantSegment("")).toBeNull()

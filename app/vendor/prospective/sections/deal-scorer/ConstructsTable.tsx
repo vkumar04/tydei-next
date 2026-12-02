@@ -20,12 +20,9 @@ interface ConstructsTableProps {
   constructs: ConstructForm[]
   benchmarks: VendorBenchmarkRow[] | undefined
   benchmarkById: Map<string, VendorBenchmarkRow>
-  /** Known categories (uploaded benchmarks + attached proposal) for the
-   *  per-construct category inputs — free text still allowed. */
   benchmarkCategories: string[]
   constructBlankReasons: string[]
   benchPick: string
-  /** Parent seeds a construct from the picked benchmark and resets the pick. */
   onPickBenchmark: (benchmarkId: string) => void
   onAddConstruct: () => void
   onUpdateConstruct: (uid: string, patch: Partial<ConstructForm>) => void
@@ -55,14 +52,6 @@ export function ConstructsTable({
             columns, with the price and usage files as fallbacks. You
             enter Ask. The score blends every construct.
           </p>
-          {/* Charles 2026-07-28 → 2026-07-29: "these should fill in from
-              the loaded benchmark file". The first pass answered it with
-              an explanation, on the belief his file was two columns
-              (Construct | National Avg Price). The real workbook is nine,
-              and Current Pricing / TRL 12 Units were parsed and dropped
-              for want of a field to land in — so Current and Volume now
-              import and seed here. What's left genuinely can't be filled:
-              name it rather than leaving blank cells to read as a bug. */}
           {constructBlankReasons.length > 0 && (
             <p className="mt-1 text-xs text-amber-600">
               Some columns stayed blank: {constructBlankReasons.join("; ")}.
@@ -90,8 +79,6 @@ export function ConstructsTable({
         </div>
       </div>
 
-      {/* Known categories (uploaded benchmarks + attached proposal) for
-          the per-construct category inputs — free text still allowed. */}
       <datalist id="deal-construct-categories">
         {benchmarkCategories.map((c) => (
           <option key={c} value={c}>{c}</option>
@@ -197,10 +184,6 @@ export function ConstructsTable({
                   <td className="whitespace-nowrap px-2 py-1.5 text-right text-xs">
                     {b ? (
                       (() => {
-                        // Range falls back P25–P75 → Min–Max; hidden when
-                        // the upload carried no range data at all (was a
-                        // hardcoded "$0–$0", bugs.rtfd 2026-07-07
-                        // "Bottom not coming over").
                         const lo =
                           b.percentile25 > 0 ? b.percentile25 : b.minPrice
                         const hi =

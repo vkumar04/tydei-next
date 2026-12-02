@@ -1,10 +1,5 @@
 import { test, expect } from "../support/test"
 
-/**
- * E2E: Vendor-role pages. Lightweight smoke — the vendor surfaces
- * don't have the same bug density as facility pages but regressions
- * here (bad session, wrong query scope) are equally bad.
- */
 test.use({ storageState: "tests/e2e/.auth/vendor.json" })
 
 test("vendor dashboard renders without error", async ({ page }) => {

@@ -1,17 +1,8 @@
 import { Skeleton } from "@/components/ui/skeleton"
 
-/**
- * Vendor Prospective loading skeleton — mirrors
- * `app/vendor/prospective/prospective-client.tsx`: the ProspectiveHero
- * (label + heading + status badge, then 3 border-y proposal stats), the
- * Opportunities / Proposals / Benchmarks
- * tab strip, and the tab content (a 3-card grid). 2026-06-18: was a
- * form card + 3 result cards that didn't match the real layout.
- */
 export default function VendorProspectiveLoading() {
   return (
     <div className="space-y-6">
-      {/* Hero panel (3 stats) */}
       <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-2">
@@ -31,14 +22,12 @@ export default function VendorProspectiveLoading() {
         </div>
       </section>
 
-      {/* Tab strip (Opportunities / Proposals / Benchmarks) */}
       <div className="inline-flex w-fit gap-1 rounded-lg bg-muted p-1">
         <Skeleton className="h-8 w-28 rounded-md" />
         <Skeleton className="h-8 w-28 rounded-md" />
         <Skeleton className="h-8 w-28 rounded-md" />
       </div>
 
-      {/* Tab content: a grid of opportunity / proposal cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="rounded-xl border bg-card p-6">

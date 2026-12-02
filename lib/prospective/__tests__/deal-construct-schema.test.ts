@@ -3,13 +3,6 @@ import { z } from "zod"
 
 import { dealConstructSchema } from "@/lib/prospective/deal-construct-schema"
 
-/**
- * Guards the Deal-Scorer construct persistence shape — specifically that the
- * per-construct `category` survives the JSON-column write (Charles 2026-07-06
- * "categories not coming through"): a benchmark-only deal must be able to
- * carry a category, AND a payload without one must still validate (additive,
- * back-compat with proposals saved before the field existed).
- */
 describe("dealConstructSchema", () => {
   const base = {
     benchmarkId: "bench-1",
@@ -43,7 +36,7 @@ describe("dealConstructSchema", () => {
       .safeParse([
         { ...base, category: "Ortho" },
         { ...base },
-        { productName: "broken" }, // missing numeric fields
+        { productName: "broken" },
       ])
     expect(result.success).toBe(false)
 

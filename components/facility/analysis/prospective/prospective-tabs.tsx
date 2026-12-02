@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Tab router for the prospective-analysis page (spec §subsystem-5).
- *
- * Renders the 5 tabs (Upload / Manual / Proposals / Pricing / Compare) and
- * dispatches to each tab component. Holds no state — the orchestrator
- * ({@link ProspectiveClient}) owns the state shared between tabs.
- */
-
 import {
   Tabs,
   TabsContent,
@@ -45,16 +37,11 @@ interface ProspectiveTabsProps {
 
   scoredProposals: ScoredProposal[]
   latestScored: ScoredProposal | null
-  /** editingId set → the Manual tab is re-scoring an existing evaluation. */
   onProposalScored: (p: ScoredProposal, editingId?: string) => void
   onRemoveProposal: (id: string) => void
-  /** Reopen an evaluation in the Manual tab to edit + re-score (null = new). */
   rerunFrom: ScoredProposal | null
   onRerun: (p: ScoredProposal) => void
-  /** Exit re-run edit mode without scoring (Cancel in the Manual tab). */
   onCancelRerun: () => void
-  /** Start-over reset for the Upload tab (bug-bash C1) — clears the
-   *  parent-held upload proposals so no stale verdict survives. */
   onUploadReset: () => void
 
   pricingAnalyses: PricingFileAnalysisRecord[]
@@ -148,7 +135,6 @@ export function ProspectiveTabs(props: ProspectiveTabsProps) {
 
       <TabsContent value="manual" className="space-y-6 mt-6">
         <ManualEntryTab
-          // Remount when the re-run target changes so the form re-seeds from it.
           key={rerunFrom?.id ?? "new"}
           rerunFrom={rerunFrom}
           onCancelRerun={onCancelRerun}

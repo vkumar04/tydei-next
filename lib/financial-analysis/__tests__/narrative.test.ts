@@ -5,13 +5,6 @@ import {
   type NarrativeInput,
 } from "@/lib/financial-analysis/narrative"
 
-/**
- * Baseline input — override only the fields each test cares about.
- * Capital cost is $1M so the verdict thresholds land on clean numbers:
- *   strong  >= $500k
- *   moderate >= $100k
- *   weak    >  $0
- */
 function baseInput(overrides: Partial<NarrativeInput> = {}): NarrativeInput {
   return {
     contractName: "Stryker Capital Agreement",

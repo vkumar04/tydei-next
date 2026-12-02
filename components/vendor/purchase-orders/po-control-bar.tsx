@@ -21,12 +21,6 @@ import {
 import { PO_STATUSES } from "@/lib/purchase-orders/status-flow"
 import { poStatusConfig } from "./types"
 
-/**
- * Horizontal control bar for the vendor PO list. Top-level status tabs
- * cover the common partitions; this bar carries search, a facility
- * filter, a granular status Select (for Draft / Cancelled / etc. that
- * aren't in the tabs), export, and the primary "Add PO" CTA.
- */
 export interface POFacilityOption {
   id: string
   name: string
@@ -44,11 +38,6 @@ export interface VendorPOControlBarProps {
   onAddPO: () => void
 }
 
-// M10 (2026-06-09 audit): options are derived from the real POStatus enum
-// values (via the canonical status-flow module) — the old hand-rolled list
-// carried phantom statuses (pending_approval, acknowledged, processing,
-// shipped, fulfilled, rejected) that never exist in the DB and matched
-// nothing when selected.
 const STATUS_OPTIONS: { label: string; value: string }[] = [
   { label: "All Statuses", value: "all" },
   ...PO_STATUSES.map((s) => ({
