@@ -13,6 +13,7 @@ interface CaseRow {
   facilityId: string
   surgeonName: string | null
   primaryCptCode: string | null
+  payorClass?: string | null
   totalSpend: number
   totalReimbursement: number
   dateOfSurgery: Date
@@ -39,7 +40,12 @@ interface ContractRow {
 
 let caseRows: CaseRow[] = []
 let contractRows: ContractRow[] = []
-let payorContractRows: { cptRates: unknown }[] = []
+let payorContractRows: {
+  id: string
+  payorName: string
+  payorType: string
+  cptRates: unknown
+}[] = []
 let cogSpendByContract: Record<string, number> = {}
 let unitsByContract: Record<string, number> = {}
 
@@ -67,6 +73,7 @@ vi.mock("@/lib/db", () => ({
                 isOnContract: s.isOnContract,
                 quantity: s.quantity,
               })),
+              payorClass: c.payorClass ?? null,
               procedures: c.procedures ?? [],
             }))
         },
@@ -260,6 +267,7 @@ describe("getTrueMarginReport — Revenue backfill", () => {
         surgeonName: "Dr. A",
         primaryCptCode: "27447",
         totalSpend: 1000,
+        payorClass: "Commercial",
         totalReimbursement: 0,
         dateOfSurgery: new Date("2026-02-01"),
         supplies: [
@@ -268,7 +276,9 @@ describe("getTrueMarginReport — Revenue backfill", () => {
         procedures: [{ cptCode: "27447" }],
       },
     ]
-    payorContractRows = [{ cptRates: [{ cpt: "27447", rate: 12000 }] }]
+    payorContractRows = [
+      { id: "pc-1", payorName: "Aetna", payorType: "commercial", cptRates: [{ cpt: "27447", rate: 12000 }] },
+    ]
 
     const report = await getTrueMarginReport({
       facilityId: "fac-1",
@@ -279,6 +289,36 @@ describe("getTrueMarginReport — Revenue backfill", () => {
     expect(report.procedures[0]!.totalRevenue).toBe(12000)
     expect(report.summary.totalRevenue).toBe(12000)
     expect(report.summary.standardMargin).toBe(11000)
+  })
+
+  it("does not price a Medicare case from a commercial contract", async () => {
+    contractRows = []
+    caseRows = [
+      {
+        id: "case-3",
+        caseNumber: "C-3",
+        facilityId: "fac-1",
+        surgeonName: "Dr. C",
+        primaryCptCode: "27447",
+        payorClass: "Medicare",
+        totalSpend: 1000,
+        totalReimbursement: 0,
+        dateOfSurgery: new Date("2026-02-01"),
+        supplies: [{ extendedCost: 1000, contractId: null, isOnContract: false, quantity: 1 }],
+        procedures: [{ cptCode: "27447" }],
+      },
+    ]
+    payorContractRows = [
+      { id: "pc-1", payorName: "Aetna", payorType: "commercial", cptRates: [{ cpt: "27447", rate: 12000 }] },
+    ]
+
+    const report = await getTrueMarginReport({
+      facilityId: "fac-1",
+      periodStart: "2026-01-01",
+      periodEnd: "2026-02-28",
+    })
+
+    expect(report.summary.totalRevenue).toBe(0)
   })
 
   it("keeps the stored reimbursement when it is already set (> 0)", async () => {
@@ -297,7 +337,9 @@ describe("getTrueMarginReport — Revenue backfill", () => {
         procedures: [{ cptCode: "27447" }],
       },
     ]
-    payorContractRows = [{ cptRates: [{ cpt: "27447", rate: 12000 }] }]
+    payorContractRows = [
+      { id: "pc-1", payorName: "Aetna", payorType: "commercial", cptRates: [{ cpt: "27447", rate: 12000 }] },
+    ]
 
     const report = await getTrueMarginReport({
       facilityId: "fac-1",

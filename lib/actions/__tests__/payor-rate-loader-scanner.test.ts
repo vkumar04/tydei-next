@@ -46,6 +46,7 @@ function scan() {
   const rawRateReads: string[] = []
   const storedActive: string[] = []
   const unselectedReads: string[] = []
+  const pricingWithoutPayor: string[] = []
   for (const root of SCAN_ROOTS) {
     for (const path of files(join(ROOT, root))) {
       const rel = relative(ROOT, path)
@@ -53,6 +54,12 @@ function scan() {
       const lineOf = (i: number) => `${rel}:${src.slice(0, i).split("\n").length}`
       for (const m of src.matchAll(/\bbuildCptRateSchedule\(/g)) {
         if (!SCHEDULE_OWNERS.has(rel)) scheduleBuilders.push(lineOf(m.index ?? 0))
+      }
+      if (!SCHEDULE_OWNERS.has(rel)) {
+        for (const m of src.matchAll(/\bresolveCaseReimbursement\(/g)) {
+          const body = callBody(src, m.index ?? 0, m[0].length)
+          if (!/\bpayorClass\b/.test(body)) pricingWithoutPayor.push(lineOf(m.index ?? 0))
+        }
       }
       for (const m of src.matchAll(PAYOR_CALL)) {
         const body = callBody(src, m.index ?? 0, m[0].length)
@@ -63,7 +70,13 @@ function scan() {
       }
     }
   }
-  return { scheduleBuilders, rawRateReads, storedActive, unselectedReads }
+  return {
+    scheduleBuilders,
+    rawRateReads,
+    storedActive,
+    unselectedReads,
+    pricingWithoutPayor,
+  }
 }
 
 describe("payor CPT rates are loaded through one canonical helper", () => {
@@ -83,6 +96,10 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
 
   it("every payorContract list/first read names its columns", () => {
     expect(found.unselectedReads).toEqual([])
+  })
+
+  it("every case-pricing call passes the case's payorClass", () => {
+    expect(found.pricingWithoutPayor).toEqual([])
   })
 
   it("every case-pricing surface calls loadPayorRateSchedule", () => {
@@ -109,6 +126,7 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
     ]) {
       const src = readFileSync(join(ROOT, rel), "utf8")
       expect(src, `${rel}`).toMatch(/loadPayorContractRateSchedule\(/)
+      expect(src, `${rel}`).toMatch(/casesCompatibleWithPayorContract\(/)
     }
   })
 

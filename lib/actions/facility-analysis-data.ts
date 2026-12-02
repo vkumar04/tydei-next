@@ -121,6 +121,7 @@ export async function getFacilityAnalysisData(
       select: {
         totalSpend: true,
         totalReimbursement: true,
+        payorClass: true,
         primaryCptCode: true,
         dateOfSurgery: true,
         procedures: { select: { cptCode: true } },
@@ -187,6 +188,7 @@ export async function getFacilityAnalysisData(
     const caseReimbursement = resolveCaseReimbursement(
       {
         storedReimbursement: Number(c.totalReimbursement),
+        payorClass: c.payorClass,
         primaryCptCode: c.primaryCptCode,
         procedureCptCodes: c.procedures.map((p) => p.cptCode),
       },

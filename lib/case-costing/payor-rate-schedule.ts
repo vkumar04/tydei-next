@@ -4,6 +4,9 @@ import { buildCptRateSchedule, type RateBucket } from "./cpt-rate-map"
 import { PAYOR_RATE_ELIGIBLE_STATUSES } from "./payor-contract-term"
 
 export const payorRateContractSelect = {
+  id: true,
+  payorName: true,
+  payorType: true,
   cptRates: true,
   effectiveDate: true,
   expirationDate: true,
@@ -40,16 +43,20 @@ export async function loadPayorContractRateSchedule(
   facilityId: string,
   payorContractId: string,
 ) {
-  const contract = await prisma.payorContract.findFirst({
-    where: payorRateEligibleContractWhere(facilityId, payorContractId),
-    select: {
-      ...payorRateContractSelect,
-      id: true,
-      payorName: true,
-      payorType: true,
-      contractNumber: true,
-    },
-  })
+  const [contract, facilityContracts] = await Promise.all([
+    prisma.payorContract.findFirst({
+      where: payorRateEligibleContractWhere(facilityId, payorContractId),
+      select: { ...payorRateContractSelect, contractNumber: true },
+    }),
+    prisma.payorContract.findMany({
+      where: payorRateEligibleWhere(facilityId),
+      select: { id: true, payorName: true, payorType: true },
+    }),
+  ])
   if (!contract) return null
-  return { contract, schedule: buildCptRateSchedule([contract]) }
+  return {
+    contract,
+    schedule: buildCptRateSchedule([contract]),
+    facilityContracts,
+  }
 }

@@ -308,6 +308,7 @@ describe("getFacilityAveragesForFacility", () => {
     expect(lastSelect).toEqual({
       totalSpend: true,
       totalReimbursement: true,
+      payorClass: true,
       primaryCptCode: true,
       dateOfSurgery: true,
       procedures: { select: { cptCode: true } },
