@@ -66,7 +66,12 @@ export function isAllowedComment(text: string): boolean {
   if (/^\/\/\/\s*<reference\s/.test(text)) return true
   if (/^\/\/\/\s*<amd-/.test(text)) return true
   const body = commentBody(text)
-  return ALLOWED_COMMENT_PREFIXES.some((prefix) => body.startsWith(prefix))
+  if (body.includes("\n")) return false
+  return ALLOWED_COMMENT_PREFIXES.some((prefix) => {
+    if (!body.startsWith(prefix)) return false
+    const next = body.charAt(prefix.length)
+    return prefix.endsWith(":") || next === "" || /[\s:-]/.test(next)
+  })
 }
 
 export function isInScope(relPath: string): boolean {

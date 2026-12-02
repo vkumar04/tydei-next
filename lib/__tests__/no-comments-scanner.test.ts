@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 import {
   ALLOWED_COMMENT_PREFIXES,
@@ -32,7 +32,7 @@ function flagged(fileName: string, text: string): string[] {
 describe("no comments in code files", () => {
   it("every tracked code file is free of non-functional comments", () => {
     const offenders: string[] = []
-    const files = trackedFiles().filter(isInScope)
+    const files = trackedFiles().filter((rel) => isInScope(rel) && existsSync(path.join(REPO_ROOT, rel)))
     expect(files.length).toBeGreaterThan(1000)
     for (const rel of files) {
       const text = readFileSync(path.join(REPO_ROOT, rel), "utf8")
@@ -49,7 +49,7 @@ describe("no comments in code files", () => {
 
   it("shell scripts under scripts/ carry no comments beyond the shebang", () => {
     const offenders: string[] = []
-    for (const rel of trackedFiles().filter((f) => f.startsWith("scripts/") && f.endsWith(".sh"))) {
+    for (const rel of trackedFiles().filter((f) => f.startsWith("scripts/") && f.endsWith(".sh") && existsSync(path.join(REPO_ROOT, f)))) {
       const lines = readFileSync(path.join(REPO_ROOT, rel), "utf8").split("\n")
       lines.forEach((line, i) => {
         if (i === 0 && line.startsWith("#!")) return
