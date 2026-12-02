@@ -3,6 +3,7 @@
 import { headers } from "next/headers"
 import { z } from "zod"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { auth } from "@/lib/auth-server"
 import {
   requireAuth,
@@ -212,7 +213,7 @@ export async function updateVendorProfile(
       throw new Error("Not authorized: requires admin or vendor organization admin")
     }
     const member = await prisma.member.findFirst({
-      where: { userId: session.user.id },
+      ...primaryMembershipOf(session.user.id),
       select: {
         role: true,
         organization: { select: { vendor: { select: { id: true } } } },
@@ -252,7 +253,7 @@ async function sessionOrganization(): Promise<{
 } | null> {
   const session = await requireAuth()
   const member = await prisma.member.findFirst({
-    where: { userId: session.user.id },
+    ...primaryMembershipOf(session.user.id),
     select: {
       organizationId: true,
       organization: { select: { metadata: true } },

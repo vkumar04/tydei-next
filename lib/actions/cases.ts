@@ -8,10 +8,8 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { CaseInput, CaseSupplyInput } from "@/lib/validators/cases"
 import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
-import {
-  buildCptRateSchedule,
-  resolveCaseReimbursement,
-} from "@/lib/case-costing/cpt-rate-map"
+import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { computeStaleDateShift } from "@/lib/case-costing/normalize-stale-case-dates"
 import { computeMissingPayorAssignment } from "@/lib/case-costing/assign-missing-payor"
@@ -135,7 +133,7 @@ export async function getCases(input: {
       : {}),
   }
 
-  const [records, total, payorContracts] = await Promise.all([
+  const [records, total, cptRateSchedule] = await Promise.all([
     prisma.case.findMany({
       where,
       include: {
@@ -147,13 +145,8 @@ export async function getCases(input: {
       take: pageSize,
     }),
     prisma.case.count({ where }),
-    prisma.payorContract.findMany({
-      where: { facilityId: facility.id, status: "active" },
-      select: { cptRates: true },
-    }),
+    loadPayorRateSchedule(facility.id),
   ])
-
-  const cptRateSchedule = buildCptRateSchedule(payorContracts)
 
   return serialize({
     cases: records.map((c) => {
@@ -804,19 +797,14 @@ export async function getCaseCostingReportData(input: {
       : {}),
   }
 
-  const [cases, payorContracts] = await Promise.all([
+  const [cases, cptRateSchedule] = await Promise.all([
     prisma.case.findMany({
       where,
       include: { procedures: { select: { cptCode: true } } },
       orderBy: { dateOfSurgery: "asc" },
     }),
-    prisma.payorContract.findMany({
-      where: { facilityId: facility.id, status: "active" },
-      select: { cptRates: true },
-    }),
+    loadPayorRateSchedule(facility.id),
   ])
-
-  const cptRateSchedule = buildCptRateSchedule(payorContracts)
   const reimbursementFor = (c: (typeof cases)[number]): number =>
     resolveCaseReimbursement(
       {

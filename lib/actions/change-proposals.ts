@@ -1,6 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { requireAuth, requireFacility } from "@/lib/actions/auth"
 import { requireVendorDivisionScope, callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 import {
@@ -16,7 +17,7 @@ export async function getChangeProposal(id: string) {
   const session = await requireAuth()
 
   const member = await prisma.member.findFirst({
-    where: { userId: session.user.id },
+    ...primaryMembershipOf(session.user.id),
     include: { organization: { include: { facility: true, vendor: true } } },
   })
   const facilityId = member?.organization?.facility?.id

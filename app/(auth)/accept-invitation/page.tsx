@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { AcceptInvitationForm } from "@/components/auth/accept-invitation-form"
 import { Button } from "@/components/ui/button"
 import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 
 async function AcceptInvitationContent({
   searchParams,
@@ -30,7 +31,7 @@ async function AcceptInvitationContent({
   }
 
   const requestHeaders = await headers()
-  const session = await auth.api.getSession({ headers: requestHeaders })
+  const session = await getActiveSession(requestHeaders)
 
   if (!session) {
     redirect(

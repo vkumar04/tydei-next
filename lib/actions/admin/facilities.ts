@@ -4,8 +4,29 @@ import { prisma } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { requireAdmin } from "@/lib/actions/auth"
 import { logAudit } from "@/lib/audit"
-import type { AdminCreateFacilityInput, AdminUpdateFacilityInput } from "@/lib/validators/admin"
+import {
+  adminCreateFacilitySchema,
+  adminDeleteTenantSchema,
+  adminUpdateFacilitySchema,
+  type AdminCreateFacilityInput,
+  type AdminDeleteTenantInput,
+  type AdminUpdateFacilityInput,
+} from "@/lib/validators/admin"
 import { serialize } from "@/lib/serialize"
+import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
+import {
+  FACILITY_RELATION_POLICY,
+  FACILITY_SCALAR_REFERENCES,
+  activeMemberWhere,
+  confirmsTenantName,
+  deleteBlockedMessage,
+  describeDeleteBlockers,
+  describeScalarReferenceBlockers,
+  relationCountSelect,
+  unlinkDeactivatedMembers,
+} from "@/lib/admin/tenant-delete"
+import { tenantBillingBlocker } from "@/lib/admin/tenant-billing-guard"
+import { diffFields } from "@/lib/admin/audit-diff"
 
 export interface AdminFacilityRow {
   id: string
@@ -141,69 +162,149 @@ async function provisionOrganization(
   )
 }
 
-export async function adminCreateFacility(input: AdminCreateFacilityInput) {
-  const session = await requireAdmin()
+type TenantRef = Pick<AdminFacilityRow, "id" | "name">
+type DeletedTenant = Pick<AdminFacilityRow, "id">
 
-  const facility = await prisma.$transaction(async (tx) => {
-    const organizationId = await provisionOrganization(tx, input.name)
-    return tx.facility.create({ data: { ...input, organizationId } })
+export async function adminCreateFacility(
+  input: AdminCreateFacilityInput,
+): Promise<SafeResult<TenantRef>> {
+  return toSafeResult("adminCreateFacility", { name: input?.name }, async () => {
+    const session = await requireAdmin()
+    const data = adminCreateFacilitySchema.parse(input)
+
+    const facility = await prisma.$transaction(async (tx) => {
+      const organizationId = await provisionOrganization(tx, data.name)
+      return tx.facility.create({ data: { ...data, organizationId } })
+    })
+
+    await logAudit({
+      userId: session.user.id,
+      action: "facility.created",
+      entityType: "facility",
+      entityId: facility.id,
+      metadata: { name: facility.name },
+    })
+
+    return { id: facility.id, name: facility.name }
   })
-
-  await logAudit({
-    userId: session.user.id,
-    action: "facility.created",
-    entityType: "facility",
-    entityId: facility.id,
-    metadata: { name: facility.name },
-  })
-
-  return serialize(facility)
 }
 
-export async function adminUpdateFacility(id: string, input: AdminUpdateFacilityInput) {
-  await requireAdmin()
+export async function adminUpdateFacility(
+  id: string,
+  input: AdminUpdateFacilityInput,
+): Promise<SafeResult<TenantRef>> {
+  return toSafeResult("adminUpdateFacility", { facilityId: id }, async () => {
+    const session = await requireAdmin()
+    const data = adminUpdateFacilitySchema.parse(input)
 
-  const facility = await prisma.facility.update({ where: { id }, data: input })
-  return serialize(facility)
+    const before = await prisma.facility.findUnique({
+      where: { id },
+      select: { name: true, type: true, address: true, city: true, state: true, zip: true, beds: true, healthSystemId: true, status: true },
+    })
+    if (!before) throw new Error("Facility not found")
+
+    const facility = await prisma.facility.update({ where: { id }, data })
+
+    const changes = diffFields(before, data)
+    await logAudit({
+      userId: session.user.id,
+      action: "facility.updated",
+      entityType: "facility",
+      entityId: id,
+      metadata: { name: facility.name, changes },
+    })
+
+    return { id: facility.id, name: facility.name }
+  })
 }
 
-export async function adminDeleteFacility(id: string) {
-  const session = await requireAdmin()
+export async function adminDeleteFacility(
+  input: AdminDeleteTenantInput,
+): Promise<SafeResult<DeletedTenant>> {
+  return toSafeResult("adminDeleteFacility", { facilityId: input?.id }, async () => {
+    const session = await requireAdmin()
+    const { id, confirmName } = adminDeleteTenantSchema.parse(input)
 
-  const [contracts, cogRecords, cases, invoices] = await Promise.all([
-    prisma.contract.count({ where: { facilityId: id } }),
-    prisma.cOGRecord.count({ where: { facilityId: id } }),
-    prisma.case.count({ where: { facilityId: id } }),
-    prisma.invoice.count({ where: { facilityId: id } }),
-  ])
+    const target = await prisma.facility.findUnique({
+      where: { id },
+      select: { name: true, organizationId: true },
+    })
+    if (!target) throw new Error("Facility not found")
+    if (!confirmsTenantName(target.name, confirmName)) {
+      throw new Error(
+        `Deletion not confirmed: type the facility name "${target.name}" exactly to delete it.`,
+      )
+    }
+    const billingBlocker = await tenantBillingBlocker("facility", target.name, target.organizationId)
+    if (billingBlocker) throw new Error(billingBlocker)
 
-  const blocking = [
-    contracts && `${contracts} contract(s)`,
-    cogRecords && `${cogRecords} COG record(s)`,
-    cases && `${cases} case(s)`,
-    invoices && `${invoices} invoice(s)`,
-  ].filter(Boolean) as string[]
+    const removed = await prisma.$transaction(
+      async (tx) => {
+        const facility = await tx.facility.findUnique({
+          where: { id },
+          select: {
+            name: true,
+            organizationId: true,
+            _count: { select: relationCountSelect(FACILITY_RELATION_POLICY) },
+          },
+        })
+        if (!facility) throw new Error("Facility not found")
+        if (!confirmsTenantName(facility.name, confirmName)) {
+          throw new Error(
+            `Deletion not confirmed: type the facility name "${facility.name}" exactly to delete it.`,
+          )
+        }
 
-  if (blocking.length > 0) {
-    throw new Error(
-      `This facility still has ${blocking.join(", ")}. Deleting it would ` +
-        `orphan or destroy that data. Move or remove it first.`,
+        const memberCount = facility.organizationId
+          ? await tx.member.count({ where: activeMemberWhere(facility.organizationId) })
+          : 0
+        const blockers = [
+          ...describeDeleteBlockers(FACILITY_RELATION_POLICY, facility._count, memberCount),
+          ...(await describeScalarReferenceBlockers(tx, FACILITY_SCALAR_REFERENCES, id)),
+        ]
+        if (blockers.length > 0) {
+          throw new Error(deleteBlockedMessage("facility", facility.name, blockers))
+        }
+
+        await tx.featureFlag.deleteMany({ where: { facilityId: id } })
+        await tx.facilityAssignment.deleteMany({ where: { facilityId: id } })
+        await tx.rebateInsightCache.deleteMany({ where: { facilityId: id } })
+        await tx.facility.delete({ where: { id } })
+
+        let invitationsRemoved = 0
+        let deactivatedMembersUnlinked = 0
+        if (facility.organizationId) {
+          const orgId = facility.organizationId
+          deactivatedMembersUnlinked = await unlinkDeactivatedMembers(tx, orgId)
+          await tx.session.updateMany({
+            where: { activeOrganizationId: orgId },
+            data: { activeOrganizationId: null },
+          })
+          invitationsRemoved = (
+            await tx.invitation.deleteMany({ where: { organizationId: orgId } })
+          ).count
+          await tx.organization.delete({ where: { id: orgId } })
+        }
+
+        return {
+          name: facility.name,
+          organizationId: facility.organizationId,
+          invitationsRemoved,
+          deactivatedMembersUnlinked,
+        }
+      },
+      { isolationLevel: "Serializable" },
     )
-  }
 
-  const target = await prisma.facility.findUnique({
-    where: { id },
-    select: { name: true },
-  })
+    await logAudit({
+      userId: session.user.id,
+      action: "facility.deleted",
+      entityType: "facility",
+      entityId: id,
+      metadata: removed,
+    })
 
-  await prisma.facility.delete({ where: { id } })
-
-  await logAudit({
-    userId: session.user.id,
-    action: "facility.deleted",
-    entityType: "facility",
-    entityId: id,
-    metadata: { name: target?.name },
+    return { id }
   })
 }
 

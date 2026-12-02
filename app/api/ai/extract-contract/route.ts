@@ -3,7 +3,7 @@ import {
   generateStructured,
 } from "@/lib/ai/generate-structured"
 import { headers } from "next/headers"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { claudeExtractionFallback, claudeExtractionModel } from "@/lib/ai/config"
 import {
   extractedContractSchema,
@@ -31,7 +31,7 @@ const MAX_BYTES = 25 * 1024 * 1024
 
 export async function POST(request: Request) {
   try {
-    const session = await auth.api.getSession({ headers: await headers() })
+    const session = await getActiveSession(await headers())
     if (!session) {
       return Response.json({ error: "Unauthorized" }, { status: 401 })
     }

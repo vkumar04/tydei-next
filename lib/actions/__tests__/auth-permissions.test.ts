@@ -110,15 +110,20 @@ describe("getCurrentAccessContext", () => {
     })
   })
 
-  it("infers side `facility` when the user row is missing", async () => {
+  it("grants no access context when the user row is missing (deleted user)", async () => {
     authGetSessionMock.mockResolvedValue({ user: { id: "u-1" } })
     memberFindFirstMock.mockResolvedValue({ accessTier: "super" })
     userFindUniqueMock.mockResolvedValue(null)
 
-    await expect(getCurrentAccessContext()).resolves.toEqual({
-      tier: "super",
-      side: "facility",
-    })
+    await expect(getCurrentAccessContext()).resolves.toBeNull()
+  })
+
+  it("grants no access context to a deactivated user with a live cookie", async () => {
+    authGetSessionMock.mockResolvedValue({ user: { id: "u-1" } })
+    memberFindFirstMock.mockResolvedValue({ accessTier: "super" })
+    userFindUniqueMock.mockResolvedValue({ role: "facility", deactivatedAt: new Date() })
+
+    await expect(getCurrentAccessContext()).resolves.toBeNull()
   })
 })
 

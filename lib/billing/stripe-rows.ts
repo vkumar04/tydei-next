@@ -1,14 +1,5 @@
 import type Stripe from "stripe"
 
-export interface SubscriptionRow {
-  id: string
-  customerEmail: string | null
-  status: string
-  planName: string
-  amount: number
-  currentPeriodEnd: string | null
-}
-
 export interface StripeInvoiceRow {
   id: string
   customerEmail: string | null
@@ -23,29 +14,11 @@ export interface StripeInvoiceRow {
   pdfUrl: string | null
 }
 
-export function subscriptionPeriodEnd(sub: Stripe.Subscription): number | null {
-  let latest: number | null = null
-  for (const item of sub.items.data) {
-    const end = item.current_period_end
-    if (typeof end === "number" && (latest === null || end > latest)) latest = end
-  }
-  return latest
-}
-
-export function toSubscriptionRow(s: Stripe.Subscription): SubscriptionRow {
-  const first = s.items.data[0]
-  const periodEnd = subscriptionPeriodEnd(s)
-  return {
-    id: s.id,
-    customerEmail: null,
-    status: s.status,
-    planName: first?.price?.nickname ?? "Standard",
-    amount: first?.price?.unit_amount ? first.price.unit_amount / 100 : 0,
-    currentPeriodEnd: periodEnd === null ? null : new Date(periodEnd * 1000).toISOString(),
-  }
-}
-
-const monthYear = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric" })
+const monthYear = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+})
 
 export function invoicePeriodLabel(periodStart: number, periodEnd: number): string | null {
   if (!periodStart || !periodEnd) return null

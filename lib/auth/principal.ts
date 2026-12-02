@@ -4,6 +4,8 @@ import { auth } from "@/lib/auth-server"
 import { prisma } from "@/lib/db"
 import type { Facility, UserRole, Vendor } from "@/lib/generated/prisma/client"
 import type { AccessTier } from "@/lib/auth/permissions"
+import { primaryMembershipOf } from "@/lib/auth/membership"
+import { tenantIsUsable } from "@/lib/auth/tenant-access"
 
 type Session = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>
 
@@ -20,28 +22,46 @@ export async function getSession(): Promise<Session | null> {
   return auth.api.getSession({ headers: await headers() })
 }
 
-export async function getPrincipal(): Promise<Principal | null> {
+export type PrincipalDenial = "signed_out" | "deactivated" | "tenant_inactive"
+
+export type PrincipalResolution =
+  | { principal: Principal; denial: null }
+  | { principal: null; denial: PrincipalDenial }
+
+export async function resolvePrincipal(): Promise<PrincipalResolution> {
   "use cache: private"
   const session = await getSession()
-  if (!session) return null
+  if (!session) return { principal: null, denial: "signed_out" }
   const [user, member] = await Promise.all([
     prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { role: true },
+      select: { role: true, deactivatedAt: true },
     }),
     prisma.member.findFirst({
-      where: { userId: session.user.id },
+      ...primaryMembershipOf(session.user.id),
       select: {
         accessTier: true,
         organization: { select: { facility: true, vendor: true } },
       },
     }),
   ])
-  return {
-    session,
-    role: user?.role ?? null,
-    accessTier: member?.accessTier ?? null,
-    facility: member?.organization?.facility ?? null,
-    vendor: member?.organization?.vendor ?? null,
+  if (!user) return { principal: null, denial: "signed_out" }
+  if (user.deactivatedAt) return { principal: null, denial: "deactivated" }
+  if (!tenantIsUsable(user.role, member?.organization)) {
+    return { principal: null, denial: "tenant_inactive" }
   }
+  return {
+    principal: {
+      session,
+      role: user.role,
+      accessTier: member?.accessTier ?? null,
+      facility: member?.organization?.facility ?? null,
+      vendor: member?.organization?.vendor ?? null,
+    },
+    denial: null,
+  }
+}
+
+export async function getPrincipal(): Promise<Principal | null> {
+  return (await resolvePrincipal()).principal
 }

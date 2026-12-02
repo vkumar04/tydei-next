@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { headers } from "next/headers"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { rateLimit } from "@/lib/rate-limit"
 import {
   generateContractReport,
@@ -42,7 +43,7 @@ const REPORT_PERF_TYPES: ReportPerfType[] = [
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth.api.getSession({ headers: await headers() })
+    const session = await getActiveSession(await headers())
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
     }
 
     const member = await prisma.member.findFirst({
-      where: { userId: session.user.id },
+      ...primaryMembershipOf(session.user.id),
       include: { organization: { include: { facility: true, vendor: true } } },
     })
     const userFacility = member?.organization?.facility ?? null

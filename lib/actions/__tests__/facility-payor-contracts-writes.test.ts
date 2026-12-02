@@ -1,0 +1,118 @@
+import { describe, it, expect, vi, beforeEach } from "vitest"
+
+const m = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  findFirst: vi.fn(),
+  findUniqueOrThrow: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  queryRaw: vi.fn(),
+  logAudit: vi.fn(),
+}))
+
+vi.mock("@/lib/db", () => {
+  const client = {
+    payorContract: {
+      findMany: m.findMany,
+      findFirst: m.findFirst,
+      findUniqueOrThrow: m.findUniqueOrThrow,
+      create: m.create,
+      update: m.update,
+    },
+    $queryRaw: m.queryRaw,
+    $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(client),
+  }
+  return { prisma: client }
+})
+vi.mock("@/lib/actions/auth", () => ({
+  requireFacility: vi.fn(async () => ({
+    facility: { id: "fac-1" },
+    user: { id: "u-1" },
+  })),
+}))
+vi.mock("@/lib/actions/auth-permissions", () => ({ requireCanMutate: vi.fn() }))
+vi.mock("@/lib/audit", () => ({
+  logAudit: (...args: unknown[]) => m.logAudit(...args),
+}))
+vi.mock("@/lib/storage", () => ({ deleteFile: vi.fn() }))
+
+import {
+  createFacilityPayorContract,
+  importPayorContractRates,
+  updateFacilityPayorContract,
+} from "@/lib/actions/facility-payor-contracts"
+
+beforeEach(() => {
+  for (const fn of Object.values(m)) fn.mockReset()
+  m.findMany.mockResolvedValue([])
+  m.queryRaw.mockResolvedValue([])
+  m.create.mockResolvedValue({ id: "pc-new" })
+  m.findUniqueOrThrow.mockResolvedValue({
+    id: "pc-1",
+    payorName: "Aetna",
+    contractNumber: "A-1",
+    effectiveDate: new Date("2024-01-01"),
+    expirationDate: new Date("2025-12-31"),
+  })
+  m.update.mockImplementation(async ({ data }: { data: object }) => ({ id: "pc-1", ...data }))
+})
+
+describe("createFacilityPayorContract", () => {
+  it("rejects a canonical duplicate in the caller's own facility", async () => {
+    m.findMany.mockResolvedValue([{ id: "pc-old", payorName: "aetna" }])
+    await expect(
+      createFacilityPayorContract({
+        payorName: "AETNA.",
+        payorType: "commercial",
+        facilityId: "fac-other",
+        contractNumber: "a-1",
+        effectiveDate: "2024-01-01",
+        expirationDate: "2025-01-01",
+      }),
+    ).rejects.toThrow(/already exists at this facility/)
+    expect(m.findMany.mock.calls[0]![0].where.facilityId).toBe("fac-1")
+    expect(m.create).not.toHaveBeenCalled()
+  })
+})
+
+describe("updateFacilityPayorContract", () => {
+  it("a notes-only edit does not wipe the stored rates or reset status", async () => {
+    await updateFacilityPayorContract("pc-1", { notes: "renegotiating" })
+    const args = m.update.mock.calls[0]![0]
+    expect(args.data).toEqual({ notes: "renegotiating" })
+    expect(args.where).toEqual({ id: "pc-1", facilityId: "fac-1" })
+  })
+
+  it("scopes the read to the caller's facility", async () => {
+    await updateFacilityPayorContract("pc-1", { notes: "x" })
+    expect(m.findUniqueOrThrow.mock.calls[0]![0].where).toEqual({
+      id: "pc-1",
+      facilityId: "fac-1",
+    })
+  })
+})
+
+describe("importPayorContractRates", () => {
+  it("merges atomically inside the caller's facility, keeping multi-year rates", async () => {
+    m.findFirst.mockResolvedValue({
+      id: "pc-1",
+      facilityId: "fac-1",
+      cptRates: [{ cptCode: "22552", rate: 100, effectiveDate: "2023-06-01" }],
+    })
+    const result = await importPayorContractRates("pc-1", [
+      { cptCode: "22552", rate: 110, effectiveDate: "2024-06-01" } as never,
+    ])
+    expect(m.queryRaw).toHaveBeenCalled()
+    expect(m.findFirst.mock.calls[0]![0].where).toEqual({ id: "pc-1", facilityId: "fac-1" })
+    expect(m.update.mock.calls[0]![0].data.cptRates).toHaveLength(2)
+    expect(result).toEqual({ imported: 1, total: 2 })
+  })
+
+  it("refuses another facility's contract", async () => {
+    m.findFirst.mockResolvedValue(null)
+    await expect(
+      importPayorContractRates("pc-foreign", [{ cptCode: "1", rate: 1 }]),
+    ).rejects.toThrow(/not found/)
+    expect(m.update).not.toHaveBeenCalled()
+  })
+})

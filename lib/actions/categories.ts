@@ -119,12 +119,13 @@ export async function updateCategory(
 export async function deleteCategory(id: string) {
   await requireAdmin()
 
-  await prisma.productCategory.updateMany({
-    where: { parentId: id },
-    data: { parentId: null },
+  await prisma.$transaction(async (tx) => {
+    await tx.productCategory.updateMany({
+      where: { parentId: id },
+      data: { parentId: null },
+    })
+    await tx.productCategory.delete({ where: { id } })
   })
-
-  await prisma.productCategory.delete({ where: { id } })
 }
 
 export async function getCategoryMappings() {

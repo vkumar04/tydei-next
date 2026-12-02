@@ -7,6 +7,16 @@ import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
 import { Pencil, Trash2, Users } from "lucide-react"
 import type { AdminFacilityRow } from "@/lib/actions/admin/facilities"
 import { formatDate } from "@/lib/formatting"
+import { FACILITY_STATUS_LABELS, facilityStatusLabel } from "@/lib/validators/admin"
+
+const STATUS_TITLES: Record<string, string> = {
+  [FACILITY_STATUS_LABELS.active]:
+    "The facility can sign in. Billing never overrides an admin's suspension.",
+  [FACILITY_STATUS_LABELS.inactive]: "An administrator suspended this facility.",
+  [FACILITY_STATUS_LABELS.pending]: "An administrator marked this facility as pending setup.",
+  [FACILITY_STATUS_LABELS.billing_suspended]:
+    "Stripe ended the subscription. A new active subscription restores access, or set it back to Active.",
+}
 
 export function getFacilityColumns(
   onEdit: (facility: AdminFacilityRow) => void,
@@ -46,25 +56,21 @@ export function getFacilityColumns(
     },
     {
       id: "status",
-      accessorFn: (f) => (f.status === "active" ? "Active" : "Inactive"),
+      accessorFn: (f) => facilityStatusLabel(f.status),
       header: "Status",
       meta: { filterVariant: "select" },
-      cell: ({ getValue }) =>
-        getValue<string>() === "Active" ? (
-          <Badge
-            variant="default"
-            title="The Stripe subscription is active — or the facility has no subscription and was never flipped off the @default(&quot;active&quot;)."
-          >
-            <CheckCircle className="mr-1 h-3 w-3" /> Active
+      cell: ({ getValue }) => {
+        const label = getValue<string>()
+        return label === FACILITY_STATUS_LABELS.active ? (
+          <Badge variant="default" title={STATUS_TITLES[label]}>
+            <CheckCircle className="mr-1 h-3 w-3" /> {label}
           </Badge>
         ) : (
-          <Badge
-            variant="secondary"
-            title="The Stripe subscription was cancelled or is no longer active."
-          >
-            <XCircle className="mr-1 h-3 w-3" /> Inactive
+          <Badge variant="secondary" title={STATUS_TITLES[label]}>
+            <XCircle className="mr-1 h-3 w-3" /> {label}
           </Badge>
-        ),
+        )
+      },
     },
     {
       accessorKey: "userCount",

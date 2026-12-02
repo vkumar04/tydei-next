@@ -1,5 +1,5 @@
 import { headers } from "next/headers"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { rateLimit } from "@/lib/rate-limit"
 import { denyUnlessPortalWriter } from "@/lib/api/import-route-auth"
 import { extractPdfText } from "@/lib/ai/pdf-text-helper"
@@ -15,7 +15,7 @@ function toFormFeedPages(parts: string[]): string {
 }
 
 export async function POST(request: Request) {
-  const session = await auth.api.getSession({ headers: await headers() })
+  const session = await getActiveSession(await headers())
   if (!session) {
     return Response.json({ error: "Unauthorized" }, { status: 401 })
   }

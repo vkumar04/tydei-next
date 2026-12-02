@@ -218,7 +218,8 @@ function vendorRow(overrides: Partial<AdminVendorRow> = {}): AdminVendorRow {
     status: "active",
     tier: "standard",
     contractCount: 1,
-    repCount: 0,
+    userCount: 0,
+    divisionCount: 0,
     createdAt: "2026-04-07T15:33:18.313Z",
     canHaveUsers: true,
     ...overrides,
@@ -243,9 +244,11 @@ function facilityRow(overrides: Partial<AdminFacilityRow> = {}): AdminFacilityRo
   }
 }
 
+const managedVendors: string[] = []
 const vendorColumns = getAdminVendorColumns(
   () => {},
   () => {},
+  (v) => managedVendors.push(v.id),
 )
 const facilityColumns = getFacilityColumns(
   () => {},
@@ -265,21 +268,43 @@ describe("Vendor.tier column", () => {
     }
   })
 
-  it("offers no faceted filter over a column nothing writes", () => {
-    expect(vendorTier?.meta?.filterVariant).toBe("none")
+  it("offers a faceted filter now that the edit dialog writes the tier", () => {
+    expect(vendorTier?.meta?.filterVariant).toBe("select")
   })
 
-  it("renders the schema default as absence, not as a decision", () => {
-    const standard = vendorRow({ tier: "standard" })
-    expect(accessorValue(vendorTier!, standard)).toBe("")
-    expect(cellText(vendorTier!, standard, "")).toBe("—")
-    expect(cellText(vendorTier!, standard, "")).not.toMatch(/standard/i)
+  it("gives the filter list the same strings the cells show", () => {
+    for (const [tier, label] of [
+      ["standard", "Standard"],
+      ["premium", "Premium"],
+    ] as const) {
+      const row = vendorRow({ tier })
+      expect(accessorValue(vendorTier!, row)).toBe(label)
+      expect(cellText(vendorTier!, row, label)).toBe(label)
+    }
+  })
+})
+
+describe("vendor row actions", () => {
+  it("wires Manage Users to the callback instead of a no-op", () => {
+    const column = vendorColumns.find((c) => c.id === "actions")
+    const { cell } = column ?? {}
+    if (typeof cell !== "function") throw new Error("actions column has no cell")
+    const context = { row: { original: vendorRow({ id: "v-42" }) } } as unknown as TableCellContext<
+      AdminVendorRow,
+      unknown
+    >
+    const element = cell(context) as { props: { actions: { label: string; onClick: () => void }[] } }
+    const labels = element.props.actions.map((a) => a.label)
+    expect(labels).not.toContain("Manage Reps")
+    element.props.actions.find((a) => a.label === "Manage Users")?.onClick()
+    expect(managedVendors).toEqual(["v-42"])
   })
 
-  it("still surfaces an explicit promotion off the default", () => {
-    const premium = vendorRow({ tier: "premium" })
-    expect(accessorValue(vendorTier!, premium)).toBe("premium")
-    expect(cellText(vendorTier!, premium, "premium")).toBe("premium")
+  it("shows people and divisions as separate columns", () => {
+    const keys = vendorColumns.map((c) => ("accessorKey" in c ? c.accessorKey : c.id))
+    expect(keys).toContain("userCount")
+    expect(keys).toContain("divisionCount")
+    expect(keys).not.toContain("repCount")
   })
 })
 

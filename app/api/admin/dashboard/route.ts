@@ -1,6 +1,6 @@
-import { headers } from "next/headers"
-import { auth } from "@/lib/auth-server"
-import { prisma } from "@/lib/db"
+import { connection } from "next/server"
+import { unstable_rethrow } from "next/navigation"
+import { denyUnlessAdmin } from "@/lib/api/admin-route-auth"
 import {
   getAdminDashboardStats,
   getAdminRecentActivity,
@@ -8,27 +8,27 @@ import {
 } from "@/lib/actions/admin/dashboard"
 
 export async function GET() {
-  const session = await auth.api.getSession({ headers: await headers() })
-  if (!session) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 })
+  await connection()
+  try {
+    const denied = await denyUnlessAdmin()
+    if (denied) return denied
+
+    const [stats, activity, pending] = await Promise.all([
+      getAdminDashboardStats(),
+      getAdminRecentActivity(10),
+      getAdminPendingActions(),
+    ])
+
+    return Response.json(
+      { stats, activity, pending },
+      { headers: { "Cache-Control": "no-store" } },
+    )
+  } catch (error) {
+    unstable_rethrow(error)
+    console.error("[/api/admin/dashboard]", error)
+    return Response.json(
+      { error: "Admin dashboard failed to load" },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    )
   }
-
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { role: true },
-  })
-  if (user?.role !== "admin") {
-    return Response.json({ error: "Forbidden" }, { status: 403 })
-  }
-
-  const [stats, activity, pending] = await Promise.all([
-    getAdminDashboardStats(),
-    getAdminRecentActivity(10),
-    getAdminPendingActions(),
-  ])
-
-  return Response.json(
-    { stats, activity, pending },
-    { headers: { "Cache-Control": "no-store" } },
-  )
 }

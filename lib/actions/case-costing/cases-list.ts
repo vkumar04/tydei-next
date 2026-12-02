@@ -3,10 +3,8 @@
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
-import {
-  buildCptRateSchedule,
-  resolveCaseReimbursement,
-} from "@/lib/case-costing/cpt-rate-map"
+import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 
 export interface GetCasesForFacilityFilters {
   dateFrom?: string | Date | null
@@ -25,7 +23,7 @@ export async function getCasesForFacility(
   const dateTo = toDate(filters.dateTo)
   const limit = filters.limit ?? 500
 
-  const [cases, payorContracts] = await Promise.all([
+  const [cases, cptRateSchedule] = await Promise.all([
     prisma.case.findMany({
       where: {
         facilityId: facility.id,
@@ -63,13 +61,8 @@ export async function getCasesForFacility(
         },
       },
     }),
-    prisma.payorContract.findMany({
-      where: { facilityId: facility.id, status: "active" },
-      select: { cptRates: true },
-    }),
+    loadPayorRateSchedule(facility.id),
   ])
-
-  const cptRateSchedule = buildCptRateSchedule(payorContracts)
   const withReimbursement = cases.map((c) => {
     const reimbursement = resolveCaseReimbursement(
       {
