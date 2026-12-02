@@ -42,6 +42,7 @@ export async function computeVolumeAccrualForTerm(input: {
   facilityIds?: readonly string[]
   contractEffectiveDate: Date
   contractExpirationDate: Date
+  asOf?: Date
   isTieIn?: boolean
   term: VolumeRebateTermLike
   carveOutExclusion?: CarveOutSpendExclusion | null
@@ -63,6 +64,7 @@ export async function computeVolumeAccrualForTerm(input: {
     effectiveStart: term.effectiveStart,
     effectiveEnd: term.effectiveEnd,
     evaluationPeriod: term.evaluationPeriod,
+    asOf: input.asOf,
   })
   if (!grid) {
     return noAccrualWrite()
@@ -279,7 +281,7 @@ export async function computeVolumeAccrualForTerm(input: {
     }
   })
 
-  const { rows, sumEarned } = reconcileWithCollected(candidates, preservedCollected)
+  const { rows, sumEarned } = reconcileWithCollected(candidates, preservedCollected, input.asOf)
   return { wipe, rows, sumEarned }
 }
 

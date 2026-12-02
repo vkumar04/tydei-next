@@ -264,13 +264,27 @@ never the test.
   each carve-out term's open window (`computeCarveOutOpenPeriodProjection`).
   The contract header's projection reads this same number through
   `headlineProjection` (`lib/contracts/headline-projection.ts`), which hides
-  it on a contract that is not in force.
+  it on a contract that is not in force. Every other surface that projects
+  the open period — the rebate optimizer, the Performance-tab forecast card,
+  the tier card's tier progress — reads the same timeline through
+  `lib/contracts/open-period-projection.ts`
+  (`loadContractOpenPeriodProjection`, per-term `openPeriods` with matched
+  qualifying spend, paid share, tier and payable amount;
+  `loadTermOpenWindowSpend` for tiered terms without a spend ladder). Payout
+  math at a given spend is `payableRebateAtSpend` / `openPeriodTierStep`
+  (`lib/contracts/open-period-payable.ts`). Never project from vendor-wide
+  or trailing-12-month spend.
 - **Outstanding is earned minus collected.** Every outstanding / uncollected
   number goes through `lib/contracts/rebate-outstanding.ts`
   (`sumOutstandingRebates`, `rebateOutstanding`; for ledger rows
   `sumLedgerOutstanding` / `ledgerRowOutstanding` in
   `lib/contracts/transactions-display.ts`). Negative `[auto-true-up]` rows
-  net against it; never sum `max(0, earned − collected)` per row. An
+  net against it; never sum `max(0, earned − collected)` per row. A row whose
+  pay period has not ended counts toward neither earned nor collected, so a
+  collection logged against the open period never shows as a credit and the
+  rows sum to the total. Display a possibly-negative outstanding through
+  `presentOutstanding` (`OutstandingAmount` in components); `rebate_due`
+  alerts gate on the canonical outstanding, not on an uncollected row. An
   uncollected negative row shows its own negative outstanding with status
   "Adjustment" (`ledgerCollectionStatus`), never Pending or Overdue. `rows` interleaves period subtotal rows
   (`isPeriodSubtotal`) with the month rows, so read `totals` — never sum

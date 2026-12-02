@@ -191,7 +191,7 @@ test.describe("rebate optimizer", () => {
 
     // Hero stats render once the opportunity query settles.
     await expectHeroStats(page, [
-      "Earned YTD",
+      "Projected this period",
       "Potential Additional",
       "Close to Next Tier",
     ])

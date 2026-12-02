@@ -6,15 +6,18 @@ type CogRow = {
   facilityId: string
   vendorId: string
   contractId: string | null
+  matchStatus: string
   category: string
+  vendorItemNo: string
   transactionDate: Date
   extendedPrice: number
 }
 
 type DateRange = { gte?: Date; lte?: Date }
 type CogWhere = {
-  facilityId?: string
+  facilityId?: string | { in: string[] }
   contractId?: string
+  matchStatus?: { in: string[] }
   vendorId?: { in: string[] }
   transactionDate?: DateRange
   category?: { in: string[] }
@@ -23,10 +26,28 @@ type CogWhere = {
 const NOW = new Date("2026-12-01T12:00:00Z")
 let cogRows: CogRow[] = []
 
+function rowsWhere(where: CogWhere): CogRow[] {
+  return cogRows.filter((r) => {
+    const fac = where.facilityId
+    if (typeof fac === "string" && r.facilityId !== fac) return false
+    if (fac && typeof fac !== "string" && !fac.in.includes(r.facilityId)) return false
+    if (where.contractId && r.contractId !== where.contractId) return false
+    if (where.matchStatus && !where.matchStatus.in.includes(r.matchStatus)) return false
+    if (where.vendorId && !where.vendorId.in.includes(r.vendorId)) return false
+    if (where.category && !where.category.in.includes(r.category)) return false
+    const d = where.transactionDate
+    if (d?.gte && r.transactionDate < d.gte) return false
+    if (d?.lte && r.transactionDate > d.lte) return false
+    return true
+  })
+}
+
 function sumWhere(where: CogWhere): number {
   return cogRows
     .filter((r) => {
-      if (where.facilityId && r.facilityId !== where.facilityId) return false
+      const fac = where.facilityId
+      if (typeof fac === "string" && r.facilityId !== fac) return false
+      if (fac && typeof fac !== "string" && !fac.in.includes(r.facilityId)) return false
       if (where.contractId && r.contractId !== where.contractId) return false
       if (where.vendorId && !where.vendorId.in.includes(r.vendorId)) return false
       if (where.category && !where.category.in.includes(r.category)) return false
@@ -107,6 +128,7 @@ vi.mock("@/lib/db", () => ({
       aggregate: vi.fn(async () => ({ _sum: { totalSpend: null } })),
     },
     cOGRecord: {
+      findMany: vi.fn(async ({ where }: { where: CogWhere }) => rowsWhere(where)),
       aggregate: vi.fn(async ({ where }: { where: CogWhere }) => ({
         _sum: { extendedPrice: sumWhere(where) },
       })),
@@ -117,6 +139,7 @@ vi.mock("@/lib/db", () => ({
     },
     vendor: { findMany: vi.fn(async () => []) },
     contractPricing: { findMany: vi.fn(async () => []) },
+    rebate: { findMany: vi.fn(async () => []) },
   },
 }))
 
@@ -144,7 +167,9 @@ function row(
     facilityId: "fac-1",
     vendorId: "v-sn",
     contractId: null,
+    matchStatus: overrides.contractId ? "on_contract" : "off_contract_item",
     category: "Joint Replacement",
+    vendorItemNo: "SKU-1",
     ...overrides,
   }
 }
@@ -168,7 +193,7 @@ afterEach(() => {
 })
 
 describe("contract detail spend basis — header, Rebates & Tiers, Overview utilization", () => {
-  it("measures the Rebates & Tiers projection and the utilization panel on the same term-scoped trailing spend", async () => {
+  it("measures the Rebates & Tiers projection and the utilization panel on matched spend only", async () => {
     const detail = (await getContract("c-1")) as unknown as {
       currentSpend: number
       currentSpendSource: string
@@ -177,24 +202,24 @@ describe("contract detail spend basis — header, Rebates & Tiers, Overview util
     const perf = await getContractPerformance("c-1")
 
     const termSpend = detail.termScopedSpend["term-spend"]
-    expect(termSpend).toBe(1_800_000)
+    expect(termSpend).toBe(243_972)
 
     expect(perf.utilization).not.toBeNull()
     const utilization = perf.utilization!
-    const tier2Rate = 0.15
-    expect(utilization.actualRebate).toBeCloseTo(tier2Rate * termSpend, 2)
+    const tier1Rate = 0.1
+    expect(utilization.actualRebate).toBeCloseTo(tier1Rate * termSpend, 2)
     expect(utilization.maxPossibleRebate).toBeCloseTo(0.2 * termSpend, 2)
 
     const projection = formatTierDollarAnnotation(
       {
-        tierNumber: 2,
-        spendMin: 1_500_000,
+        tierNumber: 1,
+        spendMin: 0,
         spendMax: null,
         rebateType: "percent_of_spend",
-        rebateValue: tier2Rate,
+        rebateValue: tier1Rate,
       },
       termSpend,
-      2,
+      1,
       false,
       "cumulative",
     )
@@ -212,12 +237,18 @@ describe("contract detail spend basis — header, Rebates & Tiers, Overview util
 
   it("scopes a category term to its categories on both surfaces", async () => {
     cogRows.push(
-      row({ category: "Biologics", extendedPrice: 806_162, transactionDate: new Date("2026-02-01") }),
+      row({
+        contractId: "c-1",
+        category: "Biologics",
+        extendedPrice: 806_162,
+        transactionDate: new Date("2026-02-01"),
+      }),
+      row({ category: "Biologics", extendedPrice: 50_000, transactionDate: new Date("2026-02-02") }),
     )
     const detail = (await getContract("c-1")) as unknown as {
       termScopedSpend: Record<string, number>
     }
     expect(detail.termScopedSpend["term-carve"]).toBe(806_162)
-    expect(detail.termScopedSpend["term-spend"]).toBe(1_800_000 + 806_162)
+    expect(detail.termScopedSpend["term-spend"]).toBe(243_972 + 806_162)
   })
 })

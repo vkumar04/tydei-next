@@ -7,18 +7,6 @@ import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 
-/**
- * Fleet-wide rebate utilization (v0 doc §9 / contract-performance.ts).
- * Reduces every optimizer opportunity to a single "what % of the
- * top-tier rebate ceiling is the facility actually capturing?" number,
- * with the dollar gap broken out so the user can see how much
- * additional rebate is on the table.
- *
- * Math is in-component — a vectorized rebate-utilization calc
- * over all opportunities at once instead of one contract at a time
- * (the v0 helper is per-contract). Both routes converge: actual ÷
- * (currentSpend × topTierRate).
- */
 export function RebateUtilizationSummary({
   opportunities,
 }: {
@@ -95,7 +83,7 @@ export function RebateUtilizationSummary({
           </div>
           <div className="grid gap-4 sm:grid-cols-3 pt-2">
             <div>
-              <p className="text-xs text-muted-foreground">Actual rebate</p>
+              <p className="text-xs text-muted-foreground">Projected this period</p>
               <p className="text-lg font-semibold">
                 {formatCurrency(summary.actualRebate)}
               </p>

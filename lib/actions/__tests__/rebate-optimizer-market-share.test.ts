@@ -1,19 +1,5 @@
-/**
- * Bug cluster B (2026-05-24): the OLD getRebateOpportunities must
- * surface market-share contracts with the CORRECT current tier, picked
- * against Contract.currentMarketShare — not against trailing-12mo spend.
- *
- * Fixture mirrors the Smith & Nephew screenshot:
- *   tiers: T1 ≥ 10% MS → 10%, T2 ≥ 50% MS → 15%, T3 ≥ 100% MS → 20%
- *   currentMarketShare = 92.6
- *   trailing-12mo spend = $7,325,983 (irrelevant for tier qualification)
- *
- * Expected: currentTier=2, currentRebatePercent=15, nextTier=3, nextRebatePercent=20.
- * Pre-fix behaviour: currentTier=1 (read from contract.periods[0].tierAchieved
- * or fall back to tiers[0]). Now must read from currentMarketShare via
- * pickThresholdMetric.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { setOpenPeriodSpend } from "@/tests/support/open-period-projection-fake"
 
 type Tier = {
   tierNumber: number
@@ -45,6 +31,10 @@ type Contract = {
 let contractRows: Contract[] = []
 let cogAggRows: Array<{ vendorId: string; _sum: { extendedPrice: number } }> = []
 
+vi.mock("@/lib/contracts/open-period-projection", async () =>
+  (await import("@/tests/support/open-period-projection-fake")).fakeOpenPeriodProjectionModule(),
+)
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findMany: vi.fn(async () => contractRows) },
@@ -62,6 +52,11 @@ vi.mock("@/lib/serialize", () => ({ serialize: (x: unknown) => x }))
 
 describe("getRebateOpportunities — market_share metric routing", () => {
   beforeEach(() => {
+  setOpenPeriodSpend((c) =>
+    cogAggRows
+      .filter((r) => [c.vendorId, ...(c.additionalVendorIds ?? [])].includes(r.vendorId))
+      .reduce((s, r) => s + r._sum.extendedPrice, 0),
+  )
     contractRows = []
     cogAggRows = []
   })
@@ -215,17 +210,10 @@ describe("getRebateOpportunities — market_share metric routing", () => {
 
     const { getRebateOpportunities } = await import("@/lib/actions/rebate-optimizer")
     const result = await getRebateOpportunities()
-    // Bug 2026-05-26 (Vick): facilities want to SEE contracts even
-    // when they're maxed out — the prior "drop at top tier" behavior
-    // emptied the optimizer headline for a facility whose only tiered
-    // contract had cleared all thresholds. We now emit a zero-
-    // projection sentinel so stats.contractCount picks it up;
-    // rankOpportunities still filters projectedAdditionalRebate === 0
-    // out of the "Top ranked" list downstream.
     expect(result).toHaveLength(1)
     const opp = result[0]!
     expect(opp.currentTier).toBe(3)
-    expect(opp.nextTier).toBe(3) // sentinel: equals currentTier when at top
+    expect(opp.nextTier).toBe(3)
     expect(opp.projectedAdditionalRebate).toBe(0)
     expect(opp.spendGap).toBe(0)
   })

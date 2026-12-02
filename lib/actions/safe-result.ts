@@ -23,7 +23,9 @@ export function humanizeActionError(err: unknown, label = "action"): string {
       : "Validation failed"
   }
   if (isPrismaClientError(err)) {
-    return `${label} failed: database error (${errorCode(err) ?? err.name})`
+    const code = errorCode(err)
+    if (code === "P2025") return `${label} failed: record not found`
+    return `${label} failed: database error (${code ?? err.name})`
   }
   if (err instanceof Error && err.message) return err.message
   const s = String(err ?? "")

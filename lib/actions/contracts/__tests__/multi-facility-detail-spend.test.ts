@@ -44,6 +44,7 @@ const h = vi.hoisted(() => {
       aggregate: async () => ({ _sum: { totalSpend: null } }),
     },
     cOGRecord: {
+      findMany: async ({ where }: { where: Row }) => state.cog.filter((r) => match(r, where)),
       aggregate: async ({ where }: { where: Row }) => ({
         _sum: { extendedPrice: sum(state.cog.filter((r) => match(r, where))) },
       }),
@@ -63,6 +64,7 @@ const h = vi.hoisted(() => {
       },
     },
     vendor: { findMany: async () => [] },
+    contractPricing: { findMany: async () => [] },
     categoryMapping: { findMany: async () => [] },
   }
   return { state, prisma }

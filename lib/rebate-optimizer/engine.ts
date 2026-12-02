@@ -1,63 +1,23 @@
-/**
- * Rebate Optimizer — opportunity-detection engine (subsystem 0).
- *
- * PURE FUNCTIONS only. No Prisma imports. No side effects. Callers load
- * data from the DB, shape it into the typed inputs below, and feed the
- * engine. The engine returns:
- *
- *   - `buildRebateOpportunities(contracts, vendorSpendMap)` → sorted list
- *     of `RebateOpportunity` ranked by ROI descending (the page's main
- *     ranking feed).
- *   - `classifyUrgency(spendNeeded, daysRemaining)` → HIGH / MEDIUM / LOW
- *     classification per canonical §6.5.
- *   - `computeROI(additionalRebate, spendNeeded)` → additional-rebate /
- *     spend ratio as a percentage.
- *   - `computeTierGap(currentSpend, tiers, boundaryRule)` → current tier,
- *     next tier, and the spend distance to the next threshold.
- *   - `computeRebateUplift(currentSpend, spendNeeded, tiers, method,
- *     boundaryRule)` → extra rebate earned if the facility closes the gap.
- *
- * Tier math is delegated to the shared helpers in
- * `lib/rebates/engine/shared/` (determine-tier, cumulative, marginal,
- * sort-tiers). We do NOT re-derive tier logic here.
- *
- * Eligibility filter (canonical §6.2):
- *   - Only contracts with at least one SPEND_REBATE term are optimizable.
- *   - Contracts whose *only* rebate terms are CARVE_OUT or PO_REBATE are
- *     dropped with a reason — surfaced to the UI via the `droppedContracts`
- *     field on the engine output so the page can render the v1 footer
- *     ("N contracts use alternative rebate structures not supported here").
- *   - Tier-at-max (current tier is the top) → excluded (no next tier).
- *   - Zero-spend contracts → excluded (no spend history to optimize).
- */
-
 import { calculateCumulativeRebate } from "@/lib/rebates/engine/shared/cumulative"
 import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
 import { calculateMarginalRebate } from "@/lib/rebates/engine/shared/marginal"
 import { sortTiersAscending } from "@/lib/rebates/engine/shared/sort-tiers"
+import { payableTierRebate } from "@/lib/contracts/accrual"
 import type {
   RebateTier,
   TierBoundaryRule,
   TierMethod,
 } from "@/lib/rebates/engine/types"
 
-// ─── Input shapes ─────────────────────────────────────────────────
-
-/**
- * Discriminator for rebate term structure. Only `SPEND_REBATE` contracts
- * are optimizable in v1 (canonical §1 Out of scope). The `CARVE_OUT` and
- * `PO_REBATE` variants are surfaced as dropped contracts with a reason.
- */
 export type RebateTermKind = "SPEND_REBATE" | "CARVE_OUT" | "PO_REBATE"
 
 export interface RebateOpportunityTerm {
-  /** Stable id so the UI can key opportunity cards to the originating term. */
   termId: string
   kind: RebateTermKind
   method: TierMethod
   boundaryRule: TierBoundaryRule
-  /** Ordered tiers (any order; sorted by engine). */
   tiers: RebateTier[]
+  paidShare?: number
 }
 
 export interface RebateOpportunityContract {
@@ -65,23 +25,11 @@ export interface RebateOpportunityContract {
   contractName: string
   vendorId: string
   vendorName: string
-  /** Contract end date — used for days-remaining + urgency classification. */
   endDate: Date | null
-  /** All rebate terms on the contract. Engine picks the first SPEND_REBATE. */
   terms: RebateOpportunityTerm[]
 }
 
-/**
- * Vendor spend aggregate. Keyed by vendorId.
- *
- * The optimizer operates at the *vendor* level because SPEND_REBATE tiers
- * are evaluated against all eligible purchases from that vendor — not
- * against a single contract. Callers pre-aggregate from `COGRecord` or
- * `ContractPeriod.totalSpend`.
- */
 export type VendorSpendMap = ReadonlyMap<string, number>
-
-// ─── Output shapes ─────────────────────────────────────────────────
 
 export type UrgencyLevel = "HIGH" | "MEDIUM" | "LOW"
 
@@ -111,26 +59,17 @@ export interface RebateOpportunity {
   vendorId: string
   vendorName: string
   termId: string
-  /** Current eligible spend against this term's tier ladder. */
   currentSpend: number
-  /** Current tier number (null when below the first tier). */
   currentTierNumber: number | null
   currentRebateRate: number
-  /** Next tier number (guaranteed present on an opportunity). */
   nextTierNumber: number
   nextRebateRate: number
   nextTierThreshold: number
-  /** Dollars needed to cross into the next tier. */
   spendNeeded: number
-  /** Rebate earned today on currentSpend. */
   currentRebate: number
-  /** Rebate earned if facility spends `spendNeeded` more. */
   projectedRebate: number
-  /** Incremental rebate unlocked by closing the spend gap. */
   additionalRebate: number
-  /** additionalRebate / spendNeeded × 100 (NaN-safe — returns 0). */
   roi: number
-  /** Days until contract endDate; null when endDate unknown. */
   daysRemaining: number | null
   urgency: UrgencyLevel
 }
@@ -140,19 +79,6 @@ export interface RebateOptimizerEngineOutput {
   droppedContracts: DroppedContract[]
 }
 
-// ─── Urgency + ROI primitives ──────────────────────────────────────
-
-/**
- * Classify urgency from spend gap + days remaining (canonical §6.5):
- *
- *   HIGH   — spendNeeded < $100K OR daysRemaining < 60
- *   MEDIUM — spendNeeded < $250K
- *   LOW    — otherwise
- *
- * `daysRemaining = null` is treated as "unbounded" — only the spend rule
- * can promote to HIGH / MEDIUM. Negative `daysRemaining` (contract ended)
- * is clamped to 0 for classification purposes.
- */
 export function classifyUrgency(
   spendNeeded: number,
   daysRemaining: number | null,
@@ -166,14 +92,6 @@ export function classifyUrgency(
   return "LOW"
 }
 
-/**
- * Return-on-spend ratio as a percentage:
- *
- *   ROI = additionalRebate / spendNeeded × 100
- *
- * Zero-guard: when `spendNeeded <= 0` (already at tier, degenerate), we
- * return 0 to avoid Infinity propagating into ranking.
- */
 export function computeROI(
   additionalRebate: number,
   spendNeeded: number,
@@ -183,21 +101,6 @@ export function computeROI(
   return (additionalRebate / spendNeeded) * 100
 }
 
-// ─── Tier-gap + rebate-uplift ──────────────────────────────────────
-
-/**
- * Compute current tier, next tier, and spend-to-next-threshold for the
- * given spend against a tier ladder.
- *
- * Uses the shared `determineTier` (which is EXCLUSIVE / INCLUSIVE aware
- * and scans-to-end per audit fix [A1]) — same logic as the live rebate
- * engine, so opportunity math can't drift from booked rebates.
- *
- *   - `currentTier === null` when spend is below the lowest tier. The
- *     "next tier" then becomes the first tier in the ladder.
- *   - `nextTier === null` when already at the top tier. `spendNeeded`
- *     is Infinity in that case — the caller should filter it out.
- */
 export function computeTierGap(
   currentSpend: number,
   tiers: RebateTier[],
@@ -210,8 +113,6 @@ export function computeTierGap(
   const sorted = sortTiersAscending(tiers)
   const currentTier = determineTier(currentSpend, sorted, boundaryRule)
 
-  // Find the first tier whose thresholdMin is strictly greater than
-  // the current tier's thresholdMin (or > 0 when no tier qualifies).
   const anchorMin = currentTier?.thresholdMin ?? -Infinity
   const nextTier =
     sorted.find((t) => t.thresholdMin > anchorMin) ?? null
@@ -220,28 +121,12 @@ export function computeTierGap(
     return { currentTier, nextTier: null, spendNeeded: Infinity }
   }
 
-  // Under EXCLUSIVE, the next tier starts AT thresholdMin so the gap is
-  // (threshold - spend). Under INCLUSIVE, the next tier starts ABOVE
-  // thresholdMin so one extra cent is required to cross — but we report
-  // the whole-dollar gap (threshold - spend) for UX clarity; the engine
-  // never claims the facility is "in" the next tier until the real rebate
-  // engine confirms it.
   const rawGap = nextTier.thresholdMin - currentSpend
   const spendNeeded = Math.max(0, rawGap)
 
   return { currentTier, nextTier, spendNeeded }
 }
 
-/**
- * Compute rebate uplift when the facility closes a tier gap.
- *
- * Returns the incremental rebate (projected − current). Uses the shared
- * cumulative/marginal helpers so uplift matches booked-rebate semantics.
- *
- *   method = CUMULATIVE → `(newTotal × newRate) − (currentSpend × currentRate)`
- *   method = MARGINAL   → Δ of bracket sums. Marginal is monotonic so
- *                         the delta is always ≥ 0.
- */
 export function computeRebateUplift(
   currentSpend: number,
   spendNeeded: number,
@@ -270,12 +155,48 @@ export function computeRebateUplift(
   }
 }
 
-// ─── Main entrypoint ───────────────────────────────────────────────
+function applyPaidShare(
+  term: RebateOpportunityTerm,
+  gross: { currentRebate: number; projectedRebate: number; additionalRebate: number },
+  at: {
+    currentSpend: number
+    projectedSpend: number
+    currentTierNumber: number
+    projectedTierNumber: number
+  },
+): { currentRebate: number; projectedRebate: number; additionalRebate: number } {
+  const share = term.paidShare ?? 1
+  if (share >= 1) return gross
+  const tiers = term.tiers.map((t) => ({
+    tierNumber: t.tierNumber,
+    spendMin: t.thresholdMin,
+    rebateValue: t.rebateValue,
+    fixedRebateAmount: t.fixedRebateAmount ?? null,
+  }))
+  const method = term.method === "MARGINAL" ? "marginal" : "cumulative"
+  const currentRebate = payableTierRebate({
+    earned: gross.currentRebate,
+    tiers,
+    method,
+    tierSpend: at.currentSpend,
+    tierAchieved: at.currentTierNumber,
+    share,
+  })
+  const projectedRebate = payableTierRebate({
+    earned: gross.projectedRebate,
+    tiers,
+    method,
+    tierSpend: at.projectedSpend,
+    tierAchieved: at.projectedTierNumber,
+    share,
+  })
+  return {
+    currentRebate,
+    projectedRebate,
+    additionalRebate: Math.max(0, projectedRebate - currentRebate),
+  }
+}
 
-/**
- * Compute days between `to` and `from`, flooring at 0.
- * Returns null when `to` is nullish.
- */
 function daysBetween(from: Date, to: Date | null): number | null {
   if (to === null) return null
   const ms = to.getTime() - from.getTime()
@@ -283,25 +204,9 @@ function daysBetween(from: Date, to: Date | null): number | null {
 }
 
 export interface BuildRebateOpportunitiesOptions {
-  /** Evaluation date — defaults to `new Date()`. Injectable for tests. */
   now?: Date
 }
 
-/**
- * Walk the supplied contracts, compute tier-advancement opportunities,
- * and return them sorted by ROI descending.
- *
- * Contracts are dropped (not thrown) when they can't be optimized:
- *
- *   - NO_REBATE_TERMS              — no rebate terms at all
- *   - ONLY_CARVE_OUT_OR_PO_REBATE  — no SPEND_REBATE term (v1 drops these)
- *   - NO_TIERS                     — SPEND_REBATE term but empty tier ladder
- *   - ZERO_SPEND                   — no spend history for the vendor
- *   - TIER_AT_MAX                  — already at the top tier
- *
- * Drops are surfaced in `output.droppedContracts` so the UI can render
- * the v1 footer ("N contracts use alternative rebate structures").
- */
 export function buildRebateOpportunities(
   contracts: readonly RebateOpportunityContract[],
   vendorSpendMap: VendorSpendMap,
@@ -312,7 +217,6 @@ export function buildRebateOpportunities(
   const droppedContracts: DroppedContract[] = []
 
   for (const contract of contracts) {
-    // Step 1 — eligibility filter: must have a SPEND_REBATE term.
     if (contract.terms.length === 0) {
       droppedContracts.push({
         contractId: contract.contractId,
@@ -334,7 +238,6 @@ export function buildRebateOpportunities(
       continue
     }
 
-    // Step 2 — tier ladder must be non-empty.
     if (spendTerm.tiers.length === 0) {
       droppedContracts.push({
         contractId: contract.contractId,
@@ -345,10 +248,6 @@ export function buildRebateOpportunities(
       continue
     }
 
-    // Step 3 — must have spend history to optimize. A per-CONTRACT
-    // entry (keyed `contract:<id>`) wins over the vendor-level entry —
-    // category-scoped contracts get spend restricted to their term
-    // categories (2026-06-09 audit, cog-in-term-scope class).
     const currentSpend =
       vendorSpendMap.get(`contract:${contract.contractId}`) ??
       vendorSpendMap.get(contract.vendorId) ??
@@ -363,7 +262,6 @@ export function buildRebateOpportunities(
       continue
     }
 
-    // Step 4 — tier gap analysis. Drop when already at top tier.
     const gap = computeTierGap(
       currentSpend,
       spendTerm.tiers,
@@ -379,14 +277,19 @@ export function buildRebateOpportunities(
       continue
     }
 
-    // Step 5 — rebate uplift via shared engine math.
-    const uplift = computeRebateUplift(
+    const gross = computeRebateUplift(
       currentSpend,
       gap.spendNeeded,
       spendTerm.tiers,
       spendTerm.method,
       spendTerm.boundaryRule,
     )
+    const uplift = applyPaidShare(spendTerm, gross, {
+      currentSpend,
+      projectedSpend: currentSpend + gap.spendNeeded,
+      currentTierNumber: gap.currentTier?.tierNumber ?? 0,
+      projectedTierNumber: gap.nextTier.tierNumber,
+    })
 
     const daysRemaining = daysBetween(now, contract.endDate)
 
@@ -412,8 +315,6 @@ export function buildRebateOpportunities(
     })
   }
 
-  // Sort: ROI descending. Stable tiebreak on additionalRebate descending,
-  // then contractId for deterministic output (tests + snapshotting).
   opportunities.sort((a, b) => {
     if (b.roi !== a.roi) return b.roi - a.roi
     if (b.additionalRebate !== a.additionalRebate) {

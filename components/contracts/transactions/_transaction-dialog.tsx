@@ -154,7 +154,7 @@ export function TransactionDialog({
         return
       }
       toast.success("Transaction recorded")
-      invalidateContractLedgerQueries(queryClient, contractId)
+      void invalidateContractLedgerQueries(queryClient, contractId)
     } catch {
       toast.error("Failed to save transaction")
     }

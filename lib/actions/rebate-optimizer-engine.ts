@@ -1,27 +1,12 @@
 "use server"
 
-/**
- * Rebate optimizer — engine-wired server actions.
- *
- * Thin Prisma-backed wrapper around the pure engines in
- * `lib/rebate-optimizer/` (buildRebateOpportunities +
- * generateRebateAlerts). All tier math, eligibility filtering, ROI
- * ranking, urgency classification, and alert narration is delegated to
- * those pure modules — this file's only job is data loading + shape
- * translation.
- *
- * Naming note: a legacy `lib/actions/rebate-optimizer.ts` still exists
- * with a flat `RebateOpportunity[]` return shape consumed by the
- * facility rebate-optimizer components. The new engine-wired API ships
- * side-by-side here so the build stays green; components can migrate
- * independently.
- */
-
-import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
-import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
-import { loadOptimizerSpendMap } from "@/lib/rebate-optimizer/load-spend-map"
+import { loadFacilityOptimizerContracts } from "@/lib/rebate-optimizer/facility-opportunities"
+import {
+  loadContractOpenPeriodProjection,
+  openPeriodTermState,
+} from "@/lib/contracts/open-period-projection"
 import { toEngineRebateUnits } from "@/lib/rebates/calculate"
 import type { RebateType } from "@/lib/generated/prisma/client"
 import {
@@ -42,9 +27,6 @@ import type {
   TierBoundaryRule,
   TierMethod,
 } from "@/lib/rebates/engine/types"
-import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
-
-// ─── Output shape (re-exported for callers) ─────────────────────────
 
 export type {
   DroppedContract,
@@ -58,19 +40,6 @@ export interface RebateOptimizerActionResult {
   rankedAlerts: RebateAlert[]
 }
 
-// ─── Mappers: Prisma rows → engine input shapes ─────────────────────
-
-/**
- * Prisma TermType → engine RebateTermKind. Returns null for term types
- * the spend-rebate engine doesn't model (compliance_rebate, market_share,
- * volume_rebate, payment_rebate, fixed_fee, locked_pricing, …) so the
- * caller can drop them. Charles 2026-04-25 audit B1: previously every
- * unmapped type fell through to SPEND_REBATE, which fed an
- * occurrence/PO/invoice-count `spendMin` column to the spend optimizer
- * as if it were dollars and produced nonsense "spend $X to unlock $Y"
- * cards. Threshold-based termTypes have their own
- * ThresholdOpportunitiesCard.
- */
 function mapTermKind(termType: string): RebateTermKind | null {
   if (termType === "spend_rebate") return "SPEND_REBATE"
   if (termType === "po_rebate") return "PO_REBATE"
@@ -110,78 +79,56 @@ function mapTier(row: PrismaTier): RebateTier {
   }
 }
 
-// ─── Main entrypoint ────────────────────────────────────────────────
-
-/**
- * Load active + expiring contracts for the caller's facility, aggregate
- * vendor spend from COG records, call the pure engine to build
- * opportunities + drops, then feed opportunities through the alert
- * generator for a single ranked alert feed.
- */
 export async function getRebateOpportunities(): Promise<RebateOptimizerActionResult> {
   const { facility } = await requireFacility()
 
-  const ownership = contractsOwnedByFacility(facility.id)
-  const contracts = await prisma.contract.findMany({
-    where: {
-      ...ownership,
-      ...inForceContractWhere(),
-      // Include any contract whose terms has at least one tier — the
-      // unified rebate engine handles every rebate type (spend_rebate,
-      // volume_rebate, market_share, locked_pricing, etc.), so we no
-      // longer narrow by termType. Previously the optimizer hid
-      // contracts that had tiers under non-"spend_rebate" term types
-      // (Charles bug bash: "No optimizable contracts…").
-      terms: { some: { tiers: { some: {} } } },
-    },
-    include: {
-      vendor: { select: { id: true, name: true } },
-      terms: {
-        include: {
-          tiers: { orderBy: { tierNumber: "asc" } },
-        },
-      },
-    },
-  })
+  const contracts = await loadFacilityOptimizerContracts(facility.id, { withTieredTerm: true })
 
-  const vendorSpendMap = await loadOptimizerSpendMap(facility.id, contracts)
-
-  // ── Shape contracts for the engine ───────────────────────────────
-  const engineContracts: RebateOpportunityContract[] = contracts.map((c) => {
+  const spendEntries: Array<[string, number]> = []
+  const engineContracts: RebateOpportunityContract[] = []
+  for (const c of contracts) {
+    const spendTerm = c.terms.find(
+      (t) => mapTermKind(t.termType) === "SPEND_REBATE" && t.tiers.length > 0,
+    )
+    const state = spendTerm
+      ? openPeriodTermState(
+          await loadContractOpenPeriodProjection(c, facility.id),
+          spendTerm.id,
+        )
+      : null
+    spendEntries.push([`contract:${c.id}`, state?.tierSpend ?? 0])
     const terms: RebateOpportunityTerm[] = c.terms
-      .map((term) => {
+      .map((term): RebateOpportunityTerm | null => {
         const kind = mapTermKind(term.termType)
         if (kind === null) return null
+        const isOpenPeriodTerm = term.id === spendTerm?.id
         return {
           termId: term.id,
           kind,
           method: mapMethod(term.rebateMethod),
-          boundaryRule: mapBoundaryRule(term.boundaryRule),
+          boundaryRule: isOpenPeriodTerm ? "EXCLUSIVE" : mapBoundaryRule(term.boundaryRule),
           tiers: term.tiers.map(mapTier),
+          paidShare: isOpenPeriodTerm ? (state?.share ?? 1) : 1,
         }
       })
       .filter((t): t is RebateOpportunityTerm => t !== null)
-    return {
+    engineContracts.push({
       contractId: c.id,
       contractName: c.name,
       vendorId: c.vendorId,
       vendorName: c.vendor.name,
       endDate: c.expirationDate,
       terms,
-    }
-  })
+    })
+  }
 
   const { opportunities, droppedContracts } = buildRebateOpportunities(
     engineContracts,
-    vendorSpendMap,
+    new Map(spendEntries),
   )
 
-  // ── Build alert-input for every opportunity, then rank ───────────
   const alertInputs: ContractForAlert[] = opportunities.map((opp) => {
     const daysUntilExpiration = opp.daysRemaining ?? Number.POSITIVE_INFINITY
-    // Monthly spend rate — naive annualization: currentSpend / 12. The
-    // optimizer engine treats currentSpend as the eligible 12-mo window;
-    // alert module just needs a velocity estimate.
     const monthlySpendRate = opp.currentSpend > 0 ? opp.currentSpend / 12 : 0
     return {
       id: opp.contractId,

@@ -486,9 +486,7 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, ter
                       termScopedSpend?.[term.id] !== undefined
                         ? termScopedSpend[term.id]
                         : currentSpend
-                    const usingScopedSpend =
-                      term.appliesTo !== "all_products" &&
-                      termScopedSpend?.[term.id] !== undefined
+                    const usingScopedSpend = termScopedSpend?.[term.id] !== undefined
                     if (effectiveSpend === undefined || term.tiers.length === 0) {
                       return null
                     }
@@ -507,8 +505,9 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, ter
                         />
                         {usingScopedSpend && (
                           <p className="text-[11px] italic text-muted-foreground">
-                            Scoped to this term's product categories — not the
-                            full contract spend.
+                            Matched on-contract spend in the current{" "}
+                            {term.evaluationPeriod.replace(/_/g, " ")} evaluation
+                            period{term.appliesTo !== "all_products" ? ", scoped to this term's categories" : ""}.
                           </p>
                         )}
                         {(() => {

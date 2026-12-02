@@ -12,11 +12,6 @@ import {
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 
-/**
- * Stacked horizontal bar chart showing "Earned" vs "Potential"
- * additional rebate per contract. Lives inside the Earnings tab on
- * the rebate-optimizer page.
- */
 export interface EarningsChartProps {
   opportunities: RebateOpportunity[]
 }
@@ -69,7 +64,7 @@ export function EarningsChart({ opportunities }: EarningsChartProps) {
           />
           <Bar
             dataKey="earned"
-            name="Earned"
+            name="Projected this period"
             stackId="a"
             fill="var(--chart-1)"
             radius={[0, 4, 4, 0]}

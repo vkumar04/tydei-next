@@ -26,6 +26,14 @@ describe("humanizeActionError", () => {
     )
   })
 
+  it("names a missing record for P2025 instead of a generic database error", () => {
+    const err = Object.assign(new Error("No record was found for an update."), {
+      name: "PrismaClientKnownRequestError",
+      code: "P2025",
+    })
+    expect(humanizeActionError(err, "updateRebate")).toBe("updateRebate failed: record not found")
+  })
+
   it("names the Prisma error class when there is no code", () => {
     const err = Object.assign(new Error("Argument `name` is missing."), {
       name: "PrismaClientValidationError",
@@ -83,6 +91,20 @@ describe("toSafeResult", () => {
       ok: false,
       error: "importContractPricing failed: database error (P2002)",
       code: "P2002",
+    })
+  })
+
+  it("keeps the P2025 code beside the record-not-found message", async () => {
+    const res = await toSafeResult("deleteRebate", {}, async () => {
+      throw Object.assign(new Error("Record to delete does not exist."), {
+        name: "PrismaClientKnownRequestError",
+        code: "P2025",
+      })
+    })
+    expect(res).toEqual({
+      ok: false,
+      error: "deleteRebate failed: record not found",
+      code: "P2025",
     })
   })
 
