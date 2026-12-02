@@ -501,8 +501,8 @@ Jev use with `scripts/eval-column-mapping.ts` or
 
 - **Environments.** Railway `production` deploys from `main` (domain
   `tydei.com`), `dev` deploys from `dev`. Service config is code:
-  `.railway/railway.ts`. `railway.toml` is the legacy copy of the same
-  build/start/pre-deploy commands.
+  `.railway/railway.ts`. Preview edits with `railway config plan` before
+  `railway config apply`.
 - **Migrations.** Schema changes ship as a Prisma migration
   (`bun run db:migrate`). Railway's pre-deploy step runs
   `scripts/prisma-deploy.sh` (`prisma migrate deploy`, with a one-time
