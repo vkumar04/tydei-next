@@ -187,10 +187,17 @@ never the test.
 - **No comments in code files.** Write code bare — no explanatory, narrative
   or section comments, including in migration SQL and scripts. The only
   comments allowed are functional ones: lint/TypeScript directives
-  (`// oxlint-disable-next-line …`, `// @ts-expect-error`) and scanner markers
-  the tests read (`auth-scope-scanner-skip:`, `read-only-guard-skip:`,
-  `schema-scanner-skip:`, `redirect-swallow-skip`). Remove comment blocks in
-  code you touch rather than extending them. Markdown docs are exempt.
+  (`// oxlint-disable-next-line …`, `// @ts-expect-error`, `biome-ignore`,
+  `prettier-ignore`, `@vitest-environment`, `/*#__PURE__*/`,
+  `webpackIgnore`, `/// <reference …>`) and scanner markers the tests read
+  (`auth-scope-scanner-skip:`, `read-only-guard-skip:`,
+  `schema-scanner-skip:`, `redirect-swallow-skip`), each written at the start
+  of its comment. Guarded by `lib/__tests__/no-comments-scanner.test.ts` over
+  every tracked `.ts/.tsx/.js/.mjs/.cjs/.css` file and `scripts/*.sh`; applied
+  migrations, `lib/generated/`, Markdown, config files and
+  `prisma/schema.prisma` are out of scope. The allowlist lives in
+  `tests/support/source-comments.ts`; `bun scripts/strip-comments.ts <file>`
+  removes the rest. Markdown docs are exempt.
 - **Request bodies are capped at 10MB** for server actions and proxied routes
   (`serverActions.bodySizeLimit` and `proxyClientMaxBodySize` in
   `next.config.ts`; they must stay equal and ≤ 10MB). Anything larger goes
