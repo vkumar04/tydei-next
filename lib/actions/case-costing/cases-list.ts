@@ -67,6 +67,7 @@ export async function getCasesForFacility(
     const reimbursement = resolveCaseReimbursement(
       {
         storedReimbursement: Number(c.totalReimbursement),
+        payorClass: c.payorClass,
         primaryCptCode: c.primaryCptCode,
         procedureCptCodes: c.procedures.map((p) => p.cptCode),
       },

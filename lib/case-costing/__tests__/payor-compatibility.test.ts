@@ -1,0 +1,175 @@
+import { describe, it, expect } from "vitest"
+import {
+  casePayorProfile,
+  casesCompatibleWithPayorContract,
+  compatiblePayorContracts,
+  payorNameMatches,
+  type PayorContractType,
+} from "../payor-compatibility"
+import { classifyPayorClass } from "../payor-mix"
+import { payorNameTokens } from "../payor-name"
+
+type Contract = { id: string; payorName: string; payorType: PayorContractType }
+
+const ANTHEM: Contract = {
+  id: "anthem",
+  payorName: "Anthem, Inc. dba Anthem Blue Cross and Blue Shield",
+  payorType: "commercial",
+}
+const ANTHEM_HMO: Contract = {
+  id: "anthem-2",
+  payorName: "Anthem Blue Cross HMO",
+  payorType: "commercial",
+}
+const AETNA: Contract = { id: "aetna", payorName: "Aetna", payorType: "commercial" }
+const UHC: Contract = { id: "uhc", payorName: "UnitedHealthcare", payorType: "commercial" }
+const AETNA_MA: Contract = {
+  id: "aetna-ma",
+  payorName: "Aetna Medicare Advantage",
+  payorType: "medicare_advantage",
+}
+const HUMANA_MA: Contract = {
+  id: "humana-ma",
+  payorName: "Humana Gold Plus",
+  payorType: "medicare_advantage",
+}
+const MOLINA: Contract = {
+  id: "molina",
+  payorName: "Molina Healthcare",
+  payorType: "medicaid_managed",
+}
+const WC: Contract = { id: "wc", payorName: "State Fund", payorType: "workers_comp" }
+const TRICARE: Contract = { id: "tricare", payorName: "Tricare West", payorType: "commercial" }
+
+function ids(payorClass: string | null, contracts: Contract[]): string[] {
+  return compatiblePayorContracts(contracts, casePayorProfile(payorClass)).map((c) => c.id)
+}
+
+const FACILITY = [ANTHEM, AETNA, AETNA_MA, MOLINA]
+
+describe("compatiblePayorContracts", () => {
+  it.each([
+    ["blank", null, []],
+    ["empty string", "", []],
+    ["Unknown", "Unknown", []],
+    ["N/A", "N/A", []],
+    ["Self-Pay", "Self-Pay", []],
+    ["self pay", "self pay", []],
+    ["Cash", "Cash", []],
+    ["Uninsured", "Uninsured", []],
+    ["Private Pay", "Private Pay", []],
+    ["plain Medicare", "Medicare", []],
+    ["Medicare Part B", "Medicare Part B", []],
+    ["Medicare Advantage pools every MA contract", "Medicare Advantage", ["aetna-ma"]],
+    ["Medicare HMO marker", "Medicare HMO", ["aetna-ma"]],
+    ["Medicare Part C marker", "Medicare Part C", ["aetna-ma"]],
+    ["Aetna Medicare name-matches the MA contract", "Aetna Medicare", ["aetna-ma"]],
+    ["Humana Medicare with no Humana MA contract", "Humana Medicare", []],
+    ["plain Medicaid", "Medicaid", []],
+    ["Medicaid MCO", "Medicaid MCO", ["molina"]],
+    ["Medicaid Managed Care", "Medicaid Managed Care", ["molina"]],
+    ["Medicaid Molina name match", "Medicaid - Molina", ["molina"]],
+    ["Molina alone classifies other and name-matches", "Molina", ["molina"]],
+    ["Medicare/Medicaid classifies medicaid with no marker", "Medicare/Medicaid", []],
+    ["Workers Comp with no WC contract", "Workers Comp", []],
+    ["Tricare with no Tricare contract", "Tricare", []],
+    ["VA", "VA", []],
+    ["Commercial pools commercial contracts", "Commercial", ["anthem", "aetna"]],
+    ["Aetna PPO narrows to Aetna", "Aetna PPO", ["aetna"]],
+    ["Anthem BCBS narrows to the dba name", "Anthem BCBS", ["anthem"]],
+    ["Cigna has no contract: pooled commercial", "Cigna", ["anthem", "aetna"]],
+  ] as const)("%s", (_label, payorClass, expected) => {
+    expect(ids(payorClass, FACILITY)).toEqual(expected)
+  })
+
+  it("workers comp prices only from workers comp contracts", () => {
+    expect(ids("Workers' Comp", [ANTHEM, WC])).toEqual(["wc"])
+    expect(ids("Workers Comp", [ANTHEM])).toEqual([])
+  })
+
+  it("Medicare Advantage pools every MA contract when no name matches", () => {
+    expect(ids("Medicare Advantage", [AETNA_MA, HUMANA_MA, ANTHEM])).toEqual([
+      "aetna-ma",
+      "humana-ma",
+    ])
+    expect(ids("Humana Medicare Advantage", [AETNA_MA, HUMANA_MA])).toEqual(["humana-ma"])
+  })
+
+  it("Tricare prices only by name match to any contract", () => {
+    expect(ids("Tricare", [ANTHEM, TRICARE])).toEqual(["tricare"])
+  })
+
+  it("a single commercial contract facility prices every commercial case", () => {
+    expect(ids("Commercial", [AETNA])).toEqual(["aetna"])
+    expect(ids("Cigna PPO", [AETNA])).toEqual(["aetna"])
+  })
+
+  it("two commercial contracts narrow by name and fall back to the pool", () => {
+    expect(ids("Anthem BCBS", [ANTHEM, ANTHEM_HMO, AETNA])).toEqual(["anthem", "anthem-2"])
+    expect(ids("Aetna", [ANTHEM, ANTHEM_HMO])).toEqual(["anthem", "anthem-2"])
+    expect(ids("UHC Choice Plus", [ANTHEM, UHC])).toEqual(["uhc"])
+    expect(ids("United Healthcare", [ANTHEM, UHC])).toEqual(["uhc"])
+  })
+
+  it("Blue Shield of California does not name-match an Anthem contract", () => {
+    expect(payorNameMatches("Blue Shield of California", ANTHEM.payorName)).toBe(false)
+    expect(ids("Blue Shield of California", [ANTHEM, AETNA])).toEqual([])
+  })
+})
+
+describe("classifier quirks are pinned, not fixed", () => {
+  it("Humana alone classifies commercial and pools commercial contracts", () => {
+    expect(classifyPayorClass("Humana")).toBe("commercial")
+    expect(ids("Humana", [AETNA, HUMANA_MA])).toEqual(["aetna"])
+  })
+
+  it("Medicare/Medicaid classifies medicaid", () => {
+    expect(classifyPayorClass("Medicare/Medicaid")).toBe("medicaid")
+    expect(casePayorProfile("Medicare/Medicaid").medicaidManaged).toBe(false)
+  })
+})
+
+describe("payorNameMatches", () => {
+  it.each([
+    ["Anthem BCBS", ANTHEM.payorName, true],
+    ["anthem blue cross blue shield", ANTHEM.payorName, true],
+    ["Aetna Medicare", AETNA_MA.payorName, true],
+    ["Medicare", AETNA_MA.payorName, false],
+    ["Medicare Advantage", AETNA_MA.payorName, false],
+    ["UHC", "UnitedHealthcare", true],
+    ["United", "United Healthcare Insurance Company", true],
+    ["Blue Shield of California", ANTHEM.payorName, false],
+    ["Health Plan", "Aetna Health Plan", false],
+    ["", "Aetna", false],
+  ] as const)("%s ~ %s → %s", (a, b, expected) => {
+    expect(payorNameMatches(a, b)).toBe(expected)
+  })
+})
+
+describe("payorNameTokens", () => {
+  it("drops stopwords and expands aliases", () => {
+    expect(payorNameTokens("Anthem, Inc. dba Anthem Blue Cross and Blue Shield")).toEqual([
+      "anthem",
+      "anthem",
+      "blue",
+      "cross",
+      "blue",
+      "shield",
+    ])
+    expect(payorNameTokens("BCBS of Texas")).toEqual(["blue", "cross", "blue", "shield", "texas"])
+    expect(payorNameTokens("UHC")).toEqual(["unitedhealthcare"])
+    expect(payorNameTokens("The Insurance Company LLC")).toEqual([])
+  })
+})
+
+describe("casesCompatibleWithPayorContract", () => {
+  it("a case belongs to a contract only when the facility-wide rule picks that contract", () => {
+    const toAetna = casesCompatibleWithPayorContract("aetna", [ANTHEM, AETNA, AETNA_MA])
+    expect(toAetna("Aetna PPO")).toBe(true)
+    expect(toAetna("Commercial")).toBe(true)
+    expect(toAetna("Anthem BCBS")).toBe(false)
+    expect(toAetna("Aetna Medicare")).toBe(false)
+    expect(toAetna("Medicare")).toBe(false)
+    expect(toAetna(null)).toBe(false)
+  })
+})

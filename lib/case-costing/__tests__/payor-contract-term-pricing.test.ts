@@ -3,6 +3,7 @@ import {
   buildCptRateSchedule,
   rateAsOf,
   resolveCaseReimbursement,
+  type PayorContractRatesRow,
 } from "../cpt-rate-map"
 import {
   effectivePayorContractStatus,
@@ -26,15 +27,33 @@ const contract2025 = {
   cptRates: [{ cptCode: CPT, rate: 1200 }],
 }
 
+type TermRow = Omit<PayorContractRatesRow, "id" | "payorName" | "payorType"> &
+  Partial<Pick<PayorContractRatesRow, "id" | "payorName" | "payorType">>
+
+function withIdentity(contracts: TermRow[]): PayorContractRatesRow[] {
+  return contracts.map((c, i) => ({
+    id: `pc-${i}`,
+    payorName: "Aetna",
+    payorType: "commercial",
+    ...c,
+  }))
+}
+
 function price(
-  contracts: Parameters<typeof buildCptRateSchedule>[0],
+  contracts: TermRow[],
   caseDate: Date | null,
   stored = 0,
   today: Date = TODAY,
+  payorClass: string | null = "Aetna PPO",
 ): number {
   return resolveCaseReimbursement(
-    { storedReimbursement: stored, primaryCptCode: CPT, procedureCptCodes: [] },
-    buildCptRateSchedule(contracts),
+    {
+      storedReimbursement: stored,
+      payorClass,
+      primaryCptCode: CPT,
+      procedureCptCodes: [],
+    },
+    buildCptRateSchedule(withIdentity(contracts)),
     caseDate,
     today,
   )
@@ -145,14 +164,32 @@ describe("rate selection honors the payor contract term", () => {
   })
 
   it("rateAsOf returns undefined, not a stale rate, when no term covers the date", () => {
-    const buckets = buildCptRateSchedule([contract2024]).get(CPT)
+    const buckets = buildCptRateSchedule(withIdentity([contract2024])).get(CPT)
     expect(rateAsOf(buckets, new Date("2025-02-02"), TODAY)).toBeUndefined()
   })
 
   it("carries each contract's term onto its buckets", () => {
-    const [bucket] = buildCptRateSchedule([contract2024]).get(CPT)!
+    const [bucket] = buildCptRateSchedule(withIdentity([contract2024])).get(CPT)!
     expect(bucket!.termStart?.toISOString().slice(0, 10)).toBe("2024-01-01")
     expect(bucket!.termEnd?.toISOString().slice(0, 10)).toBe("2024-12-31")
+  })
+
+  it("term and payor filters compose: an in-term contract of the wrong class never prices the case", () => {
+    const maInTerm = {
+      id: "ma",
+      payorName: "Aetna Medicare Advantage",
+      payorType: "medicare_advantage" as const,
+      effectiveDate: new Date("2025-01-01"),
+      expirationDate: new Date("2025-12-31"),
+      cptRates: [{ cptCode: CPT, rate: 800 }],
+    }
+    const commercialExpired = { ...contract2024, id: "com", payorName: "Aetna" }
+    const contracts = [commercialExpired, maInTerm]
+    const caseDate = new Date("2025-06-01")
+    expect(price(contracts, caseDate, 0, TODAY, "Aetna PPO")).toBe(0)
+    expect(price(contracts, caseDate, 0, TODAY, "Medicare Advantage")).toBe(800)
+    expect(price(contracts, new Date("2024-06-01"), 0, TODAY, "Aetna PPO")).toBe(1000)
+    expect(price(contracts, new Date("2024-06-01"), 0, TODAY, "Medicare Advantage")).toBe(0)
   })
 })
 

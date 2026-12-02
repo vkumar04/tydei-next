@@ -48,6 +48,7 @@ export async function getSurgeonScorecardsForFacility(): Promise<Surgeon[]> {
       totalReimbursement: resolveCaseReimbursement(
         {
           storedReimbursement: Number(c.totalReimbursement),
+          payorClass: c.payorClass,
           primaryCptCode: c.primaryCptCode,
           procedureCptCodes: c.procedures.map((p) => p.cptCode),
         },
@@ -82,6 +83,7 @@ export async function getFacilityAveragesForFacility(): Promise<FacilityAverages
       select: {
         totalSpend: true,
         totalReimbursement: true,
+        payorClass: true,
         primaryCptCode: true,
         dateOfSurgery: true,
         procedures: { select: { cptCode: true } },
@@ -95,6 +97,7 @@ export async function getFacilityAveragesForFacility(): Promise<FacilityAverages
     totalReimbursement: resolveCaseReimbursement(
       {
         storedReimbursement: Number(c.totalReimbursement),
+        payorClass: c.payorClass,
         primaryCptCode: c.primaryCptCode,
         procedureCptCodes: c.procedures.map((p) => p.cptCode),
       },

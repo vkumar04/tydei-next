@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
 import { rateAsOf } from "@/lib/case-costing/cpt-rate-map"
+import { casesCompatibleWithPayorContract } from "@/lib/case-costing/payor-compatibility"
 import {
   loadPayorContractRateSchedule,
   payorRateEligibleWhere,
@@ -97,14 +98,16 @@ export async function calculatePayorMargins(input: {
       : {}),
   }
 
-  const [loaded, cases] = await Promise.all([
+  const [loaded, facilityCases] = await Promise.all([
     loadPayorContractRateSchedule(facility.id, input.payorContractId),
     prisma.case.findMany({ where: caseWhere, include: { procedures: true } }),
   ])
   if (!loaded) throw new Error(
       "calculatePayorMargins: payor contract not found or not rate-eligible (only active and expired contracts price cases)",
     )
-  const { contract, schedule: rateSchedule } = loaded
+  const { contract, schedule: rateSchedule, facilityContracts } = loaded
+  const compatible = casesCompatibleWithPayorContract(contract.id, facilityContracts)
+  const cases = facilityCases.filter((c) => compatible(c.payorClass))
 
   let totalEstimatedReimbursement = 0
   let totalSpend = 0

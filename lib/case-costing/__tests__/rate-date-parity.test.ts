@@ -23,8 +23,20 @@ function normalizeLikePayorMargin(rows: typeof MULTI_YEAR): PayorCptRate[] {
 
 function viaCanonical(asOf: Date) {
   return resolveCaseReimbursement(
-    { storedReimbursement: 0, primaryCptCode: CPT, procedureCptCodes: [] },
-    buildCptRateSchedule([{ cptRates: MULTI_YEAR }]),
+    {
+      storedReimbursement: 0,
+      payorClass: "Commercial",
+      primaryCptCode: CPT,
+      procedureCptCodes: [],
+    },
+    buildCptRateSchedule([
+      {
+        id: "pc-1",
+        payorName: "Aetna",
+        payorType: "commercial",
+        cptRates: MULTI_YEAR,
+      },
+    ]),
     asOf,
   )
 }
