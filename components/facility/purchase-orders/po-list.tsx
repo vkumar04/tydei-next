@@ -39,9 +39,6 @@ export function POList({ facilityId }: POListProps) {
   const [newPOOpen, setNewPOOpen] = useState(false)
   const [page, setPage] = useState(1)
 
-  // H2 (2026-06-09 audit): the list is server-paginated; hero KPIs and tab
-  // counts come from server aggregates (getPOStats) instead of reducing
-  // over the fetched page rows, which silently truncated past page 1.
   const { data, isLoading } = usePurchaseOrders(facilityId, {
     status: status === "all" ? undefined : status,
     vendorId: vendorId === "all" ? undefined : vendorId,
@@ -68,7 +65,6 @@ export function POList({ facilityId }: POListProps) {
     setPage(1)
   }
 
-  // ─── Tab counts (server aggregates — never shift with filters) ────
   const tabCounts = {
     all: stats?.totalPOs ?? 0,
     onContract: stats?.onContractCount ?? 0,
@@ -76,7 +72,6 @@ export function POList({ facilityId }: POListProps) {
     pending: stats?.statusCounts?.pending ?? 0,
   }
 
-  // ─── Filtering: tab + search (within the current page) ────────────
   const visibleOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return orders.filter((po) => {
@@ -156,8 +151,6 @@ export function POList({ facilityId }: POListProps) {
     a.download = buildReportFilename("Purchase Orders")
     a.click()
     URL.revokeObjectURL(url)
-    // H2: the export covers the currently fetched page — say so when
-    // there are more rows on other pages.
     toast.success(
       total > orders.length
         ? `Exported ${exportRows.length} purchase orders (current page of ${total} total)`

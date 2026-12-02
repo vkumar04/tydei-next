@@ -10,14 +10,6 @@ import type {
 } from "@/lib/validators/payor-contracts"
 import { serialize } from "@/lib/serialize"
 
-// Tolerate the dual CPT-rate shape that the canonical rate-map builder
-// (`buildCptRateMap` / `resolveCaseReimbursement` in
-// lib/case-costing/cpt-rate-map.ts) reads: seeded payor JSON uses
-// `{cpt, rate, description}`, a future relational migration may use
-// `{cptCode, rate}`. At least one of cpt/cptCode is required and rate
-// must be a finite number — otherwise the row would silently poison the
-// canonical reimbursement backfill. Rows that fail are dropped (see
-// importCPTRates), matching the lenient ingest convention.
 const importCptRateRowSchema = z
   .object({
     cpt: z.string().min(1).optional(),
@@ -31,8 +23,6 @@ const importCptRateRowSchema = z
   })
 
 type ImportCptRateRow = z.infer<typeof importCptRateRowSchema>
-
-// ─── List Payor Contracts ───────────────────────────────────────
 
 export async function getPayorContracts(input: {
   facilityId?: string
@@ -71,8 +61,6 @@ export async function getPayorContracts(input: {
   })
 }
 
-// ─── Create Payor Contract ──────────────────────────────────────
-
 export async function createPayorContract(input: CreatePayorContractInput) {
   await requireAdmin()
 
@@ -81,8 +69,6 @@ export async function createPayorContract(input: CreatePayorContractInput) {
       payorName: input.payorName,
       payorType: input.payorType,
       facilityId: input.facilityId,
-      // Same fallback as the facility-side create: contractNumber is
-      // NOT NULL + part of the unique key, but amendments often lack one.
       contractNumber:
         input.contractNumber?.trim() || `${input.payorName} (${input.effectiveDate})`,
       effectiveDate: new Date(input.effectiveDate),
@@ -98,8 +84,6 @@ export async function createPayorContract(input: CreatePayorContractInput) {
   return serialize(contract)
 }
 
-// ─── Update Payor Contract ──────────────────────────────────────
-
 export async function updatePayorContract(id: string, input: UpdatePayorContractInput) {
   await requireAdmin()
 
@@ -113,25 +97,15 @@ export async function updatePayorContract(id: string, input: UpdatePayorContract
   return serialize(contract)
 }
 
-// ─── Delete Payor Contract ──────────────────────────────────────
-
 export async function deletePayorContract(id: string) {
   await requireAdmin()
 
   await prisma.payorContract.delete({ where: { id } })
 }
 
-// ─── Import CPT Rates ───────────────────────────────────────────
-
 export async function importCPTRates(contractId: string, rates: PayorContractRate[]) {
   await requireAdmin()
 
-  // Validate before this JSON lands in the `cptRates` column — it feeds
-  // the canonical `buildCptRateMap`/`resolveCaseReimbursement` backfill,
-  // which silently skips malformed rows (no code, or a non-number rate).
-  // Reject when the payload isn't an array at all; otherwise drop
-  // individual malformed rows so one bad row can't poison the column
-  // (and a single bad row doesn't reject an otherwise-good import).
   if (!Array.isArray(rates)) {
     throw new Error("importCPTRates: rates must be an array")
   }
@@ -156,8 +130,6 @@ export async function importCPTRates(contractId: string, rates: PayorContractRat
 
   return { imported: validRates.length, skipped }
 }
-
-// ─── Assign to Facility ─────────────────────────────────────────
 
 export async function assignPayorContractToFacility(contractId: string, facilityId: string) {
   await requireAdmin()

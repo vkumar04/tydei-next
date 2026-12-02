@@ -21,7 +21,6 @@ describe("calculateSurgeonScores", () => {
   })
 
   it("spendScore = clamp(100 - avg/500, 0, 100)", () => {
-    // avg 20_000 → 100 - 40 = 60
     const r1 = calculateSurgeonScores({
       commercialOrPrivatePayors: 0,
       totalPayors: 1,
@@ -29,7 +28,6 @@ describe("calculateSurgeonScores", () => {
     })
     expect(r1.spendScore).toBe(60)
 
-    // avg 100_000 → 100 - 200 = clamp to 0
     const r2 = calculateSurgeonScores({
       commercialOrPrivatePayors: 0,
       totalPayors: 1,
@@ -37,7 +35,6 @@ describe("calculateSurgeonScores", () => {
     })
     expect(r2.spendScore).toBe(0)
 
-    // avg 0 → clamp to 100
     const r3 = calculateSurgeonScores({
       commercialOrPrivatePayors: 0,
       totalPayors: 1,
@@ -47,8 +44,6 @@ describe("calculateSurgeonScores", () => {
   })
 
   it("overallScore = mean of 5 dimensions (v0 5-dim formula)", () => {
-    // payorMix=70, bmi=80 (default), age=70 (default), spend=60, time=100 (avgCaseTime=0 min)
-    // mean = (70 + 80 + 70 + 60 + 100) / 5 = 76
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 7,
       totalPayors: 10,
@@ -59,8 +54,6 @@ describe("calculateSurgeonScores", () => {
   })
 
   it("timeScore = 0 when avgCaseTimeMinutes is missing (audit M9)", () => {
-    // Missing OR time must NOT score a perfect 100 — the doc'd behavior
-    // is 0. payorMix=70, bmi=80, age=70, spend=60, time=0 → mean = 56.
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 7,
       totalPayors: 10,
@@ -85,13 +78,11 @@ describe("calculateSurgeonScores", () => {
       avgSpendPerCase: 10_000,
       avgCaseTimeMinutes: 50,
     })
-    // payorMix=90, bmi=80, age=70, spend=80, time=90 → overall=82 → green
     expect(r.color).toBe("green")
     expect(r.overallScore).toBeGreaterThanOrEqual(75)
   })
 
   it("color ≥50 and <75 → amber", () => {
-    // payorMix=60, bmi=80, age=70, spend=60, time=0 (missing) → overall=54 → amber
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 6,
       totalPayors: 10,
@@ -101,8 +92,6 @@ describe("calculateSurgeonScores", () => {
   })
 
   it("color <50 → red (requires low dimensions, explicit bmi/age)", () => {
-    // Force all 5 dimensions low so mean drops under 50.
-    // payor=10, bmi=0, age=0, spend=0, time=0 → mean=2 → red.
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 1,
       totalPayors: 10,
@@ -115,10 +104,6 @@ describe("calculateSurgeonScores", () => {
   })
 
   it("boundary at 75 is green (inclusive)", () => {
-    // Construct exactly 75: payor=100, bmi=80, age=70, spend=50, time=75
-    //   avgCase 500 × 50 = 25_000 → spend=50
-    //   avgCaseTimeMinutes = (100-75)*5 = 125 → time=75
-    // mean = (100+80+70+50+75)/5 = 75
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 10,
       totalPayors: 10,

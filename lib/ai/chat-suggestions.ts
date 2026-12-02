@@ -1,19 +1,3 @@
-/**
- * Canonical suggested-question chips for the AI Agent chat tab empty state.
- *
- * Six category-labelled prompts are rendered as clickable chips when the
- * conversation has zero messages. Clicking a chip dispatches
- * `sendMessage({ text: question })` bypassing the input field.
- *
- * Shape + copy for the facility audience are verbatim from the
- * `2026-04-18-ai-agent-rewrite.md` spec §2 (subsystem 1). The vendor list
- * mirrors the same six categories with vendor-perspective copy for the
- * future vendor-portal AI agent surface.
- *
- * Pure module — no React, no server imports — so it is safe to use from
- * both RSC and client components, and from Vitest without extra setup.
- */
-
 export interface SuggestedQuestion {
   category:
     | "Contract Performance"
@@ -25,7 +9,6 @@ export interface SuggestedQuestion {
   question: string
 }
 
-/** The 6 canonical empty-state chips from facility-ai-agent spec §2. */
 export const FACILITY_SUGGESTED_QUESTIONS: readonly SuggestedQuestion[] = [
   {
     category: "Contract Performance",
@@ -54,11 +37,6 @@ export const FACILITY_SUGGESTED_QUESTIONS: readonly SuggestedQuestion[] = [
   },
 ] as const
 
-/**
- * Vendor-portal analogs of the six facility chips. Same categories, but
- * copy is framed from a vendor's perspective (their contracts, their
- * rebates paid, their market share).
- */
 export const VENDOR_SUGGESTED_QUESTIONS: readonly SuggestedQuestion[] = [
   {
     category: "Contract Performance",
@@ -86,13 +64,6 @@ export const VENDOR_SUGGESTED_QUESTIONS: readonly SuggestedQuestion[] = [
   },
 ] as const
 
-/**
- * Returns the empty-state chip list for the given audience.
- *
- * The two surfaces (`facility` dashboard + `vendor` portal) render the same
- * chip grid component with an audience prop; this helper is the single
- * switchover point so the caller never branches on the string literal.
- */
 export function getSuggestedQuestions(
   audience: "facility" | "vendor",
 ): readonly SuggestedQuestion[] {

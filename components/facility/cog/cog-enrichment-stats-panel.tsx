@@ -1,21 +1,5 @@
 "use client"
 
-/**
- * Enrichment stats panel for the COG data page.
- *
- * Reads the existing `useCOGStats` hook (already wired) and presents
- * the match-rate story as a single focused card:
- *
- *   - Total rows
- *   - Matched (on-contract) rows
- *   - Unmatched (off-contract) rows
- *   - On-contract percentage
- *
- * Per the spec (2026-04-18-cog-data-rewrite.md §6), stats are derived
- * from persisted enrichment columns upstream; this panel is UI-only
- * and must not recompute.
- */
-
 import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -77,11 +61,6 @@ export function CogEnrichmentStatsPanel({
   const unmatched = data.offContractCount
   const onContractPct = pct(matched, totalRows)
 
-  // Friendly empty state — Charles 2026-04-26: a row of "0 / 0 / 0
-  // / 0%" with an empty progress bar reads as broken when the
-  // facility hasn't loaded any COG yet. Replace with a one-line
-  // pointer so users know what to do next instead of staring at
-  // zeros.
   if (totalRows === 0) {
     return (
       <Card>

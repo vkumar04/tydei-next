@@ -8,9 +8,6 @@ import type { UpdateFacilityProfileInput } from "@/lib/validators/settings"
 export interface ProfileTabProps {
   profileData: FacilityProfile | undefined
   profileIsLoading: boolean
-  // Retained (optional, unused) so the existing settings-client call site
-  // keeps type-checking after the mocked password block was removed in
-  // favor of <AccountProfileCard />.
   showPassword?: boolean
   onTogglePassword?: () => void
   onSaveProfile: (data: UpdateFacilityProfileInput) => void
@@ -25,11 +22,8 @@ export function ProfileTab({
 }: ProfileTabProps) {
   return (
     <div className="space-y-6">
-      {/* Per-user identity (name / email / password) — self-scoped,
-          replaces the previously-mocked account fields. */}
       <AccountProfileCard />
 
-      {/* Organization profile (facility name / type / address / beds). */}
       <Card>
         <CardHeader>
           <CardTitle>Facility profile</CardTitle>

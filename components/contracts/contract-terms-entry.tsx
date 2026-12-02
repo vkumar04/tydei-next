@@ -24,17 +24,8 @@ import { useRowKeys } from "@/hooks/use-row-keys"
 interface ContractTermsEntryProps {
   terms: TermFormValues[]
   onChange: (terms: TermFormValues[]) => void
-  /** Preferred list of categories — usually the ones the user already
-   *  picked on the contract header. When omitted or empty, the component
-   *  falls back to fetching the full platform category list so
-   *  Specific-Category tiers can always be scoped. */
   availableCategories?: { id: string; name: string }[]
-  /** Vendor items (typically from the contract's pricing file) available
-   *  for item-level scoping when `term.appliesTo === "specific_items"`.
-   *  Empty array disables the picker with a helpful empty-state hint. */
   availableItems?: VendorItem[]
-  /** Contract type from the parent contract — when "tie_in" we render
-   *  per-term capital cost / interest rate / term-months inputs. */
   contractType?: string
 }
 
@@ -67,12 +58,6 @@ export function ContractTermsEntry({
   function addTier(termIndex: number) {
     const term = terms[termIndex]
     const newTier = createEmptyTier(term.tiers.length + 1, term.termType)
-    // Bug 2026-06-08 ("just showing a dollar amount"): a market-share rebate
-    // that mixed a percent_of_spend tier 1 with fixed_rebate tiers 2/3 read
-    // as incoherent ($ on the higher tiers). Inherit the previous tier's
-    // rebate type so a term stays internally consistent — the user sets the
-    // type once on tier 1 and added tiers follow. They can still override
-    // per tier afterward.
     const prevTier = term.tiers[term.tiers.length - 1]
     if (prevTier) newTier.rebateType = prevTier.rebateType
     updateTerm(termIndex, { tiers: [...term.tiers, newTier] })

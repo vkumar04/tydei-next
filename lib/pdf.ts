@@ -1,11 +1,3 @@
-// Compat facade — lib/pdf.ts was decomposed into lib/pdf/ modules by report
-// family (2026-08-05). Every importer keeps using `@/lib/pdf`; the generator
-// implementations live in lib/pdf/*.
-//
-// All PDFs render server-side via these generators → /api/reports/pdf
-// (AGENTS.md hard rule): jspdf must never be imported from app/ or
-// components/ — `grep -rl jspdf app components` must stay empty.
-
 export { generateContractReport } from "./pdf/contract-report"
 export {
   generateReportPerformancePDF,

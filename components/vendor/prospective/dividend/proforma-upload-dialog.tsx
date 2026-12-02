@@ -13,12 +13,6 @@ import {
 import { FileUploadDialog } from "./file-upload-dialog"
 import type { IngestProformaResult } from "@/lib/actions/proforma-statements"
 
-/**
- * Upload a facility's Steady State Proforma so the Dividend/DCF model runs on
- * the real statement instead of 22 hand-typed fields (Charles 2026-08-10).
- * Assigns to the same facilityKey space as the payor-volume upload, so one
- * facility selection picks up both.
- */
 export function ProformaUploadDialog({
   open,
   onOpenChange,

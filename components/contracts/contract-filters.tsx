@@ -27,9 +27,6 @@ const statusOptions: { value: ContractStatus | "all"; label: string }[] = [
   { value: "draft", label: "Draft" },
 ]
 
-// Display order per Charles (Bugs.rtfd 2026-05-25). Match the
-// manual-entry picker in components/contracts/_form/_basic-
-// information-card.tsx so creation and filtering stay consistent.
 const typeOptions: { value: ContractType | "all"; label: string }[] = [
   { value: "all", label: "All Types" },
   { value: "pricing_only", label: "Pricing Only" },

@@ -1,31 +1,5 @@
 "use server"
 
-/**
- * Vendor-owned COG ingest (1-way mode).
- *
- * The vendor enters its OWN cost-of-goods here. Rows land in
- * `VendorCogRecord` — VENDOR-owned, division-scoped, and NEVER merged into
- * the facility-scoped `COGRecord` reads (keeps the facility-COGRecord
- * invariant intact, see `lib/contracts/vendor-cog-scope.ts`).
- *
- * Structurally mirrors the FACILITY importer
- * (`lib/actions/imports/cog-csv-import.ts`) but differs in three ways:
- *   1. The caller IS the vendor — `requireVendor()` resolves the owning
- *      vendorId; there is NO vendor find-or-create / facility resolution.
- *   2. Rows are stamped with the active `vendorDivisionId` (from `opts`,
- *      nullable = vendor-wide) for hard division isolation.
- *   3. NO `FileImport` row is written — `FileImport` requires a facilityId,
- *      and this is a vendor-side import (the schema's `fileImportId` is a
- *      loose tag with no FK).
- *
- * Column detection routes through the canonical header-alias lists in
- * `lib/utils/parse-pricing-file.ts` via the shared `<PricingFileDropzone>`
- * field-spec resolver — NEVER inline a copy (invariants table: "Pricing-file
- * header detection"). The client passes the user-confirmed `mapping`
- * (field key → raw header) from the dropzone dialog; absent that, we
- * auto-resolve here so non-dropzone callers still work.
- */
-
 import { requireVendor } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { prisma } from "@/lib/db"
@@ -45,13 +19,6 @@ import {
   type UploadFieldSpec,
 } from "@/components/shared/uploads/field-spec"
 
-/**
- * Field specs for the vendor-COG upload, built from the canonical alias
- * lists plus vendor-COG-only extras (PO number, vendor item / manufacturer
- * number, quantity, transaction date). Module-private (a `"use server"`
- * file may only EXPORT async functions): this is the server-side fallback
- * resolver for callers that don't pass the dropzone's confirmed mapping.
- */
 const VENDOR_COG_SPECS: UploadFieldSpec[] = [
   {
     key: "inventoryNumber",
@@ -151,18 +118,7 @@ const VENDOR_COG_SPECS: UploadFieldSpec[] = [
 ]
 
 export interface BulkImportVendorCogOptions {
-  /**
-   * The user-confirmed column mapping (field key → raw header) from the
-   * shared `<PricingFileDropzone>` dialog. When provided it FULLY replaces
-   * auto-detection; absent, the server resolves columns from the canonical
-   * alias specs above.
-   */
   mapping?: ResolvedMapping
-  /**
-   * Active division to stamp every imported row with (hard isolation).
-   * `null`/`undefined` = vendor-wide (no division). The caller picks this
-   * from the division switcher; the action does NOT infer it.
-   */
   vendorDivisionId?: string | null
   fileName?: string
 }
@@ -172,9 +128,6 @@ export interface VendorCogImportResult {
   skipped: number
 }
 
-/**
- * Bulk-insert vendor-owned COG rows from parsed file rows.
- */
 export async function bulkImportVendorCogRecords(
   rows: Record<string, string>[],
   opts: BulkImportVendorCogOptions = {},
@@ -186,9 +139,6 @@ export async function bulkImportVendorCogRecords(
   if (rows.length === 0) return { imported: 0, skipped: 0 }
 
   const headers = Object.keys(rows[0] ?? {})
-  // The client's confirmed mapping wins; otherwise auto-resolve from the
-  // canonical alias specs. Either way column lookup goes through the shared
-  // field-spec resolver — never a hand-rolled alias list.
   const mapping: ResolvedMapping =
     opts.mapping ?? resolveMapping(headers, VENDOR_COG_SPECS).mapping
 
@@ -197,7 +147,6 @@ export async function bulkImportVendorCogRecords(
     const mapped = mapping[key]
     return mapped ? headers.indexOf(mapped) : -1
   }
-  // Column → header value getter (works for both the override + auto path).
   const cell = (row: Record<string, string>, key: string): string => {
     const i = idx(key)
     if (i < 0) return ""
@@ -214,7 +163,6 @@ export async function bulkImportVendorCogRecords(
       const transactionDate = parseDate(cell(row, "transactionDate"))
       const unitCost = parseMoney(cell(row, "unitCost"))
 
-      // Required gates: a usable SKU (number OR description) and a date.
       if (!inventoryNumber && !description) return null
       if (!transactionDate) return null
 
@@ -252,11 +200,6 @@ export async function bulkImportVendorCogRecords(
 
   const result = await prisma.vendorCogRecord.createMany({ data: records })
 
-  // Match the imported (+ existing) vendor COG against the vendor's OWN
-  // contracts so the COGS tab's "On Contract" count + savings populate —
-  // previously nothing ever set isOnContract, so it was structurally 0
-  // (Charles 2026-06-20). Best-effort: a match failure must not fail the
-  // import. Mirrors how the facility importer fires its recompute.
   try {
     await recomputeMatchStatusesForVendorCog(
       vendorId,

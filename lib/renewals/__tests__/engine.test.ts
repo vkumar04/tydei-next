@@ -1,7 +1,3 @@
-/**
- * Tests for the pure renewals calculation engine (lib/renewals/engine.ts).
- */
-
 import { describe, it, expect } from "vitest"
 import {
   classifyRenewalStatus,

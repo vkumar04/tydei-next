@@ -1,20 +1,3 @@
-/**
- * Auth + IDOR scoping suite for `lib/actions/facility-assignment.ts`.
- *
- * Tenant isolation is the #1 invariant (multi-tenant PHI + financial). This
- * file covers the SERVER-ACTION behavior of the per-user facility-assignment
- * matrix — the pure `contractsOwnedByFacilities` where-clause shape is already
- * locked by `facility-assignment-scope.test.ts` and is NOT duplicated here.
- *
- * Surfaces under test (exact exports):
- *   - getCallerFacilityIds       — enterprise (super) → HealthSystem universe;
- *                                  scoped → assignments ∪ home facility.
- *   - assignFacilityToUser        — Super-gated; IDOR guard 1 (facility in HS
- *                                   universe) + guard 2 (user in caller org).
- *   - unassignFacilityFromUser    — same gates, deleteMany.
- *   - getFacilityAssignments      — facility-scoped matrix bounded to the
- *                                   caller's HS facility universe + org members.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const {
@@ -41,8 +24,6 @@ const {
   getCurrentAccessContextMock: vi.fn(),
 }))
 
-// The transaction `tx` exposes exactly the models the source touches inside
-// `$transaction`: member.findFirst + facilityAssignment.upsert/deleteMany.
 const tx = {
   member: { findFirst: memberFindFirstMock },
   facilityAssignment: {
@@ -76,8 +57,6 @@ vi.mock("@/lib/actions/auth-permissions", () => ({
   getCurrentAccessContext: getCurrentAccessContextMock,
 }))
 
-// `serialize` is identity for plain objects — keep it transparent so we can
-// assert on the returned shape directly.
 vi.mock("@/lib/serialize", () => ({
   serialize: <T>(obj: T): T => obj,
 }))
@@ -88,8 +67,6 @@ import {
   assignFacilityToUser,
   unassignFacilityFromUser,
 } from "@/lib/actions/facility-assignment"
-
-// ─── Fixtures ────────────────────────────────────────────────────
 
 interface SessionFacility {
   id: string
@@ -108,7 +85,6 @@ function mockSession(
   })
 }
 
-// HealthSystem "hs-1" universe = {fac-home, fac-sibling}; caller home = fac-home.
 const HS_FACILITY: SessionFacility = {
   id: "fac-home",
   name: "Lighthouse Surgical Center",
@@ -118,18 +94,14 @@ const HS_FACILITY: SessionFacility = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  // Default: transaction runs the callback with the mocked tx (real path).
   transactionMock.mockImplementation(
     (cb: (t: typeof tx) => Promise<unknown>) => cb(tx),
   )
-  // Default HS universe for facility.findMany (used by enterpriseFacilityIds).
   facilityFindManyMock.mockResolvedValue([
     { id: "fac-home" },
     { id: "fac-sibling" },
   ])
 })
-
-// ─── getCallerFacilityIds ────────────────────────────────────────
 
 describe("getCallerFacilityIds — accessible-facility resolution", () => {
   it("enterprise (super) caller → ALL facilities in the caller's HealthSystem", async () => {
@@ -148,7 +120,6 @@ describe("getCallerFacilityIds — accessible-facility resolution", () => {
       select: { id: true },
     })
     expect([...ids].sort()).toEqual(["fac-home", "fac-sibling", "fac-third"])
-    // Enterprise tier never falls back to the per-user assignment set.
     expect(facilityAssignmentFindManyMock).not.toHaveBeenCalled()
   })
 
@@ -159,7 +130,6 @@ describe("getCallerFacilityIds — accessible-facility resolution", () => {
     const ids = await getCallerFacilityIds()
 
     expect(ids).toEqual(["fac-home"])
-    // No HealthSystem ⇒ never a `findMany` over every facility globally.
     expect(facilityFindManyMock).not.toHaveBeenCalled()
   })
 
@@ -177,9 +147,7 @@ describe("getCallerFacilityIds — accessible-facility resolution", () => {
       where: { userId: "u-caller" },
       select: { facilityId: true },
     })
-    // Home facility is always present — a scoped user can't be locked out.
     expect([...ids].sort()).toEqual(["fac-assigned-a", "fac-assigned-b", "fac-home"])
-    // Scoped path never enumerates the whole HealthSystem.
     expect(facilityFindManyMock).not.toHaveBeenCalled()
   })
 
@@ -226,8 +194,6 @@ describe("getCallerFacilityIds — accessible-facility resolution", () => {
   })
 })
 
-// ─── assignFacilityToUser ────────────────────────────────────────
-
 describe("assignFacilityToUser — Super gate + IDOR guards", () => {
   it("non-Super caller (requireCan throws) → throws and writes NOTHING", async () => {
     requireCanMock.mockRejectedValue(new Error("Access denied: members.manage"))
@@ -237,7 +203,6 @@ describe("assignFacilityToUser — Super gate + IDOR guards", () => {
     ).rejects.toThrow(/access denied/i)
 
     expect(requireCanMock).toHaveBeenCalledWith("members.manage")
-    // Gate runs before requireFacility / any DB work.
     expect(requireFacilityMock).not.toHaveBeenCalled()
     expect(transactionMock).not.toHaveBeenCalled()
     expect(facilityAssignmentUpsertMock).not.toHaveBeenCalled()
@@ -246,7 +211,6 @@ describe("assignFacilityToUser — Super gate + IDOR guards", () => {
   it("IDOR guard 1: target facility OUTSIDE the caller's HealthSystem → throws, no upsert", async () => {
     requireCanMock.mockResolvedValue({ tier: "super", side: "facility" })
     mockSession(HS_FACILITY)
-    // universe = {fac-home, fac-sibling}; target fac-foreign is outside it.
 
     await expect(
       assignFacilityToUser("u-target", "fac-foreign"),
@@ -259,7 +223,7 @@ describe("assignFacilityToUser — Super gate + IDOR guards", () => {
   it("IDOR guard 2: target user NOT a member of the caller's org → throws, no upsert", async () => {
     requireCanMock.mockResolvedValue({ tier: "super", side: "facility" })
     mockSession(HS_FACILITY)
-    memberFindFirstMock.mockResolvedValue(null) // foreign user
+    memberFindFirstMock.mockResolvedValue(null)
 
     await expect(
       assignFacilityToUser("u-foreign", "fac-sibling"),
@@ -309,8 +273,6 @@ describe("assignFacilityToUser — Super gate + IDOR guards", () => {
     expect(facilityAssignmentUpsertMock).not.toHaveBeenCalled()
   })
 })
-
-// ─── unassignFacilityFromUser ────────────────────────────────────
 
 describe("unassignFacilityFromUser — Super gate + IDOR guards", () => {
   it("non-Super caller → throws and deletes NOTHING", async () => {
@@ -363,15 +325,11 @@ describe("unassignFacilityFromUser — Super gate + IDOR guards", () => {
   })
 })
 
-// ─── getFacilityAssignments ──────────────────────────────────────
-
 describe("getFacilityAssignments — scoped matrix (no cross-tenant leak)", () => {
   it("bounds the facility universe + member-assignment query to the caller's HealthSystem", async () => {
     mockSession(HS_FACILITY)
     facilityFindManyMock
-      // 1st call: enterpriseFacilityIds (universe ids)
       .mockResolvedValueOnce([{ id: "fac-home" }, { id: "fac-sibling" }])
-      // 2nd call: the facilities-with-names selection
       .mockResolvedValueOnce([
         { id: "fac-home", name: "Lighthouse Surgical Center" },
         { id: "fac-sibling", name: "Lighthouse Community Hospital" },
@@ -389,15 +347,12 @@ describe("getFacilityAssignments — scoped matrix (no cross-tenant leak)", () =
 
     const result = await getFacilityAssignments()
 
-    // The named-facility list is scoped to the HS universe, not all facilities.
     expect(facilityFindManyMock).toHaveBeenLastCalledWith({
       where: { id: { in: ["fac-home", "fac-sibling"] } },
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     })
 
-    // Members are scoped to the caller's org, and each user's assignments are
-    // bounded to the HS universe (cross-tenant rows can't leak in).
     const memberCall = memberFindManyMock.mock.calls[0][0] as {
       where: { organizationId: string }
       select: {
@@ -435,7 +390,6 @@ describe("getFacilityAssignments — scoped matrix (no cross-tenant leak)", () =
 
     const result = await getFacilityAssignments()
 
-    // org-less caller never queries members.
     expect(memberFindManyMock).not.toHaveBeenCalled()
     expect(result.users).toEqual([])
     expect(result.facilities).toEqual([
@@ -456,7 +410,7 @@ describe("getFacilityAssignments — scoped matrix (no cross-tenant leak)", () =
     }
     memberFindManyMock.mockResolvedValue([
       { user: userPayload },
-      { user: userPayload }, // same user, second org row
+      { user: userPayload },
     ])
 
     const result = await getFacilityAssignments()

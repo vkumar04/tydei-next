@@ -1,17 +1,7 @@
-/**
- * Fuzzy matching for Category names on the contract form.
- *
- * Charles R5.17: when a user types a NEW category name that looks
- * similar to an existing one (e.g. "Trauma Implants" vs existing
- * "Trauma"), suggest reusing the existing one before creating a
- * fresh row. Keeps category list consolidated across contracts.
- */
-
 function normalize(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim()
 }
 
-/** Classic Levenshtein distance, small & inline (no new deps). */
 function levenshtein(a: string, b: string): number {
   const m = a.length
   const n = b.length
@@ -35,14 +25,6 @@ export interface CategorySuggestion {
   similarity: number
 }
 
-/**
- * Return the best similar existing category, or null if nothing is
- * close enough. Matches when:
- *   - normalized Levenshtein distance <= 2, OR
- *   - one normalized name contains the other AND both are >=3 chars
- *     (so "Trauma Implants" suggests existing "Trauma").
- * Exact matches return null — caller already handles those by id.
- */
 export function suggestSimilarCategory(
   input: string,
   existing: { id: string; name: string }[],
@@ -54,7 +36,7 @@ export function suggestSimilarCategory(
   for (const cat of existing) {
     const hay = normalize(cat.name)
     if (hay.length < 3) continue
-    if (hay === needle) return null // exact (case/punctuation insensitive)
+    if (hay === needle) return null
 
     const dist = levenshtein(needle, hay)
     const maxLen = Math.max(needle.length, hay.length)

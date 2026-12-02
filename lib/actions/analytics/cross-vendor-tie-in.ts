@@ -1,13 +1,5 @@
 "use server"
 
-/**
- * Cross-Vendor Tie-In analytics (v0 doc §4 — facility GPO bundle).
- * Reads the facility's active CrossVendorTieIn rows + members, sums
- * the member vendors' YTD COG spend, and runs the bundle through
- * `crossVendorTieIn` for compliance + bundle rebate + facility
- * bonus.
- */
-
 import { prisma } from "@/lib/db"
 import { requireFacility, requireVendor } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
@@ -54,7 +46,6 @@ async function _getCrossVendorTieInsImpl(): Promise<CrossVendorTieInRow[]> {
   })
   if (tieIns.length === 0) return []
 
-  // YTD vendor spend across every member vendor in one batched aggregate.
   const today = new Date()
   const startOfYear = new Date(today.getFullYear(), 0, 1)
   const allVendorIds = Array.from(
@@ -118,16 +109,6 @@ async function _getCrossVendorTieInsImpl(): Promise<CrossVendorTieInRow[]> {
   return serialize(rows)
 }
 
-/**
- * Vendor-side membership row. Critically, this shape is NOT the
- * facility's `CrossVendorTieInRow` — we deliberately redact every
- * co-member's spend + dollar commitment so a vendor enrolled in a
- * GPO bundle can't read its competitors' YTD revenue at the same
- * facility (security audit High finding 2026-04-25). Co-members
- * surface only as: vendorName, rebateContribution %, and a
- * compliant boolean. The bundle's own compliance + bonus are
- * still computed against true values internally.
- */
 export interface VendorTieInMembershipRow {
   id: string
   name: string
@@ -137,13 +118,9 @@ export interface VendorTieInMembershipRow {
   facilityName: string
   facilityBonusRate: number
   facilityBonusRequirement: "all_compliant" | "none"
-  /** Bundle-level compliance + bundle bonus state (vendors are told
-   *  whether the bundle is compliant; they don't need every member's
-   *  spend to know that). */
   bundleCompliant: boolean
   membersCompliant: number
   membersTotal: number
-  /** This vendor's own row — full visibility. */
   self: {
     vendorId: string
     vendorName: string
@@ -153,7 +130,6 @@ export interface VendorTieInMembershipRow {
     metPct: number
     compliant: boolean
   }
-  /** Co-members — names + rebate% + compliance only. Spend redacted. */
   coMembers: Array<{
     vendorId: string
     vendorName: string
@@ -162,14 +138,6 @@ export interface VendorTieInMembershipRow {
   }>
 }
 
-/**
- * Vendor-side mirror — list every active CrossVendorTieIn the
- * vendor is a member of, so vendors can see their own compliance
- * vs the bundle minimum across each facility that signed them onto
- * a GPO bundle. Bundle bonus % is shown for context but it's a
- * facility-side payout (not vendor revenue). See response-shape
- * comment above for the redaction model.
- */
 export async function getVendorCrossVendorTieInMemberships(): Promise<
   VendorTieInMembershipRow[]
 > {
@@ -196,9 +164,6 @@ async function _getVendorCrossVendorTieInMembershipsImpl(): Promise<
   })
   if (tieIns.length === 0) return []
 
-  // YTD COG spend per (facility, member-vendor) pair so vendors see
-  // exactly the slice the bundle scores against — not their global
-  // sales footprint.
   const today = new Date()
   const startOfYear = new Date(today.getFullYear(), 0, 1)
   const facilityIds = Array.from(new Set(tieIns.map((t) => t.facilityId)))
@@ -240,10 +205,6 @@ async function _getVendorCrossVendorTieInMembershipsImpl(): Promise<
           : "none",
     })
 
-    // Self row pulls real numbers; co-members are redacted to just
-    // (name, rebate%, compliant). crossVendorTieIn returns one
-    // result.vendorRebates entry per member in the same order — pair
-    // them up so we don't expose `spend` / `rebate` $ for others.
     const selfInput = memberInputs.find((m) => m.vendorId === vendor.id)
     const selfResult = result.vendorRebates.find(
       (r) => r.vendor === selfInput?.vendorName,

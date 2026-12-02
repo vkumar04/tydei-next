@@ -17,9 +17,7 @@ import {
 } from "@/hooks/use-facility-assignment"
 
 export interface FacilityAssignmentTabProps {
-  /** The caller's facility-org id — scopes the query keys. */
   orgId: string
-  /** Super-only management. When false, the matrix is read-only. */
   canManage: boolean
 }
 

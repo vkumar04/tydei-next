@@ -6,7 +6,6 @@ import type {
   PurchaseRecord,
 } from "../types"
 
-// ─── Helpers ───────────────────────────────────────────────────
 function mkPurchase(overrides: Partial<PurchaseRecord>): PurchaseRecord {
   return {
     referenceNumber: "REF-DEFAULT",
@@ -105,31 +104,23 @@ describe("calculateCarveOut — mixed rate types", () => {
     const config: CarveOutConfig = {
       type: "CARVE_OUT",
       lines: [
-        // Line 1: 5% of $2,000 = $100
         { referenceNumber: "REF-1", rateType: "PERCENT_OF_SPEND", rebatePercent: 0.05 },
-        // Line 2: 10% of $1,500 = $150
         { referenceNumber: "REF-2", rateType: "PERCENT_OF_SPEND", rebatePercent: 0.10 },
-        // Line 3: $2.50 × 20 units = $50
         { referenceNumber: "REF-3", rateType: "FIXED_PER_UNIT", rebatePerUnit: 2.5 },
       ],
     }
 
     const purchases: PurchaseRecord[] = [
-      // REF-1: $2,000 total spend, 2 units
       mkPurchase({ referenceNumber: "REF-1", quantity: 1, unitPrice: 1200, extendedPrice: 1200 }),
       mkPurchase({ referenceNumber: "REF-1", quantity: 1, unitPrice: 800, extendedPrice: 800 }),
-      // REF-2: $1,500 total spend, 3 units
       mkPurchase({ referenceNumber: "REF-2", quantity: 3, unitPrice: 500, extendedPrice: 1500 }),
-      // REF-3: 20 units
       mkPurchase({ referenceNumber: "REF-3", quantity: 20, unitPrice: 10, extendedPrice: 200 }),
-      // Noise: unrelated ref that shouldn't contribute
       mkPurchase({ referenceNumber: "REF-OTHER", quantity: 5, unitPrice: 99, extendedPrice: 495 }),
     ]
 
     const result = calculateCarveOut(config, mkPeriod(purchases))
 
     expect(result.rebateEarned).toBeCloseTo(100 + 150 + 50, 10)
-    // eligibleSpend = 2000 + 1500 + 200 = 3700 (excludes REF-OTHER)
     expect(result.eligibleSpend).toBe(3700)
     expect(result.carveOutLines).toHaveLength(3)
 
@@ -151,7 +142,7 @@ describe("calculateCarveOut — missing rate field warnings", () => {
     const config: CarveOutConfig = {
       type: "CARVE_OUT",
       lines: [
-        { referenceNumber: "A", rateType: "PERCENT_OF_SPEND" /* no rebatePercent */ },
+        { referenceNumber: "A", rateType: "PERCENT_OF_SPEND"},
       ],
     }
     const purchases: PurchaseRecord[] = [
@@ -172,7 +163,7 @@ describe("calculateCarveOut — missing rate field warnings", () => {
     const config: CarveOutConfig = {
       type: "CARVE_OUT",
       lines: [
-        { referenceNumber: "B", rateType: "FIXED_PER_UNIT" /* no rebatePerUnit */ },
+        { referenceNumber: "B", rateType: "FIXED_PER_UNIT"},
       ],
     }
     const purchases: PurchaseRecord[] = [
@@ -231,10 +222,6 @@ describe("calculateCarveOut — no matching purchases", () => {
 })
 
 describe("calculateCarveOut — SKU matching is case/whitespace-insensitive (2026-06-08)", () => {
-  // Bug "carve out is not calculating any transaction": COG and pricing-file
-  // SKUs drift in case/whitespace, but the COG→contract matcher keys on
-  // normalizeSku. Carve-out must match the same way or an on-contract row
-  // contributes $0.
   it("matches a line to a purchase that differs only by case + whitespace", () => {
     const config: CarveOutConfig = {
       type: "CARVE_OUT",
@@ -243,9 +230,7 @@ describe("calculateCarveOut — SKU matching is case/whitespace-insensitive (202
       ],
     }
     const purchases: PurchaseRecord[] = [
-      // Same SKU, different surface form (uppercase already, trailing space).
       mkPurchase({ referenceNumber: " 3910-080-020 ", quantity: 1, unitPrice: 1000, extendedPrice: 1000 }),
-      // Pure case difference on a plain alphanumeric SKU.
       mkPurchase({ referenceNumber: "abc123", quantity: 1, unitPrice: 500, extendedPrice: 500 }),
     ]
     const config2: CarveOutConfig = {
@@ -254,12 +239,11 @@ describe("calculateCarveOut — SKU matching is case/whitespace-insensitive (202
     }
 
     const r1 = calculateCarveOut(config, mkPeriod(purchases))
-    expect(r1.rebateEarned).toBeCloseTo(100, 10) // 10% of $1000
+    expect(r1.rebateEarned).toBeCloseTo(100, 10)
     expect(r1.carveOutLines?.[0]?.totalSpend).toBe(1000)
 
     const r2 = calculateCarveOut(config2, mkPeriod(purchases))
-    expect(r2.rebateEarned).toBeCloseTo(100, 10) // 20% of $500
-    // Display keeps the original pricing-file SKU form, not the normalized key.
+    expect(r2.rebateEarned).toBeCloseTo(100, 10)
     expect(r2.carveOutLines?.[0]?.referenceNumber).toBe("ABC123")
   })
 
@@ -318,7 +302,6 @@ describe("calculateCarveOut — eligibleSpend aggregation", () => {
       mkPurchase({ referenceNumber: "X", quantity: 2, unitPrice: 100, extendedPrice: 200 }),
       mkPurchase({ referenceNumber: "Y", quantity: 7, unitPrice: 50, extendedPrice: 350 }),
       mkPurchase({ referenceNumber: "Z", quantity: 1, unitPrice: 9999.99, extendedPrice: 9999.99 }),
-      // Noise
       mkPurchase({ referenceNumber: "UNRELATED", quantity: 100, extendedPrice: 99999 }),
     ]
     const result = calculateCarveOut(config, mkPeriod(purchases))

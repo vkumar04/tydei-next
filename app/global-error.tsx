@@ -1,12 +1,5 @@
 "use client"
 
-/**
- * Root global error boundary (2026-06-18 pre-prod audit). Catches errors that
- * escape the per-segment `error.tsx` boundaries — including failures in the
- * root layout. It must render its own <html>/<body>. The error's `digest`
- * correlates with the structured server log emitted by instrumentation.ts's
- * onRequestError, so support can map a user report to a log line.
- */
 import { useEffect } from "react"
 
 export default function GlobalError({
@@ -17,8 +10,6 @@ export default function GlobalError({
   retry: () => void
 }) {
   useEffect(() => {
-    // Surface client-visible context; the server already logged via
-    // instrumentation.onRequestError with the matching digest.
     console.error("[global-error]", error.digest ?? "", error.message)
   }, [error])
 

@@ -41,13 +41,10 @@ import {
 import type { POLineItem, POType, VendorFacilityRow, VendorProductRow } from "./types"
 import { poTypeLabels, poTypeDescriptions } from "./types"
 
-// ─── Props ──────────────────────────────────────────────────────────
-
 export interface POCreateDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
 
-  // Form state
   facility: string
   onFacilityChange: (value: string) => void
   poType: POType
@@ -55,7 +52,6 @@ export interface POCreateDialogProps {
   poDate: string
   onPODateChange: (value: string) => void
 
-  // Data
   facilities: VendorFacilityRow[]
   selectedFacilityObj: VendorFacilityRow | undefined
   facilityProducts: VendorProductRow[]
@@ -67,7 +63,6 @@ export interface POCreateDialogProps {
   lineItemsTotal: number
   searchTerm: string
 
-  // Product selection
   selectedProductToAdd: string
   onSelectedProductToAddChange: (value: string) => void
   productSearch: string
@@ -77,7 +72,6 @@ export interface POCreateDialogProps {
   scanInput: string
   onScanInputChange: (value: string) => void
 
-  // Exception form
   showExceptionForm: boolean
   exceptionProduct: {
     sku: string
@@ -96,7 +90,6 @@ export interface POCreateDialogProps {
     reason: string
   }) => void
 
-  // Callbacks
   onAddLineItem: () => void
   onScanProduct: () => void
   onScanKeyPress: (e: React.KeyboardEvent) => void
@@ -163,7 +156,6 @@ export function POCreateDialog({
         </DialogHeader>
 
         <div className="space-y-6 py-4">
-          {/* Facility and PO Type Selection */}
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="facility">Facility *</Label>
@@ -208,7 +200,6 @@ export function POCreateDialog({
             </div>
           </div>
 
-          {/* PO Date */}
           <div className="space-y-2">
             <Label htmlFor="poDate">PO Date *</Label>
             <Input
@@ -220,7 +211,6 @@ export function POCreateDialog({
             />
           </div>
 
-          {/* Add Products - Method Selection */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div>
@@ -267,7 +257,6 @@ export function POCreateDialog({
 
             {addMethod === "select" && (
               <div className="space-y-2">
-                {/* Search input */}
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
@@ -278,7 +267,6 @@ export function POCreateDialog({
                   />
                 </div>
 
-                {/* Product list */}
                 <div className="border rounded-lg max-h-[350px] overflow-y-auto">
                   {!searchTerm && !facility ? (
                     <div className="p-4 text-center text-muted-foreground">
@@ -302,7 +290,6 @@ export function POCreateDialog({
                     </div>
                   ) : (
                     <div>
-                      {/* Facility Price File Products */}
                       {displayedFacilityProducts.length > 0 && (
                         <>
                           {facility && (
@@ -369,7 +356,6 @@ export function POCreateDialog({
                         </>
                       )}
 
-                      {/* Full Catalog Products (not in price file) */}
                       {displayedCatalogProducts.length > 0 && (
                         <>
                           <div className="px-3 py-2 bg-muted/50 text-xs font-medium text-muted-foreground border-y flex items-center justify-between">
@@ -426,7 +412,6 @@ export function POCreateDialog({
                         </>
                       )}
 
-                      {/* Show count if more results */}
                       {(filteredFacilityProductsCount > 50 ||
                         filteredCatalogProductsCount >
                           50 - displayedFacilityProducts.length) && (
@@ -474,7 +459,6 @@ export function POCreateDialog({
               </div>
             )}
 
-            {/* Product Exception Form */}
             {showExceptionForm && (
               <div className="border border-orange-200 bg-orange-50/50 dark:border-orange-900 dark:bg-orange-950/20 rounded-lg p-4 space-y-4">
                 <div className="flex items-center gap-2 text-orange-800 dark:text-orange-200">
@@ -590,7 +574,6 @@ export function POCreateDialog({
             )}
           </div>
 
-          {/* Line Items Table */}
           {lineItems.length > 0 && (
             <div className="border rounded-lg">
               <Table>
@@ -704,9 +687,6 @@ export function POCreateDialog({
             </div>
           )}
 
-          {/* M8 (2026-06-09 audit): the Notes field was removed — it was
-              collected here but silently discarded by the server action
-              (PurchaseOrder has no notes column). */}
         </div>
 
         <DialogFooter>

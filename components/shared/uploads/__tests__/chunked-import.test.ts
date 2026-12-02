@@ -1,11 +1,3 @@
-/**
- * importInChunks unit tests (uploader improvement 5, 2026-06-13).
- *
- * Sequential chunked import: aggregates inserted/replaced across chunks,
- * fires onProgress after each chunk, and on a mid-import failure throws a
- * message naming how many rows landed before the error (replace-safe retry).
- */
-
 import { describe, expect, it, vi } from "vitest"
 import { importInChunks } from "../chunked-import"
 
@@ -17,7 +9,6 @@ describe("importInChunks — aggregation", () => {
       chunkSize: 2,
       importChunk: (chunk) => Promise.resolve({ inserted: chunk.length, replaced: 1 }),
     })
-    // 3 chunks (2,2,1) → inserted 5, replaced 3 (one per chunk).
     expect(res).toEqual({ inserted: 5, replaced: 3 })
   })
 
@@ -101,7 +92,6 @@ describe("importInChunks — mid-import failure", () => {
         items: [1, 2, 3, 4, 5],
         chunkSize: 2,
         importChunk: (chunk, index) => {
-          // First chunk (rows 1-2) succeeds; second chunk throws.
           if (index === 1) return Promise.reject(new Error("DB timeout"))
           return Promise.resolve({ inserted: chunk.length })
         },

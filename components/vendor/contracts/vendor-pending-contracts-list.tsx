@@ -102,8 +102,6 @@ export function VendorPendingContractsList({ vendorId }: VendorPendingContractsL
                   </div>
                 )}
               </div>
-              {/* Charles 2026-06-10: rejected submissions are fixable too —
-                  edit + resubmit puts them back in the facility's queue. */}
               {canMutate &&
                 (pc.status === "revision_requested" ||
                   pc.status === "rejected" ||

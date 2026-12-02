@@ -1,14 +1,5 @@
 "use client"
 
-/**
- * Vendor dashboard — hero banner.
- *
- * Mirrors the facility dashboard-hero pattern: eyebrow, headline sentence,
- * optional pill, and four hero stats separated by `border-y py-6`. The
- * vendor-side KPIs condense the previous 4-card `VendorStats` grid plus
- * the "Vendor View Active" info banner into one elevated top-of-page unit.
- */
-
 import { Building2, ShieldCheck } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
@@ -19,10 +10,7 @@ export interface VendorDashboardHeroProps {
   vendorName: string
   activeContracts: number
   totalContracts: number
-  /** Trailing-12mo sales — the primary figure (2026-06-09 audit: align
-   *  with the facility side's trailing-12mo "Current Spend" window). */
   salesTrailing12Mo: number
-  /** Lifetime sales — rendered as the sublabel so no info is lost. */
   totalSpend: number
   totalRebates: number
   activeFacilities: number
@@ -89,9 +77,6 @@ export function VendorDashboardHero({
           sublabel="With active contracts"
           skeleton={<Skeleton className="h-9 w-28" />}
         />
-        {/* 2026-06-09 audit: primary sales figure is now trailing-12mo
-            (same window as the facility side's "Current Spend"); the
-            lifetime figure moves to the sublabel so no info is lost. */}
         <HeroStat
           label="Sales (Trailing 12 Mo)"
           value={isLoading ? null : formatCurrency(salesTrailing12Mo)}

@@ -9,22 +9,6 @@ import {
   optionalEmailSchema,
 } from "@/lib/validators/email"
 
-/**
- * Every email entering the system must be normalized at the validation
- * boundary.
- *
- * Why this exists: on 2026-07-26 an admin-created account stored
- * `Vick.Kumar19@gmail.com` verbatim. better-auth's `findUserByEmail`
- * lowercases its input and matches exactly against a plain `text` column, so
- * the row was invisible to sign-in AND to password reset — which fails
- * silently by design so as not to leak account existence. The account held an
- * admin role and could not be used or recovered by any route.
- *
- * A raw `z.email()` anywhere in lib/validators/ reintroduces that hazard, and
- * nothing else would catch it: the code compiles, the form submits, the row
- * writes. It only surfaces when a real person can't log in.
- */
-
 const ROOT = join(import.meta.dirname, "..", "..", "..")
 const VALIDATORS = join(ROOT, "lib", "validators")
 const CANONICAL = join(VALIDATORS, "email.ts")
@@ -45,8 +29,6 @@ describe("email normalization", () => {
       if (file === CANONICAL) continue
       const src = readFileSync(file, "utf8")
       src.split("\n").forEach((line, i) => {
-        // `z.email(` or the legacy `z.string().email(` — both skip
-        // normalization and store whatever the user typed.
         if (/z\.email\(|z\.string\(\)[\s\S]{0,40}?\.email\(/.test(line)) {
           offenders.push(`${relative(ROOT, file)}:${i + 1}: ${line.trim()}`)
         }
@@ -68,9 +50,6 @@ describe("email normalization", () => {
   })
 
   it("trims BEFORE validating, so a pasted address with a space still passes", () => {
-    // z.email().trim().toLowerCase() validates first and would reject this
-    // with a baffling "Invalid email". The canonical schema pipes the other
-    // way round on purpose.
     expect(emailSchema().safeParse(" a@b.com ").success).toBe(true)
   })
 

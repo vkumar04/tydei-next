@@ -1,10 +1,3 @@
-/**
- * Tests for counterContractChangeProposal — facility-side counter-proposal
- * action that backs the W1.7 Counter-Propose dialog.
- *
- * Asserts facility ownership scoping, status → "countered", notes
- * persistence, min-length guard, non-pending refusal, and audit emission.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 interface ProposalRow {
@@ -65,8 +58,6 @@ vi.mock("@/lib/audit", () => ({
   logAudit: (args: Record<string, unknown>) => logAuditMock(args),
 }))
 
-// serialize is transparent for our payloads; mock as identity to avoid
-// pulling Prisma types at test time.
 vi.mock("@/lib/serialize", () => ({
   serialize: <T>(v: T) => v,
 }))
@@ -111,7 +102,6 @@ describe("counterContractChangeProposal", () => {
     expect(lastUpdate?.data.reviewedBy).toBe("user-facility")
     expect(lastUpdate?.data.reviewedAt).toBeInstanceOf(Date)
 
-    // Persisted row reflects the new status.
     expect(proposalRows[0].status).toBe("countered")
 
     expect(logAuditMock).toHaveBeenCalledWith(

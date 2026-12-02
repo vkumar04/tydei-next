@@ -1,39 +1,3 @@
-/**
- * Canonical PDF contract clause-risk analyzer
- *
- * Implements Charles Weidman's `analyzePDFContract(clauses, side, variant, name)`
- * spec from the prospective-analysis canonical engine (email 2026-04-18).
- * Closes the 2026-05-04 prospective-analysis audit gap.
- *
- * This module is intentionally separate from
- * `lib/prospective-analysis/clause-library.ts` and `pdf-clause-analyzer.ts`
- * which already ship a different (regex-over-text, 0-10 score) analyzer used
- * by the Upload Proposal flow. This module is the structured *clause-list-in,
- * structured-result-out* analyzer that supports:
- *
- *   - 24 ClauseCategory values (incl. ANTI_KICKBACK, STARK_LAW, MFN,
- *     ANTI_STEERING)
- *   - RiskLevel with CRITICAL (vs the legacy LOW/MED/HIGH)
- *   - Per-ContractVariant REQUIRED_CLAUSES map
- *   - MISSING_CLAUSE_SUGGESTIONS with recommended legal language
- *   - Side-aware concerns/suggestions (vendor vs facility)
- *   - Cross-clause regulatory checks (Stark Law / anti-kickback / MFN /
- *     anti-steering / facility-side auto-renewal & price-protection)
- *   - 0-100 risk score with weights CRITICAL=25, HIGH=10, MEDIUM=5, LOW=1
- *
- * PURE FUNCTION: no IO, no Prisma, no Anthropic calls.
- *
- * Provenance note: the CLAUSE_RISK_LIBRARY entries below port what we have
- * from Charles's snapshot; categories where we do not have his exact prose
- * use industry-standard placeholder concerns/suggestions written here. The
- * shape, weights, REQUIRED_CLAUSES table, and MISSING_CLAUSE_SUGGESTIONS
- * structure all match the canonical brief.
- */
-
-// ---------------------------------------------------------------------------
-// Type surface
-// ---------------------------------------------------------------------------
-
 export type ClauseCategory =
   | "PRICING"
   | "REBATE"
@@ -64,10 +28,6 @@ export type RiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL"
 
 export type UserSide = "VENDOR" | "FACILITY"
 
-/**
- * 13 contract variants per Charles's brief. Maps to tydei's existing
- * `ContractType` x `TermType` matrix but is the canonical UI-facing set.
- */
 export type ContractVariant =
   | "USAGE_SPEND"
   | "USAGE_VOLUME"
@@ -83,63 +43,40 @@ export type ContractVariant =
   | "GPO"
   | "PRICING_ONLY"
 
-/**
- * Minimal extracted clause shape — caller is responsible for upstream
- * regex/Claude extraction. The analyzer assumes `category` is set.
- */
 export interface ContractClause {
   category: ClauseCategory
-  /** Verbatim or near-verbatim clause text. Optional context only. */
   text?: string
-  /** Optional override risk detected upstream (e.g., from Claude). */
   detectedRiskLevel?: RiskLevel
 }
 
-/** Library entry — the substrate the analyzer reads from. */
 export interface ClauseLibraryEntry {
   category: ClauseCategory
-  /** Default risk when this clause is present. */
   baseRisk: RiskLevel
-  /** True if this clause is "standard boilerplate" — its presence is expected. */
   isStandard: boolean
-  /** Optional regulatory hook (e.g., "Stark Law", "Anti-Kickback Statute"). */
   regulatoryImplication?: string
-  /** Concerns / suggestions framed for each side of the contract. */
   vendorConcerns: string[]
   facilityConcerns: string[]
   vendorSuggestions: string[]
   facilitySuggestions: string[]
 }
 
-/**
- * One assessment per CLAUSE the analyzer evaluated (whether present or
- * absent). Side-aware text picks vendor/facility concerns.
- */
 export interface ClauseRiskAssessment {
   category: ClauseCategory
   riskLevel: RiskLevel
   isPresent: boolean
-  /** Concerns shown to the active side. */
   concerns: string[]
-  /** Suggestions shown to the active side. */
   suggestions: string[]
-  /** Optional regulatory tag for surfaced flags. */
   regulatoryImplication?: string
-  /** True when the clause is favorable for the active side. */
   isFavorable: boolean
 }
 
-/** Alert payload for a missing required clause. */
 export interface MissingClauseAlert {
   category: ClauseCategory
   riskLevel: RiskLevel
-  /** Why the clause matters to the active side. */
   reason: string
-  /** Recommended language to demand from the counterparty. */
   recommendedLanguage: string
 }
 
-/** Cross-clause regulatory or strategic flag. */
 export interface CriticalFlag {
   category: ClauseCategory
   riskLevel: RiskLevel
@@ -153,29 +90,14 @@ export interface PDFContractAnalysisResult {
   contractVariant: ContractVariant
   clauseAssessments: ClauseRiskAssessment[]
   missingClauses: MissingClauseAlert[]
-  /** 0-100 weighted aggregate; see RISK_WEIGHTS. */
   overallRiskScore: number
   overallRiskLevel: RiskLevel
   criticalFlags: CriticalFlag[]
   favorableTerms: ClauseCategory[]
-  /** Ordered list of categories the active side should push hardest on. */
   negotiationPriorities: ClauseCategory[]
   summary: string
 }
 
-// ---------------------------------------------------------------------------
-// CLAUSE_RISK_LIBRARY
-// ---------------------------------------------------------------------------
-
-/**
- * Per-category vendor/facility concerns + suggestions + base risk.
- *
- * Provenance: structure mirrors Charles's CLAUSE_RISK_LIBRARY from the
- * 2026-04-18 canonical email. Where his exact prose was not committed to
- * the in-repo snapshot, entries below use industry-standard healthcare
- * contracting language reviewed against the audit doc. Replace with his
- * verbatim text when the full source lands.
- */
 export const CLAUSE_RISK_LIBRARY: Record<ClauseCategory, ClauseLibraryEntry> = {
   PRICING: {
     category: "PRICING",
@@ -560,10 +482,6 @@ export const CLAUSE_RISK_LIBRARY: Record<ClauseCategory, ClauseLibraryEntry> = {
     ],
   },
   ANTI_KICKBACK: {
-    // baseRisk reflects the risk when the clause IS present (i.e., the
-    // representation has been made). The CRITICAL exposure for ABSENT
-    // ANTI_KICKBACK reps is handled via REQUIRED_CLAUSES + the cross-clause
-    // criticalFlags path so we don't double-count.
     category: "ANTI_KICKBACK",
     baseRisk: "MEDIUM",
     isStandard: true,
@@ -588,10 +506,6 @@ export const CLAUSE_RISK_LIBRARY: Record<ClauseCategory, ClauseLibraryEntry> = {
     ],
   },
   STARK_LAW: {
-    // baseRisk = risk when the Stark exception is identified (clause IS
-    // present). Strict-liability CRITICAL exposure for ABSENT Stark
-    // language is handled by the cross-clause flag for capital/tie-in
-    // variants.
     category: "STARK_LAW",
     baseRisk: "MEDIUM",
     isStandard: true,
@@ -635,20 +549,6 @@ export const CLAUSE_RISK_LIBRARY: Record<ClauseCategory, ClauseLibraryEntry> = {
   },
 }
 
-// ---------------------------------------------------------------------------
-// REQUIRED_CLAUSES per ContractVariant
-// ---------------------------------------------------------------------------
-
-/**
- * Per-variant required clauses. Absence of any of these triggers a
- * MissingClauseAlert during analysis.
- *
- * Provenance: structure mirrors Charles's REQUIRED_CLAUSES table. The
- * specific category lists below reflect standard healthcare-contracting
- * practice — capital / tie-in deals add STARK_LAW + ANTI_KICKBACK, GPO
- * adds disclosure boilerplate, etc. Adjust to Charles's verbatim list
- * when the full source lands.
- */
 export const REQUIRED_CLAUSES: Record<ContractVariant, ClauseCategory[]> = {
   USAGE_SPEND: [
     "PRICING",
@@ -791,18 +691,6 @@ export const REQUIRED_CLAUSES: Record<ContractVariant, ClauseCategory[]> = {
   ],
 }
 
-// ---------------------------------------------------------------------------
-// MISSING_CLAUSE_SUGGESTIONS — recommended language for what to demand
-// ---------------------------------------------------------------------------
-
-/**
- * Per-category recommended language to demand when the clause is missing.
- *
- * Provenance: structure mirrors Charles's MISSING_CLAUSE_SUGGESTIONS table.
- * Recommended-language strings are written here as starter language and
- * should be replaced with Charles's verbatim text once the full source
- * lands. Keep entries reviewable by counsel before sending to a vendor.
- */
 export const MISSING_CLAUSE_SUGGESTIONS: Partial<
   Record<ClauseCategory, MissingClauseAlert>
 > = {
@@ -920,11 +808,6 @@ export const MISSING_CLAUSE_SUGGESTIONS: Partial<
   },
 }
 
-// ---------------------------------------------------------------------------
-// Risk-score weights & helpers
-// ---------------------------------------------------------------------------
-
-/** Charles's canonical weights: CRITICAL=25, HIGH=10, MEDIUM=5, LOW=1. */
 export const RISK_WEIGHTS: Record<RiskLevel, number> = {
   CRITICAL: 25,
   HIGH: 10,
@@ -932,7 +815,6 @@ export const RISK_WEIGHTS: Record<RiskLevel, number> = {
   LOW: 1,
 }
 
-/** Map an integer 0-100 score onto an overall RiskLevel band. */
 function scoreToOverallRiskLevel(score: number): RiskLevel {
   if (score >= 60) return "CRITICAL"
   if (score >= 35) return "HIGH"
@@ -940,19 +822,12 @@ function scoreToOverallRiskLevel(score: number): RiskLevel {
   return "LOW"
 }
 
-/**
- * Side-aware favorability heuristic. A clause is "favorable" for the
- * active side when the OTHER side's concerns dominate the library entry,
- * and the clause is in fact PRESENT.
- */
 function isClauseFavorableForSide(
   entry: ClauseLibraryEntry,
   side: UserSide,
   isPresent: boolean,
 ): boolean {
   if (!isPresent) return false
-  // PRICE_PROTECTION, AUDIT_RIGHTS, MFN, FORCE_MAJEURE, INDEMNIFICATION
-  // — defensive clauses that mostly help the facility when present.
   const FACILITY_FAVORABLE: ClauseCategory[] = [
     "PRICE_PROTECTION",
     "AUDIT_RIGHTS",
@@ -962,7 +837,6 @@ function isClauseFavorableForSide(
     "DATA_AND_HIPAA",
     "ANTI_STEERING",
   ]
-  // EXCLUSIVITY, MINIMUM_COMMITMENT, AUTO_RENEWAL — vendor-favorable when present.
   const VENDOR_FAVORABLE: ClauseCategory[] = [
     "EXCLUSIVITY",
     "MINIMUM_COMMITMENT",
@@ -978,7 +852,6 @@ function isClauseFavorableForSide(
   return false
 }
 
-/** Pick side-appropriate concerns + suggestions for a clause. */
 function buildAssessment(
   clause: ContractClause,
   entry: ClauseLibraryEntry,
@@ -1001,7 +874,6 @@ function buildAssessment(
   }
 }
 
-/** Bump risk one notch higher (used for side-specific aggravators). */
 function bumpRisk(level: RiskLevel): RiskLevel {
   if (level === "LOW") return "MEDIUM"
   if (level === "MEDIUM") return "HIGH"
@@ -1009,15 +881,6 @@ function bumpRisk(level: RiskLevel): RiskLevel {
   return "CRITICAL"
 }
 
-// ---------------------------------------------------------------------------
-// analyzePDFContract — main entrypoint
-// ---------------------------------------------------------------------------
-
-/**
- * Run the canonical analyzer against a list of extracted ContractClause
- * objects. The caller is responsible for the upstream extraction (regex,
- * Claude, or manual entry) — this function consumes structured input.
- */
 export function analyzePDFContract(
   clauses: ContractClause[],
   side: UserSide,
@@ -1029,11 +892,9 @@ export function analyzePDFContract(
     clauses.map((c) => c.category),
   )
 
-  // 1. Per-clause assessments (one per CLAUSE the caller supplied)
   const clauseAssessments: ClauseRiskAssessment[] = clauses.map((clause) => {
     const entry = CLAUSE_RISK_LIBRARY[clause.category]
     if (!entry) {
-      // Unknown category — emit a low-risk OTHER assessment so we don't drop input.
       return buildAssessment(
         clause,
         CLAUSE_RISK_LIBRARY.OTHER,
@@ -1042,9 +903,6 @@ export function analyzePDFContract(
       )
     }
     const assessment = buildAssessment(clause, entry, side, true)
-    // Side-specific aggravators based on Charles's brief:
-    //   - facility side flags AUTO_RENEWAL as a higher concern than baseline
-    //   - vendor side flags MFN as a higher concern (margin compression)
     if (side === "FACILITY" && clause.category === "AUTO_RENEWAL") {
       assessment.riskLevel = bumpRisk(assessment.riskLevel)
     }
@@ -1054,7 +912,6 @@ export function analyzePDFContract(
     return assessment
   })
 
-  // 2. Missing clauses — required-by-variant minus present
   const missingClauses: MissingClauseAlert[] = []
   for (const required of requiredCategories) {
     if (presentCategories.has(required)) continue
@@ -1062,7 +919,6 @@ export function analyzePDFContract(
     if (suggestion) {
       missingClauses.push(suggestion)
     } else {
-      // Synthesize a generic missing-clause alert from the library entry.
       const entry = CLAUSE_RISK_LIBRARY[required]
       missingClauses.push({
         category: required,
@@ -1074,7 +930,6 @@ export function analyzePDFContract(
     }
   }
 
-  // 3. Cross-clause / regulatory checks → CriticalFlags
   const criticalFlags: CriticalFlag[] = []
   const isCapitalOrTieIn =
     contractVariant === "CAPITAL_PURCHASE" ||
@@ -1160,7 +1015,6 @@ export function analyzePDFContract(
     })
   }
 
-  // 4. Aggregate score (0-100) — sum of assessment + missing + flag weights
   let scoreSum = 0
   for (const a of clauseAssessments) {
     if (!a.isFavorable) {
@@ -1176,18 +1030,16 @@ export function analyzePDFContract(
   const overallRiskScore = Math.min(100, scoreSum)
   const overallRiskLevel = scoreToOverallRiskLevel(overallRiskScore)
 
-  // 5. Favorable terms — present clauses where the active side benefits
   const favorableTerms = clauseAssessments
     .filter((a) => a.isFavorable)
     .map((a) => a.category)
 
-  // 6. Negotiation priorities — sort by risk weight, deduped, top 5
   const priorityWithRank: Array<{ category: ClauseCategory; weight: number }> =
     []
   for (const f of criticalFlags) {
     priorityWithRank.push({
       category: f.category,
-      weight: RISK_WEIGHTS[f.riskLevel] + 100, // bias flags above plain assessments
+      weight: RISK_WEIGHTS[f.riskLevel] + 100,
     })
   }
   for (const m of missingClauses) {
@@ -1214,7 +1066,6 @@ export function analyzePDFContract(
     if (negotiationPriorities.length >= 5) break
   }
 
-  // 7. Summary headline
   const summary =
     `${contractName} — overall risk ${overallRiskLevel} (${overallRiskScore}/100). ` +
     `${clauseAssessments.length} clause${clauseAssessments.length === 1 ? "" : "s"} reviewed, ` +

@@ -58,7 +58,6 @@ describe("computeGrowthSimulation — vendor share consolidation", () => {
     const r = computeGrowthSimulation(DEFAULT_FACILITY_ASSUMPTIONS, levers)
     expect(r.simulated.ebitda).toBeGreaterThan(r.base.ebitda)
     expect(r.delta.ebitda).toBeGreaterThan(0)
-    // Savings don't touch revenue.
     expect(r.simulated.netRevenue).toBeCloseTo(r.base.netRevenue, 2)
   })
 })

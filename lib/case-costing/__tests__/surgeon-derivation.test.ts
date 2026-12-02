@@ -53,7 +53,6 @@ describe("deriveSurgeons", () => {
     expect(s.totalReimbursement).toBe(60_000)
     expect(s.avgSpendPerCase).toBe(10_000)
     expect(s.avgReimbursementPerCase).toBe(20_000)
-    // (60_000 - 30_000) / 60_000 * 100 = 50
     expect(s.avgMarginPct).toBe(50)
     expect(s.cptCodes).toEqual(["27447", "27130"])
     expect(s.specialty).toBe("Orthopedics")
@@ -61,7 +60,6 @@ describe("deriveSurgeons", () => {
 
   it("sorts multiple surgeons by overallScore desc, tie-break totalSpend desc", () => {
     const cases: CaseForDerivation[] = [
-      // Dr. Low — all medicare, high spend → low score
       mkCase({
         surgeonName: "Dr. Low",
         primaryCptCode: "27447",
@@ -69,7 +67,6 @@ describe("deriveSurgeons", () => {
         totalReimbursement: 90_000,
         payorType: "medicare",
       }),
-      // Dr. High — commercial, low spend → high score
       mkCase({
         surgeonName: "Dr. High",
         primaryCptCode: "27447",
@@ -85,7 +82,6 @@ describe("deriveSurgeons", () => {
   })
 
   it("breaks overallScore ties by totalSpend desc", () => {
-    // Two surgeons identical payor + spend-per-case profile, differing totalSpend.
     const mk = (name: string, n: number): CaseForDerivation[] =>
       Array.from({ length: n }, () =>
         mkCase({
@@ -164,7 +160,6 @@ describe("deriveSurgeons", () => {
   })
 
   it("counts distinct payor types only (no double-count)", () => {
-    // 5 cases, 3 commercial + 2 medicare → distinct=2 (1 comm/priv + 1 not)
     const cases: CaseForDerivation[] = [
       mkCase({ surgeonName: "Dr. D", payorType: "commercial" }),
       mkCase({ surgeonName: "Dr. D", payorType: "commercial" }),
@@ -216,7 +211,6 @@ describe("deriveSurgeons", () => {
 
   it("infers specialty from the dominant CPT prefix", () => {
     const cases: CaseForDerivation[] = [
-      // 2 spine + 1 ortho → dominant = Spine
       mkCase({
         surgeonName: "Dr. Spine",
         primaryCptCode: "22551",
@@ -234,8 +228,6 @@ describe("deriveSurgeons", () => {
       }),
     ]
     const [s] = deriveSurgeons({ cases })
-    // cptCodes are unique; dominant is inferred from the unique list.
-    // Unique: 22551 (spine), 63030 (spine), 27447 (ortho) → Spine
     expect(s!.specialty).toBe("Spine")
   })
 

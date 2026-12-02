@@ -1,8 +1,3 @@
-/**
- * Levenshtein distance and similarity utilities for fuzzy string matching.
- */
-
-/** Normalize a vendor name for comparison: lowercase, strip suffixes, remove punctuation */
 export function normalizeVendorName(name: string): string {
   return name
     .toLowerCase()
@@ -12,7 +7,6 @@ export function normalizeVendorName(name: string): string {
     .trim()
 }
 
-/** Compute Levenshtein distance between two strings */
 export function levenshteinDistance(a: string, b: string): number {
   const m = a.length
   const n = b.length
@@ -38,14 +32,12 @@ export function levenshteinDistance(a: string, b: string): number {
   return dp[m][n]
 }
 
-/** Compute similarity as a 0-1 score (1 = identical) */
 export function levenshteinSimilarity(a: string, b: string): number {
   const na = normalizeVendorName(a)
   const nb = normalizeVendorName(b)
   if (na === nb) return 1
   if (na.length === 0 || nb.length === 0) return 0
 
-  // Check substring containment
   if (na.includes(nb) || nb.includes(na)) {
     const shorter = Math.min(na.length, nb.length)
     const longer = Math.max(na.length, nb.length)
@@ -57,7 +49,6 @@ export function levenshteinSimilarity(a: string, b: string): number {
   return (maxLen - dist) / maxLen
 }
 
-/** Find best matches for a name from a list of candidates */
 export function findBestMatches(
   needle: string,
   haystack: { id: string; name: string }[],

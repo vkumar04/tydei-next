@@ -1,25 +1,11 @@
 "use client"
 
-/**
- * Visual stepper shown at the top of the COG import dialog.
- *
- * Mirrors the four conceptual stages of the wizard described in the
- * COG data rewrite spec (2026-04-18-cog-data-rewrite.md §3):
- *
- *   1. Upload CSV  2. Preview + dedup  3. Confirm  4. Success
- *
- * This component is purely presentational — it reads the current
- * dialog step and highlights the matching visual stage. Actual step
- * transitions are owned by `useCOGImport` / `COGImportDialog`.
- */
-
 import { Check } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 export type ImportWizardStage = "upload" | "preview" | "confirm" | "success"
 
 interface ImportWizardStepperProps {
-  /** Which logical stage the wizard is currently on. */
   stage: ImportWizardStage
 }
 

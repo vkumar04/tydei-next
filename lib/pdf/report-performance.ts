@@ -11,14 +11,6 @@ import {
 } from "./shared"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 
-// ─── Contract Performance Details (Reports Hub: facility + vendor) ──
-//
-// Server-side, table-only render of the "Contract Performance Details"
-// report the Reports Hub shows on screen (header band + per-period table),
-// for the active per-type tab and optional drill-down to one contract.
-// Mirrors ReportContractHeader + ReportPeriodTable. Charts are NOT
-// embedded (recharts is client-only) — this is the table fidelity export.
-
 export type ReportPerfType = "usage" | "service" | "capital" | "tie_in" | "grouped"
 
 interface ReportPerfPeriod {
@@ -45,7 +37,6 @@ interface ReportPerfContract {
   rebateEarnedCanonical: number
   rebateCollectedCanonical: number
   marginCanonical: number
-  /** Tie-in / capital remaining capital balance — drives the Balance column. */
   capitalRemainingBalance?: number | null
   periods: ReportPerfPeriod[]
 }
@@ -66,8 +57,6 @@ const REPORT_TYPE_LABEL: Record<ReportPerfType, string> = {
   grouped: "Grouped Contract Performance",
 }
 
-// Per-type period columns, mirroring ReportPeriodTable. Each entry is
-// [header, value-fn]. The period label column is prepended by the caller.
 function periodColumnsFor(
   type: ReportPerfType,
 ): { header: string; value: (p: ReportPerfPeriod) => string; align?: "right" }[] {
@@ -112,10 +101,6 @@ export function generateReportPerformancePDF(
   input: ReportPerformanceInput,
 ): Uint8Array {
   const { entityName, reportType, dateFrom, dateTo, contracts } = input
-  // Landscape — the per-period tables run up to ~8 columns (tie-in: Spend,
-  // Volume, Rebate Earned, Rebate Collected, Payment Actual, Balance + Period),
-  // which overflow/clip in portrait (Vick 2026-06-22 "exported report doesn't
-  // have all the data, it's not landscape").
   const doc = new jsPDF({ orientation: "landscape" })
   addHeader(
     doc,
@@ -145,7 +130,6 @@ export function generateReportPerformancePDF(
       y = 20
     }
 
-    // Contract header band (mirrors ReportContractHeader metadata).
     doc.setFont("helvetica", "bold")
     doc.setFontSize(12)
     doc.setTextColor(15, 23, 42)
@@ -174,9 +158,6 @@ export function generateReportPerformancePDF(
 
     y = getFinalY(doc, y) + 8
 
-    // Balance column for capital-like contracts — running remaining capital
-    // balance, anchored to the contract's current balance (mirrors the
-    // on-screen ReportPeriodTable so the PDF carries the same data).
     const isCapitalLike =
       c.contractType === "tie_in" || c.contractType === "capital"
     const balances =
@@ -184,7 +165,6 @@ export function generateReportPerformancePDF(
         ? computeRunningCapitalBalances(c.periods, c.capitalRemainingBalance)
         : null
 
-    // Per-period table.
     const head = [
       ["Period", ...cols.map((col) => col.header), ...(balances ? ["Balance"] : [])],
     ]
@@ -194,7 +174,6 @@ export function generateReportPerformancePDF(
       ...(balances ? [fmtCurrency(balances[i])] : []),
     ])
 
-    // Totals row — canonical rebate figures where applicable.
     const totalsByHeader: Record<string, string> = {
       Spend: fmtCurrency(c.periods.reduce((s, p) => s + p.totalSpend, 0)),
       Volume: c.periods.reduce((s, p) => s + p.totalVolume, 0).toLocaleString(),
@@ -232,7 +211,6 @@ export function generateReportPerformancePDF(
       columnStyles: cols.reduce<Record<number, { halign: "right" }>>(
         (acc, col, i) => {
           if (col.align === "right") acc[i + 1] = { halign: "right" }
-          // Right-align the appended Balance column when present.
           if (balances) acc[cols.length + 1] = { halign: "right" }
           return acc
         },

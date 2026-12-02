@@ -1,21 +1,4 @@
-/**
- * Seasonal decomposition — monthly multipliers.
- *
- * Ported from the v0 prototype's `lib/forecasting.ts`. Given a monthly
- * time series, returns a Map<month 0..11, factor> where each factor is
- * that month's average value ÷ the mean of all monthly averages.
- * Factor 1.2 means "that month typically runs 20% above average."
- *
- * Used to de-trend a linear-regression forecast so projected years
- * reflect the facility's actual seasonal shape — hospital supply
- * spend frequently peaks in Q1/Q4 (elective-surgery schedules).
- *
- * Returns empty Map when fewer than 12 months of history (no meaningful
- * season signal).
- */
-
 export interface SeasonalPoint {
-  /** JS `Date`, or anything `new Date()` accepts. */
   date: Date | string
   value: number
 }

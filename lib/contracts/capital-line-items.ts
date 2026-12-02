@@ -1,17 +1,3 @@
-/**
- * Charles audit suggestion #4 (v0-port): per-asset capital line items.
- *
- * v0's tie-in shape is `LeasedServiceItem[]` — one Contract can finance
- * multiple pieces of equipment with their own description / serial /
- * cost / rate / payment cadence.
- *
- * Capital lives ONLY in `ContractCapitalLineItem` rows. The legacy
- * single-row capital fields on Contract were removed in the v0-port
- * cleanup; existing data was migrated via
- * `scripts/migrate-capital-to-line-items.ts`. Schedule aggregation
- * downstream sums per-item PMT to produce the combined view.
- */
-
 import type { Contract, ContractCapitalLineItem } from "@/lib/generated/prisma/client"
 
 export interface NormalizedCapitalLineItem {
@@ -21,7 +7,6 @@ export interface NormalizedCapitalLineItem {
   serialNumber: string | null
   contractTotal: number
   initialSales: number
-  /** Per-item interest rate as a fraction (0.05 = 5%). */
   interestRate: number
   termMonths: number
   paymentType: "fixed" | "variable"
@@ -52,10 +37,6 @@ export function normalizeCapitalLineItems(
   }))
 }
 
-/**
- * Sum financed principal across all items.
- * financedPrincipal = sum(contractTotal − initialSales) per item.
- */
 export function sumFinancedPrincipal(
   items: ReadonlyArray<NormalizedCapitalLineItem>,
 ): number {
@@ -80,11 +61,6 @@ export function sumInitialSales(
 export function normalizeCadence(
   raw: string | null | undefined,
 ): "monthly" | "quarterly" | "semi_annual" | "annual" {
-  // Bug 2026-06-08 ("monthly amortization schedule going back to monthly
-  // again — I selected semi annual"): `semi_annual` was missing from the
-  // allow-list, so a semi-annual capital line item silently downgraded to
-  // monthly in the amortization schedule. Include every cadence the enum
-  // (and the form's selector) supports.
   if (raw === "quarterly" || raw === "semi_annual" || raw === "annual") {
     return raw
   }

@@ -4,26 +4,6 @@ import { withDb } from "../support/db"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 
-/**
- * E2E: golden-fixture calculations rendered in the real UI.
- *
- * The vitest suite and scripts/qa-golden-calculations.ts already verify the
- * import/recompute/engine math against hand-computed answers. This spec
- * proves those numbers reach the browser correctly:
- *
- *   1. The COG import wizard reports the right counts for a fresh import.
- *   2. The COG table renders the importer's extendedPrice arithmetic and the
- *      recompute enrichment (contract price, savings, variance, status badge).
- *   3. The contract performance card renders internally-consistent rebate
- *      engine output (missed = max − current, current ≤ max, all ≥ 0).
- *
- * Fixtures live in test-fixtures/golden/. All rows are GLD-prefixed and
- * removed before and after the run via a direct DB connection (same pattern
- * as tests/visual/smoke-cache-components.test.ts). Pricing is seeded through
- * the API — it is test setup, not the thing under test; the COG import that
- * carries the enrichment math is driven through the full wizard UI.
- */
-
 const FIXTURES = path.resolve(__dirname, "..", "..", "test-fixtures", "golden")
 const FACILITY_NAME = "Lighthouse Surgical Center"
 
@@ -46,14 +26,12 @@ async function seedPricing(page: Page) {
   expect((await res.json()).imported).toBe(5)
 }
 
-/** Drive the COG import wizard to the summary step. */
 async function importCogViaWizard(page: Page) {
   await page.goto("/dashboard/cog-data")
   await page.getByRole("button", { name: "Import", exact: true }).click()
   const dialog = page.getByRole("dialog")
   await expect(dialog.getByText(/Drop a CSV or Excel file/i)).toBeVisible({ timeout: 15_000 })
   await dialog.locator('input[type="file"]').setInputFiles(path.join(FIXTURES, "golden-cog.csv"))
-  // Column mapping → vendor match → dedup check → preview.
   await dialog.getByRole("button", { name: "Next" }).click()
   await dialog.getByRole("button", { name: "Next" }).click()
   await dialog.getByRole("button", { name: /Continue to Preview/ }).click()
@@ -79,14 +57,11 @@ test.describe.serial("golden calculations in the UI", () => {
     await seedPricing(page)
     const dialog = await importCogViaWizard(page)
 
-    // 7 fixture rows, none pre-existing (cleaned in beforeAll).
     await expect(dialog.getByText("Records imported")).toBeVisible()
     const importedCard = dialog
       .locator("div")
       .filter({ hasText: /^Records imported/ })
       .first()
-    // Substring assertions so the check holds across the summary-copy change
-    // in the overwrite-count PR (#212), which this branch predates.
     await expect(importedCard).toContainText("7")
     await expect(importedCard).toContainText("0 skipped")
     await expect(importedCard).toContainText("0 errors")
@@ -98,36 +73,27 @@ test.describe.serial("golden calculations in the UI", () => {
     const search = page.getByPlaceholder(/search description, vendor item, or inventory #/i).first()
     await expect(search).toBeVisible({ timeout: 15_000 })
     await search.fill("GLD-")
-    // Scope to the COG records table specifically — the page mounts several
-    // tables (COG files, pricing list) and only this one has an "Extended"
-    // column, so the item numbers match exactly one row here.
     const table = page.locator("table", {
       has: page.getByRole("columnheader", { name: "Extended", exact: true }),
     })
     await expect(table.locator("tr", { hasText: "GLD-001" }).first()).toBeVisible({ timeout: 15_000 })
 
-    // Assert that a row for the SKU renders the expected value. Uses a
-    // value-filter rather than a single-row locator so the assertion targets
-    // the correct (enriched) row regardless of duplicate rendering.
     const cell = (sku: string, value: string) =>
       table.locator("tr").filter({ hasText: sku }).filter({ hasText: value }).first()
 
-    // (A) extendedPrice = unitCost × quantity × multiplier (explicit wins).
     const extended: Record<string, string> = {
-      "GLD-001": "$1,000", // 100 × 10
-      "GLD-002": "$980", //   245 × 4
-      "GLD-003": "$1,000", // 50 × 20
-      "GLD-004": "$300", //   60 × 5
-      "GLD-005": "$30", // 10 × 3; buildRecords in hooks/use-cog-import.ts never applies the mapped multiplier
-      "GLD-006": "$999", //   explicit extended overrides 5 × 2
-      "GLD-999": "$150", //   75 × 2
+      "GLD-001": "$1,000",
+      "GLD-002": "$980",
+      "GLD-003": "$1,000",
+      "GLD-004": "$300",
+      "GLD-005": "$30",
+      "GLD-006": "$999",
+      "GLD-999": "$150",
     }
     for (const [sku, ext] of Object.entries(extended)) {
       await expect(cell(sku, ext), `${sku} extendedPrice ${ext}`).toBeVisible()
     }
 
-    // (B) recompute enrichment — the price-variance rows carry the contract
-    // price, the flagged status, and savings = (contractPrice − unitCost) × qty.
     await expect(cell("GLD-003", "Price Variance")).toBeVisible()
     await expect(cell("GLD-003", "$40"), "GLD-003 contract price").toBeVisible()
     await expect(cell("GLD-003", "-$200"), "GLD-003 savings (40−50)×20").toBeVisible()
@@ -136,7 +102,6 @@ test.describe.serial("golden calculations in the UI", () => {
     await expect(cell("GLD-004", "$62"), "GLD-004 contract price").toBeVisible()
     await expect(cell("GLD-004", "$10"), "GLD-004 savings (62−60)×5").toBeVisible()
 
-    // Items with no pricing row of their own are Not Priced.
     await expect(cell("GLD-006", "Not Priced")).toBeVisible()
     await expect(cell("GLD-999", "Not Priced")).toBeVisible()
   })
@@ -155,8 +120,6 @@ test.describe.serial("golden calculations in the UI", () => {
     expect(contractId, "seeded Medtronic Spine contract").toBeTruthy()
 
     await page.goto(`/dashboard/contracts/${contractId}`)
-    // The performance card is on the default Overview tab. Read each label's
-    // sibling value directly (the card renders <p>label</p><p>value</p> pairs).
     const currentLabel = page.getByText("Rebate at current spend")
     await expect(currentLabel).toBeVisible({ timeout: 15_000 })
     const sibling = (label: ReturnType<Page["getByText"]>) =>
@@ -169,7 +132,6 @@ test.describe.serial("golden calculations in the UI", () => {
     expect(current, "rebate at current spend rendered").not.toBeNull()
     expect(max, "max at top tier rendered").not.toBeNull()
     expect(missed, "missed rendered").not.toBeNull()
-    // Engine invariants that must hold whatever the live spend:
     expect(current!).toBeGreaterThanOrEqual(0)
     expect(max!).toBeGreaterThanOrEqual(current!)
     expect(Math.abs(missed! - (max! - current!)), "missed = max − current").toBeLessThanOrEqual(1)

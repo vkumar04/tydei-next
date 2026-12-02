@@ -1,18 +1,5 @@
 "use client"
 
-/**
- * ONE-PAGE deal workspace (Charles 2026-07-05 "make sure there is no next —
- * it's all on the same page"; supersedes the two-step stepper of 2026-06-24).
- *
- * The Proposals tab stacks everything on a single scroll:
- *   [Create / Edit proposal]  — collapsible ProposalBuilder
- *   [Usage & Pricing]         — DealScorerSection (asks + Analyze)
- *   [Opportunity & Report]    — OpportunityEngineSection
- * Saving a proposal pre-selects it in the Deal Scorer below (no navigation);
- * Analyze feeds the Opportunity Engine below it (initialDeal) — the page
- * never swaps or advances, it just fills in as you scroll.
- */
-
 import { useEffect, useRef, useState } from "react"
 import { ChevronUp, Download, Plus } from "lucide-react"
 import { toast } from "sonner"
@@ -59,15 +46,10 @@ export function ProposalStepper({
   vendorId: string
   facilities: FacilityOption[]
   proposals: VendorProposal[]
-  /** External handoff (My-Proposals "Opportunity Engine" card button). */
   initialDeal?: OppEngineHandoff | null
-  /** A just-created/opened proposal to pre-select in the Deal Scorer. */
   preselectedProposalId?: string | null
-  /** A saved proposal opened for in-place editing (expands the builder). */
   editingProposalId?: string | null
-  /** Nonce bumped by "New proposal" — see the builder session key below. */
   builderSessionId?: number
-  /** "New proposal" entry point — the builder starts expanded. */
   showBuilderInitially?: boolean
   onBuilderClosed?: () => void
   onProposalCreated?: (proposal: VendorProposal) => void
@@ -75,33 +57,16 @@ export function ProposalStepper({
   const [builderOpen, setBuilderOpen] = useState(
     showBuilderInitially || Boolean(editingProposalId),
   )
-  // The deal analyzed above auto-seeds the Opportunity Engine below (falls
-  // back to an external card handoff).
   const [analyzedDeal, setAnalyzedDeal] = useState<OppEngineHandoff | null>(
     null,
   )
-  // Single-commit bridge: the builder exposes an imperative save that the Deal
-  // Scorer's "Analyze deal" calls, so there is no mid-page Save button
-  // (Charles 2026-07-06). Tracks the proposal id it just attached so the same
-  // proposal isn't re-created on a re-analyze.
   const builderRef = useRef<ProposalBuilderHandle>(null)
   const [bridgedProposalId, setBridgedProposalId] = useState<string | null>(null)
-  // The proposal the Deal Scorer is actually attached to (its own picker, or a
-  // preselect) — the Opportunity Engine below needs it to restore the saved
-  // scenario on re-entry, not just after an Analyze.
   const [attachedProposalId, setAttachedProposalId] = useState<string | null>(
     null,
   )
 
-  // ONE identity for the whole workspace session: which saved proposal is open
-  // plus the "New proposal" nonce. Handed to the builder + the two sections as
-  // `key`, so starting a new proposal REMOUNTS them instead of leaving the
-  // previous proposal's bindings behind — AGENTS.md "reset state with a key
-  // prop, not an effect" (Charles 2026-07-27; the stale binding meant the next
-  // save overwrote the proposal just created).
   const builderKey = builderSessionKey(editingProposalId, builderSessionId)
-  // The bridged/attached/analyzed ids live above the keyed subtree, so they get
-  // React's adjust-state-during-render reset rather than an effect.
   const [sessionMark, setSessionMark] = useState(builderKey)
   if (sessionMark !== builderKey) {
     setSessionMark(builderKey)
@@ -112,28 +77,17 @@ export function ProposalStepper({
 
   const opportunityDeal = analyzedDeal ?? initialDeal ?? null
 
-  // Live builder selection (categories + facility) streamed up from the
-  // ProposalBuilder so the Deal Scorer + Opportunity Engine below inherit them
-  // BEFORE "Analyze deal" persists anything (Charles 2026-07-06 "categories not
-  // coming over" / "entering facility twice" / "still asking these questions").
   const [builderDraft, setBuilderDraft] = useState<{
     productCategories: string[]
     facilityId: string | null
     facilityName: string | null
   }>({ productCategories: [], facilityId: null, facilityName: null })
-  // The ONE workspace facility: the builder's live pick wins, falling back to a
-  // just-analyzed / externally-handed deal. Locks the Opportunity Engine's
-  // facility selectors so the facility is entered exactly once.
   const workspaceFacilityId =
     builderDraft.facilityId ??
     analyzedDeal?.facilityId ??
     initialDeal?.facilityId ??
     null
 
-  // External commands (edit / new) re-open the builder even when this
-  // section is already mounted (the tab is forceMounted). A bumped session
-  // nonce is such a command too — "New proposal" must re-open step 1 even when
-  // the vendor had collapsed it.
   const builderCommand = { editingProposalId, showBuilderInitially, builderSessionId }
   const [lastBuilderCommand, setLastBuilderCommand] = useState(builderCommand)
   if (
@@ -145,14 +99,8 @@ export function ProposalStepper({
     if (editingProposalId || showBuilderInitially) setBuilderOpen(true)
   }
 
-  // Top-of-page Export ("Export button should be at the top not in the
-  // middle", bugs.rtfd 2026-07-07): the live engine/score state stays in the
-  // Opportunity Engine section; this handle triggers its exports from the
-  // workspace toolbar.
   const exportRef = useRef<OpportunityEngineExportHandle>(null)
 
-  // A card handoff arrives → bring the seeded Opportunity Engine into view
-  // (same page — scroll, never navigate).
   const engineRef = useRef<HTMLElement | null>(null)
   const lastDealRef = useRef<string | null>(initialDeal?.proposalId ?? null)
   useEffect(() => {
@@ -164,10 +112,6 @@ export function ProposalStepper({
 
   return (
     <div className="space-y-8">
-      {/* Workspace toolbar — Export lives at the TOP of the page (bugs.rtfd
-          2026-07-07), with the two report formats John asked for: the
-          vendor-internal working document and the version handed to the
-          facility. */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">
           Build the proposal, score the deal, model the opportunity — then
@@ -220,7 +164,6 @@ export function ProposalStepper({
         </DropdownMenu>
       </div>
 
-      {/* ① Build the proposal (collapsible, same page) ───────────── */}
       <section className="space-y-3">
         <button
           type="button"
@@ -243,7 +186,6 @@ export function ProposalStepper({
         {builderOpen ? (
           <div className="rounded-lg border p-4">
             <ProposalBuilder
-              // A new session = a fresh builder, with no row bound to it.
               key={builderKey}
               ref={builderRef}
               vendorId={vendorId}
@@ -252,8 +194,6 @@ export function ProposalStepper({
               embedded
               onDraftChange={setBuilderDraft}
               onAutoAttach={(p) => {
-                // Bridge save from "Analyze deal": attach the proposal WITHOUT
-                // collapsing/resetting the builder (Charles 2026-07-06).
                 setBridgedProposalId(p.id)
                 onProposalCreated?.(p)
               }}
@@ -266,7 +206,6 @@ export function ProposalStepper({
         ) : null}
       </section>
 
-      {/* ② Score the deal ─────────────────────────────────────────── */}
       <section className="space-y-3">
         <StepHeader
           num={2}
@@ -282,7 +221,6 @@ export function ProposalStepper({
         builderFacilityId={builderDraft.facilityId}
         onDealAnalyzed={(deal) => {
           setAnalyzedDeal(deal)
-          // Bring the seeded Opportunity Engine into view — same page.
           engineRef.current?.scrollIntoView({
             behavior: "smooth",
             block: "start",
@@ -292,14 +230,7 @@ export function ProposalStepper({
         onProposalAttached={setAttachedProposalId}
         embedded
         beforeAnalyze={async () => {
-          // Something is already attached — analyze against it, don't save.
           if (bridgedProposalId || preselectedProposalId) return null
-          // Nothing attached and nothing to save: step 1 is either collapsed
-          // (builderRef unmounted) or empty. Analyzing here would score a deal
-          // and write it NOWHERE — the proposal list stays at "0 in pipeline"
-          // and the run is lost on reload (Charles 2026-07-27). Block instead
-          // of silently discarding it. The `!builderOpen` early-return this
-          // replaces is exactly what made the discard silent.
           if (!builderRef.current?.hasContent()) {
             toast.error(
               "Save the proposal first — open step 1, fill in the facility and products, then Save proposal.",
@@ -307,15 +238,12 @@ export function ProposalStepper({
             return "abort"
           }
           const p = await builderRef.current.submit()
-          // persist() already toasted the specific gap (category / pricing) —
-          // abort quietly rather than scoring against nothing.
           if (!p) return "abort"
           return { proposalId: p.id, facilityId: p.facilityIds[0] ?? null }
         }}
       />
       </section>
 
-      {/* ③ Opportunity & report ───────────────────────────────────── */}
       <section className="space-y-3" ref={engineRef}>
         <StepHeader
           num={3}
@@ -336,8 +264,6 @@ export function ProposalStepper({
   )
 }
 
-/** Numbered step marker for the one-page workspace (Charles 2026-07-06 — give
- *  the long single scroll a 1 → 2 → 3 structure). */
 function StepHeader({
   num,
   title,
@@ -347,8 +273,6 @@ function StepHeader({
   title: string
   desc: string
 }) {
-  // Phrasing-safe (spans, not h2/p) — step 1's header sits inside a toggle
-  // <button>, where flow content would be invalid.
   return (
     <span className="flex items-center gap-3">
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">

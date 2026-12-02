@@ -3,8 +3,6 @@ import autoTable from "jspdf-autotable"
 import { prisma } from "@/lib/db"
 import { addFooter, addHeader, fmtCurrency, fmtDate, getFinalY } from "./shared"
 
-// ─── Surgeon Scorecard ────────────────────────────────────────────
-
 export async function generateSurgeonScorecard(
   facilityId: string,
   surgeonName?: string
@@ -14,24 +12,9 @@ export async function generateSurgeonScorecard(
     select: { name: true },
   })
 
-  // Get surgeon cases
   const caseWhere: Record<string, unknown> = { facilityId }
   if (surgeonName) caseWhere.surgeonName = surgeonName
 
-  // Aggregated over the FULL matching set, not a page of it.
-  //
-  // This was `findMany({ take: 500 })` and every figure below was reduced over
-  // those rows — so a facility past 500 cases downloaded a "Performance Summary"
-  // reading "Total Cases: 500" with Average Case Cost and Margin % computed on a
-  // capped denominator. Production is already past it: 674 cases, all on one
-  // facility, so an unfiltered surgeon scorecard has been understating spend,
-  // reimbursement and margin by every case older than the 500th. A PDF is the
-  // worst place for a silent cap — the file outlives any on-screen caveat.
-  //
-  // Neither the summary nor the per-surgeon table needs the raw rows: both are
-  // pure aggregates, so one `aggregate` and one `groupBy` replace the read.
-  // `_sum` returns null when nothing matches, hence the ?? 0 coalescing
-  // (verified against prisma.io/docs 2026-07-28).
   const [caseTotals, perSurgeon] = await Promise.all([
     prisma.case.aggregate({
       where: caseWhere,
@@ -46,7 +29,6 @@ export async function generateSurgeonScorecard(
     }),
   ])
 
-  // Get surgeon usage data
   const usageWhere: Record<string, unknown> = { facilityId }
   if (surgeonName) usageWhere.surgeonName = surgeonName
 
@@ -64,7 +46,6 @@ export async function generateSurgeonScorecard(
 
   let y = 56
 
-  // ── Summary ──
   doc.setFont("helvetica", "bold")
   doc.setFontSize(12)
   doc.setTextColor(15, 23, 42)
@@ -98,7 +79,6 @@ export async function generateSurgeonScorecard(
     margin: { left: 14 },
   })
 
-  // ── Per-Surgeon Breakdown ──
   y = getFinalY(doc, y)
   y += 10
 
@@ -151,7 +131,6 @@ export async function generateSurgeonScorecard(
     margin: { left: 14 },
   })
 
-  // ── Compliance / Usage Data ──
   if (usages.length > 0) {
     y = getFinalY(doc, y)
     y += 10

@@ -6,7 +6,6 @@ import {
 
 describe("selectBundleBaseRate (Charles 2026-06-07 — fixed-dollar tier misread as %)", () => {
   it("skips a fixed_rebate top tier (dollars) and falls back to the default", () => {
-    // STK-2025-TIE: compliance_rebate term with a $17,500 fixed top tier.
     const res = selectBundleBaseRate([
       { tiers: [{ rebateType: "fixed_rebate", rebateValue: 17500 }] },
       { tiers: [{ rebateType: "fixed_rebate", rebateValue: 12500 }] },
@@ -17,7 +16,6 @@ describe("selectBundleBaseRate (Charles 2026-06-07 — fixed-dollar tier misread
   })
 
   it("uses a percent tier and scales the fraction to display %", () => {
-    // rebateValue stored as a fraction (0.05 = 5%).
     const res = selectBundleBaseRate([
       { tiers: [{ rebateType: "percent_of_spend", rebateValue: 0.05 }] },
     ])

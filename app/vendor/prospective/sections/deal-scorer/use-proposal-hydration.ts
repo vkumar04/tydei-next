@@ -9,10 +9,6 @@ import { getVendorProposalDetail } from "@/lib/actions/prospective"
 import type { VendorContractVariant } from "@/lib/prospective-analysis/vendor-prospective-analyzer"
 import { NO_PROPOSAL, makeConstruct, type ConstructForm } from "./construct-form"
 
-/** Every state setter the hydration writes — threaded in as a bundle so the
- *  effect body below stays exactly the one that lived in DealScorerSection.
- *  All members are React state setters (stable identities); the effect keys
- *  on `proposalRowId` alone, as it always has. */
 export interface ProposalHydrationSetters {
   setFacilityId: Dispatch<SetStateAction<string>>
   setProposalCategories: Dispatch<SetStateAction<string[]>>
@@ -37,15 +33,6 @@ export interface ProposalHydrationSetters {
   setConstructs: Dispatch<SetStateAction<ConstructForm[]>>
 }
 
-// When a real proposal is attached (via preselect OR the dropdown), load its
-// usage + pricing as the REFERENCE — you enter usage + pricing ONCE (in the
-// proposal); the proposal's per-item quantity fills Volume and its current
-// price fills Current when you pick a product from the benchmark list.
-// Constructs come ONLY from the benchmark dropdown, never from the proposal's
-// products (Vick 2026-06-25: "constructs can only come from benchmark upload;
-// only need to enter usage and pricing once"). Any prior saved deal (benchmark
-// picks + Floor/Target) is restored so leaving and coming back doesn't lose
-// it. One-shot per proposal id.
 export function useProposalHydration(
   proposalRowId: string,
   setters: ProposalHydrationSetters,
@@ -77,16 +64,11 @@ export function useProposalHydration(
     appliedProposalRef.current = proposalRowId
     void getVendorProposalDetail(proposalRowId)
       .then((detail) => {
-        // The facility is part of the proposal too — set it so it isn't
-        // re-entered (Vick 2026-06-25 "missing information from the proposals
-        // page"). Only when the proposal targets a single real facility.
         if (detail.facilities.length === 1 && detail.facilities[0]) {
           setFacilityId(detail.facilities[0].id)
         }
         const cats = (detail.productCategories ?? []).filter(Boolean)
         setProposalCategories(cats)
-        // Seed the estimated-spend category from the proposal's first
-        // category — only while the picker is untouched.
         if (cats[0]) {
           setCategorySpends((prev) =>
             prev.length === 1 && !prev[0]!.category
@@ -111,15 +93,6 @@ export function useProposalHydration(
           setCurrentPriceBySku(priceMap)
           setPriceLoadedCount(priceMap.size)
         }
-        // Wave-2 D (consolidation round-trip): restore the saved Step-1
-        // assumptions so a saved deal re-opens with ZERO re-entry. Typed
-        // string states are only filled while still at their PRISTINE seed
-        // (margins "40"/"25", capital "60"/"5"/"10", everything else "") so
-        // a value the user already typed is never clobbered; the selects
-        // (contract variant / spend category) restore via their setters.
-        // Stored in UI units (whole percents) — plain String(), no ×100
-        // (see lib/prospective/deal-assumptions.ts). Runs BEFORE the
-        // cost-basis seed below so the analyzed internal unit cost wins.
         const fillAtPristine = (
           set: Dispatch<SetStateAction<string>>,
           pristine: string,
@@ -171,12 +144,7 @@ export function useProposalHydration(
             fillAtPristine(setDiscountRate, "10", a.capital.discountRatePct)
           }
         }
-        // Target share already rides the persisted dealHandoff
-        // (dealTargetSharePct) — restore it from there, same guard.
         fillAtPristine(setTargetShare, "", detail.dealHandoff?.targetSharePct)
-        // Seed internal unit cost from the builder upload's cost-basis column
-        // (quantity-weighted average) — only when the field is still blank,
-        // so a typed value is never clobbered.
         const costed = items.filter(
           (it) => it.costBasis != null && it.costBasis > 0,
         )
@@ -191,7 +159,6 @@ export function useProposalHydration(
             prev ? prev : String(Math.round(weighted * 100) / 100),
           )
         }
-        // Restore prior benchmark picks (the saved deal) — constructs only.
         const saved = detail.dealConstructs ?? []
         if (saved.length > 0) {
           setConstructs(
@@ -220,7 +187,6 @@ export function useProposalHydration(
         }
       })
       .catch(() => {
-        /* non-fatal: leave the grid as-is */
       })
   }, [
     proposalRowId,

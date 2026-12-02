@@ -1,6 +1,5 @@
 import type { Variants } from "motion/react"
 
-/** Stagger children -- for lists, grids, cards */
 export const staggerContainer: Variants = {
   hidden: {},
   show: { transition: { staggerChildren: 0.07 } },

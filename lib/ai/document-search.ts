@@ -1,18 +1,3 @@
-/**
- * Pure in-memory document search (subsystem 3 of the AI Agent rewrite).
- *
- * This module is intentionally prisma-free so it can be unit tested and
- * reused by either the FTS or the pgvector pipeline variant. Callers
- * load `IndexedPage[]` from whatever storage mechanism they prefer,
- * then hand the array to `searchIndexedDocuments` along with a query.
- *
- * The algorithm implements simple AND-semantics term-frequency matching:
- *  - tokenize query into lowercase terms
- *  - for each page, require that *every* term appears at least once
- *  - relevanceScore = sum(occurrences) / page.text.length
- *  - excerpt + context are built around the first matched-term hit
- */
-
 export interface IndexedPage {
   documentId: string
   pageNumber: number
@@ -49,11 +34,6 @@ function tokenize(query: string): string[] {
     .filter((t) => t.length > 0)
 }
 
-/**
- * Count non-overlapping case-insensitive occurrences of `needle` in
- * `haystack`. Uses `indexOf` in a loop to avoid RegExp-escape pitfalls
- * with user input.
- */
 function countOccurrences(haystackLower: string, needleLower: string): number {
   if (needleLower.length === 0) return 0
   let count = 0
@@ -67,11 +47,6 @@ function countOccurrences(haystackLower: string, needleLower: string): number {
   return count
 }
 
-/**
- * Find the earliest occurrence of any term in the page. Returns the
- * index of that occurrence and the matched term's length, or `null`
- * if none of the terms appear.
- */
 function firstMatch(
   textLower: string,
   terms: string[],
@@ -124,7 +99,6 @@ export function searchIndexedDocuments(
     const textLower = page.text.toLowerCase()
     if (textLower.length === 0) continue
 
-    // AND semantics: every term must occur at least once.
     let totalOccurrences = 0
     let skip = false
     for (const term of terms) {
@@ -138,7 +112,7 @@ export function searchIndexedDocuments(
     if (skip) continue
 
     const match = firstMatch(textLower, terms)
-    if (match === null) continue // defensive; shouldn't happen given AND check
+    if (match === null) continue
 
     const matchedText = sliceAround(
       page.text,

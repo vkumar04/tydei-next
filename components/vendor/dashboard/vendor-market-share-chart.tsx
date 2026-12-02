@@ -19,19 +19,6 @@ import {
 import { chartTooltipStyle } from "@/lib/chart-config"
 import { formatCurrency } from "@/lib/formatting"
 
-/**
- * Charles 2026-04-26: parallels the facility-side
- * `CategoryMarketShareCard` UX bandage (commit 42604e1). Previously
- * this widget rendered "No market share data" whenever the action
- * returned an empty list — which silently hid vendors whose COG was
- * present but un-categorized. The action now returns
- * `{ rows, uncategorizedSpend, totalVendorSpend }` so the chart can
- * distinguish three states:
- *  1. No spend at all in COG.
- *  2. Spend exists but ALL un-categorized → tell the user so.
- *  3. Mixed → render the bars + footnote when un-categorized > 5%.
- */
-
 const UNCATEGORIZED_FOOTNOTE_THRESHOLD = 0.05
 
 interface VendorMarketShareChartProps {
@@ -46,7 +33,6 @@ export function VendorMarketShareChart({ data }: VendorMarketShareChartProps) {
   const { rows, uncategorizedSpend, totalVendorSpend } = data
   const hasRows = rows.length > 0
 
-  // ─── State 1: no spend at all ─────────────────────────────────
   if (totalVendorSpend === 0) {
     return (
       <Card>
@@ -71,7 +57,6 @@ export function VendorMarketShareChart({ data }: VendorMarketShareChartProps) {
     )
   }
 
-  // ─── State 2: spend exists but ALL un-categorized ─────────────
   if (!hasRows) {
     return (
       <Card>
@@ -92,7 +77,6 @@ export function VendorMarketShareChart({ data }: VendorMarketShareChartProps) {
     )
   }
 
-  // ─── State 3: normal render with optional footnote ────────────
   const uncategorizedRatio =
     totalVendorSpend > 0 ? uncategorizedSpend / totalVendorSpend : 0
   const showFootnote =

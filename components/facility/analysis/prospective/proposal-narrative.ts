@@ -1,16 +1,3 @@
-/**
- * Plain-English summary for the vendor proposal analysis report — ties the
- * verdict, savings, rebate projection, and legal risk into one story so the
- * printed report leads with the narrative, not bare tables. Mirrors
- * `buildNarrative` on the Current State analysis export (Vick 2026-06-22 "the
- * report does not really tell the story of the data" → same treatment on the
- * prospective side).
- *
- * Pure + defensive: every input is optional (the analyzer fills them
- * incrementally as the user uploads the contract / price file), so each clause
- * only appears when its data is present.
- */
-
 import { formatCurrency } from "@/lib/formatting"
 import type { ProposalVerdict } from "@/lib/prospective-analysis/proposal-verdict"
 import type { PricingFileAnalysis } from "@/lib/prospective-analysis/pricing-file-analysis"
@@ -38,7 +25,6 @@ export function buildProposalNarrative(input: ProposalNarrativeInput): string {
   const vendor = vendorName?.trim() || "this vendor"
   const parts: string[] = []
 
-  // Opening — verdict + term score.
   const score = scored
     ? ` It scores ${scored.result.scores.overall.toFixed(1)}/10 on contract terms.`
     : ""
@@ -55,7 +41,6 @@ export function buildProposalNarrative(input: ProposalNarrativeInput): string {
     parts.push(`Proposal analysis for ${vendor}.`)
   }
 
-  // Pricing vs current cost.
   if (pricing) {
     const s = pricing.summary
     parts.push(
@@ -66,7 +51,6 @@ export function buildProposalNarrative(input: ProposalNarrativeInput): string {
     )
   }
 
-  // 12-month lookback rebate projection.
   if (lookback && lookback.vendorId !== null && lookback.predicted) {
     const p = lookback.predicted
     parts.push(
@@ -78,7 +62,6 @@ export function buildProposalNarrative(input: ProposalNarrativeInput): string {
     parts.push("This is a net-new vendor relationship — no existing contracts to compare against.")
   }
 
-  // Legal language scan.
   if (legal) {
     const flags = legal.criticalFlags.length
     const risk = legal.overallRiskLevel.replace(/_/g, " ")
@@ -90,7 +73,6 @@ export function buildProposalNarrative(input: ProposalNarrativeInput): string {
     )
   }
 
-  // What would sharpen the read.
   if (verdict?.missingInputs && verdict.missingInputs.length > 0) {
     parts.push(`The read would firm up with ${verdict.missingInputs.join(", ")}.`)
   }

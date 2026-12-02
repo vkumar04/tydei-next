@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Vendor renewals page — hero + tabs layout (2026-04-22 redesign,
- * mirrors the facility Renewals page). The hero reports 30d/60d/90d/
- * At-Risk, the ControlBar carries the Facility + Status select + search,
- * and the Tabs partition the pipeline into Upcoming / In Progress /
- * Healthy / Expired stages.
- */
-
 import { useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -43,10 +35,6 @@ interface VendorRenewalsClientProps {
 const STAGE_TABS: { value: VendorRenewalStage; label: string }[] = [
   { value: "upcoming", label: "Upcoming" },
   { value: "in_progress", label: "In Progress" },
-  // 2026-06-09 audit L20: ">180 days out" is NOT "Renewed" — no renewal
-  // event ever happened. The stage value stays "renewed" (persisted
-  // nowhere, but keeps the diff minimal); only the user-facing label
-  // tells the truth.
   { value: "renewed", label: "Healthy" },
   { value: "expired", label: "Expired" },
 ]
@@ -64,21 +52,6 @@ function exportRenewalsCalendar() {
   }
 }
 
-/**
- * Map an ExpiringContract to its pipeline stage.
- *
- * Vendor-side pipeline has no explicit "renewal workflow" state beyond
- * submitRenewalProposal side-effects, so stage is derived from
- * `daysUntilExpiry` + the backing contract status (audit L20: d < 0 is
- * overdue/expired; day 0–30 belongs to the 30-day bucket — aligned with
- * the facility side):
- *
- * - expired:    daysUntilExpiry < 0 OR status === "expired"
- * - in_progress: 0 <= daysUntilExpiry <= 90 (active negotiation window)
- * - upcoming:   90 < daysUntilExpiry <= 180
- * - renewed:    daysUntilExpiry > 180 (far from expiration = healthy;
- *               labeled "Healthy" in the UI)
- */
 function getStage(c: ExpiringContract): Exclude<VendorRenewalStage, "all"> {
   if (c.daysUntilExpiry < 0 || c.status === "expired") return "expired"
   if (c.daysUntilExpiry <= 90) return "in_progress"
@@ -88,32 +61,11 @@ function getStage(c: ExpiringContract): Exclude<VendorRenewalStage, "all"> {
 
 export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
   const { data, isLoading } = useExpiringContracts(vendorId, VENDOR_RENEWALS_WINDOW_DAYS, "vendor")
-  // The portfolio total, NOT the size of the 365-day window. `contracts` is the
-  // expiring-window query; using its length as "totalContracts" made the hero
-  // announce "All 1 contracts are more than 90 days from expiration" to a vendor
-  // holding 5. `portfolio.contractCount` is a server-side `_count.id` over the
-  // whole portfolio — the same aggregate /vendor/contracts already renders.
-  // Charles 2026-07-28 sweep.
-  // `pageSize: 1` on purpose: only `portfolio.contractCount` is read here, and
-  // `portfolioAgg` (vendor-contracts.ts:111,173) is a separate aggregate from
-  // the page query — so shrinking the page costs nothing and avoids pulling 20
-  // contract rows this component discards. It is a distinct query key from the
-  // contracts page's (keys include the filter object), so it would otherwise be
-  // a second full fetch rather than a cache hit.
   const { data: portfolioData } = useVendorContracts(vendorId, VENDOR_RENEWALS_PORTFOLIO_FILTERS)
-  // Same population /vendor/contracts counts: the server portfolio rollup PLUS
-  // in-flight submissions (vendor-contract-list.tsx:236-253). Counting only the
-  // rollup here meant the two surfaces disagreed whenever a submission was in
-  // flight — "5 contracts" on one page, "All 4 contracts…" on the other, which
-  // is the same two-numbers-that-contradict defect this whole sweep has been
-  // closing. Derived identically so they cannot drift apart again.
   const { data: pendingData } = useVendorPendingContracts(vendorId)
   const inFlightPendingCount = useMemo(
     () =>
       (pendingData ?? []).filter(
-        // The SAME three statuses vendor-contract-list.tsx:236-243 counts
-        // (there it reads `pendingStatus`, which is just `status` renamed at
-        // :99). Rejected and withdrawn stay browsable but are not portfolio.
         (pc) =>
           pc.status === "draft" ||
           pc.status === "submitted" ||
@@ -163,23 +115,6 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
     return {
       ...windows,
       atRisk,
-      // Portfolio-wide. The expiring buckets above stay window-scoped, which is
-      // correct — they describe the window. Only this one names the portfolio.
-      // NULL while the portfolio aggregate is still in flight — NOT
-      // `contracts.length`.
-      //
-      // The `?? contracts.length` fallback that used to sit here silently
-      // re-introduced the very bug the comment at the top of this component
-      // describes: during the portfolio query's loading window the hero
-      // announced "All 1 contracts are more than 90 days from expiration" to a
-      // vendor holding 5, because `contracts` is the 365-day EXPIRING window,
-      // not the portfolio. It resolved to the right number a moment later, so
-      // it looked like a flake — the full Playwright suite caught it on
-      // 2026-07-29 while the single test passed in isolation every time.
-      //
-      // A number that is wrong-but-confident for 200ms is still wrong; the
-      // fallback made a portfolio claim out of window data. The hero renders a
-      // neutral headline until the real count arrives.
       totalContracts:
         portfolioContractCount === undefined
           ? null
@@ -206,7 +141,6 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
     return filteredByChrome.filter((x) => x.stage === s).map((x) => x.c)
   }
 
-  // Empty state — no data at all
   if (!isLoading && contracts.length === 0) {
     return (
       <div className="space-y-6">

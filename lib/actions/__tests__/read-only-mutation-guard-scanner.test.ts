@@ -3,36 +3,6 @@ import { promises as fs } from "fs"
 import path from "path"
 import ts from "@typescript/typescript6"
 
-/**
- * Read-only-tier bypass regression catcher (2026-06-19 security remediation,
- * Part 3).
- *
- * The `user` access tier (read-only) is enforced by the access-tier matrix in
- * `lib/auth/permissions.ts`, surfaced as the one-line gate
- * `await requireCanMutate()` (`lib/actions/auth-permissions.ts`). But
- * `requireFacility()` / `requireVendor()` / `requireAuth()` do NOT check
- * `Member.accessTier` — so a read-only member could call a mutating server
- * action directly and still write.
- *
- * Two surfaces are walked with the TypeScript AST:
- *   - every exported function of a `"use server"` file under `lib/actions/**`
- *   - every POST/PUT/PATCH/DELETE handler of an `app/api/**` route
- *
- * A function is a writer when its body, or any same-file helper it calls
- * (transitively), contains a prisma WRITE op on `prisma` or `tx`. A writer
- * must CALL a capability gate (a gate name in a comment does not count):
- *   - `requireCanMutate()` / `requireCan(...)` / `requireAdmin()`, OR
- *   - in a route, `denyUnlessPortalWriter()` / `denyUnlessWriter()`, OR
- *   - a `// read-only-guard-skip: <reason>` comment inside the function
- *     (for legitimate system / best-effort / pre-auth writes), OR
- *   - the function name is in the explicit `ALLOWLIST` below.
- *
- * False-positive policy: prefer a one-line `read-only-guard-skip:` comment
- * (or an ALLOWLIST entry with a justification) over a silent ungated
- * mutation shipping to prod. If skips accumulate without good reasons, the
- * convention has eroded — re-audit that surface.
- */
-
 const REPO_ROOT = path.resolve(__dirname, "../../..")
 
 const WRITE_OPS = new Set([
@@ -53,14 +23,7 @@ const ROUTE_GATES = new Set([...ACTION_GATES, "denyUnlessPortalWriter", "denyUnl
 const ROUTE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
 const SKIP_MARKER = "read-only-guard-skip:"
 
-/**
- * Exported writers that are intentionally NOT gated by `requireCanMutate`.
- * Keyed by `relativePath#functionName`. Each MUST carry a justification.
- */
 const ALLOWLIST = new Set<string>([
-  // Unauthenticated self-service password flow — no requireFacility/requireVendor,
-  // no Member.accessTier in scope; the caller is (by definition) not yet a
-  // gated member. Mutates better-auth state, not tenant data.
   "lib/actions/auth.ts#requestPasswordReset",
   "lib/actions/auth.ts#resetPassword",
 ])

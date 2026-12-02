@@ -77,17 +77,11 @@ import {
 } from "@/components/vendor/prospective/facility-current-state"
 import { BenchmarkPositionCard } from "@/components/vendor/prospective/benchmark-position-card"
 
-// ─── Types ─────────────────────────────────────────────────────
-
 interface FacilityOption {
   id: string
   name: string
 }
 
-/**
- * Pre-fill payload pushed in from a scored proposal ("Analyze in Opportunity
- * Engine" on a My Proposals card) — the proposal → score → opportunity story.
- */
 export interface OppDealConstructRow {
   productName: string
   category?: string
@@ -101,70 +95,28 @@ export interface OppDealConstructRow {
 
 export interface OppEngineHandoff {
   proposalId: string
-  /** The REAL persisted proposal id (when known) — enables "Save to proposal".
-   *  Distinct from `proposalId`, which is the apply-once key. */
   savedProposalId?: string | null
   facilityId: string | null
-  /** Blended Target vs Current unit price, fraction. */
   priceChangePct: number
-  /** Deal's market-share commitment, 0–100, or null. */
   targetSharePct: number | null
-  /** Capital/equipment revenue in the deal (equipment cost), or null. */
   capitalRevenue?: number | null
-  /** The vendor's own facility-supply-spend estimate from the Deal Scorer
-   *  (Σ of the entered category spends). Pre-fills the Opportunity Engine's
-   *  editable "Facility supply spend" so a one-way vendor doesn't re-type an
-   *  estimate they already entered (Charles 2026-07-06 "still asking these
-   *  questions"; option B). Null when nothing was entered. */
   facilitySupplySpend?: number | null
-  /**
-   * The deal's OWN current revenue — construct Σ(current × volume), else the
-   * usage-file Σ. When present it drives the engine's current revenue/share
-   * seed so "Current" comes from the entered deal (usage file or manual
-   * entries), never the vendor's book-of-business or the default scenario
-   * (bugs.rtfd 2026-07-07). Null when the deal carried no current prices.
-   */
   currentRevenue?: number | null
-  /** The Deal Scorer's manual "Current share %" entry (0–100), or null. */
   currentSharePct?: number | null
-  /** Per-construct deal rows — feeds the export's by-product breakdown. */
   constructs?: OppDealConstructRow[]
 }
 
-/**
- * Imperative export surface — the one-page workspace renders the Export
- * dropdown at the TOP of the page ("Export button should be at the top not in
- * the middle", bugs.rtfd 2026-07-07) while the live engine/score/snapshot
- * state stays in this section.
- */
 export interface OpportunityEngineExportHandle {
   exportPdf: (audience: OpportunityReportAudience) => Promise<void>
   exportCsv: (audience: OpportunityReportAudience) => void
-  /** Persist the current run onto the attached proposal. Returns false when
-   *  no saved proposal is attached (caller should explain). */
   saveToProposal: () => boolean
 }
 
 interface OpportunityEngineSectionProps {
   vendorId: string
-  /** Optional — not required; the engine is assumption-driven. */
   facilities?: FacilityOption[]
-  /** When set, pre-fills facility + price/share sliders from a scored deal. */
   initialDeal?: OppEngineHandoff | null
-  /**
-   * The saved proposal the workspace is attached to. On RE-ENTRY there is no
-   * deal handoff — the vendor just reopened the proposal — so this is the only
-   * route back to the Opportunity run they left on it (Charles 2026-07-27
-   * "you can go back and look at it again"). It also enables "Save opportunity
-   * to proposal" without an Analyze first.
-   */
   attachedProposalId?: string | null
-  /**
-   * One-page workspace (Charles 2026-07-06 "entering facility twice"): the ONE
-   * facility for this workspace, sourced LIVE from the ProposalBuilder above.
-   * When set it locks BOTH facility controls (Facility Current State + Deal
-   * Scenario) to it — the facility is entered once, up top, not re-asked here.
-   */
   lockedFacilityId?: string | null
 }
 
@@ -177,12 +129,6 @@ const BAND_SUBLABEL: Record<
   likely: "Likely to convert",
 }
 
-/**
- * Blended current unit price across a deal's constructs — Σ(current × volume)
- * ÷ Σ volume, null when the deal carries no current prices. ONE copy, shared
- * by the live handoff and the re-entry restore below so the two paths can't
- * drift (Charles 2026-07-27).
- */
 function blendedCurrentAsp(rows: OppDealConstructRow[]): number | null {
   const volume = rows.reduce((s, c) => s + Math.max(0, c.annualVolume), 0)
   const spend = rows.reduce(
@@ -192,7 +138,6 @@ function blendedCurrentAsp(rows: OppDealConstructRow[]): number | null {
   return volume > 0 && spend > 0 ? spend / volume : null
 }
 
-// Compact USD: $6.9M / $803K / $420.
 function usd(n: number): string {
   const sign = n < 0 ? "-" : ""
   const abs = Math.abs(n)
@@ -200,8 +145,6 @@ function usd(n: number): string {
   if (abs >= 1_000) return `${sign}$${Math.round(abs / 1_000)}K`
   return `${sign}$${Math.round(abs)}`
 }
-
-// ─── Section ───────────────────────────────────────────────────
 
 export const OpportunityEngineSection = forwardRef<
   OpportunityEngineExportHandle,
@@ -216,20 +159,14 @@ export const OpportunityEngineSection = forwardRef<
   },
   ref,
 ) {
-  // The pitching entity is the vendor's DIVISION; the target facility can be
-  // chosen from related facilities OR written in (this only labels the
-  // exported report — it is never shown to the facility). Vick 2026-06-22.
   const { data: divisions } = useVendorDivisionsWithMembers(vendorId)
   const divisionOptions = divisions ?? []
   const [division, setDivision] = useState<string>("")
   const [facility, setFacility] = useState<string>("")
-  // The Facility Current State panel emits its live model here so the
-  // page-level Export includes it alongside the deal scenario.
   const [facilitySnapshot, setFacilitySnapshot] =
     useState<FacilityCurrentStateSnapshot | null>(null)
   const effectiveDivision =
     division || divisionOptions[0]?.name || "All divisions"
-  // Slider state is held as integer percentages; mapped to fractions below.
   const [priceChangePctInt, setPriceChangePctInt] = useState(
     Math.round(DEFAULT_OPPORTUNITY_SCENARIO.priceChangePct * 100),
   )
@@ -239,20 +176,9 @@ export const OpportunityEngineSection = forwardRef<
   const [volumeGrowthPctInt, setVolumeGrowthPctInt] = useState(
     Math.round(DEFAULT_OPPORTUNITY_SCENARIO.expectedVolumeGrowthPct * 100),
   )
-  // Per-construct deal rows from the handoff — included in the export's
-  // by-product breakdown (the unified report).
   const [dealConstructs, setDealConstructs] = useState<OppDealConstructRow[]>([])
-  // Capital/equipment revenue from the deal — 0 when the deal has no capital
-  // block (was a hardcoded $1.3M default for every deal).
   const [capitalRevenue, setCapitalRevenue] = useState(0)
-  // Vendor's facility-supply-spend estimate from the Deal Scorer — pre-fills
-  // the (editable) "Facility supply spend" so it isn't re-asked (Charles
-  // 2026-07-06 option B). Null → the panel keeps its own real/zero seed.
   const [dealSupplySpend, setDealSupplySpend] = useState<number | null>(null)
-  // The deal's own current revenue / manual share / blended current ASP —
-  // when a deal handoff is present these OWN the engine's current-state seed
-  // (usage file → "Current" spend; manual entries otherwise — bugs.rtfd
-  // 2026-07-07). Null until a deal arrives.
   const [dealCurrentRevenue, setDealCurrentRevenue] = useState<number | null>(null)
   const [dealCurrentSharePct, setDealCurrentSharePct] = useState<number | null>(null)
   const [dealCurrentAsp, setDealCurrentAsp] = useState<number | null>(null)
@@ -262,10 +188,6 @@ export const OpportunityEngineSection = forwardRef<
     error: "Failed to save the opportunity",
   })
 
-  // Apply a scored-deal handoff ONCE per proposal (a one-shot external command,
-  // not a derived mirror) — pre-fills the facility label + price/share sliders
-  // so the just-scored deal drives the Opportunity Engine. User tweaks after
-  // are preserved (the ref guards re-application).
   const [appliedDealId, setAppliedDealId] = useState<string | null>(null)
   if (initialDeal && appliedDealId !== initialDeal.proposalId) {
     setAppliedDealId(initialDeal.proposalId)
@@ -279,8 +201,6 @@ export const OpportunityEngineSection = forwardRef<
       const f = facilities.find((x) => x.id === initialDeal.facilityId)
       if (f) setFacility(f.name)
     }
-    // Clamp to the slider's domain — a handoff outside it (deep discount)
-    // would otherwise set state the control can't represent (V-C6).
     setPriceChangePctInt(
       clamp(Math.round(initialDeal.priceChangePct * 100), -20, 20),
     )
@@ -291,24 +211,9 @@ export const OpportunityEngineSection = forwardRef<
     }
   }
 
-  // The real proposal THIS run belongs to — it enables "Save opportunity to
-  // proposal" and keys the re-entry restore below. Derived, never mirrored into
-  // state (AGENTS.md). A live deal handoff names it first: a card's
-  // "Opportunity Engine" button must save onto ITS proposal, not whatever the
-  // Deal Scorer's picker happens to be holding. Otherwise it's the proposal the
-  // scorer is attached to — the RE-ENTRY path, where no Analyze ever runs
-  // (Charles 2026-07-27 "you can go back and look at it again").
   const savedProposalId =
     initialDeal?.savedProposalId ?? attachedProposalId ?? null
-  // Read through the shared detail query — the builder above holds the same row
-  // under the same factory key, so reopening a proposal costs no extra
-  // round-trip.
   const { data: attachedDetail } = useVendorProposalDetail(savedProposalId)
-  // Apply the saved proposal ONCE, the same one-shot ref guard the initialDeal
-  // handoff above uses, so a vendor tweak afterwards stands (and a background
-  // refetch doesn't undo it). Division and facility are deliberately NOT
-  // restored: the workspace above owns them (locked from the builder), and
-  // re-seeding them here would fight it.
   const [restoredProposalId, setRestoredProposalId] = useState<string | null>(
     null,
   )
@@ -319,11 +224,6 @@ export const OpportunityEngineSection = forwardRef<
     !initialDeal
   ) {
     setRestoredProposalId(attachedDetail.id)
-    // Restore the DEAL before its levers. Restoring the sliders alone would
-    // move them against the book-of-business/default seeds, so the six stat
-    // cards would render a scenario that was never actually run — the exact
-    // "not sure where these numbers are coming from" failure the seed
-    // priority exists to prevent (Charles 2026-07-27).
     const handoff = attachedDetail.dealHandoff
     if (handoff) {
       setDealConstructs(handoff.constructs)
@@ -333,9 +233,6 @@ export const OpportunityEngineSection = forwardRef<
       )
       setDealCurrentAsp(blendedCurrentAsp(handoff.constructs))
     }
-    // Facility supply spend + current share are Deal-Scorer assumptions, not
-    // part of the handoff — Σ the saved category-spend rows the same way the
-    // live handoff does (falling back to the single legacy `estimatedSpend`).
     const assumptions = attachedDetail.dealAssumptions
     if (assumptions) {
       setDealCurrentSharePct(assumptions.currentSharePct)
@@ -349,8 +246,6 @@ export const OpportunityEngineSection = forwardRef<
           : (assumptions.estimatedSpend ?? 0)
       setDealSupplySpend(spend > 0 ? spend : null)
     }
-    // Stored as fractions; the sliders hold whole percents. Clamp to each
-    // slider's domain (V-C6) so a run saved outside it still renders.
     const saved = attachedDetail.opportunityScenario
     if (saved) {
       setPriceChangePctInt(
@@ -363,10 +258,6 @@ export const OpportunityEngineSection = forwardRef<
     }
   }
 
-  // One-page workspace: mirror the builder's LIVE facility into the field so
-  // scoping, the Facility Current State panel, and the export all follow it —
-  // and both facility controls render read-only (Charles 2026-07-06 "entering
-  // facility twice"). Follows changes as the vendor re-picks up top.
   const lockedFacilityName = lockedFacilityId
     ? facilities.find((x) => x.id === lockedFacilityId)?.name
     : undefined
@@ -379,36 +270,20 @@ export const OpportunityEngineSection = forwardRef<
   const targetShare = targetSharePctInt / 100
   const expectedVolumeGrowthPct = volumeGrowthPctInt / 100
 
-  // The Deal Scenario facility, resolved name→id (same resolution the
-  // Facility Current State sync uses). When it names a known facility, the
-  // DB seed below is SCOPED to it — the engine models "this facility"
-  // instead of the vendor's whole book of business.
   const scopedFacilityId =
     facilities.find((f) => f.name === facility.trim())?.id ?? null
 
-  // Real DB seed: the vendor's trailing-12mo ASP, addressable market, share —
-  // facility-scoped when the Deal Scenario names a known facility.
   const { data: dbData } = useVendorOpportunityData(
     vendorId,
     scopedFacilityId ?? undefined,
   )
   const aiInsights = useVendorOpportunityInsights()
 
-  // Current-state seeds, resolved value + provenance TOGETHER so the scenario
-  // and the explain popovers can't drift. Priority (bugs.rtfd 2026-07-07 "when
-  // a usage file is entered that should serve as the Current spend; no usage /
-  // no two-way → only the manual entries"): the DEAL's own data (usage-file
-  // revenue, manual category spends, manual share) wins over the vendor's
-  // book-of-business seed, and the default scenario is the last resort only.
   const seeds = useMemo(() => {
     const seed = (value: number, source: OpportunityLeverSource) => ({
       value,
       source,
     })
-    // Addressable spend = the facility's total category spend. Manual entries
-    // from the Deal Scorer first; else derive it from the deal's own revenue ÷
-    // manual share; else the vendor's real sales seed; else the deal's own
-    // revenue floor (better than a fabricated market); else the default.
     const addressableSpend =
       dealSupplySpend != null && dealSupplySpend > 0
         ? seed(dealSupplySpend, "deal handoff")
@@ -425,8 +300,6 @@ export const OpportunityEngineSection = forwardRef<
             : dealCurrentRevenue != null && dealCurrentRevenue > 0
               ? seed(dealCurrentRevenue, "deal handoff")
               : seed(DEFAULT_OPPORTUNITY_SCENARIO.addressableSpend, "default")
-    // Current share: the deal's revenue over the resolved addressable, else
-    // the manual entry (a typed 0 is a real answer), else book / default.
     const currentShare =
       dealCurrentRevenue != null && addressableSpend.value > 0
         ? seed(
@@ -438,7 +311,6 @@ export const OpportunityEngineSection = forwardRef<
           : dbData?.hasData
             ? seed(dbData.currentShare, "your data")
             : seed(DEFAULT_OPPORTUNITY_SCENARIO.currentShare, "default")
-    // ASP: the deal's blended current unit price, else the vendor's real ASP.
     const currentAsp =
       dealCurrentAsp != null && dealCurrentAsp > 0
         ? seed(dealCurrentAsp, "deal handoff")
@@ -460,13 +332,10 @@ export const OpportunityEngineSection = forwardRef<
       currentAsp: seeds.currentAsp.value,
       addressableSpend: seeds.addressableSpend.value,
       currentShare: seeds.currentShare.value,
-      // Real incumbent signal: the top competitor's spend share (0–1
-      // fraction) at the vendor's facilities, not the hardcoded default.
       incumbentStrength:
         dbData?.hasData && dbData.topCompetitorSharePct != null
           ? dbData.topCompetitorSharePct
           : DEFAULT_OPPORTUNITY_SCENARIO.incumbentStrength,
-      // Capital rides in from the deal handoff — 0 when the deal has none.
       capitalRoboticRevenue: capitalRevenue,
       priceChangePct,
       targetShare,
@@ -477,10 +346,6 @@ export const OpportunityEngineSection = forwardRef<
 
   const engine = useMemo(() => computeOpportunityEngine(scenario), [scenario])
 
-  // Calculation transparency: per-output explain tables (formula + levers +
-  // where each lever came from). The section knows the provenance — whether
-  // the DB seed applied (dbData.hasData), whether a deal handoff set a
-  // slider, or whether a slider still sits at its default seed.
   const explains = useMemo(() => {
     const handoffApplied =
       initialDeal != null && appliedDealId === initialDeal.proposalId
@@ -518,9 +383,6 @@ export const OpportunityEngineSection = forwardRef<
           ),
         false,
       ),
-      // Current-state levers carry the provenance resolved WITH their values
-      // in the seeds memo (deal handoff > your data > default) so the popover
-      // badges can't drift from the numbers.
       currentShare: seeds.currentShare.source,
       incumbentStrength: dataSource(
         dbData?.hasData === true && dbData.topCompetitorSharePct != null,
@@ -546,24 +408,17 @@ export const OpportunityEngineSection = forwardRef<
     () =>
       computeVendorOpportunityScore({
         engine,
-        // Strategic inputs are now DERIVED FROM REAL DB DATA
-        // (getVendorOpportunityData), not hardcoded. They fall back to
-        // neutral values only when the vendor has no sales/contract history.
         rebateCostPct: dbData?.rebateCostPct ?? 0.1,
-        // Share-of-wallet gain = the move this scenario actually models.
         shareOfWalletGainPct: Math.max(
           0,
           targetShare - (dbData?.currentShare ?? 0),
         ),
-        // Displaceable incumbent share (0–100).
         competitiveDisplacementScore: Math.round(
           (dbData?.topCompetitorSharePct ?? 0) * 100,
         ),
-        // Breadth of product lines already held (count ÷ 6 ContractTypes).
         multiBuPenetrationScore: Math.round(
           ((dbData?.contractTypeCount ?? 0) / 6) * 100,
         ),
-        // Equipment/technology footprint: capital/tie-in contracts present.
         technologyAdoptionScore: dbData?.hasCapitalContract ? 80 : 40,
         competitiveThreat: dbData?.competitiveThreat ?? "Incumbent supplier",
         hasCapital: engine.capitalRoboticRevenue > 0,
@@ -571,7 +426,6 @@ export const OpportunityEngineSection = forwardRef<
     [engine, dbData, targetShare],
   )
 
-  // AI snapshot — sent to Claude on demand for the richer win-prob / offer read.
   const aiSnapshot: VendorInsightSnapshot = {
     currentAsp: engine.currentRevenue > 0 ? engine.currentRevenue / Math.max(1, engine.currentUnits) : DEFAULT_OPPORTUNITY_SCENARIO.currentAsp,
     priceChangePct,
@@ -591,7 +445,6 @@ export const OpportunityEngineSection = forwardRef<
     competitiveThreat: score.winProbability.competitiveThreat,
   }
 
-  // Top-of-page export (the stepper renders the dropdown; state lives here).
   const scenarioMeta = {
     division: effectiveDivision,
     facility: facility.trim() || "Unspecified facility",
@@ -649,10 +502,6 @@ export const OpportunityEngineSection = forwardRef<
 
   return (
     <div className="space-y-4">
-      {/* Heading block. The Export dropdown moved to the TOP of the one-page
-          workspace (ProposalStepper toolbar, via the export handle) — "Export
-          button should be at the top not in the middle" (bugs.rtfd
-          2026-07-07). */}
       <div className="space-y-1">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
           <Rocket className="h-5 w-5 text-primary" />
@@ -666,24 +515,15 @@ export const OpportunityEngineSection = forwardRef<
         </p>
       </div>
 
-      {/* Facility Current State — the financial picture of the pitch target.
-          Follows the Deal Scenario facility when it names a known facility, so
-          the export never pairs one facility's current state with another's
-          scenario (V-B1). */}
       <FacilityCurrentStatePanel
         vendorId={vendorId}
         facilities={facilities}
         syncFacilityId={scopedFacilityId}
-        // Facility already chosen in the builder above (or a scored deal) → the
-        // facility is known; lock it so it isn't re-asked (Charles 2026-07-06).
         locked={facilityLocked}
-        // Pre-fill the editable supply-spend from the vendor's Deal-Scorer
-        // estimate so it isn't re-asked (option B).
         seedSupplySpend={dealSupplySpend}
         onSnapshotChange={setFacilitySnapshot}
       />
 
-      {/* Deal Scenario */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Deal Scenario</CardTitle>
@@ -717,8 +557,6 @@ export const OpportunityEngineSection = forwardRef<
             <div className="space-y-2">
               <Label htmlFor="oe-facility">Facility</Label>
               {facilityLocked ? (
-                // Inherited from the builder above / the scored deal — read-only,
-                // don't re-ask (Charles 2026-07-06 "enter your facility twice").
                 <p className="rounded-md border bg-muted/30 px-3 py-2 text-sm font-medium">
                   {facility || "From your proposal"}
                 </p>
@@ -777,15 +615,11 @@ export const OpportunityEngineSection = forwardRef<
         </CardContent>
       </Card>
 
-      {/* Benchmark Position — where actuals + the proposed price sit vs the
-          vendor's UPLOADED benchmarks, per category. */}
       <BenchmarkPositionCard
         categoryBenchmarks={dbData?.categoryBenchmarks ?? []}
         priceChangePct={priceChangePct}
       />
 
-      {/* Honesty banner: when the vendor has no COG/contract history, the
-          seeds are default assumptions, not real data — say so plainly. */}
       {dbData && !dbData.hasData && (
         <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-300">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -797,7 +631,6 @@ export const OpportunityEngineSection = forwardRef<
         </div>
       )}
 
-      {/* Six output stat cards */}
       <p className="text-xs text-muted-foreground">
         {scopedFacilityId
           ? `Modeled for this facility (${facility.trim()})`
@@ -854,7 +687,6 @@ export const OpportunityEngineSection = forwardRef<
         )}
       </div>
 
-      {/* AI Win Probability & Recommended Offer */}
       <Card className="border-primary/30">
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -911,10 +743,7 @@ export const OpportunityEngineSection = forwardRef<
               value={
                 ai
                   ? ai.winProbability.competitiveThreat
-                  : // No REAL named competitor (one-way connections gate off
-                    // facility-side competitor data) → show "—", never a
-                    // fabricated placeholder name.
-                    dbData?.competitiveThreat ?? "—"
+                  : dbData?.competitiveThreat ?? "—"
               }
             />
             <MiniStat
@@ -967,7 +796,6 @@ export const OpportunityEngineSection = forwardRef<
         </CardContent>
       </Card>
 
-      {/* Vendor Opportunity Score */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Vendor Opportunity Score</CardTitle>
@@ -990,8 +818,6 @@ export const OpportunityEngineSection = forwardRef<
     </div>
   )
 })
-
-// ─── Sub-components ────────────────────────────────────────────
 
 function SliderControl({
   label,
@@ -1042,7 +868,6 @@ function StatCard({
   value: string
   valueClassName?: string
   sublabel: string
-  /** Optional calculation-transparency tables → Info popover beside the label. */
   explains?: OpportunityOutputExplanation[]
 }) {
   return (
@@ -1062,7 +887,6 @@ function StatCard({
   )
 }
 
-/** "How is this calculated?" — formula + lever rows with source badges. */
 function ExplainPopover({
   explains,
 }: {

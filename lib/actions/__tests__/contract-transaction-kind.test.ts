@@ -1,18 +1,3 @@
-/**
- * Regression tests for `createContractTransaction` earned vs collected split
- * (Charles R5.34).
- *
- * Feedback: "When I entered in a rebate to collect it goes into the rebate
- * earned number and just adds to it." Previously the action wrote `amount`
- * into BOTH `rebateEarned` and `rebateCollected`, so every payment-received
- * row double-counted into "Rebates Earned". The fix splits on `rebateKind`:
- *
- *   - kind="earned"    → rebateEarned=amount, rebateCollected=0, collectionDate=null
- *   - kind="collected" → rebateEarned=0, rebateCollected=amount, collectionDate=txnDate
- *
- * These tests lock the Prisma row shape on each code path so the fix
- * doesn't silently regress.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const {
@@ -78,9 +63,6 @@ beforeEach(() => {
       ...data,
     }),
   )
-  // Default: no earned row exists, so collections fall through to the
-  // legacy pure-collection create path. Tests that want the W1.W-C1
-  // update-in-place path override this per-test.
   rebateFindFirstMock.mockResolvedValue(null)
   periodCreateMock.mockImplementation(
     async ({ data }: { data: Record<string, unknown> }) => ({
@@ -109,7 +91,6 @@ describe("createContractTransaction — earned vs collected split (Charles R5.34
   })
 
   it("falls back to a pure-collected row when no earned row exists (out-of-band)", async () => {
-    // rebateFindFirstMock default is null → no earned row to match.
     await createContractTransaction({
       contractId: "c-1",
       type: "rebate",
@@ -123,20 +104,16 @@ describe("createContractTransaction — earned vs collected split (Charles R5.34
     expect(rebateCreateMock).toHaveBeenCalledTimes(1)
     const data = rebateCreateMock.mock.calls[0][0].data
 
-    // The R5.34 fix still holds for the out-of-band path.
     expect(data.rebateEarned).toBe(0)
     expect(data.rebateCollected).toBe(90000)
     expect(data.collectionDate).toBeInstanceOf(Date)
     expect((data.collectionDate as Date).toISOString()).toBe(
       new Date("2026-03-31").toISOString(),
     )
-    // Out-of-band rows are flagged in notes so the user can tell them
-    // apart from the paired earned/collected rows.
     expect(String(data.notes)).toMatch(/\[out-of-band\]/)
   })
 
   it("updates the existing earned row in place when rebateKind='collected' and an earned row exists (Charles W1.W-C1)", async () => {
-    // Simulate an existing earned-uncollected row on this contract.
     rebateFindFirstMock.mockResolvedValueOnce({
       id: "r-earned-1",
       rebateEarned: 90000,
@@ -154,9 +131,6 @@ describe("createContractTransaction — earned vs collected split (Charles R5.34
       date: "2026-03-31",
     })
 
-    // CRITICAL: no new row is created — we UPDATE the existing earned
-    // row so the ledger renders one line with Earned / Collected /
-    // Outstanding instead of two parallel rows.
     expect(rebateCreateMock).not.toHaveBeenCalled()
     expect(rebateUpdateMock).toHaveBeenCalledTimes(1)
     const call = rebateUpdateMock.mock.calls[0][0]
@@ -166,8 +140,6 @@ describe("createContractTransaction — earned vs collected split (Charles R5.34
     expect((call.data.collectionDate as Date).toISOString()).toBe(
       new Date("2026-03-31").toISOString(),
     )
-    // rebateEarned is NOT touched — the accrual stays as the ledger's
-    // record of what was earned.
     expect(call.data.rebateEarned).toBeUndefined()
   })
 
@@ -190,12 +162,10 @@ describe("createContractTransaction — earned vs collected split (Charles R5.34
     })
 
     const call = rebateUpdateMock.mock.calls[0][0]
-    // Prior $30,000 + new $60,000 = $90,000 fully collected.
     expect(call.data.rebateCollected).toBe(90000)
   })
 
   it("honors an explicit rebateId when the user picks a specific earned period from the dropdown", async () => {
-    // findFirst is called with `where.id` when rebateId is supplied.
     rebateFindFirstMock.mockImplementationOnce(
       async ({ where }: { where: { id?: string } }) => {
         if (where.id === "r-picked") {
@@ -244,11 +214,6 @@ describe("createContractTransaction — earned vs collected split (Charles R5.34
   })
 
   it("a pure-collected fallback row is NOT included in the getContract rebateEarned aggregate", async () => {
-    // The "Rebates Earned" aggregate in getContract sums `rebateEarned`
-    // where payPeriodEnd <= today (see lib/actions/contracts.ts and
-    // lib/actions/__tests__/get-contract-rebate-ytd.test.ts). The
-    // out-of-band fallback row persists with rebateEarned=0, so it
-    // contributes 0 by construction.
     await createContractTransaction({
       contractId: "c-1",
       type: "rebate",
@@ -259,7 +224,6 @@ describe("createContractTransaction — earned vs collected split (Charles R5.34
     })
 
     const data = rebateCreateMock.mock.calls[0][0].data
-    // Simulate the aggregate filter.
     const earnedContribution =
       (data.payPeriodEnd as Date) <= new Date()
         ? Number(data.rebateEarned)
@@ -279,7 +243,6 @@ describe("createContractTransaction — earned vs collected split (Charles R5.34
     })
 
     const data = rebateCreateMock.mock.calls[0][0].data
-    // Notes must not carry a "(Qty: …)" suffix on a collected row.
     expect(String(data.notes)).not.toMatch(/Qty:/)
   })
 

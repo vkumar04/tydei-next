@@ -35,11 +35,9 @@ describe("parsePayorVolumeRows", () => {
       "2025-Q4",
       "2026-Q1",
     ])
-    // Four quarters → annualized = trailing-four sum.
     expect(knee.annualizedVolume).toBe(500)
     expect(knee.totalVolume).toBe(500)
     expect(periods).toEqual(["2025-Q2", "2025-Q3", "2025-Q4", "2026-Q1"])
-    // Shoulder has one quarter → scaled ×4.
     expect(groups[1].annualizedVolume).toBe(160)
     expect(totalAnnualizedVolume).toBe(660)
   })
@@ -69,9 +67,9 @@ describe("parsePayorVolumeRows", () => {
   it("strips currency/comma noise from numbers and skips unusable rows", () => {
     const { groups } = parsePayorVolumeRows([
       row("Spine", 2025, 2, "1,204"),
-      row("", 2025, 2, 50), // no group
-      row("Spine", "", 2, 50), // no year
-      row("Spine", 2025, "", 50), // no quarter
+      row("", 2025, 2, 50),
+      row("Spine", "", 2, 50),
+      row("Spine", 2025, "", 50),
     ])
     expect(groups).toHaveLength(1)
     expect(groups[0].quarters[0].volume).toBe(1_204)
@@ -79,7 +77,7 @@ describe("parsePayorVolumeRows", () => {
 
   it("annualizes >4 quarters from the trailing four only", () => {
     const { groups } = parsePayorVolumeRows([
-      row("Hip", 2024, 4, 1_000), // stale quarter, must not count
+      row("Hip", 2024, 4, 1_000),
       row("Hip", 2025, 1, 100),
       row("Hip", 2025, 2, 100),
       row("Hip", 2025, 3, 100),

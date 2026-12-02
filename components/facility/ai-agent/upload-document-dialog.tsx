@@ -1,23 +1,5 @@
 "use client"
 
-/**
- * Upload + index dialog for the AI Agent Documents tab.
- *
- * Flow:
- *   1. User picks a contract + file name + pastes/uploads raw text.
- *   2. Client creates a `ContractDocument` via `createContractDocument`
- *      (existing server action).
- *   3. Client POSTs the raw text to `/api/ai/index-document` which calls
- *      the `indexContractDocument` server action.
- *   4. Upload progress + indexed status are surfaced via badges.
- *
- * No schema changes. No edits to `lib/actions/ai/*`. The real PDF → text
- * extraction pipeline is out of scope for the UI layer; for now the
- * dialog accepts a plain-text paste *or* a text file. A real PDF can be
- * dropped in and we pass its text content through (the server action
- * already knows how to split by form-feed).
- */
-
 import { useState, type ChangeEvent, type FormEvent } from "react"
 import { Loader2, Upload, FileText } from "lucide-react"
 import {

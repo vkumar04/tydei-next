@@ -1,10 +1,3 @@
-/**
- * Tests for getRenewalAlertSettings / saveRenewalAlertSettings —
- * per-user renewal alert configuration actions (renewals-rewrite spec §4.2).
- *
- * Exercises default-row creation, upsert semantics, validation delegation,
- * and audit emission.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 interface SettingsRow {
@@ -133,9 +126,7 @@ describe("getRenewalAlertSettings", () => {
     const result = await getRenewalAlertSettings()
     expect(result.id).toBe("s-1")
     expect(result.renewalReminderDaysBefore).toEqual([90, 30])
-    // serialize flattens Date → ISO string
     expect(typeof result.createdAt).toBe("string")
-    // No create occurred
     expect(lastCreate).toBeNull()
   })
 
@@ -155,7 +146,7 @@ describe("getRenewalAlertSettings", () => {
 describe("saveRenewalAlertSettings", () => {
   it("upserts with normalized (descending-sorted) reminders and logs audit", async () => {
     await saveRenewalAlertSettings({
-      renewalReminderDaysBefore: [30, 90, 180], // out of order
+      renewalReminderDaysBefore: [30, 90, 180],
       expirationAlertDays: 30,
       includeUnderperformingContracts: true,
       includeOverperformingContracts: false,

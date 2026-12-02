@@ -110,7 +110,6 @@ describe("approveContractChangeProposal — extractContractUpdateData", () => {
     setProposal([
       { field: "facilityId", proposedValue: "fac-evil" },
       { field: "id", proposedValue: "c-evil" },
-      // include one valid field so the patch is non-empty and update fires
       { field: "name", proposedValue: "Real Update" },
     ])
     await approveContractChangeProposal("p-1")

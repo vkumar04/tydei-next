@@ -8,7 +8,6 @@ import type {
   TieInCapitalConfig,
 } from "../types"
 
-// ─── Helpers ───────────────────────────────────────────────────
 function mkPurchase(overrides: Partial<PurchaseRecord>): PurchaseRecord {
   return {
     referenceNumber: "REF-DEFAULT",
@@ -34,7 +33,6 @@ function mkPeriod(
   }
 }
 
-// Reusable nested spend-rebate config: 3% flat on ALL_SPEND.
 function mkFlatSpendRebate(rate: number): SpendRebateConfig {
   return {
     type: "SPEND_REBATE",
@@ -61,7 +59,7 @@ describe("calculateTieInCapital — baseline behavior", () => {
     termMonths: 36,
     period: "quarterly",
     shortfallHandling: "CARRY_FORWARD",
-    rebateEngine: mkFlatSpendRebate(3), // 3% of spend
+    rebateEngine: mkFlatSpendRebate(3),
   }
 
   it("period 1: amortizationEntry matches schedule[0]; rebateEarned comes from sub-engine", () => {
@@ -87,12 +85,10 @@ describe("calculateTieInCapital — baseline behavior", () => {
 
     expect(result.type).toBe("TIE_IN_CAPITAL")
     expect(result.amortizationEntry).toEqual(schedule[0])
-    // 3% of $100K = $3K.
     expect(result.rebateEarned).toBeCloseTo(3_000, 6)
     expect(result.eligibleSpend).toBe(100_000)
     expect(result.periodLabel).toBe("2026-Q1")
 
-    // True-up per [A10] = scheduledDue - rebateEarned.
     const scheduledDue = schedule[0]!.amortizationDue
     expect(result.trueUpAdjustment).toBeCloseTo(scheduledDue - 3_000, 6)
   })
@@ -107,7 +103,7 @@ describe("calculateTieInCapital — shortfall ([A10] positive)", () => {
       termMonths: 36,
       period: "quarterly",
       shortfallHandling: "CARRY_FORWARD",
-      rebateEngine: mkFlatSpendRebate(1), // 1% → tiny earnings vs amortization
+      rebateEngine: mkFlatSpendRebate(1),
     }
 
     const purchases = [
@@ -138,7 +134,7 @@ describe("calculateTieInCapital — over-accrual ([A10] negative)", () => {
       termMonths: 36,
       period: "quarterly",
       shortfallHandling: "CARRY_FORWARD",
-      rebateEngine: mkFlatSpendRebate(50), // 50% → dramatically over-accrued
+      rebateEngine: mkFlatSpendRebate(50),
     }
 
     const purchases = [
@@ -188,7 +184,6 @@ describe("calculateTieInCapital — CARRY_FORWARD across periods", () => {
     })
     expect(p1.trueUpAdjustment).toBeGreaterThan(0)
 
-    // Caller passes forward the positive shortfall.
     const carried = p1.trueUpAdjustment
     const p2 = calculateTieInCapital(config, mkPeriod(purchases), {
       periodNumber: 2,
@@ -202,7 +197,6 @@ describe("calculateTieInCapital — CARRY_FORWARD across periods", () => {
       period: "quarterly",
     })
 
-    // Period 2 scheduledDue is amortizationDue + carried; trueUp reflects it.
     const expectedScheduled = schedule[1]!.amortizationDue + carried
     expect(p2.trueUpAdjustment).toBeCloseTo(
       expectedScheduled - p2.rebateEarned,
@@ -253,7 +247,7 @@ describe("calculateTieInCapital — period overruns schedule", () => {
       capitalCost: 250_000,
       interestRate: 0.05,
       termMonths: 36,
-      period: "quarterly", // 12 periods total
+      period: "quarterly",
       shortfallHandling: "CARRY_FORWARD",
       rebateEngine: mkFlatSpendRebate(3),
     }
@@ -265,7 +259,6 @@ describe("calculateTieInCapital — period overruns schedule", () => {
     expect(result.type).toBe("TIE_IN_CAPITAL")
     expect(result.rebateEarned).toBe(0)
     expect(result.priceReductionValue).toBe(0)
-    // zeroResult omits amortizationEntry entirely (undefined).
     expect(result.amortizationEntry == null).toBe(true)
     expect(
       result.warnings.some(

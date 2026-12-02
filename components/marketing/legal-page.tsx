@@ -2,19 +2,11 @@ import type { ReactNode } from "react"
 
 interface LegalPageProps {
   title: string
-  /** Human-readable last-updated date, e.g. "June 17, 2026". */
   lastUpdated: string
-  /** Short framing sentence under the title. */
   intro?: string
   children: ReactNode
 }
 
-/**
- * Shared shell for the public legal/policy pages (Privacy, Terms). Provides a
- * centered reading column and consistent typographic rhythm for the prose.
- * The project doesn't use @tailwindcss/typography, so heading/paragraph/list
- * styling is applied here via descendant selectors and reused by every page.
- */
 export function LegalPage({ title, lastUpdated, intro, children }: LegalPageProps) {
   return (
     <article className="container mx-auto max-w-3xl px-4 py-16 md:py-24">

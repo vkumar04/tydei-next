@@ -7,8 +7,6 @@ import { staggerContainer, fadeInUp } from "@/lib/animations"
 import type { DemoAccount } from "@/lib/auth/demo-accounts"
 
 interface DemoLoginButtonsProps {
-  /** Accounts to render, grouped by side. Supplied by the server (login page)
-   *  only when SHOW_DEMO_LOGINS is on — no credentials are hardcoded here. */
   accounts: DemoAccount[]
   onFill: (email: string, password: string) => void
   isLoading: boolean

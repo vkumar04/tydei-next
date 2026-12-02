@@ -15,7 +15,6 @@ export async function seedInvoices(
   const { facilities: f, vendors: v } = deps
   let count = 0
 
-  // Invoice 1: Stryker knee — paid, matching contract pricing
   const inv1 = await prisma.invoice.create({
     data: {
       invoiceNumber: "STK-INV-20250115", facilityId: f.lighthouseSurgical.id, vendorId: v.stryker.id,
@@ -31,7 +30,6 @@ export async function seedInvoices(
   })
   count++
 
-  // Invoice 2: Medtronic spine — pending, minor variance
   const inv2 = await prisma.invoice.create({
     data: {
       invoiceNumber: "MDT-INV-20250210", facilityId: f.lighthouseCommunity.id, vendorId: v.medtronic.id,
@@ -49,7 +47,6 @@ export async function seedInvoices(
   })
   count++
 
-  // Invoice 3: DePuy trauma — paid
   const inv3 = await prisma.invoice.create({
     data: {
       invoiceNumber: "DPS-INV-20250220", facilityId: f.summitGeneral.id, vendorId: v.depuySynthes.id,
@@ -66,7 +63,6 @@ export async function seedInvoices(
   })
   count++
 
-  // Invoice 4: Integra neurosurgery — disputed (pricing error)
   const inv4 = await prisma.invoice.create({
     data: {
       invoiceNumber: "ILS-INV-20250305", facilityId: f.lighthouseCommunity.id, vendorId: v.integra.id,
@@ -82,7 +78,6 @@ export async function seedInvoices(
   })
   count++
 
-  // Invoice 5: Smith & Nephew sports med — paid
   const inv5 = await prisma.invoice.create({
     data: {
       invoiceNumber: "SN-INV-20250118", facilityId: f.lighthouseSurgical.id, vendorId: v.smithNephew.id,
@@ -98,7 +93,6 @@ export async function seedInvoices(
   })
   count++
 
-  // Invoice 6: Zimmer Biomet knee — pending
   const inv6 = await prisma.invoice.create({
     data: {
       invoiceNumber: "ZB-INV-20250302", facilityId: f.heritageRegional.id, vendorId: v.zimmerBiomet.id,

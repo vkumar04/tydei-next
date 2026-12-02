@@ -54,15 +54,11 @@ export function POViewDialog({ open, onOpenChange, selectedPO }: POViewDialogPro
               </div>
               <div>
                 <p className="text-muted-foreground">Order Date</p>
-                {/* M6: orderDate is a @db.Date — UTC-pinned formatter */}
                 <p className="font-medium">{formatCalendarDate(selectedPO.orderDate)}</p>
               </div>
             </div>
           </div>
         )}
-        {/* L18 (2026-06-09 audit): the "Acknowledge Order" button was a
-            no-op, and status transitions are facility-owned (updatePOStatus
-            is requireFacility-gated) — removed rather than wired. */}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Close

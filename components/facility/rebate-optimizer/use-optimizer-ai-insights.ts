@@ -11,11 +11,6 @@ import {
 } from "@/hooks/use-rebate-insights"
 import type { RebateInsight } from "@/lib/ai/rebate-optimizer-schemas"
 
-/**
- * Encapsulates the AI Smart Recommendations state for the rebate
- * optimizer page: gated initial load, regenerate, flag/unflag, and
- * the derived loading/error/data shape consumed by `AiInsightsPanel`.
- */
 export function useOptimizerAiInsights(facilityId: string) {
   const [open, setOpen] = useState(false)
   const [enabled, setEnabled] = useState(false)

@@ -1,26 +1,3 @@
-/**
- * Per-supply rebate RULE map — the single source of truth for "what
- * rebate does an on-contract supply contribute".
- *
- * Extracted so BOTH the surgeon Rebate-Contribution report
- * (`getSurgeonRebateContribution`) and the per-procedure True-Margin
- * table (`getTrueMarginReport`) derive the same `contractId → rule`
- * mapping — they previously disagreed (True Margin distributed each
- * vendor's *earned* rebate proportionally by spend share; the surgeon
- * report matched each supply's product to its contract and applied that
- * contract's rebate term). Vick 2026-06-16: "Rebate allocation should be
- * taking the products the surgeons used … checking the product numbers
- * with the contracts and seeing what rebate they are contributing." That
- * is exactly this per-supply rule, so both surfaces now route through it.
- *
- * A rule is derived from a contract's PRIMARY (highest-yielding) rebate
- * term evaluated against the contract's realized on-contract totals:
- *   - spend_rebate (spend-dollar ladder) → extendedCost × pctRate
- *   - volume_rebate (fixed_rebate_per_unit) → quantity × perUnitRate
- *   - carve_out / pricing_only / market_share / … → none (0)
- * Apply it per supply with `applySupplyRebateRule` (the ≤extendedCost
- * clamp lives there).
- */
 import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import { prisma } from "@/lib/db"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
@@ -30,14 +7,6 @@ import {
   type SupplyRebateRule,
 } from "@/lib/case-costing/attribute-surgeon-rebates"
 
-/**
- * Defensive ceiling on a contract's IMPLIED rate (per-supply rebate ÷
- * supply extendedCost). A real spend-dollar rebate ladder tops out well
- * under 25%; a volume contract's per-unit rebate can be a larger share of
- * a cheap line but is hard-clamped to the line cost in the pure helper.
- * This threshold is for the sanity WARN only — the per-supply clamp lives
- * in `applySupplyRebateRule`.
- */
 export const SANITY_IMPLIED_RATE = 0.25
 
 export interface TermTier {
@@ -55,17 +24,11 @@ export interface ContractTermLite {
   tiers: TermTier[]
 }
 
-/**
- * Derive the per-supply rebate rule for a single rebate term given the
- * contract's realized on-contract totals. Returns `{ kind: "none" }` when
- * the term type isn't a flat-percent or per-unit rebate we can attribute.
- */
 export function ruleForTerm(
   term: ContractTermLite,
   onContractCogSpend: number,
   onContractUnits: number,
 ): SupplyRebateRule {
-  // ── spend_rebate with a real spend-dollar ladder → percent of spend ──
   if (hasSpendDollarTierLadder(term)) {
     const best = resolveTierBy(
       onContractCogSpend,
@@ -74,13 +37,11 @@ export function ruleForTerm(
       "EXCLUSIVE",
     )
     if (!best) return { kind: "none" }
-    // rebateValue is a FRACTION (0.02 = 2%) for percent_of_spend.
     const pctRate = Number(best.rebateValue ?? 0)
     if (!(pctRate > 0)) return { kind: "none" }
     return { kind: "spend_pct", pctRate }
   }
 
-  // ── volume_rebate (fixed_rebate_per_unit) → dollars per unit ──
   if (term.termType === "volume_rebate") {
     const perUnitTiers = term.tiers.filter(
       (t) => t.rebateType === "fixed_rebate_per_unit",
@@ -93,29 +54,19 @@ export function ruleForTerm(
       (t) => Number(t.volumeMin ?? 0),
       "EXCLUSIVE",
     )
-    // Fallback: every volumeMin is 0/null (no usable ladder) → use the
-    // max-rate tier so a configured per-unit rebate isn't silently dropped.
     if (!best) {
       best = perUnitTiers.reduce((hi, t) =>
         Number(t.rebateValue ?? 0) > Number(hi.rebateValue ?? 0) ? t : hi,
       )
     }
-    // fixed_rebate_per_unit rebateValue is ALREADY dollars — do NOT ×100.
     const perUnitRate = Number(best.rebateValue ?? 0)
     if (!(perUnitRate > 0)) return { kind: "none" }
     return { kind: "per_unit", perUnitRate }
   }
 
-  // carve_out / pricing_only / market_share / everything else → no rebate
-  // we can attribute as a flat per-supply number here.
   return { kind: "none" }
 }
 
-/**
- * Pick the single highest-yielding rule across a contract's terms,
- * evaluated against a representative supply. Avoids summing overlapping
- * terms; mirrors how other surfaces pick ONE tier-driving term.
- */
 export function bestRuleForContract(
   terms: ContractTermLite[],
   onContractCogSpend: number,
@@ -136,17 +87,6 @@ export function bestRuleForContract(
   return bestRule
 }
 
-/**
- * Build the `contractId → SupplyRebateRule` map for a facility's
- * contracts. Computes each contract's realized on-contract COG spend
- * (facility-scoped) and on-contract units (Σ CaseSupply.quantity) — the
- * inputs `ruleForTerm` needs to pick the qualifying tier — then derives
- * one rule per contract from its highest-yielding term.
- *
- * `contractIds` should be the set of contracts whose rules you need
- * (e.g. the contracts touched by the cases in scope). Contracts not in
- * the map (or scored `none`) contribute $0 per supply.
- */
 export async function buildSupplyRebateRuleMap(
   facilityId: string,
   contractIds: string[],
@@ -177,7 +117,6 @@ export async function buildSupplyRebateRuleMap(
     },
   })
 
-  // ── on-contract COG spend per contract (facility-scoped) ──
   const cogSpendRows = await prisma.cOGRecord.groupBy({
     by: ["contractId"],
     where: {
@@ -193,7 +132,6 @@ export async function buildSupplyRebateRuleMap(
     spendByContract.set(row.contractId, Number(row._sum.extendedPrice ?? 0))
   }
 
-  // ── on-contract units per contract (Σ CaseSupply.quantity) ──
   const unitRows = await prisma.caseSupply.groupBy({
     by: ["contractId"],
     where: {
@@ -226,9 +164,6 @@ export async function buildSupplyRebateRuleMap(
       })),
     }))
 
-    // Representative supply for ranking overlapping terms: 1 unit at the
-    // contract's average on-contract line cost (falls back to $1 so the
-    // ranking is non-degenerate when there's no spend/units yet).
     const repExtended =
       onContractUnits > 0 && onContractCogSpend > 0
         ? onContractCogSpend / onContractUnits
@@ -240,7 +175,6 @@ export async function buildSupplyRebateRuleMap(
       quantity: 1,
     })
 
-    // ── contract-level sanity warn on a wild IMPLIED rate ──
     if (rule.kind === "spend_pct" && rule.pctRate > SANITY_IMPLIED_RATE) {
       console.warn(
         "[buildSupplyRebateRuleMap] spend_pct rate exceeds sanity ceiling",

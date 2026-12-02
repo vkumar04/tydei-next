@@ -16,7 +16,6 @@ describe("alert-scope — canonical open-alert definition", () => {
     expect(where.facilityId).toBe("fac-1")
     expect(where.portalType).toBe("facility")
     expect(where.status).toEqual({ in: ["new_alert", "read"] })
-    // Both OR-shaped exclusion fragments must be AND-composed (not spread).
     expect(Array.isArray(where.AND)).toBe(true)
     expect((where.AND as unknown[]).length).toBe(2)
     expect(where.vendorId).toBeUndefined()

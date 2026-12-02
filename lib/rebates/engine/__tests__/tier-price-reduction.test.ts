@@ -7,9 +7,6 @@ import type {
   TierPriceReductionConfig,
 } from "../types"
 
-// ─── Fixtures ──────────────────────────────────────────────────
-// Tier 1 (0-50k): no reduction. Tier 2 (50k-100k): reducedPrice=80.
-// Tier 3 (100k+): priceReductionPercent=0.15.
 const PRICE_REDUCTION_TIERS: RebateTier[] = [
   {
     tierNumber: 1,
@@ -76,8 +73,6 @@ describe("calculateTierPriceReduction — [A7] per-line (not aggregate) breakdow
       spendBasis: "ALL_SPEND",
       trigger: "RETROACTIVE",
     }
-    // Pad to qualify for tier 2 (50k threshold). 4500 of real purchases +
-    // 55_500 padder row gets us over.
     purchases.push(
       mkPurchase({
         referenceNumber: "PADDER",
@@ -92,28 +87,23 @@ describe("calculateTierPriceReduction — [A7] per-line (not aggregate) breakdow
     }
     const result = calculateTierPriceReduction(config, periodData)
 
-    // Tier 2 achieved — reducedPrice = 80.
     expect(result.tierResult?.tier.tierNumber).toBe(2)
 
-    // Per-line, one entry per purchase in the filter set.
     expect(result.priceReductionLines).toHaveLength(4)
     const byRef = new Map(
       (result.priceReductionLines ?? []).map((l) => [l.referenceNumber, l]),
     )
 
-    // REF-A: original 100, effective 80, reduction per unit 20 × 10 = 200
     expect(byRef.get("REF-A")).toMatchObject({
       originalUnitPrice: 100,
       effectiveUnitPrice: 80,
       totalLineReduction: 200,
     })
-    // REF-B: original 150 → effective 80, reduction 70 × 10 = 700
     expect(byRef.get("REF-B")).toMatchObject({
       originalUnitPrice: 150,
       effectiveUnitPrice: 80,
       totalLineReduction: 700,
     })
-    // REF-C: original 200 → effective 80, reduction 120 × 10 = 1200
     expect(byRef.get("REF-C")).toMatchObject({
       originalUnitPrice: 200,
       effectiveUnitPrice: 80,
@@ -183,8 +173,6 @@ describe("calculateTierPriceReduction — [A7] per-line (not aggregate) breakdow
       spendBasis: "ALL_SPEND",
       trigger: "RETROACTIVE",
     }
-    // All purchases at unitPrice 100 → reducedPrice=80 produces a clean
-    // positive reduction. Padder row at 100 unit-price triggers tier 2.
     const periodData: PeriodData = {
       purchases: [
         mkPurchase({ unitPrice: 100, quantity: 10, extendedPrice: 1000 }),
@@ -233,7 +221,6 @@ describe("calculateTierPriceReduction — spendBasis filtering", () => {
     const result = calculateTierPriceReduction(config, periodData)
     expect(result.eligibleSpend).toBe(60_000)
     expect(result.tierResult?.tier.tierNumber).toBe(2)
-    // Only REF-A contributes lines.
     expect(result.priceReductionLines).toHaveLength(1)
     expect(result.priceReductionLines?.[0]?.referenceNumber).toBe("REF-A")
   })
@@ -338,7 +325,6 @@ describe("calculateTierPriceReduction — edge cases", () => {
     const config: TierPriceReductionConfig = {
       type: "TIER_PRICE_REDUCTION",
       boundaryRule: "INCLUSIVE",
-      // Bump lowest tier above 0 so spend of 1_000 doesn't qualify.
       tiers: [
         {
           tierNumber: 1,
@@ -362,8 +348,6 @@ describe("calculateTierPriceReduction — edge cases", () => {
     expect(result.priceReductionLines).toEqual([])
     expect(result.tierResult).toBeNull()
     expect(result.rebateEarned).toBe(0)
-    // No "missing reducedPrice/priceReductionPercent" warning — we never
-    // reached that code path because the tier wasn't matched.
     expect(
       result.warnings.some((w) => w.includes("Tier is missing")),
     ).toBe(false)

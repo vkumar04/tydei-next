@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * TanStack Query hooks for the prospective-analysis UI.
- *
- * Thin wrappers around the server actions in
- * `lib/actions/prospective-analysis.ts` (scoring, COG patterns, PDF clause
- * analysis, comparison).
- */
-
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
@@ -58,11 +50,6 @@ export function useAnalyzePDFClauses() {
   })
 }
 
-/**
- * Bundled extract-with-LLM + canonical-analyze. One server round-trip.
- * Used by the Upload Proposal tab once the user has picked a side +
- * contract variant and dropped a PDF.
- */
 export function useExtractAndAnalyzeCanonical() {
   return useMutation<
     ExtractAndAnalyzeCanonicalResult,

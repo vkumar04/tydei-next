@@ -1,13 +1,3 @@
-/**
- * Tests for `previewCOGImportDuplicates` — subsystem 3 of the COG data
- * rewrite. The action combines pending (pre-persist) import rows with
- * the facility's existing COG rows, feeds them into the pure
- * `detectDuplicates` helper, and returns the resulting report without
- * writing anything. All dependencies are mocked.
- *
- * Updated for Charles W1.W-A2 (full-key rule): every compared column
- * must match for rows to be flagged as dupes.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type CogRow = {
@@ -107,8 +97,6 @@ describe("previewCOGImportDuplicates", () => {
     expect(cogFindMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { facilityId: "fac-1" } }),
     )
-    // Exact match between the ONE existing row for this facility and the
-    // new row. The other-facility existing row must not be included.
     expect(report.exactMatchCount).toBe(2)
     expect(report.groups).toHaveLength(1)
     expect(report.groups[0]?.matchKey).toBe("both")
@@ -129,7 +117,6 @@ describe("previewCOGImportDuplicates", () => {
       },
     ]
 
-    // Full-key rule: unitCost/qty/extendedPrice MUST match across both rows.
     const report = await previewCOGImportDuplicates({
       records: [
         {

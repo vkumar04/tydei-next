@@ -1,23 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Wave-2 (2026-07-03 prospective-structural-six) coverage for
- * `lib/actions/vendor-prospective.ts`:
- *
- *  E — `getFacilityActualsForVendor` (two-way sync auto-pull):
- *   - two_way gate: data flows ONLY over an accepted `mode: "two_way"`
- *     Connection row (the ONE mode gate in the codebase);
- *     anything else → bare `{ mode: "one_way" }` with NO COG reads.
- *   - tenant/IDOR: an unrelated facility throws (vendorRelatedFacilityWhere).
- *   - SKU matching goes through `normalizeSku` on BOTH sides (case +
- *     whitespace drift folds; meaningful separators preserved).
- *   - share denominator = facility spend in the VENDOR'S canonical
- *     categories (getVendorCOGPatterns post-#129 mirror).
- *
- *  D — consolidation round-trip: `runAnalysis`'s persist block writes
- *   `dealAssumptions` in UI units (WHOLE percents — 0.4 → 40), zod-validated.
- */
-
 const {
   facilityFindFirstMock,
   connectionFindFirstMock,
@@ -74,8 +56,6 @@ vi.mock("@/lib/actions/auth-permissions", () => ({
   requireCanMutate: requireCanMutateMock,
 }))
 
-// Enterprise caller (divisionIds undefined) → divisionCategoryKeySet returns
-// null without touching prisma, so the real category-scope module is used.
 vi.mock("@/lib/divisions/caller-divisions", () => ({
   callerVendorDivisionIds: vi.fn().mockResolvedValue(undefined),
   divisionScopeWhere: vi.fn().mockResolvedValue({}),
@@ -101,7 +81,6 @@ describe("getFacilityActualsForVendor — two-way sync auto-pull (Wave-2 E)", ()
     facilityFindFirstMock.mockResolvedValue({ id: "fac-1" })
     connectionFindFirstMock.mockResolvedValue({ id: "conn-1" })
     cogFindManyMock.mockResolvedValue([
-      // Same SKU with case + whitespace drift → both fold to "stk123".
       {
         vendorItemNo: "STK 123",
         extendedPrice: 1000,
@@ -114,8 +93,6 @@ describe("getFacilityActualsForVendor — two-way sync auto-pull (Wave-2 E)", ()
         quantity: 5,
         category: "Joint Replacement",
       },
-      // Requested but qty 0 → excluded from items (qty>0 guard), still
-      // counts toward vendor spend + categories.
       {
         vendorItemNo: "OTHER-9",
         extendedPrice: 250,
@@ -126,7 +103,6 @@ describe("getFacilityActualsForVendor — two-way sync auto-pull (Wave-2 E)", ()
     cogGroupByMock.mockResolvedValue([
       { category: "Joint Replacement", _sum: { extendedPrice: 5000 } },
       { category: "Trauma", _sum: { extendedPrice: 2000 } },
-      // NOT one of the vendor's categories → excluded from the denominator.
       { category: "Spine", _sum: { extendedPrice: 99999 } },
     ])
 
@@ -137,14 +113,9 @@ describe("getFacilityActualsForVendor — two-way sync auto-pull (Wave-2 E)", ()
 
     expect(res.mode).toBe("two_way")
     if (res.mode !== "two_way") throw new Error("unreachable")
-    // Both drifted rows aggregate under the one normalizeSku key:
-    // (1000 + 500) ÷ (10 + 5) = $100 avg; qty-0 row dropped.
     expect(res.items).toEqual([
       { sku: "stk123", avgUnitPrice: 100, annualQty: 15 },
     ])
-    // Denominator = facility spend in the vendor's canonical categories
-    // (Joint Replacement 5000 + Trauma 2000 — Spine excluded) = 7000;
-    // share = 1750 ÷ 7000 = 25.0% (whole percent, UI units).
     expect(res.categorySpend).toBe(7000)
     expect(res.currentSharePct).toBe(25)
   })
@@ -171,10 +142,6 @@ describe("getFacilityActualsForVendor — two-way sync auto-pull (Wave-2 E)", ()
 
   it("returns the bare one_way shape (no COG reads) when no two-way connection exists", async () => {
     facilityFindFirstMock.mockResolvedValue({ id: "fac-1" })
-    // No accepted two_way row — covers no-connection, pending/declined, and
-    // mode one_way alike (all filtered by the gated where). Also the
-    // standalone-vendor case: Vendor.defaultMode never substitutes for a
-    // real accepted two_way Connection row.
     connectionFindFirstMock.mockResolvedValue(null)
 
     const res = await getFacilityActualsForVendor("fac-1", ["STK123"])
@@ -199,15 +166,12 @@ describe("getFacilityActualsForVendor — two-way sync auto-pull (Wave-2 E)", ()
     facilityFindFirstMock.mockResolvedValue({ id: "fac-1" })
     connectionFindFirstMock.mockResolvedValue({ id: "conn-1" })
     cogFindManyMock.mockResolvedValue([
-      // " ab - 12 " folds to "ab-12" → matches requested "AB-12".
       {
         vendorItemNo: " AB - 12 ",
         extendedPrice: 300,
         quantity: 3,
         category: "Trauma",
       },
-      // "AB1-2" is a DIFFERENT catalog number (separator position matters —
-      // normalizeSku is conservative on purpose) → must NOT match.
       {
         vendorItemNo: "AB1-2",
         extendedPrice: 900,
@@ -225,7 +189,6 @@ describe("getFacilityActualsForVendor — two-way sync auto-pull (Wave-2 E)", ()
     expect(res.items).toEqual([
       { sku: "ab-12", avgUnitPrice: 100, annualQty: 3 },
     ])
-    // Share numerator still counts ALL vendor rows (1200 ÷ 2400 = 50%).
     expect(res.currentSharePct).toBe(50)
   })
 })
@@ -236,9 +199,6 @@ describe("getFacilityCurrentStateForVendor — mode gate (Charles round-3)", () 
       id: "fac-1",
       name: "Lighthouse Surgical Center",
     })
-    // No accepted two_way row — covers no-connection, pending/declined, and
-    // mode one_way alike. Vendor.defaultMode never substitutes (same rule as
-    // the actuals gate).
     connectionFindFirstMock.mockResolvedValue(null)
 
     const res = await getFacilityCurrentStateForVendor("fac-1")
@@ -253,7 +213,6 @@ describe("getFacilityCurrentStateForVendor — mode gate (Charles round-3)", () 
       reimbursementCoverage: { withRate: 0, totalCases: 0 },
       hasData: false,
     })
-    // The facility's COG / case-costing / payor data was never touched.
     expect(cogFindManyMock).not.toHaveBeenCalled()
     expect(caseFindManyMock).not.toHaveBeenCalled()
     expect(payorContractFindManyMock).not.toHaveBeenCalled()
@@ -303,9 +262,7 @@ describe("getFacilityCurrentStateForVendor — mode gate (Charles round-3)", () 
 
     expect(res.mode).toBe("two_way")
     expect(res.currentVendorSpend).toBe(1500)
-    // 2 cases spanning <1yr → span clamps to 1 → annualized count = 2.
     expect(res.annualCaseVolume).toBe(2)
-    // Stored reimbursement passes through; the $0 case has no payor CPT rate.
     expect(res.measuredReimbursement).toBe(12_000)
     expect(res.reimbursementCoverage).toEqual({ withRate: 1, totalCases: 2 })
     expect(res.hasData).toBe(true)
@@ -346,7 +303,6 @@ describe("runAnalysis persist block — dealAssumptions round-trip (Wave-2 D)", 
           rebatePercent: 2,
         },
       ],
-      // Analyzer-input FRACTIONS — must persist as whole percents.
       targetGrossMarginPercent: 0.4,
       minimumAcceptableGrossMarginPercent: 0.25,
       internalUnitCost: 55,
@@ -386,7 +342,6 @@ describe("runAnalysis persist block — dealAssumptions round-trip (Wave-2 D)", 
         discountRatePct: 10,
       },
     })
-    // The pre-existing persist fields are untouched by the addition.
     expect(data.pricingData.dealFacilityId).toBe("fac-1")
     expect(data.pricingData.dealTargetSharePct).toBe(50)
   })

@@ -46,7 +46,6 @@ describe("computeIRR", () => {
   it("returns ~8.90% for [-1000, 300, 400, 500] (0.1% tolerance)", () => {
     const irr = computeIRR([-1000, 300, 400, 500])
     expect(irr).not.toBeNull()
-    // Mathematically the root is ~0.08896. 0.1% tolerance → ±0.001.
     expect(Math.abs((irr as number) - 0.08896)).toBeLessThan(0.001)
   })
 
@@ -72,8 +71,6 @@ describe("computeIRR", () => {
   })
 
   it("respects maxIterations option", () => {
-    // With only 2 iterations we cannot fully converge on a precise root,
-    // but the call should still return a finite number inside the bracket.
     const irr = computeIRR([-1000, 300, 400, 500], { maxIterations: 2 })
     expect(irr).not.toBeNull()
     expect(Number.isFinite(irr as number)).toBe(true)

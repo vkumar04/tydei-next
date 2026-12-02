@@ -2,21 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-/**
- * `DividendProposal.verdict` / `.annualDividendImpact` / `.netPresentValue` /
- * `.paybackYears` / `.noiImpact` are a write-through CACHE of
- * `resolveDividendProposalSummary` over `payload`, never a second source of
- * truth. A row written before an engine change holds the OLD definition of the
- * metric — on 2026-08-13 `annualDividendImpact` went from the operating figure
- * to `operating − annualCapitalCharge`, which flips the verdict for a
- * capital-heavy purchase.
- *
- * Two things must stay true, and neither is enforced by the type system:
- *   1. the read path derives from `payload` and ignores the columns, and
- *   2. nothing re-adds those columns to a `select`, `where` or `orderBy`,
- *      which would silently reintroduce the staleness through the back door.
- */
-
 const { proposalFindManyMock, requireVendorMock } = vi.hoisted(() => ({
   proposalFindManyMock: vi.fn(),
   requireVendorMock: vi.fn(),
@@ -40,7 +25,6 @@ import {
   EMPTY_PURCHASE_SCENARIO,
 } from "@/lib/financial-analysis/proforma-pnl"
 
-/** A $5M outlay: operations alone are accretive, the net figure is dilutive. */
 const CAPITAL_HEAVY_PAYLOAD = {
   lineItems: DEFAULT_PROFORMA_LINE_ITEMS,
   purchase: {
@@ -75,7 +59,6 @@ describe("listDividendProposals — derives, never reads the cache columns", () 
         payload: CAPITAL_HEAVY_PAYLOAD,
         createdAt: new Date("2026-08-01T00:00:00Z"),
         updatedAt: new Date("2026-08-01T00:00:00Z"),
-        // What a pre-capital-charge save would have written.
         verdict: "accretive",
         annualDividendImpact: 354_838.4,
       },
@@ -84,10 +67,8 @@ describe("listDividendProposals — derives, never reads the cache columns", () 
     const [row] = await listDividendProposals()
 
     expect(row.recomputed).toBe(true)
-    // The current definition: operating 354,838.40 − capital 1,000,000.
     expect(row.annualDividendImpact).toBe(-645_161.6)
     expect(row.verdict).toBe("dilutive")
-    // The stale column values must not survive anywhere on the item.
     expect(row.annualDividendImpact).not.toBe(354_838.4)
     expect(row.verdict).not.toBe("accretive")
   })
@@ -108,7 +89,6 @@ describe("listDividendProposals — derives, never reads the cache columns", () 
     const [row] = await listDividendProposals()
 
     expect(row.recomputed).toBe(false)
-    // Null, never 0 — "+$0" reads as a real computed result.
     expect(row.annualDividendImpact).toBeNull()
     expect(row.netPresentValue).toBeNull()
     expect(row.paybackYears).toBeNull()
@@ -164,8 +144,6 @@ describe("the cache columns stay out of every Prisma clause", () => {
   })
 
   it("no where/orderBy clause filters or sorts on a cache column", () => {
-    // An orderBy on a derived-elsewhere column silently ranks rows by a value
-    // that may predate the current engine; a where silently drops them.
     const clauses = SOURCE.match(/(where|orderBy):\s*\{[^}]*\}/g) ?? []
     for (const clause of clauses) {
       for (const column of CACHE_COLUMNS) {

@@ -26,16 +26,11 @@ beforeEach(() => {
   findUniqueMock.mockResolvedValue({ id: "c-1", vendorId: "v-1" })
 })
 
-// Order of aggregates: onAgg, on12moAgg, notPricedAgg, preMatchAgg, offAgg.
-// (on12moAgg is the trailing-12mo sublabel added 2026-06-10 when the
-// headline buckets went all-time — Charles "should be showing all spend
-// on this contract for all time".)
-// Order of groupBys:   onItems, notPricedItems, preMatchItems, offItems.
 describe("getOffContractSpend (4-way partition)", () => {
   it("splits spend across On Contract / Not Priced / Pre-Match / Off Contract buckets", async () => {
     aggregateMock
       .mockResolvedValueOnce({ _sum: { extendedPrice: 800_000 } })
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // on12mo sublabel
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 150_000 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 40_000 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 10_000 } })
@@ -80,18 +75,16 @@ describe("getOffContractSpend (4-way partition)", () => {
       vendorItemNo: "OFF-1",
       totalSpend: 10_000,
     })
-    // Back-compat alias points at the narrow "genuine leakage" bucket.
     expect(r.offContractItems).toEqual(r.topOffContract)
   })
 
   it("classifies same-vendor out_of_scope rows as preMatch, not offContract", async () => {
-    // Pre-match bucket carries the $4.7M, offContract is $0.
     aggregateMock
       .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // on12mo sublabel // on
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // not priced
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 4_700_000 } }) // preMatch
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // unknown_vendor
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 4_700_000 } })
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
     groupByMock.mockResolvedValue([])
 
     const r = await getOffContractSpend("c-1")
@@ -102,7 +95,7 @@ describe("getOffContractSpend (4-way partition)", () => {
   it("queries each of the 5 match statuses in the correct bucket", async () => {
     aggregateMock
       .mockResolvedValueOnce({ _sum: { extendedPrice: 1 } })
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // on12mo sublabel
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 1 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 1 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 1 } })
@@ -116,8 +109,6 @@ describe("getOffContractSpend (4-way partition)", () => {
     const preMatchWhere = aggregateMock.mock.calls[3][0].where
     const offWhere = aggregateMock.mock.calls[4][0].where
 
-    // Headline buckets are ALL-TIME (no date clamp); only the trailing-12mo
-    // sublabel aggregate carries a transactionDate window.
     expect(onWhere).not.toHaveProperty("transactionDate")
     expect(on12moWhere.matchStatus).toEqual({
       in: ["on_contract", "price_variance"],
@@ -131,7 +122,6 @@ describe("getOffContractSpend (4-way partition)", () => {
     expect(preMatchWhere.matchStatus).toBe("out_of_scope")
     expect(offWhere.matchStatus).toBe("unknown_vendor")
 
-    // All 5 COG enums except `pending` are covered exactly once.
     const covered = [
       "on_contract",
       "price_variance",
@@ -145,7 +135,7 @@ describe("getOffContractSpend (4-way partition)", () => {
   it("returns zeros when no COG records exist (guards null _sum)", async () => {
     aggregateMock
       .mockResolvedValueOnce({ _sum: { extendedPrice: null } })
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // on12mo sublabel
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: null } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: null } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: null } })
@@ -166,7 +156,7 @@ describe("getOffContractSpend (4-way partition)", () => {
   it("also handles undefined _sum safely (guards TS2532)", async () => {
     aggregateMock
       .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // on12mo sublabel
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
       .mockResolvedValueOnce({})
       .mockResolvedValueOnce({})
       .mockResolvedValueOnce({})
@@ -182,7 +172,7 @@ describe("getOffContractSpend (4-way partition)", () => {
   it("filters COG rows by contractId so sibling-contract spend is excluded", async () => {
     aggregateMock
       .mockResolvedValueOnce({ _sum: { extendedPrice: 100 } })
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // on12mo sublabel
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 50 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 25 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 10 } })
@@ -198,10 +188,6 @@ describe("getOffContractSpend (4-way partition)", () => {
     for (const where of allWheres) {
       expect(where.facilityId).toBe("fac-1")
       expect(where).not.toHaveProperty("vendorId")
-      // Bug 11/12: un-enriched rows are now scoped via the group-aware
-      // contractVendorIds() set (`vendorId: { in: [...] }`), which for a
-      // single-vendor contract is `{ in: ["v-1"] }` — semantically the
-      // same row set as the old bare `vendorId: "v-1"`.
       expect(where.OR).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ contractId: "c-1" }),
@@ -214,7 +200,7 @@ describe("getOffContractSpend (4-way partition)", () => {
   it("returns top on-contract items ordered by spend desc", async () => {
     aggregateMock
       .mockResolvedValueOnce({ _sum: { extendedPrice: 8_500 } })
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // on12mo sublabel
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
       .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
@@ -237,36 +223,27 @@ describe("getOffContractSpend (4-way partition)", () => {
   })
 
   it("surfaces where the $4.7M Off Contract comes from (Charles iMessage 2026-04-20)", async () => {
-    // Scenario matching diagnostic finding: 164 same-vendor rows that would
-    // be stamped out_of_scope in prod (un-enriched / pre-match) sum to
-    // $4.7M. Nothing in on_contract / not_priced / unknown_vendor buckets.
-    // Expected: preMatch == $4.7M, offContract == $0, and the drilldown
-    // surfaces the top contributing SKUs so Charles can see where it
-    // came from.
     aggregateMock
       .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // on12mo sublabel // on
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // not priced
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 4_711_378 } }) // preMatch
-      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } }) // offContract
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 4_711_378 } })
+      .mockResolvedValueOnce({ _sum: { extendedPrice: 0 } })
     groupByMock
-      .mockResolvedValueOnce([]) // on items
-      .mockResolvedValueOnce([]) // not priced items
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         { vendorItemNo: "MDT-SOL-001", _sum: { extendedPrice: 1_800_000 } },
         { vendorItemNo: "MDT-IBG-001", _sum: { extendedPrice: 1_600_000 } },
         { vendorItemNo: "MDT-PLP-001", _sum: { extendedPrice: 1_311_378 } },
       ])
-      .mockResolvedValueOnce([]) // off items
+      .mockResolvedValueOnce([])
 
     const r = await getOffContractSpend("c-1")
 
-    // The $4.7M is classified as pre-match, not leakage.
     expect(r.preMatch).toBe(4_711_378)
     expect(r.offContract).toBe(0)
 
-    // The drilldown exposes the top SKUs feeding pre-match so the user
-    // can see exactly what's contributing.
     expect(r.topPreMatch).toHaveLength(3)
     expect(r.topPreMatch.map((i) => i.vendorItemNo)).toEqual([
       "MDT-SOL-001",
@@ -274,7 +251,6 @@ describe("getOffContractSpend (4-way partition)", () => {
       "MDT-PLP-001",
     ])
     expect(r.topPreMatch[0].totalSpend).toBe(1_800_000)
-    // Total of the top 3 matches the bucket aggregate.
     const topTotal = r.topPreMatch.reduce((s, i) => s + i.totalSpend, 0)
     expect(topTotal).toBe(4_711_378)
   })

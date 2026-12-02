@@ -1,20 +1,10 @@
-/**
- * Case costing — pure case-list sort helpers.
- *
- * Subsystem 1 — Cases list tab (canonical §7/§8 sort).
- *
- * Pure — non-mutating, stable sort. No DB, no side effects.
- */
-
 export type CaseSortField =
   | "dateOfSurgery"
   | "caseNumber"
   | "surgeonName"
   | "totalSpend"
   | "totalReimbursement"
-  /** totalReimbursement - totalSpend */
   | "margin"
-  /** (reimb - spend) / reimb × 100; 0 when reimb = 0 */
   | "marginPercent"
 
 export type SortDirection = "asc" | "desc"
@@ -36,15 +26,6 @@ function marginPercentOf(c: MinCase): number {
   return ((c.totalReimbursement - c.totalSpend) / c.totalReimbursement) * 100
 }
 
-/**
- * Stable, non-mutating sort of cases by the given field + direction.
- *
- * Null semantics (consistent with SQL `NULLS LAST`):
- *   - surgeonName null sorts LAST in `asc`, FIRST in `desc`.
- *
- * Divide-by-zero safe:
- *   - marginPercent uses 0 when totalReimbursement = 0.
- */
 export function sortCases<T extends MinCase>(
   cases: T[],
   field: CaseSortField,
@@ -52,18 +33,14 @@ export function sortCases<T extends MinCase>(
 ): T[] {
   const dir = direction === "asc" ? 1 : -1
 
-  // Decorate with original index for stable sort.
   const decorated = cases.map((c, i) => ({ c, i }))
 
   decorated.sort((a, b) => {
     const cmp = compareField(a.c, b.c, field, direction)
     if (cmp !== 0) return cmp
-    // Stable tiebreaker: preserve original order.
     return a.i - b.i
   })
 
-  // Note: dir is inlined in compareField; the above `dir` is unused here
-  // but kept defensively to clarify intent for readers.
   void dir
 
   return decorated.map((d) => d.c)
@@ -100,11 +77,6 @@ function compareStrings(a: string, b: string): number {
   return a < b ? -1 : 1
 }
 
-/**
- * Nulls-last semantics:
- *   asc  → nulls sort AFTER non-null (nulls last)
- *   desc → nulls sort BEFORE non-null (nulls first)
- */
 function compareNullableString(
   a: string | null,
   b: string | null,

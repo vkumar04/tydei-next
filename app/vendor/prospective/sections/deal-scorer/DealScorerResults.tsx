@@ -16,13 +16,7 @@ import type { VendorProspectiveAnalysisResult } from "@/lib/actions/vendor-prosp
 import type { VendorProspectiveResult } from "@/lib/prospective-analysis/vendor-prospective-analyzer"
 import { DealScoreLegend } from "@/components/vendor/prospective/deal-score-view"
 
-// ─── Results ───────────────────────────────────────────────────
-
 export function ResultsView({ result }: { result: VendorProspectiveAnalysisResult }) {
-  // Audit M6: no caller supplies a proposedRebateConfig today, so the
-  // tier-optimization result is the "No tiered rebate config supplied"
-  // sentinel (all three numeric fields null). Hide the card rather than
-  // render a permanently-dead "Achieved tier: none" panel.
   const t = result.tierOptimization
   const hasTierAnalysis =
     t.achievedTier != null ||
@@ -31,8 +25,6 @@ export function ResultsView({ result }: { result: VendorProspectiveAnalysisResul
 
   return (
     <div className="space-y-4">
-      {/* Wave-3 F: the weighted deal score + "what moves it" legend (incl.
-          the amber 55%-GM-assumed flag) leads the results. */}
       <DealScoreLegend breakdown={result.dealScore} />
 
       {result.warnings.length > 0 && (

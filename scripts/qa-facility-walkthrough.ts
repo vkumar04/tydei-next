@@ -1,14 +1,3 @@
-/**
- * QA walkthrough — acts as a facility user, exercises the key pages
- * by calling the underlying data-fetch functions directly (bypassing
- * requireFacility so we don't need a session). Simulates what Charles
- * would see clicking through his own facility.
- *
- * Reports per surface:
- *   - Data shape + sentinel values
- *   - Any thrown errors caught
- *   - Obvious consistency mismatches between related numbers
- */
 import { prisma } from "@/lib/db"
 import { sumEarnedRebatesLifetime, sumEarnedRebatesYTD } from "@/lib/contracts/rebate-earned-filter"
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
@@ -33,7 +22,6 @@ async function main() {
   console.log(`Logged in as: demo-facility@tydei.com  →  ${facility.name}  (${facility.id})`)
   console.log()
 
-  // ── Page: Dashboard ──────────────────────────────────────────
   console.log("## /dashboard")
   try {
     const contracts = await prisma.contract.count({ where: { facilityId: facility.id } })
@@ -47,7 +35,6 @@ async function main() {
   }
   console.log()
 
-  // ── Page: Contracts list ──────────────────────────────────────
   console.log("## /dashboard/contracts")
   const contracts = await prisma.contract.findMany({
     where: { facilityId: facility.id },
@@ -73,7 +60,6 @@ async function main() {
   }
   console.log()
 
-  // ── Page: Contract detail (pick the most-populated contract) ──
   console.log("## /dashboard/contracts/:id (picking the most-populated)")
   const detailContract = contracts
     .slice()
@@ -120,7 +106,6 @@ async function main() {
       onContract._count._all > 0 ? "OK" : "WARN",
       `on-contract rows=${onContract._count._all}  spend=${fmt(Number(onContract._sum.extendedPrice ?? 0))}`,
     )
-    // Evergreen sentinel detection check
     if (isEvergreen(full.expirationDate)) {
       note("Contract detail — expiration label", "OK", "sentinel → renders as 'Evergreen'")
     } else {
@@ -130,7 +115,6 @@ async function main() {
   }
   console.log()
 
-  // ── Page: COG Data ───────────────────────────────────────────
   console.log("## /dashboard/cog")
   const cogStats = await prisma.cOGRecord.groupBy({
     by: ["matchStatus"],
@@ -152,7 +136,6 @@ async function main() {
     total > 0 && onC / total > 0.05 ? "OK" : "WARN",
     `total=${total.toLocaleString()} rows  on-contract=${onC.toLocaleString()} (${((onC / Math.max(1, total)) * 100).toFixed(1)}%)`,
   )
-  // Data-integrity check: any COG rows with null vendorItemNo?
   const nullVendorItemNo = await prisma.cOGRecord.count({
     where: { facilityId: facility.id, vendorItemNo: null },
   })
@@ -167,13 +150,11 @@ async function main() {
   }
   console.log()
 
-  // ── Page: Renewals ───────────────────────────────────────────
   console.log("## /dashboard/renewals")
   const expiringSoon = await prisma.contract.findMany({
     where: {
       facilityId: facility.id,
       status: { in: ["active", "expiring"] },
-      // exclude evergreen sentinel
       expirationDate: { lt: new Date(Date.UTC(9000, 0, 1)) },
     },
     orderBy: { expirationDate: "asc" },
@@ -190,7 +171,6 @@ async function main() {
   }
   console.log()
 
-  // ── Summary ─────────────────────────────────────────────────
   console.log("━".repeat(60))
   const bugs = FINDINGS.filter((f) => f.level === "BUG")
   const warns = FINDINGS.filter((f) => f.level === "WARN")

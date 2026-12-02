@@ -1,18 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Contracts CSV export — the file must describe the whole filtered set,
- * not the page the table happens to be showing.
- *
- * Before 2026-07-28 `handleDownloadCsv` serialized the rows already in
- * memory (the first `getContracts` page, `pageSize` 20) and named the file
- * `contracts-<date>.csv`, so a 45-contract facility silently downloaded 20
- * rows with nothing on screen or in the filename saying so.
- *
- * `fetchContractsForExport` pages the full match instead, and reports
- * `capped` when the hard row ceiling bites so the caller can label it.
- */
-
 const { getContractsMock } = vi.hoisted(() => ({
   getContractsMock: vi.fn(),
 }))
@@ -43,7 +30,6 @@ import {
   summarizeContractsExport,
 } from "@/hooks/use-contracts"
 
-/** Fake server: `total` rows, served in pages of `pageSize`. */
 function serve(total: number) {
   getContractsMock.mockImplementation(
     ({ page = 1, pageSize = 20 }: { page?: number; pageSize?: number }) => {
@@ -78,7 +64,6 @@ describe("fetchContractsForExport", () => {
     expect(rows).toHaveLength(250)
     expect(total).toBe(250)
     expect(capped).toBe(false)
-    // page 1 + page 2 + a short page 3 — never a single truncated read.
     expect(getContractsMock).toHaveBeenCalledTimes(3)
     expect(getContractsMock.mock.calls.map((c) => c[0].page)).toEqual([1, 2, 3])
   })
@@ -118,9 +103,6 @@ describe("fetchContractsForExport", () => {
   })
 
   it("reports `capped` whenever rows are missing, not only when the cap bit", async () => {
-    // Server claims 300 matches but stops sending after a short page (a
-    // concurrent delete, a stale count). The file is still incomplete, and
-    // `capped` is what makes the caller say so.
     getContractsMock.mockImplementation(({ page = 1 }: { page?: number }) =>
       Promise.resolve({
         contracts:
@@ -137,18 +119,6 @@ describe("fetchContractsForExport", () => {
   })
 })
 
-/**
- * The export toast/filename is the other half of the same defect: three
- * counts live in this flow and only two of them share a scope.
- *
- *   total         — rows the SERVER matched for the filters it saw
- *   fetchedCount  — rows pulled back (≤ CONTRACTS_EXPORT_ROW_CAP)
- *   exportedCount — rows in the file, AFTER the client-side facility narrowing
- *
- * "Exported 12 of 143 matching contracts" pairs the narrowed numerator with
- * the un-narrowed denominator and reads as a 12/143 coverage claim it never
- * earned. Each number has to carry its own scope.
- */
 describe("summarizeContractsExport", () => {
   const stamp = "2026-07-28"
 
@@ -178,12 +148,10 @@ describe("summarizeContractsExport", () => {
       narrowed: true,
       stamp,
     })
-    // "first 12 of 4200" would be a lie — 12 is post-narrowing.
     expect(s.filename).not.toContain("first-12-of")
     expect(s.filename).toBe(
       `contracts-${stamp}-first-${CONTRACTS_EXPORT_ROW_CAP}-of-4200.csv`,
     )
-    // The toast may name 12, but only against the facility it describes.
     expect(s.message).toMatch(/12 contracts for the selected facility/)
     expect(s.message).toContain("not in the file")
   })

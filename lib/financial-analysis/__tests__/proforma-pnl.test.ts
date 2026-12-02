@@ -13,11 +13,6 @@ import {
 import { computeNPV } from "../npv"
 import { EV_MULTIPLES } from "../prospective-impact-model"
 
-// Parity baseline: the customer's Steady State Proforma at 1.2× Medicare
-// (DEFAULT_PROFORMA_LINE_ITEMS). Pinned figures hand-derived from the
-// statement: revenue $267,441,411 − $235,348,442 adjustment = $32,092,969;
-// variable $17,440,686 (supplies $12,316,248 + other $5,124,438); fixed
-// $2,186,820; NOI $12,465,463 on 5,200 cases.
 const PROFORMA = lineItemsToProforma(DEFAULT_PROFORMA_LINE_ITEMS)
 
 describe("proforma line-item totals (statement parity)", () => {
@@ -56,8 +51,6 @@ describe("resolvePnL (statement parity)", () => {
   })
 })
 
-// The v0 default scenario: +$250 supply/case on 1,200 affected cases plus
-// 150 incremental cases at blended reimbursement, no capital.
 const DEFAULT_SCENARIO: PurchaseScenario = {
   ...EMPTY_PURCHASE_SCENARIO,
   productName: "New implant system",
@@ -108,7 +101,6 @@ describe("computePurchaseDividendImpact — default scenario parity", () => {
     expect(impact.evScenarios[0].incrementalEv).toBeCloseTo(851_610, 0)
     expect(impact.evScenarios[1].incrementalEv).toBeCloseTo(1_021_932, 0)
     expect(impact.evScenarios[2].incrementalEv).toBeCloseTo(1_192_254, 0)
-    // No capital outlay → net-of-capital equals the raw ΔEV.
     expect(impact.evScenarios[1].incrementalEvNetOfCapital).toBeCloseTo(
       impact.evScenarios[1].incrementalEv,
       0,
@@ -127,8 +119,6 @@ describe("computePurchaseDividendImpact — default scenario parity", () => {
 })
 
 describe("computePurchaseDividendImpact — capital scenario", () => {
-  // Robot: $1.5M outlay, $120K/yr service, 200 incremental cases at blended
-  // reimbursement, no per-case supply delta.
   const impact = computePurchaseDividendImpact(PROFORMA, {
     ...EMPTY_PURCHASE_SCENARIO,
     productName: "Robot",
@@ -163,7 +153,7 @@ describe("computePurchaseDividendImpact — reimbursement + verdict edges", () =
     const impact = computePurchaseDividendImpact(PROFORMA, {
       ...EMPTY_PURCHASE_SCENARIO,
       incrementalCases: 100,
-      caseReimbursement: 11_340, // Total Knee $9,450 × 1.2
+      caseReimbursement: 11_340,
     })
     expect(impact.noiImpact).toBeCloseTo(798_602, 0)
   })
@@ -187,8 +177,6 @@ describe("computePurchaseDividendImpact — reimbursement + verdict edges", () =
   })
 
   it("affectedCases is explicit — 0 models zero cases, not the whole book", () => {
-    // The v0 engine defaulted 0 → all 5,200 cases while the UI displayed 0;
-    // the ported engine deliberately drops that silent default.
     const impact = computePurchaseDividendImpact(PROFORMA, {
       ...EMPTY_PURCHASE_SCENARIO,
       supplyCostDeltaPerCase: -10,
@@ -206,14 +194,11 @@ describe("computePurchaseDividendImpact — reimbursement + verdict edges", () =
   })
 
   it("a defined $0 caseReimbursement bills incremental cases at $0, not blended", () => {
-    // Packaged add-on codes (e.g. navigation) carry no separate ASC payment;
-    // when the Medicare card shows $0/case the engine must agree.
     const impact = computePurchaseDividendImpact(PROFORMA, {
       ...EMPTY_PURCHASE_SCENARIO,
       incrementalCases: 100,
       caseReimbursement: 0,
     })
-    // 100 new cases with $0 revenue but full supply + variable cost.
     expect(impact.noiImpact).toBeLessThan(0)
     expect(impact.verdict).toBe("dilutive")
     expect(impact.after.totalRevenue).toBe(impact.before.totalRevenue)
@@ -231,12 +216,6 @@ describe("computePurchaseDividendImpact — reimbursement + verdict edges", () =
   })
 })
 
-// ─── Capital charge on the dividend (v0 engine update, 2026-08-13) ───
-// A capital outlay is not a P&L item, but the owners fund it. Amortizing it
-// into an annual charge is what stops a $5M robot reporting a pure dividend
-// GAIN. NPV is unaffected: it charges the full outlay at year 0 and discounts
-// the OPERATING stream, so capital is counted exactly once.
-
 describe("computePurchaseDividendImpact — annual capital charge", () => {
   const robot = {
     ...EMPTY_PURCHASE_SCENARIO,
@@ -249,7 +228,7 @@ describe("computePurchaseDividendImpact — annual capital charge", () => {
   it("splits the operating impact from the net, by the annual charge", () => {
     const i = computePurchaseDividendImpact(PROFORMA, robot)
     expect(i.operatingDividendImpact).toBeCloseTo(354_838.4, 0)
-    expect(i.annualCapitalCharge).toBe(300_000) // 1.5M over the 5-yr horizon
+    expect(i.annualCapitalCharge).toBe(300_000)
     expect(i.annualDividendImpact).toBeCloseTo(54_838.4, 0)
     expect(i.annualDividendAfter - i.annualDividendBefore).toBeCloseTo(
       i.annualDividendImpact,
@@ -258,8 +237,6 @@ describe("computePurchaseDividendImpact — annual capital charge", () => {
   })
 
   it("NPV is unchanged — capital is charged once, at year 0", () => {
-    // Same figure as before the capital-charge change; the operating stream
-    // (not the net) is what gets discounted.
     expect(computePurchaseDividendImpact(PROFORMA, robot).netPresentValue).toBeCloseTo(
       -79_723.78,
       0,
@@ -276,8 +253,6 @@ describe("computePurchaseDividendImpact — annual capital charge", () => {
   })
 
   it("a capital charge exceeding the operating gain flips the verdict", () => {
-    // The whole point: pre-change this reported +$354,838 accretive no matter
-    // how large the outlay.
     const i = computePurchaseDividendImpact(PROFORMA, {
       ...robot,
       capitalOutlay: 5_000_000,

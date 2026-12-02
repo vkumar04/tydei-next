@@ -51,15 +51,11 @@ import type { VendorProposal } from "@/lib/actions/prospective"
 
 interface Props {
   proposals: VendorProposal[]
-  /** Saved Dividend/DCF proposals — a DIFFERENT object with different maths. */
   dividendProposals?: DividendProposalListItem[]
-  /** Opens one in the Dividend/DCF tab, never the contract-proposal dialog. */
   onOpenDividendProposal?: (id: string) => void
   isLoading: boolean
   onNewProposal: () => void
-  /** Push a scored deal into the Opportunity Engine (proposal → score → opp). */
   onAnalyzeInOpportunityEngine?: (deal: OppEngineHandoff) => void
-  /** Open a saved proposal in the builder to edit it in place. */
   onEditProposal?: (id: string) => void
 }
 
@@ -77,12 +73,6 @@ export function ProposalCards({
   const deleteMut = useDeleteProposal()
   const canMutate = useCanMutate()
 
-  // Only proposals that have a real, server-attached deal score show a
-  // numeric score. Previously this list rendered a deterministic mock
-  // score seeded by id which Charles correctly flagged as "all hard
-  // coded." Real scoring lives in the Deal Scorer tab
-  // (`getVendorProspectiveAnalysis` with a proposal selected persists
-  // `pricingData.dealScore` on the row — audit H2).
   const enrichedProposals = proposals
 
   function handleConfirmDelete() {
@@ -262,10 +252,6 @@ export function ProposalCards({
                         <Calendar className="h-3.5 w-3.5" />
                         {formatDate(p.createdAt)}
                       </span>
-                      {/* Projected annual spend (the user-owned assumption),
-                          falling back to the catalog cost (Σ price × qty)
-                          for proposals without one — keeps this card in
-                          agreement with the hero + detail dialog. */}
                       <span className="flex items-center gap-1 font-medium text-foreground">
                         <DollarSign className="h-3.5 w-3.5" />
                         {formatCurrency(p.projectedSpend ?? p.totalProposedCost)}
@@ -295,9 +281,6 @@ export function ProposalCards({
                             priceChangePct: p.dealHandoff!.priceChangePct,
                             targetSharePct: p.dealHandoff!.targetSharePct,
                             capitalRevenue: p.dealHandoff!.capitalRevenue,
-                            // The saved deal's own current revenue — keeps the
-                            // engine seeded from the deal, not book defaults
-                            // (bugs.rtfd 2026-07-07).
                             currentRevenue:
                               p.dealHandoff!.currentAnnualSpend > 0
                                 ? p.dealHandoff!.currentAnnualSpend
@@ -320,8 +303,6 @@ export function ProposalCards({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          {/* Edit lives in the detail dialog (View → Edit,
-                              lifecycle 5/4); legacy Alert rows hide it there. */}
                           <DropdownMenuItem
                             className="text-destructive"
                             onClick={() => setDeleteTarget(p)}
@@ -360,8 +341,6 @@ export function ProposalCards({
         <ProposalDetailDialog
           proposal={viewTarget}
           onClose={() => setViewTarget(null)}
-          // Legacy pre-split Alert rows can't be saved by updateProposal —
-          // offering Edit would fail AFTER the user redoes the form (D9).
           onEdit={viewTarget.editable && canMutate ? onEditProposal : undefined}
         />
       )}

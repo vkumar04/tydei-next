@@ -42,11 +42,6 @@ function CommandDialog({
   description?: string
   className?: string
   showCloseButton?: boolean
-  /**
-   * Forwarded to the inner cmdk `Command`. Pass `false` when results are
-   * already filtered upstream (e.g. a server-side search) — otherwise
-   * cmdk's built-in client filter hides the items you render.
-   */
   shouldFilter?: boolean
 }) {
   return (

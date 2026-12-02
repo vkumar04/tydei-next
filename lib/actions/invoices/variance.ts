@@ -10,15 +10,6 @@ import {
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { engineEligibleContractOnDateWhere } from "@/lib/contracts/lifecycle-status"
 
-// ─── Invoice variance population — data-pipeline subsystem 1 ────
-//
-// These server actions take the pure `computeInvoiceVariances` helper
-// and connect it to the database: resolving contract prices for each
-// invoice line, upserting `InvoicePriceVariance` rows, and giving
-// callers a single entry point to trigger or backfill variance
-// detection for an invoice (or every invoice at a facility).
-//
-
 type Direction = "overcharge" | "undercharge" | "at_price"
 
 function directionFor(actualPrice: number, contractPrice: number): Direction {
@@ -27,24 +18,6 @@ function directionFor(actualPrice: number, contractPrice: number): Direction {
   return "at_price"
 }
 
-/**
- * Recompute + persist `InvoicePriceVariance` rows for a single
- * invoice. Called by invoice create/update flows after the invoice +
- * line items have been written, and usable as a manual backfill.
- *
- * Algorithm:
- *  - Load the invoice (scoped to the caller's facility) with its line
- *    items.
- *  - Query `ContractPricing` for the invoice's vendor, restricted to
- *    active contracts + the vendorItemNos that appear on the invoice.
- *  - Build a `${contractId}::${vendorItemNo}` → unitPrice map and a
- *    vendorItemNo → contractId index for shaping the line-items
- *    input.
- *  - Delegate to the pure `computeInvoiceVariances` helper to compute
- *    the variance rows.
- *  - Upsert each row keyed by `invoiceLineItemId` so repeat calls are
- *    idempotent.
- */
 export async function recomputeInvoiceVariance(invoiceId: string): Promise<{
   variancesWritten: number
 }> {
@@ -73,8 +46,6 @@ export async function recomputeInvoiceVariance(invoiceId: string): Promise<{
 
   const lineItemIds = invoice.lineItems.map((li) => li.id)
 
-  // H2(c): match SKUs at the normalizeSku boundary, never raw `===`
-  // or SQL `IN` on the raw string.
   const normalizedItemNos = new Set(
     invoice.lineItems
       .map((li) => normalizeSku(li.vendorItemNo))
@@ -82,20 +53,12 @@ export async function recomputeInvoiceVariance(invoiceId: string): Promise<{
   )
 
   if (normalizedItemNos.size === 0) {
-    // M9: still purge stale variance rows (e.g. line items edited to
-    // drop their SKUs) before bailing.
     await prisma.invoicePriceVariance.deleteMany({
       where: { invoiceLineItemId: { in: lineItemIds } },
     })
     return { variancesWritten: 0 }
   }
 
-  // Fetch every active contract-pricing row that could match one of
-  // the invoice's line items. H2(a): facility-scoped — never another
-  // facility's pricing. H2(b): grouped vendors (`additionalVendorIds`)
-  // count as the vendor. H2(d): rows are ordered deterministically in
-  // SQL and the FIRST match per SKU wins — same rule as
-  // `validateInvoice`/`revalidateInvoice` in lib/actions/invoices.ts.
   const pricingRows = await prisma.contractPricing.findMany({
     where: {
       contract: {
@@ -149,9 +112,6 @@ export async function recomputeInvoiceVariance(invoiceId: string): Promise<{
   })
 
   let variancesWritten = 0
-  // All-or-nothing: the per-row upserts and the stale-row prune must
-  // commit together so a re-run never leaves the variance set half-new,
-  // half-stale (the table must converge to exactly `rows`).
   await prisma.$transaction(
     async (tx) => {
       for (const row of rows) {
@@ -181,9 +141,6 @@ export async function recomputeInvoiceVariance(invoiceId: string): Promise<{
         variancesWritten++
       }
 
-      // M9: delete stale variance rows the engine no longer produces
-      // (line item re-priced to exact match, contract expired, SKU edited)
-      // so re-runs converge instead of accreting.
       await tx.invoicePriceVariance.deleteMany({
         where: {
           invoiceLineItemId: {
@@ -199,12 +156,6 @@ export async function recomputeInvoiceVariance(invoiceId: string): Promise<{
   return { variancesWritten }
 }
 
-/**
- * Batch backfill — recomputes variances for every invoice at the
- * caller's facility. Useful after pricing changes, contract-status
- * flips, or when first turning on the feature against historical
- * data.
- */
 export async function recomputeAllInvoiceVariances(): Promise<{
   invoicesProcessed: number
   totalVariancesWritten: number

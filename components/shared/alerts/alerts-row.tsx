@@ -28,11 +28,8 @@ interface AlertsRowProps {
   selected: boolean
   onSelect: (checked: boolean) => void
   onResolve: () => void
-  /** Optional — when omitted the title is plain text (no detail page). */
   onNavigate?: () => void
   onDismiss?: () => void
-  /** Optional "View" target. When omitted, no View link renders (portal-
-   *  agnostic: facility passes its detail route, vendor passes actionLink). */
   detailHref?: string
 }
 

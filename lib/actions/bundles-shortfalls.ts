@@ -16,15 +16,6 @@ export interface BundleShortfallRow {
   largestShortfall: number
 }
 
-/**
- * Aggregates every facility-owned bundle's compliance status and
- * returns only the ones with at least one member below minimum spend.
- * Drives the dashboard shortfall card.
- *
- * Uses the canonical `deriveBundleShortfalls` reducer so this surface
- * cannot disagree with the alert synthesizer's tie_in_at_risk rule on
- * who's below minimum.
- */
 export async function getFacilityBundleShortfalls(): Promise<
   BundleShortfallRow[]
 > {

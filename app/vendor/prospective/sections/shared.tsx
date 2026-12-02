@@ -1,7 +1,5 @@
 import { Badge } from "@/components/ui/badge"
 
-// ─── Status badge configuration ────────────────────────────────
-
 export const STATUS_CONFIG: Record<
   string,
   { label: string; variant: "default" | "secondary" | "destructive" | "outline" }
@@ -17,8 +15,6 @@ export function StatusBadge({ status }: { status: string }) {
   const config = STATUS_CONFIG[status] ?? { label: status, variant: "outline" as const }
   return <Badge variant={config.variant}>{config.label}</Badge>
 }
-
-// ─── Recommendation badge configuration ────────────────────────
 
 const RECOMMENDATION_CONFIG: Record<string, { label: string; className: string }> = {
   strong_accept: {
@@ -50,12 +46,9 @@ export function RecommendationBadge({ recommendation }: { recommendation: string
   )
 }
 
-// ─── Score color helper ────────────────────────────────────────
-
 export function scoreColor(score: number): string {
   if (score >= 80) return "text-green-600 dark:text-green-400"
   if (score >= 65) return "text-emerald-600 dark:text-emerald-400"
   if (score >= 40) return "text-amber-600 dark:text-amber-400"
   return "text-red-600 dark:text-red-400"
 }
-

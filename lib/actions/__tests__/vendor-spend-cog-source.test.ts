@@ -1,17 +1,3 @@
-/**
- * Regression tests for vendor-side spend reducers (Charles 2026-04-26
- * Bug 2 + Bug 3 + Bug 5). On prod, Stryker @ Lighthouse Surgical Center
- * has $1.7M+ of categorized COG but ZERO ContractPeriod rows — so
- * every surface that read spend from ContractPeriod silently rendered
- * $0. Per AGENTS.md, ContractPeriod must NEVER be the sole spend
- * source for vendor surfaces. These tests pin the cOGRecord-based
- * cascade for:
- *   - getVendorSpendTrend (sources spend from cOGRecord rows)
- *   - getVendorContractDetail.lifetimeTotals.spend
- *     (falls back to cOGRecord.extendedPrice when periods are empty)
- *   - getVendorMarketShareByCategory
- *     (returns rich {rows, uncategorizedSpend, totalVendorSpend} shape)
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type CogRow = {
@@ -23,14 +9,7 @@ type CogRow = {
   contractId?: string | null
 }
 
-// Rows returned for getVendorSpendTrend / getVendorContractDetail calls
-// (keyed on transactionDate / vendorId filter).
 let cogFindMany: CogRow[] = []
-// All-facility rows returned on the SECOND findMany call inside
-// getVendorMarketShareByCategory (the denominator fetch). When set,
-// this array is returned for call[1]; cogFindMany is returned for
-// call[0] (the distinct-facilityId probe). When null, both calls
-// share cogFindMany (covers tests that don't exercise market share).
 let cogAllFacilityRows: CogRow[] | null = null
 let cogAgg: { _sum: { extendedPrice: number | null } } = {
   _sum: { extendedPrice: 0 },
@@ -50,9 +29,6 @@ let rebateFindMany: Array<{
 }> = []
 let contractRow: Record<string, unknown> | null = null
 
-// Call counter for findMany — reset in beforeEach. The market-share
-// action calls findMany twice: call[0] = vendor facilityId probe,
-// call[1] = all-facility COG rows. cogAllFacilityRows drives call[1].
 let findManyCallCount = 0
 
 vi.mock("@/lib/divisions/caller-divisions", async () => {
@@ -92,8 +68,6 @@ vi.mock("@/lib/db", () => ({
         return contractRow
       }),
     },
-    // Charles 2026-06-07: getVendorMarketShareByCategory now loads confirmed
-    // CategoryMapping rules. None in this fixture, so behavior is unchanged.
     categoryMapping: {
       findMany: vi.fn(async () => []),
     },
@@ -125,8 +99,6 @@ beforeEach(() => {
 
 describe("getVendorSpendTrend — spend bucketed from cOGRecord (Bug 2)", () => {
   it("buckets cOGRecord by transactionDate year-month, NOT ContractPeriod", async () => {
-    // Repro: Stryker @ Lighthouse has zero ContractPeriod rows but
-    // millions in COG. Old code returned [] → "No spend data".
     cogFindMany = [
       { transactionDate: new Date("2026-01-15"), extendedPrice: 100 },
       { transactionDate: new Date("2026-01-31"), extendedPrice: 50 },
@@ -148,7 +120,6 @@ describe("getVendorSpendTrend — spend bucketed from cOGRecord (Bug 2)", () => 
     const { prisma } = (await import("@/lib/db")) as unknown as {
       prisma: { cOGRecord: { findMany: ReturnType<typeof vi.fn> } }
     }
-    // Confirm we filtered by vendorId (the canonical vendor-spend filter).
     const call = prisma.cOGRecord.findMany.mock.calls[0][0] as {
       where: { vendorId?: string }
     }
@@ -229,13 +200,6 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
   })
 
   it("scopes the cOG aggregate to contractId only (group-aware, 2026-06-09)", async () => {
-    // 2026-06-09 vendor audit: the aggregate previously ALSO filtered by
-    // `vendorId: vendor.id`, which dropped grouped-member rows (FLEX
-    // FINANCIAL under the Stryker group — $4,991.14 on prod). Contract-
-    // stamped rows already belong to this contract, and the contract
-    // lookup itself is vendor-constrained ({id, vendorId: vendor.id}), so
-    // there is no cross-tenant leak: contractId-only matches the facility
-    // tier-2 cascade.
     contractRow = {
       id: "c-1",
       vendorId: "v-stryker",
@@ -277,9 +241,7 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
 
 describe("getVendorMarketShareByCategory — rich empty-state shape (Bug 5)", () => {
   it("returns {rows, uncategorizedSpend, totalVendorSpend} when ALL spend is uncategorized", async () => {
-    // Call 1 (facilityId probe): vendor has COG at f-1.
     cogFindMany = [{ facilityId: "f-1", extendedPrice: 0 }]
-    // Call 2 (all-facility COG): all vendor rows, no category.
     cogAllFacilityRows = [
       { vendorId: "v-stryker", facilityId: "f-1", extendedPrice: 500_000, category: null, contractId: null },
       { vendorId: "v-stryker", facilityId: "f-1", extendedPrice: 12_964, category: null, contractId: null },
@@ -298,13 +260,7 @@ describe("getVendorMarketShareByCategory — rich empty-state shape (Bug 5)", ()
   })
 
   it("returns categorized rows + uncategorized spend in mixed case", async () => {
-    // Call 1 (facilityId probe): vendor has COG at f-1.
     cogFindMany = [{ facilityId: "f-1", extendedPrice: 0 }]
-    // Call 2 (all-facility COG): vendor rows + a competing vendor row so
-    // category total = 200 → vendor share = 100/200 = 50%.
-    // This tests that the denominator includes competing-vendor rows
-    // (the drift bug: old code queried groupBy on raw category only,
-    // new code uses all rows from the same facility via the helper).
     cogAllFacilityRows = [
       { vendorId: "v-stryker", facilityId: "f-1", extendedPrice: 100, category: "Joint Replacement", contractId: null },
       { vendorId: "v-stryker", facilityId: "f-1", extendedPrice: 50, category: null, contractId: null },
@@ -325,7 +281,6 @@ describe("getVendorMarketShareByCategory — rich empty-state shape (Bug 5)", ()
   })
 
   it("returns zeros when vendor has no COG at all", async () => {
-    // cogFindMany = [] (default) → call 1 returns [] → early-exit zeros.
     const { getVendorMarketShareByCategory } = await import(
       "@/lib/actions/vendor-dashboard"
     )

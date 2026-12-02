@@ -1,9 +1,3 @@
-/**
- * Tie-in capital schedule fields on the term form schema. The UI
- * renders `capitalCost / interestRate / termMonths` inputs only when
- * `contractType === "tie_in"`; this test locks in that the validator
- * accepts and round-trips them.
- */
 import { describe, it, expect } from "vitest"
 import { termFormSchema } from "@/lib/validators/contract-terms"
 

@@ -1,59 +1,3 @@
-/**
- * pre-ship-smoke — the minimum a human would do before saying "ship it".
- *
- * Exists because the 2026-04-19 W1.U deep-test subagent gave a green light
- * minutes before Charles hit 8 bugs.
- *
- * What this does (in order — halts on first red):
- *
- *   1. FRESH BUILD GATE. `rm -rf .next` and `next build`. Stale action
- *      manifests after file-rename days (W1.T moved tie-in functions,
- *      surfaced as Charles bugs #1/#2) are invisible to tsc and vitest
- *      because both operate on source, not the compiled manifest.
- *
- *   2. DEV SERVER BOOT. Spawn `next dev` and poll an unauth page until a
- *      200/3xx arrives (or timeout). Login page is public, so we hit that.
- *
- *   3. TOUCHED SERVER-ACTION SMOKE. `git diff --name-only` against a
- *      configurable ref (default main~1..HEAD) under lib/actions/. For
- *      each touched action file, grep for its exported symbols' usage in
- *      app/ + components/ to find the pages that depend on it, then curl
- *      those pages with a logged-in demo session. Pass = 200/307/3xx;
- *      fail = 500 or uncaught render throw.
- *
- *   4. NUMERIC PARITY. Pick 3 seeded contracts at the demo facility.
- *      For each, compute the Earned (YTD) and Collected figures three
- *      different ways and assert they match:
- *        - contracts-list column (sumEarnedRebatesYTD over contract.rebates)
- *        - contract-detail header card (same helper, same scope)
- *        - Transactions ledger (getContractRebates rows summed via
- *          sumEarnedRebatesYTD)
- *      If any differ, print the triple + exit 1. This is the cross-seam
- *      test the unit-test suite cannot express.
- *
- *   5. ENUM COVERAGE. For ContractTerm.appliesTo, confirm at least one
- *      seeded term per value ("all_products" + "specific_category").
- *      B2 of the retro backlog will land a seed amendment; until then
- *      this WARNs (not fails) so the script ships without blocking on
- *      un-landed work.
- *
- *   6. AI ACTIONS (opt-in). `--with-ai` + `ANTHROPIC_API_KEY` hits
- *      getRebateOptimizerInsights + generateRenewalBrief on one contract
- *      each. Assert no uncaught throw and a useful error message on any
- *      failure (not a prod-stripped digest). Skipped by default so
- *      smoke stays cheap + offline-safe.
- *
- * Idempotent: safe to run repeatedly. Cleans up the spawned dev server
- * on any exit (success, failure, signal, uncaught throw).
- *
- * Usage:
- *   bun run smoke                       # default: main~1..HEAD
- *   bun run smoke --since-ref=main      # diff from main
- *   bun run smoke --with-ai             # include AI action smokes
- *   bun run smoke --skip-build          # trust existing .next (dev loop)
- *   bun run smoke --port=3100           # dev server on non-default port
- */
-
 import { spawn, type ChildProcess } from "child_process"
 import { readFileSync, readdirSync, statSync } from "fs"
 import { join, relative } from "path"
@@ -63,8 +7,6 @@ import {
   sumEarnedRebatesLifetime,
 } from "../lib/contracts/rebate-earned-filter"
 import { sumCollectedRebates } from "../lib/contracts/rebate-collected-filter"
-
-// ─── Config ─────────────────────────────────────────────────────
 
 const GREEN = "\x1b[32m"
 const RED = "\x1b[31m"
@@ -85,7 +27,7 @@ function parseArgs(argv: readonly string[]): Args {
     sinceRef: "main~1",
     withAi: false,
     skipBuild: false,
-    port: 3100, // avoid colliding with a dev server the user already has
+    port: 3100,
   }
   for (const a of argv) {
     if (a.startsWith("--since-ref=")) args.sinceRef = a.slice("--since-ref=".length)
@@ -151,8 +93,6 @@ function printResult(r: CheckResult): void {
   }
 }
 
-// ─── Dev server lifecycle ───────────────────────────────────────
-
 let devServer: ChildProcess | null = null
 
 function killDevServer(): void {
@@ -160,7 +100,6 @@ function killDevServer(): void {
     try {
       devServer.kill("SIGTERM")
     } catch {
-      // ignore
     }
     devServer = null
   }
@@ -214,18 +153,13 @@ async function waitForHttp(url: string, timeoutMs: number): Promise<boolean> {
   while (Date.now() < deadline) {
     try {
       const r = await fetch(url, { redirect: "manual" })
-      // Any response means Next is live; login page is public so this
-      // returns 200. Dashboard pages redirect to /login (307).
       if (r.status > 0) return true
     } catch {
-      // server not up yet
     }
     await new Promise((r) => setTimeout(r, 500))
   }
   return false
 }
-
-// ─── Step 1: fresh build ────────────────────────────────────────
 
 async function stepFreshBuild(args: Args): Promise<CheckOutcome> {
   if (args.skipBuild) {
@@ -242,8 +176,6 @@ async function stepFreshBuild(args: Args): Promise<CheckOutcome> {
   return { status: "pass", detail: ".next rebuilt from scratch" }
 }
 
-// ─── Step 2: dev server boot ────────────────────────────────────
-
 async function stepDevServerBoot(args: Args): Promise<CheckOutcome> {
   devServer = spawn("bun", ["run", "dev"], {
     env: { ...process.env, PORT: String(args.port) },
@@ -259,8 +191,6 @@ async function stepDevServerBoot(args: Args): Promise<CheckOutcome> {
   return { status: "pass", detail: `dev server on :${args.port}` }
 }
 
-// ─── Demo session cookie ────────────────────────────────────────
-
 async function signInDemoFacility(port: number): Promise<string | null> {
   try {
     const r = await fetch(`http://localhost:${port}/api/auth/sign-in/email`, {
@@ -275,17 +205,12 @@ async function signInDemoFacility(port: number): Promise<string | null> {
     if (!r.ok) return null
     const setCookie = r.headers.get("set-cookie")
     if (!setCookie) return null
-    // Extract just the name=value pair for the session cookie.
-    // better-auth sets `better-auth.session_token=<val>; Path=/; HttpOnly; ...`
-    // in dev (no Secure prefix).
     const match = setCookie.match(/better-auth\.session_token=[^;]+/)
     return match ? match[0] : null
   } catch {
     return null
   }
 }
-
-// ─── Step 3: touched server-action smoke ────────────────────────
 
 async function findTouchedActionFiles(sinceRef: string): Promise<string[]> {
   const r = await sh("git", [
@@ -311,8 +236,6 @@ function extractExportedSymbols(filePath: string): string[] {
   try {
     const src = readFileSync(filePath, "utf8")
     const symbols = new Set<string>()
-    // Match `export async function foo`, `export function foo`, and
-    // `export const foo`. Skip types/interfaces.
     const re = /export\s+(?:async\s+)?function\s+([A-Za-z_][A-Za-z0-9_]*)/g
     const constRe = /export\s+const\s+([A-Za-z_][A-Za-z0-9_]*)/g
     let m: RegExpExecArray | null
@@ -366,20 +289,11 @@ function findPagesImportingSymbol(
   const pages: Set<string> = new Set()
   for (const file of files) {
     if (!file.endsWith("page.tsx") && !file.endsWith("layout.tsx")) {
-      // Check components too — a component on a page might import the
-      // action. We include any file that imports, then map to its page
-      // by walking up. Simpler: just scan page.tsx/layout.tsx + component
-      // tree via transitive grep is expensive — instead, scan every
-      // ts/tsx file; if it imports a touched symbol, find the nearest
-      // app page ancestor. For smoke purposes we'll only count direct
-      // page.tsx/layout.tsx imports to keep the check tractable.
       continue
     }
     const src = safeRead(file)
     if (!src) continue
     for (const sym of symbols) {
-      // Look for `import { ... sym ... }` or `from "...sym"` style.
-      // Very permissive grep — we just want a signal the page uses it.
       const importRe = new RegExp(
         `\\bimport[^;]*\\b${sym}\\b[^;]*from`,
         "m",
@@ -403,17 +317,11 @@ function safeRead(file: string): string | null {
 
 function filePathToRoute(rootDir: string, pageFile: string): string | null {
   const rel = relative(join(rootDir, "app"), pageFile)
-  // Strip trailing /page.tsx or /layout.tsx
   const withoutFilename = rel.replace(/\/(page|layout)\.tsx$/, "")
-  // Drop route-group segments like (dashboard) — they aren't in the URL.
   const segments = withoutFilename
     .split("/")
     .filter((s) => s.length > 0 && !(s.startsWith("(") && s.endsWith(")")))
-  // Skip auth routes — those are public; hitting them tests nothing
-  // about server actions and muddies the output.
   if (segments.length === 0) return "/"
-  // Dynamic segments [id] aren't supported by the generic crawl — a
-  // caller would need a fixture contract id. Skip them.
   if (segments.some((s) => s.startsWith("["))) return null
   return "/" + segments.join("/")
 }
@@ -449,12 +357,6 @@ async function stepTouchedActionSmoke(args: Args): Promise<CheckOutcome> {
     .map((p) => filePathToRoute(rootDir, p))
     .filter((r): r is string => r !== null)
 
-  // Always include a baseline of non-dynamic auth-gated routes so the
-  // smoke proves the build + middleware + proxy work end-to-end even
-  // when every touched action is used only by a component on a dynamic
-  // `[id]` page (very common — contract detail, invoice detail, etc.).
-  // If a touched symbol is used by a component imported into one of
-  // these routes, a render-time throw will 500 and this catches it.
   const baselineRoutes = [
     "/login",
     "/dashboard",
@@ -492,9 +394,6 @@ async function stepTouchedActionSmoke(args: Args): Promise<CheckOutcome> {
         headers: { cookie },
         redirect: "manual",
       })
-      // 2xx = ok, 3xx = redirect (e.g. /dashboard → /dashboard/), 401/403
-      // likely means proxy didn't see our cookie (test setup issue, not
-      // a real regression); 500+ is a real failure.
       if (r.status >= 500) {
         failures.push(`${route}: HTTP ${r.status}`)
       } else {
@@ -518,12 +417,7 @@ async function stepTouchedActionSmoke(args: Args): Promise<CheckOutcome> {
   }
 }
 
-// ─── Step 4: numeric parity ─────────────────────────────────────
-
 async function getDemoFacilityId(): Promise<string | null> {
-  // AGENTS.md calls out Lighthouse Community Hospital as the demo facility
-  // but the primary seeded org is Lighthouse Surgical Center (see
-  // prisma/seeds/users.ts). We accept either — whichever exists.
   const f =
     (await prisma.facility.findFirst({
       where: { name: "Lighthouse Community Hospital" },
@@ -553,11 +447,6 @@ async function computeParity(
   facilityId: string,
   today: Date,
 ): Promise<ParityTriple> {
-  // Surface 1 — contracts-list row. The list query pulls rebates via
-  // `rebates: { select: { rebateEarned, rebateCollected, payPeriodEnd,
-  // collectionDate } }` on contracts scoped to the facility (see
-  // lib/actions/contracts.ts:64) and then runs them through
-  // sumEarnedRebatesYTD / sumCollectedRebates. Mirror that exactly.
   const listContract = await prisma.contract.findFirstOrThrow({
     where: {
       id: contractId,
@@ -579,17 +468,9 @@ async function computeParity(
       },
     },
   })
-  // Charles audit round-1 facility CONCERN-B + iMessage 2026-04-20 N13:
-  // contracts-list earned column is LIFETIME (not YTD). Smoke now
-  // mirrors that — list value should equal the detail's lifetime card,
-  // not the YTD card.
   const listEarnedLifetime = sumEarnedRebatesLifetime(listContract.rebates)
   const listCollected = sumCollectedRebates(listContract.rebates)
 
-  // Surface 2 — contract-detail header card. getContract() uses the same
-  // reducers with the same row shape, but the include clause doesn't add
-  // a `period` filter when no periodId is passed (it's our case here).
-  // So the values should match surface 1 exactly.
   const headerContract = await prisma.contract.findUniqueOrThrow({
     where: { id: contractId },
     include: {
@@ -610,9 +491,6 @@ async function computeParity(
   )
   const headerCollected = sumCollectedRebates(headerContract.rebates)
 
-  // Surface 3 — Transactions ledger. getContractRebates() filters server-
-  // side to payPeriodEnd <= today. Summing the returned rows with
-  // sumEarnedRebatesYTD must equal the header card's YTD figure.
   const ledgerRows = await prisma.rebate.findMany({
     where: { contractId, payPeriodEnd: { lte: today } },
     select: {
@@ -639,8 +517,6 @@ async function computeParity(
 }
 
 function approxEqual(a: number, b: number): boolean {
-  // All three paths pull the same Rebate rows from Postgres. Drift
-  // beyond floating-point noise is a bug, not rounding.
   return Math.abs(a - b) < 0.005
 }
 
@@ -653,9 +529,6 @@ async function stepNumericParity(): Promise<CheckOutcome> {
         "demo facility not found (Lighthouse Community Hospital / Lighthouse Surgical Center). Run `bun run db:seed`.",
     }
   }
-  // Pull contracts with at least one Rebate row — a contract with zero
-  // rebates makes every surface return 0 and the parity check is
-  // trivially green while testing nothing.
   const contracts = await prisma.contract.findMany({
     where: {
       OR: [
@@ -694,11 +567,6 @@ async function stepNumericParity(): Promise<CheckOutcome> {
       .toFixed(2)
       .padStart(18)}  ${t.headerCollected.toFixed(2).padStart(14)}`
     lines.push(row)
-    // Charles audit round-1 facility CONCERN-B: list is LIFETIME,
-    // header is YTD. Compare list-lifetime against
-    // header-LIFETIME (separate field), and header-YTD against
-    // ledger-YTD (the YTD parity that still applies between header
-    // card and ledger).
     if (
       !approxEqual(t.listEarnedLifetime, t.headerEarnedLifetime) ||
       !approxEqual(t.headerEarnedYTD, t.ledgerEarnedYTD)
@@ -739,17 +607,11 @@ async function stepNumericParity(): Promise<CheckOutcome> {
   }
 }
 
-// ─── Step 5: enum coverage ──────────────────────────────────────
-
 async function stepEnumCoverage(): Promise<CheckOutcome> {
   const facilityId = await getDemoFacilityId()
   if (!facilityId) {
     return { status: "skip", detail: "no demo facility" }
   }
-  // Retro Fix 2 backlog B2 — require at least one term per appliesTo
-  // value on the demo facility's contracts. Until the seed amendment
-  // lands this is a WARN so smoke doesn't block on pending backlog
-  // work.
   const termCountsByAppliesTo = await prisma.contractTerm.groupBy({
     by: ["appliesTo"],
     where: {
@@ -780,8 +642,6 @@ async function stepEnumCoverage(): Promise<CheckOutcome> {
   }
 }
 
-// ─── Step 6: AI actions (opt-in) ────────────────────────────────
-
 async function stepAiActions(args: Args): Promise<CheckOutcome> {
   if (!args.withAi) {
     return { status: "skip", detail: "--with-ai not passed" }
@@ -789,20 +649,12 @@ async function stepAiActions(args: Args): Promise<CheckOutcome> {
   if (!process.env.ANTHROPIC_API_KEY) {
     return { status: "skip", detail: "ANTHROPIC_API_KEY not set" }
   }
-  // Calling a `"use server"` function requires a Next request context
-  // (requireFacility reads cookies). For now the AI smoke is done by
-  // hitting the detail page's Smart Recs + Renewal Brief endpoints via
-  // the dev server. Those are not wired as JSON APIs today — we
-  // record the gap here and warn. Future B7+ work: add an internal
-  // smoke-only endpoint the deep-test agent hits directly.
   return {
     status: "warn",
     detail:
       "AI action direct-call harness not yet wired (requires Next request context). Deep-test agent should manually verify the Smart Recs and Renewal Brief surfaces.",
   }
 }
-
-// ─── Orchestration ──────────────────────────────────────────────
 
 function summarize(): { failed: number; warned: number; passed: number; skipped: number } {
   let passed = 0
@@ -828,7 +680,6 @@ async function main(): Promise<void> {
     }, port=${args.port})${RESET}\n`,
   )
 
-  // Step 1: fresh build (if skipped, record that and move on).
   const build = await runCheck("1. fresh build (rm -rf .next && next build)", () =>
     stepFreshBuild(args),
   )
@@ -838,7 +689,6 @@ async function main(): Promise<void> {
     process.exit(1)
   }
 
-  // Step 2: boot dev server. Required for steps 3 and 6.
   const boot = await runCheck("2. dev server boot", () => stepDevServerBoot(args))
   if (boot.outcome.status === "fail") {
     printSummary()
@@ -847,22 +697,18 @@ async function main(): Promise<void> {
     process.exit(1)
   }
 
-  // Step 3: touched server-action smoke.
   await runCheck("3. touched server-action page smoke", () =>
     stepTouchedActionSmoke(args),
   )
 
-  // Step 4: numeric parity.
   await runCheck("4. numeric parity (earned YTD + collected)", () =>
     stepNumericParity(),
   )
 
-  // Step 5: enum coverage.
   await runCheck("5. enum coverage (ContractTerm.appliesTo)", () =>
     stepEnumCoverage(),
   )
 
-  // Step 6: AI actions (opt-in).
   await runCheck("6. AI actions smoke", () => stepAiActions(args))
 
   printSummary()

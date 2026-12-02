@@ -6,19 +6,6 @@ import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/lib/formatting"
 import type { CategoryRow, MarketShareStats } from "./sections/types"
 
-/**
- * Hero banner for the vendor market-share page. Mirrors `AnalysisHero` and
- * `RebateOptimizerHero`:
- *
- *   1. Label + headline + status badge (top row)
- *   2. Four big-number KPIs separated by `border-y py-6`
- *   3. Bullet takeaways on the left, "largest competitor gap" callout
- *      on the right
- *
- * Replaces the three `MetricCard` tiles from the old layout — same
- * numbers, one elevated plane instead of a card farm.
- */
-
 export interface MarketShareHeroProps {
   stats: MarketShareStats
   categoryRows: CategoryRow[]
@@ -31,17 +18,11 @@ interface CompetitorGap {
 }
 
 export function MarketShareHero({ stats, categoryRows }: MarketShareHeroProps) {
-  // Categories where this vendor leads (share >= 50%).
   const leaderCount = categoryRows.filter((r) => r.sharePct >= 50).length
 
-  // YoY growth proxy: not available from the current query, so we render
-  // `—` rather than fabricate a number.
   const yoyLabel = "—"
   const yoySub = "not yet tracked"
 
-  // "Top competitor" = the category with the largest competitor spend
-  // (totalMarket - vendorShare). That's the category where the biggest
-  // rival book of business lives.
   const topCompetitor: CompetitorGap | null = categoryRows.length
     ? categoryRows.reduce<CompetitorGap | null>((best, r) => {
         const gap = r.totalMarket - r.yourSpend

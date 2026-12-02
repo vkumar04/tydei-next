@@ -54,7 +54,6 @@ describe("adjustNPVForClauseRisk", () => {
 
   it("applies -2% when termination_for_convenience is missing", () => {
     const result = adjustNPVForClauseRisk(100_000, [
-      // No termination_for_convenience finding → triggers rule
       f("exclusivity", false),
     ])
     expect(result.adjustments.some((a) => a.clauseCategory === "termination_for_convenience")).toBe(
@@ -89,9 +88,7 @@ describe("adjustNPVForClauseRisk", () => {
       f("minimum_commitment", true, { favorability: "vendor" }),
       f("auto_renewal", true, { favorability: "vendor" }),
       f("price_protection", true, { favorability: "facility" }),
-      // termination_for_convenience missing → triggers -2%
     ])
-    // -5 -3 -2 -2 +2 = -10
     expect(result.totalAdjustmentPercent).toBe(-10)
     expect(result.riskAdjustedNPV).toBe(90_000)
     expect(result.adjustments).toHaveLength(5)

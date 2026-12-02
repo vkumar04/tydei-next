@@ -1,4 +1,3 @@
-// lib/contracts/__tests__/market-share-filter.test.ts
 import { describe, it, expect } from "vitest"
 import { computeCategoryMarketShare } from "@/lib/contracts/market-share-filter"
 
@@ -118,7 +117,6 @@ describe("computeCategoryMarketShare", () => {
     const rows = [
       { vendorId: VENDOR, category: "Ortho-Extremity", extendedPrice: 100, contractId: null },
       { vendorId: OTHER, category: "Ortho-Extremity", extendedPrice: 100, contractId: null },
-      // unmapped raw COG buckets that must NOT render
       { vendorId: VENDOR, category: "Supplies & Materials:OR Supplies & Materials", extendedPrice: 50, contractId: null },
       { vendorId: VENDOR, category: "Surgical InstrumentationSurgical Instrumentation", extendedPrice: 30, contractId: null },
     ]
@@ -130,9 +128,7 @@ describe("computeCategoryMarketShare", () => {
         vendorId: VENDOR,
         displayCategoryUniverse: ["Ortho-Extremity", "Ortho-Joints", "Spine"],
       })
-      // Only the mapped category renders; the raw COG buckets are hidden.
       expect(result.rows.map((r) => r.category)).toEqual(["Ortho-Extremity"])
-      // …but their spend still counts in the vendor total (not silently lost).
       expect(result.totalVendorSpend).toBe(180)
     })
 
@@ -143,7 +139,6 @@ describe("computeCategoryMarketShare", () => {
         ],
         contractCategoryMap: new Map(),
         vendorId: VENDOR,
-        // universe spelled differently but same canonical
         displayCategoryUniverse: ["Joints Ortho"],
       })
       expect(result.rows.map((r) => r.category)).toEqual(["Ortho-Joints"])
@@ -160,10 +155,6 @@ describe("computeCategoryMarketShare", () => {
   })
 
   describe("confirmedCategoryMap (Charles 2026-06-07 remap honoring)", () => {
-    // The user mapped "Ortho-Upper Extremity" -> "Ortho-Extremity" via the
-    // Map Categories dialog (a confirmed CategoryMapping). Market share must
-    // collapse the source into the target. The map is keyed by the same
-    // normalization the import path uses: trim/lowercase/collapse-whitespace.
     const confirmedCategoryMap = new Map<string, string>([
       ["ortho-upper extremity", "Ortho-Extremity"],
     ])
@@ -178,7 +169,6 @@ describe("computeCategoryMarketShare", () => {
         vendorId: VENDOR,
         confirmedCategoryMap,
       })
-      // ONE row, summing both sources.
       expect(result.rows).toHaveLength(1)
       expect(result.rows[0]).toMatchObject({
         category: "Ortho-Extremity",
@@ -191,7 +181,6 @@ describe("computeCategoryMarketShare", () => {
     it("applies the remap to BOTH numerator and denominator", () => {
       const result = computeCategoryMarketShare({
         rows: [
-          // Vendor under the source label, competitor under the target label.
           { vendorId: VENDOR, category: "Ortho-Upper Extremity", extendedPrice: 80, contractId: null },
           { vendorId: OTHER, category: "Ortho-Extremity", extendedPrice: 20, contractId: null },
         ],
@@ -200,8 +189,6 @@ describe("computeCategoryMarketShare", () => {
         confirmedCategoryMap,
       })
       expect(result.rows).toHaveLength(1)
-      // Numerator includes the remapped vendor row (80); denominator includes
-      // both, so share is 80/100 — not two separate rows at 100% each.
       expect(result.rows[0]).toMatchObject({
         category: "Ortho-Extremity",
         vendorSpend: 80,
@@ -238,7 +225,6 @@ describe("computeCategoryMarketShare", () => {
         contractCategoryMap: new Map(),
         vendorId: VENDOR,
       })
-      // Without the map these are two distinct canonical categories.
       expect(result.rows.map((r) => r.category).sort()).toEqual([
         "Ortho-Extremity",
         "Ortho-Upper Extremity",

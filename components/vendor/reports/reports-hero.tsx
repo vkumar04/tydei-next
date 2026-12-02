@@ -1,20 +1,5 @@
 "use client"
 
-/**
- * Hero banner for the vendor Reports hub.
- *
- * Mirrors the "hero + tabs" pattern used by facility Analysis,
- * Rebate Optimizer, Contracts, and facility Reports:
- *
- *   1. Eyebrow + headline
- *   2. Status pill (Automation enabled / No schedules)
- *   3. Four hero stats separated by `border-y py-6`:
- *        Reports Generated (MTD) · Scheduled · Last Sent · Facilities Reached
- *
- * Reference: components/facility/reports/reports-hero.tsx,
- * components/facility/analysis/analysis-hero.tsx.
- */
-
 import { FileText } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"

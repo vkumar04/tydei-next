@@ -1,10 +1,5 @@
 "use server"
 
-/**
- * Ingest AI-extracted contracts.
- *
- * Extracted from lib/actions/mass-upload.ts during F16 tech debt split.
- */
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
@@ -66,26 +61,12 @@ export async function ingestExtractedContracts(
       const effectiveDate = toSafeDate(extracted.effectiveDate, today)
       const expirationDate = toSafeDate(extracted.expirationDate, inOneYear)
 
-      // Charles 2026-06-06: the accrual engine requires a rigid
-      // PerformancePeriod enum, so variable / irregular rebate timing
-      // can't drive math. Collect the per-term free-text detail the AI
-      // captured (hasVariablePayPeriods + payPeriodDetail) and persist it
-      // to Contract.notes so it isn't lost — the facility reviews it
-      // against their books. Empty string → null (no irregularity found).
       const variablePayPeriodNote =
         (extracted.terms ?? [])
           .filter((t) => t.hasVariablePayPeriods && t.payPeriodDetail)
           .map((t) => `[${t.termName}] ${t.payPeriodDetail}`)
           .join(" | ") || null
 
-      // 2026-06-09 ("performance period, rebate period should match"):
-      // persist performancePeriod from the extracted terms' modal evaluation
-      // cadence — it was never set, so every AI-imported contract stored the
-      // schema default `monthly` while its terms evaluated semi-annually
-      // (the prod Mako shape). Displays now derive from terms
-      // (lib/contracts/contract-cadence.ts); storing a consistent value
-      // keeps proposal/amendment surfaces (which read the stored column)
-      // honest too.
       const perfPeriodCounts = new Map<string, number>()
       for (const t of extracted.terms ?? []) {
         const p = toPerfPeriod(t.performancePeriod)
@@ -129,12 +110,6 @@ export async function ingestExtractedContracts(
           contractFacilities: {
             create: [{ facilityId }],
           },
-          // Bug 2026-05-20 (Vick): AI extracted tieInDetails but only
-          // capitalEquipmentValue was being persisted (as Contract.totalValue).
-          // The form's Capital / Leased Items section then rendered empty
-          // because ContractCapitalLineItem rows weren't created. Map the
-          // full tieInDetails into a single line item row; downstream
-          // amortization picks it up from there.
           ...(extracted.tieInDetails?.capitalEquipmentValue &&
           extracted.tieInDetails.capitalEquipmentValue > 0
             ? {
@@ -165,13 +140,6 @@ export async function ingestExtractedContracts(
                     effectiveStart: toSafeDate(term.effectiveFrom, effectiveDate),
                     effectiveEnd: toSafeDate(term.effectiveTo, expirationDate),
                     evaluationPeriod: term.performancePeriod ?? "annual",
-                    // Charles 2026-06-06 bug fix: this previously read
-                    // `extracted.rebatePayPeriod`, a TOP-LEVEL field that
-                    // does NOT exist on the runtime (legacy-shaped) extract
-                    // — so per-term payment timing was silently dropped and
-                    // every term defaulted to "quarterly". Use the extracted
-                    // PER-TERM value, falling back to the term's evaluation
-                    // cadence, then the top-level pay period, then quarterly.
                     paymentTiming:
                       term.paymentTiming ??
                       term.performancePeriod ??
@@ -191,9 +159,6 @@ export async function ingestExtractedContracts(
                                 marketShareMin: tier.marketShareMin ?? null,
                                 marketShareMax: tier.marketShareMax ?? null,
                                 rebateType,
-                                // Charles R5.25 — AI often returns whole
-                                // percent (3) but the DB stores
-                                // percent_of_spend as a fraction (0.03).
                                 rebateValue: normalizeAIRebateValue(
                                   rebateType,
                                   tier.rebateValue,

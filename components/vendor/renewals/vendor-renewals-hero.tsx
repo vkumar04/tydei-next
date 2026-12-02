@@ -1,19 +1,5 @@
 "use client"
 
-/**
- * Hero banner for the vendor Renewals page.
- *
- * Mirrors the facility `RenewalsHero` "hero + tabs" pattern:
- *
- *   1. Eyebrow "Renewals" + dynamic headline + status pill
- *   2. Four hero numbers: 30d / 60d / 90d / At-Risk
- *
- * Vendor-side semantics:
- * - At-Risk = contracts where daysUntilExpiry <= 90 (revenue exposure)
- * - criticalUnstarted = contracts expiring inside the
- *   CRITICAL_UNSTARTED_DAYS window
- */
-
 import { CalendarRange } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
@@ -25,7 +11,6 @@ export interface VendorRenewalsHeroStats {
   expiring60: number
   expiring90: number
   atRisk: number
-  /** Null while the portfolio aggregate is loading — see the client's note. */
   totalContracts: number | null
   criticalUnstarted: number
 }

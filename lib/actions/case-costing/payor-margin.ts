@@ -1,20 +1,5 @@
 "use server"
 
-/**
- * Payor Contract Margin — list + summary.
- *
- * Exposes two facility-scoped server actions backing the
- * `PayorContractMarginCard` on /dashboard/case-costing:
- *
- *   1. `getPayorContractsForFacility` — dropdown options.
- *   2. `getPayorContractMarginSummary(payorContractId)` — totals the
- *      facility's Case rows against the contract's `cptRates` JSON,
- *      returning Est. Reimbursement + CPT Matched + Total Margin.
- *
- * Uses the existing pure reimbursement lookup in
- * `lib/case-costing/reimbursement-lookup.ts` so the math is shared with
- * the Cases list + Financial tabs (no drift).
- */
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import {
@@ -37,16 +22,8 @@ export interface PayorContractMarginSummary {
   totalCases: number
   cptMatched: number
   estReimbursement: number
-  /** Spend across ALL the facility's cases (matched + unmatched). */
   totalSpend: number
-  /** Spend across CPT-matched cases only — the margin denominator. */
   matchedSpend: number
-  /**
-   * Audit M12: margin over MATCHED cases only (matched reimbursement −
-   * matched spend). The old number subtracted ALL-case spend from
-   * matched-only reimbursement, which went arbitrarily negative as
-   * unmatched cases accumulated.
-   */
   totalMargin: number
   unmatchedCases: number
   unmatchedSpend: number
@@ -84,10 +61,6 @@ export async function getPayorContractMarginSummary(
   })
   if (!contract) return null
 
-  // Normalization lives in lib/case-costing/payor-rate-normalize.ts so it is
-  // reachable by tests. Inline here it dropped `effectiveDate` for months
-  // with the whole suite green, because nothing could call it without a
-  // database and a session.
   const rates: PayorCptRate[] = normalizePayorCptRates(
     contract.cptRates as StoredPayorRate[] | null,
     String(contract.payorType),
@@ -133,7 +106,6 @@ export async function getPayorContractMarginSummary(
     estReimbursement,
     totalSpend,
     matchedSpend,
-    // Audit M12: margin over matched cases only — see interface note.
     totalMargin: estReimbursement - matchedSpend,
     unmatchedCases: cases.length - cptMatched,
     unmatchedSpend: totalSpend - matchedSpend,

@@ -20,9 +20,6 @@ import type { TermFormValues } from "@/lib/validators/contract-terms"
 
 interface TermTieInFieldsProps {
   term: TermFormValues
-  /** Contract type from the parent contract — the card only renders
-   *  this block when it's "tie_in"; the value is still threaded through
-   *  for the commitment-floor copy below. */
   contractType?: string
   onUpdate: (updated: Partial<TermFormValues>) => void
 }
@@ -34,13 +31,7 @@ export function TermTieInFields({
 }: TermTieInFieldsProps) {
   return (
     <div className="space-y-5 rounded-md border p-4">
-      {/* Charles W1.T — tie-in capital is contract-level now.
-          Capital cost / interest / term / cadence / shape
-          render once ABOVE the terms list in
-          ContractCapitalEntry. This block keeps only the
-          per-term consumable commitment + shortfall fields. */}
 
-      {/* Per-term: Consumable Commitment & Shortfall */}
       <div className="space-y-3">
         <div>
           <h4 className="text-sm font-semibold">

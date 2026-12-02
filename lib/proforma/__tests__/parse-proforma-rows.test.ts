@@ -2,9 +2,6 @@ import { describe, it, expect } from "vitest"
 import { parseProformaMatrix } from "../parse-proforma-rows"
 import { DEFAULT_PROFORMA_LINE_ITEMS } from "@/lib/financial-analysis/proforma-pnl"
 
-// The real Steady State Proforma, as it appears in a spreadsheet: a label
-// column and an amount column, section headers interleaved, accounting
-// negatives, and a computed total the parser must ignore.
 const REAL_STATEMENT: string[][] = [
   ["Steady State Proforma", "1.2x Medicare"],
   ["", ""],
@@ -46,7 +43,6 @@ describe("parseProformaMatrix — real statement", () => {
 
   it("recovers every one of the 22 line items", () => {
     expect(parsed.matchedFields).toHaveLength(21)
-    // Round-trips to the seeded defaults, which came from this same statement.
     expect(parsed.lineItems).toEqual(DEFAULT_PROFORMA_LINE_ITEMS)
   })
 
@@ -55,7 +51,6 @@ describe("parseProformaMatrix — real statement", () => {
   })
 
   it("ignores section headers and computed totals", () => {
-    // "Total Revenue" 32,092,969 must NOT have landed on a line item.
     expect(parsed.lineItems.standardBillingRevenue).toBe(267_441_411)
     expect(parsed.unmatchedLabels).not.toContain("Total Revenue")
     expect(parsed.unmatchedLabels).not.toContain("Net Operating Income")
@@ -134,29 +129,19 @@ describe("parseProformaMatrix — sheet shape tolerance", () => {
   })
 })
 
-// ─── Audit regressions (2026-08-10) ──────────────────────────────
-// Each of these silently produced a WRONG financial number, with a success
-// toast — the worst failure mode for this feature.
-
 describe("parseProformaMatrix — audit regressions", () => {
   it("does not discard real lines whose label starts with 'total'", () => {
-    // A `startsWith("total")` ignore rule also ate "Total charges" and
-    // "Total cases" — which are this parser's own aliases for revenue and
-    // case volume, so a statement using them lost both.
     const p = parseProformaMatrix([
       ["Total charges", "267,441,411"],
       ["Total cases", "5,200"],
-      ["Total Revenue", "32,092,969"], // a genuine computed total
+      ["Total Revenue", "32,092,969"],
     ])
     expect(p.lineItems.standardBillingRevenue).toBe(267_441_411)
     expect(p.lineItems.caseVolume).toBe(5_200)
-    // The computed total is still ignored, not mistaken for a line item.
     expect(p.unmatchedLabels).not.toContain("Total Revenue")
   })
 
   it("stores expenses positive even when the statement parenthesizes them", () => {
-    // Expenses are subtracted downstream; a negative would ADD to NOI and
-    // inflate every customer-facing figure.
     const p = parseProformaMatrix([
       ["Salary and benefits", "(2,987,260)"],
       ["Medical supplies and services", "(12,316,248)"],
@@ -168,8 +153,6 @@ describe("parseProformaMatrix — audit regressions", () => {
   })
 
   it("routes a label to the most specific alias, not the first in list order", () => {
-    // "Equipment rent / interest / other" contains the short alias "rent",
-    // which used to capture it for rentTiUtilities and drop the real line.
     const p = parseProformaMatrix([
       ["Rent / TI amortization / utilities", "1,095,996"],
       ["Equip rent / interest / other", "747,084"],
@@ -179,7 +162,6 @@ describe("parseProformaMatrix — audit regressions", () => {
   })
 
   it("skips a %-of-revenue column and takes the dollar column", () => {
-    // Reading "35.5%" as $35.50 is a three-orders-of-magnitude error.
     const p = parseProformaMatrix([
       ["Medical supplies and services", "35.5%", "12,316,248"],
     ])

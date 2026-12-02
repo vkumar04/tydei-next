@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Per-proposal View dialog for a saved facility evaluation (2026-06-26). Re-uses
- * the rich {@link ScoredProposalCard} (score / verdict / ScoreBars / negotiation
- * points / risks / dynamic tiers) so the full evaluation is reopenable from the
- * Proposals list, not only inline at score-time. Optional Re-run hands the
- * evaluation's saved input back to the Manual tab for editing + re-scoring.
- */
-
 import {
   Dialog,
   DialogContent,
@@ -25,7 +17,6 @@ import type { ScoredProposal } from "./types"
 interface Props {
   proposal: ScoredProposal
   onClose: () => void
-  /** Reopen this evaluation's inputs in the Manual tab to edit + re-score. */
   onRerun?: (proposal: ScoredProposal) => void
 }
 
@@ -34,9 +25,6 @@ export function ProposalEvaluationDetailDialog({
   onClose,
   onRerun,
 }: Props) {
-  // Evaluations saved after F-C3 carry the score-time signal snapshots —
-  // re-synthesize the SAME verdict the user saw (lookback / pricing / legal
-  // included), instead of showing only the bare score card.
   const verdict = proposal.signals
     ? synthesizeProposalVerdict({
         scoreOverall: proposal.result.scores.overall,

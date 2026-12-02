@@ -4,9 +4,6 @@ import { prisma } from "@/lib/db"
 import { requireVendor } from "@/lib/actions/auth"
 import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 
-/** The caller's pickable divisions (e.g. the proposal builder's division
- *  selector). Restricted callers get THEIR divisions; enterprise/Super get
- *  the vendor's full list (picking is optional for them). */
 export interface MyVendorDivisionScope {
   restricted: boolean
   divisions: { id: string; name: string }[]

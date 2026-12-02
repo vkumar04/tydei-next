@@ -1,18 +1,5 @@
 "use server"
 
-/**
- * Reports hub — Overview tab data action.
- *
- * Assembles the payload for the /dashboard/reports "Overview" tab:
- *   - Contract lifecycle distribution (active / expiring / expired / other)
- *   - 12-month spend + rebate trend
- *   - Top-line stats (total contracts, total value, total rebates)
- *
- * Thin facility wrapper: gate (`requireFacility`) → build the
- * facility-scoped Prisma `where` clauses → fetch → delegate ALL math to the
- * shared pure core `buildReportOverview` (`lib/reports/overview-core.ts`),
- * which the vendor mirror also uses so the two surfaces can never drift.
- */
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
@@ -21,14 +8,6 @@ import { buildReportOverview } from "@/lib/reports/overview-core"
 
 export type { ReportsOverviewPayload } from "@/lib/reports/overview-core"
 
-/**
- * Return the composed Overview payload for the caller's active facility.
- *
- * `dateFrom` / `dateTo` are optional — when supplied, they bound the
- * spend + rebate window used for the trend chart and the rebates stat.
- * `dateTo` is the reference date for the lifecycle bucketing and for
- * the trend window's "end month". When omitted, both fall back to "now".
- */
 export async function getReportsOverview(input?: {
   dateFrom?: Date
   dateTo?: Date
@@ -36,7 +15,6 @@ export async function getReportsOverview(input?: {
   const { facility } = await requireFacility()
   const referenceDate = input?.dateTo ?? new Date()
 
-  // ─── Contracts (lifecycle + stats) ────────────────────────────
   const contractRows = await prisma.contract.findMany({
     where: contractsOwnedByFacility(facility.id),
     select: {
@@ -46,7 +24,6 @@ export async function getReportsOverview(input?: {
     },
   })
 
-  // ─── COG spend (monthly trend) ────────────────────────────────
   const cogWhere: {
     facilityId: string
     transactionDate?: { gte?: Date; lte?: Date }
@@ -62,7 +39,6 @@ export async function getReportsOverview(input?: {
     select: { transactionDate: true, extendedPrice: true },
   })
 
-  // ─── Rebates (monthly trend + stat) ───────────────────────────
   const rebateWhere: {
     facilityId: string
     payPeriodEnd?: { gte?: Date; lte?: Date }

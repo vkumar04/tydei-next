@@ -1,10 +1,3 @@
-/**
- * Unit tests for lib/actions/imports/shared.ts — the parsers + enum
- * coercers + fuzzy column mapper that every upload pipeline depends on.
- *
- * These are pure functions (no DB, no network). Table-driven to cover
- * the file formats users actually upload.
- */
 import { describe, it, expect } from "vitest"
 import {
   parseCSV,
@@ -21,8 +14,6 @@ import {
   parseXlsxBufferToRows,
   type TargetField,
 } from "@/lib/actions/imports/shared"
-
-// ─── parseCSV ────────────────────────────────────────────────────
 
 describe("parseCSV", () => {
   it("returns empty array for empty input", () => {
@@ -49,7 +40,6 @@ describe("parseCSV", () => {
   it("strips a UTF-8 BOM from the first header", () => {
     const rows = parseCSV("\uFEFFa,b\n1,2")
     expect(rows[0]).toEqual({ a: "1", b: "2" })
-    // The BOM should not leak into the header name
     expect(Object.keys(rows[0])).toEqual(["a", "b"])
   })
 
@@ -79,8 +69,6 @@ describe("parseCSV", () => {
   })
 })
 
-// ─── parseMoney ─────────────────────────────────────────────────
-
 describe("parseMoney", () => {
   it.each([
     ["", 0],
@@ -94,16 +82,14 @@ describe("parseMoney", () => {
     ["$100.50", 100.5],
     ["$1,234.56", 1234.56],
     ["$ 1,234.56", 1234.56],
-    ["(100)", -100], // accounting style — parenthesized = negative (audit L22)
+    ["(100)", -100],
     ["($1,234.56)", -1234.56],
     ["not a number", 0],
-    ["12abc", 0], // mixed strings return 0
+    ["12abc", 0],
   ])("parseMoney(%s) → %s", (input, expected) => {
     expect(parseMoney(input as string | undefined)).toBe(expected)
   })
 })
-
-// ─── parseDate ──────────────────────────────────────────────────
 
 describe("parseDate", () => {
   it("parses MM/DD/YYYY in UTC", () => {
@@ -141,8 +127,6 @@ describe("parseDate", () => {
   })
 })
 
-// ─── toSafeDate ─────────────────────────────────────────────────
-
 describe("toSafeDate", () => {
   const fallback = new Date("2100-01-01")
 
@@ -160,8 +144,6 @@ describe("toSafeDate", () => {
     expect(d.getUTCFullYear()).toBe(2026)
   })
 })
-
-// ─── localFallbackMap ──────────────────────────────────────────
 
 describe("localFallbackMap", () => {
   const targets: TargetField[] = [
@@ -189,7 +171,6 @@ describe("localFallbackMap", () => {
     )
     expect(mapping.vendorItemNo).toBe("vendor_item_no")
     expect(mapping.unitCost).toBe("unit-cost")
-    // QTY doesn't normalize to "quantity" — should NOT match
     expect(mapping.quantity).toBeUndefined()
   })
 
@@ -207,13 +188,6 @@ describe("localFallbackMap", () => {
     expect(Object.keys(mapping)).toEqual([])
   })
 
-  // Charles Bugs.rtfd 2026-05-25 (verification round): the SYK Carve out
-  // workbook ships a header typo "Reference numer" (missing 'b'). The
-  // pre-fix mapper scored that 0 against the vendorItemNo target because
-  // the full header didn't appear as a contiguous substring of the
-  // concatenated label, AND landed it on the "Vendor" column instead
-  // (where "vendor" IS substring of the label). Result on /api/import-
-  // pricing: 3/15548 rows imported, the rest dropped silently.
   it("matches the typo'd 'Reference numer' header against vendorItemNo", () => {
     const target: TargetField[] = [
       {
@@ -222,7 +196,6 @@ describe("localFallbackMap", () => {
           "Vendor Item Number / Catalog Number / Reference / Reference Number / Reference Numer / Ref No / SKU / Item No / Part No",
         required: true,
       },
-      // The decoy that previously stole the column.
       { key: "vendorName", label: "Vendor / Supplier Name", required: true },
     ]
     const mapping = localFallbackMap(
@@ -234,11 +207,6 @@ describe("localFallbackMap", () => {
   })
 
   it("matches 'Catalog Item' via the token-level fallback", () => {
-    // joint pricing COG.xlsx ships with "Catalog Item" — pre-fix that
-    // wasn't a substring of any label (the label had "catalog number"
-    // and "item number" as separate fragments). New token-level
-    // matching: any label token >= 4 chars that appears as substring
-    // of the header scores 1.
     const target: TargetField[] = [
       {
         key: "vendorItemNo",
@@ -250,8 +218,6 @@ describe("localFallbackMap", () => {
     expect(mapping.vendorItemNo).toBe("Catalog Item")
   })
 })
-
-// ─── get ────────────────────────────────────────────────────────
 
 describe("get", () => {
   it("returns the trimmed value from row using mapping", () => {
@@ -266,12 +232,10 @@ describe("get", () => {
 
   it("returns empty string when mapped column missing from row", () => {
     const row = { b: "1" }
-    const mapping = { unitCost: "Unit Cost" } // column not present
+    const mapping = { unitCost: "Unit Cost" }
     expect(get(row, mapping, "unitCost")).toBe("")
   })
 })
-
-// ─── AI → enum coercers ────────────────────────────────────────
 
 describe("toContractType", () => {
   it.each([
@@ -312,8 +276,6 @@ describe("toPerfPeriod", () => {
 
 describe("toTermType", () => {
   it("accepts every whitelisted term type", () => {
-    // `growth_rebate` retired 2026-05-25 — growth is now expressed via
-    // growthOnly on a spend_rebate.
     const allowed = [
       "spend_rebate",
       "volume_rebate",
@@ -360,11 +322,6 @@ describe("toRebateType", () => {
   })
 })
 
-// ─── excelCellToString ──────────────────────────────────────────
-// Bug 2026-05-25: rich-text headers in "SYK Carve out.xlsx" came
-// through as the literal string "[object Object]" because the route
-// handler used String(cellValue) on ExcelJS's non-primitive shapes.
-
 describe("excelCellToString", () => {
   it("returns empty string for null/undefined", () => {
     expect(excelCellToString(null)).toBe("")
@@ -379,8 +336,6 @@ describe("excelCellToString", () => {
   })
 
   it("unwraps rich-text into concatenated plain text", () => {
-    // This is the literal shape ExcelJS returned for the SYK Carve out
-    // workbook's "Description" header and catalog-ID cells.
     expect(
       excelCellToString({
         richText: [
@@ -425,13 +380,6 @@ describe("excelCellToString", () => {
   })
 })
 
-// ─── parseXlsxBufferToRows ─────────────────────────────────────
-// Regression coverage for the SYK Carve out / joint pricing import
-// bug 2026-05-25:
-//   • Rich-text cells must come through as plain text.
-//   • Phantom trailing rows (fill-down to row 1,048,576 with only one
-//     column populated) must not flood the importer.
-
 import ExcelJS from "exceljs"
 
 async function buildXlsxBuffer(
@@ -447,10 +395,6 @@ async function buildXlsxBuffer(
 describe("parseXlsxBufferToRows", () => {
   it("unwraps rich-text headers AND data cells (SYK Carve out case)", async () => {
     const buf = await buildXlsxBuffer((sheet) => {
-      // Mimic the SYK Carve out shape: "Description" + "Carve out %"
-      // headers are rich text; catalog ID cells in column 1 are rich text.
-      // ExcelJS `row.values = [...]` is 1-indexed in the WRITE direction,
-      // so the array elements are column 1, 2, 3, ... in order.
       sheet.getRow(1).values = [
         "Reference numer",
         { richText: [{ text: "Description" }] },
@@ -489,7 +433,6 @@ describe("parseXlsxBufferToRows", () => {
       Price: "330.65",
       "Carve out %": "0.12",
     })
-    // The hallmark of the pre-fix bug — must never appear.
     for (const r of rows) {
       for (const v of Object.values(r)) {
         expect(v).not.toContain("[object Object]")
@@ -507,8 +450,6 @@ describe("parseXlsxBufferToRows", () => {
       ]
       sheet.getRow(2).values = ["H1", "Femoral Stem", 7000, "C1"]
       sheet.getRow(3).values = ["H2", "HA Cup", 3900, "C1"]
-      // Simulate 500 phantom rows where only Contract ID is filled —
-      // user accidentally fill-dragged the column.
       for (let i = 4; i < 504; i++) {
         sheet.getRow(i).values = [null, null, null, "C1"]
       }
@@ -523,14 +464,10 @@ describe("parseXlsxBufferToRows", () => {
     const buf = await buildXlsxBuffer((sheet) => {
       sheet.getRow(1).values = ["A", "B", "C"]
       sheet.getRow(2).values = ["1", "2", "3"]
-      // A sparse row in the middle — must NOT trigger phantom-row trim.
       sheet.getRow(3).values = [null, "only-b", null]
       sheet.getRow(4).values = ["4", "5", "6"]
     })
     const { rows } = await parseXlsxBufferToRows(buf)
-    // The middle sparse row gets recorded (it has content); only fully-
-    // empty rows are dropped. Phantom-row trim only kicks in for the
-    // trailing edge.
     expect(rows.length).toBeGreaterThanOrEqual(3)
     expect(rows[0]).toEqual({ A: "1", B: "2", C: "3" })
     expect(rows[rows.length - 1]).toEqual({ A: "4", B: "5", C: "6" })

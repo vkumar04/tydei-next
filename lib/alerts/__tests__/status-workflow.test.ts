@@ -53,8 +53,6 @@ describe("filterTransitionable", () => {
       { id: "d", status: "resolved" as AlertStatusValue },
     ]
     const filtered = filterTransitionable(alerts, "resolved")
-    // new_alert → resolved OK, read → resolved OK, dismissed → resolved NO,
-    // resolved → resolved NO (no-op)
     expect(filtered.map((a) => a.id)).toEqual(["a", "b"])
   })
 

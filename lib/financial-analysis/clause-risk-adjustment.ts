@@ -1,25 +1,8 @@
-/**
- * Financial analysis — clause risk adjustment to NPV.
- *
- * Takes a base NPV + a clause analysis (from prospective-analysis subsystem 7)
- * and returns a risk-adjusted NPV with per-adjustment audit trail.
- *
- * Adjustment rules (starter set — can be tuned per-contract-type later):
- *   exclusivity clause (high risk)        → -5%
- *   minimum commitment >80% expected      → -3%
- *   no termination-for-convenience        → -2%
- *   auto-renewal without opt-out window   → -2%
- *   price protection with cap             → +2% (de-risks inflation)
- */
-
-/** Typed subset of clause-analysis findings we depend on (decoupled from
- * the prospective-analysis module to avoid circular-dep pressure). */
 export interface ClauseFindingForRisk {
   category: string
   found: boolean
   riskLevel: "low" | "medium" | "high"
   favorability: "facility" | "neutral" | "vendor"
-  /** Stable identifier the UI can link to a specific finding. */
   findingId?: string | null
 }
 
@@ -27,7 +10,7 @@ export interface AdjustedNPV {
   baseNPV: number
   adjustments: Array<{
     clauseCategory: string
-    adjustmentPercent: number // signed percent of baseNPV
+    adjustmentPercent: number
     reason: string
     linkToFinding: string | null
   }>
@@ -35,10 +18,6 @@ export interface AdjustedNPV {
   riskAdjustedNPV: number
 }
 
-/**
- * Apply clause-risk rules to a baseline NPV. Positive adjustments raise
- * the NPV (de-risk); negative adjustments reduce it (risk discount).
- */
 export function adjustNPVForClauseRisk(
   baseNPV: number,
   findings: ClauseFindingForRisk[],

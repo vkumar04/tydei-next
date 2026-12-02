@@ -75,11 +75,11 @@ describe("computeContractLifecycleDistribution", () => {
 
   it("mixes all buckets correctly", () => {
     const contracts: ContractForLifecycle[] = [
-      { status: "active", expirationDate: daysFromRef(365) }, // active
-      { status: "active", expirationDate: daysFromRef(30) }, // expiring (soon)
-      { status: "expired", expirationDate: daysFromRef(-100) }, // expired
-      { status: "active", expirationDate: daysFromRef(-5) }, // expired (past date)
-      { status: "draft", expirationDate: null }, // other
+      { status: "active", expirationDate: daysFromRef(365) },
+      { status: "active", expirationDate: daysFromRef(30) },
+      { status: "expired", expirationDate: daysFromRef(-100) },
+      { status: "active", expirationDate: daysFromRef(-5) },
+      { status: "draft", expirationDate: null },
     ]
     const d = computeContractLifecycleDistribution(contracts, ref)
     expect(d).toEqual({ active: 1, expiring: 1, expired: 2, other: 1 })

@@ -24,11 +24,6 @@ import { VendorPOControlBar } from "./purchase-orders/po-control-bar"
 import { useNewPOForm } from "./purchase-orders/use-new-po-form"
 import { poStatusConfig } from "./purchase-orders/types"
 
-// ─── Tab definitions ───────────────────────────────────────────────
-// M10 (2026-06-09 audit): only real POStatus values — the phantom
-// pending_approval / acknowledged / processing / shipped / fulfilled /
-// rejected statuses never exist in the DB, so they matched nothing.
-
 const TAB_KEYS = ["all", "pending", "approved", "in-progress", "fulfilled"] as const
 type TabKey = (typeof TAB_KEYS)[number]
 
@@ -54,8 +49,6 @@ function matchesTab(status: string, tab: TabKey): boolean {
 
 const PAGE_SIZE = 50
 
-// ─── Component ─────────────────────────────────────────────────────
-
 interface VendorPurchaseOrdersClientProps {
   vendorId: string
 }
@@ -72,11 +65,6 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
   const [isAddPODialogOpen, setIsAddPODialogOpen] = useState(false)
 
   const form = useNewPOForm(vendorId)
-
-  // ─── Queries ───────────────────────────────────────────────────
-  // H3 (2026-06-09 audit): server-paginated list + server aggregates
-  // (count, totalValue sum, per-status counts) replace the old bare
-  // take:50 + client-side reduces over the truncated rows.
 
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.vendorPurchaseOrders.list(vendorId, page),
@@ -100,8 +88,6 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
     },
   })
 
-  // ─── Derived data ─────────────────────────────────────────────
-
   const orders = useMemo(() => data?.orders ?? [], [data])
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -112,8 +98,6 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
     totalValue: data?.totalValue ?? 0,
     pendingApproval: (statusCounts?.pending ?? 0) + (statusCounts?.draft ?? 0),
     fulfilled: statusCounts?.completed ?? 0,
-    // M10: "cancelled" counts status === "cancelled" (the phantom
-    // "rejected" status never existed).
     cancelled: statusCounts?.cancelled ?? 0,
   }
 
@@ -149,8 +133,6 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
     })
   }, [orders, tab, statusFilter, facilityFilter, searchQuery])
 
-  // ─── Submit ────────────────────────────────────────────────────
-
   const handleCreatePO = () => {
     if (!form.newPOFacility) {
       toast.error("Please select a facility")
@@ -180,10 +162,6 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
       })),
     })
   }
-
-  // ─── Export ────────────────────────────────────────────────────
-  // L17: use the canonical toCSV helper (RFC-4180 quoting) like the
-  // facility side, instead of a hand-rolled join(",").
 
   const handleExportCSV = () => {
     if (filteredOrders.length === 0) {
@@ -230,8 +208,6 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
     setSelectedPO(po)
     setIsViewDialogOpen(true)
   }, [])
-
-  // ─── Render ────────────────────────────────────────────────────
 
   return (
     <div className="space-y-6">
@@ -364,8 +340,6 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
     </div>
   )
 }
-
-// ─── Helpers ───────────────────────────────────────────────────────
 
 function TabTriggerWithCount({
   value,

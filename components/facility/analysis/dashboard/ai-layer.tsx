@@ -1,14 +1,5 @@
 "use client"
 
-/**
- * Charles AI Prospective Impact Engine — presentational layer.
- *
- * Six PURE cards that render already-computed engine results. No state, no
- * fetching, no math: every value comes in as a prop from the engine helpers in
- * `lib/financial-analysis/*`. Keep these dumb so the engine stays the single
- * source of truth.
- */
-
 import {
   Card,
   CardContent,
@@ -33,10 +24,6 @@ const SCENARIO_LABELS: Record<string, string> = {
   expected: "Expected",
   aggressive: "Aggressive",
 }
-
-// ---------------------------------------------------------------------------
-// 1. Contract Opportunity Score
-// ---------------------------------------------------------------------------
 
 export function OpportunityScoreCard({
   score,
@@ -88,10 +75,6 @@ export function OpportunityScoreCard({
     </Card>
   )
 }
-
-// ---------------------------------------------------------------------------
-// 2. EBITDA & EV Waterfall
-// ---------------------------------------------------------------------------
 
 export function EbitdaEvWaterfallCard({
   waterfall,
@@ -151,10 +134,6 @@ export function EbitdaEvWaterfallCard({
   )
 }
 
-// ---------------------------------------------------------------------------
-// 3. Enterprise Value Impact Predictor
-// ---------------------------------------------------------------------------
-
 export function EvImpactPredictorCard({
   waterfall,
 }: {
@@ -196,10 +175,6 @@ export function EvImpactPredictorCard({
     </Card>
   )
 }
-
-// ---------------------------------------------------------------------------
-// 4. Recommended Conversion Targets
-// ---------------------------------------------------------------------------
 
 export function ConversionTargetsCard({
   result,
@@ -276,10 +251,6 @@ export function ConversionTargetsCard({
   )
 }
 
-// ---------------------------------------------------------------------------
-// 5. Payback Analysis
-// ---------------------------------------------------------------------------
-
 export function PaybackAnalysisCard({
   result,
 }: {
@@ -316,10 +287,6 @@ export function PaybackAnalysisCard({
     </Card>
   )
 }
-
-// ---------------------------------------------------------------------------
-// 6. Managed Care Negotiation Predictor
-// ---------------------------------------------------------------------------
 
 export function ManagedCareCard({
   prediction,

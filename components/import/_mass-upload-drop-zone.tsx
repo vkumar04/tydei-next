@@ -12,7 +12,6 @@ interface MassUploadDropZoneProps {
   onFileSelect: (e: React.ChangeEvent<HTMLInputElement>) => void
 }
 
-/** Props-driven drop zone for MassUpload — all handlers come from the parent. */
 export function MassUploadDropZone({
   isDragging,
   isProcessing,

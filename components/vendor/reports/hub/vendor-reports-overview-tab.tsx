@@ -22,16 +22,9 @@ import { vendorReportsQueries } from "../vendor-reports-queries"
 import { StatCard } from "@/components/shared/stats/stat-card"
 import type { ReportsDateRange } from "./vendor-reports-types"
 
-/**
- * Vendor Overview tab — mirror of the facility `ReportsOverviewTab`.
- * Lifecycle pie + monthly spend/rebate bars + top-line stats, scoped to
- * the calling vendor's contracts across every facility they serve. Data
- * from `getVendorReportsOverview`.
- */
 export interface VendorReportsOverviewTabProps {
   vendorId: string
   dateRange: ReportsDateRange
-  /** "all" or a specific facility id (Reports Hub facility selector). */
   facilityId: string
 }
 
@@ -67,7 +60,6 @@ export function VendorReportsOverviewTab({
 
   return (
     <div className="space-y-6">
-      {/* Top-line stats */}
       <div className="grid gap-4 md:grid-cols-3">
         <StatCard
           label="Total Contracts"
@@ -85,7 +77,6 @@ export function VendorReportsOverviewTab({
       </div>
 
       <div className="grid gap-6 md:grid-cols-2">
-        {/* Lifecycle pie */}
         <Card>
           <CardHeader>
             <CardTitle>Contract Lifecycle</CardTitle>
@@ -127,7 +118,6 @@ export function VendorReportsOverviewTab({
           </CardContent>
         </Card>
 
-        {/* Monthly trend bar chart */}
         <Card>
           <CardHeader>
             <CardTitle>Monthly Spend &amp; Rebate</CardTitle>
@@ -188,4 +178,3 @@ export function VendorReportsOverviewTab({
     </div>
   )
 }
-

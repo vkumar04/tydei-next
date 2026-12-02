@@ -1,11 +1,3 @@
-/**
- * Smoke tests for the LLM-based clause extractor.
- *
- * The Anthropic call itself is mocked — we're verifying the prompt
- * shape, the truncation behavior, and that the LLM output flows
- * through to a `ContractClause[]` the canonical analyzer can consume.
- */
-
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const { generateStructuredMock } = vi.hoisted(() => ({
@@ -91,7 +83,6 @@ describe("extractClauses", () => {
       text: "Prices fixed for the initial term.",
     })
 
-    // The output must drop straight into the canonical analyzer.
     const analysis = analyzePDFContract(
       result.clauses,
       "FACILITY",
@@ -115,9 +106,7 @@ describe("extractClauses", () => {
 
     expect(result.truncated).toBe(true)
     const userMsg = generateStructuredMock.mock.calls[0][0].messages[0].content as string
-    // Truncation marker should be present in the prompt.
     expect(userMsg).toContain("truncated to the first 50KB")
-    // The prompt body should be capped at the configured max.
     expect(userMsg.length).toBeLessThan(60_000 + 1000)
   })
 

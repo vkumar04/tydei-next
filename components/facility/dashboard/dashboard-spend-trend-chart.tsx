@@ -1,13 +1,5 @@
 "use client"
 
-/**
- * Facility dashboard — monthly spend + rebate grouped bar chart.
- *
- * Consumes `MonthlyTrendPoint[]` from
- * `lib/actions/dashboard/lifecycle.ts::getDashboardCharts.monthlyTrend`.
- * Shows 12 months of spend (emerald) and rebate (sky) side-by-side.
- */
-
 import {
   BarChart,
   Bar,
@@ -36,7 +28,6 @@ interface DashboardSpendTrendChartProps {
   data: MonthlyTrendPoint[]
 }
 
-/** Convert YYYY-MM to a compact "Mon YY" label. */
 function formatMonthLabel(ym: string): string {
   const [year, month] = ym.split("-").map((p) => Number(p))
   if (!year || !month) return ym
@@ -54,9 +45,6 @@ export function DashboardSpendTrendChart({
   const total = data.reduce((sum, p) => sum + p.spend + p.rebate, 0)
   const hasData = total > 0
 
-  // v0 doc §6 spend trend (last 3mo avg vs prior 3mo avg). Pass the
-  // chronologically-sorted spend series; helper returns "stable" when
-  // < 6 months are available so it's safe to call unconditionally.
   const trend = spendTrend(data.map((p) => p.spend))
   const trendBadge = (() => {
     const sign = trend.changePct > 0 ? "+" : ""

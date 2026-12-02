@@ -10,12 +10,6 @@ import {
 import type { CreatePayorContractInput, UpdatePayorContractInput } from "@/lib/validators/payor-contracts"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 
-// A payor-contract mutation refreshes the Payor Contracts list
-// (`cases.payorContracts`), the Payor Contract Margin dropdown
-// (`cases.payorMarginOptions`, distinct key — bugs.rtfd 2026-06-14), and the
-// Margin card's summary tiles (`cases.payorMarginSummaryBase`, best-practices
-// sweep 2026-06-17 — nothing was invalidating that key before, so a rate
-// import left the tiles stale until reload).
 const PAYOR_INVALIDATE = [
   queryKeys.cases.payorContracts(),
   queryKeys.cases.payorMarginOptions(),

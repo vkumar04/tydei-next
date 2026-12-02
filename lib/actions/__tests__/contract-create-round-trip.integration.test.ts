@@ -1,17 +1,3 @@
-/**
- * Backend integration test — full createContract → match → read cycle.
- *
- * Unlike the unit tests under __tests__/ that mock Prisma, this hits
- * the real local DB via the `prisma` singleton. Designed to catch the
- * class of bugs Charles has been hitting: category-ID vs category-name,
- * evergreen sentinel handling, scoped-term spend computation, multi-
- * term persistence.
- *
- * SKIPPED UNLESS `RUN_INTEGRATION=1` is set — avoids touching the dev
- * DB during normal `bunx vitest run`. Run explicitly:
- *
- *   RUN_INTEGRATION=1 bunx vitest run lib/actions/__tests__/contract-create-round-trip
- */
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import { prisma } from "@/lib/db"
 import { EVERGREEN_DATE, isEvergreen } from "@/lib/contracts/evergreen"
@@ -49,15 +35,12 @@ d("createContract round-trip (real Prisma)", () => {
   })
 
   it("creates an evergreen contract with 2 scoped terms, resolves category IDs to names, matches COG correctly", async () => {
-    // Pick 2 real product categories
     const cats = await prisma.productCategory.findMany({ take: 2 })
     expect(cats.length).toBeGreaterThanOrEqual(2)
 
-    // Verify the resolver works first
     const names = await resolveCategoryIdsToNames(cats.map((c) => c.id))
     expect(names).toEqual(cats.map((c) => c.name))
 
-    // Create a contract directly (simulates what createContract does internally)
     const contract = await prisma.contract.create({
       data: {
         name: "IntegrationTest Contract",
@@ -81,7 +64,6 @@ d("createContract round-trip (real Prisma)", () => {
     createdContractId = contract.id
     expect(isEvergreen(contract.expirationDate)).toBe(true)
 
-    // Term 1 — all_products (unscoped)
     await prisma.contractTerm.create({
       data: {
         contractId: contract.id,
@@ -102,8 +84,6 @@ d("createContract round-trip (real Prisma)", () => {
       },
     })
 
-    // Term 2 — scoped. Critical: write NAMES not IDs (this test locks
-    // in the fix from 94309d5).
     await prisma.contractTerm.create({
       data: {
         contractId: contract.id,
@@ -113,7 +93,7 @@ d("createContract round-trip (real Prisma)", () => {
         evaluationPeriod: "quarterly",
         paymentTiming: "quarterly",
         appliesTo: "specific_category",
-        categories: names, // names, not IDs
+        categories: names,
         rebateMethod: "cumulative",
         effectiveStart: new Date("2024-01-01"),
         effectiveEnd: EVERGREEN_DATE,
@@ -125,17 +105,14 @@ d("createContract round-trip (real Prisma)", () => {
       },
     })
 
-    // Reload and assert term.categories holds NAMES
     const scopedTerm = await prisma.contractTerm.findFirstOrThrow({
       where: { contractId: contract.id, termName: "Scoped Rebate" },
     })
     expect(scopedTerm.categories).toEqual(names)
-    // Must NOT contain any ID-like cuid
     for (const c of scopedTerm.categories) {
       expect(c).not.toMatch(/^c[a-z0-9]{20,}$/)
     }
 
-    // The category filter should produce a Prisma `where` fragment with NAMES
     const filter = buildCategoryWhereClause({
       appliesTo: scopedTerm.appliesTo,
       categories: scopedTerm.categories,

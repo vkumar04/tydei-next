@@ -22,10 +22,6 @@ export interface ReportTypeGridProps {
   onGenerate: (report: ReportType, format: "pdf" | "csv") => void
 }
 
-/**
- * Grid of report-type "generate" cards. Clicking a card's button
- * opens the generate dialog for that type.
- */
 export function ReportTypeGrid({ reportTypes, onGenerate }: ReportTypeGridProps) {
   return (
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -49,8 +45,6 @@ export function ReportTypeGrid({ reportTypes, onGenerate }: ReportTypeGridProps)
               {report.description}
             </p>
             {report.id === "leakage" ? (
-              // Leakage has no tabular export — the button scrolls to its
-              // live audit card (handled in the parent).
               <Button
                 type="button"
                 size="sm"

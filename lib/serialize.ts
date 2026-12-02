@@ -1,9 +1,5 @@
 import { Decimal } from "@prisma/client/runtime/client"
 
-/**
- * Recursively converts Prisma Decimal/BigInt/Date values to JSON-safe types
- * so data can pass from Server Actions to Client Components.
- */
 export function serialize<T>(obj: T): T {
   if (obj === null || obj === undefined) return obj
   if (typeof obj === "bigint") return Number(obj) as T

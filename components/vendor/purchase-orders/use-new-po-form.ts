@@ -12,12 +12,6 @@ import {
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import type { POLineItem, POType } from "./types"
 
-/**
- * Encapsulates all of the "New PO" dialog state: form fields, the
- * facility/product queries it depends on, and the line-item / scan /
- * exception handlers. Extracted from `purchase-orders-client.tsx` so
- * the page client can stay focused on list orchestration.
- */
 export function useNewPOForm(vendorId: string) {
   const [newPOFacility, setNewPOFacility] = useState("")
   const [newPOType, setNewPOType] = useState<POType>("standard")
@@ -80,7 +74,6 @@ export function useNewPOForm(vendorId: string) {
 
   const filteredCatalogProducts = useMemo(() => {
     if (searchTerm.length < 2) return []
-    // L15: compare SKUs through normalizeSku, never raw equality.
     const facilityIds = new Set(
       facilityProducts.map((p) => normalizeSku(p.vendorItemNo)),
     )
@@ -111,7 +104,6 @@ export function useNewPOForm(vendorId: string) {
 
     if (!product) return
 
-    // L15: dedupe through normalizeSku, never raw === on SKUs.
     const productKey = normalizeSku(product.vendorItemNo)
     if (newPOLineItems.some((item) => normalizeSku(item.sku) === productKey)) {
       toast.error("Product already added", { description: "Update the quantity instead" })
@@ -148,8 +140,6 @@ export function useNewPOForm(vendorId: string) {
     if (!scanInput.trim()) return
 
     const term = scanInput.trim().toUpperCase()
-    // L15: exact scan matches go through normalizeSku (case/whitespace
-    // folding) — raw uppercase equality missed e.g. "AB 123" vs "AB123".
     const termKey = normalizeSku(scanInput)
     const allProducts = newPOFacility ? facilityProducts : searchResults
 
@@ -187,7 +177,6 @@ export function useNewPOForm(vendorId: string) {
 
     const price = product.contractPrice ?? product.listPrice ?? 0
 
-    // L15: dedupe through normalizeSku.
     const productKey = normalizeSku(product.vendorItemNo)
     const existingIdx = newPOLineItems.findIndex(
       (item) => normalizeSku(item.sku) === productKey
@@ -307,7 +296,6 @@ export function useNewPOForm(vendorId: string) {
   }
 
   return {
-    // form fields
     newPOFacility,
     setNewPOFacility,
     newPOType,
@@ -317,7 +305,6 @@ export function useNewPOForm(vendorId: string) {
     newPOLineItems,
     newPOTotal,
     selectedFacilityObj,
-    // product picker
     facilities,
     facilityProducts,
     displayedFacilityProducts,
@@ -336,7 +323,6 @@ export function useNewPOForm(vendorId: string) {
     showExceptionForm,
     exceptionProduct,
     setExceptionProduct,
-    // handlers
     handleAddLineItem,
     handleScanProduct,
     handleScanKeyPress,

@@ -1,15 +1,3 @@
-/**
- * Bug #16 (2026-05-24): Recompute Earned Rebates on tie-in contracts
- * must be idempotent. Pre-fix, every Recompute click on a tie-in
- * contract appended new rows because the auto-stamped collectionDate
- * (set by autoStampCollectionForTieIn) made every auto-accrual row
- * look "user-collected" to the delete filter (collectionDate: null),
- * so nothing was wiped before re-inserting.
- *
- * Strategy: stub prisma.rebate as an in-memory store so two calls to
- * recompute build state. Assert the row count from call #2 matches
- * call #1, and that no (payPeriodStart, payPeriodEnd) pair repeats.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 type RebateRow = {
@@ -70,7 +58,6 @@ const contractRow = {
 }
 
 const cogRecords = [
-  // ~$500k in 2023, $500k in 2024 — two completed annual windows.
   { transactionDate: new Date("2023-06-15T00:00:00Z"), extendedPrice: 500_000, category: null },
   { transactionDate: new Date("2024-06-15T00:00:00Z"), extendedPrice: 500_000, category: null },
 ]
@@ -91,8 +78,6 @@ vi.mock("@/lib/db", () => ({
           if (where.contractId && r.contractId !== where.contractId) return true
           const notes = where.notes as { startsWith?: string } | undefined
           if (notes?.startsWith && !r.notes.startsWith(notes.startsWith)) return true
-          // bugs.rtfd 2026-06-12 R1: the upfront wipes now filter on an
-          // OR of every auto-accrual prefix — mirror Prisma's semantics.
           const or = where.OR as
             | Array<{ notes?: { startsWith?: string } }>
             | undefined
@@ -180,17 +165,14 @@ describe("recomputeAccrualForContract — tie-in idempotency", () => {
     const second = await recomputeAccrualForContract("contract-tie-in-1")
     const secondStoreSize = rebateStore.length
 
-    // Idempotent: store size after run #2 must equal run #1.
     expect(secondStoreSize).toBe(firstStoreSize)
 
-    // And no (start, end) pair repeats.
     const keys = rebateStore.map(
       (r) => `${r.payPeriodStart.toISOString()}|${r.payPeriodEnd.toISOString()}`,
     )
     const uniqueKeys = new Set(keys)
     expect(uniqueKeys.size).toBe(keys.length)
 
-    // Sanity: both runs reported the same sumEarned.
     expect(second.sumEarned).toBe(first.sumEarned)
   })
 })

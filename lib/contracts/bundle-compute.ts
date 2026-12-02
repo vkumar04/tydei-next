@@ -1,21 +1,3 @@
-/**
- * Bundle compute layer — joins the `TieInBundle` DB model to the pure
- * math in `lib/contracts/tie-in-compliance.ts` (which is oracle-locked
- * against `lib/contracts/tie-in-bundle-math.ts`).
- *
- * Flow per bundle:
- *   1. Resolve each member's spend from COG rows in the bundle's
- *      active window.
- *      - contractId set  → sum spend where cr.contractId === member.contractId
- *      - cross-vendor    → sum spend where cr.vendorId === member.vendorId
- *   2. Route to the right compliance computer based on the bundle's
- *      complianceMode.
- *   3. Return a shape the UI can render directly.
- *
- * Kept separate from `lib/actions/contracts/tie-in.ts` so this module
- * stays "use server"-free and can be imported by tests / the oracle.
- */
-
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client"
 import {
   computeTieInAllOrNothing,
@@ -36,13 +18,6 @@ export interface BundleComputeResult {
   crossVendor?: CrossVendorResult
 }
 
-/**
- * Load a bundle from the DB, resolve each member's current spend, and
- * compute the compliance result via the v0-aligned pure helpers.
- *
- * `facilityId` scopes COG aggregation — same semantics as every other
- * canonical reducer in the codebase (see AGENTS.md invariants table).
- */
 export async function computeBundleStatus(
   db: PrismaLike,
   bundleId: string,
@@ -135,7 +110,6 @@ export async function computeBundleStatus(
     }
   }
 
-  // cross_vendor
   const result = computeCrossVendorTieIn(
     bundle.members.map((m, i) => ({
       vendorId:

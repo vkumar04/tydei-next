@@ -1,15 +1,5 @@
 "use client"
 
-/**
- * Scored-proposal display card. Reused by the upload tab, manual-entry tab,
- * and proposals list. Renders:
- *   - Overall score big-number
- *   - Verdict badge
- *   - 5-bar chart (ScoreBars)
- *   - Negotiation points + risks as checklists
- *   - Dynamic rebate tier table
- */
-
 import { keyedStrings } from "@/lib/utils/keyed-list"
 import {
   Card,

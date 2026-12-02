@@ -1,13 +1,3 @@
-/**
- * Integration tests for `getTierPriceReductionForContract`.
- *
- * Mocks Prisma + auth at the module boundary; builds in-memory contract /
- * term / tier / COG fixtures that exercise the bridge → engine path.
- *
- * Engine math correctness is covered by per-engine unit tests; these
- * assertions just lock down that the wrapper assembles the right
- * RebateConfig and PeriodData from Prisma data.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type FakeTier = {
@@ -158,7 +148,7 @@ describe("getTierPriceReductionForContract", () => {
               tierNumber: 2,
               spendMin: 10_000,
               spendMax: 50_000,
-              priceReductionPercent: 0.1, // 10% off — middle tier
+              priceReductionPercent: 0.1,
             }),
             makeTier({
               tierNumber: 3,
@@ -170,7 +160,6 @@ describe("getTierPriceReductionForContract", () => {
         }),
       ],
     }
-    // ~$25k of spend → middle tier
     cogFixture = [
       {
         inventoryNumber: "SKU-A",
@@ -185,7 +174,6 @@ describe("getTierPriceReductionForContract", () => {
     const r = await getTierPriceReductionForContract({ contractId: "c-1" })
     expect(r.result).not.toBeNull()
     expect(r.result?.type).toBe("TIER_PRICE_REDUCTION")
-    // Engine computed a real reduction value & line.
     expect(r.result?.priceReductionValue).toBeGreaterThan(0)
     expect(r.result?.priceReductionLines?.length ?? 0).toBeGreaterThan(0)
     const line = r.result?.priceReductionLines?.[0]
@@ -200,7 +188,7 @@ describe("getTierPriceReductionForContract", () => {
       vendorId: "v-1",
       effectiveDate: new Date("2026-01-01"),
       expirationDate: new Date("2026-12-31"),
-      terms: [], // wrapper Prisma include filters by termType — empty here
+      terms: [],
     }
     const r = await getTierPriceReductionForContract({ contractId: "c-1" })
     expect(r.result).toBeNull()

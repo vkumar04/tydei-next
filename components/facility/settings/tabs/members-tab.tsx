@@ -11,10 +11,6 @@ import {
 import type { TeamMember } from "@/lib/actions/settings"
 import { useCan } from "@/components/shared/auth/access-context"
 
-// Server enforces an admin|member enum (lib/actions/settings.ts
-// inviteRoleSchema / updateRoleSchema — "owner" is creator-only and
-// "viewer" doesn't exist). Offering "viewer" here made the option
-// throw an opaque Zod error on save (2026-06-09 settings audit).
 const TEAM_ROLES = [
   { value: "admin", label: "Admin" },
   { value: "member", label: "Member" },
@@ -28,7 +24,6 @@ export interface MembersTabProps {
   onRemoveMember: (id: string) => void
   onRoleChange: (id: string, role: string) => void
   onInviteMember: (email: string, role: string) => void
-  /** Super-only: change a member's access tier. Omitted ⇒ no Access column. */
   onAccessTierChange?: (id: string, tier: string) => void
 }
 

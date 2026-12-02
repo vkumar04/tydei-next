@@ -3,15 +3,6 @@
 import { TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { ReportTabKey, ReportsContract } from "./reports-types"
 
-/**
- * Computes which tabs are visible based on the currently selected
- * contract, and renders the TabsList used by the hub.
- *
- * Rules (per spec §4.1):
- *   - "all" contracts → every tab visible.
- *   - Specific contract → only Overview, Calculations, and the tab
- *     matching the contract's type.
- */
 export interface ReportsTabRouterProps {
   selectedContract: ReportsContract | null
 }
@@ -44,9 +35,6 @@ export function computeAvailableTabs(
     return ALL_TABS.map((t) => t.value)
   }
   const typeTab = TYPE_TO_TAB[selectedContract.contractType]
-  // Charles 2026-04-25 (audit follow-up): "By Rebate Type" only
-  // makes sense at the facility-wide level. A single-contract drill
-  // already shows that contract's term types in its detail page.
   const base: ReportTabKey[] = ["overview", "calculations"]
   return typeTab ? [typeTab, ...base] : base
 }

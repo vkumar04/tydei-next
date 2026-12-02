@@ -6,7 +6,6 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      // Auth-gated tenant areas + API — keep them out of the index.
       disallow: ["/dashboard", "/vendor", "/admin", "/api", "/login", "/sign-up", "/reset-password"],
     },
     sitemap: `${siteUrl}/sitemap.xml`,

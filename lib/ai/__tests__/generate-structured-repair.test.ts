@@ -1,15 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import { z } from "zod"
 
-/**
- * Structured-output repair ladder (live prod flakes, 2026-08-05):
- *  1. jsonTool mode sometimes wraps the payload in a single envelope key
- *     ({"input": {...}}) — repair by unwrapping when the inner value
- *     validates, instead of failing an extraction whose content is perfect.
- *  2. Schema mismatches get ONE fallback-model attempt (they're model
- *     flakes, not caller bugs); the fallback's output is repaired too.
- */
-
 const { generateTextMock } = vi.hoisted(() => ({ generateTextMock: vi.fn() }))
 vi.mock("ai", () => ({
   generateText: generateTextMock,

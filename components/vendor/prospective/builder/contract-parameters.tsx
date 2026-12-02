@@ -37,7 +37,6 @@ export function ContractParameters({ newProposal, setNewProposal }: ContractPara
         </div>
       </div>
 
-      {/* Deal Parameters */}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label>Market Share Commitment (%)</Label>

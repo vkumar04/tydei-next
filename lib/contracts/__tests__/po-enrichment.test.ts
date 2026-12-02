@@ -63,9 +63,9 @@ describe("enrichPOLines", () => {
 
   it("severity boundaries: 1% = acceptable, 5% = warning, 15% = critical (v0 bands)", () => {
     const lines: POLineInput[] = [
-      { id: "a", vendorItemNo: "ITEM-100", unitPrice: 101, quantity: 1 }, // +1%
-      { id: "b", vendorItemNo: "ITEM-100", unitPrice: 105, quantity: 1 }, // +5%
-      { id: "c", vendorItemNo: "ITEM-100", unitPrice: 115, quantity: 1 }, // +15%
+      { id: "a", vendorItemNo: "ITEM-100", unitPrice: 101, quantity: 1 },
+      { id: "b", vendorItemNo: "ITEM-100", unitPrice: 105, quantity: 1 },
+      { id: "c", vendorItemNo: "ITEM-100", unitPrice: 115, quantity: 1 },
     ]
     const rows = enrichPOLines({ lines, pricingItems: pricing })
     expect(rows[0]!.severity).toBe("acceptable")
@@ -75,8 +75,8 @@ describe("enrichPOLines", () => {
 
   it("preserves the sign of variance for overcharge vs undercharge", () => {
     const lines: POLineInput[] = [
-      { id: "over", vendorItemNo: "ITEM-100", unitPrice: 110, quantity: 3 }, // +$10 × 3
-      { id: "under", vendorItemNo: "ITEM-100", unitPrice: 90, quantity: 2 }, // -$10 × 2
+      { id: "over", vendorItemNo: "ITEM-100", unitPrice: 110, quantity: 3 },
+      { id: "under", vendorItemNo: "ITEM-100", unitPrice: 90, quantity: 2 },
     ]
     const [over, under] = enrichPOLines({ lines, pricingItems: pricing })
     expect(over!.variance).toBe(30)

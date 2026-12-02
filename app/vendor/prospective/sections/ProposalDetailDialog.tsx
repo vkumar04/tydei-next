@@ -27,22 +27,12 @@ import type {
 interface Props {
   proposal: VendorProposal
   onClose: () => void
-  /** Open this proposal in the builder to edit it in place. */
   onEdit?: (id: string) => void
 }
 
-/**
- * Full "Proposal Details" dialog — surfaces everything the builder tabs
- * captured (not just the summary). The list row (`proposal`) renders the
- * header + Overview facts instantly; the rich payload (pricing rows, term
- * extras, divisions, facility names) is fetched on open via
- * `useVendorProposalDetail` and fills the Pricing / Terms / Facilities tabs.
- */
 export function ProposalDetailDialog({ proposal, onClose, onEdit }: Props) {
   const { data: detail, isLoading } = useVendorProposalDetail(proposal.id)
 
-  // Header + Overview can render from the lean list row immediately; the
-  // detail-only fields fall back to the list row where they overlap.
   const p = detail ?? proposal
 
   return (
@@ -132,8 +122,6 @@ export function ProposalDetailDialog({ proposal, onClose, onEdit }: Props) {
   )
 }
 
-// ─── Overview ───────────────────────────────────────────────────
-
 function OverviewTab({ proposal }: { proposal: VendorProposal }) {
   const facts: { label: string; node: React.ReactNode }[] = [
     { label: "Status", node: <StatusBadge status={proposal.status} /> },
@@ -207,8 +195,6 @@ function OverviewTab({ proposal }: { proposal: VendorProposal }) {
   )
 }
 
-// ─── Pricing ────────────────────────────────────────────────────
-
 function PricingTab({
   items,
   total,
@@ -221,7 +207,6 @@ function PricingTab({
   const columns = useMemo<ColumnDef<ProposedPricingItem>[]>(
     () => [
       {
-        // Combined item# + description so the single search box matches both.
         id: "item",
         accessorFn: (r) => `${r.vendorItemNo} ${r.description ?? ""}`,
         header: "Item / Description",
@@ -315,8 +300,6 @@ function PricingTab({
     </TabsContent>
   )
 }
-
-// ─── Terms ──────────────────────────────────────────────────────
 
 function TermsTab({
   proposal,
@@ -414,8 +397,6 @@ function TermsTab({
   )
 }
 
-// ─── Deal Score ─────────────────────────────────────────────────
-
 function ScoreTab({ proposal }: { proposal: VendorProposal }) {
   return (
     <TabsContent value="score" className="mt-0">
@@ -454,8 +435,6 @@ function ScoreTab({ proposal }: { proposal: VendorProposal }) {
     </TabsContent>
   )
 }
-
-// ─── Deal (per-construct breakdown) ─────────────────────────────
 
 function DealTab({
   detail,
@@ -508,8 +487,6 @@ function DealTab({
   )
 }
 
-// ─── Opportunity (last saved Opportunity Engine run) ────────────
-
 function OpportunityTab({
   detail,
   isLoading,
@@ -558,8 +535,6 @@ function OpportunityTab({
     </TabsContent>
   )
 }
-
-// ─── Facilities ─────────────────────────────────────────────────
 
 function FacilitiesTab({
   detail,

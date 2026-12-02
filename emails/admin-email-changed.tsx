@@ -11,17 +11,6 @@ export interface AdminEmailChangedProps {
 
 export const subject = "The email on your TYDEi account was changed"
 
-/**
- * Sent to the PREVIOUS address after an administrator changes the email on an
- * account.
- *
- * The self-service change is double-gated — the current address approves, then
- * the new address verifies. An admin-initiated change cannot be, since the
- * point is to fix an address the owner may not control. That makes "change the
- * email, then use forgot-password" a complete account takeover, so the former
- * owner is told out-of-band that it happened and given something to do about
- * it. This mail is the only signal they get; it should read as an alert.
- */
 export default function AdminEmailChanged({
   userName = "there",
   previousEmail = "",

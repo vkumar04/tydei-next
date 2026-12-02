@@ -7,8 +7,6 @@ import {
 describe("formatTierRebateLabel", () => {
   describe("percent_of_spend", () => {
     it("renders a fractional rebateValue as a whole-number percentage", () => {
-      // Regression: seed data stores 0.02 for 2%; the Terms & Tiers tab
-      // used to call formatPercent(0.02) which returned "0.0%".
       expect(formatTierRebateLabel("percent_of_spend", 0.02)).toBe("2.0%")
       expect(formatTierRebateLabel("percent_of_spend", 0.04)).toBe("4.0%")
       expect(formatTierRebateLabel("percent_of_spend", 0.06)).toBe("6.0%")
@@ -41,12 +39,6 @@ describe("formatTierRebateLabel", () => {
 })
 
 describe("formatTierDollarAnnotation — Bug #3 (sub-threshold projection)", () => {
-  // Regression for the Distal Extremities scoped-category rebate:
-  // tier 1 spendMin = $825,000 @ 2%. Scoped current spend = $302,650
-  // (well below the $825k floor). The display previously read
-  // "top rate — projects $6,053 at current spend" (= 2% × $302,650),
-  // implying a phantom rebate. Below-threshold spend must surface as
-  // "to unlock", never as a top-rate projection.
   const tier = {
     tierNumber: 1,
     spendMin: 825000,
@@ -58,9 +50,9 @@ describe("formatTierDollarAnnotation — Bug #3 (sub-threshold projection)", () 
   it("renders 'to unlock' when scoped spend is below tier 1's floor", () => {
     const out = formatTierDollarAnnotation(
       tier,
-      302650, // current scoped spend
-      0, // currentTierNumber = 0 (below baseline sentinel)
-      false, // isTopTier — irrelevant when below baseline
+      302650,
+      0,
+      false,
     )
     expect(out).toBe("$522,350 to unlock")
     expect(out).not.toMatch(/top rate/i)
@@ -70,12 +62,10 @@ describe("formatTierDollarAnnotation — Bug #3 (sub-threshold projection)", () 
   it("renders top-rate projection only when spend has actually reached the tier", () => {
     const out = formatTierDollarAnnotation(
       tier,
-      900000, // current scoped spend over the floor
-      1, // currentTierNumber = 1 (matched)
-      true, // isTopTier
+      900000,
+      1,
+      true,
     )
-    // Bug #17/#18: annotation now leads with the rate so all rebate
-    // language is visible inline on the tier row.
     expect(out).toBe("2.0% top rate — projects $18,000 at current spend")
   })
 })

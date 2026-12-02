@@ -34,7 +34,7 @@ describe("formatImportRow", () => {
       status: "completed",
       statusLabel: "Completed",
       recordCount: 1000,
-      matchRate: 90, // 900/1000
+      matchRate: 90,
       processingDurationSec: 12.5,
       savingsLabel: "Saved $5,000",
     })
@@ -97,7 +97,7 @@ describe("formatImportRow", () => {
     const r = formatImportRow(
       baseRow({ recordCount: 200, matchedRecords: 150 }),
     )
-    expect(r.matchRate).toBe(75) // 150/200
+    expect(r.matchRate).toBe(75)
   })
 })
 

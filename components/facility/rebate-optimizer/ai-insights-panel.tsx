@@ -21,11 +21,6 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { RebateInsightCard } from "./rebate-insight-card"
 import type { RebateInsight } from "@/lib/ai/rebate-optimizer-schemas"
 
-/**
- * Collapsible AI Smart Recommendations card — extracted from the old
- * optimizer-client. Neutral styling (no purple gradient); the primary
- * token provides the accent.
- */
 export interface RebateInsightFlag {
   id: string
   insightId: string

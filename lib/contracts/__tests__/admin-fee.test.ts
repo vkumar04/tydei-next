@@ -41,9 +41,6 @@ describe("computeNetRebate (roadmap track 4 — GPO admin fee)", () => {
   })
 
   it("negative gross (chargeback) passes through without net-out", () => {
-    // Reversal / chargeback shouldn't cause the GPO to refund its fee —
-    // that's a separate contract clause. Pass gross through unchanged,
-    // no admin fee deducted.
     const r = computeNetRebate({ gross: -5_000, adminFeePercent: 0.03 })
     expect(r.gross).toBe(-5_000)
     expect(r.adminFee).toBe(0)
@@ -60,14 +57,13 @@ describe("computeNetRebate (roadmap track 4 — GPO admin fee)", () => {
 describe("sumNetRebate", () => {
   it("aggregates gross + adminFee + net across rows", () => {
     const r = sumNetRebate([
-      { gross: 100_000, adminFeePercent: 0.03 }, // 3000 fee, 97000 net
-      { gross: 50_000, adminFeePercent: 0.02 }, //  1000 fee, 49000 net
-      { gross: 20_000, adminFeePercent: null }, //     0 fee, 20000 net
+      { gross: 100_000, adminFeePercent: 0.03 },
+      { gross: 50_000, adminFeePercent: 0.02 },
+      { gross: 20_000, adminFeePercent: null },
     ])
     expect(r.gross).toBe(170_000)
     expect(r.adminFee).toBe(4_000)
     expect(r.net).toBe(166_000)
-    // Effective blended rate across all rows.
     expect(r.appliedRate).toBeCloseTo(4_000 / 170_000, 6)
   })
 

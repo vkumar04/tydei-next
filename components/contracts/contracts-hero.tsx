@@ -6,38 +6,12 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 
-/**
- * Hero banner for the contracts-list page. Collapses what were previously
- * six stacked KPI cards into one elevated, scannable unit:
- *
- *   1. Eyebrow + headline sentence (how many contracts, what scope)
- *   2. Warning pill (expiring-soon count) when non-zero
- *   3. Four hero stats separated by `border-y py-6`:
- *        Total contracts, Active, Total value, Rebates YTD
- *      Avg Score is demoted into the Active sublabel because it's only
- *      meaningful in the context of the active book.
- *
- * No bottom narrative grid — this is a list page, not an analysis page.
- *
- * SCOPE INVARIANT (2026-07-28). Every number here — the headline count, the
- * expiring pill, and all four stats — must arrive from ONE call to
- * `getContractStats`, computed server-side over the whole facility scope.
- * `activeCount` and `expiringSoon` used to be counted in the client from
- * the table's current page (20 rows), so a 45-contract facility rendered
- * "45 Total" next to an "Active" that could never exceed 20 and an
- * "expiring soon" that depended on recent edit activity. Never wire a prop
- * on this component to the loaded rows — a page is not the portfolio.
- */
 export interface ContractsHeroProps {
   totalContracts: number
   activeCount: number
   totalValue: number
   rebatesYTD: number
   expiringSoon: number
-  /**
-   * Days behind `expiringSoon`, echoed by the server that counted it so the
-   * pill's wording can't drift from the filter that produced the number.
-   */
   expiringSoonWindowDays?: number
   scopeLabel: string
   isLoading?: boolean
@@ -84,12 +58,6 @@ export function ContractsHero({
               {expiringSoon} expiring in {expiringSoonWindowDays} days
             </Badge>
           )}
-          {/* Tie-In Bundles top-level CTA removed per Charles's feedback —
-              the bundle abstraction was confusing users into thinking
-              tie-ins required this separate setup. Tie-in capital now
-              lives directly on Contract (contractType = tie_in) and is
-              set during contract creation; bundles remain accessible
-              from contract-detail pages that need them. */}
         </div>
       </div>
 

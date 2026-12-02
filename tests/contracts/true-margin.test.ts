@@ -12,7 +12,6 @@ describe("allocateRebatesToProcedures", () => {
       { procedureId: "p2", vendorSpend: 30_000 },
       { procedureId: "p3", vendorSpend: 50_000 },
     ]
-    // Total vendor spend $100K, rebate $5K → 5% of each procedure's share.
     const result = allocateRebatesToProcedures(procedures, 100_000, 5_000)
     expect(result.get("p1")).toBe(1_000)
     expect(result.get("p2")).toBe(1_500)
@@ -45,8 +44,6 @@ describe("allocateRebatesToProcedures", () => {
 
 describe("calculateMargins", () => {
   it("computes standard and true margin with rebate contribution", () => {
-    // Revenue $1,200, costs $800 → standard margin $400 (33.3%)
-    // Rebate allocation $100 → true margin $500, contribution $100
     const r = calculateMargins({ revenue: 1_200, costs: 800 }, 100)
     expect(r.standardMargin).toBe(400)
     expect(r.trueMargin).toBe(500)

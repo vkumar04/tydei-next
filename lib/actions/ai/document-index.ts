@@ -1,13 +1,5 @@
 "use server"
 
-/**
- * AI agent — document indexing server action.
- *
- * Given an uploaded ContractDocument row with extracted text (raw PDF
- * text, ideally with form-feed-delimited pages), split + normalize +
- * persist ContractDocumentPage rows + flip indexStatus: processing →
- * indexed.
- */
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
@@ -20,17 +12,6 @@ import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 
-/**
- * Index the uploaded document. The caller has already:
- *   1. Stored the file in object storage + created the ContractDocument row
- *   2. Extracted the raw text via an upstream OCR pipeline (not covered here)
- *
- * This action:
- *   - Verifies contract ownership
- *   - Splits raw text into pages + normalizes
- *   - Bulk-inserts ContractDocumentPage rows
- *   - Flips indexStatus to "indexed" + sets indexedAt
- */
 export async function indexContractDocument(input: {
   documentId: string
   rawText: string
@@ -39,9 +20,6 @@ export async function indexContractDocument(input: {
   const { facility } = session
   await requireCanMutate()
 
-  // Ownership check folded into the document read: one scoped query, so a
-  // foreign documentId can never be fetched (no unscoped-then-check ordering
-  // for a future refactor to trip over). 404 on miss. (Audit 2026-06-21.)
   const document = await prisma.contractDocument.findFirst({
     where: {
       id: input.documentId,
@@ -53,7 +31,6 @@ export async function indexContractDocument(input: {
     throw new Error("Document not found")
   }
 
-  // Mark as processing.
   await prisma.contractDocument.update({
     where: { id: input.documentId },
     data: { indexStatus: "processing" },
@@ -63,12 +40,10 @@ export async function indexContractDocument(input: {
     const rawPages = splitTextIntoPages(input.rawText)
     const normalized = normalizePageText(rawPages)
 
-    // Drop existing pages (re-index replaces).
     await prisma.contractDocumentPage.deleteMany({
       where: { documentId: input.documentId },
     })
 
-    // Bulk-insert new pages.
     if (normalized.length > 0) {
       await prisma.contractDocumentPage.createMany({
         data: normalized.map((p) => ({
@@ -108,10 +83,6 @@ export async function indexContractDocument(input: {
   }
 }
 
-/**
- * Search indexed documents scoped to the facility. Wraps the pure
- * `searchIndexedDocuments` helper with Prisma loading.
- */
 export async function searchFacilityDocuments(input: {
   query: string
   vendorFilter?: string | null
@@ -120,7 +91,6 @@ export async function searchFacilityDocuments(input: {
 }) {
   const { facility } = await requireFacility()
 
-  // Load all indexed pages for documents belonging to this facility's contracts.
   const pages = await prisma.contractDocumentPage.findMany({
     where: {
       document: {

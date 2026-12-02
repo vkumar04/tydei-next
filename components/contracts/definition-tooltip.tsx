@@ -13,14 +13,6 @@ interface DefinitionTooltipProps {
   definition: Definition
 }
 
-/**
- * Enum-backed definition tooltip for contract form fields.
- *
- * Accepts a structured `Definition` (label + description) rather than
- * a free-form string key, so callers get compile-time coverage of the
- * underlying Prisma enum via the `*_DEFINITIONS` maps in
- * `lib/contract-definitions.ts`.
- */
 export function DefinitionTooltip({ definition }: DefinitionTooltipProps) {
   return (
     <TooltipProvider delayDuration={200}>

@@ -1,14 +1,5 @@
 "use client"
 
-/**
- * Search-and-check picker for multiple facilities. Used on the
- * contract-create form when `isMultiFacility` is on, to choose the
- * additional facilities a contract covers beyond the owning facility.
- *
- * Structure mirrors `specific-items-picker.tsx` — search input +
- * scrollable checkbox list — so the UX stays consistent.
- */
-
 import { useMemo, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -19,14 +10,12 @@ export interface FacilityMultiSelectOption {
   name: string
 }
 
-/** Pure helper — toggles `id` in/out of `selected`. */
 export function toggleFacility(selected: string[], id: string): string[] {
   return selected.includes(id)
     ? selected.filter((s) => s !== id)
     : [...selected, id]
 }
 
-/** Pure helper — case-insensitive substring match on facility name. */
 export function filterFacilities(
   facilities: FacilityMultiSelectOption[],
   query: string,

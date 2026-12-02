@@ -20,7 +20,6 @@ import {
 import type { NewProposalState, FileUploadProgressState } from "./types"
 import { formatCurrencyShort } from "./types"
 
-/** Shared <PricingFileDropzone> onImport shape (uploader improvements 1). */
 type UploadImportHandler = (
   rows: Record<string, string>[],
   mapping: ResolvedMapping,
@@ -51,7 +50,6 @@ export function ProductsSection({
         </div>
       </div>
 
-      {/* File Upload Progress Indicator */}
       {fileUploadProgress.isLoading && (
         <div className="mb-4 p-4 rounded-lg bg-primary/5 border border-primary/20 animate-pulse">
           <div className="flex items-center gap-3 mb-2">
@@ -71,7 +69,6 @@ export function ProductsSection({
         </div>
       )}
 
-      {/* Workflow Guide */}
       {!fileUploadProgress.isLoading && (
         <div className="mb-4 p-3 rounded-lg bg-muted/50 border">
           <p className="text-xs font-medium text-foreground mb-2">Recommended Workflow:</p>
@@ -83,9 +80,7 @@ export function ProductsSection({
         </div>
       )}
 
-      {/* Load Products Options */}
       <div className="grid gap-4 sm:grid-cols-2 mb-4">
-        {/* Usage File Upload */}
         <div className="p-4 border rounded-lg border-dashed bg-blue-50/50 dark:bg-blue-950/10">
           <div className="flex items-center gap-2 mb-2">
             <History className="h-4 w-4 text-blue-600" />
@@ -95,8 +90,6 @@ export function ProductsSection({
           <p className="text-xs text-muted-foreground mb-3">
             Load 12-month historical usage with product names, ref numbers, pricing, and volume. This provides the baseline for deal analysis.
           </p>
-          {/* Shared dropzone (uploader improvements 1, 2026-06-13):
-              parse → column-mapping/preview dialog → onUsageImport. */}
           <PricingFileDropzone
             specs={BUILDER_USAGE_UPLOAD_SPECS}
             surface="vendor-proposal-builder-usage"
@@ -119,7 +112,6 @@ export function ProductsSection({
           )}
         </div>
 
-        {/* Proposed Pricing File Upload */}
         <div className="p-4 border rounded-lg border-dashed">
           <div className="flex items-center gap-2 mb-2">
             <Upload className="h-4 w-4 text-primary" />
@@ -128,9 +120,6 @@ export function ProductsSection({
           <p className="text-xs text-muted-foreground mb-3">
             Load your proposed pricing for this deal. Will merge with usage data if product names match.
           </p>
-          {/* Shared dropzone (uploader improvements 1, 2026-06-13). The
-              "name OR ref" rule rides the validate hook — per-field
-              `required` can't express either-of. */}
           <PricingFileDropzone
             specs={BUILDER_PRICING_UPLOAD_SPECS}
             surface="vendor-proposal-builder-pricing"
@@ -168,7 +157,6 @@ export function ProductsSection({
 
       </div>
 
-      {/* Products List */}
       {newProposal.products.length === 0 ? (
         <div className="text-center py-6 text-muted-foreground border rounded-lg">
           <Package className="h-8 w-8 mx-auto mb-2 opacity-50" />
@@ -181,7 +169,6 @@ export function ProductsSection({
 
         return (
           <>
-            {/* Proposed Pricing Products */}
             {pricingProducts.length > 0 && (
               <div className="space-y-2 max-h-64 overflow-y-auto">
                 <p className="text-xs font-medium text-muted-foreground mb-2">
@@ -232,7 +219,6 @@ export function ProductsSection({
               </div>
             )}
 
-            {/* Usage-only products */}
             {usageOnlyProducts.length > 0 && (
               <div className="mt-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800">
                 <p className="text-xs font-medium text-amber-700 dark:text-amber-400 mb-2">
@@ -268,7 +254,6 @@ export function ProductsSection({
         )
       })()}
 
-      {/* Products Summary */}
       {newProposal.products.length > 0 && (() => {
         const pricingProducts = newProposal.products.filter(p => p.proposedPrice > 0)
         const usageOnlyProducts = newProposal.products.filter(p => p.proposedPrice === 0 && p.projectedVolume > 0)

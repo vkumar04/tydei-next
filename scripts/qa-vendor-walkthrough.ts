@@ -1,7 +1,3 @@
-/**
- * QA walkthrough — acts as a vendor user (Stryker), exercises the
- * vendor-side pages by calling the data functions directly.
- */
 import { prisma } from "@/lib/db"
 
 const FINDINGS: { surface: string; level: "OK" | "WARN" | "BUG"; detail: string }[] = []
@@ -23,7 +19,6 @@ async function main() {
   console.log(`Logged in as: demo-vendor@tydei.com  →  ${vendor.name}  (${vendor.id})`)
   console.log()
 
-  // ── Page: Vendor dashboard ───────────────────────────────────
   console.log("## /vendor (dashboard)")
   const myContracts = await prisma.contract.findMany({
     where: { vendorId: vendor.id },
@@ -39,7 +34,6 @@ async function main() {
   }
   console.log()
 
-  // ── Page: Vendor contracts list ──────────────────────────────
   console.log("## /vendor/contracts")
   const statusBreakdown: Record<string, number> = {}
   for (const c of myContracts) {
@@ -52,7 +46,6 @@ async function main() {
   )
   console.log()
 
-  // ── Page: Vendor contract detail (pick first active) ─────────
   console.log("## /vendor/contracts/:id")
   const activeC = myContracts.find((c) => c.status === "active") ?? myContracts[0]
   if (activeC) {
@@ -82,7 +75,6 @@ async function main() {
   }
   console.log()
 
-  // ── Page: Vendor pending contracts ───────────────────────────
   console.log("## /vendor/contracts/pending")
   const pending = await prisma.pendingContract.findMany({
     where: { vendorId: vendor.id },
@@ -98,7 +90,6 @@ async function main() {
   }
   console.log()
 
-  // ── Page: Vendor invoices ───────────────────────────────────
   console.log("## /vendor/invoices")
   const invoices = await prisma.invoice.findMany({
     where: { vendorId: vendor.id },
@@ -112,7 +103,6 @@ async function main() {
   }
   console.log()
 
-  // ── Summary ─────────────────────────────────────────────────
   console.log("━".repeat(60))
   const bugs = FINDINGS.filter((f) => f.level === "BUG")
   const warns = FINDINGS.filter((f) => f.level === "WARN")

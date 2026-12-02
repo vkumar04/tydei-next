@@ -1,21 +1,3 @@
-/**
- * POST /api/ai/index-document
- *
- * Thin wrapper around the `indexContractDocument` server action. The client
- * uploads either raw text or a plain-text transcript of a PDF; we hand that
- * off to the action which splits it into pages and persists
- * `ContractDocumentPage` rows.
- *
- * Body (JSON):
- *   {
- *     documentId: string   // existing ContractDocument row id
- *     rawText:    string   // form-feed-delimited or single-blob text
- *   }
- *
- * The action already owns ownership checks, audit logging, and the
- * `indexStatus` state machine. This route only handles auth + rate
- * limiting + JSON plumbing.
- */
 import { headers } from "next/headers"
 import { z } from "zod"
 import { auth } from "@/lib/auth-server"

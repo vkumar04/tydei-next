@@ -19,11 +19,6 @@ interface ContractDocumentsListProps {
   documents: ContractDocument[]
   contractId: string
   onUpload?: () => void
-  /**
-   * Re-index and Delete call facility-scoped actions (`requireFacility`) —
-   * they always fail on the vendor portal, so vendor surfaces pass false to
-   * hide them. Download works for both roles.
-   */
   canManage?: boolean
 }
 
@@ -51,19 +46,10 @@ export function ContractDocumentsList({
     })
   }
 
-  // `url` holds an S3 object key (see /api/upload) — it must be exchanged
-  // for a presigned URL before the browser can fetch it, and the server
-  // action enforces tenant visibility on every exchange. Rows holding an
-  // absolute URL are NOT navigable: no writer legitimately stores one, and
-  // pending-contract `documents` JSON is counterparty-supplied, so treating
-  // such a row as a link would let a planted URL send users to an attacker's
-  // origin dressed up as the contract PDF (stored phishing).
   function isDownloadable(doc: ContractDocument): boolean {
     return !!doc.url && !/^[a-z][a-z0-9+.-]*:/i.test(doc.url)
   }
 
-  // `downloadName` signs an attachment Content-Disposition so navigating to
-  // the presigned URL saves the file and keeps the page.
   async function resolveFileUrl(
     doc: ContractDocument,
     opts?: { downloadName?: string },
@@ -82,8 +68,6 @@ export function ContractDocumentsList({
         toast.error("No downloadable file is attached to this document")
         return
       }
-      // The attachment disposition means this saves the file and keeps the
-      // page — no popup, so Safari's post-await popup blocking never applies.
       window.location.assign(url)
     } catch (err) {
       toast.error(
@@ -111,9 +95,6 @@ export function ContractDocumentsList({
     try {
       let rawText = ""
       try {
-        // `doc.url` is an S3 key, not a fetchable path — resolve it to a
-        // presigned URL first (fetching the bare key returned this app's own
-        // 404 HTML, which then got indexed as the document text).
         const fileUrl = await resolveFileUrl(doc)
         if (fileUrl) {
           const fileRes = await fetch(fileUrl)

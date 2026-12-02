@@ -55,7 +55,6 @@ export function ContactForm() {
   }
 
   return (
-    // method="post": a pre-hydration submit posts fields in the body, not the URL.
     <form onSubmit={handleSubmit(onSubmit)} method="post" className="space-y-5">
       <div className="grid gap-5 sm:grid-cols-2">
         <div className="space-y-2">

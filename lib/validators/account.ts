@@ -1,13 +1,6 @@
 import { z } from "zod"
 import { emailSchema } from "@/lib/validators/email"
 
-// ─── Per-user Account / Profile ──────────────────────────────────
-//
-// Self-scoped identity fields (name / email / password). These feed
-// the better-auth client mutations (updateUser / changeEmail /
-// changePassword) from the AccountProfileCard. Password bounds mirror
-// the server policy in lib/auth-server.ts (min 8 / max 128).
-
 export const accountNameSchema = z
   .string()
   .trim()
@@ -24,8 +17,6 @@ export const accountPasswordSchema = z
 export const accountCurrentPasswordSchema = z
   .string()
   .min(1, "Current password is required")
-
-// ─── Composite form schemas ──────────────────────────────────────
 
 export const updateAccountNameSchema = z.object({
   name: accountNameSchema,

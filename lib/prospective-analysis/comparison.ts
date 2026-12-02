@@ -1,17 +1,3 @@
-/**
- * Prospective analysis — proposal comparison (spec §subsystem-4,
- *
- * PURE FUNCTION: takes N already-scored proposals and returns a
- * comparison matrix (best/worst per dimension, overall winner, savings
- * delta vs runner-up). No IO, no prisma imports, no deps on scoring.ts
- * or recommendation.ts (proposals arrive pre-scored).
- *
- * Tie-breaking: when two proposals tie on a score, the one with the
- * lexicographically-lower id wins (both for best/worst per-dimension
- * and for the overall recommendation). This keeps output deterministic
- * regardless of input order.
- */
-
 export interface ProposalForComparison {
   id: string
   vendorName: string
@@ -33,12 +19,9 @@ type ScoreKey = keyof ProposalForComparison["scores"]
 
 export interface ComparisonResult {
   proposals: ProposalForComparison[]
-  /** Per-dimension best + worst ids. */
   bestOnDimension: Record<ScoreKey, string>
   worstOnDimension: Record<ScoreKey, string>
-  /** Overall winner (highest overall score). */
   recommendedProposalId: string | null
-  /** Dollar-savings delta between recommended and runner-up (null when only 1 proposal). */
   savingsDeltaVsRunnerUp: number | null
 }
 
@@ -51,16 +34,11 @@ const SCORE_KEYS: readonly ScoreKey[] = [
   "overall",
 ] as const
 
-/**
- * Return the id with the best (or worst) score on the given dimension.
- * Ties break by lexicographically-lower id.
- */
 function pickExtreme(
   proposals: ProposalForComparison[],
   key: ScoreKey,
   kind: "max" | "min",
 ): string {
-  // Caller guarantees proposals.length >= 1.
   let winner = proposals[0]!
   for (let i = 1; i < proposals.length; i++) {
     const candidate = proposals[i]!
@@ -101,7 +79,6 @@ export function compareProposals(
 
   let savingsDeltaVsRunnerUp: number | null = null
   if (proposals.length >= 2) {
-    // Rank by overall desc, tie-break by id asc — same rule as pickExtreme.
     const ranked = [...proposals].sort((a, b) => {
       if (b.scores.overall !== a.scores.overall) {
         return b.scores.overall - a.scores.overall

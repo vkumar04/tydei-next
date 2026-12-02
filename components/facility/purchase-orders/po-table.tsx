@@ -37,8 +37,6 @@ import { StatusBadge } from "@/components/shared/badges/status-badge"
 import { poStatusConfig } from "@/lib/constants"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 
-// H4 (2026-06-09 audit): the menu derives its transition options from the
-// canonical PO_STATUS_FLOW map — this is presentation metadata only.
 const STATUS_ACTION_META: Record<POStatus, { label: string; icon: LucideIcon }> = {
   draft: { label: "Move to Draft", icon: FileText },
   pending: { label: "Submit for Approval", icon: FileText },
@@ -128,7 +126,6 @@ export function POTable({ orders, isLoading, onUpdateStatus }: POTableProps) {
             <TableCell>
               <div className="flex items-center gap-2">
                 <Calendar className="h-4 w-4 text-muted-foreground" />
-                {/* M6: orderDate is a @db.Date — UTC-pinned formatter */}
                 {formatCalendarDate(po.orderDate)}
               </div>
             </TableCell>
@@ -167,7 +164,6 @@ export function POTable({ orders, isLoading, onUpdateStatus }: POTableProps) {
                       Edit Draft
                     </DropdownMenuItem>
                   )}
-                  {/* H4: transition options come from the canonical map */}
                   {(canMutate && isPOStatus(po.status) ? PO_STATUS_FLOW[po.status] : []).map(
                     (next) => {
                       const meta = STATUS_ACTION_META[next]

@@ -1,8 +1,6 @@
 import { z } from "zod"
 import { createPaginationSchema } from "./pagination"
 
-// ─── Pricing File Input (for import) ────────────────────────────
-
 export const pricingFileInputSchema = z.object({
   vendorItemNo: z.string().min(1, "Vendor item number is required"),
   manufacturerNo: z.string().optional(),
@@ -18,8 +16,6 @@ export const pricingFileInputSchema = z.object({
 
 export type PricingFileInput = z.infer<typeof pricingFileInputSchema>
 
-// ─── Pricing Filters ────────────────────────────────────────────
-
 export const pricingFiltersSchema = z.object({
   facilityId: z.string().optional(),
   vendorId: z.string().optional(),
@@ -28,15 +24,10 @@ export const pricingFiltersSchema = z.object({
 
 export type PricingFilters = z.infer<typeof pricingFiltersSchema>
 
-// ─── Bulk Import Pricing ────────────────────────────────────────
-
 export const bulkImportPricingSchema = z.object({
   vendorId: z.string().min(1),
   facilityId: z.string().min(1),
   records: z.array(pricingFileInputSchema).min(1),
-  // Charles 2026-06-06: user-chosen raw-detected-category → canonical
-  // remap, applied BEFORE canonicalization. Optional — empty/absent means
-  // "no realignment", and import behaves exactly as before.
   categoryRemap: z.record(z.string(), z.string()).optional(),
 })
 

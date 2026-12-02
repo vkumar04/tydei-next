@@ -7,13 +7,6 @@ import { queryKeys } from "@/lib/query-keys"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 
-/** Charles W1.X-A6 — Comma/whitespace-separated CPT code entry with chip
- *  display. Charles 2026-04-26 (Image #74): CPT options now sourced
- *  live from the facility's Case Costing data via
- *  `getCptCodesForFacility`. Datalist powers native autocomplete; the
- *  available-codes row lets users one-click add codes that already have
- *  case data, instead of guessing what's billed. Free-text entry still
- *  works for codes not yet in the case ledger. */
 export function CptCodeList({
   values,
   onChange,

@@ -13,21 +13,18 @@ describe("aggregateRebatesByQuarter", () => {
 
   it("buckets earned by payPeriodEnd quarter and only counts closed periods", () => {
     const rows: RebateRowForQuarterly[] = [
-      // Closed Q2 2025
       {
         payPeriodEnd: new Date("2025-06-30T00:00:00Z"),
         rebateEarned: 100,
         rebateCollected: 0,
         collectionDate: null,
       },
-      // Closed Q2 2025 — same quarter, should sum
       {
         payPeriodEnd: new Date("2025-05-15T00:00:00Z"),
         rebateEarned: 50,
         rebateCollected: 0,
         collectionDate: null,
       },
-      // Future quarter — must be excluded
       {
         payPeriodEnd: new Date("2026-12-31T00:00:00Z"),
         rebateEarned: 999,
@@ -46,17 +43,16 @@ describe("aggregateRebatesByQuarter", () => {
         payPeriodEnd: new Date("2025-06-30T00:00:00Z"),
         rebateEarned: 100,
         rebateCollected: 80,
-        collectionDate: new Date("2025-08-10T00:00:00Z"), // Q3 2025
+        collectionDate: new Date("2025-08-10T00:00:00Z"),
       },
       {
         payPeriodEnd: new Date("2025-09-30T00:00:00Z"),
         rebateEarned: 120,
         rebateCollected: 200,
-        collectionDate: null, // excluded from collected
+        collectionDate: null,
       },
     ]
     const out = aggregateRebatesByQuarter(rows, now)
-    // Earned in Q2+Q3 2025; collected only in Q3 2025
     expect(out).toEqual([
       { quarter: "2025 Q2", rebateEarned: 100, rebateCollected: 0 },
       { quarter: "2025 Q3", rebateEarned: 120, rebateCollected: 80 },
@@ -69,7 +65,7 @@ describe("aggregateRebatesByQuarter", () => {
         payPeriodEnd: new Date("2025-03-31T00:00:00Z"),
         rebateEarned: 10,
         rebateCollected: 10,
-        collectionDate: new Date("2026-01-15T00:00:00Z"), // Q1 2026
+        collectionDate: new Date("2026-01-15T00:00:00Z"),
       },
     ]
     expect(aggregateRebatesByQuarter(rows, now)).toEqual([

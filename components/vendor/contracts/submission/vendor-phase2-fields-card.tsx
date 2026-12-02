@@ -1,15 +1,3 @@
-/**
- * Charles 2026-04-25 (audit follow-up): the columns vendor-mirror
- * Phase 2 added to PendingContract (contractNumber, annualValue,
- * autoRenewal, terminationNoticeDays, capital tie-in fields)
- * needed UI inputs in the vendor submission form. Without this card
- * vendor submissions silently dropped these values even though the
- * server-side validator + persistence layer accept them.
- *
- * Capital tie-in fields render only when the contractType is
- * `capital` or `tie_in` — they're meaningless on usage / service /
- * pricing-only contracts.
- */
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -31,13 +19,6 @@ export function VendorPhase2FieldsCard(props: {
   onAutoRenewalChange: (v: boolean) => void
   terminationNoticeDays: string
   onTerminationNoticeDaysChange: (v: string) => void
-  // Charles 2026-04-25 (audit C1): gpoAffiliation previously only had
-  // a UI surface inside GroupContractSettingsCard, which is gated to
-  // contractType === "grouped". Vendor submissions for usage / capital /
-  // tie-in / pricing-only contracts had state + payload wiring but no
-  // input — the value was always "". Promoted here so every contract
-  // type can record GPO affiliation; the grouped-card duplicate is
-  // removed so there's only one input writing the same state.
   gpoAffiliation: string
   onGpoAffiliationChange: (v: string) => void
   showCapital: boolean

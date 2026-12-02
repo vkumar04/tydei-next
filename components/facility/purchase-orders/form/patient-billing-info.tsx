@@ -38,7 +38,6 @@ export function PatientBillingInfo({
 }: PatientBillingInfoProps) {
   return (
     <>
-      {/* Patient & Billing Information */}
       <div>
         <h4 className="font-medium mb-3 flex items-center gap-2">
           <User className="h-4 w-4" />
@@ -76,7 +75,6 @@ export function PatientBillingInfo({
         </p>
       </div>
 
-      {/* Payment & Accounting */}
       <div>
         <h4 className="font-medium mb-3 flex items-center gap-2">
           <DollarSign className="h-4 w-4" />

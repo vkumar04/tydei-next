@@ -55,10 +55,6 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
-  // Only apply the default sm:max-w-lg cap when the caller didn't specify
-  // their own max-w-*. The sm:* prefix lives in a media query that comes
-  // later in the generated CSS, so it would otherwise win over a caller's
-  // base max-w-7xl on desktop — making wide dialogs silently clamp to lg.
   const hasMaxWidth = typeof className === "string" && /(?:^|\s)(?:sm:|md:|lg:)?max-w-/.test(className)
   return (
     <DialogPortal data-slot="dialog-portal">

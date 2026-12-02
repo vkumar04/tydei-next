@@ -5,13 +5,6 @@ import { useTheme } from "next-themes"
 import { useCallback, useRef } from "react"
 import { Button } from "@/components/ui/button"
 
-/**
- * One-click light⇄dark toggle. Clicking sweeps the new theme across the page as
- * an expanding circle from the button (View Transitions API), with a sun⇄moon
- * morph. Falls back to an instant switch where the API is unavailable
- * (Firefox/older Safari) or the user prefers reduced motion. (2026-06-18 —
- * replaced the dropdown toggle; System option removed per request.)
- */
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme()
   const buttonRef = useRef<HTMLButtonElement>(null)

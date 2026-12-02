@@ -1,23 +1,10 @@
-/**
- * Renewals — vendor proposal review helpers.
- *
- * Pure helpers for the vendor-side "submit renewal proposal" flow +
- * facility-side "review renewal proposal" flow. No DB; server action
- * wiring persists through `ContractChangeProposal` (see
- * lib/ai/contract-change-proposal.ts).
- */
-
 export type ProposalDecision = "approved" | "rejected" | "countered"
 
 export interface ProposedTermsInput {
-  /** Proposed effective period. */
   effectiveDate: string | Date | null
   expirationDate: string | Date | null
-  /** Proposed pricing delta (signed percent from current, e.g. -5 for 5% reduction). */
   priceChangePercent?: number | null
-  /** Proposed rebate-rate delta (signed percent from current). */
   rebateRateChangePercent?: number | null
-  /** Free-text summary of non-pricing changes. */
   narrative?: string | null
 }
 
@@ -48,9 +35,6 @@ function parseDate(v: string | Date | null): Date | null {
   return null
 }
 
-/**
- * Validate + normalize a proposed-terms input payload.
- */
 export function validateProposedTerms(
   input: unknown,
 ): ValidatedProposedTerms {
@@ -62,7 +46,6 @@ export function validateProposedTerms(
   const effectiveDate = parseDate(rec.effectiveDate as string | Date | null)
   const expirationDate = parseDate(rec.expirationDate as string | Date | null)
 
-  // Expiration must be after effective when both set.
   if (effectiveDate && expirationDate && expirationDate <= effectiveDate) {
     throw new ProposalValidationError(
       "expirationDate",
@@ -80,7 +63,6 @@ export function validateProposedTerms(
       "must be a finite number",
     )
   }
-  // Reasonable bounds — reject absurd proposals
   if (priceChangePercent !== null && Math.abs(priceChangePercent) > 100) {
     throw new ProposalValidationError(
       "priceChangePercent",
@@ -136,11 +118,6 @@ export interface ValidatedReviewDecision {
   note: string
 }
 
-/**
- * Validate a facility-side review decision payload.
- * - countered + rejected require a note (min 10 chars)
- * - approved can have optional note
- */
 export function validateReviewDecision(
   input: unknown,
 ): ValidatedReviewDecision {

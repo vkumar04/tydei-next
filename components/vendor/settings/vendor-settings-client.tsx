@@ -68,8 +68,6 @@ export function VendorSettingsClient({
   const [showPassword, setShowPassword] = useState(false)
   const [inviteFacilityDialogOpen, setInviteFacilityDialogOpen] = useState(false)
   const [newInviteFacilityName, setNewInviteFacilityName] = useState("")
-  // The invite resolves by ID, not by name — "Lighthouse" matches two
-  // facilities, so a name alone cannot identify one (Charles 2026-07-28).
   const [selectedFacilityId, setSelectedFacilityId] = useState<string | null>(null)
   const [newInviteMessage, setNewInviteMessage] = useState("")
 
@@ -90,11 +88,6 @@ export function VendorSettingsClient({
 
   const displayName = profile.data?.name ?? vendorName
 
-  // Operating mode (Charles 2026-06-20): the vendor's EXPLICIT vendor-level
-  // choice (Vendor.defaultMode) wins when set; otherwise derive it — a vendor
-  // uses "facility data" only when it has an ACCEPTED two-way connection,
-  // else it operates 1-way and manages its own COGs. So a standalone vendor
-  // gets the COGS upload by default AND can now explicitly pick 1-way/2-way.
   const hasTwoWayConnection =
     connections.data?.some(
       (c) => c.status === "accepted" && c.mode === "two_way",
@@ -114,13 +107,8 @@ export function VendorSettingsClient({
   const handleSendInvite = () => {
     const name = newInviteFacilityName.trim()
     if (!name) return
-    // 2026-06-09 settings audit: success used to toast unconditionally,
-    // hiding server failures (e.g. "Facility not found with that email").
     sendInvite.mutate(
       {
-        // Resolved by ID server-side. The name rides along for the audit
-        // trail and the toast, but it is the id that identifies the facility —
-        // a name is ambiguous.
         toEmail: "",
         toName: name,
         toId: selectedFacilityId ?? undefined,
@@ -235,9 +223,6 @@ export function VendorSettingsClient({
         </TabsContent>
 
         <TabsContent value="connections" className="space-y-6">
-          {/* Vendor-level operating mode — the standalone-vendor choice
-              (Charles 2026-06-20: "the setting for the vendor to choose to load
-              its own contracts… or use that facility data"). */}
           <div className="rounded-xl border bg-card p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">

@@ -1,14 +1,5 @@
 "use client"
 
-/**
- * Facility dashboard — contract lifecycle pie chart.
- *
- * Consumes the lifecycle distribution produced by
- * `lib/actions/dashboard/lifecycle.ts::getDashboardCharts`. Renders a
- * donut showing the active / expiring / expired / other split with a
- * legend below.
- */
-
 import { useMemo } from "react"
 import {
   PieChart,

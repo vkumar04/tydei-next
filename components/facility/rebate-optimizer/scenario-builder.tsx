@@ -1,20 +1,5 @@
 "use client"
 
-/**
- * Scenario Builder form.
- *
- * Lets the user construct a what-if rebate scenario by:
- *   1. picking a contract (opportunity row from the engine action)
- *   2. choosing the rebate type (pre-filled from the underlying term; the
- *      full list of 8 types from the unified engine is exposed as a display
- *      selector so users can see which type they're simulating)
- *   3. entering a projected spend amount
- *   4. optionally overriding market-share % and tier number
- *
- * The form emits a fully-shaped `RebateScenarioInput` on submit. Parent
- * handles scenario evaluation and accumulation.
- */
-
 import { useMemo, useState } from "react"
 import {
   Card,
@@ -38,22 +23,6 @@ import { Plus, Sparkles } from "lucide-react"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer-engine"
 
-// ─── Rebate type catalogue (matches `lib/rebates/engine/types.ts`) ─
-// Exposed as display-only so users understand what math drives the
-// scenario. The underlying term's actual type is unchanged; this is a
-// labelling convenience.
-
-// Charles 2026-04-25 (audit follow-up): the scenario builder's
-// underlying engine (`lib/rebate-optimizer/engine.ts`) only models
-// SPEND_REBATE today — the other options were aspirational labels
-// the engine would silently ignore. Listing types we don't actually
-// model produces "your scenario was dropped" surprise. Until the
-// per-type optimizer math is wired (matching the dispatcher rebuild
-// in `lib/actions/contracts/recompute-*-accrual.ts`), only show
-// what the optimizer can actually compute. Carve-out + tie-in
-// capital are kept because they appear as eligibility filters in
-// the engine's output (contracts dropped with reason
-// ONLY_CARVE_OUT_OR_PO_REBATE).
 export const REBATE_TYPE_OPTIONS = [
   { value: "SPEND_REBATE", label: "Spend Rebate" },
   { value: "CARVE_OUT", label: "Carve Out (display only)" },
@@ -68,13 +37,9 @@ export interface RebateScenarioInput {
   contractName: string
   vendorName: string
   rebateType: RebateTypeOption
-  /** Total projected spend (absolute, not delta). */
   projectedSpend: number
-  /** Optional override for market-share scenarios (0–100). */
   marketSharePercent: number | null
-  /** Optional override for target tier. */
   tierOverride: number | null
-  /** Echoed opportunity snapshot — the parent uses this to compute rebate math. */
   opportunity: RebateOpportunity
 }
 
@@ -93,7 +58,6 @@ export function ScenarioBuilder({
   const [marketShare, setMarketShare] = useState<string>("")
   const [tierOverride, setTierOverride] = useState<string>("")
 
-  // Default to the first opportunity when the list first loads.
   if (!contractId && opportunities.length > 0) {
     const first = opportunities[0]
     if (first && first.contractId) {
@@ -154,7 +118,6 @@ export function ScenarioBuilder({
       </CardHeader>
       <CardContent>
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
-          {/* Contract picker */}
           <div className="space-y-2 lg:col-span-2">
             <Label htmlFor="scenario-contract">Contract</Label>
             <Select value={contractId} onValueChange={setContractId}>
@@ -171,7 +134,6 @@ export function ScenarioBuilder({
             </Select>
           </div>
 
-          {/* Rebate type */}
           <div className="space-y-2">
             <Label htmlFor="scenario-rebate-type">Rebate Type</Label>
             <Select
@@ -191,7 +153,6 @@ export function ScenarioBuilder({
             </Select>
           </div>
 
-          {/* Projected spend */}
           <div className="space-y-2">
             <Label htmlFor="scenario-spend">Projected Spend ($)</Label>
             <Input
@@ -205,7 +166,6 @@ export function ScenarioBuilder({
             />
           </div>
 
-          {/* Tier override */}
           <div className="space-y-2">
             <Label htmlFor="scenario-tier">
               Target Tier
@@ -225,14 +185,7 @@ export function ScenarioBuilder({
           </div>
         </div>
 
-        {/* Market share input intentionally hidden — the only term
-            types that consume it (MARKET_SHARE_REBATE,
-            MARKET_SHARE_PRICE_REDUCTION) were removed from
-            REBATE_TYPE_OPTIONS in the audit follow-up because the
-            optimizer engine doesn't model them yet. Re-add when
-            the per-type optimizer math ships.
-            Charles 2026-04-25. */}
-        {/* oxlint-disable-next-line no-constant-binary-expression -- intentional dead UI, see comment above */}
+        {/* oxlint-disable-next-line no-constant-binary-expression -- market-share input stays hidden until the optimizer models market-share rebate types */}
         {false && (
           <div className="mt-4 max-w-sm space-y-2">
             <Label htmlFor="scenario-share">Market Share (%)</Label>

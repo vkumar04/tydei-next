@@ -29,13 +29,6 @@ export interface CounterProposeDialogProps {
   onSuccess?: () => void
 }
 
-/**
- * Facility-side dialog to submit a counter-proposal against a pending
- * `ContractChangeProposal`. Composes `counterTerms` (required, multi-line)
- * + optional `message` (one-line note) into the single `notes` string the
- * server action expects. See W1.3 (`counterContractChangeProposal`) and
- * W1.7 (this dialog).
- */
 export function CounterProposeDialog({
   open,
   onOpenChange,
@@ -63,7 +56,6 @@ export function CounterProposeDialog({
     },
     onSuccess: () => {
       toast.success("Counter-proposal sent")
-      // Proposals list query (contract-change-proposals-card).
       if (contractId) {
         qc.invalidateQueries({
           queryKey: queryKeys.contracts.proposals(contractId),
@@ -92,8 +84,6 @@ export function CounterProposeDialog({
 
   const trimmedTerms = counterTerms.trim()
   const trimmedMessage = message.trim()
-  // Server action requires notes ≥ 10 chars (see
-  // lib/actions/contracts/proposals.ts). Enforce client-side too.
   const combinedNotes = trimmedMessage
     ? `${trimmedTerms}\n\n${trimmedMessage}`
     : trimmedTerms

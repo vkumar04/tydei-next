@@ -14,19 +14,6 @@ import {
 import { DateRangePicker } from "@/components/shared/forms/date-range-picker"
 import type { ReportsContract, ReportsDateRange } from "./reports-types"
 
-/**
- * Flat control bar for the Reports hub — uses a theme-token row
- * that matches the hero-plane vocabulary used by Analysis, Rebate
- * Optimizer, Contracts, and Dashboard.
- *
- * Cascades (unchanged from the old filter bar):
- *   - Vendor selection filters the contract dropdown and resets
- *     `selectedContractId` to "all".
- *   - Contract selection informs the parent (which auto-routes to
- *     the matching per-type tab).
- *
- * Adds a "New Schedule" CTA aligned right.
- */
 export interface ReportsControlBarProps {
   dateRange: ReportsDateRange
   onDateRangeChange: (range: ReportsDateRange) => void

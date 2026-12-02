@@ -1,28 +1,4 @@
-/**
- * Facility Settings → Vendors must be able to REACH every vendor and SAY how
- * many there are.
- *
- * The shipped bug: the tab asked for `getVendorList({ search, page: 1,
- * pageSize: 100 })` and rendered the result as the complete list — no pager, no
- * row count, and the `total` the action already returned was never read.
- * Production holds 200 vendors, so alphabetical ranks 101 ("KOVEN") through 200
- * ("Zimmer US, Inc.") were invisible, including "Stryker" at rank 176, which
- * holds one of the two live production contracts. 94 of the 100 hidden vendors
- * carry COG rows (22,943 of them), so this was not catalog padding.
- *
- * Worse, `Vendor.name` has no unique constraint and "Add Vendor" sits directly
- * above the table: scroll, fail to find Stryker, click Add Vendor, and you have
- * a second Stryker splitting COG matching across two vendor ids.
- *
- * These tests pin both halves: the page never masquerades as the catalog, and
- * an exact duplicate name is refused.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-
-// ─── A production-shaped catalog ────────────────────────────────
-//
-// 200 vendors whose alphabetical rank is known: 175 fillers, then "Stryker" at
-// rank 176, then 23 more fillers, then "Zimmer US, Inc." dead last at rank 200.
 
 interface VendorRow {
   id: string
@@ -56,8 +32,6 @@ function catalog(): VendorRow[] {
   rows.push({ id: "zimmer", name: "Zimmer US, Inc.", code: "ZIM", displayName: null, status: "active" })
   return rows
 }
-
-// ─── Minimal Prisma stand-in (where + orderBy + skip/take) ──────
 
 interface StringFilter {
   contains?: string
@@ -161,7 +135,6 @@ describe("getVendorList — the page never masquerades as the catalog", () => {
     const res = await getVendorList({ page: 1, pageSize: 25 })
 
     expect(res.vendors).toHaveLength(25)
-    // The defect being eliminated: `vendors.length` standing in for `total`.
     expect(res.total).toBe(200)
     expect(res.total).not.toBe(res.vendors.length)
     expect(res.pageCount).toBe(8)
@@ -183,7 +156,6 @@ describe("getVendorList — the page never masquerades as the catalog", () => {
     expect(new Set(seen).size).toBe(200)
     expect(seen).toContain("Stryker")
     expect(seen).toContain("Zimmer US, Inc.")
-    // …and they are genuinely past the old single-page window.
     expect(seen.indexOf("Stryker")).toBe(175)
     expect(first.vendors.map((v) => v.name)).not.toContain("Stryker")
   })
@@ -199,21 +171,16 @@ describe("getVendorList — the page never masquerades as the catalog", () => {
 
   it("searches the whole catalog server-side, not the page the client holds", async () => {
     const { getVendorList } = await load()
-    // "Stryker" is on page 8 of 8; a client-side filter over page 1 finds nothing.
     const res = await getVendorList({ search: "stryk", page: 1, pageSize: 25 })
 
     expect(res.vendors.map((v) => v.name)).toEqual(["Stryker"])
     expect(res.total).toBe(1)
-    // The catalog count stays the catalog count — it is a different scope and
-    // is labelled as one.
     expect(res.catalogTotal).toBe(200)
     expect(res.pageCount).toBe(1)
   })
 
   it("echoes the search its counts were computed under", async () => {
     const { getVendorList } = await load()
-    // The client renders the previous page while the next one loads, so the
-    // label must be driven by the response, not by the input box.
     const res = await getVendorList({ search: "  stryk  ", page: 1 })
 
     expect(res.search).toBe("stryk")
@@ -237,7 +204,6 @@ describe("getVendorList — the page never masquerades as the catalog", () => {
 
   it("clamps an out-of-range page instead of rendering an empty table", async () => {
     const { getVendorList } = await load()
-    // Deactivating rows or narrowing a search can strand a client on page 9.
     const res = await getVendorList({ page: 99, pageSize: 25 })
 
     expect(res.page).toBe(8)
@@ -263,7 +229,6 @@ describe("getVendorList — the page never masquerades as the catalog", () => {
 
     vi.clearAllMocks()
     await getVendorList({ status: "active" })
-    // A status filter alone leaves the two scopes identical — no second query.
     expect(count).toHaveBeenCalledTimes(1)
 
     vi.clearAllMocks()
@@ -272,9 +237,6 @@ describe("getVendorList — the page never masquerades as the catalog", () => {
   })
 
   it("counts the scope the search RAN OVER, not every row that exists", async () => {
-    // One inactive vendor the status filter excludes. "searched all N vendors"
-    // must mean the N the search could have matched — quoting the wider 201
-    // would be the same defect as quoting a page as a total.
     rows.push({ id: "koven", name: "KOVEN", code: null, displayName: null, status: "inactive" })
     const { getVendorList } = await load()
 
@@ -282,7 +244,6 @@ describe("getVendorList — the page never masquerades as the catalog", () => {
     expect(miss.total).toBe(0)
     expect(miss.catalogTotal).toBe(200)
 
-    // …and with no search at all the two scopes are the same number.
     const all = await getVendorList({ status: "active" })
     expect(all.total).toBe(200)
     expect(all.catalogTotal).toBe(200)
@@ -347,7 +308,6 @@ describe("createVendor — the truncated list must not mint duplicates", () => {
   it("refuses a new row whose DISPLAY name collides with an existing vendor", async () => {
     const { createVendor } = await load()
 
-    // The same duplicate, entered in the other box.
     await expect(
       createVendor({
         name: "Howmedica Osteonics",
@@ -359,8 +319,6 @@ describe("createVendor — the truncated list must not mint duplicates", () => {
   })
 
   it("does not refuse every create when there is no display name to compare", async () => {
-    // A Prisma `equals: undefined` is "no filter", which inside the collision
-    // OR would match the first row in the table and block all creates.
     const { createVendor } = await load()
     await createVendor({ name: "Arthrex", tier: "standard" })
 
@@ -373,9 +331,6 @@ describe("createVendor — the truncated list must not mint duplicates", () => {
 
     expect(create).toHaveBeenCalledTimes(1)
     expect(create.mock.calls[0][0].data.name).toBe("Arthrex")
-    // Stored trimmed because it was COMPARED trimmed; otherwise the stored
-    // value no longer equals its own trimmed form and the guard misses it next
-    // time.
     expect(create.mock.calls[0][0].data.displayName).toBe("Arthrex Inc.")
   })
 })

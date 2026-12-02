@@ -21,20 +21,6 @@ import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 
-/**
- * Chat-message body schema.
- *
- * AI SDK v6's `useChat` client sends UIMessage rows with a `parts` array
- * (each part has a `type` and per-type payload). Older payloads also
- * carried a top-level `content` string. We accept either shape — the
- * SDK's `convertToModelMessages` works off `parts`, but legacy callers
- * that send `content` (and our previous server schema) must keep working.
- *
- * This is a permissive schema by design: the auth/scope is enforced in
- * the tool factory below, so accepting "either shape" cannot widen the
- * data-leak surface. It only widens the parse-success surface so the
- * production UI stops 400-ing.
- */
 const chatBodySchema = z.object({
   messages: z.array(
     z
@@ -79,9 +65,6 @@ export async function POST(request: Request) {
   }
   const { messages, portalType } = parsed.data
 
-  // Resolve the owning entity (facility or vendor) for usage attribution
-  // AND for tool-scope binding. The tenant id MUST come from the session
-  // join, never from the request body — see docs/architecture/role-model.md.
   const member = await prisma.member.findFirst({
     where: { userId: session.user.id },
     include: {
@@ -93,10 +76,6 @@ export async function POST(request: Request) {
   const facilityId = facility?.id ?? null
   const vendorId = vendor?.id ?? null
 
-  // Reject requests that don't have the membership the portalType claims.
-  // A facility-portal request from a vendor user (or vice versa) should not
-  // be silently routed — the tools are tenant-scoped, so the wrong portal
-  // would just return empty data, but this rejection is more honest.
   if (portalType === "vendor" && !vendorId) {
     return Response.json(
       { error: "Vendor membership required for vendor portal chat" },
@@ -110,9 +89,6 @@ export async function POST(request: Request) {
     )
   }
 
-  // Build the tool set bound to this caller's tenant. Foreign ids cannot
-  // leak even if the model is prompted to call a tool with one — the
-  // compound `where` will silently miss.
   const chatTools =
     portalType === "vendor"
       ? buildVendorChatTools({
@@ -136,9 +112,6 @@ export async function POST(request: Request) {
           facilityName: facility?.name ?? "your facility",
         })
 
-  // Capture the last user message for a human-readable description.
-  // AI SDK v6 `useChat` may send only `parts` (no `content`). Fall back
-  // to the first text part when `content` is absent.
   const lastUserMessage = [...messages]
     .reverse()
     .find((m) => m.role === "user")
@@ -164,33 +137,20 @@ export async function POST(request: Request) {
     messages: await convertToModelMessages(messages as UIMessage[]),
     tools: chatTools,
     stopWhen: isStepCount(5),
-    // Cap output so a runaway model can't burn unlimited tokens.
-    // Chat answers are typically <1k tokens; 4k is 4× headroom.
     maxOutputTokens: 4000,
     providerOptions: {
       anthropic: {
-        // Cache the system prompt — every chat call ships the same
-        // multi-thousand-token system prefix (role policies, tool
-        // descriptions, etc.). 5-min TTL means consecutive turns
-        // from the same user are basically free on the prompt side.
         cacheControl: { type: "ephemeral" as const },
       },
     },
     onError: (event) => {
-      // A mid-stream Anthropic failure (429 / auth / context-overflow) would
-      // otherwise surface only to the client with NO server log — the exact
-      // prod-digest blind spot the AI-action error convention exists to close
-      // (security audit 2026-07-05). Log with the action tag + tenant ids.
       console.error("[ai/chat] stream error", event.error, {
         facilityId,
         vendorId,
         userId: session.user.id,
       })
     },
-    // AI SDK v7 renamed streamText's `onFinish` → `onEnd` (identical
-    // GenerateTextOnEndCallback signature; `onFinish` is a deprecated alias).
     onEnd: () => {
-      // Fire-and-forget; never await on the user-visible stream path.
       recordClaudeUsage({
         facilityId,
         vendorId,

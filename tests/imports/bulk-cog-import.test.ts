@@ -1,9 +1,3 @@
-/**
- * Tests for bulkImportCOGRecords — the core batched COG import action.
- *
- * Covers the 3 dedup strategies (skip / overwrite / keep_both) and
- * the vendor-resolution integration.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const createManyCalls: Array<{ data: Record<string, unknown>[] }> = []
@@ -35,8 +29,6 @@ vi.mock("@/lib/db", () => ({
           return { id: where.id }
         },
       ),
-      // Post-import stats aggregation (subsystem 10.1). Each test uses
-      // its own mocks via vi.spyOn if it needs specific counts.
       count: vi.fn(async () => 0),
     },
     productBenchmark: {
@@ -137,8 +129,8 @@ describe("bulkImportCOGRecords — duplicateStrategy: 'skip'", () => {
     const result = await bulkImportCOGRecords({
       facilityId: "fac-test",
       records: [
-        recordSeed(), // dup of existing
-        recordSeed({ inventoryNumber: "INV-NEW" }), // new
+        recordSeed(),
+        recordSeed({ inventoryNumber: "INV-NEW" }),
       ],
       duplicateStrategy: "skip",
     })
@@ -173,8 +165,8 @@ describe("bulkImportCOGRecords — duplicateStrategy: 'overwrite'", () => {
     const result = await bulkImportCOGRecords({
       facilityId: "fac-test",
       records: [
-        recordSeed({ unitCost: 999, extendedPrice: 4995 }), // overwrite
-        recordSeed({ inventoryNumber: "INV-NEW" }), // new
+        recordSeed({ unitCost: 999, extendedPrice: 4995 }),
+        recordSeed({ inventoryNumber: "INV-NEW" }),
       ],
       duplicateStrategy: "overwrite",
     })
@@ -253,7 +245,6 @@ describe("bulkImportCOGRecords — batching", () => {
     })
 
     expect(result.imported).toBe(1200)
-    // 500 + 500 + 200 = 3 createMany calls
     expect(createManyCalls).toHaveLength(3)
     expect(createManyCalls[0].data).toHaveLength(500)
     expect(createManyCalls[1].data).toHaveLength(500)

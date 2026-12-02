@@ -1,16 +1,3 @@
-/**
- * Regression for the skip-dedup key in `bulkImportCOGRecords`.
- *
- * 2026-09-22: the existing-row side of the duplicate key was built from
- * `e.transactionDate.toISOString().slice(0, 10)` ("2026-08-01") while the
- * incoming-record side used `record.transactionDate` verbatim. The dialog
- * sends a plain "YYYY-MM-DD" and matched; the CSV/XLSX importer behind
- * /api/import-cog and Mass Upload sends `toISOString()`
- * ("2026-08-01T00:00:00.000Z") and never matched, so `skip` silently
- * imported every duplicate. Three identical uploads produced nine rows.
- *
- * Both formats must now dedupe against the same stored row.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import type { BulkImportInput } from "@/lib/validators/cog-records"
 

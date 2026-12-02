@@ -1,28 +1,5 @@
 "use client"
 
-/**
- * Proposal analyzer (spec §subsystem-1 + §subsystem-7; reworked 2026-06-10,
- * Charles: "Needs to take the terms of a PDF and the pricing file that is
- * loaded and compare the pricing and terms to what they have and figure out
- * if it is good. Should tag any legal language issues as well. Right now the
- * UI for it is very difficult to use.").
- *
- * One flow: drop the contract PDF (+ the proposal's price file) → we
- * extract terms, score them, run the 12-month lookback against existing
- * contracts, compare every price line to COG, scan the contract language —
- * and synthesize ONE verdict (good deal / negotiate / decline) with the
- * reasons spelled out. The jargon controls ("Analyze as", "Contract
- * variant") moved into a collapsed Advanced section; the variant is
- * auto-derived from the extracted contract.
- *
- * Decomposed 2026-08-05 (behavior-preserving): pure helpers live in
- * ./upload-proposal/scoring-helpers + ./upload-proposal/verdict-signals,
- * the two async pipelines in ./upload-proposal/use-pricing-analysis +
- * ./upload-proposal/use-proposal-pdf-analysis (sharing ONE
- * AnalysisSessionRefs instance), and the inputs card in
- * ./upload-proposal/proposal-inputs-card. This file orchestrates.
- */
-
 import { useCallback, useMemo } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -77,12 +54,6 @@ interface UploadProposalTabProps {
   lastScored: ScoredProposal | null
   phase: AnalysisPhase
   onPhaseChange: (phase: AnalysisPhase) => void
-  /**
-   * Start-over hook (bug-bash C1): the parent owns `lastScored` (via the
-   * scored-proposals list), so a full reset must clear it there too —
-   * otherwise a stale verdict re-renders from props after the local state
-   * clears.
-   */
   onReset?: () => void
 }
 
@@ -96,9 +67,6 @@ export function UploadProposalTab({
   onPhaseChange,
   onReset,
 }: UploadProposalTabProps) {
-  // ONE shared refs instance for both pipelines + Start over — the
-  // reset-generation guard and the cross-order re-score behaviors
-  // (pricing-then-PDF vs PDF-then-pricing) depend on it.
   const session = useAnalysisSessionRefs({
     selectedVendorId,
     lastScored,
@@ -141,7 +109,6 @@ export function UploadProposalTab({
     canonicalMutation,
   })
 
-  // ── R2 vendor precedence: manual selection wins; PDF detection fills ──
   const selectedVendor = useMemo(
     () => vendors.find((v) => v.id === selectedVendorId) ?? null,
     [vendors, selectedVendorId],
@@ -153,8 +120,6 @@ export function UploadProposalTab({
   const analysisVendorName = selectedVendor
     ? (selectedVendor.displayName ?? selectedVendor.name)
     : (lookback?.vendorName ?? lastScored?.vendorName ?? null)
-  // PDF detection disagrees with an explicit manual pick → visible notice
-  // instead of a silent override (we analyze as the SELECTION).
   const vendorConflict = Boolean(
     selectedVendor &&
       detectedVendorName &&
@@ -183,10 +148,6 @@ export function UploadProposalTab({
 
   const isAnalyzing = phase === "analyzing"
 
-  // ── The verdict: one answer from all four signals ────────────────────
-  // Live analysis state wins; the evaluation's PERSISTED signals back-fill
-  // after a reload, so the verdict matches what was shown at score time
-  // instead of being re-synthesized from the score alone (F-C3).
   const verdict = useMemo(() => {
     if (!lastScored) return null
     const lb =
@@ -204,16 +165,10 @@ export function UploadProposalTab({
     })
   }, [lastScored, lookback, canonicalResult, pricingAnalysis])
 
-  // Any analysis output on screen → show Export / Start over (bug-bash C1).
   const hasAnalysis = Boolean(
     lastScored || pricingAnalysis || canonicalResult || clauseAnalysis || lookback,
   )
 
-  // ── Start over: clear EVERY piece of analysis state, local AND parent
-  // (`lastScored` lives in the orchestrator's scored-proposals list — a
-  // partial clear leaves a stale verdict re-rendering from props). The gen
-  // bump comes FIRST so in-flight promises bail; the two pipeline resets
-  // together cover every atom the old inline clear did.
   const handleStartOver = useCallback(() => {
     session.bumpResetGeneration()
     resetPdfAnalysis()
@@ -227,7 +182,6 @@ export function UploadProposalTab({
     <>
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 print:hidden">
       <div className="lg:col-span-2 space-y-6">
-        {/* ── Inputs: PDF + price file, one card ─────────────────────── */}
         <ProposalInputsCard
           vendors={vendors}
           selectedVendorId={selectedVendorId}
@@ -259,8 +213,6 @@ export function UploadProposalTab({
           canonicalPending={canonicalMutation.isPending}
         />
 
-        {/* ── Export / Start over (bug-bash C1: "Need a way to export/save
-             the report and to clear the data and start over.") ─────────── */}
         {hasAnalysis ? (
           <div className="flex items-center justify-end gap-2">
             <Button
@@ -306,7 +258,6 @@ export function UploadProposalTab({
           </div>
         ) : null}
 
-        {/* ── The answer first, evidence below ─────────────────────────── */}
         {verdict && lastScored ? (
           <ProposalVerdictCard
             verdict={verdict}
@@ -323,10 +274,6 @@ export function UploadProposalTab({
           />
         ) : null}
 
-        {/* R2 mismatch guard: price file has lines but NONE matched the
-            analysis vendor's COG history — loud inline warning, not a
-            toast, because the verdict below is unverified until the
-            vendor mapping is right. */}
         {pricingVendorMismatch && pricingAnalysis ? (
           <Alert className="border-amber-500/40 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
             <AlertTriangle className="h-4 w-4 text-amber-600" />
@@ -381,9 +328,6 @@ export function UploadProposalTab({
       </div>
 
       <div className="space-y-6">
-        {/* R2: manual selection wins — the old `lookback?.vendorId ??
-            selectedVendorId` let the PDF-detected vendor drive Spend
-            patterns even when the user explicitly picked another vendor. */}
         <CogSpendPatternCard
           vendorId={analysisVendorId}
           vendorName={analysisVendorName ?? undefined}
@@ -391,9 +335,6 @@ export function UploadProposalTab({
       </div>
     </div>
 
-    {/* Print-only report — `window.print()` from "Export report" shows ONLY
-        this (the interactive grid above is print:hidden; the app shell is
-        hidden by the scoped @media print rule in app/globals.css). */}
     {hasAnalysis ? (
       <ProposalReportPrint
         vendorName={analysisVendorName}

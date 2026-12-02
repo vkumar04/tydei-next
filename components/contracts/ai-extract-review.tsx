@@ -39,12 +39,6 @@ interface AIExtractReviewProps {
   extracted: ExtractedContractData
   confidence: number
   onAccept: (data: ExtractedContractData, pricingItems?: ContractPricingItem[], pricingCategories?: string[]) => void
-  /**
-   * Vendor-side use: forces the Vendor field to a fixed name (the
-   * logged-in vendor) and renders it read-only. Prevents a vendor
-   * submitting a contract attributed to another vendor when the
-   * AI lifts a counter-party / affiliate name from the PDF.
-   */
   lockedVendorName?: string
   reviewWarnings?: ContractWarning[]
 }
@@ -159,7 +153,6 @@ export function AIExtractReview({
     try {
       const result = await parsePricingFile(file)
       if (result.needsManualMapping) {
-        // Surface what we DID find so the user can spot the gap fast.
         const found = Object.keys(result.autoMapping).join(", ") || "no recognized columns"
         setPricingError(
           `Could not auto-detect required columns (need a vendor item / catalog ref column and a price column). Found: ${found}. Headers: ${result.rawHeaders.join(", ")}.`,
@@ -197,19 +190,12 @@ export function AIExtractReview({
     setEditField(null)
   }
 
-  // 2026-04-26: cross-field warnings re-evaluate as the user edits
-  // (date typo gets flagged; fixing it makes the warning disappear).
   const warnings = useMemo(() => [...(reviewWarnings ?? []), ...findContractWarnings(data)], [data, reviewWarnings])
 
-  // `data` can be a PARTIAL streamObject payload — ai-extract-dialog calls
-  // setExtracted() on every parsed chunk — so arrays the model hasn't emitted
-  // yet are undefined at render time regardless of what the Zod schema says.
-  // Derived, not mirrored (AGENTS.md).
   const terms = data.terms ?? []
 
   return (
     <div className="space-y-5 max-h-[65vh] overflow-y-auto pr-1">
-      {/* Confidence badge */}
       <div className="flex items-center justify-between">
         <Label className="font-medium flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-primary" />
@@ -220,8 +206,6 @@ export function AIExtractReview({
         </Badge>
       </div>
 
-      {/* Cross-field warnings — surfaced inline so the user can fix
-          before saving. Not blockers; "Save" still works. */}
       {warnings.length > 0 ? (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
@@ -245,7 +229,6 @@ export function AIExtractReview({
         </div>
       ) : null}
 
-      {/* Key Contract Info */}
       <div className="p-4 rounded-lg border bg-primary/5">
         <div className="grid gap-4 sm:grid-cols-3">
           <EditableField
@@ -303,7 +286,6 @@ export function AIExtractReview({
         </div>
       </div>
 
-      {/* Dates + Value */}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="p-3 rounded-lg border space-y-1">
           <p className="text-xs text-muted-foreground flex items-center gap-1">
@@ -383,7 +365,6 @@ export function AIExtractReview({
         </div>
       </div>
 
-      {/* Description */}
       {data.description && (
         <div className="space-y-1.5">
           <EditableField
@@ -401,14 +382,6 @@ export function AIExtractReview({
 
       <Separator />
 
-      {/* Terms.
-          Charles 2026-07-27: this read `data.terms.length` bare and threw
-          "TypeError: Cannot read properties of undefined (reading 'length')"
-          straight into the dashboard error boundary, killing the whole page
-          mid-extraction. `data` here can be a PARTIAL streamObject payload —
-          the dialog calls setExtracted() on every parsed chunk — so any array
-          the model hasn't emitted yet is undefined, schema notwithstanding.
-          Same for `term.tiers` below. Treat missing as empty. */}
       {terms.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
@@ -449,9 +422,6 @@ export function AIExtractReview({
                   </div>
                 </div>
 
-                {/* Charles 2026-06-06: variable pay-period callout. The
-                    accrual engine can't model irregular timing, so we flag
-                    it for the reviewer to confirm against their books. */}
                 {term.hasVariablePayPeriods && (
                   <div className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/5 p-2.5">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
@@ -497,7 +467,6 @@ export function AIExtractReview({
         </div>
       )}
 
-      {/* Link Pricing File */}
       <Separator />
       <div className="space-y-3">
         <Label className="font-medium flex items-center gap-2">
@@ -516,7 +485,6 @@ export function AIExtractReview({
           onChange={(e) => {
             const file = e.target.files?.[0]
             if (file) handlePricingFile(file)
-            // Reset so the same file can be re-selected
             e.target.value = ""
           }}
         />
@@ -577,7 +545,6 @@ export function AIExtractReview({
         )}
       </div>
 
-      {/* Accept button */}
       <Button
         className="w-full"
         size="lg"

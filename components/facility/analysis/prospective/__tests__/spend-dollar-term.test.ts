@@ -25,11 +25,6 @@ function analysis(
   }
 }
 
-// Guards the broadened spend-dollar term filter — the proposal lookback + the
-// score's top-tier rate both gate on this. Before broadening, only
-// {spend_rebate, growth_rebate, ""} matched, so the AI's varied spend-rebate
-// labels were dropped and "tiers weren't picked up like contracts"
-// (Vick 2026-06-22).
 describe("isSpendDollarTerm", () => {
   it("includes the spend-dollar rebate family (incl. broadened labels)", () => {
     for (const t of [
@@ -68,10 +63,6 @@ describe("isSpendDollarTerm", () => {
   })
 })
 
-// The engine's priceVsMarket is POSITIVE when cheaper (locked by
-// scoring.test.ts); the price file's avgVariancePercent is NEGATIVE when
-// cheaper. This helper must negate so a cheaper proposal scores HIGHER (audit
-// P1#6 — feeding it raw would have scored cheaper proposals lower).
 describe("priceVsMarketFromAnalysis", () => {
   it("returns 0 when no analysis or no COG-matched lines", () => {
     expect(priceVsMarketFromAnalysis(null)).toBe(0)

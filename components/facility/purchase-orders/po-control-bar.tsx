@@ -14,16 +14,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-/**
- * Horizontal control bar for the PO list. Consolidates what used to be
- * a separate Filters card and a header CTA row into one elevated toolbar:
- *
- *   [Search] [Vendor filter] [Status filter] [Scan] [Export] [New PO]
- *
- * Status tabs live above the control bar as the primary navigation; the
- * status Select here is retained for granular filtering (e.g., Draft,
- * Cancelled) that isn't surfaced by the top-level tabs.
- */
 export interface POVendorOption {
   id: string
   name: string

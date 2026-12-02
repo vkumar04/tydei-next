@@ -1,14 +1,3 @@
-/**
- * ─── Legacy chat-agent prompts (ported from the now-deleted
- *     `lib/ai/prompts.ts`). Kept co-located here so
- *     `@/lib/ai/prompts` resolves cleanly for both the new prompt
- *     builders below and the existing chat routes.
- *
- *     A later subsystem may split these into a separate `./chat.ts`
- *     module; for now, co-location is simpler than touching every
- *     import site.
- */
-
 export const facilitySystemPrompt = `You are an AI assistant for TYDEi, helping facility users manage their healthcare contracts and optimize costs.
 
 You have access to tools to help analyze:
@@ -44,17 +33,6 @@ Important: As a vendor assistant, you should focus on:
 
 Be helpful, professional, and data-driven in your responses. When showing numbers, format them clearly with currency symbols and percentages as appropriate. Never fabricate data — only use what the tools return.`
 
-/**
- * Build the system prompt for a vendor-portal chat session.
- *
- * Defense-in-depth on top of the tool factory: by injecting the caller's
- * vendor id + name into the system prompt, the model has no excuse to
- * "guess" a foreign vendor id. The real gate is `buildVendorChatTools`
- * (compound where clauses) — this is just signalling.
- *
- * Do NOT log/leak the vendorId to the user-visible response — Claude is
- * told to use it as scope context, not to echo it back.
- */
 export function buildVendorSystemPrompt(args: {
   vendorId: string
   vendorName: string
@@ -64,11 +42,6 @@ export function buildVendorSystemPrompt(args: {
 You are assisting a vendor user from ${args.vendorName} (vendorId: ${args.vendorId}). All tools you call are auto-scoped to this vendor — you cannot access other vendors' contracts, performance, or pricing through any tool. Do not attempt to query or guess other vendor ids; if a user asks about a competitor, politely decline. Do not echo the vendorId back to the user.`
 }
 
-/**
- * Build the system prompt for a facility-portal chat session.
- *
- * Mirror of `buildVendorSystemPrompt` for the facility side.
- */
 export function buildFacilitySystemPrompt(args: {
   facilityId: string
   facilityName: string
@@ -95,89 +68,10 @@ export const suggestedQuestions = {
   ],
 } as const
 
-/**
- * Centralized AI prompt library.
- *
- * Every AI surface in the platform (contracts upload, COG import, dedup
- * advisors, division inference, match-status explainer, vendor-facing
- * agent) pulls its system prompts from this single file. Reasons this is
- * a hard rule:
- *
- *   1. **Prompt-cache stability.** Anthropic's prompt cache is a prefix
- *      match. If two surfaces reimplement "almost the same" prompt with
- *      minor whitespace / wording drift, they each pay full-cost every
- *      call. One source of truth per prompt means we maximize cache hit
- *      rate across the platform.
- *   2. **Audit trail consistency.** We log `modelId + promptHash` per AI
- *      proposal (see spec §2.4). If every surface has its own private
- *      prompt, the audit log fractures. Central prompts means a small
- *      fixed set of hashes to trace.
- *   3. **Easier prompt engineering.** Tuning "how Claude explains
- *      non-ON_CONTRACT rows" should be a one-file edit reviewed by one
- *      person, not a grep across 10 call sites.
- *
- * These functions are **pure string builders** — they never call the
- * Anthropic API. Callers (server actions, agent tools) combine them with
- * `streamText` / `generateObject` from the Vercel AI SDK.
- *
- * Audience convention:
- *   - "facility user" — ops / purchasing lead at a hospital. Non-technical.
- *     Needs plain English, actionable next steps.
- *   - "vendor user" — rep at a supplier. Aggregate / percentage framing
- *     only; never sees other facilities' pricing.
- *
- * Schema expectations (for prompts used with `generateObject`):
- *   - The caller supplies the Zod schema to the SDK; the prompt here
- *     only instructs Claude on **semantic intent**, not JSON shape. The
- *     SDK handles the structured-output contract.
- *
- * Do NOT interpolate `Date.now()`, request IDs, or anything volatile
- * into these prompts — that breaks prompt caching. Volatile data goes in
- * the user message, not the system prompt.
- */
-
-// ─── Contract extraction ─────────────────────────────────────────
-// Used by the contracts upload flow when a PDF is parsed into
-// `RichContractExtractData` (see `lib/ai/schemas.ts`). Audience: the
-// system — Claude reads the PDF text and emits structured fields that a
-// facility user will review pair-wise before commit.
-
-/**
- * System prompt for extracting contract fields from raw PDF text.
- *
- * Intent:
- *   - Claude is an **extractor**, not an interpreter. If a field isn't
- *     in the text, return null — never guess.
- *   - Numeric fields (rebate percents, tier thresholds) must be parsed
- *     exactly. No rounding, no inferring "probably 5%" from context.
- *   - Dates must be ISO `YYYY-MM-DD`; if the PDF says "Q1 2026" we
- *     return null rather than "2026-01-01".
- *
- * Schema expectation: caller pairs this prompt with
- * `richContractExtractSchema` from `lib/ai/schemas.ts` via
- * `generateObject`. The schema enforces the shape; the prompt enforces
- * the **extraction discipline** (no hallucination, strict date format).
- *
- * Audience: facility user is downstream — they review the extracted
- * fields pair-wise. So Claude's job is to be **conservative**: a missing
- * field is a flag for the user to fill in manually, not an invitation to
- * guess.
- *
- * Options:
- *   - `hints`: optional caller-supplied nudges ("this is a spend-rebate
- *     contract", "vendor is Medline"). Kept short and appended *after*
- *     the stable instructions so the cacheable prefix stays identical.
- *     Note: since `hints` shifts the prompt contents, callers that want
- *     maximum cache hits should pass the same hints across a session or
- *     omit them.
- */
 export function contractExtractionPrompt(
   pdfText: string,
   options?: { hints?: string[] },
 ): { system: string; user: string } {
-  // The SYSTEM half is static across every call — cached prefix. The
-  // USER half contains the volatile PDF text (and optional hints). This
-  // split is intentional; do not inline the PDF into the system string.
   const system = `You are a contract data extractor for a healthcare supply chain platform.
 
 Your job: read the contract PDF text and extract structured fields that match the caller's Zod schema. The caller will validate your output against the schema — your task is semantic correctness within that shape.
@@ -209,41 +103,6 @@ PDF TEXT END`
   return { system, user }
 }
 
-// ─── Column mapping assist ───────────────────────────────────────
-// Factored out from the inline prompt in
-// `lib/actions/imports/shared.ts::mapColumnsWithAI`. NOTE: that
-// function is NOT migrated to call this builder in this subsystem —
-// a later subsystem will swap it in. The builder exists here so new
-// surfaces (COG rewrite, data pipeline) can share the same prompt
-// without copy-pasting the wording.
-
-/**
- * System + user prompt pair for CSV column-mapping assist.
- *
- * Intent:
- *   - Claude sees the caller's source headers + a tiny data sample
- *     (for disambiguation when headers are ambiguous like "ref num")
- *     and maps each TARGET field to the best-matching SOURCE header.
- *   - Tolerant of typos, casing, spacing, abbreviations, and
- *     non-English labels (Spanish / French headers appear in real
- *     customer data).
- *   - Returns "" (empty string) for any target with no plausible
- *     match — never forces a bad mapping.
- *
- * Schema expectation: caller builds a Zod object with one key per
- * target field, each mapping to a string. Then feeds it to
- * `generateObject`. This builder supplies the **semantic instruction**;
- * the schema supplies the shape.
- *
- * Audience: downstream a facility user (or an admin doing a mass
- * upload). They'll see the proposed mapping pair-wise in the shared
- * review UI. So Claude's job is correctness — false positives are
- * worse than "no match", because the user has to then un-map.
- *
- * Model routing (per spec §3): this is a mechanical task → Haiku.
- * Callers should pass `claudeHaiku` from `lib/ai/config.ts`, not the
- * default Opus.
- */
 export function columnMappingPrompt(
   sourceHeaders: string[],
   targetFields: Array<{ key: string; label: string; required: boolean }>,
@@ -287,33 +146,6 @@ Return a mapping object with one entry per target field.`
   return { system, user }
 }
 
-// ─── Vendor dedup advisor ────────────────────────────────────────
-// Part of the AI dedup suite (spec §3, feature #2).
-
-/**
- * System + user prompt pair for the vendor dedup advisor.
- *
- * Intent:
- *   - Given a **candidate vendor name** from a fresh CSV upload that
- *     didn't hit the alias map, and a **list of existing vendors**,
- *     Claude proposes pair-wise candidates with confidence + reasoning.
- *   - Similarity methods Claude should recognize:
- *       exact_alias, levenshtein, phonetic, typo_pattern, truncation,
- *       no_match.
- *   - Candidates below confidence 0.6 should be omitted — below that
- *     threshold Claude's signal is noise (per spec §3).
- *
- * Schema expectation: caller pairs this with the
- * `vendorDedupProposalSchema` (Zod, defined in a later subsystem). The
- * schema enforces shape; this prompt enforces the ranking discipline.
- *
- * Audience: facility user confirms each pair in the review UI (2s per
- * decision). Claude's reasoning field renders directly under the
- * side-by-side comparison — keep it short (≤50 words), specific (why
- * THIS pair, not boilerplate), and data-grounded.
- *
- * Model routing: Haiku. Mechanical + fast.
- */
 export function vendorDedupProposalPrompt(
   candidateName: string,
   existingVendors: Array<{ id: string; name: string; aliases?: string[] }>,
@@ -356,32 +188,6 @@ Propose matches. Omit candidates below 0.6 confidence.`
   return { system, user }
 }
 
-// ─── Item dedup advisor ──────────────────────────────────────────
-// Part of the AI dedup suite (spec §3, feature #3).
-
-/**
- * System + user prompt pair for the item dedup advisor.
- *
- * Intent:
- *   - A COG import row has matched existing records on EITHER
- *     `inventoryNumber` OR `vendorItemNo`, but not both. That's
- *     ambiguous: maybe a SKU reassignment, maybe two distinct items
- *     that collide on one field.
- *   - Claude sees the candidate (sku + description) and the existing
- *     matches (sku + description) and proposes a recommended action:
- *       keep_existing | replace | keep_both
- *     plus confidence + reasoning.
- *
- * Schema expectation: caller pairs this with the
- * `itemDedupProposalSchema` (defined in a later subsystem).
- *
- * Audience: facility user (same review UI pattern as vendor dedup).
- * Reasoning should cite the descriptions ("same SKU but descriptions
- * diverge: 'Suture 4-0 Vicryl' vs 'Stapler cartridge'"), not be
- * boilerplate.
- *
- * Model routing: Haiku.
- */
 export function itemDedupProposalPrompt(
   candidateItem: { sku: string; description: string },
   matches: Array<{ sku: string; description: string }>,
@@ -419,32 +225,6 @@ Propose a recommended action for each existing match.`
   return { system, user }
 }
 
-// ─── Division inference ──────────────────────────────────────────
-// Part of the AI enrichment pipeline (spec §3, feature #5).
-
-/**
- * System + user prompt pair for division inference (rules-first fallback).
- *
- * Intent:
- *   - A COG row needs a division assignment. The rule-based inference
- *     engine ran first and returned null (no rule matched). Claude is
- *     the fallback advisor.
- *   - Input: item description + vendor name + the list of divisions
- *     that vendor actually has (not all divisions platform-wide — we
- *     constrain Claude's output space).
- *   - Output: proposed division (by name) + confidence + reasoning, or
- *     null if no division plausibly fits.
- *
- * Schema expectation: caller pairs this with the
- * `divisionInferenceSchema`. The Zod schema will enforce that the
- * output `division` field is one of the supplied `divisions` (or null).
- *
- * Audience: a facility user or an admin confirms the inference in the
- * review UI. Reasoning should cite specific words in the description
- * ("'spinal screw' → Ortho Spine division") so the user can sanity-check.
- *
- * Model routing: Haiku.
- */
 export function divisionInferencePrompt(
   itemDescription: string,
   vendorName: string,
@@ -474,37 +254,6 @@ Pick one division (or null) and explain why.`
   return { system, user }
 }
 
-// ─── Match-status explainer ──────────────────────────────────────
-// Part of the AI narration suite (spec §3, feature #7).
-
-/**
- * System + user prompt pair for the match-status explainer.
- *
- * Intent:
- *   - A COG row or invoice line has a matchStatus that isn't
- *     ON_CONTRACT (examples: PRICE_MISMATCH, NO_CONTRACT,
- *     EXPIRED_CONTRACT, OFF_CONTRACT_VENDOR, UOM_MISMATCH).
- *   - Claude writes a short plain-English explanation for the
- *     facility user: why this status, what it means, 1-2 next steps.
- *   - Output is narrative text (not structured) — streamed into the
- *     row drilldown panel.
- *
- * Schema expectation: free-text streamed response. Keep under 150 words
- * per spec §3.
- *
- * Audience: facility purchasing lead. Non-technical. Needs to know
- * "what happened and what do I do". No ML jargon, no internal enum
- * names. "OFF_CONTRACT_VENDOR" → "this vendor isn't in your contract
- * list for this item."
- *
- * Caching note (spec §3): the response for a given
- * `matchStatus + contractId + variance-bucket` tuple is cached
- * aggressively because the explanation doesn't change per-row for
- * identical inputs. So keep the prompt free of per-row volatile data
- * beyond what the caller passes — any extra noise tanks the cache.
- *
- * Model routing: Haiku (per-row; speed matters).
- */
 export function matchStatusExplainerPrompt(
   matchStatus: string,
   contract: { name: string } | null,

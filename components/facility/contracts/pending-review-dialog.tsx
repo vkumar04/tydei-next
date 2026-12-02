@@ -54,17 +54,6 @@ interface PendingTermLike {
   }>
 }
 
-/**
- * Charles 2026-04-25 audit pass-2 C1: pre-mirror reviewer view.
- *
- * Vendor-submitted volume_rebate / market_share contracts populate
- * `volumeMin/Max` / `marketShareMin/Max` directly. The mirror to
- * `spendMin/Max` only happens at `extractPendingTerms` (during
- * approve). The reviewer's pending-review dialog runs PRE-approve,
- * so reading only `spendMin` would render "0%+" for a tier the
- * vendor actually configured at 80%. Pick the right column per
- * termType so the reviewer sees what they're approving.
- */
 function readTierMin(
   termType: string | undefined,
   tier: NonNullable<PendingTermLike["tiers"]>[number],
@@ -102,22 +91,11 @@ function readTierMax(
   }
 }
 
-/**
- * Charles 2026-04-25 audit re-pass F4 — tier-threshold formatter.
- *
- * Threshold columns (`spendMin` / `spendMax`) are interpreted by the
- * engine differently per termType. Without a unit cue, a reviewer
- * looking at "95+ → $1,000" can't tell if 95 is dollars, percent,
- * occurrences, etc. Returns a unit-aware formatted threshold.
- */
 function formatTierThreshold(
   termType: string | undefined,
   spendMin: number | string | null | undefined,
   spendMax: number | string | null | undefined,
 ): string {
-  // Charles audit pass-2 C1: signature already accepts null; callers
-  // now pre-pick the correct column per termType (volume*/marketShare*
-  // mirror to spend* only at extract time).
   const min = Number(spendMin ?? 0).toLocaleString()
   const max = spendMax != null ? Number(spendMax).toLocaleString() : null
   switch (termType) {
@@ -133,7 +111,6 @@ function formatTierThreshold(
     case "payment_rebate":
       return max != null ? `${min}–${max} invoices` : `${min}+ invoices`
     default:
-      // Spend-shaped threshold (spend_rebate, growth_rebate, fixed_fee, …).
       return max != null ? `$${min}–$${max}` : `$${min}+`
   }
 }
@@ -246,14 +223,6 @@ export function PendingReviewDialog({
             {contract.totalValue && (
               <div className="flex justify-between"><span className="text-muted-foreground">Value</span><span>{formatCurrency(Number(contract.totalValue))}</span></div>
             )}
-            {/*
-             * Charles 2026-04-25 (audit follow-up — vendor-mirror
-             * Phase 2): surface the field-parity columns the vendor
-             * may have submitted so the facility approver can see
-             * everything they're approving. Each row is conditional
-             * on the field being set so the dialog doesn't bloat
-             * with empty rows on legacy submissions.
-             */}
             {displayContractNumber(contract) && (
               <div className="flex justify-between"><span className="text-muted-foreground">Contract #</span><span>{displayContractNumber(contract)}</span></div>
             )}
@@ -300,13 +269,6 @@ export function PendingReviewDialog({
               </div>
             )}
 
-            {/*
-             * Charles 2026-04-25 (audit re-pass — facility BLOCKER):
-             * surface the rebate-term + tier structure so the
-             * approver sees what they're actually agreeing to. The
-             * vendor's terms blob is JSON; we render a readable
-             * outline. Empty / malformed payloads are skipped.
-             */}
             <PendingTermsSection terms={contract.terms} />
           </TabsContent>
 
@@ -357,22 +319,9 @@ export function PendingReviewDialog({
   )
 }
 
-// ─── Documents tab — surfaces vendor-attached PDFs + the pricing file ──
-//
-// 2026-04-26 (Charles prod feedback): "approvals needs to have more
-// information for them to approve it including the PDF and Pricing
-// documents to view." The PendingContract row carries `documents: Json`
-// (array of {name, url}) and `pricingData: Json?` (file metadata +
-// line items). Both were captured at submission time but never surfaced
-// here, so approvers had to take the vendor's word for it.
-//
-// View flow: getDownloadUrl(key) issues a per-request signed URL (15
-// min default), gated by assertKeyVisibleToUser. We open it in a new
-// tab so the dialog state stays put.
-
 interface AttachedDoc {
   name?: string | null
-  url?: string | null  // S3 key; not a public URL
+  url?: string | null
 }
 
 interface PricingDataShape {
@@ -462,12 +411,6 @@ function PendingDocumentsSection({
                   {pricing.fileName ?? "(no file name)"}
                 </span>
               </div>
-              {/*
-               * Pricing file usually isn't S3-archived as a single key —
-               * the parsed line items live on PendingContract.pricingData.items.
-               * If a file URL is added later (mirror of contract docs),
-               * surface a View button here too.
-               */}
             </div>
             <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
               <div>

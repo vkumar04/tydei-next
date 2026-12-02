@@ -14,40 +14,19 @@ import { formatCurrency, formatPercent } from "@/lib/formatting"
 import { getCategoryMarketShareForVendor } from "@/lib/actions/cog/category-market-share"
 import { queryKeys } from "@/lib/query-keys"
 
-/**
- * Per-category market share for a contract's vendor at the active
- * facility. Charles 2026-04-25: "Don't seeing anything for category
- * market share." Computed live from COG (trailing 12 months) so it
- * reflects actual purchase mix without schema changes.
- *
- * 2026-04-26: User feedback "several contracts missing market share /
- * I don't understand why some do and some do not." Root cause was
- * COG-import variance — some vendors' rows have category=null so the
- * card silently rendered nothing. We now render explicit empty-state
- * variants ("no spend recorded" / "spend exists but un-categorized")
- * and a footnote when un-categorized spend is material.
- */
-
-const UNCATEGORIZED_FOOTNOTE_THRESHOLD = 0.05 // 5% of vendor total
+const UNCATEGORIZED_FOOTNOTE_THRESHOLD = 0.05
 
 export function CategoryMarketShareCard({
   vendorId,
   contractId,
 }: {
   vendorId: string
-  /**
-   * Optional — when present, the action overlays per-category
-   * commitment % so the card can render "X% / Y% commitment".
-   */
   contractId?: string
 }) {
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.contracts.categoryMarketShare(vendorId, contractId),
     queryFn: () =>
       getCategoryMarketShareForVendor({ vendorId, contractId }),
-    // 2026-04-28: invalidation is now wired from every COG mutation
-    // (use-cog.ts), so default staleTime is fine — the prior
-    // staleTime: 0 hack is no longer needed.
   })
 
   if (isLoading) {
@@ -66,7 +45,6 @@ export function CategoryMarketShareCard({
 
   const { rows, uncategorizedSpend, totalVendorSpend } = data
 
-  // ─── Empty-state branch 1: vendor has zero spend in the window ──
   if (totalVendorSpend === 0) {
     return (
       <Card>
@@ -81,7 +59,6 @@ export function CategoryMarketShareCard({
     )
   }
 
-  // ─── Empty-state branch 2: spend exists but ALL un-categorized ──
   if (rows.length === 0) {
     return (
       <Card>
@@ -102,7 +79,6 @@ export function CategoryMarketShareCard({
     )
   }
 
-  // ─── Normal render: show categories + footnote if material gap ──
   const uncategorizedRatio =
     totalVendorSpend > 0 ? uncategorizedSpend / totalVendorSpend : 0
   const showUncategorizedFootnote =
@@ -119,9 +95,6 @@ export function CategoryMarketShareCard({
       </CardHeader>
       <CardContent className="space-y-3">
         {rows.map((row) => {
-          // Charles 2026-04-25 (audit follow-up): when a per-category
-          // commitment exists, layer it onto the share progress bar
-          // so the user sees met-vs-target at a glance.
           const meetingCommitment =
             row.commitmentPct != null && row.sharePct >= row.commitmentPct
           return (

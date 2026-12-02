@@ -1,16 +1,3 @@
-/**
- * Tests for the prospective-analysis engine-wired server actions —
- * analyzeProposal, getVendorCOGPatterns, analyzeUploadedPDF,
- * compareStoredProposals.
- *
- * Exercises:
- *   - analyzeProposal: shape + delegation to scoring / recommendation /
- *     dynamic-tier engines (score ranges, verdict thresholds, tier count)
- *   - getVendorCOGPatterns: facility-scoped COG + pricing-file fetch,
- *     category-total spend aggregation, delegation to the pure analyzer
- *   - analyzeUploadedPDF: delegation to analyzePDFContract + audit log
- *   - compareStoredProposals: placeholder returns empty comparison
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 interface CogRow {
@@ -29,8 +16,6 @@ interface PricingRow {
 
 let cogRows: CogRow[] = []
 let pricingRows: PricingRow[] = []
-// Facility-wide per-category totals for the groupBy denominator (E-C3: the
-// action scopes the market-share denominator to the vendor's categories).
 let categoryGroups: Array<{
   category: string | null
   _sum: { extendedPrice: number }
@@ -105,20 +90,20 @@ describe("analyzeProposal", () => {
       volumeDiscountAbove5Percent: true,
     })
 
-    expect(result.scores.overall).toBeGreaterThan(7) // strong proposal
+    expect(result.scores.overall).toBeGreaterThan(7)
     expect(result.recommendation.verdict).toBe("accept")
     expect(result.recommendation.negotiationPoints.length).toBeGreaterThan(0)
     expect(result.dynamicTiers).toHaveLength(3)
     expect(result.dynamicTiers[0]!.name).toBe("Base")
-    expect(result.dynamicTiers[2]!.rate).toBe(5) // Target = exact rate
+    expect(result.dynamicTiers[2]!.rate).toBe(5)
   })
 
   it("returns decline verdict for a lock-in-heavy proposal", async () => {
     const result = await analyzeProposal({
-      proposedAnnualSpend: 1_200_000, // MORE than current = no savings
+      proposedAnnualSpend: 1_200_000,
       currentSpend: 1_000_000,
-      priceVsMarket: 10, // above market
-      minimumSpend: 3_000_000, // unreachable
+      priceVsMarket: 10,
+      minimumSpend: 3_000_000,
       proposedRebateRate: 2,
       termYears: 5,
       exclusivity: true,
@@ -144,13 +129,11 @@ describe("analyzeProposal", () => {
       proposedRebateRate: 3,
       termYears: 2,
       exclusivity: false,
-      // marketShareCommitment intentionally omitted
       minimumSpendIsHighPct: false,
       priceProtection: false,
       paymentTermsNet60Or90: false,
       volumeDiscountAbove5Percent: false,
     })
-    // lock-in risk penalty: no exclusivity/termYears/marketShare/minHighPct
     expect(result.scores.lockInRisk).toBe(10)
   })
 
@@ -208,9 +191,6 @@ describe("getVendorCOGPatterns", () => {
       },
     ]
     pricingRows = [{ vendorItemNo: "ITEM-A", contractPrice: 100 }]
-    // E-C3: the denominator counts ONLY the vendor's categories ("supplies",
-    // case-insensitively canonical) — the unrelated "Implants" spend must NOT
-    // dilute the share the way the old all-facility aggregate did.
     categoryGroups = [
       { category: "Supplies", _sum: { extendedPrice: 140_000 } },
       { category: "Implants", _sum: { extendedPrice: 500_000 } },
@@ -220,7 +200,7 @@ describe("getVendorCOGPatterns", () => {
     expect(result.totalSpend12Mo).toBe(70_000)
     expect(result.top5ItemsBySpend[0]!.vendorItemNo).toBe("ITEM-A")
     expect(result.categoryMarketShare).toBeCloseTo(0.5, 5)
-    expect(result.tieInRiskFlag).toBe(true) // share > 0.4
+    expect(result.tieInRiskFlag).toBe(true)
   })
 
   it("skips pricing rows with null contractPrice when building drift input", async () => {
@@ -242,7 +222,6 @@ describe("getVendorCOGPatterns", () => {
     categoryGroups = []
 
     const result = await getVendorCOGPatterns("v-1")
-    // Drift is computed — no exception, and the null row is ignored.
     expect(result.totalSpend12Mo).toBe(10_000)
   })
 })
@@ -287,8 +266,6 @@ describe("compareStoredProposals", () => {
   })
 
   it("requires facility even when no proposals are found", async () => {
-    // If requireFacility threw, this would throw too — smoke test passes
-    // means the guard ran.
     await expect(compareStoredProposals([])).resolves.toBeDefined()
   })
 })

@@ -14,11 +14,6 @@ interface Props {
   categoryRows: CategoryRow[]
 }
 
-/**
- * Competitors view: ranks categories by the size of the competitor book
- * (totalMarket - yourSpend). Helps vendors see where the biggest rival
- * wallet share lives, independent of raw share percentage.
- */
 export function CompetitorsSection({ categoryRows }: Props) {
   const ranked = categoryRows
     .map((r) => ({

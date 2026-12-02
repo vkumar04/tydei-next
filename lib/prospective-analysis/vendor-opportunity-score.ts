@@ -1,40 +1,14 @@
-/**
- * Vendor Opportunity Score + AI Win Probability + Recommended Offer
- * Structure — Charles vendor-module expansion (2026-06-21).
- *
- * Pure function. Builds on {@link computeOpportunityEngine}'s scenario result
- * and a few strategic inputs to produce:
- *
- *   1. A weighted Opportunity Score (0–100) across financial + strategic
- *      dimensions.
- *   2. An AI Win Probability block: probability, risk level, competitive
- *      threat, recommended action.
- *   3. A Recommended Offer Structure: the concrete levers to pull to reach a
- *      target conversion likelihood.
- *
- *      "To achieve 90% likelihood of conversion, recommend:
- *        • 80% TJA commitment • 70% Sports commitment • SPD financing
- *        • 10% growth rebate • mymobility inclusion"
- */
-
 import { clamp01, clamp0100 } from "@/lib/math/clamp"
 import type { OpportunityEngineResult } from "./opportunity-engine"
 
 export interface VendorOpportunityScoreInput {
   engine: OpportunityEngineResult
-  /** Rebate cost as a fraction of revenue (higher = worse). */
   rebateCostPct: number
-  /** Share-of-wallet gain at the account, fraction (0–1). */
   shareOfWalletGainPct: number
-  /** Competitive displacement strength, 0–100. */
   competitiveDisplacementScore: number
-  /** Multi-business-unit penetration, 0–100. */
   multiBuPenetrationScore: number
-  /** Technology adoption (robotics/nav/digital), 0–100. */
   technologyAdoptionScore: number
-  /** Named incumbent competitor, e.g. "Stryker". */
   competitiveThreat?: string
-  /** Whether the deal already includes capital/robotic revenue. */
   hasCapital?: boolean
 }
 
@@ -89,7 +63,6 @@ export function computeVendorOpportunityScore(
 ): VendorOpportunityScore {
   const { engine } = input
 
-  // ── Financial dimensions ─────────────────────────────────────
   const aspScore = scale01(engine.netUnitImpact > 0 ? 0.7 : 0.3)
   const revenueGrowthScore = scale01(
     engine.currentRevenue > 0
@@ -98,7 +71,7 @@ export function computeVendorOpportunityScore(
         ? 1
         : 0,
   )
-  const grossMarginScore = scale01(0.6) // neutral-positive default
+  const grossMarginScore = scale01(0.6)
   const netUnitScore = scale01(
     engine.currentUnits > 0
       ? engine.netUnitImpact / engine.currentUnits
@@ -106,7 +79,6 @@ export function computeVendorOpportunityScore(
         ? 1
         : 0,
   )
-  // Rebate COST: high rebate is bad → invert.
   const rebateCostScore = scale01(1 - clamp01(input.rebateCostPct * 4))
 
   const financial: ScoreDimension[] = [
@@ -132,7 +104,6 @@ export function computeVendorOpportunityScore(
     dim("rebateCost", "Rebate Cost", FINANCIAL_WEIGHTS.rebateCost, rebateCostScore),
   ]
 
-  // ── Strategic dimensions ─────────────────────────────────────
   const marketShareScore = scale01(engine.blendedMarketShare * 1.5)
   const strategic: ScoreDimension[] = [
     dim(
@@ -189,7 +160,6 @@ function buildWinProbability(
   const p = input.engine.winProbability
   const riskLevel: RiskLevel = p >= 0.6 ? "Low" : p >= 0.35 ? "Medium" : "High"
 
-  // Recommended action targets the weakest lever.
   let recommendedAction: string
   if (!input.hasCapital) {
     recommendedAction = "Add SPD financing"
@@ -237,4 +207,3 @@ function dim(
 function scale01(ratio: number): number {
   return clamp0100(clamp01(ratio) * 100)
 }
-

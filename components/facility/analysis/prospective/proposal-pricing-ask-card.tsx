@@ -1,12 +1,5 @@
 "use client"
 
-/**
- * Price-file panel of the proposal analyzer (Charles 2026-06-10: "it should
- * want the price file as well"). CONTROLLED — the parent (upload-proposal-
- * tab) owns parsing + the COG join so the verdict synthesizer can read the
- * same analysis. This component only renders the dropzone / results.
- */
-
 import { useCallback } from "react"
 import {
   Card,

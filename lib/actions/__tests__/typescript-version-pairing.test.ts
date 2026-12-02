@@ -2,78 +2,8 @@ import { describe, expect, it } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-/**
- * Assert the typescript↔next version pairing invariant:
- *
- *   typescript major >= 7  REQUIRES  next >= 16.3.0 (CLI type checker is the default)
- *                          OR        next 16.2.12+ with `experimental.useTypeScriptCli: true`
- *                          AND NEVER `useTypeScriptCli: false`
- *
- * Why this exists: TypeScript 7.0 (the Go-native "Corsa" rewrite, npm
- * `latest` since 2026-07-08) DELETED `typescript/lib/typescript.js` — the
- * JavaScript compiler API. `require("typescript")` now yields only
- * `{ version, versionMajorMinor }`; `createProgram` is undefined, and the
- * package ships no `tsserver`.
- *
- * Next.js depends on that removed API in two places we are on the path of:
- *   - lib/typescript/writeConfigurationDefaults.js
- *   - build/next-config-ts/transpile-config.js  (we use next.config.ts)
- * and resolves it by the literal path `typescript/lib/typescript.js`.
- *
- * On next@16.2.x, installing typescript@7 makes `next build` hard-crash with
- * a SILENT SIGSEGV/SIGABRT and ZERO diagnostics — even with
- * `typescript.ignoreBuildErrors: true`. On Railway that surfaces as a bare
- * non-zero exit with no error text at all. See vercel/next.js#95801 (open);
- * the graceful-error backport to 16.2 (#95837) was closed UNMERGED.
- *
- * Real support landed in vercel/next.js#95639 behind
- * `experimental.useTypeScriptCli`, which shells out to the local `tsc`
- * instead of using the JS API. That landed on canary/16.3 first and was
- * backported to the 16.2.x line in **16.2.12** (#95831), which is the
- * minimum this guard accepts.
- *
- * `"typescript": "^6.0.3"` is caret-pinned so it will not resolve 7.x on its
- * own. The hazard is a routine `ncu -u` / `bun update --latest` / an agent
- * "upgrading deps" flipping it, and the build failing with no readable
- * signal. This test is the tripwire.
- *
- * It self-retires: once the upgrade is done correctly (both bumped together
- * + the flag set) it passes unchanged, and it keeps guarding the half-done
- * state.
- *
- * ── Upgrade steps. As of 2026-07-26 the blocker is GONE: next 16.2.12
- *    ships the CLI backend, so TS 7 is available on the stable line.
- *    Verified 2026-07-25 against this repo:
- *    TS 7.0.2 typechecks it with 0 errors in 2.5s vs 13.9s on TS 6.0.3
- *    (5.5x), and tsconfig.json needs NO changes.
- *
- *  1. Bump BOTH together — never independently:
- *       bun add next@^16.2.12 && bun add -d typescript@^7
- *  2. next.config.ts → `experimental: { useTypeScriptCli: true }`.
- *     Build output becomes raw tsc diagnostics (no Next code frames).
- *  3. Port the two scripts that import the REMOVED compiler API onto
- *     `@typescript/typescript6` (Microsoft's compat package — exports the
- *     full classic API). They use only the syntax/AST layer, so it's a
- *     one-line import swap each, and they fail at RUNTIME not typecheck,
- *     which makes this the easiest step to miss:
- *       - scripts/lint-ai-action-error-paths.ts  (backs `bun run lint:ai`)
- *       (build-v0-feature-ledger.ts was the second such script until its
- *       removal on 2026-08-05 — the v0 ledger is gone)
- *     Then: bun add -d @typescript/typescript6
- *  4. Editor: TS 7 has no tsserver and no language-service plugins, so
- *     tsconfig's `plugins: [{ name: "next" }]` stops working in-editor.
- *     Either keep VS Code on TS 6, or use the TypeScriptTeam.native-preview
- *     extension and lose the Next plugin's route/link hints. Build unaffected.
- *  5. Verify: `bunx tsc --noEmit` → 0; full vitest → green; `bun run
- *     lint:ai` still runs; then `rm -rf .next && bun run
- *     build` MUST complete — a silent non-zero exit means the flag didn't take.
- */
-
 const ROOT = join(import.meta.dirname, "..", "..", "..")
 
-/** Leading major/minor/patch of one of OUR OWN pinned ranges
- *  ("^16.2.10" → [16, 2, 10]). Not a general semver range parser — it only
- *  has to handle what we write in package.json. */
 function majorMinorPatch(range: string): [number, number, number] {
   const cleaned = range.trim().replace(/^[\^~]|^>=\s*/, "")
   const [maj, min, patch] = cleaned.split(".")
@@ -90,7 +20,6 @@ export interface PairingInput {
   nextConfigSource: string
 }
 
-/** Returns a failure message, or null when the pairing is legal. */
 export function checkTypeScriptPairing(input: PairingInput): string | null {
   const [tsMajor] = majorMinorPatch(input.typescriptRange)
   if (Number.isNaN(tsMajor) || tsMajor < 7) return null
@@ -171,8 +100,6 @@ describe("typescript ↔ next version pairing", () => {
   })
 
   it("accepts TypeScript 7 on 16.2.12 — the backport boundary", () => {
-    // #95831 backported the useTypeScriptCli backend to the 16.2.x line.
-    // Treating 16.2.12 as unsupported would block a legitimate upgrade.
     expect(
       checkTypeScriptPairing({
         typescriptRange: "^7.0.2",

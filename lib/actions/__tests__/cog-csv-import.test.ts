@@ -1,15 +1,3 @@
-/**
- * Tests for `ingestCOGRecordsCSV` — the CSV entry point for COG import.
- *
- * The action parses CSV + runs an AI column mapper, then delegates to
- * `bulkImportCOGRecords` which owns vendor resolution + dedup. We mock
- * both the delegate and the AI mapper so these tests exercise the
- * action's own control flow (parse → map → delegate → forward stats).
- *
- * The v0 parity wave (plan: 2026-04-19-v0-parity-wave-1, Task 5) added
- * matched / unmatched / onContractRate to the return shape. The test
- * here asserts those flow through unchanged from the delegate.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const bulkImportMock = vi.fn()
@@ -36,9 +24,6 @@ vi.mock("next/cache", () => ({
   revalidatePath: (path: string) => revalidatePathMock(path),
 }))
 
-// We only need a mapping helper + a few utilities. Re-implement the
-// shared helpers with minimal behaviour; the real implementations call
-// out to AI / Prisma which we don't want to hit here.
 vi.mock("@/lib/actions/imports/shared", () => ({
   parseCSV: (text: string): Record<string, string>[] => {
     const lines = text.trim().split(/\r?\n/)
@@ -83,7 +68,6 @@ import { ingestCOGRecordsCSV } from "@/lib/actions/imports/cog-csv-import"
 
 beforeEach(() => {
   vi.clearAllMocks()
-  // Default mapping: columns are already named to match target keys.
   mapColumnsWithAIMock.mockResolvedValue({
     vendorName: "vendorName",
     transactionDate: "transactionDate",
@@ -113,9 +97,6 @@ describe("ingestCOGRecordsCSV", () => {
   })
 
   it("forwards matched / unmatched / onContractRate stats from the delegate", async () => {
-    // The bulk importer is what computes the enrichment stats in the
-    // real implementation; here we just assert the CSV action propagates
-    // them back to the caller (dialog) unchanged.
     bulkImportMock.mockResolvedValue({
       imported: 3,
       skipped: 0,
@@ -143,7 +124,6 @@ describe("ingestCOGRecordsCSV", () => {
       unmatched: 1,
     })
     expect(result.onContractRate).toBeCloseTo(2 / 3, 5)
-    // Shape contract with the import dialog — must include all three fields.
     expect(result).toHaveProperty("matched")
     expect(result).toHaveProperty("unmatched")
     expect(result).toHaveProperty("onContractRate")

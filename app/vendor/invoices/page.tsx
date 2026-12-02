@@ -6,7 +6,6 @@ export default async function VendorInvoicesPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Header — v0 parity: inline <h1>, no PageHeader wrapper */}
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-balance">Invoices</h1>
         <p className="text-muted-foreground">

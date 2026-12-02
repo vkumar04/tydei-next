@@ -1,11 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { meaningfulPdfText } from "@/lib/ai/pdf-text-helper"
 
-/**
- * Charles 2026-07-27, "COG ROSA .pdf": a 4-page scanned Zimmer Biomet rebate
- * amendment whose ONLY real text is the DocuSign envelope stamp on each page
- * plus the DocuSign-rendered signer block. Verbatim `pdf-parse` output.
- */
 const COG_ROSA_TEXT = [
   "DocuSign Envelope ID: 2EB3A1A8-1B95-4A18-A24D-09F2FB114570",
   "",
@@ -28,7 +23,6 @@ const COG_ROSA_TEXT = [
   "",
 ].join("\n")
 
-// Mirrors the thresholds in pdf-text-helper.ts.
 const TEXT_LAYER_MIN_CHARS = 200
 const TEXT_LAYER_MIN_CHARS_PER_PAGE = 100
 
@@ -65,14 +59,12 @@ describe("meaningfulPdfText", () => {
 
 describe("scanned-PDF detection (COG ROSA regression)", () => {
   it("clears the raw 200-char bar that used to misclassify it", () => {
-    // This is precisely why the old flat `raw.length >= 200` check failed.
     expect(COG_ROSA_TEXT.trim().length).toBeGreaterThanOrEqual(TEXT_LAYER_MIN_CHARS)
   })
 
   it("is classified as SCANNED once envelope furniture is discounted", () => {
     const { hasTextLayer, meaningfulChars } = classify(COG_ROSA_TEXT, 4)
     expect(hasTextLayer).toBe(false)
-    // Only the signer block survives — nothing of the actual agreement.
     expect(meaningfulChars).toBeLessThan(TEXT_LAYER_MIN_CHARS)
   })
 
@@ -89,9 +81,7 @@ describe("scanned-PDF detection (COG ROSA regression)", () => {
   })
 
   it("does not let one stamped text page carry a long scan", () => {
-    // 1 real page of text inside a 40-page scan: passes the absolute floor,
-    // fails on density — which is the point of the per-page rule.
-    const raw = "Real contract prose. ".repeat(30) // ~630 chars
+    const raw = "Real contract prose. ".repeat(30)
     const { hasTextLayer } = classify(raw, 40)
     expect(hasTextLayer).toBe(false)
   })

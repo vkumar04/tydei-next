@@ -10,14 +10,6 @@ export interface ChangeEmailConfirmationProps {
 
 export const subject = "Approve your TYDEi email change"
 
-/**
- * Sent to the user's CURRENT address when they request an email change.
- *
- * This is the account-takeover guard: someone who hijacks a live session
- * cannot silently move the account to their own address, because the
- * change is not even proposed to the new address until the current owner
- * clicks through here.
- */
 export default function ChangeEmailConfirmation({
   url = "https://tydei.com",
   newEmail = "",

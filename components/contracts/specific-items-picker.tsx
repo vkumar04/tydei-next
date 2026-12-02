@@ -1,12 +1,5 @@
 "use client"
 
-/**
- * Picks a list of vendor item numbers to scope a contract-term tier to.
- * Used when `term.appliesTo === "specific_items"` — callers pass the
- * contract's pricing-file items as `availableItems` and get back a
- * `vendorItemNo[]` via `onChange`.
- */
-
 import { useMemo, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -17,14 +10,12 @@ export interface VendorItem {
   description?: string | null
 }
 
-/** Pure helper — toggles `vendorItemNo` in/out of `selected`. */
 export function toggleVendorItem(selected: string[], vendorItemNo: string): string[] {
   return selected.includes(vendorItemNo)
     ? selected.filter((s) => s !== vendorItemNo)
     : [...selected, vendorItemNo]
 }
 
-/** Pure helper — case-insensitive substring match on number or description. */
 export function filterVendorItems(items: VendorItem[], query: string): VendorItem[] {
   const f = query.trim().toLowerCase()
   if (!f) return items
@@ -39,12 +30,6 @@ interface Props {
   availableItems: VendorItem[]
   selected: string[]
   onChange: (next: string[]) => void
-  /**
-   * Read-only mode (Vick 2026-05-31 #3): carve-out terms derive their SKU
-   * scope from the pricing file's carve-out % column, so the picker is
-   * shown but not editable. Renders `selected` as a flat list with no
-   * search box, checkboxes, or toggle handlers.
-   */
   readOnly?: boolean
 }
 

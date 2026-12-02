@@ -1,11 +1,4 @@
-/**
- * Tests for `getDashboardKPISummary` — the composite server action that
- * wires `computeDashboardKPIs`, `projectAnnualSpend`, `summarizeAlerts`,
- * and `rankAlerts` onto Prisma-backed facility data.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-
-// ─── Fixtures ────────────────────────────────────────────────────
 
 type ContractRow = {
   status: string
@@ -41,8 +34,6 @@ type RebateRow = {
 
 let rebateRows: RebateRow[] = []
 
-// ─── Prisma mock ─────────────────────────────────────────────────
-
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
@@ -55,8 +46,6 @@ vi.mock("@/lib/db", () => ({
         }: {
           where: { transactionDate?: { gte?: Date; lte?: Date } }
         }) => {
-          // Sum extendedPrice across cogRows whose date falls within the
-          // given window. Both gte and lte are treated inclusively.
           const gte = where.transactionDate?.gte
           const lte = where.transactionDate?.lte
           const total = cogRows
@@ -96,11 +85,7 @@ vi.mock("@/lib/actions/auth", () => ({
   })),
 }))
 
-// ─── Imports under test ──────────────────────────────────────────
-
 import { getDashboardKPISummary } from "@/lib/actions/dashboard/kpi"
-
-// ─── Helpers ─────────────────────────────────────────────────────
 
 function mkContract(overrides: Partial<ContractRow> = {}): ContractRow {
   return {
@@ -133,13 +118,10 @@ beforeEach(() => {
   rebateRows = []
 })
 
-// ─── getDashboardKPISummary ─────────────────────────────────────
-
 describe("getDashboardKPISummary", () => {
   it("returns the full composite payload shape", async () => {
     const result = await getDashboardKPISummary()
 
-    // KPI block fields
     expect(result).toHaveProperty("totalContractValue")
     expect(result).toHaveProperty("totalSpendYTD")
     expect(result).toHaveProperty("spendProgress")
@@ -152,7 +134,6 @@ describe("getDashboardKPISummary", () => {
     expect(result).toHaveProperty("expiringContractsCount")
     expect(result).toHaveProperty("pendingAlerts")
 
-    // Composite additions
     expect(result).toHaveProperty("spendProjection")
     expect(result.spendProjection).toHaveProperty("projectedAnnualSpend")
     expect(result.spendProjection).toHaveProperty("trailing3MonthAvg")
@@ -176,7 +157,6 @@ describe("getDashboardKPISummary", () => {
         totalValue: 250_000,
         expirationDate: farFuture,
       }),
-      // draft contracts DO count toward portfolio Total Value.
       mkContract({
         status: "draft",
         totalValue: 500_000,
@@ -189,7 +169,6 @@ describe("getDashboardKPISummary", () => {
       }),
     ]
     const result = await getDashboardKPISummary()
-    // 100k + 250k + 500k + 75k = 925k (all portfolio statuses)
     expect(result.totalContractValue).toBe(925_000)
     expect(result.activeContractsCount).toBe(2)
   })
@@ -273,9 +252,6 @@ describe("getDashboardKPISummary", () => {
     })
   })
 
-  // pendingAlerts is the canonical unresolved-Alert count (the SAME source as
-  // the header badge + Alerts tab), not the old contract heuristic — Vick
-  // 2026-06-21 "badge shows 1 but the card says 0 / All clear".
   it("pendingAlerts = count of unresolved alerts (new_alert + read); resolved/dismissed excluded", async () => {
     alertRows = [
       mkAlert({ id: "p-1", status: "new_alert", alertType: "off_contract" }),
@@ -285,7 +261,6 @@ describe("getDashboardKPISummary", () => {
     ]
     const result = await getDashboardKPISummary()
     expect(result.pendingAlerts).toBe(2)
-    // Hero card and Alerts tab read the same number — no drift.
     expect(result.pendingAlerts).toBe(result.alertSummary.totalUnresolved)
   })
 
@@ -311,13 +286,13 @@ describe("getDashboardKPISummary", () => {
       }),
       mkAlert({
         id: "a-3",
-        status: "resolved", // excluded
+        status: "resolved",
         severity: "high",
         alertType: "off_contract",
       }),
       mkAlert({
         id: "a-4",
-        status: "dismissed", // excluded
+        status: "dismissed",
         severity: "low",
         alertType: "rebate_due",
       }),
@@ -370,7 +345,6 @@ describe("getDashboardKPISummary", () => {
       "a-med",
       "a-low",
     ])
-    // a-high comes first with the biggest dollar-impact tier.
     expect(result.topAlerts[0].dollarImpact).toBe(200_000)
   })
 
@@ -391,7 +365,6 @@ describe("getDashboardKPISummary", () => {
     const mkMonth = (offset: number) =>
       new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 15))
     cogRows = [
-      // Prior 3-month avg = 1000, last 3-month avg = 2000 → UP trend
       { transactionDate: mkMonth(6), extendedPrice: 1000 },
       { transactionDate: mkMonth(5), extendedPrice: 1000 },
       { transactionDate: mkMonth(4), extendedPrice: 1000 },

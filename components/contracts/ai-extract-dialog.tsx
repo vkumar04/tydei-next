@@ -28,21 +28,7 @@ interface AIExtractDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onExtracted: (data: ExtractedContractData, s3Key?: string, fileName?: string, pricingItems?: ContractPricingItem[], pricingCategories?: string[]) => void
-  /**
-   * When the dialog opens with an initialFile, extraction kicks off
-   * immediately — the caller already gestured (drop/click) so we skip
-   * the in-dialog "Upload" button. Each new `initialFile` instance
-   * retriggers; pass a fresh `File` each time the user drops.
-   */
   initialFile?: File | null
-  /**
-   * Vendor-side use: lock the Vendor field to the logged-in vendor.
-   * The AI may extract any vendor name from the PDF (counter-party,
-   * affiliate, etc.) — vendors should never be able to submit a
-   * contract attributed to a different vendor. When set, the review
-   * step shows the vendor as read-only and overrides the extracted
-   * value before accept. Charles 2026-04-26.
-   */
   lockedVendorName?: string
 }
 
@@ -75,8 +61,6 @@ export function AIExtractDialog({
   const [fileSizeWarning, setFileSizeWarning] = useState("")
   const inputRef = useRef<HTMLInputElement>(null)
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  // Track the last `initialFile` we kicked extraction for so a parent
-  // re-rendering with the same File reference doesn't re-trigger the upload.
   const processedInitialFileRef = useRef<File | null>(null)
 
   const quickFillExamples = [
@@ -93,7 +77,6 @@ export function AIExtractDialog({
     }
   }, [])
 
-  // Smooth progress tick during extraction
   useEffect(() => {
     if (stage !== "extracting") {
       stopTick()
@@ -103,7 +86,6 @@ export function AIExtractDialog({
       setProgress((p) => {
         const target = STEPS[stepIndex]?.target ?? 90
         if (p >= target) return p
-        // Slow down as we approach the target
         const remaining = target - p
         const increment = Math.max(0.3, remaining * 0.04)
         return Math.min(target, p + increment)
@@ -113,7 +95,7 @@ export function AIExtractDialog({
   }, [stage, stepIndex, stopTick])
 
   async function handleFile(file: File) {
-    const MAX_WARN_SIZE = 4 * 1024 * 1024 // 4MB
+    const MAX_WARN_SIZE = 4 * 1024 * 1024
     if (file.size > MAX_WARN_SIZE) {
       const sizeMB = (file.size / (1024 * 1024)).toFixed(1)
       setFileSizeWarning(
@@ -135,20 +117,11 @@ export function AIExtractDialog({
         formData.append("userInstructions", userInstructions.trim())
       }
 
-      // Step 1: Upload
       setStepIndex(0)
       setProgress(10)
 
-      // Step 2: Reading — the server reads the PDF and calls AI step 1
       setStepIndex(1)
 
-      // 2026-04-26: streaming endpoint, rebuilt on streamObject (the
-      // purpose-built API for streaming structured output). The earlier
-      // streamText+Output.object approach left textStream empty when
-      // structuredOutputMode=jsonTool, producing 200+empty body and a
-      // generic "Extraction failed" toast. streamObject's textStream
-      // emits incrementally-valid JSON chunks the buffer-then-parse loop
-      // below handles correctly.
       const res = await fetch("/api/ai/extract-contract/stream", {
         method: "POST",
         body: formData,
@@ -167,12 +140,6 @@ export function AIExtractDialog({
       }
       if (!res.body) throw new Error("No response stream")
 
-      // Charles 2026-04-30: the streaming endpoint surfaces the
-      // archived PDF's S3 key as an HTTP response header so the
-      // facility-side review can show the PDF as an attached
-      // document. Pre-fix the body emitted only the AI extraction
-      // JSON (no s3Key field), so vendor submissions landed with
-      // empty documents:[] on the PendingContract row.
       const headerS3Key = res.headers.get("X-S3-Key") || undefined
 
       const reader = res.body.getReader()
@@ -185,26 +152,17 @@ export function AIExtractDialog({
         if (done) break
         buffer += decoder.decode(value, { stream: true })
 
-        // Best-effort partial parse — the AI SDK's text stream emits
-        // chunks of valid-but-incremental JSON. We retry parse on each
-        // chunk; failures are normal mid-stream.
         try {
           const parsed = JSON.parse(buffer)
           if (parsed && typeof parsed === "object") {
-            // Server sentinel: streamObject errored and no real output
-            // came through. Surface the real cause instead of falling
-            // through to a generic "Empty response from extractor".
             if ("streamError" in parsed && typeof parsed.streamError === "string") {
               throw new Error(`AI extractor error: ${parsed.streamError}`)
             }
-            // Cache-hit envelope shape: { extracted, confidence, s3Key, cached, done }
             if ("extracted" in parsed) {
               lastValid = parsed
             } else {
-              // Streaming partial — the JSON is the extracted shape itself.
               lastValid = { extracted: parsed }
             }
-            // Update review state progressively.
             if (lastValid?.extracted) {
               setExtracted(lastValid.extracted as ExtractedContractData)
             }
@@ -212,27 +170,15 @@ export function AIExtractDialog({
             setProgress(Math.round(pct))
           }
         } catch (parseOrSentinelErr) {
-          // Rethrow our own sentinel-derived error so the catch at the
-          // function level surfaces the real cause; swallow only the
-          // JSON.parse failures that are normal mid-stream.
           if (
             parseOrSentinelErr instanceof Error &&
             parseOrSentinelErr.message.startsWith("AI extractor error:")
           ) {
             throw parseOrSentinelErr
           }
-          // Not yet a valid JSON document — keep reading.
         }
       }
 
-      // Vick 2026-05-31 bug doc: even with the streamError sentinel
-      // (commit 7ee3b03) some PDFs still produce a fully-empty
-      // stream — no chunks, no captured error. Pre-fix the user
-      // saw the dead-end "Empty response from extractor" toast and
-      // had to fall back to Manual Entry. Synthesize a minimal
-      // extraction from the filename so the form populates and
-      // the user can keep moving. A warning toast tells them the
-      // model produced nothing usable so they review every field.
       if (!lastValid) {
         const stem = (fileName ?? "")
           .replace(/\.[^./]+$/, "")
@@ -256,14 +202,6 @@ export function AIExtractDialog({
         )
       }
 
-      // Vick 2026-05-30 bug doc: the model sometimes returned ""
-      // for contractName/vendorName even on well-formed PDFs,
-      // leaving the dialog showing "Not detected" on required
-      // fields and forcing the user to type them back in by hand.
-      // Backstop both with the file name (stem) so the form always
-      // has SOMETHING the user can keep or edit instead of nothing.
-      // The user can still override; we just refuse to leave them
-      // blank when we have a perfectly good filename available.
       if (lastValid.extracted && typeof lastValid.extracted === "object") {
         const e = lastValid.extracted as ExtractedContractData
         const stem = (fileName ?? "")
@@ -275,9 +213,6 @@ export function AIExtractDialog({
             e.contractName = stem
           }
           if (!e.vendorName || !e.vendorName.trim()) {
-            // Best-effort vendor guess from the stem's leading word
-            // (e.g. "SYK Carve-Out Agreement" → "SYK"). The user
-            // resolves the actual vendor in the next step anyway.
             const leading = stem.split(/\s+/)[0]
             if (leading) e.vendorName = leading
           }
@@ -286,10 +221,6 @@ export function AIExtractDialog({
       }
 
       setProgress(100)
-      // Cache-hit envelope already carries s3Key in the body; for the
-      // streaming-MISS path we read it from the X-S3-Key header. Prefer
-      // the body's value when present (cache hits) since it's already
-      // correlated with the cached extracted output.
       setS3Key(lastValid.s3Key ?? headerS3Key ?? null)
       setReviewWarnings(Array.isArray(lastValid.reviewWarnings) ? lastValid.reviewWarnings : [])
       setConfidence(lastValid.confidence ?? 0.9)
@@ -300,10 +231,6 @@ export function AIExtractDialog({
     }
   }
 
-  // Auto-start extraction when opened with an initialFile (e.g. from the
-  // hero drop-zone). We compare against the ref so re-renders with the
-  // same File don't re-trigger. Reset the ref when the dialog closes so
-  // reopening with the same file (after a replace) works.
   useEffect(() => {
     if (!open) {
       processedInitialFileRef.current = null
@@ -317,7 +244,6 @@ export function AIExtractDialog({
       processedInitialFileRef.current = initialFile
       void handleFile(initialFile)
     }
-    // handleFile closes over setState only, stable; intentional minimal deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialFile, stage])
 

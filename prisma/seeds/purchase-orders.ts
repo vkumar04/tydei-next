@@ -15,7 +15,6 @@ export async function seedPurchaseOrders(
   const { facilities: f, vendors: v } = deps
   let count = 0
 
-  // PO 1: Stryker knee implants at Lighthouse (completed)
   const po1 = await prisma.purchaseOrder.create({
     data: {
       poNumber: "PO-2025-001", facilityId: f.lighthouseSurgical.id, vendorId: v.stryker.id,
@@ -32,7 +31,6 @@ export async function seedPurchaseOrders(
   })
   count++
 
-  // PO 2: Medtronic spine at Lighthouse Community (approved)
   const po2 = await prisma.purchaseOrder.create({
     data: {
       poNumber: "PO-2025-002", facilityId: f.lighthouseCommunity.id, vendorId: v.medtronic.id,
@@ -50,7 +48,6 @@ export async function seedPurchaseOrders(
   })
   count++
 
-  // PO 3: DePuy trauma at Summit (sent)
   const po3 = await prisma.purchaseOrder.create({
     data: {
       poNumber: "PO-2025-003", facilityId: f.summitGeneral.id, vendorId: v.depuySynthes.id,
@@ -67,7 +64,6 @@ export async function seedPurchaseOrders(
   })
   count++
 
-  // PO 4: Arthrex arthroscopy at Lighthouse (pending)
   const po4 = await prisma.purchaseOrder.create({
     data: {
       poNumber: "PO-2025-004", facilityId: f.lighthouseSurgical.id, vendorId: v.arthrex.id,
@@ -84,7 +80,6 @@ export async function seedPurchaseOrders(
   })
   count++
 
-  // PO 5: Zimmer Biomet knee at Heritage (completed)
   const po5 = await prisma.purchaseOrder.create({
     data: {
       poNumber: "PO-2025-005", facilityId: f.heritageRegional.id, vendorId: v.zimmerBiomet.id,
@@ -101,7 +96,6 @@ export async function seedPurchaseOrders(
   })
   count++
 
-  // PO 6: Conmed off-contract at Summit (draft)
   const po6 = await prisma.purchaseOrder.create({
     data: {
       poNumber: "PO-2025-006", facilityId: f.summitGeneral.id, vendorId: v.conmed.id,

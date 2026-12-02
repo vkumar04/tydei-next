@@ -1,14 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Card } from "@/components/ui/card"
 
-/**
- * Segment-root loading skeleton for the admin portal. Renders inside the
- * admin `PortalShell` and is the fallback skeleton for every /admin/* route
- * (dashboard, facilities, vendors, users, billing, payor-contracts) that
- * doesn't define its own `loading.tsx`. Header + KPI row + a management
- * table — the shape the admin tenant-management pages render. Mirrors the
- * house style in `app/dashboard/loading.tsx`.
- */
 export default function AdminLoading() {
   return (
     <div className="space-y-6">

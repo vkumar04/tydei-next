@@ -1,33 +1,3 @@
-/**
- * Cross-surface invariant harness — roadmap track 8c.
- *
- * Generalizes the W1.X-D list-vs-detail parity test so any "this
- * number must be the same wherever it's shown" invariant can be
- * locked down with a single assertion.
- *
- * The AGENTS.md invariants table names one canonical helper per
- * business number (sumCollectedRebates, sumEarnedRebatesYTD, etc.).
- * Every display surface rendering that number MUST call the helper.
- * In practice drift has dominated Charles's feedback (W1.R, W1.U-B,
- * W1.X-D, W1.Y-C) when a callsite forgot, so this harness exists
- * specifically to make such drift a test failure.
- *
- * Usage:
- *
- *   const invariant = registerInvariant({
- *     name: "rebates collected (lifetime)",
- *     reducers: {
- *       canonical: (rows) => sumCollectedRebates(rows),
- *       listScreenSurrogate: (rows) => rows.filter(…).reduce(…),
- *       dashboardTileSurrogate: (rows) => …,
- *     },
- *   })
- *   assertInvariantHolds(invariant, rebateRows)
- *
- * The harness re-runs every reducer on the same input and throws
- * with a diff of which surfaces disagree + the expected value.
- */
-
 type Reducer<T> = (input: T) => number
 
 export interface Invariant<T> {
@@ -52,15 +22,6 @@ export interface InvariantViolation {
   delta: number
 }
 
-/**
- * Run every reducer on the same input and return any that disagree
- * with the canonical reducer. Canonical is picked as:
- *   - The reducer keyed `canonical` if present.
- *   - Otherwise the first registered reducer.
- *
- * Numeric tolerance is 0.01 (1¢) to absorb floating-point drift that
- * isn't real disagreement.
- */
 export function checkInvariant<T>(
   invariant: Invariant<T>,
   input: T,
@@ -89,11 +50,6 @@ export function checkInvariant<T>(
   return violations
 }
 
-/**
- * Throws with a readable multi-line error when any reducer drifts.
- * Meant to be called from Vitest `it()` — a failure lists every
- * surface that disagreed so the fix target is obvious.
- */
 export function assertInvariantHolds<T>(
   invariant: Invariant<T>,
   input: T,

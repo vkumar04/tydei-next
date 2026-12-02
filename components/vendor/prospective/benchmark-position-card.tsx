@@ -1,14 +1,5 @@
 "use client"
 
-/**
- * Deal Scenario "Benchmark Position" — shows, per category the vendor sells in,
- * where their ACTUAL ASP and the PROPOSED price (the deal assumption) sit vs
- * the vendor's UPLOADED benchmark (Vick 2026-06-22 "benchmarks wired so they
- * can see where they are vs actuals and assumptions"). Benchmarks come only
- * from uploaded files (getVendorOpportunityData → categoryBenchmarks); a
- * category with no uploaded benchmark shows "—".
- */
-
 import {
   Card,
   CardContent,
@@ -25,7 +16,6 @@ export function BenchmarkPositionCard({
   priceChangePct,
 }: {
   categoryBenchmarks: VendorCategoryBenchmark[]
-  /** Deal Scenario price change vs current ASP, fraction (-0.05 = −5%). */
   priceChangePct: number
 }) {
   const anyBenchmark = categoryBenchmarks.some((c) => c.benchmarkAvg != null)

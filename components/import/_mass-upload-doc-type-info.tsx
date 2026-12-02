@@ -75,7 +75,6 @@ export const DOCUMENT_TYPE_INFO: Record<
   },
 }
 
-// Map the classify-document API's wider classification enum to our DocumentType.
 export function normalizeApiType(t: string | null | undefined): DocumentType {
   switch (t) {
     case "contract":

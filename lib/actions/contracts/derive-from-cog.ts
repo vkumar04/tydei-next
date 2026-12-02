@@ -5,31 +5,15 @@ import { requireFacility } from "@/lib/actions/auth"
 import { roundToCents } from "@/lib/money/round"
 
 export interface DeriveFromCOGResult {
-  /**
-   * Total spend across the contract's effective window. When
-   * effective/expiration are supplied this is the sum across that
-   * window (invoice history + projected run-rate for future-dated
-   * months); when absent, falls back to the trailing-12mo aggregate
-   * (legacy behavior).
-   */
   totalValue: number
-  /** Trailing 12-month COG aggregate — the annualized spend rate. */
   annualValue: number
-  /** Number of months observed for the annual aggregate (always 12 by default). */
   monthsObserved: number
-  /**
-   * Number of months in the contract window used for `totalValue`.
-   * `null` when no window was provided (falls back to annual).
-   */
   windowMonthsObserved: number | null
 }
 
 export interface DeriveFromCOGOptions {
-  /** Contract effective date (ISO string or Date). */
   effectiveDate?: string | Date | null
-  /** Contract expiration date (ISO string or Date). */
   expirationDate?: string | Date | null
-  /** Trailing window for `annualValue`. Defaults to 12. */
   annualWindowMonths?: number
 }
 
@@ -45,27 +29,6 @@ function monthsBetween(start: Date, end: Date): number {
   return Math.max(0, (end.getTime() - start.getTime()) / MS_PER_MONTH)
 }
 
-/**
- * Derive a contract's `totalValue` + `annualValue` from historical COG
- * spend for the given vendor.
- *
- * ─── Charles W1.W-A3b ──────────────────────────────────────────────
- *   Annual  = trailing 12 months of COG (the "run rate")
- *   Total   = sum across the contract's effective → expiration window
- *
- * The pre-W1.W implementation set `totalValue = annualValue`, which
- * under-quoted multi-year contracts by a factor equal to the number of
- * years in the window. For a 5-year contract running 2024-01 → 2028-12
- * with $1M/yr trailing, `totalValue` should be ≈$5M, not $1M.
- *
- * When `effectiveDate` / `expirationDate` are not provided we fall
- * back to the legacy behavior (total = annual = trailing 12mo) so the
- * function stays useful in form-open flows where the user hasn't
- * entered dates yet.
- *
- * Signature kept backward-compatible — the second positional arg
- * still accepts a plain number (interpreted as `annualWindowMonths`).
- */
 export async function deriveContractTotalFromCOG(
   vendorId: string,
   optsOrMonths: number | DeriveFromCOGOptions = 12,
@@ -78,7 +41,6 @@ export async function deriveContractTotalFromCOG(
 
   const { facility } = await requireFacility()
 
-  // 1. Trailing N-month aggregate (annualValue).
   const annualSince = new Date()
   annualSince.setMonth(annualSince.getMonth() - annualWindowMonths)
 
@@ -92,10 +54,6 @@ export async function deriveContractTotalFromCOG(
   })
   const annualValue = Number(annualAgg._sum.extendedPrice ?? 0)
 
-  // 2. Contract-window aggregate (totalValue). When the caller doesn't
-  //    know the window, fall back to the annual value. This matches the
-  //    legacy surface so callers without effective/expiration keep
-  //    working.
   const effective = toDate(opts.effectiveDate)
   const expiration = toDate(opts.expirationDate)
 
@@ -125,16 +83,11 @@ export async function deriveContractTotalFromCOG(
         historicalMonths > 0 &&
         windowMonths > historicalMonths
       ) {
-        // Partial coverage: extrapolate observed run-rate across the
-        // remainder of the window. e.g. 6 months invoiced at $500K →
-        // projected 2-year total = $500K * (24 / 6) = $2M.
         totalValue = (historicalSpend / historicalMonths) * windowMonths
       } else {
         totalValue = historicalSpend
       }
     } else if (annualValue > 0) {
-      // Forward-dated contract — no historical COG inside the window
-      // yet. Project from the trailing-12mo annual rate.
       const windowMonths = monthsBetween(effective, expiration)
       totalValue = (annualValue / annualWindowMonths) * windowMonths
     }

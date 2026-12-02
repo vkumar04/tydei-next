@@ -1,16 +1,3 @@
-/**
- * Bug #2 regression: createContractTransaction's auto-match for a
- * collected rebate must reconcile against earned-uncollected rows.
- *
- * Pre-fix: when no period window contained the collection date, the
- * action created an `[out-of-band]` orphan row with rebateEarned=0,
- * leaving every prior earned period stuck Outstanding. The dialog's
- * default option ("Auto-match oldest uncollected earned period")
- * silently misled users.
- *
- * Post-fix: auto-match falls back from "windowed" → "oldest
- * uncollected" → orphan, mirroring the dropdown label.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type RebateRow = {
@@ -195,9 +182,6 @@ function seedEarnedPeriod(opts: {
 describe("createContractTransaction — collected rebate auto-match", () => {
   it("when no windowed period exists, falls back to OLDEST uncollected earned row instead of orphan", async () => {
     const contractId = seedContract()
-    // Three earned periods, all uncollected. Collection logged outside
-    // every window — must reconcile against the OLDEST one (Q1 2025),
-    // NOT spawn a parallel out-of-band row.
     const oldest = seedEarnedPeriod({
       contractId,
       earned: 254860,
@@ -223,16 +207,16 @@ describe("createContractTransaction — collected rebate auto-match", () => {
       rebateKind: "collected",
       amount: 57140,
       description: "Q1 2025 rebate check",
-      date: "2026-05-05", // outside every period window
+      date: "2026-05-05",
     })
 
-    expect(rebates.length).toBe(3) // no orphan was created
+    expect(rebates.length).toBe(3)
     const updated = rebates.find((r) => r.id === oldest)!
     expect(updated.rebateCollected).toBe(57140)
     expect(updated.collectionDate?.toISOString().slice(0, 10)).toBe(
       "2026-05-05",
     )
-    expect(updated.rebateEarned).toBe(254860) // engine value untouched
+    expect(updated.rebateEarned).toBe(254860)
     expect(updated.notes).toMatch(/Collected/)
   })
 
@@ -262,13 +246,12 @@ describe("createContractTransaction — collected rebate auto-match", () => {
 
     const inWindowRow = rebates.find((r) => r.id === inWindow)!
     expect(inWindowRow.rebateCollected).toBe(12345)
-    // Older Q1 2025 row was NOT touched
     const olderRow = rebates.find((r) => r.id === older)!
     expect(olderRow.rebateCollected).toBe(0)
   })
 
   it("creates an out-of-band orphan only when no earned uncollected rows exist on the contract", async () => {
-    const contractId = seedContract() // no earned periods at all
+    const contractId = seedContract()
 
     await createContractTransaction({
       contractId,

@@ -1,11 +1,3 @@
-/**
- * Shared types for the vendor Reports hub.
- *
- * Reports are currently rendered from static v0 sample data. The
- * `ReportType` id strings double as the tab-key + recent-report
- * category key.
- */
-
 import type { LucideIcon } from "lucide-react"
 
 export type ReportTypeId =

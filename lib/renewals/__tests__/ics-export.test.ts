@@ -1,7 +1,3 @@
-/**
- * Tests for the RFC 5545 ICS generator (lib/renewals/ics-export.ts).
- */
-
 import { describe, it, expect } from "vitest"
 import {
   generateRenewalsICS,
@@ -20,7 +16,7 @@ const sample: RenewalEvent[] = [
     contractId: "ctr_xyz789",
     contractName: "Imaging Consumables",
     vendorName: "Beta Imaging, Inc.",
-    expirationDate: new Date(Date.UTC(2027, 0, 1)), // 2027-01-01
+    expirationDate: new Date(Date.UTC(2027, 0, 1)),
     daysRemaining: 180,
   },
 ]
@@ -36,7 +32,6 @@ describe("generateRenewalsICS", () => {
 
   it("uses CRLF line endings", () => {
     const ics = generateRenewalsICS(sample)
-    // Every line break is CRLF
     const lfOnly = ics.replace(/\r\n/g, "").match(/\n/g)
     expect(lfOnly).toBeNull()
     expect(ics.includes("\r\n")).toBe(true)
@@ -64,7 +59,6 @@ describe("generateRenewalsICS", () => {
 
   it("escapes commas and semicolons in text values per §3.3.11", () => {
     const ics = generateRenewalsICS(sample)
-    // "Beta Imaging, Inc." → the comma is escaped inside SUMMARY
     expect(ics).toContain(
       "SUMMARY:Contract renewal: Imaging Consumables (Beta Imaging\\, Inc.)",
     )
@@ -88,10 +82,8 @@ describe("generateRenewalsICS", () => {
     const ics = generateRenewalsICS([long])
     const lines = ics.split("\r\n")
     for (const line of lines) {
-      // UTF-8 byte length (all ASCII here) must be ≤75.
       expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75)
     }
-    // Continuation lines must start with whitespace.
     const folded = lines.filter((l) => l.startsWith(" "))
     expect(folded.length).toBeGreaterThan(0)
   })

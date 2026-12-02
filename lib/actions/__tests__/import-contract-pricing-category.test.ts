@@ -1,13 +1,3 @@
-/**
- * Regression coverage for #4b (Vick 2026-05-31): the contract-linked
- * pricing import must canonicalize category VALUES the same way COG import
- * does, so cogCategoryCoveredByContract (match.ts) lines up. Pre-fix the
- * action stored `category` raw and "Ortho Extremity" vs "Ortho-Extremity"
- * silently dropped COG coverage.
- *
- * We mock auth + prisma + the category resolver so we only exercise the
- * action's own canonicalization wiring.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const contractFindUniqueOrThrow = vi.fn(async (_a?: unknown) => ({ id: "c1" }))
@@ -49,7 +39,6 @@ vi.mock("@/lib/actions/contracts-auth", () => ({
 vi.mock("@/lib/categories/resolve", () => ({
   resolveCategoryNamesBulk: (...args: unknown[]) =>
     resolveCategoryNamesBulkMock(...args),
-  // Bug 5: importContractPricing now guards categories through this.
   isPlaceholderCategory: (s: string) =>
     !s?.trim() || /^[\d.,\s/+\-–—]+$/.test(s.trim()),
 }))
@@ -61,7 +50,6 @@ vi.mock("@/lib/contracts/populate-carveout-terms", () => ({
 describe("importContractPricing — category canonicalization (#4b)", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    // Resolver maps the normalized raw key → existing canonical name.
     resolveCategoryNamesBulkMock.mockResolvedValue(
       new Map([["ortho extremity", "Ortho-Extremity"]]),
     )

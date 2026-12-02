@@ -1,7 +1,3 @@
-/**
- * Canonical money rounding — the cases float gets wrong.
- */
-
 import { describe, it, expect } from "vitest"
 import { roundToCents, roundTo, sumToCents } from "../round"
 
@@ -14,14 +10,12 @@ describe("roundToCents fixes the half-cent boundary", () => {
     [0.045, 0.05],
     [0.155, 0.16],
     [1234.565, 1234.57],
-    [2.675, 2.68], // the textbook float example
+    [2.675, 2.68],
   ])("%s -> %s", (input, expected) => {
     expect(roundToCents(input)).toBe(expected)
   })
 
   it("disagrees with Math.round(x*100)/100 exactly where float is wrong", () => {
-    // 1.005 is the canonical case: float64 stores it just under, so
-    // multiplying by 100 yields 100.49999999999999 and Math.round takes it down.
     expect(Math.round(1.005 * 100) / 100).toBe(1)
     expect(roundToCents(1.005)).toBe(1.01)
   })
@@ -32,8 +26,6 @@ describe("roundToCents fixes the half-cent boundary", () => {
       const v = cents / 100 + 0.005
       if (roundToCents(v) !== Math.round(v * 100) / 100) disagreements++
     }
-    // The old idiom is wrong often enough that this is not a rounding-mode
-    // quibble — it is a systematic one-cent under-statement.
     expect(disagreements).toBeGreaterThan(1000)
   })
 })
@@ -79,8 +71,6 @@ describe("roundTo for non-money values", () => {
 
 describe("sumToCents rounds once, at the end", () => {
   it("does not accumulate per-row rounding error", () => {
-    // Each addend would round UP on its own; summing first keeps the total
-    // consistent with the raw inputs.
     const rows = [0.004, 0.004, 0.004, 0.004, 0.004]
     expect(rows.map(roundToCents).reduce((a, b) => a + b, 0)).toBe(0)
     expect(sumToCents(rows)).toBe(0.02)
@@ -88,7 +78,6 @@ describe("sumToCents rounds once, at the end", () => {
 
   it("matches an exact decimal total on realistic money", () => {
     const rows = [1234.565, 99.995, 0.005, 42.42]
-    // 1234.565 + 99.995 + 0.005 + 42.42 = 1376.985 -> 1376.99
     expect(sumToCents(rows)).toBe(1376.99)
   })
 

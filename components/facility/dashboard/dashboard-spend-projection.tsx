@@ -1,14 +1,5 @@
 "use client"
 
-/**
- * Facility dashboard — annual spend projection card.
- *
- * Consumes `SpendProjection` from
- * `lib/actions/dashboard/kpi.ts::getDashboardKPISummary.spendProjection`.
- * Shows projected annual spend, trailing 3-month avg, current-month-to-
- * date, and a trend arrow (UP / DOWN / FLAT).
- */
-
 import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, TrendingUpIcon } from "lucide-react"
 import {
   Card,

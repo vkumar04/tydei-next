@@ -1,10 +1,3 @@
-/**
- * Tests for case-costing compliance action:
- *   - getFacilityCaseCompliance
- *
- * Mocks prisma + requireFacility + audit. Verifies per-case and summary
- * rollup, facility scoping, and audit emission.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 interface SupplyRow {
@@ -100,7 +93,6 @@ describe("getFacilityCaseCompliance", () => {
     expect(result.perCase).toHaveLength(1)
     const c = result.perCase[0]!
     expect(c.caseId).toBe("c-1")
-    // Audit L19: human-readable caseNumber rides along for the UI.
     expect(c.caseNumber).toBe("CASE-c-1")
     expect(c.totalSupplySpend).toBe(1000)
     expect(c.onContractSpend).toBe(800)
@@ -112,7 +104,6 @@ describe("getFacilityCaseCompliance", () => {
 
   it("summarizes facility-level totals + flags low-compliance cases", async () => {
     caseRows = [
-      // Low compliance — 50% on-contract.
       {
         id: "c-low",
         facilityId: "fac-1",
@@ -121,7 +112,6 @@ describe("getFacilityCaseCompliance", () => {
           { vendorItemNo: "B", isOnContract: false, extendedCost: 500 },
         ],
       },
-      // High compliance — 100% on-contract.
       {
         id: "c-high",
         facilityId: "fac-1",
@@ -167,7 +157,6 @@ describe("getFacilityCaseCompliance", () => {
     const result = await getFacilityCaseCompliance()
     expect(result.perCase[0]!.compliancePercent).toBe(0)
     expect(result.perCase[0]!.totalSupplySpend).toBe(0)
-    // Zero-supply case counts as low-compliance (0 < 80).
     expect(result.summary.casesWithLowCompliance).toBe(1)
   })
 

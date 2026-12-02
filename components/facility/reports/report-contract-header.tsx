@@ -3,13 +3,6 @@
 import { Card } from "@/components/ui/card"
 import { formatCurrency } from "@/lib/formatting"
 
-/**
- * Header band for the per-contract "Contract Performance Details"
- * drill-down on the facility Reports page. Presentational only — the
- * parent (`ReportsPerTypeTab`) maps the selected contract's fields onto
- * these props.
- */
-
 interface ReportContractHeaderProps {
   facilityName: string
   contractId: string
@@ -20,12 +13,10 @@ interface ReportContractHeaderProps {
   margin: number
   dateFrom: string
   dateTo: string
-  /** Capital balance trio — present only for capital/tie-in contracts. */
   capitalPaidToDate?: number | null
   capitalRemainingBalance?: number | null
 }
 
-// ContractType enum → human label.
 const CONTRACT_TYPE_LABELS: Record<string, string> = {
   usage: "Usage Contract",
   capital: "Capital",
@@ -39,7 +30,6 @@ function contractTypeLabel(contractType: string): string {
   return CONTRACT_TYPE_LABELS[contractType] ?? contractType
 }
 
-/** MM/DD/YYYY, pinned to UTC so @db.Date columns don't shift a day. */
 function formatUsDate(iso: string): string {
   const d = new Date(iso)
   if (isNaN(d.getTime())) return "—"
@@ -98,8 +88,6 @@ export function ReportContractHeader({
         />
         <Field label="Contract Total" value={formatCurrency(totalValue)} />
         <Field label="Contract Margin" value={formatCurrency(margin)} />
-        {/* Capital paydown — only for capital/tie-in contracts that carry a
-            capital cost (Charles 2026-06-20 "the balances are not coming in"). */}
         {capitalRemainingBalance != null && (
           <Field
             label="Capital Balance"

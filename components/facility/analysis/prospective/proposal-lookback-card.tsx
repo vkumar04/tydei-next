@@ -1,16 +1,5 @@
 "use client"
 
-/**
- * 12-month lookback projection + existing-contract comparison for an
- * uploaded proposal (Charles 2026-06-10: "should do a 12 month look back
- * and predict what rebates etc would be and compare to other contracts
- * from that vendor if they exist").
- *
- * Everything here is a PROJECTION surface — the predicted rebate is the
- * proposal's extracted tier ladder run against real trailing-12-month COG
- * spend, never an earned figure (AGENTS.md rebates rule).
- */
-
 import {
   Card,
   CardContent,

@@ -10,10 +10,6 @@ import {
 } from "@/lib/validators/dividend-proposals"
 import type { MedicareRateOverrideInput } from "@/lib/financial-analysis/medicare-asc-rates"
 
-// Hand-entered AUTHORITATIVE Medicare rates. These beat both an uploaded rate
-// table and the built-in estimate — see resolveMedicareAscRate. Vendor-scoped
-// like every other Dividend/DCF surface.
-
 export interface MedicareRateOverrideView extends MedicareRateOverrideInput {
   id: string
   updatedAt: string
@@ -41,11 +37,6 @@ export async function listMedicareRateOverrides(): Promise<
   )
 }
 
-/**
- * Upsert one or more per-group overrides. Batched because the editor saves
- * every dirty row at once, and a partial save would leave the table in a
- * state the user did not intend.
- */
 export async function saveMedicareRateOverrides(
   input: MedicareRateOverrideInput[],
 ): Promise<{ saved: number }> {
@@ -58,8 +49,6 @@ export async function saveMedicareRateOverrides(
     await prisma.$transaction(
       parsed.map((r) => {
         const group = r.group.trim()
-        // A label equal to the group is not a rename — store nothing, so the
-        // row keeps rendering the group and cannot drift out of sync.
         const label = r.label?.trim()
         const data = {
           label: label && label !== group ? label : null,
@@ -83,14 +72,11 @@ export async function saveMedicareRateOverrides(
   }
 }
 
-/** Revert one group to whatever the next tier down supplies. */
 export async function removeMedicareRateOverride(group: string): Promise<void> {
   const { vendor } = await requireVendor()
   await requireCanMutate()
   const parsed = medicareRateOverrideSchema.shape.group.parse(group)
   try {
-    // deleteMany, not delete: composite-unique + vendorId scoping in one
-    // statement, and a no-op when the row is already gone.
     await prisma.medicareRateOverride.deleteMany({
       where: { vendorId: vendor.id, group: parsed.trim() },
     })
@@ -100,7 +86,6 @@ export async function removeMedicareRateOverride(group: string): Promise<void> {
   }
 }
 
-/** Clear every override, reverting the whole table to its lower tiers. */
 export async function resetMedicareRateOverrides(): Promise<{ removed: number }> {
   const { vendor } = await requireVendor()
   await requireCanMutate()

@@ -9,7 +9,6 @@ export async function seedUsers(
 ) {
   const { facilities, vendors } = deps
 
-  // --- Organizations for key facilities and vendors ---
   const lighthouseOrg = await prisma.organization.create({
     data: { name: "Lighthouse Surgical Center", slug: "lighthouse-surgical-center" },
   })
@@ -50,15 +49,12 @@ export async function seedUsers(
     data: { organizationId: medtronicOrg.id },
   })
 
-  // --- Hash passwords ---
   const facilityHash = await hashPassword("demo-facility-2024")
   const vendorHash = await hashPassword("demo-vendor-2024")
   const adminHash = await hashPassword("demo-admin-2024")
   const memberHash = await hashPassword("member-2024")
-  // Per-access-tier demo logins (Advanced / User) share one password.
   const demoTierHash = await hashPassword("demo-2024")
 
-  // --- Demo: facility user ---
   const facilityUser = await prisma.user.create({
     data: { name: "Facility Demo", email: "demo-facility@tydei.com", emailVerified: true, role: "facility", lastLoginAt: new Date() },
   })
@@ -69,8 +65,6 @@ export async function seedUsers(
     data: { userId: facilityUser.id, organizationId: lighthouseOrg.id, role: "admin" },
   })
 
-  // --- Demo: facility Advanced + User (read-only) tiers ---
-  // accessTier drives the Settings/Users gates; org role stays "member".
   const facilityAdv = await prisma.user.create({
     data: { name: "Facility Advanced", email: "demo-facility-adv@tydei.com", emailVerified: true, role: "facility", lastLoginAt: new Date() },
   })
@@ -91,7 +85,6 @@ export async function seedUsers(
     data: { userId: facilityRO.id, organizationId: lighthouseOrg.id, role: "member", accessTier: "user" },
   })
 
-  // --- Demo: vendor user ---
   const vendorUser = await prisma.user.create({
     data: { name: "Vendor Demo", email: "demo-vendor@tydei.com", emailVerified: true, role: "vendor", lastLoginAt: new Date() },
   })
@@ -102,7 +95,6 @@ export async function seedUsers(
     data: { userId: vendorUser.id, organizationId: strykerOrg.id, role: "admin" },
   })
 
-  // --- Demo: vendor Advanced + User (read-only) tiers ---
   const vendorAdv = await prisma.user.create({
     data: { name: "Vendor Advanced", email: "demo-vendor-adv@tydei.com", emailVerified: true, role: "vendor", lastLoginAt: new Date() },
   })
@@ -123,7 +115,6 @@ export async function seedUsers(
     data: { userId: vendorRO.id, organizationId: strykerOrg.id, role: "member", accessTier: "user" },
   })
 
-  // --- Demo: admin user ---
   const adminUser = await prisma.user.create({
     data: { name: "Admin Demo", email: "demo-admin@tydei.com", emailVerified: true, role: "admin", lastLoginAt: new Date() },
   })
@@ -131,7 +122,6 @@ export async function seedUsers(
     data: { userId: adminUser.id, accountId: adminUser.id, providerId: "credential", password: adminHash },
   })
 
-  // --- Extra team members ---
   const sarahChen = await prisma.user.create({
     data: { name: "Sarah Chen", email: "sarah.chen@lighthouse.com", emailVerified: true, role: "facility", lastLoginAt: new Date() },
   })

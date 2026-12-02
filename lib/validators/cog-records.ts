@@ -1,8 +1,6 @@
 import { z } from "zod"
 import { createPaginationSchema } from "./pagination"
 
-// ─── COG Record Input (for import) ──────────────────────────────
-
 export const cogRecordInputSchema = z.object({
   vendorId: z.string().optional(),
   vendorName: z.string().optional(),
@@ -21,21 +19,12 @@ export const cogRecordInputSchema = z.object({
 
 export type COGRecordInput = z.infer<typeof cogRecordInputSchema>
 
-// ─── Create COG Record (manual entry) ───────────────────────────
-
 export const createCOGRecordSchema = cogRecordInputSchema.extend({
   facilityId: z.string().min(1),
 })
 
 export type CreateCOGRecordInput = z.infer<typeof createCOGRecordSchema>
 
-// ─── COG Filters ────────────────────────────────────────────────
-
-/**
- * Match status filter values. Includes the six enum values from
- * COGMatchStatus plus a pseudo-value "variance_only" which expands on
- * the server to (off_contract_item OR price_variance).
- */
 export const cogMatchFilterSchema = z.enum([
   "pending",
   "on_contract",
@@ -80,13 +69,10 @@ export const cogFiltersSchema = z.object({
 
 export type COGFilters = z.infer<typeof cogFiltersSchema>
 
-// ─── Bulk Import Schema ─────────────────────────────────────────
-
 export const bulkImportSchema = z.object({
   facilityId: z.string().min(1),
   records: z.array(cogRecordInputSchema).min(1),
   duplicateStrategy: z.enum(["skip", "overwrite", "keep_both"]),
-  /** S3 key of the uploaded source CSV file (optional). */
   sourceFileKey: z.string().optional(),
 })
 

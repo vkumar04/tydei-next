@@ -14,13 +14,6 @@ import {
 import { getMyVendorDivisions } from "@/lib/actions/division-auth"
 import { vendorProspectiveQueries } from "@/hooks/vendor-prospective-queries"
 
-/**
- * TanStack Query hooks for vendor division membership (Settings/Users).
- * Reads key off the `divisionMembers.byVendor(vendorId)` family; every
- * mutation invalidates the whole `divisionMembers.base` prefix so both the
- * division list and the attachable-users list refresh.
- */
-
 export function useVendorDivisionsWithMembers(vendorId: string) {
   return useQuery(vendorProspectiveQueries.divisionsWithMembers(vendorId))
 }
@@ -70,7 +63,6 @@ export function useDetachUserFromDivision() {
   )
 }
 
-/** The caller's own pickable divisions (proposal-builder division selector). */
 export function useMyVendorDivisions() {
   return useQuery({
     queryKey: queryKeys.divisionMembers.mine,

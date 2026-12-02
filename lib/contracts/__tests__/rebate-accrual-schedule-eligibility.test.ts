@@ -1,17 +1,3 @@
-/**
- * Pins the WIDENED canonical accrual-projection helper
- * (`lib/contracts/rebate-accrual-schedule.ts`), which now owns three things
- * the DCF surfaces depend on and which nobody may hand-roll downstream:
- *
- *   1. flat-dollar (`fixedRebateAmount`) tiers, delegated to the shared
- *      engine's cumulative/marginal short-circuit,
- *   2. per-period qualifying-spend narrowing — `periodCap` then a pro-rated
- *      growth baseline — with the slices ACCUMULATING period by period,
- *   3. `annualizePeriodCap`, the cadence → per-year cap conversion.
- *
- * Companion to `rebate-accrual-schedule.test.ts`, which covers the original
- * percent-only, un-narrowed behaviour. Nothing here duplicates that file.
- */
 import { describe, it, expect } from "vitest"
 import {
   annualizePeriodCap,
@@ -20,16 +6,12 @@ import {
 } from "@/lib/contracts/rebate-accrual-schedule"
 import { buildEvaluationPeriodAccruals } from "@/lib/contracts/accrual"
 
-/** Percent ladder used by the "unchanged behaviour" + narrowing cases. */
 const percentLadder: AccrualTier[] = [
   { spendMin: 0, spendMax: 50_000, rebateValue: 2 },
   { spendMin: 50_000, spendMax: null, rebateValue: 4 },
 ]
 
 describe("projectRebateAccrualSchedule — flat-dollar tiers", () => {
-  // rebateValue 0 + fixedRebateAmount 30_000 is exactly the shape the
-  // recompute adapter emits for `rebateType = fixed_rebate`
-  // (see lib/rebates/__tests__/fixed-rebate-accrual.test.ts).
   const flatSingleTier: AccrualTier[] = [
     { spendMin: 0, spendMax: null, rebateValue: 0, fixedRebateAmount: 30_000 },
   ]
@@ -46,17 +28,9 @@ describe("projectRebateAccrualSchedule — flat-dollar tiers", () => {
       boundaryRule: "exclusive",
     })
 
-    // A flat-dollar tier is a PER-PERIOD payout, so the cumulative-delta model
-    // does not apply to it: the engine short-circuits to a constant, and
-    // subtracting the prior cumulative would pay $30,000 once and $0 for every
-    // period after. buildEvaluationPeriodAccruals — which writes the persisted
-    // Rebate rows — runs the engine per evaluation window and takes
-    // rebateEarned whole, i.e. $30,000 every window. These must agree.
     expect(out.map((r) => r.projectedRebate)).toEqual([30_000, 30_000, 30_000])
     expect(out.reduce((s, r) => s + r.projectedRebate, 0)).toBe(90_000)
 
-    // A flat tier has NO percent rate — the UI renders the dollars instead.
-    // 30_000 leaking into this field would be read as "3,000,000% of spend".
     for (const row of out) {
       expect(row.rebateAccrualPercent).toBe(0)
       expect(row.achievedTier).toBe(1)
@@ -81,7 +55,6 @@ describe("projectRebateAccrualSchedule — flat-dollar tiers", () => {
   })
 
   it("marginal: pays EACH traversed bracket's flat amount", () => {
-    // Two flat brackets: [0, 100k) → $30,000 and [100k, ∞) → $50,000.
     const flatLadder: AccrualTier[] = [
       {
         spendMin: 0,
@@ -107,19 +80,9 @@ describe("projectRebateAccrualSchedule — flat-dollar tiers", () => {
       boundaryRule: "exclusive",
     })
 
-    // calculateMarginalRebate stacks fixedRebateAmount per bracket whose
-    // bracketSpend > 0 (lib/rebates/engine/shared/marginal.ts):
-    //   at 60k  → bracket 1 spend 60k    → $30,000; bracket 2 spend ≤ 0 → skip
-    //   at 160k → bracket 1 spend 100k   → $30,000
-    //             bracket 2 spend 60k    → $50,000  ⇒ engine total $80,000
-    // Flat amounts are per-period payouts, so each period earns the engine's
-    // figure at that period's cumulative qualifying spend — not a delta.
     expect(marginal.map((r) => r.projectedRebate)).toEqual([30_000, 80_000])
     expect(marginal.reduce((s, r) => s + r.projectedRebate, 0)).toBe(110_000)
 
-    // The same ladder under `cumulative` pays only the ACHIEVED tier's amount
-    // each period — $30,000 then $50,000, never the $80,000 stack. Pinning both
-    // stops anyone reconciling the two by hand-rolling math in this helper.
     const cumulative = projectRebateAccrualSchedule({
       tiers: flatLadder,
       periodProjections: [
@@ -136,10 +99,6 @@ describe("projectRebateAccrualSchedule — flat-dollar tiers", () => {
   })
 
   it("agrees with the canonical accrual writer on a flat-dollar term", () => {
-    // The invariant the cadence fix exists for: this projection and the helper
-    // that writes the persisted Rebate rows must report the same dollars for
-    // the same term. Before the fix the projection paid $30,000 once and $0
-    // for every year after, against the writer's $30,000 per year.
     const YEARS = 5
     const MONTHLY = 100_000
 
@@ -225,10 +184,6 @@ describe("projectRebateAccrualSchedule — percent ladders are untouched by the 
       method: "cumulative",
       boundaryRule: "exclusive",
     })
-    // cumulative 25k / 60k / 100k under [0,50k)=2%, [50k,∞)=4%:
-    //   25,000 × 2% =    500 → delta   500
-    //   60,000 × 4% =  2,400 → delta 1,900
-    //  100,000 × 4% =  4,000 → delta 1,600
     expect(out.map((r) => r.projectedRebate)).toEqual([500, 1_900, 1_600])
     expect(out.map((r) => r.achievedTier)).toEqual([1, 2, 2])
     expect(out.map((r) => r.rebateAccrualPercent)).toEqual([2, 4, 4])
@@ -266,7 +221,6 @@ describe("projectRebateAccrualSchedule — growth baseline", () => {
       spendBaseline: 4_000_000,
     })
 
-    // Each period clears its own $4.0M floor: 4.2M − 4.0M = 200k.
     expect(out.map((r) => r.qualifyingSpend)).toEqual([
       200_000, 200_000, 200_000,
     ])
@@ -274,18 +228,13 @@ describe("projectRebateAccrualSchedule — growth baseline", () => {
       4_000_000, 4_000_000, 4_000_000,
     ])
 
-    // The slices ACCUMULATE: 200k → 400k → 600k.
     expect(out.map((r) => r.cumulativeQualifyingSpend)).toEqual([
       200_000, 400_000, 600_000,
     ])
 
-    // Explicitly NOT max(0, cumulativeSpend − baseline), which would charge
-    // the floor exactly once and hand periods 2/3 the whole prior spend:
-    //   4.2M − 4M = 200k, 8.4M − 4M = 4.4M, 12.6M − 4M = 8.6M.
     expect(out[1]!.cumulativeQualifyingSpend).not.toBe(4_400_000)
     expect(out[2]!.cumulativeQualifyingSpend).not.toBe(8_600_000)
 
-    // Gross spend is untouched by the baseline — it is the display basis.
     expect(out.map((r) => r.cumulativeSpend)).toEqual([
       4_200_000, 8_400_000, 12_600_000,
     ])
@@ -298,8 +247,8 @@ describe("projectRebateAccrualSchedule — growth baseline", () => {
         { spendMin: 500_000, spendMax: null, rebateValue: 3 },
       ],
       periodProjections: [
-        { periodNumber: 1, projectedSpend: 3_000_000 }, // $1M SHORT of the floor
-        { periodNumber: 2, projectedSpend: 5_000_000 }, // $1M above the floor
+        { periodNumber: 1, projectedSpend: 3_000_000 },
+        { periodNumber: 2, projectedSpend: 5_000_000 },
       ],
       method: "cumulative",
       boundaryRule: "exclusive",
@@ -307,22 +256,16 @@ describe("projectRebateAccrualSchedule — growth baseline", () => {
       spendBaseline: 4_000_000,
     })
 
-    // Period 1: max(0, 3M − 4M) = 0, NOT −1,000,000.
     expect(out[0]!.qualifyingSpend).toBe(0)
     expect(out[0]!.qualifyingSpend).not.toBe(-1_000_000)
-    // Only the spend that actually existed can be removed by the floor.
     expect(out[0]!.growthBaselineApplied).toBe(3_000_000)
     expect(out[0]!.cumulativeQualifyingSpend).toBe(0)
     expect(out[0]!.projectedRebate).toBe(0)
 
-    // Period 2 keeps its full $1M of growth. A "cumulative − N × baseline"
-    // (or a signed per-period slice) would net the −$1M shortfall against it
-    // and report $0 of qualifying spend for the whole term.
     expect(out[1]!.qualifyingSpend).toBe(1_000_000)
     expect(out[1]!.cumulativeQualifyingSpend).toBe(1_000_000)
     expect(out[1]!.cumulativeQualifyingSpend).not.toBe(0)
 
-    // $1M qualifying → tier 2 → 1,000,000 × 3% = $30,000.
     expect(out[1]!.achievedTier).toBe(2)
     expect(out[1]!.rebateAccrualPercent).toBe(3)
     expect(out[1]!.projectedRebate).toBeCloseTo(30_000, 6)
@@ -352,7 +295,6 @@ describe("projectRebateAccrualSchedule — growth baseline", () => {
       spendBaseline: 4_000_000,
       periodMonths: 3,
     })
-    // 4,000,000 × 3/12 = 1,000,000 → 1,250,000 − 1,000,000 = 250,000.
     expect(out[0]!.growthBaselineApplied).toBe(1_000_000)
     expect(out[0]!.qualifyingSpend).toBe(250_000)
   })
@@ -369,9 +311,6 @@ describe("projectRebateAccrualSchedule — period cap", () => {
       growthOnly: true,
       spendBaseline: 1_000_000,
     })
-    // Cap first: min(5M, 3M) = 3M, capApplied 2M; then 3M − 1M = 2M.
-    // Baseline first would give (5M − 1M) = 4M, capped to 3M — a $1M
-    // over-statement of qualifying spend.
     expect(out[0]!.capApplied).toBe(2_000_000)
     expect(out[0]!.growthBaselineApplied).toBe(1_000_000)
     expect(out[0]!.qualifyingSpend).toBe(2_000_000)
@@ -400,8 +339,6 @@ describe("projectRebateAccrualSchedule — period cap", () => {
         boundaryRule: "exclusive",
         periodCap: badCap,
       })
-      // A negative cap must not zero the projection out, and NaN must not
-      // poison qualifyingSpend into NaN.
       expect(out[0]!.capApplied).toBe(0)
       expect(out[0]!.qualifyingSpend).toBe(4_000_000)
       expect(Number.isFinite(out[0]!.projectedRebate)).toBe(true)
@@ -424,7 +361,6 @@ describe("projectRebateAccrualSchedule — period cap", () => {
     expect(out.map((r) => r.cumulativeQualifyingSpend)).toEqual([
       50_000, 100_000,
     ])
-    // Gross spend ignores the cap entirely.
     expect(out.map((r) => r.cumulativeSpend)).toEqual([80_000, 160_000])
   })
 })
@@ -443,13 +379,9 @@ describe("projectRebateAccrualSchedule — gross vs qualifying spend", () => {
       spendBaseline: 4_000_000,
     })
 
-    // The two figures genuinely differ.
     expect(out[0]!.cumulativeSpend).toBe(4_200_000)
     expect(out[0]!.cumulativeQualifyingSpend).toBe(200_000)
 
-    // Tier lookup runs against the QUALIFYING figure: $200k → tier 1 @ 1%.
-    // Running it against the gross $4.2M would land tier 2 @ 5% and report
-    // 4,200,000 × 5% = $210,000 instead of 200,000 × 1% = $2,000.
     expect(out[0]!.achievedTier).toBe(1)
     expect(out[0]!.rebateAccrualPercent).toBe(1)
     expect(out[0]!.projectedRebate).toBeCloseTo(2_000, 6)
@@ -466,10 +398,8 @@ describe("annualizePeriodCap", () => {
   })
 
   it("spreads a lifetime cap evenly across the term", () => {
-    // One $1,000,000 ceiling for a 5-year term → $200,000 of headroom/year.
     expect(annualizePeriodCap(1_000_000, "lifetime", 5)).toBe(200_000)
     expect(annualizePeriodCap(1_000_000, "lifetime", 4)).toBe(250_000)
-    // Guard against divide-by-zero on a malformed term.
     expect(annualizePeriodCap(1_000_000, "lifetime", 0)).toBe(1_000_000)
   })
 
@@ -482,10 +412,8 @@ describe("annualizePeriodCap", () => {
   })
 
   it("passes an unknown cadence through unscaled", () => {
-    // Unknown cadence: return the raw cap rather than guessing a multiplier.
     expect(annualizePeriodCap(100_000, "biweekly", 5)).toBe(100_000)
     expect(annualizePeriodCap(100_000, "", 5)).toBe(100_000)
-    // A zero cap is a real ceiling, not "absent" — it must survive.
     expect(annualizePeriodCap(0, "monthly", 5)).toBe(0)
   })
 })

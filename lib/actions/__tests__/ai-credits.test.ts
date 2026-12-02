@@ -1,15 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * 2026-06-09 settings audit — ai-credits guards.
- *
- * - Tenant scoping (the original BLOCKER): creditId-based actions must
- *   reject credits owned by a different facility/vendor.
- * - Negative-amount guard: `useAICredits` with a negative creditsUsed
- *   previously passed the availability check and DECREMENTED usedCredits
- *   (self-served refunds).
- */
-
 const {
   memberFindFirstMock,
   creditFindUniqueOrThrowMock,

@@ -3,17 +3,10 @@ import { Check } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 interface StepperProps {
-  /** 1-based index of the active step. */
   current: number
   steps: string[]
 }
 
-/**
- * Minimal numbered progress header for multi-step dialogs.
- *
- * Presentational only — the parent owns which step is active and whether it is
- * allowed to advance, so this can't get out of sync with validation.
- */
 export function Stepper({ current, steps }: StepperProps) {
   return (
     <ol className="flex items-center gap-2" aria-label="Progress">

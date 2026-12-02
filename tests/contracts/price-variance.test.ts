@@ -6,10 +6,6 @@ import {
   type ContractPriceLookup,
 } from "@/lib/contracts/price-variance"
 
-// Severity bands aligned 2026-04-23 to v0 spec:
-//   |variance| ≤ 2  → acceptable
-//   |variance| ≤ 5  → warning
-//   |variance| >  5 → critical
 describe("calculatePriceVariance", () => {
   it("at contract price: 0 variance, at_price, acceptable, 0 impact", () => {
     const r = calculatePriceVariance(100, 100, 10)
@@ -69,18 +65,14 @@ describe("analyzePriceDiscrepancies", () => {
   })
 
   it("aggregates overcharge and undercharge totals with severity counts (v0 bands)", () => {
-    // Severity bands aligned 2026-04-23 to v0 spec:
-    // |variance| ≤ 2%  → acceptable
-    // |variance| ≤ 5%  → warning
-    // |variance| >  5% → critical
     const lines: InvoiceLineForVariance[] = [
-      { id: "l1", contractId: "c1", vendorItemNo: "SKU-A", actualPrice: 110, quantity: 10 }, // +10% critical
-      { id: "l2", contractId: "c1", vendorItemNo: "SKU-A", actualPrice: 104, quantity: 5 },  //  +4% warning
-      { id: "l3", contractId: "c1", vendorItemNo: "SKU-B", actualPrice: 45, quantity: 2 },   // -10% critical
-      { id: "l4", contractId: "c1", vendorItemNo: "SKU-Z", actualPrice: 80, quantity: 1 },   // skipped
+      { id: "l1", contractId: "c1", vendorItemNo: "SKU-A", actualPrice: 110, quantity: 10 },
+      { id: "l2", contractId: "c1", vendorItemNo: "SKU-A", actualPrice: 104, quantity: 5 },
+      { id: "l3", contractId: "c1", vendorItemNo: "SKU-B", actualPrice: 45, quantity: 2 },
+      { id: "l4", contractId: "c1", vendorItemNo: "SKU-Z", actualPrice: 80, quantity: 1 },
     ]
     const r = analyzePriceDiscrepancies(lines, priceLookup)
-    expect(r.totalLines).toBe(3) // SKU-Z skipped
+    expect(r.totalLines).toBe(3)
     expect(r.overchargeTotal).toBe(100 + 20)
     expect(r.underchargeTotal).toBe(-10)
     expect(r.bySeverity.critical).toBe(2)

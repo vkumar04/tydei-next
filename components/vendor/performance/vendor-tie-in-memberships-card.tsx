@@ -9,13 +9,6 @@ import { CheckCircle2, XCircle } from "lucide-react"
 import { formatCurrency } from "@/lib/formatting"
 import { vendorPerformanceQueries } from "./performance-queries"
 
-/**
- * Vendor view of cross-vendor tie-in bundles they're a member of.
- * Per the security audit, co-member spends are NOT shown — vendors
- * see their own commitment vs spend, plus a compliant/not-compliant
- * status for each co-member (no $ figures, no minimums). The
- * facility bonus % is shown for context but it's a facility payout.
- */
 export function VendorTieInMembershipsCard() {
   const { data, isLoading } = useQuery(
     vendorPerformanceQueries.tieInMemberships(),
@@ -69,7 +62,6 @@ export function VendorTieInMembershipsCard() {
               )}
             </div>
 
-            {/* Self row — full visibility on this vendor's commitment + spend. */}
             <div className="rounded-md border bg-muted/30 p-3">
               <div className="mb-2 flex items-center justify-between text-xs">
                 <span className="font-semibold">
@@ -96,10 +88,6 @@ export function VendorTieInMembershipsCard() {
               />
             </div>
 
-            {/* Co-members — name + rate + compliance status only.
-                Spend $ + minimums are intentionally redacted because
-                this vendor shouldn't see competitor revenue at the
-                same facility (security audit High finding). */}
             {bundle.coMembers.length > 0 ? (
               <div>
                 <p className="mb-2 text-xs font-semibold text-muted-foreground">

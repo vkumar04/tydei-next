@@ -1,8 +1,6 @@
 import { z } from "zod"
 import { createPaginationSchema } from "./pagination"
 
-// ─── Case Input (for import) ───────────────────────────────────
-
 export const caseInputSchema = z.object({
   caseNumber: z.string().min(1, "Case number is required"),
   surgeonName: z.string().optional(),
@@ -13,17 +11,10 @@ export const caseInputSchema = z.object({
   totalReimbursement: z.number().min(0).optional(),
   timeInOr: z.string().optional(),
   timeOutOr: z.string().optional(),
-  // Insurance/payor class for payor-mix scoring (raw carrier string;
-  // classified at read time by `classifyPayorClass`). 2026-06-14: the
-  // importer previously dropped this column entirely, so every uploaded
-  // case landed with a null payorClass → "No payor data" on the Surgeons
-  // tab regardless of what the source file contained.
   payorClass: z.string().optional(),
 })
 
 export type CaseInput = z.infer<typeof caseInputSchema>
-
-// ─── Case Supply Input ─────────────────────────────────────────
 
 export const caseSupplyInputSchema = z.object({
   materialName: z.string().min(1, "Material name is required"),
@@ -37,8 +28,6 @@ export const caseSupplyInputSchema = z.object({
 
 export type CaseSupplyInput = z.infer<typeof caseSupplyInputSchema>
 
-// ─── Case Filters ──────────────────────────────────────────────
-
 export const caseFiltersSchema = z.object({
   facilityId: z.string(),
   surgeonName: z.string().optional(),
@@ -49,8 +38,6 @@ export const caseFiltersSchema = z.object({
 })
 
 export type CaseFilters = z.infer<typeof caseFiltersSchema>
-
-// ─── Surgeon Comparison Input ──────────────────────────────────
 
 export const surgeonComparisonInputSchema = z.object({
   facilityId: z.string(),

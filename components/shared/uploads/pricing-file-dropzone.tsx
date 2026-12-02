@@ -1,24 +1,5 @@
 "use client"
 
-/**
- * Shared <PricingFileDropzone> — one consistent upload flow for every
- * pricing-shaped file surface (uploader improvements 1+2, 2026-06-13):
- *
- *   file select (button/trigger + drag-drop) → readPricingRows →
- *   resolveMapping(specs) → mapping dialog (auto-detected Selects, the
- *   user can override any column) + 5-row preview → onImport.
- *
- * The dialog ALWAYS shows — when every required field auto-resolves it
- * doubles as the preview/confirm step (green "all columns detected"
- * note); when detection misses, it's the column-mapping fallback that
- * replaces the old dead-end "couldn't find column X" toasts.
- *
- * Telemetry (feature 2): detection misses, manual fixes and abandons
- * are logged fire-and-forget via logUploadHeaderEvent so the canonical
- * alias lists can grow from real-world headers. Fully-clean auto
- * imports are NOT logged (noise).
- */
-
 import { keyedBy } from "@/lib/utils/keyed-list"
 import {
   useCallback,
@@ -66,57 +47,30 @@ import {
 } from "./field-spec"
 import { logUploadHeaderEvent } from "@/lib/actions/upload-telemetry"
 
-/** Radix Select can't carry an empty value — sentinel for "unmapped". */
 const NOT_IN_FILE = "__not_in_file__"
 
 export interface PricingFileDropzoneHandle {
-  /**
-   * Imperative entry for surfaces that keep their own upload visual
-   * (e.g. the proposal analyzer's two-card layout) and only need the
-   * mapping dialog as a fallback: parses `file` and opens the dialog.
-   * Imperative opens ALWAYS log an "auto" telemetry event — the caller
-   * only reaches for this after its own happy path failed.
-   */
   openWithFile: (file: File) => void
-  /** Opens the native file picker (for secondary trigger buttons). */
   openFilePicker: () => void
 }
 
 export interface PricingFileDropzoneProps {
   specs: UploadFieldSpec[]
-  /** Telemetry surface id, also names the error toasts (e.g. "vendor-benchmarks"). */
   surface: string
   accept?: string
-  /**
-   * Custom trigger UI. Omit for the default dashed dropzone; pass
-   * `null` for a HEADLESS instance driven only via ref.openWithFile
-   * (the hidden file input + dialog still render).
-   */
   trigger?: ReactNode | null
-  /**
-   * Import handler. The optional 4th arg `reportProgress(done, total)`
-   * (feature 5) lets a chunked importer drive the in-dialog progress bar;
-   * surfaces that import in one shot can ignore it.
-   */
   onImport: (
     rows: Record<string, string>[],
     mapping: ResolvedMapping,
     meta: { fileName: string; headers: string[] },
     reportProgress: (done: number, total: number) => void,
   ) => Promise<void> | void
-  /** Confirm-step copy under the preview (e.g. "N rows parsed, …"). */
   confirmCopy?: (
     rows: Record<string, string>[],
     mapping: ResolvedMapping,
   ) => string
-  /**
-   * Cross-field validation the per-field `required` flag can't express
-   * (e.g. the builder pricing spec's "name OR ref" rule). Returns an
-   * error string to show + block Import, or null when valid.
-   */
   validate?: (mapping: ResolvedMapping) => string | null
   disabled?: boolean
-  /** Default-trigger labels. */
   triggerLabel?: string
   triggerHint?: string
   ref?: Ref<PricingFileDropzoneHandle>
@@ -126,21 +80,9 @@ interface PendingFile {
   fileName: string
   headers: string[]
   rows: Record<string, string>[]
-  /** auto-detected mapping, frozen for telemetry comparison */
   auto: ResolvedMapping
-  /**
-   * How each field auto-resolved (feature 3). Frozen at parse time so the
-   * "best guess" badge reflects the AUTO decision, not the live mapping
-   * the user may have since edited. Cleared per-field once the user
-   * overrides that field (a user pick is never a "best guess").
-   */
   autoProvenance: MappingProvenanceMap
   missingAutoRequired: string[]
-  /**
-   * Something needs the user's attention before import: a field failed
-   * auto-detect, a field resolved only by fuzzy "best guess", or an
-   * imperative open. Drives telemetry + the badge surfacing.
-   */
   detectionMiss: boolean
 }
 
@@ -165,14 +107,10 @@ export function PricingFileDropzone({
   const [isDragging, setIsDragging] = useState(false)
   const [pending, setPending] = useState<PendingFile | null>(null)
   const [mapping, setMapping] = useState<ResolvedMapping>({})
-  // Feature 5: live import progress driven by onImport's reportProgress.
-  // null = the importer never reported (single-shot import → no bar).
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(
     null,
   )
 
-  // Named toasts (match existing patterns like "Benchmark import: …")
-  // without leaking the telemetry surface id verbatim.
   const toastLabel = useMemo(() => surface.replace(/-/g, " "), [surface])
 
   const allowedExts = useMemo(
@@ -189,15 +127,11 @@ export function PricingFileDropzone({
       fileName: string
       headers: string[]
       auto: ResolvedMapping
-      // Feature 3: provenance ships with every event so fuzzy "best guess"
-      // hits are harvestable back into the canonical alias lists.
       provenance: MappingProvenanceMap
       finalMapping?: ResolvedMapping | null
       missingRequired: string[]
       outcome: "auto" | "manual_fix" | "abandoned"
     }) => {
-      // Fire-and-forget; the action itself never throws, the catch is
-      // belt-and-suspenders so telemetry can never break an upload.
       void logUploadHeaderEvent({
         surface,
         fileName: input.fileName,
@@ -235,12 +169,6 @@ export function PricingFileDropzone({
           missingRequired,
           provenance,
         } = resolveMapping(headers, specs)
-        // An absent OPTIONAL column is normal, not a detection problem —
-        // flag (amber note + "auto" telemetry with provenance) only on an
-        // imperative open, a missing REQUIRED field, or a fuzzy "best
-        // guess". 2026-06-13: previously flagged on ANY unmapped field,
-        // which fired telemetry on nearly every benchmark upload (11-field
-        // spec, mostly optional). mappingNeedsAttention owns this rule.
         const detectionMiss = mappingNeedsAttention({
           imperative,
           missingRequired,
@@ -290,7 +218,6 @@ export function PricingFileDropzone({
     [handleFile],
   )
 
-  // ── Derived dialog state ────────────────────────────────────────
   const missingRequiredNow = useMemo(
     () => specs.filter((s) => s.required && mapping[s.key] === null),
     [specs, mapping],
@@ -305,8 +232,6 @@ export function PricingFileDropzone({
       specs.some((s) => mapping[s.key] !== pending.auto[s.key]),
     [pending, specs, mapping],
   )
-  // Feature 3: any field still showing its fuzzy auto-pick (user hasn't
-  // overridden it) — drives the "verify the highlighted rows" note.
   const hasFuzzyBestGuess = useMemo(
     () =>
       pending !== null &&
@@ -370,13 +295,8 @@ export function PricingFileDropzone({
         pending.rows,
         mapping,
         { fileName: pending.fileName, headers: pending.headers },
-        // Feature 5: chunked importers call this after each chunk; the
-        // dialog stays open and renders the Progress bar until resolve.
         (done, total) => setProgress({ done, total }),
       )
-      // Programmatic close — does NOT route through onOpenChange, so no
-      // spurious "abandoned" event after a successful import. Dialog stays
-      // open through reject (the catch leaves `pending` set, error toasts).
       setPending(null)
     } catch (err) {
       toast.error(
@@ -407,7 +327,6 @@ export function PricingFileDropzone({
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0]
-          // Reset so re-selecting the same file fires onChange again.
           e.target.value = ""
           if (file) void handleFile(file, false)
         }}
@@ -495,9 +414,6 @@ export function PricingFileDropzone({
                 </p>
               ) : pending.missingAutoRequired.length === 0 &&
                 hasFuzzyBestGuess ? (
-                // Feature 3: every required field resolved, but at least one
-                // was a fuzzy "best guess" — ask the user to verify the
-                // amber-badged rows before importing.
                 <p className="flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-400">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                   Some columns were matched by best guess — verify the
@@ -516,7 +432,6 @@ export function PricingFileDropzone({
                 </p>
               )}
 
-              {/* Mapping table */}
               <div className="rounded-md border">
                 <Table>
                   <TableHeader>
@@ -529,10 +444,6 @@ export function PricingFileDropzone({
                     {specs.map((spec) => {
                       const requiredAndMissing =
                         spec.required && mapping[spec.key] === null
-                      // Feature 3: amber "best guess" badge when the field
-                      // auto-resolved by fuzzy match AND the user hasn't
-                      // overridden it (current value still equals the auto
-                      // pick). A manual pick is authoritative — no badge.
                       const isFuzzyBestGuess =
                         pending.autoProvenance[spec.key] === "fuzzy" &&
                         mapping[spec.key] === pending.auto[spec.key]
@@ -600,7 +511,6 @@ export function PricingFileDropzone({
                 </p>
               ) : null}
 
-              {/* Preview of the first rows, mapped columns only */}
               {mappedSpecs.length > 0 ? (
                 <div>
                   <p className="mb-1.5 text-xs font-medium text-muted-foreground">
@@ -644,9 +554,6 @@ export function PricingFileDropzone({
                 <p className="text-sm text-muted-foreground">{confirmText}</p>
               ) : null}
 
-              {/* Feature 5: live chunked-import progress. Only renders once
-                  the importer has reported (single-shot imports keep the
-                  plain "Importing…" button spinner). */}
               {importing && progress ? (
                 <div className="space-y-1.5">
                   <Progress

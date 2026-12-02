@@ -1,18 +1,5 @@
 "use server"
 
-/**
- * Facility Analysis dashboard — on-demand AI insight layer.
- *
- * The deterministic engines own every NUMBER on the page (they recalc live on
- * every slider drag). This action adds the narrative/recommendation layer on
- * demand: it receives the current deterministic snapshot + re-derives the
- * facility's real category/vendor data for grounding, and asks Claude to
- * explain the opportunity, recommend conversion targets, predict managed-care
- * reimbursement, and read the enterprise-value impact.
- *
- * Follows the AGENTS.md "AI-action error path" convention exactly.
- */
-
 import { generateText, Output } from "ai"
 import { requireFacility } from "@/lib/actions/auth"
 import { rateLimit } from "@/lib/rate-limit"
@@ -59,9 +46,6 @@ export async function generateFacilityAnalysisInsights(
     throw new Error("Too many requests, try again shortly.")
   }
 
-  // Re-derive the real DB breakdown for grounding (category + vendor names) —
-  // under the SAME scope the dashboard snapshot was built from, so the
-  // grounding names match the numbers the model is explaining.
   const data = await getFacilityAnalysisData(scope)
 
   const userMessage = `NOW: ${new Date().toISOString()}

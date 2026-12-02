@@ -19,7 +19,6 @@ export function GrowthOpportunitiesSection({ categoryRows, facilityRows }: Props
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      {/* Low-Share Categories */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -61,7 +60,6 @@ export function GrowthOpportunitiesSection({ categoryRows, facilityRows }: Props
         </CardContent>
       </Card>
 
-      {/* Facility Opportunities */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">

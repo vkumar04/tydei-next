@@ -1,13 +1,3 @@
-/**
- * BUG (Charles 2026-06-20): "credit not recording against the balance" on a
- * pure CAPITAL contract. Capital contracts earn no rebates — they're paid off
- * by logged payments/credits, now stored in the dedicated Payment/Credit
- * tables (contract.payments / contract.creditEntries). These tests lock that:
- *   1. logged payments + credits flow into paidToDate / remainingBalance /
- *      paymentsAppliedToCapital when there IS a financing schedule, and
- *   2. a pure capital contract with NO line items (cost = totalValue) still
- *      produces a balance that payments/credits pay down (the user's case).
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 interface ContractRow {
@@ -80,7 +70,7 @@ function baseContract(): ContractRow {
         serialNumber: null,
         contractTotal: CAPITAL,
         initialSales: 0,
-        interestRate: 0, // zero-interest → financedPrincipal === CAPITAL
+        interestRate: 0,
         termMonths: 60,
         paymentType: "fixed",
         paymentCadence: "quarterly",
@@ -118,7 +108,7 @@ describe("capital payment paydown (with financing schedule)", () => {
       "@/lib/actions/contracts/tie-in"
     )
     const r = await getContractCapitalSchedule(CONTRACT_ID)
-    expect(r.paymentsAppliedToCapital).toBe(50_000) // 30k payment + 20k credit
+    expect(r.paymentsAppliedToCapital).toBe(50_000)
     expect(r.rebateAppliedToCapital).toBe(0)
     expect(r.paidToDate).toBe(50_000)
     expect(r.remainingBalance).toBe(CAPITAL - 50_000)
@@ -128,7 +118,7 @@ describe("capital payment paydown (with financing schedule)", () => {
 describe("capital balance with NO line items (cost = totalValue) — the user's case", () => {
   beforeEach(() => {
     contractRow = baseContract()
-    contractRow.capitalLineItems = [] // pure capital contract, no financing schedule
+    contractRow.capitalLineItems = []
   })
 
   it("derives the balance from totalValue and pays it down with credits", async () => {
@@ -138,7 +128,7 @@ describe("capital balance with NO line items (cost = totalValue) — the user's 
     )
     const r = await getContractCapitalSchedule(CONTRACT_ID)
     expect(r.hasSchedule).toBe(false)
-    expect(r.capitalCost).toBe(CAPITAL) // from totalValue
+    expect(r.capitalCost).toBe(CAPITAL)
     expect(r.paymentsAppliedToCapital).toBe(75_000)
     expect(r.paidToDate).toBe(75_000)
     expect(r.remainingBalance).toBe(CAPITAL - 75_000)

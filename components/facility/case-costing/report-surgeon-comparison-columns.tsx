@@ -1,15 +1,5 @@
 "use client"
 
-/**
- * Case Costing → Reports — Surgeon Comparison column defs for the shared
- * <DataTable> (per-column filtering, 2026-06-19).
- *
- * Surgeon name is the `select`/search column; the numeric columns (Cases,
- * Total Spend, Avg Margin, Compliance %) use `range` and project a NUMBER via
- * `accessorFn` while keeping the colored/badge markup in `cell`. The Trend
- * icon column is `none`.
- */
-
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { TrendingUp, TrendingDown } from "lucide-react"
@@ -27,15 +17,6 @@ export const surgeonComparisonColumns: ColumnDef<SurgeonComparisonRow>[] = [
   {
     accessorKey: "name",
     header: "Surgeon",
-    // "text", NOT "select". DataTable assigns the filterFn from this variant
-    // (data-table.tsx:85-99): "select" maps to `arrIncludesSome`, which does
-    // `filterValue.some(...)`. The table also passes `searchKey="name"`, and the
-    // search box sets a plain STRING as this column's filter value — so
-    // `arrIncludesSome` called `.some` on a string and threw
-    // `TypeError: filterValue.some is not a function` inside getFilteredRowModel,
-    // which runs during render. One character typed into "Search surgeon…" took
-    // the whole Reports page down to the error boundary. Verified against the
-    // installed @tanstack/table-core. Charles 2026-07-28 sweep.
     meta: { filterVariant: "text", filterLabel: "Surgeon" },
     cell: ({ row }) => (
       <span className="font-medium">{row.original.name}</span>

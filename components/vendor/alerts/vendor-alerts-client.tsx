@@ -27,9 +27,6 @@ const PAGE_SIZE = 100
 export function VendorAlertsClient() {
   const [statusFilter, setStatusFilter] = useState<StatusFilterValue>("open")
 
-  // One query drives the list; `counts` is the full-population server aggregate
-  // (active + resolved) regardless of the status filter, so the hero stays
-  // accurate. (Audit M10.)
   const { data, isLoading } = useVendorAlerts("", {
     status: serverStatusFor(statusFilter),
     pageSize: PAGE_SIZE,

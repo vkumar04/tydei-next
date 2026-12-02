@@ -1,14 +1,5 @@
 "use client"
 
-/**
- * Upload Pricing-file tab (spec §subsystem-2).
- *
- * CSV/XLSX dropzone → per-line variance vs current COG + summary stats.
- * The file is parsed client-side (CSV) or via /api/parse-file (XLSX) to
- * extract {itemNumber, description, proposedPrice, currentPrice?, qty?}
- * rows, then fed to the pure `analyzePricingFile` engine.
- */
-
 import { useCallback, useState } from "react"
 import {
   Card,
@@ -91,13 +82,6 @@ export function UploadPricingTab({
           )
           return
         }
-        // Charles 2026-06-10 ("Analysis pricing not working to compare
-        // pricing"): the analyzer expects items "already joined with COG
-        // current prices by the caller" — this is that join. COG's
-        // trailing-12mo benchmark is authoritative for "current"; the
-        // file's own current_price column is only a fallback for SKUs the
-        // facility has never purchased. Quantities backfill the same way
-        // so savings-opportunity math has a real annual qty.
         const benchmarks = await getCogPricingBenchmarks({
           itemNumbers: items.map((i) => i.itemNumber),
           vendorId: selectedVendorId,

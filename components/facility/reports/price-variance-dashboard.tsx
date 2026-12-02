@@ -35,20 +35,11 @@ import {
 } from "@/lib/formatting"
 import { AlertTriangle, DollarSign, FileWarning, TrendingUp } from "lucide-react"
 
-// ─── Severity helpers ───────────────────────────────────────────
-
 export type Severity = "minor" | "moderate" | "major"
 
 export const SEVERITY_ORDER = ["major", "moderate", "minor"] as const satisfies
   readonly Severity[]
 
-/**
- * Labels for the three |variance %| bands. The thresholds quoted here
- * are the user-visible contract for `SEVERITY_BAND_WHERE` in
- * `lib/actions/reports.ts`, which is where the bucketing actually
- * happens (in Postgres, over the whole facility). Change one and you
- * must change the other.
- */
 const SEVERITY_META: Record<
   Severity,
   { label: string; className: string; dot: string }
@@ -81,23 +72,12 @@ function SeverityBadge({ severity }: { severity: Severity }) {
   )
 }
 
-// ─── Scope captions (pure — unit-tested) ────────────────────────
-
 type Breakdown = Awaited<ReturnType<typeof getPriceVarianceSeverityBreakdown>>
 
 export type VendorVarianceRow = Breakdown["vendors"][number]
 
-/** How many vendors the "Vendor totals" table renders. */
 export const VENDOR_ROW_LIMIT = 20
 
-/**
- * Subtitle under a severity card's line count. The card's headline is a
- * COUNT, so the money beside it must name both directions rather than a
- * single netted "impact": in the production snapshot the major band
- * holds $1.9M of overcharge AND $4.2M of discount, and one netted
- * figure would report −$2.28M — hiding every recoverable dollar behind
- * the discounts that happen to outweigh them.
- */
 export function buildSeverityCardSubtitle(bucket: {
   overchargeTotal: number
   underchargeTotal: number
@@ -108,24 +88,6 @@ export function buildSeverityCardSubtitle(bucket: {
   )
 }
 
-/**
- * The scope line under a severity card's money.
- *
- * Two things have to be said out loud here, both of them "the number is
- * over a narrower set than the label suggests":
- *
- *  • `withoutDollarImpact` — banded lines carrying no dollar figure, so
- *    the two money figures beside them do not add up to the count above.
- *  • The MINOR band is structurally empty on this report. The matcher
- *    (`PRICE_VARIANCE_THRESHOLD` in lib/contracts/match.ts) stamps
- *    anything within ±2% of contract as `on_contract`, and the report's
- *    set is `price_variance` + `off_contract_item` only — so a line
- *    inside ±2% never reaches this tab. Without the note, a permanent
- *    "Minor (<2%) — 0 — facility-wide" reads as "this facility has no
- *    small price variances", which is false: it has them, they are just
- *    not discrepancies. Kept as a note rather than deleting the card so
- *    a re-import that ever does produce one still has somewhere to land.
- */
 export function buildSeverityCardScopeLine(input: {
   severity: Severity
   lines: number
@@ -143,16 +105,6 @@ export function buildSeverityCardScopeLine(input: {
   return parts.join(" · ")
 }
 
-/**
- * The bands partition only the lines that HAVE a variance % — an
- * off-contract purchase has no contract price to vary from, so it lands
- * in no band. Those lines are 39,031 of the production snapshot's
- * 44,812, so three cards summing to 5,781 above a report titled "price
- * discrepancy" needs the remainder named out loud, or the reader takes
- * the banded total for the facility's whole discrepancy set.
- *
- * Returns null when every line is banded (nothing to disclose).
- */
 export function buildBandCoverageNotice(input: {
   totalLines: number
   bandedLines: number
@@ -168,12 +120,6 @@ export function buildBandCoverageNotice(input: {
   )
 }
 
-/**
- * Split the (uncapped) vendor aggregate into the slice the table paints
- * and an exact accounting of what that slice leaves out. The remainder
- * is computed from the full list the client already holds — it is never
- * a guess, and never "and more".
- */
 export function splitVendorRows(
   vendors: VendorVarianceRow[],
   limit: number,
@@ -214,11 +160,6 @@ export function splitVendorRows(
   }
 }
 
-/**
- * Caption for the vendor table when it paints fewer vendors than the
- * facility has. Silent truncation is the bug; a truncation that quotes
- * exactly what is off-screen is a feature.
- */
 export function buildVendorSampleNotice(input: {
   shown: number
   total: number
@@ -236,21 +177,10 @@ export function buildVendorSampleNotice(input: {
   )
 }
 
-/**
- * Caption for the major-severity drill-down. This list is a genuine
- * top-N (a facility with 3,346 major lines does not want them all on a
- * report page), and it is ranked by ABSOLUTE dollar impact across both
- * directions, so it must say both things — otherwise the reader reads
- * 25 rows as "the major lines".
- */
 export function buildMajorLineNotice(input: {
   shown: number
   total: number
 }): string | null {
-  // Nothing to rank: `buildMajorLineEmptyMessage` carries the disclosure
-  // instead. Without this guard the card printed "Top 0 of 199
-  // major-severity lines…" directly above "No major-severity lines
-  // detected. Good news!" — two contradictory claims, neither true.
   if (input.shown <= 0) return null
   if (input.total <= input.shown) return null
   return (
@@ -261,18 +191,6 @@ export function buildMajorLineNotice(input: {
   )
 }
 
-/**
- * What the drill-down says when it has no rows to show.
- *
- * The drill-down's scope is "major lines that carry a dollar figure",
- * NOT "major lines": it is two top-N reads on `savingsAmount`, and
- * enrichment nulls that column whenever its kit-vs-component sanity
- * check fires (199 rows in the production snapshot). So an empty list
- * does NOT mean an empty band — a facility whose major lines all had
- * their savings suppressed used to be told "No major-severity lines
- * detected. Good news!" while the Major card beside it read a non-zero
- * count. Report the band's real size instead.
- */
 export function buildMajorLineEmptyMessage(input: {
   majorLines: number
 }): string {
@@ -286,8 +204,6 @@ export function buildMajorLineEmptyMessage(input: {
   )
 }
 
-// ─── Component ──────────────────────────────────────────────────
-
 interface PriceVarianceDashboardProps {
   facilityId: string
 }
@@ -295,15 +211,6 @@ interface PriceVarianceDashboardProps {
 export function PriceVarianceDashboard({
   facilityId,
 }: PriceVarianceDashboardProps) {
-  // Every number on this tab is a facility-wide aggregate computed in
-  // Postgres. The tab deliberately does NOT read `getPriceDiscrepancies`:
-  // that action caps at 1,500 rows ordered by variance % DESC, and
-  // reducing over it is what made the Moderate card read 0 for a
-  // facility with 2,435 moderate lines.
-  //
-  // Keyed off the row query's key so any invalidation that refreshes the
-  // rows (prefix match) refreshes this breakdown too — the severity tab
-  // and the line-item tab must never describe different snapshots.
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.reports.priceVarianceSeverity(facilityId),
     queryFn: () => getPriceVarianceSeverityBreakdown(facilityId),
@@ -383,7 +290,6 @@ export function PriceVarianceDashboard({
 
   return (
     <div className="space-y-6">
-      {/* Severity totals — facility-wide, never a reduce over a sample */}
       <div className="grid gap-4 md:grid-cols-3">
         {SEVERITY_ORDER.map((severity) => {
           const bucket = data.bands[severity]
@@ -429,7 +335,6 @@ export function PriceVarianceDashboard({
         })}
       </div>
 
-      {/* What the bands do NOT cover */}
       {coverageNotice && (
         <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
           <FileWarning className="mt-0.5 h-4 w-4 shrink-0" />
@@ -437,7 +342,6 @@ export function PriceVarianceDashboard({
         </div>
       )}
 
-      {/* Chart */}
       <Card>
         <CardHeader>
           <CardTitle>Variance by severity</CardTitle>
@@ -494,7 +398,6 @@ export function PriceVarianceDashboard({
         </CardContent>
       </Card>
 
-      {/* Per-vendor totals */}
       <Card>
         <CardHeader>
           <CardTitle>Vendor totals</CardTitle>
@@ -547,8 +450,6 @@ export function PriceVarianceDashboard({
                   ))}
                 </TableBody>
                 <TableFooter>
-                  {/* Totals across ALL vendors, so the visible slice can
-                      never be mistaken for the facility's whole book. */}
                   <TableRow>
                     <TableCell className="font-medium">
                       All {formatNumber(vendors.length)} vendors
@@ -579,7 +480,6 @@ export function PriceVarianceDashboard({
         </CardContent>
       </Card>
 
-      {/* Major variance drill-down */}
       <Card>
         <CardHeader>
           <CardTitle>Top major-severity lines</CardTitle>
@@ -609,9 +509,6 @@ export function PriceVarianceDashboard({
                 </TableHeader>
                 <TableBody>
                   {data.majorLineSample.map((row) => {
-                    // A major line can be a deep DISCOUNT as easily as an
-                    // overcharge (|variance| ≥ 10% either way), so sign and
-                    // colour follow the row instead of assuming "+ / red".
                     const overcharged = row.dollarImpact > 0
                     const money = overcharged
                       ? "text-red-600 dark:text-red-400"

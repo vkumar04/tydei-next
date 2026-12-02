@@ -1,20 +1,5 @@
 "use server"
 
-/**
- * Case-costing — payor-mix server action.
- *
- * (Subsystem 0 — payor-mix summary used by surgeon scorecards and reports).
- *
- * Thin wrapper around `computePayorMix` in `lib/case-costing/payor-mix.ts`.
- *
- * Schema note:
- *   - Payor data lives on `Case.payorClass` (audit M8 — an earlier note here
- *     claimed no payor column existed, which went stale once the schema grew
- *     `payorClass`). Raw classes are mapped to the canonical buckets via
- *     `classifyPayorClass`; cases without a payorClass still surface under
- *     `casesWithoutPayor`.
- */
-
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"

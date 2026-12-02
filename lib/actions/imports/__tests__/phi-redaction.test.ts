@@ -17,7 +17,6 @@ describe("redactPhiSampleValues (HIPAA minimum-necessary)", () => {
     )
     expect(rows[0]!["Patient MRN"]).toBe("XXX-0000")
     expect(rows[0]!["Patient DOB"]).toBe("00/00/0000")
-    // Non-PHI columns untouched — the mapper still gets real content hints.
     expect(rows[0]!["Surgeon Name"]).toBe("Dr. Jane Smith")
     expect(rows[0]!["Case #"]).toBe("C-1001")
     expect(rows[0]!["Material"]).toBe("Anchor 2.9mm")

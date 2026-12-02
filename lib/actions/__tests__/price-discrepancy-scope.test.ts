@@ -1,17 +1,3 @@
-/**
- * SCOPE BUG (2026-07-28): `getPriceDiscrepancies` caps its read at 1,500
- * rows and returned a NAKED ARRAY — no companion count — so the Price
- * Discrepancy report's four summary cards (Total Discrepancies, Total
- * Overcharges $, Total Undercharges $, Est. Savings $) reduced over the
- * capped sample and presented it as the facility's total. The local seed
- * already puts Lighthouse Surgical Center at 1,135 qualifying rows.
- *
- * `getPriceDiscrepancySummary` is the companion aggregate: same facility,
- * same `matchStatus` filter, no cap. These tests pin that (1) the totals
- * are computed over the full set, (2) the two directions are never
- * netted, (3) both reads are tenant-scoped to the session facility, and
- * (4) the row cap the UI labels is the cap the row read actually applies.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type Where = {
@@ -95,16 +81,12 @@ describe("getPriceDiscrepancySummary — full-scope totals", () => {
 
     expect(rows).toHaveLength(1500)
     expect(summary.totalDiscrepancies).toBe(4182)
-    // The cap the UI labels is the cap the row read applies.
     expect(summary.rowCap).toBe(1500)
     expect(findManyMock.mock.calls[0][0].take).toBe(summary.rowCap)
   })
 
   it("splits overcharge/undercharge by sign and never nets them", async () => {
     totalCount = 900
-    // savingsAmount is (contractPrice - unitCost) × quantity: NEGATIVE
-    // when the facility overpaid. Equal and opposite dollars must NOT
-    // collapse to $0.
     overchargeAgg = { sum: -50_000, count: 400 }
     underchargeAgg = { sum: 50_000, count: 300 }
 
@@ -112,10 +94,7 @@ describe("getPriceDiscrepancySummary — full-scope totals", () => {
 
     expect(summary.overcharges).toEqual({ count: 400, amount: 50_000 })
     expect(summary.undercharges).toEqual({ count: 300, amount: 50_000 })
-    // Est. Savings is the recoverable overcharge, at the same scope as
-    // the count printed beside it.
     expect(summary.estimatedSavings).toBe(50_000)
-    // 900 - 400 - 300 = rows with no dollar impact (off-contract items).
     expect(summary.withoutDollarImpact).toBe(200)
   })
 
@@ -140,9 +119,6 @@ describe("getPriceDiscrepancySummary — full-scope totals", () => {
   })
 
   it("the three facility-wide buckets reconcile to the total count", async () => {
-    // The card row shows all three: a reader who adds the two dollar
-    // buckets and compares to "Total Discrepancies" must land exactly on
-    // the leftover the card names, not on an unexplained remainder.
     totalCount = 4182
     overchargeAgg = { sum: -472_173, count: 973 }
     underchargeAgg = { sum: 88_400, count: 209 }
@@ -158,10 +134,6 @@ describe("getPriceDiscrepancySummary — full-scope totals", () => {
   })
 
   it("never reports a negative leftover if the three reads race", async () => {
-    // count / overcharge-agg / undercharge-agg are three separate round
-    // trips; a concurrent import between them could make the buckets
-    // out-total the count. Clamp rather than print "-12 with no dollar
-    // impact" on the card.
     totalCount = 100
     overchargeAgg = { sum: -1, count: 80 }
     underchargeAgg = { sum: 1, count: 32 }
@@ -186,8 +158,6 @@ describe("price-discrepancy reads — tenant + filter scope parity", () => {
     ]
     expect(wheres).toHaveLength(4)
     for (const where of wheres) {
-      // The client-supplied facilityId argument is ignored: the session's
-      // facility is the only scope.
       expect(where.facilityId).toBe("fac-test")
       expect(where.matchStatus.in).toEqual([
         "price_variance",
@@ -203,7 +173,6 @@ describe("price-discrepancy reads — tenant + filter scope parity", () => {
     for (const [args] of aggregateMock.mock.calls) {
       expect(args.where.facilityId).toBe(countWhere.facilityId)
       expect(args.where.matchStatus).toEqual(countWhere.matchStatus)
-      // ...differing ONLY by the sign predicate that splits the buckets.
       expect(args.where.savingsAmount).toBeDefined()
     }
     expect(countWhere.savingsAmount).toBeUndefined()

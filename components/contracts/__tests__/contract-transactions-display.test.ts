@@ -4,10 +4,6 @@ import {
   shouldRenderEmptyState,
 } from "@/components/contracts/contract-transactions-display"
 
-// Charles W1.P: the Transactions ledger's only data source is the
-// `Rebate` table. These tests lock the behavior: ContractPeriod rows
-// never appear, and an empty Rebate set drops the ledger table in
-// favor of a "no rebate transactions yet" Card.
 describe("mapRebateRowsToLedger", () => {
   it("maps Rebate query rows 1:1 with no ContractPeriod merge", () => {
     const rebates = [
@@ -32,14 +28,10 @@ describe("mapRebateRowsToLedger", () => {
     ]
     const rows = mapRebateRowsToLedger(rebates)
     expect(rows).toHaveLength(2)
-    // Every row originates from the Rebate query — nothing synthesized
-    // from ContractPeriod (spend is always 0 in the ledger; the
-    // performance chart uses ContractPeriod separately).
     for (const row of rows) {
       expect(row.totalSpend).toBe(0)
       expect(row.tierAchieved).toBeNull()
     }
-    // Manual-entry collection row preserves collectionDate + notes.
     const collected = rows.find((r) => r.id === "reb-2")
     expect(collected?.collectionDate).toBe("2025-07-15")
     expect(collected?.rebateCollected).toBe(7_500)
@@ -81,10 +73,6 @@ describe("mapRebateRowsToLedger", () => {
   })
 
   it("returns an empty array when no Rebate rows exist (no ContractPeriod fallback)", () => {
-    // This is the regression guard for Charles W1.P: previously a
-    // contract with zero Rebate rows but seeded ContractPeriods would
-    // still render ledger rows. Post-fix the ledger has zero rows and
-    // the component renders the empty-state Card.
     expect(mapRebateRowsToLedger([])).toEqual([])
   })
 

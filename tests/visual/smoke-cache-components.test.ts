@@ -2,28 +2,6 @@ import { test, expect, type Page } from "@playwright/test"
 import { Client } from "pg"
 import { databaseUrl } from "../support/db"
 
-/**
- * 2026-07-27: this used to `import { prisma } from "@/lib/db"` to resolve the
- * seeded ids below. That import took the WHOLE visual project down — Prisma 7's
- * `prisma-client` generator emits `import.meta` in lib/generated/prisma/client.ts,
- * which Playwright's node loader cannot parse from a CJS context:
- *
- *   SyntaxError: Cannot use 'import.meta' outside a module   at lib/db.ts:2
- *
- * That is a collection-time error, so all four visual specs failed to load and
- * the entire project had been silently dead since the Prisma 7 migration.
- *
- * A Playwright spec has no business importing the app's server-only DB client
- * anyway; it only needs a handful of ids. Query them over plain `pg` (already a
- * dependency — PrismaPg is built on it) and the coupling disappears.
- */
-/**
- * Playwright does NOT load .env (unlike vitest, which does it via
- * tests/setup.ts). Read it explicitly rather than letting `pg` fall back to its
- * defaults — an undefined connection string resolves to localhost:5432, which
- * on a dev machine is very likely a DIFFERENT project's database. Failing loudly
- * beats silently asserting against the wrong data.
- */
 async function lookupIds(): Promise<Record<string, string | null>> {
   const client = new Client({ connectionString: databaseUrl() })
   await client.connect()
@@ -43,9 +21,6 @@ async function lookupIds(): Promise<Record<string, string | null>> {
       facilityContractId: facilityId
         ? await one(`select id from contract where "facilityId" = $1 limit 1`, [facilityId])
         : null,
-      // tie_in_bundle is keyed by primaryContractId (1:1 with the primary tie-in
-      // contract); no direct facilityId column — join through contract so we only
-      // pick a bundle owned by this facility.
       bundleId: facilityId
         ? await one(
             `select b.id from tie_in_bundle b
@@ -75,45 +50,6 @@ async function lookupIds(): Promise<Record<string, string | null>> {
   }
 }
 
-/**
- * Cache Components rollout — full route compatibility smoke.
- *
- * tasks 5 + 6, expanded to 100% page-route coverage. Hits every
- * page.tsx in app/ and asserts a < 500 status + no "Application
- * error" overlay. Catches the class of regression where enabling
- * `cacheComponents: true` would break a route that was relying on
- * default static behavior.
- *
- * Dynamic [id] routes are resolved in `beforeAll` from `lookupIds()`
- * above — plain `pg`, NOT Prisma; see the header note for why the
- * Prisma import had to go. When seeded data isn't available for a
- * dynamic route the test is skipped with a clear message rather than
- * failing. On the current dev seed that is three: both bundle routes
- * (no tie_in_bundle under Lighthouse Surgical Center) and the vendor
- * pending-contract edit (Stryker has no PendingContract rows).
- *
- * Roles come from the per-role storage states that
- * tests/visual/auth.setup.ts writes. This file used to sign in from inside
- * its own tests because auth.setup.ts saved only the facility state; it now
- * saves all three.
- */
-
-// ─── Smoke helper ──────────────────────────────────────────────
-
-/**
- * 2026-07-28: this file used to log in once per test — ~54 sign-ins in a
- * six-minute serial run. better-auth caps /sign-in/email at 10 per 60s per
- * IP (lib/auth-server.ts `rateLimit.customRules`, added in the 2026-06-18
- * pre-prod audit), so runs of this project were dotted with 429s that
- * surfaced as `waitForURL` timeouts. That was cut to one login per role.
- *
- * 2026-09-21: cut to zero. One-per-role still shared the 60s window with
- * whatever ran before it, so `test:visual` straight after `test:e2e` hit a
- * 429 on the admin login and failed the first three admin routes — a failed
- * login cached nothing, so each following admin test retried and burned
- * another attempt. Every sign-in now happens once, in visual-setup, and the
- * role describes below replay its storage state.
- */
 const STATE = {
   facility: "tests/visual/.auth/facility.json",
   vendor: "tests/visual/.auth/vendor.json",
@@ -122,14 +58,10 @@ const STATE = {
 
 async function smoke(page: Page, route: string): Promise<void> {
   const response = await page.goto(route, { timeout: 30_000 })
-  // < 500 covers 200/3xx/4xx (4xx is fine for missing-id 404s; we
-  // only care that the route doesn't crash the server).
   expect(response?.status()).toBeLessThan(500)
   const overlayCount = await page.locator("text=Application error").count()
   expect(overlayCount).toBe(0)
 }
-
-// ─── Dynamic-id resolver (runs once before the test file) ───────
 
 interface DynamicIds {
   facility: {
@@ -170,8 +102,6 @@ test.beforeAll(async () => {
   ids.vendor.pendingContractId = found.vendorPendingContractId
 })
 
-// ─── Public / unauthenticated routes ───────────────────────────
-
 const PUBLIC_ROUTES = [
   "/",
   "/login",
@@ -189,8 +119,6 @@ test.describe("public routes (no auth)", () => {
     })
   }
 })
-
-// ─── Facility routes ──────────────────────────────────────────
 
 const FACILITY_STATIC = [
   "/dashboard",
@@ -264,8 +192,6 @@ test.describe("facility dynamic routes", () => {
   })
 })
 
-// ─── Vendor routes ────────────────────────────────────────────
-
 const VENDOR_STATIC = [
   "/vendor",
   "/vendor/ai-agent",
@@ -309,8 +235,6 @@ test.describe("vendor dynamic routes", () => {
     await smoke(page, `/vendor/contracts/pending/${ids.vendor.pendingContractId}/edit`)
   })
 })
-
-// ─── Admin routes ─────────────────────────────────────────────
 
 const ADMIN_ROUTES = [
   "/admin",

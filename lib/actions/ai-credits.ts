@@ -6,8 +6,6 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { AI_CREDIT_COSTS, type AIAction } from "@/lib/ai/config"
 import { serialize } from "@/lib/serialize"
 
-// ─── Types ──────────────────────────────────────────────────────
-
 export interface AICredit {
   id: string
   tierId: string
@@ -28,8 +26,6 @@ export interface AIUsageRecord {
   createdAt: string
 }
 
-// ─── Get Credits ────────────────────────────────────────────────
-
 const DEFAULT_MONTHLY_CREDITS = 1_000_000
 
 function startOfMonth(d: Date): Date {
@@ -42,12 +38,6 @@ function endOfMonth(d: Date): Date {
   )
 }
 
-// 2026-06-09 audit BLOCKER: every action in this file previously took
-// tenant ids / creditIds from CLIENT input with only requireAuth — any
-// authenticated user could read, lazily CREATE, and burn another
-// tenant's AI credits. Tenant scope now derives from the session member
-// (same pattern as getUnreadAlertCount round-10); creditId-based reads
-// verify the row belongs to the session tenant.
 async function sessionTenant(): Promise<{
   userId: string
   userName: string
@@ -67,11 +57,9 @@ async function sessionTenant(): Promise<{
   }
 }
 
-/** Throws unless the credit row belongs to the session's tenant. */
 async function requireOwnedCredit(creditId: string) {
   const tenant = await sessionTenant()
-  // auth-scope-scanner-skip: post-fetch equality check — the row is
-  // fetched by id, then verified against the session tenant below.
+  // auth-scope-scanner-skip: post-fetch equality check — the row is fetched by id, then verified against the session tenant below.
   const credit = await prisma.aICredit.findUniqueOrThrow({
     where: { id: creditId },
   })
@@ -85,9 +73,7 @@ async function requireOwnedCredit(creditId: string) {
 }
 
 export async function getAICredits(_input?: {
-  /** @deprecated 2026-06-09 audit: ignored — derived from session. */
   facilityId?: string
-  /** @deprecated 2026-06-09 audit: ignored — derived from session. */
   vendorId?: string
 }): Promise<AICredit | null> {
   const tenant = await sessionTenant()
@@ -102,16 +88,9 @@ export async function getAICredits(_input?: {
     orderBy: { billingPeriodEnd: "desc" },
   })
 
-  // Lazy-provision a default Enterprise-tier row on first read so the AI
-  // Credits tab shows real numbers (not "Unlimited" placeholder) even
-  // before the facility's first Claude call. Mirrors the provisioning in
-  // lib/ai/record-usage.ts — either side can be the first to create it.
   if (!credit) {
     const now = new Date()
-    // read-only-guard-skip: lazy-provisions the caller's OWN default
-    // Enterprise-tier credit row on first read so the AI Credits tab shows
-    // real numbers — a read-shaped, idempotent action (mirrors
-    // lib/ai/record-usage.ts), not a tenant mutation the read-only tier governs.
+    // read-only-guard-skip: lazy-provisions the caller's OWN default Enterprise-tier credit row on first read so the AI Credits tab shows real numbers — a read-shaped, idempotent action (mirrors lib/ai/record-usage.ts), not a tenant mutation the read-only tier governs.
     credit = await prisma.aICredit.create({
       data: {
         facilityId: tenant.facilityId,
@@ -141,28 +120,18 @@ export async function getAICredits(_input?: {
   })
 }
 
-// ─── Use Credits ────────────────────────────────────────────────
-
 export async function useAICredits(input: {
   creditId: string
   action: string
   creditsUsed: number
-  /** @deprecated 2026-06-09 audit: ignored — identity comes from session. */
   userId?: string
-  /** @deprecated 2026-06-09 audit: ignored — identity comes from session. */
   userName?: string
   description: string
 }): Promise<{ success: boolean; remaining: number }> {
-  // 2026-06-09 settings audit: a NEGATIVE creditsUsed passed the
-  // `available < creditsUsed` check and then `increment`ed usedCredits
-  // by a negative number — i.e. self-served credit refunds. Reject
-  // non-positive / non-integer amounts up front.
   if (!Number.isInteger(input.creditsUsed) || input.creditsUsed <= 0) {
     throw new Error("creditsUsed must be a positive integer")
   }
 
-  // Ownership + session identity — pre-fix anyone could burn another
-  // tenant's credits and attribute usage to an arbitrary userId/userName.
   const { credit, tenant } = await requireOwnedCredit(input.creditId)
   await requireCanMutate()
 
@@ -174,8 +143,7 @@ export async function useAICredits(input: {
   }
 
   await prisma.$transaction([
-    // auth-scope-scanner-skip: pre-authorized — requireOwnedCredit above
-    // verified this creditId belongs to the session tenant.
+    // auth-scope-scanner-skip: pre-authorized — requireOwnedCredit above verified this creditId belongs to the session tenant.
     prisma.aICredit.update({
       where: { id: input.creditId },
       data: { usedCredits: { increment: input.creditsUsed } },
@@ -198,8 +166,6 @@ export async function useAICredits(input: {
   }
 }
 
-// ─── Usage History ──────────────────────────────────────────────
-
 export async function getAIUsageHistory(
   creditId: string
 ): Promise<AIUsageRecord[]> {
@@ -221,8 +187,6 @@ export async function getAIUsageHistory(
   })))
 }
 
-// ─── Usage Breakdown by Action ──────────────────────────────────
-
 export interface AIUsageBreakdown {
   action: string
   totalCredits: number
@@ -230,12 +194,6 @@ export interface AIUsageBreakdown {
   lastUsedAt: string
 }
 
-/**
- * Per-action rollup over the credit row's billing period. Used by
- * the AI Usage card on /dashboard/settings to show which actions
- * are eating the credit budget. Sorted by total credits descending
- * so the biggest spenders bubble to the top.
- */
 export async function getAIUsageBreakdown(
   creditId: string,
 ): Promise<AIUsageBreakdown[]> {
@@ -261,18 +219,13 @@ export async function getAIUsageBreakdown(
   )
 }
 
-// ─── Check Credits ──────────────────────────────────────────────
-
 export async function checkAICredits(input: {
-  /** @deprecated 2026-06-09 audit: ignored — derived from session. */
   facilityId?: string
-  /** @deprecated 2026-06-09 audit: ignored — derived from session. */
   vendorId?: string
   action: AIAction
   quantity?: number
 }): Promise<{ available: boolean; cost: number; remaining: number }> {
   const cost = AI_CREDIT_COSTS[input.action] * (input.quantity ?? 1)
-  // Session-scoped — getAICredits ignores client ids now.
   const credit = await getAICredits()
 
   if (!credit) {

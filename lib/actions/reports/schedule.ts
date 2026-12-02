@@ -1,15 +1,5 @@
 "use server"
 
-/**
- * Reports hub — ReportSchedule CRUD actions.
- *
- * Backs the "Scheduled Reports" dialog on /dashboard/reports. All
- * actions are scoped to the caller's active facility via
- * `requireFacility`; each mutation re-verifies ownership on the row.
- *
- * Delivery (cron-based dispatch) is out of scope — see the spec §5 and
- * the non-dismissable banner in the UI. This module is settings-only.
- */
 import { z } from "zod"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
@@ -17,13 +7,6 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { serialize } from "@/lib/serialize"
 import type { ReportType, ReportFrequency } from "@/lib/generated/prisma/client"
 
-// ─── Input surface ──────────────────────────────────────────────
-
-/**
- * Report types the spec exposes (per §5 / canonical docs §6). Mapped
- * to the Prisma `ReportType` enum in `toDbReportType` since the DB
- * enum only carries the 5 high-level buckets.
- */
 const SPEC_REPORT_TYPES = [
   "usage",
   "capital",
@@ -35,12 +18,6 @@ const SPEC_REPORT_TYPES = [
 ] as const
 type SpecReportType = (typeof SPEC_REPORT_TYPES)[number]
 
-/**
- * Frequencies the spec exposes. `quarterly` is not in the DB
- * `ReportFrequency` enum — we persist as `monthly` with
- * `dayOfMonth = 1` as a pragmatic fallback until the enum is
- * extended (tracked in the reports-hub spec risks section).
- */
 const SPEC_FREQUENCIES = ["daily", "weekly", "monthly", "quarterly"] as const
 type SpecFrequency = (typeof SPEC_FREQUENCIES)[number]
 
@@ -55,12 +32,6 @@ export interface CreateReportScheduleActionInput {
 
 export type UpdateReportScheduleActionInput = Partial<CreateReportScheduleActionInput>
 
-// ─── Return shape ───────────────────────────────────────────────
-
-/**
- * Serialized projection of `prisma.reportSchedule` with dates
- * converted to ISO strings (for the client boundary).
- */
 export interface ReportSchedule {
   id: string
   facilityId: string
@@ -75,8 +46,6 @@ export interface ReportSchedule {
   updatedAt: string
 }
 
-// ─── Validation ─────────────────────────────────────────────────
-
 const createSchema = z.object({
   name: z.string().min(1, "Name is required"),
   reportType: z.enum(SPEC_REPORT_TYPES),
@@ -90,15 +59,10 @@ const createSchema = z.object({
 
 const updateSchema = createSchema.partial()
 
-// ─── Mappers (spec input → DB enum) ─────────────────────────────
-
 function toDbReportType(type: SpecReportType): ReportType {
   switch (type) {
     case "discrepancy":
       return "spend_analysis"
-    // All the per-contract-type report tabs roll up into the
-    // generic "contract_performance" DB bucket until the enum gains
-    // type-specific values.
     case "usage":
     case "capital":
     case "service":
@@ -121,14 +85,9 @@ function toDbFrequency(freq: SpecFrequency): {
     case "monthly":
       return { frequency: "monthly" }
     case "quarterly":
-      // DB enum lacks `quarterly`. Persist as monthly with a fixed day
-      // and let the cron dispatcher (future work) gate firing to the
-      // first month of each calendar quarter.
       return { frequency: "monthly", dayOfMonth: 1 }
   }
 }
-
-// ─── Actions ────────────────────────────────────────────────────
 
 export async function listReportSchedules(): Promise<ReportSchedule[]> {
   const { facility } = await requireFacility()
@@ -198,7 +157,6 @@ export async function updateReportSchedule(
   await requireCanMutate()
   const parsed = updateSchema.parse(input)
 
-  // Ownership check — only touch rows in this facility.
   const existing = await prisma.reportSchedule.findFirst({
     where: { id, facilityId: facility.id },
     select: { id: true },
@@ -260,8 +218,6 @@ export async function toggleReportSchedule(id: string): Promise<ReportSchedule> 
   const { facility } = await requireFacility()
   await requireCanMutate()
 
-  // Ownership check — only toggle rows in this facility (never a bare
-  // `where: { id }`, which would be a cross-tenant IDOR).
   const existing = await prisma.reportSchedule.findFirst({
     where: { id, facilityId: facility.id },
     select: { id: true, isActive: true },

@@ -1,13 +1,3 @@
-/**
- * Tests for case-costing payor-mix action:
- *   - getFacilityPayorMix
- *
- * Mocks prisma + requireFacility + audit. Verifies that the action scopes
- * to the active facility, wraps the pure helper correctly, and emits an
- * audit log. Audit M8: Case.payorClass is now selected and mapped onto
- * the canonical payor-mix buckets via classifyPayorClass; cases without a
- * payorClass remain under casesWithoutPayor.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 interface CaseRow {
@@ -101,15 +91,12 @@ describe("getFacilityPayorMix", () => {
     ]
     const result = await getFacilityPayorMix()
     expect(result.casesWithoutPayor).toBe(2)
-    // All shares stay 0 because totalClassifiedCases = 0.
     expect(result.shares.commercial).toBe(0)
     expect(result.shares.medicare).toBe(0)
   })
 
   it("maps Case.payorClass onto the canonical buckets (audit M8)", async () => {
     caseRows = [
-      // Commercial-ish carriers group under "commercial" (mirrors
-      // getSurgeonScorecards' COMMERCIAL_PAYORS set).
       { id: "c-1", facilityId: "fac-1", payorClass: "blue_cross", totalReimbursement: 100 },
       { id: "c-2", facilityId: "fac-1", payorClass: "aetna", totalReimbursement: 200 },
       { id: "c-3", facilityId: "fac-1", payorClass: "medicare", totalReimbursement: 300 },

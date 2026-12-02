@@ -15,20 +15,9 @@ import {
 import { mappedCategoryUniverse } from "@/lib/contracts/mapped-category-universe"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
 
-// ─── Types ──────────────────────────────────────────────────────
-
 export interface CategoryNode extends ProductCategory {
   children: CategoryNode[]
 }
-
-// ─── List Categories (flat - for dropdowns) ─────────────────────
-//
-// Shared across every portal (facility + vendor + admin contract
-// forms). Gating this on requireFacility() meant ANY vendor screen
-// that mounted <ContractTermsEntry> silently redirected to
-// /vendor/dashboard — Charles's recurring "contracts/new bounces
-// me out" bug. ProductCategory rows are global, not
-// facility-scoped, so authenticated is enough.
 
 export async function getCategories(opts?: { includeSuperseded?: boolean }) {
   await requireAuth()
@@ -37,13 +26,6 @@ export async function getCategories(opts?: { includeSuperseded?: boolean }) {
     select: { id: true, name: true },
     orderBy: { name: "asc" },
   })
-  // bugs.rtfd 2026-06-14 ("Ortho-Joints is not on the list anymore"): the
-  // Realign "Map to" dropdown is a TARGET picker — the user is choosing which
-  // canonical name to map a detected category INTO, so it must offer every
-  // category, including ones that are themselves the source of a confirmed
-  // mapping (e.g. Ortho-Joints, mapped to Joints-Ortho). Callers that want the
-  // de-cluttered list (term pickers) omit the flag and keep hiding superseded
-  // sources.
   if (opts?.includeSuperseded) {
     return serialize(categories)
   }
@@ -63,21 +45,10 @@ export async function getCategories(opts?: { includeSuperseded?: boolean }) {
   )
 }
 
-// ─── Mapped-category universe (for the term picker) ─────────────
-//
-// bugs.rtfd 2026-06-13 ("no categories to choose ... won't let me use
-// Ortho-extremity"): the new/edit contract pages used to pass the
-// mapped-category universe as a server-rendered PROP computed at page load.
-// After the prod wipe, pages loaded while the DB was empty froze that prop at
-// `[]` and never recovered — so the term picker stayed empty even once the
-// user re-uploaded a price file. Exposing it as a live action lets the client
-// refetch (and invalidate after a price-file import) so it stays current.
 export async function getMappedCategoryUniverse(): Promise<string[]> {
   const { facility } = await requireFacility()
   return mappedCategoryUniverse(facility.id)
 }
-
-// ─── Get Category Tree ──────────────────────────────────────────
 
 export async function getCategoryTree(): Promise<CategoryNode[]> {
   await requireFacility()
@@ -110,8 +81,6 @@ export async function getCategoryTree(): Promise<CategoryNode[]> {
   return serialize(roots)
 }
 
-// ─── Create Category ────────────────────────────────────────────
-
 export async function createCategory(input: {
   name: string
   description?: string
@@ -130,17 +99,10 @@ export async function createCategory(input: {
   return serialize(category)
 }
 
-// ─── Update Category ────────────────────────────────────────────
-
 export async function updateCategory(
   id: string,
   input: { name?: string; description?: string; parentId?: string | null }
 ) {
-  // Charles audit deferred-fix: ProductCategory is a global taxonomy
-  // (no facilityId column). Renaming or reparenting a category
-  // affects every tenant's dropdowns and category-scoped contracts.
-  // Admin-only. createCategory stays facility-accessible because
-  // facility workflows need to add new categories ad-hoc.
   await requireAdmin()
 
   const category = await prisma.productCategory.update({
@@ -154,14 +116,9 @@ export async function updateCategory(
   return serialize(category)
 }
 
-// ─── Delete Category ────────────────────────────────────────────
-
 export async function deleteCategory(id: string) {
-  // Charles audit deferred-fix: deleting a category orphans every
-  // contract that scopes a term by it. Admin-only.
   await requireAdmin()
 
-  // Re-parent children to null before deleting
   await prisma.productCategory.updateMany({
     where: { parentId: id },
     data: { parentId: null },
@@ -169,8 +126,6 @@ export async function deleteCategory(id: string) {
 
   await prisma.productCategory.delete({ where: { id } })
 }
-
-// ─── Category Mappings ──────────────────────────────────────────
 
 export async function getCategoryMappings() {
   const { facility } = await requireFacility()

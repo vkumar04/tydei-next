@@ -65,8 +65,6 @@ describe("createContractDocument", () => {
   })
 
   it("rejects an absolute URL in url — storage keys only", async () => {
-    // The Documents tab turns `url` into a navigation target; a stored
-    // absolute URL would be a planted-phishing vector (see review 2026-08-05).
     await expect(
       createContractDocument({
         contractId: "c-1",

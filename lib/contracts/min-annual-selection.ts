@@ -1,25 +1,3 @@
-/**
- * E4 (Charles 2026-06-06) — minimum-annual-purchase selection.
- *
- * Pure helper extracted from `getContractCapitalSchedule` in
- * `lib/actions/contracts/tie-in.ts`. It lives in a plain (non-`"use
- * server"`) module so it can be exported synchronously and unit-tested
- * directly — `"use server"` files may only export async functions.
- *
- * Rule: when multiple terms carry a `minimumPurchaseCommitment`, surface
- * the LOWEST positive value (was: largest). Record the `source`
- * (`commitment` vs the `spendBaseline` fallback) and count how many
- * positive commitments existed so the UI can disclose "lowest of N".
- * Falls back to the lowest positive `spendBaseline` when no term carries
- * an explicit commitment (E1: baseline acts as the floor).
- */
-
-/**
- * Numeric-ish input: a plain `number`, `null`, or a Prisma `Decimal`
- * (which carries a `toString()`/`valueOf()` and coerces cleanly through
- * `Number()`). Typed structurally so this stays a pure module with no
- * Prisma import.
- */
 export type MinAnnualPurchaseValue = number | { toString(): string } | null
 
 export interface MinAnnualPurchaseTerm {

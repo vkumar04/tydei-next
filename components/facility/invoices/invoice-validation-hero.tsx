@@ -6,16 +6,6 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 
-/**
- * Hero banner for the Invoice Validation page. Mirrors `AnalysisHero` /
- * `RebateOptimizerHero`:
- *
- *   1. Eyebrow + headline + status pill (top row)
- *   2. Four big-number KPIs separated by `border-y py-6`
- *
- * Replaces the four `border-l-4 border-l-<color>` summary cards with a
- * single elevated plane.
- */
 export interface InvoiceValidationHeroStats {
   totalInvoices: number
   awaitingReview: number

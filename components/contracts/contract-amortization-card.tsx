@@ -1,23 +1,5 @@
 "use client"
 
-/**
- * Tie-In capital amortization card.
- *
- * Wave A (2026-04-19 tie-in parity): surfaces the numbers the engine
- * in lib/rebates/engine/amortization.ts has been producing since R3.8
- * but which no UI has ever rendered. Shows:
- *   1. A 3-tile summary strip — remaining balance, principal paid to
- *      date, and a linear-projection payoff date.
- *   2. A full schedule table (period #, period date, opening balance,
- *      interest charge, principal due, amortization due, closing
- *      balance).
- *
- * Data comes from getContractCapitalSchedule (lib/actions/contracts/
- * tie-in.ts), which prefers persisted ContractAmortizationSchedule
- * rows and falls back to an on-the-fly engine build when none exist.
- * The engine is untouched — this component is pure wiring.
- */
-
 import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, HelpCircle } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -46,13 +28,7 @@ import { queryKeys } from "@/lib/query-keys"
 
 interface ContractAmortizationCardProps {
   contractId: string
-  /**
-   * Charles audit suggestion #3: optional fetcher so the vendor portal
-   * can pass `getVendorContractCapitalSchedule` (vendor-scoped) and
-   * the facility portal keeps the default. Same return shape.
-   */
   fetcher?: (contractId: string) => Promise<ContractCapitalScheduleResult>
-  /** Cache key suffix to keep facility/vendor caches separate. */
   scope?: "facility" | "vendor"
 }
 
@@ -80,10 +56,6 @@ export function ContractAmortizationCard({
   }
 
   if (!data || !data.hasSchedule || data.schedule.length === 0) {
-    // Charles 2026-06-20: a pure capital contract whose cost is the Contract
-    // Value (no per-asset line items / financing schedule) still has a balance
-    // that logged payments + credits pay down. Show that balance instead of a
-    // bare "no schedule" placeholder so a logged credit is visibly applied.
     if (data && data.capitalCost > 0) {
       const balanceDue = Math.max(
         data.capitalCost -
@@ -155,14 +127,6 @@ export function ContractAmortizationCard({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
-        {/* Charles audit suggestion #4 (v0-port): per-asset capital
-            line items rendered v0-style above the aggregate schedule.
-            When a contract finances multiple pieces of equipment, each
-            shows description / item # / serial / financed amount /
-            rate / term / cadence. Legacy single-item contracts show
-            one synthetic row built from the contract-level fields and
-            the section is hidden behind a smaller header (less visual
-            weight when there's nothing to see beyond the summary). */}
         {data.capitalLineItems && data.capitalLineItems.length > 0 && (() => {
           const total = data.capitalLineItems.reduce(
             (acc, i) => acc + Math.max(0, i.contractTotal - i.initialSales),
@@ -248,7 +212,6 @@ export function ContractAmortizationCard({
           )
         })()}
 
-        {/* ── Capital summary strip (A2) ───────────────────────────── */}
         <div className="grid gap-4 sm:grid-cols-3">
           <SummaryTile
             label="Remaining Balance"
@@ -267,13 +230,6 @@ export function ContractAmortizationCard({
           />
         </div>
 
-        {/* ── Rebate applied + balance due (W1.Y-C, C3) ─────────────
-            Charles iMessage 2026-04-20: "Maybe here it should show the
-            rebate they earned and if there is a balance on what is due
-            as well." Reads `rebateAppliedToCapital` from the canonical
-            `sumRebateAppliedToCapital` helper (via getContractCapitalSchedule)
-            so this row and the header "applied to capital" sublabel
-            cannot drift. */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-md border bg-card p-3">
             <p className="text-xs text-muted-foreground">
@@ -283,9 +239,6 @@ export function ContractAmortizationCard({
               {formatCurrency(data.rebateAppliedToCapital)}
             </p>
           </div>
-          {/* Charles 2026-06-20: pure capital contracts are paid off by logged
-              payments/credits, not rebates. Surface them and net them into the
-              balance below so a logged payment visibly reduces what's due. */}
           <div className="rounded-md border bg-card p-3">
             <p className="text-xs text-muted-foreground">
               Payments Applied (lifetime)
@@ -315,25 +268,14 @@ export function ContractAmortizationCard({
           </div>
         </div>
 
-        {/* ── Minimum Annual Purchase + Annual Spend Needed (W1.Y-D) ──
-            Charles iMessage 2026-04-20: "If there is a floor on this the
-            math needs to run the rolling 12 so that it can see the rebate
-            that is needed based on the terms to pay the Amortization off."
-            Tie-in only — `minAnnualPurchase` stays reference-only on
-            other contract types (see form help text in contract-terms-
-            entry.tsx). Math is delegated to the canonical
-            `computeMinAnnualShortfall` and `computeCapitalRetirementNeeded`
-            reducers so this surface cannot drift from peer surfaces. */}
         {data.contractType === "tie_in" || data.contractType === "capital" ? (
           <TieInMinPurchaseBlock data={data} />
         ) : null}
 
-        {/* ── Shortfall carry-forward ledger (E2) ──────────────────── */}
         {scope === "facility" && (
           <ShortfallLedgerSection contractId={contractId} />
         )}
 
-        {/* ── Schedule table (A1) ──────────────────────────────────── */}
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-xs text-muted-foreground">
@@ -352,10 +294,6 @@ export function ContractAmortizationCard({
                 <th className="py-2 pr-3 text-right font-medium">
                   Amortization Due
                 </th>
-                {/* Charles 2026-04-25 (Bug 23): per-period rebate-applied
-                    column. Only meaningful for tie-in contracts (rebates
-                    retire capital there). For other contract types every
-                    row would show $0, so we hide the whole column. */}
                 {data.contractType === "tie_in" && (
                   <th className="py-2 pr-3 text-right font-medium">
                     Rebate Applied
@@ -518,12 +456,6 @@ function TieInMinPurchaseBlock({
   )
 }
 
-/**
- * E2 (Charles 2026-06-06): read-only render of the persisted tie-in capital
- * shortfall carry-forward ledger. Renders nothing when there are no rows (no
- * empty card). Data comes from `getTieInShortfallLedger`, written by
- * `recomputeTieInShortfallLedger` on the "Recompute Earned Rebates" click.
- */
 function ShortfallLedgerSection({ contractId }: { contractId: string }) {
   const { data } = useQuery({
     queryKey: queryKeys.contracts.tieInShortfallLedger(contractId),

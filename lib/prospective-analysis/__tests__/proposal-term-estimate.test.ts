@@ -68,8 +68,6 @@ describe("spend_rebate", () => {
       SPEND,
       VOLUME,
     )
-    // $1M reaches tier 2 (min $500K), not tier 3 — 2% × $1M, and the flat
-    // rebatePercent (99) is ignored when tiers exist.
     expect(r.totalRebate).toBe(20_000)
     expect(r.perTerm[0]!.note).toMatch(/Tier 2 of 3/)
   })
@@ -138,7 +136,6 @@ describe("volume_rebate", () => {
       SPEND,
       VOLUME,
     )
-    // $10/unit × 500 units — NOT spend × % (the old inline bug).
     expect(r.totalRebate).toBe(5_000)
   })
 
@@ -194,7 +191,6 @@ describe("volume_rebate", () => {
       SPEND,
       VOLUME,
     )
-    // 500 units reaches the 450-unit tier: $8/unit × 500.
     expect(r.totalRebate).toBe(4_000)
     expect(r.perTerm[0]!.note).toMatch(/Tier 2 of 3/)
   })
@@ -204,7 +200,7 @@ describe("volume_rebate", () => {
       [
         term({
           termType: "volume_rebate",
-          targetValue: 400, // units — met by 500 projected volume, NOT $ spend
+          targetValue: 400,
           rebatePercent: 10,
           rebateType: "per_unit",
         }),
@@ -223,7 +219,7 @@ describe("market_share_rebate", () => {
         term({
           termType: "market_share_rebate",
           targetType: "market_share",
-          targetValue: 70, // PERCENT — never dollars
+          targetValue: 70,
           rebatePercent: 2.5,
         }),
       ],
@@ -252,7 +248,6 @@ describe("market_share_rebate", () => {
       SPEND,
       VOLUME,
     )
-    // 65% commitment reaches the 60% tier: 2% × $1M.
     expect(r.totalRebate).toBe(20_000)
     expect(r.perTerm[0]!.note).toMatch(/assumes/i)
   })
@@ -264,8 +259,8 @@ describe("price_reduction", () => {
       [
         term({
           termType: "price_reduction",
-          targetValue: 500_000, // spend threshold ($) — met
-          rebatePercent: 25, // $25 off per unit
+          targetValue: 500_000,
+          rebatePercent: 25,
           rebateType: "per_unit",
         }),
       ],
@@ -273,7 +268,7 @@ describe("price_reduction", () => {
       VOLUME,
     )
     expect(r.totalRebate).toBe(0)
-    expect(r.totalSavings).toBe(12_500) // $25 × 500 units
+    expect(r.totalSavings).toBe(12_500)
     expect(r.perTerm[0]!.savings).toBe(12_500)
     expect(r.perTerm[0]!.rebate).toBe(0)
     expect(r.perTerm[0]!.note).toMatch(/savings/i)
@@ -318,18 +313,18 @@ describe("totals + mixed proposals", () => {
   it("sums rebate and savings independently across terms", () => {
     const r = estimateProposalTerms(
       [
-        term({ termType: "spend_rebate", targetValue: 0, rebatePercent: 3 }), // $30K rebate
+        term({ termType: "spend_rebate", targetValue: 0, rebatePercent: 3 }),
         term({
           termType: "price_reduction",
           targetValue: 0,
           rebatePercent: 2,
-        }), // $20K savings
+        }),
         term({
           termType: "market_share_rebate",
           targetType: "market_share",
           targetValue: 50,
           rebatePercent: 1,
-        }), // $10K rebate (assumed met)
+        }),
       ],
       SPEND,
       VOLUME,
@@ -340,7 +335,6 @@ describe("totals + mixed proposals", () => {
   })
 
   it("historic terms (no rebateType, no tiers) behave as flat percent", () => {
-    // Exactly what a pre-2026-07 saved proposal round-trips as.
     const r = estimateProposalTerms(
       [
         {

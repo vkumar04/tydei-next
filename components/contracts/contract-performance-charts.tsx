@@ -9,10 +9,6 @@ import { formatCompactCurrency, formatCurrency } from "@/lib/formatting"
 
 const formatAxisCurrency = (n: number) => formatCompactCurrency(n)
 
-// Charles W1.W-C2: the recharts default Tooltip renders the raw
-// dataKey (`spend`) and un-formatted number. Format as US currency and
-// label the line so the hover bubble reads "Monthly spend on this
-// contract: $123,456" instead of "spend: 123456".
 const formatTooltipCurrency = (n: number) => formatCurrency(n)
 
 export function ContractPerformanceCharts({
@@ -20,8 +16,6 @@ export function ContractPerformanceCharts({
   fetcher = getContractPerformanceHistory,
 }: {
   contractId: string
-  /** 2026-06-09 vendor UI parity: vendor portal passes
-   * getVendorContractPerformanceHistory (same shape, vendor auth). */
   fetcher?: typeof getContractPerformanceHistory
 }) {
   const { data, isLoading } = useQuery({
@@ -29,8 +23,6 @@ export function ContractPerformanceCharts({
     queryFn: () => fetcher(contractId),
   })
   if (isLoading || !data) return <div className="h-72 animate-pulse rounded-md bg-muted" />
-  // Charles W1.W-C2: expose the peak month so the chart tooltip can
-  // annotate the highest-spend month when the user hovers it.
   const peakMonth = data.monthly.reduce(
     (peak, row) => (row.spend > peak.spend ? row : peak),
     { month: "", spend: 0 },
@@ -40,12 +32,6 @@ export function ContractPerformanceCharts({
       <Card>
         <CardHeader>
           <CardTitle>Monthly Spend</CardTitle>
-          {/*
-           * Charles W1.W-C2: subtitle clarifies SCOPE (this contract
-           * only) and RANGE (last N months). Without it the chart reads
-           * like a facility-wide total, which under-reported the user's
-           * understanding of this contract's footprint.
-           */}
           <p className="mt-0.5 text-xs text-muted-foreground">
             Monthly spend on this contract (last {data.monthly.length}{" "}
             {data.monthly.length === 1 ? "month" : "months"}). Axis is USD.

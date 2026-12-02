@@ -10,12 +10,10 @@ describe("normalizeSku", () => {
   })
 
   it("PRESERVES meaningful separators (hyphen/dot/underscore/slash) — they distinguish SKUs", () => {
-    // Conservative: these must NOT all collapse to one key (false-match risk).
     expect(normalizeSku("ABC-123")).not.toBe(normalizeSku("ABC123"))
     expect(normalizeSku("abc.123")).toBe("abc.123")
     expect(normalizeSku("abc_123")).toBe("abc_123")
     expect(normalizeSku("abc/123")).toBe("abc/123")
-    // "AB-12" vs "AB1-2" stay distinct (would collapse under separator folding).
     expect(normalizeSku("AB-12")).not.toBe(normalizeSku("AB1-2"))
   })
 

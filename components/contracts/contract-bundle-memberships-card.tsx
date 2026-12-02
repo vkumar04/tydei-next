@@ -15,15 +15,6 @@ import { Layers } from "lucide-react"
 import { getBundleMembershipsForContract } from "@/lib/actions/bundles"
 import { queryKeys } from "@/lib/query-keys"
 
-/**
- * Bundle-memberships card for the contract detail page. Shows every
- * TieInBundle this contract belongs to (as primary or member), with
- * a quick link to the bundle detail page. Renders nothing when the
- * contract isn't in any bundle.
- *
- * Distinct from ContractTieInCard (which handles legacy capital
- * tie-in — the consumable→capital paydown model).
- */
 export function ContractBundleMembershipsCard({
   contractId,
 }: {

@@ -10,11 +10,6 @@ import {
 } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 
-// Charles 2026-04-25 (audit C1): gpoAffiliation input removed from this
-// card and promoted to VendorPhase2FieldsCard so it's reachable for all
-// contract types — not just `grouped`. This card now configures only
-// multi-facility participation, which is the only group-specific setting
-// left.
 export interface GroupContractSettingsCardProps {
   isMultiFacility: boolean
   onIsMultiFacilityChange: (checked: boolean) => void

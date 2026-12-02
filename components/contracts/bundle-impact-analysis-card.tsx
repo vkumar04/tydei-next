@@ -19,17 +19,6 @@ import {
   type TieInBundleRebate,
 } from "@/lib/contracts/tie-in-compliance"
 
-/**
- * What-if scenario runner for an all-or-nothing tie-in bundle
- * (v0 spec §4 "Tie-In Impact Analysis"). Lets the user type
- * alternative spend allocations per member and see which scenarios
- * unlock base / bonus / accelerator rebate tiers.
- *
- * Read-only, client-side. Routed through the same
- * `runTieInImpactAnalysis` helper the oracle parity-checks against
- * v0, so the scenarios users explore agree with the reference math
- * exactly.
- */
 export function BundleImpactAnalysisCard({
   members,
   bundle,

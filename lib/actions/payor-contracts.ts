@@ -45,9 +45,6 @@ export async function getFacilityPayorContracts(): Promise<FacilityPayorContract
   )
 }
 
-/**
- * Calculate margin for cases using a specific payor contract's CPT rates
- */
 export async function calculatePayorMargins(input: {
   facilityId?: string
   payorContractId: string
@@ -61,10 +58,6 @@ export async function calculatePayorMargins(input: {
 }) {
   const { facility } = await requireFacility()
 
-  // Scope the case query itself so filters operate on the full dataset
-  // server-side (the old version loaded all cases, then sliced to the
-  // first 50 regardless of filters — Charles's "pagination only organizes
-  // that one page" complaint).
   const caseWhere = {
     facilityId: facility.id,
     ...(input.surgeonName
@@ -89,18 +82,12 @@ export async function calculatePayorMargins(input: {
   }
 
   const [contract, cases] = await Promise.all([
-    // 2026-06-09 audit BLOCKER: facility scope — the bare findUnique let
-    // any facility read another facility's confidential CPT reimbursement
-    // rates by id. Every sibling read in this file already scopes.
     prisma.payorContract.findFirstOrThrow({
       where: { id: input.payorContractId, facilityId: facility.id },
     }),
     prisma.case.findMany({ where: caseWhere, include: { procedures: true } }),
   ])
 
-  // Canonical shape-tolerant CPT rate map (audit H5) — accepts both
-  // {cpt, rate} (seed format) and {cptCode, rate}; shared with getCases,
-  // the facility-averages hero, and the case-costing report.
   const rateSchedule = buildCptRateSchedule([contract])
 
   let totalEstimatedReimbursement = 0
@@ -111,12 +98,6 @@ export async function calculatePayorMargins(input: {
     const spend = Number(c.totalSpend)
     totalSpend += spend
 
-    // Try the primary CPT first, then any procedure's CPT (take the
-    // highest matching rate). The old implementation only checked
-    // primaryCptCode, which misses cases that have procedures rows but
-    // no primary flag — exactly the shape the CSV importer writes. Each
-    // CPT's rate is the one effective as of the case's date of surgery
-    // (multi-year payor contracts list a rate per contract year).
     let reimbursement = 0
     let matched = false
     if (c.primaryCptCode) {
@@ -135,7 +116,6 @@ export async function calculatePayorMargins(input: {
       }
     }
     if (!matched) {
-      // Last resort: fall back to whatever's stored on the case row.
       reimbursement = Number(c.totalReimbursement)
       if (reimbursement > 0) matched = true
     }
@@ -157,9 +137,6 @@ export async function calculatePayorMargins(input: {
     }
   })
 
-  // Filter to matched-only if requested (default false — Charles's
-  // callers may want to see the full list, we just sort so matched
-  // surfaces first).
   const filtered = input.matchedOnly
     ? allCaseMargins.filter((c) => c.matched)
     : allCaseMargins
@@ -180,9 +157,6 @@ export async function calculatePayorMargins(input: {
         )
       case "matchedFirst":
       default:
-        // Matched cases first, then highest margin, then highest spend.
-        // Puts the interesting rows on page 1 instead of filling it
-        // with unmatched zero-reimbursement rows.
         if (a.matched !== b.matched) return a.matched ? -1 : 1
         if (b.margin !== a.margin) return b.margin - a.margin
         return b.spend - a.spend

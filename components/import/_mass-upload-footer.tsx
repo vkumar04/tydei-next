@@ -15,7 +15,6 @@ interface MassUploadFooterProps {
   onProcessAll: () => void
 }
 
-/** Main dialog footer: Cancel, Complete (review step), and Process All buttons. */
 export function MassUploadFooter({
   isProcessing,
   step,

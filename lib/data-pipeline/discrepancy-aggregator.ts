@@ -1,25 +1,12 @@
-/**
- * Data pipeline — price discrepancy aggregator.
- *
- * Pure function: takes a flat array of discrepancy records (either
- * enriched COGRecord rows or InvoicePriceVariance rows) and buckets
- * them into multiple aggregation dimensions for the price-discrepancy
- * report.
- */
-
 export interface DiscrepancyRecord {
-  /** "overcharge" | "undercharge" */
   direction: "overcharge" | "undercharge"
-  /** Dollars — always non-negative; direction determines bucket. */
   amount: number
   vendorId: string
   vendorName: string
-  /** For item-level aggregation. */
   vendorItemNo: string | null
   itemDescription: string | null
   facilityId: string
   facilityName: string
-  /** Optional dispute linkage — from Invoice.disputeStatus on the parent invoice. */
   disputeStatus?: "none" | "disputed" | "resolved" | "rejected" | null
 }
 
@@ -28,9 +15,7 @@ export interface AggregatedGroup<TKey> {
   label: string
   overchargeTotal: number
   underchargeTotal: number
-  /** Net = overcharge - undercharge (positive = facility lost money net). */
   netTotal: number
-  /** Count of discrepancy rows in this group. */
   count: number
 }
 
@@ -38,7 +23,7 @@ export interface DiscrepancyReport {
   overall: {
     overchargeTotal: number
     underchargeTotal: number
-    recoveryPotential: number // alias for overchargeTotal
+    recoveryPotential: number
     netTotal: number
     count: number
     disputeRollup: {
@@ -82,11 +67,6 @@ function bucketByKey<TKey>(
   return map
 }
 
-/**
- * Aggregate discrepancy records into the report shape used by the
- * price-discrepancy page. Groups: top 20 vendors, top 50 items, all
- * facilities. Sorting: overchargeTotal descending.
- */
 export function aggregateDiscrepancies(
   records: DiscrepancyRecord[],
   options?: {
@@ -97,7 +77,6 @@ export function aggregateDiscrepancies(
   const topVendorCap = options?.topVendors ?? 20
   const topItemCap = options?.topItems ?? 50
 
-  // Overall totals
   let overchargeTotal = 0
   let underchargeTotal = 0
   const disputeRollup = { none: 0, disputed: 0, resolved: 0, rejected: 0 }
@@ -108,7 +87,6 @@ export function aggregateDiscrepancies(
     disputeRollup[ds] = (disputeRollup[ds] ?? 0) + 1
   }
 
-  // Per-dimension buckets
   const vendorMap = bucketByKey<string>(
     records,
     (r) => r.vendorId,

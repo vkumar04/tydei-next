@@ -64,12 +64,6 @@ export function ContractDatesCard({ form }: ContractDatesCardProps) {
   const effectiveDate = parseDateString(effectiveDateStr)
   const expirationDate = parseDateString(expirationDateStr)
 
-  // Charles 2026-06-10 (round 2, Mako tie-in screenshot showing
-  // annual/quarterly): "Rebate pay period and performance period should be
-  // the same" — not auto-sync-with-override, the SAME. One control writes
-  // both columns; a stored mismatch is aligned on mount so saving the form
-  // converges legacy rows. (Schema keeps both columns; display surfaces
-  // already prefer term-level cadence via deriveContractCadence.)
   const performancePeriod =
     useWatch({ control, name: "performancePeriod" }) ?? "monthly"
   const storedPayPeriod =

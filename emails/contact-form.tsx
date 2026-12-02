@@ -51,9 +51,6 @@ export default function ContactForm({
         >
           Message
         </Text>
-        {/* React escapes this — the old string template hand-rolled
-            escapeHtml() to avoid injecting attacker-controlled markup
-            into the support inbox. */}
         <Text
           style={{
             margin: 0,

@@ -18,8 +18,6 @@ import { InvoiceDisputeDialog } from "./invoice-dispute-dialog"
 import { useFlagInvoiceLineItem, useResolveInvoiceLineItem } from "@/hooks/use-invoices"
 import { AlertTriangle, Check, Flag } from "lucide-react"
 
-// ─── Types ──────────────────────────────────────────────────────
-
 type ValidationLineItem = {
   lineItemId: string
   inventoryDescription: string
@@ -53,12 +51,6 @@ interface InvoiceValidationDetailProps {
   }
 }
 
-// ─── Helpers ────────────────────────────────────────────────────
-
-// L20: severity classification routes through the canonical
-// `severityFor` in lib/contracts/price-variance.ts (≤2% acceptable,
-// ≤5% warning, >5% critical) — the local minor/moderate/major copy
-// with a 10% threshold silently disagreed with the variance engine.
 function severityForDisplay(
   variancePercent: number | null
 ): VarianceSeverity | "none" {
@@ -124,8 +116,6 @@ function DisputeStatusBadge({ status }: { status: DisputeStatus }) {
   return null
 }
 
-// ─── Component ──────────────────────────────────────────────────
-
 export function InvoiceValidationDetail({
   invoiceId: _invoiceId,
   validation,
@@ -139,8 +129,6 @@ export function InvoiceValidationDetail({
   const flagItem = useFlagInvoiceLineItem()
   const resolveItem = useResolveInvoiceLineItem()
 
-  // Invoice-level variance totals — re-derive here for the header
-  // summary since the detail page doesn't pre-compute them.
   const totals = useMemo(() => {
     let invoiceTotal = 0
     let contractTotal = 0
@@ -202,7 +190,6 @@ export function InvoiceValidationDetail({
         </Card>
       )}
 
-      {/* Invoice variance summary */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Card>
           <CardContent className="p-4 space-y-1">

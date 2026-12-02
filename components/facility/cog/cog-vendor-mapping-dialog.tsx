@@ -169,13 +169,6 @@ function MappingRow({
   const [pendingLabel, setPendingLabel] = useState<string | null>(
     row.currentVendorName,
   )
-  // Vick 2026-05-30 bug doc ("only lets you UNMAP it does not let
-  // you map it"): the previous popover lumped Unmap and the vendor
-  // list into one CommandGroup, where the cmdk search filter could
-  // hide vendor items based on residual input state. Pulling Unmap
-  // out as a dedicated icon button (and resetting pending state
-  // when the row prop refreshes after Apply) makes the mapping
-  // verb-explicit + bug-resistant.
   const rowVendorKey = `${row.currentVendorId ?? ""}|${row.currentVendorName ?? ""}`
   const [syncedVendorKey, setSyncedVendorKey] = useState(rowVendorKey)
   if (syncedVendorKey !== rowVendorKey) {
@@ -196,8 +189,6 @@ function MappingRow({
       for (const key of COG_INVALIDATE) {
         queryClient.invalidateQueries({ queryKey: key })
       }
-      // Kept broad: a vendor remap reassigns spend across every contract
-      // for the old/new vendor — affected ids unknown here.
       queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
     },
     onError: (err) => {
@@ -254,9 +245,6 @@ function MappingRow({
                     {vendors.map((v) => (
                       <CommandItem
                         key={v.id}
-                        // cmdk filters by `value` substring. Include the id
-                        // so duplicate display names (rare but possible)
-                        // stay distinct in the keyboard nav order.
                         value={`${v.name} ${v.id}`}
                         onSelect={() => {
                           setPendingVendorId(v.id)

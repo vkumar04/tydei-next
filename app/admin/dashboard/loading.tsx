@@ -1,17 +1,8 @@
 import { Skeleton } from "@/components/ui/skeleton"
 
-/**
- * Admin dashboard loading skeleton — mirrors the real layout in
- * `components/admin/admin-dashboard-client.tsx`: header row (title + 2 action
- * buttons), a 4-card KPI grid (md:grid-cols-2 lg:grid-cols-4), a Quick Actions /
- * Recent Activity 2-col grid, and the "Platform Performance" card with a 3-col
- * stat block. 2026-06-18: was a 6-col KPI grid + two 300px charts that didn't
- * match the screen.
- */
 export default function AdminDashboardLoading() {
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="space-y-2">
           <Skeleton className="h-8 w-52" />
@@ -23,7 +14,6 @@ export default function AdminDashboardLoading() {
         </div>
       </div>
 
-      {/* KPI stats grid */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
           <div key={i} className="rounded-xl border bg-card p-6">
@@ -37,7 +27,6 @@ export default function AdminDashboardLoading() {
         ))}
       </div>
 
-      {/* Quick Actions & Recent Activity */}
       <div className="grid gap-6 md:grid-cols-2">
         <div className="rounded-xl border bg-card p-6">
           <Skeleton className="h-5 w-32" />
@@ -64,7 +53,6 @@ export default function AdminDashboardLoading() {
         </div>
       </div>
 
-      {/* Platform Performance */}
       <div className="rounded-xl border bg-card p-6">
         <Skeleton className="h-5 w-44" />
         <Skeleton className="mt-1 h-4 w-64" />

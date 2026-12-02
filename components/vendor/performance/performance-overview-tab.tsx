@@ -50,11 +50,6 @@ export function PerformanceOverviewTab({
   radar,
   isLoading,
 }: PerformanceOverviewTabProps) {
-  // Charles V2 audit: only axes with a real signal are charted. Stub
-  // axes (delivery / quality / pricing / responsiveness) come in as
-  // `null` from `getVendorPerformance` and we show them in the
-  // companion list as "Not yet enabled" rather than drawing a fake
-  // polygon vertex at 90.
   const populatedRadar = radar.filter(
     (r): r is PerformanceRadarPoint & { value: number } => r.value !== null,
   )

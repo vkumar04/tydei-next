@@ -1,7 +1,5 @@
 import { z } from "zod"
 
-// ─── CPT Rate ────────────────────────────────────────────────────
-
 export const payorContractRateSchema = z.object({
   cptCode: z.string().min(1, "CPT code is required"),
   description: z.string().optional(),
@@ -11,8 +9,6 @@ export const payorContractRateSchema = z.object({
 
 export type PayorContractRate = z.infer<typeof payorContractRateSchema>
 
-// ─── Grouper Rate ────────────────────────────────────────────────
-
 export const payorContractGrouperSchema = z.object({
   grouperName: z.string().min(1, "Grouper name is required"),
   rate: z.number().min(0),
@@ -21,16 +17,10 @@ export const payorContractGrouperSchema = z.object({
 
 export type PayorContractGrouper = z.infer<typeof payorContractGrouperSchema>
 
-// ─── Create Payor Contract ──────────────────────────────────────
-
 export const createPayorContractSchema = z.object({
   payorName: z.string().min(1, "Payor name is required"),
   payorType: z.enum(["commercial", "medicare_advantage", "medicaid_managed", "workers_comp"]),
   facilityId: z.string().min(1, "Facility is required"),
-  // Optional: many executed amendments (e.g. the Anthem ASC amendment)
-  // carry no agreement number. The create action derives a stable
-  // fallback from payorName + effectiveDate so the NOT-NULL +
-  // unique(facilityId, payorName, contractNumber) column is always set.
   contractNumber: z.string().optional(),
   effectiveDate: z.string().min(1, "Effective date is required"),
   expirationDate: z.string().min(1, "Expiration date is required"),
@@ -41,9 +31,6 @@ export const createPayorContractSchema = z.object({
   implantMarkup: z.number().default(0),
   notes: z.string().optional(),
   fileName: z.string().max(300).optional(),
-  // Storage KEY of the archived source document (from the extract route),
-  // never an absolute URL. Ownership (caller minted it) is enforced in the
-  // create action via keyBelongsToTenant.
   s3Key: z
     .string()
     .min(1)

@@ -10,8 +10,6 @@ export default async function NewBundlePage() {
   const { facility } = await requireFacility()
   await redirectUnlessCanMutate("/dashboard/contracts/bundles")
 
-  // Pull the facility's active contracts for the member picker. Kept
-  // lean — id, name, vendor name — to avoid hydration bloat.
   const contracts = await prisma.contract.findMany({
     where: {
       OR: [

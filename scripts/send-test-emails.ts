@@ -1,13 +1,3 @@
-/**
- * Render every TYDEi email with realistic fixture data.
- *
- *   bun run scripts/send-test-emails.ts                  # render + sanity-check only
- *   bun run scripts/send-test-emails.ts --write out/     # also dump .html files to inspect
- *   bun run scripts/send-test-emails.ts --send you@x.com # actually deliver via Resend
- *
- * The render path is the same one production uses (`lib/emails/render.ts`),
- * so a template that renders here renders in the app.
- */
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -153,8 +143,6 @@ async function main() {
 
   for (const { name, build } of FIXTURES) {
     const email = await build()
-    // A template that interpolates a missing prop leaks these into the
-    // markup; catching it here beats finding it in someone's inbox.
     const leaks = ["undefined", "[object Object]", "NaN"].filter((s) =>
       email.html.includes(s),
     )
@@ -201,7 +189,6 @@ async function main() {
     } else {
       console.log(`  sent ${name.padEnd(28)} id=${res.data?.id}`)
     }
-    // Resend's default rate limit is 2 req/s.
     await new Promise((r) => setTimeout(r, 600))
   }
 }

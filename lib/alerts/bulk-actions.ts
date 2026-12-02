@@ -1,11 +1,3 @@
-/**
- * Alerts — bulk action planners.
- *
- * Pure planners: given a set of selected alerts + a target action,
- * return the subset that can legally be processed plus per-alert
- * rationale for any that can't. The server action layer consumes this
- * plan to execute updates + show feedback to the user.
- */
 import {
   canTransition,
   buildTransitionPatch,
@@ -22,7 +14,6 @@ export type BulkAlertAction = "mark_read" | "resolve" | "dismiss"
 
 export interface BulkActionResultItem {
   alertId: string
-  /** The Prisma update patch to apply. */
   patch: StatusTransitionPatch
 }
 
@@ -44,11 +35,6 @@ const ACTION_TO_STATUS: Record<BulkAlertAction, AlertStatusValue> = {
   dismiss: "dismissed",
 }
 
-/**
- * Build an execution plan for a bulk action. Alerts that can't legally
- * transition are surfaced in `skipped` with a reason string (not an
- * error — bulk UX surfaces "3 of 5 updated" + a hover for the rest).
- */
 export function planBulkAction(input: {
   action: BulkAlertAction
   alerts: AlertForBulkAction[]
@@ -79,9 +65,6 @@ export function planBulkAction(input: {
   return { action: input.action, toUpdate, skipped }
 }
 
-/**
- * Summary counts for a bulk plan — useful for toast messages.
- */
 export function summarizeBulkPlan(plan: BulkActionPlan): {
   totalSelected: number
   willUpdate: number

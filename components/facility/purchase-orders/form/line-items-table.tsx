@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/table"
 import type { POLineItemInput } from "@/lib/validators/purchase-orders"
 
-// Internal line item with extra UI-only fields
 interface UILineItem extends POLineItemInput {
   _id: string
   lotNumber: string

@@ -38,13 +38,6 @@ export interface EntryModeTabsProps {
   onEntryModeChange: (mode: "ai" | "pdf" | "manual") => void
   contractFile: File | null
   extractionComplete: boolean
-  /**
-   * Called when the user drops/selects a PDF in the PDF tab. The parent
-   * is expected to open AIExtractDialog with `initialFile=<this file>`
-   * so the streaming extractor runs against the real document — see
-   * `vendor-contract-submission.tsx`. This component does NOT run any
-   * extraction itself.
-   */
   onPDFUpload: (file: File) => void
   onClearPDF: () => void
   onAIExtracted?: (data: ExtractedContractData, s3Key?: string, fileName?: string) => void
@@ -95,12 +88,10 @@ export function EntryModeTabs({
         </TabsTrigger>
       </TabsList>
 
-      {/* AI Assistant Tab */}
       <TabsContent value="ai" className="mt-4 space-y-4">
         <AIAssistantTabContent onAIExtracted={onAIExtracted} />
       </TabsContent>
 
-      {/* PDF Upload Tab */}
       <TabsContent value="pdf" className="mt-4">
         <Card>
           <CardHeader>
@@ -187,7 +178,6 @@ export function EntryModeTabs({
           </CardContent>
         </Card>
 
-        {/* Additional Documents */}
         {onAddDoc && (
           <Card>
             <CardHeader>
@@ -247,7 +237,6 @@ export function EntryModeTabs({
           </Card>
         )}
 
-        {/* Pricing File */}
         {onPricingUpload && (
           <Card>
             <CardHeader>
@@ -298,7 +287,6 @@ export function EntryModeTabs({
         )}
       </TabsContent>
 
-      {/* Manual Entry Tab */}
       <TabsContent value="manual" className="mt-4">
         <p className="text-sm text-muted-foreground mb-4">
           Fill in the contract details manually using the form below.
@@ -308,7 +296,6 @@ export function EntryModeTabs({
   )
 }
 
-/** Inner component for the AI tab content to keep the main component clean */
 function AIAssistantTabContent({
   onAIExtracted,
 }: {

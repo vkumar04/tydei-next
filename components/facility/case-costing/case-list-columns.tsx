@@ -1,21 +1,10 @@
 "use client"
 
-/**
- * Case Costing — Cases tab column defs for the shared <DataTable>.
- *
- * Per-column filtering (2026-06-19): categorical columns (Surgeon, CPT) use
- * the faceted `select` variant; numeric columns (Spend, Reimb., Margin,
- * Compliance) use `range` and project a NUMBER via `accessorFn` while keeping
- * the formatted/colored markup in `cell`. The old "Surgeons" / "CPT codes"
- * filter buttons are removed in favor of these column filters.
- */
-
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { formatCurrency, formatDate, formatPercent } from "@/lib/formatting"
 
-/** Row shape produced by the cases-list-tab row mapper. */
 export interface CaseListRow {
   id: string
   caseNumber: string

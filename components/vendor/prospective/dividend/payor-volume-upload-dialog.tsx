@@ -27,20 +27,12 @@ import { queryKeys } from "@/lib/query-keys"
 interface PayorVolumeUploadDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Connected facilities the vendor may assign the upload to. */
   facilities: { id: string; name: string }[]
-  /** Called with the dataset's facilityKey after a successful import. */
   onSaved?: (facilityKey: string) => void
 }
 
 type Target = "connected" | "unconnected"
 
-/**
- * Upload payor-reported procedure volumes (.xlsx / .csv with Procedure Group,
- * Year, Quarter, Volume columns) for a connected facility or an ad-hoc
- * prospect. The file goes to /api/import-payor-volume — parsing happens
- * server-side through the bounded xlsx parser, never in the browser.
- */
 export function PayorVolumeUploadDialog({
   open,
   onOpenChange,
@@ -144,7 +136,6 @@ export function PayorVolumeUploadDialog({
         </DialogHeader>
 
         <div className="flex flex-col gap-5">
-          {/* Facility target */}
           <div className="flex flex-col gap-3">
             <Label className="text-xs text-muted-foreground">
               Assign to facility
@@ -205,7 +196,6 @@ export function PayorVolumeUploadDialog({
             )}
           </div>
 
-          {/* Dropzone / picked file */}
           {!file ? (
             <div
               onDragOver={(e) => {
@@ -232,8 +222,6 @@ export function PayorVolumeUploadDialog({
               </p>
               <p className="text-[11px] text-muted-foreground">.xlsx or .csv</p>
               <label className="mt-2">
-                {/* sr-only (not display:none) keeps the input in the tab
-                    order so the picker opens from the keyboard. */}
                 <input
                   type="file"
                   accept=".xlsx,.csv"

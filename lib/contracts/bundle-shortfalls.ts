@@ -1,20 +1,3 @@
-/**
- * Canonical bundle-shortfall reducer.
- *
- * One helper owns the "which members are below minimum?" derivation
- * across every surface that renders a bundle-shortfall number
- * (dashboard card, alert synthesizer, future compliance reports).
- *
- * Rationale: when the same invariant lives in two places, the two
- * places drift. See Charles W1.R for the real-world precedent. Every
- * surface that wants a shortfall answer calls `deriveBundleShortfalls`;
- * the output shape is stable and carries enough context for both
- * dashboard cards and alert bodies.
- *
- * PURE: no Prisma imports. Fed by the DB-agnostic compute result from
- * `lib/contracts/bundle-compute.ts`.
- */
-
 import type { BundleComputeResult } from "@/lib/contracts/bundle-compute"
 
 export interface BundleMemberShortfall {
@@ -33,18 +16,12 @@ export interface BundleShortfallResult {
   members: BundleMemberShortfall[]
   shortfallCount: number
   largestShortfall: number
-  /** True when at least one member is below minimum spend. */
   hasShortfalls: boolean
 }
 
 export interface BundleShortfallInput {
   bundleId: string
   bundleLabel: string
-  /**
-   * Persisted members — provides names and the total count. The
-   * compute result alone doesn't carry labels for all_or_nothing/
-   * proportional modes, so surfaces that want a label need this.
-   */
   members: Array<{
     contractId: string | null
     vendorId: string | null
@@ -55,11 +32,6 @@ export interface BundleShortfallInput {
   status: BundleComputeResult
 }
 
-/**
- * Reduce a single bundle's compute result + persisted members to a
- * shortfall summary. Callers that have a batch of bundles can map
- * over this helper and filter by `hasShortfalls`.
- */
 export function deriveBundleShortfalls(
   input: BundleShortfallInput,
 ): BundleShortfallResult {
@@ -70,7 +42,6 @@ export function deriveBundleShortfalls(
   const members: BundleMemberShortfall[] = []
 
   if (status.allOrNothing) {
-    // shortfalls are indexed against the DB-member order as persisted.
     const shortfallByIndex = new Map<number, number>()
     for (const s of status.allOrNothing.shortfalls) {
       shortfallByIndex.set(s.index, s.shortfall)
@@ -99,17 +70,11 @@ export function deriveBundleShortfalls(
       })
     }
   } else if (status.proportional) {
-    // Proportional compute doesn't expose per-member spend directly.
-    // Without spend-per-member we can't attribute shortfall to
-    // individual members; surface the aggregate `lostRebate` as a
-    // single signal row so the hasShortfalls boolean is meaningful.
     if (status.proportional.lostRebate > 0) {
       members.push({
         entityId: bundleId,
         entityName: "Weighted compliance",
         currentSpend: status.proportional.totalSpend,
-        // minimumSpend chosen so shortfall = lostRebate for display
-        // consistency; it's a derived aggregate, not a real minimum.
         minimumSpend:
           status.proportional.totalSpend + status.proportional.lostRebate,
         shortfall: status.proportional.lostRebate,

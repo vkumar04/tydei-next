@@ -6,18 +6,6 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 
-/**
- * Hero banner for the vendor contracts-list page. Collapses what were
- * previously four stacked KPI cards into one elevated, scannable unit:
- *
- *   1. Eyebrow + headline sentence (how many contracts, across how many facilities)
- *   2. Warning pill (pending-review count) when non-zero
- *   3. Four hero stats separated by `border-y py-6`:
- *        Total Contracts, Active, Facilities Served, Total Value
- *
- * Mirrors the facility-side `ContractsHero` contract shape. No bottom
- * narrative grid — this is a list page, not an analysis page.
- */
 export interface VendorContractsHeroProps {
   totalContracts: number
   activeCount: number

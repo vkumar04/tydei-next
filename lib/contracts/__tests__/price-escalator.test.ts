@@ -44,7 +44,6 @@ describe("escalatePrice (roadmap track 10)", () => {
       asOf: new Date("2025-01-01T00:00:00Z"),
     })
     expect(r.yearsElapsed).toBeCloseTo(5, 2)
-    // 1.03^5 = 1.15927
     expect(r.escalatedPrice).toBeCloseTo(115.93, 1)
   })
 
@@ -55,7 +54,6 @@ describe("escalatePrice (roadmap track 10)", () => {
       effectiveDate: new Date("2025-01-01T00:00:00Z"),
       asOf: new Date("2025-07-01T00:00:00Z"),
     })
-    // Half year → ~1.015
     expect(r.escalatedPrice).toBeGreaterThan(100)
     expect(r.escalatedPrice).toBeLessThan(103)
   })
@@ -95,9 +93,8 @@ describe("escalatePriceStep", () => {
       basePrice: 100,
       escalatorPercent: 0.03,
       effectiveDate: new Date("2025-01-01T00:00:00Z"),
-      asOf: new Date("2025-07-01T00:00:00Z"), // half year
+      asOf: new Date("2025-07-01T00:00:00Z"),
     })
-    // No anniversary yet → no step.
     expect(r.escalatedPrice).toBe(100)
     expect(r.yearsElapsed).toBe(0)
   })
@@ -107,10 +104,9 @@ describe("escalatePriceStep", () => {
       basePrice: 100,
       escalatorPercent: 0.03,
       effectiveDate: new Date("2023-01-01T00:00:00Z"),
-      asOf: new Date("2025-06-01T00:00:00Z"), // 2.4 years
+      asOf: new Date("2025-06-01T00:00:00Z"),
     })
     expect(after2y.yearsElapsed).toBe(2)
-    // 1.03^2 = 1.0609
     expect(after2y.escalatedPrice).toBeCloseTo(106.09, 1)
   })
 })

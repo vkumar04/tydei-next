@@ -16,8 +16,6 @@ async function recurringRevenueOrNull() {
   }
 }
 
-// ─── Admin Dashboard Stats ──────────────────────────────────────
-
 export async function getAdminDashboardStats() {
   await requireAdmin()
 
@@ -59,8 +57,6 @@ export async function getAdminDashboardStats() {
     activeContracts,
   })
 }
-
-// ─── Recent Activity ────────────────────────────────────────────
 
 export interface ActivityEntry {
   id: string
@@ -104,8 +100,6 @@ export async function getAdminRecentActivity(limit = 10): Promise<ActivityEntry[
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
     .slice(0, limit))
 }
-
-// ─── Pending Actions ────────────────────────────────────────────
 
 export async function getAdminPendingActions() {
   await requireAdmin()

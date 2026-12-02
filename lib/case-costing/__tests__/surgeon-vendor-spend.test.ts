@@ -7,7 +7,6 @@ import {
   type SVSupply,
 } from "../surgeon-vendor-spend"
 
-// Vendor resolver: on-contract → contract's vendor; else SKU map; else Unknown.
 const vendorByContract: Record<string, string> = { "c-stryker": "Stryker", "c-arthrex": "Arthrex" }
 const vendorBySku: Record<string, string> = { "SKU1": "DePuy" }
 const resolve = (s: SVSupply): string => {
@@ -22,18 +21,18 @@ const cases: SVCase[] = [
     supplies: [
       { isOnContract: true, contractId: "c-stryker", vendorItemNo: "A", extendedCost: 1000 },
       { isOnContract: true, contractId: "c-stryker", vendorItemNo: "B", extendedCost: 500 },
-      { isOnContract: false, contractId: null, vendorItemNo: "SKU1", extendedCost: 300 }, // DePuy off-contract
+      { isOnContract: false, contractId: null, vendorItemNo: "SKU1", extendedCost: 300 },
     ],
   },
   {
     surgeonName: "Dr. Smith",
     supplies: [
-      { isOnContract: false, contractId: null, vendorItemNo: "ZZZ", extendedCost: 200 }, // unknown
-      { isOnContract: false, contractId: null, vendorItemNo: "X", extendedCost: 0 }, // $0 ignored
+      { isOnContract: false, contractId: null, vendorItemNo: "ZZZ", extendedCost: 200 },
+      { isOnContract: false, contractId: null, vendorItemNo: "X", extendedCost: 0 },
     ],
   },
   {
-    surgeonName: null, // unknown surgeon
+    surgeonName: null,
     supplies: [{ isOnContract: true, contractId: "c-arthrex", vendorItemNo: "Q", extendedCost: 800 }],
   },
 ]
@@ -64,8 +63,6 @@ describe("buildSurgeonVendorSpend", () => {
   })
 
   it("ignores $0 supplies", () => {
-    // 2 stryker + 1 depuy + 1 unknown + 1 arthrex = 5 counted; the single
-    // $0 supply is dropped (would otherwise be 6).
     const total = rows.reduce((s, r) => s + r.supplyCount, 0)
     expect(total).toBe(5)
   })
@@ -77,17 +74,11 @@ describe("buildSurgeonVendorSpend", () => {
   })
 
   it("sorts by surgeon A→Z then spend desc", () => {
-    // Dr. Smith rows come before Unknown surgeon; within Smith, Stryker (1500) first.
     expect(rows[0]!.surgeonName).toBe("Dr. Smith")
     expect(rows[0]!.vendorName).toBe("Stryker")
     expect(rows[rows.length - 1]!.surgeonName).toBe(UNKNOWN_SURGEON)
   })
 
-  // BUG 11 (Charles 2026-06-20 "the Stryker spend does not come up here"):
-  // the prod symptom — every row Unknown vendor / $0 on-contract / 0%
-  // compliance — is DIAGNOSTIC of missing attribution data (CaseSupply rows
-  // with contractId=null AND a SKU absent from COG), NOT a builder bug. This
-  // test pins that signature so a future "fix" can't mask the data gap in code.
   it("missing contractId + unmatched SKU → Unknown vendor / 0% compliance (data-gap signature)", () => {
     const orphan = buildSurgeonVendorSpend(
       [

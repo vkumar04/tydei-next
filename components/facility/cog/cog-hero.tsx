@@ -6,18 +6,6 @@ import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 
-/**
- * Hero banner for the facility COG Data page. Promotes the core purchase-history
- * story (lifetime spend and match coverage) into one elevated, scannable unit
- * instead of the previous 5-card grid.
- *
- *   1. Eyebrow + headline sentence ("$X across N records, dated A–B")
- *   2. Four hero stats separated by `border-y py-6`:
- *        Total Spend, On-Contract %, Total Records, Data Date Range
- *
- * Matched/unmatched drilldowns live in CogEnrichmentStatsPanel below; the
- * hero intentionally surfaces only the top-line KPIs.
- */
 export interface CogHeroProps {
   totalSpend: number
   totalItems: number

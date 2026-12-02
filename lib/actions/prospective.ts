@@ -31,15 +31,11 @@ import { z } from "zod"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { roundToCents } from "@/lib/money/round"
 
-// ─── Types ──────────────────────────────────────────────────────
-
 export interface ProposedPricingItem {
   vendorItemNo: string
   description?: string
   proposedPrice: number
   currentPrice?: number
-  /** Vendor's internal cost per unit (from the builder upload's cost-basis
-   *  column) — seeds the Deal Scorer's internal-unit-cost input. */
   costBasis?: number
   quantity?: number
 }
@@ -54,13 +50,6 @@ export interface DealScore {
   recommendation: "strong_accept" | "accept" | "negotiate" | "reject"
 }
 
-/**
- * The persisted deal score attached to a proposal by the Deal Scorer
- * (`getVendorProspectiveAnalysis` with a `proposalRowId` writes
- * `pricingData.dealScore = { score, scoredAt }` — audit H2). The
- * recommendation is derived from the score at read time using the
- * legacy 80/65/40 thresholds.
- */
 export interface ProposalDealScore {
   overall: number
   recommendation: "strong_accept" | "accept" | "negotiate" | "reject"
@@ -80,45 +69,23 @@ export interface ProposalTermSummary {
   name?: string
   targetType?: string
   targetValue?: number
-  /** Flat rebate value — a PERCENT when rebateType is "percent" or absent
-   *  (historic rows), flat DOLLARS when "fixed", DOLLARS-per-unit when
-   *  "per_unit" (mirrors ContractTier.rebateValue per-type semantics). */
   rebatePercent?: number
-  /** How the rebate value is denominated. Absent = "percent" (all
-   *  pre-2026-07 proposals). Additive/optional so historic rows load
-   *  unchanged (Wave 1.C contract-term parity). */
   rebateType?: "percent" | "fixed" | "per_unit"
-  /** Tier ladder. min/max are in the targetType's units (spend $, volume
-   *  UNITS, market-share PERCENT 0–100); value per rebateType. Persisted
-   *  without the builder's UI-only `_uid`. */
   tiers?: { min: number; max?: number; value: number }[]
 }
 
 export interface VendorProposal {
   id: string
   vendorId: string
-  /** User-chosen proposal name (bugs.rtfd 2026-07-07). Absent on proposals
-   *  saved before the field existed — display falls back to #id. */
   name?: string
   facilityIds: string[]
   status: "draft" | "submitted" | "accepted" | "rejected"
-  /**
-   * Pipeline stage derived from what the vendor actually DID with the row —
-   * these proposals are internal analysis drafts (audit M7: `status` is
-   * honestly always "draft"), so the hero/Analytics funnel tracks
-   * draft → scored (Deal Scorer ran) → analyzed (Opportunity run persisted)
-   * instead of a submitted/accepted lifecycle that can never occur.
-   */
   stage: "draft" | "scored" | "analyzed"
-  /** False for legacy pre-split Alert rows — they can be viewed/deleted but
-   *  not edited (updateProposal only writes PendingContract rows). */
   editable: boolean
   itemCount: number
   totalProposedCost: number
   dealScore: ProposalDealScore | null
   createdAt: string
-  /** Charles 2026-04-26 #67: richer fields from the proposal builder.
-   *  All optional so historic alerts (which lack them) still load. */
   productCategories?: string[]
   contractLengthMonths?: number
   projectedSpend?: number
@@ -127,27 +94,16 @@ export interface VendorProposal {
   gpoFee?: number
   aiNotes?: string
   terms?: ProposalTermSummary[]
-  /**
-   * Present when the proposal was scored via the construct Deal Scorer — the
-   * payload that pre-fills the Opportunity Engine when you click "Analyze in
-   * Opportunity Engine" (the proposal → score → opportunity story).
-   */
   dealHandoff?: ProposalDealHandoff | null
 }
 
 export interface ProposalDealHandoff {
   facilityId: string | null
-  /** Σ(current × volume) across constructs — what the facility pays today. */
   currentAnnualSpend: number
-  /** Blended Target vs Current unit price, fraction (−0.05 = 5% cheaper). */
   priceChangePct: number
-  /** Deal's market-share commitment, 0–100, or null. */
   targetSharePct: number | null
-  /** Capital/equipment revenue the deal was analyzed with, or null. */
   capitalRevenue: number | null
   constructCount: number
-  /** The per-construct rows — feed the Opportunity Engine's by-product export
-   *  (structurally matches OppEngineHandoff/OppDealConstructRow). */
   constructs: {
     productName: string
     category?: string
@@ -160,31 +116,18 @@ export interface ProposalDealHandoff {
   }[]
 }
 
-/** A targeted facility resolved to its display name. */
 export interface ProposalFacilityRef {
   id: string
   name: string
 }
 
-/**
- * The FULL proposal payload for the detail view — everything the builder
- * tabs captured, read back on demand. The list loader (`getVendorProposals`)
- * deliberately strips the heavy/extra fields (audit L13: only `itemCount`,
- * no pricing rows, no start date / payment terms / divisions), so the
- * "Proposal Details" dialog fetches this richer shape when opened.
- */
 export interface VendorProposalDetail extends VendorProposal {
-  /** Full per-line pricing rows from the builder Pricing tab. */
   pricingItems: ProposedPricingItem[]
-  /** Contract terms tab extras (the list only surfaces contractLengthMonths). */
   startDate?: string
   paymentTerms?: string
   termsNotes?: string
-  /** Division names for grouped proposals (audit L13). */
   divisions?: string[]
-  /** `facilityIds` resolved to names; the "none" placeholder is dropped. */
   facilities: ProposalFacilityRef[]
-  /** Per-construct deal rows persisted by the Deal Scorer (View → Deal tab). */
   dealConstructs?: {
     benchmarkId: string | null
     productName: string
@@ -196,23 +139,13 @@ export interface VendorProposalDetail extends VendorProposal {
     annualVolume: number
     rebatePercent: number
   }[]
-  /** Last Opportunity Engine run saved onto the proposal (View → Opportunity). */
   opportunityScenario?: ProposalOpportunityScenario
-  /**
-   * Step-1 Deal-Scorer assumptions persisted on Analyze (Wave-2 D,
-   * consolidation round-trip) — margins/share/spend/cost/variant/capital in
-   * UI units (whole percents; see lib/prospective/deal-assumptions.ts).
-   * Tolerant read: proposals scored before 2026-07-03 have no
-   * `dealAssumptions` key and read back as `undefined`.
-   */
   dealAssumptions?: DealAssumptions
 }
 
-/** A saved Opportunity Engine run (inputs + key outputs). */
 export interface ProposalOpportunityScenario {
   division: string
   facility: string
-  /** Fractions. */
   priceChangePct: number
   targetShare: number
   expectedVolumeGrowthPct: number
@@ -221,7 +154,6 @@ export interface ProposalOpportunityScenario {
   currentRevenue: number
   targetRevenue: number
   blendedMarketShare: number
-  /** 0–100. */
   opportunityScore: number
   savedAt: string
 }
@@ -241,21 +173,6 @@ const opportunityScenarioSchema = z.object({
   savedAt: z.string(),
 })
 
-// NOTE: The legacy `analyzeProposal` 0-100 scoring action and its UI
-// consumers (`components/facility/analysis/proposal-upload.tsx`,
-// `proposal-comparison-table.tsx`, `useAnalyzeProposal` hook, and the
-// `ItemComparison` / `ProposalAnalysis` types) were removed on
-// 2026-05-04. The canonical 5-dimension 0-10 engine lives at
-// `lib/actions/prospective-analysis.ts` and is the only `analyzeProposal`
-// export in the codebase.
-
-// NOTE: the facility-gated `scoreDeal` action (a pure weighted average
-// with zero consumers) was removed on 2026-06-10 (audit H2). Vendor
-// proposal scores now come from the Deal Scorer pipeline:
-// `getVendorProspectiveAnalysis` persists `pricingData.dealScore` on
-// the draft proposal row, and `payloadToProposal` below reads it back.
-
-/** Read-time recommendation thresholds (legacy scorer parity: 80/65/40). */
 function recommendationForScore(
   score: number,
 ): ProposalDealScore["recommendation"] {
@@ -265,27 +182,12 @@ function recommendationForScore(
   return "negotiate"
 }
 
-// ─── COG pricing benchmarks (Pricing tab join) ──────────────────
-
 export interface CogPricingBenchmark {
-  /** normalizeSku key the caller should match against. */
   skuKey: string
-  /** Trailing-12mo quantity-weighted average unit cost from COG. */
   currentPrice: number
-  /** Trailing-12mo purchased quantity (estimated annual qty). */
   annualQty: number
 }
 
-/**
- * Charles 2026-06-10 ("Analysis pricing not working to compare pricing"):
- * the Pricing tab's analyzer is a pure function that expects items
- * "already joined with COG current prices by the caller" — but no caller
- * ever did the join, so unless the uploaded file happened to carry its own
- * current_price column every line showed "0 matched to COG" and no
- * variance. This action IS that join: trailing-12-month COG unit costs per
- * SKU (normalizeSku keys per the SKU-class rule — never raw ===), scoped
- * to the facility and optionally to a vendor.
- */
 export async function getCogPricingBenchmarks(input: {
   itemNumbers: string[]
   vendorId?: string | null
@@ -298,13 +200,6 @@ export async function getCogPricingBenchmarks(input: {
 
   const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow()
 
-  // Review R2 (prod scale): bound the query to the requested SKUs instead
-  // of scanning the facility's full 12-month COG table. The insensitive
-  // `in` over the raw + trimmed file values catches case drift; the JS
-  // normalizeSku pass below stays authoritative for exactness. Known
-  // narrowing: a DB SKU with INTERNAL whitespace ("STK 123" vs file
-  // "STK123") is missed by the prefilter — accepted, normalizeSku itself
-  // documents whitespace-internal variants as rare.
   const rawSkuVariants = Array.from(
     new Set(
       input.itemNumbers.flatMap((s) => [s, s.trim()]).filter((s) => s.length > 0),
@@ -332,8 +227,6 @@ export async function getCogPricingBenchmarks(input: {
     const unit = r.unitCost == null ? null : Number(r.unitCost)
     if (unit == null) continue
     const cur = bySku.get(key) ?? { cost: 0, qty: 0 }
-    // Quantity-weighted: Σ(unit × qty) ÷ Σqty. Zero-qty rows count as 1
-    // unit so a price-only row still contributes a benchmark.
     const w = qty > 0 ? qty : 1
     cur.cost += unit * w
     cur.qty += w
@@ -349,14 +242,11 @@ export async function getCogPricingBenchmarks(input: {
   )
 }
 
-// ─── Financial Projections ──────────────────────────────────────
-
 export async function getFinancialProjections(input: {
   contractId: string
   projectionMonths: number
   growthRate?: number
 }): Promise<FinancialProjection[]> {
-  // Charles audit round-12 BLOCKER: gate by ownership.
   const { facility } = await requireFacility()
 
   const contract = await prisma.contract.findFirstOrThrow({
@@ -390,22 +280,13 @@ export async function getFinancialProjections(input: {
   return serialize(projections)
 }
 
-// ─── Vendor: Create Proposal (draft PendingContract row) ───────────
-
 export async function createProposal(input: {
   vendorId: string
   facilityIds: string[]
-  /** User-chosen proposal name ("It should let you name the proposal",
-   *  bugs.rtfd 2026-07-07). Blank → a generated item-count label. */
   name?: string
   pricingItems: ProposedPricingItem[]
   terms: { contractLength: number; startDate: string; paymentTerms?: string; notes?: string }
-  /** Charles 2026-04-26 #67: full proposal-builder state. Optional so the
-   *  facility-side analyzer flow (which only knows pricing + basic terms)
-   *  still works. */
   productCategories?: string[]
-  /** Organization division names for grouped proposals (audit L13 —
-   *  previously the builder clobbered `productCategories` with these). */
   divisions?: string[]
   projectedSpend?: number
   projectedVolume?: number
@@ -413,18 +294,10 @@ export async function createProposal(input: {
   gpoFee?: number
   aiNotes?: string
   proposalTerms?: ProposalTermSummary[]
-  /** Explicit division pick from the builder's selector. Must belong to this
-   *  vendor AND (for restricted callers) be one of the caller's divisions. */
   vendorDivisionId?: string | null
 }): Promise<VendorProposal> {
   const { vendor, user } = await requireVendor()
   await requireCanMutate()
-  // Division stamping (hard isolation): a division-restricted creator's
-  // proposal is stamped with their division so it stays visible to them and
-  // isolated from other divisions. An explicit picker choice wins (validated
-  // below); otherwise a restricted member's first division; enterprise/Super
-  // creates stay null (enterprise-only visibility, mirroring grouped
-  // contracts).
   const creatorDivisionIds = await callerVendorDivisionIds(user.id, vendor.id)
   let stampedDivisionId = creatorDivisionIds?.[0] ?? null
   if (input.vendorDivisionId) {
@@ -446,13 +319,6 @@ export async function createProposal(input: {
     0
   )
 
-  // Proposal-feed split (2026-06-09): proposals used to be persisted as
-  // masquerade Alert rows (alertType "compliance", metadata
-  // `{ type: "vendor_proposal" }`) — frequently the only "alerts" a
-  // vendor ever saw. They now live as draft PendingContract rows:
-  // `status: "draft"` + `facilityId: null` keeps them out of every
-  // facility review surface, and `pricingData.kind` discriminates them
-  // from real submissions (see lib/prospective/proposal-rows.ts).
   const row = await prisma.pendingContract.create({
     data: {
       vendorId: vendor.id,
@@ -487,10 +353,6 @@ export async function createProposal(input: {
     },
   })
 
-  // Replace the old masquerade alert with a REAL in-app notification to
-  // the vendor's own org members (best-effort — the helper swallows and
-  // warn-logs failures). Same fan-out pattern as
-  // notifyVendorOfPendingDecision in lib/actions/notifications.ts.
   const vendorOrg = await prisma.vendor.findUnique({
     where: { id: vendor.id },
     select: {
@@ -503,8 +365,6 @@ export async function createProposal(input: {
   })
   const memberUserIds =
     vendorOrg?.organization?.members.map((m) => m.user.id) ?? []
-  // Audit M7: the builder writes ["none"] when no facility was picked —
-  // don't count that placeholder as a targeted facility.
   const targetedFacilityCount = input.facilityIds.filter(
     (id) => id && id !== "none",
   ).length
@@ -519,8 +379,6 @@ export async function createProposal(input: {
     })
   }
 
-  // Audit M7: the row is written with status "draft" — surface that
-  // truthfully instead of pretending it was submitted.
   return serialize({
     id: row.id,
     vendorId: vendor.id,
@@ -544,19 +402,9 @@ export async function createProposal(input: {
   })
 }
 
-// ─── Vendor: Update Proposal (edit a draft in place) ──────────────
-
-/**
- * Edit a draft proposal in place (Vick 2026-06-24 "View should let me get back
- * to what I entered"). Mirrors createProposal's builder payload, but MERGES into
- * the existing pricingData so the Deal Scorer / Opportunity Engine data
- * (dealScore, dealConstructs, dealCurrentAnnualSpend, opportunityScenario) that
- * live alongside survive the edit. Vendor-scoped.
- */
 export async function updateProposal(input: {
   proposalId: string
   facilityIds: string[]
-  /** User-chosen proposal name — blank keeps/regenerates the default label. */
   name?: string
   pricingItems: ProposedPricingItem[]
   terms: { contractLength: number; startDate: string; paymentTerms?: string; notes?: string }
@@ -621,30 +469,12 @@ export async function updateProposal(input: {
   return serialize(payloadToProposal(row.id, vendor.id, row.submittedAt, merged))
 }
 
-// ─── Vendor: Delete Proposal ────────────────────────────────────
-
-/**
- * Delete a vendor's own proposal. New proposals are draft
- * `PendingContract` rows (`pricingData.kind === "vendor_proposal"` —
- * see `createProposal` above); proposals created before the
- * 2026-06-09 proposal-feed split are legacy masquerade `Alert` rows
- * (`metadata.type === "vendor_proposal"`). We no longer CREATE the
- * alert rows, but the delete path stays tolerant of them so vendors
- * can clean up their historic proposals. Both lookups are
- * tenant-scoped to the calling vendor.
- *
- * The constraints in AGENTS.md / V1 audit reserved `withdrawPendingContract`
- * for `PendingContract` rows submitted via the contract-submission flow;
- * prospective drafts never enter that flow (status "draft",
- * facilityId null).
- */
 export async function deleteProposal(id: string): Promise<void> {
   const { vendor, user } = await requireVendor()
   await requireCanMutate()
   const divisionIds = await callerVendorDivisionIds(user.id, vendor.id)
   const divisionScope = await divisionScopeWhere(divisionIds)
 
-  // Current storage: draft PendingContract row, vendor- and division-scoped.
   const pending = await prisma.pendingContract.findFirst({
     where: {
       id,
@@ -660,10 +490,6 @@ export async function deleteProposal(id: string): Promise<void> {
     return
   }
 
-  // Legacy cleanup: pre-split masquerade Alert rows. A non-vendor row
-  // or a row owned by another vendor is invisible here, which gives
-  // us the auth gate in a single query. Division-restricted members can't
-  // see legacy rows (no division column), so they can't delete them either.
   const alert =
     divisionIds !== undefined
       ? null
@@ -680,8 +506,6 @@ export async function deleteProposal(id: string): Promise<void> {
   await prisma.alert.delete({ where: { id: alert.id } })
 }
 
-// ─── Vendor: Get Benchmarks ─────────────────────────────────────
-
 export interface VendorBenchmarkRow {
   id: string
   productName: string
@@ -693,41 +517,19 @@ export interface VendorBenchmarkRow {
   percentile75: number
   minPrice: number
   maxPrice: number
-  /** What the facility pays today, when the benchmark file carried it. 0 = absent. */
   currentPrice: number
-  /** Trailing-12-month units from the benchmark file. 0 = absent. */
   annualUnits: number
   sampleSize: number
   source: string
   dataDate: string | null
 }
 
-/**
- * Returns the vendor's UPLOADED benchmark rows only (`ProductBenchmark` rows
- * tagged with the vendor's id, from the Benchmarks-tab import). Seeded /
- * national rows (vendorId = null) are NOT included — prospective benchmarks
- * come only from uploaded files (Vick 2026-06-22). Vendor scoping via
- * `requireVendor()` + the `vendorId` filter.
- */
 export async function getVendorBenchmarks(): Promise<VendorBenchmarkRow[]> {
   const { vendor, user } = await requireVendor()
-  // Division isolation by CATEGORY (ProductBenchmark has no division column):
-  // restricted members see only benchmark rows in their divisions' categories.
   const divisionCategoryKeys = await divisionCategoryKeySet(
     await callerVendorDivisionIds(user.id, vendor.id),
   )
 
-  // Uploaded-only (Vick 2026-06-22 "Benchmark should only come from uploaded
-  // files"): prospective benchmarks are the vendor's OWN uploaded rows
-  // (vendorId = vendor.id, from the Benchmarks-tab import). The seeded /
-  // national rows (vendorId = null) are intentionally NOT merged in anymore.
-  // Charles 2026-07-27 ("Benchmarks still do not have all of the information"):
-  // the cap used to be 500 with no signal, so a vendor who imported more than
-  // that silently saw a truncated table whose footer counted the truncated set
-  // as if it were everything — a second, independent way the complaint could be
-  // literally true. Raised well past any real uploaded benchmark set, and a hit
-  // is now logged rather than swallowed. Note the cap applies BEFORE the
-  // division-scope filter below, so a restricted member legitimately sees fewer.
   const BENCHMARK_ROW_CAP = 5_000
   const direct = await prisma.productBenchmark.findMany({
     where: { vendorId: vendor.id },
@@ -770,13 +572,6 @@ export async function getVendorBenchmarks(): Promise<VendorBenchmarkRow[]> {
   )
 }
 
-// ─── Vendor: Get Proposals ──────────────────────────────────────
-
-/**
- * Map the shared proposal payload (PendingContract `pricingData` for
- * new rows, Alert `metadata` for legacy rows — same field names apart
- * from the `kind`/`type` discriminator) to the `VendorProposal` shape.
- */
 function payloadToProposal(
   id: string,
   vendorId: string,
@@ -787,9 +582,6 @@ function payloadToProposal(
   const terms = meta.terms as
     | { contractLength?: number; notes?: string }
     | undefined
-  // Audit H2: read the persisted Deal Scorer result
-  // (`pricingData.dealScore = { score, scoredAt }`, written by
-  // getVendorProspectiveAnalysis) instead of hardcoding null.
   const rawScore = meta.dealScore as
     | { score?: unknown; scoredAt?: unknown }
     | undefined
@@ -802,17 +594,12 @@ function payloadToProposal(
             typeof rawScore.scoredAt === "string" ? rawScore.scoredAt : null,
         }
       : null
-  // Deal-Scorer handoff: when constructs were persisted, derive the blended
-  // price change + current spend so the Opportunity Engine can be pre-filled.
   const rawConstructs = Array.isArray(meta.dealConstructs)
     ? (meta.dealConstructs as Array<Record<string, unknown>>)
     : []
   let dealHandoff: ProposalDealHandoff | null = null
   if (rawConstructs.length > 0) {
     const num = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0)
-    // Route through the canonical blend (AGENTS.md: never re-derive inline).
-    // Its Target tier is dropped when no target prices were entered — in that
-    // case the price change is 0, not −100% (bug-bash V-C6).
     const blended = blendConstructsToScenarios(
       rawConstructs.map((c) => ({
         current: num(c.current),
@@ -830,10 +617,6 @@ function payloadToProposal(
     const blendedTgt =
       blended.scenarios.find((s) => s.scenarioName === "Target")?.unitPrice ?? 0
     dealHandoff = {
-      // Prefer the facility/share the deal was actually ANALYZED with
-      // (persisted by runAnalysis, bug-bash V-C5) — the builder's
-      // facilityIds[0]/marketShareCommitment are only the pre-lifecycle
-      // fallback, so persisted and live handoffs stay identical.
       facilityId:
         (typeof meta.dealFacilityId === "string" && meta.dealFacilityId) ||
         ((meta.facilityIds as string[]) ?? [])[0] ||
@@ -855,8 +638,6 @@ function payloadToProposal(
           ? Number(meta.dealCapitalRevenue)
           : null,
       constructCount: rawConstructs.length,
-      // Carry the per-construct rows so the Opportunity Engine's by-product
-      // export works from a saved proposal (was computed-then-discarded).
       constructs: rawConstructs.map((c) => ({
         productName: typeof c.productName === "string" ? c.productName : "",
         category: typeof c.category === "string" ? c.category : undefined,
@@ -878,9 +659,6 @@ function payloadToProposal(
         ? meta.name.trim()
         : undefined,
     facilityIds: (meta.facilityIds as string[]) ?? [],
-    // Audit M7: these rows ARE drafts (vendor-internal analysis docs,
-    // status "draft" in PendingContract; legacy alert rows were never
-    // submitted to a facility either). Don't claim "submitted".
     status: "draft" as const,
     stage:
       meta.opportunityScenario != null
@@ -911,27 +689,13 @@ function payloadToProposal(
   }
 }
 
-/**
- * Proposal-feed split (2026-06-09): reads the REAL source — draft
- * `PendingContract` rows with the `pricingData.kind` discriminator —
- * plus a tolerant legacy read of pre-split masquerade `Alert` rows so
- * historic proposals don't vanish from the list. `createProposal` no
- * longer writes alert rows; once legacy databases are cleaned up the
- * alert branch can be dropped.
- */
 export async function getVendorProposals(
   _vendorId?: string
 ): Promise<VendorProposal[]> {
   const { vendor, user } = await requireVendor()
-  // Hard division isolation: restricted members see only their divisions'
-  // proposals (undefined = enterprise/Super, byte-identical to pre-feature).
-  // Legacy Alert rows carry no division, so they are enterprise-only.
   const divisionIds = await callerVendorDivisionIds(user.id, vendor.id)
   const divisionScope = await divisionScopeWhere(divisionIds)
 
-  // Audit L13: select only the columns the mapper reads — the payload
-  // sent to the client is already count-mapped (itemCount, not the full
-  // pricingItems array), so don't drag whole rows out of the DB either.
   const [pendingRows, legacyAlerts] = await Promise.all([
     prisma.pendingContract.findMany({
       where: {
@@ -970,8 +734,6 @@ export async function getVendorProposals(
         vendor.id,
         a.createdAt,
         (a.metadata ?? {}) as Record<string, unknown>,
-        // Legacy Alert rows can't be edited — updateProposal only writes
-        // PendingContract rows, so the Edit affordance is hidden (D9).
         false,
       ),
     ),
@@ -982,18 +744,6 @@ export async function getVendorProposals(
   return serialize(proposals)
 }
 
-// ─── Vendor: Get Proposal Detail (full builder payload) ─────────
-
-/**
- * Read the FULL proposal payload for the detail dialog — the pricing
- * rows, contract-term extras, divisions, and resolved facility names
- * that `getVendorProposals` strips for the lean list (audit L13).
- *
- * Vendor-scoped (tenant isolation): the row is only returned when it
- * belongs to the caller's vendor. Mirrors `deleteProposal`'s two-source
- * read — new draft `PendingContract` rows first, then the legacy
- * masquerade `Alert` rows so historic proposals still open.
- */
 export async function getVendorProposalDetail(
   id: string,
 ): Promise<VendorProposalDetail> {
@@ -1010,7 +760,6 @@ export async function getVendorProposalDetail(
     },
     select: { id: true, submittedAt: true, pricingData: true },
   })
-  // Legacy Alert rows carry no division — enterprise-only under restriction.
   const legacy =
     pending || divisionIds !== undefined
       ? null
@@ -1037,7 +786,6 @@ export async function getVendorProposalDetail(
     | undefined
   const pricingItems = (meta.pricingItems as ProposedPricingItem[]) ?? []
   const divisions = (meta.divisions as string[] | undefined)?.filter(Boolean)
-  // Per-construct deal rows persisted by the Deal Scorer (View → Deal tab).
   const num = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0)
   const dealConstructs = Array.isArray(meta.dealConstructs)
     ? (meta.dealConstructs as Array<Record<string, unknown>>).map((c) => ({
@@ -1054,8 +802,6 @@ export async function getVendorProposalDetail(
     : undefined
   const oppParsed = opportunityScenarioSchema.safeParse(meta.opportunityScenario)
   const opportunityScenario = oppParsed.success ? oppParsed.data : undefined
-  // Step-1 assumptions round-trip (Wave-2 D) — tolerant read: older
-  // proposals (no key / drifted shape) simply come back undefined.
   const assumptionsParsed = dealAssumptionsSchema.safeParse(
     meta.dealAssumptions,
   )
@@ -1063,14 +809,7 @@ export async function getVendorProposalDetail(
     ? assumptionsParsed.data
     : undefined
 
-  // Resolve targeted facilities to names. The builder writes ["none"]
-  // when no facility was picked (audit M7) — drop that placeholder.
   const realFacilityIds = base.facilityIds.filter((fid) => fid && fid !== "none")
-  // Scope the name lookup to facilities this vendor actually relates to
-  // (security audit 2026-07-05, LOW): a vendor could otherwise plant an
-  // arbitrary facility cuid in its own draft's `facilityIds` and read the
-  // name back. Unrelated ids fall through to "Unknown facility". Predicate
-  // mirrors vendor-prospective's `vendorRelatedFacilityWhere`.
   const facilityRows = realFacilityIds.length
     ? await prisma.facility.findMany({
         where: {
@@ -1108,11 +847,6 @@ export async function getVendorProposalDetail(
   })
 }
 
-/**
- * Persist an Opportunity Engine run onto a proposal so its "View" dialog shows
- * the last scenario (Vick 2026-06-24 "view should show all of that"). Vendor-
- * scoped + zod-validated JSON-column write.
- */
 export async function updateProposalOpportunity(input: {
   proposalId: string
   scenario: ProposalOpportunityScenario

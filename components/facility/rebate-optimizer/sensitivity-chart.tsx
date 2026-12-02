@@ -1,15 +1,5 @@
 "use client"
 
-/**
- * Sensitivity Chart — rebate vs spend curve.
- *
- * Visualises how the rebate amount responds to varying spend levels for
- * a single opportunity. Tier thresholds render as reference lines so the
- * step-up at each breakpoint is obvious. The active scenario (if any) is
- * highlighted with a reference dot + line so the user can read their
- * scenario off the curve.
- */
-
 import { useMemo } from "react"
 import {
   Area,
@@ -121,7 +111,6 @@ export function SensitivityChart({
                 contentStyle={chartTooltipStyle}
               />
 
-              {/* Tier breakpoints */}
               <ReferenceLine
                 x={opportunity.currentSpend}
                 stroke="var(--muted-foreground)"
@@ -154,7 +143,6 @@ export function SensitivityChart({
                 isAnimationActive={false}
               />
 
-              {/* Scenario marker */}
               {activeEvaluation && activeEvaluation.projectedSpend > 0 && (
                 <ReferenceDot
                   x={activeEvaluation.projectedSpend}

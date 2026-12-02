@@ -13,11 +13,6 @@ import {
 import type { DividendVerdict } from "@/lib/financial-analysis/proforma-pnl"
 import { resolveDividendProposalSummary } from "@/lib/financial-analysis/dividend-proposal-summary"
 
-// Vendor-side Dividend/DCF proposals — every read and write is scoped to the
-// caller's own vendor (tenant isolation invariant #1). Rows live in the
-// dedicated DividendProposal table (ProposalEvaluation pattern: full scenario
-// snapshot in `payload`, headline figures denormalized for the list).
-
 export interface DividendProposalListItem {
   id: string
   name: string
@@ -28,9 +23,6 @@ export interface DividendProposalListItem {
   netPresentValue: number | null
   paybackYears: number | null
   noiImpact: number | null
-  /** False when the stored payload could not drive the engine, so the five
-   *  figures above are null and MUST NOT be rendered as numbers — a `?? 0`
-   *  fallback prints "+$0", which reads as a real result. */
   recomputed: boolean
   createdAt: string
   updatedAt: string
@@ -40,9 +32,6 @@ export interface SavedDividendProposal extends DividendProposalListItem {
   payload: DividendProposalPayload
 }
 
-// The headline columns are deliberately not selected — see
-// resolveDividendProposalSummary. Reading the payload makes staleness
-// structurally impossible.
 const LIST_SELECT = {
   id: true,
   name: true,
@@ -64,8 +53,6 @@ type ListRow = {
 }
 
 function toListItem(row: ListRow): DividendProposalListItem {
-  // Fields listed explicitly rather than spread so `payload` — and `vendorId`,
-  // on the full-row findFirst path — cannot leak to the client.
   const summary = resolveDividendProposalSummary(row.payload)
   return {
     id: row.id,
@@ -101,8 +88,6 @@ export async function getDividendProposal(
     where: { id, vendorId: vendor.id },
   })
   if (!row) return null
-  // Tolerant read: a payload that no longer parses (shape drift) is surfaced
-  // as null rather than crashing the tab.
   const payload = dividendProposalPayloadSchema.safeParse(row.payload)
   if (!payload.success) {
     console.error("[getDividendProposal] stale payload shape", {
@@ -122,10 +107,6 @@ export async function saveDividendProposal(
   const parsed = saveDividendProposalSchema.parse(input)
 
   try {
-    // The client still posts `parsed.summary` for wire compatibility, but it is
-    // not trusted: the columns are derived server-side by the same helper the
-    // read path uses, so a stale client bundle cannot persist a figure that
-    // disagrees with the payload.
     const summary = resolveDividendProposalSummary(parsed.payload)
     if (!summary) throw new Error("Invalid proposal payload")
 

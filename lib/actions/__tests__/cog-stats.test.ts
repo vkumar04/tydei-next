@@ -1,17 +1,3 @@
-/**
- * Tests for `getCOGStats` — specifically the Total Savings behavior
- * (Charles W1.M). The old implementation multiplied totalSpend × 0.05
- * on the client, which rendered a synthetic savings figure even when
- * zero COG records had been matched. The new contract is:
- *
- *   - `totalSavings` = real `SUM(savingsAmount)` across matched rows
- *     (matchStatus in [on_contract, price_variance]). Zero if no rows
- *     are matched.
- *   - `matchedCount` lets the UI distinguish "truly zero savings" from
- *     "nothing to compute against".
- *   - `potentialEstimate` = `totalSpend × 0.05` is exposed only as an
- *     illustrative benchmark (muted secondary line), never the headline.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type CogRow = {
@@ -100,9 +86,6 @@ const count = vi.fn(
     applyFacility(where).length,
 )
 
-// getCOGStats groups by ["vendorId", "vendorName"] (Vick 2026-06-07) so
-// remapped name casings collapse by vendorId in JS. Mirror that shape here:
-// one group row per distinct (vendorId, vendorName) pair.
 const groupBy = vi.fn(
   async ({
     where,
@@ -134,8 +117,6 @@ const groupBy = vi.fn(
   },
 )
 
-// getCOGStats resolves display names for mapped vendorIds from the Vendor
-// table. Seed per-test via `vendorTable`.
 let vendorTable: { id: string; name: string; displayName: string | null }[] = []
 const vendorFindMany = vi.fn(
   async ({ where }: { where: { id: { in: string[] } } }) => {
@@ -173,7 +154,6 @@ vi.mock("@/lib/audit", () => ({
 }))
 
 vi.mock("@/lib/serialize", () => ({
-  // Passthrough — getCOGStats returns plain numbers already.
   serialize: <T,>(v: T) => v,
 }))
 
@@ -188,15 +168,12 @@ beforeEach(() => {
 
 describe("getCOGStats — Total Savings (Charles W1.M)", () => {
   it("returns totalSavings=0 and matchedCount=0 when no rows are matched", async () => {
-    // Reproduces Charles's screenshot: 21k rows, $30M spend, zero
-    // matched. The old code would return $1.53M as "savings". We must
-    // return $0 and expose potentialEstimate separately.
     cogRows = Array.from({ length: 100 }).map((_, i) => ({
       id: `r-${i}`,
       facilityId: "fac-1",
       vendorId: null,
       vendorName: `Vendor ${i % 3}`,
-      extendedPrice: 306_184.04, // 100 × this ≈ $30.6M
+      extendedPrice: 306_184.04,
       savingsAmount: null,
       matchStatus: "off_contract_item" as const,
       transactionDate: new Date("2026-01-15"),
@@ -208,8 +185,6 @@ describe("getCOGStats — Total Savings (Charles W1.M)", () => {
     expect(stats.totalSpend).toBeCloseTo(30_618_404, 0)
     expect(stats.matchedCount).toBe(0)
     expect(stats.totalSavings).toBe(0)
-    // The benchmark is exposed, but it's a separate field — callers
-    // choose whether to render it as muted secondary type.
     expect(stats.potentialEstimate).toBeCloseTo(30_618_404 * 0.05, 0)
   })
 
@@ -231,7 +206,7 @@ describe("getCOGStats — Total Savings (Charles W1.M)", () => {
         vendorId: "v-1",
         vendorName: "Medtronic",
         extendedPrice: 5_000,
-        savingsAmount: -120, // facility overpaid on a variance row
+        savingsAmount: -120,
         matchStatus: "price_variance",
         transactionDate: new Date("2026-02-02"),
       },
@@ -241,7 +216,7 @@ describe("getCOGStats — Total Savings (Charles W1.M)", () => {
         vendorId: "v-2",
         vendorName: "Stryker",
         extendedPrice: 2_000,
-        savingsAmount: null, // off-contract, no savings to sum
+        savingsAmount: null,
         matchStatus: "off_contract_item",
         transactionDate: new Date("2026-02-03"),
       },
@@ -250,16 +225,12 @@ describe("getCOGStats — Total Savings (Charles W1.M)", () => {
     const stats = await getCOGStats()
 
     expect(stats.matchedCount).toBe(2)
-    // 250 + (-120) = 130 — sign convention preserved, no multiplier.
     expect(stats.totalSavings).toBe(130)
     expect(stats.totalSpend).toBe(17_000)
-    // Benchmark still computed for display; it's not the headline.
     expect(stats.potentialEstimate).toBeCloseTo(17_000 * 0.05, 5)
   })
 
   it("never returns totalSpend × 0.05 as totalSavings", async () => {
-    // Regression guard: the old bug silently conflated these two
-    // numbers. Keep them structurally distinct.
     cogRows = [
       {
         id: "r-1",
@@ -282,11 +253,6 @@ describe("getCOGStats — Total Savings (Charles W1.M)", () => {
 
 describe("getCOGStats — vendor merging (Vick 2026-06-07)", () => {
   it("counts two name casings mapped to the same vendorId as ONE vendor", async () => {
-    // Repro: user mapped "Smith and nephew" (lowercase) and "Smith and
-    // Nephew" (uppercase) to the SAME vendor. They share a vendorId; the
-    // raw names differ only by case. Grouping by raw vendorName split them
-    // into two buckets — over-counting uniqueVendors and splitting
-    // topVendors. Grouping by vendorId collapses them into one.
     vendorTable = [{ id: "v-sn", name: "Smith & Nephew", displayName: null }]
     cogRows = [
       {
@@ -324,18 +290,13 @@ describe("getCOGStats — vendor merging (Vick 2026-06-07)", () => {
 
     const stats = await getCOGStats()
 
-    // Two distinct real vendors, not three.
     expect(stats.uniqueVendors).toBe(2)
-    // Smith & Nephew bucket sums both casings (2 rows) and uses the Vendor
-    // table's display name, not either raw casing.
     const sn = stats.topVendors.find((v) => v.name === "Smith & Nephew")
     expect(sn).toBeDefined()
     expect(sn?.count).toBe(2)
   })
 
   it("merges two casings of an UNMAPPED vendor (null vendorId) by name", async () => {
-    // No vendorId yet (never remapped). The two casings still collapse via
-    // case-insensitive name bucketing, keeping the first-seen casing.
     cogRows = [
       {
         id: "r-1",
@@ -364,7 +325,6 @@ describe("getCOGStats — vendor merging (Vick 2026-06-07)", () => {
     expect(stats.uniqueVendors).toBe(1)
     expect(stats.topVendors).toHaveLength(1)
     expect(stats.topVendors[0].count).toBe(2)
-    // First-seen original casing is preserved as the display name.
     expect(stats.topVendors[0].name).toBe("Acme Surgical")
   })
 })

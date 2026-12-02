@@ -1,19 +1,9 @@
-/**
- * End-to-end test for the COG CSV ingest pipeline.
- *
- * Exercises: parse → column-map → row-transform → bulkImportCOGRecords
- * against realistic fixture files. Mocks prisma + auth + audit + the
- * AI column mapper (which is pinned to deterministic per-test mappings
- * since we can't reproduce Claude's semantic header-matching offline).
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 
 const FIXTURE_DIR = join(dirname(fileURLToPath(import.meta.url)), "fixtures")
-
-// ─── Mocks (hoisted before the module-under-test import) ────────
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -23,11 +13,6 @@ vi.mock("@/lib/db", () => ({
       })),
       findMany: vi.fn(async () => []),
       update: vi.fn(async () => ({})),
-      // Post-import stats aggregation (subsystem 10.1 / Task 5). The
-      // CSV ingest action forwards matched/unmatched/onContractRate
-      // from bulkImportCOGRecords; we don't assert their values here
-      // (covered by lib/actions/__tests__/cog-csv-import.test.ts) — we
-      // just need the call to not throw.
       count: vi.fn(async () => 0),
     },
     vendor: {
@@ -75,7 +60,6 @@ vi.mock("@/lib/vendors/resolve", () => ({
 
 vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 
-// Mock mapColumnsWithAI; per-test override via mockResolvedValueOnce.
 vi.mock("@/lib/actions/imports/shared", async () => {
   const actual = await vi.importActual<
     typeof import("@/lib/actions/imports/shared")
@@ -86,7 +70,6 @@ vi.mock("@/lib/actions/imports/shared", async () => {
   }
 })
 
-// Import AFTER mocks
 import { ingestCOGRecordsCSV } from "@/lib/actions/imports/cog-csv-import"
 import { mapColumnsWithAI } from "@/lib/actions/imports/shared"
 import { prisma } from "@/lib/db"
@@ -94,8 +77,6 @@ import { prisma } from "@/lib/db"
 const fixture = (name: string): string =>
   readFileSync(join(FIXTURE_DIR, name), "utf8")
 
-// The canonical mapping for the v0 COG CSV header shape.
-// Pinned per-test because mocking Claude's semantic matching is brittle.
 const STANDARD_COG_MAPPING = {
   vendorName: "Vendor",
   transactionDate: "Date Ordered",
@@ -140,8 +121,6 @@ describe("ingestCOGRecordsCSV — standard v0 header shape", () => {
     expect(first.quantity).toBe(10)
     expect(Number(first.unitCost)).toBe(125)
     expect(Number(first.extendedPrice)).toBe(1250)
-    // transactionDate round-trips as 2026-03-15 (compare via ISO to
-    // avoid local-timezone leak)
     expect((first.transactionDate as Date).toISOString()).toBe(
       "2026-03-15T00:00:00.000Z",
     )
@@ -165,9 +144,9 @@ describe("ingestCOGRecordsCSV — standard v0 header shape", () => {
 
     const csv =
       "Vendor,Date Ordered,Quantity Ordered,Unit Cost,Extended Cost\n" +
-      "Arthrex,,5,100,500\n" + // missing date
-      ",03/15/2026,5,100,500\n" + // missing vendor
-      "Stryker,03/15/2026,5,100,500\n" // valid
+      "Arthrex,,5,100,500\n" +
+      ",03/15/2026,5,100,500\n" +
+      "Stryker,03/15/2026,5,100,500\n"
 
     const result = await ingestCOGRecordsCSV(csv)
     expect(result.imported).toBe(1)
@@ -201,7 +180,6 @@ describe("ingestCOGRecordsCSV — dirty-header alias tolerance", () => {
     const csv = fixture("cog-dirty-headers.csv")
     const result = await ingestCOGRecordsCSV(csv)
 
-    // Every row missing vendor + date → all skipped, zero imports.
     expect(result.imported).toBe(0)
     expect(result.skipped).toBe(3)
   })
@@ -216,7 +194,6 @@ describe("ingestCOGRecordsCSV — computed extendedPrice fallback", () => {
       refNumber: "Product ref number",
       quantity: "Quantity Ordered",
       unitCost: "Unit Cost",
-      // no "extended" key
     })
 
     const csv =
@@ -227,13 +204,12 @@ describe("ingestCOGRecordsCSV — computed extendedPrice fallback", () => {
 
     const call = (prisma.cOGRecord.createMany as ReturnType<typeof vi.fn>).mock
       .calls[0]?.[0] as { data: Record<string, unknown>[] }
-    expect(Number(call.data[0].extendedPrice)).toBe(150) // 50 × 3
+    expect(Number(call.data[0].extendedPrice)).toBe(150)
   })
 
   it("prefers explicit extended column when present", async () => {
     vi.mocked(mapColumnsWithAI).mockResolvedValueOnce(STANDARD_COG_MAPPING)
 
-    // Synthetic row where extended != qty × unit (e.g., credit adjustment)
     const csv =
       "Vendor,Purchase Order Number,Date Ordered,product name,Product ref number,Quantity Ordered,Unit Cost,Extended Cost\n" +
       "Arthrex,PO-9,03/15/2026,Item A,AR-100,3,50.00,200.00"
@@ -257,7 +233,6 @@ describe("ingestCOGRecordsCSV — vendor resolution through shared resolver", ()
     expect(call.data[0].vendorId).toBe("vendor-arthrex")
     expect(call.data[1].vendorId).toBe("vendor-stryker")
     expect(call.data[2].vendorId).toBe("vendor-medtronic")
-    // "Smith & Nephew" → "Smith-&-Nephew" (preserves internal chars)
     expect(call.data[3].vendorId).toContain("smith")
   })
 })

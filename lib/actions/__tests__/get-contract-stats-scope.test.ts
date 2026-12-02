@@ -2,8 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const { findManyMock, countMock, aggregateMock, rebateAggregateMock } =
   vi.hoisted(() => ({
-    // Every hero count comes from one scoped `findMany` bucketed by the
-    // canonical lifecycle helper — see get-contract-stats-hero-scope.test.ts.
     findManyMock: vi.fn().mockResolvedValue([]),
     countMock: vi.fn().mockResolvedValue(0),
     aggregateMock: vi

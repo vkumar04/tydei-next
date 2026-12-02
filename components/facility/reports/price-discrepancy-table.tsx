@@ -35,8 +35,6 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 
-// ─── Types ──────────────────────────────────────────────────────
-
 export interface PriceDiscrepancy {
   id: string
   invoiceId: string
@@ -53,40 +51,14 @@ export interface PriceDiscrepancy {
   isFlagged: boolean
 }
 
-/**
- * What a row IS — and every member must be REACHABLE from
- * `classifyDiscrepancy`, or the filter bar ends up offering a value no
- * cell can ever carry.
- *
- * `match` (invoice price == contract price) used to be spelled `"all"` —
- * the same string the type dropdown uses for its "show everything"
- * sentinel — so a zero-variance row was classified as the sentinel and
- * the faceted column filter offered "all" as if it were a category. The
- * sentinel now lives in its own union (`DiscrepancyTypeFilter`) and
- * never appears as a row's type.
- *
- * `price_increase` used to sit here too, with a label, a badge colour
- * and a slot in the filter-bar dropdown — but `classifyDiscrepancy` has
- * only ever returned four values, so "Price Increase" was a filter that
- * emptied the table 100% of the time (verified against both the dev
- * seed and the production snapshot: zero rows can reach it). Same defect
- * as the "all" sentinel, one layer up. Removed rather than relabelled:
- * a row-type nothing produces is not a category.
- */
 export type DiscrepancyType =
   | "match"
   | "overcharge"
   | "undercharge"
   | "no_contract"
 
-/** The filter-bar value: any concrete type, or the "all" sentinel. */
 export type DiscrepancyTypeFilter = DiscrepancyType | "all"
 
-/**
- * ONE vocabulary for row types. The cells, the filter-bar dropdown and
- * the column's faceted filter all read from this map, so the user is
- * never offered a value they have not seen in a cell.
- */
 export const DISCREPANCY_TYPE_LABEL: Record<DiscrepancyType, string> = {
   overcharge: "Overcharge",
   undercharge: "Undercharge",
@@ -94,14 +66,12 @@ export const DISCREPANCY_TYPE_LABEL: Record<DiscrepancyType, string> = {
   match: "Match",
 }
 
-// ─── Helpers ────────────────────────────────────────────────────
-
 export function classifyDiscrepancy(d: PriceDiscrepancy): DiscrepancyType {
   if (d.contractPrice == null) return "no_contract"
   const variance = d.invoicePrice - d.contractPrice
   if (variance > 0) return "overcharge"
   if (variance < 0) return "undercharge"
-  return "match" // paid exactly the contract price
+  return "match"
 }
 
 function getVarianceDollar(d: PriceDiscrepancy): number | null {
@@ -109,20 +79,11 @@ function getVarianceDollar(d: PriceDiscrepancy): number | null {
   return d.invoicePrice - d.contractPrice
 }
 
-// v0 doc §6 banding: ±0.5% = at_contract, <±5% = minor_*, ≥±5% = significant_*.
 function getVarianceBand(d: PriceDiscrepancy): CogVarianceBand | null {
   if (d.contractPrice == null) return null
   return cogPriceVarianceBand(d.invoicePrice, d.contractPrice).band
 }
 
-/**
- * ONE vocabulary for the v0 §6 variance bands, for exactly the same
- * reason as `DISCREPANCY_TYPE_LABEL`: the Severity column's faceted
- * filter is built from its ACCESSOR's values, so if the accessor keeps
- * emitting the raw enum while the cell prints a label, the dropdown
- * offers `at_contract` / `minor_overcharge` — strings that appear
- * nowhere on screen.
- */
 export const V0_BAND_LABEL: Record<CogVarianceBand, string> = {
   significant_overcharge: "Significant overcharge",
   minor_overcharge: "Minor overcharge",
@@ -136,7 +97,6 @@ const V0_BAND_BADGE_CLASS: Record<CogVarianceBand, string | null> = {
     "bg-red-500/15 text-red-600 dark:text-red-400 border-0",
   minor_overcharge:
     "bg-orange-500/15 text-orange-600 dark:text-orange-400 border-0",
-  // null → the plain `secondary` badge.
   at_contract: null,
   minor_discount:
     "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-0",
@@ -160,7 +120,6 @@ const DISCREPANCY_TYPE_BADGE_CLASS: Record<DiscrepancyType, string | null> = {
     "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300 border-0",
   no_contract:
     "bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300 border-0",
-  // null → the plain `secondary` badge.
   match: null,
 }
 
@@ -173,14 +132,6 @@ export function getTypeBadge(type: DiscrepancyType) {
   )
 }
 
-/**
- * The faceted-filter value for the Type / Severity columns. These are
- * the column accessors: TanStack builds the `select` dropdown from the
- * accessor's values, so returning anything other than the string the
- * cell prints puts vocabulary in the dropdown that appears nowhere in
- * the table. Kept as named functions so a test can pin
- * accessor-equals-cell without rendering.
- */
 export function discrepancyTypeFilterValue(row: {
   _type: DiscrepancyType
 }): string {
@@ -190,24 +141,9 @@ export function discrepancyTypeFilterValue(row: {
 export function varianceBandFilterValue(row: {
   _band: CogVarianceBand | null
 }): string {
-  // Off-contract rows have no band. `""` (rather than null) keeps the
-  // value out of the faceted option list — SelectFilter drops empty
-  // values — while the cell still renders its em-dash.
   return row._band == null ? "" : V0_BAND_LABEL[row._band]
 }
 
-/**
- * Filter-bar options. Every concrete entry reuses the badge label, so
- * the dropdown, the cells and the column filter cannot drift apart —
- * and every entry must be a type `classifyDiscrepancy` can actually
- * return, pinned by a test. An option no row can carry is a filter that
- * silently empties the table, which is the same lie as an unlabelled
- * cap: the reader concludes "there are none of those".
- *
- * `match` is intentionally absent: the bar filters DISCREPANCIES, and a
- * line paid at contract is the absence of one — the Severity/Type
- * column filters can still isolate them.
- */
 export const DISCREPANCY_TYPE_OPTIONS: {
   value: DiscrepancyTypeFilter
   label: string
@@ -219,36 +155,10 @@ export const DISCREPANCY_TYPE_OPTIONS: {
   })),
 ]
 
-// ─── Summary Cards ──────────────────────────────────────────────
-
-/**
- * Facility-wide totals, straight from `getPriceDiscrepancySummary`.
- *
- * These four cards are NEVER reduced from the `discrepancies` prop: that
- * array is a capped sample (`rowCap`, today 1,500 rows) and the cards
- * quietly stopped counting at the cap — money and counts describing a
- * slice of the facility while labelled "Total". The server aggregates
- * over the whole qualifying set instead; do not reintroduce a client-side
- * reducer beside them.
- */
 type DiscrepancySummary = Awaited<
   ReturnType<typeof getPriceDiscrepancySummary>
 >
 
-/**
- * Caption for the row list when it shows fewer rows than the facility
- * has. A silent cap is the bug; a labelled one is a feature. Returns
- * null when the table is showing everything (or the total isn't known
- * yet) so the UI stays quiet in the common case.
- *
- * The sample is not just short, it is BIASED: `getPriceDiscrepancies`
- * orders by `variancePercent` DESCENDING (nulls last), so the retained
- * rows are the largest OVERCHARGE percentages — undercharges (negative
- * variance) and off-contract rows (null variance) are the first things
- * dropped. Saying only "showing 1,500 of 4,182" would invite the reader
- * to treat the visible rows as a representative slice, so the notice
- * names the ordering out loud.
- */
 export function buildDiscrepancySampleNotice(input: {
   loaded: number
   total: number | null | undefined
@@ -270,14 +180,6 @@ export function buildDiscrepancySampleNotice(input: {
   )
 }
 
-/**
- * Subtitle for the "Total Discrepancies" card. The three facility-wide
- * buckets must reconcile in the reader's head:
- *   overcharges.count + undercharges.count + withoutDollarImpact = total
- * so when the leftover bucket is non-empty the card says how big it is
- * instead of leaving the two dollar cards looking like they should add
- * up to the total and quietly not doing so.
- */
 export function buildDiscrepancyTotalSubtitle(
   withoutDollarImpact: number | null | undefined,
 ): string {
@@ -294,11 +196,6 @@ function SummaryCards({
   summary: DiscrepancySummary | undefined
   isLoading: boolean
 }) {
-  // Every subtitle names the scope explicitly. All four values AND the
-  // counts beside them come from the one facility-wide aggregate, so the
-  // scope word belongs on each card rather than only on the first —
-  // otherwise a reader can reasonably assume cards 2-4 follow the table's
-  // filters (they do not).
   const cards = [
     {
       title: "Total Discrepancies",
@@ -383,8 +280,6 @@ function SummaryCards({
     </div>
   )
 }
-
-// ─── Table Columns ──────────────────────────────────────────────
 
 function buildColumns(): ColumnDef<
   PriceDiscrepancy & {
@@ -511,15 +406,6 @@ function buildColumns(): ColumnDef<
         )
       },
     },
-    // The next two are `select` columns, whose faceted options come from
-    // the ACCESSOR's values (TanStack v8 getFacetedUniqueValues). Their
-    // accessors used to return the raw enum while the cell rendered a
-    // human label, so the dropdown listed `at_contract`,
-    // `minor_overcharge`, `no_contract` — vocabulary the user has never
-    // seen in a cell. The accessor now returns the SAME label the cell
-    // prints; the raw enum stays on `row.original` for the badge styling.
-    // `accessorFn` needs an explicit `id` (it is only optional with an
-    // object-key accessor).
     {
       id: "_type",
       header: "Type",
@@ -539,8 +425,6 @@ function buildColumns(): ColumnDef<
       header: "Reference",
       meta: { filterVariant: "none" },
       cell: ({ row }) =>
-        // Invoice-backed rows link to the invoice; COG/PO-sourced rows just
-        // show the PO number (no invoice to drill into).
         row.original.invoiceId ? (
           <Button asChild size="sm" variant="ghost">
             <Link href={`/dashboard/invoices/${row.original.invoiceId}`}>
@@ -559,11 +443,8 @@ function buildColumns(): ColumnDef<
   ]
 }
 
-// ─── Main Component ─────────────────────────────────────────────
-
 interface PriceDiscrepancyTableProps {
   discrepancies: PriceDiscrepancy[]
-  /** Scope the summary read; matches the caller's row-query key. */
   facilityId?: string
 }
 
@@ -574,16 +455,11 @@ export function PriceDiscrepancyTable({
   const [searchQuery, setSearchQuery] = useState("")
   const [typeFilter, setTypeFilter] = useState<DiscrepancyTypeFilter>("all")
 
-  // ── Facility-wide totals (NOT reduced from the capped rows) ──
-  // Keyed off the row query's key so every invalidation that refreshes
-  // the rows (prefix match) refreshes these totals too — the two must
-  // never describe different snapshots.
   const { data: summary, isLoading: summaryLoading } = useQuery({
     queryKey: queryKeys.reports.priceDiscrepancySummary(facilityId),
     queryFn: () => getPriceDiscrepancySummary(facilityId),
   })
 
-  // ── Compute enriched data ──────────────────────────────────
   const enriched = useMemo(
     () =>
       discrepancies.map((d) => ({
@@ -601,16 +477,13 @@ export function PriceDiscrepancyTable({
     cap: summary?.rowCap,
   })
 
-  // ── Filtered data ──────────────────────────────────────────
   const filtered = useMemo(() => {
     let result = enriched
 
-    // Type filter
     if (typeFilter !== "all") {
       result = result.filter((d) => d._type === typeFilter)
     }
 
-    // Search
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase()
       result = result.filter(
@@ -629,10 +502,8 @@ export function PriceDiscrepancyTable({
 
   return (
     <div className="space-y-6">
-      {/* ── Summary Cards ────────────────────────────────────── */}
       <SummaryCards summary={summary} isLoading={summaryLoading} />
 
-      {/* ── Truncation notice (only when the rows are a sample) ─ */}
       {sampleNotice && (
         <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
           <FileWarning className="mt-0.5 h-4 w-4 shrink-0" />
@@ -640,7 +511,6 @@ export function PriceDiscrepancyTable({
         </div>
       )}
 
-      {/* ── Filter Bar ───────────────────────────────────────── */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -670,15 +540,11 @@ export function PriceDiscrepancyTable({
         </Select>
 
         <div className="ml-auto text-sm text-muted-foreground">
-          {/* Both numbers describe the LOADED sample. The facility-wide
-              total is the cards' job and the notice above it — never
-              mix the two scopes in one sentence. */}
           {formatNumber(filtered.length)} of {formatNumber(enriched.length)}{" "}
           loaded rows
         </div>
       </div>
 
-      {/* ── Data Table ───────────────────────────────────────── */}
       <DataTable
         columns={columns}
         data={filtered}

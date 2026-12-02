@@ -1,14 +1,3 @@
-/**
- * AI Growth Simulator — Charles AI Prospective Impact Engine, feature #7
- * (2026-06-21).
- *
- * Pure function. A "what-if" engine: adjust the growth levers (volume, payer
- * mix, vendor share consolidation, robotics throughput, new surgeons) and
- * see EBITDA / DCF / EV / margin move in real time. Built directly on top of
- * the core {@link computeFacilityProspectiveModel} so every number stays
- * consistent with the rest of the dashboard.
- */
-
 import {
   computeFacilityProspectiveModel,
   EV_MULTIPLES,
@@ -16,15 +5,10 @@ import {
 } from "./prospective-impact-model"
 
 export interface GrowthLevers {
-  /** Incremental case-volume growth, fraction (0.10 = +10%). */
   volumeGrowthPct: number
-  /** Net-revenue-per-case lift from a better payer mix, fraction. */
   payerMixLiftPct: number
-  /** Supply spend reduced by consolidating vendor share, fraction of spend. */
   vendorShareConsolidationPct: number
-  /** Extra throughput unlocked by robotics, fraction. */
   roboticsThroughputPct: number
-  /** Revenue lift from newly recruited surgeons, fraction. */
   newSurgeonRevenuePct: number
 }
 
@@ -33,7 +17,6 @@ export interface GrowthSimulatorOutputs {
   ebitda: number
   ebitdaMarginPct: number
   dcf: number
-  /** EV at the "expected" (12×) multiple. */
   ev: number
 }
 
@@ -63,7 +46,6 @@ export function computeGrowthSimulation(
 ): GrowthSimulatorResult {
   const expectedMultiple = EV_MULTIPLES.expected
 
-  // ── Base (no levers) ─────────────────────────────────────────
   const baseModel = computeFacilityProspectiveModel(assumptions, 0)
   const base: GrowthSimulatorOutputs = {
     netRevenue: baseModel.current.netRevenue,
@@ -73,8 +55,6 @@ export function computeGrowthSimulation(
     ev: baseModel.current.ebitda * expectedMultiple,
   }
 
-  // ── Apply levers ─────────────────────────────────────────────
-  // Volume-like levers compound on revenue; payer mix lifts revenue/case.
   const volumeMultiplier =
     (1 + levers.volumeGrowthPct) *
     (1 + levers.roboticsThroughputPct) *
@@ -82,7 +62,6 @@ export function computeGrowthSimulation(
   const simNetRevenue =
     assumptions.netRevenue * volumeMultiplier * (1 + levers.payerMixLiftPct)
 
-  // Vendor-share consolidation is a supply saving — flows to EBITDA.
   const supplySavings =
     assumptions.currentVendorSpend * levers.vendorShareConsolidationPct
 
@@ -96,7 +75,6 @@ export function computeGrowthSimulation(
     netRevenue: simModel.current.netRevenue,
     ebitda: simModel.impact.futureEbitda,
     ebitdaMarginPct: simModel.impact.futureEbitdaMarginPct,
-    // DCF on the post-savings distributable cash flow.
     dcf:
       simModel.current.dcf +
       simModel.impact.impactToDistributableCashFlow *

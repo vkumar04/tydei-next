@@ -1,51 +1,8 @@
 import { test, expect, type Locator, type Page } from "@playwright/test"
 import { waitForStreamedSegments } from "../support/test"
 
-/**
- * Vendor portal visual content tests.
- * Uses vendor auth (separate from facility).
- *
- * 2026-07-28: re-synced with the shipped UI after the visual project spent
- * months unable to load (a Prisma 7 `import.meta` error in
- * smoke-cache-components.test.ts killed collection for the whole project).
- * Two classes of change:
- *
- *  1. Copy drift — the contracts hero's third stat is "Facilities Served",
- *     not "Pending Review"; the prospective hero's third stat is "Avg Deal
- *     Score" with "Projected Annual Spend" beside it ("Acceptable Deals"
- *     is gone). Assertions are now role-based or exact-text so the next
- *     rename fails loudly instead of matching some unrelated body copy.
- *
- *  2. Self-inflicted rate limiting — every test used to run a full browser
- *     login. better-auth caps /sign-in/email at 10 per 60s per IP
- *     (lib/auth-server.ts `rateLimit.customRules`), so the back half of
- *     this file reliably 429'd and failed in `waitForURL`. That was cut to
- *     one login per worker.
- *
- * 2026-09-21: cut to zero — one-per-worker still shared the 60s window with
- * whatever ran before it, so `test:visual` straight after `test:e2e` 429'd
- * here. The sign-in happens once, in visual-setup.
- */
-
-// ─── Auth ───────────────────────────────────────────────────────
-
 test.use({ storageState: "tests/visual/.auth/vendor.json" })
 
-// ─── Helpers ────────────────────────────────────────────────────
-
-/**
- * The portal's content region — PortalShell's `SidebarInset`, rendered by
- * components/ui/sidebar.tsx as `<main data-slot="sidebar-inset">`. The
- * sidebar sits OUTSIDE it.
- *
- * Hero-stat lookups root here, never at `page`. `exact: true` stops a hero
- * label from matching a LONGER sidebar label, but not from matching an
- * identical one — `vendorNav` (lib/constants.ts) has no exact collision with
- * the labels below today, but `facilityNav` does ("Contracts"), and that
- * silently hollowed out an assertion in facility-pages.test.ts. Same helper
- * shape here so the vendor file can't grow the same hole when a hero label
- * or a nav label is renamed.
- */
 function portalContent(page: Page): Locator {
   return page.locator('[data-slot="sidebar-inset"]')
 }
@@ -58,7 +15,6 @@ async function expectText(page: Page, texts: string[]): Promise<void> {
   }
 }
 
-/** Hero stat labels render as plain <p>, so match their exact text. */
 async function expectHeroStats(page: Page, labels: string[]): Promise<void> {
   const content = portalContent(page)
   for (const label of labels) {
@@ -76,15 +32,12 @@ async function expectTabs(page: Page, names: string[]): Promise<void> {
   }
 }
 
-/** A HeroStat renders <p>label</p><p>value</p><p>sublabel</p>. */
 function heroStatValue(page: Page, label: string): Locator {
   return portalContent(page)
     .getByText(label, { exact: true })
     .first()
     .locator("xpath=following-sibling::p[1]")
 }
-
-// ─── Vendor Dashboard ───────────────────────────────────────────
 
 test("vendor dashboard has stat cards", async ({ page }) => {
   await page.goto("/vendor")
@@ -99,8 +52,6 @@ test("vendor dashboard has stat cards", async ({ page }) => {
   ])
   await expectTabs(page, ["Overview", "Performance", "Contracts"])
 })
-
-// ─── Vendor Contracts ───────────────────────────────────────────
 
 test("vendor contracts list has stat cards + tabs", async ({ page }) => {
   await page.goto("/vendor/contracts")
@@ -128,27 +79,17 @@ test("vendor new contract has 3 entry modes", async ({ page }) => {
   await expectTabs(page, ["AI Assistant", "Upload PDF", "Manual Entry"])
 })
 
-// ─── Vendor Prospective ─────────────────────────────────────────
-
 test("vendor prospective has 3 tabs", async ({ page }) => {
   await page.goto("/vendor/prospective")
   await expectText(page, ["Prospective Analysis"])
-  // Assert on the tabs themselves, not any visible text — the previous
-  // expectText list had gone stale ("My Proposals" / "Deal Scorer" were
-  // folded into "Proposals" long before Analytics was removed) and still
-  // passed, because those words appear in body copy elsewhere on the page.
   await expectTabs(page, ["Opportunities", "Proposals", "Benchmarks"])
   await expect(page.getByRole("tab", { name: "Analytics" })).toHaveCount(0)
-  // Stat cards. "Acceptable Deals" was folded into the Avg Deal Score
-  // sublabel ("N rated accept or better") — it is no longer a stat.
   await expectHeroStats(page, [
     "Total Proposals",
     "Projected Annual Spend",
     "Avg Deal Score",
   ])
 })
-
-// ─── Vendor Market Share ────────────────────────────────────────
 
 test("vendor market share has charts + breakdown", async ({ page }) => {
   await page.goto("/vendor/market-share")
@@ -158,8 +99,6 @@ test("vendor market share has charts + breakdown", async ({ page }) => {
   await expectTabs(page, ["Overview", "By Category", "By Facility", "Competitors"])
   await expectText(page, ["Category Breakdown", "Growth Opportunities"])
 })
-
-// ─── Vendor Performance ─────────────────────────────────────────
 
 test("vendor performance page loads", async ({ page }) => {
   await page.goto("/vendor/performance")
@@ -177,8 +116,6 @@ test("vendor performance page loads", async ({ page }) => {
   ])
 })
 
-// ─── Vendor Purchase Orders ─────────────────────────────────────
-
 test("vendor purchase orders page loads", async ({ page }) => {
   await page.goto("/vendor/purchase-orders")
   await expect(
@@ -192,13 +129,8 @@ test("vendor purchase orders page loads", async ({ page }) => {
   ])
 })
 
-// ─── Vendor Invoices ────────────────────────────────────────────
-
 test("vendor invoices page loads", async ({ page }) => {
   await page.goto("/vendor/invoices")
-  // `exact` matters: the hero headline is also a heading and reads
-  // "No invoices submitted yet." while the query is in flight, which a
-  // substring match on "Invoices" would resolve to as well.
   await expect(
     page.getByRole("heading", { name: "Invoices", exact: true }),
   ).toBeVisible({ timeout: 15_000 })
@@ -210,20 +142,11 @@ test("vendor invoices page loads", async ({ page }) => {
   ])
 })
 
-// ─── Vendor Renewals ────────────────────────────────────────────
-
 test("vendor renewals page loads", async ({ page }) => {
   await page.goto("/vendor/renewals")
   await expect(
     page.getByRole("heading", { name: "Contract Renewals" }),
   ).toBeVisible({ timeout: 15_000 })
-  // Seed dependency, stated so a reseed failure is diagnosable rather than
-  // mysterious: vendor-renewals-client.tsx short-circuits to a "No Expiring
-  // Contracts" card — no hero, no stats — when the 365-day window is empty.
-  // Stryker has one contract inside it (Surgical Navigation Pricing,
-  // 2027-07-01), and a contract only moves TOWARD the window as time passes,
-  // so this branch is stable for this seed. If the four assertions below
-  // ever fail together, check the window before touching the labels.
   await expectHeroStats(page, [
     "Expiring in 30 Days",
     "Expiring in 60 Days",
@@ -232,55 +155,11 @@ test("vendor renewals page loads", async ({ page }) => {
   ])
 })
 
-/**
- * (b) REAL BUG — NOT a stale assertion. Left failing on purpose.
- *
- * The vendor twin of the facility renewals defect pinned in
- * facility-pages.test.ts. components/vendor/renewals/vendor-renewals-client.tsx:145
- * hands VendorRenewalsHero `totalContracts: contracts.length`, where
- * `contracts` comes from `useExpiringContracts(vendorId, 365, "vendor")` —
- * only the contracts expiring within the next 365 days. The hero then
- * prints that window-scoped number as the portfolio total:
- *
- *   "All {totalContracts} contracts are more than 90 days from expiration."
- *
- * Verified against the dev seed today: Stryker has 5 contracts, 1 of them
- * expiring inside 365 days. /vendor/contracts says "5 contracts · 2
- * facilities served" and its hero's Total Contracts tile reads 5, while
- * /vendor/renewals says "All 1 contracts are more than 90 days from
- * expiration."
- *
- * Unlike the facility twin this is a ONE-PART fix, which is why this test
- * asserts one surface where facility-pages.test.ts asserts three. The only
- * consumer of the bad number here is the hero (headline + status pill, both
- * off the same `totalContracts` prop); the page's empty branch —
- * vendor-renewals-client.tsx:170, "No Expiring Contracts" / "No contracts
- * are expiring within the next year" — already names its window, so it is
- * NOT part of the defect and must not be re-worded. Feeding the hero a
- * portfolio-wide count — `getVendorContracts().portfolio.contractCount`
- * (lib/actions/vendor-contracts.ts:173, a server-side `_count.id` over the
- * whole portfolio), the same aggregate /vendor/contracts already uses —
- * turns this test green on its own.
- *
- * The baseline read below is a true portfolio total, not another page-scoped
- * number: vendor-contract-list.tsx:253 builds it from that server rollup
- * plus in-flight submissions, with a "Charles 2026-07-27" note about the
- * first-page reduction it replaced.
- *
- * This test cross-checks the two surfaces rather than hard-coding 5, so it
- * stays honest across reseeds. The fix belongs in
- * vendor-renewals-client.tsx, not here. When it lands this test starts
- * FIXED 2026-07-28: the hero now reads a portfolio-wide total, so the `.fail`
- * marker is gone and this guards the fix.
- */
 test(
   "vendor renewals headline describes the whole portfolio, not the 365-day window",
   async ({ page }) => {
 
     await page.goto("/vendor/contracts")
-    // HeroStat swaps the value <p> for a <Skeleton> while the query is in
-    // flight, which would make the sibling lookup below read the sublabel.
-    // Wait for a real number first.
     const totalContractsStat = heroStatValue(page, "Total Contracts")
     await expect(totalContractsStat).toHaveText(/^[\d,]+$/, {
       timeout: 60_000,
@@ -290,8 +169,6 @@ test(
 
     await page.goto("/vendor/renewals")
     await waitForStreamedSegments(page)
-    // Wait out the loading skeleton — the hero only mounts once the
-    // expiring-contracts query settles.
     await expect(
       page.getByText("Expiring in 30 Days", { exact: true }),
     ).toBeVisible({ timeout: 20_000 })
@@ -310,8 +187,6 @@ test(
   },
 )
 
-// ─── Vendor Settings ────────────────────────────────────────────
-
 test("vendor settings page loads", async ({ page }) => {
   await page.goto("/vendor/settings")
   await expectText(page, ["Vendor workspace"])
@@ -329,8 +204,6 @@ test("vendor settings page loads", async ({ page }) => {
   ])
 })
 
-// ─── Vendor Alerts ──────────────────────────────────────────────
-
 test("vendor alerts page loads", async ({ page }) => {
   await page.goto("/vendor/alerts")
   await expectHeroStats(page, [
@@ -341,16 +214,12 @@ test("vendor alerts page loads", async ({ page }) => {
   ])
 })
 
-// ─── Vendor AI Agent ────────────────────────────────────────────
-
 test("vendor ai agent page loads", async ({ page }) => {
   await page.goto("/vendor/ai-agent")
   await expect(
     page.getByRole("heading", { name: "AI Vendor Assistant" }),
   ).toBeVisible({ timeout: 15_000 })
 })
-
-// ─── Vendor Reports ─────────────────────────────────────────────
 
 test("vendor reports page loads", async ({ page }) => {
   await page.goto("/vendor/reports")

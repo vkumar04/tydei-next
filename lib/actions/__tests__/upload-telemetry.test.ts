@@ -1,12 +1,3 @@
-/**
- * logUploadHeaderEvent guards (uploader improvements 2, 2026-06-13).
- *
- * - inserts a row for a valid, authenticated call
- * - requires auth (no session → no insert)
- * - NEVER throws to the caller: telemetry must not break uploads
- *   (DB failure, invalid payload, auth redirect all swallow).
- */
-
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const { createMock, authGetSessionMock } = vi.hoisted(() => ({

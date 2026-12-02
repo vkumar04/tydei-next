@@ -1,12 +1,3 @@
-/**
- * classifyPayorClass — raw carrier-string bucketing.
- *
- * 2026-06-14 ("I elected a payor and it still says no payor data"): real
- * case-upload files carry free-text carrier names, not the tidy seed
- * tokens. These tests pin the alias/substring matching so real exports
- * classify into the canonical payor-mix buckets instead of collapsing to
- * "other" (which read as "No payor data" on the Surgeons tab).
- */
 import { describe, it, expect } from "vitest"
 import { classifyPayorClass } from "@/lib/case-costing/payor-mix"
 

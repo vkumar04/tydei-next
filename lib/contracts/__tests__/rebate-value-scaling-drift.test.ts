@@ -2,41 +2,10 @@ import { describe, it, expect } from "vitest"
 import { promises as fs } from "fs"
 import path from "path"
 
-/**
- * Defensive scanner: catches the recurring units/scaling bug family
- * before it ships.
- *
- * Why this exists (Charles 2026-04-25):
- *
- * `ContractTier.rebateValue` is stored as a fraction (0.03 = 3%) but
- * many display surfaces and the rebate engine want integer percent.
- * The boundary helper `toDisplayRebateValue` exists, but it's opt-in
- * — there's no compile-time enforcement. Eight separate fix commits
- * across the last ~60 closed unit-scaling drift bugs at individual
- * sites without addressing the root.
- *
- * This test fails the CI when ANY file outside the allowlist reads
- * `rebateValue` raw via `Number(...rebateValue)` or string-interps
- * it (`${...rebateValue}%` style). Allowlist exists for the boundary
- * helpers themselves and known-safe pre-scaling sites where the
- * value has already been routed through `toDisplayRebateValue` /
- * `scaleRebateValueForEngine`.
- *
- * When you add a new surface that needs the percent value, route it
- * through `toDisplayRebateValue` rather than adding to the allowlist.
- *
- * See `docs/architecture/recurring-bug-patterns.md` family 1.
- */
-
 const REPO_ROOT = path.resolve(__dirname, "../../..")
 
-// Files allowed to read rebateValue raw. Each entry is paired with a
-// reason — keep the reasons honest, don't bulk-add entries here.
 const ALLOWLIST = new Set<string>([
-  // Boundary helper — this IS the canonical scaler.
   "lib/contracts/rebate-value-normalize.ts",
-  // Engine internals — they speak the engine's "Decimal-ish number"
-  // language and are tier-rule consumers, not display.
   "lib/rebates/calculate.ts",
   "lib/rebates/engine/spend-rebate.ts",
   "lib/rebates/engine/volume-rebate.ts",
@@ -53,15 +22,10 @@ const ALLOWLIST = new Set<string>([
   "lib/rebates/engine/shared/sort-tiers.ts",
   "lib/rebates/engine/types.ts",
   "lib/rebates/engine/index.ts",
-  // Engine-adjacent: this is where the canonical scaler is applied
-  // before delegating to the engine, so internal Number(*.rebateValue)
-  // accesses are guarded by their own scaling.
   "lib/contracts/tier-rebate-label.ts",
-  // Tests are explicitly allowed to construct fixtures in either shape.
 ])
 
 const ALLOWLIST_PREFIXES = [
-  // Test fixtures + harnesses
   "lib/__tests__/",
   "lib/contracts/__tests__/",
   "lib/rebates/__tests__/",
@@ -69,44 +33,22 @@ const ALLOWLIST_PREFIXES = [
   "lib/actions/__tests__/",
   "lib/reports/__tests__/",
   "components/contracts/__tests__/",
-  // Generated zod / Prisma client artifacts
   "lib/generated/",
-  // Build cache / scratch
   ".next/",
   ".claude/",
   ".worktrees/",
   "node_modules/",
-  // Diagnostic + one-off scripts where false positives are okay
   "scripts/",
-  // The seed pipeline writes raw fractions (correct for storage).
   "prisma/",
-  // Doc files frequently include code-fenced examples.
   "docs/",
 ]
 
-// Patterns that indicate raw rebateValue handling.
-//
-// We deliberately scope this NARROW. The codebase has many legitimate
-// reads of `Number(tier.rebateValue)` — loading Prisma rows into form
-// state, feeding helpers that document accepting raw fraction
-// (`formatTierDollarAnnotation`, `calculateTierProgress`). Catching
-// those produces noise that drowns the real bug signal.
-//
-// What's left is the high-signal pattern: a fraction directly
-// interpolated into a "%" label. That's always wrong (renders 0.03
-// as "0.03%" instead of "3.0%") and is what every recent
-// units/scaling bug has shared. If a new pattern comes up, add it
-// here with a comment, but keep the bar at "almost-always wrong."
 const UNSAFE_PATTERNS: Array<{ pattern: RegExp; description: string }> = [
   {
     pattern: /\$\{[^}]*\.rebateValue[^}]*\}\s*%/g,
     description: "${*.rebateValue}% — fraction interpolated as percent without scaling",
   },
   {
-    // `.toFixed(N)}%` directly off a fraction. Same root cause as the
-    // template-literal pattern — show-percent on a stored fraction.
-    // Catches `Number(tier.rebateValue).toFixed(1)}%` (the vendor-
-    // overview bug from 2026-04-25).
     pattern: /\.rebateValue\s*\)?\s*\.toFixed\(\d+\)\s*\}\s*%/g,
     description: "*.rebateValue).toFixed(N)}% — fraction formatted as percent without scaling",
   },
@@ -156,10 +98,6 @@ describe("rebateValue scaling drift scanner (Charles 2026-04-25)", () => {
         "formatTierRebateLabel",
         "computeRebateFromPrismaTiers",
       ]
-      // Look for safety helpers anywhere within ±10 lines of the
-      // suspect line. Multi-line property-access expressions (e.g. a
-      // map() body that wraps the value in toDisplayRebateValue on a
-      // previous line) shouldn't be flagged.
       const isSafeNear = (lineIdx: number): boolean => {
         const start = Math.max(0, lineIdx - 10)
         const end = Math.min(lines.length, lineIdx + 11)

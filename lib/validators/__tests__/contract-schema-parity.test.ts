@@ -1,18 +1,3 @@
-/**
- * Strategic-direction Plan #2 parity guard.
- *
- * Every key in `createContractBase` must also be threaded through
- * `updateContract` action's data spread. The PO-bug class "field
- * collected by the form but lost on save" (W1.Y-A regression: tie-in
- * capital fields silently dropped because the action's spread didn't
- * whitelist them; spendMax bug class) all trace to drift between
- * schema keys and the action's write path.
- *
- * This test reads the source files and asserts every schema key
- * appears in the action body. A new field added to the schema MUST
- * also be referenced in the update action; otherwise build fails
- * before the field can ship to prod.
- */
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -23,13 +8,6 @@ function readFile(rel: string): string {
   return readFileSync(join(REPO_ROOT, rel), "utf8")
 }
 
-/**
- * Parse the createContractBase z.object literal from contracts.ts
- * and pull out the keys. We don't want to import + introspect the
- * Zod schema at runtime (that'd require evaluating server-action
- * imports in a test); a string-level scan of the field declarations
- * is enough since the format is stable.
- */
 function readSchemaKeys(): string[] {
   const src = readFile("lib/validators/contracts.ts")
   const start = src.indexOf("const createContractBase = z.object({")
@@ -38,8 +16,6 @@ function readSchemaKeys(): string[] {
       "createContractBase declaration not found — schema-parity test needs updating",
     )
   }
-  // Match up to the closing `})` at the same indent. Pragmatic balance
-  // count starting after the opening brace.
   const after = src.slice(start)
   const open = after.indexOf("{")
   let depth = 1
@@ -50,8 +26,6 @@ function readSchemaKeys(): string[] {
   }
   const body = after.slice(open + 1, i - 1)
 
-  // Find lines like `  fieldName: z.<thing>` at the OUTERMOST nesting
-  // (depth 1 within the body).
   const keys: string[] = []
   let nest = 0
   let line = ""
@@ -68,7 +42,6 @@ function readSchemaKeys(): string[] {
       line += ch
     }
   }
-  // Catch the last line if no trailing newline.
   if (nest === 0) {
     const m = line.match(/^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*z\./)
     if (m) keys.push(m[1])
@@ -77,16 +50,6 @@ function readSchemaKeys(): string[] {
 }
 
 describe("createContractBase ↔ updateContract action parity", () => {
-  // Fields the action legitimately doesn't write through:
-  //   - facilityIds / additionalFacilityIds: handled via the
-  //     ContractFacility join table, not Contract.facilityIds[]
-  //     directly. Action wires these via separate logic.
-  //   - facilityId: similar (single-facility contracts use the
-  //     primary; multi-facility goes through the join).
-  //   - categoryIds: managed via productCategory + ContractCategory
-  //     join, not the array verbatim.
-  //   - idempotencyKey: dedup key, not persisted.
-  //   - isMultiFacility / isGrouped: derived flags, not stored as-is.
   const ALLOWLIST_NOT_WRITTEN = new Set([
     "facilityIds",
     "additionalFacilityIds",
@@ -100,11 +63,8 @@ describe("createContractBase ↔ updateContract action parity", () => {
 
   it("every createContractBase field is referenced in updateContract", () => {
     const keys = readSchemaKeys()
-    expect(keys.length).toBeGreaterThan(20) // sanity: we found the schema
+    expect(keys.length).toBeGreaterThan(20)
 
-    // 2026-08-05 F5 decomposition: lib/actions/contracts.ts was split into
-    // per-action files. The create + update write paths this guard scans
-    // now live in create.ts and update.ts — scan both sources together.
     const actionSrc =
       readFile("lib/actions/contracts/create.ts") +
       readFile("lib/actions/contracts/update.ts")
@@ -112,12 +72,6 @@ describe("createContractBase ↔ updateContract action parity", () => {
     const missing: string[] = []
     for (const key of keys) {
       if (ALLOWLIST_NOT_WRITTEN.has(key)) continue
-      // The action threads fields through patterns like:
-      //   data.<key>           (spread/conditional)
-      //   updateData.<key>     (mutable build)
-      //   "<key>"              (Prisma data: { ... } literal)
-      //   <key>:                (object key)
-      // A field missing from ALL of those is a drift hazard.
       const referenced =
         actionSrc.includes(`data.${key}`) ||
         actionSrc.includes(`updateData.${key}`) ||

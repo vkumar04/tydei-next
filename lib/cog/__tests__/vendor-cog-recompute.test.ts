@@ -1,10 +1,3 @@
-/**
- * BUG 5b (Charles 2026-06-20): vendor-owned COG was never matched to the
- * vendor's contracts, so "On Contract" was structurally 0. These lock the pure
- * classifier — including that it sources the SKU from inventoryNumber (real
- * vendor exports leave vendorItemNo null) and honours the catalogPresent guard
- * (a vendor+date-only match is off-contract when the contract has a catalog).
- */
 import { describe, it, expect } from "vitest"
 import {
   classifyVendorCogRow,
@@ -19,7 +12,6 @@ const start = new Date("2024-01-01")
 const end = new Date("2027-01-01")
 const txn = new Date("2025-06-01")
 
-// A contract with one priced SKU "ABC-100" @ $100, active over the window.
 function ctxWithPricedSku(): {
   ctx: ResolveContext
   prices: Map<string, number>
@@ -38,7 +30,6 @@ function ctxWithPricedSku(): {
   return { ctx, prices }
 }
 
-// Helper to build a row with sensible nulls for the alternate SKU fields.
 function row(over: Partial<Parameters<typeof classifyVendorCogRow>[0]>) {
   return {
     vendorItemNo: null,
@@ -75,7 +66,7 @@ describe("classifyVendorCogRow", () => {
     expect(r.isOnContract).toBe(true)
     expect(r.contractId).toBe(CONTRACT)
     expect(r.contractPrice).toBe(100)
-    expect(r.savingsAmount).toBe(10) // (100 - 99) * 10
+    expect(r.savingsAmount).toBe(10)
   })
 
   it("matches when the SKU is only in inventoryNumber (vendorItemNo null) — the real export shape", () => {
@@ -107,8 +98,6 @@ describe("classifyVendorCogRow", () => {
 
   it("vendor+date-only match is OFF-contract when a catalog exists (the prod over-count guard)", () => {
     const { ctx, prices } = ctxWithPricedSku()
-    // SKU "ZZZ-999" isn't on the catalog, but vendor+date covers it. Because a
-    // catalog IS present, this is genuinely off-contract.
     const r = classifyVendorCogRow(
       row({ inventoryNumber: "ZZZ-999", unitCost: 50 }),
       VENDOR,
@@ -121,7 +110,6 @@ describe("classifyVendorCogRow", () => {
   })
 
   it("vendor+date-only match IS on-contract when NO contract has a catalog", () => {
-    // Catalogless contract: only the vendor+date signal exists.
     const ctx: ResolveContext = {
       pricingByVendorItem: new Map(),
       activeContractsByVendor: new Map([
@@ -134,7 +122,7 @@ describe("classifyVendorCogRow", () => {
       VENDOR,
       ctx,
       new Map(),
-      false, // catalogPresent = false
+      false,
     )
     expect(r.matchStatus).toBe("on_contract")
     expect(r.isOnContract).toBe(true)

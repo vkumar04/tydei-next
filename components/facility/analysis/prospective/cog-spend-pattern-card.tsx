@@ -1,17 +1,5 @@
 "use client"
 
-/**
- * Sidebar card showing COG spend-pattern analysis for the vendor tied to a
- * proposal (spec §subsystem-8).
- *
- * Surfaces:
- *   - Last-12-months spend total
- *   - Monthly stdev % + seasonality flag
- *   - Top-5 items by spend
- *   - Price drift vs pricing-file
- *   - Category market share + tie-in flag
- */
-
 import {
   Card,
   CardContent,

@@ -1,28 +1,5 @@
 "use server"
 
-/**
- * Vendor-side mirror of the facility's per-purchase compliance audit
- * (v0 doc §5). Where the facility view answers "how compliant are
- * MY purchases?", this view answers "where is MY product being
- * bought off the contract I'm a party to?". Useful for vendors
- * pursuing under-utilized contracts.
- *
- * Each row = a COG record with this vendor's product where the
- * facility either had no active contract for the line, the contract
- * had expired by the purchase date, or the unit price diverged
- * meaningfully from the contracted price (v0 banding).
- *
- * Implementation note: classification is pushed into a single SQL
- * query. The previous in-memory loop pulled up to 25k rows + per-
- * facility contracts/pricing into Node and looped. The SQL version
- * does the join in Postgres, classifies via CASE, and returns
- * already-classified rows — drops both round-trip count and Node
- * memory pressure. v0 banding constants (±5% significant, ±0.5%
- * at-contract) are inlined here to keep the SQL self-contained;
- * `lib/contracts/cog-variance-band.ts` remains the test oracle that unit tests
- * pin against.
- */
-
 import { Prisma } from "@/lib/generated/prisma/client"
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
@@ -77,7 +54,6 @@ interface RawLeakageRow {
 export async function getVendorPurchaseLeakage(input: {
   fromDate: string
   toDate: string
-  /** Max rows returned in the response (after classification). */
   rowLimit?: number
 }): Promise<VendorPurchaseLeakageReport> {
   return withTelemetry(
@@ -98,16 +74,6 @@ async function _getVendorPurchaseLeakageImpl(input: {
   const to = new Date(input.toDate)
   const rowLimit = input.rowLimit ?? 250
 
-  // Single-query classification. For each COG row attributed to this
-  // vendor in window:
-  //   1. LATERAL pick of the matching active in-period contract
-  //      pricing line (vendor + facility + item + period). Returns
-  //      NULL fields when nothing matches.
-  //   2. CASE WHEN cascade (off-contract → out-of-period →
-  //      price-variance band).
-  //   3. Filter to rows whose reason isn't NULL (no leakage).
-  // Counts come from the same recordset post-truncation; we WINDOW
-  // OVER () to get them in one shot before LIMIT.
   const rawRows = await prisma.$queryRaw<RawLeakageRow[]>`
     WITH cog AS (
       SELECT c.id          AS cog_id,
@@ -208,9 +174,6 @@ async function _getVendorPurchaseLeakageImpl(input: {
     LIMIT ${rowLimit}
   `
 
-  // Counts come from a separate cheap aggregate over the same
-  // population so totalRows/byReason reflect the full window even
-  // when rowLimit truncates the response payload.
   const countResult = await prisma.$queryRaw<
     Array<{ reason: string; n: bigint }>
   >`

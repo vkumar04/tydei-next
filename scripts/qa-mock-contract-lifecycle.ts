@@ -1,15 +1,3 @@
-/**
- * QA mock contract lifecycle — exercises the full contract journey
- * end-to-end using realistic data. Creates a disposable contract, seeds
- * terms + tiers + pricing + COG, runs match + accrual, verifies the
- * numbers the UI will show, then cleans up.
- *
- * Catches: same-shape bugs as real user imports — evergreen dates,
- * multi-term payloads, null vendorItemNo, tier-label consistency,
- * rebate-ledger vs oracle drift.
- *
- * Every step reports OK/WARN/BUG. Fails loud on regressions.
- */
 import { prisma } from "@/lib/db"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
 import {
@@ -32,7 +20,6 @@ async function main() {
   console.log("# QA mock contract lifecycle")
   console.log()
 
-  // Use a dedicated disposable vendor so we don't pollute seed data.
   const vendor =
     (await prisma.vendor.findFirst({ where: { name: "QA-Test-Vendor" } })) ??
     (await prisma.vendor.create({ data: { name: "QA-Test-Vendor", status: "active" } }))
@@ -43,11 +30,9 @@ async function main() {
   console.log(`Vendor:   ${vendor.name}`)
   console.log()
 
-  // Cleanup any prior run
   await prisma.cOGRecord.deleteMany({ where: { facilityId: facility.id, vendorId: vendor.id } })
   await prisma.contract.deleteMany({ where: { facilityId: facility.id, vendorId: vendor.id } })
 
-  // ── TEST 1: Multi-term, evergreen contract ──────────────────
   console.log("## Test 1 — Create contract with 2 terms, evergreen expiration")
   const payload = {
     name: "QA Multi-term Evergreen",
@@ -58,11 +43,11 @@ async function main() {
     contractType: "usage" as const,
     status: "active" as const,
     effectiveDate: "2024-01-01",
-    expirationDate: "", // evergreen
+    expirationDate: "",
     autoRenewal: true,
     terminationNoticeDays: 30,
     totalValue: 3_000_000,
-    annualValue: 1_000_000, // 3-year implicit
+    annualValue: 1_000_000,
     performancePeriod: "monthly" as const,
     rebatePayPeriod: "quarterly" as const,
     isMultiFacility: false,
@@ -100,7 +85,6 @@ async function main() {
   })
   note("  contract created", "OK", `id=${contract.id}  exp=${isEvergreen(contract.expirationDate) ? "Evergreen" : contract.expirationDate.toISOString().slice(0, 10)}`)
 
-  // Write 2 terms mimicking the Arthrex case that triggered Bug 7
   const qasTerm = await prisma.contractTerm.create({
     data: {
       contractId: contract.id,
@@ -145,7 +129,6 @@ async function main() {
   note("  2 terms persisted (Bug 7 regression guard)", termCount === 2 ? "OK" : "BUG", `expected 2, got ${termCount}`)
   console.log()
 
-  // ── TEST 2: Pricing file + COG with realistic shape ─────────
   console.log("## Test 2 — Seed ContractPricing (10 items) + COG (50 rows)")
   const pricingItems = Array.from({ length: 10 }).map((_, i) => ({
     contractId: contract.id,
@@ -156,7 +139,6 @@ async function main() {
   await prisma.contractPricing.createMany({ data: pricingItems })
   note("  pricing items seeded", "OK", `${pricingItems.length} items`)
 
-  // 50 COG rows; 40 match pricing, 10 don't (off-contract)
   const cogRows = Array.from({ length: 50 }).map((_, i) => {
     const isMatched = i < 40
     const skuIndex = i % 10
@@ -179,7 +161,6 @@ async function main() {
   note("  COG rows seeded", "OK", `${cogRows.length} rows, expected on-contract ≈ ${fmt(expectedOnContract)}`)
   console.log()
 
-  // ── TEST 3: Run matcher + verify ────────────────────────────
   console.log("## Test 3 — Run recomputeMatchStatusesForVendor")
   const summary = await recomputeMatchStatusesForVendor(prisma, { vendorId: vendor.id, facilityId: facility.id })
   console.log(`      summary: ${summary.total} rows updated`)
@@ -188,7 +169,6 @@ async function main() {
   note("  matcher: 10 unpriced rows don't match", summary.offContract === 10 ? "OK" : "BUG", `${summary.offContract}/10 off-contract`)
   console.log()
 
-  // ── TEST 4: Oracle rebate math vs engine ────────────────────
   console.log("## Test 4 — Oracle rebate math on on-contract spend")
   const onC = await prisma.cOGRecord.aggregate({
     where: { facilityId: facility.id, contractId: contract.id, matchStatus: { in: ["on_contract", "price_variance"] } },
@@ -211,7 +191,6 @@ async function main() {
   const marg = calculateMarginal(onSpend, qasTiersForEngine)
   console.log(`      QAS Retroactive: ${fmt(retro.rebateEarned)} at tier ${retro.tierAchieved}`)
   console.log(`      QAS Marginal:    ${fmt(marg.rebateEarned)} at tier ${marg.tierAchieved}`)
-  // Expected: 40 rows × avg $550 × 2 = $44,000 on spend. Under tier 1 ($200k), both methods should = 5%
   note(
     "  both methods agree when only tier 1 is reached",
     onSpend <= 200_000 ? (Math.abs(retro.rebateEarned - marg.rebateEarned) < 0.01 ? "OK" : "BUG") : "OK",
@@ -219,7 +198,6 @@ async function main() {
   )
   console.log()
 
-  // ── TEST 5: computeContractYears for evergreen contract ─────
   console.log("## Test 5 — Helper invariants")
   const yearsForEvergreen = computeContractYears(contract.effectiveDate, contract.expirationDate)
   note("  computeContractYears handles evergreen without dividing by infinity", Number.isFinite(yearsForEvergreen) ? "OK" : "BUG", `returned ${yearsForEvergreen} years`)
@@ -227,13 +205,11 @@ async function main() {
   note("  computeContractYears(Jan→Dec) == 1.0", yearsFor1y === 1 ? "OK" : "BUG", `returned ${yearsFor1y}`)
   console.log()
 
-  // ── CLEANUP ─────────────────────────────────────────────────
   await prisma.cOGRecord.deleteMany({ where: { facilityId: facility.id, vendorId: vendor.id } })
   await prisma.contract.delete({ where: { id: contract.id } })
   console.log("🧹 cleaned up mock data")
   console.log()
 
-  // ── Summary ─────────────────────────────────────────────────
   console.log("━".repeat(60))
   const bugs = FINDINGS.filter((f) => f.level === "BUG")
   const warns = FINDINGS.filter((f) => f.level === "WARN")

@@ -6,10 +6,6 @@ import {
 import type { ContractCapitalLineItem } from "@/lib/generated/prisma/client"
 
 describe("normalizeCadence — semi_annual must survive (2026-06-08, recurring)", () => {
-  // Charles "monthly amortization schedule going back to monthly again — I
-  // selected semi annual". The cadence kept getting dropped from parallel
-  // allow-lists in the edit-form hydration, vendor-approval, and editor cast.
-  // This is now the single source of truth those sites route through.
   it.each(["monthly", "quarterly", "semi_annual", "annual"] as const)(
     "preserves %s verbatim",
     (c) => {
@@ -47,9 +43,6 @@ function mkLineItem(
 }
 
 describe("normalizeCapitalLineItems — paymentCadence (2026-06-08)", () => {
-  // Bug "monthly amortization schedule going back to monthly again — I
-  // selected semi annual": semi_annual was missing from the cadence
-  // allow-list, so it silently downgraded to monthly.
   it.each(["monthly", "quarterly", "semi_annual", "annual"] as const)(
     "preserves %s cadence",
     (cadence) => {

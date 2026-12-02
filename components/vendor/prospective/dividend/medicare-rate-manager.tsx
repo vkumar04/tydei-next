@@ -47,15 +47,6 @@ import {
   useResetMedicareRateOverrides,
 } from "@/hooks/use-dividend"
 
-/**
- * Authoritative Medicare rate editor (Charles 2026-08-11: "need to be able to
- * adjust these"). The built-in table is an ESTIMATE — only the total-knee and
- * total-hip anchors are verified CMS figures — so a rep must be able to enter
- * the real allowable per group without uploading a whole table.
- *
- * Three sources are shown honestly, most authoritative first: a hand-entered
- * value, a row from the selected uploaded table, or the built-in estimate.
- */
 interface DraftRow extends ResolvedMedicareRate {
   baseRate: number
   baseCode: string
@@ -84,14 +75,6 @@ function isDirty(r: DraftRow): boolean {
   )
 }
 
-/**
- * One editable rate row, memoized.
- *
- * `patchRow` rebuilds the draft array on every keystroke, so without this a
- * single digit re-rendered every input in the table — ~8,100 of them for the
- * 2,000-row uploaded table the sibling upload action permits. Memoizing on the
- * row object plus stable callbacks keeps a keystroke to one row.
- */
 const RateRow = memo(function RateRow({
   row: r,
   busy,
@@ -107,9 +90,6 @@ const RateRow = memo(function RateRow({
   return (
     <TableRow className={dirty ? "bg-emerald-600/5" : undefined}>
       <TableCell className="align-top">
-        {/* flex-col, not bare siblings: <input> is inline-block and TableCell
-            is whitespace-nowrap, so two w-full inputs shared one line and
-            overflowed to 200% of the cell, bleeding across CPT and Rate. */}
         <div className="flex min-w-0 flex-col gap-1.5">
           <Input
             value={r.label ?? ""}
@@ -201,8 +181,6 @@ export function MedicareRateManager({
 }: {
   overrides: MedicareRateOverrideInput[]
   uploaded: MedicareAscRate[] | undefined
-  /** Fired after any successful rate change, so the caller can drop a manual
-   *  blended-rate override that would otherwise mask the new value. */
   onRatesChanged?: () => void
 }) {
   const [open, setOpen] = useState(false)
@@ -221,9 +199,6 @@ export function MedicareRateManager({
     [overrides, uploaded],
   )
 
-  // Reseed on OPEN, and on server changes MERGE rather than replace: a
-  // refetch (triggered by Add / Revert / Reset, or a window-focus refetch)
-  // used to wipe every unsaved edit in the table.
   const [seededFor, setSeededFor] = useState<{
     open: boolean
     effective: typeof effective
@@ -254,8 +229,6 @@ export function MedicareRateManager({
   const busy =
     saveMutation.isPending || revertMutation.isPending || resetMutation.isPending
 
-  // Stable identities, or the memoized rows re-render on every keystroke
-  // anyway and the memo buys nothing.
   const patchRow = useCallback((group: string, patch: Partial<DraftRow>) => {
     setRows((rs) => rs.map((r) => (r.group === group ? { ...r, ...patch } : r)))
   }, [])
@@ -267,10 +240,6 @@ export function MedicareRateManager({
     [revertMutation, onRatesChanged],
   )
 
-  // A rep with a full CMS addendum wants to FIND "knee", not scroll 2,000
-  // rows. Filtering is both the usability answer and what keeps the mounted
-  // input count small. Unsaved edits stay in `rows`, so filtering never
-  // discards them.
   const visibleRows = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return rows
@@ -291,9 +260,6 @@ export function MedicareRateManager({
         code: r.code,
         medicareRate: r.medicareRate,
         note: r.note || undefined,
-        // Only a changed RATE claims authority. Renaming a row or adding a
-        // note must not paint the "Authoritative" badge on a built-in
-        // placeholder — the badge is a trust signal, not an edit marker.
         rateEntered: r.medicareRate !== r.baseRate || r.source === "authoritative",
       })),
       { onSuccess: () => onRatesChanged?.() },
@@ -410,7 +376,6 @@ export function MedicareRateManager({
                 </div>
               ) : null}
 
-              {/* Add a custom procedure group */}
               <div className="mt-6 rounded-md border border-dashed border-border p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-medium">
                   <Plus className="h-4 w-4 text-muted-foreground" />

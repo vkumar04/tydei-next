@@ -88,7 +88,6 @@ export function NotificationSettings({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* Alerts group */}
           <div className="space-y-4">
             <h3 className="font-medium">Alerts</h3>
             {alertGroup.map((toggle, i) => (
@@ -112,7 +111,6 @@ export function NotificationSettings({
 
           <Separator />
 
-          {/* Contracts group */}
           <div className="space-y-4">
             <h3 className="font-medium">Contracts</h3>
             {contractGroup.map((toggle, i) => (

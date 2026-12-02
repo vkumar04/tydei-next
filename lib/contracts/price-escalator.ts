@@ -1,35 +1,7 @@
-/**
- * Price escalator — annual compound price adjustment.
- *
- * Roadmap track 10 (2026-04-20). Many multi-year contracts include a
- * CPI-linked or negotiated annual price increase ("prices escalate by
- * 3% per year on the contract anniversary"). `ContractPricing.unitPrice`
- * is the base; this helper returns the escalated price effective at a
- * given date.
- *
- * Math: compound annual increase.
- *   escalated = basePrice × (1 + escalatorPercent) ^ yearsElapsed
- *
- * Where `yearsElapsed = (asOf - effectiveDate) / 365.25` — fractional
- * years so the price ramps smoothly between anniversaries instead of
- * stepping on anniversary dates. Real contracts usually step on
- * anniversaries; callers who want step-semantics can floor `yearsElapsed`
- * before passing it in.
- *
- * Convention: `escalatorPercent` is a FRACTION (0.03 = 3%) matching
- * the rest of the rebate-units convention. Null / undefined / zero =
- * fixed price; helper returns basePrice unchanged.
- *
- * Pure. No DB, no I/O.
- */
-
 export interface EscalatePriceInput {
   basePrice: number
-  /** Annual escalator as a fraction (0.03 = 3%). Null/undefined = no escalator. */
   escalatorPercent?: number | null | undefined
-  /** When the base price took effect. If omitted, returns basePrice. */
   effectiveDate?: Date | null | undefined
-  /** Date at which to compute the escalated price. Default now. */
   asOf?: Date
 }
 
@@ -72,12 +44,6 @@ export function escalatePrice(
   }
 }
 
-/**
- * Step-escalator variant: snaps `yearsElapsed` to the floor integer so
- * the price steps up only on each contract anniversary. Use when the
- * contract language says "each anniversary" rather than "continuously
- * escalating."
- */
 export function escalatePriceStep(
   input: EscalatePriceInput,
 ): EscalatePriceResult {

@@ -22,9 +22,6 @@ interface AuthCardProps {
 export function AuthCard({ title, description, children, footer, showTermsFooter = true }: AuthCardProps) {
   return (
     <motion.div className="flex flex-col gap-6" variants={scaleIn} initial="hidden" animate="show">
-      {/* Logo — canonical brand mark, matches marketing header + portals
-          (Vick 2026-06-18: auth card had drifted to a FileText icon).
-          Links back to the landing page like the portal + marketing logos. */}
       <Link
         href="/"
         className="flex items-center justify-center gap-2 transition-opacity hover:opacity-80"

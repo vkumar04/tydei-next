@@ -1,13 +1,3 @@
-/**
- * Tests for the vendor Benchmarks-tab file reader
- * ("Need to be able to add data for the benchmarks", Vick 2026-06-12).
- *
- * The reader MUST resolve SKU/description/category columns through the
- * canonical alias lists in lib/utils/parse-pricing-file.ts (invariants
- * table: "Pricing-file header detection") — the ReferenceNumber case below
- * is the real-world regression that rule exists for.
- */
-
 import { describe, expect, it } from "vitest"
 import { resolveMapping } from "@/components/shared/uploads/field-spec"
 import {
@@ -57,7 +47,7 @@ describe("mapBenchmarkRows — full benchmark file", () => {
       category: undefined,
       nationalAvgPrice: 260,
       percentile25: 240,
-      percentile50: 255, // "Median" header → percentile50
+      percentile50: 255,
       percentile75: 275,
       minPrice: undefined,
       maxPrice: undefined,
@@ -94,8 +84,6 @@ describe("mapBenchmarkRows — canonical SKU aliases", () => {
   })
 
   it("maps a 'Construct' product-identifier header (Charles's benchmark file, no Category column)", () => {
-    // Charles's real Benchmarks.xlsx: the product id column is "Construct" and
-    // there is NO Category column — verified on prod 2026-07-06.
     const headers = ["Construct", "National Avg Price"]
     const { items } = mapBenchmarkRows(
       headers,
@@ -107,7 +95,6 @@ describe("mapBenchmarkRows — canonical SKU aliases", () => {
   })
 
   it("prefers a real SKU column over 'Construct' when both are present", () => {
-    // Canonical aliases win; "construct" is only the last-resort fallback.
     const headers = ["Item Number", "Construct", "National Avg Price"]
     const { items } = mapBenchmarkRows(
       headers,
@@ -199,7 +186,7 @@ describe("mapBenchmarkRows — row-drop rules", () => {
     const { items, droppedNoPrice, withNationalAvg } = mapBenchmarkRows(
       headers,
       rowsFor(headers, [
-        ["C-1", "Widget", "", "100"], // sample size alone is not price-ish
+        ["C-1", "Widget", "", "100"],
         ["C-2", "Gadget", "15.00", "50"],
       ]),
     )
@@ -234,8 +221,6 @@ describe("mapBenchmarkRows — row-drop rules", () => {
 
 describe("mapBenchmarkRows — mappingOverride (uploader improvements 1, 2026-06-13)", () => {
   it("override wins over auto-detect", () => {
-    // "SKU" would auto-detect as the item column; the user's mapping
-    // points at "Internal Code" and maps the oddball "$ Avg" price.
     const headers = ["SKU", "Internal Code", "$ Avg"]
     const { items, withNationalAvg } = mapBenchmarkRows(
       headers,
@@ -285,11 +270,6 @@ describe("mapBenchmarkRows — mappingOverride (uploader improvements 1, 2026-06
   })
 })
 
-// ─── Per-field coverage (Charles 2026-07-27) ─────────────────────
-// "Benchmarks still do not have all of the information as they should" was a
-// TRANSPARENCY bug, not data loss: his workbook is two columns, so the
-// distribution fields were never in the file. Coverage is what lets the
-// Benchmarks surface say that out loud instead of rendering a wall of "—".
 describe("mapBenchmarkRows — per-field coverage", () => {
   it("reports zero coverage for every column Charles's two-column file omits", () => {
     const headers = ["Construct", "National Avg Price"]
@@ -326,8 +306,6 @@ describe("mapBenchmarkRows — per-field coverage", () => {
       "maxPrice",
       "sampleSize",
     ])
-    // Labels come from the specs so the import copy names columns exactly as
-    // the mapping dialog and the CSV template do.
     expect(benchmarkCoverageGaps(coverage).map((g) => g.label)).toEqual([
       "Category",
       "Current price (what the facility pays today)",
@@ -407,7 +385,7 @@ describe("mapBenchmarkRows — per-field coverage", () => {
     const { items, droppedNoPrice, coverage } = mapBenchmarkRows(
       headers,
       rowsFor(headers, [
-        ["B-1", "Joints", ""], // dropped: no price data
+        ["B-1", "Joints", ""],
         ["B-2", "Joints", "10"],
       ]),
     )
@@ -429,7 +407,7 @@ describe("mapBenchmarkRows — per-field coverage", () => {
         currentPrice: null,
         annualUnits: null,
         nationalAvgPrice: "Avg",
-        percentile25: null, // user unmapped it — coverage must follow
+        percentile25: null,
         percentile50: null,
         percentile75: null,
         minPrice: null,
@@ -460,8 +438,6 @@ describe("buildBenchmarkTemplateCsv", () => {
   })
 
   it("round-trips: the template's own headers auto-detect to every field", () => {
-    // The whole point of generating the template from the specs — a vendor
-    // who fills it in must never see a "column not found" gap.
     const headers = BENCHMARK_UPLOAD_SPECS.map((s) => s.label)
     const { items, coverage } = mapBenchmarkRows(
       headers,
@@ -474,10 +450,6 @@ describe("buildBenchmarkTemplateCsv", () => {
   })
 
   it("round-trips through the MAPPING DIALOG too — every field resolves exactly", () => {
-    // The dialog resolves headers with resolveMapping, the mapper with its
-    // own alias scan. A filled-in template must clear BOTH: an "exact" hit
-    // on every field means no missing-column amber note and no fuzzy "best
-    // guess — verify" badge on the way to Import.
     const headers = BENCHMARK_UPLOAD_SPECS.map((s) => s.label)
     const { mapping, missingRequired, provenance } = resolveMapping(
       headers,
@@ -491,10 +463,6 @@ describe("buildBenchmarkTemplateCsv", () => {
   })
 
   it("a label alias never steals another field's column", () => {
-    // withLabelAlias widens EVERY consumer's detection, and the percentile
-    // labels differ by one character ("25th…" / "75th…"). A file carrying
-    // only the P75 template column must leave P25 and the median unmapped
-    // rather than claiming the nearest lookalike.
     const headers = ["Item number", "75th percentile price"]
     const { items, coverage } = mapBenchmarkRows(
       headers,
@@ -508,11 +476,6 @@ describe("buildBenchmarkTemplateCsv", () => {
   })
 })
 
-// The workbook itself, header-for-header (Benchmarks.xlsx, 2026-07-29). The
-// 2026-07-07 test below pinned a FOUR-column subset, which is how the belief
-// that "the mapping is complete" survived: the real file is nine columns, and
-// the two the Deal Scorer needed most — Current Pricing and TRL 12 Units —
-// were parsed and dropped for want of a field to land in. Pin the whole row.
 describe("mapBenchmarkRows — Charles's real workbook (2026-07-29)", () => {
   const headers = [
     "Construct",
@@ -537,13 +500,13 @@ describe("mapBenchmarkRows — Charles's real workbook (2026-07-29)", () => {
       vendorItemNo: "Cemented Knee",
       description: undefined,
       category: undefined,
-      currentPrice: 3800, // ← "Current Pricing", dropped before this change
-      annualUnits: 240, // ← "TRL 12 Units", dropped before this change
+      currentPrice: 3800,
+      annualUnits: 240,
       nationalAvgPrice: 3300,
       percentile25: undefined,
       percentile50: undefined,
       percentile75: undefined,
-      minPrice: 2850, // ← "Hard Floor"
+      minPrice: 2850,
       maxPrice: undefined,
       sampleSize: undefined,
       dataDate: undefined,
@@ -551,20 +514,14 @@ describe("mapBenchmarkRows — Charles's real workbook (2026-07-29)", () => {
   })
 
   it("leaves TRG unmapped — Target is entered by hand (Vick 2026-07-29)", () => {
-    // Target and Ask are the vendor's negotiating position, not file data.
-    // No benchmark field may claim TRG, or picking a benchmark would silently
-    // overwrite a number he means to type himself.
     const { mapping } = resolveMapping(headers, BENCHMARK_UPLOAD_SPECS)
     expect(Object.values(mapping)).not.toContain("TRG")
-    // The three scenario columns are likewise out of scope for now.
     expect(Object.values(mapping)).not.toContain("5% admin fee removed")
     expect(Object.values(mapping)).not.toContain("Dual 80w/ 50%ZB")
     expect(Object.values(mapping)).not.toContain("Dual 80 W/ 90% ZB")
   })
 
   it("auto-detects every mapped column exactly — no fuzzy 'best guess' badge", () => {
-    // A fuzzy hit makes the dialog demand verification on a file that needs
-    // none, and fuzzy matching is where a stray column could steal TRG.
     const { mapping, missingRequired, provenance } = resolveMapping(
       headers,
       BENCHMARK_UPLOAD_SPECS,
@@ -579,9 +536,6 @@ describe("mapBenchmarkRows — Charles's real workbook (2026-07-29)", () => {
   })
 
   it("the empty TRL 12 Units column in the shipped file is a gap, not a zero", () => {
-    // Every row's units cell is blank in the workbook as sent. That must read
-    // as "column not supplied" (Volume stays blank, the copy says so) — never
-    // as 0 units, which would zero the construct out of the blend.
     const { items, coverage } = mapBenchmarkRows(
       headers,
       row(["Press fit knee", "", "4200", "3915", "4400", "3400", "3240", "3080", "2907"]),
@@ -595,8 +549,6 @@ describe("mapBenchmarkRows — Charles's real workbook (2026-07-29)", () => {
   })
 
   it("keeps a row whose only money column is Current Pricing", () => {
-    // A price-ish gate that ignored currentPrice would drop the row entirely
-    // — the same silent loss, one column over.
     const { items, droppedNoPrice } = mapBenchmarkRows(
       headers,
       row(["Cemented Knee", "240", "", "", "3800", "", "", "", ""]),
@@ -606,11 +558,6 @@ describe("mapBenchmarkRows — Charles's real workbook (2026-07-29)", () => {
   })
 })
 
-// One unstorable cell used to cost the vendor the WHOLE upload: Postgres
-// rejects it, the insert is one transaction, and the toast reads "Benchmark
-// import failed" with all N rows gone. The realistic trigger is a mis-mapped
-// column — the generic units aliases match "Units"/"Volume"/"Quantity"
-// headers, which in some real exports hold dollar spend.
 describe("mapBenchmarkRows — values too large to store", () => {
   const headers = ["Item Number", "National Avg Price", "Units", "Sample Size"]
 
@@ -618,8 +565,8 @@ describe("mapBenchmarkRows — values too large to store", () => {
     const { items, outOfRange } = mapBenchmarkRows(
       headers,
       rowsFor(headers, [
-        ["A-1", "3300", "3900000000", ""], // a spend figure in a "Units" column
-        ["A-2", "3400", "240", ""], // the good row must survive
+        ["A-1", "3300", "3900000000", ""],
+        ["A-2", "3400", "240", ""],
       ]),
     )
     expect(items).toHaveLength(2)
@@ -629,8 +576,6 @@ describe("mapBenchmarkRows — values too large to store", () => {
   })
 
   it("keeps the largest values each column CAN hold", () => {
-    // The bound must reject only what Postgres rejects — clipping real data
-    // would be its own silent loss.
     const wide = ["Item Number", "National Avg Price", "Units"]
     const { items, outOfRange } = mapBenchmarkRows(
       wide,
@@ -655,7 +600,6 @@ describe("mapBenchmarkRows — values too large to store", () => {
   })
 
   it("rounds fractional counts — a units column is a count, not a fraction", () => {
-    // Prisma rejects a non-integer for an INTEGER column outright.
     const { items } = mapBenchmarkRows(
       headers,
       rowsFor(headers, [["A-1", "3300", "240.7", "1250.4"]]),
@@ -682,8 +626,6 @@ describe("mapBenchmarkRows — values too large to store", () => {
   })
 })
 
-// The two new fields widened auto-detection; these are the header spellings a
-// real workbook uses, plus the collisions that widening could cause.
 describe("mapBenchmarkRows — Current price / Annual units header variants", () => {
   const detect = (header: string, value: string) => {
     const headers = ["Item Number", "National Avg Price", header]
@@ -717,9 +659,6 @@ describe("mapBenchmarkRows — Current price / Annual units header variants", ()
   })
 
   it("does not let the current-price aliases claim the market average", () => {
-    // NATIONAL_AVG_ALIASES ends in the broad UNIT_PRICE_ALIASES, and
-    // currentPrice resolves FIRST — the ordering must not cost the file its
-    // National Avg column when both are present.
     const headers = ["Item Number", "Current Price", "Price"]
     const { items } = mapBenchmarkRows(
       headers,
@@ -750,8 +689,6 @@ describe("mapBenchmarkRows — Current price / Annual units header variants", ()
   })
 
   it("still imports a market-only file exactly as before", () => {
-    // The regression that matters most: every vendor whose benchmark file has
-    // no current-price or units column must be untouched by this change.
     const headers = ["Item Number", "National Avg Price", "P25", "Median", "P75"]
     const { items, coverage, outOfRange } = mapBenchmarkRows(
       headers,
@@ -780,8 +717,6 @@ describe("mapBenchmarkRows — Current price / Annual units header variants", ()
 
 describe("mapBenchmarkRows — Charles's real header set (2026-07-07)", () => {
   it("maps Construct / National ASP / Hard Floor / Ceiling without an override", () => {
-    // "Bottom not coming over": Hard Floor (the bottom of the range) silently
-    // dropped because no min-price alias matched; National ASP likewise.
     const headers = ["Construct", "National ASP", "Hard Floor", "Ceiling"]
     const { items, withNationalAvg } = mapBenchmarkRows(
       headers,

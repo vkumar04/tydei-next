@@ -1,20 +1,5 @@
 "use client"
 
-/**
- * Vendor-side renewal notes timeline (W1.8).
- *
- * READ-ONLY view of `RenewalNote` rows on a contract the vendor owns,
- * rendered as a chronological timeline (newest-first). The facility
- * side retains the composer / delete affordances — this surface is
- * purely for vendor visibility into facility context during renewal.
- *
- * Data source: `listRenewalNotesForVendor` (vendor-gated server action
- * added alongside this component — see `lib/actions/renewals/notes.ts`).
- * The query key matches the facility-side `["renewals", "notes", id]`
- * shape so a facility user writing a note invalidates both portals
- * when they're visible together in tests or E2E.
- */
-
 import { useQuery } from "@tanstack/react-query"
 import { formatDistanceToNow } from "date-fns"
 import { MessageSquare, Loader2 } from "lucide-react"
@@ -75,7 +60,6 @@ export function VendorRenewalNotesTimeline({
         const initials = authorInitials(n.authorName, n.authorId)
         return (
           <li key={n.id} className="relative">
-            {/* Timeline dot */}
             <span
               aria-hidden
               className="absolute -left-[30px] flex h-6 w-6 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground shadow"

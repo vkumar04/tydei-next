@@ -1,9 +1,3 @@
-// Classification-stage helpers for MassUpload — the component's former
-// closure helpers, parameterized. No JSX, no component state. The component
-// passes a `getDocuments` getter (reading its documentsRef) so duplicate
-// detection reads the freshest queue at the same moment the original
-// closure did.
-
 import type {
   DocumentType,
   DocumentClassification,
@@ -13,7 +7,6 @@ import type {
 import { calculateSimilarity } from "./_mass-upload-helpers"
 import { DOCUMENT_TYPE_INFO, normalizeApiType } from "./_mass-upload-doc-type-info"
 
-// ── Duplicate detection ────────────────────────────────────────
 export function checkForDuplicates(
   doc: QueuedDocument,
   classification: DocumentClassification,
@@ -37,7 +30,6 @@ export function checkForDuplicates(
   return { isDuplicate: false, duplicateOf: null }
 }
 
-// ── Classify a single document via the real API ────────────────
 export async function classifyDocument(
   doc: QueuedDocument,
   getDocuments: () => QueuedDocument[]
@@ -80,7 +72,6 @@ export async function classifyDocument(
   return { ...base, ...dup }
 }
 
-// ── Generate questions for low-confidence classifications ─────
 export function generateQuestions(
   c: DocumentClassification,
   acceptedTypes: DocumentType[]
@@ -166,7 +157,6 @@ export function generateQuestions(
   return questions
 }
 
-// ── Extract contract data for PDFs classified as contract/amendment ─
 export async function extractContract(
   doc: QueuedDocument,
   userInstructions: string

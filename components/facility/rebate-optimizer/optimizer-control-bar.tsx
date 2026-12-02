@@ -13,11 +13,6 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 
-/**
- * Horizontal control bar for the rebate-optimizer page. Mirrors
- * `AnalysisControlBar` — the vendor filter lives inline here so the
- * tabs below don't carry a per-panel filter row.
- */
 export interface OptimizerControlBarProps {
   vendors: string[]
   vendorFilter: string

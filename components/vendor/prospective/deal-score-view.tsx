@@ -18,8 +18,6 @@ import {
 
 interface DealScoreViewProps {
   score: DealScore
-  /** Optional per-component legend (Wave-3 F weighted blend) — rendered
-   *  beneath the radar when the caller has a breakdown. */
   breakdown?: DealScoreBreakdown | null
 }
 
@@ -49,8 +47,6 @@ export function DealScoreView({ score, breakdown }: DealScoreViewProps) {
   )
 }
 
-// ─── Weighted-score legend (Wave-3 F) ──────────────────────────
-
 const REC_LABEL: Record<string, string> = {
   strong_accept: "Strong accept",
   accept: "Accept",
@@ -73,12 +69,6 @@ function RecommendationBadge({ score }: { score: number }) {
   return <Badge variant="secondary">{REC_LABEL[rec]}</Badge>
 }
 
-/**
- * "What moves this score" — the per-component points/max bars + detail
- * lines from the weighted deal-score blend (`computeDealScore`,
- * lib/prospective-analysis/deal-score.ts), plus an explicit amber flag
- * when the margin component rests on the 55% GM assumption.
- */
 export function DealScoreLegend({
   breakdown,
 }: {

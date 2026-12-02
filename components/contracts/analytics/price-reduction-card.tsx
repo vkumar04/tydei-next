@@ -9,15 +9,6 @@ import { queryKeys } from "@/lib/query-keys"
 import { getTierPriceReductionForContract } from "@/lib/actions/contracts/tier-price-reduction"
 import { formatCurrency } from "@/lib/formatting"
 
-/**
- * Charles 2026-06-08 ("for price reduction the real benefits are shown in
- * COGS to show if they over paid or not and what the price would be"):
- * surfaces the per-SKU original-vs-effective price + total benefit for a
- * `price_reduction` contract, via the previously-unwired
- * `getTierPriceReductionForContract` engine. Price-reduction contracts earn
- * NO rebate — the benefit IS the discounted price, which this card makes
- * visible. Self-hides for any contract without a price_reduction term.
- */
 const ROW_LIMIT = 10
 
 export function PriceReductionCard({ contractId }: { contractId: string }) {
@@ -28,8 +19,6 @@ export function PriceReductionCard({ contractId }: { contractId: string }) {
     gcTime: 30 * 60_000,
   })
 
-  // Aggregate the per-purchase lines into one row per SKU so the table is
-  // readable: total qty, spend-weighted paid vs reduced unit price, benefit.
   const rows = useMemo(() => {
     const lines = data?.result?.priceReductionLines ?? []
     const bySku = new Map<
@@ -60,7 +49,6 @@ export function PriceReductionCard({ contractId }: { contractId: string }) {
       .sort((a, b) => b.benefit - a.benefit)
   }, [data])
 
-  // Hide the card entirely for contracts with no price_reduction term.
   if (!isLoading && !data?.result) return null
 
   const total = data?.result?.priceReductionValue ?? 0

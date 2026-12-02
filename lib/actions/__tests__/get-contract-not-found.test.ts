@@ -1,20 +1,3 @@
-/**
- * Regression test for Charles R5.18 — the score page used to 500 when a
- * user hit `/dashboard/contracts/:id/score` for a contract that does not
- * belong to their facility (stale bookmark, copy-pasted URL, etc.).
- *
- * Root cause: `getContract` calls `prisma.contract.findUniqueOrThrow`
- * with a `contractOwnershipWhere` scope. When the contract does not
- * exist OR is not owned by the caller's facility, Prisma throws
- * `PrismaClientKnownRequestError` with `code === "P2025"` and the
- * unhandled throw surfaced as a 500.
- *
- * The fix lives in `app/dashboard/contracts/[id]/score/page.tsx` — the
- * server component now catches P2025 and calls `notFound()` so the user
- * sees the standard 404 instead of a crash. This test locks in the
- * error-shape contract `getContract` exposes so that handler stays
- * valid: `code === "P2025"` is the signal for "not owned / not found."
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 vi.mock("@/lib/db", () => ({
@@ -58,9 +41,6 @@ vi.mock("@/lib/serialize", () => ({
   serialize: <T,>(x: T) => x,
 }))
 
-// Minimal shape of PrismaClientKnownRequestError: we only depend on
-// `code === "P2025"` and `message` in the caller, so simulating those
-// two fields is sufficient for the regression contract.
 class FakePrismaKnownError extends Error {
   code: string
   constructor(message: string, code: string) {

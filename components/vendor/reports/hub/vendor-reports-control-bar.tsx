@@ -16,19 +16,6 @@ import type {
   VendorReportsContract,
 } from "./vendor-reports-types"
 
-/**
- * Flat control bar for the Vendor Reports Hub — mirror of the facility
- * `ReportsControlBar`, vendor-scoped.
- *
- * Differences from the facility original:
- *   - The FIRST filter is **Facility** (replacing the facility hub's
- *     "Vendor" filter) — a vendor's contracts span multiple facilities.
- *     Options come from `getVendorRelatedFacilities()`.
- *   - The SECOND filter is **Contract**, which cascades: changing the
- *     facility filters the contract dropdown and resets the contract
- *     selection to "all".
- *   - No schedules CTA (the vendor hub has no schedule surface yet).
- */
 export interface VendorReportsControlBarProps {
   dateRange: ReportsDateRange
   onDateRangeChange: (range: ReportsDateRange) => void

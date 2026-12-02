@@ -1,11 +1,3 @@
-/**
- * Dispatcher contract: `calculateRebate(config, periodData)` routes
- * to the correct per-type engine and returns its result unmodified.
- *
- * This is a thin wrapper test — the per-type engines have their own
- * thorough suites (`spend-rebate.test.ts`, `volume-rebate.test.ts`,
- * etc). We just verify the routing.
- */
 import { describe, it, expect } from "vitest"
 import { calculateRebate } from "../index"
 import type {
@@ -48,7 +40,6 @@ describe("calculateRebate dispatcher", () => {
     }
     const result = calculateRebate(config, periodData)
     expect(result.type).toBe("SPEND_REBATE")
-    // 1000 * 5% = 50
     expect(result.rebateEarned).toBe(50)
   })
 
@@ -71,7 +62,6 @@ describe("calculateRebate dispatcher", () => {
     }
     const result = calculateRebate(config, periodData)
     expect(result.type).toBe("VOLUME_REBATE")
-    // 2 occurrences × $25 = $50
     expect(result.rebateEarned).toBe(50)
   })
 
@@ -92,7 +82,6 @@ describe("calculateRebate dispatcher", () => {
     }
     const result = calculateRebate(config, periodData)
     expect(result.type).toBe("CARVE_OUT")
-    // $1,000 × 5% = $50
     expect(result.rebateEarned).toBe(50)
   })
 })

@@ -1,11 +1,3 @@
-/**
- * Tests for compareProposals — proposal comparison (spec §subsystem-4).
- *
- * Covers: empty, single, 2-way, 3-way, every dimension best/worst,
- * overall recommendation, savings-delta sign, and deterministic id-asc
- * tie-breaking.
- */
-
 import { describe, it, expect } from "vitest"
 import {
   compareProposals,
@@ -111,7 +103,6 @@ describe("compareProposals", () => {
     })
     const result = compareProposals([a, b, c])
     expect(result.recommendedProposalId).toBe("b")
-    // runner-up is c (overall 7.0); delta = 300k - 250k = 50k
     expect(result.savingsDeltaVsRunnerUp).toBe(50_000)
   })
 
@@ -138,8 +129,6 @@ describe("compareProposals", () => {
   })
 
   it("recommended is winner by overall score (savings delta is signed)", () => {
-    // Recommended has LOWER totalProjectedSavings than runner-up → negative delta
-    // (savings here is not the recommendation driver; overall score is).
     const a = makeProposal("a", scores(5, 5, 5, 5, 5, 9.0), {
       totalProjectedSavings: 10_000,
     })
@@ -165,7 +154,6 @@ describe("compareProposals", () => {
   })
 
   it("ties break by lexicographically-lower id (best + worst + overall)", () => {
-    // Feed in non-alphabetical order to prove the tiebreaker isn't input order.
     const z = makeProposal("z", scores(5, 5, 5, 5, 5, 5), {
       totalProjectedSavings: 100_000,
     })
@@ -180,7 +168,6 @@ describe("compareProposals", () => {
     expect(result.worstOnDimension.costSavings).toBe("a")
     expect(result.bestOnDimension.overall).toBe("a")
     expect(result.recommendedProposalId).toBe("a")
-    // Runner-up by id-asc tiebreak is "m" (savings 50k); delta = 200k - 50k.
     expect(result.savingsDeltaVsRunnerUp).toBe(150_000)
   })
 

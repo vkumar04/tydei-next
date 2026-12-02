@@ -1,9 +1,3 @@
-/**
- * Shared shapes for market-share section components. The main client
- * pre-computes these from the raw query response so each section is
- * a pure view of already-derived data.
- */
-
 export interface CategoryRow {
   category: string
   yourSpend: number

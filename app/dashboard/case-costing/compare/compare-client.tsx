@@ -90,7 +90,6 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
     searchParams.get("surgeon") ? [searchParams.get("surgeon")!] : []
   )
 
-  // Unique procedures
   const uniqueProcedures = useMemo(() => {
     const codes = new Set<string>()
     for (const c of cases) {
@@ -99,7 +98,6 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
     return Array.from(codes).map((code) => ({ code, description: code }))
   }, [cases])
 
-  // Unique surgeons
   const uniqueSurgeons = useMemo(() => {
     const map = new Map<string, string>()
     for (const c of cases) {
@@ -109,7 +107,6 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }))
   }, [cases])
 
-  // Aggregate by surgeon for the selected procedure
   const comparisonData = useMemo<SurgeonAggregate[]>(() => {
     if (!selectedProcedure) return []
     const bySurgeon = new Map<
@@ -161,15 +158,11 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
     })
   }, [cases, selectedProcedure])
 
-  // Filter to selected surgeons if any
   const filteredData = useMemo(() => {
     if (selectedSurgeons.length === 0) return comparisonData
     return comparisonData.filter((d) => selectedSurgeons.includes(d.surgeonId))
   }, [comparisonData, selectedSurgeons])
 
-  // Facility benchmark (mean of all surgeons for this procedure, plus
-  // 25th/75th percentile spend markers). Audit L21: this computes a
-  // MEAN, not a median — the comment/label used to say "median".
   const benchmark = useMemo(() => {
     if (comparisonData.length === 0) return null
     const sorted = [...comparisonData]
@@ -218,7 +211,6 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center gap-4">
         <Link href="/dashboard/case-costing">
           <Button variant="ghost" size="icon">
@@ -235,7 +227,6 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
         </div>
       </div>
 
-      {/* Filters */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">
@@ -317,7 +308,6 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
         </Alert>
       ) : (
         <>
-          {/* Benchmark Info */}
           {benchmark && (
             <Card className="border-blue-200 bg-blue-50/50 dark:border-blue-900 dark:bg-blue-950/20">
               <CardHeader className="pb-2">
@@ -360,7 +350,6 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
             </Card>
           )}
 
-          {/* Comparison Table */}
           <Card>
             <CardHeader>
               <CardTitle>Surgeon Performance Comparison</CardTitle>
@@ -468,7 +457,6 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
             </CardContent>
           </Card>
 
-          {/* Charts */}
           <div className="grid gap-6 md:grid-cols-2">
             <Card>
               <CardHeader>
@@ -568,7 +556,6 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
             </Card>
           </div>
 
-          {/* What-If Analysis */}
           {filteredData.length >= 2 && (
             <Card className="border-amber-200 bg-amber-50/50 dark:border-amber-900 dark:bg-amber-950/20">
               <CardHeader>

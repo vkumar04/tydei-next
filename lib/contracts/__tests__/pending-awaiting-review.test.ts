@@ -47,8 +47,6 @@ describe("filterAwaitingReview", () => {
     ).toEqual([])
   })
 
-  // B3 invariant: the tab-strip badge count and the tab's "awaiting review"
-  // rows derive from this one filter — count == rows.length by construction.
   it("badge count equals the number of rows the tab renders", () => {
     const rows = [
       { status: "submitted" },

@@ -3,13 +3,7 @@ export interface ProspectiveFacility {
   name: string
 }
 
-/** Tier-ladder row in the builder. `min`/`max` are in the term's targetType
- *  units — DOLLARS for spend, UNITS for volume, PERCENT (0–100) for market
- *  share (never mix; see the AGENTS.md market-share type-confusion memory).
- *  `value` is denominated per the term's rebateType. */
 export interface ProspectiveTermTier {
-  /** UI-only stable row id (AGENTS.md list-key rule) — minted via
-   *  crypto.randomUUID(), STRIPPED at the persist boundary. */
   _uid: string
   min: number
   max?: number
@@ -22,14 +16,7 @@ export interface ProspectiveTerm {
   name: string
   targetType: "spend" | "volume" | "market_share"
   targetValue: number
-  /** Flat rebate value, denominated per rebateType (mirrors
-   *  ContractTier.rebateValue's per-type semantics): percent of spend when
-   *  "percent" (3 = 3%), flat dollars when "fixed", dollars per unit when
-   *  "per_unit". Ignored when tiers are present. Field name kept for
-   *  persistence round-trip with historic proposals (absent rebateType =
-   *  percent). */
   rebatePercent: number
-  /** How rebate values (flat + tier) are denominated. */
   rebateType: "percent" | "fixed" | "per_unit"
   tiers: ProspectiveTermTier[]
 }
@@ -46,8 +33,6 @@ export interface ProposalProduct {
   productName: string
   refNumber?: string
   proposedPrice: number
-  /** The facility's CURRENT price for this item — feeds the Deal Scorer's
-   *  Current-price prefill. Preserved through the edit round-trip. */
   currentPrice?: number
   projectedVolume: number
   historicalAvgPrice?: number
@@ -58,8 +43,6 @@ export interface ProposalProduct {
 }
 
 export interface NewProposalState {
-  /** User-chosen proposal name — persisted as the row's contractName and shown
-   *  in lists/dropdowns ("let you name the proposal", bugs.rtfd 2026-07-07). */
   proposalName: string
   facilityId: string
   facilityName: string
@@ -69,15 +52,9 @@ export interface NewProposalState {
   productCategories: string[]
   isGrouped: boolean
   groupName: string
-  /** Organization division names for grouped proposals (audit L13 —
-   *  previously the divisions input clobbered `productCategories`).
-   *  Optional so the builder's initial state needn't set it. */
   divisions?: string[]
   contractLength: number
-  /** Contract start date (YYYY-MM-DD). Hydrated on edit so re-saving doesn't
-   *  reset a saved proposal's start date to today; empty = today on create. */
   startDate?: string
-  /** Payment terms — hydrated on edit so re-saving doesn't drop them. */
   paymentTerms?: string
   projectedSpend: number
   projectedVolume: number
@@ -89,11 +66,6 @@ export interface NewProposalState {
   aiNotes: string
 }
 
-/**
- * Output of the rule-based (keyword heuristic) term suggester in
- * file-handlers.ts — NOT AI-generated. Renamed from AiSuggestionsState
- * in the vendor-prospective honesty audit (H1.c).
- */
 export interface TermSuggestionsState {
   data: {
     negotiationAdvice?: string[]
@@ -123,6 +95,4 @@ export const PRODUCT_CATEGORIES = [
   "General Surgery",
 ]
 
-/** @deprecated Re-export of the canonical `formatCompactCurrency`; kept so
- *  builder components needn't change their import. */
 export { formatCompactCurrency as formatCurrencyShort } from "@/lib/formatting"

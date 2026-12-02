@@ -1,12 +1,3 @@
-/**
- * Smoke tests for the canonical vendor-reports actions
- * (`getVendorRebateStatement`, `getVendorPerformanceSummary`,
- * `getVendorContractRoster`). Each test pins the row shape + the
- * canonical-helper math (window vs lifetime) so a future drift in
- * `sumEarnedRebatesLifetime` / `sumCollectedRebates` ripples here
- * deterministically instead of silently disagreeing with the
- * contract-detail header card.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type ContractRow = {
@@ -36,8 +27,6 @@ let cogGroupBy: Array<{
   contractId: string | null
   _sum: { extendedPrice: number | null }
 }> = []
-// Trailing-12mo per-facility spend — numerator of the canonical
-// compliance definition (getVendorPerformanceSummary groupBy(facilityId)).
 let cogGroupByFacility: Array<{
   facilityId: string | null
   _sum: { extendedPrice: number | null }
@@ -82,22 +71,18 @@ describe("getVendorRebateStatement", () => {
         name: "Joint Replacement",
         facility: { id: "f-1", name: "Lighthouse" },
         rebates: [
-          // Inside window, closed → counts toward earnedThisPeriod.
           {
             rebateEarned: 100,
             rebateCollected: 0,
             payPeriodEnd: new Date("2026-02-15"),
             collectionDate: null,
           },
-          // Inside window, collected → counts toward collectedThisPeriod
-          // AND lifetime collected.
           {
             rebateEarned: 0,
             rebateCollected: 80,
             payPeriodEnd: new Date("2026-01-31"),
             collectionDate: new Date("2026-02-20"),
           },
-          // Outside window — contributes to lifetime earned only.
           {
             rebateEarned: 50,
             rebateCollected: 0,
@@ -120,7 +105,6 @@ describe("getVendorRebateStatement", () => {
       facilityName: "Lighthouse",
       earnedThisPeriod: 100,
       collectedThisPeriod: 80,
-      // lifetime earned (150) - lifetime collected (80) = 70.
       outstanding: 70,
     })
   })
@@ -150,7 +134,6 @@ describe("getVendorPerformanceSummary", () => {
         id: "c-2",
         facilityId: "f-1",
         facility: { id: "f-1", name: "Lighthouse" },
-        // Expired → its target must NOT enter the compliance denominator.
         status: "expired",
         annualValue: 99999,
         currentMarketShare: 40,
@@ -158,10 +141,7 @@ describe("getVendorPerformanceSummary", () => {
         rebates: [],
       },
     ]
-    // No COG fallback needed (period spend > 0).
     cogGroupBy = []
-    // Trailing-12mo vendor COG at the facility — canonical compliance
-    // numerator (computeVendorCompliance: 7,500 / 10,000 = 75%).
     cogGroupByFacility = [
       { facilityId: "f-1", _sum: { extendedPrice: 7500 } },
     ]
@@ -178,11 +158,8 @@ describe("getVendorPerformanceSummary", () => {
       spend: 1500,
       earned: 25,
       collected: 25,
-      // Canonical definition (lib/contracts/vendor-compliance.ts):
-      // trailing-12mo spend / Σ active-contract targets — NOT an
-      // average of the persisted match-compliance Contract.complianceRate.
       compliancePercent: 75,
-      marketSharePercent: 50, // (60 + 40) / 2
+      marketSharePercent: 50,
     })
   })
 
@@ -215,7 +192,7 @@ describe("getVendorPerformanceSummary", () => {
 describe("getVendorContractRoster", () => {
   it("returns contract rows with key terms + lifetime/YTD earned + last activity", async () => {
     const today = new Date()
-    const lastActivity = new Date(today.getFullYear(), 1, 28) // Feb 28 of this year
+    const lastActivity = new Date(today.getFullYear(), 1, 28)
     contractFindMany = [
       {
         id: "c-1",
@@ -233,7 +210,6 @@ describe("getVendorContractRoster", () => {
             payPeriodEnd: lastActivity,
             collectionDate: null,
           },
-          // Prior-year row → contributes to lifetime, NOT to YTD.
           {
             rebateEarned: 200,
             rebateCollected: 0,

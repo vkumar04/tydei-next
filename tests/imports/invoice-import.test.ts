@@ -1,9 +1,3 @@
-/**
- * End-to-end test for ingestExtractedInvoices.
- *
- * Input is pre-extracted (AI-parsed) invoice data, not CSV. This action
- * persists Invoice rows with vendor resolution + logs audit.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const invoiceCreates: Array<Record<string, unknown>> = []

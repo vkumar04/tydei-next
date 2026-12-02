@@ -22,7 +22,6 @@ export function OrderTotalAndNotes({
 }: OrderTotalAndNotesProps) {
   return (
     <>
-      {/* Total */}
       {lineItemCount > 0 && (
         <div className="flex justify-end">
           <div className="bg-muted p-4 rounded-lg">
@@ -36,7 +35,6 @@ export function OrderTotalAndNotes({
         </div>
       )}
 
-      {/* Special Instructions & Notes */}
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label>Special Instructions</Label>

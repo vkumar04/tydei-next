@@ -1,16 +1,5 @@
 "use client"
 
-/**
- * Facility renewals table.
- *
- * Columns: status pill, contract name, vendor, days until expiration,
- * commitment %, actions. Rows are clickable and delegate selection to
- * the parent orchestrator via `onSelect`.
- *
- * Status pill colors follow the spec:
- *   critical → red, warning → yellow, upcoming → blue, ok → green.
- */
-
 import { HelpCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -43,7 +32,6 @@ export interface RenewalRow {
   expirationDate: string
   daysUntilExpiry: number
   status: RenewalStatus
-  /** Percentage in [0, 100+]; null when commitment can't be computed. */
   commitmentMet: number | null
 }
 

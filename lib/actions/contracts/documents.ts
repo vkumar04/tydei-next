@@ -40,9 +40,6 @@ export async function createContractDocument(
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
-  // `url` must be a storage object key, never an absolute URL — the
-  // Documents tab turns it into a navigation target, so a stored URL would
-  // be an open door for planted phishing links dressed as contract PDFs.
   if (/^[a-z][a-z0-9+.-]*:/i.test(input.url)) {
     throw new Error("Document url must be a storage key, not a URL")
   }
@@ -51,11 +48,6 @@ export async function createContractDocument(
     select: { id: true },
   })
 
-  // The key must be caller-minted (tenant-provenance prefix) — otherwise a
-  // ContractDocument row is a self-authorization vector: attach any key you
-  // once saw and assertKeyVisibleToUser presigns it forever (review
-  // 2026-08-05). Keys already on THIS (ownership-verified) contract carry
-  // over for re-attach flows and pre-provenance rows.
   const alreadyOnContract = await prisma.contractDocument.findFirst({
     where: { contractId: input.contractId, url: input.url },
     select: { id: true },

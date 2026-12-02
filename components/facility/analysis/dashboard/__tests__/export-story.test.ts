@@ -19,15 +19,11 @@ import {
 } from "@/components/facility/analysis/dashboard/model"
 import type { FacilityCurrentStateSnapshot } from "@/components/vendor/prospective/facility-current-state"
 
-// The exports must "tell the story of the data" (Vick 2026-06-22): a narrative
-// that walks spend → revenue → EBITDA → DCF (explicit + terminal) → impact, and
-// a Facility Current State block that travels with the Opportunity Engine export.
 describe("buildNarrative (Analysis export story)", () => {
   const prospective = computeFacilityProspectiveModel(
     DEFAULT_FACILITY_ASSUMPTIONS,
     625_879,
   )
-  // buildNarrative only reads model.prospective.
   const model = { prospective } as unknown as DashboardModel
   const text = buildNarrative(model, DEFAULT_FACILITY_ASSUMPTIONS)
 
@@ -59,10 +55,6 @@ describe("buildNarrative (Analysis export story)", () => {
   })
 })
 
-// Every figure on the dashboard must appear in BOTH exports (AGENTS.md "Both
-// exports carry the full picture"). The CSV must enumerate every dashboard
-// section — including the AI Prospective Impact Engine layer and the
-// Conversion Targets card, which were audited as missing (2026-07-02).
 describe("buildAnalysisCsv (export completeness)", () => {
   const model = buildDashboardModel(
     DEFAULT_FACILITY_ASSUMPTIONS,
@@ -96,7 +88,6 @@ describe("buildAnalysisCsv (export completeness)", () => {
     ]) {
       expect(csv).toContain(header)
     }
-    // Score components + waterfall steps + payback scenarios actually render.
     expect(csv).toMatch(/EBITDA Impact/)
     expect(csv).toMatch(/Future EBITDA/)
     expect(csv).toMatch(/conservative/)
@@ -106,7 +97,6 @@ describe("buildAnalysisCsv (export completeness)", () => {
   it("includes the Conversion Targets card (headline + per-target rows)", () => {
     expect(csv).toContain("Conversion Targets")
     expect(csv).toContain("Above Benchmark ASP")
-    // The seed mix always yields targets + a Pareto-knee headline.
     expect(csv).toMatch(/Converting \d+% of .+ volume yields/)
     expect(csv).toMatch(/Behavior Change/)
   })
@@ -136,8 +126,6 @@ describe("facilityCurrentStateRows (Opportunity Engine export)", () => {
 
   it("includes the facility name + the four headline figures", () => {
     expect(flat).toMatch(/Facility: Lighthouse Surgical Center/)
-    // Honest vendor-side label — the figure is the FACILITY'S total supply
-    // spend (two-way sourced), not the caller's own sales.
     expect(flat).toMatch(/Facility supply spend/)
     expect(flat).toMatch(/Net revenue/)
     expect(flat).toMatch(/EBITDA/)
@@ -151,10 +139,6 @@ describe("facilityCurrentStateRows (Opportunity Engine export)", () => {
   })
 })
 
-// The PDF now renders SERVER-SIDE (Vick 2026-07-02 "make all pdf gen backend
-// only"): the client serializes the live model into a payload and POSTs it to
-// /api/reports/pdf. These guard that the payload builders carry every section
-// the lib/pdf.ts generators render.
 describe("buildAnalysisPdfPayload (server-side PDF payload)", () => {
   const model = buildDashboardModel(
     DEFAULT_FACILITY_ASSUMPTIONS,
@@ -277,7 +261,6 @@ describe("buildOpportunityPdfPayload (server-side PDF payload)", () => {
       /Ortho is pitching Lighthouse Surgical Center/,
     )
     const story = payload.narrative.join(" ")
-    // Honest attribution + the full arc: facility → deal → win → offer.
     expect(story).toMatch(/deterministic model/)
     expect(story).toMatch(/net revenue/i)
     expect(story).toMatch(/proposed deal covers 1 product/)

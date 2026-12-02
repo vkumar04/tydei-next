@@ -1,17 +1,5 @@
 "use client"
 
-/**
- * Documents tab for `/dashboard/ai-agent`.
- *
- * Fetches indexed documents via `GET /api/ai/documents` (scoped to the
- * active facility) and runs searches via `POST /api/ai/documents/search`
- * (which wraps the `searchFacilityDocuments` server action).
- *
- * Shows per-document index status (pending / processing / indexed /
- * failed) with a re-index action that re-POSTs to `/api/ai/index-document`
- * using the existing server action's state machine.
- */
-
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -175,10 +163,6 @@ export function DocumentsTab({ facilityId, contracts }: DocumentsTabProps) {
 
   const reindexMutation = useMutation({
     mutationFn: async (documentId: string): Promise<void> => {
-      // Kick off a re-index with empty body — the server action will
-      // delete existing pages and start over. For a real re-index we'd
-      // need the cached raw text; for now we send a placeholder so the
-      // action flips status and surfaces failure if the source is missing.
       const res = await fetch("/api/ai/index-document", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

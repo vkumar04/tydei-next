@@ -1,13 +1,5 @@
 "use server"
 
-/**
- * Dashboard — contract lifecycle + spend/rebate trend composite.
- *
- * Single action returning the two chart payloads used on the dashboard:
- *   - Contract lifecycle pie (active/expiring/expired/other)
- *   - Monthly spend + rebate bar (12 months)
- */
-
 import { prisma } from "@/lib/db"
 import { cacheLife, cacheTag } from "next/cache"
 import { facilityAnalyticsTag } from "@/lib/actions/analytics/_cached"
@@ -48,7 +40,6 @@ async function computeDashboardCharts(
   cacheTag(facilityAnalyticsTag(facilityId))
   cacheLife("minutes")
 
-  // Pre-build the date window for spend/rebate queries.
   const windowStart = new Date(
     Date.UTC(
       referenceDate.getUTCFullYear(),

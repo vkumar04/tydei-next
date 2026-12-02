@@ -1,14 +1,5 @@
-/**
- * Tone → Tailwind color ladder shared by every HeroStat (and a few non-hero
- * cards). One pure module so the 21+ copies can't drift on the class strings.
- *
- * The exact class strings here are what the existing hero copies already use —
- * keep them identical so migration is visually a no-op.
- */
-
 export type Tone = "positive" | "negative" | "warning" | "muted"
 
-/** Big-number text color. */
 export function toneValueClass(tone: Tone): string {
   switch (tone) {
     case "positive":
@@ -22,7 +13,6 @@ export function toneValueClass(tone: Tone): string {
   }
 }
 
-/** Sublabel text color. */
 export function toneSublabelClass(tone: Tone): string {
   switch (tone) {
     case "positive":

@@ -1,10 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// W2.A.1 H-F — seeds must invoke recomputeMatchStatusesForVendor for
-// every distinct (vendorId, facilityId) pair they create, otherwise
-// freshly-seeded rows sit at matchStatus=pending forever and no UI
-// surface ever shows on_contract / price_variance coverage.
-
 const { recomputeMock } = vi.hoisted(() => ({
   recomputeMock: vi.fn(),
 }))
@@ -13,9 +8,6 @@ vi.mock("@/lib/cog/recompute", () => ({
   recomputeMatchStatusesForVendor: (...args: unknown[]) => recomputeMock(...args),
 }))
 
-// seedCOGForContracts also imports rebate math helpers. Keep them real
-// (they don't touch the DB), just mock the contract-definitions helper
-// to always return true so the test exercises the rebate path.
 import { seedCOGRecords } from "../cog-records"
 import { seedCOGForContracts } from "../cog-for-contracts"
 
@@ -74,9 +66,6 @@ describe("seedCOGRecords — post-seed recompute (W2.A.1 H-F)", () => {
   it("invokes recomputeMatchStatusesForVendor once per distinct (vendorId, facilityId) pair", async () => {
     const { prisma, created } = makeFakePrisma()
 
-    // Minimal facility / vendor fixtures that satisfy seedCOGRecords's
-    // hard-coded reference set. The shape matches what the seed
-    // destructures ({ facilityId: f.x.id, vendorId: v.x.id }).
     const f = {
       lighthouseSurgical: { id: "fac-LS" },
       lighthouseCommunity: { id: "fac-LC" },
@@ -101,21 +90,17 @@ describe("seedCOGRecords — post-seed recompute (W2.A.1 H-F)", () => {
     }
 
     // @ts-expect-error — fake prisma shape is narrower than PrismaClient
-    // but covers every call the seed actually makes.
     await seedCOGRecords(prisma, {
       facilities: f,
       vendors: v,
     })
 
-    // The seed inserted at least one row — derive the expected unique
-    // (vendor, facility) pair set from what was actually created.
     expect(created.length).toBeGreaterThan(0)
     const uniquePairs = new Set(
       created.map((r) => `${r.vendorId}|${r.facilityId}`),
     )
     expect(recomputeMock).toHaveBeenCalledTimes(uniquePairs.size)
 
-    // Every call must use the (prisma, { vendorId, facilityId }) shape.
     for (const call of recomputeMock.mock.calls) {
       const [db, arg] = call as [
         unknown,
@@ -126,7 +111,6 @@ describe("seedCOGRecords — post-seed recompute (W2.A.1 H-F)", () => {
       expect(typeof arg.facilityId).toBe("string")
     }
 
-    // Each unique pair should appear exactly once in the call list.
     const invokedPairs = new Set(
       recomputeMock.mock.calls.map((call) => {
         const arg = (call as unknown[])[1] as {
@@ -144,7 +128,6 @@ describe("seedCOGForContracts — post-seed recompute (W2.A.1 H-F)", () => {
   it("invokes recomputeMatchStatusesForVendor for each (vendor × facility) pair created", async () => {
     const { prisma, created } = makeFakePrisma()
 
-    // One active contract with pricing items + facility links.
     prisma.contract.findMany.mockResolvedValueOnce([
       {
         id: "c-1",
@@ -173,7 +156,6 @@ describe("seedCOGForContracts — post-seed recompute (W2.A.1 H-F)", () => {
     const uniquePairs = new Set(
       created.map((r) => `${r.vendorId}|${r.facilityId}`),
     )
-    // At least the two facilities should have been hit.
     expect(uniquePairs.size).toBeGreaterThanOrEqual(2)
     expect(recomputeMock).toHaveBeenCalledTimes(uniquePairs.size)
 

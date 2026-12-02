@@ -1,18 +1,5 @@
 "use client"
 
-/**
- * Canonical PDF clause analyzer panel.
- *
- * Renders a `PDFContractAnalysisResult` from the canonical
- * `analyzePDFContract` engine (24 categories, 0-100 score, side-aware,
- * per-variant required clauses, regulatory cross-checks).
- *
- * Sister to {@link PdfClauseAnalyzerPanel}, which still renders the
- * legacy 0-10 `ClauseAnalysis` shape from
- * `lib/prospective-analysis/pdf-clause-analyzer.ts`. Both can coexist
- * — they're complementary.
- */
-
 import {
   Card,
   CardContent,
@@ -63,8 +50,6 @@ function overallRiskBadgeClass(level: RiskLevel): string {
 
 export interface CanonicalClauseAnalyzerPanelProps {
   result: PDFContractAnalysisResult
-  /** Set when the LLM extractor found no clauses — surface a helpful
-   *  empty-state instead of an alarming "100% risk" looking panel. */
   extractedClauseCount: number
   truncated: boolean
 }

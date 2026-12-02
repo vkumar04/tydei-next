@@ -168,21 +168,18 @@ describe("importContractPricing — chunked sequence end-to-end (feature 5)", ()
   it("first=replace+skip, middle=append+skip, last=append+run", async () => {
     const { importContractPricing } = await import("@/lib/actions/pricing-files")
 
-    // chunk 0
     await importContractPricing({
       contractId: "c1",
       items: [item("A")],
       mode: "replace",
       skipPostProcessing: true,
     })
-    // chunk 1 (middle)
     await importContractPricing({
       contractId: "c1",
       items: [item("B")],
       mode: "append",
       skipPostProcessing: true,
     })
-    // chunk 2 (last)
     await importContractPricing({
       contractId: "c1",
       items: [item("C")],
@@ -192,9 +189,7 @@ describe("importContractPricing — chunked sequence end-to-end (feature 5)", ()
 
     expect(deleteManyMock).toHaveBeenNthCalledWith(1, { where: { contractId: "c1" } })
     expect(deleteManyMock).toHaveBeenCalledTimes(3)
-    // insert ran for all three chunks.
     expect(createManyMock).toHaveBeenCalledTimes(3)
-    // post-processing ran exactly once (the last chunk).
     expect(recomputeAfterCogMock).toHaveBeenCalledTimes(1)
     expect(ensureCarveOutMock).toHaveBeenCalledTimes(1)
   })

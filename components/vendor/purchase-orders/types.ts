@@ -1,7 +1,5 @@
 import type { VendorPORow, VendorFacilityRow, VendorProductRow } from "@/lib/actions/vendor-purchase-orders"
 
-// ─── PO Type Config ────────────────────────────────────────────────
-
 export type POType = "standard" | "blanket" | "planned" | "contract" | "emergency"
 
 export const poTypeLabels: Record<POType, string> = {
@@ -20,11 +18,6 @@ export const poTypeDescriptions: Record<POType, string> = {
   emergency: "Urgent order requiring expedited processing",
 }
 
-// ─── PO Status Config ──────────────────────────────────────────────
-
-// M10 (2026-06-09 audit): only the real POStatus enum values — the phantom
-// pending_approval / acknowledged / processing / shipped / fulfilled /
-// rejected statuses never exist in the DB.
 export const poStatusConfig: Record<string, { label: string; color: string; description: string }> = {
   draft: { label: "Draft", color: "bg-gray-100 text-gray-800", description: "Draft order" },
   pending: { label: "Pending", color: "bg-orange-100 text-orange-800", description: "Awaiting facility review" },
@@ -33,8 +26,6 @@ export const poStatusConfig: Record<string, { label: string; color: string; desc
   completed: { label: "Completed", color: "bg-green-200 text-green-900", description: "Order completed" },
   cancelled: { label: "Cancelled", color: "bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300", description: "Order cancelled" },
 }
-
-// ─── Line Item Type ────────────────────────────────────────────────
 
 export interface POLineItem {
   productId: string
@@ -50,5 +41,4 @@ export interface POLineItem {
   exceptionReason?: string
 }
 
-// Re-export types from server actions for convenience
 export type { VendorPORow, VendorFacilityRow, VendorProductRow }

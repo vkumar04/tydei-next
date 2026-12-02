@@ -48,11 +48,6 @@ export interface ConnectionsTabProps {
   onAcceptConnection: (id: string) => void
   onRejectConnection: (id: string) => void
   onRemoveConnection: (id: string) => void
-  /**
-   * Facility grants/revokes a vendor's right to publish contracts straight into
-   * this facility's tenant with no per-contract review. Facility-owned on
-   * purpose — see Connection.autoActivateContracts.
-   */
   onSetAutoActivate: (id: string, enabled: boolean) => void
 }
 
@@ -260,11 +255,6 @@ export function ConnectionsTab({
                             </Badge>
                           </TableCell>
                           <TableCell>
-                            {/* Facility-owned. Off by default: accepting an
-                                invite means "let's do business", not
-                                "auto-approve every contract you send me". When
-                                off, the vendor's submissions land as pending
-                                and you review each one. */}
                             <label className="flex cursor-pointer items-center gap-2 text-xs">
                               <Checkbox
                                 checked={connection.autoActivateContracts}

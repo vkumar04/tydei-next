@@ -1,20 +1,5 @@
 "use client"
 
-/**
- * Print-friendly proposal analysis report (bug-bash C1, Charles 2026-06-11:
- * "Need a way to export/save the report").
- *
- * Rendered `hidden print:block` alongside the interactive upload tab; the
- * "Export report" button calls `window.print()` and the browser's
- * print-to-PDF does the saving — no new deps. A scoped `@media print` rule
- * in `app/globals.css` (keyed on `.proposal-report-print`) hides the rest of
- * the app shell so the printout is ONLY this report.
- *
- * Deliberately styled with literal light-mode colors (white background,
- * near-black text) instead of theme tokens, so a dark-mode session still
- * prints a clean light document.
- */
-
 import { useMountTime } from "@/hooks/use-mount-time"
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { formatCurrency, formatDate } from "@/lib/formatting"
@@ -98,7 +83,6 @@ export function ProposalReportPrint({
 
   return (
     <div className="proposal-report-print hidden bg-white p-8 text-black print:block">
-      {/* ── Header ──────────────────────────────────────────────────── */}
       <h1 className="text-xl font-bold">Vendor proposal analysis</h1>
       <div className="mt-1 space-y-0.5 text-sm text-neutral-600">
         {vendorName ? <p>Vendor: {vendorName}</p> : null}
@@ -110,7 +94,6 @@ export function ProposalReportPrint({
         </p>
       </div>
 
-      {/* ── Summary narrative (tells the story before the tables) ────── */}
       {narrative ? (
         <>
           <SectionTitle>Summary</SectionTitle>
@@ -118,7 +101,6 @@ export function ProposalReportPrint({
         </>
       ) : null}
 
-      {/* ── Verdict ─────────────────────────────────────────────────── */}
       {verdict ? (
         <>
           <SectionTitle>Verdict</SectionTitle>
@@ -146,7 +128,6 @@ export function ProposalReportPrint({
         </>
       ) : null}
 
-      {/* ── Term score ──────────────────────────────────────────────── */}
       {scored ? (
         <>
           <SectionTitle>Term score</SectionTitle>
@@ -175,7 +156,6 @@ export function ProposalReportPrint({
         </>
       ) : null}
 
-      {/* ── 12-month lookback (projection) ──────────────────────────── */}
       {lookback && lookback.vendorId !== null ? (
         <>
           <SectionTitle>12-month lookback (projection)</SectionTitle>
@@ -251,7 +231,6 @@ export function ProposalReportPrint({
         </>
       ) : null}
 
-      {/* ── Pricing file vs current COG cost ────────────────────────── */}
       {pricing ? (
         <>
           <SectionTitle>Pricing vs current cost</SectionTitle>
@@ -284,7 +263,6 @@ export function ProposalReportPrint({
         </>
       ) : null}
 
-      {/* ── Legal language scan ─────────────────────────────────────── */}
       {legal ? (
         <>
           <SectionTitle>Legal language scan</SectionTitle>

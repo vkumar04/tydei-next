@@ -60,7 +60,7 @@ describe("tier *Max validator coerces AI-extracted negatives to uncapped", () =>
         {
           tierNumber: 1,
           spendMin: 0,
-          spendMax: -1, // AI-extracted "no upper bound" sentinel
+          spendMax: -1,
           rebateType: "percent_of_spend",
           rebateValue: 0,
         },

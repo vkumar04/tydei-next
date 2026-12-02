@@ -1,12 +1,5 @@
 "use client"
 
-/**
- * Compare-Scenarios Table.
- *
- * Side-by-side comparison of every scenario the user has built. Highlights
- * the optimal row (max rebate delta) and offers per-row removal.
- */
-
 import {
   Card,
   CardContent,

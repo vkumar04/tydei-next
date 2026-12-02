@@ -9,25 +9,6 @@ import { serialize } from "@/lib/serialize"
 import { divisionInputSchema } from "@/lib/validators/divisions"
 import { assertDivisionsDeletable } from "@/lib/divisions/delete-guard"
 
-/**
- * Vendor division membership — super-user managed (Settings/Users feature).
- *
- * Divisions are vendor-scoped business units; a user is attached to zero or
- * more divisions within ONE vendor org via `DivisionMember`. Visibility
- * hard-scopes to attached divisions elsewhere; this module owns the CRUD.
- *
- * IDOR is the #1 invariant: every read AND write is scoped to the caller's
- * own vendor (`requireVendor().vendor.id`). Division ids and user ids passed
- * from the client are re-verified against that vendor before any mutation —
- * never a bare `where: { id }`. Writes additionally gate on
- * `requireCan("members.manage")` (only Super passes).
- *
- * `"use server"` files may only export async functions; the `interface`
- * declarations below are erased by the transform.
- */
-
-// ─── Types ───────────────────────────────────────────────────────
-
 export interface DivisionMemberUser {
   id: string
   name: string
@@ -43,16 +24,8 @@ export interface DivisionWithMembers {
   members: DivisionMemberUser[]
 }
 
-// ─── Validators ──────────────────────────────────────────────────
-
 const idSchema = z.string().min(1)
 
-// ─── Reads ───────────────────────────────────────────────────────
-
-/**
- * Every division in the caller's vendor org, each with its attached users.
- * Vendor-scoped via `requireVendor`.
- */
 export async function getVendorDivisionsWithMembers(): Promise<DivisionWithMembers[]> {
   let vendorId: string | undefined
   try {
@@ -97,10 +70,6 @@ export async function getVendorDivisionsWithMembers(): Promise<DivisionWithMembe
   }
 }
 
-/**
- * The vendor org's members (User rows) eligible to be attached to a
- * division. Vendor-scoped: only members of the caller's vendor org.
- */
 export async function getAttachableVendorUsers(): Promise<DivisionMemberUser[]> {
   let vendorId: string | undefined
   try {
@@ -114,7 +83,6 @@ export async function getAttachableVendorUsers(): Promise<DivisionMemberUser[]> 
       orderBy: { createdAt: "asc" },
     })
 
-    // De-dupe by user id (a user could theoretically hold >1 member row).
     const seen = new Set<string>()
     const users: DivisionMemberUser[] = []
     for (const m of members) {
@@ -129,8 +97,6 @@ export async function getAttachableVendorUsers(): Promise<DivisionMemberUser[]> 
     throw err
   }
 }
-
-// ─── Division CRUD (Super only) ──────────────────────────────────
 
 export async function createVendorDivision(input: {
   name: string
@@ -185,9 +151,6 @@ export async function updateVendorDivision(input: {
     const id = idSchema.parse(input.id)
     const parsed = divisionInputSchema.parse(input)
 
-    // IDOR guard: only update a division that belongs to the caller's
-    // vendor. `updateMany` with a compound where returns count 0 (rather
-    // than throwing) when the id isn't owned, so we can detect & reject.
     const result = await prisma.vendorDivision.updateMany({
       where: { id, vendorId: vendor.id },
       data: {
@@ -265,13 +228,6 @@ export async function deleteVendorDivision(id: string): Promise<void> {
   }
 }
 
-// ─── Member attach / detach (Super only) ─────────────────────────
-
-/**
- * Attach a user to a division. IDOR guards (both re-verified server-side):
- *   1. the division belongs to the caller's vendor;
- *   2. the user is a member of the SAME vendor org (no cross-tenant attach).
- */
 export async function attachUserToDivision(
   divisionId: string,
   userId: string,
@@ -286,14 +242,12 @@ export async function attachUserToDivision(
     const uId = idSchema.parse(userId)
 
     await prisma.$transaction(async (tx) => {
-      // Guard 1: division is in the caller's vendor.
       const division = await tx.vendorDivision.findFirst({
         where: { id: divId, vendorId: vendor.id },
         select: { id: true },
       })
       if (!division) throw new Error("Division not found")
 
-      // Guard 2: user is a member of the caller's vendor org.
       if (!vendor.organizationId) {
         throw new Error("Vendor has no organization")
       }
@@ -317,10 +271,6 @@ export async function attachUserToDivision(
   }
 }
 
-/**
- * Detach a user from a division. IDOR guard: the division must belong to
- * the caller's vendor before any row is removed.
- */
 export async function detachUserFromDivision(
   divisionId: string,
   userId: string,
@@ -335,7 +285,6 @@ export async function detachUserFromDivision(
     const uId = idSchema.parse(userId)
 
     await prisma.$transaction(async (tx) => {
-      // IDOR guard: division belongs to the caller's vendor.
       const division = await tx.vendorDivision.findFirst({
         where: { id: divId, vendorId: vendor.id },
         select: { id: true },

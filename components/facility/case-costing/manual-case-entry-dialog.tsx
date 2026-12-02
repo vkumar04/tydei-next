@@ -19,8 +19,6 @@ import { importCases } from "@/lib/actions/cases"
 import type { CaseInput } from "@/lib/validators/cases"
 import { formatCurrency, formatNumber } from "@/lib/formatting"
 
-/** Max synthesized case rows across all entries — guards against a typo'd
- *  volume creating tens of thousands of rows. */
 const MAX_CASES = 5_000
 
 interface EntryRow {
@@ -34,13 +32,6 @@ function blankRow(): EntryRow {
   return { _uid: crypto.randomUUID(), cpt: "", spendPerCase: "", volume: "" }
 }
 
-/**
- * Manual case-cost entry (Vick 2026-06-21): instead of only uploading a file,
- * a facility can type CPT code + average spend per case + expected volume. Each
- * row expands into `volume` real Case rows (totalSpend = the per-case average,
- * primaryCptCode = the CPT) via the SAME `importCases` path as the upload, so it
- * flows into every case-costing report, facility averages, and Analysis.
- */
 export function ManualCaseEntryDialog({
   facilityId,
   open,
@@ -83,7 +74,6 @@ export function ManualCaseEntryDialog({
     setRows((rs) => rs.map((r) => (r._uid === uid ? { ...r, ...patch } : r)))
 
   function handleSubmit() {
-    // Stamp a per-submit token so re-submits never collide on caseNumber.
     const token = crypto.randomUUID().slice(0, 8)
     const today = new Date().toISOString().slice(0, 10)
     const cases: CaseInput[] = []

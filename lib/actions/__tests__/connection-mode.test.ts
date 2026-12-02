@@ -1,20 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-/**
- * Coverage for the vendor connection-mode setter + IDOR scoping
- * (`lib/actions/connection-mode.ts`).
- *
- *  - `setConnectionMode` is vendor-scoped (no IDOR): the write is bound to
- *    the caller's own `vendor.id` and gated by `requireCan("settings.manage")`
- *    (Advanced and read-only users are blocked).
- *
- * (The unused facility-side gate `vendorContractsVisibleToFacility` and the
- * unused `getConnectionMode` read were removed 2026-07-03 — Vick "remove
- * them if they're not being used". The ONE mode-gated read is now
- * `getFacilityActualsForVendor`, covered by
- * `facility-actuals-for-vendor.test.ts`.)
- */
-
 const { connectionUpdateManyMock } = vi.hoisted(() => ({
   connectionUpdateManyMock: vi.fn(),
 }))
@@ -73,7 +58,6 @@ describe("setConnectionMode — vendor-scoped write, gated (IDOR + Super-only)",
       unknown
     >
     expect(where).toEqual({ id: "conn-1", vendorId: "vendor-caller" })
-    // It is NOT a bare { id }.
     expect(Object.keys(where)).toContain("vendorId")
   })
 

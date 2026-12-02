@@ -100,9 +100,6 @@ export function getPricingColumns(
       },
     },
     {
-      // Charles iMessage 2026-04-20 N17: per-SKU carve-out %. Rendered
-      // as the stored fraction × 100 for readability (0.03 → "3.00%").
-      // Empty when null (no carve-out for this SKU).
       id: "carveOutPercent",
       header: "Carve-Out",
       accessorFn: (row) =>

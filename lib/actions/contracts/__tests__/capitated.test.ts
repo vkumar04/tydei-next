@@ -1,15 +1,3 @@
-/**
- * Integration tests for `getCapitatedRebateForContract`.
- *
- * Mocks Prisma + auth at the module boundary. The wrapper builds a
- * CAPITATED config (with optional embedded SPEND_REBATE) from the
- * contract's first `capitated_price_reduction` term, pulls vendor COG in
- * window, and runs the canonical engine.
- *
- * Engine math correctness is covered by per-engine unit tests; these
- * assertions just lock down that the wrapper assembles the right
- * RebateConfig + PeriodData and surfaces the right diagnostics.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type FakeTier = {
@@ -151,7 +139,7 @@ describe("getCapitatedRebateForContract", () => {
               tierNumber: 1,
               spendMin: 0,
               spendMax: null,
-              rebateValue: 0.05, // 5% — under cap → 50k * 5% = 2500
+              rebateValue: 0.05,
             }),
           ],
         }),
@@ -178,12 +166,10 @@ describe("getCapitatedRebateForContract", () => {
     const r = await getCapitatedRebateForContract({ contractId: "c-1" })
     expect(r.result).not.toBeNull()
     expect(r.result?.type).toBe("CAPITATED")
-    // Group spend = 50k, cap = 100k → eligibleSpend = 50k, no overage warning.
     expect(r.result?.eligibleSpend).toBe(50_000)
     expect(
       r.result?.warnings.some((w) => w.includes("exceeded period cap")),
     ).toBe(false)
-    // Embedded SPEND_REBATE at 5% on 50k → 2500.
     expect(r.result?.rebateEarned).toBeCloseTo(2_500, 2)
     expect(r.diagnostics.periodCap).toBe(100_000)
     expect(r.diagnostics.groupedReferenceNumberCount).toBe(2)
@@ -234,7 +220,7 @@ describe("getCapitatedRebateForContract", () => {
       vendorId: "v-1",
       effectiveDate: new Date("2026-01-01"),
       expirationDate: new Date("2026-12-31"),
-      terms: [], // Prisma include filters by termType — empty here
+      terms: [],
     }
     const r = await getCapitatedRebateForContract({ contractId: "c-1" })
     expect(r.result).toBeNull()

@@ -17,11 +17,6 @@ import { alertTypeIconConfig } from "./alert-config"
 export type StatusFilterValue = "open" | "resolved" | "dismissed" | "all"
 export type SeverityFilterValue = "all" | "high" | "medium" | "low"
 
-/**
- * Map the inbox status filter to the server `status` param. "open"/"all" →
- * undefined (server default = new_alert+read). Shared by the facility AND
- * vendor inbox wrappers so the mapping lives in one place.
- */
 export function serverStatusFor(
   status: StatusFilterValue,
 ): "resolved" | "dismissed" | undefined {

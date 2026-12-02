@@ -1,18 +1,3 @@
-/**
- * Shared helpers for the mass-upload pipeline.
- *
- * Plain server-side module (no "use server" directive) — only imported
- * by the actual server action files under lib/actions/imports/*.
- *
- * Contents:
- *   - TargetField (type)
- *   - mapColumnsWithAI (TypeSafe Jev, then localFallbackMap)
- *   - localFallbackMap (deterministic fallback)
- *   - parseCSV / parseMoney / parseDate / toSafeDate
- *   - findOrCreateVendorByName (thin wrapper over lib/vendors/resolve)
- *   - get (row-by-mapping field getter)
- *   - toContractType / toPerfPeriod / toTermType / toRebateType (AI→enum)
- */
 import { detectHeaderRowIndex } from "@/lib/utils/tabular/detect-headers"
 import { parseXlsxMatrixBounded } from "@/lib/xlsx/parse-xlsx-bounded"
 import { parseCsvTextBounded } from "@/lib/csv/parse-csv-bounded"
@@ -30,13 +15,6 @@ export type TargetField = { key: string; label: string; required: boolean }
 
 export { redactPhiSampleValues } from "@/lib/ai/phi-redaction"
 
-/**
- * AI-backed column mapper. Instead of hardcoding every possible header
- * alias ("ReferenceNumber", "Product Catgory" [sic], etc.), we ask
- * TypeSafe Jev (one Choice per target field) to map the caller's source
- * CSV/Excel headers to a target schema. Falls back to a best-effort fuzzy
- * match when Jev is unavailable (no API key, timeout, HTTP error).
- */
 export async function mapColumnsWithAI(
   sourceHeaders: string[],
   targetFields: TargetField[],
@@ -56,14 +34,6 @@ export async function mapColumnsWithAI(
 
 const NORM = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "")
 
-/**
- * Score a header against a target. Higher = better.
- *  3 — exact normalized match with key or label
- *  2 — label contains the normalized header (e.g. header "Vendor" fits
- *      the label "Vendor / Supplier Name"), or vice versa
- *  1 — key substring (key is usually a terser identifier)
- *  0 — no match
- */
 function scoreHeaderAgainstField(
   normalizedHeader: string,
   normalizedKey: string,
@@ -86,14 +56,6 @@ function scoreHeaderAgainstField(
   ) {
     return 1
   }
-  // 2026-05-25 (Charles Bugs.rtfd verification round): the previous
-  // scorer required the FULL header to appear as a contiguous substring
-  // of the concatenated normalized label, so real-world headers like
-  // "Reference numer" (typo) or "Catalog Item" (two words from
-  // different label tokens) silently dropped to score 0 even though
-  // "reference" / "catalog" were valid label tokens. Add a token-level
-  // pass: if any label TOKEN ≥ 4 chars is a substring of the
-  // normalized header, score 1.
   for (const token of labelTokens) {
     if (token.length >= 4 && normalizedHeader.includes(token)) return 1
   }
@@ -104,21 +66,6 @@ export function localFallbackMap(
   headers: string[],
   targetFields: TargetField[],
 ): Record<string, string> {
-  // Charles 2026-04-23 — the prior mapper used `headers.find()` per
-  // target independently. That let a short, ambiguous header like
-  // "Vendor" match BOTH `vendorName` (label "Vendor / Supplier Name")
-  // AND `refNumber` (label "Catalog / Product Reference / Vendor Item
-  // Number") because "vendor" is a substring of each label. First-
-  // defined target won its header, BUT the later target's .find()
-  // didn't know the header was taken — so it happily matched the
-  // SAME header a second time. Result: vendorItemNo landed in
-  // refNumber too, clobbering the real Vendor Item Number column.
-  // We saw this on Lighthouse Surgical Center: 21,377 imported COG
-  // rows all had vendorItemNo = vendor name, 0 on-contract matches.
-  //
-  // Fix: score every (field, header) pair, then greedily pick the
-  // highest-score pairs first, marking used headers so no target
-  // double-consumes. Ties break by earlier-declared target.
   interface Candidate {
     fieldKey: string
     header: string
@@ -130,10 +77,6 @@ export function localFallbackMap(
     const field = targetFields[i]
     const k = NORM(field.key)
     const l = NORM(field.label)
-    // Split the label into normalized tokens (alphanumeric runs) so
-    // scoreHeaderAgainstField can match real-world headers that
-    // concatenate two label tokens (e.g. "Catalog Item" → "catalogitem"
-    // hits the "catalog" token on the Vendor Item Number label).
     const labelTokens = field.label
       .split(/[^A-Za-z0-9]+/)
       .map((t) => t.toLowerCase())
@@ -162,7 +105,6 @@ export function localFallbackMap(
   return mapping
 }
 
-/** Get a field value from a row using the resolved column mapping. */
 export function get(
   row: Record<string, string>,
   mapping: Record<string, string>,
@@ -173,41 +115,13 @@ export function get(
   return (row[col] ?? "").trim()
 }
 
-/**
- * Parse a CSV string into an array of row objects keyed by header.
- * Handles BOMs, CRLF line endings, and quoted fields containing commas.
- *
- * Delegates to the canonical bounded parser \u2014 this was a fourth hand-rolled
- * copy of the same splitter, and the only one still reachable from a Server
- * Action (`ingestCOGRecordsCSV`, the case-costing imports), where the caller
- * passes the whole file as a string. Row/column caps apply here too.
- */
 export function parseCSV(text: string): Record<string, string>[] {
   return parseCsvTextBounded(text).rows
 }
 
-/** Trim + strip "$ 205.00" / "$205.00" / "205.00" / "" → number. */
-/**
- * Parse an .xlsx workbook buffer into a list of row records keyed by
- * header. Handles the two real-world quirks that broke the SYK
- * carve-out + joint-pricing files:
- *
- *   1. Rich-text cells (formatted text runs) — see `excelCellToString`.
- *   2. Phantom trailing rows from accidental fill-down (Excel will
- *      report `rowCount = 1,048,576` if even one column is dragged to
- *      the bottom). We stop iterating after a long consecutive run of
- *      sparse rows (< 2 populated cells), then trim trailing sparse
- *      rows out of the result.
- */
 export async function parseXlsxBufferToRows(
   buffer: Buffer,
 ): Promise<{ headers: string[]; rows: Record<string, string>[] }> {
-  // Memory-bounded streaming parse (security #9): never materialize the
-  // whole sheet via `xlsx.load` — a decompression bomb would OOM the
-  // container. `parseXlsxMatrixBounded` streams the first worksheet
-  // row-by-row, coercing each cell with `excelCellToString`, and aborts
-  // past hard row/cell caps. The header row is detected below any
-  // report title rows; everything after it is data.
   const matrix = await parseXlsxMatrixBounded(buffer, excelCellToString)
   if (matrix.length === 0) return { headers: [], rows: [] }
 
@@ -248,25 +162,6 @@ export async function parseXlsxBufferToRows(
   return { headers, rows }
 }
 
-/**
- * Coerce an ExcelJS cell value to a plain string.
- *
- * Bug 2026-05-25 (Vick "SYK Carve out.xlsx" import producing
- * `[object Object]`): `String(cellValue)` doesn't handle the non-primitive
- * shapes ExcelJS returns for formatted/computed cells. A workbook with
- * rich-text headers (bold/font runs) had its `Description` and
- * `Carve out %` headers collapse to `"[object Object]"`, the column
- * mapper dropped those columns, and every catalog-id cell came through
- * as `"[object Object]"` too.
- *
- * Handles the cell shapes documented in exceljs's Worksheet#getRow.values:
- *   - rich text: `{ richText: [{ text }, ...] }` → concatenated text
- *   - formula/sharedFormula: `{ formula, result }` → recurse on `result`
- *   - hyperlink: `{ text, hyperlink }` → display text (fallback to URL)
- *   - error: `{ error }` → empty string (treat as blank cell)
- *   - Date → ISO 8601 (parseDate / parseMoney can read it)
- *   - primitives → String(v)
- */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function excelCellToString(value: any): string {
   if (value == null) return ""
@@ -291,8 +186,6 @@ export function excelCellToString(value: any): string {
 export function parseMoney(raw: string | undefined): number {
   if (!raw) return 0
   let cleaned = raw.replace(/[$,\s]/g, "")
-  // Audit L22: accounting-style parenthesized amounts are NEGATIVE —
-  // "(100)" is a $100 credit/reversal, not +100.
   let negative = false
   if (/^\(.*\)$/.test(cleaned)) {
     negative = true
@@ -305,7 +198,6 @@ export function parseMoney(raw: string | undefined): number {
   return negative ? -n : n
 }
 
-/** Parse MM/DD/YYYY or YYYY-MM-DD or MM/DD/YYYY HH:MM → Date. */
 export function parseDate(raw: string | undefined): Date | null {
   if (!raw) return null
   const cleaned = raw.trim().split(" ")[0]
@@ -340,8 +232,6 @@ export async function findOrCreateVendorByName(
   const id = await resolveVendorId(name, { facilityId: opts?.facilityId })
   return id!
 }
-
-// ─── AI → Prisma enum coercers ──────────────────────────────────
 
 export function toContractType(
   v: RichContractExtractData["contractType"],
@@ -385,8 +275,6 @@ export function toTermType(v: string | null | undefined): TermType {
     "capitated_price_reduction",
     "capitated_pricing_rebate",
     "payment_rebate",
-    // `growth_rebate` removed 2026-05-25 — express as spend_rebate +
-    // growthOnly=true at the term-row level instead.
     "compliance_rebate",
     "fixed_fee",
     "locked_pricing",
