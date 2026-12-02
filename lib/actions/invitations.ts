@@ -12,9 +12,13 @@ import {
 } from "@/lib/auth-server"
 import { requireAuth } from "@/lib/actions/auth"
 import { isMemberUserUniqueViolation } from "@/lib/db/unique-violation"
+import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 import type { SafeResult } from "@/lib/actions/safe-result"
 
 const invitationIdSchema = z.string().trim().min(1).max(200)
+
+const INVALID_INVITATION_MESSAGE =
+  "This invitation is no longer valid. Ask whoever invited you to send a new one."
 
 const UNEXPECTED_MESSAGE =
   "Accepting the invitation failed unexpectedly. Try again, or ask whoever invited you to resend it."
@@ -31,8 +35,10 @@ async function pendingInvitationOrganizationId(id: string): Promise<string | nul
 export async function acceptOrganizationInvitation(
   invitationId: string,
 ): Promise<SafeResult<null>> {
-  const id = invitationIdSchema.parse(invitationId)
   const session = await requireAuth()
+  const parsed = invitationIdSchema.safeParse(invitationId)
+  if (!parsed.success) return { ok: false, error: INVALID_INVITATION_MESSAGE }
+  const id = parsed.data
   const userId = session.user.id
   const ctx = { userId, invitationId: id }
 
@@ -42,7 +48,17 @@ export async function acceptOrganizationInvitation(
   })
   if (existing) {
     const pendingOrgId = await pendingInvitationOrganizationId(id)
-    if (pendingOrgId && pendingOrgId !== existing.organizationId) {
+    if (pendingOrgId === null) {
+      const ownInvitation = await prisma.invitation.findFirst({
+        where: {
+          id,
+          organizationId: existing.organizationId,
+          email: insensitiveEquals(session.user.email),
+        },
+        select: { id: true },
+      })
+      if (!ownInvitation) return { ok: false, error: INVALID_INVITATION_MESSAGE }
+    } else if (pendingOrgId !== existing.organizationId) {
       return { ok: false, error: ALREADY_IN_ORGANIZATION_MESSAGE }
     }
     try {

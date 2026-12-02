@@ -208,6 +208,13 @@ export async function undoAcceptedMembership(args: {
   })
 }
 
+export async function _hookAfterRemoveMember(userId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const remaining = await tx.member.count({ where: { userId } })
+    if (remaining === 0) await clearTenantGrants(tx, userId)
+  })
+}
+
 export async function _hookAfterAcceptInvitation(args: {
   userId: string
   organizationId: string
@@ -530,6 +537,9 @@ export const auth = betterAuth({
             memberId: member.id,
             organizationId: org.id,
           })
+        },
+        afterRemoveMember: async ({ member }) => {
+          await _hookAfterRemoveMember(member.userId)
         },
       },
     }),

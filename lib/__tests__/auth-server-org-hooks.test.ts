@@ -64,6 +64,7 @@ import {
   _hookBeforeAcceptInvitation,
   _hookBeforeUpdateMemberRole,
   _hookBeforeRemoveMember,
+  _hookAfterRemoveMember,
   _hookAssertActorCan,
   _hookAfterAcceptInvitation,
   _hookAssertCanAcceptInvitation,
@@ -520,5 +521,20 @@ describe("vendor invite for a brand-new email, end to end through the hooks", ()
     await expect(
       _hookAssertCanAcceptInvitation({ userId: db.user.id, organizationId: "org-other" }),
     ).rejects.toThrow(ALREADY_IN_ORGANIZATION_MESSAGE)
+  })
+})
+
+describe("organizationHooks — afterRemoveMember clears tenant grants", () => {
+  it("clears facility assignments and division memberships once the user has no membership left", async () => {
+    memberCountMock.mockResolvedValue(0)
+    await _hookAfterRemoveMember("u-9")
+    expect(facilityAssignmentDeleteManyMock).toHaveBeenCalledWith({ where: { userId: "u-9" } })
+    expect(divisionMemberDeleteManyMock).toHaveBeenCalledWith({ where: { userId: "u-9" } })
+  })
+
+  it("leaves grants alone if the user still has a membership", async () => {
+    memberCountMock.mockResolvedValue(1)
+    await _hookAfterRemoveMember("u-9")
+    expect(facilityAssignmentDeleteManyMock).not.toHaveBeenCalled()
   })
 })

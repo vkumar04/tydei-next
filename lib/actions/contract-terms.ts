@@ -16,7 +16,7 @@ import {
 import { z } from "zod"
 import { serialize } from "@/lib/serialize"
 import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-accrual"
-import { resolveCategoryIdsToNames } from "@/lib/contracts/resolve-category-names"
+import { resolveTermScopeCategories } from "@/lib/contracts/resolve-category-names"
 import { normalizeScopedItemNumbers } from "@/lib/contracts/normalize-scoped-item-numbers"
 
 async function recomputeAccrualSafe(contractId: string): Promise<void> {
@@ -103,7 +103,7 @@ async function _createContractTermImpl(
     categories?: string[]
   } = { ...termData }
   if (scopedCategoryIds && scopedCategoryIds.length > 0) {
-    termDataWithCategories.categories = await resolveCategoryIdsToNames(
+    termDataWithCategories.categories = await resolveTermScopeCategories(
       scopedCategoryIds,
       owningContract.facilityId ?? facility.id,
     )
@@ -232,7 +232,7 @@ async function _updateContractTermImpl(
       : new Date(Date.UTC(9999, 11, 31))
   }
   if (scopedCategoryIds !== undefined) {
-    updateData.categories = await resolveCategoryIdsToNames(
+    updateData.categories = await resolveTermScopeCategories(
       scopedCategoryIds,
       owningContract.facilityId ?? facility.id,
     )

@@ -12,21 +12,29 @@ WHERE ranked.rn > 1;
 DELETE FROM "member" WHERE "id" IN (SELECT "id" FROM "_member_dropped");
 
 UPDATE "member" m
-SET "role" = 'admin' || COALESCE(substring(m."role" FROM ':.*$'), '')
+SET "role" = CASE
+    WHEN split_part(m."role", ':', 1) IN ('admin', 'owner') THEN m."role"
+    ELSE 'admin' || COALESCE(substring(m."role" FROM ':.*$'), '')
+  END,
+  "accessTier" = 'super'
 WHERE m."id" IN (
   SELECT DISTINCT ON (cand."organizationId") cand."id"
   FROM "member" cand
   JOIN "user" u ON u."id" = cand."userId"
-  WHERE cand."organizationId" IN (
-    SELECT d."organizationId" FROM "_member_dropped" d
-    WHERE split_part(d."role", ':', 1) IN ('admin', 'owner')
-  )
+  WHERE cand."organizationId" IN (SELECT d."organizationId" FROM "_member_dropped" d)
   AND NOT EXISTS (
-    SELECT 1 FROM "member" adm
-    WHERE adm."organizationId" = cand."organizationId"
-      AND split_part(adm."role", ':', 1) IN ('admin', 'owner')
+    SELECT 1 FROM "member" mgr
+    WHERE mgr."organizationId" = cand."organizationId"
+      AND split_part(mgr."role", ':', 1) IN ('admin', 'owner')
+      AND mgr."accessTier" = 'super'
   )
-  ORDER BY cand."organizationId", (u."deactivatedAt" IS NOT NULL) ASC, cand."createdAt" ASC, cand."id" ASC
+  ORDER BY
+    cand."organizationId",
+    (u."deactivatedAt" IS NOT NULL) ASC,
+    (split_part(cand."role", ':', 1) IN ('admin', 'owner')) DESC,
+    (cand."accessTier" = 'super') DESC,
+    cand."createdAt" ASC,
+    cand."id" ASC
 );
 
 DROP TABLE "_member_dropped";

@@ -27,10 +27,12 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { toast } from "sonner"
+import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 
 export function CategoriesTab() {
   const [addOpen, setAddOpen] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null)
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
 
@@ -72,7 +74,7 @@ export function CategoriesTab() {
       if (!res.ok) throw new Error(res.error)
       return res.data
     },
-    onSuccess: () => { invalidate(); toast.success("Category deleted") },
+    onSuccess: () => { invalidate(); setPendingDelete(null); toast.success("Category deleted") },
     onError: (err) => toast.error(err.message),
   })
 
@@ -144,7 +146,7 @@ export function CategoriesTab() {
                     {c.isGlobal ? null : (
                       <div className="flex gap-1">
                         <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${c.name}`} onClick={() => openEdit(c)}><Pencil className="h-3 w-3" /></Button>
-                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" aria-label={`Delete ${c.name}`} disabled={deleteMut.isPending} onClick={() => deleteMut.mutate(c.id)}><Trash2 className="h-3 w-3" /></Button>
+                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" aria-label={`Delete ${c.name}`} disabled={deleteMut.isPending} onClick={() => setPendingDelete({ id: c.id, name: c.name })}><Trash2 className="h-3 w-3" /></Button>
                       </div>
                     )}
                   </TableCell>
@@ -173,6 +175,16 @@ export function CategoriesTab() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null) }}
+        title="Delete category"
+        description={pendingDelete ? `Delete "${pendingDelete.name}"? This can't be undone. Categories used by a contract can't be deleted.` : ""}
+        onConfirm={() => { if (pendingDelete) deleteMut.mutate(pendingDelete.id) }}
+        isLoading={deleteMut.isPending}
+        variant="destructive"
+      />
     </>
   )
 }
