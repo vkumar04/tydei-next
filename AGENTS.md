@@ -274,10 +274,15 @@ never the test.
       words (MCR, MAPD, "Gold Plus", "Senior Advantage"), MA shorthand,
       workers' comp, self-pay, Marketplace/Exchange products (commercial),
       managed-Medicaid brands, commercial words and brands, else `other`.
-    - Bare "MA" is `other` — in several states it means Medical Assistance.
-      A whole-word MA counts as Medicare Advantage only with a plan token
-      (HMO/PPO/PFFS/SNP) or a commercial brand ("Humana MA"), and never with
-      a managed-Medicaid brand (`isMedicareAdvantageShorthand`).
+    - Bare "MA" is `other` — in several states it means Medical Assistance,
+      and after a payor name it is usually the Massachusetts suffix. A
+      whole-word MA counts as Medicare Advantage only directly before a plan
+      token ("MA PPO", `ma (hmo|ppo|pffs|snp)`; "PPO MA" does not count) or
+      beside a brand on the explicit list Humana, Aetna, UHC/United*, Cigna,
+      Wellcare ("Humana MA"). It never counts after "of", with a Blue plan
+      (Blue Cross/Shield, BCBS*), Anthem, Tufts or Harvard Pilgrim, or with a
+      managed-Medicaid brand, so "BCBS of MA HMO" and "Anthem MA" stay
+      commercial (`isMedicareAdvantageShorthand`). MAPD is always Medicare.
     - A plan token marks a Medicare case as Medicare Advantage only when it
       follows the Medicare word with no commercial brand in between, and
       never when the text says supplement, supp, medigap or secondary — so

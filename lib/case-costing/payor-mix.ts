@@ -44,8 +44,6 @@ const MEDICARE_PATTERNS = [
   /\bsenior advantage\b/,
 ]
 
-const MEDICARE_ADVANTAGE_PLAN_TOKEN = /\b(hmo|ppo|pffs|snp)\b/
-
 const MARKETPLACE_PATTERN = /\b(marketplace|exchange)\b/
 
 const MEDICAID_MANAGED_BRAND_PATTERNS = [
@@ -109,10 +107,23 @@ export function hasCommercialPayorBrand(text: string): boolean {
   return matchesAny(COMMERCIAL_BRAND_PATTERNS, text)
 }
 
+const MA_BEFORE_PLAN_TOKEN = /\bma (hmo|ppo|pffs|snp)\b/
+
+const MA_STATE_SUFFIX_PATTERNS = [
+  /\bof ma\b/,
+  /\bblue ?(cross|shield)\b/,
+  /\bbc ?bs/,
+  /\b(anthem|tufts)\b/,
+  /\bharvard pilgrim\b/,
+]
+
+const MA_SHORTHAND_BRANDS = /\b(humana|aetna|uhc|united\w*|cigna|wellcare)\b/
+
 export function isMedicareAdvantageShorthand(text: string): boolean {
   if (!/\bma\b/.test(text)) return false
   if (matchesMedicaidManagedBrand(text)) return false
-  return MEDICARE_ADVANTAGE_PLAN_TOKEN.test(text) || hasCommercialPayorBrand(text)
+  if (matchesAny(MA_STATE_SUFFIX_PATTERNS, text)) return false
+  return MA_BEFORE_PLAN_TOKEN.test(text) || MA_SHORTHAND_BRANDS.test(text)
 }
 
 export function isMedicaidManagedBrand(

@@ -217,3 +217,36 @@ describe("classifyPayorClass regression table against the pre-follow-up classifi
     expect(classifyPayorClass(raw)).toBe(expected)
   })
 })
+
+describe("MA as a Massachusetts suffix is not Medicare Advantage", () => {
+  it.each([
+    ["BCBS of MA", "commercial"],
+    ["Blue Cross Blue Shield of MA", "commercial"],
+    ["BCBS MA", "commercial"],
+    ["Blue Cross MA", "commercial"],
+    ["BCBS of MA HMO", "commercial"],
+    ["BCBS MA PPO", "commercial"],
+    ["BCBSMA", "commercial"],
+    ["Anthem MA", "commercial"],
+    ["Harvard Pilgrim MA", "commercial"],
+    ["Tufts MA", "other"],
+    ["Aetna of MA", "commercial"],
+    ["PPO MA", "commercial"],
+    ["HMO - MA", "commercial"],
+    ["Humana MA", "medicare"],
+    ["Aetna MA", "medicare"],
+    ["UHC MA", "medicare"],
+    ["UnitedHealthcare MA", "medicare"],
+    ["Cigna MA", "medicare"],
+    ["Wellcare MA", "medicare"],
+    ["MA - Humana", "medicare"],
+    ["Humana MA PPO", "medicare"],
+    ["MA PPO", "medicare"],
+    ["MA HMO", "medicare"],
+    ["MAPD", "medicare"],
+    ["Kaiser MA", "commercial"],
+  ] as const)("%s → %s", (raw, expected) => {
+    expect(classifyPayorClass(raw)).toBe(expected)
+  })
+})
+

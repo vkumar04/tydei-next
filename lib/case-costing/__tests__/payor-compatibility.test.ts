@@ -204,6 +204,28 @@ describe("Medicare Advantage and managed Medicaid markers", () => {
     expect(ids("Medicare/Aetna PPO", [AETNA_MA, HUMANA_MA, ANTHEM])).toEqual(["aetna-ma"])
   })
 
+  it("Medicare Advantage Secondary does not pool MA contracts", () => {
+    expect(casePayorProfile("Medicare Advantage Secondary").medicareAdvantage).toBe(false)
+    expect(ids("Medicare Advantage Secondary", [AETNA_MA, HUMANA_MA, ANTHEM])).toEqual([])
+  })
+
+  it("a Massachusetts MA suffix stays commercial and never pools MA contracts", () => {
+    for (const payorClass of [
+      "BCBS of MA",
+      "Blue Cross Blue Shield of MA",
+      "BCBS MA",
+      "Blue Cross MA",
+      "BCBS of MA HMO",
+      "BCBS MA PPO",
+      "Anthem MA",
+    ]) {
+      expect(casePayorProfile(payorClass).medicareAdvantage).toBe(false)
+      expect(ids(payorClass, [ANTHEM, AETNA_MA, HUMANA_MA])).toEqual(["anthem"])
+    }
+    expect(ids("Harvard Pilgrim MA", [ANTHEM, AETNA_MA, HUMANA_MA])).toEqual(["anthem"])
+    expect(ids("PPO MA", [ANTHEM, AETNA_MA, HUMANA_MA])).toEqual(["anthem"])
+  })
+
   it("brand plus MA prices from Medicare Advantage contracts, never commercial", () => {
     expect(ids("Humana MA", [AETNA, AETNA_MA, HUMANA_MA])).toEqual(["humana-ma"])
     expect(ids("Aetna MA", [AETNA, AETNA_MA, HUMANA_MA])).toEqual(["aetna-ma"])
