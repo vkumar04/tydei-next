@@ -380,12 +380,17 @@ async function lockAndAssertAdminsRemain(
   }
 }
 
+async function lockOrgMembers(tx: Tx, organizationId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "member" WHERE "organizationId" = ${organizationId} FOR UPDATE`
+}
+
 async function assertLeavesAnOrgAdmin(
   tx: Tx,
   organizationId: string,
   memberId: string,
   organizationName: string,
 ): Promise<void> {
+  await lockOrgMembers(tx, organizationId)
   const others = await tx.member.findMany({
     where: { organizationId, NOT: { id: memberId }, user: { deactivatedAt: null } },
     select: { role: true },
@@ -417,7 +422,8 @@ async function assertOrgsKeepAnAdmin(
       orgs.set(m.organizationId, m.organization?.name ?? "this organization")
     }
   }
-  for (const [organizationId, organizationName] of orgs) {
+  for (const [organizationId, organizationName] of [...orgs].sort(([a], [b]) => a.localeCompare(b))) {
+    await lockOrgMembers(tx, organizationId)
     const remaining = await tx.member.findMany({
       where: {
         organizationId,

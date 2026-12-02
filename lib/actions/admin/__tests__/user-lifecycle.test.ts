@@ -502,6 +502,23 @@ describe("access tier changes", () => {
     expect(m.memberUpdateMany).not.toHaveBeenCalled()
   })
 
+  it("locks the organization's member rows before counting its remaining admins", async () => {
+    m.userFindUnique.mockResolvedValueOnce({
+      role: "facility",
+      members: [membership({ role: "admin", accessTier: "super" })],
+    })
+    m.memberFindMany.mockResolvedValueOnce([{ role: "member" }])
+    await adminSetUserAccess("u1", { orgRole: "member" })
+    const lock = m.queryRaw.mock.calls.find(([sql]) =>
+      (sql as TemplateStringsArray).join("?").includes('FROM "member"'),
+    )
+    expect(lock).toBeDefined()
+    expect((lock![0] as TemplateStringsArray).join("?")).toMatch(/FOR UPDATE/)
+    expect(m.queryRaw.mock.invocationCallOrder[m.queryRaw.mock.calls.indexOf(lock!)]).toBeLessThan(
+      m.memberFindMany.mock.invocationCallOrder.at(-1)!,
+    )
+  })
+
   it("keeps a vendor sub-role and skips the last-admin check when only the tier changes", async () => {
     m.userFindUnique.mockResolvedValueOnce({
       role: "vendor",
