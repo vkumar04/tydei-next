@@ -23,6 +23,7 @@ import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
 import { serialize } from "@/lib/serialize"
 import { revalidatePath } from "next/cache"
+import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 const normalize = normalizeCategoryKey
 
@@ -267,10 +268,10 @@ export async function remapCOGCategory(input: {
     await upsertConfirmedCategoryMapping(tx, { facilityId: facility.id, from, to })
 
     const oldCat = await tx.productCategory.findFirst({
-      where: { name: { equals: from, mode: "insensitive" } },
+      where: { name: insensitiveEquals(from) },
     })
     const newCat = await tx.productCategory.findFirst({
-      where: { name: { equals: to, mode: "insensitive" } },
+      where: { name: insensitiveEquals(to) },
     })
     if (oldCat && newCat && oldCat.id !== newCat.id) {
       await tx.contract.updateMany({
@@ -297,13 +298,13 @@ export async function remapCOGCategory(input: {
     }, { timeout: 30_000 })
   } else {
     const removed = await prisma.categoryMapping.deleteMany({
-      where: { facilityId: facility.id, cogCategory: { equals: from, mode: "insensitive" } },
+      where: { facilityId: facility.id, cogCategory: insensitiveEquals(from) },
     })
     if (removed.count === 0) {
       const globalDefault = await prisma.categoryMapping.findFirst({
         where: {
           facilityId: null,
-          cogCategory: { equals: from, mode: "insensitive" },
+          cogCategory: insensitiveEquals(from),
           isConfirmed: true,
           contractCategory: { not: null },
         },

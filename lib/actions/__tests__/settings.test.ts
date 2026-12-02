@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { APIError } from "better-auth/api"
 
 const {
   memberFindFirstMock,
@@ -149,7 +150,7 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
           email: "new@example.com",
           role: "admin",
         }),
-      ).resolves.toBeUndefined()
+      ).resolves.toEqual({ ok: true, data: null })
 
       expect(authCreateInvitationMock).toHaveBeenCalledOnce()
       expect(authCreateInvitationMock).toHaveBeenCalledWith(
@@ -161,6 +162,41 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
           }),
         }),
       )
+    })
+
+    it("returns the hook's refusal message instead of throwing", async () => {
+      asUser("u-admin", "facility")
+      memberFindFirstMock.mockResolvedValue({ role: "owner" })
+      authCreateInvitationMock.mockRejectedValue(
+        new APIError("BAD_REQUEST", {
+          message: "That person already belongs to another organization.",
+        }),
+      )
+
+      await expect(
+        inviteTeamMember({
+          organizationId: "org-1",
+          email: "taken@example.com",
+          role: "member",
+        }),
+      ).resolves.toEqual({
+        ok: false,
+        error: "That person already belongs to another organization.",
+      })
+    })
+
+    it("still throws unexpected createInvitation failures", async () => {
+      asUser("u-admin", "facility")
+      memberFindFirstMock.mockResolvedValue({ role: "owner" })
+      authCreateInvitationMock.mockRejectedValue(new Error("db down"))
+
+      await expect(
+        inviteTeamMember({
+          organizationId: "org-1",
+          email: "x@example.com",
+          role: "member",
+        }),
+      ).rejects.toThrow(/db down/)
     })
   })
 

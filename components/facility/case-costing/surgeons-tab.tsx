@@ -7,7 +7,7 @@ import { User } from "lucide-react"
 import { formatCurrency, formatPercent } from "@/lib/formatting"
 import { surgeonScorecardColumns } from "./surgeon-scorecard-columns"
 import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
-import type { PayorMixSummary } from "@/lib/case-costing/payor-mix"
+import { UNKNOWN_PAYOR_LABEL, type PayorMixSummary } from "@/lib/case-costing/payor-mix"
 
 interface SurgeonsTabProps {
   scorecards: Surgeon[]
@@ -92,9 +92,11 @@ function FacilityPayorMixCard({ summary }: { summary: PayorMixSummary }) {
         </div>
         {summary.casesWithoutPayor > 0 && (
           <p className="mt-3 text-xs text-muted-foreground">
-            {summary.casesWithoutPayor} case
-            {summary.casesWithoutPayor === 1 ? "" : "s"} missing payor data
-            (excluded from share denominator).
+            {UNKNOWN_PAYOR_LABEL} payor: {summary.casesWithoutPayor} case
+            {summary.casesWithoutPayor === 1 ? "" : "s"}
+            {summary.casesWithoutPayor === summary.totalCases
+              ? ". Upload case data with a payor column to see the mix."
+              : " (excluded from share denominator)."}
           </p>
         )}
       </CardContent>

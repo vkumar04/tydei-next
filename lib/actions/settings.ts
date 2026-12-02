@@ -4,7 +4,9 @@ import { headers } from "next/headers"
 import { z } from "zod"
 import { prisma } from "@/lib/db"
 import { primaryMembershipOf } from "@/lib/auth/membership"
+import { APIError } from "better-auth/api"
 import { auth } from "@/lib/auth-server"
+import type { SafeResult } from "@/lib/actions/safe-result"
 import {
   requireAuth,
   requireFacility,
@@ -25,6 +27,20 @@ import { requireCan } from "@/lib/actions/auth-permissions"
 import { ACCESS_TIERS, type AccessTier } from "@/lib/auth/permissions"
 
 const INVITE_LIMIT_PER_HOUR = 20
+
+async function sendInvitation(body: {
+  email: string
+  role: "admin" | "member"
+  organizationId: string
+}): Promise<SafeResult<null>> {
+  try {
+    await auth.api.createInvitation({ body, headers: await headers() })
+    return { ok: true, data: null }
+  } catch (err) {
+    if (err instanceof APIError && err.message) return { ok: false, error: err.message }
+    throw err
+  }
+}
 
 
 const accessTierSchema = z.enum(ACCESS_TIERS as unknown as [AccessTier, ...AccessTier[]])
@@ -370,7 +386,7 @@ export async function inviteTeamMember(input: {
   organizationId: string
   email: string
   role: string
-}): Promise<void> {
+}): Promise<SafeResult<null>> {
   const parsed = inviteTeamMemberInputSchema.parse(input)
   const session = await requireAuth()
   await requireCan("members.manage")
@@ -386,14 +402,10 @@ export async function inviteTeamMember(input: {
     )
   }
 
-
-  await auth.api.createInvitation({
-    body: {
-      email: parsed.email,
-      role: parsed.role,
-      organizationId: parsed.organizationId,
-    },
-    headers: await headers(),
+  return sendInvitation({
+    email: parsed.email,
+    role: parsed.role,
+    organizationId: parsed.organizationId,
   })
 }
 
@@ -544,7 +556,7 @@ export async function inviteVendorTeamMember(input: {
   email: string
   role: string
   subRole: string
-}): Promise<void> {
+}): Promise<SafeResult<null>> {
   const parsed = inviteVendorTeamMemberInputSchema.parse(input)
   const session = await requireAuth()
   await requireCan("members.manage")
@@ -560,14 +572,10 @@ export async function inviteVendorTeamMember(input: {
     )
   }
 
-
   const concatenatedRole = `${parsed.role}:${parsed.subRole}` as "admin" | "member"
-  await auth.api.createInvitation({
-    body: {
-      email: parsed.email,
-      role: concatenatedRole,
-      organizationId: parsed.organizationId,
-    },
-    headers: await headers(),
+  return sendInvitation({
+    email: parsed.email,
+    role: concatenatedRole,
+    organizationId: parsed.organizationId,
   })
 }

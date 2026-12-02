@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db"
 import { Prisma } from "@/lib/generated/prisma/client"
 import type { PricingFile } from "@/lib/generated/prisma/client"
 import { contractDivisionVisibleSql } from "@/lib/actions/contracts-vendor-auth"
+import { escapeLike, insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface VisiblePricingFileFilter {
   vendorId: string
@@ -9,10 +10,6 @@ export interface VisiblePricingFileFilter {
   facilityId?: string
   query?: string
   limit: number
-}
-
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`)
 }
 
 export const SKU_WHITESPACE_PATTERN =
@@ -39,8 +36,8 @@ export async function findVisiblePricingFiles(
     if (query) {
       conditions.push({
         OR: [
-          { productDescription: { contains: query, mode: "insensitive" } },
-          { vendorItemNo: { contains: query, mode: "insensitive" } },
+          { productDescription: insensitiveContains(query) },
+          { vendorItemNo: insensitiveContains(query) },
         ],
       })
     }

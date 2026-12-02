@@ -19,6 +19,7 @@ import {
   effectiveContractStatus,
   effectiveStatusWhere,
 } from "@/lib/contracts/lifecycle-status"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 const DEFAULT_PAGE_SIZE = 20
 const MAX_PAGE_SIZE = 500
@@ -118,9 +119,9 @@ export async function getVendorContracts(input: {
   if (search) {
     conditions.push({
       OR: [
-        { name: { contains: search, mode: "insensitive" } },
-        { contractNumber: { contains: search, mode: "insensitive" } },
-        { facility: { name: { contains: search, mode: "insensitive" } } },
+        { name: insensitiveContains(search) },
+        { contractNumber: insensitiveContains(search) },
+        { facility: { name: insensitiveContains(search) } },
       ],
     })
   }

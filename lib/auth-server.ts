@@ -7,6 +7,7 @@ import Stripe from "stripe"
 import { Resend } from "resend"
 import { prisma } from "@/lib/db"
 import { can, type Permission } from "@/lib/auth/permissions"
+import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 const stripeClient = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -43,6 +44,82 @@ export async function _hookBeforeCreateInvitation(role: string): Promise<void> {
 }
 export async function _hookBeforeAcceptInvitation(role: string | null | undefined): Promise<void> {
   if (role) assertInviteRoleAllowed(role, "beforeAcceptInvitation")
+}
+
+export const ALREADY_IN_ORGANIZATION_MESSAGE =
+  "You already belong to an organization. Ask a platform administrator to move your account."
+export const INVITEE_IN_OTHER_ORGANIZATION_MESSAGE =
+  "That person already belongs to another organization. Ask a platform administrator to move their account."
+
+type OrgPortal = "facility" | "vendor"
+
+async function organizationPortal(organizationId: string): Promise<OrgPortal | null> {
+  const org = await prisma.organization.findUnique({
+    where: { id: organizationId },
+    select: { facility: { select: { id: true } }, vendor: { select: { id: true } } },
+  })
+  if (org?.facility) return "facility"
+  if (org?.vendor) return "vendor"
+  return null
+}
+
+function portalMismatchMessage(portal: OrgPortal | null, userRole: string): string {
+  const target = portal ? `a ${portal} organization` : "an organization that isn't set up yet"
+  return `This invitation is for ${target}, but your account is a ${userRole} account. Ask a platform administrator to set up your access.`
+}
+
+export async function _hookAssertCanAcceptInvitation(args: {
+  userId: string
+  organizationId: string
+}): Promise<void> {
+  const [user, membershipCount, portal] = await Promise.all([
+    prisma.user.findUnique({ where: { id: args.userId }, select: { role: true } }),
+    prisma.member.count({ where: { userId: args.userId } }),
+    organizationPortal(args.organizationId),
+  ])
+  if (membershipCount > 0) {
+    console.warn("[auth-server.beforeAcceptInvitation] user already has a membership", args)
+    throw new APIError("BAD_REQUEST", { message: ALREADY_IN_ORGANIZATION_MESSAGE })
+  }
+  const role = user?.role ?? "facility"
+  if (!portal || role !== portal) {
+    console.warn("[auth-server.beforeAcceptInvitation] portal mismatch", { ...args, role, portal })
+    throw new APIError("BAD_REQUEST", { message: portalMismatchMessage(portal, role) })
+  }
+}
+
+export async function _hookAssertInviteeAvailable(args: {
+  email: string
+  organizationId: string
+}): Promise<void> {
+  const invitee = await prisma.user.findFirst({
+    where: { email: insensitiveEquals(args.email.trim()) },
+    select: {
+      id: true,
+      role: true,
+      members: { select: { organizationId: true }, take: 1 },
+    },
+  })
+  if (!invitee) return
+  if (invitee.members.length > 0) {
+    console.warn("[auth-server.beforeCreateInvitation] invitee already has a membership", {
+      inviteeId: invitee.id,
+      organizationId: args.organizationId,
+    })
+    throw new APIError("BAD_REQUEST", { message: INVITEE_IN_OTHER_ORGANIZATION_MESSAGE })
+  }
+  const portal = await organizationPortal(args.organizationId)
+  if (!portal || invitee.role !== portal) {
+    console.warn("[auth-server.beforeCreateInvitation] invitee portal mismatch", {
+      inviteeId: invitee.id,
+      organizationId: args.organizationId,
+      role: invitee.role,
+      portal,
+    })
+    throw new APIError("BAD_REQUEST", {
+      message: `That person's account can't join a ${portal ?? "unconfigured"} organization. Ask a platform administrator to set up their access.`,
+    })
+  }
 }
 export async function _hookBeforeUpdateMemberRole(newRole: string): Promise<void> {
   const base = baseRole(newRole)
@@ -336,6 +413,7 @@ export const auth = betterAuth({
         beforeCreateInvitation: async ({ invitation, inviter, organization: org }) => {
           await _hookAssertActorCan({ userId: inviter.id, organizationId: org.id, permission: "members.manage" })
           await _hookBeforeCreateInvitation(invitation.role)
+          await _hookAssertInviteeAvailable({ email: invitation.email, organizationId: org.id })
         },
         beforeCancelInvitation: async ({ cancelledBy, organization: org }) => {
           await _hookAssertActorCan({ userId: cancelledBy.id, organizationId: org.id, permission: "members.manage" })
@@ -346,8 +424,9 @@ export const auth = betterAuth({
         beforeUpdateOrganization: async ({ user, member }) => {
           await _hookAssertActorCan({ userId: user.id, organizationId: member.organizationId, permission: "settings.manage" })
         },
-        beforeAcceptInvitation: async ({ invitation }) => {
+        beforeAcceptInvitation: async ({ invitation, user, organization: org }) => {
           await _hookBeforeAcceptInvitation(invitation.role)
+          await _hookAssertCanAcceptInvitation({ userId: user.id, organizationId: org.id })
         },
         beforeUpdateMemberRole: async ({ newRole }) => {
           await _hookBeforeUpdateMemberRole(newRole)

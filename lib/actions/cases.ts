@@ -12,7 +12,8 @@ import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { computeStaleDateShift } from "@/lib/case-costing/normalize-stale-case-dates"
-import { computeMissingPayorAssignment } from "@/lib/case-costing/assign-missing-payor"
+import { classifyPayorClass, normalizeImportedPayorClass } from "@/lib/case-costing/payor-mix"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface CaseWithRelations {
   id: string
@@ -121,7 +122,7 @@ export async function getCases(input: {
 
   const where = {
     facilityId: facility.id,
-    ...(input.surgeonName && { surgeonName: { contains: input.surgeonName, mode: "insensitive" as const } }),
+    ...(input.surgeonName && { surgeonName: insensitiveContains(input.surgeonName) }),
     ...(input.cptCode && { primaryCptCode: input.cptCode }),
     ...(input.dateFrom || input.dateTo
       ? {
@@ -268,18 +269,6 @@ export async function importCases(input: {
     )
   }
 
-  const payorAssignment = computeMissingPayorAssignment(
-    input.cases.map((c) => ({
-      caseNumber: c.caseNumber,
-      payorClass: c.payorClass,
-    })),
-  )
-  if (payorAssignment) {
-    console.info(
-      `[importCases] upload has no payor column — assigning a demo payor mix to ${payorAssignment.size} case(s)`,
-    )
-  }
-
   for (let i = 0; i < input.cases.length; i += BATCH) {
     const batch = input.cases.slice(i, i + BATCH)
     try {
@@ -306,10 +295,7 @@ export async function importCases(input: {
             margin: reimburse - spend,
             timeInOr: caseData.timeInOr,
             timeOutOr: caseData.timeOutOr,
-            payorClass:
-              caseData.payorClass?.trim() ||
-              payorAssignment?.get(caseData.caseNumber) ||
-              null,
+            payorClass: normalizeImportedPayorClass(caseData.payorClass),
           }
         }),
       })
@@ -490,13 +476,6 @@ export async function getSurgeonScorecards(
     },
   })
 
-  const COMMERCIAL_PAYORS = new Set([
-    "commercial",
-    "blue_cross",
-    "aetna",
-    "united",
-  ])
-
   function caseDurationMinutes(c: { timeInOr: string | null; timeOutOr: string | null }) {
     if (!c.timeInOr || !c.timeOutOr) return null
     const [inH, inM] = c.timeInOr.split(":").map(Number)
@@ -576,9 +555,10 @@ export async function getSurgeonScorecards(
       entry.cptCounts.set(p.cptCode, (entry.cptCounts.get(p.cptCode) ?? 0) + 1)
     }
 
-    if (c.payorClass) {
+    const payorType = classifyPayorClass(c.payorClass)
+    if (payorType) {
       entry.payorTotal++
-      if (COMMERCIAL_PAYORS.has(c.payorClass)) entry.payorCommercial++
+      if (payorType === "commercial") entry.payorCommercial++
     }
     if (c.patientBmi != null) {
       entry.bmiTotal++

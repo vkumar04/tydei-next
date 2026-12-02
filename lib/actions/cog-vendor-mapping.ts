@@ -10,6 +10,7 @@ import {
 } from "@/lib/contracts/recompute/after-cog-change"
 import { revalidatePath } from "next/cache"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 export interface CogVendorMapping {
   vendorName: string
@@ -127,7 +128,7 @@ export async function remapCOGVendorName(input: {
   const previous = await prisma.cOGRecord.findMany({
     where: {
       facilityId: facility.id,
-      vendorName: { equals: name, mode: "insensitive" },
+      vendorName: insensitiveEquals(name),
     },
     select: { vendorId: true },
     distinct: ["vendorId"],
@@ -150,7 +151,7 @@ export async function remapCOGVendorName(input: {
   const updated = await prisma.cOGRecord.updateMany({
     where: {
       facilityId: facility.id,
-      vendorName: { equals: name, mode: "insensitive" },
+      vendorName: insensitiveEquals(name),
     },
     data: { vendorId: input.newVendorId },
   })

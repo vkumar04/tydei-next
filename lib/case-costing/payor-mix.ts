@@ -48,12 +48,32 @@ const COMMERCIAL_ALIASES = [
   "pos",
 ]
 
+export const UNKNOWN_PAYOR_LABEL = "Unknown"
+
+const UNKNOWN_PAYOR_TOKENS = new Set([
+  "unknown",
+  "n/a",
+  "na",
+  "none",
+  "null",
+  "-",
+  "--",
+])
+
+export function normalizeImportedPayorClass(
+  raw: string | null | undefined,
+): string | null {
+  const trimmed = raw?.trim() ?? ""
+  if (!trimmed || UNKNOWN_PAYOR_TOKENS.has(trimmed.toLowerCase())) return null
+  return trimmed
+}
+
 export function classifyPayorClass(
   payorClass: string | null | undefined,
 ): PayorType | null {
-  if (!payorClass) return null
-  const cls = payorClass.trim().toLowerCase()
-  if (!cls) return null
+  const normalized = normalizeImportedPayorClass(payorClass)
+  if (!normalized) return null
+  const cls = normalized.toLowerCase()
 
   if (cls.includes("medicaid")) return "medicaid"
   if (cls.includes("medicare")) return "medicare"

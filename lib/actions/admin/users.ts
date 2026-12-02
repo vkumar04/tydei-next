@@ -25,6 +25,7 @@ import {
   type AdminUsersQueryInput,
   type OrgRoleValue,
 } from "@/lib/validators/admin-users"
+import { insensitiveContains, insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 interface AuthInternalContext {
   internalAdapter: {
@@ -212,8 +213,8 @@ export async function adminGetUsers(
       ? {
           ...baseWhere,
           OR: [
-            { name: { contains: q.search, mode: "insensitive" } },
-            { email: { contains: q.search, mode: "insensitive" } },
+            { name: insensitiveContains(q.search) },
+            { email: insensitiveContains(q.search) },
           ],
         }
       : baseWhere
@@ -523,7 +524,7 @@ export async function adminCreateUser(
     const data = adminCreateUserSchema.parse(input)
 
     const existing = await prisma.user.findFirst({
-      where: { email: { equals: data.email, mode: "insensitive" } },
+      where: { email: insensitiveEquals(data.email) },
       select: { id: true },
     })
     if (existing) throw new Error(EMAIL_IN_USE)
@@ -742,10 +743,10 @@ export async function adminUpdateUser(
         const emailChanged =
           data.email !== undefined &&
           normalizeEmail(data.email) !== normalizeEmail(before.email)
-        if (emailChanged) {
+        if (emailChanged && data.email !== undefined) {
           const clash = await tx.user.findFirst({
             where: {
-              email: { equals: data.email, mode: "insensitive" },
+              email: insensitiveEquals(data.email),
               NOT: { id: userId },
             },
             select: { id: true },

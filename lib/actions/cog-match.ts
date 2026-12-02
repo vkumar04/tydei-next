@@ -12,6 +12,7 @@ import {
   recomputeAccrualsAfterCogChange,
 } from "@/lib/contracts/recompute/after-cog-change"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 export async function matchCOGToContracts(): Promise<{
   totalRecords: number
@@ -70,7 +71,7 @@ export async function matchCOGToContracts(): Promise<{
       const result = await prisma.cOGRecord.updateMany({
         where: {
           facilityId: facility.id,
-          vendorName: { equals: vendorName, mode: "insensitive" },
+          vendorName: insensitiveEquals(vendorName),
         },
         data: { vendorId: matchedId },
       })

@@ -29,6 +29,7 @@ import {
   cogFacilityWhere,
   contractAccrualFacilityIds,
 } from "@/lib/contracts/contract-facility-scope"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export async function getContracts(input: ContractFilters) {
   const { facility } = await requireFacility()
@@ -52,9 +53,9 @@ export async function getContracts(input: ContractFilters) {
   if (filters.search) {
     conditions.push({
       OR: [
-        { name: { contains: filters.search, mode: "insensitive" } },
-        { vendor: { name: { contains: filters.search, mode: "insensitive" } } },
-        { contractNumber: { contains: filters.search, mode: "insensitive" } },
+        { name: insensitiveContains(filters.search) },
+        { vendor: { name: insensitiveContains(filters.search) } },
+        { contractNumber: insensitiveContains(filters.search) },
       ],
     })
   }

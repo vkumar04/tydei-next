@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils"
 import { formatCurrency, formatPercent } from "@/lib/formatting"
 import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
 import type { ScoreColor } from "@/lib/case-costing/score-calc"
+import { UNKNOWN_PAYOR_LABEL } from "@/lib/case-costing/payor-mix"
 
 const COLOR_CLASSES: Record<ScoreColor, string> = {
   green: "bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-300",
@@ -97,7 +98,7 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
           {s.commercialOrPrivatePayors}/{s.totalPayors} commercial
         </span>
       ) : (
-        <span className="text-xs text-muted-foreground">No payor data</span>
+        <span className="text-xs text-muted-foreground">{UNKNOWN_PAYOR_LABEL} payor</span>
       )
     },
   },

@@ -15,6 +15,7 @@ import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 import { serialize } from "@/lib/serialize"
 import { rateLimit } from "@/lib/rate-limit"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface SearchResult {
   id: string
@@ -88,7 +89,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
   const invoiceScope =
     "facilityId" in scope ? {} : invoiceDivisionVisibleWhere(scope.vendorId, vendorDivisionIds)
 
-  const search = { contains: trimmed, mode: "insensitive" as const }
+  const search = insensitiveContains(trimmed)
   const descriptionMatch: Prisma.ContractWhereInput =
     "facilityId" in scope
       ? { description: search }

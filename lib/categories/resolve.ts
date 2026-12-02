@@ -2,6 +2,7 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { prisma } from "@/lib/db"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
+import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 type CategoryRow = { id: string; name: string }
 
@@ -155,8 +156,8 @@ export async function removeInverseCategoryMapping(
   const res = await client.categoryMapping.deleteMany({
     where: {
       facilityId,
-      cogCategory: { equals: to, mode: "insensitive" },
-      contractCategory: { equals: from, mode: "insensitive" },
+      cogCategory: insensitiveEquals(to),
+      contractCategory: insensitiveEquals(from),
     },
   })
   return res.count
@@ -173,7 +174,7 @@ export async function upsertConfirmedCategoryMapping(
   const { facilityId, from, to } = input
   await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${categoryMappingLockKey(facilityId, from)}, 0))`
   const existing = await client.categoryMapping.findFirst({
-    where: { facilityId, cogCategory: { equals: from, mode: "insensitive" } },
+    where: { facilityId, cogCategory: insensitiveEquals(from) },
     select: { id: true },
   })
   if (existing) {
