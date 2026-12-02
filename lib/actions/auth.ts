@@ -4,7 +4,7 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { connection } from "next/server"
 import { auth } from "@/lib/auth-server"
-import { getPrincipal, getSession } from "@/lib/auth/principal"
+import { getPrincipal } from "@/lib/auth/principal"
 import { rateLimit } from "@/lib/rate-limit"
 import { clientIp } from "@/lib/actions/request-ip"
 import type { UserRole } from "@/lib/generated/prisma/client"
@@ -17,14 +17,26 @@ async function denyingARender(): Promise<boolean> {
 
 export async function requireAuth() {
   await connection()
-  const session = await getSession()
+  const principal = await getPrincipal()
 
-  if (!session) {
+  if (!principal) {
     if (await denyingARender()) redirect("/login")
     throw new AccessDeniedError("Your session has expired. Please sign in again.")
   }
 
-  return session
+  return principal.session
+}
+
+const INACTIVE_TENANT_MESSAGE = {
+  facility:
+    "This facility's account is inactive, so the facility portal is unavailable. Contact your administrator.",
+  vendor:
+    "This vendor's account is inactive, so the vendor portal is unavailable. Contact your administrator.",
+} as const
+
+async function denyInactiveTenant(kind: "facility" | "vendor"): Promise<never> {
+  if (await denyingARender()) redirect("/login")
+  throw new AccessDeniedError(INACTIVE_TENANT_MESSAGE[kind])
 }
 
 async function requirePrincipal(role: UserRole) {
@@ -62,6 +74,8 @@ export async function requireFacility() {
     )
   }
 
+  if (facility.status !== "active") await denyInactiveTenant("facility")
+
   return { ...session, facility }
 }
 
@@ -74,6 +88,8 @@ export async function requireVendor() {
       "Your account isn't linked to a vendor yet. Contact your administrator.",
     )
   }
+
+  if (vendor.status !== "active") await denyInactiveTenant("vendor")
 
   return { ...session, vendor }
 }

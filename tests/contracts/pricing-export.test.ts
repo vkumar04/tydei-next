@@ -16,6 +16,12 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/auth-server", () => ({
   auth: { api: { getSession: (args: unknown) => getSession(args) } },
 }))
+vi.mock("@/lib/auth/active-session", async () => {
+  const { auth } = await import("@/lib/auth-server")
+  return {
+    getActiveSession: (headers: Headers) => auth.api.getSession({ headers }),
+  }
+})
 
 vi.mock("next/headers", () => ({
   headers: vi.fn(async () => new Headers()),

@@ -1,6 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { requireAuth } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { AI_CREDIT_COSTS, type AIAction } from "@/lib/ai/config"
@@ -46,7 +47,7 @@ async function sessionTenant(): Promise<{
 }> {
   const session = await requireAuth()
   const member = await prisma.member.findFirst({
-    where: { userId: session.user.id },
+    ...primaryMembershipOf(session.user.id),
     include: { organization: { include: { facility: true, vendor: true } } },
   })
   return {

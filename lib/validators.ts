@@ -28,7 +28,6 @@ export const signUpSchema = z.object({
   email: z.email("Invalid email"),
   password: z.string().min(8, "Password must be at least 8 characters"),
   confirmPassword: z.string().min(8, "Confirm your password"),
-  role: z.enum(["facility", "vendor"]),
 }).refine((data) => data.password === data.confirmPassword, {
   error: "Passwords do not match",
   path: ["confirmPassword"],

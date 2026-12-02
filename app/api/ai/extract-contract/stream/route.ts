@@ -2,7 +2,7 @@ import { recordContractExtractionUsage } from "@/lib/ai/record-extract-usage"
 import { NoObjectGeneratedError } from "ai"
 import { headers } from "next/headers"
 import { createHash } from "node:crypto"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
 import { uploadFile } from "@/lib/storage"
@@ -71,7 +71,7 @@ function buildExtractedResponse(payload: object, s3Key: string | undefined): Res
 }
 
 export async function POST(req: Request) {
-  const session = await auth.api.getSession({ headers: await headers() })
+  const session = await getActiveSession(await headers())
   if (!session) return Response.json({ error: "Unauthorized" }, { status: 401 })
 
   const denied = await denyUnlessWriter(session.user.id)

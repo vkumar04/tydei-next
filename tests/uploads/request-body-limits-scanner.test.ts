@@ -110,7 +110,7 @@ describe("request body limits", () => {
           .map((re) => handler.search(re))
           .filter((i) => i > -1),
       )
-      const sessionAt = handler.search(/auth\.api\.getSession\(/)
+      const sessionAt = handler.search(/getActiveSession\(/)
       expect(sessionAt).toBeGreaterThan(-1)
       expect(Number.isFinite(firstRead), "POST must read its body through a bounded reader").toBe(true)
       expect(firstRead).toBeGreaterThan(sessionAt)

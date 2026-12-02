@@ -1,7 +1,7 @@
 import { JevNotConfiguredError, mapColumnsWithJev } from "@/lib/ai/jev-column-mapping"
 import { headers } from "next/headers"
 import { z } from "zod"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { rateLimit } from "@/lib/rate-limit"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
 
@@ -19,7 +19,7 @@ const requestSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const session = await auth.api.getSession({ headers: await headers() })
+    const session = await getActiveSession(await headers())
     if (!session) {
       return Response.json({ error: "Unauthorized" }, { status: 401 })
     }

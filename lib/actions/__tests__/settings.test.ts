@@ -307,7 +307,7 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
       asUser("u-stryker", "vendor")
       memberFindFirstMock
         .mockResolvedValueOnce({
-          organization: { vendor: { id: "v-stryker" } },
+          organization: { vendor: { id: "v-stryker", status: "active" } },
         })
         .mockResolvedValueOnce(null)
 

@@ -2,6 +2,7 @@
 
 import { cache } from "react"
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { requireAuth } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
@@ -30,7 +31,7 @@ async function _requireContractScopeImpl(
   const session = await requireAuth()
 
   const member = await prisma.member.findFirst({
-    where: { userId: session.user.id },
+    ...primaryMembershipOf(session.user.id),
     include: { organization: { include: { facility: true, vendor: true } } },
   })
 

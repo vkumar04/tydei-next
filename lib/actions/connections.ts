@@ -1,6 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { requireAuth } from "@/lib/actions/auth"
 import { requireCan } from "@/lib/actions/auth-permissions"
 import type { ConnectionStatus, ConnectionMode } from "@/lib/generated/prisma/client"
@@ -20,7 +21,7 @@ async function resolveCallerOrgIdentity(userId: string): Promise<
   | null
 > {
   const member = await prisma.member.findFirst({
-    where: { userId },
+    ...primaryMembershipOf(userId),
     include: {
       organization: { include: { facility: true, vendor: true } },
     },
@@ -224,7 +225,7 @@ async function assertCallerOnConnection(
     select: { facilityId: true, vendorId: true },
   })
   const member = await prisma.member.findFirst({
-    where: { userId },
+    ...primaryMembershipOf(userId),
     include: { organization: { include: { facility: true, vendor: true } } },
   })
   const callerFacilityId = member?.organization?.facility?.id
@@ -242,7 +243,7 @@ async function assertCallerIsInviteRecipient(
   connectionId: string,
 ): Promise<{ facilityId: string; vendorId: string }> {
   const member = await prisma.member.findFirst({
-    where: { userId },
+    ...primaryMembershipOf(userId),
     include: { organization: { include: { facility: true, vendor: true } } },
   })
   const callerFacilityId = member?.organization?.facility?.id
