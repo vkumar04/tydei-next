@@ -1,0 +1,119 @@
+import { payableTierRebate } from "@/lib/contracts/accrual"
+import {
+  payableRebateAtSpend,
+  type PayableAtSpend,
+} from "@/lib/contracts/open-period-payable"
+import type { RebateMethodName } from "@/lib/rebates/calculate"
+
+export interface WhatIfTier {
+  tierNumber: number
+  spendMin: number
+  rebateValue: number
+  fixedRebateAmount: number | null
+}
+
+export interface OpportunityWhatIf {
+  tiers: WhatIfTier[]
+  method: RebateMethodName
+  share: number
+}
+
+function clampShare(share: number): number {
+  if (!Number.isFinite(share)) return 1
+  return Math.min(1, Math.max(0, share))
+}
+
+export function whatIfPayableAtSpend(
+  whatIf: OpportunityWhatIf,
+  spend: number,
+): PayableAtSpend {
+  return payableRebateAtSpend({
+    tierSpend: Number.isFinite(spend) ? Math.max(0, spend) : 0,
+    tiers: whatIf.tiers,
+    method: whatIf.method,
+    share: clampShare(whatIf.share),
+  })
+}
+
+export function whatIfTopTierPayableAtSpend(
+  whatIf: OpportunityWhatIf,
+  spend: number,
+): number {
+  const top = [...whatIf.tiers].sort((a, b) => a.spendMin - b.spendMin).at(-1)
+  if (!top) return 0
+  const safeSpend = Number.isFinite(spend) ? Math.max(0, spend) : 0
+  const earned =
+    top.fixedRebateAmount !== null
+      ? top.fixedRebateAmount
+      : (safeSpend * top.rebateValue) / 100
+  return payableTierRebate({
+    earned,
+    tiers: whatIf.tiers,
+    method: "cumulative",
+    tierSpend: safeSpend,
+    tierAchieved: top.tierNumber,
+    share: clampShare(whatIf.share),
+  })
+}
+
+export interface AdditionalSpendProjection {
+  newSpend: number
+  newTier: number
+  newRebatePercent: number
+  newRebate: number
+  increase: number
+}
+
+export function projectAdditionalSpend(
+  opportunity: { currentSpend: number; whatIf: OpportunityWhatIf | null },
+  additionalSpend: number,
+): AdditionalSpendProjection | null {
+  if (!opportunity.whatIf) return null
+  if (!Number.isFinite(additionalSpend) || additionalSpend <= 0) return null
+  const newSpend = opportunity.currentSpend + additionalSpend
+  const atNew = whatIfPayableAtSpend(opportunity.whatIf, newSpend)
+  const atCurrent = whatIfPayableAtSpend(opportunity.whatIf, opportunity.currentSpend)
+  return {
+    newSpend,
+    newTier: atNew.tierAchieved,
+    newRebatePercent: atNew.rebatePercent,
+    newRebate: atNew.payable,
+    increase: Math.max(0, atNew.payable - atCurrent.payable),
+  }
+}
+
+export interface RebateUtilizationSummary {
+  actualRebate: number
+  maxPossibleRebate: number
+  missedRebate: number
+  utilizationPct: number
+  spendToReachCeiling: number
+}
+
+export function summarizeRebateUtilization(
+  opportunities: readonly {
+    currentRebate: number
+    currentSpend: number
+    topTierThreshold: number
+    whatIf: OpportunityWhatIf | null
+  }[],
+): RebateUtilizationSummary {
+  let actualRebate = 0
+  let maxPossibleRebate = 0
+  let spendToReachCeiling = 0
+  for (const o of opportunities) {
+    actualRebate += o.currentRebate
+    const ceiling = o.whatIf
+      ? whatIfTopTierPayableAtSpend(o.whatIf, o.currentSpend)
+      : o.currentRebate
+    maxPossibleRebate += Math.max(o.currentRebate, ceiling)
+    spendToReachCeiling += Math.max(0, o.topTierThreshold - o.currentSpend)
+  }
+  return {
+    actualRebate,
+    maxPossibleRebate,
+    missedRebate: Math.max(0, maxPossibleRebate - actualRebate),
+    utilizationPct: maxPossibleRebate > 0 ? (actualRebate / maxPossibleRebate) * 100 : 0,
+    spendToReachCeiling,
+  }
+}

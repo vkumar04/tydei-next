@@ -266,14 +266,32 @@ never the test.
   `headlineProjection` (`lib/contracts/headline-projection.ts`), which hides
   it on a contract that is not in force. Every other surface that projects
   the open period — the rebate optimizer, the Performance-tab forecast card,
-  the tier card's tier progress — reads the same timeline through
+  the tier card's tier progress (its `tierSpend` / `tierAchieved`, so a
+  growth baseline is subtracted before the tier is picked) — reads the same
+  timeline through
   `lib/contracts/open-period-projection.ts`
   (`loadContractOpenPeriodProjection`, per-term `openPeriods` with matched
   qualifying spend, paid share, tier and payable amount;
   `loadTermOpenWindowSpend` for tiered terms without a spend ladder). Payout
   math at a given spend is `payableRebateAtSpend` / `openPeriodTierStep`
-  (`lib/contracts/open-period-payable.ts`). Never project from vendor-wide
-  or trailing-12-month spend.
+  (`lib/contracts/open-period-payable.ts`); the optimizer client's what-if
+  math (calculator, scenarios, utilization) calls the same helper through
+  `lib/rebate-optimizer/what-if.ts` with the paid share and tier ladder the
+  server puts on each opportunity. Zero qualifying spend is a paid share of 1
+  (`paidShare`), so a window that just opened still shows its next-tier
+  step; a term with no open period produces no projection row. The
+  optimizer's actions share one per-request loader,
+  `loadFacilityOptimizerProjections` (`lib/rebate-optimizer/facility-opportunities.ts`,
+  React `cache()` keyed by facility and `asOf`, four contracts at a time).
+  The tier-threshold alert and the vendor Calculations tab use
+  `openPeriodTierProgress` (`lib/contracts/open-period-tier-progress.ts`), so
+  their gap equals the optimizer's. Never project from vendor-wide
+  or trailing-12-month spend. The one trailing-12 reader is the Overview
+  tab's rebate-utilization card (`getContractPerformance`): an annual or
+  lifetime term compares trailing-12 matched spend with its tiers, while a
+  monthly, quarterly or semi-annual term compares the open period's matched
+  `tierSpend` with the per-period thresholds (`usesOpenPeriodUtilization`,
+  `lib/contracts/term-tier-basis.ts`), and the card names its basis.
 - **Outstanding is earned minus collected.** Every outstanding / uncollected
   number goes through `lib/contracts/rebate-outstanding.ts`
   (`sumOutstandingRebates`, `rebateOutstanding`; for ledger rows

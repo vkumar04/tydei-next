@@ -1,8 +1,7 @@
 "use client"
 
-import { useMountTime } from "@/hooks/use-mount-time"
 import { keyedBy } from "@/lib/utils/keyed-list"
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Check, Copy } from "lucide-react"
 import {
@@ -32,19 +31,8 @@ import { formatCurrency, formatDate, formatCalendarDate } from "@/lib/formatting
 import { queryKeys } from "@/lib/query-keys"
 import { getVendorRebateCalculationAudit } from "@/lib/actions/vendor-reports/audit-trail"
 import { StatCard } from "@/components/shared/stats/stat-card"
-import {
-  computeTierProgressProjection,
-  type TierRow,
-} from "@/lib/reports/tier-progress-projection"
 import type { VendorReportsContract } from "./vendor-reports-types"
 
-/**
- * Vendor Calculations tab — mirror of the facility
- * `ReportsCalculationsTab`. Full rebate calculation audit trail for a
- * vendor's contract: contract info, tier structure, formula, included +
- * excluded POs, and a tier-progress projection. Data from
- * `getVendorRebateCalculationAudit`.
- */
 export interface VendorReportsCalculationsTabProps {
   vendorId: string
   contracts: VendorReportsContract[]
@@ -109,34 +97,7 @@ function CalculationsForContract({
     queryFn: () => getVendorRebateCalculationAudit(contractId),
   })
 
-  const mountTime = useMountTime()
-  const projection = useMemo(() => {
-    if (!data) return null
-    const tiers: TierRow[] = data.tiers.map((t, idx) => ({
-      tierNumber: idx + 1,
-      tierName: t.name,
-      thresholdMin: t.minSpend,
-      thresholdMax: t.maxSpend,
-      rebateValue: t.rebateRate,
-    }))
-
-    const now = mountTime
-    const threeMonthsAgo = new Date(
-      now.getFullYear(),
-      now.getMonth() - 3,
-      now.getDate(),
-    )
-    const recentSpend = data.inclusions
-      .filter((i) => new Date(i.date).getTime() >= threeMonthsAgo.getTime())
-      .reduce((s, i) => s + i.amount, 0)
-    const monthlySpendRate = recentSpend / 3
-
-    return computeTierProgressProjection({
-      currentSpend: data.calc.totalEligibleSpend,
-      tiers,
-      monthlySpendRate,
-    })
-  }, [data, mountTime])
+  const progress = data?.openPeriod ?? null
 
   if (isLoading || !data) {
     return <Skeleton className="h-[600px] rounded-xl" />
@@ -144,7 +105,6 @@ function CalculationsForContract({
 
   return (
     <div className="space-y-6">
-      {/* Contract info */}
       <Card>
         <CardHeader>
           <div className="flex items-start justify-between">
@@ -167,7 +127,6 @@ function CalculationsForContract({
         </CardHeader>
       </Card>
 
-      {/* Tier structure */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -232,7 +191,6 @@ function CalculationsForContract({
         </CardContent>
       </Card>
 
-      {/* Formula */}
       <Card>
         <CardHeader>
           <CardTitle>Rebate Calculation</CardTitle>
@@ -289,44 +247,45 @@ function CalculationsForContract({
         </CardContent>
       </Card>
 
-      {/* Tier progress projection */}
-      {projection &&
-        projection.projection !== null &&
-        projection.nextTierName !== null && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Tier Progress Projection</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-3 md:grid-cols-4">
-                <Stat
-                  label="Current Spend"
-                  value={formatCurrency(projection.currentSpend)}
-                />
-                <Stat
-                  label="Next Tier"
-                  value={projection.nextTierName ?? "—"}
-                />
-                <Stat
-                  label="Spend Needed"
-                  value={formatCurrency(projection.spendNeeded)}
-                />
-                <Stat
-                  label="Additional Rebate If Reached"
-                  value={formatCurrency(
-                    projection.additionalRebateIfReached ?? 0,
-                  )}
-                  accent="text-green-600 dark:text-green-400"
-                />
-              </div>
+      {progress && progress.nextTierNumber !== null ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Tier Progress Projection</CardTitle>
+            <CardDescription>
+              Open period {formatCalendarDate(progress.periodStart)} –{" "}
+              {formatCalendarDate(progress.periodEnd)} · matched spend so far ·
+              projected, not yet earned
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-3 md:grid-cols-4">
+              <Stat
+                label="Open-period Spend"
+                value={formatCurrency(progress.tierSpend)}
+              />
+              <Stat label="Next Tier" value={`Tier ${progress.nextTierNumber}`} />
+              <Stat
+                label="Spend Needed"
+                value={formatCurrency(progress.spendGap)}
+              />
+              <Stat
+                label="Projected Additional Rebate"
+                value={formatCurrency(progress.additional)}
+                accent="text-green-600 dark:text-green-400"
+              />
+            </div>
+            {progress.monthlySpendRate > 0 ? (
               <p className="mt-3 text-sm text-muted-foreground">
-                {projection.projection}
+                At the open period&apos;s monthly rate of{" "}
+                {formatCurrency(progress.monthlySpendRate)}, Tier{" "}
+                {progress.nextTierNumber} is reached in{" "}
+                {(progress.spendGap / progress.monthlySpendRate).toFixed(1)} months
               </p>
-            </CardContent>
-          </Card>
-        )}
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
-      {/* Included POs */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -366,7 +325,6 @@ function CalculationsForContract({
         </CardContent>
       </Card>
 
-      {/* Excluded POs */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">

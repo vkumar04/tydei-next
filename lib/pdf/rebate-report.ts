@@ -1,4 +1,7 @@
-import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
+import {
+  presentOutstanding,
+  sumOutstandingRebates,
+} from "@/lib/contracts/rebate-outstanding"
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { prisma } from "@/lib/db"
@@ -40,7 +43,7 @@ export async function generateRebateReport(
   const totalEarned = sumEarnedRebatesLifetime(rebates)
   const totalCollected = sumCollectedRebates(rebates)
   const totalUnearned = rebates.reduce((s, r) => s + Number(r.rebateUnearned), 0)
-  const outstanding = rebateOutstanding(totalEarned, totalCollected)
+  const outstanding = presentOutstanding(sumOutstandingRebates(rebates))
 
   doc.setFont("helvetica", "bold")
   doc.setFontSize(12)
@@ -53,7 +56,10 @@ export async function generateRebateReport(
     body: [
       ["Total Rebate Earned", fmtCurrency(totalEarned)],
       ["Total Rebate Collected", fmtCurrency(totalCollected)],
-      ["Outstanding (Earned - Collected)", fmtCurrency(outstanding)],
+      [
+        outstanding.kind === "credit" ? outstanding.label : "Outstanding (Earned - Collected)",
+        fmtCurrency(outstanding.magnitude),
+      ],
       ["Unearned Rebate", fmtCurrency(totalUnearned)],
       ["Number of Rebate Records", String(rebates.length)],
     ],

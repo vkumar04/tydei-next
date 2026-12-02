@@ -1,6 +1,5 @@
 "use client"
 
-import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { OutstandingAmount } from "@/components/contracts/outstanding-amount"
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -71,6 +70,7 @@ interface ContractRow {
   totalValue: number
   rebateEarnedCanonical: number
   rebateCollectedCanonical: number
+  rebateOutstandingCanonical: number
   marginCanonical: number
   capitalCost?: number | null
   capitalPaidToDate?: number | null
@@ -98,6 +98,7 @@ interface ContractAggregate {
   volume: number
   rebateEarned: number
   rebateCollected: number
+  rebateOutstanding: number
   paymentExpected: number
   paymentActual: number
   periodCount: number
@@ -147,6 +148,7 @@ export function ReportsPerTypeTab({
         volume: periods.reduce((s, p) => s + p.totalVolume, 0),
         rebateEarned: c.rebateEarnedCanonical,
         rebateCollected: c.rebateCollectedCanonical,
+        rebateOutstanding: c.rebateOutstandingCanonical,
         paymentExpected: periods.reduce((s, p) => s + p.paymentExpected, 0),
         paymentActual: periods.reduce((s, p) => s + p.paymentActual, 0),
         periodCount: periods.length,
@@ -314,7 +316,6 @@ function renderHeaders(tab: PerTypeTab) {
 function renderCells(tab: PerTypeTab, row: ContractAggregate) {
   switch (tab) {
     case "usage": {
-      const uncollected = rebateOutstanding(row.rebateEarned, row.rebateCollected)
       return (
         <>
           <td className="px-4 py-3 text-right">{formatCurrency(row.spend)}</td>
@@ -328,7 +329,7 @@ function renderCells(tab: PerTypeTab, row: ContractAggregate) {
             {formatCurrency(row.rebateCollected)}
           </td>
           <td className="px-4 py-3 text-right">
-            <OutstandingAmount amount={uncollected} />
+            <OutstandingAmount amount={row.rebateOutstanding} />
           </td>
         </>
       )

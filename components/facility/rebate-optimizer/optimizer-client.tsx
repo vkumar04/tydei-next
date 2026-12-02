@@ -301,8 +301,8 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
           {hasEarnings && (
             <TabsContent value="earnings" className="mt-4">
               <TabPanel
-                title="Rebate earnings by contract"
-                description="Current earned vs. potential additional rebates per contract."
+                title="Projected rebates by contract"
+                description="Projected this period vs. potential additional rebate at the next tier, per contract."
               >
                 <EarningsChart opportunities={filtered} />
               </TabPanel>

@@ -138,6 +138,7 @@ export async function getContract(
 
   const termScopedSpend: Record<string, number> = {}
   const termPaidShare: Record<string, number> = {}
+  const termTierState: Record<string, { tierSpend: number; tierAchieved: number }> = {}
   const terms = contract.terms ?? []
   if (terms.length > 0) {
     const openProjection = terms.some((t) => hasSpendDollarTierLadder(t))
@@ -160,6 +161,7 @@ export async function getContract(
             asOf: today,
           })
       termScopedSpend[t.id] = spend.qualifying
+      if (state) termTierState[t.id] = { tierSpend: state.tierSpend, tierAchieved: state.tierAchieved }
       termPaidShare[t.id] = spend.qualifying > 0 ? paidShare(spend.qualifying, spend.paying) : 1
     }
   }
@@ -210,6 +212,7 @@ export async function getContract(
     currentSpendSource,
     termScopedSpend,
     termPaidShare,
+    termTierState,
     additionalVendors,
   })
 }

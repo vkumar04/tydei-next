@@ -6,31 +6,14 @@ import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
+import { summarizeRebateUtilization } from "@/lib/rebate-optimizer/what-if"
 
 export function RebateUtilizationSummary({
   opportunities,
 }: {
   opportunities: RebateOpportunity[]
 }) {
-  const summary = useMemo(() => {
-    let actualRebate = 0
-    let maxPossibleRebate = 0
-    let spendToReachCeiling = 0
-    for (const o of opportunities) {
-      actualRebate += o.currentRebate
-      maxPossibleRebate += Math.max(o.currentRebate, (o.currentSpend * o.topTierRebatePercent) / 100)
-      spendToReachCeiling += Math.max(0, o.topTierThreshold - o.currentSpend)
-    }
-    const utilizationPct =
-      maxPossibleRebate > 0 ? (actualRebate / maxPossibleRebate) * 100 : 0
-    return {
-      actualRebate,
-      maxPossibleRebate,
-      missedRebate: Math.max(0, maxPossibleRebate - actualRebate),
-      utilizationPct,
-      spendToReachCeiling,
-    }
-  }, [opportunities])
+  const summary = useMemo(() => summarizeRebateUtilization(opportunities), [opportunities])
 
   const utilTone =
     summary.utilizationPct >= 80

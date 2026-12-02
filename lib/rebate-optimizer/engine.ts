@@ -3,6 +3,7 @@ import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
 import { calculateMarginalRebate } from "@/lib/rebates/engine/shared/marginal"
 import { sortTiersAscending } from "@/lib/rebates/engine/shared/sort-tiers"
 import { payableTierRebate } from "@/lib/contracts/accrual"
+import type { OpportunityWhatIf } from "@/lib/rebate-optimizer/what-if"
 import type {
   RebateTier,
   TierBoundaryRule,
@@ -27,6 +28,7 @@ export interface RebateOpportunityContract {
   vendorName: string
   endDate: Date | null
   terms: RebateOpportunityTerm[]
+  spendTermId?: string | null
 }
 
 export type VendorSpendMap = ReadonlyMap<string, number>
@@ -39,6 +41,7 @@ export type DropReason =
   | "TIER_AT_MAX"
   | "ZERO_SPEND"
   | "NO_TIERS"
+  | "NO_OPEN_PERIOD"
 
 export interface DroppedContract {
   contractId: string
@@ -72,6 +75,7 @@ export interface RebateOpportunity {
   roi: number
   daysRemaining: number | null
   urgency: UrgencyLevel
+  whatIf: OpportunityWhatIf
 }
 
 export interface RebateOptimizerEngineOutput {
@@ -197,6 +201,19 @@ function applyPaidShare(
   }
 }
 
+export function termWhatIf(term: RebateOpportunityTerm): OpportunityWhatIf {
+  return {
+    tiers: term.tiers.map((t) => ({
+      tierNumber: t.tierNumber,
+      spendMin: t.thresholdMin,
+      rebateValue: t.rebateValue,
+      fixedRebateAmount: t.fixedRebateAmount ?? null,
+    })),
+    method: term.method === "MARGINAL" ? "marginal" : "cumulative",
+    share: Math.min(1, Math.max(0, term.paidShare ?? 1)),
+  }
+}
+
 function daysBetween(from: Date, to: Date | null): number | null {
   if (to === null) return null
   const ms = to.getTime() - from.getTime()
@@ -227,7 +244,21 @@ export function buildRebateOpportunities(
       continue
     }
 
-    const spendTerm = contract.terms.find((t) => t.kind === "SPEND_REBATE")
+    const firstSpendTerm = contract.terms.find((t) => t.kind === "SPEND_REBATE")
+    if (firstSpendTerm && contract.spendTermId === null) {
+      droppedContracts.push({
+        contractId: contract.contractId,
+        contractName: contract.contractName,
+        vendorName: contract.vendorName,
+        reason: "NO_OPEN_PERIOD",
+      })
+      continue
+    }
+    const spendTerm = contract.spendTermId
+      ? (contract.terms.find(
+          (t) => t.termId === contract.spendTermId && t.kind === "SPEND_REBATE",
+        ) ?? firstSpendTerm)
+      : firstSpendTerm
     if (!spendTerm) {
       droppedContracts.push({
         contractId: contract.contractId,
@@ -248,11 +279,11 @@ export function buildRebateOpportunities(
       continue
     }
 
-    const currentSpend =
+    const mappedSpend =
       vendorSpendMap.get(`contract:${contract.contractId}`) ??
-      vendorSpendMap.get(contract.vendorId) ??
-      0
-    if (currentSpend <= 0) {
+      vendorSpendMap.get(contract.vendorId)
+    const currentSpend = mappedSpend ?? 0
+    if (mappedSpend === undefined || !(currentSpend >= 0)) {
       droppedContracts.push({
         contractId: contract.contractId,
         contractName: contract.contractName,
@@ -312,6 +343,7 @@ export function buildRebateOpportunities(
       roi: computeROI(uplift.additionalRebate, gap.spendNeeded),
       daysRemaining,
       urgency: classifyUrgency(gap.spendNeeded, daysRemaining),
+      whatIf: termWhatIf(spendTerm),
     })
   }
 

@@ -166,14 +166,25 @@ describe("every outstanding surface routes through the canonical helper", () => 
   })
 
   it.each([
-    "components/contracts/contracts-compare-tab.tsx",
-    "lib/contracts/compare-cards.ts",
-    "components/facility/reports/reports-per-type-tab.tsx",
-    "components/vendor/reports/hub/vendor-reports-per-type-tab.tsx",
     "lib/actions/vendor-reports.ts",
     "lib/pdf/rebate-report.ts",
-  ])("%s", (p) => {
-    expect(src(p)).toContain("rebateOutstanding(")
+    "lib/actions/contracts/list.ts",
+    "lib/reports/report-data-core.ts",
+  ])("%s computes outstanding from rows with sumOutstandingRebates", (p) => {
+    const s = src(p)
+    expect(s).toContain("sumOutstandingRebates(")
+    expect(s).not.toContain("rebateOutstanding(")
+  })
+
+  it.each([
+    ["components/contracts/contracts-compare-tab.tsx", "c.rebateOutstanding"],
+    ["lib/contracts/compare-cards.ts", "metrics?.rebateOutstanding"],
+    ["components/facility/reports/reports-per-type-tab.tsx", "c.rebateOutstandingCanonical"],
+    ["components/vendor/reports/hub/vendor-reports-per-type-tab.tsx", "c.rebateOutstandingCanonical"],
+  ])("%s displays the server's canonical outstanding", (p, field) => {
+    const s = src(p)
+    expect(s).toContain(field)
+    expect(s).not.toContain("rebateOutstanding(")
   })
 })
 

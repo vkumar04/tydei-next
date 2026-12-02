@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { formatTierDollarAnnotation } from "@/lib/contracts/tier-rebate-label"
 import { formatCurrency } from "@/lib/formatting"
+import { termTierBasis, type TermTierState } from "@/lib/contracts/term-tier-basis"
 
 type CogRow = {
   facilityId: string
@@ -250,5 +251,87 @@ describe("contract detail spend basis — header, Rebates & Tiers, Overview util
     }
     expect(detail.termScopedSpend["term-carve"]).toBe(806_162)
     expect(detail.termScopedSpend["term-spend"]).toBe(243_972 + 806_162)
+  })
+})
+
+describe("tier card and utilization read the open evaluation period", () => {
+  const originalTerms = contractRow.terms
+
+  afterEach(() => {
+    contractRow.terms = originalTerms
+  })
+
+  it("shows the engine's tier after a growth baseline instead of the tier qualifying spend alone reaches", async () => {
+    contractRow.terms = [
+      { ...spendTerm, growthOnly: true, spendBaseline: 600_000 } as typeof spendTerm,
+      carveOutTerm,
+    ]
+    cogRows.push(
+      row({ contractId: "c-1", extendedPrice: 1_900_000, transactionDate: new Date("2026-09-01") }),
+    )
+    const detail = (await getContract("c-1")) as unknown as {
+      termScopedSpend: Record<string, number>
+      termTierState: Record<string, TermTierState>
+    }
+    const qualifying = 243_972 + 1_900_000
+    expect(detail.termScopedSpend["term-spend"]).toBe(qualifying)
+    expect(detail.termTierState["term-spend"]).toEqual({
+      tierSpend: qualifying - 600_000,
+      tierAchieved: 2,
+    })
+
+    const card = termTierBasis({
+      term: contractRow.terms[0]!,
+      effectiveSpend: qualifying,
+      tierState: detail.termTierState["term-spend"],
+    })
+    expect(card).toEqual({
+      tierSpend: qualifying - 600_000,
+      currentTierNumber: 2,
+      growthBaselineApplied: 600_000,
+    })
+    const withoutState = termTierBasis({ term: contractRow.terms[0]!, effectiveSpend: qualifying })
+    expect(withoutState.currentTierNumber).toBe(3)
+  })
+
+  it("compares a quarterly term's open-quarter matched spend with the per-quarter thresholds", async () => {
+    contractRow.terms = [
+      {
+        ...spendTerm,
+        evaluationPeriod: "quarterly",
+        tiers: [spendTier(1, 0, 0.1), spendTier(2, 100_000, 0.15), spendTier(3, 400_000, 0.2)],
+      },
+    ]
+    cogRows.push(
+      row({ contractId: "c-1", extendedPrice: 150_000, transactionDate: new Date("2026-10-20") }),
+    )
+    const perf = await getContractPerformance("c-1")
+    const u = perf.utilization!
+    expect(u.basis).toEqual({
+      kind: "open_period",
+      evaluationPeriod: "quarterly",
+      periodStart: "2026-10-01T00:00:00.000Z",
+      periodEnd: expect.stringMatching(/^2026-12-31T23:59:59/),
+    })
+    expect(u.actualRebate).toBeCloseTo(0.15 * 150_000, 2)
+    expect(u.maxPossibleRebate).toBeCloseTo(0.2 * 150_000, 2)
+    expect(u.additionalSpendForMaxTier).toBeCloseTo(400_000 - 150_000, 2)
+  })
+
+  it("still renders a quarterly term's utilization at $0 before the open quarter has matched spend", async () => {
+    contractRow.terms = [{ ...spendTerm, evaluationPeriod: "quarterly" }]
+    const perf = await getContractPerformance("c-1")
+    const u = perf.utilization!
+    expect(u.basis.kind).toBe("open_period")
+    expect(u.actualRebate).toBe(0)
+    expect(u.maxPossibleRebate).toBe(0)
+    expect(u.missedRebate).toBe(0)
+    expect(perf.renewalRisk).not.toBeNull()
+  })
+
+  it("keeps an annual term on trailing-12 matched spend", async () => {
+    const perf = await getContractPerformance("c-1")
+    expect(perf.utilization!.basis).toEqual({ kind: "trailing_12" })
+    expect(perf.utilization!.actualRebate).toBeCloseTo(0.1 * 243_972, 2)
   })
 })

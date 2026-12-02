@@ -28,7 +28,7 @@ import {
   formatExportDollars,
   formatExportPercent,
 } from "@/lib/reports/export-formatters"
-import { outstandingClause } from "@/lib/contracts/rebate-outstanding"
+import { outstandingClause, presentOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import { displayContractStatus, isContractInForce } from "@/lib/contracts/lifecycle-status"
 
@@ -185,15 +185,26 @@ export async function POST(request: NextRequest) {
         }
         const data = await getVendorRebateStatement(from, to)
         title = "Vendor Rebate Statement"
-        head = ["Contract", "Facility", "Earned This Period", "Collected This Period", "Outstanding"]
-        rows = data.map((r) => [
-          r.contractName,
-          r.facilityName,
-          formatExportDollars(r.earnedThisPeriod),
-          formatExportDollars(r.collectedThisPeriod),
-          formatExportDollars(r.outstanding),
-        ])
-        numericColumns = [2, 3, 4]
+        head = [
+          "Contract",
+          "Facility",
+          "Earned This Period",
+          "Collected This Period",
+          "Outstanding",
+          "Credit (overpaid)",
+        ]
+        rows = data.map((r) => {
+          const view = presentOutstanding(r.outstanding)
+          return [
+            r.contractName,
+            r.facilityName,
+            formatExportDollars(r.earnedThisPeriod),
+            formatExportDollars(r.collectedThisPeriod),
+            formatExportDollars(view.kind === "credit" ? 0 : view.magnitude),
+            formatExportDollars(view.kind === "credit" ? view.magnitude : 0),
+          ]
+        })
+        numericColumns = [2, 3, 4, 5]
         intro =
           `Across ${plural(data.length, "contract", "contracts")}, ${userVendor.name} earned ` +
           `${formatExportDollars(sum(data, (r) => r.earnedThisPeriod))} and collected ` +

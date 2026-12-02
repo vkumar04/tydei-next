@@ -37,6 +37,7 @@ import { getAccrualTimeline } from "@/lib/actions/contracts/accrual"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import type { TierLike, RebateMethodName } from "@/lib/rebates/calculate"
 import { ContractTermsDisplay } from "@/components/contracts/contract-terms-display"
+import type { TermTierState } from "@/lib/contracts/term-tier-basis"
 import { ContractDocumentsList } from "@/components/contracts/contract-documents-list"
 import { DocumentUpload } from "@/components/contracts/document-upload"
 import { createContractDocument } from "@/lib/actions/contracts/documents"
@@ -249,10 +250,15 @@ export function ContractDetailClient({
     const termScopedSpendMap = (
       contract as { termScopedSpend?: Record<string, number> }
     ).termScopedSpend
+    const termTierStateMap = (
+      contract as { termTierState?: Record<string, TermTierState> }
+    ).termTierState
     const tierSpend =
-      firstTermWithTiers && termScopedSpendMap?.[firstTermWithTiers.id] !== undefined
-        ? termScopedSpendMap[firstTermWithTiers.id]
-        : totalSpend
+      firstTermWithTiers && termTierStateMap?.[firstTermWithTiers.id] !== undefined
+        ? termTierStateMap[firstTermWithTiers.id].tierSpend
+        : firstTermWithTiers && termScopedSpendMap?.[firstTermWithTiers.id] !== undefined
+          ? termScopedSpendMap[firstTermWithTiers.id]
+          : totalSpend
     const tierProgress =
       tiersForEngine && tiersForEngine.length > 0
         ? calculateTierProgress(tierSpend, tiersForEngine, tierMethod)
@@ -757,6 +763,10 @@ export function ContractDetailClient({
             termPaidShare={
               (contract as { termPaidShare?: Record<string, number> })
                 .termPaidShare
+            }
+            termTierState={
+              (contract as { termTierState?: Record<string, TermTierState> })
+                .termTierState
             }
             showProjections={isContractInForce(contract, mountTime)}
             currentMarketShare={contract.currentMarketShare != null ? Number(contract.currentMarketShare) : null}

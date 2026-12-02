@@ -14,11 +14,15 @@ import { resolveExpiringWindowDays } from "@/lib/alerts/expiring-window"
 import { computeBundleStatus } from "@/lib/contracts/bundle-compute"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { deriveBundleShortfalls } from "@/lib/contracts/bundle-shortfalls"
-import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
-import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
-import { termScopedSpendWhere } from "@/lib/contracts/term-scoped-spend-filter"
-import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
+import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import { loadContractOpenPeriodProjection } from "@/lib/contracts/open-period-projection"
+import {
+  openPeriodLadderTerm,
+  openPeriodTierProgress,
+} from "@/lib/contracts/open-period-tier-progress"
+import type { AccrualContract } from "@/lib/contracts/accrual-timeline/types"
+import { mapInBatches } from "@/lib/utils/map-in-batches"
 
 export interface SynthesizePersistResult {
   created: number
@@ -27,6 +31,45 @@ export interface SynthesizePersistResult {
 }
 
 const OPEN_ALERT_STATUSES: AlertStatus[] = ["new_alert", "read"]
+
+const TIER_PROGRESS_CONCURRENCY = 4
+
+interface ContractTierBasis {
+  tierSpend: number
+  term: AccrualContract["terms"][number]
+}
+
+export async function loadOpenPeriodTierBasis(
+  facilityId: string,
+  asOf: Date,
+): Promise<Map<string, ContractTierBasis>> {
+  const contracts: AccrualContract[] = await prisma.contract.findMany({
+    where: {
+      AND: [
+        contractsOwnedByFacility(facilityId),
+        inForceContractWhere(asOf),
+        { terms: { some: { tiers: { some: {} } } } },
+      ],
+    },
+    include: {
+      productCategory: { select: { name: true } },
+      contractFacilities: { select: { facilityId: true } },
+      terms: {
+        include: { tiers: { orderBy: { tierNumber: "asc" } } },
+        orderBy: { createdAt: "asc" },
+      },
+    },
+  })
+  const basis = new Map<string, ContractTierBasis>()
+  const results = await mapInBatches(contracts, TIER_PROGRESS_CONCURRENCY, async (c) => {
+    const projection = await loadContractOpenPeriodProjection(c, facilityId, asOf)
+    const progress = openPeriodTierProgress(c.terms, projection, asOf)
+    const term = openPeriodLadderTerm(c.terms, projection)
+    return progress && term ? ([c.id, { tierSpend: progress.tierSpend, term }] as const) : null
+  })
+  for (const r of results) if (r) basis.set(r[0], r[1])
+  return basis
+}
 
 export async function runAlertSynthesisForFacility(
   facilityId: string,
@@ -69,26 +112,6 @@ export async function runAlertSynthesisForFacility(
         vendorId: true,
         additionalVendorIds: true,
         vendor: { select: { name: true } },
-        terms: {
-          orderBy: { createdAt: "asc" },
-          select: {
-            termType: true,
-            appliesTo: true,
-            categories: true,
-            evaluationPeriod: true,
-            effectiveStart: true,
-            effectiveEnd: true,
-            tiers: {
-              select: {
-                tierNumber: true,
-                spendMin: true,
-                spendMax: true,
-                rebateValue: true,
-                rebateType: true,
-              },
-            },
-          },
-        },
       },
     }),
     prisma.rebate.findMany({
@@ -185,33 +208,11 @@ export async function runAlertSynthesisForFacility(
   }))
 
   const now = new Date()
-  const ladderTerms = contractRows.map((c) =>
-    c.terms.find((t) => hasSpendDollarTierLadder(t)),
-  )
-  const cogCategoryUniverse = ladderTerms.some((t) => t !== undefined)
-    ? await facilityCogCategoryUniverse(facilityId)
-    : []
-  const ladderSpend = await Promise.all(
-    contractRows.map(async (c, i) => {
-      const term = ladderTerms[i]
-      if (!term) return 0
-      const agg = await prisma.cOGRecord.aggregate({
-        where: termScopedSpendWhere({
-          facilityId,
-          vendorIds: contractVendorIds(c),
-          term,
-          contract: c,
-          cogCategoryUniverse,
-          asOf: now,
-        }),
-        _sum: { extendedPrice: true },
-      })
-      return Number(agg._sum.extendedPrice ?? 0)
-    }),
-  )
+  const tierBasis = await loadOpenPeriodTierBasis(facilityId, now)
 
-  const contracts: SynthContract[] = contractRows.map((c, i) => {
-    const ladderTerm = ladderTerms[i]
+  const contracts: SynthContract[] = contractRows.map((c) => {
+    const basis = tierBasis.get(c.id)
+    const ladderTerm = basis?.term
     const tiers: SynthTier[] = ladderTerm
       ? ladderTerm.tiers.map((tier) => ({
           tierNumber: tier.tierNumber,
@@ -232,7 +233,7 @@ export async function runAlertSynthesisForFacility(
       annualValue: Number(c.annualValue),
       vendorId: c.vendorId,
       vendorName: c.vendor?.name ?? "Unknown vendor",
-      currentSpend: ladderSpend[i] ?? 0,
+      currentSpend: basis?.tierSpend ?? 0,
       tiers,
     }
   })
