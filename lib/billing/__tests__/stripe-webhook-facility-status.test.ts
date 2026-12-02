@@ -18,8 +18,9 @@ import {
 
 const listMock = vi.fn()
 const searchMock = vi.fn()
+const retrieveMock = vi.fn()
 const stripe = {
-  subscriptions: { list: listMock, search: searchMock },
+  subscriptions: { list: listMock, search: searchMock, retrieve: retrieveMock },
 } as unknown as Stripe
 
 function subEvent(type: string, status: Stripe.Subscription.Status, id = "sub_1"): Stripe.Event {
@@ -52,6 +53,7 @@ beforeEach(() => {
   facilityIs("active")
   listMock.mockResolvedValue(subs({ id: "sub_1", status: "canceled", org: "org-1" }))
   searchMock.mockResolvedValue(subs({ id: "sub_1", status: "canceled", org: "org-1" }))
+  retrieveMock.mockImplementation(async (id: string) => ({ id, status: "active" }))
 })
 
 describe("billingActionForSubscription", () => {
@@ -168,11 +170,21 @@ describe("handleStripeWebhook", () => {
     expect(updateMock).not.toHaveBeenCalled()
   })
 
-  it("leaves the status unchanged and logs when the Stripe lookup fails", async () => {
+  it("leaves the status unchanged and throws so Stripe retries when the lookup fails", async () => {
     listMock.mockRejectedValue(new Error("stripe down"))
-    await handleStripeWebhook(subEvent("customer.subscription.deleted", "canceled"), stripe)
+    await expect(
+      handleStripeWebhook(subEvent("customer.subscription.deleted", "canceled"), stripe),
+    ).rejects.toThrow("stripe down")
     expect(updateMock).not.toHaveBeenCalled()
     expect(console.error).toHaveBeenCalled()
+  })
+
+  it("ignores a late active event once the subscription has been cancelled", async () => {
+    facilityIs("billing_suspended")
+    retrieveMock.mockResolvedValue({ id: "sub_1", status: "canceled" })
+    await handleStripeWebhook(subEvent("customer.subscription.updated", "active"), stripe)
+    expect(retrieveMock).toHaveBeenCalledWith("sub_1")
+    expect(updateMock).not.toHaveBeenCalled()
   })
 
   it("does not touch an admin-inactive facility when its subscription is deleted", async () => {

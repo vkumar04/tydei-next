@@ -94,9 +94,22 @@ async function applyBillingAction(
         return
       }
     } catch (err) {
-      console.error("[Stripe Webhook] could not check for another live subscription; facility status unchanged", err, {
+      console.error("[Stripe Webhook] could not check for another live subscription; facility status unchanged, Stripe will retry", err, {
         facilityId: facility.id,
         subscriptionId: sub.id,
+        eventType,
+      })
+      throw err
+    }
+  }
+
+  if (action === "grant") {
+    const current = await stripe.subscriptions.retrieve(sub.id)
+    if (!ACCESS_GRANTING.has(current.status)) {
+      console.info("[Stripe Webhook] stale grant event ignored; subscription is no longer live", {
+        facilityId: facility.id,
+        subscriptionId: sub.id,
+        currentStatus: current.status,
         eventType,
       })
       return

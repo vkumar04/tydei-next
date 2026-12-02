@@ -28,6 +28,7 @@ const OPEN_SUBSCRIPTION: ReadonlySet<Stripe.Subscription.Status> = new Set([
   "past_due",
   "unpaid",
   "incomplete",
+  "paused",
 ])
 
 export async function countOrgOpenSubscriptions(
