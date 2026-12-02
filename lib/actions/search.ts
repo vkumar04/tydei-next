@@ -1,5 +1,6 @@
 "use server"
 
+import { primaryMembershipOf } from "@/lib/auth/membership"
 import { prisma } from "@/lib/db"
 import { requireAuth } from "@/lib/actions/auth"
 import {
@@ -66,7 +67,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
   if (!trimmed || trimmed.length < 2) return EMPTY_RESULTS
 
   const member = await prisma.member.findFirst({
-    where: { userId: session.user.id },
+    ...primaryMembershipOf(session.user.id),
     include: { organization: { include: { facility: true, vendor: true } } },
   })
   const facilityId = member?.organization?.facility?.id
