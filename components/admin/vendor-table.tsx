@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
 import {
   useQuery,
   useMutation,
@@ -12,10 +13,17 @@ import { Building2, CheckCircle, Users, FileText, Plus, Search } from "lucide-re
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/shared/tables/data-table"
-import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
+import { TenantDeleteDialog } from "./tenant-delete-dialog"
 import { FormDialog } from "@/components/shared/forms/form-dialog"
 import { Field } from "@/components/shared/forms/field"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { getAdminVendorColumns } from "./vendor-columns"
 import {
   describeAdminTablePage,
@@ -28,14 +36,34 @@ import {
   adminDeleteVendor,
   type AdminVendorRow,
 } from "@/lib/actions/admin/vendors"
-import type { AdminCreateVendorInput } from "@/lib/validators/admin"
+import type { AdminCreateVendorInput, AdminDeleteTenantInput } from "@/lib/validators/admin"
+import type { SafeResult } from "@/lib/actions/safe-result"
 import { queryKeys } from "@/lib/query-keys"
+
+function unwrapResult<T>(result: SafeResult<T>): T {
+  if (!result.ok) throw new Error(result.error)
+  return result.data
+}
+
+type VendorTier = NonNullable<AdminCreateVendorInput["tier"]>
+type VendorStatus = NonNullable<AdminCreateVendorInput["status"]>
+
+const vendorTiers: { value: VendorTier; label: string }[] = [
+  { value: "standard", label: "Standard" },
+  { value: "premium", label: "Premium" },
+]
+
+const vendorStatuses: { value: VendorStatus; label: string }[] = [
+  { value: "active", label: "Active" },
+  { value: "inactive", label: "Inactive" },
+]
 
 const VENDOR_NOUN = ["vendor", "vendors"] as const
 const SEARCH_DEBOUNCE_MS = 250
 
 export function VendorTable() {
   const qc = useQueryClient()
+  const router = useRouter()
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<AdminVendorRow | null>(null)
   const [deleting, setDeleting] = useState<AdminVendorRow | null>(null)
@@ -75,26 +103,30 @@ export function VendorTable() {
     qc.invalidateQueries({ queryKey: queryKeys.admin.vendorsBase })
 
   const createMut = useMutation({
-    mutationFn: (input: AdminCreateVendorInput) => adminCreateVendor(input),
+    mutationFn: async (input: AdminCreateVendorInput) =>
+      unwrapResult(await adminCreateVendor(input)),
     onSuccess: () => { invalidate(); setFormOpen(false); toast.success("Vendor created") },
     onError: onMutationError("create"),
   })
 
   const updateMut = useMutation({
-    mutationFn: ({ id, input }: { id: string; input: AdminCreateVendorInput }) => adminUpdateVendor(id, input),
+    mutationFn: async ({ id, input }: { id: string; input: AdminCreateVendorInput }) =>
+      unwrapResult(await adminUpdateVendor(id, input)),
     onSuccess: () => { invalidate(); setEditing(null); toast.success("Vendor updated") },
     onError: onMutationError("update"),
   })
 
   const deleteMut = useMutation({
-    mutationFn: (id: string) => adminDeleteVendor(id),
+    mutationFn: async (input: AdminDeleteTenantInput) =>
+      unwrapResult(await adminDeleteVendor(input)),
     onSuccess: () => { invalidate(); setDeleting(null); toast.success("Vendor deleted") },
     onError: onMutationError("delete"),
   })
 
   const columns = getAdminVendorColumns(
-    (v) => { setEditing(v); setFormData({ name: v.name, code: v.code ?? "", contactName: v.contactName ?? "", contactEmail: v.contactEmail ?? "" }) },
-    (v) => setDeleting(v)
+    (v) => { setEditing(v); setFormData({ name: v.name, code: v.code ?? "", contactName: v.contactName ?? "", contactEmail: v.contactEmail ?? "", tier: v.tier as VendorTier, status: v.status as VendorStatus }) },
+    (v) => setDeleting(v),
+    (v) => router.push(`/admin/users?vendorId=${encodeURIComponent(v.id)}`),
   )
 
   const handleSubmit = async () => {
@@ -170,8 +202,8 @@ export function VendorTable() {
                 <Users className="h-5 w-5 text-blue-700 dark:text-blue-400" />
               </div>
               <div>
-                <p className="text-2xl font-bold">{stat(data?.repTotal)}</p>
-                <p className="text-xs text-muted-foreground">Sales Reps</p>
+                <p className="text-2xl font-bold">{stat(data?.userTotal)}</p>
+                <p className="text-xs text-muted-foreground">Vendor Users</p>
               </div>
             </div>
           </CardContent>
@@ -184,7 +216,7 @@ export function VendorTable() {
               </div>
               <div>
                 <p className="text-2xl font-bold">{stat(data?.contractTotal)}</p>
-                <p className="text-xs text-muted-foreground">Total Contracts</p>
+                <p className="text-xs text-muted-foreground">Contracts (all statuses)</p>
               </div>
             </div>
           </CardContent>
@@ -269,15 +301,35 @@ export function VendorTable() {
         <Field label="Contact Email">
           <Input value={formData.contactEmail ?? ""} onChange={(e) => setFormData({ ...formData, contactEmail: e.target.value })} placeholder="admin@vendor.com" />
         </Field>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Tier">
+            <Select value={formData.tier ?? "standard"} onValueChange={(v) => setFormData({ ...formData, tier: v as VendorTier })}>
+              <SelectTrigger aria-label="Tier"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {vendorTiers.map((t) => (
+                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Status">
+            <Select value={formData.status ?? "active"} onValueChange={(v) => setFormData({ ...formData, status: v as VendorStatus })}>
+              <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {vendorStatuses.map((t) => (
+                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
       </FormDialog>
-      <ConfirmDialog
-        open={!!deleting}
-        onOpenChange={() => setDeleting(null)}
-        title="Delete Vendor"
-        description={`Are you sure you want to delete "${deleting?.name}"?`}
-        onConfirm={async () => { if (deleting) { try { await deleteMut.mutateAsync(deleting.id) } catch {} } }}
+      <TenantDeleteDialog
+        noun="vendor"
+        target={deleting}
+        onOpenChange={(open) => { if (!open) setDeleting(null) }}
+        onConfirm={async (input) => { try { await deleteMut.mutateAsync(input) } catch {} }}
         isLoading={deleteMut.isPending}
-        variant="destructive"
       />
     </>
   )

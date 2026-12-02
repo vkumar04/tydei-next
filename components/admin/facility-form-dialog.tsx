@@ -21,6 +21,12 @@ interface FacilityFormDialogProps {
   isSubmitting: boolean
 }
 
+const facilityStatuses = [
+  { value: "active", label: "Active" },
+  { value: "inactive", label: "Inactive (blocks access)" },
+  { value: "pending", label: "Pending setup" },
+] as const
+
 const facilityTypes = [
   { value: "hospital", label: "Hospital" },
   { value: "asc", label: "ASC" },
@@ -40,6 +46,9 @@ export function FacilityFormDialog({
   const [city, setCity] = useState(facility?.city ?? "")
   const [state, setState] = useState(facility?.state ?? "")
   const [address, setAddress] = useState(facility?.address ?? "")
+  const [status, setStatus] = useState<NonNullable<AdminCreateFacilityInput["status"]>>(
+    facility?.status ?? "active",
+  )
 
   const handleSubmit = async () => {
     await onSubmit({
@@ -48,6 +57,7 @@ export function FacilityFormDialog({
       city: city || undefined,
       state: state || undefined,
       address: address || undefined,
+      status,
     })
   }
 
@@ -68,6 +78,16 @@ export function FacilityFormDialog({
           <SelectContent>
             {facilityTypes.map((t) => (
               <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label="Status">
+        <Select value={status} onValueChange={(v) => setStatus(v as typeof status)}>
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {facilityStatuses.map((s) => (
+              <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
             ))}
           </SelectContent>
         </Select>

@@ -2,16 +2,21 @@ import { z } from "zod"
 import { emailSchema, optionalEmailSchema } from "@/lib/validators/email"
 import { FacilityTypeSchema, UserRoleSchema, VendorTierSchema } from "@/lib/validators"
 
+export const FacilityStatusSchema = z.enum(["active", "inactive", "pending"])
+export const VendorStatusSchema = z.enum(["active", "inactive"])
+
+const optionalText = z.string().trim().max(500).optional()
+
 export const adminCreateFacilitySchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: z.string().trim().min(1, "Name is required").max(200),
   type: FacilityTypeSchema,
-  address: z.string().optional(),
-  city: z.string().optional(),
-  state: z.string().optional(),
-  zip: z.string().optional(),
+  address: optionalText,
+  city: optionalText,
+  state: optionalText,
+  zip: optionalText,
   beds: z.number().int().min(0).optional(),
-  healthSystemId: z.string().optional(),
-  status: z.string().optional(),
+  healthSystemId: z.string().min(1).optional(),
+  status: FacilityStatusSchema.optional(),
 })
 
 export const adminUpdateFacilitySchema = adminCreateFacilitySchema.partial()
@@ -20,16 +25,16 @@ export type AdminCreateFacilityInput = z.infer<typeof adminCreateFacilitySchema>
 export type AdminUpdateFacilityInput = z.infer<typeof adminUpdateFacilitySchema>
 
 export const adminCreateVendorSchema = z.object({
-  name: z.string().min(1, "Name is required"),
-  code: z.string().optional(),
-  displayName: z.string().optional(),
-  division: z.string().optional(),
-  contactName: z.string().optional(),
+  name: z.string().trim().min(1, "Name is required").max(200),
+  code: optionalText,
+  displayName: optionalText,
+  division: optionalText,
+  contactName: optionalText,
   contactEmail: optionalEmailSchema(),
-  contactPhone: z.string().optional(),
-  website: z.string().optional(),
-  address: z.string().optional(),
-  status: z.string().optional(),
+  contactPhone: optionalText,
+  website: optionalText,
+  address: optionalText,
+  status: VendorStatusSchema.optional(),
   tier: VendorTierSchema.optional(),
 })
 
@@ -37,6 +42,13 @@ export const adminUpdateVendorSchema = adminCreateVendorSchema.partial()
 
 export type AdminCreateVendorInput = z.infer<typeof adminCreateVendorSchema>
 export type AdminUpdateVendorInput = z.infer<typeof adminUpdateVendorSchema>
+
+export const adminDeleteTenantSchema = z.object({
+  id: z.string().min(1),
+  confirmName: z.string(),
+})
+
+export type AdminDeleteTenantInput = z.infer<typeof adminDeleteTenantSchema>
 
 export const adminCreateUserSchema = z.object({
   name: z.string().min(2, "Name is required"),

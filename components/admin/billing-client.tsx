@@ -46,7 +46,9 @@ export function BillingClient() {
             Monthly Recurring Revenue
           </CardTitle>
           <CardDescription>
-            Monthly-normalized recurring prices of active Stripe subscriptions
+            Monthly-normalized flat recurring prices of active and past-due Stripe
+            subscriptions in USD, after recurring discounts. Trialing subscriptions
+            are excluded.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -57,11 +59,16 @@ export function BillingClient() {
             </div>
             <div className="space-y-1">
               <p className="text-sm text-muted-foreground">
-                Active Subscriptions
+                Billable Subscriptions
               </p>
               <p className="text-3xl font-bold">
-                {revenue.data?.activeSubscriptions ?? "—"}
+                {revenue.data?.billableSubscriptions ?? "—"}
               </p>
+              {revenue.data && (
+                <p className="text-xs text-muted-foreground">
+                  {`${revenue.data.activeSubscriptions} active, ${revenue.data.pastDueSubscriptions} past due, ${revenue.data.trialingSubscriptions} trialing (excluded)`}
+                </p>
+              )}
             </div>
             <div className="space-y-1">
               <p className="text-sm text-muted-foreground">
@@ -72,6 +79,18 @@ export function BillingClient() {
               </p>
             </div>
           </div>
+          {revenue.data && revenue.data.otherCurrencies.length > 0 && (
+            <p className="mt-4 text-xs text-muted-foreground">
+              {`Not included above (other currencies, never summed with USD): ${revenue.data.otherCurrencies
+                .map((c) => `${c.mrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${c.currency.toUpperCase()} from ${c.subscriptions} subscription${c.subscriptions === 1 ? "" : "s"}`)
+                .join("; ")}`}
+            </p>
+          )}
+          {revenue.data && revenue.data.unpricedItems > 0 && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {`${revenue.data.unpricedItems} tiered or metered subscription item${revenue.data.unpricedItems === 1 ? " is" : "s are"} excluded from MRR because their monthly amount depends on usage.`}
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -79,7 +98,11 @@ export function BillingClient() {
         <Card>
           <CardHeader>
             <CardTitle>Recent Invoices</CardTitle>
-            <CardDescription>View and manage subscription invoices</CardDescription>
+            <CardDescription>
+              {invoices.data.truncated
+                ? `Showing the newest ${invoices.data.cap.toLocaleString()} invoices; older invoices and their amounts are not included in these totals.`
+                : "View and manage subscription invoices"}
+            </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
             <InvoiceTable invoices={invoices.data.invoices} />
