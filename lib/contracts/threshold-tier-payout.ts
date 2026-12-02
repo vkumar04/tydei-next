@@ -1,5 +1,12 @@
+import type { TermType } from "@/lib/generated/prisma/client"
 import { paidShare } from "@/lib/contracts/accrual"
 import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
+
+export const THRESHOLD_TERM_TYPES: TermType[] = ["compliance_rebate", "market_share"]
+
+export function isThresholdTermType(termType: string | null | undefined): boolean {
+  return termType === "compliance_rebate" || termType === "market_share"
+}
 
 const LEGACY_PAYOUT_WARNED = new Set<string>()
 

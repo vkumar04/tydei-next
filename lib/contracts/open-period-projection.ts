@@ -6,7 +6,11 @@ import {
   type CarveOutSpendExclusion,
 } from "@/lib/contracts/accrual-spend-filter"
 import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
-import { buildCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
+import {
+  buildCategoryWhereClause,
+  categoryNamesWhereClause,
+  thresholdTermCategoryNames,
+} from "@/lib/contracts/cog-category-filter"
 import { buildAccrualWindows } from "@/lib/contracts/recompute/accrual-windows"
 import type { AccrualContract } from "@/lib/contracts/accrual-timeline/types"
 import { buildTermConfigs } from "@/lib/contracts/accrual-timeline/term-configs"
@@ -94,6 +98,7 @@ export async function loadTermOpenWindowSpend(input: {
   facilityIds: readonly string[]
   cogCategoryUniverse: readonly string[]
   carveOutExclusion: CarveOutSpendExclusion | null
+  thresholdContractCategoryName?: string | null
   asOf?: Date
 }): Promise<TermOpenWindowSpend> {
   const asOf = input.asOf ?? new Date()
@@ -124,7 +129,12 @@ export async function loadTermOpenWindowSpend(input: {
       gte: start,
       lte: new Date(Math.min(window.periodEnd.getTime(), asOf.getTime())),
     },
-    ...buildCategoryWhereClause(input.term, input.cogCategoryUniverse),
+    ...(input.thresholdContractCategoryName === undefined
+      ? buildCategoryWhereClause(input.term, input.cogCategoryUniverse)
+      : categoryNamesWhereClause(
+          thresholdTermCategoryNames(input.term, input.thresholdContractCategoryName),
+          input.cogCategoryUniverse,
+        )),
   }
   if (!input.carveOutExclusion) {
     const agg = await prisma.cOGRecord.aggregate({

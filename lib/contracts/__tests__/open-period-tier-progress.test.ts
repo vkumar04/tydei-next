@@ -45,6 +45,7 @@ describe("openPeriodTierProgress", () => {
       contract,
       { projected: 1_200, headline: 1_200, terms: [state] },
       new Date("2026-06-30T00:00:00Z"),
+      new Date("2026-06-30T00:00:00Z"),
     )
     expect(progress).toMatchObject({
       tierSpend: 60_000,
@@ -63,6 +64,7 @@ describe("openPeriodTierProgress", () => {
       contract,
       { projected: 1_200, headline: 1_200, terms: [state] },
       new Date("2026-06-30T00:00:00Z"),
+      new Date("2026-06-30T00:00:00Z"),
     )!
     expect(progress.monthsToNextTier).toBeCloseTo(4, 9)
     expect(progress.reachableThisPeriod).toBe(true)
@@ -72,6 +74,7 @@ describe("openPeriodTierProgress", () => {
     const progress = openPeriodTierProgress(
       contract,
       { projected: 1_200, headline: 1_200, terms: [{ ...state, tierSpend: 50_000, qualifyingSpend: 50_000, payingSpend: 50_000 }] },
+      new Date("2026-11-01T00:00:00Z"),
       new Date("2026-11-01T00:00:00Z"),
     )!
     expect(progress.daysElapsed).toBe(304)
@@ -86,6 +89,7 @@ describe("openPeriodTierProgress", () => {
       contract,
       { projected: 0, headline: null, terms: [{ ...state, tierSpend: 5_000, qualifyingSpend: 5_000, payingSpend: 5_000 }] },
       new Date("2026-01-25T00:00:00Z"),
+      new Date("2026-01-25T00:00:00Z"),
     )!
     expect(early.daysElapsed).toBe(24)
     expect(early.reachJudgeable).toBe(false)
@@ -95,49 +99,65 @@ describe("openPeriodTierProgress", () => {
       contract,
       { projected: 0, headline: null, terms: [{ ...state, tierSpend: 5_000, qualifyingSpend: 5_000, payingSpend: 5_000 }] },
       new Date("2026-01-31T00:00:00Z"),
+      new Date("2026-01-31T00:00:00Z"),
     )!
     expect(judged.daysElapsed).toBe(30)
     expect(judged.reachJudgeable).toBe(true)
     expect(judged.reachUnjudgeableReason).toBeNull()
   })
 
-  it("measures the daily rate up to the latest matched purchase, not up to today", () => {
+  it("measures the daily rate to today when the facility feed is current, however old the contract's last purchase", () => {
     const progress = openPeriodTierProgress(
       contract,
-      { projected: 1_200, headline: 1_200, terms: [{ ...state, latestSpendDate: "2026-06-20T00:00:00.000Z" }] },
+      { projected: 1_200, headline: 1_200, terms: [{ ...state, latestSpendDate: "2026-05-01T00:00:00.000Z" }] },
       new Date("2026-06-30T00:00:00Z"),
+      new Date("2026-06-28T00:00:00Z"),
     )!
-    expect(progress.daysElapsed).toBe(171)
-    expect(progress.monthlySpendRate).toBeCloseTo((60_000 / 171) * 30, 6)
+    expect(progress.daysElapsed).toBe(180)
+    expect(progress.monthlySpendRate).toBeCloseTo((60_000 / 180) * 30, 6)
     expect(progress.reachJudgeable).toBe(true)
-    expect(progress.latestSpendDate).toBe("2026-06-20T00:00:00.000Z")
+    expect(progress.latestSpendDate).toBe("2026-05-01T00:00:00.000Z")
+    expect(progress.latestFeedDate).toBe("2026-06-28T00:00:00.000Z")
   })
 
-  it("does not judge reach when the latest matched purchase is more than 14 days old", () => {
+  it("does not judge reach when the facilities' newest COG row is more than 14 days old", () => {
     const progress = openPeriodTierProgress(
       contract,
-      { projected: 1_200, headline: 1_200, terms: [{ ...state, latestSpendDate: "2026-06-01T00:00:00.000Z" }] },
+      { projected: 1_200, headline: 1_200, terms: [state] },
       new Date("2026-06-30T00:00:00Z"),
+      new Date("2026-06-01T00:00:00Z"),
     )!
-    expect(progress.daysElapsed).toBe(152)
+    expect(progress.daysElapsed).toBe(180)
     expect(progress.reachJudgeable).toBe(false)
     expect(progress.reachUnjudgeableReason).toBe("data_stale")
   })
 
-  it("treats an open window with no matched purchases as stale once 14 days have passed", () => {
+  it("judges an open window with no matched purchases when the facility feed is current", () => {
+    const dormant = { ...state, tierSpend: 0, qualifyingSpend: 0, payingSpend: 0, latestSpendDate: null }
     const progress = openPeriodTierProgress(
       contract,
-      { projected: 0, headline: null, terms: [{ ...state, tierSpend: 0, qualifyingSpend: 0, payingSpend: 0, latestSpendDate: null }] },
+      { projected: 0, headline: null, terms: [dormant] },
       new Date("2026-03-01T00:00:00Z"),
+      new Date("2026-02-27T00:00:00Z"),
     )!
-    expect(progress.daysElapsed).toBe(0)
-    expect(progress.reachUnjudgeableReason).toBe("data_stale")
+    expect(progress.daysElapsed).toBe(59)
+    expect(progress.reachJudgeable).toBe(true)
+    expect(progress.reachableThisPeriod).toBe(false)
+
+    const noFeed = openPeriodTierProgress(
+      contract,
+      { projected: 0, headline: null, terms: [dormant] },
+      new Date("2026-03-01T00:00:00Z"),
+      null,
+    )!
+    expect(noFeed.reachUnjudgeableReason).toBe("data_stale")
   })
 
   it("starts the reach window at the contract's effective date and ends it at its expiration", () => {
     const progress = openPeriodTierProgress(
       { ...contract, effectiveDate: new Date("2026-03-01T00:00:00Z"), expirationDate: new Date("2026-09-30T00:00:00Z") },
       { projected: 1_200, headline: 1_200, terms: [state] },
+      new Date("2026-06-29T00:00:00Z"),
       new Date("2026-06-29T00:00:00Z"),
     )!
     expect(progress.periodStart).toBe("2026-03-01T00:00:00.000Z")
@@ -147,7 +167,7 @@ describe("openPeriodTierProgress", () => {
 
   it("is null when no ladder term has an open period", () => {
     expect(
-      openPeriodTierProgress(contract, { projected: 0, headline: null, terms: [] }, new Date()),
+      openPeriodTierProgress(contract, { projected: 0, headline: null, terms: [] }, new Date(), new Date()),
     ).toBeNull()
   })
 })

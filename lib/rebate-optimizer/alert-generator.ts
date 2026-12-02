@@ -18,7 +18,7 @@ export interface ContractForAlert {
   additionalRebateIfReached: number | null
   daysElapsedInPeriod: number
   daysUntilPeriodEnd: number
-  daysSinceData: number
+  daysSinceData: number | null
 }
 
 export interface RebateAlert {
@@ -58,7 +58,7 @@ export function generateRebateAlerts(
       spent: contract.currentSpend,
       spendGap: spendToGo,
       daysElapsed: contract.daysElapsedInPeriod,
-      daysRemaining: contract.daysUntilPeriodEnd + contract.daysSinceData,
+      daysRemaining: contract.daysUntilPeriodEnd,
       daysSinceData: contract.daysSinceData,
     })
 

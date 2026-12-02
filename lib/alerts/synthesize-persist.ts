@@ -70,7 +70,7 @@ export async function loadOpenPeriodTierBasis(
   const failedContractIds = new Set<string>()
   const results = await mapInBatchesSettled(contracts, TIER_PROGRESS_CONCURRENCY, async (c) => {
     const projection = await loadContractOpenPeriodProjection(c, facilityId, asOf)
-    const progress = openPeriodTierProgress(c, projection, asOf)
+    const progress = openPeriodTierProgress(c, projection, asOf, null)
     const term = openPeriodLadderTerm(c.terms, projection)
     return progress && term
       ? { tierSpend: progress.tierSpend, periodEnd: progress.periodEnd, term }

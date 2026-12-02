@@ -11,7 +11,7 @@ import {
 import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import { getThresholdOpportunities } from "@/lib/actions/contracts/threshold-optimizer"
 import { THRESHOLD_PROJECTION_LABEL } from "@/lib/rebate-optimizer/threshold-opportunities"
 import Link from "next/link"
@@ -109,18 +109,33 @@ export function ThresholdOpportunitiesCard({ facilityId }: { facilityId: string 
                   </span>{" "}
                   this period so far
                 </span>
-                {row.projectedAnnualUplift != null && row.projectedAnnualUplift > 0 && (
-                  <span className="text-emerald-600">
-                    Unlocks:{" "}
-                    <span className="font-medium">
-                      +{formatCurrency(row.projectedAnnualUplift)}
-                    </span>{" "}
-                    / year{" "}
-                    <span className="text-muted-foreground">
-                      (projected, {THRESHOLD_PROJECTION_LABEL})
+                {row.nextTierNumber != null && row.projection.judgeable ? (
+                  row.projectedAnnualUplift != null && row.projectedAnnualUplift > 0 && (
+                    <span className="text-emerald-600">
+                      Unlocks:{" "}
+                      <span className="font-medium">
+                        +{formatCurrency(row.projectedAnnualUplift)}
+                      </span>{" "}
+                      / year{" "}
+                      <span className="text-muted-foreground">
+                        (projected, {THRESHOLD_PROJECTION_LABEL})
+                      </span>
                     </span>
+                  )
+                ) : row.nextTierNumber != null && row.projection.unjudgeableReason === "data_stale" ? (
+                  <span className="text-muted-foreground">
+                    Waiting for recent purchase data to project Tier {row.nextTierNumber}
+                    {row.projection.latestFeedDate
+                      ? ` — the newest purchase data on file is from ${formatCalendarDate(row.projection.latestFeedDate)}`
+                      : " — no purchase data has been imported yet"}
                   </span>
-                )}
+                ) : row.nextTierNumber != null && row.projection.unjudgeableReason === "too_early" ? (
+                  <span className="text-muted-foreground">
+                    Too early in the open period to project Tier {row.nextTierNumber} —{" "}
+                    {Math.floor(row.projection.daysElapsed)} of{" "}
+                    {Math.round(row.projection.periodDays)} days elapsed
+                  </span>
+                ) : null}
               </div>
             </div>
           )

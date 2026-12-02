@@ -35,6 +35,10 @@ async function _getRenewalRiskImpl(contractId: string) {
   const result = await loadContractRenewalRisk(contract, {
     callerFacilityId: scope.kind === "facility" ? scope.facilityId : null,
     asOf: new Date(),
+    vendorScope:
+      scope.kind === "vendor"
+        ? { vendorId: scope.vendorId, divisionIds: scope.divisionIds }
+        : undefined,
   })
 
   return serialize(result)

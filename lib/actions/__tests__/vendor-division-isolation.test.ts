@@ -178,7 +178,7 @@ vi.mock("@/lib/db", () => ({
     },
     pendingContract: { count: vi.fn(async () => 0) },
     cOGRecord: {
-      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: null } })),
+      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: null }, _max: { transactionDate: null } })),
       findMany: vi.fn(async () => []),
     },
     contractPeriod: {

@@ -310,17 +310,23 @@ never the test.
   contract's expiration and the term's `effectiveEnd` — never the
   contract's expiration alone. Reach is projected per day: spend so far ÷
   days elapsed × days remaining against the gap (a monthly rate is that
-  daily rate × 30, with no one-month floor). Days elapsed run to the day
-  after the latest matched purchase in the open window, capped at today
-  (`tierReachClock`, fed by `latestSpendDate` on the open period), so a late
-  COG import does not understate the rate. Reach is not judged — no
+  daily rate × 30, with no one-month floor). Days elapsed and remaining run
+  from today (`tierReachClock`), never from the contract's latest matched
+  purchase, so a dormant contract or one whose vendor stopped buying
+  mid-window is still judged. Reach is not judged — no
   missed-tier alert, and the Calculations tabs say "too early to project" —
   until elapsed ≥ max(7 days, min(30 days, 25% of the window)), capped at
   the window length (`minElapsedDaysToJudgeReach`); a period's first days
   are too noisy to call a tier out of reach. It is not judged either when
-  the latest matched purchase is more than 14 days old
-  (`STALE_SPEND_DATA_DAYS`, reason `data_stale`; no matched purchase counts
-  from the window start): the tabs say "Waiting for recent purchase data".
+  the facilities' COG feed is stale: the newest COG row of any vendor across
+  the contract's participating facilities is more than 14 days old, or there
+  is none (`STALE_SPEND_DATA_DAYS`, reason `data_stale`): the tabs say
+  "Waiting for recent purchase data". Load that feed date with
+  `loadFacilityFeedDates` / `latestFeedDateFor`
+  (`lib/contracts/facility-feed-freshness.ts`) once per request for the
+  facility set and reuse it across contracts and terms; never query it per
+  contract. Missed-tier alerts are computed live by the optimizer and are
+  not persisted, so the alerts cron has nothing to auto-resolve for them.
   The missed-tier alert also still needs the window to end within 90 days.
   Never project from vendor-wide or trailing-12-month spend. The Overview tab's rebate-utilization card
   (`getContractPerformance`, `lib/contracts/contract-utilization.ts`) reads
@@ -343,7 +349,20 @@ never the test.
   when null), the mean absolute variance of the latest 50 invoice lines from
   the contract's vendors at its participating facilities, and the count of
   unread facility-portal alerts on the contract at those facilities.
-  Responsiveness has no data source and is omitted.
+  On the vendor surfaces (the renewal batch and the vendor side of
+  `getRenewalRisk`) the invoice input is restricted to the caller vendor's
+  own invoices and its visible divisions (`invoiceDivisionVisibleWhere`), so
+  on a grouped contract the vendor score may differ from the facility
+  score, which reads every vendor on the contract. The vendor batch takes at
+  most 200 contract ids (`vendorRenewalRiskBatchInputSchema`). Compliance
+  and utilization are clamped to 0..100. Responsiveness has no data source
+  and was retired; the remaining weights (days 0.2, compliance 0.25,
+  variance 0.2, utilization 0.1, issues 0.1) are renormalized over the
+  inputs present. The level cutoffs are the legacy 30 / 60 rescaled for the
+  retired input, which used to contribute a fixed 8-hour score (33.3 × 0.15
+  = 5 points): medium from (30 − 5) ÷ 0.85 ≈ 29.4, high from (60 − 5) ÷ 0.85
+  ≈ 64.7 (`RENEWAL_RISK_MEDIUM_AT`, `RENEWAL_RISK_HIGH_AT`). A contract with
+  every input present lands at the level the old formula gave it.
 - **Outstanding is earned minus collected.** Every outstanding / uncollected
   number goes through `lib/contracts/rebate-outstanding.ts`
   (`sumOutstandingRebates`, `rebateOutstanding`; for ledger rows

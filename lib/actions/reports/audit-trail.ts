@@ -7,6 +7,8 @@ import { serialize } from "@/lib/serialize"
 import { buildRebateCalcAudit } from "@/lib/reports/coverage"
 import type { RebateCalcAudit } from "@/lib/reports/audit-trail"
 import { loadContractOpenPeriodProjection } from "@/lib/contracts/open-period-projection"
+import { loadLatestFeedDate } from "@/lib/contracts/facility-feed-freshness"
+import { contractAccrualFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import {
   openPeriodTierProgress,
   type OpenPeriodTierProgress,
@@ -54,9 +56,12 @@ export async function getRebateCalculationAudit(
   })
 
   const asOf = new Date()
-  const projection = await loadContractOpenPeriodProjection(contract, facility.id, asOf)
+  const [projection, latestFeedDate] = await Promise.all([
+    loadContractOpenPeriodProjection(contract, facility.id, asOf),
+    loadLatestFeedDate(contractAccrualFacilityIds(contract, facility.id), asOf),
+  ])
   return serialize({
     ...buildRebateCalcAudit(contract, poLines),
-    openPeriod: openPeriodTierProgress(contract, projection, asOf),
+    openPeriod: openPeriodTierProgress(contract, projection, asOf, latestFeedDate),
   })
 }

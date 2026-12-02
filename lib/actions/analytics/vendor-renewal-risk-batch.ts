@@ -7,6 +7,10 @@ import { serialize } from "@/lib/serialize"
 import { loadContractRenewalRisk } from "@/lib/contracts/renewal-risk"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
 import { mapInBatchesSettled } from "@/lib/utils/map-in-batches"
+import {
+  VENDOR_RENEWAL_RISK_BATCH_MAX,
+  vendorRenewalRiskBatchInputSchema,
+} from "@/lib/validators/renewal-risk"
 
 const RENEWAL_RISK_CONCURRENCY = 4
 
@@ -19,10 +23,17 @@ export interface VendorRenewalRiskRow {
 export async function getVendorRenewalRiskBatch(
   contractIds: string[],
 ): Promise<Record<string, VendorRenewalRiskRow>> {
+  const parsed = vendorRenewalRiskBatchInputSchema.safeParse(contractIds)
+  if (!parsed.success) {
+    throw new Error(
+      `Renewal-risk batch rejected — expected at most ${VENDOR_RENEWAL_RISK_BATCH_MAX} contract ids.`,
+    )
+  }
+  const ids = Array.from(new Set(parsed.data))
   return withTelemetry(
     "getVendorRenewalRiskBatch",
-    { count: contractIds.length },
-    () => _getVendorRenewalRiskBatchImpl(contractIds),
+    { count: ids.length },
+    () => _getVendorRenewalRiskBatchImpl(ids),
   )
 }
 
@@ -56,7 +67,11 @@ async function _getVendorRenewalRiskBatchImpl(
 
   const asOf = new Date()
   const results = await mapInBatchesSettled(contracts, RENEWAL_RISK_CONCURRENCY, (c) =>
-    loadContractRenewalRisk(c, { callerFacilityId: null, asOf }),
+    loadContractRenewalRisk(c, {
+      callerFacilityId: null,
+      asOf,
+      vendorScope: { vendorId: vendor.id, divisionIds },
+    }),
   )
   const out: Record<string, VendorRenewalRiskRow> = {}
   for (const r of results) {

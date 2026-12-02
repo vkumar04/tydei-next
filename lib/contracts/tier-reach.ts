@@ -17,14 +17,14 @@ export interface TierReachWindow {
 export interface TierReachClock {
   daysElapsed: number
   daysRemaining: number
-  daysSinceData: number
+  daysSinceData: number | null
 }
 
 export interface TierReach {
   daysElapsed: number
   daysRemaining: number
   periodDays: number
-  daysSinceData: number
+  daysSinceData: number | null
   dailySpendRate: number
   monthlySpendRate: number
   daysToReach: number
@@ -69,20 +69,23 @@ export function minElapsedDaysToJudgeReach(periodDays: number): number {
 export function tierReachClock(input: {
   window: TierReachWindow
   asOf: Date
-  latestSpendDate: Date | string | null
+  latestFeedDate: Date | string | null
 }): TierReachClock {
   const startMs = input.window.start.getTime()
   const endMs = input.window.end.getTime()
   const asOfMs = Math.min(Math.max(input.asOf.getTime(), startMs), endMs)
-  const dataMs =
-    input.latestSpendDate === null
-      ? startMs
-      : Math.min(asOfMs, Math.max(startMs, new Date(input.latestSpendDate).getTime() + MS_PER_DAY))
   return {
-    daysElapsed: (dataMs - startMs) / MS_PER_DAY,
-    daysRemaining: (endMs - dataMs) / MS_PER_DAY,
-    daysSinceData: (asOfMs - dataMs) / MS_PER_DAY,
+    daysElapsed: (asOfMs - startMs) / MS_PER_DAY,
+    daysRemaining: (endMs - asOfMs) / MS_PER_DAY,
+    daysSinceData:
+      input.latestFeedDate === null
+        ? null
+        : Math.max(0, (input.asOf.getTime() - new Date(input.latestFeedDate).getTime()) / MS_PER_DAY),
   }
+}
+
+export function isFacilityFeedStale(daysSinceData: number | null): boolean {
+  return daysSinceData === null || daysSinceData > STALE_SPEND_DATA_DAYS
 }
 
 export function tierReachFromDays(input: {
@@ -90,11 +93,11 @@ export function tierReachFromDays(input: {
   spendGap: number
   daysElapsed: number
   daysRemaining: number
-  daysSinceData: number
+  daysSinceData: number | null
 }): TierReach {
   const daysElapsed = Math.max(0, input.daysElapsed)
   const daysRemaining = Math.max(0, input.daysRemaining)
-  const daysSinceData = Math.max(0, input.daysSinceData)
+  const daysSinceData = input.daysSinceData === null ? null : Math.max(0, input.daysSinceData)
   const periodDays = daysElapsed + daysRemaining
   const spent = Math.max(0, input.spent)
   const dailySpendRate = daysElapsed > 0 ? spent / daysElapsed : 0
@@ -104,7 +107,7 @@ export function tierReachFromDays(input: {
       : dailySpendRate > 0
         ? input.spendGap / dailySpendRate
         : Number.POSITIVE_INFINITY
-  const stale = daysSinceData > STALE_SPEND_DATA_DAYS
+  const stale = isFacilityFeedStale(daysSinceData)
   const early = !(periodDays > 0 && daysElapsed >= minElapsedDaysToJudgeReach(periodDays))
   return {
     daysElapsed,
@@ -127,7 +130,7 @@ export function tierReach(input: {
   spendGap: number
   window: TierReachWindow
   asOf: Date
-  latestSpendDate: Date | string | null
+  latestFeedDate: Date | string | null
 }): TierReach {
   return tierReachFromDays({
     spent: input.spent,

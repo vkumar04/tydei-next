@@ -225,8 +225,16 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
   (`loadTermOpenWindowSpend`), so a period that just opened shows $0 earned
   so far. Its next-tier amount and annual uplift are a labeled projection
   ("if spend lands this period"): the open window's spend run to the period
-  end at its daily rate (`tierReachClock`), with fixed tiers at their full
-  amount. Tier amounts go through the helpers `threshold.ts` uses
+  end at its daily rate on the wall clock (`tierReach`), with fixed tiers at
+  their full amount. The projection is shown only when that reach is
+  judgeable; otherwise the card says "Too early in the open period…" or
+  "Waiting for recent purchase data", as the Calculations tabs do. The card
+  loads through `loadContractThresholdOpportunities`
+  (`lib/rebate-optimizer/threshold-opportunity-loader.ts`): it scopes the
+  open window by `thresholdTermCategoryNames` (the term's categories, else
+  the contract's product category, as `threshold.ts` does) and picks a
+  market-share tier from the open window's own share
+  (`computePerPeriodMarketShare`), not the stored `currentMarketShare`. Tier amounts go through the helpers `threshold.ts` uses
   (`lib/contracts/threshold-tier-payout.ts`): `marketShareTierPeriodPayment`
   for market-share tiers (`percent_of_spend` pays rate × paid spend after
   the growth baseline, per-unit pays paid units × rate, anything else is

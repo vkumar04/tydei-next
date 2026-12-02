@@ -7,15 +7,25 @@ import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { computeContractUtilization } from "@/lib/contracts/contract-utilization"
 import type { AccrualContract } from "@/lib/contracts/accrual-timeline/types"
 import { MS_PER_DAY } from "@/lib/contracts/tier-reach"
+import { invoiceDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
 
 export const RENEWAL_RISK_WEIGHTS = {
   daysToExpiration: 0.2,
   compliance: 0.25,
   priceVariance: 0.2,
-  responsiveness: 0.15,
   rebateUtilization: 0.1,
   issues: 0.1,
 } as const
+
+const RETIRED_RESPONSIVENESS_WEIGHT = 0.15
+const RETIRED_RESPONSIVENESS_POINTS = (8 / 24) * 100 * RETIRED_RESPONSIVENESS_WEIGHT
+
+function rescaledCutoff(legacyCutoff: number): number {
+  return (legacyCutoff - RETIRED_RESPONSIVENESS_POINTS) / (1 - RETIRED_RESPONSIVENESS_WEIGHT)
+}
+
+export const RENEWAL_RISK_MEDIUM_AT = rescaledCutoff(30)
+export const RENEWAL_RISK_HIGH_AT = rescaledCutoff(60)
 
 export const RENEWAL_RISK_VARIANCE_SAMPLE = 50
 
@@ -23,14 +33,22 @@ export interface RenewalRiskInput {
   daysRemaining: number
   compliancePct?: number
   avgPriceVariancePct: number
-  avgResponseTimeHours?: number
   rebateUtilizationPct?: number
   openIssues: number
+}
+
+export interface RenewalRiskVendorScope {
+  vendorId: string
+  divisionIds: string[] | undefined
 }
 
 export interface RenewalRiskResult {
   riskScore: number
   riskLevel: "low" | "medium" | "high"
+}
+
+function clampPct(value: number): number {
+  return Math.min(100, Math.max(0, value))
 }
 
 export function calculateRenewalRisk(input: RenewalRiskInput): RenewalRiskResult {
@@ -48,19 +66,16 @@ export function calculateRenewalRisk(input: RenewalRiskInput): RenewalRiskResult
     [Math.min(Math.abs(input.avgPriceVariancePct) * 10, 100), w.priceVariance],
     [Math.min(input.openIssues * 10, 100), w.issues],
   ]
-  if (input.compliancePct !== undefined) {
-    weighted.push([100 - input.compliancePct, w.compliance])
+  if (input.compliancePct !== undefined && Number.isFinite(input.compliancePct)) {
+    weighted.push([100 - clampPct(input.compliancePct), w.compliance])
   }
-  if (input.avgResponseTimeHours !== undefined) {
-    weighted.push([Math.min((input.avgResponseTimeHours / 24) * 100, 100), w.responsiveness])
-  }
-  if (input.rebateUtilizationPct !== undefined) {
-    weighted.push([100 - input.rebateUtilizationPct, w.rebateUtilization])
+  if (input.rebateUtilizationPct !== undefined && Number.isFinite(input.rebateUtilizationPct)) {
+    weighted.push([100 - clampPct(input.rebateUtilizationPct), w.rebateUtilization])
   }
   const totalWeight = weighted.reduce((s, [, weight]) => s + weight, 0)
   const riskScore = weighted.reduce((s, [score, weight]) => s + score * weight, 0) / totalWeight
   const riskLevel: RenewalRiskResult["riskLevel"] =
-    riskScore < 30 ? "low" : riskScore < 60 ? "medium" : "high"
+    riskScore < RENEWAL_RISK_MEDIUM_AT ? "low" : riskScore < RENEWAL_RISK_HIGH_AT ? "medium" : "high"
   return { riskScore, riskLevel }
 }
 
@@ -70,13 +85,16 @@ export async function loadContractRenewalRisk(
     callerFacilityId: string | null
     asOf: Date
     lastClosedUtilizationPct?: number | null
+    vendorScope?: RenewalRiskVendorScope
   },
 ): Promise<RenewalRiskResult> {
-  const { callerFacilityId, asOf } = options
+  const { callerFacilityId, asOf, vendorScope } = options
   const facilityIds = callerFacilityId
     ? contractAccrualFacilityIds(contract, callerFacilityId)
     : contractParticipatingFacilityIds(contract)
-  const vendorIds = contractVendorIds(contract)
+  const vendorIds = vendorScope
+    ? contractVendorIds(contract).filter((id) => id === vendorScope.vendorId)
+    : contractVendorIds(contract)
   const [openIssues, variances, lastClosedUtilizationPct] = await Promise.all([
     facilityIds.length > 0
       ? prisma.alert.count({
@@ -91,7 +109,13 @@ export async function loadContractRenewalRisk(
     facilityIds.length > 0 && vendorIds.length > 0
       ? prisma.invoiceLineItem.findMany({
           where: {
-            invoice: { facilityId: { in: facilityIds }, vendorId: { in: vendorIds } },
+            invoice: {
+              facilityId: { in: facilityIds },
+              vendorId: { in: vendorIds },
+              ...(vendorScope
+                ? invoiceDivisionVisibleWhere(vendorScope.vendorId, vendorScope.divisionIds)
+                : {}),
+            },
             variancePercent: { not: null },
           },
           select: { variancePercent: true },

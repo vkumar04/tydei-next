@@ -5,6 +5,11 @@ import {
 } from "@/lib/contracts/open-period-projection"
 import { toEngineRebateUnits } from "@/lib/rebates/calculate"
 import type { RebateType } from "@/lib/generated/prisma/client"
+import { contractAccrualFacilityIds } from "@/lib/contracts/contract-facility-scope"
+import {
+  latestFeedDateFor,
+  loadFacilityFeedDates,
+} from "@/lib/contracts/facility-feed-freshness"
 import {
   MS_PER_DAY,
   tierReachClock,
@@ -87,7 +92,7 @@ export async function buildFacilityEngineOpportunities(
   const spendEntries: Array<[string, number]> = []
   const reachWindowByContract = new Map<
     string,
-    { window: TierReachWindow; latestSpendDate: string | null }
+    { window: TierReachWindow; facilityIds: string[] }
   >()
   const engineContracts: RebateOpportunityContract[] = []
   for (const { contract: c, projection } of contracts) {
@@ -108,7 +113,7 @@ export async function buildFacilityEngineOpportunities(
           termEffectiveStart: spendTerm?.effectiveStart,
           termEffectiveEnd: spendTerm?.effectiveEnd,
         }),
-        latestSpendDate: state.latestSpendDate,
+        facilityIds: contractAccrualFacilityIds(c, facilityId),
       })
     }
     const terms: RebateOpportunityTerm[] = c.terms
@@ -153,13 +158,18 @@ export async function buildFacilityEngineOpportunities(
     })),
   ]
 
+  const feedDates = await loadFacilityFeedDates(
+    [...reachWindowByContract.values()].flatMap((r) => r.facilityIds),
+    asOf,
+  )
   const alertInputs: ContractForAlert[] = opportunities.map((opp) => {
     const reach = reachWindowByContract.get(opp.contractId)
-    const daysUntilPeriodEnd = reach
-      ? (reach.window.end.getTime() - asOf.getTime()) / MS_PER_DAY
-      : Number.POSITIVE_INFINITY
     const clock = reach
-      ? tierReachClock({ window: reach.window, asOf, latestSpendDate: reach.latestSpendDate })
+      ? tierReachClock({
+          window: reach.window,
+          asOf,
+          latestFeedDate: latestFeedDateFor(feedDates, reach.facilityIds),
+        })
       : null
     return {
       id: opp.contractId,
@@ -172,8 +182,10 @@ export async function buildFacilityEngineOpportunities(
       nextTierThreshold: opp.nextTierThreshold,
       additionalRebateIfReached: opp.additionalRebate,
       daysElapsedInPeriod: clock?.daysElapsed ?? 0,
-      daysUntilPeriodEnd,
-      daysSinceData: clock?.daysSinceData ?? 0,
+      daysUntilPeriodEnd: reach
+        ? (reach.window.end.getTime() - asOf.getTime()) / MS_PER_DAY
+        : Number.POSITIVE_INFINITY,
+      daysSinceData: clock ? clock.daysSinceData : 0,
     }
   })
   const rankedAlerts = generateRebateAlerts(alertInputs)

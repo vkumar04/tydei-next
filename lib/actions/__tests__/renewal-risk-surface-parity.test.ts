@@ -65,6 +65,7 @@ const lines: LineRow[] = [
   { facilityId: "fac-1", vendorId: "v-1", variancePercent: null, createdAt: new Date("2026-11-02") },
   { facilityId: "fac-1", vendorId: "v-competitor", variancePercent: 90, createdAt: new Date("2026-11-03") },
   { facilityId: "fac-other", vendorId: "v-1", variancePercent: 80, createdAt: new Date("2026-11-04") },
+  { facilityId: "fac-1", vendorId: "v-2", variancePercent: 50, createdAt: new Date("2026-11-05") },
 ]
 
 const has = (where: InWhere | undefined, v: string) => !where || where.in.includes(v)
@@ -177,6 +178,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   actor.side = "facility"
   projectionCalls.length = 0
+  contractRow.additionalVendorIds = []
 })
 
 afterEach(() => {
@@ -184,7 +186,7 @@ afterEach(() => {
 })
 
 describe("renewal risk is one number on every surface", () => {
-  it("the contract detail page, facility analytics and the vendor batch score the same contract identically", async () => {
+  it("the contract detail page, facility analytics and the vendor batch score a single-vendor contract identically", async () => {
     const detail = (await getContractPerformance("c-risk")).renewalRisk
     const analytics = await getRenewalRisk("c-risk")
     actor.side = "vendor"
@@ -219,6 +221,50 @@ describe("renewal risk is one number on every surface", () => {
       portalType: "facility",
       status: "new_alert",
     })
+  })
+
+  it("on a grouped contract the vendor batch reads only the caller vendor's invoices, so it may score lower risk than the facility surfaces", async () => {
+    contractRow.additionalVendorIds = ["v-2"]
+    const detail = (await getContractPerformance("c-risk")).renewalRisk!
+    const analytics = await getRenewalRisk("c-risk")
+    actor.side = "vendor"
+    const batch = (await getVendorRenewalRiskBatch(["c-risk"]))["c-risk"]!
+    const vendorAnalytics = await getRenewalRisk("c-risk")
+
+    const weights = 0.2 + 0.25 + 0.2 + 0.1 + 0.1
+    const others = 50 * 0.2 + (100 - 72) * 0.25 + 2 * 10 * 0.1 + 50 * 0.1
+    const facilityVariance = Math.min(((50 + 4 + 6) / 3) * 10, 100)
+    const vendorVariance = ((4 + 6) / 2) * 10
+    expect(detail.riskScore).toBeCloseTo((others + facilityVariance * 0.2) / weights, 9)
+    expect(analytics.riskScore).toBe(detail.riskScore)
+    expect(batch.riskScore).toBeCloseTo((others + vendorVariance * 0.2) / weights, 9)
+    expect(vendorAnalytics.riskScore).toBe(batch.riskScore)
+    expect(batch.riskScore).toBeLessThan(detail.riskScore)
+  })
+
+  it("the vendor batch limits invoice lines to the caller's visible divisions", async () => {
+    const { prisma } = await import("@/lib/db")
+    const { requireVendorDivisionScope } = await import("@/lib/divisions/caller-divisions")
+    vi.mocked(requireVendorDivisionScope).mockResolvedValueOnce({
+      user: { id: "u-2" },
+      vendor: { id: "v-1" },
+      divisionIds: ["div-1"],
+    } as unknown as Awaited<ReturnType<typeof requireVendorDivisionScope>>)
+    actor.side = "vendor"
+    await getVendorRenewalRiskBatch(["c-risk"])
+    const where = vi.mocked(prisma.invoiceLineItem.findMany).mock.calls.at(-1)![0]!.where as {
+      invoice: { vendorId: unknown; OR: Array<Record<string, unknown>> }
+    }
+    expect(where.invoice.vendorId).toEqual({ in: ["v-1"] })
+    expect(where.invoice.OR[0]).toEqual({ purchaseOrderId: null })
+    expect(where.invoice.OR[1]).toHaveProperty("purchaseOrder")
+  })
+
+  it("rejects a vendor batch over the contract-id cap", async () => {
+    actor.side = "vendor"
+    const ids = Array.from({ length: 201 }, (_, i) => `c-${i}`)
+    await expect(getVendorRenewalRiskBatch(ids)).rejects.toThrow(/at most 200/)
+    await expect(getVendorRenewalRiskBatch([42 as unknown as string])).rejects.toThrow(/at most 200/)
   })
 
   it("uses the last closed period's utilization, not lifetime earned against annual value", async () => {

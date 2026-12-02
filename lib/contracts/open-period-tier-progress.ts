@@ -37,6 +37,7 @@ export interface OpenPeriodTierProgress {
   reachJudgeable: boolean
   reachUnjudgeableReason: TierReachUnjudgeableReason | null
   latestSpendDate: string | null
+  latestFeedDate: string | null
 }
 
 export function openPeriodLadderTerm<T extends AccrualTerm>(
@@ -50,6 +51,7 @@ export function openPeriodTierProgress(
   contract: TierProgressContract,
   projection: ContractOpenPeriodProjection,
   asOf: Date,
+  latestFeedDate: Date | null,
 ): OpenPeriodTierProgress | null {
   const term = openPeriodLadderTerm(contract.terms, projection)
   if (!term) return null
@@ -69,7 +71,7 @@ export function openPeriodTierProgress(
     spendGap: step.spendGap,
     window,
     asOf,
-    latestSpendDate: state.latestSpendDate,
+    latestFeedDate,
   })
   return {
     termId: term.id,
@@ -91,5 +93,6 @@ export function openPeriodTierProgress(
     reachJudgeable: reach.judgeable,
     reachUnjudgeableReason: reach.unjudgeableReason,
     latestSpendDate: state.latestSpendDate,
+    latestFeedDate: latestFeedDate ? latestFeedDate.toISOString() : null,
   }
 }

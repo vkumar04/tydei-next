@@ -13,7 +13,10 @@ import {
   thresholdPaidSpendBase,
   thresholdTierPayout,
 } from "@/lib/contracts/threshold-tier-payout"
-import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
+import {
+  expandCategoriesToCogVariants,
+  thresholdTermCategoryNames,
+} from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
   accrualSpendWhere,
@@ -313,14 +316,7 @@ export async function computeThresholdAccrualForTerm(input: {
     unitsInScope: 0,
   }))
 
-  const scopedCategoryNames =
-    term.appliesTo === "specific_category" &&
-    Array.isArray(term.categories) &&
-    term.categories.length > 0
-      ? Array.from(new Set(term.categories))
-      : term.categoryName
-        ? [term.categoryName]
-        : []
+  const scopedCategoryNames = thresholdTermCategoryNames(term, term.categoryName)
 
   const perBucketShare = new Map<
     number,

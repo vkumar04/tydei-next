@@ -104,6 +104,7 @@ vi.mock("@/lib/db", () => ({
     },
     cOGRecord: {
       findMany: vi.fn(async () => cogRows),
+      aggregate: vi.fn(async () => ({ _max: { transactionDate: null } })),
     },
     rebate: {
       findMany: vi.fn(async () => rebateRows),

@@ -156,6 +156,11 @@ describe("comment detection", () => {
     expect(flagged("x.css", src)).toEqual(["/* real */"])
   })
 
+  it("does not let an unclosed url( swallow the rest of the file", () => {
+    const src = ["a { background: url(/img/x.png; }", "/* first */", "b { color: red; }", "/* second */"].join("\n")
+    expect(flagged("x.css", src)).toEqual(["/* first */", "/* second */"])
+  })
+
   it("parses .jsx, .mts and .cts files and catches their comments", () => {
     expect(flagged("x.jsx", "export const C = () => <div>{/* jsx */}</div> // tail")).toEqual(["/* jsx */", "// tail"])
     expect(flagged("x.mts", "export const a: number = 1 // tail")).toEqual(["// tail"])
@@ -212,6 +217,36 @@ describe("shell comment detection", () => {
 
   it("does not treat a here-string as a heredoc", () => {
     expect(lines(["read -r x <<< \"$y\"", "# real"].join("\n"))).toEqual(["# real"])
+  })
+
+  it("ignores # inside a command substitution nested in double quotes", () => {
+    const src = ['x="$(grep "foo # bar" f)"', 'y="$(echo "$(printf "%s" "a # b")")"', 'z="`echo "c # d"`"', "echo done # real"].join("\n")
+    expect(lines(src)).toEqual(["echo done # real"])
+  })
+
+  it("keeps a comment that follows a command substitution spanning lines", () => {
+    const src = ["x=$(", "  echo a # inner", ")", "echo b # outer"].join("\n")
+    expect(lines(src)).toEqual(["echo a # inner", "echo b # outer"])
+  })
+
+  it("does not read a case pattern that starts with # as a comment", () => {
+    const src = ['case "$line" in', "  (#*) continue ;;", "  (*) echo \"$line\" ;;", "esac # real"].join("\n")
+    expect(lines(src)).toEqual(["esac # real"])
+  })
+
+  it("honours escaped quotes inside ANSI-C quoting", () => {
+    expect(lines(["echo $'it\\'s # x'", "echo $'tab\\t#y' # real"].join("\n"))).toEqual(["echo $'tab\\t#y' # real"])
+  })
+
+  it("ignores # inside a braced parameter expansion, even after a space", () => {
+    expect(lines(["echo ${v:- #d}", 'echo "${v:-x #y}"', "echo ${v:-${w:- #z}} # real"].join("\n"))).toEqual([
+      "echo ${v:-${w:- #z}} # real",
+    ])
+  })
+
+  it("reads << inside arithmetic as a shift, not a heredoc, and still catches the comments after it", () => {
+    const src = ["n=$((1<<n))", "# after shift", "(( m = 1 << 2 ))", "echo $m # real"].join("\n")
+    expect(lines(src)).toEqual(["# after shift", "echo $m # real"])
   })
 })
 

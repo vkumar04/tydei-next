@@ -53,9 +53,9 @@ export function TierProgressProjectionCard({
           <p className="mt-3 text-sm text-muted-foreground">
             Waiting for recent purchase data to project Tier{" "}
             {progress.nextTierNumber}
-            {progress.latestSpendDate
-              ? ` — latest matched purchase ${formatCalendarDate(progress.latestSpendDate)}`
-              : " — no matched purchases yet this period"}
+            {progress.latestFeedDate
+              ? ` — the newest purchase data on file is from ${formatCalendarDate(progress.latestFeedDate)}`
+              : ""}
           </p>
         ) : !progress.reachJudgeable ? (
           <p className="mt-3 text-sm text-muted-foreground">

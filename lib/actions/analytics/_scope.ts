@@ -9,7 +9,12 @@ import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 
 export type ContractScope =
   | { kind: "facility"; facilityId: string; cogScopeFacilityIds: string[] }
-  | { kind: "vendor"; vendorId: string; cogScopeFacilityIds: string[] }
+  | {
+      kind: "vendor"
+      vendorId: string
+      divisionIds: string[] | undefined
+      cogScopeFacilityIds: string[]
+    }
 
 const _requireContractScopeCached = cache(_requireContractScopeImpl)
 
@@ -39,12 +44,9 @@ async function _requireContractScopeImpl(
   }
 
   if (vendor) {
+    const divisionIds = await callerVendorDivisionIds(session.user.id, vendor.id)
     const contract = await prisma.contract.findFirst({
-      where: primaryContractOwnershipWhereVendor(
-        contractId,
-        vendor.id,
-        await callerVendorDivisionIds(session.user.id, vendor.id),
-      ),
+      where: primaryContractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
       select: { facilityId: true },
     })
     if (!contract?.facilityId) {
@@ -53,6 +55,7 @@ async function _requireContractScopeImpl(
     return {
       kind: "vendor",
       vendorId: vendor.id,
+      divisionIds,
       cogScopeFacilityIds: [contract.facilityId],
     }
   }
