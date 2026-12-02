@@ -22,8 +22,12 @@ import {
 import {
   AUTO_ACCRUAL_PREFIX,
   AUTO_ACCRUAL_PREFIXES,
+  AUTO_CARVE_OUT_PREFIX,
   AUTO_TRUE_UP_PREFIX,
 } from "@/lib/contracts/recompute/auto-accrual-prefixes"
+import { computeCarveOutOpenPeriodProjection } from "@/lib/contracts/recompute/carve-out"
+import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import { Prisma } from "@/lib/generated/prisma/client"
 import { accrualWindowEnd } from "@/lib/contracts/recompute/accrual-windows"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import { applyEvaluationRebudget } from "./evaluation-rebudget"
@@ -34,7 +38,32 @@ import { assembleTimelineRows } from "./assemble-rows"
 import { buildTermConfigs } from "./term-configs"
 import { buildVolumeSeriesState } from "./volume-series"
 import { withTimelineTotals } from "./timeline-totals"
-import type { AccrualContract } from "./types"
+import type { AccrualContract, OverlayRebateRow } from "./types"
+
+async function carveOutProjectionRows(
+  contract: AccrualContract,
+  facilityIds: readonly string[],
+): Promise<OverlayRebateRow[]> {
+  const out: OverlayRebateRow[] = []
+  for (const term of contract.terms) {
+    if (term.termType !== "carve_out") continue
+    const projection = await computeCarveOutOpenPeriodProjection({
+      contractId: contract.id,
+      vendorIds: contractVendorIds(contract),
+      facilityIds,
+      contractEffectiveDate: contract.effectiveDate,
+      contractExpirationDate: contract.expirationDate,
+      term,
+    })
+    if (!projection) continue
+    out.push({
+      rebateEarned: new Prisma.Decimal(projection.amount.toFixed(2)),
+      payPeriodEnd: projection.periodEnd,
+      notes: `${AUTO_CARVE_OUT_PREFIX} term:${projection.termId} · projected open period`,
+    })
+  }
+  return out
+}
 
 export async function buildAccrualTimelineForContract(
   contract: AccrualContract,
@@ -113,7 +142,7 @@ async function buildAccrualTimelineRows(
   const overlayTermIds = contract.terms
     .filter((t) => OVERLAY_TERM_TYPES.has(t.termType))
     .map((t) => t.id)
-  const overlayRebateRows =
+  const persistedOverlayRows =
     overlayTermIds.length > 0
       ? await prisma.rebate.findMany({
           where: {
@@ -131,6 +160,10 @@ async function buildAccrualTimelineRows(
           select: { rebateEarned: true, payPeriodEnd: true, notes: true },
         })
       : []
+  const overlayRebateRows = [
+    ...persistedOverlayRows,
+    ...(await carveOutProjectionRows(contract, facilityIds)),
+  ]
   const end = accrualWindowEnd(contract.expirationDate)
   const carveOutExclusion = await loadCarveOutSpendExclusion(
     contract.id,

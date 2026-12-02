@@ -1,11 +1,5 @@
 "use server"
 
-/**
- * Tie-In bundle read for one contract.
- *
- * Extracted from lib/actions/contracts.ts during subsystem F5 (tech
- * debt split). Re-exported from there for backward-compat.
- */
 import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { prisma } from "@/lib/db"
@@ -28,6 +22,7 @@ import { serialize } from "@/lib/serialize"
 import {
   cogFacilityWhere,
   contractAccrualFacilityIds,
+  contractParticipatingFacilityIds,
 } from "@/lib/contracts/contract-facility-scope"
 import { sumRebateAppliedToCapital } from "@/lib/contracts/rebate-capital-filter"
 import { selectMinAnnualPurchase } from "@/lib/contracts/min-annual-selection"
@@ -55,11 +50,6 @@ import type {
 export async function getContractTieInBundle(contractId: string) {
   const { facility } = await requireFacility()
 
-  // Tenant isolation: scope the bundle read to a primary contract the caller's
-  // facility actually owns. `findUnique({ primaryContractId })` alone is a
-  // cross-tenant IDOR — any facility could read another's bundle structure +
-  // member contract/tier config by passing a foreign contractId. (Security
-  // audit 2026-06-21.)
   const bundle = await prisma.tieInBundle.findFirst({
     where: {
       primaryContractId: contractId,
@@ -73,9 +63,6 @@ export async function getContractTieInBundle(contractId: string) {
             include: {
               vendor: { select: { id: true, name: true } },
               contractFacilities: { select: { facilityId: true } },
-              // Charles R5.29: include ALL terms, not just the first —
-              // multi-term member contracts otherwise under-reported their
-              // currentRebate inside tie-in bundles.
               terms: {
                 include: { tiers: { orderBy: { tierNumber: "asc" } } },
                 orderBy: { createdAt: "asc" },
@@ -93,11 +80,6 @@ export async function getContractTieInBundle(contractId: string) {
 
   const perf: MemberPerformance[] = []
   for (const m of bundle.members) {
-    // Cross-vendor members (contractId null) are NOT supported by this
-    // legacy read path yet — it was written before the cross-vendor
-    // schema change. Skip them so existing pre-cross-vendor bundles
-    // keep working; cross-vendor bundles should be consumed via
-    // `computeBundleStatus` in `lib/contracts/bundle-compute.ts`.
     if (!m.contract || !m.contractId) continue
     const cogAgg = await prisma.cOGRecord.aggregate({
       where: {
@@ -169,34 +151,6 @@ export async function getContractTieInBundle(contractId: string) {
   })
 }
 
-/**
- * ─── Wave A: tie-in capital schedule read ─────────────────────────
- *
- * Returns the full amortization schedule plus the three capital
- * summary numbers for a tie-in contract: remaining balance, principal
- * paid to date, and a linear-projection payoff date.
- *
- * The engine (lib/rebates/engine/amortization.ts) already builds the
- * schedule from capitalCost / interestRate / termMonths / cadence —
- * we just sequence it with the contract's effective date so we can
- * label rows with real dates and count how many periods have elapsed.
- *
- * If ContractAmortizationSchedule rows are persisted for the term we
- * prefer those (future writer paths will populate the table); if not,
- * we compute on the fly so the UI still renders something useful.
- *
- * Shape is fully serialized (Decimals → numbers, Dates → ISO strings)
- * so it crosses the server-action boundary cleanly.
- */
-
-// Result interfaces + the shared empty-result factory live in
-// lib/contracts/capital-schedule-types.ts; the cadence math and per-item
-// schedule aggregation (which wire buildTieInAmortizationSchedule from
-// lib/rebates/engine/amortization.ts into these actions) live in
-// lib/contracts/capital-schedule-aggregate.ts. Re-export the interfaces via
-// the scanner-safe `export type { ... } from` form so importers keep
-// compiling (a LOCAL export-type clause would register as a server action
-// and crash the module in prod — see use-server-async-export-scanner).
 export type {
   ContractCapitalScheduleRow,
   ContractCapitalScheduleResult,
@@ -207,15 +161,6 @@ export async function getContractCapitalSchedule(
 ): Promise<ContractCapitalScheduleResult> {
   const { facility } = await requireFacility()
 
-  // Charles W1.T — capital now lives on Contract; the amortization
-  // schedule is keyed by contractId alone.
-  // Charles W1.Y-C — also pull contractType + rebates so we can route
-  // "Paid to Date" through the canonical `sumRebateAppliedToCapital`
-  // helper instead of the forecast `principalDue` sum.
-  // Charles W1.Y-D — also pull vendorId + terms/tiers +
-  // `minimumPurchaseCommitment` so the card can render the tie-in-only
-  // Minimum Annual Purchase shortfall + "Annual Spend Needed to Retire
-  // Capital" block at the current tier rate.
   const contract = await prisma.contract.findFirst({
     where: contractOwnershipWhere(contractId, facility.id),
     select: {
@@ -226,25 +171,13 @@ export async function getContractCapitalSchedule(
       facilityId: true,
       contractFacilities: { select: { facilityId: true } },
       amortizationShape: true,
-      // Bug 3/4 (Vick): the capital amortization cadence follows the
-      // contract's cadence, not the per-line-item default ("monthly").
-      // The user sets it via the "Performance Period" field
-      // (performancePeriod) — #39 keyed off rebatePayPeriod by mistake, so
-      // a semi-annual contract still rendered monthly. Prefer
-      // performancePeriod, fall back to rebatePayPeriod, then line items.
       performancePeriod: true,
       rebatePayPeriod: true,
       amortizationRows: {
         orderBy: { periodNumber: "asc" },
       },
-      // Charles audit suggestion #4 (v0-port): per-asset capital line
-      // items. When present, these override the contract-level
-      // capitalCost/etc. for schedule aggregation.
       capitalLineItems: { orderBy: { createdAt: "asc" } },
       name: true,
-      // Capital cost falls back to totalValue when there are no per-asset
-      // line items (Charles 2026-06-20: "contract total is the cost of the
-      // capital"). Payments + credits are logged paydowns of that balance.
       totalValue: true,
       payments: { select: { paymentAmount: true } },
       creditEntries: { select: { creditAmount: true } },
@@ -280,27 +213,12 @@ export async function getContractCapitalSchedule(
 
   if (!contract) return empty
 
-  // Logged payments + credits pay down the capital balance regardless of
-  // whether a per-asset financing schedule exists (dedicated Payment/Credit
-  // tables — Charles 2026-06-20 "payments and credits are how things are
-  // paid off").
   const paymentsAppliedToCapital =
     (contract.payments ?? []).reduce((s, p) => s + Number(p.paymentAmount), 0) +
     (contract.creditEntries ?? []).reduce((s, c) => s + Number(c.creditAmount), 0)
 
-  // Charles audit suggestion #4 (v0-port): capital lives in line items.
   const lineItems = normalizeCapitalLineItems(contract)
   if (lineItems.length === 0) {
-    // No per-asset line items: for a capital / tie-in contract the capital
-    // cost is the contract total (Contract.totalValue — Charles 2026-06-20
-    // "contract total is the cost of the capital"). Surface a simple balance
-    // (no financing schedule) so logged payments/credits visibly pay it down.
-    // Previously this returned `empty`, so a pure capital contract had no
-    // balance at all and a logged credit applied to nothing.
-    // Only a pure `capital` contract uses totalValue as the capital cost. A
-    // tie_in's totalValue is its commitment ceiling, not capital — its capital
-    // lives in line items, so a tie_in without line items has no capital
-    // balance here. `!(x > 0)` also rejects NaN (missing totalValue).
     const capitalCost =
       contract.contractType === "capital" ? Number(contract.totalValue) : 0
     if (!(capitalCost > 0)) return empty
@@ -322,13 +240,6 @@ export async function getContractCapitalSchedule(
     })
   }
 
-  // Cadence source of truth = the per-line-item `paymentCadence` (the capital
-  // editor writes it). `contract.performancePeriod` is NON-NULL and defaults to
-  // "monthly", so the old performancePeriod-first logic silently forced every
-  // line item to monthly — a quarterly / semi-annual line item still rendered a
-  // monthly schedule (Charles 2026-06-07). Only fall back to the contract-level
-  // period (the #39 case, where cadence was set at the contract level rather
-  // than per item) when EVERY line item is still at the default monthly cadence.
   const allLineItemsMonthly = lineItems.every(
     (i) => i.paymentCadence === "monthly",
   )
@@ -339,17 +250,11 @@ export async function getContractCapitalSchedule(
   const capitalCost = sumCapitalCost(lineItems)
   const downPayment = sumInitialSales(lineItems)
   const financedPrincipal = sumFinancedPrincipal(lineItems)
-  // For aggregation purposes, surface the FIRST item's rate / term as
-  // the contract-level summary fields. Mixed-rate items still amortize
-  // correctly per-item below; this is just for the headline display.
   const interestRate = lineItems[0]!.interestRate
   const termMonths = Math.max(...lineItems.map((i) => i.termMonths))
 
   if (financedPrincipal <= 0 || termMonths <= 0) return empty
 
-  // Wave D — custom-shape contracts source rows from the persisted
-  // table; symmetrical contracts always compute live so capital /
-  // interest / term edits flow through without a write.
   let entries: AmortizationEntry[]
   let period: "monthly" | "quarterly" | "semi_annual" | "annual"
   if (
@@ -366,35 +271,16 @@ export async function getContractCapitalSchedule(
     }))
     period = contractCadence ?? lineItems[0]!.paymentCadence
   } else {
-    // Sum per-item PMT schedules so multi-asset capital deals (the v0
-    // shape) aggregate correctly. Each item amortizes against its own
-    // financed principal / rate / term; we add the per-period rows
-    // together to produce the combined view. Bug 3: when the contract has
-    // a rebatePayPeriod, the whole schedule follows it (rebates pay down
-    // capital on that cadence) instead of the line-item monthly default.
     const agg = aggregatePerItemSchedules(lineItems, contractCadence)
     entries = agg.entries
     period = agg.period
   }
 
-  // Attach a period date to each row, anchored to contract.effectiveDate.
   const start = new Date(contract.effectiveDate)
   const monthsStep = monthsPerPeriod(period)
   const today = new Date()
-  // Charles 2026-04-25 (Bug 23): bucket collected rebates into amortization
-  // periods so the schedule can show how much rebate paid down capital
-  // each period. Two models supported:
-  //   (a) Single-row "tie_in" contract — its own collected rebates
-  //       retire its own capital.
-  //   (b) Separate-row "capital" contract — sibling usage contracts
-  //       carrying `tieInCapitalContractId === this.id` contribute
-  //       their collected rebates to retire this capital balance.
-  // Charles audit pass-4 CONCERN 6: previously only (a) was handled;
-  // any usage contract pointing at a separate capital row had its
-  // capital silently un-paydown.
   const isTieIn = contract.contractType === "tie_in"
   const isCapital = contract.contractType === "capital"
-  // Aggregate own + sibling rebates so we walk one combined list.
   const allRebates: CollectedRebateLike[] = isTieIn
     ? [...contract.rebates]
     : []
@@ -409,14 +295,6 @@ export async function getContractCapitalSchedule(
       select: { collectionDate: true, rebateCollected: true },
     })
     allRebates.push(...siblingRebates)
-    // Charles audit pass-4 round-4: UNION sibling + own rebates on
-    // capital rows. Earlier rounds switched between sibling-only and
-    // own-only based on a "siblingHasCollected" flag, which silently
-    // dropped legacy own.rebates the moment a single sibling rebate
-    // appeared. For transitional data (siblings just wired up while
-    // legacy own.rebates still exist), both sources should retire
-    // capital. Migration is the right way to zero one out — code
-    // shouldn't silently choose.
     if (contract.rebates.length > 0) {
       allRebates.push(...contract.rebates)
     }
@@ -439,36 +317,18 @@ export async function getContractCapitalSchedule(
     }
   })
 
-  // Elapsed = count rows whose periodDate ≤ today.
   const elapsedPeriods = schedule.filter(
     (r) => new Date(r.periodDate).getTime() <= today.getTime(),
   ).length
 
-  // Charles W1.Y-C (C2): "Paid to Date" is the sum of collected rebate
-  // applied to capital, not the schedule's elapsed `principalDue`. The
-  // schedule is a forecast; collected rebate is the actual paydown.
-  // Route through the canonical `sumRebateAppliedToCapital` so the
-  // amortization card, the contract-detail header sublabel, and any
-  // future tie-in dashboard agree on one number. Non-tie-in contracts
-  // return 0 (no capital to retire via rebate).
-  // Use the combined own+sibling rebate list so a separate-row
-  // capital contract's paydown reflects all usage contracts pointing
-  // at it.
   const rebateAppliedToCapital = sumRebateAppliedToCapital(
     allRebates,
     isCapital ? "tie_in" : contract.contractType,
   )
 
-  // `paymentsAppliedToCapital` (logged Payment + Credit rows) was computed
-  // above the line-item check so it applies to both the no-schedule and the
-  // financing-schedule paths. Both rebate-applied AND logged payments/credits
-  // retire capital.
   const paidToDate = rebateAppliedToCapital + paymentsAppliedToCapital
   const remainingBalance = Math.max(0, financedPrincipal - paidToDate)
 
-  // Projected end-of-term balance: how much capital remains at the
-  // contract's scheduled expiration given trailing-90-day principal
-  // velocity. Capped at 0 (paydown retires the balance early).
   let projectedEndOfTermBalance: number | null = null
   if (remainingBalance > 0 && elapsedPeriods > 0) {
     const ninetyDaysAgo = new Date(today.getTime() - 90 * 24 * 60 * 60 * 1000)
@@ -477,15 +337,12 @@ export async function getContractCapitalSchedule(
       .filter((r) => new Date(r.periodDate).getTime() >= ninetyDaysAgo.getTime())
     const windowPrincipal = trailing.length > 0
       ? trailing.reduce((a, r) => a + r.principalDue, 0)
-      : // Fall back to the last elapsed row's per-period principal.
+      :
         schedule[elapsedPeriods - 1]!.principalDue
     const avgMonthlyPrincipal =
       trailing.length > 0
         ? windowPrincipal / (trailing.length * monthsStep)
         : windowPrincipal / monthsStep
-    // Months between today and contract expiration — use the last
-    // schedule row's periodDate as the scheduled term end (engine
-    // already bounds the schedule by termMonths).
     const lastRow = schedule[schedule.length - 1]
     const termEndMs = lastRow
       ? new Date(lastRow.periodDate).getTime()
@@ -499,33 +356,15 @@ export async function getContractCapitalSchedule(
   } else if (remainingBalance === 0) {
     projectedEndOfTermBalance = 0
   } else {
-    // No elapsed periods yet — haven't accrued any rebate-paydown data,
-    // so the best guess is that the full balance remains at term end.
     projectedEndOfTermBalance = remainingBalance
   }
 
-  // Charles W1.Y-D — enrichments used by the amortization card to render
-  // the tie-in Minimum Annual Purchase + "Annual Spend Needed to Retire
-  // Capital" block. These are derived here so the card stays a thin
-  // renderer and the math lives alongside the schedule read.
-
-  // E4 (Charles 2026-06-06): when multiple terms carry a
-  // `minimumPurchaseCommitment`, surface the LOWEST (was: largest). The UI
-  // discloses the choice via `minAnnualPurchaseSource` +
-  // `minAnnualPurchaseCommitmentCount` ("lowest of N"). Falls back to the
-  // lowest positive `spendBaseline` when no term carries an explicit
-  // commitment (E1: baseline acts as the floor — user note 2026-04-23:
-  // "That is technically the definition of the Baseline that is in the
-  // Term/Tiers for a rebate."). Pure selection lives in
-  // `selectMinAnnualPurchase` so it's unit-testable outside `"use server"`.
   const {
     value: minAnnualPurchase,
     source: minAnnualPurchaseSource,
     commitmentCount: minAnnualPurchaseCommitmentCount,
   } = selectMinAnnualPurchase(contract.terms)
 
-  // Rolling-12 spend cascade (mirrors `getContract` in lib/actions/
-  // contracts.ts so the card agrees with the detail header).
   const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow()
   const rolling12FacilityWhere = cogFacilityWhere(
     contractAccrualFacilityIds(contract, facility.id),
@@ -562,10 +401,6 @@ export async function getContractCapitalSchedule(
   const rolling12Spend =
     periodSpend > 0 ? periodSpend : cogSpend > 0 ? cogSpend : cogVendorSpend
 
-  // E3 (Charles 2026-06-06): forward-looking pace toward the minimum annual
-  // purchase. paceMonthlyRunRate = rolling12Spend / 12. projectedAnnualSpend
-  // continues that pace for a full year. monthlySpendNeeded closes any gap to
-  // the floor over the next 12 months. Null when there is no floor.
   const paceMonthlyRunRate = rolling12Spend / 12
   const minAnnualPace =
     minAnnualPurchase == null
@@ -579,9 +414,6 @@ export async function getContractCapitalSchedule(
           ),
         }
 
-  // Current tier percent: first term with tiers, evaluated at rolling-12
-  // spend. `computeRebateFromPrismaTiers` handles the FRACTION→INTEGER
-  // percent scaling (see rebate-units note in calculate.ts).
   let currentTierPercent = 0
   for (const t of contract.terms) {
     if (t.tiers.length === 0) continue
@@ -593,12 +425,6 @@ export async function getContractCapitalSchedule(
     if (rebatePercent > 0) {
       currentTierPercent = rebatePercent
     } else {
-      // 2026-06-08 (Charles "annual spend needed to hit not coming up"):
-      // below-baseline rolling-12 spend makes the engine return 0%, which
-      // collapses "Annual Spend Needed to Retire Capital" to "—". Fall back
-      // to the lowest DEFINED percent tier so the retirement math always
-      // has a rate to project against. `rebateValue` is a fraction (0.03 =
-      // 3%) → ×100 to the integer percent the retirement reducer expects.
       const firstPct = t.tiers
         .filter((x) => x.rebateType === "percent_of_spend")
         .map((x) => Number(x.rebateValue) * 100)
@@ -608,13 +434,6 @@ export async function getContractCapitalSchedule(
     break
   }
 
-  // 2026-06-08: carve-out tie-ins have no standard tier ladder — their
-  // rebate is per-SKU (ContractPricing.carveOutPercent, a Decimal(5,4)
-  // FRACTION). When the tier path above yielded 0% (placeholder/no tiers),
-  // derive a representative rate from the carve-out lines so the retirement
-  // tile shows a real "annual spend needed" estimate on a carve-out tie-in
-  // instead of "—". Average rate is an estimate; the tile is a labeled
-  // projection, not an earned figure.
   if (
     currentTierPercent === 0 &&
     contract.terms.some((t) => t.termType === "carve_out")
@@ -627,7 +446,6 @@ export async function getContractCapitalSchedule(
     if (avgCarveFraction > 0) currentTierPercent = avgCarveFraction * 100
   }
 
-  // Months remaining: unelapsed periods × months/period.
   const monthsRemaining = Math.max(
     0,
     (schedule.length - elapsedPeriods) * monthsStep,
@@ -636,9 +454,6 @@ export async function getContractCapitalSchedule(
   return {
     hasSchedule: true,
     capitalCost,
-    // Charles audit pass-4: expose financed principal + downPayment so
-    // surfaces like TieInRebateSplit can compute the cash-vs-capital
-    // split honestly.
     downPayment,
     financedPrincipal,
     interestRate,
@@ -663,24 +478,6 @@ export async function getContractCapitalSchedule(
   }
 }
 
-/**
- * Charles audit suggestion #3 — vendor-scoped Capital Amortization view.
- *
- * Vendors need to see the same financedPrincipal × interest × termMonths
- * amortization schedule on their tie-in contracts that the facility
- * sees. The data is identical; only the auth + scope clause differs.
- *
- * This wrapper:
- *   1. Authenticates as a vendor (requireVendor)
- *   2. Verifies the contract belongs to that vendor
- *   3. Re-uses the same downstream computation as the facility variant,
- *      patching the auth context inline by calling Prisma directly
- *      with `{id, vendorId: vendor.id}` scope.
- *
- * Returns the same ContractCapitalScheduleResult shape so the existing
- * <ContractAmortizationCard /> + <TieInRebateSplit /> components can
- * be reused on the vendor portal.
- */
 export async function getVendorContractCapitalSchedule(
   contractId: string,
 ): Promise<ContractCapitalScheduleResult> {
@@ -697,7 +494,6 @@ export async function getVendorContractCapitalSchedule(
       effectiveDate: true,
       amortizationShape: true,
       amortizationRows: { orderBy: { periodNumber: "asc" } },
-      // Charles audit suggestion #4 (v0-port): per-asset capital line items.
       capitalLineItems: { orderBy: { createdAt: "asc" } },
       totalValue: true,
       payments: { select: { paymentAmount: true } },
@@ -710,20 +506,12 @@ export async function getVendorContractCapitalSchedule(
 
   if (!contract) return empty
 
-  // Logged payments + credits pay down the capital balance (see the facility
-  // schedule for the full rationale — Charles 2026-06-20).
   const paymentsAppliedToCapital =
     (contract.payments ?? []).reduce((s, p) => s + Number(p.paymentAmount), 0) +
     (contract.creditEntries ?? []).reduce((s, c) => s + Number(c.creditAmount), 0)
 
-  // Charles audit suggestion #4 (v0-port): aggregate from line items
-  // when present, fall back to legacy single-item synthesis.
   const lineItems = normalizeCapitalLineItems(contract)
   if (lineItems.length === 0) {
-    // Only a pure `capital` contract uses totalValue as the capital cost. A
-    // tie_in's totalValue is its commitment ceiling, not capital — its capital
-    // lives in line items, so a tie_in without line items has no capital
-    // balance here. `!(x > 0)` also rejects NaN (missing totalValue).
     const capitalCost =
       contract.contractType === "capital" ? Number(contract.totalValue) : 0
     if (!(capitalCost > 0)) return empty
@@ -778,10 +566,6 @@ export async function getVendorContractCapitalSchedule(
   const monthsStep = monthsPerPeriod(period)
   const today = new Date()
 
-  // Cross-contract aggregation: include rebates from sibling usage
-  // contracts pointing at this capital row, scoped by the vendor (the
-  // sibling MUST share this vendor — different vendor's contracts
-  // can't pay down this capital).
   const isTieIn = contract.contractType === "tie_in"
   const isCapital = contract.contractType === "capital"
   const allRebates: CollectedRebateLike[] = isTieIn ? [...contract.rebates] : []
@@ -829,14 +613,9 @@ export async function getVendorContractCapitalSchedule(
     isCapital ? "tie_in" : contract.contractType,
   )
 
-  // `paymentsAppliedToCapital` (logged Payment + Credit rows) was computed
-  // above the line-item check. Both rebate-applied AND logged payments/credits
-  // retire capital.
   const paidToDate = rebateAppliedToCapital + paymentsAppliedToCapital
   const remainingBalance = Math.max(0, financedPrincipal - paidToDate)
 
-  // Vendor doesn't get COG / spend metrics — those are facility-side
-  // numbers. Return null/0 for those fields; UI hides them anyway.
   return serialize({
     hasSchedule: true,
     capitalCost,
@@ -871,8 +650,6 @@ export type {
   ContractCapitalProjection,
 } from "@/lib/contracts/capital-schedule-types"
 
-// Shared select for the projection read — used by both the facility and
-// vendor entry points so the body sees one shape.
 const PROJECTION_SELECT = {
   id: true,
   name: true,
@@ -880,7 +657,7 @@ const PROJECTION_SELECT = {
   effectiveDate: true,
   expirationDate: true,
   facilityId: true,
-  // Charles audit suggestion #4 (v0-port): capital lives in line items.
+  contractFacilities: { select: { facilityId: true } },
   capitalLineItems: { orderBy: { createdAt: "asc" as const } },
   rebates: {
     select: {
@@ -909,31 +686,14 @@ export async function getContractCapitalProjection(
 ): Promise<ContractCapitalProjection> {
   const { facility } = await requireFacility()
 
-  // Charles W1.T — capital read directly from Contract row.
-  // Charles iMessage 2026-04-20 math audit: also pull contractType +
-  // rebates so the projection's `remainingBalance` can route through
-  // the canonical `sumRebateAppliedToCapital` helper — matching what
-  // getContractCapitalSchedule does. Previously this function computed
-  // paidToDate as a forecast sum of elapsed `principalDue` rows, which
-  // under-estimated remainingBalance for brand-new contracts and
-  // produced artificially-short projectedMonthsToPayoff on the Capital
-  // Payoff Projection card.
   const contract = await prisma.contract.findFirst({
     where: contractOwnershipWhere(contractId, facility.id),
     select: PROJECTION_SELECT,
   })
   if (!contract) return EMPTY_PROJECTION
-  return _projectCapital(contract, facility.id)
+  return _projectCapital(contract, contractAccrualFacilityIds(contract, facility.id))
 }
 
-/**
- * Vendor-scoped Capital Payoff Projection — 2026-06-09 facility→vendor
- * feature port ("copy similar features from facilities to the vendor
- * side"). Same math as the facility card; auth pivots on
- * `Contract.vendorId === session.vendor.id` like the other getVendor*
- * tie-in reads, and the rebate queries key off the contract's primary
- * facilityId.
- */
 export async function getVendorContractCapitalProjection(
   contractId: string,
 ): Promise<ContractCapitalProjection> {
@@ -942,17 +702,19 @@ export async function getVendorContractCapitalProjection(
     where: primaryContractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: PROJECTION_SELECT,
   })
-  if (!contract || !contract.facilityId) return EMPTY_PROJECTION
-  return _projectCapital(contract, contract.facilityId)
+  if (!contract) return EMPTY_PROJECTION
+  const facilityIds = contractParticipatingFacilityIds(contract)
+  if (facilityIds.length === 0) return EMPTY_PROJECTION
+  return _projectCapital(contract, facilityIds)
 }
 
 async function _projectCapital(
   contract: _ProjectionContract,
-  facilityId: string,
+  facilityIds: readonly string[],
 ): Promise<ContractCapitalProjection> {
   const empty = EMPTY_PROJECTION
+  const facilityWhere = cogFacilityWhere(facilityIds)
 
-  // Charles audit suggestion #4 (v0-port): aggregate from line items.
   const lineItems = normalizeCapitalLineItems(contract)
   if (lineItems.length === 0) return empty
   const financedPrincipal = sumFinancedPrincipal(lineItems)
@@ -960,13 +722,6 @@ async function _projectCapital(
   if (financedPrincipal <= 0 || termMonths <= 0) return empty
 
   const today = new Date()
-  // Charles iMessage 2026-04-20 math audit: paidToDate routes through
-  // the canonical `sumRebateAppliedToCapital` so this projection agrees
-  // with `getContractCapitalSchedule`. Legacy behavior summed elapsed
-  // `principalDue` (forecast), which was inconsistent with the
-  // user-facing amortization card.
-  // Charles audit pass-4 CONCERN 6: aggregate sibling-usage rebates
-  // when this is a separate-row capital contract.
   const isCapitalRow = contract.contractType === "capital"
   let allRebates: CollectedRebateLike[] =
     contract.contractType === "tie_in" ? [...contract.rebates] : []
@@ -975,17 +730,13 @@ async function _projectCapital(
       where: {
         contract: {
           tieInCapitalContractId: contract.id,
-          facilityId,
+          ...facilityWhere,
         },
       },
       select: { collectionDate: true, rebateCollected: true },
     })
-    // Round-4: union both sources to stay symmetric with the
-    // schedule path and not drop legacy data when siblings appear.
     allRebates = [...sib, ...contract.rebates]
   }
-  // Trailing-90 query: when this is a capital row with siblings,
-  // include both the sibling chain AND the contract's own rows.
   const useSiblingTrailing90 = isCapitalRow
 
   const paidToDate = sumRebateAppliedToCapital(
@@ -994,44 +745,31 @@ async function _projectCapital(
   )
   const remainingBalance = Math.max(0, financedPrincipal - paidToDate)
 
-  // Trailing 90-day rebate velocity. For separate-row capital
-  // contracts, sum across sibling usage contracts pointing at this
-  // capital row instead of contractId-only.
   const ninetyDaysAgo = new Date(today.getTime() - 90 * 24 * 60 * 60 * 1000)
   const rebateAgg = await prisma.rebate.aggregate({
     where: useSiblingTrailing90
       ? {
-          // Round-4: union — match either sibling-chain OR own row.
           OR: [
             {
               contract: {
                 tieInCapitalContractId: contract.id,
-                facilityId,
+                ...facilityWhere,
               },
             },
-            { contractId: contract.id, facilityId },
+            { contractId: contract.id, ...facilityWhere },
           ],
           payPeriodEnd: { gte: ninetyDaysAgo, lte: today },
         }
       : {
           contractId: contract.id,
-          facilityId,
+          ...facilityWhere,
           payPeriodEnd: { gte: ninetyDaysAgo, lte: today },
         },
     _sum: { rebateEarned: true },
   })
   const trailing90Rebate = Number(rebateAgg._sum.rebateEarned ?? 0)
-  // Spec: "divided by 90 * 30 for a monthly rate" — daily average × 30.
   let monthlyPaydownRun = (trailing90Rebate / 90) * 30
 
-  // 2026-06-08 (Charles "no projection" on a semi-annual carve-out tie-in):
-  // the trailing-90-day window misses contracts that book rebates only
-  // semi-annually or annually — the most recent booked period is routinely
-  // >90 days old, so `trailing90Rebate` is 0 and the projection blanks even
-  // though lifetime rebate HAS been applied to capital (`paidToDate` > 0).
-  // When the short window is empty but capital has paid down, fall back to
-  // the lifetime-average velocity (paidToDate ÷ months elapsed since the
-  // contract started) so an infrequent cadence still yields a projection.
   if (monthlyPaydownRun <= 0 && paidToDate > 0) {
     const monthsElapsed = Math.max(
       1,

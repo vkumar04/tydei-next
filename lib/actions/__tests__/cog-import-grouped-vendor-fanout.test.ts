@@ -94,6 +94,9 @@ const db = vi.hoisted(() => ({
   contractFindMany: vi.fn(),
   cogUpdateMany: vi.fn(async (_args: unknown) => ({ count: 0 })),
 }))
+const invalidateFacilities = vi.hoisted(() =>
+  vi.fn(async (_ids: Iterable<string | null | undefined>) => undefined),
+)
 const recomputeAccrual = vi.hoisted(() =>
   vi.fn(async (_contractId: string, _facilityId: string) => undefined),
 )
@@ -118,7 +121,7 @@ vi.mock("@/lib/actions/auth-permissions", () => ({ requireCanMutate: async () =>
 vi.mock("@/lib/audit", () => ({ logAudit: async () => undefined }))
 vi.mock("@/lib/actions/analytics/_cache", () => ({
   invalidateFacilityAnalytics: async () => undefined,
-  invalidateFacilitiesAnalytics: async () => undefined,
+  invalidateFacilitiesAnalytics: invalidateFacilities,
 }))
 vi.mock("@/lib/vendors/resolve", () => ({ resolveVendorIdsBulk: async () => new Map() }))
 vi.mock("@/lib/cog/recompute", () => ({ recomputeMatchStatusesForVendor: async () => undefined }))
@@ -182,6 +185,14 @@ describe("bulkImportCOGRecords — grouped-vendor fan-out", () => {
     await bulkImportCOGRecords(input)
     const recomputed = recomputeAccrual.mock.calls.map(([contractId]) => contractId)
     expect(recomputed).toContain("c-shared-secondary")
+  })
+
+  it("invalidates analytics for every facility participating in a recomputed contract", async () => {
+    await bulkImportCOGRecords(input)
+    expect(invalidateFacilities).toHaveBeenCalledTimes(1)
+    const ids = [...invalidateFacilities.mock.calls[0][0]]
+    expect(ids).toEqual(expect.arrayContaining(["fac-1", "fac-3"]))
+    expect(ids).not.toContain("fac-2")
   })
 
   it("backfills category from a grouped contract covering the imported vendor", async () => {

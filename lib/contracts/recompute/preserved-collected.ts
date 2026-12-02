@@ -173,6 +173,7 @@ function overlaps(
 export function reconcileWithCollected(
   candidates: readonly AccrualCandidate[],
   ledger: CollectedLedger,
+  asOf: Date = new Date(),
 ): ReconciledAccrual {
   const rows: Prisma.RebateCreateManyInput[] = []
   let sumEarned = 0
@@ -238,7 +239,24 @@ export function reconcileWithCollected(
     if (linked[j]) groupOf(entryNode(j)).ents.push(j)
   })
 
-  for (const { cands, ents } of groups.values()) {
+  for (const group of groups.values()) {
+    const { ents } = group
+    const openCands = ents.length
+      ? group.cands.filter((i) => keyed[i].c.periodEnd.getTime() > asOf.getTime())
+      : []
+    for (const i of openCands) {
+      const { c } = keyed[i]
+      if (!c.emit) continue
+      rows.push({ ...c.row, termId: c.termId })
+      sumEarned += c.rebateEarned
+    }
+    const cands = group.cands.filter((i) => !openCands.includes(i))
+    if (cands.length === 0) continue
+    const candidateEnd = cands.reduce(
+      (m, i) => (keyed[i].end > m ? keyed[i].end : m),
+      keyed[cands[0]].end,
+    )
+    const clampEnd = (end: string) => (end > candidateEnd ? candidateEnd : end)
     if (ents.length === 0) {
       for (const i of cands) {
         const { c } = keyed[i]
@@ -261,7 +279,7 @@ export function reconcileWithCollected(
     if (multiTerm) {
       const bounds = [...cands.map((i) => keyed[i]), ...ents.map((j) => entries[j])]
       const start = bounds.reduce((m, b) => (b.start < m ? b.start : m), first.start)
-      const end = bounds.reduce((m, b) => (b.end > m ? b.end : m), first.end)
+      const end = clampEnd(bounds.reduce((m, b) => (b.end > m ? b.end : m), first.end))
       const periodStart = dateFromKey(start)
       const periodEnd = endOfDayUTC(dateFromKey(end))
       const exactSpan = ents.some((j) => entries[j].start === start && entries[j].end === end)
@@ -317,7 +335,7 @@ export function reconcileWithCollected(
       ...ents.map((j) => entries[j]),
     ]
     const start = bounds.reduce((m, b) => (b.start < m ? b.start : m), first.start)
-    const end = bounds.reduce((m, b) => (b.end > m ? b.end : m), first.end)
+    const end = clampEnd(bounds.reduce((m, b) => (b.end > m ? b.end : m), first.end))
     const spansCandidate = cands.length === 1 && first.start === start && first.end === end
     rows.push(
       trueUpRow({

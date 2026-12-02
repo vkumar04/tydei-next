@@ -43,11 +43,12 @@ Callers of the entry point: the `recomputeAccrualForContract` server action
 (`lib/actions/contracts/recompute-accrual.ts`), `recomputeAccrualsAfterCogChange`,
 `recomputeAccrualsAfterInvoiceChange`, the COG import
 (`lib/actions/cog-import.ts`), and `scripts/recompute-facility-accruals.ts`
-(dry run unless `--apply`). The script selects contracts by the owning
-`facilityId` only, so it skips a contract the named facility joins only
-through `contractFacilities`, and it runs the engine without the metrics
-refresh, shortfall ledger or cache invalidation — the per-contract Recompute
-Earned Rebates button is the primary manual trigger.
+(dry run unless `--apply`; `--help` lists what it skips). The script selects
+every engine-eligible contract the named facility owns or joins through
+`contractFacilities` and runs the engine plus the metrics refresh for each.
+It skips the shortfall ledger (it reads the session-gated capital schedule)
+and cache invalidation (needs the Next.js runtime) — the per-contract
+Recompute Earned Rebates button is the primary manual trigger and does both.
 
 ## Invariants
 
@@ -126,6 +127,12 @@ Earned Rebates button is the primary manual trigger.
     contract level with `termId: null`, over the union of the group's dates:
     a `contract-level` accrual row when the difference is positive and no
     collected entry spans exactly that range, otherwise an `[auto-true-up]`.
+  - A candidate whose period ends after `asOf` (the open period) is never
+    netted into a group with collected entries; it is emitted on its own.
+  - A true-up or contract-level row written for a group ends no later than
+    the group's latest candidate end, so a wide legacy collected row that
+    runs past today never produces a future `payPeriodEnd` (which the
+    earned reducers would hide).
   - A collected entry that overlaps no recomputed period is logged with
     `console.error` and left alone.
 - A term's wipe is `termAccrualWipe` — its own prefix plus the `[auto-true-up]`

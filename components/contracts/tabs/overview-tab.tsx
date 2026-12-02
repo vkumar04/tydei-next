@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/tooltip"
 import type { getContract } from "@/lib/actions/contracts/get-contract"
 import type { TierProgressResult } from "@/lib/contracts/tier-progress"
-import type { ProjectedRebateResult } from "@/lib/contracts/projected-rebate"
 import { formatCurrency, formatCalendarDate, formatPercent } from "@/lib/formatting"
 import { formatTierRebateLabel } from "@/lib/contracts/tier-rebate-label"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
@@ -32,11 +31,6 @@ import { DetailRow } from "@/components/contracts/tabs/_detail-row"
 
 type ContractData = NonNullable<Awaited<ReturnType<typeof getContract>>>
 
-/**
- * The shape returned by the `stats` useMemo in ContractDetailClient.
- * Typed explicitly here so OverviewTabProps can reference it without
- * importing the parent's internal useMemo logic.
- */
 export interface ContractStats {
   totalValue: number
   totalSpend: number
@@ -50,23 +44,13 @@ export interface ContractStats {
   currentTierSourceTier: ContractData["terms"][number]["tiers"][number] | null
   atTopTier: boolean
   hasTiers: boolean
-  projectedYearEnd: ProjectedRebateResult | null
+  projectedOpenPeriod: number | null
 }
 
 export interface OverviewTabProps {
-  /** The (non-null) contract data fetched by useContract in the parent. */
   contract: ContractData
-  /** contractId string prop (matches ContractDetailClientProps.contractId). */
   contractId: string
-  /**
-   * Pre-computed stats object from the parent's useMemo. Null only when
-   * contract is null — callers must guard before rendering OverviewTab.
-   */
   stats: ContractStats | null
-  /**
-   * Deduped, ordered list of product categories: primary first, then
-   * remaining join-table categories alphabetically.
-   */
   productCategories: Array<{ id: string; name: string }>
 }
 
@@ -78,36 +62,20 @@ export function OverviewTab({
 }: OverviewTabProps) {
   return (
     <TabsContent value="overview" className="mt-6 space-y-6">
-      {/* Bug 1/10 follow-up: nudge when this contract's vendors have
-          unmapped category names (spend that won't attribute). */}
       <ContractCategoryHealthBanner contractId={contractId} />
-      {/* Pending vendor-submitted change proposals — hidden when none. */}
       <ContractChangeProposalsCard contractId={contractId} />
-      {/* Tie-in bundle card — renders only when this contract is a bundle primary */}
       <ContractTieInCard contractId={contractId} />
-      {/* v0 bundled-multi-product tie-in memberships card. */}
       <ContractBundleMembershipsCard contractId={contractId} />
-      {/* Performance card — rebate utilization, market share, renewal risk. */}
       <ContractPerformanceCard
         contractId={contractId}
         vendorId={contract.vendorId}
         productCategory={contract.productCategory?.name ?? null}
         productCategories={productCategories.map((pc) => pc.name)}
       />
-      {/* Wave A: tie-in amortization + capital summary.
-          Shows only for tie-in contracts that either link to a capital
-          contract or carry capital fields on a term themselves. */}
       {(contract.contractType === "tie_in" ||
         contract.contractType === "capital") && (
-        // Charles audit suggestion #4 (v0-port): always render — the
-        // card itself shows an empty state when no capital line
-        // items exist (the legacy capitalCost null-check was here).
-        // Cluster #3: capital contracts also carry capital line items /
-        // a min-annual floor, so they get the amortization card too.
         <ContractAmortizationCard contractId={contractId} />
       )}
-      {/* Wave C — shortfall handling banner + run-rate projection
-          (only for tie-in contracts). */}
       {contract.contractType === "tie_in" &&
         (() => {
           const tieInTerm = contract.terms.find(
@@ -137,7 +105,6 @@ export function OverviewTab({
         <ContractCapitalProjectionCard contractId={contractId} />
       )}
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Contract Details Card */}
         <Card>
           <CardHeader>
             <CardTitle>Contract Details</CardTitle>
@@ -193,7 +160,6 @@ export function OverviewTab({
           </CardContent>
         </Card>
 
-        {/* Commitment Progress Card */}
         <Card>
           <CardHeader>
             <CardTitle>Commitment Progress</CardTitle>
@@ -230,12 +196,6 @@ export function OverviewTab({
                                 currentTier.rebateValue,
                               ),
                             )
-                        // Charles W1.W-B3: bar denominator is BASELINE —
-                        // the first tier threshold that starts earning a
-                        // rebate. Past baseline, flip to "Past baseline ·
-                        // N% to next tier" and use the next-tier threshold
-                        // for the secondary bar. Contract Value is still
-                        // a separate metric on the header card.
                         const firstTermWithTiers = contract.terms?.find(
                           (t) => t.tiers.length > 0,
                         )
@@ -339,12 +299,6 @@ export function OverviewTab({
                                   ? Number(term.minimumPurchaseCommitment)
                                   : null
                               if (mpc == null || mpc <= 0) return null
-                              // Charles audit suggestion #4 (v0-port):
-                              // paymentCadence moved to capital line items.
-                              // Default monthly — minimum-purchase-commitment
-                              // is term-period-scoped, not cadence-scoped, so
-                              // monthly is a safe display default until the
-                              // term-level cadence accessor is wired.
                               const cadence: "monthly" | "quarterly" | "semi_annual" | "annual" =
                                 "monthly" as "monthly" | "quarterly" | "semi_annual" | "annual"
                               const cadenceLabel =
@@ -481,13 +435,6 @@ export function OverviewTab({
         </Card>
       </div>
 
-      {/* Charles audit suggestion #4 (v0-port): the legacy
-          contract-level Tie-In Capital card was removed — capital
-          now lives in ContractCapitalLineItem rows and is rendered
-          by <ContractAmortizationCard> below as a v0-style item
-          table + aggregated schedule. */}
-
-      {/* Compliance Status Card */}
       {contract.complianceRate != null && (
         <Card>
           <CardHeader>
@@ -527,13 +474,6 @@ export function OverviewTab({
         </Card>
       )}
 
-      {/*
-       * Charles 2026-04-25: per-category market share. Computes
-       * the vendor's share of facility spend in each category
-       * they sell in, from real COG data (no schema migration
-       * required). Renders only on contracts whose vendor has
-       * COG presence.
-       */}
       <CategoryMarketShareCard
         vendorId={contract.vendorId}
         contractId={contractId}

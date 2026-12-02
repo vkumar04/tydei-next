@@ -116,6 +116,7 @@ vi.mock("@/lib/db", () => ({
       ]),
     },
     vendor: { findMany: vi.fn(async () => []) },
+    contractPricing: { findMany: vi.fn(async () => []) },
   },
 }))
 

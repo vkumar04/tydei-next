@@ -1,22 +1,5 @@
-/**
- * Contract compare-view data builders — pure functions that turn an already
- * loaded contract (+ optional metrics) into the 5 card shapes rendered by
- * the side-by-side comparison view.
- *
- * subsystem 4 — the 5-card comparison UI.
- *
- * No Prisma, no I/O, no formatting dependencies. Callers load contracts and
- * pass them in. Numeric currency values stay as raw numbers; the presentation
- * layer decides locale/formatting for the numeric fields. Only string rows
- * (Overview / Rebate terms labels) carry pre-formatted text because those
- * are mixed-type display rows.
- */
-
+import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
-
-// ---------------------------------------------------------------------------
-// Input shape
-// ---------------------------------------------------------------------------
 
 export interface ContractForCompare {
   id: string
@@ -46,7 +29,6 @@ export interface ContractForCompare {
     category: string | null
     unitPrice: number
   }>
-  /** Populated by getContractMetricsBatch. */
   metrics?: {
     spend: number
     rebate: number
@@ -55,16 +37,10 @@ export interface ContractForCompare {
   score?: number | null
 }
 
-// ---------------------------------------------------------------------------
-// Shared helpers
-// ---------------------------------------------------------------------------
-
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 const DAYS_PER_MONTH = 30
 
 function formatCurrency(value: number): string {
-  // Keep US-locale with no fractional digits. Presentation layer can reformat
-  // if needed — Overview rows just need a stable human string.
   return `$${Math.round(value).toLocaleString("en-US")}`
 }
 
@@ -80,10 +56,6 @@ function safeDivide(numerator: number, denominator: number): number {
   if (!Number.isFinite(numerator) || !Number.isFinite(denominator)) return 0
   return numerator / denominator
 }
-
-// ---------------------------------------------------------------------------
-// Card 1 — Contract Overview
-// ---------------------------------------------------------------------------
 
 export interface OverviewCard {
   rows: Array<{ label: string; value: string }>
@@ -110,10 +82,6 @@ export function buildOverviewCard(contract: ContractForCompare): OverviewCard {
     ],
   }
 }
-
-// ---------------------------------------------------------------------------
-// Card 2 — Rebate Terms
-// ---------------------------------------------------------------------------
 
 export interface RebateTermsCard {
   terms: Array<{
@@ -148,10 +116,6 @@ function tierRateLabel(
   termType: string,
 ): string {
   const isPercent = termType.toLowerCase().includes("percent")
-  // Charles 2026-04-25: route through the canonical scaler so tiers
-  // stored as fractions (0.03) render as percent labels (3%) rather
-  // than fraction labels (0.03%). See
-  // `docs/architecture/recurring-bug-patterns.md` family 1.
   const rate = isPercent
     ? `${toDisplayRebateValue("percent_of_spend", tier.rebateValue).toFixed(1)}%`
     : formatCurrency(tier.rebateValue)
@@ -180,10 +144,6 @@ export function buildRebateTermsCard(
   return { terms, isEmpty: false }
 }
 
-// ---------------------------------------------------------------------------
-// Card 3 — Financial Performance
-// ---------------------------------------------------------------------------
-
 export interface FinancialPerformanceCard {
   totalSpend: number
   rebatesEarned: number
@@ -205,7 +165,7 @@ export function buildFinancialCard(
   const totalSpend = contract.metrics?.spend ?? 0
   const rebatesEarned = contract.metrics?.rebate ?? 0
   const rebatesCollected = contract.metrics?.rebateCollected ?? 0
-  const outstanding = rebatesEarned - rebatesCollected
+  const outstanding = rebateOutstanding(rebatesEarned, rebatesCollected)
   const effectiveRebateRate = safeDivide(rebatesEarned, totalSpend) * 100
 
   return {
@@ -217,10 +177,6 @@ export function buildFinancialCard(
     color: rateColor(effectiveRebateRate),
   }
 }
-
-// ---------------------------------------------------------------------------
-// Card 4 — Pricing Items
-// ---------------------------------------------------------------------------
 
 export interface PricingItemsCard {
   itemCount: number
@@ -261,10 +217,6 @@ export function buildPricingItemsCard(
     remainingCount,
   }
 }
-
-// ---------------------------------------------------------------------------
-// Card 5 — Contract Terms
-// ---------------------------------------------------------------------------
 
 export interface ContractTermsCard {
   durationMonths: number
@@ -311,7 +263,6 @@ export function buildContractTermsCard(
     durationMonths,
     daysRemaining,
     daysRemainingColor: daysRemainingColor(daysRemaining),
-    // Placeholder — contracts don't currently expose an auto-renewal flag.
     autoRenewal: false,
     scope,
     expiringSoon,

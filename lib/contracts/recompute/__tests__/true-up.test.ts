@@ -201,3 +201,80 @@ describe("reconcileWithCollected", () => {
     expect(out.rows[0].termId).toBe("t-9")
   })
 })
+
+describe("reconcileWithCollected with a wide legacy collected row", () => {
+  const AS_OF = new Date("2026-12-01T12:00:00Z")
+  const win = (termId: string, start: string, end: string, earned: number): AccrualCandidate => ({
+    termId,
+    periodStart: new Date(`${start}T00:00:00Z`),
+    periodEnd: new Date(`${end}T23:59:59.999Z`),
+    rebateEarned: earned,
+    emit: earned > 0,
+    row: {
+      contractId: "c-1",
+      facilityId: "f-1",
+      rebateEarned: earned,
+      payPeriodStart: new Date(`${start}T00:00:00Z`),
+      payPeriodEnd: new Date(`${end}T23:59:59.999Z`),
+      notes: `[auto-accrual] ${termId}`,
+    },
+  })
+  const wide = collectedLedgerFromRows([
+    {
+      termId: null,
+      payPeriodStart: new Date("2024-01-01T00:00:00Z"),
+      payPeriodEnd: new Date("2027-12-31T00:00:00Z"),
+      rebateEarned: "1000.00",
+    },
+  ])
+
+  it("clamps the contract-level row to the closed periods", () => {
+    const out = reconcileWithCollected(
+      [
+        win("t-a", "2024-01-01", "2024-12-31", 800),
+        win("t-b", "2025-01-01", "2025-12-31", 700),
+      ],
+      wide,
+      AS_OF,
+    )
+    expect(out.rows).toHaveLength(1)
+    const row = out.rows[0]!
+    expect(row.termId).toBeNull()
+    expect(Number(row.rebateEarned)).toBe(500)
+    expect(new Date(row.payPeriodEnd as Date).toISOString().slice(0, 10)).toBe("2025-12-31")
+    expect(new Date(row.payPeriodEnd as Date).getTime()).toBeLessThanOrEqual(AS_OF.getTime())
+  })
+
+  it("clamps a negative contract-level true-up too", () => {
+    const out = reconcileWithCollected(
+      [win("t-a", "2024-01-01", "2024-12-31", 300), win("t-b", "2025-01-01", "2025-12-31", 200)],
+      wide,
+      AS_OF,
+    )
+    expect(out.rows).toHaveLength(1)
+    expect(Number(out.rows[0]!.rebateEarned)).toBe(-500)
+    expect(new Date(out.rows[0]!.payPeriodEnd as Date).toISOString().slice(0, 10)).toBe("2025-12-31")
+  })
+
+  it("emits an open-period candidate on its own and never writes a future period end from the union", () => {
+    const out = reconcileWithCollected(
+      [
+        win("t-a", "2024-01-01", "2024-12-31", 800),
+        win("t-b", "2025-01-01", "2025-12-31", 700),
+        win("t-a", "2026-01-01", "2026-12-31", 400),
+      ],
+      wide,
+      AS_OF,
+    )
+    const open = out.rows.filter(
+      (r) => new Date(r.payPeriodStart as Date).toISOString().slice(0, 10) === "2026-01-01",
+    )
+    expect(open).toHaveLength(1)
+    expect(Number(open[0]!.rebateEarned)).toBe(400)
+    expect(open[0]!.termId).toBe("t-a")
+    const netted = out.rows.filter((r) => r.termId === null)
+    expect(netted).toHaveLength(1)
+    expect(Number(netted[0]!.rebateEarned)).toBe(500)
+    expect(new Date(netted[0]!.payPeriodEnd as Date).getTime()).toBeLessThanOrEqual(AS_OF.getTime())
+  })
+})

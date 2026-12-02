@@ -18,6 +18,11 @@ import type {
 } from "@/lib/rebates/engine/types"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { serialize } from "@/lib/serialize"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+  contractParticipatingFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 
 interface CarveOutTermLike {
   termType: string
@@ -39,10 +44,14 @@ export async function getCarveOutRebate(
       vendorId: true,
       additionalVendorIds: true,
       facilityId: true,
+      contractFacilities: { select: { facilityId: true } },
       terms: { select: CARVE_OUT_TERM_SELECT },
     },
   })
-  return _buildCarveOutRebate(contract, facility.id)
+  return _buildCarveOutRebate(
+    contract,
+    contractAccrualFacilityIds(contract, facility.id),
+  )
 }
 
 const CARVE_OUT_TERM_SELECT = {
@@ -68,10 +77,11 @@ export async function getVendorCarveOutRebate(
       vendorId: true,
       additionalVendorIds: true,
       facilityId: true,
+      contractFacilities: { select: { facilityId: true } },
       terms: { select: CARVE_OUT_TERM_SELECT },
     },
   })
-  return _buildCarveOutRebate(contract, contract.facilityId)
+  return _buildCarveOutRebate(contract, contractParticipatingFacilityIds(contract))
 }
 
 async function _buildCarveOutRebate(
@@ -81,7 +91,7 @@ async function _buildCarveOutRebate(
     additionalVendorIds: string[]
     terms: CarveOutTermLike[]
   },
-  facilityId: string | null,
+  facilityIds: readonly string[],
 ): Promise<RebateResult> {
   const hasCarveOutTerm = contract.terms.some(
     (t) => t.termType === "carve_out",
@@ -93,7 +103,7 @@ async function _buildCarveOutRebate(
     )
     return serialize(empty)
   }
-  if (!facilityId) {
+  if (facilityIds.length === 0) {
     const empty = calculateCarveOut(
       { type: "CARVE_OUT", lines: [] },
       { purchases: [], totalSpend: 0, periodLabel: "no facility" },
@@ -118,7 +128,7 @@ async function _buildCarveOutRebate(
     }),
     prisma.cOGRecord.findMany({
       where: {
-        facilityId,
+        ...cogFacilityWhere(facilityIds),
         ...carveOutBasisWhere(contract.id, vendorIds),
       },
       select: {

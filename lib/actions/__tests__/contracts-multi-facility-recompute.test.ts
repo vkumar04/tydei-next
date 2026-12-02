@@ -1,14 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-// W2.A.1 H-B — Contract CRUD (create / update / delete) must invoke
-// recomputeMatchStatusesForVendor once per unique facility the contract
-// touches. Previously each of the 3 sites only recomputed for
-// `session.facility.id`, so COG rows at OTHER facilities in a
-// multi-facility contract stayed pending. This test pins the new
-// behavior: given a contract linked to {session facility} ∪
-// {contractFacilities[].facilityId}, we must see one recompute call
-// per unique facility in that set.
-
 const {
   createMock,
   updateMock,
@@ -91,7 +82,7 @@ vi.mock("@/lib/serialize", () => ({
 vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 
 import { createContract } from "@/lib/actions/contracts/create"
-import { updateContract } from "@/lib/actions/contracts/update"
+import { updateContract, updateContractSafe } from "@/lib/actions/contracts/update"
 import { deleteContract } from "@/lib/actions/contracts/delete"
 import { assertFacilitiesLinkableByCaller } from "@/lib/contracts/health-system-facilities"
 
@@ -153,7 +144,6 @@ describe("createContract — multi-facility recompute (W2.A.1 H-B)", () => {
         "v-arthrex|fac-C",
       ]),
     )
-    // No double-calls for the same pair.
     expect(recomputeMock.mock.calls.length).toBe(invokedPairs.size)
   })
 })
@@ -269,6 +259,24 @@ describe("contract facility links go through the caller-assignment gate", () => 
     const [, requested, alreadyLinked] = vi.mocked(assertFacilitiesLinkableByCaller).mock.calls[0]
     expect(requested).toEqual(["fac-Q"])
     expect(alreadyLinked).toEqual(["fac-A", "fac-Z"])
+    expect(updateMock).not.toHaveBeenCalled()
+    expect(contractFacilityCreateManyMock).not.toHaveBeenCalled()
+  })
+  it("updateContractSafe returns the link rejection as a result instead of throwing", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    findUniqueOrThrowMock.mockResolvedValue({
+      id: "c-1",
+      facilityId: "fac-A",
+      contractFacilities: [],
+    })
+    vi.mocked(assertFacilitiesLinkableByCaller).mockRejectedValueOnce(
+      new Error("A contract can only be shared with facilities you are assigned to"),
+    )
+    const result = await updateContractSafe("c-1", { additionalFacilityIds: ["fac-Q"] })
+    expect(result).toEqual({
+      ok: false,
+      error: "A contract can only be shared with facilities you are assigned to",
+    })
     expect(updateMock).not.toHaveBeenCalled()
     expect(contractFacilityCreateManyMock).not.toHaveBeenCalled()
   })

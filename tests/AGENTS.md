@@ -22,11 +22,9 @@ The others import the `prisma` singleton and read and write the database at
 Write new ones against the container, and never run the suite with
 `DATABASE_URL` pointed at a shared or deployed database.
 
-One file has no `RUN_INTEGRATION` gate:
-`lib/actions/__tests__/terms-determinism.integration.test.ts` runs whenever
-`DATABASE_URL` is reachable, and creates and deletes rows there. `test:unit`
-excludes it by filename, but a bare `bunx vitest run` (root verify checklist,
-step 3) includes it, so the same `DATABASE_URL` rule applies to that command.
+`lib/actions/__tests__/terms-determinism.integration.test.ts` also skips
+unless `RUN_INTEGRATION=1` (and `DATABASE_URL` is reachable); when it runs it
+creates and deletes `ContractTermProduct` rows in that database.
 
 These three cover the accrual engine, division SQL and a data migration.
 They skip unless `RUN_INTEGRATION=1` and run against the seeded local

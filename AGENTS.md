@@ -260,7 +260,19 @@ never the test.
   (`lib/contracts/accrual-timeline/`) follows this: `totals.earned` is
   `sumEarnedRebatesLifetime` over the contract's `Rebate` rows, and
   `totals.projected` is the open-period estimate, shown under its own
-  "Projected" label. `rows` interleaves period subtotal rows
+  "Projected" label: spend terms on matched, non-carved spend so far, plus
+  each carve-out term's open window (`computeCarveOutOpenPeriodProjection`).
+  The contract header's projection reads this same number through
+  `headlineProjection` (`lib/contracts/headline-projection.ts`), which hides
+  it on a contract that is not in force.
+- **Outstanding is earned minus collected.** Every outstanding / uncollected
+  number goes through `lib/contracts/rebate-outstanding.ts`
+  (`sumOutstandingRebates`, `rebateOutstanding`; for ledger rows
+  `sumLedgerOutstanding` / `ledgerRowOutstanding` in
+  `lib/contracts/transactions-display.ts`). Negative `[auto-true-up]` rows
+  net against it; never sum `max(0, earned − collected)` per row. An
+  uncollected negative row shows its own negative outstanding with status
+  "Adjustment" (`ledgerCollectionStatus`), never Pending or Overdue. `rows` interleaves period subtotal rows
   (`isPeriodSubtotal`) with the month rows, so read `totals` — never sum
   `rows`.
 - **Engine accrual rows are locked.** A `Rebate` row whose `notes` starts with
@@ -406,12 +418,14 @@ Jev use with `scripts/eval-column-mapping.ts` or
   contract's Transactions tab, which also refreshes the contract's metrics and
   tie-in shortfall ledger and works for any contract the facility can open.
   `scripts/recompute-facility-accruals.ts "<facility name>"` is a bulk
-  shortcut from a shell (dry run unless `--apply`), with two limits: it
-  selects engine-eligible contracts by the owning `facilityId` only, so a
-  contract the facility joins only through `contractFacilities` is skipped —
-  run it for the owning facility or use the button — and it runs the accrual
-  engine alone, with no metrics refresh, shortfall ledger or cache
-  invalidation. Afterwards dispatch the alerts workflow
+  shortcut from a shell (dry run unless `--apply`; `--help` prints what it
+  does). It selects every engine-eligible contract the facility owns or
+  joins through `contractFacilities`, and per contract runs the accrual
+  engine and the stored-metrics refresh. It skips the tie-in / capital
+  shortfall ledger (that reads the session-gated capital schedule — press
+  the button on those contracts) and analytics cache invalidation (needs
+  the Next.js runtime; cached analytics show the old numbers until they
+  expire or an in-app recompute busts them). Afterwards dispatch the alerts workflow
   (`gh workflow run synthesize-alerts.yml`) so alerts reflect the new numbers.
 - **Production snapshot.** `bash scripts/refresh-prod-snapshot.sh` dumps the
   Railway `production` database (read-only `pg_dump`) into a local container

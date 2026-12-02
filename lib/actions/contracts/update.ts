@@ -10,6 +10,7 @@ import {
 } from "@/lib/validators/contracts"
 import { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
+import { humanizeActionError } from "@/lib/actions/safe-result"
 import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
 import {
@@ -81,6 +82,26 @@ export async function updateContract(id: string, input: UpdateContractInput) {
   } catch (err) {
     console.error("[updateContract]", err, { contractId: id })
     throw err
+  }
+}
+
+export async function updateContractSafe(
+  id: string,
+  input: UpdateContractInput,
+): Promise<
+  | { ok: true; contract: Awaited<ReturnType<typeof _updateContractImpl>> }
+  | { ok: false; error: string; code?: string }
+> {
+  try {
+    const contract = await _updateContractImpl(id, input)
+    return { ok: true, contract }
+  } catch (err) {
+    console.error("[updateContractSafe]", err, { contractId: id })
+    const code =
+      err && typeof err === "object" && "code" in err
+        ? String((err as { code?: unknown }).code ?? "") || undefined
+        : undefined
+    return { ok: false, error: humanizeActionError(err), code }
   }
 }
 

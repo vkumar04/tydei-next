@@ -14,16 +14,11 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { updateContractTransaction } from "@/lib/actions/contract-periods"
-import { queryKeys } from "@/lib/query-keys"
+import { invalidateContractLedgerQueries } from "@/hooks/contract-ledger-invalidation"
 import { toast } from "sonner"
 import { type PeriodRow } from "@/lib/contracts/transactions-display"
 import { isEngineAccrualNotes } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 
-// Charles W1.X-A: edit dialog seeded from an existing ledger row. Only
-// the collection side (amount / date / notes) is editable — rebateEarned
-// is engine-owned and never touched from the UI. The dialog narrows to
-// PeriodRow | null so we can render a single instance at the component
-// root and drive its open state with a selected row.
 export function EditTransactionDialog({
   contractId,
   queryClient,
@@ -40,10 +35,6 @@ export function EditTransactionDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
-        {/* Re-mount the form per selected row via `key`, so its useState
-            fields initialize fresh from `row` instead of being re-seeded
-            by a reset effect. Guarded on `row` so the inner component can
-            assume a non-null row. */}
         {row && (
           <EditTransactionForm
             key={row.id}
@@ -78,10 +69,6 @@ function EditTransactionForm({
   )
   const [notes, setNotes] = useState(() => row.notes ?? "")
 
-  // Charles 2026-04-24 (Bug 13): let users correct manually-logged earned
-  // amounts. Engine-generated rows carry `[auto-accrual]` in notes and
-  // stay locked — no amount of UI convenience is worth letting a manual
-  // typo overwrite a recompute result the user will regenerate anyway.
   const isManualRow = !isEngineAccrualNotes(row.notes)
 
   async function handleSubmit() {
@@ -108,15 +95,7 @@ function EditTransactionForm({
         notes,
       })
       toast.success("Row updated")
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.contracts.periods(contractId),
-      })
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.contracts.rebates(contractId),
-      })
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.contracts.detail(contractId),
-      })
+      invalidateContractLedgerQueries(queryClient, contractId)
       onOpenChange(false)
     } catch {
       toast.error("Failed to update row")

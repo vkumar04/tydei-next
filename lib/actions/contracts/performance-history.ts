@@ -6,6 +6,11 @@ import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+  contractParticipatingFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
+import {
   aggregateRebatesByQuarter,
   type RebateRowForQuarterly,
 } from "@/lib/contracts/rebate-quarterly"
@@ -20,27 +25,37 @@ export async function getContractPerformanceHistory(contractId: string): Promise
   const { facility } = await requireFacility()
   const contract = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(contractId, facility.id),
-    select: { id: true, vendorId: true, effectiveDate: true, facilityId: true },
+    select: {
+      id: true,
+      vendorId: true,
+      effectiveDate: true,
+      facilityId: true,
+      contractFacilities: { select: { facilityId: true } },
+    },
   })
-  return _buildPerformanceHistory(contract, facility.id)
+  return _buildPerformanceHistory(
+    contract,
+    contractAccrualFacilityIds(contract, facility.id),
+  )
 }
 
-/**
- * Vendor-scoped performance history — 2026-06-09 facility→vendor UI parity
- * ("the UI on vendor side needs to function more like the facility side").
- * Same charts, auth pivots on Contract.vendorId like the other getVendor*
- * reads.
- */
 export async function getVendorContractPerformanceHistory(
   contractId: string,
 ): Promise<{ monthly: MonthlyPoint[]; quarterly: QuarterlyPoint[] }> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   const contract = await prisma.contract.findFirstOrThrow({
     where: primaryContractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
-    select: { id: true, vendorId: true, effectiveDate: true, facilityId: true },
+    select: {
+      id: true,
+      vendorId: true,
+      effectiveDate: true,
+      facilityId: true,
+      contractFacilities: { select: { facilityId: true } },
+    },
   })
-  if (!contract.facilityId) return serialize({ monthly: [], quarterly: [] })
-  return _buildPerformanceHistory(contract, contract.facilityId)
+  const facilityIds = contractParticipatingFacilityIds(contract)
+  if (facilityIds.length === 0) return serialize({ monthly: [], quarterly: [] })
+  return _buildPerformanceHistory(contract, facilityIds)
 }
 
 async function _buildPerformanceHistory(
@@ -49,18 +64,16 @@ async function _buildPerformanceHistory(
     vendorId: string | null
     effectiveDate: Date
   },
-  facilityId: string,
+  facilityIds: readonly string[],
 ): Promise<{ monthly: MonthlyPoint[]; quarterly: QuarterlyPoint[] }> {
   const since = new Date(contract.effectiveDate)
   const cog = await prisma.cOGRecord.findMany({
     where: {
-      facilityId,
+      ...cogFacilityWhere(facilityIds),
       OR: [
         { contractId: contract.id },
         { contractId: null, vendorId: contract.vendorId },
       ],
-      // 2026-06-09 audit: upper-bound at NOW — future-dated COG rows were
-      // charting months that haven't happened yet.
       transactionDate: { gte: since, lte: new Date() },
     },
     select: { transactionDate: true, extendedPrice: true },
@@ -75,16 +88,6 @@ async function _buildPerformanceHistory(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([month, spend]) => ({ month, spend }))
 
-  // Charles R5.32: The Rebate by Quarter chart was reading from
-  // ContractPeriod rollups which a) aren't deduped per-quarter (one row per
-  // period, not per calendar quarter) and b) can diverge wildly from the
-  // actual Rebate rows that feed the header's "Rebates Earned" card. Source
-  // the chart from Rebate rows instead so it matches the card. Earned is
-  // bucketed by `payPeriodEnd` quarter (only closed periods count); collected
-  // is bucketed by `collectionDate` quarter (only rows with a real
-  // collection date count). See AGENTS.md "Rebates are NEVER auto-computed
-  // for display" rule — both Rebate rows and ContractPeriod rollups are
-  // valid sources; we pick Rebate rows to stay in sync with the card.
   const rebates = await prisma.rebate.findMany({
     where: { contractId: contract.id },
     select: {

@@ -57,9 +57,14 @@ import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-accrual"
 import { mapRebateRowsToLedger } from "@/components/contracts/contract-transactions-display"
 import {
+  type LedgerCollectionStatus,
   type PeriodRow,
+  ledgerCollectionStatus,
+  ledgerRowOutstanding,
   rebateCollectedForRow,
+  sumLedgerOutstanding,
 } from "@/lib/contracts/transactions-display"
+import { invalidateContractLedgerQueries } from "@/hooks/contract-ledger-invalidation"
 import { queryKeys } from "@/lib/query-keys"
 import { toast } from "sonner"
 import {
@@ -76,29 +81,10 @@ interface ContractTransactionsProps {
   contractType: ContractType
 }
 
-// Charles W1.P: the ledger now has a single source (the `Rebate` table).
-// ContractPeriod rollups have been dropped — seed-populated rebateEarned
-// values don't respect current tier config and produced ghost rows
-// (e.g. $0 spend with $76K earned). The Recompute Earned Rebates button
-// is the user's path to regenerate accrual Rebate rows from tier terms.
 type TransactionType = "rebate" | "credit" | "payment"
 
-function getCollectionStatus(row: PeriodRow): "collected" | "pending" | "overdue" {
-  // 2026-04-26 (F2-M1): the canonical "Rebates Collected" rule (AGENTS.md
-  // invariants: sumCollectedRebates) gates ONLY on collectionDate. The
-  // previous fallback "rebateCollected >= rebateEarned" returned "collected"
-  // even on rows with collectionDate=null, contradicting the header card
-  // and the Transactions summary card. We keep collectionDate as the sole
-  // source of truth.
-  if (row.collectionDate) return "collected"
-  const now = new Date()
-  const end = new Date(row.periodEnd)
-  if (end < now && row.rebateEarned > 0) return "overdue"
-  return "pending"
-}
-
 const collectionStatusConfig: Record<
-  string,
+  LedgerCollectionStatus,
   { label: string; className: string }
 > = {
   collected: {
@@ -116,13 +102,12 @@ const collectionStatusConfig: Record<
     className:
       "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-800",
   },
+  adjustment: {
+    label: "Adjustment",
+    className:
+      "bg-slate-100 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300 border-slate-200 dark:border-slate-700",
+  },
 }
-
-// Charles W1.W-C1: `getPeriodStatus` + `statusConfig` removed — the
-// ledger's "Status" column now shows the collection status (Collected /
-// Pending / Overdue) only. "Completed / Active / Upcoming" referred to
-// the period window relative to today, which duplicated information
-// already carried by the period dates.
 
 function AddTransactionButtons({
   contractId,
@@ -133,33 +118,17 @@ function AddTransactionButtons({
   contractId: string
   contractType: ContractType
   queryClient: ReturnType<typeof useQueryClient>
-  // Charles W1.W-C1: used by the Log-Collected-Rebate dialog's period
-  // dropdown so the user can pick the earned row to stamp collected.
   earnedRows: PeriodRow[]
 }) {
-  // Charles 2026-04-24: credits/payments apply only to contract types that
-  // carry a payable balance to the vendor — capital (amortizing), service
-  // (recurring invoice), tie-in (capital + usage). Usage, grouped, and
-  // pricing_only contracts have no invoice stream to credit/pay against.
   const supportsCreditPayment =
     contractType === "capital" ||
     contractType === "service" ||
     contractType === "tie_in"
   const [mode, setMode] = useState<DialogMode | null>(null)
 
-  // Charles W1.K: recompute auto-accrual Rebate rows on demand. The
-  // engine is the single source of truth for earned numbers — this
-  // button just invokes it from the UI and reports the result. We
-  // capture the pre-recompute `sumEarned` via a staged mutationFn so
-  // the toast can describe how far the number moved.
   const recompute = useMutation({
     mutationFn: async () => {
       const result = await recomputeAccrualForContract(contractId)
-      // 2026-04-28 strategic-direction Plan #1: refresh persisted
-      // derived metrics (complianceRate, currentMarketShare,
-      // annualValue) on the same click so the contract-detail header
-      // never falls behind the recompute. Best-effort — a metrics
-      // failure shouldn't surface a recompute success as an error.
       try {
         const { refreshContractMetrics } = await import(
           "@/lib/actions/contracts/refresh-metrics"
@@ -168,10 +137,6 @@ function AddTransactionButtons({
       } catch (err) {
         console.warn("[recompute] refreshContractMetrics failed", err)
       }
-      // E2 (Charles 2026-06-06): persist the tie-in capital shortfall
-      // carry-forward ledger on the same click. Best-effort — a ledger
-      // failure must never surface a recompute success as an error, and
-      // the writer is a no-op for non-capital contracts.
       try {
         const { recomputeTieInShortfallLedger } = await import(
           "@/lib/actions/contracts/tie-in-shortfall"
@@ -194,34 +159,12 @@ function AddTransactionButtons({
         )
       }
       if (result.carveOutTermsMissingPricing.length > 0) {
-        // Bug D 2026-05-25 (Charles Bugs.rtfd): the warning fires when
-        // ContractPricing rows exist but none has a non-null
-        // carveOutPercent. The most common reason is a pre-PR-#26 upload
-        // of a file that DID have a "Carve out %" column — the loader
-        // was silently dropping that column. PR #26 fixed the loader;
-        // existing contracts heal by re-uploading the same pricing file.
-        // Make the action explicit so the user knows what to do.
         toast.warning(
           `Carve-out terms missing per-item rates: ${result.carveOutTermsMissingPricing.join(", ")}. Re-upload the contract's pricing file from Edit Contract → Upload Pricing File — the "Carve out %" column is now auto-detected.`,
           { duration: 12_000 },
         )
       }
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.contracts.periods(contractId),
-      })
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.contracts.rebates(contractId),
-      })
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.contracts.creditsPayments(contractId),
-      })
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.contracts.detail(contractId),
-      })
-      // E2: refresh the shortfall carry-forward ledger section.
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.contracts.tieInShortfallLedger(contractId),
-      })
+      invalidateContractLedgerQueries(queryClient, contractId)
     },
     onError: () => {
       toast.error("Failed to recompute earned rebates")
@@ -299,7 +242,6 @@ function TransactionTable({
   onAction: (action: "edit" | "uncollect" | "delete", row: PeriodRow) => void
 }) {
   const canMutate = useCanMutate()
-  // For now all rows are "rebate" type since we derive from period data
   const filtered = filter === "all" || filter === "rebate" ? rows : []
 
   if (filtered.length === 0) {
@@ -328,16 +270,9 @@ function TransactionTable({
         </TableHeader>
         <TableBody>
           {filtered.map((row) => {
-            // Charles W1.W-C1: Outstanding = max(Earned − Collected, 0)
-            // on a single ledger row. F2-M1 fix: route Collected through
-            // the canonical collectionDate gate so the per-row + summary
-            // numbers agree.
             const collectedForDisplay = rebateCollectedForRow(row)
-            const outstanding = Math.max(
-              row.rebateEarned - collectedForDisplay,
-              0,
-            )
-            const collection = getCollectionStatus(row)
+            const outstanding = ledgerRowOutstanding(row)
+            const collection = ledgerCollectionStatus(row)
             const collConfig = collectionStatusConfig[collection]
             return (
               <TableRow key={row.id}>
@@ -351,12 +286,6 @@ function TransactionTable({
                       collected {formatDate(row.collectionDate)}
                     </div>
                   )}
-                  {/*
-                   * Charles 2026-04-24 (Bug 13): audit sub-line showing
-                   * when the row itself was logged. Distinct from the
-                   * collection date (which is the business date a payment
-                   * was received).
-                   */}
                   {row.createdAt && (
                     <div className="text-xs font-normal text-muted-foreground">
                       logged {formatDate(row.createdAt)}
@@ -380,7 +309,14 @@ function TransactionTable({
                     outstanding > 0 ? "text-amber-600" : "text-muted-foreground"
                   }`}
                 >
-                  {formatCurrency(outstanding)}
+                  {collection === "adjustment" ? (
+                    <span className="inline-flex flex-col items-end">
+                      <span>{formatCurrency(outstanding)}</span>
+                      <span className="text-xs">Adjustment</span>
+                    </span>
+                  ) : (
+                    formatCurrency(outstanding)
+                  )}
                 </TableCell>
                 <TableCell className="text-center">
                   <Badge variant="outline" className={collConfig.className}>
@@ -435,10 +371,6 @@ function TransactionTable({
   )
 }
 
-// Charles 2026-06-20: logged credits + payments (dedicated Credit/Payment
-// tables), shown in the ledger's Credits/Payments/All views. Distinct from
-// the rebate-shaped TransactionTable above — these carry a date, amount, and
-// the user's note.
 function CreditPaymentTable({
   rows,
   filter,
@@ -456,8 +388,6 @@ function CreditPaymentTable({
           : false,
   )
   if (filtered.length === 0) {
-    // In the "all" view the rebate table renders the empty state; only the
-    // dedicated credit/payment tabs show their own empty message.
     if (filter === "credit" || filter === "payment") {
       return (
         <div className="flex flex-col items-center justify-center py-12 text-center">
@@ -508,23 +438,14 @@ function CreditPaymentTable({
 export function ContractTransactions({ contractId, contractType }: ContractTransactionsProps) {
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState<"all" | TransactionType>("all")
-  // Charles W1.X-A: selected row for the Edit dialog. `null` = closed.
   const [editRow, setEditRow] = useState<PeriodRow | null>(null)
 
-  // Charles W1.P: the ledger's only data source is the `Rebate` table.
-  // Engine-generated accrual rows (via Recompute Earned Rebates) and
-  // user-logged collections / credits / payments both land here, so the
-  // query covers every surface the user expects in the ledger.
   const { data: rebatesData, isLoading: rebatesLoading } = useQuery({
     queryKey: queryKeys.contracts.rebates(contractId),
     queryFn: () => getContractRebates(contractId),
     enabled: !!contractId,
   })
 
-  // Logged credits + payments (dedicated Credit/Payment tables). Surfaced in
-  // the ledger so a "Log Credit / Payment" entry is visibly recorded
-  // (Charles 2026-06-20). Uses its OWN key — reusing `periods` collided with
-  // the contract-detail getContractPeriods query and rendered "$NaN".
   const { data: creditPaymentData } = useQuery({
     queryKey: queryKeys.contracts.creditsPayments(contractId),
     queryFn: () => getContractCreditsAndPayments(contractId),
@@ -534,30 +455,8 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
   const creditCount = creditPayments.filter((r) => r.kind === "credit").length
   const paymentCount = creditPayments.filter((r) => r.kind === "payment").length
 
-  // Charles W1.X-A: row-level mutations for the actions dropdown.
-  // Invalidate the same four keys as `createContractTransaction` so
-  // the summary cards (Earned / Collected / Outstanding), the ledger
-  // itself, and the contract-detail header refresh atomically after
-  // every edit. Without the explicit invalidate the user would see
-  // stale numbers until the next tab flip.
   function invalidateLedger() {
-    queryClient.invalidateQueries({
-      queryKey: queryKeys.contracts.periods(contractId),
-    })
-    queryClient.invalidateQueries({
-      queryKey: queryKeys.contracts.rebates(contractId),
-    })
-    queryClient.invalidateQueries({
-      queryKey: queryKeys.contracts.creditsPayments(contractId),
-    })
-    // Uncollecting/deleting a logged payment/credit must also refresh the
-    // capital balance card (Charles 2026-06-20 residual).
-    queryClient.invalidateQueries({
-      queryKey: queryKeys.contracts.capitalScheduleBase,
-    })
-    queryClient.invalidateQueries({
-      queryKey: queryKeys.contracts.detail(contractId),
-    })
+    invalidateContractLedgerQueries(queryClient, contractId)
   }
 
   const uncollect = useMutation({
@@ -576,10 +475,6 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
     onError: () => toast.error("Failed to remove collection"),
   })
 
-  // Optimistic delete: snapshot the rebates cache, remove the row
-  // immediately so the table updates with zero perceived latency,
-  // and rollback if the server rejects. onSettled reconciles with
-  // the server regardless. Pattern: https://tanstack.com/query/latest/docs/framework/react/guides/optimistic-updates
   const del = useMutation({
     mutationFn: async (row: PeriodRow) => {
       await deleteContractTransaction({ id: row.id, contractId })
@@ -656,61 +551,24 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
     )
   }
 
-  // Rebate rows are the ledger's single source of truth (Charles W1.P).
-  // Engine-driven accrual rows (Recompute) and manual-entry rows
-  // (Log Collected Rebate, Log Credit / Payment) are both stored in
-  // `Rebate`, so this one query covers every visible transaction. The
-  // mapping + newest-first sort is factored into
-  // `contract-transactions-display.ts` so it can be unit-tested without
-  // spinning up React.
   const rows: PeriodRow[] = mapRebateRowsToLedger(
     (rebatesData ?? []) as Array<Record<string, unknown>>,
   )
 
-  // Lifetime earned rebates across every CLOSED period on this contract
-  // (Charles R5.27). "Closed" means payPeriodEnd <= today — applied to
-  // every Rebate row so the number matches the scope advertised in the
-  // tooltip below, and stays distinct from the header's
-  // "Rebates Earned (YTD)" card. Charles W1.P: ContractPeriod rollups
-  // are no longer summed here. Charles W1.U-B: delegated to the
-  // canonical `sumEarnedRebatesLifetime` helper so this surface and
-  // the detail header card are guaranteed to apply the same rule.
   const totalRebates = sumEarnedRebatesLifetime(
     rows.map((r) => ({
       payPeriodEnd: r.periodEnd,
       rebateEarned: r.rebateEarned,
     })),
   )
-  // Charles W1.N / W1.R: "Total Collected" delegates to the canonical
-  // `sumCollectedRebates` helper — the same filter powers the contract
-  // detail header card and the contracts list row, so these surfaces
-  // can never drift. After W1.P every ledger row is a Rebate row, so
-  // we can call the base helper directly.
   const totalCollected = sumCollectedRebates(
     rows.map((r) => ({
       collectionDate: r.collectionDate ?? null,
       rebateCollected: r.rebateCollected,
     })),
   )
-  // Charles W1.W-C1: Outstanding = sum(max(Earned − Collected, 0))
-  // across all ledger rows. The summary card mirrors the table column
-  // and replaces the old "Total Payments" card (which was hardcoded $0
-  // post-W1.P and now lives in the credit/payment ledger, out of scope
-  // for this card).
-  // F2-M1: route Collected through the canonical collectionDate gate
-  // so the summary matches the per-row column (which also uses
-  // rebateCollectedForRow). Pre-fix the summary undercounted Outstanding
-  // when rebateCollected was populated without collectionDate.
-  const totalOutstanding = rows.reduce(
-    (acc, r) =>
-      acc +
-      Math.max(r.rebateEarned - rebateCollectedForRow(r), 0),
-    0,
-  )
+  const totalOutstanding = sumLedgerOutstanding(rows)
 
-  // Charles W1.W-C1: earned-uncollected rows fed to the Log-Collected-
-  // Rebate dialog's period dropdown. Ordered oldest-first so the user
-  // sees the most-delinquent period at the top of the dropdown.
   const earnedRows = rows
     .filter((r) => r.rebateEarned > 0 && !r.collectionDate)
     .slice()
@@ -719,9 +577,6 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
     )
 
   if (rows.length === 0) {
-    // Charles W1.P: empty state. No ledger table; just a muted card
-    // pointing the user to the Recompute button that now lives
-    // alongside this section.
     return (
       <Card data-testid="contract-transactions-empty" className="bg-muted/40">
         <CardHeader className="flex-row items-center justify-between">
@@ -749,7 +604,6 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
 
   return (
     <div className="space-y-4">
-      {/* Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
           <CardContent className="flex items-center justify-between gap-3 pt-6">
@@ -799,11 +653,6 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
             </div>
           </CardContent>
         </Card>
-        {/* Charles W1.W-C1: Outstanding card replaces the legacy
-            "Total Payments" card (which was hardcoded to $0 post-W1.P).
-            Outstanding = Earned − Collected, summed across every ledger
-            row — the single number that tells the user how much rebate
-            money is still owed by the vendor. */}
         <Card>
           <CardContent className="flex items-center justify-between gap-3 pt-6">
             <div>
@@ -821,9 +670,9 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
                     </TooltipTrigger>
                     <TooltipContent className="max-w-[320px] p-3 text-xs">
                       <p>
-                        Earned rebate that has not yet been collected from
-                        the vendor. Computed per period as Earned − Collected
-                        and summed across every ledger row.
+                        Lifetime earned minus collected. Negative true-up
+                        adjustments reduce it, so it can differ from the sum
+                        of the positive pending rows.
                       </p>
                     </TooltipContent>
                   </Tooltip>
@@ -840,7 +689,6 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
         </Card>
       </div>
 
-      {/* Transactions Table with Tabs */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
@@ -874,7 +722,6 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
             </TabsList>
 
             <TabsContent value={activeTab} className="m-0 space-y-4">
-              {/* Rebate-table rows (the "all" and "rebate" views). */}
               {(activeTab === "all" || activeTab === "rebate") && (
                 <TransactionTable
                   rows={rows}
@@ -882,7 +729,6 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
                   onAction={handleAction}
                 />
               )}
-              {/* Logged credits + payments (Credit/Payment tables). */}
               {activeTab !== "rebate" && (
                 <CreditPaymentTable
                   rows={creditPayments}

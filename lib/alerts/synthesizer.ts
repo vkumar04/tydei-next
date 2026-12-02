@@ -1,4 +1,4 @@
-
+import { sumOutstandingRebates } from "@/lib/contracts/rebate-outstanding"
 import type {
   ExpiringContractMeta,
   OffContractMeta,
@@ -6,7 +6,6 @@ import type {
   RebateDueMeta,
   TierThresholdMeta,
 } from "./metadata"
-import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { isContractInForce } from "@/lib/contracts/lifecycle-status"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 
@@ -425,29 +424,28 @@ function synthRebateDue(input: SynthInput, now: Date): {
 
   for (const p of input.rebates) {
     if (p.collectionDate !== null) continue
-    const outstanding = sumEarnedRebatesLifetime([p], now)
-    if (outstanding <= 0) continue
-    const bucket = byContract.get(p.contractId)
-    const periodEntry = {
-      period: `${isoDate(p.payPeriodStart)}..${isoDate(p.payPeriodEnd)}`,
-      period_id: p.id,
-      amount: outstanding,
+    const amount = sumOutstandingRebates([p], now)
+    if (amount === 0) continue
+    const bucket = byContract.get(p.contractId) ?? {
+      contractName: p.contractName,
+      vendorName: p.vendorName,
+      vendorId: p.vendorId,
+      outstanding: 0,
+      periods: [],
     }
-    if (bucket) {
-      bucket.outstanding += outstanding
-      bucket.periods.push(periodEntry)
-    } else {
-      byContract.set(p.contractId, {
-        contractName: p.contractName,
-        vendorName: p.vendorName,
-        vendorId: p.vendorId,
-        outstanding,
-        periods: [periodEntry],
+    bucket.outstanding += amount
+    if (amount > 0) {
+      bucket.periods.push({
+        period: `${isoDate(p.payPeriodStart)}..${isoDate(p.payPeriodEnd)}`,
+        period_id: p.id,
+        amount,
       })
     }
+    byContract.set(p.contractId, bucket)
   }
 
   for (const [contractId, c] of byContract) {
+    if (c.outstanding <= 0 || c.periods.length === 0) continue
     const dedupeKey = dedupeKeyFor("rebate_due", contractId)
     keepKeys.add(dedupeKey)
 

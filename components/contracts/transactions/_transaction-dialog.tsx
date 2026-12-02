@@ -34,15 +34,12 @@ import { Label } from "@/components/ui/label"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import {
   type PeriodRow,
-  rebateCollectedForRow,
+  ledgerRowOutstanding,
 } from "@/lib/contracts/transactions-display"
-import { queryKeys } from "@/lib/query-keys"
+import { invalidateContractLedgerQueries } from "@/hooks/contract-ledger-invalidation"
 import type { RebateOverlapResult } from "@/lib/contracts/recompute/rebate-overlap"
 import { toast } from "sonner"
 
-// Charles R5.34-b / W1.K: two explicit modes; no generic kind selector.
-// "rebate-collected" → type=rebate, rebateKind=collected
-// "credit-or-payment" → type=credit|payment, rebateKind=undefined
 export type DialogMode =
   | { kind: "rebate-collected" }
   | { kind: "credit-or-payment" }
@@ -85,20 +82,13 @@ export function TransactionDialog({
   mode: DialogMode
   open: boolean
   onOpenChange: (open: boolean) => void
-  // Charles W1.W-C1: earned-uncollected rows shown in the period
-  // dropdown so the user picks WHICH earned period this collection
-  // pays down. Empty → out-of-band fallback path on the server.
   earnedRows: PeriodRow[]
 }) {
-  // For the credit/payment dialog only, let the user pick which of the two.
   const [cpType, setCpType] = useState<"credit" | "payment">("credit")
   const [amount, setAmount] = useState("")
   const [description, setDescription] = useState("")
   const [date, setDate] = useState("")
   const [quantity, setQuantity] = useState("")
-  // Charles W1.W-C1: "auto" = let the server auto-match the oldest
-  // uncollected earned row. Otherwise carries the Rebate row id the
-  // user picked.
   const [rebateId, setRebateId] = useState<string>("auto")
   const [overlap, setOverlap] = useState<RebateOverlapResult | null>(null)
 
@@ -122,10 +112,6 @@ export function TransactionDialog({
       toast.error("Please enter a valid amount")
       return
     }
-    // Quantity is optional on rebate-collected entries (R5.16 kept it on
-    // the collected-rebate dialog for per-unit / per-procedure contracts
-    // where the vendor settles with a quantity as well as a dollar
-    // amount). Ignored for credit/payment.
     let parsedQuantity: number | undefined
     if (mode.kind === "rebate-collected" && quantity.trim() !== "") {
       const q = parseFloat(quantity.replace(/[^0-9.]/g, ""))
@@ -136,8 +122,6 @@ export function TransactionDialog({
       parsedQuantity = q
     }
 
-    // Dispatch mode → (type, rebateKind) with NO defaulting — the button
-    // the user clicked fully determines the split.
     let type: TransactionType
     let rebateKind: RebateKind | undefined
     if (mode.kind === "rebate-collected") {
@@ -158,9 +142,6 @@ export function TransactionDialog({
         date,
         rebateKind,
         quantity: parsedQuantity,
-        // Charles W1.W-C1: on a rebate-collected dialog, pass the picked
-        // earned row (or undefined for "auto" → server auto-matches
-        // oldest earned-uncollected).
         rebateId:
           mode.kind === "rebate-collected" && rebateId !== "auto"
             ? rebateId
@@ -172,23 +153,7 @@ export function TransactionDialog({
         return
       }
       toast.success("Transaction recorded")
-      // Refetch periods + rebates to surface the new row, and invalidate
-      // the contract detail so the "Rebates Earned / Collected" cards
-      // pick it up immediately (rebates are a fact written into the
-      // `Rebate` table and aggregated server-side — see getContract).
-      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.periods(contractId) })
-      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.rebates(contractId) })
-      // Surface a newly logged credit/payment in the ledger immediately.
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.contracts.creditsPayments(contractId),
-      })
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.contracts.detail(contractId),
-      })
-      // Capital balance (amortization card) reflects the new payment/credit.
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.contracts.capitalScheduleBase,
-      })
+      invalidateContractLedgerQueries(queryClient, contractId)
     } catch {
       toast.error("Failed to save transaction")
     }
@@ -239,10 +204,7 @@ export function TransactionDialog({
                     Auto-match oldest uncollected earned period
                   </SelectItem>
                   {earnedRows.map((r) => {
-                    const outstanding = Math.max(
-                      r.rebateEarned - rebateCollectedForRow(r),
-                      0,
-                    )
+                    const outstanding = ledgerRowOutstanding(r)
                     return (
                       <SelectItem key={r.id} value={r.id}>
                         {formatCalendarDate(r.periodStart)} – {formatCalendarDate(r.periodEnd)}{" "}
