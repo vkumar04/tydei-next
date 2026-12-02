@@ -1,5 +1,6 @@
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { AUTO_ACCRUAL_PREFIXES } from "@/lib/contracts/recompute/auto-accrual-prefixes"
+import { escapedStartsWith } from "@/lib/db/insensitive-equals"
 
 export interface OverlappingAutoAccrual {
   id: string
@@ -44,7 +45,7 @@ export async function findOverlappingAutoAccruals(
       contractId,
       payPeriodStart: { lte: date },
       payPeriodEnd: { gte: date },
-      OR: AUTO_ACCRUAL_PREFIXES.map((p) => ({ notes: { startsWith: p } })),
+      OR: AUTO_ACCRUAL_PREFIXES.map((p) => ({ notes: escapedStartsWith(p) })),
     },
     select: {
       id: true,

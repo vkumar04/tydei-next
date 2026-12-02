@@ -144,11 +144,46 @@ describe("getCallerFacilityIds — accessible-facility resolution", () => {
     const ids = await getCallerFacilityIds()
 
     expect(facilityAssignmentFindManyMock).toHaveBeenCalledWith({
-      where: { userId: "u-caller" },
+      where: { userId: "u-caller", facilityId: { in: ["fac-home", "fac-sibling"] } },
       select: { facilityId: true },
     })
     expect([...ids].sort()).toEqual(["fac-assigned-a", "fac-assigned-b", "fac-home"])
-    expect(facilityFindManyMock).not.toHaveBeenCalled()
+  })
+
+  it("scoped caller without a health system only gets their home facility from assignments", async () => {
+    mockSession({ ...HS_FACILITY, healthSystemId: null })
+    getCurrentAccessContextMock.mockResolvedValue({ tier: "user", side: "facility" })
+    facilityAssignmentFindManyMock.mockResolvedValue([])
+
+    await getCallerFacilityIds()
+
+    expect(facilityAssignmentFindManyMock).toHaveBeenCalledWith({
+      where: { userId: "u-caller", facilityId: { in: ["fac-home"] } },
+      select: { facilityId: true },
+    })
+  })
+
+  it("re-invited user: a stale assignment to their old tenant never reaches scope 'all'", async () => {
+    const assignmentRows = [
+      { userId: "u-moved", facilityId: "fac-a" },
+      { userId: "u-moved", facilityId: "fac-b-sibling" },
+    ]
+    facilityAssignmentFindManyMock.mockImplementation(
+      async ({ where }: { where: { userId: string; facilityId: { in: string[] } } }) =>
+        assignmentRows
+          .filter((r) => r.userId === where.userId && where.facilityId.in.includes(r.facilityId))
+          .map((r) => ({ facilityId: r.facilityId })),
+    )
+    facilityFindManyMock.mockImplementation(async ({ where }: { where: { healthSystemId: string } }) =>
+      where.healthSystemId === "hs-b" ? [{ id: "fac-b" }, { id: "fac-b-sibling" }] : [{ id: "fac-a" }],
+    )
+    mockSession({ id: "fac-b", healthSystemId: "hs-b", organizationId: "org-b" }, "u-moved")
+    getCurrentAccessContextMock.mockResolvedValue({ tier: "user", side: "facility" })
+
+    const ids = await getCallerFacilityIds()
+
+    expect([...ids].sort()).toEqual(["fac-b", "fac-b-sibling"])
+    expect(ids).not.toContain("fac-a")
   })
 
   it("scoped caller with ZERO assignments → still includes home facility (never empty)", async () => {

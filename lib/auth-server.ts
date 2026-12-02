@@ -7,6 +7,8 @@ import Stripe from "stripe"
 import { Resend } from "resend"
 import { prisma } from "@/lib/db"
 import { can, type Permission } from "@/lib/auth/permissions"
+import { insensitiveEquals } from "@/lib/db/insensitive-equals"
+import { clearTenantGrants } from "@/lib/auth/tenant-grants"
 
 const stripeClient = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -44,6 +46,108 @@ export async function _hookBeforeCreateInvitation(role: string): Promise<void> {
 export async function _hookBeforeAcceptInvitation(role: string | null | undefined): Promise<void> {
   if (role) assertInviteRoleAllowed(role, "beforeAcceptInvitation")
 }
+
+export const ALREADY_IN_ORGANIZATION_MESSAGE =
+  "You already belong to an organization. Ask a platform administrator to move your account."
+export const INVITEE_UNAVAILABLE_MESSAGE =
+  "This person can't be invited right now. Ask a platform administrator if they need access."
+
+export type OrgPortal = "facility" | "vendor"
+
+async function organizationPortal(organizationId: string): Promise<OrgPortal | null> {
+  const org = await prisma.organization.findUnique({
+    where: { id: organizationId },
+    select: { facility: { select: { id: true } }, vendor: { select: { id: true } } },
+  })
+  if (org?.facility) return "facility"
+  if (org?.vendor) return "vendor"
+  return null
+}
+
+export async function _hookAssertCanAcceptInvitation(args: {
+  userId: string
+  organizationId: string
+}): Promise<void> {
+  const [user, membershipCount, portal] = await Promise.all([
+    prisma.user.findUnique({ where: { id: args.userId }, select: { role: true } }),
+    prisma.member.count({ where: { userId: args.userId } }),
+    organizationPortal(args.organizationId),
+  ])
+  if (membershipCount > 0) {
+    console.warn("[auth-server.beforeAcceptInvitation] user already has a membership", args)
+    throw new APIError("BAD_REQUEST", { message: ALREADY_IN_ORGANIZATION_MESSAGE })
+  }
+  if (user?.role === "admin") {
+    console.warn("[auth-server.beforeAcceptInvitation] platform admin cannot join an organization", args)
+    throw new APIError("BAD_REQUEST", {
+      message: "Platform administrator accounts can't join an organization. Use a separate account.",
+    })
+  }
+  if (!portal) {
+    console.warn("[auth-server.beforeAcceptInvitation] organization has no facility or vendor", args)
+    throw new APIError("BAD_REQUEST", {
+      message: "This organization isn't set up yet. Ask a platform administrator to finish setting it up.",
+    })
+  }
+  await prisma.$transaction(async (tx) => {
+    await clearTenantGrants(tx, args.userId)
+  })
+}
+
+export async function _hookAssertInviteeAvailable(args: {
+  email: string
+  organizationId: string
+}): Promise<void> {
+  const invitee = await prisma.user.findFirst({
+    where: { email: insensitiveEquals(args.email.trim()) },
+    select: {
+      id: true,
+      role: true,
+      members: { select: { organizationId: true }, take: 1 },
+    },
+  })
+  if (!invitee) return
+  const reason =
+    invitee.members.length > 0
+      ? "invitee already has a membership"
+      : invitee.role === "admin"
+        ? "invitee is a platform admin"
+        : null
+  if (!reason) return
+  console.warn(`[auth-server.beforeCreateInvitation] ${reason}`, {
+    inviteeId: invitee.id,
+    organizationId: args.organizationId,
+  })
+  throw new APIError("BAD_REQUEST", { message: INVITEE_UNAVAILABLE_MESSAGE })
+}
+
+export async function _hookRoleForNewUser(email: string): Promise<OrgPortal | null> {
+  const invitations = await prisma.invitation.findMany({
+    where: {
+      email: insensitiveEquals(email.trim()),
+      status: "pending",
+      expiresAt: { gt: new Date() },
+    },
+    select: {
+      organization: {
+        select: { facility: { select: { id: true } }, vendor: { select: { id: true } } },
+      },
+    },
+  })
+  const portals = new Set<OrgPortal>()
+  for (const inv of invitations) {
+    if (inv.organization.facility) portals.add("facility")
+    else if (inv.organization.vendor) portals.add("vendor")
+  }
+  return portals.size === 1 ? [...portals][0] ?? null : null
+}
+
+export async function _hookAfterUserCreate(user: { id: string; email: string }): Promise<void> {
+  const portal = await _hookRoleForNewUser(user.email)
+  if (!portal || portal === "facility") return
+  await prisma.user.update({ where: { id: user.id }, data: { role: portal } })
+}
+
 export async function _hookBeforeUpdateMemberRole(newRole: string): Promise<void> {
   const base = baseRole(newRole)
   if (!ALLOWED_UPDATE_ROLES.has(base)) {
@@ -68,11 +172,58 @@ export async function _hookAssertActorCan(args: {
   console.warn("[auth-server.assertActorCan] denied", args)
   throw new APIError("FORBIDDEN", { message: "You do not have permission to do that" })
 }
-export async function _hookAfterAcceptInvitation(memberId: string): Promise<void> {
-  await prisma.member.update({
-    where: { id: memberId },
-    data: { accessTier: "user" },
+export async function finalizeAcceptedMembership(args: {
+  userId: string
+  organizationId: string
+  resetAccessTier: boolean
+}): Promise<void> {
+  const portal = await organizationPortal(args.organizationId)
+  await prisma.$transaction(async (tx) => {
+    const user = await tx.user.findUnique({ where: { id: args.userId }, select: { role: true } })
+    if (portal && user && user.role !== "admin" && user.role !== portal) {
+      await tx.user.update({ where: { id: args.userId }, data: { role: portal } })
+    }
+    if (args.resetAccessTier) {
+      await tx.member.updateMany({
+        where: { userId: args.userId, organizationId: args.organizationId },
+        data: { accessTier: "user" },
+      })
+    }
   })
+}
+
+export async function undoAcceptedMembership(args: {
+  userId: string
+  organizationId: string
+  invitationId: string
+}): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.member.deleteMany({
+      where: { userId: args.userId, organizationId: args.organizationId },
+    })
+    await tx.invitation.updateMany({
+      where: { id: args.invitationId, organizationId: args.organizationId, status: "accepted" },
+      data: { status: "pending" },
+    })
+  })
+}
+
+export async function _hookAfterRemoveMember(userId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const remaining = await tx.member.count({ where: { userId } })
+    if (remaining === 0) await clearTenantGrants(tx, userId)
+  })
+}
+
+export async function _hookAfterAcceptInvitation(args: {
+  userId: string
+  organizationId: string
+}): Promise<void> {
+  try {
+    await finalizeAcceptedMembership({ ...args, resetAccessTier: true })
+  } catch (err) {
+    console.error("[auth-server.afterAcceptInvitation]", err, args)
+  }
 }
 export async function _hookAfterSessionCreate(userId: string): Promise<void> {
   try {
@@ -217,6 +368,17 @@ export const auth = betterAuth({
     },
   },
   databaseHooks: {
+    user: {
+      create: {
+        after: async (user) => {
+          try {
+            await _hookAfterUserCreate(user)
+          } catch (err) {
+            console.error("[auth-server.afterUserCreate]", err, { userId: user.id })
+          }
+        },
+      },
+    },
     session: {
       create: {
         before: async (session) => {
@@ -299,6 +461,18 @@ export const auth = betterAuth({
     organization({
       allowUserToCreateOrganization: false,
       disableOrganizationDeletion: true,
+      schema: {
+        member: {
+          additionalFields: {
+            accessTier: {
+              type: "string",
+              required: false,
+              input: false,
+              defaultValue: "user",
+            },
+          },
+        },
+      },
       sendInvitationEmail: async (data) => {
         if (!resend) {
           console.error(
@@ -336,18 +510,23 @@ export const auth = betterAuth({
         beforeCreateInvitation: async ({ invitation, inviter, organization: org }) => {
           await _hookAssertActorCan({ userId: inviter.id, organizationId: org.id, permission: "members.manage" })
           await _hookBeforeCreateInvitation(invitation.role)
+          await _hookAssertInviteeAvailable({ email: invitation.email, organizationId: org.id })
         },
         beforeCancelInvitation: async ({ cancelledBy, organization: org }) => {
           await _hookAssertActorCan({ userId: cancelledBy.id, organizationId: org.id, permission: "members.manage" })
         },
-        afterAcceptInvitation: async ({ member }) => {
-          await _hookAfterAcceptInvitation(member.id)
+        afterAcceptInvitation: async ({ member, user, organization: org }) => {
+          await _hookAfterAcceptInvitation({
+            userId: member.userId ?? user.id,
+            organizationId: org.id,
+          })
         },
         beforeUpdateOrganization: async ({ user, member }) => {
           await _hookAssertActorCan({ userId: user.id, organizationId: member.organizationId, permission: "settings.manage" })
         },
-        beforeAcceptInvitation: async ({ invitation }) => {
+        beforeAcceptInvitation: async ({ invitation, user, organization: org }) => {
           await _hookBeforeAcceptInvitation(invitation.role)
+          await _hookAssertCanAcceptInvitation({ userId: user.id, organizationId: org.id })
         },
         beforeUpdateMemberRole: async ({ newRole }) => {
           await _hookBeforeUpdateMemberRole(newRole)
@@ -358,6 +537,9 @@ export const auth = betterAuth({
             memberId: member.id,
             organizationId: org.id,
           })
+        },
+        afterRemoveMember: async ({ member }) => {
+          await _hookAfterRemoveMember(member.userId)
         },
       },
     }),

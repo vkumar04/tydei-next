@@ -25,6 +25,9 @@ import {
   type AdminUsersQueryInput,
   type OrgRoleValue,
 } from "@/lib/validators/admin-users"
+import { insensitiveContains, insensitiveEquals } from "@/lib/db/insensitive-equals"
+import { isMemberUserUniqueViolation } from "@/lib/db/unique-violation"
+import { clearTenantGrants } from "@/lib/auth/tenant-grants"
 
 interface AuthInternalContext {
   internalAdapter: {
@@ -125,6 +128,8 @@ export interface AdminUserSummary {
 }
 
 const EMAIL_IN_USE = "A user with that email already exists."
+const USER_ALREADY_IN_ORG =
+  "This user just joined an organization in another request. Reload and try again."
 const ORG_ADMIN_ROLES = new Set(["owner", "admin"])
 
 const USER_SUMMARY_SELECT = {
@@ -212,8 +217,8 @@ export async function adminGetUsers(
       ? {
           ...baseWhere,
           OR: [
-            { name: { contains: q.search, mode: "insensitive" } },
-            { email: { contains: q.search, mode: "insensitive" } },
+            { name: insensitiveContains(q.search) },
+            { email: insensitiveContains(q.search) },
           ],
         }
       : baseWhere
@@ -328,8 +333,7 @@ async function resolveTenantTarget(
 
 async function clearMemberships(tx: Tx, userId: string): Promise<void> {
   await tx.member.deleteMany({ where: { userId } })
-  await tx.facilityAssignment.deleteMany({ where: { userId } })
-  await tx.divisionMember.deleteMany({ where: { userId } })
+  await clearTenantGrants(tx, userId)
 }
 
 async function grantMembership(
@@ -523,7 +527,7 @@ export async function adminCreateUser(
     const data = adminCreateUserSchema.parse(input)
 
     const existing = await prisma.user.findFirst({
-      where: { email: { equals: data.email, mode: "insensitive" } },
+      where: { email: insensitiveEquals(data.email) },
       select: { id: true },
     })
     if (existing) throw new Error(EMAIL_IN_USE)
@@ -559,6 +563,7 @@ export async function adminCreateUser(
         return { user, target, grant }
       })
     } catch (err) {
+      if (isMemberUserUniqueViolation(err)) throw new Error(USER_ALREADY_IN_ORG)
       if (isUniqueViolation(err)) throw new Error(EMAIL_IN_USE)
       throw err
     }
@@ -742,10 +747,10 @@ export async function adminUpdateUser(
         const emailChanged =
           data.email !== undefined &&
           normalizeEmail(data.email) !== normalizeEmail(before.email)
-        if (emailChanged) {
+        if (emailChanged && data.email !== undefined) {
           const clash = await tx.user.findFirst({
             where: {
-              email: { equals: data.email, mode: "insensitive" },
+              email: insensitiveEquals(data.email),
               NOT: { id: userId },
             },
             select: { id: true },
@@ -783,6 +788,7 @@ export async function adminUpdateUser(
         }
       })
     } catch (err) {
+      if (isMemberUserUniqueViolation(err)) throw new Error(USER_ALREADY_IN_ORG)
       if (isUniqueViolation(err)) throw new Error(EMAIL_IN_USE)
       throw err
     }

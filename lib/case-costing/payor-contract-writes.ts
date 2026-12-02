@@ -6,6 +6,7 @@ import {
   mergePayorCptRates,
   type IncomingPayorCptRate,
 } from "./payor-cpt-rates-merge"
+import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 export async function findDuplicatePayorContract(
   tx: Prisma.TransactionClient,
@@ -21,7 +22,7 @@ export async function findDuplicatePayorContract(
   const candidates = await tx.payorContract.findMany({
     where: {
       facilityId: input.facilityId,
-      contractNumber: { equals: input.contractNumber.trim(), mode: "insensitive" },
+      contractNumber: insensitiveEquals(input.contractNumber.trim()),
       ...(input.excludeId && { id: { not: input.excludeId } }),
     },
     select: { id: true, payorName: true },

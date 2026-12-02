@@ -23,6 +23,11 @@ import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
 import { serialize } from "@/lib/serialize"
 import { revalidatePath } from "next/cache"
+import { insensitiveEquals } from "@/lib/db/insensitive-equals"
+import {
+  categoryVisibleWhere,
+  findVisibleCategoryByName,
+} from "@/lib/categories/category-scope"
 
 const normalize = normalizeCategoryKey
 
@@ -54,7 +59,10 @@ export async function getCOGCategoryMappings(): Promise<CogCategoryMapping[]> {
 
   const [byName, productCategories, facilityRules] = await Promise.all([
     loadConfirmedCategoryMap(facility.id),
-    prisma.productCategory.findMany({ select: { name: true } }),
+    prisma.productCategory.findMany({
+      where: categoryVisibleWhere(facility.id),
+      select: { name: true },
+    }),
     prisma.categoryMapping.findMany({
       where: { facilityId: facility.id, isConfirmed: true, contractCategory: { not: null } },
       select: { cogCategory: true },
@@ -131,7 +139,10 @@ export async function getContractCategoryHealth(
       },
       _sum: { extendedPrice: true },
     }),
-    prisma.productCategory.findMany({ select: { name: true } }),
+    prisma.productCategory.findMany({
+      where: categoryVisibleWhere(facility.id),
+      select: { name: true },
+    }),
     loadConfirmedCategoryMap(facility.id),
   ])
   const canonical = new Set(productCategories.map((p) => normalize(p.name)))
@@ -266,12 +277,8 @@ export async function remapCOGCategory(input: {
 
     await upsertConfirmedCategoryMapping(tx, { facilityId: facility.id, from, to })
 
-    const oldCat = await tx.productCategory.findFirst({
-      where: { name: { equals: from, mode: "insensitive" } },
-    })
-    const newCat = await tx.productCategory.findFirst({
-      where: { name: { equals: to, mode: "insensitive" } },
-    })
+    const oldCat = await findVisibleCategoryByName(tx, facility.id, from)
+    const newCat = await findVisibleCategoryByName(tx, facility.id, to)
     if (oldCat && newCat && oldCat.id !== newCat.id) {
       await tx.contract.updateMany({
         where: { productCategoryId: oldCat.id, ...contractsOwnedByFacility(facility.id) },
@@ -297,13 +304,13 @@ export async function remapCOGCategory(input: {
     }, { timeout: 30_000 })
   } else {
     const removed = await prisma.categoryMapping.deleteMany({
-      where: { facilityId: facility.id, cogCategory: { equals: from, mode: "insensitive" } },
+      where: { facilityId: facility.id, cogCategory: insensitiveEquals(from) },
     })
     if (removed.count === 0) {
       const globalDefault = await prisma.categoryMapping.findFirst({
         where: {
           facilityId: null,
-          cogCategory: { equals: from, mode: "insensitive" },
+          cogCategory: insensitiveEquals(from),
           isConfirmed: true,
           contractCategory: { not: null },
         },

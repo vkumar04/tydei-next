@@ -108,8 +108,9 @@ export async function getCallerFacilityIds(): Promise<string[]> {
       return enterpriseFacilityIds(facility.id, facility.healthSystemId)
     }
 
+    const universeIds = await enterpriseFacilityIds(facility.id, facility.healthSystemId)
     const assignments = await prisma.facilityAssignment.findMany({
-      where: { userId: session.user.id },
+      where: { userId: session.user.id, facilityId: { in: universeIds } },
       select: { facilityId: true },
     })
     const ids = new Set(assignments.map((a) => a.facilityId))

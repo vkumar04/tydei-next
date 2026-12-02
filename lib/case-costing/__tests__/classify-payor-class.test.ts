@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest"
-import { classifyPayorClass } from "@/lib/case-costing/payor-mix"
+import {
+  classifyPayorClass,
+  normalizeImportedPayorClass,
+} from "@/lib/case-costing/payor-mix"
 
 describe("classifyPayorClass", () => {
   it("returns null for blank/missing input", () => {
@@ -59,5 +62,44 @@ describe("classifyPayorClass", () => {
   it("falls back to other for unrecognized non-empty strings", () => {
     expect(classifyPayorClass("Tricare")).toBe("other")
     expect(classifyPayorClass("Some Unknown Plan XYZ")).toBe("other")
+  })
+
+  it("treats placeholder payor values as unknown", () => {
+    for (const raw of ["Unknown", "N/A", "none", " - ", "NULL"]) {
+      expect(classifyPayorClass(raw)).toBeNull()
+    }
+  })
+})
+
+describe("normalizeImportedPayorClass", () => {
+  it("keeps a real payor value, trimmed", () => {
+    expect(normalizeImportedPayorClass("  Aetna PPO ")).toBe("Aetna PPO")
+  })
+
+  it("stores nothing when the file has no payor", () => {
+    expect(normalizeImportedPayorClass(undefined)).toBeNull()
+    expect(normalizeImportedPayorClass(null)).toBeNull()
+    expect(normalizeImportedPayorClass("   ")).toBeNull()
+    expect(normalizeImportedPayorClass("unknown")).toBeNull()
+  })
+
+  it("matches placeholder tokens on normalised text", () => {
+    for (const raw of [
+      "  Unknown   Payor ",
+      "TBD",
+      "Not Available",
+      "not\tprovided",
+    ]) {
+      expect(normalizeImportedPayorClass(raw)).toBeNull()
+    }
+  })
+
+  it("does not swallow real payors that contain a placeholder word", () => {
+    expect(normalizeImportedPayorClass("Self Pay")).toBe("Self Pay")
+    expect(normalizeImportedPayorClass("Unknown Plan XYZ")).toBe("Unknown Plan XYZ")
+    expect(normalizeImportedPayorClass("NA Health Partners")).toBe("NA Health Partners")
+    expect(classifyPayorClass("Self Pay")).toBe("private")
+    expect(normalizeImportedPayorClass("Self Pay Unknown")).toBe("Self Pay Unknown")
+    expect(classifyPayorClass("Self Pay  Unknown")).toBe("private")
   })
 })

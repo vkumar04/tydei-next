@@ -6,6 +6,7 @@ import { requireAuth } from "@/lib/actions/auth"
 import { requireCan } from "@/lib/actions/auth-permissions"
 import type { ConnectionStatus, ConnectionMode } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
+import { insensitiveContains, insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 async function resolveCallerOrgIdentity(userId: string): Promise<
   | {
@@ -135,7 +136,7 @@ export async function sendConnectionInvite(input: {
           where: {
             OR: [
               ...(trimmedName
-                ? [{ name: { equals: trimmedName, mode: "insensitive" as const } }]
+                ? [{ name: insensitiveEquals(trimmedName) }]
                 : []),
               ...(input.toEmail ? [{ contactEmail: input.toEmail }] : []),
             ],
@@ -160,7 +161,7 @@ export async function sendConnectionInvite(input: {
       where: {
         OR: [
           ...(trimmedName
-            ? [{ name: { equals: trimmedName, mode: "insensitive" as const } }]
+            ? [{ name: insensitiveEquals(trimmedName) }]
             : []),
           ...(input.toEmail
             ? [
@@ -333,7 +334,7 @@ export async function searchConnectionTargets(
   if (q.length < 2) return []
 
   const select = { id: true, name: true } as const
-  const where = { name: { contains: q, mode: "insensitive" as const } }
+  const where = { name: insensitiveContains(q) }
 
   if (identity.kind === "vendor") {
     const { vendorRelatedFacilityWhere } = await import(

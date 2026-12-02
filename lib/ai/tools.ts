@@ -14,6 +14,7 @@ import {
   bucketRebatesByPeriod,
   withBucketedRebates,
 } from "@/lib/reports/rebate-period-buckets"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export type VendorChatToolContext = {
   vendorId: string
@@ -402,7 +403,7 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
         const rows = await prisma.surgeonUsage.findMany({
           where: {
             facilityId: ctx.facilityId,
-            ...(surgeonName ? { surgeonName: { contains: surgeonName } } : {}),
+            ...(surgeonName ? { surgeonName: insensitiveContains(surgeonName) } : {}),
           },
           orderBy: { periodStart: "desc" },
           take: 50,

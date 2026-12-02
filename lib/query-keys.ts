@@ -458,6 +458,7 @@ export const queryKeys = {
         ? (["admin", "payorContracts"] as const)
         : (["admin", "payorContracts", filters] as const),
     payorContractStats: () => ["admin", "payorContracts", "stats"] as const,
+    categories: () => ["admin", "categories"] as const,
     payorContractDetail: (id: string) =>
       ["admin", "payorContracts", "detail", id] as const,
   },

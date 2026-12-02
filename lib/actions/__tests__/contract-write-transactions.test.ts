@@ -37,7 +37,7 @@ const harness = vi.hoisted(() => {
       findUniqueOrThrow: async () => ({ contractId: "c-1" }),
       findUnique: async () => ({ contractId: "c-1" }),
     },
-    productCategory: { findMany: async () => [] },
+    productCategory: { findMany: async () => [{ id: "cat-1" }] },
   }
 
   const build = (sink: (w: Write) => void) => {

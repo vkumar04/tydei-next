@@ -15,6 +15,7 @@ import { canTransitionPOStatus } from "@/lib/purchase-orders/status-flow"
 import type { POStatus, Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export async function getPurchaseOrders(input: POFilters) {
   const { facility } = await requireFacility()
@@ -300,8 +301,8 @@ export async function searchProducts(input: {
     { facilityId },
     {
       OR: [
-        { productDescription: { contains: query, mode: "insensitive" } },
-        { vendorItemNo: { contains: query, mode: "insensitive" } },
+        { productDescription: insensitiveContains(query) },
+        { vendorItemNo: insensitiveContains(query) },
       ],
     },
   ]

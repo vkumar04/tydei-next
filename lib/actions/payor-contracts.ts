@@ -9,6 +9,7 @@ import {
   payorRateEligibleWhere,
 } from "@/lib/case-costing/payor-rate-schedule"
 import { effectivePayorContractStatus } from "@/lib/case-costing/payor-contract-term"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface FacilityPayorContract {
   id: string
@@ -76,7 +77,7 @@ export async function calculatePayorMargins(input: {
   const caseWhere = {
     facilityId: facility.id,
     ...(input.surgeonName
-      ? { surgeonName: { contains: input.surgeonName, mode: "insensitive" as const } }
+      ? { surgeonName: insensitiveContains(input.surgeonName) }
       : {}),
     ...(input.procedureCpt
       ? {

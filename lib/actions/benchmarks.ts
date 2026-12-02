@@ -8,6 +8,7 @@ import { z } from "zod"
 import { serialize } from "@/lib/serialize"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 const benchmarkFiltersSchema = z.object({
   category: z.string().optional(),
@@ -69,8 +70,8 @@ export async function getBenchmarks(input: BenchmarkFilters) {
   const searchClause = filters.search
     ? {
         OR: [
-          { description: { contains: filters.search, mode: "insensitive" as const } },
-          { vendorItemNo: { contains: filters.search, mode: "insensitive" as const } },
+          { description: insensitiveContains(filters.search) },
+          { vendorItemNo: insensitiveContains(filters.search) },
         ],
       }
     : undefined

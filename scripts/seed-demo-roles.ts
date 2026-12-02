@@ -35,15 +35,11 @@ async function ensureAccount(userId: string, passwordHash: string) {
 }
 
 async function ensureMember(userId: string, organizationId: string, memberRole: string, accessTier: AccessTier) {
-  const existing = await prisma.member.findFirst({
-    where: { userId, organizationId },
-    select: { id: true },
+  await prisma.member.upsert({
+    where: { userId },
+    update: { organizationId, role: memberRole, accessTier },
+    create: { userId, organizationId, role: memberRole, accessTier },
   })
-  if (existing) {
-    await prisma.member.update({ where: { id: existing.id }, data: { role: memberRole, accessTier } })
-    return
-  }
-  await prisma.member.create({ data: { userId, organizationId, role: memberRole, accessTier } })
 }
 
 async function main() {

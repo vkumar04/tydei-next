@@ -39,8 +39,8 @@ beforeEach(() => {
   rules.length = 0
   rules.push({ facilityId: null, cogCategory: "JOINT", contractCategory: "Ortho-Joints" })
   productCategoryFindMany.mockResolvedValue([
-    { id: "1", name: "Ortho-Joints" },
-    { id: "2", name: "Spine" },
+    { id: "1", name: "Ortho-Joints", facilityId: null },
+    { id: "2", name: "Spine", facilityId: null },
   ])
 })
 

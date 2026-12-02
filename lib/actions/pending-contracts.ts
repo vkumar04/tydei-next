@@ -28,6 +28,12 @@ import {
 } from "@/lib/contracts/recompute/after-cog-change"
 import { resolveCategoryIdsToNames } from "@/lib/contracts/resolve-category-names"
 import {
+  assertNoPrivateCategoryIds,
+  categoryVisibleWhere,
+  preferOwnCategories,
+} from "@/lib/categories/category-scope"
+import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
+import {
   extractPendingPricingItems,
   extractPendingTerms,
   buildCapitalLineItemsFromPending,
@@ -41,6 +47,10 @@ import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
+
+function pendingTermCategoryIds(terms: unknown): string[] {
+  return extractPendingTerms(terms, null).flatMap((t) => t.scopedCategoryIds)
+}
 
 async function materializePending(
   pending: PendingContract,
@@ -64,7 +74,7 @@ async function materializePending(
   for (let i = 0; i < pendingTerms.length; i++) {
     const ids = pendingTerms[i].scopedCategoryIds
     if (ids.length > 0) {
-      resolvedCategoryNamesByTerm.set(i, await resolveCategoryIdsToNames(ids))
+      resolvedCategoryNamesByTerm.set(i, await resolveCategoryIdsToNames(ids, facilityId))
     }
   }
 
@@ -238,16 +248,20 @@ async function materializePending(
         if (p.category) categoryNameSet.add(p.category)
       }
       if (categoryNameSet.size > 0) {
-        const allCats = await tx.productCategory.findMany({
-          select: { id: true, name: true },
+        const visibleCats = await tx.productCategory.findMany({
+          where: categoryVisibleWhere(facilityId),
+          select: { id: true, name: true, facilityId: true },
+          orderBy: { createdAt: "asc" },
         })
-        const idByLower = new Map(
-          allCats.map((c) => [c.name.trim().toLowerCase(), c.id]),
-        )
+        const idByCanonical = new Map<string, string>()
+        for (const c of preferOwnCategories(visibleCats, facilityId)) {
+          const key = canonicalizeCategoryName(c.name)
+          if (key && !idByCanonical.has(key)) idByCanonical.set(key, c.id)
+        }
         const categoryIds = Array.from(
           new Set(
             Array.from(categoryNameSet)
-              .map((n) => idByLower.get(n.trim().toLowerCase()))
+              .map((n) => idByCanonical.get(canonicalizeCategoryName(n)))
               .filter((v): v is string => !!v),
           ),
         )
@@ -418,6 +432,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
   }
 
   assertDocumentKeysOwned(data.documents, [vendor.id, user.id])
+  await assertNoPrivateCategoryIds(prisma, pendingTermCategoryIds(data.terms))
   const vendorDivisionId = await resolveSubmissionDivision(
     vendor.id,
     divisionIds,
@@ -557,6 +572,9 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
   const { vendor, user, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   const data = updatePendingContractSchema.parse(input)
+  if (data.terms !== undefined) {
+    await assertNoPrivateCategoryIds(prisma, pendingTermCategoryIds(data.terms))
+  }
 
   if (data.documents !== undefined) {
     const existing = await prisma.pendingContract.findFirst({

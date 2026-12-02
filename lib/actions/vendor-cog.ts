@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db"
 import { serialize } from "@/lib/serialize"
 import { vendorCogScopedByDivisions } from "@/lib/contracts/vendor-cog-scope"
 import { recomputeMatchStatusesForVendorCog } from "@/lib/cog/vendor-cog-recompute"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface VendorCogRecordRow {
   id: string
@@ -57,9 +58,9 @@ export async function getVendorCogRecords(
   if (filters.search?.trim()) {
     const q = filters.search.trim()
     where.OR = [
-      { inventoryNumber: { contains: q, mode: "insensitive" } },
-      { inventoryDescription: { contains: q, mode: "insensitive" } },
-      { vendorItemNo: { contains: q, mode: "insensitive" } },
+      { inventoryNumber: insensitiveContains(q) },
+      { inventoryDescription: insensitiveContains(q) },
+      { vendorItemNo: insensitiveContains(q) },
     ]
   }
 

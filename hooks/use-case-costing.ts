@@ -1,6 +1,7 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
+import { toast } from "sonner"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
@@ -48,6 +49,9 @@ export function useImportCases() {
       success: (result) =>
         `Imported ${result.imported} cases (${result.errors} errors)`,
       error: "Failed to import cases",
+      onSuccess: (result) => {
+        if (result.dateWarning) toast.warning(result.dateWarning, { duration: 12_000 })
+      },
     },
   )
 }
