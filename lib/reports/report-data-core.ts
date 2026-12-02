@@ -160,15 +160,11 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
       let capitalPaidToDate: number | null = null
       let capitalRemainingBalance: number | null = null
       if (c.contractType === "capital" || c.contractType === "tie_in") {
-        try {
-          const bal = await resolveCapital(c)
-          if (bal && bal.capitalCost > 0) {
-            capitalCost = bal.capitalCost
-            capitalPaidToDate = bal.paidToDate
-            capitalRemainingBalance = bal.remainingBalance
-          }
-        } catch {
-          // leave nulls — header simply omits the capital balance row
+        const bal = await resolveCapital(c).catch(() => null)
+        if (bal && bal.capitalCost > 0) {
+          capitalCost = bal.capitalCost
+          capitalPaidToDate = bal.paidToDate
+          capitalRemainingBalance = bal.remainingBalance
         }
       }
 

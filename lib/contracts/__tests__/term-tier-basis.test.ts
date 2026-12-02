@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { termTierBasis, usesOpenPeriodUtilization } from "@/lib/contracts/term-tier-basis"
+import { termTierBasis } from "@/lib/contracts/term-tier-basis"
 
 const term = {
   termType: "spend_rebate",
@@ -26,13 +26,3 @@ describe("termTierBasis", () => {
   })
 })
 
-describe("usesOpenPeriodUtilization", () => {
-  it("uses the open period for sub-annual evaluation periods only", () => {
-    expect(usesOpenPeriodUtilization("monthly")).toBe(true)
-    expect(usesOpenPeriodUtilization("quarterly")).toBe(true)
-    expect(usesOpenPeriodUtilization("semi_annual")).toBe(true)
-    expect(usesOpenPeriodUtilization("annual")).toBe(false)
-    expect(usesOpenPeriodUtilization("lifetime")).toBe(false)
-    expect(usesOpenPeriodUtilization(null)).toBe(false)
-  })
-})

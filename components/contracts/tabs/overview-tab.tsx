@@ -52,6 +52,7 @@ export interface OverviewTabProps {
   contractId: string
   stats: ContractStats | null
   productCategories: Array<{ id: string; name: string }>
+  showProjections: boolean
 }
 
 export function OverviewTab({
@@ -59,6 +60,7 @@ export function OverviewTab({
   contractId,
   stats,
   productCategories,
+  showProjections,
 }: OverviewTabProps) {
   return (
     <TabsContent value="overview" className="mt-6 space-y-6">
@@ -71,6 +73,7 @@ export function OverviewTab({
         vendorId={contract.vendorId}
         productCategory={contract.productCategory?.name ?? null}
         productCategories={productCategories.map((pc) => pc.name)}
+        showProjections={showProjections}
       />
       {(contract.contractType === "tie_in" ||
         contract.contractType === "capital") && (

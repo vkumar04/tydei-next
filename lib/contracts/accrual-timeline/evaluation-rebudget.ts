@@ -74,6 +74,20 @@ export function applyEvaluationRebudget(ctx: {
       if (openTailMonth && openTailRow && openTailRow.accruedAmount !== 0) {
         projectedByMonth.set(openTailMonth, openTailRow.accruedAmount)
       }
+      const lastClosed = grid?.windows.at(-1)
+      const lastClosedRow = lastClosed ? byMonth.get(monthKeyOf(lastClosed.periodStart)) : undefined
+      if (lastClosed && lastClosedRow) {
+        r.lastClosedPeriod = {
+          termId: term.id,
+          periodStart: lastClosed.periodStart.toISOString(),
+          periodEnd: lastClosed.periodEnd.toISOString(),
+          tierSpend: Math.max(
+            0,
+            spendForWindow(lastClosed) - (lastClosedRow.growthBaselineApplied ?? 0),
+          ),
+          coverage: lastClosed.coverage,
+        }
+      }
       if (grid?.openTail && openTailRow) {
         const qualifying = spendForWindow(grid.openTail)
         const paying = paidSpendForWindow(grid.openTail)
@@ -124,6 +138,16 @@ export function applyEvaluationRebudget(ctx: {
           },
         )
       : []
+    const lastBucket = buckets.at(-1)
+    if (lastBucket) {
+      r.lastClosedPeriod = {
+        termId: term.id,
+        periodStart: lastBucket.periodStart.toISOString(),
+        periodEnd: lastBucket.periodEnd.toISOString(),
+        tierSpend: lastBucket.qualifyingSpend,
+        coverage: lastBucket.coverage,
+      }
+    }
     for (let i = 0; i < r.rows.length; i++) {
       r.rows[i] = { ...r.rows[i], accruedAmount: 0 }
     }

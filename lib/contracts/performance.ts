@@ -1,7 +1,3 @@
-/**
- * Contract performance analytics — v0 spec §9.
- * Pure functions.
- */
 
 import {
   calculateCumulative,
@@ -9,6 +5,7 @@ import {
   type RebateMethodName,
   type TierLike,
 } from "@/lib/rebates/calculate"
+import { fixedTierPayout, fixedTierProjectionBasis } from "@/lib/rebates/engine/shared/fixed-tier"
 
 export interface RebateUtilizationResult {
   actualRebate: number
@@ -18,29 +15,6 @@ export interface RebateUtilizationResult {
   additionalSpendForMaxTier: number
 }
 
-/**
- * Rebate utilization — how much of the top-tier rebate potential the
- * contract has captured.
- *
- *   actual  = engine(method) on the actual spend + tier set
- *   max     = actualSpend × topTier.rebateValue  (as if every dollar
- *             earned the top-tier rate)
- *   util%   = actual / max × 100
- *   missed  = max - actual
- *
- * For **retroactive cumulative** contracts, once the top tier is
- * achieved, engine(cumulative) returns actualSpend × topRate — so
- * actual == max → utilization = 100%, missed = $0. That's correct by
- * definition of retroactive: your whole spend really does earn at the
- * top rate once you cross the threshold.
- *
- * For **marginal** contracts, lower-tier slices always earn at their
- * own lower rate, so actual < max whenever any spend lands below the
- * top tier — utilization < 100%, missed > 0. This is the case Charles
- * flagged: "hit tier 1 a bunch, didn't max it out" is only true under
- * marginal math. Pre-W1 this function hardcoded cumulative, which made
- * marginal contracts look falsely maxed-out.
- */
 export function calculateRebateUtilization(
   actualSpend: number,
   tiers: TierLike[],
@@ -59,15 +33,12 @@ export function calculateRebateUtilization(
       additionalSpendForMaxTier: 0,
     }
   }
-  // Fixed-dollar tiers (rebateType === "fixed_rebate") carry their dollar
-  // amount in `fixedRebateAmount`, NOT a percent in `rebateValue`. For
-  // those, "max at top tier" is simply the top tier's flat dollar amount —
-  // it must NOT be multiplied by spend (Charles 2026-06-07: a fixed_rebate
-  // tier was applied as a percent rate, so "Rebate at current spend" showed
-  // billions). Percent tiers keep the spend × rate math.
   const maxPossibleRebate =
     maxTier.fixedRebateAmount != null
-      ? Number(maxTier.fixedRebateAmount)
+      ? fixedTierPayout(
+          Number(maxTier.fixedRebateAmount),
+          fixedTierProjectionBasis(actualSpend, Number(maxTier.spendMin)),
+        )
       : actualSpend * (Number(maxTier.rebateValue) / 100)
   const actual =
     method === "marginal"
@@ -88,11 +59,6 @@ export function calculateRebateUtilization(
   }
 }
 
-/**
- * Vendor-spend concentration — Herfindahl-Hirschman Index.
- *   HHI = Σ (sharePct)²
- * Bands: <1500 low · <2500 moderate · else high. (US DOJ/FTC.)
- */
 export interface ConcentrationResult {
   hhi: number
   level: "low" | "moderate" | "high"
@@ -121,23 +87,12 @@ export function calculateSpendConcentration(
   }
 }
 
-/**
- * Renewal risk composite — weighted 0-100 score. v0 §9.
- * Weights:
- *   daysToExpiration     20%
- *   compliance           25%
- *   priceVariance        20%
- *   vendor responsiveness 15%
- *   rebate utilization   10%
- *   open issues          10%
- * Bands: <30 low · <60 medium · else high.
- */
 export interface RenewalRiskInput {
   daysRemaining: number
   compliancePct: number
   avgPriceVariancePct: number
   avgResponseTimeHours: number
-  rebateUtilizationPct: number
+  rebateUtilizationPct?: number
   openIssues: number
 }
 
@@ -169,16 +124,20 @@ export function calculateRenewalRisk(
     compliance: 100 - input.compliancePct,
     priceVariance: Math.min(Math.abs(input.avgPriceVariancePct) * 10, 100),
     responsiveness: Math.min((input.avgResponseTimeHours / 24) * 100, 100),
-    rebateUtilization: 100 - input.rebateUtilizationPct,
     issues: Math.min(input.openIssues * 10, 100),
   }
-  const riskScore =
-    scores.daysToExpiration * weights.daysToExpiration +
-    scores.compliance * weights.compliance +
-    scores.priceVariance * weights.priceVariance +
-    scores.responsiveness * weights.responsiveness +
-    scores.rebateUtilization * weights.rebateUtilization +
-    scores.issues * weights.issues
+  const weighted: Array<[number, number]> = [
+    [scores.daysToExpiration, weights.daysToExpiration],
+    [scores.compliance, weights.compliance],
+    [scores.priceVariance, weights.priceVariance],
+    [scores.responsiveness, weights.responsiveness],
+    [scores.issues, weights.issues],
+  ]
+  if (input.rebateUtilizationPct !== undefined) {
+    weighted.push([100 - input.rebateUtilizationPct, weights.rebateUtilization])
+  }
+  const totalWeight = weighted.reduce((s, [, w]) => s + w, 0)
+  const riskScore = weighted.reduce((s, [score, w]) => s + score * w, 0) / totalWeight
   const riskLevel: RenewalRiskResult["riskLevel"] =
     riskScore < 30 ? "low" : riskScore < 60 ? "medium" : "high"
   return { riskScore, riskLevel }

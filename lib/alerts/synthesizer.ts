@@ -42,6 +42,7 @@ export interface SynthContract {
   vendorName: string
   currentSpend: number
   tiers: SynthTier[]
+  tierPeriodEnd?: Date | null
 }
 
 export interface SynthRebate {
@@ -105,6 +106,7 @@ export interface SynthInput {
   bundles?: SynthBundle[]
   existingAlerts: SynthExistingAlert[]
   expiringWindowDays?: number
+  tierBasisUnavailableContractIds?: ReadonlySet<string>
 }
 
 export interface SynthAlert {
@@ -383,6 +385,7 @@ function synthTierThreshold(input: SynthInput, now: Date): {
       target_tier: nextTier.tierNumber,
       tier_rebate: nextTier.rebateValue,
       tier_rebate_type: nextTier.rebateType ?? "percent_of_spend",
+      ...(c.tierPeriodEnd ? { period_end: c.tierPeriodEnd.toISOString() } : {}),
       dedupeKey,
     }
 
@@ -530,6 +533,13 @@ function synthPaymentDue(input: SynthInput, now: Date): {
   return { create, keepKeys }
 }
 
+function tierAlertPeriodEnded(alert: SynthExistingAlert, now: Date): boolean {
+  const periodEnd = (alert.metadata as { period_end?: unknown }).period_end
+  if (typeof periodEnd !== "string") return false
+  const endMs = Date.parse(periodEnd)
+  return Number.isFinite(endMs) && endMs < now.getTime()
+}
+
 export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
   const now = input.now ?? new Date()
 
@@ -554,10 +564,19 @@ export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
   ])
 
   const toResolve: string[] = []
+  const tierBasisUnavailable = input.tierBasisUnavailableContractIds ?? new Set<string>()
   for (const a of input.existingAlerts) {
     if (a.status === "dismissed") continue
     const meta = a.metadata as { dedupeKey?: unknown }
     if (typeof meta?.dedupeKey !== "string") continue
+    if (
+      a.alertType === "tier_threshold" &&
+      a.contractId !== null &&
+      tierBasisUnavailable.has(a.contractId) &&
+      !tierAlertPeriodEnded(a, now)
+    ) {
+      continue
+    }
     if (!keepKeys.has(meta.dedupeKey)) toResolve.push(a.id)
   }
 

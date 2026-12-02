@@ -18,6 +18,8 @@ function opp(overrides: Partial<RebateOpportunity>): RebateOpportunity {
     percentToNextTier: 0,
     currentRebatePercent: 0,
     nextRebatePercent: 0,
+    currentTierFixedAmount: null,
+    nextTierFixedAmount: null,
     topTierRebatePercent: 0,
     contractProjected: null,
     topTierThreshold: 100_000,

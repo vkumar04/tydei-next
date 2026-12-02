@@ -1,16 +1,3 @@
-/**
- * Charles 2026-04-25 (audit follow-up): unit-convention lock for the
- * compliance_rebate + market_share threshold dispatcher.
- *
- * Both `Contract.complianceRate` / `Contract.currentMarketShare`
- * (schema `Decimal(5,2)`) and tier `spendMin` are stored as percent
- * points (0-100) — the form writes `Number(v)` directly from a
- * `<Input min=0 max=100>`. The dispatcher must compare the raw
- * `metricValue` against `spendMin` without any × 100 / ÷ 100 fudge.
- *
- * This test pins that convention so a future refactor can't silently
- * switch one side to fractions without breaking a test.
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const { deleteManyMock, createManyMock } = vi.hoisted(() => ({
@@ -23,7 +10,12 @@ vi.mock("@/lib/db", () => ({
     $executeRaw: vi.fn(async () => 0),
     $transaction: async (fn: (tx: unknown) => unknown) =>
       fn((await import("@/lib/db")).prisma),
-    rebate: { findMany: vi.fn().mockResolvedValue([]), /* preserved-collected read (2026-07-29) */  deleteMany: deleteManyMock, createMany: createManyMock },
+    rebate: { findMany: vi.fn().mockResolvedValue([]), deleteMany: deleteManyMock, createMany: createManyMock },
+    cOGRecord: {
+      findMany: vi.fn().mockResolvedValue([
+        { transactionDate: new Date(Date.UTC(2025, 5, 15)), extendedPrice: 10_000 },
+      ]),
+    },
   },
 }))
 
@@ -38,7 +30,7 @@ const baseTerm = {
     {
       tierNumber: 1,
       tierName: null,
-      spendMin: 80, // 80% threshold
+      spendMin: 80,
       spendMax: null,
       rebateValue: 10_000,
     },
@@ -66,10 +58,6 @@ describe("threshold dispatcher unit convention (percent 0-100)", () => {
   })
 
   it("metricValue=0.85 (fraction by mistake) does NOT clear spendMin=80 → no rebate", async () => {
-    // If a future refactor accidentally normalized metricValue to a
-    // fraction (0-1), this would silently zero out every contract's
-    // compliance/market-share rebate. The test guards against that
-    // regression.
     const r = await recomputeThresholdAccrualForTerm({
       contractId: "c",
       facilityId: "f",

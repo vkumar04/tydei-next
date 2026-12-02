@@ -24,11 +24,13 @@ export function ContractPerformanceCard({
   vendorId,
   productCategory,
   productCategories,
+  showProjections = true,
 }: {
   contractId: string
   vendorId?: string
   productCategory?: string | null
   productCategories?: string[]
+  showProjections?: boolean
 }) {
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.contracts.performance(contractId),
@@ -53,10 +55,10 @@ export function ContractPerformanceCard({
   const carveOutLineCount = carveOut?.carveOutLines?.length ?? 0
   const hasCarveOut =
     !!carveOut && (carveOut.rebateEarned > 0 || carveOutLineCount > 0)
-  if (!data.utilization && !data.renewalRisk && !vendorId && !hasCarveOut)
+  const util = showProjections ? data.utilization : null
+  if (!util && !data.renewalRisk && !vendorId && !hasCarveOut)
     return null
 
-  const util = data.utilization
   const risk = data.renewalRisk
 
   const normalizeCategory = (s: string | null | undefined) =>
@@ -103,7 +105,7 @@ export function ContractPerformanceCard({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-medium">
                 <Target className="h-3.5 w-3.5" />
-                Rebate utilization
+                Rebate utilization · period to date
               </div>
               <span className="text-lg font-semibold tabular-nums">
                 {formatPercent(util.utilizationPct)}
@@ -139,9 +141,9 @@ export function ContractPerformanceCard({
               </p>
             )}
             <p className="text-xs text-muted-foreground">
-              {util.basis.kind === "open_period"
-                ? `Basis: matched spend in the current ${util.basis.evaluationPeriod.replace(/_/g, " ")} evaluation period (${formatDateRange(util.basis.periodStart, util.basis.periodEnd)}) against the per-period tier thresholds.`
-                : "Basis: matched spend over the trailing 12 months."}
+              {util.basis.evaluationPeriod === "lifetime"
+                ? `Basis: lifetime matched spend, period to date (${formatDateRange(util.basis.periodStart, util.basis.periodEnd)}), against the lifetime tier thresholds.`
+                : `Basis: matched spend period to date in the current ${util.basis.evaluationPeriod.replace(/_/g, " ")} evaluation period (${formatDateRange(util.basis.periodStart, util.basis.periodEnd)}) against the per-period tier thresholds.`}
             </p>
             <p className="text-xs text-muted-foreground">
               Projection of what current spend earns at the tier — not

@@ -1,27 +1,19 @@
-import { prisma } from "@/lib/db"
 import {
   calculateRebateUtilization,
   type RebateUtilizationResult,
 } from "@/lib/contracts/performance"
 import type { TierLike } from "@/lib/rebates/calculate"
+import { prorateTierLikes } from "@/lib/contracts/accrual"
 import {
   toDisplayRebateValue,
   isPercentRebateType,
 } from "@/lib/contracts/rebate-value-normalize"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
-import { termScopedSpendWhere } from "@/lib/contracts/term-scoped-spend-filter"
-import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
-import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
-import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
-import { contractAccrualFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import {
   loadContractOpenPeriodProjection,
   openPeriodTermState,
 } from "@/lib/contracts/open-period-projection"
-import {
-  usesOpenPeriodUtilization,
-  type UtilizationBasis,
-} from "@/lib/contracts/term-tier-basis"
+import type { UtilizationBasis } from "@/lib/contracts/term-tier-basis"
 import type { AccrualContract } from "@/lib/contracts/accrual-timeline/types"
 
 export type ContractUtilization = RebateUtilizationResult & {
@@ -35,7 +27,11 @@ export async function computeContractUtilization(
   contract: AccrualContract,
   facilityId: string,
   today: Date,
-): Promise<{ utilization: ContractUtilization | null; actualSpend: number }> {
+): Promise<{
+  utilization: ContractUtilization | null
+  actualSpend: number
+  lastClosedUtilizationPct: number | null
+}> {
   const spendTerms = contract.terms.filter((t) => hasSpendDollarTierLadder(t))
   const effectiveTerm =
     spendTerms.find(
@@ -46,48 +42,14 @@ export async function computeContractUtilization(
     ) ??
     spendTerms.find((t) => t.tiers.length > 1) ??
     spendTerms[0]
+  if (!effectiveTerm) return { utilization: null, actualSpend: 0, lastClosedUtilizationPct: null }
 
-  const spendFacilityIds = contractAccrualFacilityIds(contract, facilityId)
-  const periodBased = usesOpenPeriodUtilization(effectiveTerm?.evaluationPeriod)
-  const openState =
-    effectiveTerm && periodBased
-      ? openPeriodTermState(
-          await loadContractOpenPeriodProjection(contract, facilityId, today),
-          effectiveTerm.id,
-        )
-      : null
-  const basis: UtilizationBasis | null = periodBased
-    ? openState
-      ? {
-          kind: "open_period",
-          evaluationPeriod: effectiveTerm!.evaluationPeriod,
-          periodStart: openState.periodStart,
-          periodEnd: openState.periodEnd,
-        }
-      : null
-    : { kind: "trailing_12" }
-  const spendAgg = effectiveTerm && !periodBased
-    ? await prisma.cOGRecord.aggregate({
-        where: {
-          ...termScopedSpendWhere({
-            facilityId: spendFacilityIds,
-            vendorIds: contractVendorIds(contract),
-            term: effectiveTerm,
-            contract,
-            cogCategoryUniverse: await facilityCogCategoryUniverse(spendFacilityIds),
-            asOf: today,
-          }),
-          ...accrualSpendWhere(contract.id),
-        },
-        _sum: { extendedPrice: true },
-      })
-    : null
-  const actualSpend = openState
-    ? openState.tierSpend
-    : Number(spendAgg?._sum.extendedPrice ?? 0)
+  const projection = await loadContractOpenPeriodProjection(contract, facilityId, today)
+  const openState = openPeriodTermState(projection, effectiveTerm.id)
+  const lastClosed =
+    projection.lastClosed?.find((p) => p.termId === effectiveTerm.id) ?? null
 
-  const firstTerm = effectiveTerm
-  const tiers: TierLike[] = (firstTerm?.tiers ?? []).map((t) => {
+  const tiers: TierLike[] = effectiveTerm.tiers.map((t) => {
     const isPercent = isPercentRebateType(t.rebateType)
     const isFixedRebate = t.rebateType === "fixed_rebate"
     return {
@@ -101,23 +63,41 @@ export async function computeContractUtilization(
       fixedRebateAmount: isFixedRebate ? Number(t.rebateValue) : null,
     }
   })
-  const firstTermMethod = (firstTerm?.rebateMethod ?? "cumulative") as
+  const rebateMethod = (effectiveTerm.rebateMethod ?? "cumulative") as
     | "cumulative"
     | "marginal"
-  const utilizationBase =
-    tiers.length > 0 && basis && (basis.kind === "open_period" || actualSpend > 0)
-      ? calculateRebateUtilization(actualSpend, tiers, firstTermMethod)
+  const closedUtilization =
+    lastClosed && tiers.length > 0
+      ? calculateRebateUtilization(
+          lastClosed.tierSpend,
+          prorateTierLikes(tiers, lastClosed.coverage),
+          rebateMethod,
+        )
       : null
-  const utilization: ContractUtilization | null =
-    utilizationBase && basis && effectiveTerm
-      ? {
-          ...utilizationBase,
-          rebateMethod: firstTermMethod,
-          tierCount: tiers.length,
-          basis,
-          termId: effectiveTerm.id,
-        }
+  const lastClosedUtilizationPct =
+    closedUtilization && closedUtilization.maxPossibleRebate > 0
+      ? closedUtilization.utilizationPct
       : null
 
-  return { utilization, actualSpend }
+  if (!openState) return { utilization: null, actualSpend: 0, lastClosedUtilizationPct }
+  const actualSpend = openState.tierSpend
+  if (tiers.length === 0) return { utilization: null, actualSpend, lastClosedUtilizationPct }
+  const basis: UtilizationBasis = {
+    kind: "open_period",
+    evaluationPeriod: effectiveTerm.evaluationPeriod ?? "annual",
+    periodStart: openState.periodStart,
+    periodEnd: openState.periodEnd,
+  }
+
+  return {
+    utilization: {
+      ...calculateRebateUtilization(actualSpend, tiers, rebateMethod),
+      rebateMethod,
+      tierCount: tiers.length,
+      basis,
+      termId: effectiveTerm.id,
+    },
+    actualSpend,
+    lastClosedUtilizationPct,
+  }
 }

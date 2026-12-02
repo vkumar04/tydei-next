@@ -27,7 +27,7 @@ export function EarningsChart({ opportunities }: EarningsChartProps) {
   if (data.length === 0) {
     return (
       <p className="text-center text-muted-foreground py-8">
-        No earnings data to chart.
+        No open-period projections to chart.
       </p>
     )
   }

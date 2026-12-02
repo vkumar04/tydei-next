@@ -39,17 +39,9 @@ export function termTierBasis(input: {
   return { tierSpend, currentTierNumber, growthBaselineApplied }
 }
 
-const OPEN_PERIOD_UTILIZATION_PERIODS = new Set(["monthly", "quarterly", "semi_annual"])
-
-export function usesOpenPeriodUtilization(evaluationPeriod: string | null | undefined): boolean {
-  return evaluationPeriod != null && OPEN_PERIOD_UTILIZATION_PERIODS.has(evaluationPeriod)
+export interface UtilizationBasis {
+  kind: "open_period"
+  evaluationPeriod: string
+  periodStart: string
+  periodEnd: string
 }
-
-export type UtilizationBasis =
-  | {
-      kind: "open_period"
-      evaluationPeriod: string
-      periodStart: string
-      periodEnd: string
-    }
-  | { kind: "trailing_12" }

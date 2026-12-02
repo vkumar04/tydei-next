@@ -31,10 +31,15 @@ const TERM = {
   ],
 }
 
+const WINDOW_SPEND = [
+  { transactionDate: new Date(Date.UTC(2024, 5, 15)), extendedPrice: 10_000, quantity: 1, vendorItemNo: "SKU-1" },
+  { transactionDate: new Date(Date.UTC(2025, 5, 15)), extendedPrice: 10_000, quantity: 1, vendorItemNo: "SKU-1" },
+]
+
 beforeEach(() => {
   deleteManyMock.mockReset().mockResolvedValue({ count: 0 })
   createManyMock.mockReset().mockResolvedValue({ count: 0 })
-  cogFindManyMock.mockReset().mockResolvedValue([])
+  cogFindManyMock.mockReset().mockResolvedValue(WINDOW_SPEND)
   cogGroupByMock.mockReset().mockResolvedValue([])
 })
 
@@ -160,6 +165,44 @@ describe("recomputeThresholdAccrualForTerm", () => {
     const data = createManyMock.mock.calls[0][0].data
     expect(data[0].notes).toContain("currentMarketShare=0.0%")
     expect(data[0].notes).toContain("tier 1")
+  })
+
+  it.each([
+    ["no", []],
+    ["negative", [{ transactionDate: new Date(Date.UTC(2024, 5, 15)), extendedPrice: -2_500, quantity: -1, vendorItemNo: "SKU-1" }]],
+  ])("a $0-floor fixed tier pays nothing in a window with %s spend", async (_label, rows) => {
+    cogFindManyMock.mockResolvedValue(rows)
+    const r = await recomputeThresholdAccrualForTerm({
+      contractId: "c-1",
+      facilityId: "f-1",
+      contractEffectiveDate: new Date(Date.UTC(2024, 0, 1)),
+      contractExpirationDate: new Date(Date.UTC(2024, 11, 31)),
+      metric: "currentMarketShare",
+      metricValue: null,
+      term: MS_TERM_WITH_ZERO_TIER,
+    })
+    expect(r).toEqual({ inserted: 0, sumEarned: 0 })
+  })
+
+  it("a per-period market-share $0-floor fixed tier pays only in windows with contract spend", async () => {
+    cogFindManyMock.mockImplementation(async ({ where }: { where: { contractId?: string } }) =>
+      where.contractId
+        ? [{ transactionDate: new Date(Date.UTC(2024, 2, 15)), extendedPrice: 40_000, quantity: 4, vendorItemNo: "SKU-1" }]
+        : [],
+    )
+    const r = await recomputeThresholdAccrualForTerm({
+      contractId: "c-1",
+      facilityId: "f-1",
+      contractEffectiveDate: new Date(Date.UTC(2024, 0, 1)),
+      contractExpirationDate: new Date(Date.UTC(2024, 11, 31)),
+      metric: "currentMarketShare",
+      metricValue: 0,
+      term: { ...MS_TERM_WITH_ZERO_TIER, id: "term-ms-q", evaluationPeriod: "quarterly", vendorId: "v-1" },
+    })
+    expect(r.sumEarned).toBe(5_000)
+    expect(r.inserted).toBe(1)
+    const data = createManyMock.mock.calls[0][0].data
+    expect(data[0].payPeriodStart.toISOString().slice(0, 10)).toBe("2024-01-01")
   })
 
   it("bugs.rtfd 2026-06-13 #3: market_share per-unit tier earns units × rate, not a flat rate", async () => {

@@ -61,6 +61,6 @@ export async function getVendorRebateCalculationAudit(
   const projection = await loadContractOpenPeriodProjection(contract, null, asOf)
   return serialize({
     ...buildRebateCalcAudit(contract, poLines),
-    openPeriod: openPeriodTierProgress(contract.terms, projection, asOf),
+    openPeriod: openPeriodTierProgress(contract, projection, asOf),
   })
 }

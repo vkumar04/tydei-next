@@ -32,6 +32,7 @@ export async function buildVolumeSeriesState(ctx: {
   cogCategoryUniverse: string[]
   overlayRebateRows: OverlayRebateRow[]
   carveOutExclusion?: CarveOutSpendExclusion | null
+  asOf?: Date
 }): Promise<{
   volumeByMonth: Map<string, number>
   volumeUnitsByTermMonth: Map<string, Map<string, number>>
@@ -187,6 +188,7 @@ export async function buildVolumeSeriesState(ctx: {
         effectiveStart: term.effectiveStart,
         effectiveEnd: term.effectiveEnd,
         evaluationPeriod: term.evaluationPeriod,
+        today: ctx.asOf,
       })
       if (!window) continue
       const termOverlayPrefix = `[auto-volume-accrual] term:${term.id}`

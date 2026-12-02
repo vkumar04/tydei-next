@@ -33,7 +33,7 @@ export async function getContractPerformance(contractId: string): Promise<{
       },
     })
     if (!contract) return { utilization: null, renewalRisk: null }
-    const { utilization, actualSpend } = await computeContractUtilization(
+    const { utilization, lastClosedUtilizationPct } = await computeContractUtilization(
       contract,
       facility.id,
       new Date(),
@@ -51,8 +51,7 @@ export async function getContractPerformance(contractId: string): Promise<{
           compliancePct: Number(contract.complianceRate ?? 100),
           avgPriceVariancePct: 0,
           avgResponseTimeHours: 0,
-          rebateUtilizationPct:
-            utilization && actualSpend > 0 ? utilization.utilizationPct : 100,
+          rebateUtilizationPct: lastClosedUtilizationPct ?? undefined,
           openIssues: 0,
         })
       : null
