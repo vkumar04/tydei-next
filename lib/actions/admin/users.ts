@@ -81,7 +81,14 @@ export interface AdminUserStats {
   admin: number
 }
 
+export interface AdminUsersTenantFilter {
+  kind: TenantKind
+  id: string
+  name: string
+}
+
 export interface AdminUsersPage {
+  tenantFilter: AdminUsersTenantFilter | null
   users: AdminUserRow[]
   total: number
   catalogTotal: number
@@ -162,11 +169,44 @@ function baseOrgRole(role: string): string {
 export async function adminGetUsers(
   input: AdminUsersQueryInput = {},
 ): Promise<SafeResult<AdminUsersPage>> {
-  return toSafeResult("adminGetUsers", { role: input?.role }, async () => {
+  const ctx = { role: input?.role, facilityId: input?.facilityId, vendorId: input?.vendorId }
+  return toSafeResult("adminGetUsers", ctx, async () => {
     await requireAdmin()
     const q = adminUsersQuerySchema.parse(input ?? {})
 
-    const baseWhere: Prisma.UserWhereInput = q.role ? { role: q.role } : {}
+    let tenantFilter: AdminUsersTenantFilter | null = null
+    if (q.tenant) {
+      const [tenant] =
+        q.tenant.kind === "facility"
+          ? await prisma.facility.findMany({
+              where: { id: { in: [q.tenant.id] } },
+              select: { id: true, name: true },
+              take: 1,
+            })
+          : await prisma.vendor.findMany({
+              where: { id: { in: [q.tenant.id] } },
+              select: { id: true, name: true },
+              take: 1,
+            })
+      if (!tenant) throw new Error(`Unknown ${q.tenant.kind}: ${q.tenant.id}`)
+      tenantFilter = { kind: q.tenant.kind, id: tenant.id, name: tenant.name }
+    }
+
+    const baseWhere: Prisma.UserWhereInput = {
+      ...(q.role ? { role: q.role } : {}),
+      ...(tenantFilter
+        ? {
+            members: {
+              some: {
+                organization:
+                  tenantFilter.kind === "facility"
+                    ? { facility: { is: { id: tenantFilter.id } } }
+                    : { vendor: { is: { id: tenantFilter.id } } },
+              },
+            },
+          }
+        : {}),
+    }
     const where: Prisma.UserWhereInput = q.search
       ? {
           ...baseWhere,
@@ -221,6 +261,7 @@ export async function adminGetUsers(
     })
 
     return serialize({
+      tenantFilter,
       users: users.map((u): AdminUserRow => {
         const m = u.members[0]
         return {

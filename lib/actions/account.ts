@@ -1,7 +1,7 @@
 "use server"
 
 import { headers } from "next/headers"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { prisma } from "@/lib/db"
 
 export interface MyAccount {
@@ -12,7 +12,7 @@ export interface MyAccount {
 }
 
 export async function getMyAccount(): Promise<MyAccount> {
-  const session = await auth.api.getSession({ headers: await headers() })
+  const session = await getActiveSession(await headers())
   if (!session) {
     throw new Error("Not authenticated")
   }

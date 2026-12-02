@@ -1,7 +1,7 @@
 import { headers } from "next/headers"
 import { prisma } from "@/lib/db"
 import { primaryMembershipOf } from "@/lib/auth/membership"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 
@@ -19,7 +19,7 @@ export interface AiDocumentListItem {
 }
 
 export async function GET() {
-  const session = await auth.api.getSession({ headers: await headers() })
+  const session = await getActiveSession(await headers())
   if (!session) {
     return Response.json({ error: "Unauthorized" }, { status: 401 })
   }

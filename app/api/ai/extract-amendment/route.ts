@@ -5,7 +5,7 @@ import {
 } from "@/lib/ai/generate-structured"
 import { headers } from "next/headers"
 import { z } from "zod"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { claudeModel } from "@/lib/ai/config"
 import { prisma } from "@/lib/db"
 import { primaryMembershipOf } from "@/lib/auth/membership"
@@ -38,7 +38,7 @@ export type ExtractedAmendment = z.infer<typeof extractedAmendmentSchema>
 export async function POST(request: Request) {
   const logContext: { userId: string | null; contractId: string | null } = { userId: null, contractId: null }
   try {
-    const session = await auth.api.getSession({ headers: await headers() })
+    const session = await getActiveSession(await headers())
     if (!session) {
       return Response.json({ error: "Unauthorized" }, { status: 401 })
     }

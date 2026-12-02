@@ -1,6 +1,6 @@
 import { connection, NextResponse, type NextRequest } from "next/server"
 import { headers } from "next/headers"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { prisma } from "@/lib/db"
 import { primaryMembershipOf } from "@/lib/auth/membership"
 import {
@@ -15,7 +15,7 @@ import {
 export async function GET(request: NextRequest) {
   await connection()
   try {
-    const session = await auth.api.getSession({ headers: await headers() })
+    const session = await getActiveSession(await headers())
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }

@@ -4,7 +4,7 @@ import {
 } from "@/lib/ai/generate-structured"
 import { headers } from "next/headers"
 import { z } from "zod"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
 import { primaryMembershipOf } from "@/lib/auth/membership"
@@ -209,7 +209,7 @@ function parseCSVHeaders(text: string): string[] {
 
 export async function POST(request: Request) {
   try {
-    const session = await auth.api.getSession({ headers: await headers() })
+    const session = await getActiveSession(await headers())
     if (!session) {
       return Response.json({ error: "Unauthorized" }, { status: 401 })
     }

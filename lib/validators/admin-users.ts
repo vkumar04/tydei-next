@@ -17,6 +17,12 @@ export const adminUsersQuerySchema = z
     role: UserRoleSchema.optional(),
     page: z.number().int().optional(),
     pageSize: z.number().int().optional(),
+    facilityId: idSchema.optional(),
+    vendorId: idSchema.optional(),
+  })
+  .refine((q) => !(q.facilityId && q.vendorId), {
+    message: "Filter by one facility or one vendor, not both.",
+    path: ["vendorId"],
   })
   .transform((q) => ({
     search: q.search?.trim() ?? "",
@@ -26,6 +32,11 @@ export const adminUsersQuerySchema = z
       Math.max(q.pageSize ?? ADMIN_USERS_DEFAULT_PAGE_SIZE, 1),
       ADMIN_USERS_MAX_PAGE_SIZE,
     ),
+    tenant: q.facilityId
+      ? { kind: "facility" as const, id: q.facilityId }
+      : q.vendorId
+        ? { kind: "vendor" as const, id: q.vendorId }
+        : null,
   }))
 
 function assertSingleTenantGrant(

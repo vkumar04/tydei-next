@@ -4,7 +4,7 @@ import {
   withCacheControl,
 } from "@/lib/ai/generate-structured"
 import { headers } from "next/headers"
-import { auth } from "@/lib/auth-server"
+import { getActiveSession } from "@/lib/auth/active-session"
 import { claudeModel } from "@/lib/ai/config"
 import { extractedPayorContractSchema, type ExtractedPayorContractData } from "@/lib/ai/schemas"
 import { uploadFile } from "@/lib/storage"
@@ -19,7 +19,7 @@ const MAX_BYTES = 25 * 1024 * 1024
 
 export async function POST(request: Request) {
   try {
-    const session = await auth.api.getSession({ headers: await headers() })
+    const session = await getActiveSession(await headers())
     if (!session) {
       return Response.json({ error: "Unauthorized" }, { status: 401 })
     }

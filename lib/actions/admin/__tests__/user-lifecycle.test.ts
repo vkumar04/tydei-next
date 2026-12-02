@@ -608,6 +608,44 @@ describe("listing is server-paginated and server-counted", () => {
     expect(m.userFindMany.mock.calls[0][0]).toMatchObject({ skip: 40, take: 20 })
   })
 
+  it("filters to members of a facility's organization and names it", async () => {
+    const r = ok(await adminGetUsers({ facilityId: "fac-2" }))
+    expect(r.tenantFilter).toEqual({ kind: "facility", id: "fac-2", name: "Summit General" })
+    expect(m.userFindMany.mock.calls[0][0].where).toEqual({
+      members: { some: { organization: { facility: { is: { id: "fac-2" } } } } },
+    })
+    expect(m.userCount).toHaveBeenCalledWith({
+      where: { members: { some: { organization: { facility: { is: { id: "fac-2" } } } } } },
+    })
+  })
+
+  it("filters to members of a vendor's organization, combined with role", async () => {
+    const r = ok(await adminGetUsers({ vendorId: "ven-1", role: "vendor" }))
+    expect(r.tenantFilter?.name).toBe("Stryker")
+    expect(m.userFindMany.mock.calls[0][0].where).toEqual({
+      role: "vendor",
+      members: { some: { organization: { vendor: { is: { id: "ven-1" } } } } },
+    })
+  })
+
+  it("rejects an unknown tenant id", async () => {
+    m.facilityFindMany.mockResolvedValueOnce([])
+    expect(err(await adminGetUsers({ facilityId: "nope" }))).toMatch(/unknown facility: nope/i)
+    expect(m.userFindMany).not.toHaveBeenCalled()
+  })
+
+  it("rejects filtering by a facility and a vendor at once", async () => {
+    expect(err(await adminGetUsers({ facilityId: "fac-2", vendorId: "ven-1" }))).toMatch(
+      /one facility or one vendor/i,
+    )
+  })
+
+  it("is admin-gated", async () => {
+    const { requireAdmin } = await import("@/lib/actions/auth")
+    ok(await adminGetUsers({ facilityId: "fac-2" }))
+    expect(requireAdmin).toHaveBeenCalled()
+  })
+
   it("orders the row's membership deterministically", async () => {
     ok(await adminGetUsers({}))
     expect(m.userFindMany.mock.calls[0][0].select.members.orderBy).toEqual([

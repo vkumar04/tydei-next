@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
 import {
   useQuery,
   useMutation,
@@ -8,7 +9,7 @@ import {
   keepPreviousData,
 } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { Plus, Users, CheckCircle, Building2, Truck, Loader2, Search } from "lucide-react"
+import { Plus, Users, CheckCircle, Building2, Truck, Loader2, Search, X } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -134,8 +135,14 @@ function buildUpdateInput(original: AdminUserRow, form: EditForm): AdminUpdateUs
   return input
 }
 
-export function UserTable() {
+interface UserTableProps {
+  facilityId?: string
+  vendorId?: string
+}
+
+export function UserTable({ facilityId, vendorId }: UserTableProps = {}) {
   const qc = useQueryClient()
+  const router = useRouter()
   const [roleFilter, setRoleFilter] = useState<string>("all")
   const [page, setPage] = useState(1)
   const [searchQuery, setSearchQuery] = useState("")
@@ -175,9 +182,15 @@ export function UserTable() {
       : roleFilter === "operator"
         ? "admin"
         : (roleFilter as UserRole)
-  const filters = { page, search: searchTerm, ...(roleParam ? { role: roleParam } : {}) }
+  const filters = {
+    page,
+    search: searchTerm,
+    ...(roleParam ? { role: roleParam } : {}),
+    ...(facilityId ? { facilityId } : {}),
+    ...(vendorId ? { vendorId } : {}),
+  }
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, error: listError } = useQuery({
     queryKey: queryKeys.admin.users(filters),
     queryFn: async () => unwrap(await adminGetUsers(filters)),
     placeholderData: keepPreviousData,
@@ -393,6 +406,27 @@ export function UserTable() {
           </CardContent>
         </Card>
       </div>
+
+      {(facilityId || vendorId) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-muted-foreground">Showing members of</span>
+          <span className="inline-flex items-center gap-1 rounded-full border bg-muted px-3 py-1 text-sm">
+            {facilityId ? <Building2 className="size-3.5" /> : <Truck className="size-3.5" />}
+            {data?.tenantFilter?.name ?? (facilityId ? "this facility" : "this vendor")}
+            <button
+              type="button"
+              className="ml-1 rounded-full p-0.5 hover:bg-background"
+              aria-label="Clear organization filter"
+              onClick={() => router.replace("/admin/users")}
+            >
+              <X className="size-3.5" />
+            </button>
+          </span>
+        </div>
+      )}
+      {listError && (
+        <p className="text-sm text-destructive">{listError.message}</p>
+      )}
 
       <Tabs
         value={roleFilter}
