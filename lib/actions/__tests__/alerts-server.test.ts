@@ -588,7 +588,8 @@ describe("synthesizeAndPersistAlerts", () => {
       { facilityId: "fac-1" },
       { contractFacilities: { some: { facilityId: "fac-1" } } },
     ])
-    expect(rebateCall.where.collectionDate).toBeNull()
+    expect(rebateCall.where.contract.rebates).toEqual({ some: { collectionDate: null } })
+    expect(rebateCall.where.collectionDate).toBeUndefined()
     const alertCall = (prisma.alert.findMany as ReturnType<typeof vi.fn>)
       .mock.calls[0][0]
     expect(alertCall.where.facilityId).toBe("fac-1")

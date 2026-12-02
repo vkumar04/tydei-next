@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
+import { invalidateContractLedgerQueries } from "@/hooks/contract-ledger-invalidation"
 import { useContract } from "@/hooks/use-contracts"
 import {
   getContractTerms,
@@ -36,19 +37,11 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
     queryFn: () => getContractTerms(contractId),
   })
 
-  // Fall-back global category list — used when the contract has no
-  // populated ContractProductCategory join rows (e.g. seeded contracts
-  // which only set the single productCategoryId column). Without this
-  // the category picker renders empty and the user is told "add at
-  // least one Category to the contract above" even when the contract
-  // genuinely has categories.
   const { data: allCategories } = useQuery({
     queryKey: queryKeys.categories.all,
     queryFn: () => getCategories(),
   })
 
-  // Contract's pricing-file items — passed into the SpecificItemsPicker
-  // so users can scope a term to specific vendor item numbers.
   const { data: pricingItems } = useQuery({
     queryKey: queryKeys.contracts.pricing(contractId),
     queryFn: () => getContractPricing(contractId),
@@ -66,23 +59,18 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
 
   const availableCategories = useMemo(() => {
     const map = new Map<string, { id: string; name: string }>()
-    // 1. Contract's primary productCategory.
     if (contract?.productCategory) {
       map.set(contract.productCategory.id, {
         id: contract.productCategory.id,
         name: contract.productCategory.name,
       })
     }
-    // 2. Any join-table categories linked to the contract.
     for (const cc of contract?.contractCategories ?? []) {
       const pc = cc.productCategory
       if (pc?.id && pc?.name && !map.has(pc.id)) {
         map.set(pc.id, { id: pc.id, name: pc.name })
       }
     }
-    // 3. Fallback: if the contract has no linked categories at all,
-    //    show the full platform category list so category-scoped tiers
-    //    can still be created.
     if (map.size === 0 && allCategories) {
       for (const c of allCategories) {
         map.set(c.id, { id: c.id, name: c.name })
@@ -111,9 +99,6 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
       spendBaseline: t.spendBaseline ? Number(t.spendBaseline) : undefined,
       scopedCategoryIds: t.categories ?? [],
       scopedItemNumbers: (t.products ?? []).map((p) => p.vendorItemNo),
-      // Charles W1.T — capital fields (capitalCost, interestRate,
-      // termMonths, downPayment, paymentCadence, amortizationShape) moved
-      // to the Contract row. Not copied onto the term form anymore.
       minimumPurchaseCommitment:
         t.minimumPurchaseCommitment !== null
           ? Number(t.minimumPurchaseCommitment)
@@ -146,59 +131,27 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
       const existingIds = new Set((terms ?? []).map((t) => t.id))
       const editIds = new Set(editTerms.filter((t) => t.id).map((t) => t.id!))
 
-      // Delete removed terms
       for (const term of terms ?? []) {
         if (!editIds.has(term.id)) {
           await deleteContractTerm(term.id)
         }
       }
 
-      // Create or update terms
       for (const term of editTerms) {
         if (term.id && existingIds.has(term.id)) {
-          // Update existing term
           const { id, tiers, ...rest } = term
           await updateContractTerm(id!, rest)
           await upsertContractTiers(id!, tiers)
         } else {
-          // Create new term
           const { id: _id, ...rest } = term
           await createContractTerm({ ...rest, contractId })
         }
       }
 
-      // Charles iMessage 2026-04-20 R3 / N16: before this, only the
-      // contractTerms list query was invalidated. Term/tier edits DO
-      // trigger `recomputeAccrualForContract` server-side (see
-      // lib/actions/contract-terms.ts::recomputeAccrualSafe), so the
-      // Rebate ledger IS rewritten — but the client kept serving the
-      // stale detail/rebate queries. Users saw the save toast and
-      // nothing else move, which Charles described as "makes all
-      // testing almost not possible." Invalidate every consumer of
-      // tier-derived math so the UI reflects the new rebate rows.
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contractTerms.list(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.detail(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.rebates(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.periods(contractId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.accrualTimeline(contractId),
-        }),
-        // best-practices sweep 2026-06-17: same scope-mismatch fix as
-        // edit-contract-client — the read key carries a scope segment, so
-        // invalidate the whole capital-schedule family to cover every scope.
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.contracts.capitalScheduleBase,
-        }),
-      ])
+      invalidateContractLedgerQueries(queryClient, contractId)
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.contractTerms.list(contractId),
+      })
       toast.success("Terms saved successfully")
       setEditing(false)
     } catch (error) {

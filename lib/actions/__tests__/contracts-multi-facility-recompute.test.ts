@@ -280,4 +280,32 @@ describe("contract facility links go through the caller-assignment gate", () => 
     expect(updateMock).not.toHaveBeenCalled()
     expect(contractFacilityCreateManyMock).not.toHaveBeenCalled()
   })
+
+  it("updateContractSafe maps a Prisma error to a generic message and logs the full error with ids", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const prismaError = Object.assign(
+      new Error("Invalid `prisma.contract.findUniqueOrThrow()` invocation: column \"secret\" does not exist"),
+      { name: "PrismaClientKnownRequestError", code: "P2022" },
+    )
+    findUniqueOrThrowMock.mockRejectedValueOnce(prismaError)
+    const result = await updateContractSafe("c-1", { name: "Renamed" })
+    expect(result).toEqual({
+      ok: false,
+      error: "updateContract failed: database error (P2022)",
+      code: "P2022",
+    })
+    expect(JSON.stringify(result)).not.toContain("secret")
+    expect(spy).toHaveBeenCalledWith("[updateContractSafe]", prismaError, {
+      contractId: "c-1",
+      facilityId: "fac-A",
+    })
+  })
+
+  it("updateContractSafe passes a validation error through", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const result = await updateContractSafe("c-1", { name: 42 as unknown as string })
+    expect(result.ok).toBe(false)
+    if (result.ok) throw new Error("expected failure")
+    expect(result.error).toMatch(/^name: /)
+  })
 })

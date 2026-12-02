@@ -422,26 +422,30 @@ function synthRebateDue(input: SynthInput, now: Date): {
     }
   >()
 
+  const rowsByContract = new Map<string, SynthRebate[]>()
   for (const p of input.rebates) {
-    if (p.collectionDate !== null) continue
-    const amount = sumOutstandingRebates([p], now)
-    if (amount === 0) continue
-    const bucket = byContract.get(p.contractId) ?? {
-      contractName: p.contractName,
-      vendorName: p.vendorName,
-      vendorId: p.vendorId,
-      outstanding: 0,
-      periods: [],
-    }
-    bucket.outstanding += amount
-    if (amount > 0) {
-      bucket.periods.push({
-        period: `${isoDate(p.payPeriodStart)}..${isoDate(p.payPeriodEnd)}`,
-        period_id: p.id,
-        amount,
-      })
-    }
-    byContract.set(p.contractId, bucket)
+    const rows = rowsByContract.get(p.contractId) ?? []
+    rows.push(p)
+    rowsByContract.set(p.contractId, rows)
+  }
+
+  for (const [contractId, rows] of rowsByContract) {
+    if (!rows.some((p) => p.collectionDate === null)) continue
+    const outstanding = sumOutstandingRebates(rows, now)
+    const periods = rows.flatMap((p) => {
+      const amount = sumOutstandingRebates([p], now)
+      return amount > 0
+        ? [{ period: `${isoDate(p.payPeriodStart)}..${isoDate(p.payPeriodEnd)}`, period_id: p.id, amount }]
+        : []
+    })
+    const first = rows[0]!
+    byContract.set(contractId, {
+      contractName: first.contractName,
+      vendorName: first.vendorName,
+      vendorId: first.vendorId,
+      outstanding,
+      periods,
+    })
   }
 
   for (const [contractId, c] of byContract) {

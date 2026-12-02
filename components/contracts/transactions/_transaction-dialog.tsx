@@ -37,6 +37,7 @@ import {
   ledgerRowOutstanding,
 } from "@/lib/contracts/transactions-display"
 import { invalidateContractLedgerQueries } from "@/hooks/contract-ledger-invalidation"
+import { presentOutstanding } from "@/lib/contracts/rebate-outstanding"
 import type { RebateOverlapResult } from "@/lib/contracts/recompute/rebate-overlap"
 import { toast } from "sonner"
 
@@ -204,12 +205,12 @@ export function TransactionDialog({
                     Auto-match oldest uncollected earned period
                   </SelectItem>
                   {earnedRows.map((r) => {
-                    const outstanding = ledgerRowOutstanding(r)
+                    const outstanding = presentOutstanding(ledgerRowOutstanding(r))
                     return (
                       <SelectItem key={r.id} value={r.id}>
                         {formatCalendarDate(r.periodStart)} – {formatCalendarDate(r.periodEnd)}{" "}
-                        · earned {formatCurrency(r.rebateEarned)} · outstanding{" "}
-                        {formatCurrency(outstanding)}
+                        · earned {formatCurrency(r.rebateEarned)} ·{" "}
+                        {outstanding.label.toLowerCase()} {formatCurrency(outstanding.magnitude)}
                       </SelectItem>
                     )
                   })}

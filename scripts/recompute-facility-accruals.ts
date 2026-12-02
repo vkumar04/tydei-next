@@ -11,8 +11,9 @@ expired) the facility owns or participates in through contractFacilities.
 Default facility: "Lighthouse Surgical Center". Dry run unless --apply.
 
 Per contract, with --apply:
-  1. runs the accrual engine (recomputeAccrualForContractWithFacility)
-  2. refreshes the stored metrics (refreshContractMetricsWithFacility)
+  1. refreshes the stored metrics (refreshContractMetricsWithFacility), which
+     compliance and market-share terms read
+  2. runs the accrual engine (recomputeAccrualForContractWithFacility)
 
 Skipped, because they need a signed-in request or the Next.js runtime:
   - the tie-in / capital shortfall ledger. It reads the session-gated capital
@@ -56,16 +57,15 @@ async function main() {
   if (APPLY) {
     for (const c of contracts) {
       try {
-        await recomputeAccrualForContractWithFacility(c.id, facility.id)
-      } catch (err) {
-        console.error(`[recompute-facility-accruals] ${c.contractNumber ?? c.id} accrual failed`, err)
-        process.exitCode = 1
-        continue
-      }
-      try {
         await refreshContractMetricsWithFacility(c.id, facility.id)
       } catch (err) {
         console.error(`[recompute-facility-accruals] ${c.contractNumber ?? c.id} metrics refresh failed`, err)
+        process.exitCode = 1
+      }
+      try {
+        await recomputeAccrualForContractWithFacility(c.id, facility.id)
+      } catch (err) {
+        console.error(`[recompute-facility-accruals] ${c.contractNumber ?? c.id} accrual failed`, err)
         process.exitCode = 1
       }
     }

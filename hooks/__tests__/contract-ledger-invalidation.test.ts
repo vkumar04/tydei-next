@@ -33,9 +33,19 @@ describe("invalidateContractLedgerQueries", () => {
     "components/contracts/contract-transactions.tsx",
     "components/contracts/transactions/_transaction-dialog.tsx",
     "components/contracts/transactions/_edit-transaction-dialog.tsx",
+    "components/contracts/edit-contract-client.tsx",
+    "components/facility/contracts/contract-terms-page-client.tsx",
   ])("%s invalidates through the shared helper", (p) => {
     expect(readFileSync(join(ROOT, p), "utf8")).toContain(
       "invalidateContractLedgerQueries(queryClient, contractId)",
     )
+  })
+
+  it.each([
+    "components/contracts/edit-contract-client.tsx",
+    "components/facility/contracts/contract-terms-page-client.tsx",
+  ])("%s does not hand-roll ledger invalidations", (p) => {
+    const s = readFileSync(join(ROOT, p), "utf8")
+    expect(s).not.toMatch(/queryKey:\s*queryKeys\.contracts\.(rebates|periods|accrualTimeline|capitalScheduleBase)/)
   })
 })

@@ -53,6 +53,7 @@ import {
   type LedgerCreditPayment,
 } from "@/lib/actions/contract-periods"
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
+import { presentOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-accrual"
 import { mapRebateRowsToLedger } from "@/components/contracts/contract-transactions-display"
@@ -129,14 +130,6 @@ function AddTransactionButtons({
   const recompute = useMutation({
     mutationFn: async () => {
       const result = await recomputeAccrualForContract(contractId)
-      try {
-        const { refreshContractMetrics } = await import(
-          "@/lib/actions/contracts/refresh-metrics"
-        )
-        await refreshContractMetrics(contractId)
-      } catch (err) {
-        console.warn("[recompute] refreshContractMetrics failed", err)
-      }
       try {
         const { recomputeTieInShortfallLedger } = await import(
           "@/lib/actions/contracts/tie-in-shortfall"
@@ -272,6 +265,7 @@ function TransactionTable({
           {filtered.map((row) => {
             const collectedForDisplay = rebateCollectedForRow(row)
             const outstanding = ledgerRowOutstanding(row)
+            const outstandingView = presentOutstanding(outstanding)
             const collection = ledgerCollectionStatus(row)
             const collConfig = collectionStatusConfig[collection]
             return (
@@ -313,6 +307,11 @@ function TransactionTable({
                     <span className="inline-flex flex-col items-end">
                       <span>{formatCurrency(outstanding)}</span>
                       <span className="text-xs">Adjustment</span>
+                    </span>
+                  ) : outstandingView.kind === "credit" ? (
+                    <span className="inline-flex flex-col items-end">
+                      <span>{formatCurrency(outstandingView.magnitude)}</span>
+                      <span className="text-xs">{outstandingView.label}</span>
                     </span>
                   ) : (
                     formatCurrency(outstanding)
@@ -568,6 +567,8 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
     })),
   )
   const totalOutstanding = sumLedgerOutstanding(rows)
+  const totalOutstandingView = presentOutstanding(totalOutstanding)
+  const totalIsCredit = totalOutstandingView.kind === "credit"
 
   const earnedRows = rows
     .filter((r) => r.rebateEarned > 0 && !r.collectionDate)
@@ -656,8 +657,11 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
         <Card>
           <CardContent className="flex items-center justify-between gap-3 pt-6">
             <div>
-              <p className="inline-flex items-center gap-1 text-sm text-muted-foreground">
-                Outstanding
+              <p
+                className="inline-flex items-center gap-1 text-sm text-muted-foreground"
+                data-testid="ledger-outstanding-label"
+              >
+                {totalOutstandingView.label}
                 <TooltipProvider>
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -678,12 +682,21 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
                   </Tooltip>
                 </TooltipProvider>
               </p>
-              <p className="text-2xl font-bold text-amber-600">
-                {formatCurrency(totalOutstanding)}
+              <p
+                className={`text-2xl font-bold ${totalIsCredit ? "text-foreground" : "text-amber-600"}`}
+                data-testid="ledger-outstanding-amount"
+              >
+                {formatCurrency(totalOutstandingView.magnitude)}
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-900/30">
-              <DollarSign className="h-5 w-5 text-amber-600" />
+            <div
+              className={`flex h-10 w-10 items-center justify-center rounded-lg ${
+                totalIsCredit ? "bg-muted" : "bg-amber-100 dark:bg-amber-900/30"
+              }`}
+            >
+              <DollarSign
+                className={`h-5 w-5 ${totalIsCredit ? "text-muted-foreground" : "text-amber-600"}`}
+              />
             </div>
           </CardContent>
         </Card>

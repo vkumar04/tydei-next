@@ -170,6 +170,16 @@ function overlaps(
   return a.start <= b.end && b.start <= a.end
 }
 
+function overlapDays(
+  a: { start: string; end: string },
+  b: { start: string; end: string },
+): number {
+  const start = a.start > b.start ? a.start : b.start
+  const end = a.end < b.end ? a.end : b.end
+  if (start > end) return 0
+  return Math.round((dateFromKey(end).getTime() - dateFromKey(start).getTime()) / 86_400_000) + 1
+}
+
 export function reconcileWithCollected(
   candidates: readonly AccrualCandidate[],
   ledger: CollectedLedger,
@@ -239,34 +249,35 @@ export function reconcileWithCollected(
     if (linked[j]) groupOf(entryNode(j)).ents.push(j)
   })
 
-  for (const group of groups.values()) {
-    const { ents } = group
-    const openCands = ents.length
-      ? group.cands.filter((i) => keyed[i].c.periodEnd.getTime() > asOf.getTime())
-      : []
-    for (const i of openCands) {
+  const asOfMs = asOf.getTime()
+  const isOpenCand = (i: number) => keyed[i].c.periodEnd.getTime() > asOfMs
+
+  const emitAsComputed = (cands: readonly number[]) => {
+    for (const i of cands) {
       const { c } = keyed[i]
       if (!c.emit) continue
       rows.push({ ...c.row, termId: c.termId })
       sumEarned += c.rebateEarned
     }
-    const cands = group.cands.filter((i) => !openCands.includes(i))
-    if (cands.length === 0) continue
+  }
+
+  const net = (cands: readonly number[], ents: readonly number[], open: boolean) => {
+    const first = keyed[cands[0]]
+    const candidateStart = cands.reduce(
+      (m, i) => (keyed[i].start < m ? keyed[i].start : m),
+      first.start,
+    )
     const candidateEnd = cands.reduce(
       (m, i) => (keyed[i].end > m ? keyed[i].end : m),
-      keyed[cands[0]].end,
+      first.end,
     )
-    const clampEnd = (end: string) => (end > candidateEnd ? candidateEnd : end)
-    if (ents.length === 0) {
-      for (const i of cands) {
-        const { c } = keyed[i]
-        if (!c.emit) continue
-        rows.push({ ...c.row, termId: c.termId })
-        sumEarned += c.rebateEarned
-      }
-      continue
+    const span = () => {
+      if (open) return { start: candidateStart, end: candidateEnd }
+      const bounds = [...cands.map((i) => keyed[i]), ...ents.map((j) => entries[j])]
+      const start = bounds.reduce((m, b) => (b.start < m ? b.start : m), first.start)
+      const end = bounds.reduce((m, b) => (b.end > m ? b.end : m), first.end)
+      return { start, end: end > candidateEnd ? candidateEnd : end }
     }
-    const first = keyed[cands[0]]
     const multiTerm =
       ents.some((j) => ambiguous[j]) ||
       new Set(cands.map((i) => keyed[i].c.termId)).size > 1
@@ -274,12 +285,10 @@ export function reconcileWithCollected(
     const recomputed = round2(cands.reduce((s, i) => s + keyed[i].c.rebateEarned, 0))
     const collected = round2(ents.reduce((s, j) => s + entries[j].amount, 0))
     const delta = round2(recomputed - collected)
-    if (Math.abs(delta) < 0.005) continue
+    if (Math.abs(delta) < 0.005) return
 
     if (multiTerm) {
-      const bounds = [...cands.map((i) => keyed[i]), ...ents.map((j) => entries[j])]
-      const start = bounds.reduce((m, b) => (b.start < m ? b.start : m), first.start)
-      const end = clampEnd(bounds.reduce((m, b) => (b.end > m ? b.end : m), first.end))
+      const { start, end } = span()
       const periodStart = dateFromKey(start)
       const periodEnd = endOfDayUTC(dateFromKey(end))
       const exactSpan = ents.some((j) => entries[j].start === start && entries[j].end === end)
@@ -297,7 +306,7 @@ export function reconcileWithCollected(
           notes: `${prefix} contract-level · recomputed ${money(recomputed)} across ${termCount} terms · less ${money(collected)} collected`,
         })
         sumEarned += delta
-        continue
+        return
       }
       rows.push(
         trueUpRow({
@@ -312,7 +321,7 @@ export function reconcileWithCollected(
       )
       sumEarned += delta
       trueUps += 1
-      continue
+      return
     }
 
     const exactCollected = ents.some(
@@ -327,15 +336,10 @@ export function reconcileWithCollected(
         notes: `${first.c.row.notes ?? ""} · less ${money(collected)} collected`,
       })
       sumEarned += delta
-      continue
+      return
     }
 
-    const bounds = [
-      ...cands.map((i) => keyed[i]),
-      ...ents.map((j) => entries[j]),
-    ]
-    const start = bounds.reduce((m, b) => (b.start < m ? b.start : m), first.start)
-    const end = clampEnd(bounds.reduce((m, b) => (b.end > m ? b.end : m), first.end))
+    const { start, end } = span()
     const spansCandidate = cands.length === 1 && first.start === start && first.end === end
     rows.push(
       trueUpRow({
@@ -350,6 +354,33 @@ export function reconcileWithCollected(
     )
     sumEarned += delta
     trueUps += 1
+  }
+
+  for (const group of groups.values()) {
+    if (group.ents.length === 0) {
+      emitAsComputed(group.cands)
+      continue
+    }
+    const openCands = group.cands.filter(isOpenCand)
+    const closedCands = group.cands.filter((i) => !isOpenCand(i))
+    const overlapTotal = (j: number, cands: readonly number[]) =>
+      cands.reduce((m, i) => {
+        const e = entries[j]
+        if (e.termId !== null && e.termId !== keyed[i].c.termId) return m
+        return m + overlapDays(e, keyed[i])
+      }, 0)
+    const netsOpen = (j: number) => {
+      const open = overlapTotal(j, openCands)
+      const closed = overlapTotal(j, closedCands)
+      if (open !== closed) return open > closed
+      return endOfDayUTC(dateFromKey(entries[j].end)).getTime() > asOfMs
+    }
+    const openEnts = group.ents.filter(netsOpen)
+    const closedEnts = group.ents.filter((j) => !netsOpen(j))
+    if (openEnts.length > 0) net(openCands, openEnts, true)
+    else emitAsComputed(openCands)
+    if (closedEnts.length > 0) net(closedCands, closedEnts, false)
+    else emitAsComputed(closedCands)
   }
   return { rows, sumEarned, trueUps }
 }

@@ -14,6 +14,7 @@ import { deriveContractTotalFromCOG } from "@/lib/actions/contracts/derive-from-
 import { useAutoFillWhenPristine } from "@/hooks/use-auto-fill-when-pristine"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
+import { invalidateContractLedgerQueries } from "@/hooks/contract-ledger-invalidation"
 import { ContractFormBasicInfo } from "@/components/contracts/contract-form"
 import { ContractTermsEntry } from "@/components/contracts/contract-terms-entry"
 import {
@@ -276,14 +277,10 @@ function EditContractForm({
       const message = err instanceof Error ? err.message : String(err)
       toast.error(`Saved, but the rebate recompute failed: ${message}`)
     }
+    invalidateContractLedgerQueries(queryClient, contractId)
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.detail(contractId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all }),
       queryClient.invalidateQueries({ queryKey: queryKeys.contractTerms.list(contractId) }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.rebates(contractId) }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.periods(contractId) }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.accrualTimeline(contractId) }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.capitalScheduleBase }),
     ])
   }
 

@@ -54,8 +54,15 @@ function ledgerRowAsRebate(row: PeriodRow) {
   }
 }
 
+export function ledgerRowPeriodEnded(row: PeriodRow, today: Date = new Date()): boolean {
+  const end = new Date(row.periodEnd)
+  return !Number.isNaN(end.getTime()) && end.getTime() <= today.getTime()
+}
+
 export function ledgerRowOutstanding(row: PeriodRow, today: Date = new Date()): number {
-  return sumOutstandingRebates([ledgerRowAsRebate(row)], today)
+  const rebate = ledgerRowAsRebate(row)
+  if (!isRebateAdjustmentRow(rebate) && !ledgerRowPeriodEnded(row, today)) return 0
+  return sumOutstandingRebates([rebate], today)
 }
 
 export function sumLedgerOutstanding(
