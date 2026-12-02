@@ -15,15 +15,13 @@ import {
   type FacilityAverages,
 } from "@/lib/case-costing/facility-averages"
 import { classifyPayorClass } from "@/lib/case-costing/payor-mix"
-import {
-  buildCptRateSchedule,
-  resolveCaseReimbursement,
-} from "@/lib/case-costing/cpt-rate-map"
+import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 
 export async function getSurgeonScorecardsForFacility(): Promise<Surgeon[]> {
   const { facility, user } = await requireFacility()
 
-  const [cases, payorContracts] = await Promise.all([
+  const [cases, cptRateSchedule] = await Promise.all([
     prisma.case.findMany({
       where: { facilityId: facility.id },
       select: {
@@ -36,13 +34,8 @@ export async function getSurgeonScorecardsForFacility(): Promise<Surgeon[]> {
         procedures: { select: { cptCode: true } },
       },
     }),
-    prisma.payorContract.findMany({
-      where: { facilityId: facility.id, status: "active" },
-      select: { cptRates: true },
-    }),
+    loadPayorRateSchedule(facility.id),
   ])
-
-  const cptRateSchedule = buildCptRateSchedule(payorContracts)
 
   const input: CaseForDerivation[] = cases
     .filter((c): c is typeof c & { surgeonName: string } =>
@@ -83,7 +76,7 @@ export async function getSurgeonScorecardsForFacility(): Promise<Surgeon[]> {
 export async function getFacilityAveragesForFacility(): Promise<FacilityAverages> {
   const { facility, user } = await requireFacility()
 
-  const [cases, payorContracts] = await Promise.all([
+  const [cases, cptRateSchedule] = await Promise.all([
     prisma.case.findMany({
       where: { facilityId: facility.id },
       select: {
@@ -94,13 +87,8 @@ export async function getFacilityAveragesForFacility(): Promise<FacilityAverages
         procedures: { select: { cptCode: true } },
       },
     }),
-    prisma.payorContract.findMany({
-      where: { facilityId: facility.id, status: "active" },
-      select: { cptRates: true },
-    }),
+    loadPayorRateSchedule(facility.id),
   ])
-
-  const cptRateSchedule = buildCptRateSchedule(payorContracts)
 
   const input: CaseForAverages[] = cases.map((c) => ({
     totalSpend: Number(c.totalSpend),

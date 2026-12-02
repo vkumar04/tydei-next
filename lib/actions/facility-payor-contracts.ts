@@ -2,6 +2,7 @@
 
 import { z } from "zod"
 import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { CreatePayorContractInput, UpdatePayorContractInput } from "@/lib/validators/payor-contracts"
@@ -14,6 +15,11 @@ import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
 import { keyBelongsToTenant } from "@/lib/uploads/key-policy"
 import { deleteFile as deleteObjectFromStorage } from "@/lib/storage"
+import {
+  assertNoDuplicatePayorContract,
+  assertPayorTermOrder,
+  importPayorCptRatesAtomically,
+} from "@/lib/case-costing/payor-contract-writes"
 
 export async function createFacilityPayorContract(input: CreatePayorContractInput) {
   const session = await requireFacility()
@@ -36,24 +42,33 @@ export async function createFacilityPayorContract(input: CreatePayorContractInpu
     )
   }
 
-  const contract = await prisma.payorContract.create({
-    data: {
-      payorName: parsed.payorName,
-      payorType: parsed.payorType,
+  assertPayorTermOrder(parsed.effectiveDate, parsed.expirationDate)
+
+  const contract = await prisma.$transaction(async (tx) => {
+    await assertNoDuplicatePayorContract(tx, {
       facilityId: session.facility.id,
+      payorName: parsed.payorName,
       contractNumber,
-      effectiveDate: new Date(parsed.effectiveDate),
-      expirationDate: new Date(parsed.expirationDate),
-      status: parsed.status ?? "active",
-      cptRates: JSON.parse(JSON.stringify(cptRates)),
-      grouperRates: JSON.parse(JSON.stringify(grouperRates)),
-      implantPassthrough: parsed.implantPassthrough,
-      implantMarkup: parsed.implantMarkup,
-      notes: parsed.notes,
-      fileName: parsed.fileName,
-      s3Key: parsed.s3Key,
-      uploadedBy: session.user.id,
-    },
+    })
+    return tx.payorContract.create({
+      data: {
+        payorName: parsed.payorName,
+        payorType: parsed.payorType,
+        facilityId: session.facility.id,
+        contractNumber,
+        effectiveDate: new Date(parsed.effectiveDate),
+        expirationDate: new Date(parsed.expirationDate),
+        status: parsed.status ?? "active",
+        cptRates: JSON.parse(JSON.stringify(cptRates)),
+        grouperRates: JSON.parse(JSON.stringify(grouperRates)),
+        implantPassthrough: parsed.implantPassthrough,
+        implantMarkup: parsed.implantMarkup,
+        notes: parsed.notes,
+        fileName: parsed.fileName,
+        s3Key: parsed.s3Key,
+        uploadedBy: session.user.id,
+      },
+    })
   })
 
   await logAudit({
@@ -73,28 +88,67 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
 
   const parsed = updatePayorContractSchema.parse(input)
 
-  const data: Record<string, unknown> = {}
+  const data: Prisma.PayorContractUpdateInput = {}
   if (parsed.payorName !== undefined) data.payorName = parsed.payorName
   if (parsed.payorType !== undefined) data.payorType = parsed.payorType
-  if (parsed.contractNumber !== undefined) data.contractNumber = parsed.contractNumber
+  if (parsed.contractNumber !== undefined && parsed.contractNumber !== "")
+    data.contractNumber = parsed.contractNumber
   if (parsed.status !== undefined) data.status = parsed.status
   if (parsed.implantPassthrough !== undefined)
     data.implantPassthrough = parsed.implantPassthrough
   if (parsed.implantMarkup !== undefined) data.implantMarkup = parsed.implantMarkup
   if (parsed.notes !== undefined) data.notes = parsed.notes
-  if (parsed.effectiveDate) data.effectiveDate = new Date(parsed.effectiveDate)
-  if (parsed.expirationDate) data.expirationDate = new Date(parsed.expirationDate)
-  if (parsed.cptRates) {
-    const cptRates = z.array(payorContractRateSchema).parse(parsed.cptRates)
-    data.cptRates = JSON.parse(JSON.stringify(cptRates))
+  if (parsed.effectiveDate !== undefined) data.effectiveDate = new Date(parsed.effectiveDate)
+  if (parsed.expirationDate !== undefined) data.expirationDate = new Date(parsed.expirationDate)
+  if (parsed.cptRates !== undefined) {
+    data.cptRates = z.array(payorContractRateSchema).parse(parsed.cptRates) as Prisma.InputJsonValue
   }
-  if (parsed.grouperRates) {
-    data.grouperRates = JSON.parse(JSON.stringify(parsed.grouperRates))
+  if (parsed.grouperRates !== undefined) {
+    data.grouperRates = parsed.grouperRates as Prisma.InputJsonValue
   }
 
-  const contract = await prisma.payorContract.update({
-    where: { id, facilityId: session.facility.id },
-    data,
+  const contract = await prisma.$transaction(async (tx) => {
+    const existing = await tx.payorContract.findUniqueOrThrow({
+      where: { id, facilityId: session.facility.id },
+      select: {
+        id: true,
+        payorName: true,
+        contractNumber: true,
+        effectiveDate: true,
+        expirationDate: true,
+      },
+    })
+    assertPayorTermOrder(
+      parsed.effectiveDate ?? existing.effectiveDate,
+      parsed.expirationDate ?? existing.expirationDate,
+    )
+    if (parsed.payorName !== undefined || typeof data.contractNumber === "string") {
+      await assertNoDuplicatePayorContract(tx, {
+        facilityId: session.facility.id,
+        payorName: parsed.payorName ?? existing.payorName,
+        contractNumber:
+          typeof data.contractNumber === "string"
+            ? data.contractNumber
+            : existing.contractNumber,
+        excludeId: existing.id,
+      })
+    }
+    return tx.payorContract.update({
+      where: { id: existing.id, facilityId: session.facility.id },
+      data,
+    })
+  })
+
+  await logAudit({
+    userId: session.user.id,
+    action: "payor_contract.updated",
+    entityType: "payorContract",
+    entityId: contract.id,
+    metadata: {
+      source: "facility",
+      fields: Object.keys(data),
+      ...(parsed.cptRates !== undefined && { cptRateCount: parsed.cptRates.length }),
+    },
   })
 
   return serialize(contract)
@@ -146,26 +200,24 @@ export async function importPayorContractRates(
 
   const validRates = z.array(payorContractRateSchema).parse(rates)
 
-  const contract = await prisma.payorContract.findUniqueOrThrow({
-    where: { id: contractId, facilityId: session.facility.id },
+  const result = await importPayorCptRatesAtomically(
+    { id: contractId, facilityId: session.facility.id },
+    validRates,
+  )
+
+  await logAudit({
+    userId: session.user.id,
+    action: "payor_contract.rates_imported",
+    entityType: "payorContract",
+    entityId: contractId,
+    metadata: {
+      source: "facility",
+      received: rates.length,
+      added: result.added,
+      replaced: result.replaced,
+      total: result.total,
+    },
   })
 
-  const existingRates =
-    (contract.cptRates as { cptCode: string; description?: string; rate: number }[]) ?? []
-
-  const merged = new Map<
-    string,
-    { cptCode: string; description?: string; rate: number }
-  >()
-  for (const r of existingRates) merged.set(r.cptCode, r)
-  for (const r of validRates) merged.set(r.cptCode, r)
-  const mergedRates = [...merged.values()]
-
-  await prisma.payorContract.update({
-    // auth-scope-scanner-skip: contractId ownership verified above via findUniqueOrThrow({id, facilityId}) before this re-read by id.
-    where: { id: contractId },
-    data: { cptRates: JSON.parse(JSON.stringify(mergedRates)) },
-  })
-
-  return { imported: validRates.length, total: mergedRates.length }
+  return { imported: result.imported, total: result.total }
 }

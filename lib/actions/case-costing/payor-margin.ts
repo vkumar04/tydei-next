@@ -10,6 +10,12 @@ import {
   normalizePayorCptRates,
   type StoredPayorRate,
 } from "@/lib/case-costing/payor-rate-normalize"
+import { loadPayorContractRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
+import {
+  effectivePayorContractStatus,
+  payorContractTermContains,
+  PAYOR_RATE_ELIGIBLE_STATUSES,
+} from "@/lib/case-costing/payor-contract-term"
 
 export interface PayorContractOption {
   id: string
@@ -34,32 +40,41 @@ export async function getPayorContractsForFacility(): Promise<
 > {
   const { facility } = await requireFacility()
   const rows = await prisma.payorContract.findMany({
-    where: { facilityId: facility.id, status: "active" },
-    select: { id: true, payorName: true, contractNumber: true },
+    where: {
+      facilityId: facility.id,
+      status: { in: [...PAYOR_RATE_ELIGIBLE_STATUSES] },
+    },
+    select: {
+      id: true,
+      payorName: true,
+      contractNumber: true,
+      status: true,
+      effectiveDate: true,
+      expirationDate: true,
+    },
     orderBy: [{ payorName: "asc" }, { contractNumber: "asc" }],
   })
-  return rows.map((r) => ({
-    id: r.id,
-    label: `${r.payorName} — ${r.contractNumber}`,
-  }))
+  const today = new Date()
+  return rows.map((r) => {
+    const status = effectivePayorContractStatus(r, today)
+    return {
+      id: r.id,
+      label:
+        status === "active"
+          ? `${r.payorName} — ${r.contractNumber}`
+          : `${r.payorName} — ${r.contractNumber} (${status})`,
+    }
+  })
 }
-
 
 export async function getPayorContractMarginSummary(
   payorContractId: string,
 ): Promise<PayorContractMarginSummary | null> {
   const { facility } = await requireFacility()
 
-  const contract = await prisma.payorContract.findFirst({
-    where: { id: payorContractId, facilityId: facility.id },
-    select: {
-      id: true,
-      payorName: true,
-      payorType: true,
-      cptRates: true,
-    },
-  })
-  if (!contract) return null
+  const loaded = await loadPayorContractRateSchedule(facility.id, payorContractId)
+  if (!loaded) return null
+  const { contract } = loaded
 
   const rates: PayorCptRate[] = normalizePayorCptRates(
     contract.cptRates as StoredPayorRate[] | null,
@@ -83,11 +98,13 @@ export async function getPayorContractMarginSummary(
   for (const c of cases) {
     const spend = Number(c.totalSpend ?? 0)
     totalSpend += spend
+    const caseDate = new Date(c.dateOfSurgery)
+    if (!payorContractTermContains(contract, caseDate)) continue
     const lookup = lookupReimbursement(
       {
         primaryCptCode: c.primaryCptCode,
         payorType: String(contract.payorType),
-        dateOfSurgery: new Date(c.dateOfSurgery),
+        dateOfSurgery: caseDate,
       },
       rates,
     )

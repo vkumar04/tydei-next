@@ -1,0 +1,48 @@
+import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import { buildCptRateSchedule, type RateBucket } from "./cpt-rate-map"
+import { PAYOR_RATE_ELIGIBLE_STATUSES } from "./payor-contract-term"
+
+export const payorRateContractSelect = {
+  cptRates: true,
+  effectiveDate: true,
+  expirationDate: true,
+  status: true,
+} satisfies Prisma.PayorContractSelect
+
+export function payorRateEligibleWhere(
+  facilityId: string,
+): Prisma.PayorContractWhereInput {
+  return {
+    facilityId,
+    status: { in: [...PAYOR_RATE_ELIGIBLE_STATUSES] },
+  }
+}
+
+export async function loadPayorRateSchedule(
+  facilityId: string,
+): Promise<Map<string, RateBucket[]>> {
+  const contracts = await prisma.payorContract.findMany({
+    where: payorRateEligibleWhere(facilityId),
+    select: payorRateContractSelect,
+  })
+  return buildCptRateSchedule(contracts)
+}
+
+export async function loadPayorContractRateSchedule(
+  facilityId: string,
+  payorContractId: string,
+) {
+  const contract = await prisma.payorContract.findFirst({
+    where: { id: payorContractId, facilityId },
+    select: {
+      ...payorRateContractSelect,
+      id: true,
+      payorName: true,
+      payorType: true,
+      contractNumber: true,
+    },
+  })
+  if (!contract) return null
+  return { contract, schedule: buildCptRateSchedule([contract]) }
+}

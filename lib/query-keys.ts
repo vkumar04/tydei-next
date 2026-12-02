@@ -455,6 +455,9 @@ export const queryKeys = {
       filters === undefined
         ? (["admin", "payorContracts"] as const)
         : (["admin", "payorContracts", filters] as const),
+    payorContractStats: () => ["admin", "payorContracts", "stats"] as const,
+    payorContractDetail: (id: string) =>
+      ["admin", "payorContracts", "detail", id] as const,
   },
   vendorAnalytics: {
     marketShare: (vendorId: string, filters?: Record<string, unknown>) =>

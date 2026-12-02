@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest"
+import { readFileSync, readdirSync, statSync } from "node:fs"
+import { join, relative } from "node:path"
+
+const ROOT = join(__dirname, "..", "..", "..")
+const SCAN_ROOTS = ["lib", "app", "components", "hooks"]
+
+const SCHEDULE_OWNERS = new Set([
+  "lib/case-costing/cpt-rate-map.ts",
+  "lib/case-costing/payor-rate-schedule.ts",
+])
+
+const CPT_RATE_READERS: Record<string, string> = {
+  "lib/case-costing/payor-rate-schedule.ts": "the canonical rate loader",
+  "lib/case-costing/payor-contract-writes.ts": "atomic rate import merges onto the stored rates",
+  "lib/actions/payor-contracts.ts": "facility payor-contract list shows each contract's rates",
+  "lib/actions/admin/payor-contracts.ts": "admin detail dialog shows one contract's rates",
+}
+
+const PAYOR_CALL =
+  /(?:prisma|tx)\.payorContract\.(?:findMany|findFirst|findFirstOrThrow|findUnique|findUniqueOrThrow|count|groupBy|aggregate)\(/g
+
+function files(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    if (name === "node_modules" || name === "generated" || name === "__tests__") continue
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) files(path, out)
+    else if (/\.(ts|tsx)$/.test(name) && !/\.test\./.test(name)) out.push(path)
+  }
+  return out
+}
+
+function callBody(src: string, index: number, openLen: number): string {
+  let i = index + openLen
+  let depth = 1
+  while (i < src.length && depth > 0) {
+    if (src[i] === "(") depth++
+    else if (src[i] === ")") depth--
+    i++
+  }
+  return src.slice(index, i)
+}
+
+function scan() {
+  const scheduleBuilders: string[] = []
+  const rawRateReads: string[] = []
+  const storedActive: string[] = []
+  const unselectedReads: string[] = []
+  for (const root of SCAN_ROOTS) {
+    for (const path of files(join(ROOT, root))) {
+      const rel = relative(ROOT, path)
+      const src = readFileSync(path, "utf8")
+      const lineOf = (i: number) => `${rel}:${src.slice(0, i).split("\n").length}`
+      for (const m of src.matchAll(/\bbuildCptRateSchedule\(/g)) {
+        if (!SCHEDULE_OWNERS.has(rel)) scheduleBuilders.push(lineOf(m.index ?? 0))
+      }
+      for (const m of src.matchAll(PAYOR_CALL)) {
+        const body = callBody(src, m.index ?? 0, m[0].length)
+        const at = lineOf(m.index ?? 0)
+        if (/cptRates/.test(body) && !CPT_RATE_READERS[rel]) rawRateReads.push(at)
+        if (/status:\s*"active"/.test(body) && /cptRates/.test(body)) storedActive.push(at)
+        if (/findMany|findFirst/.test(m[0]) && !/select:/.test(body)) unselectedReads.push(at)
+      }
+    }
+  }
+  return { scheduleBuilders, rawRateReads, storedActive, unselectedReads }
+}
+
+describe("payor CPT rates are loaded through one canonical helper", () => {
+  const found = scan()
+
+  it("only the canonical loader builds a rate schedule", () => {
+    expect(found.scheduleBuilders).toEqual([])
+  })
+
+  it("no other file reads cptRates straight off payorContract", () => {
+    expect(found.rawRateReads).toEqual([])
+  })
+
+  it("no rate read filters on the stored 'active' status alone", () => {
+    expect(found.storedActive).toEqual([])
+  })
+
+  it("every payorContract list/first read names its columns", () => {
+    expect(found.unselectedReads).toEqual([])
+  })
+
+  it("every case-pricing surface calls loadPayorRateSchedule", () => {
+    const surfaces = [
+      "lib/actions/cases.ts",
+      "lib/actions/case-costing/cases-list.ts",
+      "lib/actions/case-costing/true-margin.ts",
+      "lib/actions/case-costing/surgeons.ts",
+      "lib/actions/facility-analysis-data.ts",
+      "lib/actions/vendor-prospective.ts",
+    ]
+    for (const rel of surfaces) {
+      const src = readFileSync(join(ROOT, rel), "utf8")
+      expect(src, `${rel}`).toMatch(/loadPayorRateSchedule\(/)
+      expect(src, `${rel}`).toMatch(/resolveCaseReimbursement\(/)
+    }
+  })
+
+  it("single-contract margin surfaces load through the canonical helper", () => {
+    for (const rel of [
+      "lib/actions/payor-contracts.ts",
+      "lib/actions/case-costing/payor-margin.ts",
+    ]) {
+      const src = readFileSync(join(ROOT, rel), "utf8")
+      expect(src, `${rel}`).toMatch(/loadPayorContractRateSchedule\(/)
+    }
+  })
+
+  it("every allowlisted file still exists", () => {
+    for (const rel of [...SCHEDULE_OWNERS, ...Object.keys(CPT_RATE_READERS)]) {
+      expect(() => statSync(join(ROOT, rel)), `${rel}`).not.toThrow()
+    }
+  })
+})

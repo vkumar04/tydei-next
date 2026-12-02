@@ -1,8 +1,13 @@
 "use client"
 
 import { keyedBy } from "@/lib/utils/keyed-list"
-import { useMemo, useState } from "react"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useDeferredValue, useMemo, useState } from "react"
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
   Plus,
@@ -71,45 +76,17 @@ import { Textarea } from "@/components/ui/textarea"
 import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 import {
   getPayorContracts,
+  getPayorContractStats,
+  getPayorContractDetail,
   createPayorContract,
   deletePayorContract,
+  type AdminPayorContractRow,
 } from "@/lib/actions/admin/payor-contracts"
+import type { SafeResult } from "@/lib/actions/safe-result"
 import { adminGetFacilityOptions } from "@/lib/actions/admin/facilities"
+import { canonicalizePayorName } from "@/lib/case-costing/payor-name"
 import { queryKeys } from "@/lib/query-keys"
 import { formatCalendarDate } from "@/lib/formatting"
-
-interface PayorContractRate {
-  cptCode: string
-  description?: string
-  rate: number
-  effectiveDate?: string
-  expirationDate?: string
-}
-
-interface PayorContractGrouper {
-  grouperName: string
-  rate: number
-  effectiveDate?: string
-  expirationDate?: string
-}
-
-interface PayorContractRow {
-  id: string
-  payorName: string
-  payorType: string
-  contractNumber: string
-  facilityId: string
-  facilityName: string
-  effectiveDate: string
-  expirationDate: string
-  status: string
-  cptRates: PayorContractRate[]
-  grouperRates: PayorContractGrouper[]
-  multiProcedureRule?: { primary: number; secondary: number }
-  implantPassthrough?: boolean
-  implantMarkup?: number
-  notes?: string | null
-}
 
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat("en-US", {
@@ -120,36 +97,7 @@ const formatCurrency = (value: number) =>
 
 const formatDate = formatCalendarDate
 
-export const PAYOR_CONTRACT_SCAN_LIMIT = 200
-
 export const PAYOR_CONTRACT_PAGE_SIZE = 20
-
-export function filterPayorContracts<
-  T extends {
-    payorName: string
-    facilityName?: string | null
-    contractNumber?: string | null
-  },
->(rows: T[], query: string): T[] {
-  const q = query.trim().toLowerCase()
-  if (!q) return rows
-  return rows.filter(
-    (r) =>
-      r.payorName.toLowerCase().includes(q) ||
-      (r.facilityName ?? "").toLowerCase().includes(q) ||
-      (r.contractNumber ?? "").toLowerCase().includes(q),
-  )
-}
-
-export function countCptRates(
-  rows: { cptRates?: unknown[] | null }[],
-): number {
-  return rows.reduce((sum, r) => sum + (r.cptRates?.length ?? 0), 0)
-}
-
-export function countDistinctPayors(rows: { payorName: string }[]): number {
-  return new Set(rows.map((r) => r.payorName.trim().toLowerCase())).size
-}
 
 export const COMMON_PAYOR_NAMES = [
   "Anthem Blue Cross Blue Shield",
@@ -171,8 +119,8 @@ export function payorNameOptions(
   for (const source of [rows.map((r) => r.payorName), common]) {
     for (const raw of source) {
       const name = raw.trim()
-      if (!name) continue
-      const key = name.toLowerCase()
+      const key = canonicalizePayorName(name)
+      if (!key) continue
       if (!byKey.has(key)) byKey.set(key, name)
     }
   }
@@ -199,27 +147,31 @@ export function payorNameFreeTextOption(
   query: string,
 ): string | null {
   const typed = query.trim()
-  if (!typed) return null
-  const key = typed.toLowerCase()
-  return options.some((name) => name.toLowerCase() === key) ? null : typed
+  const key = canonicalizePayorName(typed)
+  if (!key) return null
+  return options.some((name) => canonicalizePayorName(name) === key)
+    ? null
+    : typed
 }
 
-export function payorContractPage<T>(
-  rows: T[],
-  requestedPage: number,
+export function payorContractPageInfo(
+  total: number,
+  page: number,
+  shown: number,
   pageSize: number = PAYOR_CONTRACT_PAGE_SIZE,
-): { rows: T[]; page: number; pageCount: number; from: number; to: number } {
-  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
-  const page = Math.min(Math.max(1, requestedPage), pageCount)
-  const start = (page - 1) * pageSize
-  const slice = rows.slice(start, start + pageSize)
+): { pageCount: number; from: number; to: number } {
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
+  const start = (Math.max(1, page) - 1) * pageSize
   return {
-    rows: slice,
-    page,
     pageCount,
-    from: rows.length === 0 ? 0 : start + 1,
-    to: start + slice.length,
+    from: shown === 0 ? 0 : start + 1,
+    to: start + shown,
   }
+}
+
+function unwrapResult<T>(result: SafeResult<T>): T {
+  if (!result.ok) throw new Error(result.error)
+  return result.data
 }
 
 export function PayorContractTable() {
@@ -230,8 +182,9 @@ export function PayorContractTable() {
   const [payorPickerOpen, setPayorPickerOpen] = useState(false)
   const [payorSearch, setPayorSearch] = useState("")
   const [showRatesDialog, setShowRatesDialog] = useState(false)
-  const [selectedContract, setSelectedContract] = useState<PayorContractRow | null>(null)
-  const [deleting, setDeleting] = useState<PayorContractRow | null>(null)
+  const [selectedContract, setSelectedContract] =
+    useState<AdminPayorContractRow | null>(null)
+  const [deleting, setDeleting] = useState<AdminPayorContractRow | null>(null)
 
   const [newContract, setNewContract] = useState({
     payorName: "",
@@ -247,14 +200,29 @@ export function PayorContractTable() {
     notes: "",
   })
 
+  const search = useDeferredValue(searchQuery.trim())
+
   const { data, isLoading } = useQuery({
-    queryKey: queryKeys.admin.payorContracts(),
-    queryFn: () => getPayorContracts({ pageSize: PAYOR_CONTRACT_SCAN_LIMIT }),
+    queryKey: queryKeys.admin.payorContracts({ page, search }),
+    queryFn: () =>
+      getPayorContracts({
+        page,
+        pageSize: PAYOR_CONTRACT_PAGE_SIZE,
+        search: search || undefined,
+      }),
+    placeholderData: keepPreviousData,
   })
 
-  const { data: activeData } = useQuery({
-    queryKey: queryKeys.admin.payorContracts({ status: "active" }),
-    queryFn: () => getPayorContracts({ status: "active", pageSize: 1 }),
+  const { data: stats } = useQuery({
+    queryKey: queryKeys.admin.payorContractStats(),
+    queryFn: () => getPayorContractStats(),
+  })
+
+  const selectedId = selectedContract?.id ?? ""
+  const { data: detail, isLoading: detailLoading } = useQuery({
+    queryKey: queryKeys.admin.payorContractDetail(selectedId),
+    queryFn: () => getPayorContractDetail(selectedId),
+    enabled: showRatesDialog && selectedId !== "",
   })
 
   const { data: facilityOptions } = useQuery({
@@ -263,31 +231,13 @@ export function PayorContractTable() {
     enabled: showUploadDialog,
   })
 
+  const contracts = data?.contracts ?? []
+  const total = data?.total ?? 0
+  const facilities = facilityOptions ?? []
+
   const invalidatePayorContracts = () => {
     qc.invalidateQueries({ queryKey: queryKeys.admin.payorContracts() })
-    qc.invalidateQueries({
-      queryKey: queryKeys.admin.payorContracts({ status: "active" }),
-    })
   }
-
-  const createMut = useMutation({
-    mutationFn: createPayorContract,
-    onSuccess: () => {
-      invalidatePayorContracts()
-      setShowUploadDialog(false)
-      resetForm()
-      toast.success("Payor contract created")
-    },
-  })
-
-  const deleteMut = useMutation({
-    mutationFn: (id: string) => deletePayorContract(id),
-    onSuccess: () => {
-      invalidatePayorContracts()
-      setDeleting(null)
-      toast.success("Payor contract deleted")
-    },
-  })
 
   const resetForm = () => {
     setPayorSearch("")
@@ -302,12 +252,40 @@ export function PayorContractTable() {
     })
   }
 
-  const handleSubmit = async () => {
+  const createMut = useMutation({
+    mutationFn: async (input: Parameters<typeof createPayorContract>[0]) =>
+      unwrapResult(await createPayorContract(input)),
+    onSuccess: () => {
+      invalidatePayorContracts()
+      setShowUploadDialog(false)
+      resetForm()
+      toast.success("Payor contract created")
+    },
+    onError: (err: Error) => {
+      toast.error(`Could not create payor contract: ${err.message}`)
+    },
+  })
+
+  const deleteMut = useMutation({
+    mutationFn: async (id: string) =>
+      unwrapResult(await deletePayorContract(id)),
+    onSuccess: () => {
+      if (contracts.length === 1 && page > 1) setPage(page - 1)
+      invalidatePayorContracts()
+      setDeleting(null)
+      toast.success("Payor contract deleted")
+    },
+    onError: (err: Error) => {
+      toast.error(`Could not delete payor contract: ${err.message}`)
+    },
+  })
+
+  const handleSubmit = () => {
     if (!newContract.payorName || !newContract.facilityId) {
       toast.error("Payor name and facility are required")
       return
     }
-    await createMut.mutateAsync({
+    createMut.mutate({
       payorName: newContract.payorName,
       payorType: newContract.payorType,
       facilityId: newContract.facilityId,
@@ -345,19 +323,16 @@ export function PayorContractTable() {
     }
   }
 
-  const contracts = useMemo(
-    () => (data?.contracts ?? []) as unknown as PayorContractRow[],
-    [data],
-  )
-  const facilities = facilityOptions ?? []
-
-  const scanTruncated = data ? data.total > contracts.length : false
-  const totalContractedRates = countCptRates(contracts)
-  const uniquePayors = countDistinctPayors(contracts)
-
   const stat = (value: number | undefined) => value ?? "—"
 
-  const payorOptions = useMemo(() => payorNameOptions(contracts), [contracts])
+  const payorNameRows = useMemo(
+    () => (stats?.payorNames ?? []).map((payorName) => ({ payorName })),
+    [stats],
+  )
+  const payorOptions = useMemo(
+    () => payorNameOptions(payorNameRows),
+    [payorNameRows],
+  )
   const payorMatches = filterPayorNames(payorOptions, payorSearch)
   const payorFreeText = payorNameFreeTextOption(payorOptions, payorSearch)
   const choosePayor = (name: string) => {
@@ -366,8 +341,9 @@ export function PayorContractTable() {
     setPayorPickerOpen(false)
   }
 
-  const filteredContracts = filterPayorContracts(contracts, searchQuery)
-  const pageSlice = payorContractPage(filteredContracts, page)
+  const pageInfo = payorContractPageInfo(total, page, contracts.length)
+  const cptRates = detail?.cptRates ?? []
+  const grouperRates = detail?.grouperRates ?? []
 
   return (
     <>
@@ -613,7 +589,7 @@ export function PayorContractTable() {
             <FileText className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stat(data?.total)}</div>
+            <div className="text-2xl font-bold">{stat(stats?.total)}</div>
           </CardContent>
         </Card>
         <Card>
@@ -624,7 +600,7 @@ export function PayorContractTable() {
             <CheckCircle className="h-4 w-4 text-green-600" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stat(activeData?.total)}</div>
+            <div className="text-2xl font-bold">{stat(stats?.active)}</div>
           </CardContent>
         </Card>
         <Card>
@@ -636,7 +612,7 @@ export function PayorContractTable() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {data ? totalContractedRates : "—"}
+              {stat(stats?.cptRateCount)}
             </div>
           </CardContent>
         </Card>
@@ -649,21 +625,11 @@ export function PayorContractTable() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {data ? uniquePayors : "—"}
+              {stat(stats?.payorCount)}
             </div>
           </CardContent>
         </Card>
       </div>
-
-      {scanTruncated && data && (
-        <p className="text-xs text-muted-foreground">
-          Loaded the {contracts.length} most recently uploaded of {data.total}{" "}
-          payor contracts. Total Contracts and Active Contracts count all{" "}
-          {data.total}; Total CPT Rates, Payors Covered, the payor suggestions
-          in the Add Contract dialog, the search box and the table below cover
-          the loaded {contracts.length} only.
-        </p>
-      )}
 
       <Card>
         <CardHeader>
@@ -679,7 +645,10 @@ export function PayorContractTable() {
               <Input
                 placeholder="Search contracts..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value)
+                  setPage(1)
+                }}
                 className="pl-8"
               />
             </div>
@@ -711,7 +680,7 @@ export function PayorContractTable() {
                 </TableRow>
               )}
               {!isLoading &&
-                pageSlice.rows.map((contract) => (
+                contracts.map((contract) => (
                   <TableRow key={contract.id}>
                     <TableCell className="font-medium">
                       {contract.payorName}
@@ -724,7 +693,7 @@ export function PayorContractTable() {
                     <TableCell>{formatDate(contract.expirationDate)}</TableCell>
                     <TableCell>
                       <Badge variant="outline">
-                        {(contract.cptRates ?? []).length} rates
+                        {contract.cptRateCount} rates
                       </Badge>
                     </TableCell>
                     <TableCell>{getStatusBadge(contract.status)}</TableCell>
@@ -754,7 +723,7 @@ export function PayorContractTable() {
                     </TableCell>
                   </TableRow>
                 ))}
-              {!isLoading && filteredContracts.length === 0 && (
+              {!isLoading && contracts.length === 0 && (
                 <TableRow>
                   <TableCell
                     colSpan={8}
@@ -768,33 +737,33 @@ export function PayorContractTable() {
             </TableBody>
           </Table>
 
-          {!isLoading && filteredContracts.length > 0 && (
+          {!isLoading && contracts.length > 0 && (
             <div className="mt-4 flex items-center justify-between">
               <p className="text-sm text-muted-foreground">
-                Showing {pageSlice.from}–{pageSlice.to} of{" "}
-                {filteredContracts.length}
-                {searchQuery.trim() ? " matching" : ""}
-                {scanTruncated ? " loaded" : ""} contract
-                {filteredContracts.length === 1 ? "" : "s"}
-                {pageSlice.pageCount > 1
-                  ? ` · page ${pageSlice.page} of ${pageSlice.pageCount}`
+                Showing {pageInfo.from}–{pageInfo.to} of {total}
+                {search ? " matching" : ""} contract
+                {total === 1 ? "" : "s"}
+                {pageInfo.pageCount > 1
+                  ? ` · page ${page} of ${pageInfo.pageCount}`
                   : ""}
               </p>
-              {pageSlice.pageCount > 1 && (
+              {pageInfo.pageCount > 1 && (
                 <div className="flex items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setPage(pageSlice.page - 1)}
-                    disabled={pageSlice.page <= 1}
+                    onClick={() => setPage(Math.max(1, page - 1))}
+                    disabled={page <= 1}
                   >
                     Previous
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setPage(pageSlice.page + 1)}
-                    disabled={pageSlice.page >= pageSlice.pageCount}
+                    onClick={() =>
+                      setPage(Math.min(pageInfo.pageCount, page + 1))
+                    }
+                    disabled={page >= pageInfo.pageCount}
                   >
                     Next
                   </Button>
@@ -820,10 +789,10 @@ export function PayorContractTable() {
             <Tabs defaultValue="cpt-rates" className="w-full">
               <TabsList>
                 <TabsTrigger value="cpt-rates">
-                  CPT Rates ({(selectedContract.cptRates ?? []).length})
+                  CPT Rates ({selectedContract.cptRateCount})
                 </TabsTrigger>
                 <TabsTrigger value="groupers">
-                  Groupers ({(selectedContract.grouperRates ?? []).length})
+                  Groupers ({selectedContract.grouperRateCount})
                 </TabsTrigger>
                 <TabsTrigger value="terms">Contract Terms</TabsTrigger>
               </TabsList>
@@ -837,21 +806,30 @@ export function PayorContractTable() {
                         <TableHead>Description</TableHead>
                         <TableHead className="text-right">Rate</TableHead>
                         <TableHead>Effective</TableHead>
-                        <TableHead>Expires</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {(selectedContract.cptRates ?? []).length === 0 && (
+                      {detailLoading && (
                         <TableRow>
                           <TableCell
-                            colSpan={5}
+                            colSpan={4}
+                            className="text-center py-6 text-muted-foreground"
+                          >
+                            Loading rates...
+                          </TableCell>
+                        </TableRow>
+                      )}
+                      {!detailLoading && cptRates.length === 0 && (
+                        <TableRow>
+                          <TableCell
+                            colSpan={4}
                             className="text-center py-6 text-muted-foreground"
                           >
                             No CPT rates configured yet.
                           </TableCell>
                         </TableRow>
                       )}
-                      {keyedBy(selectedContract.cptRates ?? [], (r) => r.cptCode).map(({ key, item: rate }) => (
+                      {keyedBy(cptRates, (r) => `${r.cptCode}|${r.effectiveDate ?? ""}`).map(({ key, item: rate }) => (
                         <TableRow key={key}>
                           <TableCell className="font-mono font-medium">
                             {rate.cptCode}
@@ -863,11 +841,6 @@ export function PayorContractTable() {
                           <TableCell className="text-sm text-muted-foreground">
                             {rate.effectiveDate
                               ? formatDate(rate.effectiveDate)
-                              : "—"}
-                          </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">
-                            {rate.expirationDate
-                              ? formatDate(rate.expirationDate)
                               : "—"}
                           </TableCell>
                         </TableRow>
@@ -884,22 +857,21 @@ export function PayorContractTable() {
                       <TableRow>
                         <TableHead>Grouper</TableHead>
                         <TableHead className="text-right">Rate</TableHead>
-                        <TableHead>Effective</TableHead>
-                        <TableHead>Expires</TableHead>
+                        <TableHead>CPT Codes</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {(selectedContract.grouperRates ?? []).length === 0 && (
+                      {!detailLoading && grouperRates.length === 0 && (
                         <TableRow>
                           <TableCell
-                            colSpan={4}
+                            colSpan={3}
                             className="text-center py-6 text-muted-foreground"
                           >
                             No grouper rates configured yet.
                           </TableCell>
                         </TableRow>
                       )}
-                      {keyedBy(selectedContract.grouperRates ?? [], (g) => g.grouperName).map(
+                      {keyedBy(grouperRates, (g) => g.grouperName).map(
                         ({ key, item: grouper }) => (
                           <TableRow key={key}>
                             <TableCell className="font-medium">
@@ -909,13 +881,8 @@ export function PayorContractTable() {
                               {formatCurrency(grouper.rate)}
                             </TableCell>
                             <TableCell className="text-sm text-muted-foreground">
-                              {grouper.effectiveDate
-                                ? formatDate(grouper.effectiveDate)
-                                : "—"}
-                            </TableCell>
-                            <TableCell className="text-sm text-muted-foreground">
-                              {grouper.expirationDate
-                                ? formatDate(grouper.expirationDate)
+                              {grouper.cptCodes?.length
+                                ? grouper.cptCodes.join(", ")
                                 : "—"}
                             </TableCell>
                           </TableRow>
@@ -937,9 +904,9 @@ export function PayorContractTable() {
                       </CardHeader>
                       <CardContent>
                         <p className="text-2xl font-bold">
-                          {selectedContract.multiProcedureRule?.primary ?? 100}
+                          {detail?.multiProcedureRule?.primary ?? 100}
                           % /{" "}
-                          {selectedContract.multiProcedureRule?.secondary ?? 50}
+                          {detail?.multiProcedureRule?.secondary ?? 50}
                           %
                         </p>
                         <p className="text-sm text-muted-foreground">
@@ -955,22 +922,22 @@ export function PayorContractTable() {
                       </CardHeader>
                       <CardContent>
                         <p className="text-2xl font-bold">
-                          {selectedContract.implantPassthrough ? "Yes" : "No"}
+                          {detail ? (detail.implantPassthrough ? "Yes" : "No") : "—"}
                         </p>
                         <p className="text-sm text-muted-foreground">
-                          {selectedContract.implantMarkup ?? 0}% markup on
+                          {detail?.implantMarkup ?? 0}% markup on
                           invoice cost
                         </p>
                       </CardContent>
                     </Card>
                   </div>
-                  {selectedContract.notes && (
+                  {detail?.notes && (
                     <Card>
                       <CardHeader className="pb-2">
                         <CardTitle className="text-sm">Notes</CardTitle>
                       </CardHeader>
                       <CardContent>
-                        <p className="text-sm">{selectedContract.notes}</p>
+                        <p className="text-sm">{detail.notes}</p>
                       </CardContent>
                     </Card>
                   )}
@@ -1000,7 +967,9 @@ export function PayorContractTable() {
         title="Delete Payor Contract"
         description={`Delete payor contract "${deleting?.payorName}"?`}
         onConfirm={async () => {
-          if (deleting) await deleteMut.mutateAsync(deleting.id)
+          if (deleting) {
+            await deleteMut.mutateAsync(deleting.id).catch(() => undefined)
+          }
         }}
         isLoading={deleteMut.isPending}
         variant="destructive"
