@@ -43,7 +43,8 @@ export function PayorContractMarginCard() {
         <CardTitle>Payor Contract Margin</CardTitle>
         <CardDescription>
           Pick a payor contract to estimate reimbursement, CPT coverage,
-          and total margin across this facility&apos;s cases.
+          and total margin across this facility&apos;s cases for that
+          contract&apos;s payor.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -76,7 +77,7 @@ export function PayorContractMarginCard() {
               <Stat
                 label="CPT Matched"
                 value={String(summary.cptMatched)}
-                sub={`${summary.cptMatched} of ${summary.totalCases} cases matched`}
+                sub={`${summary.cptMatched} of ${summary.totalCases} cases for this payor matched`}
               />
             </div>
             <Card>
@@ -97,7 +98,7 @@ export function PayorContractMarginCard() {
                 {summary.unmatchedCases > 0 && (
                   <p className="text-xs text-muted-foreground">
                     {summary.unmatchedCases} unmatched case
-                    {summary.unmatchedCases === 1 ? "" : "s"} (
+                    {summary.unmatchedCases === 1 ? "" : "s"} for this payor (
                     {formatCurrency(summary.unmatchedSpend)} spend) excluded
                     from margin
                   </p>

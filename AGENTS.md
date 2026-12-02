@@ -253,6 +253,20 @@ never the test.
   writing a reducer, check whether a helper already owns that number:
   `/graphify query "canonical helper for <metric>"`, or look for a
   `*-filter.ts` in `lib/contracts/`. Most are pinned by a parity test.
+  - **Case ↔ payor-contract compatibility** is owned by
+    `lib/case-costing/payor-compatibility.ts` (`casePayorProfile`,
+    `compatiblePayorContracts`, `casesCompatibleWithPayorContract`). A case
+    with no stored reimbursement is priced only from contracts its
+    `payorClass` is compatible with: blank/unknown and self-pay get none;
+    commercial and workers' comp use their own class (name-matched
+    contracts first, else the class pool); Medicare needs a Medicare
+    Advantage marker or a name match to an MA contract; Medicaid needs a
+    managed marker or a name match to a managed-Medicaid contract; anything
+    else prices only by name match. `resolveCaseReimbursement` and the
+    single-contract margin surfaces both go through it, and every
+    `resolveCaseReimbursement` call passes `payorClass`
+    (`payor-rate-loader-scanner.test.ts`). `classifyPayorClass` stays as is:
+    it also feeds payor-mix scoring.
 - **Rebate units are per-`rebateType`, not a blanket scale.**
   `ContractTier.rebateValue` is a fraction only for `percent_of_spend`; every
   other type stores dollars. Route all Prisma→engine scaling through

@@ -33,6 +33,9 @@ describe("loadPayorRateSchedule", () => {
     })
     expect(args.where).not.toHaveProperty("expirationDate")
     expect(args.select).toEqual({
+      id: true,
+      payorName: true,
+      payorType: true,
       cptRates: true,
       effectiveDate: true,
       expirationDate: true,
@@ -43,6 +46,9 @@ describe("loadPayorRateSchedule", () => {
   it("prices a historical case with a contract whose term has ended", async () => {
     findMany.mockResolvedValue([
       {
+        id: "pc-1",
+        payorName: "Aetna",
+        payorType: "commercial",
         status: "active",
         effectiveDate: new Date("2023-01-01"),
         expirationDate: new Date("2023-12-31"),
@@ -100,7 +106,13 @@ describe("loadPayorContractRateSchedule", () => {
       expirationDate: new Date("2025-12-31"),
       cptRates: [{ cptCode: "29881", rate: 1500 }],
     })
+    findMany.mockResolvedValue([
+      { id: "pc-9", payorName: "Aetna", payorType: "commercial" },
+      { id: "pc-10", payorName: "Anthem", payorType: "commercial" },
+    ])
     const loaded = await loadPayorContractRateSchedule("fac-1", "pc-9")
+    expect(loaded!.facilityContracts.map((c) => c.id)).toEqual(["pc-9", "pc-10"])
+    expect(findMany.mock.calls[0]![0].where).toEqual(payorRateEligibleWhere("fac-1"))
     expect(rateAsOf(loaded!.schedule.get("29881"), new Date("2025-06-01"))).toBe(1500)
     expect(rateAsOf(loaded!.schedule.get("29881"), new Date("2026-06-01"))).toBeUndefined()
   })

@@ -152,6 +152,7 @@ export async function getFacilityCurrentStateForVendor(
       where: { facilityId },
       select: {
         totalReimbursement: true,
+        payorClass: true,
         primaryCptCode: true,
         dateOfSurgery: true,
         procedures: { select: { cptCode: true } },
@@ -174,6 +175,7 @@ export async function getFacilityCurrentStateForVendor(
     const v = resolveCaseReimbursement(
       {
         storedReimbursement: Number(c.totalReimbursement),
+        payorClass: c.payorClass,
         primaryCptCode: c.primaryCptCode,
         procedureCptCodes: c.procedures.map((p) => p.cptCode),
       },

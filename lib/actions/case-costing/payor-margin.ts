@@ -14,6 +14,7 @@ import {
   loadPayorContractRateSchedule,
   payorRateEligibleWhere,
 } from "@/lib/case-costing/payor-rate-schedule"
+import { casesCompatibleWithPayorContract } from "@/lib/case-costing/payor-compatibility"
 import {
   effectivePayorContractStatus,
   payorContractTermContains,
@@ -73,22 +74,25 @@ export async function getPayorContractMarginSummary(
 
   const loaded = await loadPayorContractRateSchedule(facility.id, payorContractId)
   if (!loaded) return null
-  const { contract } = loaded
+  const { contract, facilityContracts } = loaded
 
   const rates: PayorCptRate[] = normalizePayorCptRates(
     contract.cptRates as StoredPayorRate[] | null,
     String(contract.payorType),
   )
 
-  const cases = await prisma.case.findMany({
+  const facilityCases = await prisma.case.findMany({
     where: { facilityId: facility.id },
     select: {
       id: true,
+      payorClass: true,
       primaryCptCode: true,
       dateOfSurgery: true,
       totalSpend: true,
     },
   })
+  const compatible = casesCompatibleWithPayorContract(contract.id, facilityContracts)
+  const cases = facilityCases.filter((c) => compatible(c.payorClass))
 
   let cptMatched = 0
   let estReimbursement = 0
