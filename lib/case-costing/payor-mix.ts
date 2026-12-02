@@ -52,19 +52,28 @@ export const UNKNOWN_PAYOR_LABEL = "Unknown"
 
 const UNKNOWN_PAYOR_TOKENS = new Set([
   "unknown",
+  "unknown payor",
   "n/a",
   "na",
   "none",
   "null",
   "-",
   "--",
+  "tbd",
+  "not available",
+  "not provided",
+  "self pay unknown",
 ])
+
+function payorToken(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, " ")
+}
 
 export function normalizeImportedPayorClass(
   raw: string | null | undefined,
 ): string | null {
   const trimmed = raw?.trim() ?? ""
-  if (!trimmed || UNKNOWN_PAYOR_TOKENS.has(trimmed.toLowerCase())) return null
+  if (!trimmed || UNKNOWN_PAYOR_TOKENS.has(payorToken(trimmed))) return null
   return trimmed
 }
 

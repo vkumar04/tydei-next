@@ -11,13 +11,30 @@ describe("calculateSurgeonScores", () => {
     expect(r.payorMixScore).toBe(70)
   })
 
-  it("returns 0 payor mix score when totalPayors = 0", () => {
+  it("returns a null payor mix score when there is no payor data", () => {
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 0,
       totalPayors: 0,
       avgSpendPerCase: 1000,
     })
-    expect(r.payorMixScore).toBe(0)
+    expect(r.payorMixScore).toBeNull()
+  })
+
+  it("re-weights overallScore over the other four dimensions when payor data is missing", () => {
+    const r = calculateSurgeonScores({
+      commercialOrPrivatePayors: 0,
+      totalPayors: 0,
+      avgSpendPerCase: 20_000,
+      avgCaseTimeMinutes: 0,
+    })
+    expect(r.overallScore).toBe(Math.round((80 + 70 + 60 + 100) / 4))
+    const withZeroCommercial = calculateSurgeonScores({
+      commercialOrPrivatePayors: 0,
+      totalPayors: 10,
+      avgSpendPerCase: 20_000,
+      avgCaseTimeMinutes: 0,
+    })
+    expect(withZeroCommercial.overallScore).toBe(Math.round((0 + 80 + 70 + 60 + 100) / 5))
   })
 
   it("spendScore = clamp(100 - avg/500, 0, 100)", () => {

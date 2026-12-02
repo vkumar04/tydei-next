@@ -8,7 +8,11 @@ const {
   userFindUniqueMock,
   userFindFirstMock,
   organizationFindUniqueMock,
+  userUpdateMock,
+  invitationFindManyMock,
 } = vi.hoisted(() => ({
+  userUpdateMock: vi.fn(),
+  invitationFindManyMock: vi.fn(),
   memberCountMock: vi.fn(),
   userFindFirstMock: vi.fn(),
   organizationFindUniqueMock: vi.fn(),
@@ -26,8 +30,14 @@ vi.mock("@/lib/db", () => ({
       update: memberUpdateMock,
       count: memberCountMock,
     },
-    user: { findUnique: userFindUniqueMock, findFirst: userFindFirstMock },
+    user: {
+      findUnique: userFindUniqueMock,
+      findFirst: userFindFirstMock,
+      update: userUpdateMock,
+    },
     organization: { findUnique: organizationFindUniqueMock },
+    invitation: { findMany: invitationFindManyMock },
+    $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
   },
 }))
 
@@ -41,7 +51,9 @@ import {
   _hookAssertCanAcceptInvitation,
   _hookAssertInviteeAvailable,
   ALREADY_IN_ORGANIZATION_MESSAGE,
-  INVITEE_IN_OTHER_ORGANIZATION_MESSAGE,
+  INVITEE_UNAVAILABLE_MESSAGE,
+  _hookRoleForNewUser,
+  _hookAfterUserCreate,
   ORG_HTTP_DISABLED_PATHS,
 } from "@/lib/auth-server"
 
@@ -215,13 +227,19 @@ describe("organizationHooks — actor access tier", () => {
   })
 })
 
-describe("organizationHooks — accepted invitations start read-only", () => {
-  it("sets the new member's access tier to user", async () => {
+describe("organizationHooks — after accept", () => {
+  it("sets the new member's access tier to user and the user's role to the org portal", async () => {
     memberUpdateMock.mockResolvedValue({})
-    await _hookAfterAcceptInvitation("m-new")
+    userUpdateMock.mockResolvedValue({})
+    organizationFindUniqueMock.mockResolvedValue({ facility: null, vendor: { id: "v-1" } })
+    await _hookAfterAcceptInvitation({ memberId: "m-new", userId: "u-1", organizationId: "org-v" })
     expect(memberUpdateMock).toHaveBeenCalledWith({
       where: { id: "m-new" },
       data: { accessTier: "user" },
+    })
+    expect(userUpdateMock).toHaveBeenCalledWith({
+      where: { id: "u-1" },
+      data: { role: "vendor" },
     })
   })
 })
@@ -268,54 +286,38 @@ describe("organizationHooks — one organization per user on accept", () => {
     expect(memberCountMock).toHaveBeenCalledWith({ where: { userId: "u-1" } })
   })
 
-  it("rejects a vendor user accepting a facility organization invitation", async () => {
-    userFindUniqueMock.mockResolvedValue({ role: "vendor" })
-    memberCountMock.mockResolvedValue(0)
-    organizationFindUniqueMock.mockResolvedValue(facilityOrg)
-
-    await expect(
-      _hookAssertCanAcceptInvitation({ userId: "u-1", organizationId: "org-2" }),
-    ).rejects.toThrow(/facility organization, but your account is a vendor account/)
-  })
-
-  it("rejects a facility user accepting a vendor organization invitation", async () => {
-    userFindUniqueMock.mockResolvedValue({ role: "facility" })
-    memberCountMock.mockResolvedValue(0)
-    organizationFindUniqueMock.mockResolvedValue(vendorOrg)
-
-    await expect(
-      _hookAssertCanAcceptInvitation({ userId: "u-1", organizationId: "org-2" }),
-    ).rejects.toThrow(/vendor organization, but your account is a facility account/)
-  })
-
-  it("rejects a platform admin and an organization with no tenant", async () => {
+  it("rejects a platform admin", async () => {
     userFindUniqueMock.mockResolvedValue({ role: "admin" })
     memberCountMock.mockResolvedValue(0)
     organizationFindUniqueMock.mockResolvedValue(facilityOrg)
     await expect(
       _hookAssertCanAcceptInvitation({ userId: "u-1", organizationId: "org-2" }),
-    ).rejects.toThrow(/admin account/)
+    ).rejects.toThrow(/Platform administrator/)
+  })
 
+  it("rejects an organization with no facility or vendor", async () => {
     userFindUniqueMock.mockResolvedValue({ role: "facility" })
+    memberCountMock.mockResolvedValue(0)
     organizationFindUniqueMock.mockResolvedValue({ facility: null, vendor: null })
     await expect(
       _hookAssertCanAcceptInvitation({ userId: "u-1", organizationId: "org-2" }),
     ).rejects.toThrow(/isn't set up yet/)
   })
 
-  it("allows a user with no membership whose role matches the organization portal", async () => {
-    userFindUniqueMock.mockResolvedValue({ role: "facility" })
+  it("lets a zero-membership user accept either portal regardless of current role", async () => {
     memberCountMock.mockResolvedValue(0)
-    organizationFindUniqueMock.mockResolvedValue(facilityOrg)
-    await expect(
-      _hookAssertCanAcceptInvitation({ userId: "u-1", organizationId: "org-1" }),
-    ).resolves.toBeUndefined()
-
-    userFindUniqueMock.mockResolvedValue({ role: "vendor" })
-    organizationFindUniqueMock.mockResolvedValue(vendorOrg)
-    await expect(
-      _hookAssertCanAcceptInvitation({ userId: "u-1", organizationId: "org-1" }),
-    ).resolves.toBeUndefined()
+    for (const [role, org] of [
+      ["facility", vendorOrg],
+      ["vendor", facilityOrg],
+      ["facility", facilityOrg],
+      ["vendor", vendorOrg],
+    ] as const) {
+      userFindUniqueMock.mockResolvedValue({ role })
+      organizationFindUniqueMock.mockResolvedValue(org)
+      await expect(
+        _hookAssertCanAcceptInvitation({ userId: "u-1", organizationId: "org-1" }),
+      ).resolves.toBeUndefined()
+    }
   })
 })
 
@@ -342,7 +344,7 @@ describe("organizationHooks — invitee availability on create", () => {
     )
   })
 
-  it("refuses an email that already belongs to another organization", async () => {
+  it("refuses an email that already belongs to an organization with a generic message", async () => {
     userFindFirstMock.mockResolvedValue({
       id: "u-9",
       role: "facility",
@@ -350,23 +352,102 @@ describe("organizationHooks — invitee availability on create", () => {
     })
     await expect(
       _hookAssertInviteeAvailable({ email: "taken@example.com", organizationId: "org-1" }),
-    ).rejects.toThrow(INVITEE_IN_OTHER_ORGANIZATION_MESSAGE)
-    expect(organizationFindUniqueMock).not.toHaveBeenCalled()
+    ).rejects.toThrow(INVITEE_UNAVAILABLE_MESSAGE)
   })
 
-  it("refuses an existing account whose role does not match the organization portal", async () => {
-    userFindFirstMock.mockResolvedValue({ id: "u-9", role: "vendor", members: [] })
-    organizationFindUniqueMock.mockResolvedValue({ facility: { id: "f-1" }, vendor: null })
+  it("refuses a platform admin with the same generic message", async () => {
+    userFindFirstMock.mockResolvedValue({ id: "u-9", role: "admin", members: [] })
     await expect(
-      _hookAssertInviteeAvailable({ email: "rep@example.com", organizationId: "org-1" }),
-    ).rejects.toThrow(/can't join a facility organization/)
+      _hookAssertInviteeAvailable({ email: "ops@example.com", organizationId: "org-1" }),
+    ).rejects.toThrow(INVITEE_UNAVAILABLE_MESSAGE)
   })
 
-  it("allows an existing unattached account whose role matches", async () => {
-    userFindFirstMock.mockResolvedValue({ id: "u-9", role: "facility", members: [] })
-    organizationFindUniqueMock.mockResolvedValue({ facility: { id: "f-1" }, vendor: null })
+  it("allows a zero-membership account whatever its current role", async () => {
+    for (const role of ["facility", "vendor"]) {
+      userFindFirstMock.mockResolvedValue({ id: "u-9", role, members: [] })
+      await expect(
+        _hookAssertInviteeAvailable({ email: "rep@example.com", organizationId: "org-1" }),
+      ).resolves.toBeUndefined()
+    }
+  })
+
+  it("never reveals membership or portal in the message", () => {
+    expect(INVITEE_UNAVAILABLE_MESSAGE).not.toMatch(/organization|vendor|facility/i)
+  })
+})
+
+describe("sign-up role from pending invitations", () => {
+  const vendorInvite = { organization: { facility: null, vendor: { id: "v-1" } } }
+  const facilityInvite = { organization: { facility: { id: "f-1" }, vendor: null } }
+
+  it("looks up pending, unexpired invitations by escaped case-insensitive email", async () => {
+    invitationFindManyMock.mockResolvedValue([])
+    await expect(_hookRoleForNewUser(" Rep_1@Example.com ")).resolves.toBeNull()
+    const where = invitationFindManyMock.mock.calls[0]?.[0]?.where
+    expect(where.email).toEqual({ equals: "Rep\\_1@Example.com", mode: "insensitive" })
+    expect(where.status).toBe("pending")
+    expect(where.expiresAt.gt).toBeInstanceOf(Date)
+  })
+
+  it("returns the single portal of the pending invitations", async () => {
+    invitationFindManyMock.mockResolvedValue([vendorInvite, vendorInvite])
+    await expect(_hookRoleForNewUser("rep@example.com")).resolves.toBe("vendor")
+  })
+
+  it("keeps the default when invitations disagree on portal", async () => {
+    invitationFindManyMock.mockResolvedValue([vendorInvite, facilityInvite])
+    await expect(_hookRoleForNewUser("rep@example.com")).resolves.toBeNull()
+  })
+
+  it("sets a vendor role on the new user and leaves others at the default", async () => {
+    invitationFindManyMock.mockResolvedValue([vendorInvite])
+    await _hookAfterUserCreate({ id: "u-new", email: "rep@example.com" })
+    expect(userUpdateMock).toHaveBeenCalledWith({ where: { id: "u-new" }, data: { role: "vendor" } })
+
+    userUpdateMock.mockClear()
+    invitationFindManyMock.mockResolvedValue([])
+    await _hookAfterUserCreate({ id: "u-2", email: "nobody@example.com" })
+    expect(userUpdateMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("vendor invite for a brand-new email, end to end through the hooks", () => {
+  it("sign-up (facility default) then accept a vendor invite yields role vendor and a membership", async () => {
+    const vendorOrg = { facility: null, vendor: { id: "v-1" } }
+    const db = {
+      user: { id: "u-new", email: "rep@acme.com", role: "facility" as string },
+      members: [] as { id: string; userId: string; organizationId: string; accessTier: string }[],
+    }
+    invitationFindManyMock.mockResolvedValue([])
+    userFindUniqueMock.mockImplementation(async () => ({ role: db.user.role }))
+    memberCountMock.mockImplementation(async () => db.members.length)
+    organizationFindUniqueMock.mockResolvedValue(vendorOrg)
+    memberUpdateMock.mockImplementation(
+      async ({ where, data }: { where: { id: string }; data: { accessTier: string } }) => {
+        const m = db.members.find((x) => x.id === where.id)
+        if (m) Object.assign(m, data)
+        return m
+      },
+    )
+    userUpdateMock.mockImplementation(async ({ data }: { data: { role: string } }) =>
+      Object.assign(db.user, data),
+    )
+
+    await _hookAfterUserCreate(db.user)
+    expect(db.user.role).toBe("facility")
+
+    await _hookBeforeAcceptInvitation("member:salesRep")
+    await _hookAssertCanAcceptInvitation({ userId: db.user.id, organizationId: "org-v" })
+    db.members.push({ id: "m-1", userId: db.user.id, organizationId: "org-v", accessTier: "super" })
+    await _hookAfterAcceptInvitation({ memberId: "m-1", userId: db.user.id, organizationId: "org-v" })
+
+    expect(db.user.role).toBe("vendor")
+    expect(db.members).toEqual([
+      { id: "m-1", userId: "u-new", organizationId: "org-v", accessTier: "user" },
+    ])
+
     await expect(
-      _hookAssertInviteeAvailable({ email: "nurse@example.com", organizationId: "org-1" }),
-    ).resolves.toBeUndefined()
+      _hookAssertCanAcceptInvitation({ userId: db.user.id, organizationId: "org-other" }),
+    ).rejects.toThrow(ALREADY_IN_ORGANIZATION_MESSAGE)
   })
 })

@@ -417,7 +417,7 @@ model Organization {
 model Member {
   id             String   @id @default(cuid())
   organizationId String
-  userId         String
+  userId         String   @unique
   role           String   @default("member")
   accessTier     AccessTier @default(super)
   createdAt      DateTime @default(now())
@@ -425,7 +425,6 @@ model Member {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([organizationId])
-  @@index([userId])
 
   @@map("member")
 }

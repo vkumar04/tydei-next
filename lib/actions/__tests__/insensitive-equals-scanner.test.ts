@@ -9,6 +9,7 @@ const HELPER = join(ROOT, "lib", "db", "insensitive-equals.ts")
 
 const INSENSITIVE = /\bmode\s*:\s*(["'`])insensitive\1|QueryMode\.insensitive/g
 const PATTERN_OPERATOR = /\b(equals|contains|startsWith|endsWith)\s*:/
+const CASE_SENSITIVE_PATTERN = /\b(contains|startsWith|endsWith)\s*:\s*([^\s])/g
 
 function stripComments(src: string): string {
   const blank = (m: string) => m.replace(/[^\n]/g, " ")
@@ -68,6 +69,29 @@ function findUnescapedInsensitiveFilters(src: string): number[] {
   return lines
 }
 
+function isLiteralStart(src: string, valueIndex: number): boolean {
+  const ch = src[valueIndex]
+  if (ch === "[") return true
+  if (ch === '"' || ch === "'") return true
+  if (ch === "`") {
+    const close = src.indexOf("`", valueIndex + 1)
+    return close > 0 && !src.slice(valueIndex, close).includes("${")
+  }
+  return false
+}
+
+function findUnescapedCaseSensitiveFilters(src: string): number[] {
+  const clean = stripComments(src)
+  const lines: number[] = []
+  for (const m of clean.matchAll(CASE_SENSITIVE_PATTERN)) {
+    const index = m.index ?? 0
+    const valueIndex = index + m[0].length - 1
+    if (isLiteralStart(clean, valueIndex)) continue
+    lines.push(clean.slice(0, index).split("\n").length)
+  }
+  return lines
+}
+
 describe("insensitive equals/contains scanner", () => {
   it("flags a raw insensitive equals or contains filter", () => {
     expect(
@@ -82,6 +106,23 @@ describe("insensitive equals/contains scanner", () => {
     ).toEqual([4])
   })
 
+  it("flags a case-sensitive pattern filter with a non-literal value", () => {
+    expect(
+      findUnescapedCaseSensitiveFilters(`const w = { notes: { startsWith: prefix } }`),
+    ).toEqual([1])
+    expect(
+      findUnescapedCaseSensitiveFilters(`const w = { name: { contains: \`\${q}%\` } }`),
+    ).toEqual([1])
+  })
+
+  it("allows literal pattern values and non-Prisma alias arrays", () => {
+    expect(
+      findUnescapedCaseSensitiveFilters(
+        `const a = { notes: { startsWith: "[auto]" } }\nconst b = { contains: ["price", "qty"] }`,
+      ),
+    ).toEqual([])
+  })
+
   it("allows insensitive in-list filters, which Prisma renders as LOWER() IN", () => {
     expect(
       findUnescapedInsensitiveFilters(
@@ -90,14 +131,20 @@ describe("insensitive equals/contains scanner", () => {
     ).toEqual([])
   })
 
-  it("no equals/contains insensitive filter bypasses lib/db/insensitive-equals", () => {
+  it("no Prisma pattern filter bypasses lib/db/insensitive-equals", () => {
     const offenders: string[] = []
     for (const dir of SCAN) {
       for (const file of walk(dir)) {
         if (file === HELPER) continue
-        for (const line of findUnescapedInsensitiveFilters(readFileSync(file, "utf8"))) {
+        const src = readFileSync(file, "utf8")
+        for (const line of findUnescapedInsensitiveFilters(src)) {
           offenders.push(
-            `${relative(ROOT, file)}:${line} use insensitiveEquals / insensitiveContains from @/lib/db/insensitive-equals`,
+            `${relative(ROOT, file)}:${line} use insensitiveEquals / insensitiveContains / insensitiveStartsWith from @/lib/db/insensitive-equals`,
+          )
+        }
+        for (const line of findUnescapedCaseSensitiveFilters(src)) {
+          offenders.push(
+            `${relative(ROOT, file)}:${line} use escapedContains / escapedStartsWith / escapedEndsWith from @/lib/db/insensitive-equals`,
           )
         }
       }

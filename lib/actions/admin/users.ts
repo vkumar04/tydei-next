@@ -26,6 +26,7 @@ import {
   type OrgRoleValue,
 } from "@/lib/validators/admin-users"
 import { insensitiveContains, insensitiveEquals } from "@/lib/db/insensitive-equals"
+import { isMemberUserUniqueViolation } from "@/lib/db/unique-violation"
 
 interface AuthInternalContext {
   internalAdapter: {
@@ -126,6 +127,8 @@ export interface AdminUserSummary {
 }
 
 const EMAIL_IN_USE = "A user with that email already exists."
+const USER_ALREADY_IN_ORG =
+  "This user just joined an organization in another request. Reload and try again."
 const ORG_ADMIN_ROLES = new Set(["owner", "admin"])
 
 const USER_SUMMARY_SELECT = {
@@ -560,6 +563,7 @@ export async function adminCreateUser(
         return { user, target, grant }
       })
     } catch (err) {
+      if (isMemberUserUniqueViolation(err)) throw new Error(USER_ALREADY_IN_ORG)
       if (isUniqueViolation(err)) throw new Error(EMAIL_IN_USE)
       throw err
     }
@@ -784,6 +788,7 @@ export async function adminUpdateUser(
         }
       })
     } catch (err) {
+      if (isMemberUserUniqueViolation(err)) throw new Error(USER_ALREADY_IN_ORG)
       if (isUniqueViolation(err)) throw new Error(EMAIL_IN_USE)
       throw err
     }

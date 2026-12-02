@@ -56,6 +56,7 @@ import {
   buildAccrualWindows,
   type AccrualWindow,
 } from "@/lib/contracts/recompute/accrual-windows"
+import { escapedStartsWith } from "@/lib/db/insensitive-equals"
 
 export interface RecomputeAccrualResult {
   deleted: number
@@ -167,7 +168,7 @@ async function recomputeAccrualOnce(
   }
 
   const autoAccrualFamilyOr = AUTO_ACCRUAL_PREFIXES.map((p) => ({
-    notes: { startsWith: p },
+    notes: escapedStartsWith(p),
   }))
   const now = new Date()
   const futureWipe: Prisma.RebateWhereInput = {
@@ -185,7 +186,7 @@ async function recomputeAccrualOnce(
 
   const collectedFamilyWhere: Prisma.RebateWhereInput = {
     contractId,
-    OR: AUTO_ACCRUAL_PREFIXES.map((p) => ({ notes: { startsWith: p } })),
+    OR: AUTO_ACCRUAL_PREFIXES.map((p) => ({ notes: escapedStartsWith(p) })),
     collectionDate: { not: null },
   }
   const collectedSelect = { id: true, collectionDate: true } as const
@@ -833,9 +834,9 @@ async function recomputeAccrualOnce(
       where: {
         contractId,
         OR: [
-          { notes: { startsWith: AUTO_ACCRUAL_PREFIX } },
+          { notes: escapedStartsWith(AUTO_ACCRUAL_PREFIX) },
           {
-            notes: { startsWith: AUTO_TRUE_UP_PREFIX },
+            notes: escapedStartsWith(AUTO_TRUE_UP_PREFIX),
             OR: [{ termId: { in: spendTermIds } }, { termId: null }],
           },
         ],

@@ -69,3 +69,30 @@ describe("importCases payor handling", () => {
     expect(byCase.get("C-3")).toBeNull()
   })
 })
+
+describe("importCases surgery dates", () => {
+  it("keeps the real dates of an old upload and returns a warning", async () => {
+    const result = await importCases({
+      cases: [
+        { caseNumber: "C-1", dateOfSurgery: "2022-03-04", totalSpend: 100 },
+        { caseNumber: "C-2", dateOfSurgery: "01/15/2023", totalSpend: 200 },
+      ],
+    })
+
+    const rows = caseCreateManyMock.mock.calls.flatMap(
+      (call) => (call[0] as { data: { caseNumber: string; dateOfSurgery: Date }[] }).data,
+    )
+    const byCase = new Map(rows.map((r) => [r.caseNumber, r.dateOfSurgery.toISOString()]))
+    expect(byCase.get("C-1")).toBe("2022-03-04T00:00:00.000Z")
+    expect(byCase.get("C-2")).toBe("2023-01-15T00:00:00.000Z")
+    expect(result.dateWarning).toMatch(/^2 of 2 cases are dated more than 12 months ago \(oldest 2022-03-04\)/)
+  })
+
+  it("returns no warning when every case is recent", async () => {
+    const recent = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10)
+    const result = await importCases({
+      cases: [{ caseNumber: "C-1", dateOfSurgery: recent, totalSpend: 100 }],
+    })
+    expect(result.dateWarning).toBeNull()
+  })
+})

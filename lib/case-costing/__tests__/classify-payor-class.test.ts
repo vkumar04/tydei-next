@@ -82,4 +82,23 @@ describe("normalizeImportedPayorClass", () => {
     expect(normalizeImportedPayorClass("   ")).toBeNull()
     expect(normalizeImportedPayorClass("unknown")).toBeNull()
   })
+
+  it("matches placeholder tokens on normalised text", () => {
+    for (const raw of [
+      "  Unknown   Payor ",
+      "TBD",
+      "Not Available",
+      "not\tprovided",
+      "Self Pay  Unknown",
+    ]) {
+      expect(normalizeImportedPayorClass(raw)).toBeNull()
+    }
+  })
+
+  it("does not swallow real payors that contain a placeholder word", () => {
+    expect(normalizeImportedPayorClass("Self Pay")).toBe("Self Pay")
+    expect(normalizeImportedPayorClass("Unknown Plan XYZ")).toBe("Unknown Plan XYZ")
+    expect(normalizeImportedPayorClass("NA Health Partners")).toBe("NA Health Partners")
+    expect(classifyPayorClass("Self Pay")).toBe("private")
+  })
 })

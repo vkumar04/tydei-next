@@ -8,6 +8,7 @@ import {
 } from "@/lib/contracts/recompute/auto-accrual-prefixes"
 import { ENGINE_VERSION } from "@/lib/rebates/engine-version"
 import { endOfDayUTC } from "@/lib/contracts/recompute/accrual-windows"
+import { escapedStartsWith } from "@/lib/db/insensitive-equals"
 
 const dateKey = (d: Date | string): string =>
   new Date(d).toISOString().slice(0, 10)
@@ -68,13 +69,13 @@ export async function loadPreservedCollectedPeriods(input: {
           ? [
               {
                 termId: { in: [...input.termIds] },
-                OR: AUTO_ACCRUAL_PREFIXES.map((p) => ({ notes: { startsWith: p } })),
+                OR: AUTO_ACCRUAL_PREFIXES.map((p) => ({ notes: escapedStartsWith(p) })),
               },
             ]
           : []),
-        { termId: null, notes: { startsWith: input.legacyNotesPrefix } },
+        { termId: null, notes: escapedStartsWith(input.legacyNotesPrefix) },
         ...(legacyTermId === null
-          ? [{ termId: null, notes: { startsWith: AUTO_TRUE_UP_PREFIX } }]
+          ? [{ termId: null, notes: escapedStartsWith(AUTO_TRUE_UP_PREFIX) }]
           : []),
       ],
     },
@@ -423,8 +424,8 @@ export function termAccrualWipe(input: {
     contractId: input.contractId,
     ...(input.isTieIn ? {} : { collectionDate: null }),
     OR: [
-      { notes: { startsWith: input.termPrefix } },
-      { termId: input.termId, notes: { startsWith: AUTO_TRUE_UP_PREFIX } },
+      { notes: escapedStartsWith(input.termPrefix) },
+      { termId: input.termId, notes: escapedStartsWith(AUTO_TRUE_UP_PREFIX) },
     ],
   }
 }

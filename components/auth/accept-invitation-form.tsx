@@ -8,6 +8,7 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { authClient } from "@/lib/auth"
+import { acceptOrganizationInvitation } from "@/lib/actions/invitations"
 
 interface AcceptInvitationFormProps {
   invitationId: string
@@ -31,11 +32,9 @@ export function AcceptInvitationForm({
 
   function handleAccept() {
     startAccept(async () => {
-      const { error } = await authClient.organization.acceptInvitation({
-        invitationId,
-      })
-      if (error) {
-        toast.error(error.message || "Could not accept this invitation.")
+      const result = await acceptOrganizationInvitation(invitationId)
+      if (!result.ok) {
+        toast.error(result.error || "Could not accept this invitation.")
         return
       }
       toast.success(`You've joined ${organizationName}.`)

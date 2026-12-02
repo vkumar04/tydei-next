@@ -11,7 +11,7 @@ import { logAudit } from "@/lib/audit"
 import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
-import { computeStaleDateShift } from "@/lib/case-costing/normalize-stale-case-dates"
+import { staleCaseDateWarning } from "@/lib/case-costing/stale-case-date-warning"
 import { classifyPayorClass, normalizeImportedPayorClass } from "@/lib/case-costing/payor-mix"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
@@ -248,6 +248,7 @@ export async function importCases(input: {
   imported: number
   errors: number
   caseIds: Record<string, string>
+  dateWarning: string | null
 }> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
@@ -256,18 +257,10 @@ export async function importCases(input: {
   let errors = 0
   const BATCH = 500
 
-  const dateShift = computeStaleDateShift(
-    input.cases.map((c) => ({
-      caseNumber: c.caseNumber,
-      dateOfSurgery: parseDateToUTC(c.dateOfSurgery),
-    })),
+  const dateWarning = staleCaseDateWarning(
+    input.cases.map((c) => parseDateToUTC(c.dateOfSurgery)),
     new Date(),
   )
-  if (dateShift) {
-    console.info(
-      `[importCases] stale upload (all cases >12mo old) — normalizing ${dateShift.size} case date(s) into the trailing 12 months`,
-    )
-  }
 
   for (let i = 0; i < input.cases.length; i += BATCH) {
     const batch = input.cases.slice(i, i + BATCH)
@@ -279,9 +272,7 @@ export async function importCases(input: {
 
           const reimburse = caseData.totalReimbursement ?? 0
 
-          const dateOfSurgery =
-            dateShift?.get(caseData.caseNumber) ??
-            parseDateToUTC(caseData.dateOfSurgery)
+          const dateOfSurgery = parseDateToUTC(caseData.dateOfSurgery)
 
           return {
             caseNumber: caseData.caseNumber,
@@ -325,7 +316,7 @@ export async function importCases(input: {
     metadata: { imported, errors, totalCases: input.cases.length },
   })
 
-  return { imported, errors, caseIds }
+  return { imported, errors, caseIds, dateWarning }
 }
 
 export async function recomputeSupplyContractStatus(): Promise<{

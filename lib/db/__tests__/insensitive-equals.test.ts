@@ -7,8 +7,13 @@ import type {
 } from "@prisma/driver-adapter-utils"
 import {
   escapeLike,
+  escapedContains,
+  escapedEndsWith,
+  escapedStartsWith,
   insensitiveContains,
+  insensitiveEndsWith,
   insensitiveEquals,
+  insensitiveStartsWith,
 } from "@/lib/db/insensitive-equals"
 
 function recordingClient(): { client: PrismaClient; seen: SqlQuery[] } {
@@ -63,6 +68,23 @@ describe("insensitiveEquals / insensitiveContains", () => {
       contains: "50\\%",
       mode: "insensitive",
     })
+  })
+})
+
+describe("starts/ends-with and case-sensitive helpers", () => {
+  it("escape the value for every pattern operator", () => {
+    expect(insensitiveStartsWith("a_")).toEqual({ startsWith: "a\\_", mode: "insensitive" })
+    expect(insensitiveEndsWith("%z")).toEqual({ endsWith: "\\%z", mode: "insensitive" })
+    expect(escapedContains("50%")).toEqual({ contains: "50\\%" })
+    expect(escapedStartsWith("[auto-accrual]")).toEqual({ startsWith: "[auto-accrual]" })
+    expect(escapedEndsWith("x_y")).toEqual({ endsWith: "x\\_y" })
+  })
+
+  it("binds the escaped value for a case-sensitive startsWith", async () => {
+    const { client, seen } = recordingClient()
+    await client.vendor.findFirst({ where: { name: escapedStartsWith("a_b") } })
+    expect(seen[0]?.sql).toMatch(/"name"::text LIKE \(\$1 \|\| '%'\)/)
+    expect(seen[0]?.args[0]).toBe("a\\_b")
   })
 })
 
