@@ -97,7 +97,9 @@ export function VendorTable() {
   })
 
   const onMutationError = (verb: string) => (err: unknown) =>
-    toast.error(err instanceof Error ? err.message : `Failed to ${verb} vendor`)
+    toast.error(err instanceof Error ? err.message : `Failed to ${verb} vendor`, {
+      duration: verb === "delete" ? 12_000 : undefined,
+    })
 
   const invalidate = () =>
     qc.invalidateQueries({ queryKey: queryKeys.admin.vendorsBase })

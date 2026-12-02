@@ -75,7 +75,9 @@ export function FacilityTable() {
   })
 
   const onMutationError = (verb: string) => (err: unknown) =>
-    toast.error(err instanceof Error ? err.message : `Failed to ${verb} facility`)
+    toast.error(err instanceof Error ? err.message : `Failed to ${verb} facility`, {
+      duration: verb === "delete" ? 12_000 : undefined,
+    })
 
   const invalidate = () =>
     qc.invalidateQueries({ queryKey: queryKeys.admin.facilitiesBase })
