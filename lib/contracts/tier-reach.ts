@@ -4,16 +4,27 @@ export const MS_PER_DAY = 86_400_000
 const DAYS_PER_MONTH = 30
 export const MIN_ELAPSED_SHARE_TO_JUDGE_REACH = 0.25
 export const MIN_ELAPSED_DAYS_TO_JUDGE_REACH = 7
+export const MAX_ELAPSED_DAYS_TO_JUDGE_REACH = 30
+export const STALE_SPEND_DATA_DAYS = 14
+
+export type TierReachUnjudgeableReason = "too_early" | "data_stale"
 
 export interface TierReachWindow {
   start: Date
   end: Date
 }
 
+export interface TierReachClock {
+  daysElapsed: number
+  daysRemaining: number
+  daysSinceData: number
+}
+
 export interface TierReach {
   daysElapsed: number
   daysRemaining: number
   periodDays: number
+  daysSinceData: number
   dailySpendRate: number
   monthlySpendRate: number
   daysToReach: number
@@ -21,6 +32,7 @@ export interface TierReach {
   projectedPeriodSpend: number
   reachable: boolean
   judgeable: boolean
+  unjudgeableReason: TierReachUnjudgeableReason | null
 }
 
 export function tierReachWindow(input: {
@@ -47,8 +59,30 @@ export function tierReachWindow(input: {
 export function minElapsedDaysToJudgeReach(periodDays: number): number {
   return Math.min(
     periodDays,
-    Math.max(MIN_ELAPSED_DAYS_TO_JUDGE_REACH, MIN_ELAPSED_SHARE_TO_JUDGE_REACH * periodDays),
+    Math.max(
+      MIN_ELAPSED_DAYS_TO_JUDGE_REACH,
+      Math.min(MAX_ELAPSED_DAYS_TO_JUDGE_REACH, MIN_ELAPSED_SHARE_TO_JUDGE_REACH * periodDays),
+    ),
   )
+}
+
+export function tierReachClock(input: {
+  window: TierReachWindow
+  asOf: Date
+  latestSpendDate: Date | string | null
+}): TierReachClock {
+  const startMs = input.window.start.getTime()
+  const endMs = input.window.end.getTime()
+  const asOfMs = Math.min(Math.max(input.asOf.getTime(), startMs), endMs)
+  const dataMs =
+    input.latestSpendDate === null
+      ? startMs
+      : Math.min(asOfMs, Math.max(startMs, new Date(input.latestSpendDate).getTime() + MS_PER_DAY))
+  return {
+    daysElapsed: (dataMs - startMs) / MS_PER_DAY,
+    daysRemaining: (endMs - dataMs) / MS_PER_DAY,
+    daysSinceData: (asOfMs - dataMs) / MS_PER_DAY,
+  }
 }
 
 export function tierReachFromDays(input: {
@@ -56,9 +90,11 @@ export function tierReachFromDays(input: {
   spendGap: number
   daysElapsed: number
   daysRemaining: number
+  daysSinceData: number
 }): TierReach {
   const daysElapsed = Math.max(0, input.daysElapsed)
   const daysRemaining = Math.max(0, input.daysRemaining)
+  const daysSinceData = Math.max(0, input.daysSinceData)
   const periodDays = daysElapsed + daysRemaining
   const spent = Math.max(0, input.spent)
   const dailySpendRate = daysElapsed > 0 ? spent / daysElapsed : 0
@@ -68,17 +104,21 @@ export function tierReachFromDays(input: {
       : dailySpendRate > 0
         ? input.spendGap / dailySpendRate
         : Number.POSITIVE_INFINITY
+  const stale = daysSinceData > STALE_SPEND_DATA_DAYS
+  const early = !(periodDays > 0 && daysElapsed >= minElapsedDaysToJudgeReach(periodDays))
   return {
     daysElapsed,
     daysRemaining,
     periodDays,
+    daysSinceData,
     dailySpendRate,
     monthlySpendRate: dailySpendRate * DAYS_PER_MONTH,
     daysToReach,
     monthsToReach: daysToReach / DAYS_PER_MONTH,
     projectedPeriodSpend: spent + dailySpendRate * daysRemaining,
     reachable: daysToReach <= daysRemaining,
-    judgeable: periodDays > 0 && daysElapsed >= minElapsedDaysToJudgeReach(periodDays),
+    judgeable: !stale && !early,
+    unjudgeableReason: stale ? "data_stale" : early ? "too_early" : null,
   }
 }
 
@@ -87,15 +127,11 @@ export function tierReach(input: {
   spendGap: number
   window: TierReachWindow
   asOf: Date
+  latestSpendDate: Date | string | null
 }): TierReach {
-  const asOfMs = Math.min(
-    Math.max(input.asOf.getTime(), input.window.start.getTime()),
-    input.window.end.getTime(),
-  )
   return tierReachFromDays({
     spent: input.spent,
     spendGap: input.spendGap,
-    daysElapsed: (asOfMs - input.window.start.getTime()) / MS_PER_DAY,
-    daysRemaining: (input.window.end.getTime() - asOfMs) / MS_PER_DAY,
+    ...tierReachClock(input),
   })
 }

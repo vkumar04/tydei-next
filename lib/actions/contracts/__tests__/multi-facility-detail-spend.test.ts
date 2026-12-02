@@ -46,7 +46,8 @@ const h = vi.hoisted(() => {
     cOGRecord: {
       findMany: async ({ where }: { where: Row }) => state.cog.filter((r) => match(r, where)),
       aggregate: async ({ where }: { where: Row }) => ({
-        _sum: { extendedPrice: sum(state.cog.filter((r) => match(r, where))) },
+        _sum: { extendedPrice: sum(state.cog.filter((r) => match(r, where))), quantity: null },
+        _max: { transactionDate: null },
       }),
       groupBy: async ({ by, where }: { by: string[]; where: Row }) => {
         const rows = state.cog.filter((r) => match(r, where))

@@ -14,6 +14,7 @@ let closedContractIds = new Set<string>()
 let failingContractIds = new Set<string>()
 let periodStart = "2026-01-01T00:00:00.000Z"
 let periodEnd = "2026-12-31T23:59:59.999Z"
+let latestSpendDate: string | null | undefined = undefined
 
 export function setOpenPeriodSpend(fn: SpendSource): void {
   source = fn
@@ -22,6 +23,7 @@ export function setOpenPeriodSpend(fn: SpendSource): void {
   failingContractIds = new Set()
   periodStart = "2026-01-01T00:00:00.000Z"
   periodEnd = "2026-12-31T23:59:59.999Z"
+  latestSpendDate = undefined
 }
 
 export function setOpenPeriodFailure(contractIds: readonly string[]): void {
@@ -44,13 +46,21 @@ export function setOpenPeriodEnd(iso: string): void {
   periodEnd = iso
 }
 
+export function setOpenPeriodLatestSpendDate(iso: string | null): void {
+  latestSpendDate = iso
+}
+
 export async function fakeOpenPeriodProjectionModule(): Promise<typeof OpenPeriodProjection> {
   const actual = await vi.importActual<typeof OpenPeriodProjection>(
     "@/lib/contracts/open-period-projection",
   )
   return {
     ...actual,
-    loadContractOpenPeriodProjection: async (contract: AccrualContract) => {
+    loadContractOpenPeriodProjection: async (
+      contract: AccrualContract,
+      _callerFacilityId: string | null,
+      asOf: Date = new Date(),
+    ) => {
       if (failingContractIds.has(contract.id)) {
         throw new Error(`projection failed for ${contract.id}`)
       }
@@ -71,6 +81,7 @@ export async function fakeOpenPeriodProjectionModule(): Promise<typeof OpenPerio
             tierAchieved: 0,
             rebatePercent: 0,
             projected: 0,
+            latestSpendDate: latestSpendDate === undefined ? asOf.toISOString() : latestSpendDate,
           }
           const step = actual.openPeriodStepForTerm(t, base)
           return { ...base, tierAchieved: step.currentTier, projected: step.currentPayable }
@@ -80,9 +91,18 @@ export async function fakeOpenPeriodProjectionModule(): Promise<typeof OpenPerio
     },
     loadTermOpenWindowSpend: async (input) => {
       const contract = input.contract as unknown as SpendContract
-      if (closedContractIds.has(contract.id)) return { qualifying: 0, paying: 0, open: false }
+      const window = {
+        quantity: 0,
+        latestSpendDate: latestSpendDate === undefined ? (input.asOf ?? new Date()).toISOString() : latestSpendDate,
+        periodStart,
+        periodEnd,
+        coverage: 1,
+      }
+      if (closedContractIds.has(contract.id)) {
+        return { ...window, qualifying: 0, paying: 0, open: false }
+      }
       const spend = source(contract)
-      return { qualifying: spend, paying: payingSource ? payingSource(contract) : spend, open: true }
+      return { ...window, qualifying: spend, paying: payingSource ? payingSource(contract) : spend, open: true }
     },
   }
 }

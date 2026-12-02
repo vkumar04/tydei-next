@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { openPeriodTierProgress } from "@/lib/contracts/open-period-tier-progress"
 import type { AccrualContract } from "@/lib/contracts/accrual-timeline/types"
@@ -36,6 +36,7 @@ const state = {
   tierAchieved: 1,
   rebatePercent: 2,
   projected: 1_200,
+  latestSpendDate: "2026-11-30T00:00:00.000Z",
 }
 
 describe("openPeriodTierProgress", () => {
@@ -80,14 +81,57 @@ describe("openPeriodTierProgress", () => {
     expect(progress.reachableThisPeriod).toBe(false)
   })
 
-  it("does not judge reach before a quarter of the period has elapsed", () => {
-    const progress = openPeriodTierProgress(
+  it("does not judge an annual window's reach before 30 days have elapsed", () => {
+    const early = openPeriodTierProgress(
       contract,
       { projected: 0, headline: null, terms: [{ ...state, tierSpend: 5_000, qualifyingSpend: 5_000, payingSpend: 5_000 }] },
-      new Date("2026-02-01T00:00:00Z"),
+      new Date("2026-01-25T00:00:00Z"),
     )!
-    expect(progress.daysElapsed).toBe(31)
+    expect(early.daysElapsed).toBe(24)
+    expect(early.reachJudgeable).toBe(false)
+    expect(early.reachUnjudgeableReason).toBe("too_early")
+
+    const judged = openPeriodTierProgress(
+      contract,
+      { projected: 0, headline: null, terms: [{ ...state, tierSpend: 5_000, qualifyingSpend: 5_000, payingSpend: 5_000 }] },
+      new Date("2026-01-31T00:00:00Z"),
+    )!
+    expect(judged.daysElapsed).toBe(30)
+    expect(judged.reachJudgeable).toBe(true)
+    expect(judged.reachUnjudgeableReason).toBeNull()
+  })
+
+  it("measures the daily rate up to the latest matched purchase, not up to today", () => {
+    const progress = openPeriodTierProgress(
+      contract,
+      { projected: 1_200, headline: 1_200, terms: [{ ...state, latestSpendDate: "2026-06-20T00:00:00.000Z" }] },
+      new Date("2026-06-30T00:00:00Z"),
+    )!
+    expect(progress.daysElapsed).toBe(171)
+    expect(progress.monthlySpendRate).toBeCloseTo((60_000 / 171) * 30, 6)
+    expect(progress.reachJudgeable).toBe(true)
+    expect(progress.latestSpendDate).toBe("2026-06-20T00:00:00.000Z")
+  })
+
+  it("does not judge reach when the latest matched purchase is more than 14 days old", () => {
+    const progress = openPeriodTierProgress(
+      contract,
+      { projected: 1_200, headline: 1_200, terms: [{ ...state, latestSpendDate: "2026-06-01T00:00:00.000Z" }] },
+      new Date("2026-06-30T00:00:00Z"),
+    )!
+    expect(progress.daysElapsed).toBe(152)
     expect(progress.reachJudgeable).toBe(false)
+    expect(progress.reachUnjudgeableReason).toBe("data_stale")
+  })
+
+  it("treats an open window with no matched purchases as stale once 14 days have passed", () => {
+    const progress = openPeriodTierProgress(
+      contract,
+      { projected: 0, headline: null, terms: [{ ...state, tierSpend: 0, qualifyingSpend: 0, payingSpend: 0, latestSpendDate: null }] },
+      new Date("2026-03-01T00:00:00Z"),
+    )!
+    expect(progress.daysElapsed).toBe(0)
+    expect(progress.reachUnjudgeableReason).toBe("data_stale")
   })
 
   it("starts the reach window at the contract's effective date and ends it at its expiration", () => {
@@ -114,24 +158,36 @@ describe("tier-progress surfaces read the open-period projection", () => {
   it.each([
     "lib/alerts/synthesize-persist.ts",
     "lib/actions/vendor-reports/audit-trail.ts",
+    "lib/actions/reports/audit-trail.ts",
   ])("%s", (p) => {
     expect(src(p)).toContain("loadContractOpenPeriodProjection")
     expect(src(p)).toContain("openPeriodTierProgress")
     expect(src(p)).not.toContain("termScopedSpendWhere")
   })
 
-  it("the vendor calculations tab no longer projects from trailing PO spend", () => {
-    const tab = src("components/vendor/reports/hub/vendor-reports-calculations-tab.tsx")
+  it.each([
+    "components/vendor/reports/hub/vendor-reports-calculations-tab.tsx",
+    "components/facility/reports/reports-calculations-tab.tsx",
+  ])("%s projects from the open period, not trailing PO spend", (p) => {
+    const tab = src(p)
     expect(tab).not.toContain("computeTierProgressProjection")
     expect(tab).not.toContain("totalEligibleSpend,")
+    expect(tab).not.toContain("recentSpend / 3")
     expect(tab).toContain("data?.openPeriod")
+    expect(tab).toContain("<TierProgressProjectionCard progress={progress} />")
   })
 
-  it("the vendor calculations tab says when the next tier is out of reach this period", () => {
-    const tab = src("components/vendor/reports/hub/vendor-reports-calculations-tab.tsx")
-    expect(tab).toContain("progress.reachableThisPeriod")
-    expect(tab).toContain("is not reachable this period at the current rate")
-    expect(tab).toContain("progress.reachJudgeable")
-    expect(tab).not.toContain("progress.spendGap / progress.monthlySpendRate")
+  it("the trailing-three-month projection helper is gone", () => {
+    expect(existsSync(join(__dirname, "..", "..", "..", "lib/reports/tier-progress-projection.ts"))).toBe(false)
+  })
+
+  it("the tier progress card says when the next tier is out of reach this period, and why reach is not judged", () => {
+    const card = src("components/shared/reports/tier-progress-projection-card.tsx")
+    expect(card).toContain("progress.reachableThisPeriod")
+    expect(card).toContain("is not reachable this period at the current rate")
+    expect(card).toContain("progress.reachJudgeable")
+    expect(card).toContain('progress.reachUnjudgeableReason === "data_stale"')
+    expect(card).toContain("Waiting for recent purchase data")
+    expect(card).not.toContain("progress.spendGap / progress.monthlySpendRate")
   })
 })

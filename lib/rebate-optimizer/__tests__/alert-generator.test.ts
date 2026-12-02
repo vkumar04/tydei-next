@@ -20,6 +20,7 @@ function baseContract(
     additionalRebateIfReached: 10_000,
     daysElapsedInPeriod: 150,
     daysUntilPeriodEnd: 365,
+    daysSinceData: 0,
     ...overrides,
   }
 }
@@ -270,5 +271,19 @@ describe("missed_tier_opportunity compares against the open period's end", () =>
       }),
     ])
     expect(alerts.map((a) => a.kind)).toEqual(["approaching_next_tier"])
+  })
+
+  it("does not call a tier out of reach while the latest purchase data is more than 14 days old", () => {
+    const stale = baseContract({
+      currentSpend: 300_000,
+      nextTierThreshold: 1_000_000,
+      daysElapsedInPeriod: 250,
+      daysUntilPeriodEnd: 30,
+      daysSinceData: 20,
+    })
+    expect(generateRebateAlerts([stale]).map((a) => a.kind)).not.toContain("missed_tier_opportunity")
+    expect(
+      generateRebateAlerts([{ ...stale, daysSinceData: 10 }]).map((a) => a.kind),
+    ).toContain("missed_tier_opportunity")
   })
 })

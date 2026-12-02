@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 import { getThresholdOpportunities } from "@/lib/actions/contracts/threshold-optimizer"
+import { THRESHOLD_PROJECTION_LABEL } from "@/lib/rebate-optimizer/threshold-opportunities"
 import Link from "next/link"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -42,8 +43,9 @@ export function ThresholdOpportunitiesCard({ facilityId }: { facilityId: string 
         <CardTitle>Compliance & Market-Share Opportunities</CardTitle>
         <CardDescription>
           Threshold-based rebates: how close each contract is to its
-          next tier, and the annual uplift unlocking that tier would
-          deliver. Sorted by smallest gap first.
+          next tier, what the open period has earned so far, and the
+          projected annual uplift unlocking that tier would deliver if
+          spend lands this period. Sorted by smallest gap first.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -105,15 +107,18 @@ export function ThresholdOpportunitiesCard({ facilityId }: { facilityId: string 
                   <span className="font-medium text-foreground">
                     {formatCurrency(row.currentRebatePerPeriod)}
                   </span>{" "}
-                  / period
+                  this period so far
                 </span>
-                {row.annualUplift != null && row.annualUplift > 0 && (
+                {row.projectedAnnualUplift != null && row.projectedAnnualUplift > 0 && (
                   <span className="text-emerald-600">
                     Unlocks:{" "}
                     <span className="font-medium">
-                      +{formatCurrency(row.annualUplift)}
+                      +{formatCurrency(row.projectedAnnualUplift)}
                     </span>{" "}
-                    / year
+                    / year{" "}
+                    <span className="text-muted-foreground">
+                      (projected, {THRESHOLD_PROJECTION_LABEL})
+                    </span>
                   </span>
                 )}
               </div>

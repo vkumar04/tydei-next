@@ -34,7 +34,7 @@ export function isScannerMarker(text: string): boolean {
   return SCANNER_MARKERS.some((marker) => body.startsWith(marker))
 }
 
-export const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".js", ".mjs", ".cjs"] as const
+export const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] as const
 
 export const EXCLUDED_PATH_PREFIXES = [
   "prisma/migrations/",
@@ -160,6 +160,20 @@ export function cssComments(text: string): SourceComment[] {
       i++
       continue
     }
+    if ((ch === "u" || ch === "U") && text.slice(i, i + 4).toLowerCase() === "url(" && !/[\w-]/.test(text[i - 1] ?? "")) {
+      let j = i + 4
+      while (j < text.length && /\s/.test(text[j]!)) j++
+      if (text[j] === '"' || text[j] === "'") {
+        i = j
+        continue
+      }
+      while (j < text.length && text[j] !== ")") {
+        if (text[j] === "\\") j++
+        j++
+      }
+      i = j + 1
+      continue
+    }
     if (ch === "/" && text[i + 1] === "*") {
       const close = text.indexOf("*/", i + 2)
       const end = close === -1 ? text.length : close + 2
@@ -171,6 +185,81 @@ export function cssComments(text: string): SourceComment[] {
     i++
   }
   return comments
+}
+
+type Heredoc = { delimiter: string; stripTabs: boolean }
+
+const SHELL_WORD_BREAK = /[\s;&|()<>]/
+
+function scanShellLine(
+  line: string,
+  openQuote: '"' | "'" | null,
+): { commentAt: number | null; heredocs: Heredoc[]; quote: '"' | "'" | null } {
+  const heredocs: Heredoc[] = []
+  let quote = openQuote
+  let i = 0
+  while (i < line.length) {
+    const ch = line[i]!
+    if (quote === "'") {
+      if (ch === "'") quote = null
+      i++
+      continue
+    }
+    if (quote === '"') {
+      if (ch === "\\") i += 2
+      else {
+        if (ch === '"') quote = null
+        i++
+      }
+      continue
+    }
+    if (ch === "\\") {
+      i += 2
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch
+      i++
+      continue
+    }
+    if (ch === "#" && (i === 0 || SHELL_WORD_BREAK.test(line[i - 1]!))) {
+      return { commentAt: i, heredocs, quote }
+    }
+    if (ch === "<" && line[i + 1] === "<" && line[i + 2] !== "<" && line[i - 1] !== "<") {
+      let j = i + 2
+      const stripTabs = line[j] === "-"
+      if (stripTabs) j++
+      while (line[j] === " " || line[j] === "\t") j++
+      const match = /^(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][\w-]*))/.exec(line.slice(j))
+      if (match) {
+        heredocs.push({ delimiter: match[1] ?? match[2] ?? match[3]!, stripTabs })
+        i = j + match[0].length
+        continue
+      }
+    }
+    i++
+  }
+  return { commentAt: null, heredocs, quote }
+}
+
+export function shellCommentLines(text: string): { line: number; text: string }[] {
+  const out: { line: number; text: string }[] = []
+  const pending: Heredoc[] = []
+  let quote: '"' | "'" | null = null
+  text.split("\n").forEach((raw, i) => {
+    const line = raw.replace(/\r$/, "")
+    const open = pending[0]
+    if (open) {
+      if ((open.stripTabs ? line.replace(/^\t+/, "") : line) === open.delimiter) pending.shift()
+      return
+    }
+    if (i === 0 && line.startsWith("#!")) return
+    const scanned = scanShellLine(line, quote)
+    quote = scanned.quote
+    if (scanned.commentAt !== null) out.push({ line: i + 1, text: line.trim() })
+    pending.push(...scanned.heredocs)
+  })
+  return out
 }
 
 export function sourceComments(fileName: string, text: string): SourceComment[] {

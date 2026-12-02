@@ -3,7 +3,10 @@
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
-import { calculateRenewalRisk, type RenewalRiskResult } from "@/lib/contracts/performance"
+import {
+  loadContractRenewalRisk,
+  type RenewalRiskResult,
+} from "@/lib/contracts/renewal-risk"
 import {
   computeContractUtilization,
   type ContractUtilization,
@@ -33,28 +36,17 @@ export async function getContractPerformance(contractId: string): Promise<{
       },
     })
     if (!contract) return { utilization: null, renewalRisk: null }
+    const asOf = new Date()
     const { utilization, lastClosedUtilizationPct } = await computeContractUtilization(
       contract,
       facility.id,
-      new Date(),
+      asOf,
     )
-
-    const renewalRisk: RenewalRiskResult | null = contract.expirationDate
-      ? calculateRenewalRisk({
-          daysRemaining: Math.max(
-            0,
-            Math.ceil(
-              (contract.expirationDate.getTime() - Date.now()) /
-                (1000 * 60 * 60 * 24),
-            ),
-          ),
-          compliancePct: Number(contract.complianceRate ?? 100),
-          avgPriceVariancePct: 0,
-          avgResponseTimeHours: 0,
-          rebateUtilizationPct: lastClosedUtilizationPct ?? undefined,
-          openIssues: 0,
-        })
-      : null
+    const renewalRisk = await loadContractRenewalRisk(contract, {
+      callerFacilityId: facility.id,
+      asOf,
+      lastClosedUtilizationPct,
+    })
 
     return serialize({ utilization, renewalRisk })
   } catch (err) {

@@ -3,6 +3,7 @@ import {
   setNoOpenPeriod,
   setOpenPeriodFailure,
   setOpenPeriodEnd,
+  setOpenPeriodLatestSpendDate,
   setOpenPeriodSpend,
   setOpenPeriodStart,
 } from "@/tests/support/open-period-projection-fake"
@@ -684,6 +685,38 @@ describe("missed-tier alerts project from days elapsed in the open period", () =
 
     expect(await missedKinds("2026-10-20T00:00:00Z")).toEqual([])
     expect(await missedKinds("2026-11-01T00:00:00Z")).toEqual(["c-reach"])
+  })
+
+  it("waits for recent purchase data instead of calling a tier out of reach on a stale import", async () => {
+    contractRows = [ladderContract(1_000_000)]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 10_000 } }]
+    setOpenPeriodStart("2026-10-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+    setOpenPeriodLatestSpendDate("2026-11-01T00:00:00.000Z")
+
+    expect(await missedKinds("2026-12-01T00:00:00Z")).toEqual([])
+    expect(await missedKinds("2026-11-10T00:00:00Z")).toEqual(["c-reach"])
+  })
+
+  it("paces the alert and the vendor tab on the latest matched purchase, so a late import does not understate the rate", async () => {
+    const contract = ladderContract(100_000)
+    contractRows = [contract]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 61_000 } }]
+    setOpenPeriodStart("2026-10-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+    setOpenPeriodLatestSpendDate("2026-10-31T00:00:00.000Z")
+    const asOf = new Date("2026-11-12T00:00:00Z")
+
+    const accrual = contract as unknown as AccrualContract
+    const progress = openPeriodTierProgress(
+      accrual,
+      await loadContractOpenPeriodProjection(accrual, "fac-1", asOf),
+      asOf,
+    )!
+    expect(progress.daysElapsed).toBe(31)
+    expect(progress.reachJudgeable).toBe(true)
+    expect(progress.reachableThisPeriod).toBe(true)
+    expect(await missedKinds(asOf.toISOString())).toEqual([])
   })
 
   it.each([

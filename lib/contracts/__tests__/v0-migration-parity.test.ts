@@ -5,7 +5,8 @@ import {
   crossVendorTieIn,
 } from "../tie-in-bundle-math"
 import { cogPriceVarianceBand, spendTrend } from "../cog-variance-band"
-import { spendConcentration, renewalRisk } from "../performance-metrics"
+import { spendConcentration } from "../performance-metrics"
+import { calculateRenewalRisk as renewalRisk } from "../renewal-risk"
 import { serviceSlaPenalty } from "../sla-penalty"
 
 describe("cogPriceVarianceBand — golden", () => {

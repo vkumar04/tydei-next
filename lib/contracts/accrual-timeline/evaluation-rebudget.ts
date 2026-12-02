@@ -50,6 +50,14 @@ export function applyEvaluationRebudget(ctx: {
             )
           : 0
     const spendForWindow = windowSpend(spendInRange)
+    const latestSpendForWindow = (w: AccrualWindow): string | null => {
+      if (!r.latestSpendInRange || !grid) return null
+      const latest = r.latestSpendInRange(
+        new Date(Math.max(w.periodStart.getTime(), grid.start.getTime())),
+        new Date(Math.min(w.periodEnd.getTime(), endOfDayUTC(end).getTime())),
+      )
+      return latest ? latest.toISOString() : null
+    }
     const paidSpendForWindow = r.paidSpendInRange
       ? windowSpend(r.paidSpendInRange)
       : spendForWindow
@@ -102,6 +110,7 @@ export function applyEvaluationRebudget(ctx: {
           tierAchieved: openTailRow.tierAchieved,
           rebatePercent: openTailRow.rebatePercent,
           projected: openTailRow.accruedAmount,
+          latestSpendDate: latestSpendForWindow(grid.openTail),
         }
       }
       for (let i = 0; i < r.rows.length; i++) {
@@ -207,6 +216,7 @@ export function applyEvaluationRebudget(ctx: {
         tierAchieved: tail.tierAchieved,
         rebatePercent: tail.rebatePercent,
         projected: tailEarned > 0 ? tailEarned : 0,
+        latestSpendDate: latestSpendForWindow(openTail),
       }
     }
     if (tailEarned > 0) {

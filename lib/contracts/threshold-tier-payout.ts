@@ -1,3 +1,6 @@
+import { paidShare } from "@/lib/contracts/accrual"
+import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
+
 const LEGACY_PAYOUT_WARNED = new Set<string>()
 
 export function thresholdTierPayout(
@@ -17,4 +20,38 @@ export function thresholdTierPayout(
     return raw * 100
   }
   return raw
+}
+
+export interface ThresholdPeriodBasis {
+  qualifyingSpend: number
+  paidSpend: number
+  quantity: number
+  coverage: number
+  growthBaselinePerPeriod: number
+}
+
+export function thresholdPaidSpendBase(basis: ThresholdPeriodBasis): number {
+  return (
+    Math.max(0, basis.qualifyingSpend - basis.growthBaselinePerPeriod * basis.coverage) *
+    paidShare(basis.qualifyingSpend, basis.paidSpend)
+  )
+}
+
+export function isPerUnitThresholdTier(tier: { rebateType?: string | null }): boolean {
+  return tier.rebateType === "fixed_rebate_per_unit" || tier.rebateType === "per_procedure_rebate"
+}
+
+export function marketShareTierPeriodPayment(
+  tier: { rebateValue: unknown; rebateType?: string | null },
+  basis: ThresholdPeriodBasis,
+  contractId: string,
+  source: string,
+): number {
+  if (tier.rebateType === "percent_of_spend") {
+    return thresholdPaidSpendBase(basis) * Number(tier.rebateValue ?? 0)
+  }
+  if (isPerUnitThresholdTier(tier)) {
+    return basis.quantity * Number(tier.rebateValue ?? 0)
+  }
+  return fixedTierPayout(thresholdTierPayout(tier, contractId, source), basis.qualifyingSpend)
 }

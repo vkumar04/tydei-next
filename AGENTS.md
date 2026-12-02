@@ -194,7 +194,8 @@ never the test.
   (`auth-scope-scanner-skip:`, `read-only-guard-skip:`,
   `schema-scanner-skip:`, `redirect-swallow-skip`). Guarded by
   `lib/__tests__/no-comments-scanner.test.ts` over every tracked
-  `.ts/.tsx/.js/.mjs/.cjs/.css` file and the `.sh` files under `scripts/`;
+  `.ts/.tsx/.mts/.cts/.js/.jsx/.mjs/.cjs/.css` file and the `.sh` files
+  under `scripts/` (heredoc bodies excepted);
   the allowlist lives in `tests/support/source-comments.ts` and
   `bun scripts/strip-comments.ts <file>` removes the rest. Out of scope:
   `prisma/migrations/` (never edit an applied migration — its checksum is
@@ -298,9 +299,10 @@ never the test.
   likewise keeps alerting and leaves that contract's open tier alerts alone
   until the alert's recorded `period_end` has passed, then resolves them
   (`mapInBatchesSettled`, `lib/utils/map-in-batches.ts`).
-  The tier-threshold alert and the vendor Calculations tab use
-  `openPeriodTierProgress` (`lib/contracts/open-period-tier-progress.ts`), so
-  their gap equals the optimizer's. "Reached in X months" and the
+  The tier-threshold alert and the vendor and facility Reports Calculations
+  tabs use `openPeriodTierProgress` (`lib/contracts/open-period-tier-progress.ts`),
+  so their gap equals the optimizer's; both tabs render it through
+  `TierProgressProjectionCard` (`components/shared/reports/`). "Reached in X months" and the
   optimizer's missed-tier alert go through `tierReach`
   (`lib/contracts/tier-reach.ts`). Its window is `tierReachWindow`: the open
   period clamped to the later of the contract's effective date and the
@@ -308,11 +310,17 @@ never the test.
   contract's expiration and the term's `effectiveEnd` — never the
   contract's expiration alone. Reach is projected per day: spend so far ÷
   days elapsed × days remaining against the gap (a monthly rate is that
-  daily rate × 30, with no one-month floor). Reach is not judged — no
-  missed-tier alert, and the vendor tab says "too early to project" —
-  until at least 25% of the window and at least 7 days have elapsed
-  (`minElapsedDaysToJudgeReach`; the whole window if it is shorter than 7
-  days); a period's first days are too noisy to call a tier out of reach.
+  daily rate × 30, with no one-month floor). Days elapsed run to the day
+  after the latest matched purchase in the open window, capped at today
+  (`tierReachClock`, fed by `latestSpendDate` on the open period), so a late
+  COG import does not understate the rate. Reach is not judged — no
+  missed-tier alert, and the Calculations tabs say "too early to project" —
+  until elapsed ≥ max(7 days, min(30 days, 25% of the window)), capped at
+  the window length (`minElapsedDaysToJudgeReach`); a period's first days
+  are too noisy to call a tier out of reach. It is not judged either when
+  the latest matched purchase is more than 14 days old
+  (`STALE_SPEND_DATA_DAYS`, reason `data_stale`; no matched purchase counts
+  from the window start): the tabs say "Waiting for recent purchase data".
   The missed-tier alert also still needs the window to end within 90 days.
   Never project from vendor-wide or trailing-12-month spend. The Overview tab's rebate-utilization card
   (`getContractPerformance`, `lib/contracts/contract-utilization.ts`) reads
@@ -326,7 +334,16 @@ never the test.
   period-to-date figure: its utilization input is the last closed
   evaluation period's (`lastClosed` on the projection), and it is omitted
   (the other weights renormalized) when no period has closed or that period
-  had nothing to earn.
+  had nothing to earn. Renewal risk has one reducer and one loader,
+  `calculateRenewalRisk` / `loadContractRenewalRisk`
+  (`lib/contracts/renewal-risk.ts`), used by the contract detail page, the
+  facility analytics action and the vendor renewal batch, so a contract
+  scores the same everywhere (`renewal-risk-surface-parity.test.ts`). Its
+  other inputs: days to expiration, the stored compliance rate (omitted
+  when null), the mean absolute variance of the latest 50 invoice lines from
+  the contract's vendors at its participating facilities, and the count of
+  unread facility-portal alerts on the contract at those facilities.
+  Responsiveness has no data source and is omitted.
 - **Outstanding is earned minus collected.** Every outstanding / uncollected
   number goes through `lib/contracts/rebate-outstanding.ts`
   (`sumOutstandingRebates`, `rebateOutstanding`; for ledger rows
