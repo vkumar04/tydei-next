@@ -23,10 +23,8 @@ const ROUTE_GATES = new Set([...ACTION_GATES, "denyUnlessPortalWriter", "denyUnl
 const ROUTE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
 const SKIP_MARKER = "read-only-guard-skip:"
 
-const ALLOWLIST = new Set<string>([
-  "lib/actions/auth.ts#requestPasswordReset",
-  "lib/actions/auth.ts#resetPassword",
-])
+const ALLOWLIST = new Map<string, string>([])
+const USED_ALLOWLIST = new Set<string>()
 
 interface Hit {
   file: string
@@ -164,8 +162,11 @@ function scanSource(
   for (const f of fns) {
     if (!include(f) || !f.fn.body) continue
     if (!resolve(f.name, "writes", new Set())) continue
-    if (ALLOWLIST.has(`${rel}#${f.name}`)) continue
     if (resolve(f.name, "gated", new Set())) continue
+    if (ALLOWLIST.has(`${rel}#${f.name}`)) {
+      USED_ALLOWLIST.add(`${rel}#${f.name}`)
+      continue
+    }
     const line = sf.getLineAndCharacterOfPosition(f.fn.getStart(sf)).line + 1
     hits.push({ file: rel, fn: f.name, line })
   }
@@ -230,6 +231,16 @@ describe("read-only mutation guard scanner (Part 3 security remediation)", () =>
     const hits = await scanRoutes()
     if (hits.length > 0) throw new Error(failureMessage(hits))
     expect(hits).toEqual([])
+  })
+
+  it("every allowlist entry suppresses a real ungated writer and gives a reason", async () => {
+    USED_ALLOWLIST.clear()
+    await scanActions()
+    await scanRoutes()
+    for (const [key, reason] of ALLOWLIST) {
+      expect(USED_ALLOWLIST.has(key) ? key : `unused: ${key}`).toBe(key)
+      expect(reason.trim()).not.toBe("")
+    }
   })
 
   it("does not accept a gate that only appears in a comment", () => {
