@@ -1,7 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireAdmin, requireAuth, requireFacility } from "@/lib/actions/auth"
+import { requireAuth, requireFacility } from "@/lib/actions/auth"
 import { getPrincipal } from "@/lib/auth/principal"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { ProductCategory } from "@/lib/generated/prisma/client"
@@ -14,25 +14,53 @@ import {
 } from "@/lib/categories/resolve"
 import { mappedCategoryUniverse } from "@/lib/contracts/mapped-category-universe"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
+import { categoryVisibleWhere } from "@/lib/categories/category-scope"
+import {
+  createScopedCategory,
+  deleteScopedCategory,
+  updateScopedCategory,
+  type CategoryWriteResult,
+  type CreateCategoryInput,
+  type UpdateCategoryInput,
+} from "@/lib/categories/category-writes"
+import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
+import { revalidatePath } from "next/cache"
 
 export interface CategoryNode extends ProductCategory {
   children: CategoryNode[]
 }
 
-export async function getCategories(opts?: { includeSuperseded?: boolean }) {
-  await requireAuth()
+export interface CategoryOption {
+  id: string
+  name: string
+  isGlobal: boolean
+}
 
-  const categories = await prisma.productCategory.findMany({
-    select: { id: true, name: true },
+async function viewerFacilityId(): Promise<string | null> {
+  const principal = await getPrincipal()
+  return principal?.role === "facility" ? (principal.facility?.id ?? null) : null
+}
+
+export async function getCategories(opts?: {
+  includeSuperseded?: boolean
+}): Promise<CategoryOption[]> {
+  await requireAuth()
+  const facilityId = await viewerFacilityId()
+
+  const rows = await prisma.productCategory.findMany({
+    where: categoryVisibleWhere(facilityId),
+    select: { id: true, name: true, facilityId: true },
     orderBy: { name: "asc" },
   })
+  const categories = rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    isGlobal: r.facilityId === null,
+  }))
   if (opts?.includeSuperseded) {
     return serialize(categories)
   }
-  const principal = await getPrincipal()
-  const scopeFacilityId =
-    principal?.role === "facility" ? (principal.facility?.id ?? null) : null
-  const confirmedMap = await loadConfirmedCategoryMap(scopeFacilityId)
+  const confirmedMap = await loadConfirmedCategoryMap(facilityId)
   const normKey = normalizeCategoryKey
   const presentNames = new Set(categories.map((c) => normKey(c.name)))
   const superseded = new Set(
@@ -51,9 +79,10 @@ export async function getMappedCategoryUniverse(): Promise<string[]> {
 }
 
 export async function getCategoryTree(): Promise<CategoryNode[]> {
-  await requireFacility()
+  const { facility } = await requireFacility()
 
   const categories = await prisma.productCategory.findMany({
+    where: categoryVisibleWhere(facility.id),
     orderBy: { name: "asc" },
   })
 
@@ -81,50 +110,52 @@ export async function getCategoryTree(): Promise<CategoryNode[]> {
   return serialize(roots)
 }
 
-export async function createCategory(input: {
-  name: string
-  description?: string
-  parentId?: string
-}) {
-  await requireFacility()
-  await requireCanMutate()
-
-  const category = await prisma.productCategory.create({
-    data: {
-      name: input.name,
-      description: input.description,
-      parentId: input.parentId,
-    },
+export async function createCategory(
+  input: CreateCategoryInput,
+): Promise<SafeResult<CategoryWriteResult>> {
+  const ctx: { facilityId: string | null } = { facilityId: null }
+  return toSafeResult("createCategory", ctx, async () => {
+    const { facility } = await requireFacility()
+    ctx.facilityId = facility.id
+    await requireCanMutate()
+    const result = await createScopedCategory(
+      prisma,
+      { kind: "facility", facilityId: facility.id },
+      input,
+    )
+    revalidatePath("/dashboard/settings")
+    return result
   })
-  return serialize(category)
 }
 
 export async function updateCategory(
   id: string,
-  input: { name?: string; description?: string; parentId?: string | null }
-) {
-  await requireAdmin()
-
-  const category = await prisma.productCategory.update({
-    where: { id },
-    data: {
-      ...(input.name !== undefined && { name: input.name }),
-      ...(input.description !== undefined && { description: input.description }),
-      ...(input.parentId !== undefined && { parentId: input.parentId }),
-    },
+  input: UpdateCategoryInput,
+): Promise<SafeResult<CategoryWriteResult>> {
+  const ctx: { categoryId: string; facilityId: string | null } = { categoryId: id, facilityId: null }
+  return toSafeResult("updateCategory", ctx, async () => {
+    const { facility } = await requireFacility()
+    ctx.facilityId = facility.id
+    await requireCanMutate()
+    const result = await prisma.$transaction((tx) =>
+      updateScopedCategory(tx, { kind: "facility", facilityId: facility.id }, id, input),
+    )
+    revalidatePath("/dashboard/settings")
+    return result
   })
-  return serialize(category)
 }
 
-export async function deleteCategory(id: string) {
-  await requireAdmin()
-
-  await prisma.$transaction(async (tx) => {
-    await tx.productCategory.updateMany({
-      where: { parentId: id },
-      data: { parentId: null },
-    })
-    await tx.productCategory.delete({ where: { id } })
+export async function deleteCategory(id: string): Promise<SafeResult<{ id: string }>> {
+  const ctx: { categoryId: string; facilityId: string | null } = { categoryId: id, facilityId: null }
+  return toSafeResult("deleteCategory", ctx, async () => {
+    const { facility } = await requireFacility()
+    ctx.facilityId = facility.id
+    await requireCanMutate()
+    await prisma.$transaction((tx) =>
+      deleteScopedCategory(tx, { kind: "facility", facilityId: facility.id }, id),
+    )
+    revalidatePath("/dashboard/settings")
+    return { id }
   })
 }
 

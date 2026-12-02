@@ -26,6 +26,7 @@ import {
 } from "@/lib/contracts/recompute/after-cog-change"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import { assertCategoryIdsAssignable } from "@/lib/categories/category-scope"
 import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 import { statusAfterExpirationChange } from "@/lib/contracts/lifecycle-status"
@@ -128,6 +129,16 @@ async function _updateContractImpl(
     facility,
     [...(data.facilityIds ?? []), ...(data.additionalFacilityIds ?? [])],
     contractParticipatingFacilityIds(existing),
+  )
+
+  await assertCategoryIdsAssignable(
+    prisma,
+    [data.productCategoryId, ...(data.categoryIds ?? [])],
+    existing.facilityId ?? facility.id,
+    [
+      existing.productCategoryId,
+      ...(existing.contractCategories ?? []).map((cc) => cc.productCategoryId),
+    ],
   )
 
   const updateData: Prisma.ContractUpdateInput = {}

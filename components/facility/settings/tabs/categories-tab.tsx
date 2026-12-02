@@ -7,6 +7,7 @@ import { getCategories, createCategory, updateCategory, deleteCategory } from "@
 import { queryKeys } from "@/lib/query-keys"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -39,21 +40,40 @@ export function CategoriesTab() {
     queryFn: () => getCategories(),
   })
 
+  const invalidate = () => qc.invalidateQueries({ queryKey: queryKeys.categories.all })
+
   const createMut = useMutation({
-    mutationFn: createCategory,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: queryKeys.categories.all }); toast.success("Category created"); closeDialog() },
-    onError: () => toast.error("Failed to create category"),
+    mutationFn: async (input: { name: string; description?: string }) => {
+      const res = await createCategory(input)
+      if (!res.ok) throw new Error(res.error)
+      return res.data
+    },
+    onSuccess: (data) => {
+      invalidate()
+      toast.success(data.existed ? `"${data.name}" already exists` : "Category created")
+      closeDialog()
+    },
+    onError: (err) => toast.error(err.message),
   })
 
   const updateMut = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { name: string; description?: string } }) => updateCategory(id, data),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: queryKeys.categories.all }); toast.success("Category updated"); closeDialog() },
-    onError: () => toast.error("Failed to update category"),
+    mutationFn: async ({ id, data }: { id: string; data: { name: string; description?: string } }) => {
+      const res = await updateCategory(id, data)
+      if (!res.ok) throw new Error(res.error)
+      return res.data
+    },
+    onSuccess: () => { invalidate(); toast.success("Category updated"); closeDialog() },
+    onError: (err) => toast.error(err.message),
   })
 
   const deleteMut = useMutation({
-    mutationFn: deleteCategory,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: queryKeys.categories.all }); toast.success("Category deleted") },
+    mutationFn: async (id: string) => {
+      const res = await deleteCategory(id)
+      if (!res.ok) throw new Error(res.error)
+      return res.data
+    },
+    onSuccess: () => { invalidate(); toast.success("Category deleted") },
+    onError: (err) => toast.error(err.message),
   })
 
   function closeDialog() {
@@ -89,7 +109,7 @@ export function CategoriesTab() {
             <CardTitle className="flex items-center gap-2">
               <FolderTree className="h-5 w-5" /> Product Categories
             </CardTitle>
-            <CardDescription>Manage product categories for contracts and pricing</CardDescription>
+            <CardDescription>Categories you add are private to your facility. Shared categories are managed by an administrator.</CardDescription>
           </div>
           <Button onClick={() => { closeDialog(); setAddOpen(true) }}>
             <Plus className="h-4 w-4" /> Add Category
@@ -100,7 +120,7 @@ export function CategoriesTab() {
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Items</TableHead>
+                <TableHead>Scope</TableHead>
                 <TableHead className="w-[100px]" />
               </TableRow>
             </TableHeader>
@@ -117,12 +137,16 @@ export function CategoriesTab() {
                       <span className="font-medium">{c.name}</span>
                     </div>
                   </TableCell>
-                  <TableCell className="text-muted-foreground">—</TableCell>
                   <TableCell>
-                    <div className="flex gap-1">
-                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(c)}><Pencil className="h-3 w-3" /></Button>
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => deleteMut.mutate(c.id)}><Trash2 className="h-3 w-3" /></Button>
-                    </div>
+                    <Badge variant={c.isGlobal ? "outline" : "secondary"}>{c.isGlobal ? "Shared" : "Your facility"}</Badge>
+                  </TableCell>
+                  <TableCell>
+                    {c.isGlobal ? null : (
+                      <div className="flex gap-1">
+                        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${c.name}`} onClick={() => openEdit(c)}><Pencil className="h-3 w-3" /></Button>
+                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" aria-label={`Delete ${c.name}`} disabled={deleteMut.isPending} onClick={() => deleteMut.mutate(c.id)}><Trash2 className="h-3 w-3" /></Button>
+                      </div>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

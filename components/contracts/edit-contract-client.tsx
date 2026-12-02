@@ -165,6 +165,16 @@ function EditContractForm({
     queryFn: () => getCategories(),
     initialData: categories,
   })
+  const pickerCategories = useMemo(() => {
+    const base = liveCategories ?? categories
+    const seen = new Set(base.map((c) => c.id))
+    const linked = [
+      contract.productCategory,
+      ...(contract.contractCategories ?? []).map((cc) => cc.productCategory),
+    ].filter((c): c is { id: string; name: string } => !!c && !seen.has(c.id))
+    const extra = Array.from(new Map(linked.map((c) => [c.id, c] as const)).values())
+    return [...base, ...extra.map((c) => ({ id: c.id, name: c.name, isGlobal: false }))]
+  }, [liveCategories, categories, contract.productCategory, contract.contractCategories])
   const { data: liveMappedCategories } = useQuery({
     queryKey: queryKeys.categories.mappedUniverse,
     queryFn: () => getMappedCategoryUniverse(),
@@ -471,12 +481,17 @@ function EditContractForm({
             form={form}
             contractId={contractId}
             vendors={vendors}
-            categories={liveCategories ?? categories}
+            categories={pickerCategories}
             onCreateCategory={async (name) => {
-              const created = await createCategory({ name })
+              const res = await createCategory({ name })
+              if (!res.ok) throw new Error(res.error)
               await queryClient.invalidateQueries({ queryKey: queryKeys.categories.all })
-              toast.success(`Created category "${created.name}"`)
-              return { id: created.id, name: created.name }
+              toast.success(
+                res.data.existed
+                  ? `Using existing category "${res.data.name}"`
+                  : `Created category "${res.data.name}"`,
+              )
+              return { id: res.data.id, name: res.data.name }
             }}
           />
         </TabsContent>

@@ -12,7 +12,8 @@ import { useCreateContract } from "@/hooks/use-contracts"
 import { createContractDocumentSafe } from "@/lib/actions/contracts/document-attach"
 import { importContractPricingSafe, type ContractPricingItem } from "@/lib/actions/pricing-files"
 import { parsePricingFile, buildPricingItems } from "@/lib/utils/parse-pricing-file"
-import { createCategory, getCategories, getMappedCategoryUniverse } from "@/lib/actions/categories"
+import { createCategory, getCategories, getMappedCategoryUniverse, type CategoryOption } from "@/lib/actions/categories"
+import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { computePricingVsCOG } from "@/lib/actions/cog-records"
 import { deriveContractTotalFromCOG } from "@/lib/actions/contracts/derive-from-cog"
 import { useAutoFillWhenPristine } from "@/hooks/use-auto-fill-when-pristine"
@@ -53,7 +54,7 @@ import { roundToCents } from "@/lib/money/round"
 
 interface NewContractClientProps {
   vendors: { id: string; name: string; displayName: string | null }[]
-  categories: { id: string; name: string }[]
+  categories: CategoryOption[]
   mappedCategories?: string[]
 }
 
@@ -257,29 +258,22 @@ export function NewContractClient({
     )
     setPricingCategories(cats)
 
-    const existingNames = new Set(liveCategories.map((c) => c.name.toLowerCase()))
-    let createdCount = 0
-    for (const cat of cats) {
-      if (!existingNames.has(cat.toLowerCase())) {
-        try {
-          await createCategory({ name: cat })
-          createdCount++
-        } catch {
-        }
-      }
-    }
-    if (createdCount > 0) {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.categories.all })
-    }
     await queryClient.invalidateQueries({
       queryKey: queryKeys.categories.mappedUniverse,
     })
 
     if (cats.length > 0) {
-      const refreshedCats = queryClient.getQueryData<{ id: string; name: string }[]>(queryKeys.categories.all)
-      const catList = refreshedCats ?? liveCategories
+      const ordered = [
+        ...liveCategories.filter((c) => !c.isGlobal),
+        ...liveCategories.filter((c) => c.isGlobal),
+      ]
       const matchedIds = cats
-        .map((cat) => catList.find((c) => c.name.toLowerCase() === cat.toLowerCase())?.id)
+        .map(
+          (cat) =>
+            ordered.find(
+              (c) => canonicalizeCategoryName(c.name) === canonicalizeCategoryName(cat),
+            )?.id,
+        )
         .filter((id): id is string => !!id)
       if (matchedIds.length > 0) {
         const existing = form.getValues("categoryIds") ?? []
@@ -742,10 +736,15 @@ export function NewContractClient({
           vendors={vendors}
           categories={liveCategories}
           onCreateCategory={async (name) => {
-            const created = await createCategory({ name })
+            const res = await createCategory({ name })
+            if (!res.ok) throw new Error(res.error)
             await queryClient.invalidateQueries({ queryKey: queryKeys.categories.all })
-            toast.success(`Created category "${created.name}"`)
-            return { id: created.id, name: created.name }
+            toast.success(
+              res.data.existed
+                ? `Using existing category "${res.data.name}"`
+                : `Created category "${res.data.name}"`,
+            )
+            return { id: res.data.id, name: res.data.name }
           }}
         />
 

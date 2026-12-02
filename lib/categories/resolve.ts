@@ -3,8 +3,9 @@ import { prisma } from "@/lib/db"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
 import { insensitiveEquals } from "@/lib/db/insensitive-equals"
+import { categoryVisibleWhere, preferOwnCategories } from "@/lib/categories/category-scope"
 
-type CategoryRow = { id: string; name: string }
+type CategoryRow = { id: string; name: string; facilityId?: string | null }
 
 type PrismaClientOrTx = typeof prisma | Prisma.TransactionClient
 
@@ -200,9 +201,7 @@ export async function resolveCategoryName(
   const mapped = (await loadConfirmedCategoryMap(opts.facilityId)).get(normalize(trimmed))
   if (mapped) return mapped
 
-  const all = await prisma.productCategory.findMany({
-    select: { id: true, name: true },
-  })
+  const all = await loadVisibleCategoryRows(opts.facilityId)
   return matchFromList(trimmed, all)?.name ?? null
 }
 
@@ -222,9 +221,7 @@ export async function resolveCategoryNamesBulk(
 
   const mappingByName = await loadConfirmedCategoryMap(opts.facilityId)
 
-  const all = await prisma.productCategory.findMany({
-    select: { id: true, name: true },
-  })
+  const all = await loadVisibleCategoryRows(opts.facilityId)
 
   for (const name of unique) {
     const mapped = mappingByName.get(normalize(name))
@@ -239,13 +236,24 @@ export async function resolveCategoryNamesBulk(
   return result
 }
 
+async function loadVisibleCategoryRows(
+  facilityId: string | null,
+): Promise<CategoryRow[]> {
+  const rows = await prisma.productCategory.findMany({
+    where: categoryVisibleWhere(facilityId),
+    select: { id: true, name: true, facilityId: true },
+    orderBy: { createdAt: "asc" },
+  })
+  return preferOwnCategories(rows, facilityId)
+}
+
 function matchFromList(
   name: string,
   rows: CategoryRow[],
 ): CategoryRow | null {
   const norm = normalize(name)
-  const exact = rows.find((r) => r.name.toLowerCase() === name.toLowerCase())
-  if (exact) return exact
-  const collapsed = rows.find((r) => normalize(r.name) === norm)
-  return collapsed ?? null
+  const candidates = rows.filter((r) => normalize(r.name) === norm)
+  if (candidates.length === 0) return null
+  const tier = candidates.filter((r) => r.facilityId === candidates[0].facilityId)
+  return tier.find((r) => r.name.trim() === name.trim()) ?? tier[0]
 }

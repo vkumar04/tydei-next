@@ -35,10 +35,10 @@ d("createContract round-trip (real Prisma)", () => {
   })
 
   it("creates an evergreen contract with 2 scoped terms, resolves category IDs to names, matches COG correctly", async () => {
-    const cats = await prisma.productCategory.findMany({ take: 2 })
+    const cats = await prisma.productCategory.findMany({ where: { facilityId: null }, take: 2 })
     expect(cats.length).toBeGreaterThanOrEqual(2)
 
-    const names = await resolveCategoryIdsToNames(cats.map((c) => c.id))
+    const names = await resolveCategoryIdsToNames(cats.map((c) => c.id), null)
     expect(names).toEqual(cats.map((c) => c.name))
 
     const contract = await prisma.contract.create({
