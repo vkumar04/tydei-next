@@ -28,6 +28,7 @@ import {
   assertPayorTermOrder,
   importPayorCptRatesAtomically,
 } from "@/lib/case-costing/payor-contract-writes"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface PayorContractRef {
   id: string
@@ -93,9 +94,9 @@ function adminListWhere(
   if (input.search) {
     and.push({
       OR: [
-        { payorName: { contains: input.search, mode: "insensitive" } },
-        { contractNumber: { contains: input.search, mode: "insensitive" } },
-        { facility: { name: { contains: input.search, mode: "insensitive" } } },
+        { payorName: insensitiveContains(input.search) },
+        { contractNumber: insensitiveContains(input.search) },
+        { facility: { name: insensitiveContains(input.search) } },
       ],
     })
   }

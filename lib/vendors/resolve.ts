@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db"
 import { matchVendorByAlias } from "@/lib/vendor-aliases"
 import { vendorNameKey } from "@/lib/vendors/normalize"
+import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 const UNKNOWN_VENDOR_ID = "unknown-vendor-placeholder"
 
@@ -92,7 +93,7 @@ export async function resolveVendorIdsBulk(
         result.set(name.toLowerCase(), created.id)
       } catch {
         const found = await prisma.vendor.findFirst({
-          where: { name: { equals: name, mode: "insensitive" } },
+          where: { name: insensitiveEquals(name) },
           select: { id: true },
         })
         if (found) result.set(name.toLowerCase(), found.id)
@@ -146,7 +147,7 @@ async function createVendor(name: string): Promise<string> {
     return created.id
   } catch {
     const found = await prisma.vendor.findFirst({
-      where: { name: { equals: name, mode: "insensitive" } },
+      where: { name: insensitiveEquals(name) },
       select: { id: true },
     })
     if (found) return found.id

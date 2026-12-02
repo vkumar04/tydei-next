@@ -65,8 +65,10 @@ export function useTeamMembers(orgId: string) {
 
 export function useInviteTeamMember(orgId: string) {
   return useToastMutation(
-    (input: { email: string; role: string }) =>
-      inviteTeamMember({ organizationId: orgId, ...input }),
+    async (input: { email: string; role: string }) => {
+      const result = await inviteTeamMember({ organizationId: orgId, ...input })
+      if (!result.ok) throw new Error(result.error)
+    },
     { invalidate: [queryKeys.settings.team(orgId)] },
   )
 }
@@ -114,8 +116,10 @@ export function useVendorTeamMembers(orgId: string) {
 
 export function useInviteVendorTeamMember(orgId: string) {
   return useToastMutation(
-    (input: { email: string; role: string; subRole: string }) =>
-      inviteVendorTeamMember({ organizationId: orgId, ...input }),
+    async (input: { email: string; role: string; subRole: string }) => {
+      const result = await inviteVendorTeamMember({ organizationId: orgId, ...input })
+      if (!result.ok) throw new Error(result.error)
+    },
     { invalidate: [queryKeys.settings.team(orgId)] },
   )
 }

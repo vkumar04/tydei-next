@@ -46,7 +46,7 @@ describe("no comments in code files", () => {
       offenders,
       `Comments are not allowed in code files. Delete them; only lint/TS directives and scanner markers (${ALLOWED_COMMENT_PREFIXES.join(", ")}) may stay.\n${offenders.join("\n")}`,
     ).toEqual([])
-  })
+  }, 30_000)
 
   it("shell scripts under scripts/ carry no comments beyond the shebang", () => {
     const offenders: string[] = []

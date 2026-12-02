@@ -20,7 +20,7 @@ export interface Surgeon {
   avgMarginPct: number
   commercialOrPrivatePayors: number
   totalPayors: number
-  payorMixScore: number
+  payorMixScore: number | null
   spendScore: number
   overallScore: number
   color: ScoreColor

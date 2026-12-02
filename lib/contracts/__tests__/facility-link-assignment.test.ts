@@ -48,7 +48,7 @@ describe("linking facilities to a contract is limited to the caller's assigned f
       assertFacilitiesLinkableByCaller(home, ["f-home", "f-assigned"]),
     ).resolves.toBeUndefined()
     expect(h.assignmentFindMany).toHaveBeenCalledWith({
-      where: { userId: "u-1" },
+      where: { userId: "u-1", facilityId: { in: ["f-home", "f-assigned", "f-unassigned"] } },
       select: { facilityId: true },
     })
   })

@@ -12,7 +12,7 @@ export interface ScoreInput {
 }
 
 export interface SurgeonScoreResult {
-  payorMixScore: number
+  payorMixScore: number | null
   spendScore: number
   bmiScore: number
   ageScore: number
@@ -25,7 +25,7 @@ export function calculateSurgeonScores(input: ScoreInput): SurgeonScoreResult {
   const payorMixScore =
     input.totalPayors > 0
       ? (input.commercialOrPrivatePayors / input.totalPayors) * 100
-      : 0
+      : null
   const bmiScore = clamp0100(input.bmiUnder40Pct ?? 80)
   const ageScore = clamp0100(input.ageUnder65Pct ?? 70)
   const spendScore = Math.max(0, 100 - input.avgSpendPerCase / 500)
@@ -33,8 +33,10 @@ export function calculateSurgeonScores(input: ScoreInput): SurgeonScoreResult {
     input.avgCaseTimeMinutes == null
       ? 0
       : Math.max(0, 100 - input.avgCaseTimeMinutes / 5)
+  const components = [bmiScore, ageScore, spendScore, timeScore]
+  if (payorMixScore !== null) components.push(payorMixScore)
   const overallScore = Math.round(
-    (payorMixScore + bmiScore + ageScore + spendScore + timeScore) / 5,
+    components.reduce((sum, v) => sum + v, 0) / components.length,
   )
   let color: ScoreColor
   if (overallScore >= 75) color = "green"

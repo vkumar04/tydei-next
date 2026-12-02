@@ -43,7 +43,7 @@ vi.mock("@/lib/db", () => {
       model === "productCategory"
         ? new Proxy(t.productCategory, {
             get: (m, op: string) =>
-              op === "findFirst"
+              op === "findMany"
                 ? async (arg: unknown) => {
                     calls.push({ model, op, arg })
                     return productCategoryFindFirst(arg)
@@ -94,8 +94,8 @@ beforeEach(() => {
   productCategoryFindFirst.mockReset()
   upsertConfirmedCategoryMapping.mockClear()
   productCategoryFindFirst
-    .mockResolvedValueOnce({ id: "cat-old", name: "Joints", parentId: null })
-    .mockResolvedValueOnce({ id: "cat-new", name: "Ortho", parentId: null })
+    .mockResolvedValueOnce([{ id: "cat-old", name: "Joints", facilityId: null }])
+    .mockResolvedValueOnce([{ id: "cat-new", name: "Ortho", facilityId: "f1" }])
 })
 
 describe("remapCOGCategory — taxonomy retarget stays inside the caller's tenant", () => {
@@ -114,6 +114,19 @@ describe("remapCOGCategory — taxonomy retarget stays inside the caller's tenan
     expect(find("contractProductCategory", "findMany")[0]?.arg).toMatchObject({
       where: { productCategoryId: "cat-new", contract: OWN },
     })
+  })
+
+  it("looks categories up only within the caller's own + global scope", async () => {
+    const { remapCOGCategory } = await import("@/lib/actions/cog-category-mapping")
+    await remapCOGCategory({ cogCategory: "Joints", contractCategory: "Ortho" })
+
+    const lookups = find("productCategory", "findMany")
+    expect(lookups).toHaveLength(2)
+    for (const l of lookups) {
+      expect(l.arg).toMatchObject({
+        where: { AND: [{ OR: [{ facilityId: "f1" }, { facilityId: null }] }, expect.anything()] },
+      })
+    }
   })
 
   it("never mutates the global ProductCategory taxonomy from a facility remap", async () => {

@@ -290,7 +290,7 @@ describe("member-write actions — requireCan('members.manage') gate", () => {
           email: "new@example.com",
           role: "admin",
         }),
-      ).resolves.toBeUndefined()
+      ).resolves.toEqual({ ok: true, data: null })
 
       expect(requireCanMock).toHaveBeenCalledWith("members.manage")
       expect(authCreateInvitationMock).toHaveBeenCalledOnce()

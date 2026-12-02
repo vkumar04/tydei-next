@@ -84,7 +84,7 @@ vi.mock("@/lib/db", () => {
       createMany: termProductCreateManyMock,
     },
     productCategory: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([{ id: "cat-1" }, { id: "cat-2" }]),
     },
   }
   return {

@@ -46,6 +46,7 @@ import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import { insensitiveContains, insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 export type { ProposalScores } from "@/lib/prospective-analysis/scoring"
 export type { DynamicRebateTier } from "@/lib/prospective-analysis/rebate-tiers"
@@ -417,7 +418,7 @@ export async function getVendorLookbackComparison(input: {
     if (!vendor && input.vendorName?.trim()) {
       const raw = input.vendorName.trim()
       vendor = await prisma.vendor.findFirst({
-        where: { name: { equals: raw, mode: "insensitive" } },
+        where: { name: insensitiveEquals(raw) },
         select: { id: true, name: true },
       })
       if (!vendor) {
@@ -426,14 +427,14 @@ export async function getVendorLookbackComparison(input: {
           .trim()
         if (stripped && stripped.toLowerCase() !== raw.toLowerCase()) {
           vendor = await prisma.vendor.findFirst({
-            where: { name: { equals: stripped, mode: "insensitive" } },
+            where: { name: insensitiveEquals(stripped) },
             select: { id: true, name: true },
           })
         }
         if (!vendor) {
           const candidates = await prisma.vendor.findMany({
             where: {
-              name: { contains: stripped || raw, mode: "insensitive" },
+              name: insensitiveContains(stripped || raw),
             },
             select: { id: true, name: true },
             take: 2,

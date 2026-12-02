@@ -29,6 +29,7 @@ import {
   type TermFormValues,
 } from "@/lib/validators/contract-terms"
 import { resolveCategoryIdsToNames } from "@/lib/contracts/resolve-category-names"
+import { assertCategoryIdsAssignable } from "@/lib/categories/category-scope"
 import { normalizeScopedItemNumbers } from "@/lib/contracts/normalize-scoped-item-numbers"
 import { humanizeCreateContractError } from "@/lib/contracts/humanize-create-contract-error"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
@@ -123,11 +124,20 @@ async function _createContractImpl(
     return replay
   }
 
+  await assertCategoryIdsAssignable(
+    prisma,
+    [data.productCategoryId, ...data.categoryIds],
+    session.facility.id,
+  )
+
   const resolvedCategoryNamesByTerm = new Map<number, string[]>()
   for (let i = 0; i < dataTerms.length; i++) {
     const ids = dataTerms[i].scopedCategoryIds
     if (ids && ids.length > 0) {
-      resolvedCategoryNamesByTerm.set(i, await resolveCategoryIdsToNames(ids))
+      resolvedCategoryNamesByTerm.set(
+        i,
+        await resolveCategoryIdsToNames(ids, session.facility.id),
+      )
     }
   }
 

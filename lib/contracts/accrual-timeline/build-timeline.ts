@@ -44,6 +44,7 @@ import type {
   ClosedPeriodTermSpend,
   OpenPeriodTermProjection,
 } from "@/lib/contracts/open-period-payable"
+import { escapedStartsWith } from "@/lib/db/insensitive-equals"
 
 async function carveOutProjectionRows(
   contract: AccrualContract,
@@ -164,9 +165,9 @@ async function buildAccrualTimelineRows(
             OR: [
               ...AUTO_ACCRUAL_PREFIXES.filter(
                 (p) => p !== AUTO_ACCRUAL_PREFIX && p !== AUTO_TRUE_UP_PREFIX,
-              ).map((p) => ({ notes: { startsWith: p } })),
+              ).map((p) => ({ notes: escapedStartsWith(p) })),
               {
-                notes: { startsWith: AUTO_TRUE_UP_PREFIX },
+                notes: escapedStartsWith(AUTO_TRUE_UP_PREFIX),
                 termId: { in: overlayTermIds },
               },
             ],

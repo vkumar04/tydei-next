@@ -11,8 +11,9 @@ import { logAudit } from "@/lib/audit"
 import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
-import { computeStaleDateShift } from "@/lib/case-costing/normalize-stale-case-dates"
-import { computeMissingPayorAssignment } from "@/lib/case-costing/assign-missing-payor"
+import { staleCaseDateWarning } from "@/lib/case-costing/stale-case-date-warning"
+import { classifyPayorClass, normalizeImportedPayorClass } from "@/lib/case-costing/payor-mix"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface CaseWithRelations {
   id: string
@@ -121,7 +122,7 @@ export async function getCases(input: {
 
   const where = {
     facilityId: facility.id,
-    ...(input.surgeonName && { surgeonName: { contains: input.surgeonName, mode: "insensitive" as const } }),
+    ...(input.surgeonName && { surgeonName: insensitiveContains(input.surgeonName) }),
     ...(input.cptCode && { primaryCptCode: input.cptCode }),
     ...(input.dateFrom || input.dateTo
       ? {
@@ -247,6 +248,7 @@ export async function importCases(input: {
   imported: number
   errors: number
   caseIds: Record<string, string>
+  dateWarning: string | null
 }> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
@@ -255,30 +257,10 @@ export async function importCases(input: {
   let errors = 0
   const BATCH = 500
 
-  const dateShift = computeStaleDateShift(
-    input.cases.map((c) => ({
-      caseNumber: c.caseNumber,
-      dateOfSurgery: parseDateToUTC(c.dateOfSurgery),
-    })),
+  const dateWarning = staleCaseDateWarning(
+    input.cases.map((c) => parseDateToUTC(c.dateOfSurgery)),
     new Date(),
   )
-  if (dateShift) {
-    console.info(
-      `[importCases] stale upload (all cases >12mo old) — normalizing ${dateShift.size} case date(s) into the trailing 12 months`,
-    )
-  }
-
-  const payorAssignment = computeMissingPayorAssignment(
-    input.cases.map((c) => ({
-      caseNumber: c.caseNumber,
-      payorClass: c.payorClass,
-    })),
-  )
-  if (payorAssignment) {
-    console.info(
-      `[importCases] upload has no payor column — assigning a demo payor mix to ${payorAssignment.size} case(s)`,
-    )
-  }
 
   for (let i = 0; i < input.cases.length; i += BATCH) {
     const batch = input.cases.slice(i, i + BATCH)
@@ -290,9 +272,7 @@ export async function importCases(input: {
 
           const reimburse = caseData.totalReimbursement ?? 0
 
-          const dateOfSurgery =
-            dateShift?.get(caseData.caseNumber) ??
-            parseDateToUTC(caseData.dateOfSurgery)
+          const dateOfSurgery = parseDateToUTC(caseData.dateOfSurgery)
 
           return {
             caseNumber: caseData.caseNumber,
@@ -306,10 +286,7 @@ export async function importCases(input: {
             margin: reimburse - spend,
             timeInOr: caseData.timeInOr,
             timeOutOr: caseData.timeOutOr,
-            payorClass:
-              caseData.payorClass?.trim() ||
-              payorAssignment?.get(caseData.caseNumber) ||
-              null,
+            payorClass: normalizeImportedPayorClass(caseData.payorClass),
           }
         }),
       })
@@ -339,7 +316,7 @@ export async function importCases(input: {
     metadata: { imported, errors, totalCases: input.cases.length },
   })
 
-  return { imported, errors, caseIds }
+  return { imported, errors, caseIds, dateWarning }
 }
 
 export async function recomputeSupplyContractStatus(): Promise<{
@@ -490,13 +467,6 @@ export async function getSurgeonScorecards(
     },
   })
 
-  const COMMERCIAL_PAYORS = new Set([
-    "commercial",
-    "blue_cross",
-    "aetna",
-    "united",
-  ])
-
   function caseDurationMinutes(c: { timeInOr: string | null; timeOutOr: string | null }) {
     if (!c.timeInOr || !c.timeOutOr) return null
     const [inH, inM] = c.timeInOr.split(":").map(Number)
@@ -576,9 +546,10 @@ export async function getSurgeonScorecards(
       entry.cptCounts.set(p.cptCode, (entry.cptCounts.get(p.cptCode) ?? 0) + 1)
     }
 
-    if (c.payorClass) {
+    const payorType = classifyPayorClass(c.payorClass)
+    if (payorType) {
       entry.payorTotal++
-      if (COMMERCIAL_PAYORS.has(c.payorClass)) entry.payorCommercial++
+      if (payorType === "commercial") entry.payorCommercial++
     }
     if (c.patientBmi != null) {
       entry.bmiTotal++

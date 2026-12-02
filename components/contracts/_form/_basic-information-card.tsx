@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useCreateVendor } from "@/hooks/use-vendor-crud"
 import { X, Plus } from "lucide-react"
+import { toast } from "sonner"
 import { suggestSimilarCategory } from "@/lib/categories/fuzzy-match"
 import { Field } from "@/components/shared/forms/field"
 import { Input } from "@/components/ui/input"
@@ -199,6 +200,8 @@ export function BasicInformationCard({
       const created = await onCreateCategory(name)
       selectCategoryId(created.id)
       setNewCategoryName("")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create category")
     } finally {
       setCreatingCategory(false)
     }

@@ -14,6 +14,7 @@ import {
 } from "@/lib/validators/vendors"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
+import { insensitiveContains, insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 export async function getVendors() {
   await requireFacility()
@@ -38,9 +39,9 @@ export async function getVendorList(input: VendorFilters) {
   const searchCondition: Prisma.VendorWhereInput | null = search
     ? {
         OR: [
-          { name: { contains: search, mode: "insensitive" } },
-          { code: { contains: search, mode: "insensitive" } },
-          { displayName: { contains: search, mode: "insensitive" } },
+          { name: insensitiveContains(search) },
+          { code: insensitiveContains(search) },
+          { displayName: insensitiveContains(search) },
         ],
       }
     : null
@@ -108,8 +109,8 @@ export async function createVendor(input: CreateVendorInput) {
     ),
   ]
   const collisions: Prisma.VendorWhereInput[] = candidates.flatMap((value) => [
-    { name: { equals: value, mode: "insensitive" } },
-    { displayName: { equals: value, mode: "insensitive" } },
+    { name: insensitiveEquals(value) },
+    { displayName: insensitiveEquals(value) },
   ])
   const existing = await prisma.vendor.findFirst({
     where: { OR: collisions },

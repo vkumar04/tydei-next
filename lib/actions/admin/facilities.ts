@@ -27,6 +27,7 @@ import {
 } from "@/lib/admin/tenant-delete"
 import { tenantBillingBlocker } from "@/lib/admin/tenant-billing-guard"
 import { diffFields } from "@/lib/admin/audit-diff"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface AdminFacilityRow {
   id: string
@@ -75,7 +76,7 @@ export async function adminGetFacilities(input: {
   if (status) baseWhere.status = status
 
   const where: Prisma.FacilityWhereInput = search
-    ? { ...baseWhere, name: { contains: search, mode: "insensitive" } }
+    ? { ...baseWhere, name: insensitiveContains(search) }
     : baseWhere
 
   const [statusGroups, searchMatchTotal, userTotal, contractTotal] =

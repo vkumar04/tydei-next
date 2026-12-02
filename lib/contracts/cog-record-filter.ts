@@ -1,4 +1,5 @@
 import type { Prisma, COGMatchStatus } from "@/lib/generated/prisma/client"
+import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export const COG_VARIANCE_ONLY = "variance_only" as const
 
@@ -40,9 +41,9 @@ export function cogRecordWhere(
   if (search) {
     conditions.push({
       OR: [
-        { inventoryDescription: { contains: search, mode: "insensitive" } },
-        { inventoryNumber: { contains: search, mode: "insensitive" } },
-        { vendorItemNo: { contains: search, mode: "insensitive" } },
+        { inventoryDescription: insensitiveContains(search) },
+        { inventoryNumber: insensitiveContains(search) },
+        { vendorItemNo: insensitiveContains(search) },
       ],
     })
   }

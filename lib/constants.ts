@@ -35,6 +35,7 @@ export const adminNav: NavItem[] = [
   { label: "Dashboard", href: "/admin/dashboard", icon: "LayoutDashboard" },
   { label: "Facilities", href: "/admin/facilities", icon: "Building2" },
   { label: "Payor Contracts", href: "/admin/payor-contracts", icon: "CreditCard" },
+  { label: "Categories", href: "/admin/categories", icon: "Tags" },
   { label: "Vendors", href: "/admin/vendors", icon: "Truck" },
   { label: "Users", href: "/admin/users", icon: "Users" },
   { label: "Billing", href: "/admin/billing", icon: "CreditCard" },
