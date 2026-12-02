@@ -62,11 +62,11 @@ export async function getVendorRebateCalculationAudit(
   const asOf = new Date()
   const [projection, latestFeedDate] = await Promise.all([
     loadContractOpenPeriodProjection(contract, null, asOf),
-    loadLatestFeedDate(contractParticipatingFacilityIds(contract), asOf),
+    loadLatestFeedDate(contractParticipatingFacilityIds(contract), asOf, [contract.vendorId]),
   ])
   const openPeriod = openPeriodTierProgress(contract, projection, asOf, latestFeedDate)
   return serialize({
     ...buildRebateCalcAudit(contract, poLines),
-    openPeriod: openPeriod ? { ...openPeriod, latestFeedDate: null } : null,
+    openPeriod,
   })
 }

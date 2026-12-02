@@ -234,6 +234,11 @@ describe("shell comment detection", () => {
     expect(lines(src)).toEqual(["esac # real"])
   })
 
+  it("reads an unparenthesised #*) case pattern as the comment bash and zsh parse it as", () => {
+    const src = ['case "$line" in', "  #*) continue ;;", "  *) echo \"$line\" ;;", "esac"].join("\n")
+    expect(lines(src)).toEqual(["#*) continue ;;"])
+  })
+
   it("honours escaped quotes inside ANSI-C quoting", () => {
     expect(lines(["echo $'it\\'s # x'", "echo $'tab\\t#y' # real"].join("\n"))).toEqual(["echo $'tab\\t#y' # real"])
   })

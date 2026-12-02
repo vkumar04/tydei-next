@@ -133,7 +133,7 @@ export function ThresholdOpportunitiesCard({ facilityId }: { facilityId: string 
                   <span className="text-muted-foreground">
                     Too early in the open period to project Tier {row.nextTierNumber} —{" "}
                     {Math.floor(row.projection.daysElapsed)} of{" "}
-                    {Math.round(row.projection.periodDays)} days elapsed
+                    {Math.round(row.projection.periodDays)} days covered by purchase data
                   </span>
                 ) : null}
               </div>

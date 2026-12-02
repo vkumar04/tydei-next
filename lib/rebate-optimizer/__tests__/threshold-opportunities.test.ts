@@ -127,7 +127,7 @@ describe("buildThresholdOpportunity", () => {
     expect(opp.projection.unjudgeableReason).toBe("too_early")
   })
 
-  it("projects a sparse window on the wall clock when the facility feed is current: one $100k buy on Oct 1, viewed Dec 2", () => {
+  it("projects a sparse window through the newest feed day: one $100k buy on Oct 1, feed through Nov 30, viewed Dec 2", () => {
     const viewed = new Date("2026-12-02T00:00:00Z")
     const opp = buildThresholdOpportunity({
       contract,
@@ -137,7 +137,7 @@ describe("buildThresholdOpportunity", () => {
       asOf: viewed,
       latestFeedDate: new Date("2026-11-30T00:00:00Z"),
     })!
-    const elapsed = 62
+    const elapsed = 61
     const periodDays = 92 - 1 / 86_400_000
     const projectedSpend = 100_000 * (periodDays / elapsed)
     expect(opp.projection).toMatchObject({ judgeable: true, unjudgeableReason: null, daysElapsed: elapsed })

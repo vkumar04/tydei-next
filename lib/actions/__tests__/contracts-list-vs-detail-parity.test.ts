@@ -75,6 +75,9 @@ let cogAgg: { _sum: { extendedPrice: number | null } } = {
 let cogVendorAgg: { _sum: { extendedPrice: number | null } } = {
   _sum: { extendedPrice: 0 },
 }
+let cogMarketAgg: { _sum: { extendedPrice: number | null } } = {
+  _sum: { extendedPrice: 0 },
+}
 let periodAgg: { _sum: { totalSpend: number | null } } = {
   _sum: { totalSpend: 0 },
 }
@@ -107,7 +110,7 @@ vi.mock("@/lib/db", () => ({
       aggregate: vi.fn(async ({ where }: { where: { contractId?: string; vendorId?: string } }) => {
         if (where.contractId) return cogAgg
         if (where.vendorId) return cogVendorAgg
-        return { _sum: { extendedPrice: 0 } }
+        return cogMarketAgg
       }),
     },
     rebate: {
@@ -184,6 +187,7 @@ beforeEach(() => {
   cogByVendor = []
   cogAgg = { _sum: { extendedPrice: 0 } }
   cogVendorAgg = { _sum: { extendedPrice: 0 } }
+  cogMarketAgg = { _sum: { extendedPrice: 0 } }
   periodAgg = { _sum: { totalSpend: 0 } }
 })
 
@@ -364,6 +368,8 @@ describe("contracts list vs detail parity", () => {
 
     contractRows = [msContract]
     cogByVendor = [{ vendorId: "v-ms", _sum: { extendedPrice: 200_000 } }]
+    cogVendorAgg = { _sum: { extendedPrice: 92_600 } }
+    cogMarketAgg = { _sum: { extendedPrice: 100_000 } }
 
     const opportunities = await getRebateOpportunities("fac-test")
     const opp = opportunities.find((o) => o.contractId === "c-ms")

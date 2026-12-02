@@ -30,6 +30,7 @@ type Contract = {
 
 let contractRows: Contract[] = []
 let cogAggRows: Array<{ vendorId: string; _sum: { extendedPrice: number } }> = []
+let windowSpend = { vendor: 0, market: 0 }
 
 vi.mock("@/lib/contracts/open-period-projection", async () =>
   (await import("@/tests/support/open-period-projection-fake")).fakeOpenPeriodProjectionModule(),
@@ -38,7 +39,12 @@ vi.mock("@/lib/contracts/open-period-projection", async () =>
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findMany: vi.fn(async () => contractRows) },
-    cOGRecord: { groupBy: vi.fn(async () => cogAggRows) },
+    cOGRecord: {
+      groupBy: vi.fn(async () => cogAggRows),
+      aggregate: vi.fn(async ({ where }: { where: { vendorId?: unknown } }) => ({
+        _sum: { extendedPrice: where.vendorId ? windowSpend.vendor : windowSpend.market },
+      })),
+    },
   },
 }))
 
@@ -59,16 +65,17 @@ describe("getRebateOpportunities — market_share metric routing", () => {
   )
     contractRows = []
     cogAggRows = []
+    windowSpend = { vendor: 0, market: 0 }
   })
 
-  it("picks Tier 2 at 92.6% market share, not Tier 1 (stale period) or Tier 3 (spend overflow)", async () => {
+  it("picks Tier 2 at the open window's 92.6% market share, not the stale stored share, Tier 1 (stale period) or Tier 3 (spend overflow)", async () => {
     contractRows = [
       {
         id: "sn-rebate",
         name: "Smith & Nephew Rebate Agreement",
         vendorId: "vendor-sn",
         status: "active",
-        currentMarketShare: 92.6,
+        currentMarketShare: 40,
         complianceRate: null,
         vendor: { name: "Smith & Nephew" },
         periods: [{ totalSpend: 600_000, tierAchieved: 1 }],
@@ -99,6 +106,7 @@ describe("getRebateOpportunities — market_share metric routing", () => {
       },
     ]
     cogAggRows = [{ vendorId: "vendor-sn", _sum: { extendedPrice: 7_325_983 } }]
+    windowSpend = { vendor: 92_600, market: 100_000 }
 
     const { getRebateOpportunities } = await import("@/lib/actions/rebate-optimizer")
     const result = await getRebateOpportunities()
@@ -148,7 +156,7 @@ describe("getRebateOpportunities — market_share metric routing", () => {
     expect(result[0].nextRebatePercent).toBe(4)
   })
 
-  it("market_share contract with currentMarketShare=null reads as below baseline", async () => {
+  it("market_share contract reads as below baseline when the open window has no category spend", async () => {
     contractRows = [
       {
         id: "no-ms",
@@ -207,6 +215,7 @@ describe("getRebateOpportunities — market_share metric routing", () => {
       },
     ]
     cogAggRows = [{ vendorId: "v-4", _sum: { extendedPrice: 1_000_000 } }]
+    windowSpend = { vendor: 1_000_000, market: 1_000_000 }
 
     const { getRebateOpportunities } = await import("@/lib/actions/rebate-optimizer")
     const result = await getRebateOpportunities()
