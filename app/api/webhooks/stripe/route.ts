@@ -27,15 +27,16 @@ export async function POST(request: NextRequest) {
     throw err
   }
 
+  const stripe = getStripe()
   let event: Stripe.Event
 
   try {
-    event = getStripe().webhooks.constructEvent(body, signature, webhookSecret)
+    event = stripe.webhooks.constructEvent(body, signature, webhookSecret)
   } catch {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 })
   }
 
-  await handleStripeWebhook(event)
+  await handleStripeWebhook(event, stripe)
 
   return NextResponse.json({ received: true })
 }

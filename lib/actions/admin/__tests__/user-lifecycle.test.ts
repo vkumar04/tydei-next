@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest"
 
 const m = {
   userFindUnique: vi.fn(),
+  userFindFirst: vi.fn(),
   userFindMany: vi.fn(),
   userCount: vi.fn(),
   userGroupBy: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock("@/lib/db", () => {
   const client = {
     user: {
       findUnique: (a: unknown) => m.userFindUnique(a),
+      findFirst: (a: unknown) => m.userFindFirst(a),
       findMany: (a: unknown) => m.userFindMany(a),
       count: (a: unknown) => m.userCount(a),
       groupBy: (a: unknown) => m.userGroupBy(a),
@@ -172,6 +174,7 @@ beforeEach(() => {
   m.userFindUnique.mockImplementation((a: { where: { id?: string; email?: string } }) =>
     Promise.resolve(a.where.email ? null : existingUser()),
   )
+  m.userFindFirst.mockResolvedValue(null)
   m.userDelete.mockResolvedValue({})
   m.userDeleteMany.mockResolvedValue({ count: 1 })
   m.sessionDeleteMany.mockResolvedValue({ count: 2 })
@@ -338,9 +341,7 @@ describe("update input is validated and whitelisted", () => {
   })
 
   it("returns a clean message for a duplicate email", async () => {
-    m.userFindUnique.mockImplementation((a: { where: { id?: string; email?: string } }) =>
-      Promise.resolve(a.where.email ? { id: "someone-else" } : existingUser()),
-    )
+    m.userFindFirst.mockResolvedValue({ id: "someone-else" })
     expect(err(await adminUpdateUser("u1", { email: "taken@x.com" }))).toBe(
       "A user with that email already exists.",
     )
@@ -529,6 +530,106 @@ describe("access tier changes", () => {
   })
 })
 
+describe("an organization keeps an active admin when users leave it", () => {
+  type FindManyArgs = {
+    where: { userId?: { in?: string[]; notIn?: string[] }; organizationId?: string }
+  }
+
+  function orgState(opts: {
+    leaving: Array<{ role: string; organizationId?: string; name?: string }>
+    remaining: string[]
+  }) {
+    m.memberFindMany.mockImplementation((a: FindManyArgs) => {
+      if (a.where.userId?.in) {
+        return Promise.resolve(
+          opts.leaving.map((l) => ({
+            role: l.role,
+            organizationId: l.organizationId ?? "org-1",
+            organization: { name: l.name ?? "Lighthouse Surgical Center" },
+          })),
+        )
+      }
+      return Promise.resolve(opts.remaining.map((role) => ({ role })))
+    })
+  }
+
+  it("blocks deleting the last active admin of an org that has other members", async () => {
+    orgState({ leaving: [{ role: "admin" }], remaining: ["member", "member"] })
+    expect(err(await adminDeleteUser("u1"))).toMatch(
+      /leave Lighthouse Surgical Center without an active admin/,
+    )
+    expect(m.userDelete).not.toHaveBeenCalled()
+  })
+
+  it("only counts active remaining members", async () => {
+    orgState({ leaving: [{ role: "owner" }], remaining: ["member"] })
+    await adminDeleteUser("u1")
+    const remainingQuery = m.memberFindMany.mock.calls
+      .map((c) => c[0] as FindManyArgs & { where: { user?: unknown } })
+      .find((a) => a.where.organizationId === "org-1")
+    expect(remainingQuery?.where).toEqual({
+      organizationId: "org-1",
+      userId: { notIn: ["u1"] },
+      user: { deactivatedAt: null },
+    })
+  })
+
+  it("allows deleting an admin when another active admin remains", async () => {
+    orgState({ leaving: [{ role: "admin" }], remaining: ["member", "owner"] })
+    expect(ok(await adminDeleteUser("u1"))).toEqual({ deleted: 1 })
+  })
+
+  it("allows the last member of an org to leave", async () => {
+    orgState({ leaving: [{ role: "admin" }], remaining: [] })
+    expect(ok(await adminDeleteUser("u1"))).toEqual({ deleted: 1 })
+  })
+
+  it("does not block a plain member leaving an org that already lacks an admin", async () => {
+    orgState({ leaving: [{ role: "member" }], remaining: ["member"] })
+    expect(ok(await adminDeleteUser("u1"))).toEqual({ deleted: 1 })
+  })
+
+  it("blocks a bulk delete that removes every admin of an org", async () => {
+    orgState({ leaving: [{ role: "admin" }, { role: "owner" }], remaining: ["member"] })
+    expect(err(await adminBulkDeleteUsers(["u1", "u2"]))).toMatch(/without an active admin/)
+    expect(m.userDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it("blocks deactivating the last active admin", async () => {
+    orgState({ leaving: [{ role: "admin" }], remaining: ["member"] })
+    expect(err(await adminSetUserActive("u1", false))).toMatch(/without an active admin/)
+    expect(m.userUpdate).not.toHaveBeenCalled()
+  })
+
+  it("does not run the guard when reactivating", async () => {
+    orgState({ leaving: [{ role: "admin" }], remaining: ["member"] })
+    ok(await adminSetUserActive("u1", true))
+    expect(m.memberFindMany).not.toHaveBeenCalled()
+  })
+
+  it("blocks moving the last admin to another tenant", async () => {
+    orgState({ leaving: [{ role: "admin" }], remaining: ["member"] })
+    expect(err(await adminUpdateUser("u1", { role: "vendor", vendorId: "ven-1" }))).toMatch(
+      /without an active admin/,
+    )
+    expect(m.memberDeleteMany).not.toHaveBeenCalled()
+    const leavingQuery = m.memberFindMany.mock.calls[0][0] as { where: unknown }
+    expect(leavingQuery.where).toEqual({
+      userId: { in: ["u1"] },
+      user: { deactivatedAt: null },
+      NOT: { organizationId: "org-9" },
+    })
+  })
+
+  it("blocks making the last org admin a platform admin", async () => {
+    orgState({ leaving: [{ role: "admin" }], remaining: ["member"] })
+    expect(
+      err(await adminUpdateUser("u1", { role: "admin", confirmRemoveMembership: true })),
+    ).toMatch(/without an active admin/)
+    expect(m.memberDeleteMany).not.toHaveBeenCalled()
+  })
+})
+
 describe("email change", () => {
   it("notifies the PREVIOUS address and audits both values", async () => {
     m.userFindUnique.mockImplementation((a: { where: { id?: string; email?: string } }) =>
@@ -561,6 +662,32 @@ describe("email change", () => {
   it("does not notify when the email is unchanged", async () => {
     ok(await adminUpdateUser("u1", { email: "t@x.com", name: "New Name" }))
     expect(sendEmail).not.toHaveBeenCalled()
+  })
+
+  it("treats a re-sent address that differs only in case from the stored one as unchanged", async () => {
+    m.userFindUnique.mockImplementation(() =>
+      Promise.resolve(existingUser({ email: "Mixed.Case@X.com" })),
+    )
+    ok(await adminUpdateUser("u1", { email: "mixed.case@x.com", name: "New Name" }))
+    expect(sendEmail).not.toHaveBeenCalled()
+    expect(m.sessionDeleteMany).not.toHaveBeenCalled()
+    expect(m.userFindFirst).not.toHaveBeenCalled()
+    expect(m.userUpdate.mock.calls[0][0].data).not.toHaveProperty("email")
+  })
+
+  it("checks for a clash case-insensitively, excluding the user's own row", async () => {
+    m.userFindFirst.mockResolvedValue({ id: "someone-else" })
+    expect(err(await adminUpdateUser("u1", { email: "Taken@X.com" }))).toBe(
+      "A user with that email already exists.",
+    )
+    expect(m.userFindFirst).toHaveBeenCalledWith({
+      where: {
+        email: { equals: "taken@x.com", mode: "insensitive" },
+        NOT: { id: "u1" },
+      },
+      select: { id: true },
+    })
+    expect(m.userUpdate).not.toHaveBeenCalled()
   })
 })
 

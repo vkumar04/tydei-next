@@ -16,11 +16,16 @@ import { serialize } from "@/lib/serialize"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import {
   FACILITY_RELATION_POLICY,
+  FACILITY_SCALAR_REFERENCES,
+  activeMemberWhere,
   confirmsTenantName,
   deleteBlockedMessage,
   describeDeleteBlockers,
+  describeScalarReferenceBlockers,
   relationCountSelect,
+  unlinkDeactivatedMembers,
 } from "@/lib/admin/tenant-delete"
+import { tenantBillingBlocker } from "@/lib/admin/tenant-billing-guard"
 import { diffFields } from "@/lib/admin/audit-diff"
 
 export interface AdminFacilityRow {
@@ -220,6 +225,19 @@ export async function adminDeleteFacility(
     const session = await requireAdmin()
     const { id, confirmName } = adminDeleteTenantSchema.parse(input)
 
+    const target = await prisma.facility.findUnique({
+      where: { id },
+      select: { name: true, organizationId: true },
+    })
+    if (!target) throw new Error("Facility not found")
+    if (!confirmsTenantName(target.name, confirmName)) {
+      throw new Error(
+        `Deletion not confirmed: type the facility name "${target.name}" exactly to delete it.`,
+      )
+    }
+    const billingBlocker = await tenantBillingBlocker("facility", target.name, target.organizationId)
+    if (billingBlocker) throw new Error(billingBlocker)
+
     const removed = await prisma.$transaction(
       async (tx) => {
         const facility = await tx.facility.findUnique({
@@ -238,24 +256,26 @@ export async function adminDeleteFacility(
         }
 
         const memberCount = facility.organizationId
-          ? await tx.member.count({ where: { organizationId: facility.organizationId } })
+          ? await tx.member.count({ where: activeMemberWhere(facility.organizationId) })
           : 0
-        const blockers = describeDeleteBlockers(
-          FACILITY_RELATION_POLICY,
-          facility._count,
-          memberCount,
-        )
+        const blockers = [
+          ...describeDeleteBlockers(FACILITY_RELATION_POLICY, facility._count, memberCount),
+          ...(await describeScalarReferenceBlockers(tx, FACILITY_SCALAR_REFERENCES, id)),
+        ]
         if (blockers.length > 0) {
           throw new Error(deleteBlockedMessage("facility", facility.name, blockers))
         }
 
         await tx.featureFlag.deleteMany({ where: { facilityId: id } })
+        await tx.facilityAssignment.deleteMany({ where: { facilityId: id } })
         await tx.rebateInsightCache.deleteMany({ where: { facilityId: id } })
         await tx.facility.delete({ where: { id } })
 
         let invitationsRemoved = 0
+        let deactivatedMembersUnlinked = 0
         if (facility.organizationId) {
           const orgId = facility.organizationId
+          deactivatedMembersUnlinked = await unlinkDeactivatedMembers(tx, orgId)
           await tx.session.updateMany({
             where: { activeOrganizationId: orgId },
             data: { activeOrganizationId: null },
@@ -266,7 +286,12 @@ export async function adminDeleteFacility(
           await tx.organization.delete({ where: { id: orgId } })
         }
 
-        return { name: facility.name, organizationId: facility.organizationId, invitationsRemoved }
+        return {
+          name: facility.name,
+          organizationId: facility.organizationId,
+          invitationsRemoved,
+          deactivatedMembersUnlinked,
+        }
       },
       { isolationLevel: "Serializable" },
     )

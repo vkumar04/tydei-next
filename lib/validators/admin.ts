@@ -2,7 +2,26 @@ import { z } from "zod"
 import { optionalEmailSchema } from "@/lib/validators/email"
 import { FacilityTypeSchema, VendorTierSchema } from "@/lib/validators"
 
-export const FacilityStatusSchema = z.enum(["active", "inactive", "pending"])
+export const FacilityStatusSchema = z.enum([
+  "active",
+  "inactive",
+  "pending",
+  "billing_suspended",
+])
+
+export type FacilityStatus = z.infer<typeof FacilityStatusSchema>
+
+export const FACILITY_STATUS_LABELS: Record<FacilityStatus, string> = {
+  active: "Active",
+  inactive: "Inactive",
+  pending: "Pending setup",
+  billing_suspended: "Billing suspended",
+}
+
+export function facilityStatusLabel(status: string): string {
+  const parsed = FacilityStatusSchema.safeParse(status)
+  return parsed.success ? FACILITY_STATUS_LABELS[parsed.data] : "Inactive"
+}
 export const VendorStatusSchema = z.enum(["active", "inactive"])
 
 const optionalText = z.string().trim().max(500).optional()

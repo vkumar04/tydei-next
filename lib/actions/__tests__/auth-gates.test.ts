@@ -144,7 +144,7 @@ describe("requireFacility", () => {
     authGetSessionMock.mockResolvedValue({ user: { id: "u-1" } })
     userFindUniqueMock.mockResolvedValue({ role: "vendor" })
     memberFindFirstMock.mockResolvedValue({
-      organization: { facility: { id: "f-1" } },
+      organization: { facility: { id: "f-1", status: "active" } },
     })
 
     await expect(requireFacility()).rejects.toThrow(
@@ -193,7 +193,7 @@ describe("requireVendor", () => {
     authGetSessionMock.mockResolvedValue({ user: { id: "u-2" } })
     userFindUniqueMock.mockResolvedValue({ role: "facility" })
     memberFindFirstMock.mockResolvedValue({
-      organization: { vendor: { id: "v-1" } },
+      organization: { vendor: { id: "v-1", status: "active" } },
     })
 
     await expect(requireVendor()).rejects.toThrow("REDIRECT:/dashboard")

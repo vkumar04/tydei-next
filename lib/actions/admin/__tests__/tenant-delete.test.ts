@@ -1,31 +1,50 @@
-import { describe, expect, it, vi, beforeEach } from "vitest"
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest"
 import {
   FACILITY_RELATION_POLICY,
   VENDOR_RELATION_POLICY,
 } from "@/lib/admin/tenant-delete"
 
-const { tx, transaction, logAudit } = vi.hoisted(() => {
+const { tx, transaction, logAudit, outerFacility, outerVendor, countOpenSubs } = vi.hoisted(() => {
   const tx = {
     facility: { findUnique: vi.fn(), delete: vi.fn() },
     vendor: { findUnique: vi.fn(), delete: vi.fn() },
-    member: { count: vi.fn() },
+    member: { count: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() },
     featureFlag: { deleteMany: vi.fn() },
+    facilityAssignment: { deleteMany: vi.fn() },
     rebateInsightCache: { deleteMany: vi.fn() },
     vendorAlias: { deleteMany: vi.fn() },
-    session: { updateMany: vi.fn() },
+    vendorCogRecord: { count: vi.fn() },
+    contractChangeProposal: { count: vi.fn() },
+    tieInBundleMember: { count: vi.fn() },
+    session: { updateMany: vi.fn(), deleteMany: vi.fn() },
     invitation: { deleteMany: vi.fn() },
     organization: { delete: vi.fn() },
   }
   const transaction = vi.fn(
     async (fn: (t: typeof tx) => unknown, _opts?: unknown) => fn(tx),
   )
-  return { tx, transaction, logAudit: vi.fn() }
+  return {
+    tx,
+    transaction,
+    logAudit: vi.fn(),
+    outerFacility: vi.fn(),
+    outerVendor: vi.fn(),
+    countOpenSubs: vi.fn(),
+  }
 })
 
 vi.mock("@/lib/actions/auth", () => ({
   requireAdmin: vi.fn().mockResolvedValue({ user: { id: "admin-1" } }),
 }))
-vi.mock("@/lib/db", () => ({ prisma: { $transaction: transaction } }))
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    $transaction: transaction,
+    facility: { findUnique: outerFacility },
+    vendor: { findUnique: outerVendor },
+  },
+}))
+vi.mock("@/lib/stripe", () => ({ getStripe: () => ({}) }))
+vi.mock("@/lib/billing/stripe-customer", () => ({ countOrgOpenSubscriptions: countOpenSubs }))
 vi.mock("@/lib/audit", () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }))
 vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
 
@@ -54,11 +73,23 @@ function vendor(overrides: Partial<Record<keyof typeof VENDOR_RELATION_POLICY, n
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubEnv("STRIPE_SECRET_KEY", "")
   tx.member.count.mockResolvedValue(0)
+  tx.member.findMany.mockResolvedValue([])
+  tx.vendorCogRecord.count.mockResolvedValue(0)
+  tx.contractChangeProposal.count.mockResolvedValue(0)
+  tx.tieInBundleMember.count.mockResolvedValue(0)
   tx.invitation.deleteMany.mockResolvedValue({ count: 2 })
   tx.facility.findUnique.mockResolvedValue(facility())
   tx.vendor.findUnique.mockResolvedValue(vendor())
+  outerFacility.mockResolvedValue({ name: "Empty Clinic", organizationId: "org-1" })
+  outerVendor.mockResolvedValue({ name: "Empty Vendor", organizationId: "org-v" })
+  countOpenSubs.mockResolvedValue(0)
   vi.spyOn(console, "error").mockImplementation(() => {})
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 function errorOf(result: { ok: boolean; error?: string }): string {
@@ -92,7 +123,7 @@ describe("adminDeleteFacility", () => {
     )
     const message = errorOf(await adminDeleteFacility({ id: "f-1", confirmName: "Empty Clinic" }))
     expect(message).toContain("1 multi-facility contract participation(s)")
-    expect(message).toContain("2 user facility assignment(s)")
+    expect(message).not.toContain("facility assignment")
     expect(message).toContain("3 pricing file(s)")
     expect(message).toContain("4 alert(s)")
     expect(message).toMatch(/Inactive/)
@@ -100,12 +131,82 @@ describe("adminDeleteFacility", () => {
     expect(tx.organization.delete).not.toHaveBeenCalled()
   })
 
-  it("blocks while the organization still has members", async () => {
+  it("blocks while the organization still has active members", async () => {
     tx.member.count.mockResolvedValue(2)
     const message = errorOf(await adminDeleteFacility({ id: "f-1", confirmName: "Empty Clinic" }))
-    expect(message).toContain("2 user membership(s)")
-    expect(tx.member.count).toHaveBeenCalledWith({ where: { organizationId: "org-1" } })
+    expect(message).toContain("2 active user(s)")
+    expect(tx.member.count).toHaveBeenCalledWith({
+      where: { organizationId: "org-1", user: { deactivatedAt: null } },
+    })
     expect(tx.facility.delete).not.toHaveBeenCalled()
+  })
+
+  it("unlinks deactivated members and revokes their sessions instead of blocking", async () => {
+    tx.member.findMany.mockResolvedValue([
+      { id: "m-1", userId: "u-1" },
+      { id: "m-2", userId: "u-2" },
+    ])
+    const result = await adminDeleteFacility({ id: "f-1", confirmName: "Empty Clinic" })
+    expect(result.ok).toBe(true)
+    expect(tx.member.findMany).toHaveBeenCalledWith({
+      where: { organizationId: "org-1", user: { deactivatedAt: { not: null } } },
+      select: { id: true, userId: true },
+    })
+    expect(tx.session.deleteMany).toHaveBeenCalledWith({ where: { userId: { in: ["u-1", "u-2"] } } })
+    expect(tx.member.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["m-1", "m-2"] } } })
+    expect(tx.member.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.organization.delete.mock.invocationCallOrder[0],
+    )
+    expect(logAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ deactivatedMembersUnlinked: 2 }),
+      }),
+    )
+  })
+
+  it("removes user facility assignments as cleanup", async () => {
+    tx.facility.findUnique.mockResolvedValue(facility({ facilityAssignments: 3 }))
+    const result = await adminDeleteFacility({ id: "f-1", confirmName: "Empty Clinic" })
+    expect(result.ok).toBe(true)
+    expect(tx.facilityAssignment.deleteMany).toHaveBeenCalledWith({ where: { facilityId: "f-1" } })
+  })
+
+  it("blocks on vendor COG rows that name the facility through a plain column", async () => {
+    tx.vendorCogRecord.count.mockResolvedValue(4)
+    const message = errorOf(await adminDeleteFacility({ id: "f-1", confirmName: "Empty Clinic" }))
+    expect(message).toContain("4 vendor COG record(s) naming this facility")
+    expect(tx.vendorCogRecord.count).toHaveBeenCalledWith({ where: { facilityId: "f-1" } })
+    expect(tx.facility.delete).not.toHaveBeenCalled()
+  })
+
+  it("skips the Stripe check when Stripe is not configured", async () => {
+    const result = await adminDeleteFacility({ id: "f-1", confirmName: "Empty Clinic" })
+    expect(result.ok).toBe(true)
+    expect(countOpenSubs).not.toHaveBeenCalled()
+  })
+
+  it("blocks while the organization has an open Stripe subscription", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_x")
+    countOpenSubs.mockResolvedValue(1)
+    const message = errorOf(await adminDeleteFacility({ id: "f-1", confirmName: "Empty Clinic" }))
+    expect(countOpenSubs).toHaveBeenCalledWith(expect.anything(), "org-1")
+    expect(message).toContain("1 open Stripe subscription(s)")
+    expect(transaction).not.toHaveBeenCalled()
+  })
+
+  it("blocks with a clear message when Stripe cannot be reached", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_x")
+    countOpenSubs.mockRejectedValue(new Error("network"))
+    const message = errorOf(await adminDeleteFacility({ id: "f-1", confirmName: "Empty Clinic" }))
+    expect(message).toMatch(/billing couldn't be verified/)
+    expect(transaction).not.toHaveBeenCalled()
+  })
+
+  it("deletes once Stripe confirms no open subscription", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_x")
+    const result = await adminDeleteFacility({ id: "f-1", confirmName: "Empty Clinic" })
+    expect(result.ok).toBe(true)
+    expect(countOpenSubs).toHaveBeenCalled()
   })
 
   it("deletes an empty facility with its organization, invitations and cleanup rows in one transaction", async () => {
@@ -128,13 +229,19 @@ describe("adminDeleteFacility", () => {
       expect.objectContaining({
         action: "facility.deleted",
         entityId: "f-1",
-        metadata: { name: "Empty Clinic", organizationId: "org-1", invitationsRemoved: 2 },
+        metadata: {
+          name: "Empty Clinic",
+          organizationId: "org-1",
+          invitationsRemoved: 2,
+          deactivatedMembersUnlinked: 0,
+        },
       }),
     )
   })
 
   it("skips organization cleanup for a catalog-only facility", async () => {
     tx.facility.findUnique.mockResolvedValue({ ...facility(), organizationId: null })
+    outerFacility.mockResolvedValue({ name: "Empty Clinic", organizationId: null })
     const result = await adminDeleteFacility({ id: "f-1", confirmName: "Empty Clinic" })
     expect(result.ok).toBe(true)
     expect(tx.member.count).not.toHaveBeenCalled()
@@ -142,7 +249,7 @@ describe("adminDeleteFacility", () => {
   })
 
   it("reports a missing facility as an error result", async () => {
-    tx.facility.findUnique.mockResolvedValue(null)
+    outerFacility.mockResolvedValue(null)
     expect(errorOf(await adminDeleteFacility({ id: "nope", confirmName: "x" }))).toBe(
       "Facility not found",
     )
@@ -168,10 +275,34 @@ describe("adminDeleteVendor", () => {
     expect(tx.vendor.delete).not.toHaveBeenCalled()
   })
 
-  it("blocks while the vendor organization has members", async () => {
+  it("blocks while the vendor organization has active members", async () => {
     tx.member.count.mockResolvedValue(1)
     const message = errorOf(await adminDeleteVendor({ id: "v-1", confirmName: "Empty Vendor" }))
-    expect(message).toContain("1 user membership(s)")
+    expect(message).toContain("1 active user(s)")
+  })
+
+  it("blocks on tie-in bundle memberships that name the vendor through a plain column", async () => {
+    tx.tieInBundleMember.count.mockResolvedValue(2)
+    const message = errorOf(await adminDeleteVendor({ id: "v-1", confirmName: "Empty Vendor" }))
+    expect(message).toContain("2 tie-in bundle membership(s)")
+    expect(tx.tieInBundleMember.count).toHaveBeenCalledWith({ where: { vendorId: "v-1" } })
+    expect(tx.vendor.delete).not.toHaveBeenCalled()
+  })
+
+  it("blocks while the vendor organization has an open Stripe subscription", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_x")
+    countOpenSubs.mockResolvedValue(2)
+    const message = errorOf(await adminDeleteVendor({ id: "v-1", confirmName: "Empty Vendor" }))
+    expect(message).toContain("2 open Stripe subscription(s)")
+    expect(countOpenSubs).toHaveBeenCalledWith(expect.anything(), "org-v")
+  })
+
+  it("unlinks deactivated vendor members on delete", async () => {
+    tx.member.findMany.mockResolvedValue([{ id: "m-9", userId: "u-9" }])
+    const result = await adminDeleteVendor({ id: "v-1", confirmName: "Empty Vendor" })
+    expect(result.ok).toBe(true)
+    expect(tx.member.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["m-9"] } } })
+    expect(tx.session.deleteMany).toHaveBeenCalledWith({ where: { userId: { in: ["u-9"] } } })
   })
 
   it("deletes an empty vendor with its aliases and organization", async () => {

@@ -16,11 +16,16 @@ import { serialize } from "@/lib/serialize"
 import { isPrismaClientError, toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import {
   VENDOR_RELATION_POLICY,
+  VENDOR_SCALAR_REFERENCES,
+  activeMemberWhere,
   confirmsTenantName,
   deleteBlockedMessage,
   describeDeleteBlockers,
+  describeScalarReferenceBlockers,
   relationCountSelect,
+  unlinkDeactivatedMembers,
 } from "@/lib/admin/tenant-delete"
+import { tenantBillingBlocker } from "@/lib/admin/tenant-billing-guard"
 import { diffFields } from "@/lib/admin/audit-diff"
 
 export interface AdminVendorRow {
@@ -236,6 +241,19 @@ export async function adminDeleteVendor(
     const session = await requireAdmin()
     const { id, confirmName } = adminDeleteTenantSchema.parse(input)
 
+    const target = await prisma.vendor.findUnique({
+      where: { id },
+      select: { name: true, organizationId: true },
+    })
+    if (!target) throw new Error("Vendor not found")
+    if (!confirmsTenantName(target.name, confirmName)) {
+      throw new Error(
+        `Deletion not confirmed: type the vendor name "${target.name}" exactly to delete it.`,
+      )
+    }
+    const billingBlocker = await tenantBillingBlocker("vendor", target.name, target.organizationId)
+    if (billingBlocker) throw new Error(billingBlocker)
+
     const removed = await prisma.$transaction(
       async (tx) => {
         const vendor = await tx.vendor.findUnique({
@@ -254,13 +272,12 @@ export async function adminDeleteVendor(
         }
 
         const memberCount = vendor.organizationId
-          ? await tx.member.count({ where: { organizationId: vendor.organizationId } })
+          ? await tx.member.count({ where: activeMemberWhere(vendor.organizationId) })
           : 0
-        const blockers = describeDeleteBlockers(
-          VENDOR_RELATION_POLICY,
-          vendor._count,
-          memberCount,
-        )
+        const blockers = [
+          ...describeDeleteBlockers(VENDOR_RELATION_POLICY, vendor._count, memberCount),
+          ...(await describeScalarReferenceBlockers(tx, VENDOR_SCALAR_REFERENCES, id)),
+        ]
         if (blockers.length > 0) {
           throw new Error(deleteBlockedMessage("vendor", vendor.name, blockers))
         }
@@ -269,8 +286,10 @@ export async function adminDeleteVendor(
         await tx.vendor.delete({ where: { id } })
 
         let invitationsRemoved = 0
+        let deactivatedMembersUnlinked = 0
         if (vendor.organizationId) {
           const orgId = vendor.organizationId
+          deactivatedMembersUnlinked = await unlinkDeactivatedMembers(tx, orgId)
           await tx.session.updateMany({
             where: { activeOrganizationId: orgId },
             data: { activeOrganizationId: null },
@@ -281,7 +300,12 @@ export async function adminDeleteVendor(
           await tx.organization.delete({ where: { id: orgId } })
         }
 
-        return { name: vendor.name, organizationId: vendor.organizationId, invitationsRemoved }
+        return {
+          name: vendor.name,
+          organizationId: vendor.organizationId,
+          invitationsRemoved,
+          deactivatedMembersUnlinked,
+        }
       },
       { isolationLevel: "Serializable" },
     )
