@@ -1,17 +1,5 @@
-/**
- * Tests for getRebateOpportunities (engine-wired) — the Prisma-backed
- * server action that delegates to buildRebateOpportunities +
- * generateRebateAlerts.
- *
- * Exercises:
- *   - facility scoping (ownership via contractsOwnedByFacility)
- *   - status filter (active + expiring only)
- *   - vendor-spend aggregation from COG rows
- *   - Prisma → engine shape translation (termType, boundaryRule, method)
- *   - drop categorization (empty contracts → NO_REBATE_TERMS etc.)
- *   - alert ranking routed through generateRebateAlerts
- */
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { setOpenPeriodSpend } from "@/tests/support/open-period-projection-fake"
 
 type Tier = {
   tierNumber: number
@@ -46,6 +34,10 @@ type CogAggRow = { vendorId: string; _sum: { extendedPrice: number } }
 let contractRows: Contract[] = []
 let cogAggRows: CogAggRow[] = []
 let lastContractWhere: Record<string, unknown> | null = null
+
+vi.mock("@/lib/contracts/open-period-projection", async () =>
+  (await import("@/tests/support/open-period-projection-fake")).fakeOpenPeriodProjectionModule(),
+)
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -102,6 +94,11 @@ function makeTier(
 }
 
 beforeEach(() => {
+  setOpenPeriodSpend((c) =>
+    cogAggRows
+      .filter((r) => [c.vendorId, ...(c.additionalVendorIds ?? [])].includes(r.vendorId))
+      .reduce((s, r) => s + r._sum.extendedPrice, 0),
+  )
   vi.clearAllMocks()
   contractRows = []
   cogAggRows = []
@@ -337,7 +334,7 @@ describe("getRebateOpportunities (engine-wired)", () => {
         ],
       },
     ]
-    cogAggRows = [] // no spend row for v-4
+    cogAggRows = []
 
     const result = await getRebateOpportunities()
 
@@ -346,7 +343,6 @@ describe("getRebateOpportunities (engine-wired)", () => {
   })
 
   it("emits ranked alerts through generateRebateAlerts for each opportunity", async () => {
-    // Close to threshold (pctToGo <= 5, monthsToReach <= 3) → at_tier_threshold HIGH
     contractRows = [
       {
         id: "c-hot",
@@ -369,7 +365,6 @@ describe("getRebateOpportunities (engine-wired)", () => {
         ],
       },
     ]
-    // 98,000 spend → 2% to 100,000 → at_tier_threshold
     cogAggRows = [{ vendorId: "v-hot", _sum: { extendedPrice: 98_000 } }]
 
     const result = await getRebateOpportunities()
@@ -384,14 +379,6 @@ describe("getRebateOpportunities (engine-wired)", () => {
   })
 
   it("drops a volume_rebate-only contract from the spend optimizer (Charles 2026-04-25 audit B1)", async () => {
-    // Earlier code returned SPEND_REBATE for every termType that wasn't
-    // po_rebate/carve_out, which fed unit-count thresholds to the
-    // spend engine as if they were dollars and produced nonsense
-    // "spend $X to unlock $Y" cards. The fix is to keep the DB filter
-    // permissive (any term with tiers, so the threshold optimizer + future
-    // engines can read the same rows) but drop non-spend term types
-    // from the spend engine's input. A contract whose only term is
-    // volume_rebate should produce no spend-engine opportunity.
     contractRows = [
       {
         id: "c-vol",
@@ -422,8 +409,6 @@ describe("getRebateOpportunities (engine-wired)", () => {
 
     expect(result.opportunities).toHaveLength(0)
 
-    // The findMany filter must STILL include the "at least one tier"
-    // predicate so the DB query itself no longer hides these rows.
     const w = lastContractWhere as {
       status: { in: string[] }
       terms: { some: { tiers: { some: Record<string, never> } } }

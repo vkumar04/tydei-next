@@ -128,9 +128,12 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
     a `contract-level` accrual row when the difference is positive and no
     collected entry spans exactly that range, otherwise an `[auto-true-up]`.
   - A group is split at `asOf`. Candidates ending after `asOf` are open,
-    the rest closed. Each collected entry goes to the side it overlaps by
-    more days (a tie goes to the open side when the entry ends after
-    `asOf`), and each side is netted on its own. The open side's remainder
+    the rest closed. A collected entry whose dates equal the open side's
+    span goes to the open side; otherwise it goes to the side it overlaps
+    on more distinct days (overlapping candidates of several terms count a
+    day once; a tie goes to the open side when the entry ends after
+    `asOf`). Each side is netted on its own, so a contract-level remainder
+    that is collected and fed back in lands on the side that wrote it. The open side's remainder
     keeps the open period's own dates; the closed side's true-up or
     contract-level row ends no later than its latest closed candidate, so
     a wide legacy collected row that runs past today never produces a

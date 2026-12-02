@@ -1,26 +1,5 @@
-/**
- * Parity guard — Charles W1.X-D
- *
- * The contracts list row and the contract-detail header must agree
- * on `rebateEarned` (YTD), `rebateCollected` (lifetime), and
- * `currentSpend` (trailing 12 months) for the same contract.
- *
- * Context (iMessage, 2026-04-20): Charles reported that "rebate earned
- * vs collected not matching on the list screen vs in the contract."
- * Root cause: the column accessors in `contract-columns.tsx` fell back
- * to `metricsRebate` / `metricsSpend` from `getContractMetricsBatch`,
- * which used a DB aggregate that was "kept in sync" with the canonical
- * helpers (`sumEarnedRebatesYTD`, `sumCollectedRebates`, trailing-12mo
- * spend cascade) only by comment. When they diverged, the list column
- * shadowed the canonical value; the detail page always used canonical.
- *
- * Fix: drop the batch entirely (Task 3) and the column fallbacks (Task 4).
- * This test asserts `getContracts()` and `getContract(id)` emit
- * identical values for the three invariants when fed the same rebate +
- * spend data — any regression to either reducer will fail this test
- * before a Charles-style screenshot can reach production.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { setOpenPeriodSpend } from "@/tests/support/open-period-projection-fake"
 
 type RebateRow = {
   id: string
@@ -90,7 +69,6 @@ let contractRows: ContractShape[] = []
 let periodGroupBy: GroupByPeriod = []
 let cogByContract: GroupByCogContract = []
 let cogByVendor: GroupByCogVendor = []
-// Single aggregates used by the detail path
 let cogAgg: { _sum: { extendedPrice: number | null } } = {
   _sum: { extendedPrice: 0 },
 }
@@ -100,6 +78,10 @@ let cogVendorAgg: { _sum: { extendedPrice: number | null } } = {
 let periodAgg: { _sum: { totalSpend: number | null } } = {
   _sum: { totalSpend: 0 },
 }
+
+vi.mock("@/lib/contracts/open-period-projection", async () =>
+  (await import("@/tests/support/open-period-projection-fake")).fakeOpenPeriodProjectionModule(),
+)
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -191,6 +173,11 @@ function makeContract(overrides: Partial<ContractShape> = {}): ContractShape {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  setOpenPeriodSpend((c) =>
+    cogByVendor
+      .filter((r) => r.vendorId === c.vendorId)
+      .reduce((sum, r) => sum + Number(r._sum.extendedPrice ?? 0), 0),
+  )
   contractRows = []
   periodGroupBy = []
   cogByContract = []
@@ -209,7 +196,6 @@ describe("contracts list vs detail parity", () => {
     const today = new Date()
     const thisYear = today.getFullYear()
 
-    // Seed: one closed YTD rebate, one collected rebate, and 12mo of COG.
     const rebates: RebateRow[] = [
       {
         id: "r-1",
@@ -226,8 +212,6 @@ describe("contracts list vs detail parity", () => {
         rebates,
       }),
     ]
-    // Spend shows up in ContractPeriod.totalSpend (list cascade tier 1)
-    // for list; and in contractPeriod.aggregate for detail (same tier).
     periodGroupBy = [
       { contractId: "c-parity", _sum: { totalSpend: 1_536_659 } },
     ]
@@ -251,9 +235,6 @@ describe("contracts list vs detail parity", () => {
   })
 
   it("stays in parity across year boundary", async () => {
-    // Dec 31 → Jan 1 flip exercises the YTD calendar-year cutoff. A row
-    // whose payPeriodEnd is in the prior year must drop out of YTD on both
-    // surfaces simultaneously.
     vi.useFakeTimers()
     vi.setSystemTime(new Date("2025-12-31T23:59:00Z"))
 
@@ -282,21 +263,9 @@ describe("contracts list vs detail parity", () => {
       | { rebateEarned?: number }
       | undefined
     const janDetail = (await getContract("c-ny")) as { rebateEarnedYTD: number }
-    // After the year flip both surfaces must AGREE on the count
-    // (parity is the invariant under test — whether the helper
-    // excludes the prior-year row is covered by the rebate-earned-filter
-    // unit tests). If the two reducers disagree here, one shadowed the
-    // other — that's exactly the drift this test exists to catch.
     expect(Number(janRow!.rebateEarned ?? 0)).toBe(Number(janDetail.rebateEarnedYTD))
   })
 
-  /**
-   * Deep-test mandate — reproduce Charles's iMessage report. After Task 3
-   * deletes `getContractMetricsBatch` the regression-guard form is: a
-   * contract with the reported dollar amounts yields identical
-   * `rebateEarned` YTD on both the list row and the detail page. If this
-   * ever drifts again, the fix lost its anchor.
-   */
   it("matches the Charles iMessage 2026-04-20 report", async () => {
     const today = new Date()
     const thisYear = today.getFullYear()
@@ -335,39 +304,16 @@ describe("contracts list vs detail parity", () => {
       currentSpend: number
     }
 
-    // Invariant: list and detail must agree on all three fields.
     expect(Number(row.rebateEarned ?? 0)).toBe(Number(detail.rebateEarnedYTD))
     expect(Number(row.rebateCollected ?? 0)).toBe(Number(detail.rebateCollected))
     expect(Number(row.currentSpend ?? 0)).toBe(Number(detail.currentSpend))
 
-    // Invariant: the reported values actually land where Charles saw them.
     expect(Number(detail.rebateEarnedYTD)).toBe(58_660)
     expect(Number(detail.rebateCollected)).toBe(58_660)
     expect(Number(detail.currentSpend)).toBe(1_536_659)
   })
 
-  /**
-   * Bug Cluster B regression guard — market-share tier parity.
-   *
-   * Before the `pickThresholdMetric` fix (Task 2), `getRebateOpportunities`
-   * compared `currentSpend` (dollars) against tier thresholds that are
-   * expressed in percent-points for market_share terms. That produced
-   * Tier 1 in the optimizer while Contract Detail (which compared
-   * `currentMarketShare` against the same thresholds) showed Tier 3 —
-   * a silent three-tier drift visible in Charles's 2026-05-24 screenshot.
-   *
-   * This test pins the invariant: for a market_share contract at 92.6%
-   * with tiers at 10/50/100%, both the "list source"
-   * (`getRebateOpportunities`) and the "detail source" (the inline
-   * qualifier in `contract-terms-display.tsx`, reproduced here without
-   * JSX) must agree that the current tier is 2 (the ≥50% tier).
-   */
   it("list (getRebateOpportunities) and detail qualifier agree on current tier for market-share contract", async () => {
-    // Fixture: market_share contract at 92.6% with a 3-tier ladder:
-    //   tier 1 → spendMin=10  (≥10%  qualifies)
-    //   tier 2 → spendMin=50  (≥50%  qualifies)  ← expected current
-    //   tier 3 → spendMin=100 (≥100% does NOT qualify at 92.6%)
-    // rebateValue stored as fraction; rebateType=percent_of_spend.
     const msTiers: TierShape[] = [
       {
         id: "t-ms-1",
@@ -417,21 +363,13 @@ describe("contracts list vs detail parity", () => {
     })
 
     contractRows = [msContract]
-    // getRebateOpportunities queries cOGRecord.groupBy by vendorId for spend.
-    // The spend value is irrelevant to the tier qualifier for market_share —
-    // it affects projectedAdditionalRebate only — so zero is fine.
     cogByVendor = [{ vendorId: "v-ms", _sum: { extendedPrice: 200_000 } }]
 
-    // ── List side ────────────────────────────────────────────────────
     const opportunities = await getRebateOpportunities("fac-test")
     const opp = opportunities.find((o) => o.contractId === "c-ms")
     expect(opp).toBeDefined()
     const listCurrentTier = opp!.currentTier
 
-    // ── Detail side ──────────────────────────────────────────────────
-    // Reproduce the inline qualifier from `contract-terms-display.tsx`
-    // exactly: sort by spendMin, walk up while metric >= spendMin.
-    // Use pickThresholdMetric so both sides share the same routing.
     const term = msContract.terms[0]
     const metric = pickThresholdMetric(term.termType, {
       currentSpend: 200_000,
@@ -445,38 +383,17 @@ describe("contracts list vs detail parity", () => {
       if (metric >= sorted[i].spendMin) detailCurrentTier = sorted[i].tierNumber
     }
 
-    // Both surfaces must agree: tier 2 (the ≥50% threshold is met; ≥100% is not).
     expect(listCurrentTier).toBe(2)
     expect(detailCurrentTier).toBe(2)
     expect(listCurrentTier).toBe(detailCurrentTier)
   })
 })
 
-/**
- * W2.A.3 regression guard — Charles's 2026-04-22 screenshot showed the
- * Transactions tab "Total Rebates (Lifetime)" card at $639,390 on a
- * contract whose canonical `sumEarnedRebatesLifetime` returned
- * $19,882.92 (32× drift). The root cause was stale client bundles
- * predating W1.U-B's canonicalization — but there was no parity test
- * pinning the Transactions-tab summary cards to the canonical helpers.
- * If someone re-introduces a hand-rolled reducer in
- * `contract-transactions.tsx`, this test fails.
- *
- * The tab's pipeline is: `getContractRebates` → `mapRebateRowsToLedger`
- * → `sumEarnedRebatesLifetime` / `sumCollectedRebates`. The mapping is
- * pure, so we can feed it the Arthrex cluster's 17 Rebate rows and
- * assert the summary card math equals the canonical helpers applied
- * to the same raw Rebate shape.
- */
 describe("Transactions tab summary cards vs canonical helpers (W2.A.3)", () => {
   it("mapRebateRowsToLedger → sumEarned/Collected matches canonical helpers on mixed past/future/collected rows", () => {
-    // FIXED clock = 2026-04-22, matches Arthrex diagnostic snapshot.
     vi.useFakeTimers()
     vi.setSystemTime(new Date("2026-04-22T12:00:00Z"))
 
-    // Mix-bag: closed w/ collection, closed w/o collection, future
-    // (excluded from earned-lifetime), zero-earned out-of-band
-    // collection row.
     const rawRebates = [
       {
         id: "r-closed-collected",
@@ -498,9 +415,6 @@ describe("Transactions tab summary cards vs canonical helpers (W2.A.3)", () => {
       },
       {
         id: "r-future",
-        // FUTURE row. If anyone re-introduces a sum-all-rows reducer
-        // in the summary card, the $2,794.13 leaks into "Total
-        // Rebates (Lifetime)" — this test catches it.
         rebateEarned: 2_794.13,
         rebateCollected: 0,
         payPeriodStart: "2026-04-01T00:00:00.000Z",
@@ -519,8 +433,6 @@ describe("Transactions tab summary cards vs canonical helpers (W2.A.3)", () => {
       },
       {
         id: "r-oob-collection",
-        // Out-of-band pure-collection row: rebateEarned=0, has a
-        // collectionDate. Should count toward Collected but not Earned.
         rebateEarned: 0,
         rebateCollected: 500,
         payPeriodStart: "2026-02-01T00:00:00.000Z",
@@ -530,11 +442,6 @@ describe("Transactions tab summary cards vs canonical helpers (W2.A.3)", () => {
       },
     ]
 
-    // Simulate the DB-boundary filter that `getContractRebates`
-    // applies (payPeriodEnd <= today). The tab NEVER sees future rows
-    // in real life, but we include `r-future` here to assert the
-    // summary card reducer would ALSO exclude it if a client bundle
-    // ever bypassed the server filter.
     const today = new Date()
     const serverFiltered = rawRebates.filter(
       (r) => new Date(r.payPeriodEnd).getTime() <= today.getTime(),
@@ -542,7 +449,6 @@ describe("Transactions tab summary cards vs canonical helpers (W2.A.3)", () => {
 
     const rows = mapRebateRowsToLedger(serverFiltered)
 
-    // The tab's exact reducers, mirroring contract-transactions.tsx.
     const tabEarnedLifetime = sumEarnedRebatesLifetime(
       rows.map((r) => ({
         payPeriodEnd: r.periodEnd,
@@ -556,20 +462,12 @@ describe("Transactions tab summary cards vs canonical helpers (W2.A.3)", () => {
       })),
     )
 
-    // Oracle: apply the canonical helpers DIRECTLY to the raw Rebate
-    // shape with no mapping. If these agree, the `mapRebateRowsToLedger`
-    // + summary-card pipeline preserves the invariant.
     const oracleEarnedLifetime = sumEarnedRebatesLifetime(serverFiltered)
     const oracleCollected = sumCollectedRebates(serverFiltered)
 
     expect(tabEarnedLifetime).toBeCloseTo(oracleEarnedLifetime, 2)
     expect(tabCollected).toBeCloseTo(oracleCollected, 2)
 
-    // Explicit numeric pins so the numbers that Charles would see on
-    // screen are the ones we actually defend. The future row MUST be
-    // excluded, the zero-earned collected row MUST land in Collected.
-    //   Earned lifetime = 5698.84 + 4786.80 + 2.5 = 10488.14
-    //   Collected       = 4388.11 + 2.00 + 500    = 4890.11
     expect(tabEarnedLifetime).toBeCloseTo(10_488.14, 2)
     expect(tabCollected).toBeCloseTo(4_890.11, 2)
 

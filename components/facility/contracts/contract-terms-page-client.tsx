@@ -148,7 +148,7 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
         }
       }
 
-      invalidateContractLedgerQueries(queryClient, contractId)
+      await invalidateContractLedgerQueries(queryClient, contractId)
       await queryClient.invalidateQueries({
         queryKey: queryKeys.contractTerms.list(contractId),
       })
@@ -216,6 +216,8 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
         <ContractTermsDisplay
           terms={terms ?? []}
           currentSpend={contract?.currentSpend ?? undefined}
+          termScopedSpend={contract?.termScopedSpend}
+          termPaidShare={contract?.termPaidShare}
           currentMarketShare={contract?.currentMarketShare != null ? Number(contract.currentMarketShare) : null}
           complianceRate={contract?.complianceRate != null ? Number(contract.complianceRate) : null}
         />

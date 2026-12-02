@@ -6,21 +6,8 @@ import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 
-/**
- * Hero banner for the rebate-optimizer page. Mirrors `AnalysisHero`:
- *
- *   1. Label + headline + status badge (top row)
- *   2. Three big-number KPIs separated by `border-y py-6`
- *   3. Best-opportunity callout on the right (narrative left column
- *      is reserved for AI insight headline when present, otherwise
- *      absorbs a short static narrative)
- *
- * Replaces the four `border-l-4 border-l-<color>` summary cards from
- * the old layout — same numbers, one elevated plane instead of a card
- * farm.
- */
 export interface RebateOptimizerHeroStats {
-  totalEarned: number
+  totalProjected: number
   totalPotential: number
   highUrgency: number
   contractCount: number
@@ -29,7 +16,6 @@ export interface RebateOptimizerHeroStats {
 export interface RebateOptimizerHeroProps {
   stats: RebateOptimizerHeroStats
   bestOpportunity: RebateOpportunity | null
-  /** Optional one-line AI headline to render above the bullets. */
   aiHeadline?: string | null
 }
 
@@ -38,7 +24,7 @@ export function RebateOptimizerHero({
   bestOpportunity,
   aiHeadline,
 }: RebateOptimizerHeroProps) {
-  const { totalEarned, totalPotential, highUrgency, contractCount } = stats
+  const { totalProjected, totalPotential, highUrgency, contractCount } = stats
 
   const statusLabel =
     highUrgency > 0
@@ -83,9 +69,9 @@ export function RebateOptimizerHero({
 
       <div className="mt-8 grid gap-6 border-y py-6 sm:grid-cols-3">
         <HeroStat
-          label="Earned YTD"
-          value={formatCurrency(totalEarned)}
-          sublabel={`from ${contractCount} contract${contractCount === 1 ? "" : "s"}`}
+          label="Projected this period"
+          value={formatCurrency(totalProjected)}
+          sublabel="open period on matched spend so far · not yet earned"
         />
         <HeroStat
           label="Potential Additional"
@@ -131,11 +117,6 @@ export function RebateOptimizerHero({
           </div>
           {bestOpportunity ? (
             (() => {
-              // 2026-04-28 strategic-direction §2.4 v0 UX port:
-              // surface "spend $X → unlock $Y" + ROI prominently. The
-              // action's RebateOpportunity type doesn't carry roi or
-              // urgency, so compute inline; thresholds match v0's
-              // (high <$100K, medium <$250K, else low).
               const spend = bestOpportunity.spendGap
               const upside = bestOpportunity.projectedAdditionalRebate
               const roi = spend > 0 ? (upside / spend) * 100 : 0

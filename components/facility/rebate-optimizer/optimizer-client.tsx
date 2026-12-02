@@ -15,6 +15,7 @@ import {
 import { useFacilityVendors } from "@/hooks/use-purchase-orders"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 import type { RebateOpportunity as EngineRebateOpportunity } from "@/lib/actions/rebate-optimizer-engine"
+import { optimizerContractProjectionTotal } from "@/lib/rebate-optimizer/projection-total"
 import { rankOpportunities } from "@/lib/rebate-optimizer/rank-opportunities"
 import { AiInsightsPanel } from "./ai-insights-panel"
 import { CompareScenariosTable } from "./compare-scenarios-table"
@@ -37,29 +38,13 @@ import { evaluateScenario } from "./scenario-math"
 import type { SavedScenario } from "./scenario-types"
 import { useOptimizerAiInsights } from "./use-optimizer-ai-insights"
 
-/**
- * Rebate Optimizer page orchestrator — hero + tabbed details.
- *
- * Layout (2026-04-22 redesign, mirrors the Financial Analysis page):
- *
- *   1. ControlBar — vendor filter + contract count + "Reports" link.
- *   2. Hero — three big-number KPIs (Earned YTD, Potential Additional,
- *      Close to Next Tier) + best-opportunity callout.
- *   3. AI Smart Recommendations — collapsible card (neutral styling).
- *   4. Tabs — Contracts / Earnings / Scenarios / Opportunities /
- *      Sensitivity. Each tab is conditional on the data it needs.
- *
- * Replaces the old `color-left-border` card farm + stacked chart grid.
- */
 interface OptimizerClientProps {
   facilityId: string
 }
 
 export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
-  // ─── Vendor filter ────────────────────────────────────────────
   const [vendorFilter, setVendorFilter] = useState("all")
 
-  // ─── Calculator dialog state ──────────────────────────────────
   const [calculatorOpen, setCalculatorOpen] = useState(false)
   const [selectedContract, setSelectedContract] =
     useState<RebateOpportunity | null>(null)
@@ -71,16 +56,9 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
     setAdditionalSpend("")
   }
 
-  // ─── AI Smart Recommendations ─────────────────────────────────
   const ai = useOptimizerAiInsights(facilityId)
 
-  // ─── Data ─────────────────────────────────────────────────────
   const { data: opportunities, isLoading } = useRebateOpportunities(facilityId)
-  // 2026-04-26 (Charles prod feedback "All vendors with a contract should
-  // be here"): the optimizer dropdown was previously derived from
-  // opportunities — i.e., only vendors with TIER-REBATE contracts. Charles
-  // wants every vendor with a contract listed, so a user can pick a vendor
-  // who's currently shown empty and understand WHY (no tiered rebates).
   const { data: allFacilityVendors } = useFacilityVendors(facilityId)
 
   const vendors = useMemo(() => {
@@ -88,7 +66,6 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
       (opportunities ?? []).map((o) => o.vendorName),
     )
     const allNames = (allFacilityVendors ?? []).map((v) => v.name)
-    // Union, preserving alpha sort from getFacilityVendors.
     for (const name of allNames) opportunityVendors.add(name)
     return [...opportunityVendors].sort((a, b) => a.localeCompare(b))
   }, [opportunities, allFacilityVendors])
@@ -102,16 +79,13 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
   const stats = useMemo<RebateOptimizerHeroStats>(() => {
     if (!opportunities) {
       return {
-        totalEarned: 0,
+        totalProjected: 0,
         totalPotential: 0,
         highUrgency: 0,
         contractCount: 0,
       }
     }
-    const totalEarned = opportunities.reduce(
-      (sum, o) => sum + o.currentRebate,
-      0,
-    )
+    const totalProjected = optimizerContractProjectionTotal(opportunities)
     const totalPotential = opportunities.reduce(
       (sum, o) => sum + o.projectedAdditionalRebate,
       0,
@@ -120,27 +94,18 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
       (o) => o.percentToNextTier >= 70,
     ).length
     return {
-      totalEarned,
+      totalProjected,
       totalPotential,
       highUrgency,
       contractCount: opportunities.length,
     }
   }, [opportunities])
 
-  // Bug 2026-05-25 (Charles Bugs.rtfd): the ranked list was leaking
-  // opportunities with `projectedAdditionalRebate === 0` ("Increase
-  // spend by $0 to reach Tier 1 and earn an additional $0 in rebates").
-  // rankOpportunities filters those out + sorts by projected reward
-  // descending. Stats above (totalEarned / totalPotential / contractCount)
-  // intentionally keep the raw `opportunities` list — a contract with
-  // tier-climb potential but zero reward is still meaningful for
-  // aggregates, just not for "Top ranked opportunities."
   const sortedOpportunities = useMemo(() => rankOpportunities(filtered), [filtered])
 
   const bestOpp = sortedOpportunities[0] ?? null
   const aiHeadline = ai.data?.insights?.[0]?.title ?? null
 
-  // ─── Scenario builder state ───────────────────────────────────
   const scenarioIdSeed = useId()
   const { data: engineData, isLoading: isEngineLoading } =
     useRebateOptimizerEngine(facilityId)
@@ -198,7 +163,6 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
     setScenarios([])
   }
 
-  // ─── Tab availability ─────────────────────────────────────────
   const hasContracts = !isLoading && filtered.length > 0
   const hasEarnings = !isLoading && filtered.length > 0
   const hasScenarios = !isEngineLoading && engineOpportunities.length > 0
@@ -215,24 +179,11 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Page header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
             Spend Rebate Tier Optimizer
           </h1>
-          {/*
-           * Charles 2026-04-25 (audit follow-up): the optimizer
-           * engine only models SPEND_REBATE tiers today (carve-out
-           * and PO-rebate are recognized as eligibility filters but
-           * don't have what-if modeling). The page used to imply
-           * coverage of all 15 term types via its name; the rename
-           * + the line below make the actual scope explicit so users
-           * with volume / compliance / market-share contracts know
-           * where to look (the contract detail page's
-           * Performance tab) until those engines get optimizer
-           * coverage too.
-           */}
           <p className="text-sm text-muted-foreground">
             Maximize rebate earnings by reaching higher tier thresholds on
             spend-rebate contracts. Volume, market-share, compliance, and
@@ -242,7 +193,6 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         </div>
       </div>
 
-      {/* Control bar */}
       <RebateOptimizerControlBar
         vendors={vendors}
         vendorFilter={vendorFilter}
@@ -250,7 +200,6 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         contractCount={stats.contractCount}
       />
 
-      {/* Hero */}
       {isLoading ? (
         <Skeleton className="h-[260px] rounded-xl" />
       ) : (
@@ -261,7 +210,6 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         />
       )}
 
-      {/* Quick-win alert (kept — action-oriented, not a KPI) */}
       {stats.highUrgency > 0 && (
         <Alert>
           <Zap className="h-4 w-4" />
@@ -274,7 +222,6 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         </Alert>
       )}
 
-      {/* AI Smart Recommendations */}
       <AiInsightsPanel
         open={ai.open}
         onOpenChange={ai.setOpen}
@@ -292,17 +239,10 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         onFlag={ai.onFlag}
         onClearFlag={ai.onClearFlag}
       />
-      {/* Fleet-wide rebate utilization (v0 doc §9). Sits above the
-          tabs so the user sees the headline "% of ceiling captured"
-          before diving into per-contract progress. */}
       {filtered.length > 0 ? (
         <RebateUtilizationSummary opportunities={filtered} />
       ) : null}
-      {/* v0 doc §4 cross-vendor tie-in (facility GPO bundle). Renders
-          only when at least one active CrossVendorTieIn row exists for
-          the facility — empty result returns null inside the card. */}
       <CrossVendorTieInsCard facilityId={facilityId} />
-      {/* Tabs — Contracts / Earnings / Scenarios / Opportunities / Sensitivity */}
       {isLoading && isEngineLoading ? (
         <Skeleton className="h-[480px] rounded-xl" />
       ) : !hasContracts && !hasScenarios && !hasOpportunities ? (
@@ -407,8 +347,6 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
                   onOpenCalculator={handleOpenCalculator}
                 />
               </TabPanel>
-              {/* Charles 2026-04-25: companion to the spend optimizer
-                  for compliance_rebate + market_share term types. */}
               <ThresholdOpportunitiesCard facilityId={facilityId} />
             </TabsContent>
           )}
@@ -424,7 +362,6 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         </Tabs>
       )}
 
-      {/* Calculator dialog — rendered once at root */}
       <RebateCalculatorDialog
         open={calculatorOpen}
         onOpenChange={setCalculatorOpen}

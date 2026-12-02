@@ -1,4 +1,3 @@
-
 import { prisma } from "@/lib/db"
 import type { AlertStatus, Prisma } from "@/lib/generated/prisma/client"
 import { logAudit } from "@/lib/audit"
@@ -99,7 +98,6 @@ export async function runAlertSynthesisForFacility(
             { facilityId },
             { contractFacilities: { some: { facilityId } } },
           ],
-          rebates: { some: { collectionDate: null } },
         },
       },
       select: {

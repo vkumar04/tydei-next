@@ -1,12 +1,3 @@
-/**
- * Shared types for the accrual-timeline builder package.
- *
- * Extracted from `lib/actions/contracts/accrual.ts` (2026-08-05 large-file
- * decomposition). The builder receives an ALREADY-AUTHORIZED contract row —
- * ownership scoping (`contractOwnershipWhere` / vendorId) stays in the
- * "use server" action file, which is the surface the auth-scope scanner
- * covers.
- */
 import type { Prisma } from "@/lib/generated/prisma/client"
 import type {
   buildMonthlyAccruals,
@@ -16,6 +7,7 @@ import type {
 } from "@/lib/contracts/accrual"
 import type { RebateMethodName } from "@/lib/rebates/calculate"
 import type { MarketShareDisplayData } from "./market-share-display"
+import type { OpenPeriodTermProjection } from "@/lib/contracts/open-period-payable"
 
 export type AccrualContract = Prisma.ContractGetPayload<{
   include: {
@@ -36,6 +28,7 @@ export type PerTermResult = {
   spendInRange?: (from: Date, to: Date) => number
   paidSpendInRange?: (from: Date, to: Date) => number
   projectedByMonth?: Map<string, number>
+  openPeriod?: OpenPeriodTermProjection
 }
 
 export type InProgressVolumeByTermMonth = Map<

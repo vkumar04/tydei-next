@@ -242,6 +242,7 @@ export async function computeThresholdAccrualForTerm(input: {
   facilityIds?: readonly string[]
   contractEffectiveDate: Date
   contractExpirationDate: Date
+  asOf?: Date
   metric: ThresholdMetric
   metricValue: number | null
   isTieIn?: boolean
@@ -282,6 +283,7 @@ export async function computeThresholdAccrualForTerm(input: {
     effectiveStart: term.effectiveStart,
     effectiveEnd: term.effectiveEnd,
     evaluationPeriod: term.evaluationPeriod,
+    today: input.asOf,
   })
   if (!grid) {
     return noAccrualWrite()
@@ -462,7 +464,7 @@ export async function computeThresholdAccrualForTerm(input: {
     }
   })
 
-  const { rows, sumEarned } = reconcileWithCollected(candidates, preservedCollected)
+  const { rows, sumEarned } = reconcileWithCollected(candidates, preservedCollected, input.asOf)
   return { wipe, rows, sumEarned }
 }
 

@@ -1,14 +1,3 @@
-/**
- * Pure-function rebate-forecast engine.
- *
- * Extracted from `lib/actions/analytics/rebate-forecast.ts` so the math
- * is testable + oracle-able without going through `requireContractScope`
- * or Prisma. The server action handles auth + DB fetching, then hands a
- * windowed `monthlySpend` Map and `terms` array here for projection.
- *
- * No `"use server"` — this is a leaf module callable from anywhere
- * (including Vitest unit tests).
- */
 import {
   linearRegression,
   seasonalDecompose,
@@ -31,6 +20,7 @@ export interface RebateForecastPoint {
 export interface RebateForecast {
   history: RebateForecastPoint[]
   forecast: RebateForecastPoint[]
+  openPeriodProjected?: number | null
   trend: "increasing" | "decreasing" | "stable"
   growthRatePct: number
   confidencePct: number
@@ -49,23 +39,13 @@ export interface ForecastTermLike {
 const SPEND_BASED_TERM_TYPES = new Set(["spend_rebate", "tie_in"])
 
 export interface ComputeRebateForecastInput {
-  /** YYYY-MM → spend $ for that month. Must contain at least 3 months
-   *  for a meaningful projection; less returns an empty forecast. */
   monthlySpend: Map<string, number>
-  /** Contract terms (in createdAt order). The engine picks the first
-   *  spend-based term with tiers; falls back to first term with tiers,
-   *  then the first term. */
   terms: ReadonlyArray<ForecastTermLike>
-  /** How many months of forecast to project. Default 12. */
   forecastMonths?: number
-  /**
-   * Flat carve-out rate (decimal, e.g. 0.03 = 3%). When > 0, the engine
-   * bypasses the tier ladder and applies this rate to every history +
-   * forecast point's spend. Carve-out terms have no tiers, so the tier
-   * projection would otherwise return $0. Derived by the caller from
-   * ContractPricing.carveOutPercent (see rebate-forecast.ts).
-   */
   carveOutEffectiveRate?: number
+  paidShare?: number
+  carveOutAddOnRate?: number
+  windowStartMonths?: ReadonlySet<string>
 }
 
 export function computeRebateForecast(
@@ -99,7 +79,6 @@ export function computeRebateForecast(
         ? "decreasing"
         : "stable"
 
-  // Pick the first spend-based term with tiers; fall back gracefully.
   const spendTerm =
     terms.find(
       (t) => SPEND_BASED_TERM_TYPES.has(t.termType) && t.tiers.length > 0,
@@ -108,6 +87,11 @@ export function computeRebateForecast(
     terms[0]
   const tiers = spendTerm?.tiers ?? []
 
+  const share = Math.min(1, Math.max(0, input.paidShare ?? 1))
+  const startsWindow = (key: string, prevKey: string | undefined): boolean =>
+    input.windowStartMonths
+      ? input.windowStartMonths.has(key)
+      : prevKey !== undefined && key.slice(0, 4) !== prevKey.slice(0, 4)
   const carveOutRate = input.carveOutEffectiveRate ?? 0
   const isCarveOut = carveOutRate > 0
 
@@ -149,20 +133,21 @@ export function computeRebateForecast(
       cumulativeYtdSpend: roundToCents(cumulative),
       achievedTier,
       achievedRatePct: Math.round(rate * 10000) / 100,
-      rebateForPeriod: roundToCents(spend * rate + fixedDelta),
+      rebateForPeriod: roundToCents(
+        spend * rate * (isCarveOut ? 1 : share) +
+          fixedDelta +
+          (isCarveOut ? 0 : spend * (input.carveOutAddOnRate ?? 0)),
+      ),
     }
   }
 
   const history: RebateForecastPoint[] = []
   let cumYtd = 0
-  let lastYear = sortedKeys[0]?.slice(0, 4)
   for (let i = 0; i < sortedKeys.length; i++) {
     const key = sortedKeys[i]
-    const year = key.slice(0, 4)
-    if (year !== lastYear) {
+    if (startsWindow(key, sortedKeys[i - 1])) {
       cumYtd = 0
       fixedBookedYtd = 0
-      lastYear = year
     }
     cumYtd += values[i]
     history.push(buildPoint(key, values[i], false, cumYtd))
@@ -170,9 +155,8 @@ export function computeRebateForecast(
 
   const forecast: RebateForecastPoint[] = []
   const lastDate = new Date(sortedKeys[sortedKeys.length - 1] + "-01")
-  let fcCumYtd = lastDate.getUTCMonth() === 11 ? 0 : cumYtd
-  if (lastDate.getUTCMonth() === 11) fixedBookedYtd = 0
-  let fcLastYear = lastDate.getUTCFullYear()
+  let fcCumYtd = cumYtd
+  let fcPrevKey = sortedKeys[sortedKeys.length - 1]
   for (let i = 1; i <= forecastMonths; i++) {
     const idx = values.length + i - 1
     const baseValue = slope * idx + intercept
@@ -182,13 +166,13 @@ export function computeRebateForecast(
 
     const fcDate = new Date(lastDate)
     fcDate.setUTCMonth(fcDate.getUTCMonth() + i)
-    if (fcDate.getUTCFullYear() !== fcLastYear) {
+    const fcKey = `${fcDate.getUTCFullYear()}-${String(fcDate.getUTCMonth() + 1).padStart(2, "0")}`
+    if (startsWindow(fcKey, fcPrevKey)) {
       fcCumYtd = 0
       fixedBookedYtd = 0
-      fcLastYear = fcDate.getUTCFullYear()
     }
+    fcPrevKey = fcKey
     fcCumYtd += spend
-    const fcKey = `${fcDate.getUTCFullYear()}-${String(fcDate.getUTCMonth() + 1).padStart(2, "0")}`
     forecast.push(buildPoint(fcKey, spend, true, fcCumYtd))
   }
 

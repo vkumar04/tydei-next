@@ -1,6 +1,7 @@
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
 import {
   isRebateAdjustmentRow,
+  rebatePeriodEnded,
   sumOutstandingRebates,
 } from "@/lib/contracts/rebate-outstanding"
 
@@ -55,14 +56,11 @@ function ledgerRowAsRebate(row: PeriodRow) {
 }
 
 export function ledgerRowPeriodEnded(row: PeriodRow, today: Date = new Date()): boolean {
-  const end = new Date(row.periodEnd)
-  return !Number.isNaN(end.getTime()) && end.getTime() <= today.getTime()
+  return rebatePeriodEnded(ledgerRowAsRebate(row), today)
 }
 
 export function ledgerRowOutstanding(row: PeriodRow, today: Date = new Date()): number {
-  const rebate = ledgerRowAsRebate(row)
-  if (!isRebateAdjustmentRow(rebate) && !ledgerRowPeriodEnded(row, today)) return 0
-  return sumOutstandingRebates([rebate], today)
+  return sumOutstandingRebates([ledgerRowAsRebate(row)], today)
 }
 
 export function sumLedgerOutstanding(

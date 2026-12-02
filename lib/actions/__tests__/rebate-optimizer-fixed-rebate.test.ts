@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { setOpenPeriodSpend } from "@/tests/support/open-period-projection-fake"
 
 type Tier = {
   tierNumber: number
@@ -21,6 +22,10 @@ let contractRows: Array<{
 }> = []
 let cogAggRows: Array<{ vendorId: string; _sum: { extendedPrice: number } }> = []
 
+vi.mock("@/lib/contracts/open-period-projection", async () =>
+  (await import("@/tests/support/open-period-projection-fake")).fakeOpenPeriodProjectionModule(),
+)
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findMany: vi.fn(async () => contractRows) },
@@ -36,6 +41,11 @@ vi.mock("@/lib/serialize", () => ({ serialize: (x: unknown) => x }))
 
 describe("getRebateOpportunities — dollar-valued tiers", () => {
   beforeEach(() => {
+  setOpenPeriodSpend((c) =>
+    cogAggRows
+      .filter((r) => [c.vendorId, ...(c.additionalVendorIds ?? [])].includes(r.vendorId))
+      .reduce((s, r) => s + r._sum.extendedPrice, 0),
+  )
     contractRows = []
     cogAggRows = []
   })

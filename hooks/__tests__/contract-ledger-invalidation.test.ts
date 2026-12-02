@@ -41,6 +41,25 @@ describe("invalidateContractLedgerQueries", () => {
     )
   })
 
+  it("resolves once every ledger query has been invalidated", async () => {
+    const qc = new QueryClient()
+    const id = "c2"
+    qc.setQueryData(queryKeys.contracts.accrualTimeline(id), { v: 1 })
+    const pending = invalidateContractLedgerQueries(qc, id)
+    expect(pending).toBeInstanceOf(Promise)
+    await pending
+    expect(qc.getQueryState(queryKeys.contracts.accrualTimeline(id))?.isInvalidated).toBe(true)
+  })
+
+  it.each([
+    "components/contracts/edit-contract-client.tsx",
+    "components/facility/contracts/contract-terms-page-client.tsx",
+  ])("%s awaits the ledger invalidation before continuing", (p) => {
+    expect(readFileSync(join(ROOT, p), "utf8")).toContain(
+      "await invalidateContractLedgerQueries(queryClient, contractId)",
+    )
+  })
+
   it.each([
     "components/contracts/edit-contract-client.tsx",
     "components/facility/contracts/contract-terms-page-client.tsx",

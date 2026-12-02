@@ -430,7 +430,6 @@ function synthRebateDue(input: SynthInput, now: Date): {
   }
 
   for (const [contractId, rows] of rowsByContract) {
-    if (!rows.some((p) => p.collectionDate === null)) continue
     const outstanding = sumOutstandingRebates(rows, now)
     const periods = rows.flatMap((p) => {
       const amount = sumOutstandingRebates([p], now)
@@ -449,7 +448,7 @@ function synthRebateDue(input: SynthInput, now: Date): {
   }
 
   for (const [contractId, c] of byContract) {
-    if (c.outstanding <= 0 || c.periods.length === 0) continue
+    if (Math.round(c.outstanding * 100) <= 0) continue
     const dedupeKey = dedupeKeyFor("rebate_due", contractId)
     keepKeys.add(dedupeKey)
 
@@ -459,7 +458,7 @@ function synthRebateDue(input: SynthInput, now: Date): {
       contract_id: contractId,
       vendor_name: c.vendorName,
       amount: c.outstanding,
-      period: n === 1 ? c.periods[0]!.period : `${n} periods`,
+      period: n === 1 ? c.periods[0]!.period : n === 0 ? "net of collections" : `${n} periods`,
       period_id: n === 1 ? c.periods[0]!.period_id : "",
       dedupeKey,
     }

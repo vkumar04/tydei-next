@@ -1,0 +1,50 @@
+import { vi } from "vitest"
+import type * as OpenPeriodProjection from "@/lib/contracts/open-period-projection"
+import type { AccrualContract } from "@/lib/contracts/accrual-timeline/types"
+import type { OpenPeriodTermProjection } from "@/lib/contracts/open-period-payable"
+import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
+
+type SpendContract = { id: string; vendorId: string | null; additionalVendorIds?: string[] | null }
+type SpendSource = (contract: SpendContract) => number
+
+let source: SpendSource = () => 0
+
+export function setOpenPeriodSpend(fn: SpendSource): void {
+  source = fn
+}
+
+export async function fakeOpenPeriodProjectionModule(): Promise<typeof OpenPeriodProjection> {
+  const actual = await vi.importActual<typeof OpenPeriodProjection>(
+    "@/lib/contracts/open-period-projection",
+  )
+  return {
+    ...actual,
+    loadContractOpenPeriodProjection: async (contract: AccrualContract) => {
+      const spend = source(contract)
+      const terms: OpenPeriodTermProjection[] = contract.terms
+        .filter((t) => hasSpendDollarTierLadder(t))
+        .map((t) => {
+          const base: OpenPeriodTermProjection = {
+            termId: t.id,
+            periodStart: "2026-01-01T00:00:00.000Z",
+            periodEnd: "2026-12-31T23:59:59.999Z",
+            qualifyingSpend: spend,
+            payingSpend: spend,
+            tierSpend: spend,
+            share: 1,
+            tierAchieved: 0,
+            rebatePercent: 0,
+            projected: 0,
+          }
+          const step = actual.openPeriodStepForTerm(t, base)
+          return { ...base, tierAchieved: step.currentTier, projected: step.currentPayable }
+        })
+      const projected = terms.reduce((s, t) => s + t.projected, 0)
+      return { projected, headline: projected > 0 ? projected : null, terms }
+    },
+    loadTermOpenWindowSpend: async (input) => {
+      const spend = source(input.contract as unknown as SpendContract)
+      return { qualifying: spend, paying: spend, open: true }
+    },
+  }
+}
