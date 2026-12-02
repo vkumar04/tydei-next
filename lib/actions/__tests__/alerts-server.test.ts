@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { setOpenPeriodSpend } from "@/tests/support/open-period-projection-fake"
+import {
+  setNoOpenPeriod,
+  setOpenPeriodFailure,
+  setOpenPeriodSpend,
+} from "@/tests/support/open-period-projection-fake"
 import {
   loadContractOpenPeriodProjection,
   openPeriodStepForTerm,
@@ -672,43 +676,104 @@ describe("synthesizeAndPersistAlerts", () => {
     ])
   })
 
+  function ladderContract(id: string, name: string) {
+    return {
+      id,
+      name,
+      status: "active",
+      effectiveDate: new Date(Date.now() - 400 * 86_400_000),
+      expirationDate: new Date(Date.now() + 400 * 86_400_000),
+      annualValue: 0,
+      vendorId: "v-1",
+      additionalVendorIds: [],
+      vendor: { name: "Acme" },
+      productCategory: null,
+      contractFacilities: [],
+      terms: [
+        {
+          id: `t-${id}`,
+          termType: "spend_rebate",
+          appliesTo: "all_products",
+          categories: [],
+          evaluationPeriod: "annual",
+          effectiveStart: null,
+          effectiveEnd: null,
+          rebateMethod: "cumulative",
+          tiers: [
+            { tierNumber: 1, tierName: null, spendMin: 0, spendMax: 100_000, rebateValue: 0.02, rebateType: "percent_of_spend" },
+            { tierNumber: 2, tierName: null, spendMin: 100_000, spendMax: null, rebateValue: 0.04, rebateType: "percent_of_spend" },
+          ],
+        },
+      ],
+    }
+  }
+
   it("raises no tier_threshold when the contract has no open period", async () => {
+    contractRows = [ladderContract("c-closed", "Closed Window")]
+    cogRows = []
+    rebateRows = []
+    alertRows = []
+    setOpenPeriodSpend(() => 99_000)
+    await synthesizeAndPersistAlerts()
+    const withOpenPeriod = alertRows.find((r) => r.alertType === "tier_threshold")
+    expect(withOpenPeriod?.title).toBe('Within $1,000 of Tier 2 on "Closed Window"')
+
+    alertRows = []
+    setOpenPeriodSpend(() => 99_000)
+    setNoOpenPeriod(["c-closed"])
+    await synthesizeAndPersistAlerts()
+    expect(alertRows.find((r) => r.alertType === "tier_threshold")).toBeUndefined()
+  })
+
+  it("keeps alerting for the rest of the facility when one contract's projection throws", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const expiring = new Date()
+    expiring.setDate(expiring.getDate() + 30)
     contractRows = [
+      ladderContract("c-ok", "Healthy Ladder"),
+      ladderContract("c-bad", "Broken Ladder"),
       {
-        id: "c-closed",
-        name: "Closed Window",
+        id: "c-exp",
+        name: "Expiring Supply",
         status: "active",
         effectiveDate: new Date(Date.now() - 400 * 86_400_000),
-        expirationDate: new Date(Date.now() + 400 * 86_400_000),
+        expirationDate: expiring,
         annualValue: 0,
-        vendorId: "v-1",
+        vendorId: "v-2",
         additionalVendorIds: [],
-        vendor: { name: "Acme" },
+        vendor: { name: "Beta" },
         productCategory: null,
         contractFacilities: [],
-        terms: [
-          {
-            id: "t-closed",
-            termType: "volume_rebate",
-            appliesTo: "all_products",
-            categories: [],
-            evaluationPeriod: "annual",
-            effectiveStart: null,
-            effectiveEnd: null,
-            rebateMethod: "cumulative",
-            tiers: [
-              { tierNumber: 1, tierName: null, spendMin: 0, spendMax: null, rebateValue: 2, rebateType: "fixed_rebate_per_unit" },
-              { tierNumber: 2, tierName: null, spendMin: 100, spendMax: null, rebateValue: 4, rebateType: "fixed_rebate_per_unit" },
-            ],
-          },
-        ],
+        terms: [],
       },
     ]
-    termSpend = 99
-    setOpenPeriodSpend(() => 99)
+    cogRows = []
+    rebateRows = []
+    alertRows = [
+      mkAlert({
+        id: "tier-bad",
+        alertType: "tier_threshold",
+        contractId: "c-bad",
+        metadata: { dedupeKey: "tier_threshold:c-bad:2" },
+      }),
+    ]
+    setOpenPeriodSpend(() => 95_000)
+    setOpenPeriodFailure(["c-bad"])
+
     await synthesizeAndPersistAlerts()
-    termSpend = 0
-    expect(alertRows.find((r) => r.alertType === "tier_threshold")).toBeUndefined()
+
+    const created = alertRows.filter((r) => r.id.startsWith("new-"))
+    expect(created.map((r) => [r.alertType, r.contractId]).sort()).toEqual([
+      ["expiring_contract", "c-exp"],
+      ["tier_threshold", "c-ok"],
+    ])
+    expect(alertRows.find((r) => r.id === "tier-bad")?.status).toBe("new_alert")
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[loadOpenPeriodTierBasis]",
+      expect.any(Error),
+      { facilityId: "fac-1", contractId: "c-bad" },
+    )
+    errorSpy.mockRestore()
   })
 
   it("updates an open alert in place when its amount changed", async () => {

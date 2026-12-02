@@ -172,7 +172,7 @@ async function buildAccrualTimelineRows(
     ...persistedOverlayRows,
     ...(await carveOutProjectionRows(contract, facilityIds, asOf)),
   ]
-  const end = accrualWindowEnd(contract.expirationDate)
+  const end = accrualWindowEnd(contract.expirationDate, asOf)
   const carveOutExclusion = await loadCarveOutSpendExclusion(
     contract.id,
     contract.terms,
@@ -181,6 +181,7 @@ async function buildAccrualTimelineRows(
   const marketShareDisplay = await computeMarketShareDisplayForContract(
     contract,
     facilityIds,
+    asOf,
   )
 
   if (termsWithTiers.length === 0) {
@@ -295,6 +296,7 @@ async function buildAccrualTimelineRows(
     cogCategoryUniverse,
     overlayRebateRows,
     carveOutExclusion,
+    asOf,
   })
 
   const openPeriods = perTermResults.flatMap((r) =>

@@ -58,6 +58,27 @@ describe("openPeriodTierProgress", () => {
     })
   })
 
+  it("reaches the next tier this period when the gap fits before the period end", () => {
+    const progress = openPeriodTierProgress(
+      [term],
+      { projected: 1_200, headline: 1_200, terms: [state] },
+      new Date("2026-07-01T00:00:00Z"),
+    )!
+    expect(progress.monthsToNextTier).toBeCloseTo(4, 9)
+    expect(progress.reachableThisPeriod).toBe(true)
+  })
+
+  it("is not reachable this period when the gap at the current rate runs past the period end", () => {
+    const progress = openPeriodTierProgress(
+      [term],
+      { projected: 1_200, headline: 1_200, terms: [{ ...state, tierSpend: 50_000, qualifyingSpend: 50_000, payingSpend: 50_000 }] },
+      new Date("2026-11-01T00:00:00Z"),
+    )!
+    expect(progress.monthlySpendRate).toBeCloseTo(5_000, 9)
+    expect(progress.monthsToNextTier).toBeCloseTo(10, 9)
+    expect(progress.reachableThisPeriod).toBe(false)
+  })
+
   it("is null when no ladder term has an open period", () => {
     expect(
       openPeriodTierProgress([term], { projected: 0, headline: null, terms: [] }, new Date()),
@@ -82,5 +103,12 @@ describe("tier-progress surfaces read the open-period projection", () => {
     expect(tab).not.toContain("computeTierProgressProjection")
     expect(tab).not.toContain("totalEligibleSpend,")
     expect(tab).toContain("data?.openPeriod")
+  })
+
+  it("the vendor calculations tab says when the next tier is out of reach this period", () => {
+    const tab = src("components/vendor/reports/hub/vendor-reports-calculations-tab.tsx")
+    expect(tab).toContain("progress.reachableThisPeriod")
+    expect(tab).toContain("is not reachable this period at the current rate")
+    expect(tab).not.toContain("progress.spendGap / progress.monthlySpendRate")
   })
 })

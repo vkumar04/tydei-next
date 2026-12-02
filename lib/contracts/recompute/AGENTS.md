@@ -204,6 +204,20 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
   `volume-tier-math.ts`. Stored `spendMax` never decides which tier applies.
   Scale tier values with `scaleRebateValueForEngine`; only `percent_of_spend`
   is a fraction.
+- **A fixed-dollar tier pays only on a positive basis.** A `fixed_rebate`
+  tier pays its amount for a window only when that window's qualifying basis
+  is greater than zero: matched spend (after any growth baseline) for spend
+  terms, units or PO / invoice counts for volume terms, and the window's
+  matched contract spend for compliance and market-share terms. Zero or
+  negative basis pays $0, even when the tier's floor is $0. The rule lives in
+  `fixedTierPayout` / `fixedTierPays`
+  (`lib/rebates/engine/shared/fixed-tier.ts`) and is applied by the
+  cumulative and marginal engines, `computeRebateFromPrismaTiers`, the
+  volume, PO and threshold writers, the market-share engine, the forecast,
+  the utilization card, the open-period projection and the optimizer's
+  what-if. Percent and per-unit tiers already pay $0 at zero basis. A
+  projection at a hypothetical spend (a tier's ceiling, the next-tier step)
+  uses the larger of the current spend and the tier's floor as the basis.
 - **SKUs** are compared through `normalizeSku`; carve-out pricing lines are
   deduplicated with `buildCarveOutLines` (`lib/contracts/carve-out-lines.ts`).
 

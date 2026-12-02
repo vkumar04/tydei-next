@@ -47,7 +47,10 @@ vi.mock("@/lib/contracts/open-period-projection", async () =>
 )
 
 vi.mock("@/lib/db", () => ({
-  prisma: { contract: { findMany: vi.fn(async () => contractRows) } },
+  prisma: {
+    contract: { findMany: vi.fn(async () => contractRows) },
+    contractPricing: { findMany: vi.fn(async () => []) },
+  },
 }))
 
 vi.mock("@/lib/actions/auth", () => ({
@@ -176,5 +179,36 @@ describe("fully carved contract (paid share 0)", () => {
     expect(opp!.projectedAdditionalRebate).toBeCloseTo((20_000 - 5_000) * 0.4, 6)
     expect(projectAdditionalSpend(opp!, 250_000)?.increase).toBeCloseTo((20_000 - 5_000) * 0.4, 6)
     expect(summarizeRebateUtilization([opp!]).missedRebate).toBeCloseTo((10_000 - 5_000) * 0.4, 6)
+  })
+})
+
+describe("non-ladder spend terms: calculator header and what-if share one payout function", () => {
+  it.each([
+    ["tie_in", 300_000, 8_000, 16_000],
+    ["carve_out", 150_000, 4_000, 8_000],
+  ])("%s marginal term", async (termType, paying, currentRebate, atNextTier) => {
+    contractRows = [
+      contract(`c-${termType}`, "v-t", [
+        {
+          id: `t-${termType}`,
+          termType,
+          rebateMethod: "marginal",
+          boundaryRule: "exclusive",
+          tiers: [tier(1, 0, 0.02), tier(2, 200_000, 0.04), tier(3, 500_000, 0.05)],
+        },
+      ]),
+    ]
+    spendByVendor.set("v-t", 300_000)
+    payingByVendor.set("v-t", paying)
+    setOpenPeriodPaying((c) => payingByVendor.get(c.vendorId ?? "") ?? 0)
+    const { getRebateOpportunities } = await import("@/lib/actions/rebate-optimizer")
+    const [row] = await getRebateOpportunities()
+    expect(row!.currentSpend).toBe(300_000)
+    expect(row!.nextTier).toBe(3)
+    expect(row!.currentRebate).toBeCloseTo(currentRebate, 6)
+    expect(row!.projectedAdditionalRebate).toBeCloseTo(atNextTier - currentRebate, 6)
+    expect(whatIfPayableAtSpend(row!.whatIf!, row!.currentSpend).payable).toBeCloseTo(row!.currentRebate, 6)
+    const step = projectAdditionalSpend(row!, 100_000)!
+    expect(step.newRebate).toBeCloseTo(row!.currentRebate + step.increase, 6)
   })
 })

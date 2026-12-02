@@ -105,6 +105,7 @@ export interface SynthInput {
   bundles?: SynthBundle[]
   existingAlerts: SynthExistingAlert[]
   expiringWindowDays?: number
+  tierBasisUnavailableContractIds?: ReadonlySet<string>
 }
 
 export interface SynthAlert {
@@ -554,10 +555,18 @@ export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
   ])
 
   const toResolve: string[] = []
+  const tierBasisUnavailable = input.tierBasisUnavailableContractIds ?? new Set<string>()
   for (const a of input.existingAlerts) {
     if (a.status === "dismissed") continue
     const meta = a.metadata as { dedupeKey?: unknown }
     if (typeof meta?.dedupeKey !== "string") continue
+    if (
+      a.alertType === "tier_threshold" &&
+      a.contractId !== null &&
+      tierBasisUnavailable.has(a.contractId)
+    ) {
+      continue
+    }
     if (!keepKeys.has(meta.dedupeKey)) toResolve.push(a.id)
   }
 

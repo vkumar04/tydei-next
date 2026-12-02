@@ -22,7 +22,7 @@ import {
   openPeriodTierProgress,
 } from "@/lib/contracts/open-period-tier-progress"
 import type { AccrualContract } from "@/lib/contracts/accrual-timeline/types"
-import { mapInBatches } from "@/lib/utils/map-in-batches"
+import { mapInBatchesSettled } from "@/lib/utils/map-in-batches"
 
 export interface SynthesizePersistResult {
   created: number
@@ -39,10 +39,15 @@ interface ContractTierBasis {
   term: AccrualContract["terms"][number]
 }
 
+export interface OpenPeriodTierBasis {
+  basis: Map<string, ContractTierBasis>
+  failedContractIds: Set<string>
+}
+
 export async function loadOpenPeriodTierBasis(
   facilityId: string,
   asOf: Date,
-): Promise<Map<string, ContractTierBasis>> {
+): Promise<OpenPeriodTierBasis> {
   const contracts: AccrualContract[] = await prisma.contract.findMany({
     where: {
       AND: [
@@ -61,14 +66,22 @@ export async function loadOpenPeriodTierBasis(
     },
   })
   const basis = new Map<string, ContractTierBasis>()
-  const results = await mapInBatches(contracts, TIER_PROGRESS_CONCURRENCY, async (c) => {
+  const failedContractIds = new Set<string>()
+  const results = await mapInBatchesSettled(contracts, TIER_PROGRESS_CONCURRENCY, async (c) => {
     const projection = await loadContractOpenPeriodProjection(c, facilityId, asOf)
     const progress = openPeriodTierProgress(c.terms, projection, asOf)
     const term = openPeriodLadderTerm(c.terms, projection)
-    return progress && term ? ([c.id, { tierSpend: progress.tierSpend, term }] as const) : null
+    return progress && term ? { tierSpend: progress.tierSpend, term } : null
   })
-  for (const r of results) if (r) basis.set(r[0], r[1])
-  return basis
+  for (const r of results) {
+    if (!r.ok) {
+      console.error("[loadOpenPeriodTierBasis]", r.error, { facilityId, contractId: r.item.id })
+      failedContractIds.add(r.item.id)
+      continue
+    }
+    if (r.value) basis.set(r.item.id, r.value)
+  }
+  return { basis, failedContractIds }
 }
 
 export async function runAlertSynthesisForFacility(
@@ -208,7 +221,7 @@ export async function runAlertSynthesisForFacility(
   }))
 
   const now = new Date()
-  const tierBasis = await loadOpenPeriodTierBasis(facilityId, now)
+  const { basis: tierBasis, failedContractIds } = await loadOpenPeriodTierBasis(facilityId, now)
 
   const contracts: SynthContract[] = contractRows.map((c) => {
     const basis = tierBasis.get(c.id)
@@ -307,6 +320,7 @@ export async function runAlertSynthesisForFacility(
     bundles,
     existingAlerts,
     expiringWindowDays: resolveExpiringWindowDays(alertSettingsRows),
+    tierBasisUnavailableContractIds: failedContractIds,
   })
 
   if (

@@ -6,6 +6,7 @@ import {
   type ContractOpenPeriodProjection,
 } from "@/lib/contracts/open-period-projection"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
+import { daysUntil, tierReach } from "@/lib/contracts/tier-reach"
 
 type AccrualTerm = AccrualContract["terms"][number]
 
@@ -22,6 +23,8 @@ export interface OpenPeriodTierProgress {
   additional: number
   monthsElapsed: number
   monthlySpendRate: number
+  monthsToNextTier: number | null
+  reachableThisPeriod: boolean
 }
 
 export function monthsElapsedSince(periodStart: Date, asOf: Date): number {
@@ -50,6 +53,14 @@ export function openPeriodTierProgress(
   if (!state) return null
   const step = openPeriodStepForTerm(term, state)
   const monthsElapsed = monthsElapsedSince(new Date(state.periodStart), asOf)
+  const monthlySpendRate = state.tierSpend / monthsElapsed
+  const reach = step.nextTier
+    ? tierReach({
+        spendGap: step.spendGap,
+        monthlySpendRate,
+        daysRemaining: daysUntil(new Date(state.periodEnd), asOf),
+      })
+    : null
   return {
     termId: term.id,
     periodStart: state.periodStart,
@@ -62,6 +73,8 @@ export function openPeriodTierProgress(
     spendGap: step.spendGap,
     additional: step.additional,
     monthsElapsed,
-    monthlySpendRate: state.tierSpend / monthsElapsed,
+    monthlySpendRate,
+    monthsToNextTier: reach && Number.isFinite(reach.monthsToReach) ? reach.monthsToReach : null,
+    reachableThisPeriod: reach?.reachable ?? false,
   }
 }

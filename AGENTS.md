@@ -283,15 +283,25 @@ never the test.
   optimizer's actions share one per-request loader,
   `loadFacilityOptimizerProjections` (`lib/rebate-optimizer/facility-opportunities.ts`,
   React `cache()` keyed by facility and `asOf`, four contracts at a time).
+  A contract whose projection throws is logged and returned as a
+  `PROJECTION_FAILED` drop; the rest still render, and the alert synthesis
+  likewise keeps alerting and leaves that contract's open tier alerts alone
+  (`mapInBatchesSettled`, `lib/utils/map-in-batches.ts`).
   The tier-threshold alert and the vendor Calculations tab use
   `openPeriodTierProgress` (`lib/contracts/open-period-tier-progress.ts`), so
-  their gap equals the optimizer's. Never project from vendor-wide
-  or trailing-12-month spend. The one trailing-12 reader is the Overview
-  tab's rebate-utilization card (`getContractPerformance`): an annual or
-  lifetime term compares trailing-12 matched spend with its tiers, while a
-  monthly, quarterly or semi-annual term compares the open period's matched
-  `tierSpend` with the per-period thresholds (`usesOpenPeriodUtilization`,
-  `lib/contracts/term-tier-basis.ts`), and the card names its basis.
+  their gap equals the optimizer's. "Reached in X months" and the
+  optimizer's missed-tier alert go through `tierReach`
+  (`lib/contracts/tier-reach.ts`), which compares the time to the next tier
+  with the open period's end, not the contract's expiration. Never project from vendor-wide
+  or trailing-12-month spend. The Overview tab's rebate-utilization card
+  (`getContractPerformance`, `lib/contracts/contract-utilization.ts`) reads
+  the same open-period state as the tier card for every evaluation period:
+  a monthly, quarterly, semi-annual or annual term compares the open
+  period's matched `tierSpend` with the per-period thresholds, and a
+  lifetime term compares lifetime matched spend to date with the lifetime
+  thresholds. The card is labeled "period to date", names its basis, and is
+  hidden (with the tier card's projections) on a contract that is not in
+  force (`isContractInForce`).
 - **Outstanding is earned minus collected.** Every outstanding / uncollected
   number goes through `lib/contracts/rebate-outstanding.ts`
   (`sumOutstandingRebates`, `rebateOutstanding`; for ledger rows

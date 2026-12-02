@@ -1,6 +1,7 @@
 import type { VolumeRebateTermLike } from "@/lib/contracts/recompute/volume-shared"
 import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
 import { buildAccrualWindows } from "@/lib/contracts/recompute/accrual-windows"
+import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
 
 export interface NormalizedVolumeTier {
   tierNumber: number
@@ -75,7 +76,7 @@ export function computeMarginalVolumeRebate(
         total += (slice / count) * paid.spend * tier.rebateValue
         break
       case "fixed_rebate":
-        total += tier.rebateValue
+        total += fixedTierPayout(tier.rebateValue, count)
         break
       case "fixed_rebate_per_unit":
       case "per_procedure_rebate":
@@ -108,7 +109,7 @@ export function computeVolumeTierRebate(
       rebate = paid.spend * achieved.rebateValue
       break
     case "fixed_rebate":
-      rebate = achieved.rebateValue
+      rebate = fixedTierPayout(achieved.rebateValue, count)
       break
     case "fixed_rebate_per_unit":
     case "per_procedure_rebate":

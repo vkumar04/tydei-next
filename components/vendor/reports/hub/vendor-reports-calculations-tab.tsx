@@ -278,8 +278,10 @@ function CalculationsForContract({
               <p className="mt-3 text-sm text-muted-foreground">
                 At the open period&apos;s monthly rate of{" "}
                 {formatCurrency(progress.monthlySpendRate)}, Tier{" "}
-                {progress.nextTierNumber} is reached in{" "}
-                {(progress.spendGap / progress.monthlySpendRate).toFixed(1)} months
+                {progress.nextTierNumber}{" "}
+                {progress.reachableThisPeriod && progress.monthsToNextTier !== null
+                  ? `is reached in ${progress.monthsToNextTier.toFixed(1)} months`
+                  : "is not reachable this period at the current rate"}
               </p>
             ) : null}
           </CardContent>
@@ -415,7 +417,7 @@ function FormulaBlock({ label, text }: { label: string; text: string }) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     } catch {
-      /* noop */
+      setCopied(false)
     }
   }
 

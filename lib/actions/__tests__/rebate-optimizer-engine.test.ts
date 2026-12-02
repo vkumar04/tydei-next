@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import {
   setNoOpenPeriod,
+  setOpenPeriodFailure,
   setOpenPeriodSpend,
   setOpenPeriodStart,
 } from "@/tests/support/open-period-projection-fake"
@@ -564,3 +565,51 @@ describe("getRebateOpportunities (engine-wired)", () => {
     expect(parsed.opportunities[0]?.contractId).toBe("c-json")
   })
 })
+
+describe("getRebateOpportunities failure isolation", () => {
+  function spendContract(id: string, vendorId: string): Contract {
+    return {
+      id,
+      name: `Contract ${id}`,
+      vendorId,
+      facilityId: "fac-1",
+      status: "active",
+      expirationDate: new Date("2027-06-30"),
+      vendor: { id: vendorId, name: `Vendor ${vendorId}` },
+      terms: [
+        {
+          id: `t-${id}`,
+          termType: "spend_rebate",
+          rebateMethod: "cumulative",
+          boundaryRule: "exclusive",
+          tiers: [makeTier(1, 0, 0.02), makeTier(2, 100_000, 0.04)],
+        },
+      ],
+    }
+  }
+
+  it("drops a contract whose projection throws with a reason and still projects the rest", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    contractRows = [spendContract("c-ok", "v-ok"), spendContract("c-bad", "v-bad")]
+    cogAggRows = [
+      { vendorId: "v-ok", _sum: { extendedPrice: 90_000 } },
+      { vendorId: "v-bad", _sum: { extendedPrice: 90_000 } },
+    ]
+    setOpenPeriodFailure(["c-bad"])
+
+    const result = await getRebateOpportunities()
+
+    expect(result.opportunities.map((o) => o.contractId)).toEqual(["c-ok"])
+    expect(result.opportunities[0]!.additionalRebate).toBeCloseTo(0.04 * 100_000 - 0.02 * 90_000, 6)
+    expect(result.droppedContracts).toEqual([
+      { contractId: "c-bad", contractName: "Contract c-bad", vendorName: "Vendor v-bad", reason: "PROJECTION_FAILED" },
+    ])
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[loadFacilityOptimizerProjections]",
+      expect.any(Error),
+      { facilityId: "fac-1", contractId: "c-bad" },
+    )
+    errorSpy.mockRestore()
+  })
+})
+

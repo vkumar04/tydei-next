@@ -690,6 +690,7 @@ export function ContractDetailClient({
           contractId={contractId}
           stats={stats}
           productCategories={productCategories}
+          showProjections={isContractInForce(contract, mountTime)}
         />
 
         <TabsContent value="transactions" className="mt-6">

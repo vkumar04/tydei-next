@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test"
 import { facilityIdByName, withDb } from "../../support/db"
 import { buildCsv, buildEdi810, buildXlsx, type CogFixtureRow, type Edi810Invoice } from "../../support/upload-fixtures"
 import {
+  FIXED_OPEN_QUARTER_EXPECTED,
   FIXED_PERFORMANCE_EXPECTED,
   SCENARIOS,
   SCENARIO_PO_PREFIX,
@@ -22,7 +23,7 @@ import {
 } from "../../support/scenarios"
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-const XLSX_SCENARIOS = ["spend-cumulative", "spend-marginal", "fixed", "volume-cumulative", "volume-marginal", "carve-out", "grouped"]
+const XLSX_SCENARIOS = ["spend-cumulative", "spend-marginal", "fixed", "fixed-open-quarter", "volume-cumulative", "volume-marginal", "carve-out", "grouped"]
 const CSV_SCENARIOS = ["market-share"]
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 0 })
@@ -128,7 +129,7 @@ async function expectHeaderEarned(page: Page, s: Scenario) {
   await expect(card.getByText(usd.format(expectedTotal(s)), { exact: true })).toBeVisible({ timeout: 30_000 })
 }
 
-test("styled COG .xlsx for seven scenario vendors persists exactly and re-accrues every covering contract", async ({ page }) => {
+test("styled COG .xlsx for eight scenario vendors persists exactly and re-accrues every covering contract", async ({ page }) => {
   test.setTimeout(300_000)
   const scenarios = XLSX_SCENARIOS.map(scenario)
   const rows = cogRowsFor(scenarios, quarters)
@@ -245,3 +246,19 @@ test("fixed_rebate performance card projects flat tier dollars, not spend × dol
   await expect(value("Max at top tier")).toHaveText(usd.format(FIXED_PERFORMANCE_EXPECTED.maxAtTopTier))
   await expect(value("Missed")).toHaveText(usd.format(FIXED_PERFORMANCE_EXPECTED.missed))
 })
+
+test("fixed_rebate open quarter: the performance card projects the tier the open-quarter spend reaches", async ({ page }) => {
+  test.setTimeout(90_000)
+  const s = scenario("fixed-open-quarter")
+  await page.goto(`/dashboard/contracts/${contractIdFor(s)}`)
+  const value = (label: string) => page.getByText(label, { exact: true }).locator("xpath=following-sibling::*[1]")
+  await expect(value("Rebate at current spend")).toHaveText(usd.format(FIXED_OPEN_QUARTER_EXPECTED.rebateAtCurrentSpend), { timeout: 30_000 })
+  await expect(value("Max at top tier")).toHaveText(usd.format(FIXED_OPEN_QUARTER_EXPECTED.maxAtTopTier))
+  await expect(value("Missed")).toHaveText(usd.format(FIXED_OPEN_QUARTER_EXPECTED.missed))
+  await expect(page.getByText("Additional spend to reach top tier:")).toContainText(
+    usd.format(FIXED_OPEN_QUARTER_EXPECTED.additionalSpendForTopTier),
+  )
+  await page.getByRole("tab", { name: "Rebates & Tiers" }).click()
+  await expect(page.getByText(new RegExp(`^Current: Tier ${FIXED_OPEN_QUARTER_EXPECTED.tier} · `))).toBeVisible({ timeout: 30_000 })
+})
+

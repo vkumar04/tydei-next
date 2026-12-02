@@ -7,6 +7,7 @@ import {
 } from "@/lib/contracts/recompute/accrual-write"
 import type { RebateTier } from "@/lib/rebates/engine/types"
 import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
+import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
 import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
@@ -391,7 +392,7 @@ export async function computeThresholdAccrualForTerm(input: {
             Number(windowRawTier.rebateValue ?? 0)
           : isPerUnit
             ? contractQuantity * Number(windowRawTier.rebateValue ?? 0)
-            : windowAchieved.rebateValue
+            : fixedTierPayout(windowAchieved.rebateValue, qualifyingContractSpend)
     }
   } else if (isMarketSharePercentOfSpend && term.vendorId && results.length > 0) {
     const categoryFilter = await buildScopedCategoryFilter(
@@ -421,6 +422,30 @@ export async function computeThresholdAccrualForTerm(input: {
       r.spendInScope = paidSum
       r.periodPayment =
         paidSpendBase(qualifyingSum, paidSum, r.window.coverage) * percentFraction
+    }
+  } else if (achieved && results.length > 0) {
+    const categoryFilter = await buildScopedCategoryFilter(
+      scopeFacilityIds,
+      scopedCategoryNames,
+    )
+    const cogRows = await prisma.cOGRecord.findMany({
+      where: {
+        ...cogFacilityWhere(scopeFacilityIds),
+        ...accrualSpendWhere(contractId),
+        transactionDate: { gte: start, lte: end },
+        ...categoryFilter,
+      },
+      select: { transactionDate: true, extendedPrice: true },
+    })
+    for (const r of results) {
+      let windowSpend = 0
+      for (const row of cogRows) {
+        const t = row.transactionDate.getTime()
+        if (t < r.window.periodStart.getTime() || t > r.window.periodEnd.getTime()) continue
+        windowSpend += row.extendedPrice == null ? 0 : Number(row.extendedPrice)
+      }
+      r.spendInScope = windowSpend
+      r.periodPayment = fixedTierPayout(flatPerPeriodPayment, windowSpend)
     }
   }
 

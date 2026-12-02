@@ -271,7 +271,7 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
               <TabsTrigger value="contracts">Contracts</TabsTrigger>
             )}
             {hasEarnings && (
-              <TabsTrigger value="earnings">Earnings</TabsTrigger>
+              <TabsTrigger value="earnings">Projections</TabsTrigger>
             )}
             {hasScenarios && (
               <TabsTrigger value="scenarios">Scenarios</TabsTrigger>

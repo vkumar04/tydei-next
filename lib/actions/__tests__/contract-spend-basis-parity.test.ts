@@ -329,9 +329,40 @@ describe("tier card and utilization read the open evaluation period", () => {
     expect(perf.renewalRisk).not.toBeNull()
   })
 
-  it("keeps an annual term on trailing-12 matched spend", async () => {
+  it("reads an annual term's open annual period instead of trailing-12 spend", async () => {
+    cogRows.push(
+      row({ contractId: "c-1", extendedPrice: 500_000, transactionDate: new Date("2025-12-15") }),
+    )
     const perf = await getContractPerformance("c-1")
-    expect(perf.utilization!.basis).toEqual({ kind: "trailing_12" })
-    expect(perf.utilization!.actualRebate).toBeCloseTo(0.1 * 243_972, 2)
+    const u = perf.utilization!
+    expect(u.basis).toEqual({
+      kind: "open_period",
+      evaluationPeriod: "annual",
+      periodStart: "2026-01-01T00:00:00.000Z",
+      periodEnd: expect.stringMatching(/^2026-12-31T23:59:59/),
+    })
+    expect(u.actualRebate).toBeCloseTo(0.1 * 243_972, 2)
+    expect(u.maxPossibleRebate).toBeCloseTo(0.2 * 243_972, 2)
+    expect(u.additionalSpendForMaxTier).toBeCloseTo(2_000_000 - 243_972, 2)
+  })
+
+  it("compares a lifetime term's matched spend to date with the lifetime thresholds", async () => {
+    contractRow.terms = [{ ...spendTerm, evaluationPeriod: "lifetime" }]
+    cogRows.push(
+      row({ contractId: "c-1", extendedPrice: 500_000, transactionDate: new Date("2025-12-15") }),
+      row({ contractId: "c-1", extendedPrice: 1_000_000, transactionDate: new Date("2023-03-01") }),
+    )
+    const perf = await getContractPerformance("c-1")
+    const u = perf.utilization!
+    expect(u.basis).toEqual({
+      kind: "open_period",
+      evaluationPeriod: "lifetime",
+      periodStart: "2022-01-01T00:00:00.000Z",
+      periodEnd: expect.stringMatching(/^2027-12-31T23:59:59/),
+    })
+    const lifetimeSpend = 243_972 + 500_000 + 1_000_000
+    expect(u.actualRebate).toBeCloseTo(0.15 * lifetimeSpend, 2)
+    expect(u.maxPossibleRebate).toBeCloseTo(0.2 * lifetimeSpend, 2)
+    expect(u.additionalSpendForMaxTier).toBeCloseTo(2_000_000 - lifetimeSpend, 2)
   })
 })

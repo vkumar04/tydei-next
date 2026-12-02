@@ -4,6 +4,8 @@ import {
   type PayableAtSpend,
 } from "@/lib/contracts/open-period-payable"
 import type { RebateMethodName } from "@/lib/rebates/calculate"
+import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
+import { formatCurrency } from "@/lib/formatting"
 
 export interface WhatIfTier {
   tierNumber: number
@@ -44,7 +46,7 @@ export function whatIfTopTierPayableAtSpend(
   const safeSpend = Number.isFinite(spend) ? Math.max(0, spend) : 0
   const earned =
     top.fixedRebateAmount !== null
-      ? top.fixedRebateAmount
+      ? fixedTierPayout(top.fixedRebateAmount, Math.max(safeSpend, top.spendMin))
       : (safeSpend * top.rebateValue) / 100
   return payableTierRebate({
     earned,
@@ -54,6 +56,16 @@ export function whatIfTopTierPayableAtSpend(
     tierAchieved: top.tierNumber,
     share: clampShare(whatIf.share),
   })
+}
+
+export function opportunityTierRateLabel(
+  ratePercent: number,
+  fixedAmount: number | null,
+): string {
+  if (fixedAmount !== null) {
+    return `${formatCurrency(fixedAmount)} flat`
+  }
+  return `${ratePercent}%`
 }
 
 export interface AdditionalSpendProjection {

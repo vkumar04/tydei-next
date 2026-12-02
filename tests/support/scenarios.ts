@@ -17,6 +17,10 @@ export interface Quarter {
   iso: string
 }
 
+export function openQuarterStart(now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), Math.floor(now.getUTCMonth() / 3) * 3, 1))
+}
+
 export function completedQuarters(count = 3, now = new Date()): Quarter[] {
   const currentQuarterStart = Date.UTC(now.getUTCFullYear(), Math.floor(now.getUTCMonth() / 3) * 3, 1)
   const quarters: Quarter[] = []
@@ -62,7 +66,7 @@ export interface PricingSpec {
 }
 
 export interface CogLine {
-  quarter: number
+  quarter: number | "open"
   vendor: string
   sku: string
   quantity: number
@@ -100,6 +104,7 @@ const countTier = (min: number, max: number | null, value: number): TierSpec => 
 const priced = (...items: [string, number][]): PricingSpec[] => items.map(([sku, unitPrice]) => ({ sku, unitPrice }))
 
 const PROD_STYLE_PERCENT_LADDER = [pct(0, 49_999, 0.02), pct(50_000, 99_999, 0.03)]
+const FIXED_LADDER = [fixed(25_000, 74_999, 1_000), fixed(75_000, 199_999, 5_000), fixed(200_000, null, 12_000)]
 
 export const SCENARIOS: Scenario[] = [
   {
@@ -147,7 +152,7 @@ export const SCENARIOS: Scenario[] = [
     term: {
       termType: "spend_rebate",
       method: "cumulative",
-      tiers: [fixed(25_000, 74_999, 1_000), fixed(75_000, 199_999, 5_000), fixed(200_000, null, 12_000)],
+      tiers: FIXED_LADDER,
     },
     pricing: priced(["FX-1", 5_000]),
     cog: [
@@ -160,6 +165,16 @@ export const SCENARIOS: Scenario[] = [
       { quarter: 1, basis: 80_000, tier: 2, earned: 5_000 },
       { quarter: 2, basis: 10_000, tier: 0, earned: 0 },
     ],
+  },
+  {
+    key: "fixed-open-quarter",
+    contractName: "E2E Scn Fixed Open Quarter",
+    vendor: V("Fixed Open Quarter"),
+    contractType: "usage",
+    term: { termType: "spend_rebate", method: "cumulative", tiers: FIXED_LADDER },
+    pricing: priced(["FO-1", 5_000]),
+    cog: [{ quarter: "open", vendor: V("Fixed Open Quarter"), sku: "FO-1", quantity: 16, unitCost: 5_000 }],
+    expected: [],
   },
   {
     key: "volume-cumulative",
@@ -294,6 +309,15 @@ export const FIXED_PERFORMANCE_EXPECTED = {
   additionalSpendForTopTier: 200_000 - 0,
 }
 
+export const FIXED_OPEN_QUARTER_EXPECTED = {
+  openQuarterSpend: 16 * 5_000,
+  tier: 2,
+  rebateAtCurrentSpend: 5_000,
+  maxAtTopTier: 12_000,
+  missed: 12_000 - 5_000,
+  additionalSpendForTopTier: 200_000 - 16 * 5_000,
+}
+
 export function scenario(key: string): Scenario {
   const s = SCENARIOS.find((x) => x.key === key)
   if (!s) throw new Error(`unknown scenario ${key}`)
@@ -330,7 +354,7 @@ export function cogRowsFor(scenarios: Scenario[], quarters: Quarter[]): CogFixtu
       n++
       rows.push({
         po: `${SCENARIO_PO_PREFIX}${s.key.toUpperCase()}-${String(n).padStart(3, "0")}`,
-        date: quarters[l.quarter]!.mid,
+        date: l.quarter === "open" ? openQuarterStart() : quarters[l.quarter]!.mid,
         vendorItemNo: l.sku,
         description: `${s.contractName} item ${l.sku.trim()}`,
         vendor: l.vendor,
