@@ -1,5 +1,6 @@
 "use client"
 
+import { isContractInForce } from "@/lib/contracts/lifecycle-status"
 import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -31,8 +32,8 @@ import type { getContract } from "@/lib/actions/contracts/get-contract"
 import { getContractPeriods } from "@/lib/actions/contract-periods"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import { calculateTierProgress } from "@/lib/contracts/tier-progress"
-import { computeProjectedRebate } from "@/lib/contracts/projected-rebate"
-import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
+import { headlineProjection } from "@/lib/contracts/headline-projection"
+import { getAccrualTimeline } from "@/lib/actions/contracts/accrual"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import type { TierLike, RebateMethodName } from "@/lib/rebates/calculate"
 import { ContractTermsDisplay } from "@/components/contracts/contract-terms-display"
@@ -45,10 +46,6 @@ import { ContractPricingTab } from "@/components/contracts/contract-pricing-tab"
 import { ContractInsightsCards } from "@/components/contracts/contract-insights-cards"
 import { ContractAccrualTimeline } from "@/components/contracts/contract-accrual-timeline"
 import { ContractPerformanceCharts } from "@/components/contracts/contract-performance-charts"
-// Performance-tab analytics cards are lazy-loaded — they pull in
-// recharts (RadarChart, ComposedChart, AreaChart) which is the
-// heaviest single dep on this page. Dynamic-import keeps them out
-// of the initial bundle when users land on Overview / Transactions.
 import dynamic from "next/dynamic"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 const RebateForecastCard = dynamic(
@@ -129,18 +126,7 @@ const CURRENT_SPEND_SOURCE_HELP = {
 interface ContractDetailClientProps {
   contractId: string
   facilityId: string
-  // W2.A.5 — server-rendered contract payload threaded in from the
-  // server component so the first client render already has the full
-  // header-card numbers (currentSpend, rebateEarnedYTD, …). Prevents
-  // the "$0 flash" on initial page load.
   initialContract?: Awaited<ReturnType<typeof getContract>>
-  /**
-   * 2026-04-26 perf pass — server-prefetched Performance-tab bundle
-   * (composite score, renewal risk, rebate forecast, tie-in
-   * compliance). Threaded into the analytics cards as `initialData`
-   * so the Performance tab paints from React Query cache without a
-   * client-side waterfall.
-   */
   initialPerformanceBundle?: Awaited<
     ReturnType<
       typeof import("@/lib/actions/analytics/contract-performance-bundle").getContractPerformanceBundle
@@ -165,14 +151,15 @@ export function ContractDetailClient({
     queryFn: () => getContractPeriods(contractId),
     enabled: !!contractId,
   })
+  const { data: accrualTimeline } = useQuery({
+    queryKey: queryKeys.contracts.accrualTimeline(contractId),
+    queryFn: () => getAccrualTimeline(contractId),
+    enabled: !!contractId,
+  })
   const deleteMutation = useDeleteContract()
   const [showDelete, setShowDelete] = useState(false)
   const [exportingPdf, setExportingPdf] = useState(false)
 
-  // The Export button shipped with NO handler at all — a dead affordance
-  // (found in the 2026-08-06 live smoke). It now renders the server-side
-  // contract report through /api/reports/pdf (AGENTS.md: all PDFs render
-  // server-side via lib/pdf).
   async function handleExportPdf() {
     setExportingPdf(true)
     try {
@@ -236,20 +223,6 @@ export function ContractDetailClient({
   const stats = useMemo(() => {
     if (!contract) return null
 
-    // Server already applies the correct temporal filters:
-    //   rebateEarned    — sums Rebate rows where payPeriodEnd <= today (lifetime)
-    //   rebateEarnedYTD — same as rebateEarned but only counts closed periods
-    //                     whose payPeriodEnd is within the current calendar year
-    //                     (Charles R5.27: the header card now shows YTD so the
-    //                      "Rebates Earned (YTD)" label disambiguates from the
-    //                      "Total Rebates (Lifetime)" card on the Transactions
-    //                      tab). Lifetime value is still used below for the
-    //                      collection-ratio progress widget.
-    //   rebateCollected — sums rows where collectionDate != null
-    //   currentSpend    — ContractPeriod.totalSpend rollup for this contract,
-    //                     falling back to COGRecord.extendedPrice (contractId)
-    //                     when no periods are recorded yet
-    // (See lib/actions/contracts.ts::getContract.) Trust the server values.
     const rebateEarned = Number(contract.rebateEarned ?? 0)
     const rebateEarnedYTD = Number(
       (contract as { rebateEarnedYTD?: number | string | null })
@@ -260,15 +233,6 @@ export function ContractDetailClient({
 
     const totalValue = Number(contract.totalValue)
 
-    // Tier-progress view: the Commitment Progress card's "Spend Progress" bar
-    // should measure how close current spend is to unlocking the next rebate
-    // tier, not how much of the paper contract-value has been burned. Contract
-    // Value remains the denominator for the header "Current Spend / commitment"
-    // stat and the Contract Details card. When the contract has no tiered
-    // rebate structure (e.g. pricing_only, or a draft usage/tie-in contract
-    // that hasn't had terms wired up yet), we fall back to the legacy
-    // totalSpend / totalValue ratio purely so the bar still renders — the UI
-    // branch above suppresses tier copy in that state.
     const firstTermWithTiers = contract.terms?.find((t) => t.tiers.length > 0)
     const tiersForEngine: TierLike[] | null = firstTermWithTiers
       ? firstTermWithTiers.tiers.map((t) => ({
@@ -299,11 +263,6 @@ export function ContractDetailClient({
         ) ?? null
       : null
     const atTopTier = !!tierProgress && tierProgress.nextTier === null
-    // commitmentPct — header stat card's "X% of commitment" caption stays on
-    // the legacy spend-of-contract-value math. The Commitment Progress card
-    // below uses tierProgress.progressPercent via the dedicated UI branch
-    // instead (so the bar denominator is the next-tier threshold, not the
-    // paper contract value — Charles W1.H).
     const commitmentPct =
       totalValue > 0 ? Math.round((totalSpend / totalValue) * 100) : 0
 
@@ -334,42 +293,14 @@ export function ContractDetailClient({
       currentTierSourceTier,
       atTopTier,
       hasTiers: !!tierProgress,
-      // Charles iMessage 2026-04-20 N14: "Rebate earned YTD does not
-      // make sense a lot because many rebates are earned on the last
-      // day of the year — it should be the projected rebate there.
-      // Should be the rebate they are trending toward based on historic
-      // spend." Uses trailing-12-month spend × current tier rate as the
-      // year-end projection. AGENTS.md projection-vs-ledger rule: this
-      // number is labeled "Projected" so it can't be mistaken for the
-      // actual ledger YTD value shown above it.
-      projectedYearEnd:
-        firstTermWithTiers && tiersForEngine && tiersForEngine.length > 0
-          ? computeProjectedRebate({
-              rolling12Spend: tierSpend,
-              rebateEarnedYTD,
-              tiers: tiersForEngine.map((t) => ({
-                ...t,
-                rebateValue: (() => {
-                  const src = firstTermWithTiers.tiers.find(
-                    (s) => s.tierNumber === t.tierNumber,
-                  )
-                  const v = Number(t.rebateValue)
-                  return src?.rebateType === "percent_of_spend"
-                    ? toDisplayRebateValue("percent_of_spend", v)
-                    : v
-                })(),
-              })),
-              method: tierMethod,
-            })
-          : null,
+      projectedOpenPeriod: headlineProjection(
+        contract,
+        accrualTimeline?.totals.projected,
+        now,
+      ),
     }
-  }, [contract, mountTime])
+  }, [contract, mountTime, accrualTimeline])
 
-  // Build a deduped, ordered list of product categories: primary first,
-  // then remaining join-table categories alphabetically. Dedupe by id AND
-  // by normalized name — getContract now applies the confirmed category
-  // mapping at read time (Charles 2026-06-10), so two stale rows mapped to
-  // the same target must collapse to one entry instead of rendering twice.
   const productCategories = useMemo<Array<{ id: string; name: string }>>(() => {
     if (!contract) return []
 
@@ -424,7 +355,6 @@ export function ContractDetailClient({
 
   return (
     <div className="space-y-6">
-      {/* ── Header ────────────────────────────────────────────── */}
       <div className="flex items-start justify-between">
         <div className="flex items-start gap-3">
           <Button
@@ -444,11 +374,6 @@ export function ContractDetailClient({
               {displayContractNumber(contract) &&
                 ` \u00b7 ${displayContractNumber(contract)}`}
             </p>
-            {/* Vick 2026-05-31 bug doc ("not where to see in the
-                overview who the grouped vendors are"): when this is
-                a grouped contract, surface the participating vendors
-                right under the title so the user can verify their
-                selection persisted. */}
             {contract.additionalVendors && contract.additionalVendors.length > 0 && (
               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="text-muted-foreground">Group:</span>
@@ -481,12 +406,6 @@ export function ContractDetailClient({
               </Button>
             </div>
           </ReadOnlyGuard>
-          {/*
-           * Renewal Brief (Tier 4 AI) — only surfaced when the contract is
-           * within ~180 days of expiration, since that's when a negotiation
-           * primer is actually useful. The button is lazy-opens the dialog;
-           * the Claude call kicks off inside the modal itself.
-           */}
           {stats && stats.daysUntilExpiration <= 180 && (
             <Button
               variant="outline"
@@ -516,7 +435,6 @@ export function ContractDetailClient({
         </div>
       </div>
 
-      {/* ── Period selector (only when ≥2 periods) ───────────── */}
       {contract.periods && contract.periods.length >= 2 && (
         <div className="flex items-center gap-2">
           <span className="text-sm text-muted-foreground">Period:</span>
@@ -541,7 +459,6 @@ export function ContractDetailClient({
         </div>
       )}
 
-      {/* ── Stat Cards ────────────────────────────────────────── */}
       {stats && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
@@ -563,13 +480,6 @@ export function ContractDetailClient({
                         </span>
                       </TooltipTrigger>
                       <TooltipContent className="max-w-[320px] p-3 text-xs">
-                        {/*
-                         * Charles 2026-04-24 (Bug 6): the prior copy called
-                         * this "committed spend" which over-claims — for
-                         * many contracts (rebate-only, grouped, pricing-only)
-                         * there's no hard dollar commitment, just an expected
-                         * figure from the agreement. Neutralize the wording.
-                         */}
                         <p>
                           Contract Value is the total dollar figure captured
                           from the agreement — typically the expected or
@@ -582,11 +492,6 @@ export function ContractDetailClient({
                   </TooltipProvider>
                 </p>
                 <p className="text-2xl font-bold">
-                  {/* Charles 2026-04-28 #K: when totalValue is 0/unset,
-                      "$0" reads as a confident value when the truth is
-                      "no committed value captured". Show an explicit
-                      placeholder so a usage contract with no totalValue
-                      doesn't look like a $0 contract. */}
                   {stats.totalValue > 0
                     ? formatCurrency(stats.totalValue)
                     : "—"}
@@ -596,13 +501,6 @@ export function ContractDetailClient({
                     Not specified on contract
                   </p>
                 )}
-                {/* Bug 2/9 (Vick 2026-06-02): "Contract value vs current
-                    spend don't make sense ... for tie-in contracts only."
-                    A tie-in's Contract Value is the full-term commitment
-                    INCLUDING capital equipment, so it dwarfs the trailing-
-                    12-month consumable spend below — unlike a simple spend
-                    contract where the two track closely. Say so explicitly
-                    so the gap reads as expected, not as a bug. */}
                 {stats.totalValue > 0 &&
                   contract.contractType === "tie_in" && (
                     <p className="mt-0.5 text-xs text-muted-foreground">
@@ -610,24 +508,11 @@ export function ContractDetailClient({
                       below is trailing 12 months of consumables only.
                     </p>
                   )}
-                {/* Bug 1 (Vick 2026-06-01): a contract value below the
-                    trailing-12-month spend is almost always a data-entry
-                    error (the value was mis-keyed, or annual was entered as
-                    total). Flag it rather than silently rendering a
-                    nonsensical "31% of commitment > 100%" downstream. */}
                 {stats.totalValue > 0 &&
                   stats.totalSpend > stats.totalValue &&
-                  // Tie-in/capital contracts store only the spend
-                  // commitment in totalValue (capital lives in separate
-                  // ContractCapitalLineItem rows), so trailing spend
-                  // legitimately exceeds it — the explanatory note above
-                  // already covers this. Suppress the false alarm.
                   contract.contractType !== "tie_in" &&
                   contract.contractType !== "capital" && (
                     <p className="mt-0.5 text-xs font-medium text-amber-500">
-                      {/* Bug 6 (Vick 2026-06-02): the prior "Below 12-mo
-                          spend" copy was cryptic. Spell out what the flag
-                          means and the most likely data-entry cause. */}
                       ⚠ Contract Value is lower than the last 12 months of
                       spend ({formatCurrency(stats.totalSpend)}). It may have
                       been entered as an annual figure or mis-keyed — check it.
@@ -715,16 +600,13 @@ export function ContractDetailClient({
                 <p className="text-xs text-muted-foreground">
                   {formatCurrency(stats.rebateEarnedYTD)} YTD · {formatCurrency(stats.rebateCollected)} collected
                 </p>
-                {stats.projectedYearEnd != null &&
-                  stats.projectedYearEnd.projectedFullYear > 0 && (
+                {stats.projectedOpenPeriod != null && (
                     <p className="mt-1 inline-flex items-start gap-1 text-xs text-muted-foreground">
                       <span>
                         <span className="font-medium text-foreground">
-                          {formatCurrency(
-                            stats.projectedYearEnd.projectedFullYear,
-                          )}
+                          {formatCurrency(stats.projectedOpenPeriod)}
                         </span>{" "}
-                        projected at period end if current pace holds
+                        projected for the open period
                       </span>
                       <TooltipProvider>
                         <Tooltip>
@@ -741,21 +623,20 @@ export function ContractDetailClient({
                               <span className="font-semibold">
                                 Projection, not earned:
                               </span>{" "}
-                              this is what the rebate would be <em>if</em>{" "}
-                              the trailing-12-month spend pace continues
-                              and <em>if</em> all end-of-period thresholds
-                              are met at period close. Rebates are only
-                              earned when a period closes (see &quot;YTD
-                              only&quot; above).
+                              what the open rebate period pays on the
+                              contract&apos;s matched spend so far, plus the
+                              carve-out rebate accrued so far. Carved-out
+                              items count toward the tier but are paid only by
+                              the carve-out term. This is the same figure as
+                              &quot;Projected&quot; on the Accrual Timeline;
+                              it becomes earned only when the period closes.
+                              Expired contracts show no projection.
                             </p>
                           </TooltipContent>
                         </Tooltip>
                       </TooltipProvider>
                     </p>
                   )}
-                {/* Charles audit pass-4 round-3: include "capital"
-                    contracts with sibling-usage rebates retiring
-                    their balance — they have a real schedule too. */}
                 {(contract.contractType === "tie_in" ||
                   contract.contractType === "capital") && (
                   <TieInRebateSplit
@@ -788,7 +669,6 @@ export function ContractDetailClient({
         </div>
       )}
 
-      {/* ── Tabs ──────────────────────────────────────────────── */}
       <Tabs defaultValue="overview">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -799,7 +679,6 @@ export function ContractDetailClient({
           <TabsTrigger value="documents">Documents</TabsTrigger>
         </TabsList>
 
-        {/* ── Overview Tab ─────────────────────────────────────── */}
         <OverviewTab
           contract={contract}
           contractId={contractId}
@@ -807,12 +686,10 @@ export function ContractDetailClient({
           productCategories={productCategories}
         />
 
-        {/* ── Transactions Tab ─────────────────────────────────── */}
         <TabsContent value="transactions" className="mt-6">
           <ContractTransactions contractId={contractId} contractType={contract.contractType} />
         </TabsContent>
 
-        {/* ── Performance Tab ──────────────────────────────────── */}
         <TabsContent value="performance" className="mt-6 space-y-6">
           {contract.contractType === "tie_in" ? (
             <TieInComplianceCard
@@ -823,10 +700,6 @@ export function ContractDetailClient({
           {contract.contractType === "service" ? (
             <ServiceSlaCard contractId={contractId} />
           ) : null}
-          {/* 2026-06-08 (Charles): price-reduction contracts earn no rebate —
-              surface the paid-vs-reduced-price benefit. The card self-hides
-              when there's no price_reduction term, but gate the mount too so
-              non-price-reduction contracts skip the fetch. */}
           {contract.terms?.some((t) => t.termType === "price_reduction") ? (
             <PriceReductionCard contractId={contractId} />
           ) : null}
@@ -843,19 +716,6 @@ export function ContractDetailClient({
             }
           />
           {(() => {
-            // 2026-06-08 (Charles "carve out has NOT tiers but it has
-            // tiers 4,3,7"): the Tier Achievement panel must read tiers ONLY
-            // from a term with a REAL spend-dollar ladder. The bare
-            // `find((t) => t.tiers.length > 0)` previously grabbed whatever
-            // term had tiers — on a tie-in carve-out that's a `market_share`
-            // term whose thresholds are PERCENTS (0/50/65) stored in
-            // `spendMin`, so the dollar-spend-vs-threshold walk in
-            // PerformanceSummary forced every period to the top tier
-            // ("Tier 7/3/4"). `hasSpendDollarTierLadder` excludes
-            // market_share/compliance (percent), volume (count), and the
-            // carve_out/tie_in PLACEHOLDER tier (rebateValue 0). When no
-            // such term exists and the contract IS a carve-out, render a
-            // carve-out notice instead of bogus tiers.
             const tierTerm = contract.terms?.find((t) =>
               hasSpendDollarTierLadder(t),
             )
@@ -886,7 +746,6 @@ export function ContractDetailClient({
           })()}
         </TabsContent>
 
-        {/* ── Rebates & Tiers Tab ──────────────────────────────── */}
         <TabsContent value="rebates" className="mt-6">
           <ContractTermsDisplay
             terms={contract.terms}
@@ -895,12 +754,16 @@ export function ContractDetailClient({
               (contract as { termScopedSpend?: Record<string, number> })
                 .termScopedSpend
             }
+            termPaidShare={
+              (contract as { termPaidShare?: Record<string, number> })
+                .termPaidShare
+            }
+            showProjections={isContractInForce(contract, mountTime)}
             currentMarketShare={contract.currentMarketShare != null ? Number(contract.currentMarketShare) : null}
             complianceRate={contract.complianceRate != null ? Number(contract.complianceRate) : null}
           />
         </TabsContent>
 
-        {/* ── Pricing Tab ──────────────────────────────────────── */}
         <TabsContent value="pricing" className="mt-6">
           <ContractPricingTab
             contractId={contractId}
@@ -909,7 +772,6 @@ export function ContractDetailClient({
           />
         </TabsContent>
 
-        {/* ── Documents Tab ────────────────────────────────────── */}
         <TabsContent value="documents" className="mt-6">
           <ContractDocumentsList
             documents={contract.documents}
@@ -919,7 +781,6 @@ export function ContractDetailClient({
         </TabsContent>
       </Tabs>
 
-      {/* ── Dialogs ───────────────────────────────────────────── */}
       <ConfirmDialog
         open={showDelete}
         onOpenChange={setShowDelete}

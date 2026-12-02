@@ -1,5 +1,6 @@
 "use client"
 
+import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { useMemo } from "react"
 import { ArrowLeftRight, Check } from "lucide-react"
 import type { useContracts } from "@/hooks/use-contracts"
@@ -14,14 +15,6 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-
-// ─── Compare Tab — Subsystem 4 ─────────────────────────────────────
-// Supports up to 5 contracts side-by-side. Five cards per spec §4.4:
-//   1. Contract Overview
-//   2. Rebate Terms
-//   3. Financial Performance
-//   4. Pricing Items
-//   5. Contract Terms
 
 type ContractRow = ReturnType<
   typeof useContracts
@@ -54,7 +47,6 @@ export function CompareTab({
 
   return (
     <div className="space-y-6">
-      {/* Contract Selection */}
       <Card>
         <CardHeader>
           <CardTitle>Select Contracts to Compare</CardTitle>
@@ -135,7 +127,6 @@ export function CompareTab({
         </CardContent>
       </Card>
 
-      {/* Comparison Cards */}
       {selectedContracts.length >= 2 ? (
         <div className="space-y-4">
           <CompareOverviewCard contracts={selectedContracts} />
@@ -157,8 +148,6 @@ export function CompareTab({
     </div>
   )
 }
-
-// ─── Compare cards ─────────────────────────────────────────────────
 
 function useCompareGridStyle(count: number) {
   return useMemo<React.CSSProperties>(
@@ -444,7 +433,7 @@ function CompareFinancialCard({ contracts }: { contracts: ContractRow[] }) {
         cell={(c) => {
           const earned = getRebateEarned(c)
           const collected = Number(c.rebateCollected ?? 0)
-          const outstanding = Math.max(earned - collected, 0)
+          const outstanding = rebateOutstanding(earned, collected)
           return (
             <span
               className={
@@ -667,8 +656,6 @@ function CompareContractTermsCard({ contracts }: { contracts: ContractRow[] }) {
     </CompareSection>
   )
 }
-
-// ─── helpers ───────────────────────────────────────────────────────
 
 function getCurrentSpend(c: ContractRow): number | undefined {
   return c.currentSpend

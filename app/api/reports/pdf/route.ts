@@ -28,6 +28,7 @@ import {
   formatExportDollars,
   formatExportPercent,
 } from "@/lib/reports/export-formatters"
+import { outstandingClause } from "@/lib/contracts/rebate-outstanding"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import { displayContractStatus, isContractInForce } from "@/lib/contracts/lifecycle-status"
 
@@ -54,13 +55,6 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Resolve user's facility for ownership verification. This route
-    // serves facility-scoped PHI/financial PDFs, so a caller WITHOUT a
-    // facility membership (vendor users, admins, facility-less accounts)
-    // must be rejected outright — never fall through to an unguarded
-    // generate. (Mirrors better-auth's own org pattern: no membership →
-    // reject. Previously `if (userFacilityId)` made the ownership check
-    // optional, leaking any tenant's report to any authenticated user.)
     const member = await prisma.member.findFirst({
       where: { userId: session.user.id },
       include: { organization: { include: { facility: true, vendor: true } } },
@@ -98,16 +92,12 @@ export async function POST(request: NextRequest) {
       reportType?: ReportPerfType
       contractId?: string
       vendorReport?: "rebates" | "performance" | "roster"
-      /** Live client-model snapshot for type analysis/opportunity. */
       payload?: unknown
     }
 
     let pdfBytes: Uint8Array
     let filename: string
 
-    // ── Contract Performance Details (Reports Hub, both portals) ──
-    // Vendor-scoped exports must NOT require a facility membership; the
-    // server action (requireVendor / requireFacility) enforces ownership.
     if (type === "report") {
       if (!reportType || !REPORT_PERF_TYPES.includes(reportType)) {
         return NextResponse.json(
@@ -134,9 +124,6 @@ export async function POST(request: NextRequest) {
             reportType,
             dateFrom: dateRange.from,
             dateTo: dateRange.to,
-            // Vendor-scoped: narrow to the selected facility when present.
-            // The action only NARROWS the vendor's own contracts, so a
-            // bad facilityId can't reach another tenant's data.
             facilityId,
           })
         : await getReportData({
@@ -174,11 +161,6 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // ── Vendor Reports cards (Rebate Statement / Performance / Roster) ──
-    // Vendor-scoped; the actions enforce ownership via requireVendor, so this
-    // must NOT require a facility membership. Renders via the shared
-    // server-side generator (generateTableReportPDF) — same data the CSV
-    // cards fetch, now as a real PDF (Vick 2026-06-22).
     if (type === "vendor-report") {
       if (!userVendor) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 })
@@ -216,7 +198,7 @@ export async function POST(request: NextRequest) {
           `Across ${plural(data.length, "contract", "contracts")}, ${userVendor.name} earned ` +
           `${formatExportDollars(sum(data, (r) => r.earnedThisPeriod))} and collected ` +
           `${formatExportDollars(sum(data, (r) => r.collectedThisPeriod))} in rebates for ${from} → ${to}, ` +
-          `with ${formatExportDollars(sum(data, (r) => r.outstanding))} still outstanding.`
+          `${outstandingClause(sum(data, (r) => r.outstanding), formatExportDollars)}.`
       } else if (vendorReport === "performance") {
         if (!from || !to) {
           return NextResponse.json({ error: "dateRange is required" }, { status: 400 })
@@ -288,10 +270,6 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // ── Vendor Opportunity Engine export (Deal Scenario) ──
-    // Vendor-scoped: the page recalculates client-side and POSTs its live
-    // scenario snapshot; nothing tenant-owned is read server-side, so the
-    // only gate is a vendor membership (no facility membership needed).
     if (type === "opportunity") {
       if (!userVendor) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 })
@@ -303,10 +281,6 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         )
       }
-      // A malformed NESTED payload (missing arrays the generator dereferences)
-      // is a client bug, not a server error — return 400, not the outer 500
-      // (security audit 2026-07-05, M2). The payload is the caller's own
-      // client model, so nothing tenant-owned leaks either way.
       let pdfBytes: Uint8Array
       try {
         pdfBytes = generateOpportunityReportPDF(p)
@@ -328,10 +302,6 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // ── Facility Analysis dashboard export (Current State Analysis) ──
-    // Facility-scoped: hard-fail when the caller has NO facility membership
-    // (never gate ownership behind `if (userFacilityId)`). The payload is the
-    // caller's own live slider model, so membership is the ownership check.
     if (type === "analysis") {
       if (!userFacilityId) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 })
@@ -364,7 +334,6 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // Facility-only report types below — require a facility membership.
     if (!userFacilityId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
@@ -377,10 +346,6 @@ export async function POST(request: NextRequest) {
             { status: 400 }
           )
         }
-        // Verify contract belongs to user's facility — via the canonical
-        // ownership predicate, so multi-facility (join-table) contracts
-        // export for their rightful owners too (a bare facilityId check
-        // 403'd them).
         const contract = await prisma.contract.findFirst({
           where: contractOwnershipWhere(id, userFacilityId),
           select: { id: true },

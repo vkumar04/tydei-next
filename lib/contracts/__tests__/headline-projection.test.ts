@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { headlineProjection } from "@/lib/contracts/headline-projection"
+
+const AS_OF = new Date("2026-12-01T12:00:00Z")
+const ROOT = join(__dirname, "..", "..", "..")
+const DETAIL = readFileSync(join(ROOT, "components/contracts/contract-detail-client.tsx"), "utf8")
+const TERMS = readFileSync(join(ROOT, "components/contracts/contract-terms-display.tsx"), "utf8")
+
+describe("headlineProjection", () => {
+  it("hides the projection on an expired contract", () => {
+    expect(
+      headlineProjection({ status: "expired", expirationDate: "2026-10-13" }, 57770, AS_OF),
+    ).toBeNull()
+    expect(
+      headlineProjection({ status: "active", expirationDate: "2026-10-13" }, 57770, AS_OF),
+    ).toBeNull()
+  })
+
+  it("hides it when there is no open-period projection", () => {
+    expect(headlineProjection({ status: "active", expirationDate: "2027-06-07" }, 0, AS_OF)).toBeNull()
+    expect(headlineProjection({ status: "active", expirationDate: "2027-06-07" }, null, AS_OF)).toBeNull()
+  })
+
+  it("shows the timeline's open-period projection on an in-force contract", () => {
+    expect(
+      headlineProjection({ status: "active", expirationDate: "2027-12-31" }, "97155.4", AS_OF),
+    ).toBeCloseTo(97155.4, 2)
+  })
+})
+
+describe("the header reads the accrual timeline projection", () => {
+  it("does not run its own tier projection on unfiltered spend", () => {
+    expect(DETAIL).not.toContain("computeProjectedRebate")
+    expect(DETAIL).toContain("queryKeys.contracts.accrualTimeline(contractId)")
+    expect(DETAIL).toContain("accrualTimeline?.totals.projected")
+  })
+
+  it("the tier card scales the next-tier projection to the paid share and hides it on expired contracts", () => {
+    expect(TERMS).toContain("progress.projectedAdditionalRebate * Math.min(1, Math.max(0, paidShare))")
+    expect(DETAIL).toContain("showProjections={isContractInForce(contract, mountTime)}")
+  })
+})

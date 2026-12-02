@@ -1,9 +1,5 @@
 "use server"
 
-// Split from lib/actions/contracts.ts (subsystem F5 decomposition,
-// 2026-08-05). No barrel at the old path — Next.js disallows
-// non-async-function re-exports from "use server" modules.
-
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
@@ -15,6 +11,12 @@ import {
 } from "@/lib/contracts/rebate-earned-filter"
 import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
 import { termScopedSpendWhere } from "@/lib/contracts/term-scoped-spend-filter"
+import {
+  accrualSpendWhere,
+  excludeCarvedOutSpend,
+  loadCarveOutSpendExclusion,
+} from "@/lib/contracts/accrual-spend-filter"
+import { paidShare } from "@/lib/contracts/accrual"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
   applyConfirmedCategoryMapToNames,
@@ -27,18 +29,12 @@ import {
   contractAccrualFacilityIds,
 } from "@/lib/contracts/contract-facility-scope"
 
-// ─── Single Contract ─────────────────────────────────────────────
-
 export async function getContract(
   id: string,
   options?: { periodId?: string },
 ) {
   const { facility } = await requireFacility()
 
-  // When a periodId is provided, resolve the period's date window so we can
-  // narrow the rebate aggregation (and therefore the earned/collected KPIs)
-  // to rows that fall inside that window. The periodId must belong to this
-  // contract — we never trust client input for cross-contract reads.
   const period = options?.periodId
     ? await prisma.contractPeriod.findFirst({
         where: { id: options.periodId, contractId: id },
@@ -82,58 +78,13 @@ export async function getContract(
     },
   })
 
-  // Aggregates come from explicit Rebate rows only (never tier-engine math).
-  // Earned counts only periods that have actually closed (payPeriodEnd ≤ today)
-  // — pre-recorded rows for upcoming periods are projections, not earned.
-  // Collected counts only rows with a collectionDate set — a row with
-  // rebateCollected=0 and no collectionDate is "pending collection".
-  //
-  // Charles R5.27: The contract detail header card shows YTD (calendar year)
-  // earned rebates to disambiguate from the "Total Rebates (Lifetime)" card
-  // on the Transactions tab. `rebateEarned` stays lifetime-earned (still used
-  // by the collection-ratio widget on the Overview tab); `rebateEarnedYTD`
-  // is the calendar-year slice surfaced in the header stat card.
-  // Charles W1.U-B: canonical helpers — see lib/contracts/rebate-earned-filter.
-  // `rebateEarned` is the lifetime closed-period aggregate (still used by
-  // the collection-ratio widget on the Overview tab); `rebateEarnedYTD` is
-  // the calendar-year slice surfaced in the header stat card. Both share
-  // the `payPeriodEnd <= today` rule — the YTD variant just layers a
-  // `>= Jan 1 of today's year` floor on top.
   const today = new Date()
   const rebateEarned = sumEarnedRebatesLifetime(contract.rebates, today)
   const rebateEarnedYTD = sumEarnedRebatesYTD(contract.rebates, today)
-  // Charles W1.R: canonical helper — see lib/contracts/rebate-collected-filter.
   const rebateCollected = sumCollectedRebates(contract.rebates)
 
-  // Spend resolution chain — Charles R5.28: "Current Spend" is the
-  // trailing 12 calendar months of activity, NOT lifetime and NOT the
-  // contract's effective window. Horizon: transactionDate (or period
-  // window) between (today - 12 months) and today. All three cascade
-  // tiers apply the same horizon so they're directly comparable.
-  // Precedence (unchanged):
-  //   1. ContractPeriod.totalSpend WHERE contractId AND periodStart >= today-12mo AND periodEnd <= today
-  //   2. COGRecord.extendedPrice WHERE contractId AND transactionDate in [today-12mo, today]
-  //   3. COGRecord.extendedPrice WHERE vendorId AND transactionDate in [today-12mo, today]
-  //      (the contract.effectiveDate/expirationDate clamp from R5.24 is
-  //      dropped — "last 12 months" is user-facing, not contract-window.
-  //      A contract expired > 12 months ago will correctly read $0.)
-  // No tier-engine derivation — spend is a recorded figure.
-  // If a periodId was passed, constrain the ContractPeriod aggregate to
-  // that window so the displayed value matches the period filter
-  // (explicit period filter overrides the 12-month default).
   const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow()
-  // #2 (Vick 2026-05-31): the tier-3 vendor-window aggregate (and the
-  // per-term fallback below) span the contract's full vendor set so the
-  // detail "Current Spend (12mo)" card stays in lockstep with the list and
-  // grouped contracts don't under-report.
   const detailVendorIds = contractVendorIds(contract)
-  // 2026-06-09 audit (#4): the tier-3 vendor-wide fallback must apply the
-  // same category narrowing the LIST applies (its W1.U-A per-contract
-  // category slice) — otherwise a fully category-scoped contract with no
-  // periods and no contract-stamped COG shows different spend on the two
-  // surfaces. Hoisted the COG category universe fetch (also used by the
-  // per-term scoped spend below) so the union clause expands to drifted
-  // category variants.
   const spendFacilityIds = contractAccrualFacilityIds(contract, facility.id)
   const detailCogUniverse = await facilityCogCategoryUniverse(spendFacilityIds)
   const detailUnionCategoryWhere = buildUnionCategoryWhereClause(
@@ -170,12 +121,6 @@ export async function getContract(
               periodEnd: { lte: period.periodEnd },
             }
           : {
-              // 2026-06-09 audit (#2): match the LIST's predicate
-              // (periodEnd inside the window) — the previous
-              // periodStart >= windowStart additionally excluded periods
-              // that STARTED before the 12-month boundary but ended
-              // inside it, so a straddling period counted on the list
-              // but not here. Keep both surfaces identical.
               periodEnd: { gte: windowStart, lte: windowEnd },
             }),
       },
@@ -210,10 +155,41 @@ export async function getContract(
     termScopedSpend[t.id] = Number(termSpendAggs[i]?._sum.extendedPrice ?? 0)
   })
 
-  // Vick 2026-05-31 bug doc ("there is not where to see in the
-  // overview who the grouped vendors are"): contract.additionalVendorIds
-  // is just an array of IDs; resolve to {id, name} so the detail
-  // header can render the participating vendors as readable badges.
+  const termPaidShare: Record<string, number> = {}
+  const carveOutExclusion = await loadCarveOutSpendExclusion(contract.id, contract.terms ?? [])
+  if (carveOutExclusion) {
+    const tieredTerms = (contract.terms ?? []).filter(
+      (t) => t.termType !== "carve_out" && t.tiers.length > 0,
+    )
+    const matchedRows = await Promise.all(
+      tieredTerms.map((t) =>
+        prisma.cOGRecord.findMany({
+          where: {
+            ...termScopedSpendWhere({
+              facilityId: spendFacilityIds,
+              vendorIds: detailVendorIds,
+              term: t,
+              contract,
+              cogCategoryUniverse: detailCogUniverse,
+              asOf: today,
+            }),
+            ...accrualSpendWhere(contract.id),
+          },
+          select: { vendorItemNo: true, transactionDate: true, extendedPrice: true },
+        }),
+      ),
+    )
+    tieredTerms.forEach((t, i) => {
+      const rows = matchedRows[i] ?? []
+      const qualifying = rows.reduce((s, r) => s + Number(r.extendedPrice ?? 0), 0)
+      const paying = excludeCarvedOutSpend(rows, carveOutExclusion).reduce(
+        (s, r) => s + Number(r.extendedPrice ?? 0),
+        0,
+      )
+      termPaidShare[t.id] = paidShare(qualifying, paying)
+    })
+  }
+
   const additionalVendors =
     contract.additionalVendorIds && contract.additionalVendorIds.length > 0
       ? await prisma.vendor.findMany({
@@ -259,6 +235,7 @@ export async function getContract(
     currentSpend,
     currentSpendSource,
     termScopedSpend,
+    termPaidShare,
     additionalVendors,
   })
 }

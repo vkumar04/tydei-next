@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test"
+import { test, expect } from "../support/test"
 import { withDb } from "../support/db"
 
 const CONTRACT_NAME = "Stryker Mako Service Plan"

@@ -43,11 +43,12 @@ Callers of the entry point: the `recomputeAccrualForContract` server action
 (`lib/actions/contracts/recompute-accrual.ts`), `recomputeAccrualsAfterCogChange`,
 `recomputeAccrualsAfterInvoiceChange`, the COG import
 (`lib/actions/cog-import.ts`), and `scripts/recompute-facility-accruals.ts`
-(dry run unless `--apply`). The script selects contracts by the owning
-`facilityId` only, so it skips a contract the named facility joins only
-through `contractFacilities`, and it runs the engine without the metrics
-refresh, shortfall ledger or cache invalidation — the per-contract Recompute
-Earned Rebates button is the primary manual trigger.
+(dry run unless `--apply`; `--help` lists what it skips). The script selects
+every engine-eligible contract the named facility owns or joins through
+`contractFacilities`, refreshes its stored metrics and then runs the engine.
+It skips the shortfall ledger (it reads the session-gated capital schedule)
+and cache invalidation (needs the Next.js runtime) — the per-contract
+Recompute Earned Rebates button is the primary manual trigger and does both.
 
 ## Invariants
 
@@ -126,6 +127,15 @@ Earned Rebates button is the primary manual trigger.
     contract level with `termId: null`, over the union of the group's dates:
     a `contract-level` accrual row when the difference is positive and no
     collected entry spans exactly that range, otherwise an `[auto-true-up]`.
+  - A group is split at `asOf`. Candidates ending after `asOf` are open,
+    the rest closed. Each collected entry goes to the side it overlaps by
+    more days (a tie goes to the open side when the entry ends after
+    `asOf`), and each side is netted on its own. The open side's remainder
+    keeps the open period's own dates; the closed side's true-up or
+    contract-level row ends no later than its latest closed candidate, so
+    a wide legacy collected row that runs past today never produces a
+    future `payPeriodEnd` (which the earned reducers would hide). A side
+    with no collected entry emits its candidates as computed.
   - A collected entry that overlaps no recomputed period is logged with
     `console.error` and left alone.
 - A term's wipe is `termAccrualWipe` — its own prefix plus the `[auto-true-up]`

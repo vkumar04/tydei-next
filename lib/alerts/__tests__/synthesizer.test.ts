@@ -11,6 +11,7 @@ import {
   type SynthPaymentSchedule,
   type SynthExistingAlert,
 } from "../synthesizer"
+import { sumOutstandingRebates } from "@/lib/contracts/rebate-outstanding"
 
 const FACILITY = "fac-1"
 const NOW = new Date("2026-04-18T00:00:00.000Z")
@@ -462,6 +463,45 @@ describe("synthesizer: rebate_due", () => {
     const input = baseInput({ rebates: [rebate({ rebateEarned: 0 })] })
     const { toCreate } = synthesizeAlertsForFacility(input)
     expect(toCreate).toEqual([])
+  })
+
+  it("nets a partially collected row into the contract's outstanding, matching the header", () => {
+    const input = baseInput({
+      rebates: [
+        rebate({ id: "r-open", rebateEarned: 5000 }),
+        rebate({
+          id: "r-part",
+          payPeriodStart: new Date("2025-10-01"),
+          payPeriodEnd: new Date("2025-12-31"),
+          rebateEarned: 4000,
+          rebateCollected: 2500,
+          collectionDate: new Date("2026-02-01"),
+        }),
+      ],
+    })
+    const { toCreate } = synthesizeAlertsForFacility(input)
+    expect(toCreate).toHaveLength(1)
+    const meta = toCreate[0].metadata as { amount: number; period: string }
+    expect(meta.amount).toBe(6500)
+    expect(meta.amount).toBe(sumOutstandingRebates(input.rebates, NOW))
+    expect(meta.period).toBe("2 periods")
+  })
+
+  it("subtracts an over-collected period, and clears when the contract is net overpaid", () => {
+    const over = rebate({
+      id: "r-over",
+      payPeriodStart: new Date("2025-10-01"),
+      payPeriodEnd: new Date("2025-12-31"),
+      rebateEarned: 1000,
+      rebateCollected: 3000,
+      collectionDate: new Date("2026-02-01"),
+    })
+    const partial = synthesizeAlertsForFacility(baseInput({ rebates: [rebate(), over] }))
+    expect((partial.toCreate[0].metadata as { amount: number }).amount).toBe(3000)
+    const overpaid = synthesizeAlertsForFacility(
+      baseInput({ rebates: [rebate({ rebateEarned: 1500 }), over] }),
+    )
+    expect(overpaid.toCreate).toEqual([])
   })
 
   it("resolves when the rebate is now collected", () => {
