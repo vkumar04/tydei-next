@@ -36,6 +36,7 @@ const TIER_PROGRESS_CONCURRENCY = 4
 
 interface ContractTierBasis {
   tierSpend: number
+  periodEnd: string
   term: AccrualContract["terms"][number]
 }
 
@@ -69,9 +70,11 @@ export async function loadOpenPeriodTierBasis(
   const failedContractIds = new Set<string>()
   const results = await mapInBatchesSettled(contracts, TIER_PROGRESS_CONCURRENCY, async (c) => {
     const projection = await loadContractOpenPeriodProjection(c, facilityId, asOf)
-    const progress = openPeriodTierProgress(c.terms, projection, asOf)
+    const progress = openPeriodTierProgress(c, projection, asOf)
     const term = openPeriodLadderTerm(c.terms, projection)
-    return progress && term ? { tierSpend: progress.tierSpend, term } : null
+    return progress && term
+      ? { tierSpend: progress.tierSpend, periodEnd: progress.periodEnd, term }
+      : null
   })
   for (const r of results) {
     if (!r.ok) {
@@ -248,6 +251,7 @@ export async function runAlertSynthesisForFacility(
       vendorName: c.vendor?.name ?? "Unknown vendor",
       currentSpend: basis?.tierSpend ?? 0,
       tiers,
+      tierPeriodEnd: basis ? new Date(basis.periodEnd) : null,
     }
   })
 

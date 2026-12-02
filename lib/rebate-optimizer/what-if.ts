@@ -4,7 +4,7 @@ import {
   type PayableAtSpend,
 } from "@/lib/contracts/open-period-payable"
 import type { RebateMethodName } from "@/lib/rebates/calculate"
-import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
+import { fixedTierPayout, fixedTierProjectionBasis } from "@/lib/rebates/engine/shared/fixed-tier"
 import { formatCurrency } from "@/lib/formatting"
 
 export interface WhatIfTier {
@@ -46,7 +46,7 @@ export function whatIfTopTierPayableAtSpend(
   const safeSpend = Number.isFinite(spend) ? Math.max(0, spend) : 0
   const earned =
     top.fixedRebateAmount !== null
-      ? fixedTierPayout(top.fixedRebateAmount, Math.max(safeSpend, top.spendMin))
+      ? fixedTierPayout(top.fixedRebateAmount, fixedTierProjectionBasis(safeSpend, top.spendMin))
       : (safeSpend * top.rebateValue) / 100
   return payableTierRebate({
     earned,
@@ -72,6 +72,7 @@ export interface AdditionalSpendProjection {
   newSpend: number
   newTier: number
   newRebatePercent: number
+  newTierFixedAmount: number | null
   newRebate: number
   increase: number
 }
@@ -89,6 +90,9 @@ export function projectAdditionalSpend(
     newSpend,
     newTier: atNew.tierAchieved,
     newRebatePercent: atNew.rebatePercent,
+    newTierFixedAmount:
+      opportunity.whatIf.tiers.find((t) => t.tierNumber === atNew.tierAchieved)?.fixedRebateAmount ??
+      null,
     newRebate: atNew.payable,
     increase: Math.max(0, atNew.payable - atCurrent.payable),
   }

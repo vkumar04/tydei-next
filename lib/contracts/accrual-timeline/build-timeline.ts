@@ -39,7 +39,10 @@ import { buildTermConfigs } from "./term-configs"
 import { buildVolumeSeriesState } from "./volume-series"
 import { withTimelineTotals } from "./timeline-totals"
 import type { AccrualContract, OverlayRebateRow, PerTermResult } from "./types"
-import type { OpenPeriodTermProjection } from "@/lib/contracts/open-period-payable"
+import type {
+  ClosedPeriodTermSpend,
+  OpenPeriodTermProjection,
+} from "@/lib/contracts/open-period-payable"
 
 async function carveOutProjectionRows(
   contract: AccrualContract,
@@ -109,6 +112,7 @@ async function buildAccrualTimelineRows(
       cumulativeReset: "monthly" as const,
       isVolumeRebate,
       openPeriods: [] as OpenPeriodTermProjection[],
+      lastClosedPeriods: [] as ClosedPeriodTermSpend[],
     })
   }
 
@@ -124,6 +128,7 @@ async function buildAccrualTimelineRows(
       cumulativeReset: "monthly" as const,
       isVolumeRebate,
       openPeriods: [] as OpenPeriodTermProjection[],
+      lastClosedPeriods: [] as ClosedPeriodTermSpend[],
     })
   }
 
@@ -196,7 +201,11 @@ async function buildAccrualTimelineRows(
       carveOutExclusion,
       asOf,
     })
-    return { ...overlayOnly, openPeriods: [] as OpenPeriodTermProjection[] }
+    return {
+      ...overlayOnly,
+      openPeriods: [] as OpenPeriodTermProjection[],
+      lastClosedPeriods: [] as ClosedPeriodTermSpend[],
+    }
   }
 
   const termConfigs = buildTermConfigs(termsWithTiers)
@@ -322,5 +331,11 @@ async function buildAccrualTimelineRows(
     isVolumeRebate,
     asOf,
   })
-  return { ...assembled, openPeriods }
+  const lastClosedPeriods = perTermResults.flatMap((r) =>
+    r.lastClosedPeriod && hasSpendDollarTierLadder(termsWithTiers[r.termIndex])
+      ? [r.lastClosedPeriod]
+      : [],
+  )
+
+  return { ...assembled, openPeriods, lastClosedPeriods }
 }

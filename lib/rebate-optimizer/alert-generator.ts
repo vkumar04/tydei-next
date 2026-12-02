@@ -1,5 +1,5 @@
 import { formatCurrency } from "@/lib/formatting"
-import { tierReach } from "@/lib/contracts/tier-reach"
+import { tierReachFromDays } from "@/lib/contracts/tier-reach"
 
 export type RebateAlertKind =
   | "approaching_next_tier"
@@ -16,8 +16,8 @@ export interface ContractForAlert {
   nextTierName: string | null
   nextTierThreshold: number | null
   additionalRebateIfReached: number | null
+  daysElapsedInPeriod: number
   daysUntilPeriodEnd: number
-  monthlySpendRate: number
 }
 
 export interface RebateAlert {
@@ -53,9 +53,10 @@ export function generateRebateAlerts(
     if (spendToGo <= 0) continue
 
     const pctToGo = (spendToGo / contract.nextTierThreshold) * 100
-    const reach = tierReach({
+    const reach = tierReachFromDays({
+      spent: contract.currentSpend,
       spendGap: spendToGo,
-      monthlySpendRate: contract.monthlySpendRate,
+      daysElapsed: contract.daysElapsedInPeriod,
       daysRemaining: contract.daysUntilPeriodEnd,
     })
 
@@ -86,7 +87,7 @@ export function generateRebateAlerts(
 
     const periodEndingSoon =
       contract.daysUntilPeriodEnd <= 90 && contract.daysUntilPeriodEnd >= 0
-    if (periodEndingSoon && !reach.reachable) {
+    if (periodEndingSoon && reach.judgeable && !reach.reachable) {
       alerts.push({
         kind: "missed_tier_opportunity",
         contractId: contract.id,

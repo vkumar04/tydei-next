@@ -8,6 +8,7 @@ import {
 import type { RebateTier } from "@/lib/rebates/engine/types"
 import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
 import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
+import { thresholdTierPayout } from "@/lib/contracts/threshold-tier-payout"
 import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
@@ -55,32 +56,6 @@ interface ThresholdRebateTermLike {
     rebateType?: string | null
   }>
 }
-
-function payoutForTier(
-  tier: {
-    rebateValue: unknown
-    rebateType?: string | null
-  },
-  contractId: string,
-  warned: Set<string>,
-): number {
-  const raw = Number(tier.rebateValue ?? 0)
-  if (tier.rebateType === "fixed_rebate") {
-    return raw
-  }
-  if (tier.rebateType === "percent_of_spend") {
-    if (!warned.has(contractId)) {
-      console.warn(
-        `[recompute-threshold-accrual] contract ${contractId}: tier.rebateType=percent_of_spend on a threshold term — interpreting tier.rebateValue (${raw}) as percent-points × 100 for legacy compatibility. Backfill to fixed_rebate when possible.`,
-      )
-      warned.add(contractId)
-    }
-    return raw * 100
-  }
-  return raw
-}
-
-const LEGACY_PAYOUT_WARNED = new Set<string>()
 
 export type ThresholdEvaluationWindow = AccrualWindow
 
@@ -300,7 +275,7 @@ export async function computeThresholdAccrualForTerm(input: {
         t.spendMax === null || t.spendMax === undefined
           ? null
           : Number(t.spendMax),
-      rebateValue: payoutForTier(t, contractId, LEGACY_PAYOUT_WARNED),
+      rebateValue: thresholdTierPayout(t, contractId, "recompute-threshold-accrual"),
     }))
     .sort((a, b) => a.thresholdMin - b.thresholdMin)
   if (tiers.length === 0) return noAccrualWrite()

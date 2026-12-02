@@ -13,6 +13,7 @@ import { buildTermConfigs } from "@/lib/contracts/accrual-timeline/term-configs"
 import { headlineProjection } from "@/lib/contracts/headline-projection"
 import {
   openPeriodTierStep,
+  type ClosedPeriodTermSpend,
   type OpenPeriodTermProjection,
   type OpenPeriodTierStep,
 } from "@/lib/contracts/open-period-payable"
@@ -21,6 +22,7 @@ export interface ContractOpenPeriodProjection {
   projected: number
   headline: number | null
   terms: OpenPeriodTermProjection[]
+  lastClosed?: ClosedPeriodTermSpend[]
 }
 
 export async function loadContractOpenPeriodProjection(
@@ -33,6 +35,7 @@ export async function loadContractOpenPeriodProjection(
     projected: timeline.totals.projected,
     headline: headlineProjection(contract, timeline.totals.projected, asOf),
     terms: timeline.openPeriods,
+    lastClosed: timeline.lastClosedPeriods,
   }
 }
 

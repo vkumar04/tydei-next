@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { calculateCumulativeRebate } from "@/lib/rebates/engine/shared/cumulative"
 import { calculateMarginalRebate } from "@/lib/rebates/engine/shared/marginal"
-import { fixedTierPayout, fixedTierPays } from "@/lib/rebates/engine/shared/fixed-tier"
+import { fixedTierPayout, fixedTierPays, fixedTierProjectionBasis } from "@/lib/rebates/engine/shared/fixed-tier"
 import { calculateRebate, computeRebateFromPrismaTiers, type TierLike } from "@/lib/rebates/calculate"
 import { computeRebateUplift } from "@/lib/rebate-optimizer/engine"
 import {
@@ -12,6 +12,7 @@ import {
 import { buildEvaluationPeriodAccruals } from "@/lib/contracts/accrual"
 import { openPeriodTierStep, payableRebateAtSpend } from "@/lib/contracts/open-period-payable"
 import {
+  opportunityTierRateLabel,
   projectAdditionalSpend,
   whatIfPayableAtSpend,
   whatIfTopTierPayableAtSpend,
@@ -100,8 +101,6 @@ describe.each(NON_POSITIVE)("a $0-floor fixed tier at %d spend pays $0", (spend)
       share: 1,
     }
     expect(whatIfPayableAtSpend(whatIf, spend).payable).toBe(0)
-    const zeroTop: OpportunityWhatIf = { ...whatIf, tiers: [{ ...whatIf.tiers[0]!, spendMin: 0 }] }
-    expect(whatIfTopTierPayableAtSpend(zeroTop, spend)).toBe(0)
   })
 
   it("in the volume writer", () => {
@@ -116,7 +115,37 @@ describe.each(NON_POSITIVE)("a $0-floor fixed tier at %d spend pays $0", (spend)
     const flat: TierLike[] = [{ tierNumber: 1, spendMin: 0, spendMax: null, rebateValue: 0, fixedRebateAmount: 1_000 }]
     const u = calculateRebateUtilization(spend, flat)
     expect(u.actualRebate).toBe(0)
-    expect(u.maxPossibleRebate).toBe(0)
+  })
+})
+
+describe.each(NON_POSITIVE)("a $0-floor fixed tier at %d spend projects its amount as the top-tier max", (spend) => {
+  const flat: TierLike[] = [{ tierNumber: 1, spendMin: 0, spendMax: null, rebateValue: 0, fixedRebateAmount: 1_000 }]
+
+  it("on the utilization card, while the rebate at current spend stays $0", () => {
+    const u = calculateRebateUtilization(spend, flat)
+    expect(u.actualRebate).toBe(0)
+    expect(u.maxPossibleRebate).toBe(1_000)
+    expect(u.missedRebate).toBe(1_000)
+    expect(u.utilizationPct).toBe(0)
+  })
+
+  it("in the optimizer's top-tier what-if, while the what-if at current spend stays $0", () => {
+    const zeroTop: OpportunityWhatIf = {
+      tiers: [{ tierNumber: 1, spendMin: 0, rebateValue: 0, fixedRebateAmount: 1_000 }],
+      method: "cumulative",
+      share: 1,
+    }
+    expect(whatIfPayableAtSpend(zeroTop, spend).payable).toBe(0)
+    expect(whatIfTopTierPayableAtSpend(zeroTop, spend)).toBe(1_000)
+  })
+})
+
+describe("the top-tier projection basis", () => {
+  it("is the larger of spend and the tier floor, and always positive", () => {
+    expect(fixedTierProjectionBasis(0, 0)).toBeGreaterThan(0)
+    expect(fixedTierProjectionBasis(-5, 0)).toBeGreaterThan(0)
+    expect(fixedTierProjectionBasis(10, 50)).toBe(50)
+    expect(fixedTierProjectionBasis(80, 50)).toBe(80)
   })
 })
 
@@ -133,6 +162,22 @@ describe("a $0-floor fixed tier with positive spend still pays its fixed amount"
     ])
     expect(computeVolumeTierRebate(tiers, 3, 300, "cumulative").rebateEarned).toBe(750)
     expect(computeMarginalVolumeRebate(tiers, 3, 300)).toBe(750)
+  })
+
+  it("labels the calculator's new tier with its fixed amount", () => {
+    const whatIf: OpportunityWhatIf = {
+      tiers: tierLikes.map((t) => ({
+        tierNumber: t.tierNumber,
+        spendMin: Number(t.spendMin),
+        rebateValue: 0,
+        fixedRebateAmount: t.fixedRebateAmount ?? null,
+      })),
+      method: "cumulative",
+      share: 1,
+    }
+    const step = projectAdditionalSpend({ currentSpend: 10_000, whatIf }, 60_000)!
+    expect(step.newTierFixedAmount).toBe(5_000)
+    expect(opportunityTierRateLabel(step.newRebatePercent, step.newTierFixedAmount)).toBe("$5,000 flat")
   })
 
   it("in the what-if calculator, from zero spend up into the tier", () => {

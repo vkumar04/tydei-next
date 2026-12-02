@@ -217,7 +217,14 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
   the utilization card, the open-period projection and the optimizer's
   what-if. Percent and per-unit tiers already pay $0 at zero basis. A
   projection at a hypothetical spend (a tier's ceiling, the next-tier step)
-  uses the larger of the current spend and the tier's floor as the basis.
+  uses `fixedTierProjectionBasis`: the larger of the current spend, the
+  tier's floor and the smallest positive number, so a $0-floor fixed tier
+  still projects its amount as the top-tier max while paying $0 at $0
+  spend. The optimizer's compliance / market-share card gates each tier's
+  per-period amount on the term's open-window matched spend
+  (`loadTermOpenWindowSpend`); legacy `percent_of_spend` threshold tiers are
+  read through `thresholdTierPayout`
+  (`lib/contracts/threshold-tier-payout.ts`), shared with `threshold.ts`.
 - **SKUs** are compared through `normalizeSku`; carve-out pricing lines are
   deduplicated with `buildCarveOutLines` (`lib/contracts/carve-out-lines.ts`).
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { formatTierDollarAnnotation } from "@/lib/contracts/tier-rebate-label"
 import { formatCurrency } from "@/lib/formatting"
 import { termTierBasis, type TermTierState } from "@/lib/contracts/term-tier-basis"
+import { calculateRenewalRisk } from "@/lib/contracts/performance"
 
 type CogRow = {
   facilityId: string
@@ -364,5 +365,54 @@ describe("tier card and utilization read the open evaluation period", () => {
     expect(u.actualRebate).toBeCloseTo(0.15 * lifetimeSpend, 2)
     expect(u.maxPossibleRebate).toBeCloseTo(0.2 * lifetimeSpend, 2)
     expect(u.additionalSpendForMaxTier).toBeCloseTo(2_000_000 - lifetimeSpend, 2)
+  })
+})
+
+describe("renewal risk reads the last closed period's rebate utilization", () => {
+  const daysRemaining = Math.ceil(
+    (contractRow.expirationDate.getTime() - NOW.getTime()) / (1000 * 60 * 60 * 24),
+  )
+  const riskWith = (rebateUtilizationPct: number | undefined) =>
+    calculateRenewalRisk({
+      daysRemaining,
+      compliancePct: 100,
+      avgPriceVariancePct: 0,
+      avgResponseTimeHours: 0,
+      rebateUtilizationPct,
+      openIssues: 0,
+    })
+
+  beforeEach(() => {
+    contractRow.terms = [spendTerm, carveOutTerm]
+    contractRow.effectiveDate = new Date("2022-01-01T00:00:00Z")
+  })
+
+  afterEach(() => {
+    contractRow.effectiveDate = new Date("2022-01-01T00:00:00Z")
+  })
+
+  it("scores a fully utilized closed year as no utilization risk, whatever the open year shows", async () => {
+    cogRows.push(
+      row({ contractId: "c-1", extendedPrice: 2_500_000, transactionDate: new Date("2025-06-15") }),
+    )
+    const perf = await getContractPerformance("c-1")
+    expect(perf.utilization!.utilizationPct).toBeCloseTo(50, 6)
+    expect(perf.renewalRisk).toEqual(riskWith(100))
+  })
+
+  it("scores a half-utilized closed year at 50%", async () => {
+    cogRows.push(
+      row({ contractId: "c-1", extendedPrice: 500_000, transactionDate: new Date("2025-06-15") }),
+    )
+    const perf = await getContractPerformance("c-1")
+    expect(perf.renewalRisk).toEqual(riskWith(50))
+  })
+
+  it("omits the utilization input when no period has closed yet", async () => {
+    contractRow.effectiveDate = new Date("2026-01-01T00:00:00Z")
+    const perf = await getContractPerformance("c-1")
+    expect(perf.renewalRisk).toEqual(riskWith(undefined))
+    expect(perf.renewalRisk).not.toEqual(riskWith(100))
+    expect(perf.renewalRisk).not.toEqual(riskWith(0))
   })
 })

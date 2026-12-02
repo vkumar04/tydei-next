@@ -5,7 +5,7 @@ import {
   type RebateMethodName,
   type TierLike,
 } from "@/lib/rebates/calculate"
-import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
+import { fixedTierPayout, fixedTierProjectionBasis } from "@/lib/rebates/engine/shared/fixed-tier"
 
 export interface RebateUtilizationResult {
   actualRebate: number
@@ -37,7 +37,7 @@ export function calculateRebateUtilization(
     maxTier.fixedRebateAmount != null
       ? fixedTierPayout(
           Number(maxTier.fixedRebateAmount),
-          Math.max(actualSpend, Number(maxTier.spendMin)),
+          fixedTierProjectionBasis(actualSpend, Number(maxTier.spendMin)),
         )
       : actualSpend * (Number(maxTier.rebateValue) / 100)
   const actual =
@@ -92,7 +92,7 @@ export interface RenewalRiskInput {
   compliancePct: number
   avgPriceVariancePct: number
   avgResponseTimeHours: number
-  rebateUtilizationPct: number
+  rebateUtilizationPct?: number
   openIssues: number
 }
 
@@ -124,16 +124,20 @@ export function calculateRenewalRisk(
     compliance: 100 - input.compliancePct,
     priceVariance: Math.min(Math.abs(input.avgPriceVariancePct) * 10, 100),
     responsiveness: Math.min((input.avgResponseTimeHours / 24) * 100, 100),
-    rebateUtilization: 100 - input.rebateUtilizationPct,
     issues: Math.min(input.openIssues * 10, 100),
   }
-  const riskScore =
-    scores.daysToExpiration * weights.daysToExpiration +
-    scores.compliance * weights.compliance +
-    scores.priceVariance * weights.priceVariance +
-    scores.responsiveness * weights.responsiveness +
-    scores.rebateUtilization * weights.rebateUtilization +
-    scores.issues * weights.issues
+  const weighted: Array<[number, number]> = [
+    [scores.daysToExpiration, weights.daysToExpiration],
+    [scores.compliance, weights.compliance],
+    [scores.priceVariance, weights.priceVariance],
+    [scores.responsiveness, weights.responsiveness],
+    [scores.issues, weights.issues],
+  ]
+  if (input.rebateUtilizationPct !== undefined) {
+    weighted.push([100 - input.rebateUtilizationPct, weights.rebateUtilization])
+  }
+  const totalWeight = weighted.reduce((s, [, w]) => s + w, 0)
+  const riskScore = weighted.reduce((s, [score, w]) => s + score * w, 0) / totalWeight
   const riskLevel: RenewalRiskResult["riskLevel"] =
     riskScore < 30 ? "low" : riskScore < 60 ? "medium" : "high"
   return { riskScore, riskLevel }

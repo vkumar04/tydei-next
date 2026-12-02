@@ -18,8 +18,8 @@ function baseContract(
     nextTierName: "Tier 2",
     nextTierThreshold: 1_000_000,
     additionalRebateIfReached: 10_000,
+    daysElapsedInPeriod: 150,
     daysUntilPeriodEnd: 365,
-    monthlySpendRate: 100_000,
     ...overrides,
   }
 }
@@ -41,7 +41,7 @@ describe("generateRebateAlerts", () => {
     const contract = baseContract({
       currentSpend: 500_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
+      daysElapsedInPeriod: 150,
       daysUntilPeriodEnd: 365,
     })
     expect(generateRebateAlerts([contract])).toEqual<RebateAlert[]>([])
@@ -53,7 +53,7 @@ describe("generateRebateAlerts", () => {
       name: "Approach Co",
       currentSpend: 820_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
+      daysElapsedInPeriod: 246,
       daysUntilPeriodEnd: 365,
       additionalRebateIfReached: 12_000,
     })
@@ -74,7 +74,7 @@ describe("generateRebateAlerts", () => {
       name: "Close Corp",
       currentSpend: 970_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
+      daysElapsedInPeriod: 291,
       daysUntilPeriodEnd: 365,
       additionalRebateIfReached: 5_000,
     })
@@ -93,7 +93,7 @@ describe("generateRebateAlerts", () => {
       name: "Missing Co",
       currentSpend: 400_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 200_000,
+      daysElapsedInPeriod: 60,
       daysUntilPeriodEnd: 50,
       additionalRebateIfReached: 25_000,
     })
@@ -115,7 +115,7 @@ describe("generateRebateAlerts", () => {
       name: "Combo LLC",
       currentSpend: 820_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
+      daysElapsedInPeriod: 246,
       daysUntilPeriodEnd: 30,
       additionalRebateIfReached: 8_000,
     })
@@ -133,7 +133,7 @@ describe("generateRebateAlerts", () => {
       name: "Alpha Co",
       currentSpend: 970_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
+      daysElapsedInPeriod: 291,
       daysUntilPeriodEnd: 365,
     })
     const highB = baseContract({
@@ -141,7 +141,7 @@ describe("generateRebateAlerts", () => {
       name: "Bravo Co",
       currentSpend: 970_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
+      daysElapsedInPeriod: 291,
       daysUntilPeriodEnd: 365,
     })
     const med = baseContract({
@@ -149,7 +149,7 @@ describe("generateRebateAlerts", () => {
       name: "Charlie Co",
       currentSpend: 820_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
+      daysElapsedInPeriod: 246,
       daysUntilPeriodEnd: 365,
     })
 
@@ -166,7 +166,7 @@ describe("generateRebateAlerts", () => {
     const contract = baseContract({
       currentSpend: 820_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
+      daysElapsedInPeriod: 246,
       additionalRebateIfReached: 12_345,
     })
 
@@ -179,9 +179,9 @@ describe("generateRebateAlerts", () => {
     const contract = baseContract({
       id: "c-zero-vel",
       name: "Zero Velocity Co",
-      currentSpend: 400_000,
+      currentSpend: 0,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 0,
+      daysElapsedInPeriod: 60,
       daysUntilPeriodEnd: 45,
       additionalRebateIfReached: 15_000,
     })
@@ -200,7 +200,7 @@ describe("generateRebateAlerts", () => {
       nextTierName: "Platinum",
       currentSpend: 970_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
+      daysElapsedInPeriod: 291,
       daysUntilPeriodEnd: 365,
     })
 
@@ -214,7 +214,7 @@ describe("generateRebateAlerts", () => {
       name: "Expired Co",
       currentSpend: 400_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 50_000,
+      daysElapsedInPeriod: 240,
       daysUntilPeriodEnd: -5,
     })
     const alerts = generateRebateAlerts([contract])
@@ -235,7 +235,7 @@ describe("generateRebateAlerts", () => {
       name: "Order Co",
       currentSpend: 820_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
+      daysElapsedInPeriod: 246,
       daysUntilPeriodEnd: 30,
     })
     const alerts = generateRebateAlerts([contract])
@@ -250,7 +250,7 @@ describe("missed_tier_opportunity compares against the open period's end", () =>
       baseContract({
         currentSpend: 850_000,
         nextTierThreshold: 1_000_000,
-        monthlySpendRate: 50_000,
+        daysElapsedInPeriod: 510,
         daysUntilPeriodEnd: 45,
       }),
     ])
@@ -265,7 +265,7 @@ describe("missed_tier_opportunity compares against the open period's end", () =>
       baseContract({
         currentSpend: 850_000,
         nextTierThreshold: 1_000_000,
-        monthlySpendRate: 100_000,
+        daysElapsedInPeriod: 255,
         daysUntilPeriodEnd: 60,
       }),
     ])

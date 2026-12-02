@@ -5,9 +5,7 @@ import {
 } from "@/lib/contracts/open-period-projection"
 import { toEngineRebateUnits } from "@/lib/rebates/calculate"
 import type { RebateType } from "@/lib/generated/prisma/client"
-import { monthsElapsedSince } from "@/lib/contracts/open-period-tier-progress"
-import { endOfDayUTC } from "@/lib/contracts/recompute/accrual-windows"
-import { MS_PER_DAY } from "@/lib/contracts/tier-reach"
+import { MS_PER_DAY, tierReachWindow, type TierReachWindow } from "@/lib/contracts/tier-reach"
 import {
   buildRebateOpportunities,
   type DroppedContract,
@@ -82,8 +80,7 @@ export async function buildFacilityEngineOpportunities(
   )
 
   const spendEntries: Array<[string, number]> = []
-  const periodStartByContract = new Map<string, Date>()
-  const periodEndByContract = new Map<string, Date>()
+  const reachWindowByContract = new Map<string, TierReachWindow>()
   const engineContracts: RebateOpportunityContract[] = []
   for (const { contract: c, projection } of contracts) {
     const spendTerm = openPeriodTermFor(
@@ -94,10 +91,16 @@ export async function buildFacilityEngineOpportunities(
     const state = spendTerm ? openPeriodTermState(projection, spendTerm.id) : null
     if (state) {
       spendEntries.push([`contract:${c.id}`, state.tierSpend])
-      periodStartByContract.set(c.id, new Date(state.periodStart))
-      periodEndByContract.set(
+      reachWindowByContract.set(
         c.id,
-        new Date(Math.min(new Date(state.periodEnd).getTime(), endOfDayUTC(c.expirationDate).getTime())),
+        tierReachWindow({
+          periodStart: state.periodStart,
+          periodEnd: state.periodEnd,
+          contractEffectiveDate: c.effectiveDate,
+          contractExpirationDate: c.expirationDate,
+          termEffectiveStart: spendTerm?.effectiveStart,
+          termEffectiveEnd: spendTerm?.effectiveEnd,
+        }),
       )
     }
     const terms: RebateOpportunityTerm[] = c.terms
@@ -143,15 +146,13 @@ export async function buildFacilityEngineOpportunities(
   ]
 
   const alertInputs: ContractForAlert[] = opportunities.map((opp) => {
-    const periodEnd = periodEndByContract.get(opp.contractId)
-    const daysUntilPeriodEnd = periodEnd
-      ? (periodEnd.getTime() - asOf.getTime()) / MS_PER_DAY
+    const window = reachWindowByContract.get(opp.contractId)
+    const daysUntilPeriodEnd = window
+      ? (window.end.getTime() - asOf.getTime()) / MS_PER_DAY
       : Number.POSITIVE_INFINITY
-    const periodStart = periodStartByContract.get(opp.contractId)
-    const monthlySpendRate =
-      opp.currentSpend > 0 && periodStart
-        ? opp.currentSpend / monthsElapsedSince(periodStart, asOf)
-        : 0
+    const daysElapsedInPeriod = window
+      ? Math.max(0, (Math.min(asOf.getTime(), window.end.getTime()) - window.start.getTime()) / MS_PER_DAY)
+      : 0
     return {
       id: opp.contractId,
       name: opp.contractName,
@@ -162,8 +163,8 @@ export async function buildFacilityEngineOpportunities(
       nextTierName: `Tier ${opp.nextTierNumber}`,
       nextTierThreshold: opp.nextTierThreshold,
       additionalRebateIfReached: opp.additionalRebate,
+      daysElapsedInPeriod,
       daysUntilPeriodEnd,
-      monthlySpendRate,
     }
   })
   const rankedAlerts = generateRebateAlerts(alertInputs)

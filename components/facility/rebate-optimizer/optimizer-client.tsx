@@ -29,6 +29,7 @@ import {
   type RebateOptimizerHeroStats,
 } from "./optimizer-hero"
 import { RebateOptimizerControlBar } from "./optimizer-control-bar"
+import { ProjectionFailuresNotice } from "./projection-failures-notice"
 import { RebateUtilizationSummary } from "./rebate-utilization-summary"
 import { CrossVendorTieInsCard } from "./cross-vendor-tie-ins-card"
 import { ResultCards } from "./result-cards"
@@ -199,6 +200,8 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         onVendorFilterChange={setVendorFilter}
         contractCount={stats.contractCount}
       />
+
+      <ProjectionFailuresNotice droppedContracts={engineData?.droppedContracts} />
 
       {isLoading ? (
         <Skeleton className="h-[260px] rounded-xl" />

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import {
   setNoOpenPeriod,
   setOpenPeriodFailure,
+  setOpenPeriodEnd,
   setOpenPeriodSpend,
   setOpenPeriodStart,
 } from "@/tests/support/open-period-projection-fake"
@@ -21,6 +22,8 @@ type Term = {
   termType: string
   rebateMethod: string | null
   boundaryRule: string | null
+  effectiveStart?: Date | null
+  effectiveEnd?: Date | null
   tiers: Tier[]
 }
 
@@ -30,6 +33,7 @@ type Contract = {
   vendorId: string
   facilityId: string | null
   status: string
+  effectiveDate?: Date
   expirationDate: Date
   vendor: { id: string; name: string }
   terms: Term[]
@@ -82,6 +86,10 @@ vi.mock("@/lib/actions/auth", () => ({
 }))
 
 import { getRebateOpportunities } from "@/lib/actions/rebate-optimizer-engine"
+import { buildFacilityEngineOpportunities } from "@/lib/rebate-optimizer/engine-opportunities"
+import { loadContractOpenPeriodProjection } from "@/lib/contracts/open-period-projection"
+import { openPeriodTierProgress } from "@/lib/contracts/open-period-tier-progress"
+import type { AccrualContract } from "@/lib/contracts/accrual-timeline/types"
 
 function makeTier(
   tierNumber: number,
@@ -613,3 +621,91 @@ describe("getRebateOpportunities failure isolation", () => {
   })
 })
 
+
+describe("missed-tier alerts project from days elapsed in the open period", () => {
+  function ladderContract(nextTierAt: number, overrides: Partial<Contract> = {}, term: Partial<Term> = {}): Contract {
+    return {
+      id: "c-reach",
+      name: "Reach Co",
+      vendorId: "v-reach",
+      facilityId: "fac-1",
+      status: "active",
+      effectiveDate: new Date("2026-01-01T00:00:00Z"),
+      expirationDate: new Date("2027-12-31T00:00:00Z"),
+      vendor: { id: "v-reach", name: "Reach Vendor" },
+      terms: [
+        {
+          id: "t-reach",
+          termType: "spend_rebate",
+          rebateMethod: "cumulative",
+          boundaryRule: "exclusive",
+          tiers: [makeTier(1, 0, 0.02), makeTier(2, nextTierAt, 0.03)],
+          ...term,
+        },
+      ],
+      ...overrides,
+    }
+  }
+
+  async function missedKinds(asOf: string): Promise<string[]> {
+    const result = await buildFacilityEngineOpportunities("fac-1", new Date(asOf))
+    return result.rankedAlerts
+      .filter((a) => a.kind === "missed_tier_opportunity")
+      .map((a) => a.contractId)
+  }
+
+  it.each([
+    { label: "monthly, day 10, $50k spent, $60k gap", start: "2026-12-01", end: "2026-12-31", asOf: "2026-12-10T00:00:00Z", spent: 50_000, gap: 60_000 },
+    { label: "monthly, day 15, $50k spent, $40k gap", start: "2026-12-01", end: "2026-12-31", asOf: "2026-12-15T00:00:00Z", spent: 50_000, gap: 40_000 },
+    { label: "quarterly, day 10, $30k spent, $200k gap", start: "2026-10-01", end: "2026-12-31", asOf: "2026-10-10T00:00:00Z", spent: 30_000, gap: 200_000 },
+  ])("does not alert for $label", async ({ start, end, asOf, spent, gap }) => {
+    contractRows = [ladderContract(spent + gap)]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: spent } }]
+    setOpenPeriodStart(`${start}T00:00:00.000Z`)
+    setOpenPeriodEnd(`${end}T23:59:59.999Z`)
+
+    expect(await missedKinds(asOf)).toEqual([])
+  })
+
+  it("alerts when the gap is out of reach late in the period", async () => {
+    contractRows = [ladderContract(110_000)]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 50_000 } }]
+    setOpenPeriodStart("2026-12-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+
+    expect(await missedKinds("2026-12-25T00:00:00Z")).toEqual(["c-reach"])
+  })
+
+  it("stays quiet before a quarter of the period has elapsed even when the pace falls short", async () => {
+    contractRows = [ladderContract(1_000_000)]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 10_000 } }]
+    setOpenPeriodStart("2026-10-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+
+    expect(await missedKinds("2026-10-20T00:00:00Z")).toEqual([])
+    expect(await missedKinds("2026-11-01T00:00:00Z")).toEqual(["c-reach"])
+  })
+
+  it.each([
+    { label: "contract expiration", overrides: { expirationDate: new Date("2026-11-15T00:00:00Z") }, term: {} },
+    { label: "term effectiveEnd", overrides: {}, term: { effectiveEnd: new Date("2026-11-15T00:00:00Z") } },
+  ])("ends the period at the $label on the vendor tab and in the optimizer alike", async ({ overrides, term }) => {
+    const contract = ladderContract(100_000, overrides, term)
+    contractRows = [contract]
+    cogAggRows = [{ vendorId: "v-reach", _sum: { extendedPrice: 60_000 } }]
+    setOpenPeriodStart("2026-10-01T00:00:00.000Z")
+    setOpenPeriodEnd("2026-12-31T23:59:59.999Z")
+    const asOf = new Date("2026-11-01T00:00:00Z")
+
+    const accrual = contract as unknown as AccrualContract
+    const progress = openPeriodTierProgress(
+      accrual,
+      await loadContractOpenPeriodProjection(accrual, "fac-1", asOf),
+      asOf,
+    )!
+    expect(progress.periodEnd).toBe("2026-11-15T23:59:59.999Z")
+    expect(progress.reachJudgeable).toBe(true)
+    expect(progress.reachableThisPeriod).toBe(false)
+    expect(await missedKinds(asOf.toISOString())).toEqual(["c-reach"])
+  })
+})

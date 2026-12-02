@@ -146,7 +146,12 @@ export function RebateCalculatorDialog({
                   <div>
                     <p className="text-muted-foreground">New Tier</p>
                     <p className="font-medium">
-                      Tier {result.newTier} ({result.newRebatePercent}%)
+                      Tier {result.newTier} (
+                      {opportunityTierRateLabel(
+                        result.newRebatePercent,
+                        result.newTierFixedAmount,
+                      )}
+                      )
                     </p>
                   </div>
                   <div>

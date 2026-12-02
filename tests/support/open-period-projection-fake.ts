@@ -13,6 +13,7 @@ let payingSource: SpendSource | null = null
 let closedContractIds = new Set<string>()
 let failingContractIds = new Set<string>()
 let periodStart = "2026-01-01T00:00:00.000Z"
+let periodEnd = "2026-12-31T23:59:59.999Z"
 
 export function setOpenPeriodSpend(fn: SpendSource): void {
   source = fn
@@ -20,6 +21,7 @@ export function setOpenPeriodSpend(fn: SpendSource): void {
   closedContractIds = new Set()
   failingContractIds = new Set()
   periodStart = "2026-01-01T00:00:00.000Z"
+  periodEnd = "2026-12-31T23:59:59.999Z"
 }
 
 export function setOpenPeriodFailure(contractIds: readonly string[]): void {
@@ -36,6 +38,10 @@ export function setNoOpenPeriod(contractIds: readonly string[]): void {
 
 export function setOpenPeriodStart(iso: string): void {
   periodStart = iso
+}
+
+export function setOpenPeriodEnd(iso: string): void {
+  periodEnd = iso
 }
 
 export async function fakeOpenPeriodProjectionModule(): Promise<typeof OpenPeriodProjection> {
@@ -57,7 +63,7 @@ export async function fakeOpenPeriodProjectionModule(): Promise<typeof OpenPerio
           const base: OpenPeriodTermProjection = {
             termId: t.id,
             periodStart,
-            periodEnd: "2026-12-31T23:59:59.999Z",
+            periodEnd,
             qualifyingSpend: spend,
             payingSpend: paying,
             tierSpend: spend,

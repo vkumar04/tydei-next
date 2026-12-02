@@ -42,6 +42,7 @@ export interface SynthContract {
   vendorName: string
   currentSpend: number
   tiers: SynthTier[]
+  tierPeriodEnd?: Date | null
 }
 
 export interface SynthRebate {
@@ -384,6 +385,7 @@ function synthTierThreshold(input: SynthInput, now: Date): {
       target_tier: nextTier.tierNumber,
       tier_rebate: nextTier.rebateValue,
       tier_rebate_type: nextTier.rebateType ?? "percent_of_spend",
+      ...(c.tierPeriodEnd ? { period_end: c.tierPeriodEnd.toISOString() } : {}),
       dedupeKey,
     }
 
@@ -531,6 +533,13 @@ function synthPaymentDue(input: SynthInput, now: Date): {
   return { create, keepKeys }
 }
 
+function tierAlertPeriodEnded(alert: SynthExistingAlert, now: Date): boolean {
+  const periodEnd = (alert.metadata as { period_end?: unknown }).period_end
+  if (typeof periodEnd !== "string") return false
+  const endMs = Date.parse(periodEnd)
+  return Number.isFinite(endMs) && endMs < now.getTime()
+}
+
 export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
   const now = input.now ?? new Date()
 
@@ -563,7 +572,8 @@ export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
     if (
       a.alertType === "tier_threshold" &&
       a.contractId !== null &&
-      tierBasisUnavailable.has(a.contractId)
+      tierBasisUnavailable.has(a.contractId) &&
+      !tierAlertPeriodEnded(a, now)
     ) {
       continue
     }

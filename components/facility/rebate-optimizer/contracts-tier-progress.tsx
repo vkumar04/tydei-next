@@ -8,15 +8,8 @@ import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
+import { opportunityTierRateLabel } from "@/lib/rebate-optimizer/what-if"
 
-/**
- * Per-contract tier-progress list — extracted from the old
- * optimizer-client to keep the orchestrator under 400 lines.
- *
- * Each row shows the contract name, current tier badge, spend vs.
- * next-tier threshold with a progress bar, and an opportunity callout
- * with a Quick Win / Moderate / Long Term badge (theme-token colors).
- */
 export interface ContractsTierProgressProps {
   contracts: RebateOpportunity[]
   onOpenCalculator: (opp: RebateOpportunity) => void
@@ -67,7 +60,10 @@ export function ContractsTierProgress({
                   Current Rebate
                 </p>
                 <p className="text-lg font-semibold tabular-nums">
-                  {contract.currentRebatePercent}%
+                  {opportunityTierRateLabel(
+                    contract.currentRebatePercent,
+                    contract.currentTierFixedAmount,
+                  )}
                 </p>
               </div>
             </div>
@@ -82,7 +78,11 @@ export function ContractsTierProgress({
                 </span>
                 <span className="text-muted-foreground tabular-nums">
                   Next tier: {formatCurrency(contract.nextTierThreshold)} (
-                  {contract.nextTier}%)
+                  {opportunityTierRateLabel(
+                    contract.nextRebatePercent,
+                    contract.nextTierFixedAmount,
+                  )}
+                  )
                 </span>
               </div>
 
@@ -98,7 +98,11 @@ export function ContractsTierProgress({
                       <Sparkles className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
                       <span className="text-sm font-medium truncate">
                         {formatCurrency(contract.spendGap)} more to unlock{" "}
-                        {contract.nextTier}% rebate
+                        {opportunityTierRateLabel(
+                          contract.nextRebatePercent,
+                          contract.nextTierFixedAmount,
+                        )}{" "}
+                        rebate
                       </span>
                     </div>
                     <Badge
