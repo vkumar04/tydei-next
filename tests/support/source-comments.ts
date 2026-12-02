@@ -34,7 +34,7 @@ export function isScannerMarker(text: string): boolean {
   return SCANNER_MARKERS.some((marker) => body.startsWith(marker))
 }
 
-export const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".js", ".mjs", ".cjs"] as const
+export const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] as const
 
 export const EXCLUDED_PATH_PREFIXES = [
   "prisma/migrations/",
@@ -160,6 +160,20 @@ export function cssComments(text: string): SourceComment[] {
       i++
       continue
     }
+    if ((ch === "u" || ch === "U") && text.slice(i, i + 4).toLowerCase() === "url(" && !/[\w-]/.test(text[i - 1] ?? "")) {
+      let j = i + 4
+      while (j < text.length && /\s/.test(text[j]!)) j++
+      if (text[j] === '"' || text[j] === "'") {
+        i = j
+        continue
+      }
+      while (j < text.length && text[j] !== ")" && text[j] !== "\n") {
+        if (text[j] === "\\" && text[j + 1] !== "\n") j++
+        j++
+      }
+      i = text[j] === ")" ? j + 1 : i + 4
+      continue
+    }
     if (ch === "/" && text[i + 1] === "*") {
       const close = text.indexOf("*/", i + 2)
       const end = close === -1 ? text.length : close + 2
@@ -171,6 +185,174 @@ export function cssComments(text: string): SourceComment[] {
     i++
   }
   return comments
+}
+
+type Heredoc = { delimiter: string; stripTabs: boolean }
+
+type ShellContext = "dq" | "sq" | "ansi" | "cmd" | "paren" | "brace" | "arith" | "bt"
+
+const SHELL_WORD_BREAK = /[\s;&|()<>]/
+const CASE_PATTERN_AFTER_PAREN = /^#[^\s()]*\)/
+
+function heredocAt(line: string, i: number): { heredoc: Heredoc; next: number } | null {
+  if (line[i] !== "<" || line[i + 1] !== "<" || line[i + 2] === "<" || line[i - 1] === "<") return null
+  let j = i + 2
+  const stripTabs = line[j] === "-"
+  if (stripTabs) j++
+  while (line[j] === " " || line[j] === "\t") j++
+  const match = /^(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][\w-]*))/.exec(line.slice(j))
+  if (!match) return null
+  return { heredoc: { delimiter: match[1] ?? match[2] ?? match[3]!, stripTabs }, next: j + match[0].length }
+}
+
+function opensExpansion(line: string, i: number, stack: ShellContext[]): number {
+  if (line[i] !== "$") return 0
+  if (line[i + 1] === "(" && line[i + 2] === "(") {
+    stack.push("arith")
+    return 3
+  }
+  if (line[i + 1] === "(") {
+    stack.push("cmd")
+    return 2
+  }
+  if (line[i + 1] === "{") {
+    stack.push("brace")
+    return 2
+  }
+  return 0
+}
+
+function scanShellLine(
+  line: string,
+  stack: ShellContext[],
+): { commentAt: number | null; heredocs: Heredoc[] } {
+  const heredocs: Heredoc[] = []
+  let i = 0
+  while (i < line.length) {
+    const ch = line[i]!
+    const top = stack[stack.length - 1]
+    if (top === "sq") {
+      if (ch === "'") stack.pop()
+      i++
+      continue
+    }
+    if (top === "ansi") {
+      if (ch === "\\") i += 2
+      else {
+        if (ch === "'") stack.pop()
+        i++
+      }
+      continue
+    }
+    if (top === "dq") {
+      if (ch === "\\") {
+        i += 2
+        continue
+      }
+      if (ch === '"') {
+        stack.pop()
+        i++
+        continue
+      }
+      if (ch === "`") {
+        stack.push("bt")
+        i++
+        continue
+      }
+      const opened = opensExpansion(line, i, stack)
+      i += opened > 0 ? opened : 1
+      continue
+    }
+    if (ch === "\\") {
+      i += 2
+      continue
+    }
+    if (ch === "$" && line[i + 1] === "'") {
+      stack.push("ansi")
+      i += 2
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      stack.push(ch === "'" ? "sq" : "dq")
+      i++
+      continue
+    }
+    const opened = opensExpansion(line, i, stack)
+    if (opened > 0) {
+      i += opened
+      continue
+    }
+    if (top === "arith") {
+      if (ch === "(") stack.push("paren")
+      else if (ch === ")" && line[i + 1] === ")") {
+        stack.pop()
+        i += 2
+        continue
+      }
+      i++
+      continue
+    }
+    if (top === "brace") {
+      if (ch === "}") stack.pop()
+      i++
+      continue
+    }
+    if (ch === "`") {
+      if (top === "bt") stack.pop()
+      else stack.push("bt")
+      i++
+      continue
+    }
+    if (ch === "(" && line[i + 1] === "(" && (i === 0 || SHELL_WORD_BREAK.test(line[i - 1]!))) {
+      stack.push("arith")
+      i += 2
+      continue
+    }
+    if (ch === "(" && (top === "cmd" || top === "paren")) {
+      stack.push("paren")
+      i++
+      continue
+    }
+    if (ch === ")" && (top === "cmd" || top === "paren")) {
+      stack.pop()
+      i++
+      continue
+    }
+    if (ch === "#" && (i === 0 || SHELL_WORD_BREAK.test(line[i - 1]!))) {
+      if (line[i - 1] === "(" && CASE_PATTERN_AFTER_PAREN.test(line.slice(i))) {
+        i++
+        continue
+      }
+      return { commentAt: i, heredocs }
+    }
+    const here = heredocAt(line, i)
+    if (here) {
+      heredocs.push(here.heredoc)
+      i = here.next
+      continue
+    }
+    i++
+  }
+  return { commentAt: null, heredocs }
+}
+
+export function shellCommentLines(text: string): { line: number; text: string }[] {
+  const out: { line: number; text: string }[] = []
+  const pending: Heredoc[] = []
+  const stack: ShellContext[] = []
+  text.split("\n").forEach((raw, i) => {
+    const line = raw.replace(/\r$/, "")
+    const open = pending[0]
+    if (open) {
+      if ((open.stripTabs ? line.replace(/^\t+/, "") : line) === open.delimiter) pending.shift()
+      return
+    }
+    if (i === 0 && line.startsWith("#!")) return
+    const scanned = scanShellLine(line, stack)
+    if (scanned.commentAt !== null) out.push({ line: i + 1, text: line.trim() })
+    pending.push(...scanned.heredocs)
+  })
+  return out
 }
 
 export function sourceComments(fileName: string, text: string): SourceComment[] {

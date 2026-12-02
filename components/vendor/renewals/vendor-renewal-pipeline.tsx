@@ -48,6 +48,7 @@ import { useCanMutate } from "@/components/shared/auth/access-context"
 import type { ExpiringContract } from "@/lib/actions/renewals"
 import { VendorRenewalNotesTimeline } from "./vendor-renewal-notes-timeline"
 import { getVendorRenewalRiskBatch } from "@/lib/actions/analytics/vendor-renewal-risk-batch"
+import { VENDOR_RENEWAL_RISK_BATCH_MAX } from "@/lib/validators/renewal-risk"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 
 type UrgencyKey = "critical" | "warning" | "upcoming" | "ok"
@@ -108,7 +109,12 @@ export function VendorRenewalPipeline({
   const [proposalNotes, setProposalNotes] = useState("")
 
   const contractIds = useMemo(
-    () => contracts.map((c) => c.id).sort(),
+    () =>
+      [...contracts]
+        .sort((a, b) => a.daysUntilExpiry - b.daysUntilExpiry)
+        .slice(0, VENDOR_RENEWAL_RISK_BATCH_MAX)
+        .map((c) => c.id)
+        .sort(),
     [contracts],
   )
   const { data: riskByContract } = useQuery({

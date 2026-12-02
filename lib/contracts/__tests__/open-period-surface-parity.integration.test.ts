@@ -5,6 +5,9 @@ import { headlineProjection } from "@/lib/contracts/headline-projection"
 import { buildFacilityRebateOpportunities } from "@/lib/rebate-optimizer/facility-opportunities"
 import { buildRebateForecastForContract } from "@/lib/contracts/rebate-forecast-data"
 import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
+import { loadTermOpenWindowSpend } from "@/lib/contracts/open-period-projection"
+import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
+import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
 
 const skip = process.env.RUN_INTEGRATION !== "1"
 const d = skip ? describe.skip : describe
@@ -198,6 +201,23 @@ d("open-period projection surfaces agree (real DB)", () => {
         resolveTierBy(state.qualifyingSpend, spendTerm.tiers, (t) => Number(t.spendMin), "EXCLUSIVE")
           ?.tierNumber,
       ).toBe(f.expected.tier)
+      const latestMatched = f.cog.map((c) => c.date).sort().at(-1)!
+      expect(state.latestSpendDate).toBe(`${latestMatched}T00:00:00.000Z`)
+
+      for (const carveOutExclusion of [null, await loadCarveOutSpendExclusion(contract.id, contract.terms)]) {
+        const window = await loadTermOpenWindowSpend({
+          contract,
+          term: spendTerm,
+          facilityIds: [facilityId],
+          cogCategoryUniverse: await facilityCogCategoryUniverse([facilityId]),
+          carveOutExclusion,
+          asOf: now,
+        })
+        expect(window.qualifying).toBeCloseTo(state.qualifyingSpend, 2)
+        expect(window.paying).toBeCloseTo(carveOutExclusion ? state.payingSpend : state.qualifyingSpend, 2)
+        expect(window.quantity).toBe(carveOutExclusion ? f.cog.filter((c) => !f.carvedSkus.includes(c.sku)).length : f.cog.length)
+        expect(window.latestSpendDate).toBe(state.latestSpendDate)
+      }
 
       const opportunities = (await buildFacilityRebateOpportunities(facilityId, now)).filter(
         (o) => o.contractId === contractId,

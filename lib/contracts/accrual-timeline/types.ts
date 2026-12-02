@@ -30,6 +30,7 @@ export type PerTermResult = {
   config: TermAccrualConfig
   spendInRange?: (from: Date, to: Date) => number
   paidSpendInRange?: (from: Date, to: Date) => number
+  latestSpendInRange?: (from: Date, to: Date) => Date | null
   projectedByMonth?: Map<string, number>
   openPeriod?: OpenPeriodTermProjection
   lastClosedPeriod?: ClosedPeriodTermSpend

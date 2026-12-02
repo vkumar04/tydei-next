@@ -50,6 +50,12 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findMany: vi.fn(async () => contractRows) },
     contractPricing: { findMany: vi.fn(async () => []) },
+    cOGRecord: {
+      aggregate: vi.fn(async ({ where }: { where: { transactionDate: { lte: Date } } }) => ({
+        _max: { transactionDate: where.transactionDate.lte },
+      })),
+      findMany: vi.fn(async () => []),
+    },
   },
 }))
 

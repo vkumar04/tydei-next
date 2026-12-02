@@ -28,8 +28,8 @@ export interface TierThresholdMeta {
   tier_threshold: number
   amount_needed: number
   target_tier: number
-    tier_rebate: number
-    tier_rebate_type: string
+  tier_rebate: number
+  tier_rebate_type: string
   period_end?: string
 }
 

@@ -17,6 +17,7 @@ export interface OpenPeriodTermProjection {
   tierAchieved: number
   rebatePercent: number
   projected: number
+  latestSpendDate: string | null
 }
 
 export interface ClosedPeriodTermSpend {

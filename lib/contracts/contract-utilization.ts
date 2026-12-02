@@ -25,7 +25,7 @@ export type ContractUtilization = RebateUtilizationResult & {
 
 export async function computeContractUtilization(
   contract: AccrualContract,
-  facilityId: string,
+  facilityId: string | null,
   today: Date,
 ): Promise<{
   utilization: ContractUtilization | null
