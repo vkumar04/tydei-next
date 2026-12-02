@@ -11,12 +11,14 @@ import { serialize } from "@/lib/serialize"
 import { appUrl } from "@/lib/site-url"
 import { logAudit } from "@/lib/audit"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
-import { toStripeInvoiceRow, type StripeInvoiceRow } from "@/lib/billing/stripe-rows"
 import {
-  invoiceBucket,
-  summarizeInvoices,
-  type InvoiceSummary,
-} from "@/lib/billing/invoice-summary"
+  loadInvoicePage,
+  loadInvoiceSummary,
+  loadInvoicesForExport,
+  type StripeInvoiceExport,
+  type StripeInvoicePage,
+  type StripeInvoiceSummary,
+} from "@/lib/billing/stripe-invoices"
 import {
   loadRecurringRevenue,
   type RecurringRevenueSummary,
@@ -25,42 +27,33 @@ import { findOrCreateOrgStripeCustomer } from "@/lib/billing/stripe-customer"
 
 export type { StripeInvoiceRow } from "@/lib/billing/stripe-rows"
 export type { RecurringRevenueSummary } from "@/lib/billing/recurring-revenue"
-export type { InvoiceSummary } from "@/lib/billing/invoice-summary"
+export type {
+  StripeInvoiceExport,
+  StripeInvoicePage,
+  StripeInvoiceSummary,
+} from "@/lib/billing/stripe-invoices"
 
-const INVOICE_CAP = 10_000
+const invoiceCursorSchema = z
+  .string()
+  .regex(/^in_[A-Za-z0-9_]+$/, "Invalid Stripe invoice id")
+  .optional()
 
-export async function getStripeInvoices(input: {
-  status?: "paid" | "pending" | "overdue"
-}): Promise<{
-  invoices: StripeInvoiceRow[]
-  total: number
-  summary: InvoiceSummary
-  truncated: boolean
-  cap: number
-}> {
+export async function getStripeInvoicePage(
+  input: { startingAfter?: string } = {},
+): Promise<StripeInvoicePage> {
   await requireAdmin()
-  const { status } = input
-  const now = new Date()
+  const startingAfter = invoiceCursorSchema.parse(input?.startingAfter)
+  return serialize(await loadInvoicePage(getStripe(), startingAfter))
+}
 
-  const stripe = getStripe()
-  const all: StripeInvoiceRow[] = []
-  let truncated = false
-  for await (const invoice of stripe.invoices.list({ limit: 100 })) {
-    if (all.length >= INVOICE_CAP) {
-      truncated = true
-      break
-    }
-    all.push(toStripeInvoiceRow(invoice))
-  }
-  const invoices = status ? all.filter((row) => invoiceBucket(row, now) === status) : all
+export async function getStripeInvoiceSummary(): Promise<StripeInvoiceSummary> {
+  await requireAdmin()
+  return serialize(await loadInvoiceSummary(getStripe(), new Date()))
+}
 
-  return serialize({
-    invoices,
-    total: invoices.length,
-    summary: summarizeInvoices(all, now),
-    truncated,
-    cap: INVOICE_CAP,
-  })
+export async function exportStripeInvoices(): Promise<StripeInvoiceExport> {
+  await requireAdmin()
+  return serialize(await loadInvoicesForExport(getStripe()))
 }
 
 export async function getRecurringRevenue(): Promise<RecurringRevenueSummary> {

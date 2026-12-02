@@ -67,6 +67,11 @@ export interface AdminPayorContractStats {
 export interface AdminPayorContractDetail {
   id: string
   payorName: string
+  payorType: string
+  contractNumber: string
+  storedStatus: string
+  effectiveDate: string
+  expirationDate: string
   facilityName: string
   cptRates: PayorContractRate[]
   grouperRates: { grouperName: string; rate: number; cptCodes?: string[] }[]
@@ -218,6 +223,11 @@ export async function getPayorContractDetail(
     select: {
       id: true,
       payorName: true,
+      payorType: true,
+      contractNumber: true,
+      status: true,
+      effectiveDate: true,
+      expirationDate: true,
       cptRates: true,
       grouperRates: true,
       multiProcedureRule: true,
@@ -230,6 +240,11 @@ export async function getPayorContractDetail(
   return serialize({
     id: c.id,
     payorName: c.payorName,
+    payorType: String(c.payorType),
+    contractNumber: c.contractNumber,
+    storedStatus: c.status,
+    effectiveDate: c.effectiveDate.toISOString(),
+    expirationDate: c.expirationDate.toISOString(),
     facilityName: c.facility.name,
     cptRates: Array.isArray(c.cptRates)
       ? (c.cptRates as unknown as PayorContractRate[])

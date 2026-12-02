@@ -7,25 +7,14 @@ import {
 } from "@/components/admin/payor-contract-edit-dialog"
 import { adminUpdatePayorContractSchema } from "@/lib/validators/payor-contracts"
 
-const ROW = {
+const DETAIL = {
   id: "pc-1",
   payorName: "Aetna",
   payorType: "medicare_advantage",
   contractNumber: "A-1",
-  facilityId: "fac-1",
-  facilityName: "Lighthouse Surgical Center",
+  storedStatus: "active",
   effectiveDate: "2024-01-01T00:00:00.000Z",
   expirationDate: "2025-12-31T00:00:00.000Z",
-  status: "expired",
-  storedStatus: "active",
-  cptRateCount: 12,
-  grouperRateCount: 0,
-  uploadedAt: "2024-01-01T00:00:00.000Z",
-}
-
-const DETAIL = {
-  id: "pc-1",
-  payorName: "Aetna",
   facilityName: "Lighthouse Surgical Center",
   cptRates: [{ cptCode: "29881", rate: 1 }],
   grouperRates: [],
@@ -36,8 +25,8 @@ const DETAIL = {
 }
 
 describe("payor contract edit form", () => {
-  it("starts from the stored values, not the date-derived status", () => {
-    expect(payorContractEditInitial(ROW, DETAIL)).toEqual({
+  it("starts from the stored values in the freshly loaded detail, not the date-derived status", () => {
+    expect(payorContractEditInitial(DETAIL)).toEqual({
       payorName: "Aetna",
       payorType: "medicare_advantage",
       contractNumber: "A-1",
@@ -50,24 +39,68 @@ describe("payor contract edit form", () => {
     })
   })
 
-  it("sends only fields the admin update schema allows, never rates or facility", () => {
-    const payload = payorContractEditPayload({
-      ...payorContractEditInitial(ROW, DETAIL),
+  it("sends nothing when the operator changed nothing", () => {
+    const initial = payorContractEditInitial(DETAIL)
+    expect(payorContractEditPayload(initial, { ...initial })).toEqual({})
+  })
+
+  it("sends only the fields the operator changed, so untouched fields cannot overwrite newer values", () => {
+    const initial = payorContractEditInitial(DETAIL)
+    const payload = payorContractEditPayload(initial, {
+      ...initial,
       payorName: "  Aetna Inc ",
       implantMarkup: "15",
+    })
+    expect(payload).toEqual({ payorName: "Aetna Inc", implantMarkup: 15 })
+    const parsed = adminUpdatePayorContractSchema.parse(payload)
+    expect(Object.keys(parsed).sort()).toEqual(["implantMarkup", "payorName"])
+  })
+
+  it("treats whitespace-only and equivalent-number edits as unchanged", () => {
+    const initial = payorContractEditInitial(DETAIL)
+    expect(
+      payorContractEditPayload(initial, {
+        ...initial,
+        payorName: " Aetna ",
+        contractNumber: "A-1 ",
+        implantMarkup: "12.50",
+      }),
+    ).toEqual({})
+  })
+
+  it("sends a changed status, date, switch or note on its own", () => {
+    const initial = payorContractEditInitial(DETAIL)
+    expect(
+      payorContractEditPayload(initial, {
+        ...initial,
+        status: "expired",
+        expirationDate: "2026-12-31",
+        implantPassthrough: true,
+        notes: "renewed",
+      }),
+    ).toEqual({
+      status: "expired",
+      expirationDate: "2026-12-31",
+      implantPassthrough: true,
+      notes: "renewed",
+    })
+  })
+
+  it("never sends rates or facility", () => {
+    const initial = payorContractEditInitial(DETAIL)
+    const payload = payorContractEditPayload(initial, {
+      ...initial,
+      payorName: "Other",
     })
     expect(payload).not.toHaveProperty("cptRates")
     expect(payload).not.toHaveProperty("grouperRates")
     expect(payload).not.toHaveProperty("facilityId")
-    expect(payload.payorName).toBe("Aetna Inc")
-    expect(payload.implantMarkup).toBe(15)
-    const parsed = adminUpdatePayorContractSchema.parse(payload)
-    expect(Object.keys(parsed).sort()).toEqual(Object.keys(payload).sort())
   })
 
   it("a non-numeric markup is rejected by the schema, not silently written", () => {
-    const payload = payorContractEditPayload({
-      ...payorContractEditInitial(ROW, DETAIL),
+    const initial = payorContractEditInitial(DETAIL)
+    const payload = payorContractEditPayload(initial, {
+      ...initial,
       implantMarkup: "abc",
     })
     expect(adminUpdatePayorContractSchema.safeParse(payload).success).toBe(false)
@@ -94,5 +127,12 @@ describe("payor contract table wires the Edit button", () => {
     expect(dialog).toMatch(/queryKeys\.admin\.payorContractDetail\(contract\.id\)/)
     expect(dialog).toMatch(/queryKeys\.admin\.payorContracts\(\)/)
     expect(dialog).toMatch(/toast\.error\(`Could not update payor contract: \$\{err\.message\}`\)/)
+  })
+
+  it("refetches the detail on open and only builds the form from data fetched after mount", () => {
+    expect(dialog).toMatch(/refetchOnMount: "always"/)
+    expect(dialog).toMatch(/detail && isFetchedAfterMount \?/)
+    expect(dialog).toMatch(/payorContractEditPayload\(baseline, form\)/)
+    expect(dialog).toMatch(/hasChanges &&/)
   })
 })

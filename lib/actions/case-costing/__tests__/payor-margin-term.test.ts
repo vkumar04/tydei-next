@@ -43,7 +43,11 @@ describe("getPayorContractMarginSummary", () => {
       { id: "c3", primaryCptCode: "29881", dateOfSurgery: new Date("2023-05-01"), totalSpend: 200 },
     ])
     const summary = await getPayorContractMarginSummary("pc-1")
-    expect(m.contractFindFirst.mock.calls[0]![0].where).toEqual({ id: "pc-1", facilityId: "fac-1" })
+    expect(m.contractFindFirst.mock.calls[0]![0].where).toEqual({
+      id: "pc-1",
+      facilityId: "fac-1",
+      status: { in: ["active", "expired"] },
+    })
     expect(summary).toMatchObject({
       totalCases: 3,
       cptMatched: 1,

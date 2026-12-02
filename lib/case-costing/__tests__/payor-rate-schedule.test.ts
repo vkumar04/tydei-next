@@ -12,6 +12,8 @@ vi.mock("@/lib/db", () => ({
 import {
   loadPayorContractRateSchedule,
   loadPayorRateSchedule,
+  payorRateEligibleContractWhere,
+  payorRateEligibleWhere,
 } from "../payor-rate-schedule"
 import { rateAsOf } from "../cpt-rate-map"
 
@@ -54,14 +56,38 @@ describe("loadPayorRateSchedule", () => {
 })
 
 describe("loadPayorContractRateSchedule", () => {
-  it("loads one contract by id inside the caller's facility", async () => {
+  it("loads one contract by id inside the caller's facility, with the same status gate as the facility loader", async () => {
     findFirst.mockResolvedValue(null)
     expect(await loadPayorContractRateSchedule("fac-1", "pc-9")).toBeNull()
     expect(findFirst.mock.calls[0]![0].where).toEqual({
       id: "pc-9",
       facilityId: "fac-1",
+      status: { in: ["active", "expired"] },
     })
   })
+
+  it("shares one eligibility predicate with the facility loader", async () => {
+    findMany.mockResolvedValue([])
+    findFirst.mockResolvedValue(null)
+    await loadPayorRateSchedule("fac-1")
+    await loadPayorContractRateSchedule("fac-1", "pc-9")
+    const { id, ...singleScope } = findFirst.mock.calls[0]![0].where
+    expect(id).toBe("pc-9")
+    expect(singleScope).toEqual(findMany.mock.calls[0]![0].where)
+    expect(payorRateEligibleContractWhere("fac-1", "pc-9")).toEqual({
+      ...payorRateEligibleWhere("fac-1"),
+      id: "pc-9",
+    })
+  })
+
+  it.each(["draft", "pending"])(
+    "a %s contract is excluded by the predicate the single-contract loader uses",
+    (status) => {
+      const where = payorRateEligibleContractWhere("fac-1", "pc-9")
+      const allowed = (where.status as { in: string[] }).in
+      expect(allowed).not.toContain(status)
+    },
+  )
 
   it("builds a schedule that respects that contract's term", async () => {
     findFirst.mockResolvedValue({
