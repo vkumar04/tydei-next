@@ -5,14 +5,12 @@ export type FacilityFeedDates = ReadonlyMap<string, Date>
 export async function loadFacilityFeedDates(
   facilityIds: readonly string[],
   asOf: Date,
-  vendorIds?: readonly string[],
 ): Promise<FacilityFeedDates> {
   const ids = Array.from(new Set(facilityIds))
-  const vendorScope = vendorIds === undefined ? {} : { vendorId: { in: Array.from(new Set(vendorIds)) } }
   const latest = await Promise.all(
     ids.map(async (facilityId) => {
       const row = await prisma.cOGRecord.findFirst({
-        where: { facilityId, ...vendorScope, transactionDate: { lte: asOf } },
+        where: { facilityId, transactionDate: { lte: asOf } },
         orderBy: { transactionDate: "desc" },
         select: { transactionDate: true },
       })
@@ -41,7 +39,6 @@ export function latestFeedDateFor(
 export async function loadLatestFeedDate(
   facilityIds: readonly string[],
   asOf: Date,
-  vendorIds?: readonly string[],
 ): Promise<Date | null> {
-  return latestFeedDateFor(await loadFacilityFeedDates(facilityIds, asOf, vendorIds), facilityIds)
+  return latestFeedDateFor(await loadFacilityFeedDates(facilityIds, asOf), facilityIds)
 }

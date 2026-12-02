@@ -9,7 +9,6 @@ vi.mock("@/lib/db", () => ({
 import {
   latestFeedDateFor,
   loadFacilityFeedDates,
-  loadLatestFeedDate,
 } from "@/lib/contracts/facility-feed-freshness"
 
 const asOf = new Date("2026-12-02T00:00:00Z")
@@ -33,17 +32,6 @@ describe("loadFacilityFeedDates", () => {
     })
     expect(feed.get("fac-a")?.toISOString()).toBe("2026-11-28T00:00:00.000Z")
     expect(feed.has("fac-b")).toBe(false)
-  })
-
-  it("limits the lookup to the given vendors so a vendor never sees the facility's whole feed", async () => {
-    findFirstMock.mockResolvedValue({ transactionDate: new Date("2026-11-20T00:00:00Z") })
-    await loadLatestFeedDate(["fac-a"], asOf, ["vendor-1", "vendor-1"])
-
-    expect(findFirstMock).toHaveBeenCalledWith({
-      where: { facilityId: "fac-a", vendorId: { in: ["vendor-1"] }, transactionDate: { lte: asOf } },
-      orderBy: { transactionDate: "desc" },
-      select: { transactionDate: true },
-    })
   })
 })
 

@@ -326,9 +326,10 @@ never the test.
   `loadFacilityFeedDates` / `latestFeedDateFor`
   (`lib/contracts/facility-feed-freshness.ts`) once per request for the
   facility set and reuse it across contracts and terms; never query it per
-  contract. Vendor-portal surfaces pass the contract's own `vendorId`, so the
-  date, the pacing and `data_stale` come from that vendor's purchases and
-  never reveal the facility's whole feed. Missed-tier alerts are computed live by the optimizer and are
+  contract. Vendor-portal surfaces never load a feed date: they pace on the
+  wall clock (feed date = asOf), never show `data_stale`, and return
+  `latestFeedDate: null`, so nothing about the facility's feed or another
+  division's purchases reaches a vendor. Missed-tier alerts are computed live by the optimizer and are
   not persisted, so the alerts cron has nothing to auto-resolve for them.
   The missed-tier alert also still needs the window to end within 90 days.
   Never project from vendor-wide or trailing-12-month spend. The Overview tab's rebate-utilization card

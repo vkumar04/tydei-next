@@ -68,6 +68,12 @@ describe("tierReachClock", () => {
     expect(clock.daysSinceData).toBe(0)
   })
 
+  it("has no days remaining once the window has ended, whatever the feed date", () => {
+    const clock = tierReachClock({ window, asOf: new Date("2027-01-05T00:00:00Z"), latestFeedDate: "2026-12-26T00:00:00.000Z" })
+    expect(clock.daysRemaining).toBe(0)
+    expect(clock.daysElapsed).toBeCloseTo((window.end.getTime() - window.start.getTime()) / MS_PER_DAY, 9)
+  })
+
   it("has no data age when the facilities have imported nothing", () => {
     const clock = tierReachClock({ window, asOf: new Date("2026-01-11T00:00:00Z"), latestFeedDate: null })
     expect(clock.daysElapsed).toBe(10)

@@ -11,6 +11,7 @@ import {
   loadFacilityFeedDates,
 } from "@/lib/contracts/facility-feed-freshness"
 import {
+  MS_PER_DAY,
   tierReachClock,
   tierReachWindow,
   type TierReachWindow,
@@ -181,7 +182,10 @@ export async function buildFacilityEngineOpportunities(
       nextTierThreshold: opp.nextTierThreshold,
       additionalRebateIfReached: opp.additionalRebate,
       daysElapsedInPeriod: clock?.daysElapsed ?? 0,
-      daysUntilPeriodEnd: clock?.daysRemaining ?? Number.POSITIVE_INFINITY,
+      daysUntilPeriodEnd: reach
+        ? (reach.window.end.getTime() - asOf.getTime()) / MS_PER_DAY
+        : Number.POSITIVE_INFINITY,
+      daysRemainingInData: clock?.daysRemaining,
       daysSinceData: clock ? clock.daysSinceData : 0,
     }
   })

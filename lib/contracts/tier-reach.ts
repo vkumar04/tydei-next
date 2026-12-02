@@ -76,7 +76,7 @@ export function tierReachClock(input: {
   const asOfMs = input.asOf.getTime()
   const feedMs = input.latestFeedDate === null ? null : new Date(input.latestFeedDate).getTime()
   const dataThroughMs = feedMs === null ? asOfMs : Math.min(asOfMs, feedMs + MS_PER_DAY)
-  const clockMs = Math.min(Math.max(dataThroughMs, startMs), endMs)
+  const clockMs = asOfMs >= endMs ? endMs : Math.min(Math.max(dataThroughMs, startMs), endMs)
   return {
     daysElapsed: (clockMs - startMs) / MS_PER_DAY,
     daysRemaining: (endMs - clockMs) / MS_PER_DAY,
