@@ -6,6 +6,7 @@ import { roundToCents } from "@/lib/money/round"
 import type { RebateType } from "@/lib/generated/prisma/client"
 import { toEngineRebateUnits } from "@/lib/rebates/calculate"
 import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
+import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 
 export interface RebateForecastPoint {
   period: string
@@ -27,6 +28,7 @@ export interface RebateForecast {
 }
 
 export interface ForecastTermLike {
+  id?: string
   termType: string
   tiers: ReadonlyArray<{
     tierNumber: number
@@ -38,6 +40,21 @@ export interface ForecastTermLike {
 
 const SPEND_BASED_TERM_TYPES = new Set(["spend_rebate", "tie_in"])
 
+export function forecastSpendTerm<T extends ForecastTermLike>(
+  terms: ReadonlyArray<T>,
+  openTermIds: ReadonlySet<string> = new Set(),
+): T | null {
+  const ladder = terms.filter((t) => hasSpendDollarTierLadder({ termType: t.termType, tiers: [...t.tiers] }))
+  return (
+    ladder.find((t) => t.id !== undefined && openTermIds.has(t.id)) ??
+    ladder[0] ??
+    terms.find((t) => SPEND_BASED_TERM_TYPES.has(t.termType) && t.tiers.length > 0) ??
+    terms.find((t) => t.tiers.length > 0) ??
+    terms[0] ??
+    null
+  )
+}
+
 export interface ComputeRebateForecastInput {
   monthlySpend: Map<string, number>
   terms: ReadonlyArray<ForecastTermLike>
@@ -46,6 +63,7 @@ export interface ComputeRebateForecastInput {
   paidShare?: number
   carveOutAddOnRate?: number
   windowStartMonths?: ReadonlySet<string>
+  openTermIds?: ReadonlySet<string>
 }
 
 export function computeRebateForecast(
@@ -79,12 +97,7 @@ export function computeRebateForecast(
         ? "decreasing"
         : "stable"
 
-  const spendTerm =
-    terms.find(
-      (t) => SPEND_BASED_TERM_TYPES.has(t.termType) && t.tiers.length > 0,
-    ) ??
-    terms.find((t) => t.tiers.length > 0) ??
-    terms[0]
+  const spendTerm = forecastSpendTerm(terms, input.openTermIds)
   const tiers = spendTerm?.tiers ?? []
 
   const share = Math.min(1, Math.max(0, input.paidShare ?? 1))

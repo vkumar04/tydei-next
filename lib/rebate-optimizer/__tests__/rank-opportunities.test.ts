@@ -7,6 +7,7 @@ function opp(overrides: Partial<RebateOpportunity>): RebateOpportunity {
     contractId: "c-1",
     contractName: "Contract 1",
     vendorName: "Vendor 1",
+    termId: "t-1",
     currentTier: 0,
     nextTier: 1,
     currentSpend: 0,
@@ -20,6 +21,7 @@ function opp(overrides: Partial<RebateOpportunity>): RebateOpportunity {
     topTierRebatePercent: 0,
     contractProjected: null,
     topTierThreshold: 100_000,
+    whatIf: null,
     ...overrides,
   }
 }

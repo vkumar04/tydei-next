@@ -1,4 +1,3 @@
-import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 
 export interface ContractForCompare {
@@ -33,6 +32,7 @@ export interface ContractForCompare {
     spend: number
     rebate: number
     rebateCollected: number
+    rebateOutstanding: number
   }
   score?: number | null
 }
@@ -165,7 +165,7 @@ export function buildFinancialCard(
   const totalSpend = contract.metrics?.spend ?? 0
   const rebatesEarned = contract.metrics?.rebate ?? 0
   const rebatesCollected = contract.metrics?.rebateCollected ?? 0
-  const outstanding = rebateOutstanding(rebatesEarned, rebatesCollected)
+  const outstanding = contract.metrics?.rebateOutstanding ?? 0
   const effectiveRebateRate = safeDivide(rebatesEarned, totalSpend) * 100
 
   return {

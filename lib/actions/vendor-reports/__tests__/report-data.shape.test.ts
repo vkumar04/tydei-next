@@ -76,6 +76,7 @@ const EXPECTED_CONTRACT_KEYS = [
   "totalValue",
   "rebateEarnedCanonical",
   "rebateCollectedCanonical",
+  "rebateOutstandingCanonical",
   "marginCanonical",
   "capitalCost",
   "capitalPaidToDate",

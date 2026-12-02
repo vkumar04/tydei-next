@@ -1,6 +1,5 @@
 "use client"
 
-import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { OutstandingAmount } from "@/components/contracts/outstanding-amount"
 import { useMemo } from "react"
 import { ArrowLeftRight, Check } from "lucide-react"
@@ -431,16 +430,12 @@ function CompareFinancialCard({ contracts }: { contracts: ContractRow[] }) {
         label="Outstanding"
         style={style}
         contracts={contracts}
-        cell={(c) => {
-          const earned = getRebateEarned(c)
-          const collected = Number(c.rebateCollected ?? 0)
-          return (
-            <OutstandingAmount
-              amount={rebateOutstanding(earned, collected)}
-              dueClassName="font-medium text-amber-600 dark:text-amber-400"
-            />
-          )
-        }}
+        cell={(c) => (
+          <OutstandingAmount
+            amount={Number(c.rebateOutstanding ?? 0)}
+            dueClassName="font-medium text-amber-600 dark:text-amber-400"
+          />
+        )}
       />
       <CompareRow
         label="Effective Rate"

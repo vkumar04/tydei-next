@@ -287,11 +287,11 @@ export const SCENARIOS: Scenario[] = [
 ]
 
 export const FIXED_PERFORMANCE_EXPECTED = {
-  trailingSpend: 30_000 + 80_000 + 10_000,
-  rebateAtCurrentSpend: 5_000,
+  openQuarterSpend: 0,
+  rebateAtCurrentSpend: 0,
   maxAtTopTier: 12_000,
-  missed: 12_000 - 5_000,
-  additionalSpendForTopTier: 200_000 - 120_000,
+  missed: 12_000 - 0,
+  additionalSpendForTopTier: 200_000 - 0,
 }
 
 export function scenario(key: string): Scenario {

@@ -1,6 +1,6 @@
 "use server"
 
-import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
+import { sumOutstandingRebates } from "@/lib/contracts/rebate-outstanding"
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
@@ -168,16 +168,13 @@ export async function getVendorRebateStatement(
       windowByCollectionDate(c.rebates, start, end),
     )
 
-    const lifetimeEarned = sumEarnedRebatesLifetime(c.rebates, today)
-    const lifetimeCollected = sumCollectedRebates(c.rebates)
-
     return {
       contractId: c.id,
       contractName: c.name,
       facilityName: c.facility?.name ?? "N/A",
       earnedThisPeriod,
       collectedThisPeriod,
-      outstanding: rebateOutstanding(lifetimeEarned, lifetimeCollected),
+      outstanding: sumOutstandingRebates(c.rebates, today),
     }
   })
 

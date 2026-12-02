@@ -218,6 +218,7 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
           currentSpend={contract?.currentSpend ?? undefined}
           termScopedSpend={contract?.termScopedSpend}
           termPaidShare={contract?.termPaidShare}
+          termTierState={contract?.termTierState}
           currentMarketShare={contract?.currentMarketShare != null ? Number(contract.currentMarketShare) : null}
           complianceRate={contract?.complianceRate != null ? Number(contract.complianceRate) : null}
         />

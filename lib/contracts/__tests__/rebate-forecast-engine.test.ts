@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { computeRebateForecast } from "@/lib/contracts/rebate-forecast-engine"
+import { computeRebateForecast, forecastSpendTerm } from "@/lib/contracts/rebate-forecast-engine"
 
 const months = (n: number): Map<string, number> => {
   const m = new Map<string, number>()
@@ -190,5 +190,40 @@ describe("computeRebateForecast — rebate units per rebateType", () => {
     expect(result.history[5]!.achievedTier).toBe(2)
     expect(result.history[5]!.achievedRatePct).toBe(3)
     expect(result.history[5]!.rebateForPeriod).toBe(3_000)
+  })
+})
+
+describe("forecastSpendTerm — one term choice for loader and engine", () => {
+  const ladder = (id: string, rate: number) => ({
+    id,
+    termType: "spend_rebate",
+    tiers: [{ tierNumber: 1, spendMin: 0, rebateValue: rate, rebateType: "percent_of_spend" as const }],
+  })
+
+  it("prefers the dollar-ladder term that has an open period", () => {
+    const terms = [ladder("ended", 0.01), ladder("open", 0.05)]
+    expect(forecastSpendTerm(terms, new Set(["open"]))?.id).toBe("open")
+    expect(forecastSpendTerm(terms)?.id).toBe("ended")
+  })
+
+  it("skips tie-in and carve-out terms ahead of a spend ladder", () => {
+    const terms = [
+      { id: "tie", termType: "tie_in", tiers: ladder("x", 0.09).tiers },
+      ladder("spend", 0.02),
+    ]
+    expect(forecastSpendTerm(terms)?.id).toBe("spend")
+  })
+
+  it("the engine rates history with the open-period term's ladder", () => {
+    const result = computeRebateForecast({
+      monthlySpend: months(6),
+      terms: [ladder("ended", 0.01), ladder("open", 0.05)],
+      openTermIds: new Set(["open"]),
+      forecastMonths: 2,
+    })
+    for (const p of result.history) {
+      expect(p.achievedRatePct).toBe(5)
+      expect(p.rebateForPeriod).toBeCloseTo(p.spend * 0.05, 2)
+    }
   })
 })

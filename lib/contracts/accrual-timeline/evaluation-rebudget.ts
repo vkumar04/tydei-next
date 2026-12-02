@@ -22,9 +22,10 @@ export function applyEvaluationRebudget(ctx: {
   termsWithTiers: AccrualContract["terms"]
   contract: AccrualContract
   end: Date
+  asOf?: Date
 }): void {
   const { perTermResults, termsWithTiers, contract, end } = ctx
-  const nowForBudget = new Date()
+  const nowForBudget = ctx.asOf ?? new Date()
   for (const r of perTermResults) {
     if (r.rows.length === 0) continue
     const projectedByMonth = new Map<string, number>()

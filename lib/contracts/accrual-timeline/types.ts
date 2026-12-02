@@ -74,4 +74,5 @@ export type AssembleRowsContext = {
   overlayRebateRows: OverlayRebateRow[]
   marketShareDisplay: MarketShareDisplayData | null
   isVolumeRebate: boolean
+  asOf?: Date
 }

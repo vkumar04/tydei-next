@@ -35,10 +35,6 @@ function baseContract(
             tierName: null,
             spendMin: 0,
             spendMax: 50_000,
-            // Charles 2026-04-25: production stores rebateValue as a
-            // fraction (0.02 = 2%). The compare-cards builder now
-            // routes through `toDisplayRebateValue` to render percent;
-            // fixtures must use fractions to match real Prisma data.
             rebateValue: 0.02,
           },
           {
@@ -75,6 +71,7 @@ function baseContract(
       spend: 500_000,
       rebate: 20_000,
       rebateCollected: 15_000,
+      rebateOutstanding: 5_000,
     },
     score: 87.4,
     ...overrides,
@@ -143,7 +140,6 @@ describe("buildRebateTermsCard", () => {
   it("renders percent rate labels for PERCENT term types", () => {
     const card = buildRebateTermsCard(baseContract())
     const rates = card.terms[0].tiers.map((t) => t.rateLabel)
-    // toDisplayRebateValue formats with one decimal (e.g. "2.0%").
     expect(rates[0]).toContain("2.0%")
     expect(rates[1]).toContain("4.0%")
     expect(rates[1]).toContain("$50,000")
@@ -157,27 +153,26 @@ describe("buildFinancialCard", () => {
     expect(card.rebatesEarned).toBe(20_000)
     expect(card.rebatesCollected).toBe(15_000)
     expect(card.outstanding).toBe(5_000)
-    // 20_000 / 500_000 * 100 = 4
     expect(card.effectiveRebateRate).toBeCloseTo(4, 5)
     expect(card.color).toBe("green")
   })
 
   it("assigns amber for rates in [1.5, 3) and red below 1.5", () => {
     const amber = buildFinancialCard(
-      baseContract({ metrics: { spend: 1_000_000, rebate: 20_000, rebateCollected: 0 } }),
+      baseContract({ metrics: { spend: 1_000_000, rebate: 20_000, rebateCollected: 0, rebateOutstanding: 20_000 } }),
     )
     expect(amber.effectiveRebateRate).toBeCloseTo(2, 5)
     expect(amber.color).toBe("amber")
 
     const red = buildFinancialCard(
-      baseContract({ metrics: { spend: 1_000_000, rebate: 5_000, rebateCollected: 0 } }),
+      baseContract({ metrics: { spend: 1_000_000, rebate: 5_000, rebateCollected: 0, rebateOutstanding: 5_000 } }),
     )
     expect(red.color).toBe("red")
   })
 
   it("returns rate=0 and red when spend is zero (safe divide)", () => {
     const card = buildFinancialCard(
-      baseContract({ metrics: { spend: 0, rebate: 0, rebateCollected: 0 } }),
+      baseContract({ metrics: { spend: 0, rebate: 0, rebateCollected: 0, rebateOutstanding: 0 } }),
     )
     expect(card.effectiveRebateRate).toBe(0)
     expect(card.color).toBe("red")
@@ -241,7 +236,6 @@ describe("buildContractTermsCard", () => {
       referenceDate: new Date("2024-07-01T00:00:00Z"),
     })
     expect(card.durationMonths).toBe(12)
-    // 2024-07-01 -> 2025-01-01 = 184 days
     expect(card.daysRemaining).toBe(184)
     expect(card.daysRemainingColor).toBe("green")
     expect(card.expiringSoon).toBe(false)
@@ -253,7 +247,6 @@ describe("buildContractTermsCard", () => {
     const card = buildContractTermsCard(baseContract(), {
       referenceDate: new Date("2024-10-15T00:00:00Z"),
     })
-    // ~78 days to 2025-01-01
     expect(card.daysRemaining).toBeGreaterThan(0)
     expect(card.daysRemaining).toBeLessThan(90)
     expect(card.daysRemainingColor).toBe("amber")

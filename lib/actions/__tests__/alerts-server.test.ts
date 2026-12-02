@@ -1,4 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { setOpenPeriodSpend } from "@/tests/support/open-period-projection-fake"
+import {
+  loadContractOpenPeriodProjection,
+  openPeriodStepForTerm,
+  openPeriodTermState,
+} from "@/lib/contracts/open-period-projection"
+import type { AccrualContract } from "@/lib/contracts/accrual-timeline/types"
+
+vi.mock("@/lib/contracts/open-period-projection", async () =>
+  (await import("@/tests/support/open-period-projection-fake")).fakeOpenPeriodProjectionModule(),
+)
 
 type AlertRow = {
   id: string
@@ -232,6 +243,7 @@ function mkAlert(overrides: Partial<AlertRow> = {}): AlertRow {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  setOpenPeriodSpend(() => 0)
   alertRows = []
   cogRows = []
   contractRows = []
@@ -595,43 +607,47 @@ describe("synthesizeAndPersistAlerts", () => {
     expect(alertCall.where.facilityId).toBe("fac-1")
   })
 
-  it("fires tier_threshold from live term-scoped COG spend, not ContractPeriod", async () => {
+  it("fires tier_threshold from the open-period projection, with the optimizer's gap", async () => {
     const { prisma } = await import("@/lib/db")
     const exp = new Date()
     exp.setFullYear(exp.getFullYear() + 2)
     const eff = new Date()
     eff.setFullYear(eff.getFullYear() - 1)
-    contractRows = [
-      {
-        id: "c-tier",
-        name: "Tiered Spine",
-        status: "active",
-        effectiveDate: eff,
-        expirationDate: exp,
-        annualValue: 0,
-        vendorId: "v-1",
-        additionalVendorIds: ["v-2"],
-        vendor: { name: "Acme" },
-        terms: [
-          {
-            termType: "spend_rebate",
-            appliesTo: "all_products",
-            categories: [],
-            evaluationPeriod: "annual",
-            effectiveStart: null,
-            effectiveEnd: null,
-            tiers: [
-              { tierNumber: 1, spendMin: 0, spendMax: 100_000, rebateValue: 0.02, rebateType: "percent_of_spend" },
-              { tierNumber: 2, spendMin: 100_000, spendMax: null, rebateValue: 0.04, rebateType: "percent_of_spend" },
-            ],
-          },
-        ],
-      },
-    ]
+    const contract = {
+      id: "c-tier",
+      name: "Tiered Spine",
+      status: "active",
+      effectiveDate: eff,
+      expirationDate: exp,
+      annualValue: 0,
+      vendorId: "v-1",
+      additionalVendorIds: ["v-2"],
+      vendor: { name: "Acme" },
+      productCategory: null,
+      contractFacilities: [],
+      terms: [
+        {
+          id: "t-tier",
+          termType: "spend_rebate",
+          appliesTo: "all_products",
+          categories: [],
+          evaluationPeriod: "annual",
+          effectiveStart: null,
+          effectiveEnd: null,
+          rebateMethod: "cumulative",
+          tiers: [
+            { tierNumber: 1, tierName: null, spendMin: 0, spendMax: 100_000, rebateValue: 0.02, rebateType: "percent_of_spend" },
+            { tierNumber: 2, tierName: null, spendMin: 100_000, spendMax: null, rebateValue: 0.04, rebateType: "percent_of_spend" },
+          ],
+        },
+      ],
+    }
+    contractRows = [contract]
     cogRows = []
     rebateRows = []
     alertRows = []
-    termSpend = 90_000
+    termSpend = 5_000_000
+    setOpenPeriodSpend((c) => (c.id === "c-tier" ? 90_000 : 0))
     const result = await synthesizeAndPersistAlerts()
     termSpend = 0
     expect(result.created).toBe(1)
@@ -642,11 +658,57 @@ describe("synthesizeAndPersistAlerts", () => {
       amount_needed: 10_000,
       tier_rebate: 4,
     })
-    const aggCall = (prisma.cOGRecord.aggregate as ReturnType<typeof vi.fn>)
+    const accrual = contract as unknown as AccrualContract
+    const projection = await loadContractOpenPeriodProjection(accrual, "fac-1")
+    const state = openPeriodTermState(projection, "t-tier")!
+    const optimizerGap = openPeriodStepForTerm(accrual.terms[0]!, state).spendGap
+    expect(created?.metadata.amount_needed).toBe(optimizerGap)
+    expect(prisma.cOGRecord.aggregate).not.toHaveBeenCalled()
+    const projectionCall = (prisma.contract.findMany as ReturnType<typeof vi.fn>)
       .mock.calls.at(-1)![0]
-    expect(aggCall.where.facilityId).toBe("fac-1")
-    expect(aggCall.where.vendorId).toEqual({ in: ["v-1", "v-2"] })
-    expect(aggCall.where.transactionDate.gte).toBeInstanceOf(Date)
+    expect(projectionCall.where.AND[0].OR).toEqual([
+      { facilityId: "fac-1" },
+      { contractFacilities: { some: { facilityId: "fac-1" } } },
+    ])
+  })
+
+  it("raises no tier_threshold when the contract has no open period", async () => {
+    contractRows = [
+      {
+        id: "c-closed",
+        name: "Closed Window",
+        status: "active",
+        effectiveDate: new Date(Date.now() - 400 * 86_400_000),
+        expirationDate: new Date(Date.now() + 400 * 86_400_000),
+        annualValue: 0,
+        vendorId: "v-1",
+        additionalVendorIds: [],
+        vendor: { name: "Acme" },
+        productCategory: null,
+        contractFacilities: [],
+        terms: [
+          {
+            id: "t-closed",
+            termType: "volume_rebate",
+            appliesTo: "all_products",
+            categories: [],
+            evaluationPeriod: "annual",
+            effectiveStart: null,
+            effectiveEnd: null,
+            rebateMethod: "cumulative",
+            tiers: [
+              { tierNumber: 1, tierName: null, spendMin: 0, spendMax: null, rebateValue: 2, rebateType: "fixed_rebate_per_unit" },
+              { tierNumber: 2, tierName: null, spendMin: 100, spendMax: null, rebateValue: 4, rebateType: "fixed_rebate_per_unit" },
+            ],
+          },
+        ],
+      },
+    ]
+    termSpend = 99
+    setOpenPeriodSpend(() => 99)
+    await synthesizeAndPersistAlerts()
+    termSpend = 0
+    expect(alertRows.find((r) => r.alertType === "tier_threshold")).toBeUndefined()
   })
 
   it("updates an open alert in place when its amount changed", async () => {

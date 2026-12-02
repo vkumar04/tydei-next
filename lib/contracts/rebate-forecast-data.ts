@@ -2,8 +2,8 @@ import { prisma } from "@/lib/db"
 import { serialize } from "@/lib/serialize"
 import {
   computeRebateForecast,
+  forecastSpendTerm,
   type RebateForecast,
-  type RebateForecastPoint,
 } from "@/lib/contracts/rebate-forecast-engine"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { buildAccrualTimelineForContract } from "@/lib/contracts/accrual-timeline/build-timeline"
@@ -88,7 +88,7 @@ export async function buildRebateForecastForContract(
     },
   })
 
-  const timeline = await buildAccrualTimelineForContract(contract, callerFacilityId)
+  const timeline = await buildAccrualTimelineForContract(contract, callerFacilityId, { asOf: now })
   const since = new Date(now)
   since.setUTCMonth(since.getUTCMonth() - 24)
   const sinceKey = monthKeyOf(since)
@@ -96,17 +96,11 @@ export async function buildRebateForecastForContract(
   const historyRows = timeline.rows.filter(
     (r) => !("isPeriodSubtotal" in r && r.isPeriodSubtotal) && r.month >= sinceKey && r.month <= nowKey,
   )
-  const history: RebateForecastPoint[] = historyRows.map((r) => ({
-    period: r.month,
-    spend: roundToCents(r.spend),
-    isForecast: false,
-    cumulativeYtdSpend: roundToCents(r.cumulativeSpend),
-    achievedTier: r.tierAchieved,
-    achievedRatePct: r.rebatePercent,
-    rebateForPeriod: roundToCents(r.accruedAmount),
-  }))
+  const monthlySpend = new Map(historyRows.map((r) => [r.month, roundToCents(r.spend)]))
 
-  const spendTerm = contract.terms.find((t) => hasSpendDollarTierLadder(t))
+  const openTermIds = new Set(timeline.openPeriods.map((p) => p.termId))
+  const chosen = forecastSpendTerm(contract.terms, openTermIds)
+  const spendTerm = chosen && hasSpendDollarTierLadder(chosen) ? chosen : null
   const spendState = spendTerm
     ? (timeline.openPeriods.find((p) => p.termId === spendTerm.id) ?? null)
     : null
@@ -140,12 +134,13 @@ export async function buildRebateForecastForContract(
   }
 
   const result = computeRebateForecast({
-    monthlySpend: new Map(history.map((p) => [p.period, p.spend])),
-    terms: contract.terms.map((t) => ({ termType: t.termType, tiers: t.tiers })),
+    monthlySpend,
+    terms: contract.terms.map((t) => ({ id: t.id, termType: t.termType, tiers: t.tiers })),
+    openTermIds,
     forecastMonths,
     carveOutEffectiveRate: spendTerm ? 0 : carveOutRate,
     carveOutAddOnRate: spendTerm ? carveOutRate : 0,
-    paidShare: spendState && spendState.qualifyingSpend > 0 ? spendState.share : 1,
+    paidShare: spendState?.share ?? 1,
     windowStartMonths: spendTerm
       ? windowStartMonths(contract, spendTerm, now, forecastMonths)
       : undefined,
@@ -153,7 +148,6 @@ export async function buildRebateForecastForContract(
 
   return serialize({
     ...result,
-    history: result.history.length > 0 ? history : [],
     openPeriodProjected: headlineProjection(contract, timeline.totals.projected, now),
   })
 }

@@ -15,12 +15,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
+import { projectAdditionalSpend } from "@/lib/rebate-optimizer/what-if"
 
-/**
- * Rebate calculator dialog — extracted from the old optimizer-client.
- * Given a contract and an "additional spend" amount, projects the new
- * tier, new rebate, and the uplift versus the current baseline.
- */
 export interface RebateCalculatorDialogProps {
   open: boolean
   onOpenChange: (next: boolean) => void
@@ -36,33 +32,13 @@ export function RebateCalculatorDialog({
   additionalSpend,
   onAdditionalSpendChange,
 }: RebateCalculatorDialogProps) {
-  const result = useMemo(() => {
-    if (!contract || !additionalSpend) return null
-    const add = Number.parseFloat(additionalSpend)
-    if (Number.isNaN(add) || add <= 0) return null
-    const newSpend = contract.currentSpend + add
-    const reachesNext = newSpend >= contract.nextTierThreshold
-    const newTier = reachesNext ? contract.nextTier : contract.currentTier
-    const newRebatePercent = reachesNext
-      ? contract.nextRebatePercent
-      : contract.currentRebatePercent
-    const currentFixed =
-      contract.currentRebate - (contract.currentSpend * contract.currentRebatePercent) / 100
-    const nextFixed =
-      contract.currentRebate +
-      contract.projectedAdditionalRebate -
-      (contract.currentSpend * contract.nextRebatePercent) / 100
-    const newRebate =
-      (newSpend * newRebatePercent) / 100 + (reachesNext ? nextFixed : currentFixed)
-    const oldRebate = contract.currentRebate
-    return {
-      newSpend,
-      newTier,
-      newRebatePercent,
-      newRebate,
-      increase: newRebate - oldRebate,
-    }
-  }, [contract, additionalSpend])
+  const result = useMemo(
+    () =>
+      contract && additionalSpend
+        ? projectAdditionalSpend(contract, Number.parseFloat(additionalSpend))
+        : null,
+    [contract, additionalSpend],
+  )
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -90,22 +66,20 @@ export function RebateCalculatorDialog({
                 <div>
                   <p className="text-muted-foreground">Current Tier</p>
                   <p className="font-medium">
-                    Tier {contract.currentTier} ({contract.currentTier}%)
+                    Tier {contract.currentTier} ({contract.currentRebatePercent}%)
                   </p>
                 </div>
                 <div>
-                  <p className="text-muted-foreground">Current Rebate</p>
+                  <p className="text-muted-foreground">Projected this period</p>
                   <p className="font-medium tabular-nums">
-                    {formatCurrency(
-                      (contract.currentSpend * contract.currentTier) / 100,
-                    )}
+                    {formatCurrency(contract.currentRebate)}
                   </p>
                 </div>
                 <div>
                   <p className="text-muted-foreground">Next Tier</p>
                   <p className="font-medium tabular-nums">
                     {formatCurrency(contract.nextTierThreshold)} (
-                    {contract.nextTier}%)
+                    {contract.nextRebatePercent}%)
                   </p>
                 </div>
               </div>
@@ -139,6 +113,12 @@ export function RebateCalculatorDialog({
               ))}
             </div>
 
+            {!contract.whatIf && (
+              <p className="text-sm text-muted-foreground">
+                The calculator projects spend-based tiers only.
+              </p>
+            )}
+
             {result && (
               <div className="p-4 rounded-lg border bg-muted/40">
                 <h4 className="text-xs uppercase tracking-wider text-muted-foreground mb-3">
@@ -158,7 +138,7 @@ export function RebateCalculatorDialog({
                     </p>
                   </div>
                   <div>
-                    <p className="text-muted-foreground">New Rebate</p>
+                    <p className="text-muted-foreground">Projected rebate</p>
                     <p className="font-medium tabular-nums">
                       {formatCurrency(result.newRebate)}
                     </p>

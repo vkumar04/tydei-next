@@ -1,6 +1,5 @@
 "use client"
 
-import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import type { ContractTerm, ContractTier } from "@/lib/generated/prisma/client"
 import {
   formatCurrency,
@@ -34,6 +33,7 @@ import {
   pickThresholdMetric,
   computeTierBarProgress,
 } from "@/lib/contracts/tier-metric"
+import { termTierBasis, type TermTierState } from "@/lib/contracts/term-tier-basis"
 
 type ContractTermWithTiers = ContractTerm & { tiers: ContractTier[] }
 
@@ -42,6 +42,7 @@ interface ContractTermsDisplayProps {
   currentSpend?: number
   termScopedSpend?: Record<string, number>
   termPaidShare?: Record<string, number>
+  termTierState?: Record<string, TermTierState>
   showProjections?: boolean
   currentMarketShare?: number | null
   complianceRate?: number | null
@@ -319,7 +320,7 @@ function ScopeChipRow({ label, values }: { label: string; values: string[] }) {
   )
 }
 
-export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, termPaidShare, showProjections = true, currentMarketShare, complianceRate }: ContractTermsDisplayProps) {
+export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, termPaidShare, termTierState, showProjections = true, currentMarketShare, complianceRate }: ContractTermsDisplayProps) {
   if (terms.length === 0) {
     return (
       <Card>
@@ -490,6 +491,17 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, ter
                     if (effectiveSpend === undefined || term.tiers.length === 0) {
                       return null
                     }
+                    const {
+                      tierSpend: tierBasisSpend,
+                      currentTierNumber,
+                      growthBaselineApplied,
+                    } = termTierBasis({
+                      term,
+                      effectiveSpend,
+                      tierState: termTierState?.[term.id],
+                      currentMarketShare,
+                      complianceRate,
+                    })
                     if (term.termType === "carve_out") {
                       return null
                     }
@@ -497,7 +509,7 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, ter
                       <>
                         <TierProgressCard
                           term={term}
-                          currentSpend={effectiveSpend}
+                          currentSpend={tierBasisSpend}
                           currentMarketShare={currentMarketShare}
                           complianceRate={complianceRate}
                           paidShare={termPaidShare?.[term.id] ?? 1}
@@ -507,26 +519,17 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, ter
                           <p className="text-[11px] italic text-muted-foreground">
                             Matched on-contract spend in the current{" "}
                             {term.evaluationPeriod.replace(/_/g, " ")} evaluation
-                            period{term.appliesTo !== "all_products" ? ", scoped to this term's categories" : ""}.
+                            period{term.appliesTo !== "all_products" ? ", scoped to this term's categories" : ""}
+                            {growthBaselineApplied > 0
+                              ? `, less the ${formatCurrency(growthBaselineApplied)} growth baseline`
+                              : ""}
+                            .
                           </p>
                         )}
                         {(() => {
                           const sorted = [...term.tiers].sort(
                             (a, b) => Number(a.spendMin) - Number(b.spendMin),
                           )
-                          const tierMetric = pickThresholdMetric(term.termType, {
-                            currentSpend: effectiveSpend,
-                            currentMarketShare: currentMarketShare ?? null,
-                            complianceRate: complianceRate ?? null,
-                            currentVolume: null,
-                          })
-                          const currentTierNumber =
-                            resolveTierBy(
-                              tierMetric,
-                              sorted,
-                              (t) => Number(t.spendMin),
-                              "EXCLUSIVE",
-                            )?.tierNumber ?? 0
                           const topTierNumber = sorted[sorted.length - 1].tierNumber
                           const isTopTierReached =
                             currentTierNumber > 0 &&
@@ -537,7 +540,7 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, ter
                                 <TierDisplay
                                   key={tier.id}
                                   tier={tier}
-                                  currentSpend={effectiveSpend}
+                                  currentSpend={tierBasisSpend}
                                   currentMarketShare={currentMarketShare ?? undefined}
                                   currentTierNumber={currentTierNumber}
                                   isTopTier={isTopTierReached}
