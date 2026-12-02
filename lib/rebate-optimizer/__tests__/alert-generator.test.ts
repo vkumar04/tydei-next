@@ -1,18 +1,3 @@
-/**
- * Rebate Optimizer — alert-generator tests.
- *
- * Covers the acceptance criteria from the rebate-optimizer rewrite spec:
- *
- *   - Empty contracts → empty alerts.
- *   - Top-tier contract (nextTierThreshold null) → no alerts.
- *   - approaching_next_tier bucket (medium severity).
- *   - at_tier_threshold bucket (high severity, mutually exclusive w/ approaching).
- *   - missed_tier_opportunity bucket (high severity, can co-emit).
- *   - Severity sort: high → medium → low; ties broken by contract name.
- *   - Messages include formatted dollars.
- *   - Zero velocity → missed opportunity when expiring.
- *   - Titles reference correct tier names.
- */
 
 import { describe, it, expect } from "vitest"
 import {
@@ -33,8 +18,8 @@ function baseContract(
     nextTierName: "Tier 2",
     nextTierThreshold: 1_000_000,
     additionalRebateIfReached: 10_000,
-    daysUntilExpiration: 365,
-    monthlySpendRate: 100_000,
+    daysElapsedInPeriod: 150,
+    daysUntilPeriodEnd: 365,
     ...overrides,
   }
 }
@@ -53,12 +38,11 @@ describe("generateRebateAlerts", () => {
   })
 
   it("emits no alerts for contracts far from the next tier", () => {
-    // 50% to go, 5 months velocity, not expiring — none of the buckets fire.
     const contract = baseContract({
       currentSpend: 500_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
-      daysUntilExpiration: 365,
+      daysElapsedInPeriod: 150,
+      daysUntilPeriodEnd: 365,
     })
     expect(generateRebateAlerts([contract])).toEqual<RebateAlert[]>([])
   })
@@ -67,10 +51,10 @@ describe("generateRebateAlerts", () => {
     const contract = baseContract({
       id: "c-approach",
       name: "Approach Co",
-      currentSpend: 820_000, // 18% to go
+      currentSpend: 820_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000, // 1.8 months to reach
-      daysUntilExpiration: 365,
+      daysElapsedInPeriod: 246,
+      daysUntilPeriodEnd: 365,
       additionalRebateIfReached: 12_000,
     })
 
@@ -88,15 +72,14 @@ describe("generateRebateAlerts", () => {
     const contract = baseContract({
       id: "c-close",
       name: "Close Corp",
-      currentSpend: 970_000, // 3% to go
+      currentSpend: 970_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000, // 0.3 months
-      daysUntilExpiration: 365,
+      daysElapsedInPeriod: 291,
+      daysUntilPeriodEnd: 365,
       additionalRebateIfReached: 5_000,
     })
 
     const alerts = generateRebateAlerts([contract])
-    // Mutually exclusive: must NOT also emit approaching_next_tier.
     expect(alerts).toHaveLength(1)
     const [alert] = alerts
     expect(alert.kind).toBe("at_tier_threshold")
@@ -104,14 +87,14 @@ describe("generateRebateAlerts", () => {
     expect(alert.title).toBe("Close Corp is at the Tier 2 threshold")
   })
 
-  it("emits missed_tier_opportunity at high severity when contract expiring before velocity can reach tier", () => {
+  it("emits missed_tier_opportunity at high severity when the period ends before velocity can reach the tier", () => {
     const contract = baseContract({
       id: "c-miss",
       name: "Missing Co",
       currentSpend: 400_000,
-      nextTierThreshold: 1_000_000, // $600k to go
-      monthlySpendRate: 200_000, // 3 months to reach
-      daysUntilExpiration: 50, // ~1.67 months remaining → can't reach
+      nextTierThreshold: 1_000_000,
+      daysElapsedInPeriod: 60,
+      daysUntilPeriodEnd: 50,
       additionalRebateIfReached: 25_000,
     })
 
@@ -121,28 +104,25 @@ describe("generateRebateAlerts", () => {
     expect(alert.kind).toBe("missed_tier_opportunity")
     expect(alert.severity).toBe("high")
     expect(alert.title).toBe(
-      "Missing Co won't reach Tier 2 before expiration",
+      "Missing Co won't reach Tier 2 before the period ends",
     )
     expect(alert.valueReference).toBe(25_000)
   })
 
   it("lets a single contract emit multiple alerts (approaching + missed opportunity)", () => {
-    // 18% to go (approaching), 2 months velocity — but contract expires in
-    // 30 days (~1 month) so they can't reach in time.
     const contract = baseContract({
       id: "c-combo",
       name: "Combo LLC",
       currentSpend: 820_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000, // 1.8 months to reach
-      daysUntilExpiration: 30, // 1 month remaining
+      daysElapsedInPeriod: 246,
+      daysUntilPeriodEnd: 30,
       additionalRebateIfReached: 8_000,
     })
 
     const alerts = generateRebateAlerts([contract])
     const kinds = alerts.map((a) => a.kind).sort()
     expect(kinds).toEqual(["approaching_next_tier", "missed_tier_opportunity"])
-    // Missed opportunity (high) should sort before approaching (medium).
     expect(alerts[0].severity).toBe("high")
     expect(alerts[1].severity).toBe("medium")
   })
@@ -153,25 +133,25 @@ describe("generateRebateAlerts", () => {
       name: "Alpha Co",
       currentSpend: 970_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
-      daysUntilExpiration: 365,
-    }) // at_tier_threshold, high
+      daysElapsedInPeriod: 291,
+      daysUntilPeriodEnd: 365,
+    })
     const highB = baseContract({
       id: "c-high-b",
       name: "Bravo Co",
       currentSpend: 970_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
-      daysUntilExpiration: 365,
-    }) // at_tier_threshold, high
+      daysElapsedInPeriod: 291,
+      daysUntilPeriodEnd: 365,
+    })
     const med = baseContract({
       id: "c-med",
       name: "Charlie Co",
       currentSpend: 820_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
-      daysUntilExpiration: 365,
-    }) // approaching, medium
+      daysElapsedInPeriod: 246,
+      daysUntilPeriodEnd: 365,
+    })
 
     const alerts = generateRebateAlerts([med, highB, highA])
     expect(alerts.map((a) => a.contractName)).toEqual([
@@ -186,24 +166,23 @@ describe("generateRebateAlerts", () => {
     const contract = baseContract({
       currentSpend: 820_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
+      daysElapsedInPeriod: 246,
       additionalRebateIfReached: 12_345,
     })
 
     const [alert] = generateRebateAlerts([contract])
-    // Default currency format has no cents and a dollar sign.
     expect(alert.message).toContain("$180,000")
     expect(alert.message).toContain("$12,345")
   })
 
-  it("treats zero velocity as infinite months and emits missed opportunity when expiring", () => {
+  it("treats zero velocity as infinite months and emits missed opportunity when the period is ending", () => {
     const contract = baseContract({
       id: "c-zero-vel",
       name: "Zero Velocity Co",
-      currentSpend: 400_000,
+      currentSpend: 0,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 0,
-      daysUntilExpiration: 45, // expiring within 90 days
+      daysElapsedInPeriod: 60,
+      daysUntilPeriodEnd: 45,
       additionalRebateIfReached: 15_000,
     })
 
@@ -221,22 +200,22 @@ describe("generateRebateAlerts", () => {
       nextTierName: "Platinum",
       currentSpend: 970_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
-      daysUntilExpiration: 365,
+      daysElapsedInPeriod: 291,
+      daysUntilPeriodEnd: 365,
     })
 
     const [alert] = generateRebateAlerts([contract])
     expect(alert.title).toBe("Titled Corp is at the Platinum threshold")
   })
 
-  it("does not emit missed_tier_opportunity when contract has already expired (negative days)", () => {
+  it("does not emit missed_tier_opportunity when the period has already ended (negative days)", () => {
     const contract = baseContract({
       id: "c-expired",
       name: "Expired Co",
       currentSpend: 400_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 50_000,
-      daysUntilExpiration: -5,
+      daysElapsedInPeriod: 240,
+      daysUntilPeriodEnd: -5,
     })
     const alerts = generateRebateAlerts([contract])
     expect(alerts.map((a) => a.kind)).not.toContain("missed_tier_opportunity")
@@ -256,11 +235,40 @@ describe("generateRebateAlerts", () => {
       name: "Order Co",
       currentSpend: 820_000,
       nextTierThreshold: 1_000_000,
-      monthlySpendRate: 100_000,
-      daysUntilExpiration: 30,
+      daysElapsedInPeriod: 246,
+      daysUntilPeriodEnd: 30,
     })
     const alerts = generateRebateAlerts([contract])
     expect(alerts[0].kind).toBe("missed_tier_opportunity")
     expect(alerts[1].kind).toBe("approaching_next_tier")
+  })
+})
+
+describe("missed_tier_opportunity compares against the open period's end", () => {
+  it("fires when the period ends before the tier is reachable, even with years left on the contract", () => {
+    const alerts = generateRebateAlerts([
+      baseContract({
+        currentSpend: 850_000,
+        nextTierThreshold: 1_000_000,
+        daysElapsedInPeriod: 510,
+        daysUntilPeriodEnd: 45,
+      }),
+    ])
+    expect(alerts.map((a) => a.kind)).toEqual(["missed_tier_opportunity", "approaching_next_tier"])
+    expect(alerts.find((a) => a.kind === "missed_tier_opportunity")!.title).toBe(
+      "Contract A won't reach Tier 2 before the period ends",
+    )
+  })
+
+  it("stays quiet when the tier is reachable before the period ends", () => {
+    const alerts = generateRebateAlerts([
+      baseContract({
+        currentSpend: 850_000,
+        nextTierThreshold: 1_000_000,
+        daysElapsedInPeriod: 255,
+        daysUntilPeriodEnd: 60,
+      }),
+    ])
+    expect(alerts.map((a) => a.kind)).toEqual(["approaching_next_tier"])
   })
 })

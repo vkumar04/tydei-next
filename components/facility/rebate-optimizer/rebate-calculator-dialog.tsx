@@ -15,7 +15,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
-import { projectAdditionalSpend } from "@/lib/rebate-optimizer/what-if"
+import {
+  opportunityTierRateLabel,
+  projectAdditionalSpend,
+} from "@/lib/rebate-optimizer/what-if"
 
 export interface RebateCalculatorDialogProps {
   open: boolean
@@ -66,7 +69,12 @@ export function RebateCalculatorDialog({
                 <div>
                   <p className="text-muted-foreground">Current Tier</p>
                   <p className="font-medium">
-                    Tier {contract.currentTier} ({contract.currentRebatePercent}%)
+                    Tier {contract.currentTier} (
+                    {opportunityTierRateLabel(
+                      contract.currentRebatePercent,
+                      contract.currentTierFixedAmount,
+                    )}
+                    )
                   </p>
                 </div>
                 <div>
@@ -79,7 +87,11 @@ export function RebateCalculatorDialog({
                   <p className="text-muted-foreground">Next Tier</p>
                   <p className="font-medium tabular-nums">
                     {formatCurrency(contract.nextTierThreshold)} (
-                    {contract.nextRebatePercent}%)
+                    {opportunityTierRateLabel(
+                      contract.nextRebatePercent,
+                      contract.nextTierFixedAmount,
+                    )}
+                    )
                   </p>
                 </div>
               </div>
@@ -134,7 +146,12 @@ export function RebateCalculatorDialog({
                   <div>
                     <p className="text-muted-foreground">New Tier</p>
                     <p className="font-medium">
-                      Tier {result.newTier} ({result.newRebatePercent}%)
+                      Tier {result.newTier} (
+                      {opportunityTierRateLabel(
+                        result.newRebatePercent,
+                        result.newTierFixedAmount,
+                      )}
+                      )
                     </p>
                   </div>
                   <div>

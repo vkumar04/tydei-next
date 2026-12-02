@@ -11,13 +11,21 @@ type SpendSource = (contract: SpendContract) => number
 let source: SpendSource = () => 0
 let payingSource: SpendSource | null = null
 let closedContractIds = new Set<string>()
+let failingContractIds = new Set<string>()
 let periodStart = "2026-01-01T00:00:00.000Z"
+let periodEnd = "2026-12-31T23:59:59.999Z"
 
 export function setOpenPeriodSpend(fn: SpendSource): void {
   source = fn
   payingSource = null
   closedContractIds = new Set()
+  failingContractIds = new Set()
   periodStart = "2026-01-01T00:00:00.000Z"
+  periodEnd = "2026-12-31T23:59:59.999Z"
+}
+
+export function setOpenPeriodFailure(contractIds: readonly string[]): void {
+  failingContractIds = new Set(contractIds)
 }
 
 export function setOpenPeriodPaying(fn: SpendSource): void {
@@ -32,6 +40,10 @@ export function setOpenPeriodStart(iso: string): void {
   periodStart = iso
 }
 
+export function setOpenPeriodEnd(iso: string): void {
+  periodEnd = iso
+}
+
 export async function fakeOpenPeriodProjectionModule(): Promise<typeof OpenPeriodProjection> {
   const actual = await vi.importActual<typeof OpenPeriodProjection>(
     "@/lib/contracts/open-period-projection",
@@ -39,6 +51,9 @@ export async function fakeOpenPeriodProjectionModule(): Promise<typeof OpenPerio
   return {
     ...actual,
     loadContractOpenPeriodProjection: async (contract: AccrualContract) => {
+      if (failingContractIds.has(contract.id)) {
+        throw new Error(`projection failed for ${contract.id}`)
+      }
       const spend = source(contract)
       const paying = payingSource ? payingSource(contract) : spend
       const closed = closedContractIds.has(contract.id)
@@ -48,7 +63,7 @@ export async function fakeOpenPeriodProjectionModule(): Promise<typeof OpenPerio
           const base: OpenPeriodTermProjection = {
             termId: t.id,
             periodStart,
-            periodEnd: "2026-12-31T23:59:59.999Z",
+            periodEnd,
             qualifyingSpend: spend,
             payingSpend: paying,
             tierSpend: spend,

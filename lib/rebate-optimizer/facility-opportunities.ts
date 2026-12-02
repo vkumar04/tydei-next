@@ -24,8 +24,12 @@ import {
   openPeriodTermState,
   type ContractOpenPeriodProjection,
 } from "@/lib/contracts/open-period-projection"
-import { mapInBatches } from "@/lib/utils/map-in-batches"
-import type { OpportunityWhatIf } from "@/lib/rebate-optimizer/what-if"
+import { mapInBatchesSettled } from "@/lib/utils/map-in-batches"
+import {
+  whatIfPayableAtSpend,
+  type OpportunityWhatIf,
+} from "@/lib/rebate-optimizer/what-if"
+import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
 
 export interface RebateOpportunity {
   contractId: string
@@ -42,6 +46,8 @@ export interface RebateOpportunity {
   percentToNextTier: number
   currentRebatePercent: number
   nextRebatePercent: number
+  currentTierFixedAmount: number | null
+  nextTierFixedAmount: number | null
   topTierRebatePercent: number
   topTierThreshold: number
   contractProjected: number | null
@@ -69,9 +75,15 @@ function toOptimizerTier(tier: {
   }
 }
 
-function payableTierDollars(tier: RebateTier | null, payingSpend: number): number {
+function payableTierDollars(
+  tier: RebateTier | null,
+  spend: { qualifying: number; paying: number },
+): number {
   if (!tier) return 0
-  return (tier.rebateValue * payingSpend) / 100 + (tier.fixedRebateAmount ?? 0)
+  return (
+    (tier.rebateValue * spend.paying) / 100 +
+    fixedTierPayout(tier.fixedRebateAmount ?? 0, spend.qualifying)
+  )
 }
 
 function termMethod(rebateMethod: string | null | undefined): RebateMethodName {
@@ -97,12 +109,12 @@ function whatIfFromRebateTiers(
 
 export async function loadFacilityOptimizerContracts(
   facilityId: string,
-  options: { withTieredTerm?: boolean } = {},
+  options: { withTieredTerm?: boolean; asOf?: Date } = {},
 ) {
   return prisma.contract.findMany({
     where: {
       ...contractsOwnedByFacility(facilityId),
-      ...inForceContractWhere(),
+      ...inForceContractWhere(options.asOf),
       ...(options.withTieredTerm ? { terms: { some: { tiers: { some: {} } } } } : {}),
     },
     include: {
@@ -129,21 +141,35 @@ export interface OptimizerContractProjection {
 export interface FacilityOptimizerProjections {
   asOf: Date
   contracts: OptimizerContractProjection[]
+  failedContracts: OptimizerContract[]
 }
 
 const loadFacilityOptimizerProjectionsForRequest = cache(
   async (facilityId: string, asOfMs: number | null): Promise<FacilityOptimizerProjections> => {
     const asOf = asOfMs === null ? new Date() : new Date(asOfMs)
-    const contracts = await loadFacilityOptimizerContracts(facilityId, { withTieredTerm: true })
-    const projected = await mapInBatches(
+    const contracts = await loadFacilityOptimizerContracts(facilityId, {
+      withTieredTerm: true,
+      asOf,
+    })
+    const settled = await mapInBatchesSettled(
       contracts,
       OPTIMIZER_PROJECTION_CONCURRENCY,
-      async (contract) => ({
-        contract,
-        projection: await loadContractOpenPeriodProjection(contract, facilityId, asOf),
-      }),
+      (contract) => loadContractOpenPeriodProjection(contract, facilityId, asOf),
     )
-    return { asOf, contracts: projected }
+    const projected: OptimizerContractProjection[] = []
+    const failedContracts: OptimizerContract[] = []
+    for (const r of settled) {
+      if (r.ok) {
+        projected.push({ contract: r.item, projection: r.value })
+        continue
+      }
+      console.error("[loadFacilityOptimizerProjections]", r.error, {
+        facilityId,
+        contractId: r.item.id,
+      })
+      failedContracts.push(r.item)
+    }
+    return { asOf, contracts: projected, failedContracts }
   },
 )
 
@@ -212,6 +238,8 @@ export async function buildFacilityRebateOpportunities(
               : 100,
           currentRebatePercent: current?.rebateValue ?? 0,
           nextRebatePercent: (next ?? current)?.rebateValue ?? 0,
+          currentTierFixedAmount: current?.fixedRebateAmount ?? null,
+          nextTierFixedAmount: (next ?? current)?.fixedRebateAmount ?? null,
           whatIf: {
             tiers: config!.tiers.map((t) => ({
               tierNumber: t.tierNumber,
@@ -256,7 +284,9 @@ export async function buildFacilityRebateOpportunities(
       const boundaryRule: TierBoundaryRule =
         term.boundaryRule === "inclusive" ? "INCLUSIVE" : "EXCLUSIVE"
       const gap = computeTierGap(metric, tiers, boundaryRule)
-      const currentRebate = payableTierDollars(gap.currentTier, spend.paying)
+      const currentRebate = whatIf
+        ? whatIfPayableAtSpend(whatIf, spend.qualifying).payable
+        : payableTierDollars(gap.currentTier, spend)
       if (gap.nextTier === null) {
         const atTop = gap.currentTier ?? topTier
         opportunities.push({
@@ -271,6 +301,8 @@ export async function buildFacilityRebateOpportunities(
           percentToNextTier: 100,
           currentRebatePercent: atTop.rebateValue,
           nextRebatePercent: atTop.rebateValue,
+          currentTierFixedAmount: atTop.fixedRebateAmount ?? null,
+          nextTierFixedAmount: atTop.fixedRebateAmount ?? null,
           whatIf,
         })
         continue
@@ -285,13 +317,17 @@ export async function buildFacilityRebateOpportunities(
         spendGap: gap.spendNeeded,
         projectedAdditionalRebate: Math.max(
           0,
-          payableTierDollars(gap.nextTier, spend.paying) - currentRebate,
+          (whatIf
+            ? whatIfPayableAtSpend(whatIf, nextThreshold).payable
+            : payableTierDollars(gap.nextTier, spend)) - currentRebate,
         ),
         currentRebate,
         percentToNextTier:
           nextThreshold > 0 ? Math.min(100, (metric / nextThreshold) * 100) : 100,
         currentRebatePercent: gap.currentTier?.rebateValue ?? 0,
         nextRebatePercent: gap.nextTier.rebateValue,
+        currentTierFixedAmount: gap.currentTier?.fixedRebateAmount ?? null,
+        nextTierFixedAmount: gap.nextTier.fixedRebateAmount ?? null,
         whatIf,
       })
     }

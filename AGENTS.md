@@ -283,15 +283,41 @@ never the test.
   optimizer's actions share one per-request loader,
   `loadFacilityOptimizerProjections` (`lib/rebate-optimizer/facility-opportunities.ts`,
   React `cache()` keyed by facility and `asOf`, four contracts at a time).
+  A contract whose projection throws is logged and returned as a
+  `PROJECTION_FAILED` drop, which the optimizer shows as a "Could not
+  project N contract(s)" notice; the rest still render. The alert synthesis
+  likewise keeps alerting and leaves that contract's open tier alerts alone
+  until the alert's recorded `period_end` has passed, then resolves them
+  (`mapInBatchesSettled`, `lib/utils/map-in-batches.ts`).
   The tier-threshold alert and the vendor Calculations tab use
   `openPeriodTierProgress` (`lib/contracts/open-period-tier-progress.ts`), so
-  their gap equals the optimizer's. Never project from vendor-wide
-  or trailing-12-month spend. The one trailing-12 reader is the Overview
-  tab's rebate-utilization card (`getContractPerformance`): an annual or
-  lifetime term compares trailing-12 matched spend with its tiers, while a
-  monthly, quarterly or semi-annual term compares the open period's matched
-  `tierSpend` with the per-period thresholds (`usesOpenPeriodUtilization`,
-  `lib/contracts/term-tier-basis.ts`), and the card names its basis.
+  their gap equals the optimizer's. "Reached in X months" and the
+  optimizer's missed-tier alert go through `tierReach`
+  (`lib/contracts/tier-reach.ts`). Its window is `tierReachWindow`: the open
+  period clamped to the later of the contract's effective date and the
+  term's `effectiveStart`, and to the earliest of the period end, the
+  contract's expiration and the term's `effectiveEnd` — never the
+  contract's expiration alone. Reach is projected per day: spend so far ÷
+  days elapsed × days remaining against the gap (a monthly rate is that
+  daily rate × 30, with no one-month floor). Reach is not judged — no
+  missed-tier alert, and the vendor tab says "too early to project" —
+  until at least 25% of the window and at least 7 days have elapsed
+  (`minElapsedDaysToJudgeReach`; the whole window if it is shorter than 7
+  days); a period's first days are too noisy to call a tier out of reach.
+  The missed-tier alert also still needs the window to end within 90 days.
+  Never project from vendor-wide or trailing-12-month spend. The Overview tab's rebate-utilization card
+  (`getContractPerformance`, `lib/contracts/contract-utilization.ts`) reads
+  the same open-period state as the tier card for every evaluation period:
+  a monthly, quarterly, semi-annual or annual term compares the open
+  period's matched `tierSpend` with the per-period thresholds, and a
+  lifetime term compares lifetime matched spend to date with the lifetime
+  thresholds. The card is labeled "period to date", names its basis, and is
+  hidden (with the tier card's projections) on a contract that is not in
+  force (`isContractInForce`). Renewal risk does not read that
+  period-to-date figure: its utilization input is the last closed
+  evaluation period's (`lastClosed` on the projection), and it is omitted
+  (the other weights renormalized) when no period has closed or that period
+  had nothing to earn.
 - **Outstanding is earned minus collected.** Every outstanding / uncollected
   number goes through `lib/contracts/rebate-outstanding.ts`
   (`sumOutstandingRebates`, `rebateOutstanding`; for ledger rows

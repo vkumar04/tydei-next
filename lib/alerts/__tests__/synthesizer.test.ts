@@ -398,6 +398,46 @@ describe("synthesizer: tier_threshold", () => {
     expect(toCreate).toEqual([])
     expect(toResolve).toEqual(["tier-1"])
   })
+
+  it("records the open period's end on the alert", () => {
+    const input = baseInput({ contracts: [c({ tierPeriodEnd: new Date("2026-06-30T23:59:59.999Z") })] })
+    const { toCreate } = synthesizeAlertsForFacility(input)
+    expect((toCreate[0].metadata as { period_end?: string }).period_end).toBe("2026-06-30T23:59:59.999Z")
+  })
+
+  describe("when the contract's tier basis could not be loaded", () => {
+    const failed = (id: string, periodEnd?: string): SynthExistingAlert => ({
+      id,
+      alertType: "tier_threshold",
+      contractId: "c-2",
+      vendorId: "vend-2",
+      metadata: {
+        dedupeKey: "tier_threshold:c-2:2",
+        ...(periodEnd ? { period_end: periodEnd } : {}),
+      },
+      status: "new_alert",
+    })
+    const run = (alert: SynthExistingAlert) =>
+      synthesizeAlertsForFacility(
+        baseInput({
+          contracts: [c({ currentSpend: 0, tiers: [] })],
+          existingAlerts: [alert],
+          tierBasisUnavailableContractIds: new Set(["c-2"]),
+        }),
+      )
+
+    it("keeps the open alert while its period is still running", () => {
+      expect(run(failed("tier-open", "2026-06-30T23:59:59.999Z")).toResolve).toEqual([])
+    })
+
+    it("resolves the open alert once its period has ended", () => {
+      expect(run(failed("tier-stale", "2026-03-31T23:59:59.999Z")).toResolve).toEqual(["tier-stale"])
+    })
+
+    it("keeps an alert that predates the recorded period end", () => {
+      expect(run(failed("tier-legacy")).toResolve).toEqual([])
+    })
+  })
 })
 
 describe("synthesizer: rebate_due", () => {

@@ -57,7 +57,7 @@ export async function generateRebateReport(
       ["Total Rebate Earned", fmtCurrency(totalEarned)],
       ["Total Rebate Collected", fmtCurrency(totalCollected)],
       [
-        outstanding.kind === "credit" ? outstanding.label : "Outstanding (Earned - Collected)",
+        outstanding.kind === "credit" ? outstanding.label : "Outstanding (ended periods)",
         fmtCurrency(outstanding.magnitude),
       ],
       ["Unearned Rebate", fmtCurrency(totalUnearned)],

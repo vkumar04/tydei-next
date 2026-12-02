@@ -7,6 +7,8 @@ import {
 } from "@/lib/contracts/recompute/accrual-write"
 import type { RebateTier } from "@/lib/rebates/engine/types"
 import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
+import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
+import { thresholdTierPayout } from "@/lib/contracts/threshold-tier-payout"
 import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
@@ -54,32 +56,6 @@ interface ThresholdRebateTermLike {
     rebateType?: string | null
   }>
 }
-
-function payoutForTier(
-  tier: {
-    rebateValue: unknown
-    rebateType?: string | null
-  },
-  contractId: string,
-  warned: Set<string>,
-): number {
-  const raw = Number(tier.rebateValue ?? 0)
-  if (tier.rebateType === "fixed_rebate") {
-    return raw
-  }
-  if (tier.rebateType === "percent_of_spend") {
-    if (!warned.has(contractId)) {
-      console.warn(
-        `[recompute-threshold-accrual] contract ${contractId}: tier.rebateType=percent_of_spend on a threshold term — interpreting tier.rebateValue (${raw}) as percent-points × 100 for legacy compatibility. Backfill to fixed_rebate when possible.`,
-      )
-      warned.add(contractId)
-    }
-    return raw * 100
-  }
-  return raw
-}
-
-const LEGACY_PAYOUT_WARNED = new Set<string>()
 
 export type ThresholdEvaluationWindow = AccrualWindow
 
@@ -299,7 +275,7 @@ export async function computeThresholdAccrualForTerm(input: {
         t.spendMax === null || t.spendMax === undefined
           ? null
           : Number(t.spendMax),
-      rebateValue: payoutForTier(t, contractId, LEGACY_PAYOUT_WARNED),
+      rebateValue: thresholdTierPayout(t, contractId, "recompute-threshold-accrual"),
     }))
     .sort((a, b) => a.thresholdMin - b.thresholdMin)
   if (tiers.length === 0) return noAccrualWrite()
@@ -391,7 +367,7 @@ export async function computeThresholdAccrualForTerm(input: {
             Number(windowRawTier.rebateValue ?? 0)
           : isPerUnit
             ? contractQuantity * Number(windowRawTier.rebateValue ?? 0)
-            : windowAchieved.rebateValue
+            : fixedTierPayout(windowAchieved.rebateValue, qualifyingContractSpend)
     }
   } else if (isMarketSharePercentOfSpend && term.vendorId && results.length > 0) {
     const categoryFilter = await buildScopedCategoryFilter(
@@ -421,6 +397,30 @@ export async function computeThresholdAccrualForTerm(input: {
       r.spendInScope = paidSum
       r.periodPayment =
         paidSpendBase(qualifyingSum, paidSum, r.window.coverage) * percentFraction
+    }
+  } else if (achieved && results.length > 0) {
+    const categoryFilter = await buildScopedCategoryFilter(
+      scopeFacilityIds,
+      scopedCategoryNames,
+    )
+    const cogRows = await prisma.cOGRecord.findMany({
+      where: {
+        ...cogFacilityWhere(scopeFacilityIds),
+        ...accrualSpendWhere(contractId),
+        transactionDate: { gte: start, lte: end },
+        ...categoryFilter,
+      },
+      select: { transactionDate: true, extendedPrice: true },
+    })
+    for (const r of results) {
+      let windowSpend = 0
+      for (const row of cogRows) {
+        const t = row.transactionDate.getTime()
+        if (t < r.window.periodStart.getTime() || t > r.window.periodEnd.getTime()) continue
+        windowSpend += row.extendedPrice == null ? 0 : Number(row.extendedPrice)
+      }
+      r.spendInScope = windowSpend
+      r.periodPayment = fixedTierPayout(flatPerPeriodPayment, windowSpend)
     }
   }
 

@@ -19,6 +19,14 @@ export interface OpenPeriodTermProjection {
   projected: number
 }
 
+export interface ClosedPeriodTermSpend {
+  termId: string
+  periodStart: string
+  periodEnd: string
+  tierSpend: number
+  coverage: number
+}
+
 export interface PayableAtSpend {
   earned: number
   payable: number

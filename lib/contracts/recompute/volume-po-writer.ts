@@ -14,6 +14,7 @@ import {
 import type { VolumeRebateTermLike } from "@/lib/contracts/recompute/volume-shared"
 import { termVendorIds } from "@/lib/contracts/recompute/volume-shared"
 import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
+import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
 import { computeMarginalVolumeRebate } from "@/lib/contracts/recompute/volume-tier-math"
 import {
   buildAccrualWindows,
@@ -45,7 +46,7 @@ function poRebateFor(
     case "percent_of_spend":
       return spendSum * achieved.rebateValue
     case "fixed_rebate":
-      return achieved.rebateValue
+      return fixedTierPayout(achieved.rebateValue, poCount)
     default:
       return poCount * achieved.rebateValue
   }

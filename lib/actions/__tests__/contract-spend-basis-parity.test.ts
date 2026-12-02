@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { formatTierDollarAnnotation } from "@/lib/contracts/tier-rebate-label"
 import { formatCurrency } from "@/lib/formatting"
 import { termTierBasis, type TermTierState } from "@/lib/contracts/term-tier-basis"
+import { calculateRenewalRisk } from "@/lib/contracts/performance"
 
 type CogRow = {
   facilityId: string
@@ -329,9 +330,89 @@ describe("tier card and utilization read the open evaluation period", () => {
     expect(perf.renewalRisk).not.toBeNull()
   })
 
-  it("keeps an annual term on trailing-12 matched spend", async () => {
+  it("reads an annual term's open annual period instead of trailing-12 spend", async () => {
+    cogRows.push(
+      row({ contractId: "c-1", extendedPrice: 500_000, transactionDate: new Date("2025-12-15") }),
+    )
     const perf = await getContractPerformance("c-1")
-    expect(perf.utilization!.basis).toEqual({ kind: "trailing_12" })
-    expect(perf.utilization!.actualRebate).toBeCloseTo(0.1 * 243_972, 2)
+    const u = perf.utilization!
+    expect(u.basis).toEqual({
+      kind: "open_period",
+      evaluationPeriod: "annual",
+      periodStart: "2026-01-01T00:00:00.000Z",
+      periodEnd: expect.stringMatching(/^2026-12-31T23:59:59/),
+    })
+    expect(u.actualRebate).toBeCloseTo(0.1 * 243_972, 2)
+    expect(u.maxPossibleRebate).toBeCloseTo(0.2 * 243_972, 2)
+    expect(u.additionalSpendForMaxTier).toBeCloseTo(2_000_000 - 243_972, 2)
+  })
+
+  it("compares a lifetime term's matched spend to date with the lifetime thresholds", async () => {
+    contractRow.terms = [{ ...spendTerm, evaluationPeriod: "lifetime" }]
+    cogRows.push(
+      row({ contractId: "c-1", extendedPrice: 500_000, transactionDate: new Date("2025-12-15") }),
+      row({ contractId: "c-1", extendedPrice: 1_000_000, transactionDate: new Date("2023-03-01") }),
+    )
+    const perf = await getContractPerformance("c-1")
+    const u = perf.utilization!
+    expect(u.basis).toEqual({
+      kind: "open_period",
+      evaluationPeriod: "lifetime",
+      periodStart: "2022-01-01T00:00:00.000Z",
+      periodEnd: expect.stringMatching(/^2027-12-31T23:59:59/),
+    })
+    const lifetimeSpend = 243_972 + 500_000 + 1_000_000
+    expect(u.actualRebate).toBeCloseTo(0.15 * lifetimeSpend, 2)
+    expect(u.maxPossibleRebate).toBeCloseTo(0.2 * lifetimeSpend, 2)
+    expect(u.additionalSpendForMaxTier).toBeCloseTo(2_000_000 - lifetimeSpend, 2)
+  })
+})
+
+describe("renewal risk reads the last closed period's rebate utilization", () => {
+  const daysRemaining = Math.ceil(
+    (contractRow.expirationDate.getTime() - NOW.getTime()) / (1000 * 60 * 60 * 24),
+  )
+  const riskWith = (rebateUtilizationPct: number | undefined) =>
+    calculateRenewalRisk({
+      daysRemaining,
+      compliancePct: 100,
+      avgPriceVariancePct: 0,
+      avgResponseTimeHours: 0,
+      rebateUtilizationPct,
+      openIssues: 0,
+    })
+
+  beforeEach(() => {
+    contractRow.terms = [spendTerm, carveOutTerm]
+    contractRow.effectiveDate = new Date("2022-01-01T00:00:00Z")
+  })
+
+  afterEach(() => {
+    contractRow.effectiveDate = new Date("2022-01-01T00:00:00Z")
+  })
+
+  it("scores a fully utilized closed year as no utilization risk, whatever the open year shows", async () => {
+    cogRows.push(
+      row({ contractId: "c-1", extendedPrice: 2_500_000, transactionDate: new Date("2025-06-15") }),
+    )
+    const perf = await getContractPerformance("c-1")
+    expect(perf.utilization!.utilizationPct).toBeCloseTo(50, 6)
+    expect(perf.renewalRisk).toEqual(riskWith(100))
+  })
+
+  it("scores a half-utilized closed year at 50%", async () => {
+    cogRows.push(
+      row({ contractId: "c-1", extendedPrice: 500_000, transactionDate: new Date("2025-06-15") }),
+    )
+    const perf = await getContractPerformance("c-1")
+    expect(perf.renewalRisk).toEqual(riskWith(50))
+  })
+
+  it("omits the utilization input when no period has closed yet", async () => {
+    contractRow.effectiveDate = new Date("2026-01-01T00:00:00Z")
+    const perf = await getContractPerformance("c-1")
+    expect(perf.renewalRisk).toEqual(riskWith(undefined))
+    expect(perf.renewalRisk).not.toEqual(riskWith(100))
+    expect(perf.renewalRisk).not.toEqual(riskWith(0))
   })
 })

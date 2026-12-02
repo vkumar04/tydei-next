@@ -6,6 +6,7 @@ import { roundToCents } from "@/lib/money/round"
 import type { RebateType } from "@/lib/generated/prisma/client"
 import { toEngineRebateUnits } from "@/lib/rebates/calculate"
 import { resolveTier } from "@/lib/rebates/engine/shared/determine-tier"
+import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 
 export interface RebateForecastPoint {
@@ -125,7 +126,7 @@ export function computeRebateForecast(
     return {
       achievedTier: achieved.tierNumber,
       rate: achieved.units.rebateValue / 100,
-      fixedAmount: achieved.units.fixedRebateAmount ?? 0,
+      fixedAmount: fixedTierPayout(achieved.units.fixedRebateAmount ?? 0, cumulativeYtd),
     }
   }
 

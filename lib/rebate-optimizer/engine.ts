@@ -42,6 +42,7 @@ export type DropReason =
   | "ZERO_SPEND"
   | "NO_TIERS"
   | "NO_OPEN_PERIOD"
+  | "PROJECTION_FAILED"
 
 export interface DroppedContract {
   contractId: string

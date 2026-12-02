@@ -7,6 +7,8 @@ const AS_OF = new Date("2026-12-01T12:00:00Z")
 const ROOT = join(__dirname, "..", "..", "..")
 const DETAIL = readFileSync(join(ROOT, "components/contracts/contract-detail-client.tsx"), "utf8")
 const TERMS = readFileSync(join(ROOT, "components/contracts/contract-terms-display.tsx"), "utf8")
+const OVERVIEW = readFileSync(join(ROOT, "components/contracts/tabs/overview-tab.tsx"), "utf8")
+const PERFORMANCE = readFileSync(join(ROOT, "components/contracts/contract-performance-card.tsx"), "utf8")
 
 describe("headlineProjection", () => {
   it("hides the projection on an expired contract", () => {
@@ -40,5 +42,13 @@ describe("the header reads the accrual timeline projection", () => {
   it("the tier card scales the next-tier projection to the paid share and hides it on expired contracts", () => {
     expect(TERMS).toContain("progress.projectedAdditionalRebate * Math.min(1, Math.max(0, paidShare))")
     expect(DETAIL).toContain("showProjections={isContractInForce(contract, mountTime)}")
+  })
+})
+
+describe("the overview utilization card uses the tier card's in-force gate", () => {
+  it("passes isContractInForce to the overview tab and hides utilization when it is false", () => {
+    expect(DETAIL.match(/showProjections=\{isContractInForce\(contract, mountTime\)\}/g)).toHaveLength(2)
+    expect(OVERVIEW).toContain("showProjections={showProjections}")
+    expect(PERFORMANCE).toContain("const util = showProjections ? data.utilization : null")
   })
 })

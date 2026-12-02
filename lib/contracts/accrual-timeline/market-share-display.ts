@@ -1,13 +1,5 @@
-/**
- * Market-share display overlay for the accrual timeline. Moved verbatim
- * from `lib/actions/contracts/accrual.ts` (2026-08-05 decomposition).
- */
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { resolveOverlayTierRate } from "@/lib/contracts/tier-rebate-label"
-// bugs.rtfd 2026-06-13 M: the threshold writer's window grid + per-period
-// market-share computation, exported so the timeline shows the SAME share
-// the writer pays on — including below-threshold windows the writer never
-// persists ($0 payment rows are skipped by its `periodPayment <= 0` gate).
 import {
   buildThresholdEvaluationWindows,
   computePerPeriodMarketShare,
@@ -16,26 +8,8 @@ import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
 import type { RebateTier } from "@/lib/rebates/engine/types"
 import type { AccrualContract } from "./types"
 
-/**
- * bugs.rtfd 2026-06-13 M: per-evaluation-window market share for the
- * timeline display (both the early overlay-only path and the normal walk
- * path), computed through the threshold WRITER's own exported helpers —
- * `buildThresholdEvaluationWindows` for the window grid (same clamps,
- * same anchoring) and `computePerPeriodMarketShare` for the share itself
- * (group-aware vendor union ÷ facility union across the SAME canonical
- * category variants — multi-category terms use COMBINED spend on both
- * sides, never a per-category average). Display only: writes nothing.
- *
- * The tier per window comes from the writer's same bridge —
- * `determineTier` over `spendMin`→`thresholdMin` PERCENT points (0-100,
- * the threshold-units rule) — and the rate from the achieved tier via
- * `resolveOverlayTierRate` (tier 0 → 0 → the UI's "—").
- */
 export type MarketShareDisplayData = {
-  /** YYYY-MM → share (%) of the evaluation window the month belongs to. */
   shareByMonth: Map<string, number>
-  /** One entry per evaluation window: its display end month (natural
-   * period end clamped to the horizon) + share-derived tier/rate. */
   windowEnds: Array<{
     termId: string
     month: string
@@ -48,6 +22,7 @@ export type MarketShareDisplayData = {
 export async function computeMarketShareDisplayForContract(
   contract: AccrualContract,
   facilityIds: readonly string[],
+  asOf: Date = new Date(),
 ): Promise<MarketShareDisplayData | null> {
   const msTerms = contract.terms.filter(
     (t) => t.termType === "market_share" && t.tiers.length > 0,
@@ -65,11 +40,9 @@ export async function computeMarketShareDisplayForContract(
       effectiveStart: term.effectiveStart ?? null,
       effectiveEnd: term.effectiveEnd ?? null,
       evaluationPeriod: term.evaluationPeriod ?? null,
+      today: asOf,
     })
     if (!grid) continue
-    // Closed windows (the writer's buckets) + the currently-running tail
-    // window when it has started — its share is the to-date share (the
-    // helper's COG queries are clamped at grid.end).
     const windows = [...grid.windows]
     if (
       grid.openTail &&
@@ -78,9 +51,6 @@ export async function computeMarketShareDisplayForContract(
       windows.push(grid.openTail)
     }
     if (windows.length === 0) continue
-    // Same category scoping the threshold dispatcher feeds the writer
-    // (`recompute-accrual.ts`): explicit term categories, else the
-    // contract's product category name.
     const scopedCategoryNames =
       term.appliesTo === "specific_category" &&
       Array.isArray(term.categories) &&
@@ -105,8 +75,6 @@ export async function computeMarketShareDisplayForContract(
         t.spendMax === null || t.spendMax === undefined
           ? null
           : Number(t.spendMax),
-      // Unused for tier SELECTION; the display rate comes from
-      // resolveOverlayTierRate so dollar payouts never render as %.
       rebateValue: Number(t.rebateValue ?? 0),
     }))
     for (let i = 0; i < windows.length; i++) {
@@ -133,8 +101,6 @@ export async function computeMarketShareDisplayForContract(
         const key = `${cursor.getUTCFullYear()}-${String(
           cursor.getUTCMonth() + 1,
         ).padStart(2, "0")}`
-        // Multi-market-share contracts: later terms win on collisions —
-        // the column carries one number per month.
         shareByMonth.set(key, share)
         endMonthKey = key
         cursor.setUTCMonth(cursor.getUTCMonth() + 1)
