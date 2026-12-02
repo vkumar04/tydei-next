@@ -1,5 +1,6 @@
 "use server"
 
+import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
@@ -176,7 +177,7 @@ export async function getVendorRebateStatement(
       facilityName: c.facility?.name ?? "N/A",
       earnedThisPeriod,
       collectedThisPeriod,
-      outstanding: lifetimeEarned - lifetimeCollected,
+      outstanding: rebateOutstanding(lifetimeEarned, lifetimeCollected),
     }
   })
 

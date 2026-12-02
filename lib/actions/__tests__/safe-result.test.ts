@@ -16,6 +16,23 @@ describe("humanizeActionError", () => {
     )
   })
 
+  it("hides a Prisma error's raw message behind the action label and code", () => {
+    const err = Object.assign(new Error("Invalid `prisma.contract.update()` invocation: raw SQL detail"), {
+      name: "PrismaClientKnownRequestError",
+      code: "P2002",
+    })
+    expect(humanizeActionError(err, "updateContract")).toBe(
+      "updateContract failed: database error (P2002)",
+    )
+  })
+
+  it("names the Prisma error class when there is no code", () => {
+    const err = Object.assign(new Error("Argument `name` is missing."), {
+      name: "PrismaClientValidationError",
+    })
+    expect(humanizeActionError(err)).toBe("action failed: database error (PrismaClientValidationError)")
+  })
+
   it("falls back to a string for non-Error throws", () => {
     expect(humanizeActionError("boom")).toBe("boom")
     expect(humanizeActionError(undefined)).toBe("Unknown error")
@@ -53,6 +70,20 @@ describe("toSafeResult", () => {
     expect(res.ok).toBe(false)
     if (res.ok) throw new Error("expected !res.ok")
     expect(res.code).toBe("P2002")
+  })
+
+  it("labels a Prisma failure with the operation instead of returning its raw message", async () => {
+    const res = await toSafeResult("importContractPricing", {}, async () => {
+      throw Object.assign(new Error("Unique constraint failed on the fields: (`sku`)"), {
+        name: "PrismaClientKnownRequestError",
+        code: "P2002",
+      })
+    })
+    expect(res).toEqual({
+      ok: false,
+      error: "importContractPricing failed: database error (P2002)",
+      code: "P2002",
+    })
   })
 
   it("logs the failure with its label + context for production debugging", async () => {

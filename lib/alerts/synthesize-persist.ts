@@ -94,13 +94,12 @@ export async function runAlertSynthesisForFacility(
     }),
     prisma.rebate.findMany({
       where: {
-        collectionDate: null,
-        payPeriodEnd: { lte: new Date() },
         contract: {
           OR: [
             { facilityId },
             { contractFacilities: { some: { facilityId } } },
           ],
+          rebates: { some: { collectionDate: null } },
         },
       },
       select: {

@@ -10,8 +10,10 @@ import {
 } from "@/lib/validators/contracts"
 import { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
+import { humanizeActionError } from "@/lib/actions/safe-result"
 import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
+import { unstable_rethrow } from "next/navigation"
 import {
   invalidateContractAnalytics,
   invalidateFacilitiesAnalytics,
@@ -84,11 +86,36 @@ export async function updateContract(id: string, input: UpdateContractInput) {
   }
 }
 
+export async function updateContractSafe(
+  id: string,
+  input: UpdateContractInput,
+): Promise<
+  | { ok: true; contract: Awaited<ReturnType<typeof _updateContractImpl>> }
+  | { ok: false; error: string; code?: string }
+> {
+  let facilityId: string | null = null
+  try {
+    const session = await requireFacility()
+    facilityId = session.facility.id
+    const contract = await _updateContractImpl(id, input, session)
+    return { ok: true, contract }
+  } catch (err) {
+    unstable_rethrow(err)
+    console.error("[updateContractSafe]", err, { contractId: id, facilityId })
+    const code =
+      err && typeof err === "object" && "code" in err
+        ? String((err as { code?: unknown }).code ?? "") || undefined
+        : undefined
+    return { ok: false, error: humanizeActionError(err, "updateContract"), code }
+  }
+}
+
 async function _updateContractImpl(
   id: string,
   input: UpdateContractInput,
+  facilitySession?: Awaited<ReturnType<typeof requireFacility>>,
 ) {
-  const session = await requireFacility()
+  const session = facilitySession ?? (await requireFacility())
   const { facility } = session
   await requireCanMutate()
   const data = updateContractSchema.parse(input)

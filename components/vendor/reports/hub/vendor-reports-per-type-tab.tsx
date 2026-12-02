@@ -1,5 +1,6 @@
 "use client"
 
+import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
@@ -21,15 +22,6 @@ import type { ContractPeriodRow } from "@/components/facility/reports/report-col
 import type { ReportsDateRange, VendorReportsContract } from "./vendor-reports-types"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 
-/**
- * Vendor per-contract-type tab — mirror of the facility
- * `ReportsPerTypeTab`. Fetches contract+period data via the vendor
- * `getVendorReportData` action (which returns the byte-identical shape of
- * the facility `getReportData`) and renders the shared presentational
- * children (`ReportContractHeader` / `ReportPeriodTable` /
- * `ReportTrendChart`) verbatim.
- */
-
 export type PerTypeTab =
   | "usage"
   | "capital"
@@ -42,13 +34,10 @@ export interface VendorReportsPerTypeTabProps {
   tab: PerTypeTab
   vendorId: string
   dateRange: ReportsDateRange
-  /** "all" or a specific facility id (Reports Hub facility selector). */
   facilityId: string
   selectedContract: VendorReportsContract | null
 }
 
-// The vendor `getVendorReportData` action has no dedicated `pricing_only`
-// bucket — the closest fit is `usage` (shared period shape).
 const TAB_TO_SERVER_TYPE: Record<
   PerTypeTab,
   "usage" | "service" | "capital" | "tie_in" | "grouped"
@@ -183,7 +172,6 @@ export function VendorReportsPerTypeTab({
     )
   }
 
-  // ── Per-contract drill-down (a single contract is selected) ──────
   if (drillDownContract) {
     const detailType = TAB_TO_DETAIL_TYPE[tab]
     return (
@@ -328,7 +316,7 @@ function renderHeaders(tab: PerTypeTab) {
 function renderCells(tab: PerTypeTab, row: ContractAggregate) {
   switch (tab) {
     case "usage": {
-      const uncollected = row.rebateEarned - row.rebateCollected
+      const uncollected = rebateOutstanding(row.rebateEarned, row.rebateCollected)
       return (
         <>
           <td className="px-4 py-3 text-right">{formatCurrency(row.spend)}</td>

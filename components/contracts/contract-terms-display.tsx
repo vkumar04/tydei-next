@@ -40,14 +40,9 @@ type ContractTermWithTiers = ContractTerm & { tiers: ContractTier[] }
 interface ContractTermsDisplayProps {
   terms: ContractTermWithTiers[]
   currentSpend?: number
-  /** Per-term spend keyed by term.id, from termScopedSpendWhere — the same
-   *  basis the utilization panel and the accrual engine use. */
   termScopedSpend?: Record<string, number>
-  /**
-   * Contract-level qualification metrics, threaded through to the per-term
-   * tier qualifier so market_share / compliance_rebate terms compare
-   * against the right metric (not dollar spend). Bug Cluster B fix.
-   */
+  termPaidShare?: Record<string, number>
+  showProjections?: boolean
   currentMarketShare?: number | null
   complianceRate?: number | null
 }
@@ -57,32 +52,18 @@ function TierProgressCard({
   currentSpend,
   currentMarketShare,
   complianceRate,
+  paidShare = 1,
+  showProjections = true,
 }: {
   term: ContractTermWithTiers
   currentSpend: number
   currentMarketShare?: number | null
   complianceRate?: number | null
+  paidShare?: number
+  showProjections?: boolean
 }) {
   if (term.tiers.length === 0) return null
 
-  // 2026-07-29 math audit (CRITICAL). `ContractTier.rebateValue` is stored
-  // as a FRACTION for percent_of_spend (0.10 = 10%), but every rebate engine
-  // entry point takes INTEGER PERCENT and divides by 100 internally
-  // (lib/rebates/engine/shared/cumulative.ts: `eligibleAmount * rebateValue / 100`).
-  // Passing the raw fraction divided by 100 a second time, so every dollar
-  // this card projected was 100x too small.
-  //
-  // Measured on the live Smith & Nephew ladder (T1 0-1,499,999 @ 0.10,
-  // T2 1.5M-1,999,999 @ 0.15, T3 2M+ @ 0.20) at $806,162.47 contract spend:
-  //   before  projectedAdditionalRebate = $1,443.84
-  //   after                             = $144,383.75   (ratio exactly 100)
-  // The engine's own unit contract is settled by tests/contracts/tier-progress.test.ts,
-  // whose fixtures use 2 / 3 / 4 — integer percent.
-  //
-  // `scaleRebateValueForEngine` is the one helper that owns this conversion
-  // (AGENTS.md "Rebate units are per-rebateType"): it multiplies by 100 ONLY
-  // for percent_of_spend and leaves fixed-dollar types alone, so a
-  // $30,000 fixed_rebate tier does not become $3,000,000.
   const tiersForEngine: TierLike[] = term.tiers.map((t) => ({
     tierNumber: t.tierNumber,
     tierName: t.tierName ?? null,
@@ -92,12 +73,6 @@ function TierProgressCard({
   }))
   const method = (term.rebateMethod ?? "cumulative") as RebateMethodName
 
-  // Bug Cluster B fix: route market-share / compliance terms through the
-  // contract-level metric instead of dollar spend. Without this, a
-  // market-share term with tier.spendMin in market-share-percent units
-  // (column-reuse pattern) gets qualified against dollar spend that is
-  // orders of magnitude larger → engine picks the top tier on every
-  // contract.
   const metric = pickThresholdMetric(term.termType, {
     currentSpend,
     currentMarketShare: currentMarketShare ?? null,
@@ -115,15 +90,14 @@ function TierProgressCard({
   const nextLabel = progress.nextTier
     ? progress.nextTier.tierName ?? `Tier ${progress.nextTier.tierNumber}`
     : null
+  const nextSourceTier = progress.nextTier
+    ? term.tiers.find((t) => t.tierNumber === progress.nextTier!.tierNumber)
+    : undefined
+  const payableAdditional =
+    nextSourceTier?.rebateType === "fixed_rebate"
+      ? progress.projectedAdditionalRebate
+      : progress.projectedAdditionalRebate * Math.min(1, Math.max(0, paidShare))
 
-  // Pull the source Prisma tier (not the engine's pre-scaled view) so we
-  // can route rate-label formatting through the canonical helper. The
-  // progress calculator returns `rebateValue` as the raw fraction (0.03),
-  // but different engines (cumulative vs marginal) historically handed it
-  // back in different units — hand-rolling `* 100` here is how R5.22's
-  // "Current: Tier 1 - 300.0%" bug creeps back in. Formatting via
-  // `formatTierRebateLabel` also correctly handles non-percent tier
-  // types (fixed/per-unit) as currency rather than as "%".
   const sourceTier = term.tiers.find(
     (t) => t.tierNumber === progress.currentTier!.tierNumber,
   )
@@ -133,12 +107,6 @@ function TierProgressCard({
         toDisplayRebateValue("percent_of_spend", progress.currentTier.rebateValue),
       )
 
-  // Charles W1.W-B3: the progress bar's primary denominator is the
-  // BASELINE — the spendMin of the first tier that starts earning a
-  // rebate. When the facility is already past baseline, label the card
-  // "Past baseline — N% to next tier" and use the next-tier threshold
-  // as the denominator for the secondary bar. If tier 1 has
-  // spendMin=$0 the baseline is trivially met.
   const sortedTiers = [...tiersForEngine].sort(
     (a, b) => Number(a.spendMin) - Number(b.spendMin),
   )
@@ -177,11 +145,11 @@ function TierProgressCard({
           {formatCurrency(baselineSpend)}
         </div>
       ) : (
-        progress.nextTier && progress.projectedAdditionalRebate > 0 && (
+        showProjections && progress.nextTier && payableAdditional > 0 && (
           <div className="text-xs text-muted-foreground">
             Projected additional rebate at {nextLabel}:{" "}
             <span className="font-medium text-foreground">
-              {formatCurrency(progress.projectedAdditionalRebate)}
+              {formatCurrency(payableAdditional)}
             </span>
           </div>
         )
@@ -203,31 +171,12 @@ function TierDisplay({
 }: {
   tier: ContractTier
   currentSpend?: number
-  /** Bug A3 (bugs.rtfd 2026-06-11): the contract-level market-share %
-   *  (0–100) — the metric `pickThresholdMetric` routes market_share
-   *  terms through. The bar fill for market-share tiers must compare
-   *  THIS against the percent thresholds, never `currentSpend` dollars
-   *  (dollars dwarf 0–100, so every bar rendered fully achieved). */
   currentMarketShare?: number
   currentTierNumber?: number
   isTopTier?: boolean
   rebateMethod?: "cumulative" | "marginal"
-  /** Bug 3 (2026-05-17): when true, render the tier threshold in
-   *  UNITS (sourced from `volumeMin/volumeMax`) instead of dollars. */
   isVolumeTerm?: boolean
-  /** Bug 2026-05-20 (Vick): when true, render the tier threshold as a
-   *  market-share % (sourced from `marketShareMin/marketShareMax`)
-   *  instead of dollar ranges. Falls back to spendMin/spendMax if the
-   *  market-share fields aren't set on legacy rows. */
   isMarketShareTerm?: boolean
-  /** True when the parent term is scoped to specific categories or SKUs.
-   *  We suppress the dollar-projection annotation in that case because
-   *  the only `currentSpend` we have is the contract-wide aggregate —
-   *  projecting from it produces identical numbers across differently-
-   *  scoped terms (e.g. all Arthrex Qualified Annual Spend shows the
-   *  same projected dollars as the Distal Extremities Rebate sub-scope,
-   *  which is wrong). Showing no annotation is more honest than showing
-   *  misleading numbers. */
   termIsScoped?: boolean
 }) {
   const rebateLabel = formatTierRebateLabel(
@@ -238,23 +187,11 @@ function TierDisplay({
   const spendMin = Number(tier.spendMin)
   const spendMax = tier.spendMax ? Number(tier.spendMax) : null
 
-  // Market-share threshold fields: writers persist dedicated
-  // marketShareMin/Max columns AND mirror them into spendMin/spendMax
-  // (lib/actions/pending-contracts.ts column-reuse); legacy rows carry
-  // the percent only in the mirror — so fall back, same as the range
-  // label below.
   const msMin =
     tier.marketShareMin != null ? Number(tier.marketShareMin) : spendMin
   const msMax =
     tier.marketShareMax != null ? Number(tier.marketShareMax) : spendMax
 
-  // Bug A3 (bugs.rtfd 2026-06-11): bar fill must compare the metric in
-  // the tier's own unit. Market-share tiers store PERCENT (0–100)
-  // thresholds; the old inline math compared dollar `currentSpend`
-  // ($782,541) against them, so `spend >= spendMin` was always true and
-  // every bar (0%+ / 50%+ / 100%+) rendered fully achieved at 71.1%
-  // actual share. Both unit families now share the canonical
-  // `computeTierBarProgress`; only the metric/threshold routing differs.
   const progress = isMarketShareTerm
     ? computeTierBarProgress({
         metric: currentMarketShare ?? 0,
@@ -267,13 +204,6 @@ function TierDisplay({
         thresholdMax: spendMax,
       })
 
-  // Charles W1.I: show dollar-amount context alongside the rate.
-  // "$Y to unlock" / "earning $X at $spend" / non-percent unit suffix.
-  //
-  // When the term is scoped to specific categories or SKUs we skip the
-  // dollar projection entirely — the only spend we have access to is
-  // contract-wide, which produces misleadingly-identical numbers across
-  // differently-scoped terms (user-reported bug 2026-04-23).
   const annotation =
     termIsScoped
       ? tier.rebateType !== "percent_of_spend"
@@ -346,9 +276,7 @@ function TierDisplay({
                     : `${formatNumber(vMin)} – ${formatNumber(vMax)} units`
                 })()
               : isMarketShareTerm
-              ? // Same msMin/msMax (dedicated columns ?? spendMin/Max
-                // mirror) that drives the bar fill above — one fallback,
-                // no label-vs-bar drift (bugs.rtfd 2026-06-11 A3).
+              ?
                 msMax === null
                 ? `${msMin.toFixed(1)}%+ market share`
                 : `${msMin.toFixed(1)}% – ${msMax.toFixed(1)}% market share`
@@ -372,11 +300,6 @@ function TierDisplay({
   )
 }
 
-/**
- * Renders a chip row like `Categories: [Implants, Orthopedic, Spine]
- * (+3 more)`. Caps the visible chips at 8 so a 40-CPT scope doesn't
- * blow out the term card; surplus collapses into a `+N more` counter.
- */
 function ScopeChipRow({ label, values }: { label: string; values: string[] }) {
   const MAX_VISIBLE = 8
   const visible = values.slice(0, MAX_VISIBLE)
@@ -396,7 +319,7 @@ function ScopeChipRow({ label, values }: { label: string; values: string[] }) {
   )
 }
 
-export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, currentMarketShare, complianceRate }: ContractTermsDisplayProps) {
+export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, termPaidShare, showProjections = true, currentMarketShare, complianceRate }: ContractTermsDisplayProps) {
   if (terms.length === 0) {
     return (
       <Card>
@@ -444,17 +367,6 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, cur
               </AccordionTrigger>
               <AccordionContent>
                 <div className="space-y-3 pt-2">
-                  {/* Charles 2026-04-26 #75/#76, reworded for bugs.rtfd
-                      2026-06-11 A5: the original banner claimed volume
-                      terms NEED CPT codes ("the engine has nothing to
-                      count") — stale since the COG-quantity fallback
-                      shipped (bug #17 + 2026-06-10 commit 59333750):
-                      with no CPT codes the engine sums line-item
-                      quantity from the contract vendors' COG records and
-                      still accrues. Keep the banner informational (CPT
-                      codes switch the basis to Case Costing procedure
-                      counts), and skip it for purchase_order-basis
-                      terms, which count POs and never use CPT codes. */}
                   {(term.termType === "volume_rebate" ||
                     term.termType === "rebate_per_use" ||
                     term.termType === "capitated_pricing_rebate") &&
@@ -476,11 +388,6 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, cur
                         </p>
                       </div>
                     )}
-                  {/* Charles 2026-04-26 #55: same banner pattern for
-                      carve-out terms. The engine reads the per-line
-                      carveOutPercent from ContractPricing rows; if the
-                      pricing file didn't carry that column, every line
-                      gets a 0% rate and the term computes nothing. */}
                   {term.termType === "carve_out" && (
                     <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
                       <p className="font-semibold">
@@ -498,14 +405,6 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, cur
                       </p>
                     </div>
                   )}
-                  {/* Bug 2026-05-18 (Vick "categories not here"): the
-                      Rebates & Tiers tab previously only surfaced
-                      Baseline / Spend Baseline / Evaluation. The user
-                      reads this section to audit *what the rebate
-                      applies to* — so include Product Scope, Categories,
-                      REF#s, CPTs, Volume Counted By, baselines, and
-                      Payment Timing here too. Empty fields collapse so
-                      a simple `all_products` term still reads clean. */}
                   <div className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
                     <div>
                       <DefinitionTooltip term="baseline_type">
@@ -525,8 +424,6 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, cur
                         {term.evaluationPeriod}
                       </span>
                     </div>
-                    {/* Bug 5 (Vick 2026-06-02): Payment Timing removed — it
-                        duplicated Evaluation Period and isn't engine-wired. */}
                     <div>
                       <span className="text-muted-foreground">Scope: </span>
                       <span className="capitalize">
@@ -585,10 +482,6 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, cur
                     </div>
                   )}
                   {(() => {
-                    // Pick the spend that actually applies to THIS term:
-                    // scoped spend when the term is category-scoped and
-                    // the server provided a value, otherwise the contract-
-                    // wide aggregate (correct for all_products terms).
                     const effectiveSpend =
                       termScopedSpend?.[term.id] !== undefined
                         ? termScopedSpend[term.id]
@@ -599,16 +492,6 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, cur
                     if (effectiveSpend === undefined || term.tiers.length === 0) {
                       return null
                     }
-                    // Bug 2026-05-25 (Vick): carve_out terms render "Tier 1 /
-                    // Tier 2 / Tier 3 · 18.9% top rate" even when the user
-                    // entered no tiers. The engine doesn't use the tier
-                    // ladder for carve_out (per the amber warning banner
-                    // above — "engine reads per-line rates from pricing"),
-                    // so showing the tier ladder is just visual noise that
-                    // contradicts the warning. Carve-out terms may still
-                    // carry phantom tier rows from AI extraction or default
-                    // form scaffolds; suppress the ladder UI for them and
-                    // let the Pricing tab show the per-line percents.
                     if (term.termType === "carve_out") {
                       return null
                     }
@@ -619,6 +502,8 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, cur
                           currentSpend={effectiveSpend}
                           currentMarketShare={currentMarketShare}
                           complianceRate={complianceRate}
+                          paidShare={termPaidShare?.[term.id] ?? 1}
+                          showProjections={showProjections}
                         />
                         {usingScopedSpend && (
                           <p className="text-[11px] italic text-muted-foreground">
@@ -630,17 +515,6 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, cur
                           const sorted = [...term.tiers].sort(
                             (a, b) => Number(a.spendMin) - Number(b.spendMin),
                           )
-                          // 0 = "below baseline" sentinel — spend hasn't
-                          // reached even the lowest tier's spendMin. The
-                          // annotation logic in `formatTierDollarAnnotation`
-                          // (lib/contracts/tier-rebate-label.ts:91) treats
-                          // this as "to unlock" and correctly suppresses the
-                          // top-rate projection. Pre-fix this defaulted to
-                          // sorted[0].tierNumber, so a scoped term with
-                          // current spend ($302k) below tier 1's floor
-                          // ($825k) was rendered as "top rate — projects 2%
-                          // of $302k = $6,053", a phantom rebate that doesn't
-                          // exist (Bug #3).
                           const tierMetric = pickThresholdMetric(term.termType, {
                             currentSpend: effectiveSpend,
                             currentMarketShare: currentMarketShare ?? null,
@@ -665,17 +539,10 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, cur
                                   key={tier.id}
                                   tier={tier}
                                   currentSpend={effectiveSpend}
-                                  // Bug A3 (bugs.rtfd 2026-06-11): the
-                                  // same metric pickThresholdMetric
-                                  // routes market_share terms through —
-                                  // bar fill needs percent vs percent,
-                                  // not dollars vs percent.
                                   currentMarketShare={currentMarketShare ?? undefined}
                                   currentTierNumber={currentTierNumber}
                                   isTopTier={isTopTierReached}
                                   rebateMethod={(term.rebateMethod ?? "cumulative") as "cumulative" | "marginal"}
-                                  // Now that the scoped spend is correct,
-                                  // the annotation can render honest numbers.
                                   termIsScoped={false}
                                   isVolumeTerm={term.termType === "volume_rebate"}
                                   isMarketShareTerm={term.termType === "market_share"}

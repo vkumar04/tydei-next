@@ -1,33 +1,5 @@
 "use server"
 
-/**
- * Capitated rebate adapter + server action — Charles canonical engine
- * wiring 2026-05-05 (T5).
- *
- * Wires the tested `lib/rebates/engine/capitated.ts` to the Prisma data
- * model. Capitated terms ring-fence a group of reference numbers behind
- * a per-period spend cap; an optional embedded sub-engine
- * (SPEND_REBATE or TIER_PRICE_REDUCTION) is then evaluated on the
- * capped slice. The bridge handles the embedded SPEND_REBATE case
- * (built from the same term's tiers); embedded TIER_PRICE_REDUCTION is
- * not yet expressible in tydei's term schema.
- *
- * Why a wrapper, not a recompute writer: capitated terms (specifically
- * `capitated_pricing_rebate`) currently route through
- * `recomputeVolumeAccrualForTerm` (CPT-occurrence-based per-procedure
- * rebate). The CAPITATED engine is a different shape — it caps DOLLAR
- * group spend and pays the embedded rebate on the capped amount.
- * Touching the existing volume writer would change persisted
- * Rebate-row numbers and is out of scope. This wrapper exposes the
- * canonical engine for future Performance + reports surfaces.
- *
- * Term-type routing: this wrapper handles
- * `capitated_price_reduction` (the only term type the bridge maps to
- * CAPITATED today). `capitated_pricing_rebate` is routed by the bridge
- * to VOLUME_REBATE because that's how the seed + UI model it; calling
- * this wrapper on a `capitated_pricing_rebate` term will skip with a
- * diagnostic.
- */
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
@@ -39,19 +11,20 @@ import type {
   RebateResult,
 } from "@/lib/rebates/engine/types"
 import { serialize } from "@/lib/serialize"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 
 export interface CapitatedRebateInput {
   contractId: string
-  /** Window start (defaults to contract.effectiveDate). */
   periodStart?: Date | null
-  /** Window end (defaults to today, capped at contract.expirationDate). */
   periodEnd?: Date | null
 }
 
 export interface CapitatedRebateResult {
   contractId: string
   termId: string | null
-  /** null when the contract has no capitated_price_reduction term with a periodCap. */
   result: RebateResult | null
   diagnostics: {
     skipReason?: string
@@ -60,15 +33,6 @@ export interface CapitatedRebateResult {
   }
 }
 
-/**
- * Compute the canonical-engine capitated rebate for a contract over a
- * window. Pulls the first `capitated_price_reduction` term that has a
- * non-null `periodCap`, builds the engine config via the bridge,
- * filters COG to the term's `groupedReferenceNumbers`, and runs the
- * engine.
- *
- * Auth: `requireFacility` + `contractOwnershipWhere`.
- */
 export async function getCapitatedRebateForContract(
   input: CapitatedRebateInput,
 ): Promise<CapitatedRebateResult> {
@@ -82,6 +46,7 @@ export async function getCapitatedRebateForContract(
         include: { tiers: { orderBy: { tierNumber: "asc" } } },
         orderBy: { createdAt: "asc" },
       },
+      contractFacilities: { select: { facilityId: true } },
     },
   })
 
@@ -126,13 +91,9 @@ export async function getCapitatedRebateForContract(
     ),
   )
 
-  // Pull every COG row for the contract's vendor in window. The
-  // engine itself filters by `groupedReferenceNumbers` ([A8]) — we
-  // could pre-filter at the DB layer but that obscures the cap-overage
-  // diagnostics if a row is just outside the group.
   const cog = await prisma.cOGRecord.findMany({
     where: {
-      facilityId: facility.id,
+      ...cogFacilityWhere(contractAccrualFacilityIds(contract, facility.id)),
       vendorId: contract.vendorId,
       transactionDate: { gte: start, lte: end },
     },

@@ -1,12 +1,5 @@
 "use server"
 
-/**
- * Contract insights — live compliance / market share / price variance.
- *
- * Extracted from lib/actions/contracts.ts during subsystem F5 (tech
- * debt split). Re-exported from there for backward-compat with existing
- * import sites.
- */
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
@@ -25,11 +18,14 @@ import {
 import { serialize } from "@/lib/serialize"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 
 export async function getContractInsights(contractId: string) {
   const { facility } = await requireFacility()
 
-  // Charles audit round-11 BLOCKER: scope by ownership.
   const contract = await prisma.contract.findFirstOrThrow({
     where: contractOwnershipWhere(contractId, facility.id),
     include: {
@@ -37,28 +33,16 @@ export async function getContractInsights(contractId: string) {
       purchaseOrders: {
         include: { lineItems: true },
       },
-      // Bug #19 (2026-05-11, Vick): the market-share section below
-      // queried `cOGRecord.aggregate` with `productCategoryId`, which
-      // is NOT a column on COGRecord (COGRecord.category is a plain
-      // string, not an FK). That threw `Unknown argument
-      // productCategoryId` for every contract that has a primary
-      // category set — including post-create redirect on the new
-      // market-share contract surface, which is what produced the
-      // generic "Failed to create contract" toast (the underlying
-      // server-component throw got prod-redacted into a digest).
-      // Load the category's name here so we can filter the COG rows
-      // against `category` (string) instead.
       productCategory: { select: { name: true } },
-      // Bug 2026-05-20 (Vick): the Performance tab Market Share card
-      // showed 0.0% because the query below only narrowed to the single
-      // primary `productCategory`. Contracts now carry the full multi-
-      // category list via `contractCategories`; include it so we can
-      // aggregate across every category the contract actually covers.
       contractCategories: {
         include: { productCategory: { select: { name: true } } },
       },
+      contractFacilities: { select: { facilityId: true } },
     },
   })
+  const spendFacilityWhere = cogFacilityWhere(
+    contractAccrualFacilityIds(contract, facility.id),
+  )
 
   const priceMap = new Map<string, number>()
   for (const item of contract.pricingItems) {
@@ -76,16 +60,12 @@ export async function getContractInsights(contractId: string) {
     priceByItem: priceMap,
   }
 
-  // Group-aware: a grouped contract spans every vendor in
-  // contractVendorIds(), not just the primary. Scoping the PO/invoice
-  // reads to the bare `contract.vendorId` silently dropped the member
-  // vendors' purchases (the recurring group-vendor drift class).
   const vendorIds = contractVendorIds(contract)
 
   const poLines = await prisma.pOLineItem.findMany({
     where: {
       purchaseOrder: {
-        facilityId: facility.id,
+        ...spendFacilityWhere,
         vendorId: { in: vendorIds },
       },
     },
@@ -93,9 +73,6 @@ export async function getContractInsights(contractId: string) {
   })
 
   const purchases: CompliancePurchase[] = poLines.map((l) => ({
-    // Keep the primary contract vendorId so every grouped purchase still
-    // matches the single ComplianceContract (calculateComplianceRate
-    // matches purchase↔contract by exact vendorId equality).
     vendorId: contract.vendorId,
     vendorItemNo: l.vendorItemNo ?? "",
     unitPrice: Number(l.unitPrice),
@@ -111,7 +88,7 @@ export async function getContractInsights(contractId: string) {
   const invoiceLines = await prisma.invoiceLineItem.findMany({
     where: {
       vendorItemNo: { in: contract.pricingItems.map((p) => p.vendorItemNo) },
-      invoice: { facilityId: facility.id, vendorId: { in: vendorIds } },
+      invoice: { ...spendFacilityWhere, vendorId: { in: vendorIds } },
     },
     select: {
       id: true,
@@ -136,9 +113,6 @@ export async function getContractInsights(contractId: string) {
   const priceVariance = analyzePriceDiscrepancies(varianceLines, priceLookup)
 
   let marketShare: (MarketShareResult & { scope?: "categoryScoped" | "vendorTotal" }) | null = null
-  // Pull every category the contract scopes — primary + join table —
-  // and de-duplicate. The Performance tab card aggregates vendor /
-  // facility spend across the union.
   const contractCategoryNames = Array.from(
     new Set(
       [
@@ -147,17 +121,13 @@ export async function getContractInsights(contractId: string) {
       ].filter((n): n is string => !!n),
     ),
   )
-  // Bug 2026-05-20 (Vick "Ortho Joint ↔ Joint Ortho"): the COG.category
-  // string is free-form and drifts across imports. Expand the contract's
-  // category list to include every stored COG category whose canonical
-  // form matches one of ours, so token-shuffled aliases still aggregate.
   const wantedCanonical = new Set(
     contractCategoryNames.map(canonicalizeCategoryName).filter(Boolean),
   )
   const distinctCogCategories = wantedCanonical.size > 0
     ? await prisma.cOGRecord.findMany({
         where: {
-          facilityId: facility.id,
+          ...spendFacilityWhere,
           category: { not: null },
         },
         distinct: ["category"],
@@ -177,7 +147,7 @@ export async function getContractInsights(contractId: string) {
     const [vendorAgg, categoryAgg] = await Promise.all([
       prisma.cOGRecord.aggregate({
         where: {
-          facilityId: facility.id,
+          ...spendFacilityWhere,
           vendorId: contract.vendorId,
           category: { in: categoryNames },
         },
@@ -185,7 +155,7 @@ export async function getContractInsights(contractId: string) {
       }),
       prisma.cOGRecord.aggregate({
         where: {
-          facilityId: facility.id,
+          ...spendFacilityWhere,
           category: { in: categoryNames },
         },
         _sum: { extendedPrice: true },
@@ -203,11 +173,6 @@ export async function getContractInsights(contractId: string) {
     }
   }
 
-  // Bug #15 (2026-05-24): tie-in and other contracts whose stored
-  // category name doesn't match any COG.category often show "0.0%
-  // Market Share" despite real vendor spend. Fall back to a vendor-
-  // vs-facility-total scope so the metric is meaningful instead of
-  // misleadingly zero. UI surfaces a "vendor-wide" qualifier.
   const vendorTotalFallbackNeeded =
     marketShare !== null && marketShare.currentMarketShare === 0
   const vendorTotalFallbackEligible =
@@ -215,11 +180,11 @@ export async function getContractInsights(contractId: string) {
   if ((vendorTotalFallbackNeeded || vendorTotalFallbackEligible) && contract.vendorId !== null) {
     const [vendorAllAgg, facilityAllAgg] = await Promise.all([
       prisma.cOGRecord.aggregate({
-        where: { facilityId: facility.id, vendorId: contract.vendorId },
+        where: { ...spendFacilityWhere, vendorId: contract.vendorId },
         _sum: { extendedPrice: true },
       }),
       prisma.cOGRecord.aggregate({
-        where: { facilityId: facility.id },
+        where: spendFacilityWhere,
         _sum: { extendedPrice: true },
       }),
     ])
@@ -248,9 +213,6 @@ export async function getContractInsights(contractId: string) {
       bySeverity: priceVariance.bySeverity,
     },
     marketShare,
-    // Bug #15: surface contractType so the UI can show tie-in-specific
-    // empty-state messages on cards that legitimately have no PO/
-    // invoice data for capital contracts.
     contractType: contract.contractType,
   })
 }

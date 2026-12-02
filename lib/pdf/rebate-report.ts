@@ -1,11 +1,10 @@
+import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { prisma } from "@/lib/db"
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { addFooter, addHeader, fmtCurrency, fmtDate, getFinalY } from "./shared"
-
-// ─── Rebate Report ────────────────────────────────────────────────
 
 export async function generateRebateReport(
   facilityId: string,
@@ -37,16 +36,11 @@ export async function generateRebateReport(
     `${fmtDate(dateRange.from)} - ${fmtDate(dateRange.to)}`
   )
 
-  // ── Summary Stats ──
-  // Canonical helpers (Charles 2026-04-23 audit). Earned sums only
-  // rows whose payPeriodEnd <= today; collected sums only rows with a
-  // non-null collectionDate. Matches Contract Detail / Dashboard /
-  // Contracts List semantics exactly.
   let y = 56
   const totalEarned = sumEarnedRebatesLifetime(rebates)
   const totalCollected = sumCollectedRebates(rebates)
   const totalUnearned = rebates.reduce((s, r) => s + Number(r.rebateUnearned), 0)
-  const outstanding = totalEarned - totalCollected
+  const outstanding = rebateOutstanding(totalEarned, totalCollected)
 
   doc.setFont("helvetica", "bold")
   doc.setFontSize(12)
@@ -72,7 +66,6 @@ export async function generateRebateReport(
     margin: { left: 14 },
   })
 
-  // ── Rebate Details ──
   y = getFinalY(doc, y)
   y += 10
 

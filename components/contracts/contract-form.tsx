@@ -62,12 +62,6 @@ interface CategoryOption {
   name: string
 }
 
-/**
- * UI-only shape for a per-category market-share commitment row. `_uid` is a
- * stable client identity for React keys / delete; it is NOT persisted (the
- * contract validator strips it on save). Rows hydrated from stored JSON on
- * the edit page arrive without `_uid`, so it is backfilled on read.
- */
 const NO_CATEGORY_IDS: string[] = []
 
 interface MsbcUiRow {
@@ -76,25 +70,8 @@ interface MsbcUiRow {
   commitmentPct: number
 }
 
-// ─── Linked-contract picker scope ───────────────────────────────
-//
-// The capital tie-in picker used to fetch `getContracts({ pageSize: 100 })`,
-// map the page straight into a `<Select>`, and ignore the `total` the action
-// returns. Ordered `updatedAt desc`, that made contract 101 — any contract not
-// touched recently — impossible to link, with nothing on screen saying so and
-// no way to search from inside the dropdown. `pageSize` is capped at 100 by
-// `contractFiltersSchema`, so "just fetch them all" is not on the table: the
-// list is server-SEARCHED instead, and states its cap.
-
-/** One page of link candidates. Small on purpose — search reaches the rest. */
 export const CONTRACT_LINK_PAGE_SIZE = 25
 
-/**
- * Args for the link picker's `getContracts` read. The search term goes to the
- * SERVER (`getContracts` matches name / vendor name / contract number over the
- * whole facility scope); filtering the fetched page client-side would only
- * ever search the page.
- */
 export function contractLinkQueryArgs(search: string): {
   search?: string
   pageSize: number
@@ -106,11 +83,6 @@ export function contractLinkQueryArgs(search: string): {
   }
 }
 
-/**
- * The line printed under the candidate list when the server holds more
- * matches than one page. `null` when the list is complete — a cap that is
- * really there gets named, and one that isn't stays quiet.
- */
 export function contractLinkCapNotice(
   loaded: number,
   total: number,
@@ -125,23 +97,6 @@ export function contractLinkCapNotice(
   )
 }
 
-// ─── Derived-metric captions ────────────────────────────────────
-//
-// Same bug class as the picker above, one card over. `computeContractMetrics`
-// measures a NARROW universe: this contract's vendor set only, the contract's
-// categories only, and only inside the contract's effective window (clamped to
-// today and to five years back). The captions read
-//
-//   "From 412 of 1,138 COG rows in contract categories"
-//   "Vendor $105,000 of $3,290,000 category spend"
-//
-// with no vendor and no window in either sentence, so the denominators looked
-// like every COG row / every dollar in those categories for all time. The
-// action already returns `windowStart`/`windowEnd` for exactly this — its
-// comment says "so the form can show 'computed from N rows over period X'" —
-// and the form was throwing them away. Pure + exported so the scope claims are
-// unit-testable without the server-action module graph.
-
 export interface ContractMetricsScope {
   cogRowsOnContract: number
   cogRowsTotal: number
@@ -151,11 +106,6 @@ export interface ContractMetricsScope {
   windowEnd: string
 }
 
-/**
- * Compliance denominator = COG rows for THIS CONTRACT'S VENDOR SET inside the
- * contract's categories and window (lib/actions/contracts/derived-metrics.ts).
- * Never "every row in those categories".
- */
 export function describeComplianceScope(m: ContractMetricsScope): string {
   return (
     `From ${m.cogRowsOnContract.toLocaleString()} of ` +
@@ -164,12 +114,6 @@ export function describeComplianceScope(m: ContractMetricsScope): string {
   )
 }
 
-/**
- * Market-share denominator = spend by EVERY vendor in those categories at the
- * caller's facility, same window. `null` when the denominator is 0, so the
- * caller falls back to the generic explainer rather than printing a ratio that
- * was never computed.
- */
 export function describeMarketShareScope(
   m: ContractMetricsScope,
 ): string | null {
@@ -182,10 +126,6 @@ export function describeMarketShareScope(
   )
 }
 
-/**
- * Debounce for the server-backed search. `getContracts` runs several batched
- * aggregations per call, so one request per keystroke is not acceptable.
- */
 function useDebouncedValue<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value)
   useEffect(() => {
@@ -199,12 +139,8 @@ interface ContractFormProps {
   form: UseFormReturn<CreateContractInput>
   vendors: VendorOption[]
   categories: CategoryOption[]
-  /**
-   * Optional hook to create a new Category row from the form. When
-   * provided, the Categories popover shows an inline "Add category"
-   * input that fuzzy-matches existing names first (Charles R5.17).
-   */
   onCreateCategory?: (name: string) => Promise<{ id: string; name: string }>
+  contractId?: string
 }
 
 export function ContractFormBasicInfo({
@@ -212,6 +148,7 @@ export function ContractFormBasicInfo({
   vendors,
   categories,
   onCreateCategory,
+  contractId,
 }: ContractFormProps) {
   const { setValue, control } = form
   const multiFacilitySwitchId = useId()
@@ -228,24 +165,8 @@ export function ContractFormBasicInfo({
   const additionalFacilityIds =
     useWatch({ control, name: "additionalFacilityIds" }) ?? []
   const annualValue = useWatch({ control, name: "annualValue" })
-  // Charles 2026-04-25 audit facility C1: per-category market-share
-  // commitment overlay (validator + engine already accept this).
-  //
-  // Each row carries a UI-only `_uid` so React keys + delete target a
-  // STABLE identity, not the array index (index-as-key reused the wrong
-  // row's state when a middle row was removed). The persist boundary —
-  // `createContractSchema`/`updateContractSchema` `.parse()` in
-  // createContract/updateContract — strips `_uid` (Zod object schemas
-  // drop unknown keys), so it never reaches the stored JSON. The local
-  // `MsbcUiRow` type + casts exist only because `CreateContractInput`'s
-  // inferred element type has no `_uid`.
   const rawMsbcRows =
     useWatch({ control, name: "marketShareCommitmentByCategory" }) ?? []
-  // Backfill a stable `_uid` for any row missing one (rows hydrated from
-  // stored JSON on the edit page arrive without it). Done in an effect so
-  // the generated uid is written back to the form value and stays stable
-  // across renders — generating it inline in render would mint a fresh uid
-  // every pass and defeat the whole point of a stable key.
   useEffect(() => {
     if (rawMsbcRows.length === 0) return
     const rows = rawMsbcRows as MsbcUiRow[]
@@ -290,9 +211,6 @@ export function ContractFormBasicInfo({
   }
   const [cogAutoFilledFor, setCogAutoFilledFor] = useState<string | null>(null)
   const cogAutoFilled = !!vendorId && cogAutoFilledFor === vendorId
-  // The selected candidate is held as {id, name} because the picker's list is
-  // a server page: search away from the selection and the chosen row is no
-  // longer in `contractsData`, so its label has to travel with the id.
   const [linkedContract, setLinkedContract] = useState<{
     id: string
     name: string
@@ -300,29 +218,20 @@ export function ContractFormBasicInfo({
   const [linkPickerOpen, setLinkPickerOpen] = useState(false)
   const [linkSearch, setLinkSearch] = useState("")
   const linkSearchTerm = useDebouncedValue(linkSearch, 250)
-  // Mirror form state so the grouped vendor list actually rides along to
-  // the create/update action. Previously this was local-only state and
-  // the selections were silently dropped on save (Vick screenshot
-  // 2026-05-26: "grouped contract vendors aren't being picked up").
   const additionalVendorIds =
     useWatch({ control, name: "additionalVendorIds" }) ?? []
   const setAdditionalVendorIds = (next: string[]) =>
     setValue("additionalVendorIds", next, { shouldDirty: true })
 
-  // Live vendor list for the grouped contract vendor picker
   const { data: liveVendorsData } = useQuery({
     queryKey: queryKeys.vendors.all,
     queryFn: () => getVendors(),
     initialData: vendors,
   })
 
-  // Facility list for the multi-facility picker. Only fetched when a
-  // grouped contract with isMultiFacility on is being edited — React
-  // Query handles the cache. Shape is `{ id, name }[]` per
-  // `getFacilities` in lib/actions/facilities.ts.
   const { data: allFacilities } = useQuery({
-    queryKey: queryKeys.facilities.all,
-    queryFn: getFacilities,
+    queryKey: queryKeys.facilities.list({ linkableFor: contractId ?? null }),
+    queryFn: () => getFacilities({ contractId }),
     enabled: isMultiFacility === true,
   })
   const liveVendors = useMemo<VendorOption[]>(
@@ -330,16 +239,10 @@ export function ContractFormBasicInfo({
     [liveVendorsData, vendors],
   )
 
-  // Fetch existing contracts for tie-in / capital linking. Server-searched:
-  // the debounced term is part of the key (prefixed by the factory key so
-  // invalidating `contracts.linkOptions()` still clears every search) and is
-  // passed to `getContracts`, so a contract past the page boundary is one
-  // keystroke away instead of unreachable.
   const { data: contractsData, isFetching: linkOptionsFetching } = useQuery({
     queryKey: [...queryKeys.contracts.linkOptions(), linkSearchTerm],
     queryFn: () => getContracts(contractLinkQueryArgs(linkSearchTerm)),
     enabled: contractType === "capital",
-    // Keep the previous page visible while the next search resolves.
     placeholderData: (prev) => prev,
   })
   const linkOptions = contractsData?.contracts ?? []
@@ -371,11 +274,6 @@ export function ContractFormBasicInfo({
   const effectiveDateStr = useWatch({ control, name: "effectiveDate" })
   const expirationDateStr = useWatch({ control, name: "expirationDate" })
 
-  // Charles 2026-04-26: complianceRate + currentMarketShare are
-  // ALWAYS computed from live COG + pricing data — never user-edited.
-  // Recompute whenever vendor / categories / window changes. Kept in
-  // a separate query so the form fields stay reactive without
-  // re-running the contracts list / COG spend queries.
   const selectedCategoryNames = useMemo(
     () =>
       selectedCategoryIds
@@ -401,9 +299,6 @@ export function ContractFormBasicInfo({
     staleTime: 60_000,
   })
 
-  // Sync the computed values back into the form so the existing save
-  // path (which reads complianceRate + currentMarketShare from the
-  // form payload) keeps working without further changes.
   useEffect(() => {
     if (metricsQuery.data) {
       setValue("complianceRate", metricsQuery.data.complianceRate ?? null, {
@@ -417,12 +312,6 @@ export function ContractFormBasicInfo({
     }
   }, [metricsQuery.data, setValue])
 
-  // Charles 2026-04-26: annualValue is ALWAYS computed from
-  // totalValue ÷ contract years. Earlier behavior preserved manual
-  // edits which let the two diverge (Annual > Total) and triggered
-  // a confusing "Annual cannot exceed Total" validation error. The
-  // system owns this field — recompute on every change so it can
-  // never go out of sync.
   useEffect(() => {
     if (!totalValue || totalValue === 0) {
       setValue("annualValue", 0, { shouldDirty: false })
@@ -441,7 +330,6 @@ export function ContractFormBasicInfo({
 
   return (
     <div className="space-y-6">
-      {/* Basic Information */}
       <BasicInformationCard
         form={form}
         vendors={vendors}
@@ -449,10 +337,8 @@ export function ContractFormBasicInfo({
         onCreateCategory={onCreateCategory}
       />
 
-      {/* Contract Dates */}
       <ContractDatesCard form={form} />
 
-      {/* Group Contract Settings — only the GPO field is grouped-specific */}
       {contractType === "grouped" && (
         <Card className="border-primary/20 bg-primary/5">
           <CardHeader>
@@ -470,7 +356,6 @@ export function ContractFormBasicInfo({
         </Card>
       )}
 
-      {/* Multi-facility contract (available for any contract type) */}
       <Card>
         <CardHeader>
           <CardTitle className="text-sm">Multi-facility contract</CardTitle>
@@ -503,7 +388,6 @@ export function ContractFormBasicInfo({
         </CardContent>
       </Card>
 
-      {/* Grouped Contract (multi-vendor) */}
       <Card>
         <CardHeader>
           <CardTitle className="text-sm">Grouped contract (multi-vendor)</CardTitle>
@@ -536,7 +420,6 @@ export function ContractFormBasicInfo({
         </CardContent>
       </Card>
 
-      {/* Linked Contract (capital contracts only — Charles 2026-06-06) */}
       {contractType === "capital" && (
         <Card className="border-primary/20 bg-primary/5">
           <CardHeader>
@@ -552,9 +435,6 @@ export function ContractFormBasicInfo({
             <Field label="Related Contract">
               <div className="flex gap-2">
                 <div className="flex-1">
-                  {/* Was a plain <Select> over one 100-row page: no search
-                      inside it, so anything below the fold of `updatedAt
-                      desc` could not be linked at all. */}
                   <Popover
                     open={linkPickerOpen}
                     onOpenChange={setLinkPickerOpen}
@@ -580,10 +460,6 @@ export function ContractFormBasicInfo({
                       align="start"
                       sideOffset={4}
                     >
-                      {/* shouldFilter={false}: the SERVER already filtered.
-                          cmdk's client filter matches the rendered label
-                          only, so it would hide rows the server matched on
-                          contract number or vendor name. */}
                       <Command shouldFilter={false}>
                         <CommandInput
                           placeholder="Search every contract..."
@@ -618,7 +494,6 @@ export function ContractFormBasicInfo({
                           </CommandGroup>
                         </CommandList>
                       </Command>
-                      {/* A cap that stays has to be visible. */}
                       {linkCapNotice && (
                         <p className="border-t px-3 py-2 text-xs text-muted-foreground">
                           {linkCapNotice}
@@ -642,17 +517,10 @@ export function ContractFormBasicInfo({
               </div>
             </Field>
 
-            {/* 2026-04-28: Capital Equipment Value + Expected Pay-off
-                inputs were removed. Capital details now live on
-                ContractCapitalLineItem rows (managed via the dedicated
-                capital-line-items editor). The fields here were silently
-                dropped at the action layer because Prisma doesn't carry
-                them — surfaced by the schema-parity test. */}
           </CardContent>
         </Card>
       )}
 
-      {/* Financial Details */}
       <Card>
         <CardHeader>
           <CardTitle>Financial Details</CardTitle>
@@ -684,9 +552,6 @@ export function ContractFormBasicInfo({
             </Field>
 
             <Field label="Annual Value">
-              {/* Computed from Contract Total ÷ contract years.
-                  Read-only — registered as hidden so the form
-                  payload still includes the value. */}
               <input
                 type="hidden"
                 {...register("annualValue", { valueAsNumber: true })}
@@ -706,22 +571,7 @@ export function ContractFormBasicInfo({
               </p>
             </Field>
           </div>
-          {/*
-           * Charles 2026-04-25 (audit follow-up): contract-level
-           * metrics that drive the compliance_rebate + market_share
-           * term engines. Without these inputs, those term types
-           * silently compute $0 because the engine reads
-           * Contract.complianceRate / currentMarketShare directly.
-           * All three are optional — the engine returns 0 (no
-           * qualification) when null, which is the right default
-           * for contracts that don't track compliance or market share.
-           */}
           <div className="grid gap-4 sm:grid-cols-3">
-            {/* Compliance + Current Market Share are computed from
-                live COG + ContractPricing data within the contract's
-                categories. Never user-edited. The hidden inputs keep
-                the form payload shape stable so the save path is
-                unchanged. */}
             <input type="hidden" {...register("complianceRate", {
               setValueAs: (v) => (v === "" || v == null ? null : Number(v)),
             })} />
@@ -790,7 +640,6 @@ export function ContractFormBasicInfo({
             </Field>
           </div>
 
-          {/* Charles 2026-04-25 audit facility C1: per-category overlay. */}
           <div className="mt-4 space-y-2">
             <div className="flex items-center justify-between">
               <div>
@@ -819,9 +668,6 @@ export function ContractFormBasicInfo({
                       <label htmlFor={`msbc-category-${row._uid}`} className="text-xs text-muted-foreground">
                         Category
                       </label>
-                      {/* Charles 2026-04-25 audit re-pass: bind to the
-                          category list so a typo can't desync from the
-                          COG row's `category` string. */}
                       <Select
                         value={row.category}
                         onValueChange={(v) =>

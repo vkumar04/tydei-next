@@ -40,7 +40,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { updateContract } from "@/lib/actions/contracts/update"
+import { updateContractSafe } from "@/lib/actions/contracts/update"
 import { toast } from "sonner"
 import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 import { cn } from "@/lib/utils"
@@ -53,12 +53,6 @@ interface AmendmentExtractorProps {
   onApplied: () => void
 }
 
-// v0 3-stage amendment flow mapping:
-//   1. upload    -> "upload" (file picker) + "extracting" (progress feedback)
-//   2. review    -> "review" change-diff table (oldValue vs newValue);
-//                   pricing/term changes render inline here
-//   3. confirm   -> validation questions + "Apply Changes" -> "applying" -> "done"
-// "error" is an out-of-band recovery state, not part of the v0 happy path.
 export type Stage =
   | "upload"
   | "extracting"
@@ -68,12 +62,6 @@ export type Stage =
   | "done"
   | "error"
 
-/**
- * Pure helper: returns the next stage in the v0 amendment flow, or `null` if
- * `current` is the terminal stage (or not in the ordered flow). The order
- * mirrors the 3-stage breadcrumb plus the two runtime states that follow
- * user confirmation: upload → review → confirm → applying → done.
- */
 export function nextStage(current: Stage): Stage | null {
   const order: Stage[] = [
     "upload",
@@ -86,16 +74,6 @@ export function nextStage(current: Stage): Stage | null {
   return i >= 0 && i < order.length - 1 ? order[i + 1] : null
 }
 
-/**
- * The set of `change.field` keys the amendment flow can auto-apply via
- * `updateContract`. Everything else (term/tier/pricing/rebate structure,
- * pay-period timing, etc.) is intentionally NOT applied here — applying those
- * is a larger feature (it needs term/tier writes, not a flat scalar update).
- *
- * This is the single source of truth for the allow-list: both the apply
- * `switch` in `handleApply` and the "detected but not auto-applied" review
- * surface derive from it, so they cannot drift.
- */
 export const AUTO_APPLICABLE_FIELDS = new Set<string>([
   "effectiveDate",
   "expirationDate",
@@ -110,23 +88,10 @@ export const AUTO_APPLICABLE_FIELDS = new Set<string>([
   "contractNumber",
 ])
 
-/**
- * True when the amendment flow can auto-apply this change's `field` as a flat
- * scalar update. "removed" changes are never auto-applied (we don't clear
- * fields on the contract from an amendment).
- */
 export function isAutoApplicableField(field: string): boolean {
   return AUTO_APPLICABLE_FIELDS.has(field)
 }
 
-/**
- * Heuristic: does this `change.field` (or label) describe pay-period /
- * payment-timing / payment-frequency? The amendment route does NOT return a
- * structured `hasVariablePayPeriods` flag (unlike the create/import extract),
- * so we detect timing-related changes by key/label and flag them so the
- * reviewer can confirm the cadence against their payment schedule — mirroring
- * the create-flow variable-pay-period callout.
- */
 export function isPayPeriodRelated(change: {
   field: string
   label: string
@@ -147,19 +112,6 @@ export function isPayPeriodRelated(change: {
   )
 }
 
-/**
- * Partition extracted amendment changes into:
- *  - `autoApplied`:   scalar fields the flow writes to the contract.
- *  - `notAutoApplied`: detected changes the flow does NOT write (term/tier/
- *                      pricing/rebate structure, etc.) — surfaced for manual
- *                      review instead of being silently dropped.
- *  - `payPeriodFlags`: subset of changes (from either bucket) that look like
- *                      payment-timing/pay-period changes, flagged amber so the
- *                      reviewer confirms the cadence.
- *
- * "removed" changes are never auto-applied, so they always land in
- * `notAutoApplied`.
- */
 export function partitionChanges(
   changes: AmendmentChange[],
 ): {
@@ -185,20 +137,10 @@ export function partitionChanges(
   return { autoApplied, notAutoApplied, payPeriodFlags }
 }
 
-/**
- * Sanitize a raw string from the AI amendment extractor into a finite number.
- * Strips `$`, `,`, whitespace, and currency/percent suffixes before parsing.
- * Throws when the result is NaN or infinite — callers should surface the
- * error via toast and block the apply rather than silently coercing to 0
- * (see QA bug detail-5: `"$350,000"` previously parsed to NaN and clobbered
- * `totalValue` with 0).
- */
 export function sanitizeNumeric(raw: string): number {
   if (typeof raw !== "string") {
     throw new Error(`Expected string, received ${typeof raw}`)
   }
-  // Strip anything that isn't a digit, decimal point, or leading minus.
-  // This removes `$`, `,`, whitespace, `USD`, `%`, etc.
   const cleaned = raw.replace(/[^\d.-]/g, "")
   if (cleaned === "" || cleaned === "-" || cleaned === "." || cleaned === "-.") {
     throw new Error(`Could not parse "${raw}" as a number`)
@@ -210,10 +152,6 @@ export function sanitizeNumeric(raw: string): number {
   return parsed
 }
 
-/**
- * Integer variant of `sanitizeNumeric`. Truncates toward zero after
- * sanitization. Throws on unparseable input.
- */
 export function sanitizeInteger(raw: string): number {
   const n = sanitizeNumeric(raw)
   return Math.trunc(n)
@@ -289,7 +227,6 @@ export function AmendmentExtractor({
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
-  // Validation toggles (informational only)
   const [supersedesOriginal, setSupersedesOriginal] = useState(false)
   const [updateExpiration, setUpdateExpiration] = useState(false)
   const [applyToPOs, setApplyToPOs] = useState(false)
@@ -301,7 +238,6 @@ export function AmendmentExtractor({
     }
   }, [])
 
-  // Smooth progress tick during extraction
   useEffect(() => {
     if (stage !== "extracting") {
       stopTick()
@@ -330,11 +266,9 @@ export function AmendmentExtractor({
       formData.append("file", file)
       formData.append("contractId", contractId)
 
-      // Step 1: Upload
       setStepIndex(0)
       setProgress(10)
 
-      // Step 2: Reading
       setStepIndex(1)
 
       const controller = new AbortController()
@@ -348,12 +282,11 @@ export function AmendmentExtractor({
         })
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") {
-          return // user-initiated cancel; resetState already ran
+          return
         }
         throw err
       }
 
-      // Step 3: Comparing
       setStepIndex(2)
       setProgress(90)
 
@@ -441,13 +374,15 @@ export function AmendmentExtractor({
       }
 
       if (Object.keys(updatePayload).length > 0) {
-        const updated = await updateContract(contractId, updatePayload)
-        warnRecomputeFailures("Amendment apply", updated)
+        const updated = await updateContractSafe(contractId, updatePayload)
+        if (!updated.ok) {
+          toast.error(`Failed to apply changes: ${updated.error}`)
+          setStage("review")
+          return
+        }
+        warnRecomputeFailures("Amendment apply", updated.contract)
       }
 
-      // Count detected changes the flow does NOT auto-apply (term/tier/
-      // pricing/pay-period structure) so the toast nudges manual review
-      // instead of leaving the user thinking everything was handled.
       const manualReviewCount = partitionChanges(changes).notAutoApplied.length
 
       if (appliedCount > 0) {
@@ -510,14 +445,8 @@ export function AmendmentExtractor({
   const confConfig = confidenceConfig[confidence]
   const ConfIcon = confConfig.icon
 
-  // Split detected changes so the review UI can surface what the flow will NOT
-  // auto-apply (term/tier/pricing/pay-period structure) instead of silently
-  // dropping it via the `default: break` in `handleApply`.
   const { notAutoApplied, payPeriodFlags } = partitionChanges(changes)
 
-  // 3-stage breadcrumb mapping for v0 parity. Internal `extracting` maps to
-  // "upload" (same breadcrumb step), and `review`/`applying`/`done` map to
-  // the corresponding breadcrumb step. `error` is out-of-band.
   const stages: Array<{ key: string; label: string }> = [
     { key: "upload", label: "Upload" },
     { key: "review", label: "Review" },
@@ -579,7 +508,6 @@ export function AmendmentExtractor({
           }}
         />
 
-        {/* Upload Stage */}
         {stage === "upload" && (
           <div className="flex flex-col items-center gap-4 py-8">
             <p className="text-sm text-muted-foreground">
@@ -591,7 +519,6 @@ export function AmendmentExtractor({
           </div>
         )}
 
-        {/* Extracting Stage */}
         {stage === "extracting" && (
           <div className="flex flex-col items-center gap-6 py-8">
             {fileName && (
@@ -642,10 +569,8 @@ export function AmendmentExtractor({
           </div>
         )}
 
-        {/* Review Stage */}
         {stage === "review" && (
           <div className="space-y-4">
-            {/* Confidence Badge */}
             <div className={`flex items-start gap-3 rounded-lg border p-3 ${confConfig.bgClass}`}>
               <ConfIcon className="size-5 mt-0.5 shrink-0" />
               <div>
@@ -740,11 +665,6 @@ export function AmendmentExtractor({
                   </Table>
                 </div>
 
-                {/* Variable / unusual pay-period flag. The amendment route
-                    does not return a structured hasVariablePayPeriods flag
-                    (unlike the create/import extract), so we detect timing
-                    changes by field/label and mirror the create-flow callout
-                    so the reviewer confirms cadence against their schedule. */}
                 {payPeriodFlags.length > 0 && (
                   <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
@@ -773,10 +693,6 @@ export function AmendmentExtractor({
                   </div>
                 )}
 
-                {/* Detected but not auto-applied. The flow only writes
-                    allow-listed scalar fields; term/tier/pricing/rebate
-                    structure changes are surfaced here for manual editing
-                    instead of being silently dropped. */}
                 {notAutoApplied.length > 0 && (
                   <Card className="border-amber-500/40">
                     <CardHeader className="pb-3">
@@ -819,7 +735,6 @@ export function AmendmentExtractor({
                   </Card>
                 )}
 
-                {/* Validation Questions */}
                 <Card className="border-primary/30">
                   <CardHeader className="pb-3">
                     <CardTitle className="text-sm font-medium">
@@ -912,7 +827,6 @@ export function AmendmentExtractor({
           </div>
         )}
 
-        {/* Applying Stage */}
         {stage === "applying" && (
           <div className="flex flex-col items-center gap-4 py-8">
             <Loader2 className="size-6 animate-spin text-primary" />
@@ -922,7 +836,6 @@ export function AmendmentExtractor({
           </div>
         )}
 
-        {/* Error Stage */}
         {stage === "error" && (
           <div className="flex flex-col items-center gap-4 py-8">
             <p className="text-sm text-destructive">{error}</p>

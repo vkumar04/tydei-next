@@ -9,6 +9,7 @@ import {
   invalidateFacilitiesAnalytics,
 } from "@/lib/actions/analytics/_cache"
 import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
+import { refreshContractMetricsWithFacility } from "@/lib/contracts/refresh-contract-metrics"
 import {
   recomputeAccrualForContractWithFacility,
   type RecomputeAccrualResult,
@@ -21,6 +22,14 @@ export async function recomputeAccrualForContract(
 ): Promise<RecomputeAccrualResult> {
   const { facility } = await requireFacility()
   await requireCanMutate()
+  try {
+    await refreshContractMetricsWithFacility(contractId, facility.id)
+  } catch (err) {
+    console.error("[recomputeAccrualForContract] metrics refresh failed", err, {
+      facilityId: facility.id,
+      contractId,
+    })
+  }
   const result = await recomputeAccrualForContractWithFacility(contractId, facility.id)
   const links = await prisma.contract.findUnique({
     where: contractOwnershipWhere(contractId, facility.id),

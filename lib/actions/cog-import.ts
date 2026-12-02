@@ -1,7 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { invalidateFacilityAnalytics } from "@/lib/actions/analytics/_cache"
+import { invalidateFacilitiesAnalytics } from "@/lib/actions/analytics/_cache"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import {
@@ -16,6 +16,7 @@ import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { contractsCoveringVendorsWhere } from "@/lib/contracts/contract-vendor-ids"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
+import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
 
 const IMPORT_STATS_WINDOW_MS = 60_000
 
@@ -31,8 +32,9 @@ export async function bulkImportCOGRecords(input: BulkImportInput) {
   )
 
   try {
-    const result = await runBulkImport(session, data)
-    await invalidateFacilityAnalytics(session.facility.id)
+    const affectedFacilityIds = new Set<string>([session.facility.id])
+    const result = await runBulkImport(session, data, affectedFacilityIds)
+    await invalidateFacilitiesAnalytics(affectedFacilityIds)
     console.info(
       `[bulkImportCOGRecords] done in ${Date.now() - t0}ms — imported=${"imported" in result ? result.imported : "?"}`,
     )
@@ -50,6 +52,7 @@ export async function bulkImportCOGRecords(input: BulkImportInput) {
 async function runBulkImport(
   session: Awaited<ReturnType<typeof requireFacility>>,
   data: BulkImportInput,
+  affectedFacilityIds: Set<string>,
 ) {
   let imported = 0
   let overwritten = 0
@@ -205,8 +208,6 @@ async function runBulkImport(
           await prisma.$transaction(
             toOverwrite.map(({ id, record }) =>
               // auth-scope-scanner-skip: id is sourced from the
-              // facility-scoped findMany above (where: facilityId:
-              // session.facility.id). Tenant boundary already enforced.
               prisma.cOGRecord.update({
                 where: { id },
                 data: {
@@ -388,6 +389,8 @@ async function runBulkImport(
         id: string
         name: string | null
         contractType: string
+        facilityId: string | null
+        contractFacilities: { facilityId: string }[]
       }[] = []
       try {
         affectedContracts = await prisma.contract.findMany({
@@ -398,8 +401,19 @@ async function runBulkImport(
               contractsCoveringVendorsWhere(vendorIds),
             ],
           },
-          select: { id: true, name: true, contractType: true },
+          select: {
+            id: true,
+            name: true,
+            contractType: true,
+            facilityId: true,
+            contractFacilities: { select: { facilityId: true } },
+          },
         })
+        for (const contract of affectedContracts) {
+          for (const id of contractParticipatingFacilityIds(contract)) {
+            affectedFacilityIds.add(id)
+          }
+        }
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err)
         console.error(

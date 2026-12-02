@@ -1,5 +1,6 @@
 "use client"
 
+import { rebateOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
@@ -21,12 +22,6 @@ import type { ContractPeriodRow } from "./report-columns"
 import type { ReportsDateRange, ReportsContract } from "./reports-types"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 
-/**
- * Generic per-contract-type tab. Fetches contract+period data via
- * the existing `getReportData` action and renders a type-specific
- * column set.
- */
-
 export type PerTypeTab =
   | "usage"
   | "capital"
@@ -42,9 +37,6 @@ export interface ReportsPerTypeTabProps {
   selectedContract: ReportsContract | null
 }
 
-// The legacy `getReportData` action doesn't have a dedicated `pricing_only`
-// bucket — the closest fit is `usage` since pricing-only contracts share
-// the same period shape.
 const TAB_TO_SERVER_TYPE: Record<
   PerTypeTab,
   "usage" | "service" | "capital" | "tie_in" | "grouped"
@@ -69,8 +61,6 @@ const TAB_TITLE: Record<PerTypeTab, string> = {
 interface ContractRow {
   id: string
   name: string
-  // Contract.contractNumber — may be null; the drill-down falls back to
-  // `name` for the displayed Contract ID.
   contractNumber: string | null
   vendor: string
   vendorId: string
@@ -78,26 +68,15 @@ interface ContractRow {
   effectiveDate: string
   expirationDate: string
   totalValue: number
-  // Charles 2026-04-23 audit — canonical Rebate-table totals computed
-  // server-side in getReportData via sumEarnedRebatesLifetime /
-  // sumCollectedRebates. Tabs display these so they reconcile with
-  // Contract Detail header + Dashboard KPIs.
   rebateEarnedCanonical: number
   rebateCollectedCanonical: number
-  // marginCanonical = rebateEarnedCanonical − Σ period.paymentActual
-  // (computed server-side in getReportData).
   marginCanonical: number
-  // Capital balance trio — null for non-capital/tie-in contracts.
   capitalCost?: number | null
   capitalPaidToDate?: number | null
   capitalRemainingBalance?: number | null
   periods: ContractPeriodRow[]
 }
 
-// The period-detail table + trend chart accept a narrower report-type
-// union than the tab keys. Map the tab to what those components render.
-// `pricing` has no dedicated branch in ReportPeriodTable/ReportTrendChart
-// so it falls back to "usage" (shared period shape).
 const TAB_TO_DETAIL_TYPE: Record<PerTypeTab, string> = {
   usage: "usage",
   capital: "capital",
@@ -107,8 +86,6 @@ const TAB_TO_DETAIL_TYPE: Record<PerTypeTab, string> = {
   pricing: "usage",
 }
 
-// Mirrors data-report-tab-content.tsx: every contract-type tab charts
-// monthly spend.
 const DETAIL_METRIC = "totalSpend" as const
 
 interface ContractAggregate {
@@ -146,16 +123,12 @@ export function ReportsPerTypeTab({
 
   const facilityName = (data?.facilityName as string | undefined) ?? ""
 
-  // Narrow contracts to the currently selected one (when any).
   const contracts = useMemo<ContractRow[]>(() => {
     const rows = (data?.contracts ?? []) as ContractRow[]
     if (!selectedContract) return rows
     return rows.filter((c) => c.id === selectedContract.id)
   }, [data, selectedContract])
 
-  // When a specific contract is selected and present in this tab's
-  // dataset, render its full drill-down (header band + per-period table
-  // + monthly chart) instead of the one-row aggregate.
   const drillDownContract = useMemo<ContractRow | null>(() => {
     if (!selectedContract) return null
     return contracts.find((c) => c.id === selectedContract.id) ?? null
@@ -171,13 +144,6 @@ export function ReportsPerTypeTab({
         totalValue: c.totalValue,
         spend: periods.reduce((s, p) => s + p.totalSpend, 0),
         volume: periods.reduce((s, p) => s + p.totalVolume, 0),
-        // Charles 2026-04-23 audit — canonical rebate totals come from
-        // the Rebate table via sumEarnedRebatesLifetime /
-        // sumCollectedRebates, routed through the server
-        // (`rebateEarnedCanonical` / `rebateCollectedCanonical` on
-        // getReportData). Reducing over ContractPeriod.rebateEarned/
-        // Collected drifted from the canonical helpers the rest of
-        // the app uses.
         rebateEarned: c.rebateEarnedCanonical,
         rebateCollected: c.rebateCollectedCanonical,
         paymentExpected: periods.reduce((s, p) => s + p.paymentExpected, 0),
@@ -201,7 +167,6 @@ export function ReportsPerTypeTab({
     )
   }
 
-  // ── Per-contract drill-down (a single contract is selected) ──────
   if (drillDownContract) {
     const detailType = TAB_TO_DETAIL_TYPE[tab]
     return (
@@ -348,7 +313,7 @@ function renderHeaders(tab: PerTypeTab) {
 function renderCells(tab: PerTypeTab, row: ContractAggregate) {
   switch (tab) {
     case "usage": {
-      const uncollected = row.rebateEarned - row.rebateCollected
+      const uncollected = rebateOutstanding(row.rebateEarned, row.rebateCollected)
       return (
         <>
           <td className="px-4 py-3 text-right">{formatCurrency(row.spend)}</td>

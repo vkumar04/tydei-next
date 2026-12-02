@@ -201,3 +201,165 @@ describe("reconcileWithCollected", () => {
     expect(out.rows[0].termId).toBe("t-9")
   })
 })
+
+describe("reconcileWithCollected with a wide legacy collected row", () => {
+  const AS_OF = new Date("2026-12-01T12:00:00Z")
+  const win = (termId: string, start: string, end: string, earned: number): AccrualCandidate => ({
+    termId,
+    periodStart: new Date(`${start}T00:00:00Z`),
+    periodEnd: new Date(`${end}T23:59:59.999Z`),
+    rebateEarned: earned,
+    emit: earned > 0,
+    row: {
+      contractId: "c-1",
+      facilityId: "f-1",
+      rebateEarned: earned,
+      payPeriodStart: new Date(`${start}T00:00:00Z`),
+      payPeriodEnd: new Date(`${end}T23:59:59.999Z`),
+      notes: `[auto-accrual] ${termId}`,
+    },
+  })
+  const wide = collectedLedgerFromRows([
+    {
+      termId: null,
+      payPeriodStart: new Date("2024-01-01T00:00:00Z"),
+      payPeriodEnd: new Date("2027-12-31T00:00:00Z"),
+      rebateEarned: "1000.00",
+    },
+  ])
+
+  it("clamps the contract-level row to the closed periods", () => {
+    const out = reconcileWithCollected(
+      [
+        win("t-a", "2024-01-01", "2024-12-31", 800),
+        win("t-b", "2025-01-01", "2025-12-31", 700),
+      ],
+      wide,
+      AS_OF,
+    )
+    expect(out.rows).toHaveLength(1)
+    const row = out.rows[0]!
+    expect(row.termId).toBeNull()
+    expect(Number(row.rebateEarned)).toBe(500)
+    expect(new Date(row.payPeriodEnd as Date).toISOString().slice(0, 10)).toBe("2025-12-31")
+    expect(new Date(row.payPeriodEnd as Date).getTime()).toBeLessThanOrEqual(AS_OF.getTime())
+  })
+
+  it("clamps a negative contract-level true-up too", () => {
+    const out = reconcileWithCollected(
+      [win("t-a", "2024-01-01", "2024-12-31", 300), win("t-b", "2025-01-01", "2025-12-31", 200)],
+      wide,
+      AS_OF,
+    )
+    expect(out.rows).toHaveLength(1)
+    expect(Number(out.rows[0]!.rebateEarned)).toBe(-500)
+    expect(new Date(out.rows[0]!.payPeriodEnd as Date).toISOString().slice(0, 10)).toBe("2025-12-31")
+  })
+
+  it("emits an open-period candidate on its own and never writes a future period end from the union", () => {
+    const out = reconcileWithCollected(
+      [
+        win("t-a", "2024-01-01", "2024-12-31", 800),
+        win("t-b", "2025-01-01", "2025-12-31", 700),
+        win("t-a", "2026-01-01", "2026-12-31", 400),
+      ],
+      wide,
+      AS_OF,
+    )
+    const open = out.rows.filter(
+      (r) => new Date(r.payPeriodStart as Date).toISOString().slice(0, 10) === "2026-01-01",
+    )
+    expect(open).toHaveLength(1)
+    expect(Number(open[0]!.rebateEarned)).toBe(400)
+    expect(open[0]!.termId).toBe("t-a")
+    const netted = out.rows.filter((r) => r.termId === null)
+    expect(netted).toHaveLength(1)
+    expect(Number(netted[0]!.rebateEarned)).toBe(500)
+    expect(new Date(netted[0]!.payPeriodEnd as Date).getTime()).toBeLessThanOrEqual(AS_OF.getTime())
+  })
+})
+
+describe("reconcileWithCollected with a collection logged against the open period", () => {
+  const AS_OF = new Date("2026-12-01T12:00:00Z")
+  const win = (start: string, end: string, earned: number): AccrualCandidate => ({
+    termId: "t-q",
+    periodStart: new Date(`${start}T00:00:00Z`),
+    periodEnd: new Date(`${end}T23:59:59.999Z`),
+    rebateEarned: earned,
+    emit: earned > 0,
+    row: {
+      contractId: "c-1",
+      facilityId: "f-1",
+      rebateEarned: earned,
+      payPeriodStart: new Date(`${start}T00:00:00Z`),
+      payPeriodEnd: new Date(`${end}T23:59:59.999Z`),
+      notes: "[auto-accrual] term:t-q",
+    },
+  })
+  const collectedRow = (start: string, end: string, amount: number, termId: string | null = "t-q") => ({
+    termId,
+    payPeriodStart: new Date(`${start}T00:00:00Z`),
+    payPeriodEnd: new Date(`${end}T23:59:59.999Z`),
+    rebateEarned: amount.toFixed(2),
+  })
+  const q4 = () => win("2026-10-01", "2026-12-31", 450)
+  const day = (d: unknown) => new Date(d as Date).toISOString().slice(0, 10)
+
+  it("nets $300 collected on the open Q4 against the $450 recomputed and writes only the $150 difference", () => {
+    const ledger = collectedLedgerFromRows([collectedRow("2026-10-01", "2026-12-31", 300)])
+    const out = reconcileWithCollected([q4()], ledger, AS_OF)
+    expect(out.rows).toHaveLength(1)
+    const row = out.rows[0]!
+    expect(Number(row.rebateEarned)).toBe(150)
+    expect(row.termId).toBe("t-q")
+    expect(row.notes).toContain("recomputed $450.00 vs collected $300.00")
+    expect(day(row.payPeriodStart)).toBe("2026-10-01")
+    expect(day(row.payPeriodEnd)).toBe("2026-12-31")
+    expect(out.sumEarned).toBe(150)
+  })
+
+  it("rerunning writes the same rows, and once the difference is collected it writes nothing", () => {
+    const ledger = collectedLedgerFromRows([collectedRow("2026-10-01", "2026-12-31", 300)])
+    const first = reconcileWithCollected([q4()], ledger, AS_OF)
+    const second = reconcileWithCollected([q4()], ledger, AS_OF)
+    expect(second).toEqual(first)
+    const settled = collectedLedgerFromRows([
+      collectedRow("2026-10-01", "2026-12-31", 300),
+      {
+        termId: first.rows[0]!.termId ?? null,
+        payPeriodStart: first.rows[0]!.payPeriodStart as Date,
+        payPeriodEnd: first.rows[0]!.payPeriodEnd as Date,
+        rebateEarned: String(first.rows[0]!.rebateEarned),
+      },
+    ])
+    expect(reconcileWithCollected([q4()], settled, AS_OF).rows).toEqual([])
+  })
+
+  it("splits a group: closed entries net against closed periods, an open entry against the open period", () => {
+    const ledger = collectedLedgerFromRows([
+      collectedRow("2026-07-01", "2026-09-30", 200),
+      collectedRow("2026-09-20", "2026-12-31", 300),
+    ])
+    const out = reconcileWithCollected(
+      [win("2026-07-01", "2026-09-30", 200), q4()],
+      ledger,
+      AS_OF,
+    )
+    expect(out.rows).toHaveLength(1)
+    const row = out.rows[0]!
+    expect(Number(row.rebateEarned)).toBe(150)
+    expect(row.notes).toContain("less $300.00 collected")
+    expect(day(row.payPeriodStart)).toBe("2026-10-01")
+    expect(day(row.payPeriodEnd)).toBe("2026-12-31")
+  })
+
+  it("an over-collected open period writes a negative true-up instead of dropping the collection", () => {
+    const ledger = collectedLedgerFromRows([collectedRow("2026-11-01", "2026-12-31", 500, null)])
+    const out = reconcileWithCollected([q4()], ledger, AS_OF)
+    expect(out.rows).toHaveLength(1)
+    expect(Number(out.rows[0]!.rebateEarned)).toBe(-50)
+    expect(out.rows[0]!.notes?.startsWith(AUTO_TRUE_UP_PREFIX)).toBe(true)
+    expect(day(out.rows[0]!.payPeriodStart)).toBe("2026-10-01")
+    expect(day(out.rows[0]!.payPeriodEnd)).toBe("2026-12-31")
+  })
+})

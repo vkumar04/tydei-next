@@ -1,4 +1,4 @@
-
+import { sumOutstandingRebates } from "@/lib/contracts/rebate-outstanding"
 import type {
   ExpiringContractMeta,
   OffContractMeta,
@@ -6,7 +6,6 @@ import type {
   RebateDueMeta,
   TierThresholdMeta,
 } from "./metadata"
-import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { isContractInForce } from "@/lib/contracts/lifecycle-status"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 
@@ -423,31 +422,34 @@ function synthRebateDue(input: SynthInput, now: Date): {
     }
   >()
 
+  const rowsByContract = new Map<string, SynthRebate[]>()
   for (const p of input.rebates) {
-    if (p.collectionDate !== null) continue
-    const outstanding = sumEarnedRebatesLifetime([p], now)
-    if (outstanding <= 0) continue
-    const bucket = byContract.get(p.contractId)
-    const periodEntry = {
-      period: `${isoDate(p.payPeriodStart)}..${isoDate(p.payPeriodEnd)}`,
-      period_id: p.id,
-      amount: outstanding,
-    }
-    if (bucket) {
-      bucket.outstanding += outstanding
-      bucket.periods.push(periodEntry)
-    } else {
-      byContract.set(p.contractId, {
-        contractName: p.contractName,
-        vendorName: p.vendorName,
-        vendorId: p.vendorId,
-        outstanding,
-        periods: [periodEntry],
-      })
-    }
+    const rows = rowsByContract.get(p.contractId) ?? []
+    rows.push(p)
+    rowsByContract.set(p.contractId, rows)
+  }
+
+  for (const [contractId, rows] of rowsByContract) {
+    if (!rows.some((p) => p.collectionDate === null)) continue
+    const outstanding = sumOutstandingRebates(rows, now)
+    const periods = rows.flatMap((p) => {
+      const amount = sumOutstandingRebates([p], now)
+      return amount > 0
+        ? [{ period: `${isoDate(p.payPeriodStart)}..${isoDate(p.payPeriodEnd)}`, period_id: p.id, amount }]
+        : []
+    })
+    const first = rows[0]!
+    byContract.set(contractId, {
+      contractName: first.contractName,
+      vendorName: first.vendorName,
+      vendorId: first.vendorId,
+      outstanding,
+      periods,
+    })
   }
 
   for (const [contractId, c] of byContract) {
+    if (c.outstanding <= 0 || c.periods.length === 0) continue
     const dedupeKey = dedupeKeyFor("rebate_due", contractId)
     keepKeys.add(dedupeKey)
 

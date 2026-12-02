@@ -4,19 +4,32 @@ Healthcare contract-management SaaS. Multi-tenant, holds PHI and financial
 data. Three portals: facility (`/dashboard`), vendor (`/vendor`), admin
 (`/admin`).
 
+Stack: Next.js 16.4 (App Router, Turbopack, Cache Components, React Compiler),
+React 19.3, TanStack Query 5, Prisma 7 with `@prisma/adapter-pg`, Postgres 18,
+Better Auth, Bun, Railway. Runtime versions are pinned in `mise.toml`.
+
+Directory-specific rules live in nested files — read the one for the directory
+you are working in:
+
+- `app/api/AGENTS.md` — route handler guard order, bounded bodies, proxy matcher
+- `lib/contracts/recompute/AGENTS.md` — rebate accrual engine: ledger rows,
+  true-ups, windows, spend basis, recompute triggers
+- `tests/AGENTS.md` — how each suite runs, scenario suite, remote mode
+
 ## Where design context lives
 
 **The graphify knowledge graph is the source of truth for "why is this built
-this way."** There is no `docs/` directory and no spec files — they were
-removed on 2026-07-25 in favor of the graph.
+this way."** There is no `docs/` directory and no spec files.
 
 ```bash
 /graphify query "<question>"        # ask the graph
 ```
 
-Human-readable summary: `graphify-out/GRAPH_REPORT.md`. The graph records the
-commit it was built from — if it looks stale, `graphify update .` (no API
-cost). Do not write or cite `docs/...` paths; they don't exist.
+Human-readable summary: `graphify-out/GRAPH_REPORT.md`. `graphify-out/` is
+generated and gitignored, so a fresh clone or worktree does not have it — use
+the copy in the main checkout. The graph records the commit it was built from;
+if it looks stale, `graphify update .` (no API cost). Do not write or cite
+`docs/...` paths; they don't exist.
 
 For "what does this code do," read the code. For "what is the current API of
 library X," use `/fresh-docs <lib>` rather than answering from memory.
@@ -26,13 +39,17 @@ library X," use `/fresh-docs <lib>` rather than answering from memory.
 ```bash
 bun dev                  # dev server (Turbopack, :3000)
 bun run build            # prisma generate + next build + standalone postbuild
-docker compose up -d     # local Postgres (host port 5435 → 5432)
+docker compose up -d     # local Postgres 18 (host port 5435 → 5432)
 bun run db:push          # push schema
+bun run db:migrate       # prisma migrate dev (create a migration)
 bun run db:seed          # seed demo data + qa sanity check
 bun run db:studio        # Prisma Studio
 bun run lint             # oxlint
-bun run test:unit        # vitest (excludes integration)
-bun run test:e2e         # playwright e2e
+bun run lint:ci          # oxlint --deny-warnings — must be clean
+bun run test:unit        # vitest (excludes *.integration.test.ts)
+bun run test:integration # vitest integration (RUN_INTEGRATION=1; Docker, and writes to the local DB)
+bun run test:e2e         # playwright e2e, local dev server
+bun run test:e2e:dev     # playwright e2e against the Railway dev environment
 E2E_REAL_AI=1 bun run test:e2e   # also run @real-ai specs — real Claude calls, costs credits
 bun run test:visual      # playwright visual
 bun scripts/eval-column-mapping.ts        # Sonnet vs Jev vs local header matching
@@ -51,19 +68,20 @@ hard-coded cuid: IDs regenerate on every `bun run db:seed`.
 Run all of these before saying "ship it":
 
 1. `bunx tsc --noEmit` → 0 errors
-2. `bunx vitest run --exclude '**/.claude/**' --exclude '**/.worktrees/**'` → green
-3. `rm -rf .next && bun run dev` → smoke the surfaces you touched through the
+2. `bun run lint:ci` → 0 errors, 0 warnings
+3. `bunx vitest run --exclude '**/.claude/**' --exclude '**/.worktrees/**'` → green
+4. `rm -rf .next && bun run dev` → smoke the surfaces you touched through the
    Playwright MCP (`.mcp.json`, server `playwright`): sign in, click through,
    read the accessibility snapshot, check console errors. Do not use the Chrome
    extension tools or hand-written Playwright scripts for this.
-4. `bun run test:e2e && bun run test:visual` → both Playwright projects green.
+5. `bun run test:e2e && bun run test:visual` → both Playwright projects green.
    The Playwright-started dev server points `ANTHROPIC_BASE_URL` at a dead
    port and `@real-ai` specs are skipped, so the default run spends no API
    credits. Use `E2E_REAL_AI=1` only when you changed an AI path, and never
    repeat it for unrelated fixes. A dev server you started yourself is reused
    with its real key — stop it first.
    Set `PORT` (plus `BETTER_AUTH_URL` / `NEXT_PUBLIC_SITE_URL` to match) when
-   3000 is taken.
+   3000 is taken or when running in parallel with another checkout.
 
 `bun dev` runs `scripts/clear-stale-dev-cache.ts` first: when the set of
 `"use server"` files has changed since the last run (a rename or delete), it
@@ -79,8 +97,9 @@ framework code.
 
 ## Hard rules
 
-These caused real production incidents. Each is enforced by a scanner test in
-`lib/actions/__tests__/` — if one fails, fix the code, never the test.
+These caused real production incidents. Most are enforced by a scanner test
+(`lib/actions/__tests__/`, `tests/uploads/`) — if one fails, fix the code,
+never the test.
 
 - **Tenant isolation is the #1 invariant.** Every server action or API route
   taking a client-supplied id must scope it to the caller's own facility or
@@ -89,11 +108,75 @@ These caused real production incidents. Each is enforced by a scanner test in
   (`lib/actions/contracts-vendor-auth.ts`). Guarded by
   `server-action-auth-scope-scanner.test.ts`. When it flags a bare
   `where: { id }`, add a real ownership check — never an allowlist comment
-  exempting it.
+  exempting it. When composing an ownership helper that returns an `OR` with
+  another `OR`, put both under `AND`; spreading them lets the second `OR`
+  replace the ownership scope.
+  - **New facility links stay inside the caller's assignment.** A contract
+    create or update that adds a facility calls
+    `assertFacilitiesLinkableByCaller(facility, requested, alreadyLinked)`
+    (`lib/contracts/health-system-facilities.ts`): every added facility must be
+    in the caller's health system and in `getCallerFacilityIds()` — the
+    caller's assigned facilities, or the whole health system for the `super`
+    tier. Links that already exist are not re-checked.
+- **Vendor divisions are a second tenant boundary inside a vendor.** A
+  contract with a `vendorDivisionId` is visible only to that division's
+  members; a contract with none is visible to everyone at the vendor.
+  - **Gate with `requireVendorDivisionScope()`**
+    (`lib/divisions/caller-divisions.ts`) instead of `requireVendor()` in any
+    vendor action that reads contracts, submissions, vendor COG, invoices or
+    alerts, and pass its `divisionIds` to every helper. `undefined` means
+    unrestricted (`super` tier, or the vendor has no divisions); an array —
+    possibly empty — restricts the caller to those divisions plus undivisioned
+    contracts. Never pass a literal `undefined` or drop the argument.
+  - **`contractsOwnedByVendor(vendorId, divisionIds)`** /
+    `contractOwnershipWhereVendor(id, …)` are the *wide* scope: contracts where
+    the vendor is primary (`vendorId`) or a grouped secondary
+    (`additionalVendorIds`), filtered to the caller's divisions. A contract the
+    vendor is only secondary on is not division-filtered — the division
+    belongs to the primary vendor.
+  - **Grouped secondary vendors get list visibility only**: identifying
+    fields such as name, number, status, dates and facility, plus counts.
+    Financial detail, money totals, renewals, documents, alerts and free text
+    are primary-only — use `contractsPrimaryOwnedByVendor`,
+    `primaryContractOwnershipWhereVendor`, or
+    `optionalPrimaryContractVisibleWhere` for a child row with an optional
+    `contractId`. `getVendorContracts` nulls `totalValue` on non-primary rows
+    (`financialsRestricted`), and the list, recent-contracts and search UIs
+    show those rows with a lock instead of a link.
+  - **Other shapes:** `vendorAlertScope(vendorId, divisionIds)`
+    (`lib/alerts/vendor-alert-scope.ts`) for alerts — spread it into `AND`;
+    `invoiceDivisionVisibleWhere` for vendor invoice reads;
+    `pendingContractDivisionVisibleWhere` for submissions;
+    `vendorCogScopedByDivisions` for vendor COG;
+    `contractDivisionVisibleSql(alias, vendorId, divisionIds)` interpolated
+    into any raw SQL that reads `contract`, `contract_pricing` or
+    `pricing_file` by vendor.
+  - **Division writes.** A submission's division comes from
+    `resolveSubmissionDivision` (`lib/divisions/submission-division.ts`): one
+    membership is used automatically, several require a choice, a division the
+    caller is not in is refused; approval copies it to the contract.
+    `setContractVendorDivision` lets a restricted user move a contract only
+    into one of their own divisions and never clear it. Deleting a division
+    goes through `assertDivisionsDeletable` (`lib/divisions/delete-guard.ts`),
+    which refuses while contracts or submissions still point at it; editing a
+    division keeps its id.
+  - Guarded by `vendor-division-scope-scanner.test.ts`. It flags a vendor-side
+    read that bypasses the helpers or hand-rolls the ownership filter. Each
+    wide-helper call is checked against `WIDE_SITE_ALLOWLIST`, keyed by file,
+    function and the query's shape (model, operation, selected fields), so
+    adding a field to an allowlisted query re-flags it — switch to a primary
+    helper rather than editing the key, unless the new field is safe for a
+    secondary vendor. Raw SQL is parsed too: vendor-keyed SQL without
+    `contractDivisionVisibleSql`, an aggregate over contracts matched through
+    `ANY("additionalVendorIds")` outside `RAW_AGGREGATE_ALLOWLIST`,
+    `$queryRawUnsafe` / `$executeRawUnsafe` with a non-literal string, and a
+    bare imported `sql` tag all fail. Stale allowlist entries fail as well.
 - **Auth gates:** `requireFacility()` / `requireVendor()` / `requireAdmin()`
   from `@/lib/actions/auth`. Never raw session checks. Mutating actions also
   gate on `requireCanMutate()` (`lib/actions/auth-permissions.ts`) — the
-  read-only `user` access tier must be blocked.
+  read-only `user` access tier must be blocked
+  (`read-only-mutation-guard-scanner.test.ts`). Route handlers use the JSON
+  gates in `lib/api/import-route-auth.ts` instead — see `app/api/AGENTS.md`.
 - **In a `"use server"` file, every export must be an async function.** A
   local `export type { X }` clause (no `from`) is NOT erased by Turbopack's
   prod transform — it emits `registerServerReference(X, …)`, throws
@@ -101,6 +184,18 @@ These caused real production incidents. Each is enforced by a scanner test in
   Dev works; prod doesn't. The from-form (`export type { X } from "…"`) is
   fine. Guarded by `use-server-async-export-scanner.test.ts`.
 - **No `any`.** Strict mode is on.
+- **No comments in code files.** Write code bare — no explanatory, narrative
+  or section comments, including in migration SQL and scripts. The only
+  comments allowed are functional ones: lint/TypeScript directives
+  (`// oxlint-disable-next-line …`, `// @ts-expect-error`) and scanner markers
+  the tests read (`auth-scope-scanner-skip:`, `read-only-guard-skip:`,
+  `schema-scanner-skip:`, `redirect-swallow-skip`). Remove comment blocks in
+  code you touch rather than extending them. Markdown docs are exempt.
+- **Request bodies are capped at 10MB** for server actions and proxied routes
+  (`serverActions.bodySizeLimit` and `proxyClientMaxBodySize` in
+  `next.config.ts`; they must stay equal and ≤ 10MB). Anything larger goes
+  through a route handler that reads with `lib/api/bounded-body.ts` — never
+  raise the limits. Guarded by `tests/uploads/request-body-limits-scanner.test.ts`.
 - **TypeScript 7 needs next ≥ 16.3.0.** TS 7 removed the JS compiler API;
   from 16.3.0 `next build` type-checks through the local `tsc` CLI by default,
   so no flag is needed. Downgrading next below 16.3.0, or setting
@@ -111,7 +206,35 @@ These caused real production incidents. Each is enforced by a scanner test in
 
 ## Conventions
 
+### Data and business logic
+
 - **Prisma client:** `import { prisma } from "@/lib/db"`. Never construct one.
+  The pool is configured there: `DATABASE_POOL_MAX` (default 15), a 30s
+  `statement_timeout` (`DATABASE_STATEMENT_TIMEOUT_MS`), 10s connect and 30s
+  idle timeouts. A transaction that legitimately runs long (bulk import,
+  carve-out population) calls `raiseStatementTimeout(tx)`
+  (`lib/db-statement-timeout.ts`) as its first statement — it raises the
+  timeout for that transaction only. Queries over 200ms are logged as
+  `[prisma:slow-query]` with the SQL text and no parameters; keep it that way
+  (parameters carry PHI).
+- **Multi-write server-action sequences run in `prisma.$transaction`** using
+  `tx`, not `prisma`.
+- **Contract lifecycle status goes through `lib/contracts/lifecycle-status.ts`.**
+  The stored `Contract.status` lags the dates, so never filter a contract
+  query on `status: "active"` or `status: { in: ["active", "expiring"] }`
+  directly:
+  - display reads (lists, counts, KPIs) use `inForceContractWhere()` or
+    `effectiveStatusWhere(status)`; in memory, `effectiveContractStatus` /
+    `isContractInForce` / `contractLifecycleBucket`;
+  - matching and accrual engines use `engineEligibleContractWhere()` (active,
+    expiring, expired) and keep their own per-row date scope, so an expired
+    contract keeps its historical matches and accruals;
+    `engineEligibleContractOnDateWhere(date)` for a point-in-time lookup.
+
+  Stored status is advanced by `expireContracts()`
+  (`lib/contracts/expire-contracts.ts`), which runs at the start of
+  `/api/cron/synthesize-alerts`. Guarded by
+  `contract-stored-status-scanner.test.ts`.
 - **Canonical reducers.** Every business metric — rebates earned/collected,
   COG in-term-scope spend, vendor compliance, market share, per-supply rebate
   attribution, CPT reimbursement backfill — has exactly ONE helper that owns
@@ -125,29 +248,125 @@ These caused real production incidents. Each is enforced by a scanner test in
   other type stores dollars. Route all Prisma→engine scaling through
   `scaleRebateValueForEngine` (`lib/rebates/calculate.ts`). A blanket ×100
   turned a `$30,000` fixed rebate into `$3,000,000`.
+- **One tier resolver.** Tier selection is `resolveTier` / `resolveTierBy`, and
+  a bracket's upper bound is `tierBracketUpperBound` (the next tier's
+  `thresholdMin`, or `Infinity`) — all in
+  `lib/rebates/engine/shared/determine-tier.ts`. A stored `spendMax` /
+  `thresholdMax` never takes part in selection; using it leaves $0 gaps
+  between tiers. Do not write another tier lookup.
 - **Rebates are never auto-computed for display.** Earned/collected values come
-  from explicit `Rebate` rows or `ContractPeriod` rollups. The tier engine is
-  for clearly-labeled *projection* surfaces only.
+  from explicit `Rebate` rows through the canonical reducers. The tier engine
+  is for clearly-labeled *projection* surfaces only. The accrual timeline
+  (`lib/contracts/accrual-timeline/`) follows this: `totals.earned` is
+  `sumEarnedRebatesLifetime` over the contract's `Rebate` rows, and
+  `totals.projected` is the open-period estimate, shown under its own
+  "Projected" label: spend terms on matched, non-carved spend so far, plus
+  each carve-out term's open window (`computeCarveOutOpenPeriodProjection`).
+  The contract header's projection reads this same number through
+  `headlineProjection` (`lib/contracts/headline-projection.ts`), which hides
+  it on a contract that is not in force.
+- **Outstanding is earned minus collected.** Every outstanding / uncollected
+  number goes through `lib/contracts/rebate-outstanding.ts`
+  (`sumOutstandingRebates`, `rebateOutstanding`; for ledger rows
+  `sumLedgerOutstanding` / `ledgerRowOutstanding` in
+  `lib/contracts/transactions-display.ts`). Negative `[auto-true-up]` rows
+  net against it; never sum `max(0, earned − collected)` per row. An
+  uncollected negative row shows its own negative outstanding with status
+  "Adjustment" (`ledgerCollectionStatus`), never Pending or Overdue. `rows` interleaves period subtotal rows
+  (`isPeriodSubtotal`) with the month rows, so read `totals` — never sum
+  `rows`.
+- **Engine accrual rows are locked.** A `Rebate` row whose `notes` starts with
+  one of `AUTO_ACCRUAL_PREFIXES` belongs to the accrual engine: test with
+  `isEngineAccrualNotes`, refuse delete and earned-amount edits, and keep the
+  prefix on a notes edit with `preserveEngineAccrualPrefix`
+  (`lib/contracts/recompute/auto-accrual-prefixes.ts`). Details in
+  `lib/contracts/recompute/AGENTS.md`.
+- **Accrual spend is matched-only and contract-wide.** A COG row counts toward
+  a contract's rebates only when it is matched to that contract
+  (`accrualSpendWhere`, `lib/contracts/accrual-spend-filter.ts`), and a
+  contract shared across facilities reads every participating facility
+  (`contractAccrualFacilityIds` + `cogFacilityWhere`,
+  `lib/contracts/contract-facility-scope.ts`) — on the engine and on every
+  surface that shows the contract's spend. Don't filter a contract's spend by
+  vendor alone or by the session facility.
+- **Recompute failures are returned, not swallowed.** An action that changes
+  matched spend or accrual-relevant contract fields re-matches, calls
+  `recomputeAccrualsAfterCogChange`, and returns
+  `recomputeFailures: accrualRecomputeWarnings(report)`
+  (`lib/contracts/recompute/after-cog-change.ts`). The client calls
+  `warnRecomputeFailures("<action label>", result)`
+  (`hooks/recompute-failures-toast.ts`) on success, which shows a warning
+  toast when the list is non-empty. A new caller must do both halves.
+- **COG savings have one formula:** `computeCogSavings` (`lib/cog/savings.ts`).
+  It returns `uomMismatch: true` and no savings when contract price and unit
+  cost differ by a near-integer multiple (each vs. box), and no savings when
+  the result would exceed the line's spend. COG re-match writes (facility and
+  vendor COG) go through `writeCogEnrichment` (`lib/cog/enrichment-write.ts`):
+  pass it only the rows `enrichmentChanged` flags, and it writes them in bulk
+  batches ordered by id — don't loop per-row updates.
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
-  (`canonicalizeCategoryName`, `normalizeSku`).
-- **TanStack Query keys come from the `lib/query-keys.ts` factory.** Never an
-  inline literal. A query's read key and every invalidation that should refresh
-  it must share a prefix — drifting literals caused three stale-cache bugs.
-- **All PDFs render server-side** via `lib/pdf.ts` → `/api/reports/pdf`. Never
-  add a client-side jsPDF helper; `grep -rl jspdf app components` must stay
-  empty.
-- **Editable/reorderable lists key by a stable id, never the array index**, or
-  deleting a row reuses the wrong row's UI state.
-- **Multi-write server-action sequences run in `prisma.$transaction`** using
-  `tx`, not `prisma`.
-- **Derive, don't mirror.** Compute from props/state during render or in
-  `useMemo`; reset state with a `key` prop, not an effect.
+  (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are
+  deduplicated by `normalizeSku` (`lib/contracts/carve-out-lines.ts`).
+- **Category mappings are per facility.** `CategoryMapping.facilityId` is the
+  owning facility; `null` is a global default that only admin actions
+  (`lib/actions/admin/category-mappings.ts`, behind `requireAdmin`) may write.
+  - Read through `lib/categories/resolve.ts` (`loadConfirmedCategoryMap`,
+    `resolveCategoryName`, `categoryMappingScopeWhere`). Resolution applies
+    the global rules first, then the facility's own rules on top, so a
+    facility rule overrides a global one for the same source category.
+  - Write a confirmed rule with `upsertConfirmedCategoryMapping(tx, {
+    facilityId, from, to })` inside a transaction. It takes an advisory lock
+    on the facility and source category, updates or creates the row, and
+    removes the inverse rule. Facility actions pass `facility.id`, never
+    `null`.
+  - Facility imports (`lib/actions/imports/`, `cog-import.ts`,
+    `pricing-files.ts`) never create `ProductCategory` rows and never update
+    the shared `Vendor` row (its `division` included).
+  - Guarded by `category-mapping-facility-scope-scanner.test.ts`: every
+    `categoryMapping` query names a facility scope, and global writes sit
+    behind `requireAdmin`.
 - **`.xlsx` parsing goes through `parseXlsxMatrixBounded`**
   (`lib/xlsx/parse-xlsx-bounded.ts`) — never raw `workbook.xlsx.load`. It caps
   decompression bombs and trims the phantom 1M-row tail real exports carry.
 - **File-header alias lists** (SKU / description / price column names) are
   imported from `lib/utils/parse-pricing-file.ts`, never re-inlined.
+- **All PDFs render server-side** via `lib/pdf.ts` → `/api/reports/pdf`. Never
+  add a client-side jsPDF helper; `grep -rl jspdf app components` must stay
+  empty.
+
+### React and client data
+
+- **TanStack Query keys come from the `lib/query-keys.ts` factory.** Never an
+  inline literal; extend a factory key by spreading it
+  (`[...queryKeys.x.y(id), "extra"]`). A query's read key and every
+  invalidation that should refresh it must share a prefix. Guarded by
+  `query-key-factory-scanner.test.ts` (scans `app/`, `components/`, `hooks/`).
+- **Server prefetch shares `queryOptions` with the client.** Queries a page
+  needs on mount are defined once as `queryOptions` factories in
+  `hooks/*-queries.ts`. The server page calls
+  `getQueryClient()` (`lib/query/get-query-client.ts`),
+  `prefetchQuery(xQueries.y(...))`, and wraps the client component in
+  `<HydrationBoundary state={dehydrate(queryClient)}>`; the client hook passes
+  the same factory to `useQuery`. Don't duplicate the key or `queryFn` on
+  either side.
+- **The React Compiler is on** (`reactCompiler: true`). Don't write to refs or
+  call impure functions during render, and don't set state in an effect to
+  mirror props.
+- **react-hook-form values read during render use `useWatch`,** never
+  `form.watch()` / `watch("field")` inline — the compiler memoizes the inline
+  call and the UI stops updating.
+- **Derive, don't mirror.** Compute from props/state during render or in
+  `useMemo`; reset state with a `key` prop, not an effect.
+- **Editable/reorderable lists key by a stable id, never the array index**, or
+  deleting a row reuses the wrong row's UI state. (`react/no-array-index-key`
+  is on; only `app/**/loading.tsx` skeletons are exempt.)
+
+### Lint
+
+oxlint reads `.oxlintrc.json` (that exact name — other names are silently
+ignored). `no-console` allows `console.error` / `warn` / `info` only. Fix
+warnings in code; add a config exception only for a whole class of file.
 
 ## AI actions
 
@@ -174,6 +393,51 @@ selects from candidates that code finds in the text; it never generates
 values, so it is not a replacement for a Claude extraction. Measure any new
 Jev use with `scripts/eval-column-mapping.ts` or
 `scripts/eval-contract-extraction.ts` (`CHECK=1`) before switching a surface.
+
+## Operations
+
+- **Environments.** Railway `production` deploys from `main` (domain
+  `tydei.com`), `dev` deploys from `dev`. Service config is code:
+  `.railway/railway.ts`. `railway.toml` is the legacy copy of the same
+  build/start/pre-deploy commands.
+- **Migrations.** Schema changes ship as a Prisma migration
+  (`bun run db:migrate`). Railway's pre-deploy step runs
+  `scripts/prisma-deploy.sh` (`prisma migrate deploy`, with a one-time
+  `0_init` baseline for a database that predates the migration ledger).
+  `db:push` is for local iteration only.
+- **Alerts and contract expiry** run from `GET /api/cron/synthesize-alerts`
+  (bearer `CRON_SECRET`; the route 404s when the secret is unset). The caller
+  is `.github/workflows/synthesize-alerts.yml` — an hourly GitHub schedule,
+  which is best-effort and can lag, pointed at `vars.APP_URL` (default
+  `https://tydei.com`). After changing alert or expiry logic, dispatch it by
+  hand instead of waiting: `gh workflow run synthesize-alerts.yml`.
+- **After an engine change.** Deploying new accrual logic does not change
+  stored ledgers: `Rebate` rows are rewritten only when something triggers a
+  recompute (a COG, pricing, invoice or contract change — or a person). The
+  primary way is the per-contract **Recompute Earned Rebates** button on the
+  contract's Transactions tab, which also refreshes the contract's metrics and
+  tie-in shortfall ledger and works for any contract the facility can open.
+  `scripts/recompute-facility-accruals.ts "<facility name>"` is a bulk
+  shortcut from a shell (dry run unless `--apply`; `--help` prints what it
+  does). It selects every engine-eligible contract the facility owns or
+  joins through `contractFacilities`, and per contract runs the accrual
+  engine and the stored-metrics refresh. It skips the tie-in / capital
+  shortfall ledger (that reads the session-gated capital schedule — press
+  the button on those contracts) and analytics cache invalidation (needs
+  the Next.js runtime; cached analytics show the old numbers until they
+  expire or an in-app recompute busts them). Afterwards dispatch the alerts workflow
+  (`gh workflow run synthesize-alerts.yml`) so alerts reflect the new numbers.
+- **Production snapshot.** `bash scripts/refresh-prod-snapshot.sh` dumps the
+  Railway `production` database (read-only `pg_dump`) into a local container
+  `tydei-prod-snapshot` on port 5437 (`SNAPSHOT_PORT` to change). `--check`
+  reports its age, `--force` refreshes; it is considered stale after 24h. Use
+  it to measure whether a change moves real numbers before shipping.
+- **Production data is test data.** There are no real users yet; the COG
+  dates on prod were shifted forward on purpose so every time-windowed feature
+  can be exercised. Clean up through app actions (audit logs and recomputes
+  run) after taking a snapshot. This changes at launch.
+- **Never point a test run or a script that writes at production.**
+  `scripts/e2e-dev.sh` refuses the `production` environment.
 
 ## Launch hardening
 
