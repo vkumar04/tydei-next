@@ -157,6 +157,85 @@ describe("compatiblePayorContracts", () => {
   })
 })
 
+describe("Medicare Advantage and managed Medicaid markers", () => {
+  it.each([
+    ["UnitedHealthcare MedicareComplete", true],
+    ["AARP MedicareComplete", true],
+    ["BlueMedicare HMO", true],
+    ["MedicareBlue PPO", true],
+    ["MedicareAdvantage", true],
+    ["Medicare HMO", true],
+    ["Aetna Medicare PPO", true],
+    ["MCR HMO", true],
+    ["MA PPO", true],
+    ["MA HMO", true],
+    ["MA PFFS", true],
+    ["MAPD", true],
+    ["Humana MA", true],
+    ["Humana MA PPO", true],
+    ["MA - Humana", true],
+    ["Aetna MA", true],
+    ["Kaiser Senior Advantage", true],
+    ["Humana Gold Plus", true],
+    ["MA", false],
+    ["Medicare", false],
+    ["Medicare2", false],
+    ["Medicare Supplement", false],
+    ["Medicare Supplement PPO", false],
+    ["Medicare Supp HMO", false],
+    ["Medigap PPO - Medicare", false],
+    ["Medicare Secondary HMO", false],
+    ["Medicare/Aetna PPO", false],
+    ["PPO - Medicare", false],
+  ] as const)("%s is Medicare Advantage: %s", (payorClass, expected) => {
+    expect(casePayorProfile(payorClass).medicareAdvantage).toBe(expected)
+  })
+
+  it("supplement, secondary and split-payor spellings do not pool MA contracts", () => {
+    for (const payorClass of [
+      "Medicare Supplement PPO",
+      "Medicare Secondary HMO",
+      "PPO - Medicare",
+      "Medicare/Cigna PPO",
+      "MA",
+    ]) {
+      expect(ids(payorClass, [AETNA_MA, HUMANA_MA, ANTHEM])).toEqual([])
+    }
+    expect(ids("Medicare/Aetna PPO", [AETNA_MA, HUMANA_MA, ANTHEM])).toEqual(["aetna-ma"])
+  })
+
+  it("brand plus MA prices from Medicare Advantage contracts, never commercial", () => {
+    expect(ids("Humana MA", [AETNA, AETNA_MA, HUMANA_MA])).toEqual(["humana-ma"])
+    expect(ids("Aetna MA", [AETNA, AETNA_MA, HUMANA_MA])).toEqual(["aetna-ma"])
+    expect(ids("Kaiser Senior Advantage", [AETNA, AETNA_MA])).toEqual(["aetna-ma"])
+    expect(ids("Kaiser Senior Advantage", [AETNA])).toEqual([])
+  })
+
+  it.each([
+    ["Aetna Better Health", true],
+    ["UnitedHealthcare Community Plan", true],
+    ["UHC Community Plan", true],
+    ["UHCCP", true],
+    ["MedicaidHMO", true],
+    ["Molina MA", true],
+    ["Medicaid", false],
+  ] as const)("%s is managed Medicaid: %s", (payorClass, expected) => {
+    expect(casePayorProfile(payorClass).medicaidManaged).toBe(expected)
+  })
+
+  it("marketplace products of Medicaid brands price as commercial", () => {
+    expect(ids("Molina Marketplace", [ANTHEM, MOLINA])).toEqual(["anthem"])
+    expect(ids("CareSource Marketplace", [ANTHEM, MOLINA])).toEqual(["anthem"])
+    expect(ids("Community Plan", [ANTHEM, MOLINA])).toEqual([])
+    expect(ids("Better Health", [ANTHEM, MOLINA])).toEqual([])
+  })
+
+  it("glued Blue Cross spellings name-match the Anthem contract", () => {
+    expect(ids("BlueCross BlueShield", [ANTHEM, AETNA])).toEqual(["anthem"])
+    expect(ids("BCBSTX", [ANTHEM, AETNA])).toEqual(["anthem", "aetna"])
+  })
+})
+
 describe("classifier quirks are pinned, not fixed", () => {
   it("Humana alone classifies commercial and pools commercial contracts", () => {
     expect(classifyPayorClass("Humana")).toBe("commercial")

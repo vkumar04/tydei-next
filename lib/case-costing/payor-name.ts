@@ -45,6 +45,8 @@ const PAYOR_NAME_STOPWORDS = new Set([...PAYOR_NAME_NOISE, "health"])
 
 const PAYOR_NAME_ALIASES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bbc ?bs\b/g, "blue cross blue shield"],
+  [/\bbluecross\b/g, "blue cross"],
+  [/\bblueshield\b/g, "blue shield"],
   [/\bunited ?health ?care\b/g, "unitedhealthcare"],
   [/\bunitedhealth\b/g, "unitedhealthcare"],
   [/\buhc\b/g, "unitedhealthcare"],

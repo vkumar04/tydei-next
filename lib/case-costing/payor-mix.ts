@@ -31,21 +31,28 @@ const PAYOR_TYPES: readonly PayorType[] = [
 ] as const
 
 const MEDICAID_PATTERNS = [
-  /\b(medicaid|mcaid|mcd|masshealth|tenncare|ahcccs|soonercare|badgercare|chip)\b/,
+  /medicaid/,
+  /\b(mcaid|mcd|masshealth|tenncare|ahcccs|soonercare|badgercare|chip)\b/,
   /\bmedi cal\b/,
   /\bhusky health\b/,
 ]
 
 const MEDICARE_PATTERNS = [
-  /\b(medicare|mcare|mcr|mapd)\b/,
-  /^ma( (hmo|ppo|pffs|plan))?$/,
+  /medicare/,
+  /\b(mcare|mcr|mapd)\b/,
   /\bgold plus\b/,
+  /\bsenior advantage\b/,
 ]
 
+const MEDICARE_ADVANTAGE_PLAN_TOKEN = /\b(hmo|ppo|pffs|snp)\b/
+
+const MARKETPLACE_PATTERN = /\b(marketplace|exchange)\b/
+
 const MEDICAID_MANAGED_BRAND_PATTERNS = [
-  /\bbetter health\b/,
+  /\baetna better health\b/,
+  /\b(united\w*|uhc)\b.*\bcommunity plan\b/,
+  /\buhccp\b/,
   /\b(molina|amerigroup|caresource|healthkeepers)\b/,
-  /\bcommunity plan\b/,
   /\bhealthy blue\b/,
 ]
 
@@ -61,37 +68,57 @@ const SELF_PAY_PATTERNS = [
   /^self$/,
   /^private$/,
   /\bprivate pay\b/,
-  /\b(cash|uninsured)\b/,
+  /^cash( pay| payment| patient)?$/,
+  /\buninsured\b/,
   /\bno insurance\b/,
   /\bout of pocket\b/,
   /\bpatient (pay|responsibility)\b/,
 ]
 
+const COMMERCIAL_BRAND_PATTERNS = [
+  /\bblue ?(cross|shield)\b/,
+  /\bbc ?bs\b/,
+  /\bbcbs[a-z]{0,2}\b/,
+  /\bunited ?health\w*/,
+  /\bhealth ?net\b/,
+  /\bharvard pilgrim\b/,
+  /\b(anthem|wellpoint|aetna|united|uhc|cigna|humana|oscar|kaiser|highmark|carefirst|premera|regence|connecticare|oxford|ambetter|multiplan|umr|meritain|medica|geisinger|emblemhealth|healthpartners)\b/,
+]
+
 const COMMERCIAL_PATTERNS = [
-  /\b(commercial|comm|ppo|hmo|epo|pos|hdhp|employer|marketplace|exchange)\b/,
+  /\b(commercial|comm|ppo|hmo|epo|pos|hdhp|employer)\b/,
   /\bprivate (insurance|insurer|ins|payer|payor|health|carrier)\b/,
   /\bself (funded|insured)\b/,
   /\bgroup health\b/,
   /\bmanaged care\b/,
-  /\bblue (cross|shield)\b/,
-  /\bbc ?bs\b/,
-  /\bunited ?health(care| care)?\b/,
-  /\bhealth ?net\b/,
-  /\bharvard pilgrim\b/,
-  /\b(anthem|wellpoint|aetna|united|uhc|cigna|humana|oscar|kaiser|highmark|carefirst|premera|regence|connecticare|oxford|ambetter|multiplan|umr|meritain|medica|geisinger|emblemhealth|healthpartners)\b/,
+  ...COMMERCIAL_BRAND_PATTERNS,
 ]
 
 function matchesAny(patterns: readonly RegExp[], text: string): boolean {
   return patterns.some((p) => p.test(text))
 }
 
+function matchesMedicaidManagedBrand(text: string): boolean {
+  return (
+    !MARKETPLACE_PATTERN.test(text) &&
+    matchesAny(MEDICAID_MANAGED_BRAND_PATTERNS, text)
+  )
+}
+
+export function hasCommercialPayorBrand(text: string): boolean {
+  return matchesAny(COMMERCIAL_BRAND_PATTERNS, text)
+}
+
+export function isMedicareAdvantageShorthand(text: string): boolean {
+  if (!/\bma\b/.test(text)) return false
+  if (matchesMedicaidManagedBrand(text)) return false
+  return MEDICARE_ADVANTAGE_PLAN_TOKEN.test(text) || hasCommercialPayorBrand(text)
+}
+
 export function isMedicaidManagedBrand(
   payorClass: string | null | undefined,
 ): boolean {
-  return matchesAny(
-    MEDICAID_MANAGED_BRAND_PATTERNS,
-    canonicalizePayorWords(payorClass),
-  )
+  return matchesMedicaidManagedBrand(canonicalizePayorWords(payorClass))
 }
 
 export const UNKNOWN_PAYOR_LABEL = "Unknown"
@@ -131,9 +158,11 @@ export function classifyPayorClass(
 
   if (matchesAny(MEDICAID_PATTERNS, text)) return "medicaid"
   if (matchesAny(MEDICARE_PATTERNS, text)) return "medicare"
+  if (isMedicareAdvantageShorthand(text)) return "medicare"
   if (matchesAny(WORKERS_COMP_PATTERNS, text)) return "workers_comp"
   if (matchesAny(SELF_PAY_PATTERNS, text)) return "private"
-  if (matchesAny(MEDICAID_MANAGED_BRAND_PATTERNS, text)) return "medicaid"
+  if (MARKETPLACE_PATTERN.test(text)) return "commercial"
+  if (matchesMedicaidManagedBrand(text)) return "medicaid"
   if (matchesAny(COMMERCIAL_PATTERNS, text)) return "commercial"
 
   return "other"

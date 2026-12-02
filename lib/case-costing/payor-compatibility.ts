@@ -1,6 +1,8 @@
 import {
   classifyPayorClass,
+  hasCommercialPayorBrand,
   isMedicaidManagedBrand,
+  isMedicareAdvantageShorthand,
   type PayorType as CasePayorType,
 } from "./payor-mix"
 import {
@@ -29,22 +31,46 @@ export interface CasePayorProfile {
 }
 
 const MEDICARE_ADVANTAGE_MARKERS = [
-  /\badvantage\b/,
+  /advantage/,
   /\bmedicare adv\b/,
   /\bpart c\b/,
   /\bmedicare replacement\b/,
-  /\bmedicare hmo\b/,
-  /\bmedicare ppo\b/,
   /\bmanaged medicare\b/,
-  /\b(hmo|ppo|pffs|snp|mapd)\b/,
-  /^ma\b/,
+  /medicare ?complete/,
+  /\bmapd\b/,
   /\bgold plus\b/,
 ]
+
+const MEDICARE_ADVANTAGE_EXCLUSIONS =
+  /\b(supplement|supplemental|supp|medigap|secondary)\b/
+
+const MEDICARE_WORD = /\w*medicare\w*|\b(mcr|mcare)\b/
+
+const MEDICARE_PLAN_TOKEN = /\b(hmo|ppo|pffs|snp)\b/
+
+function planTokenFollowsMedicare(text: string): boolean {
+  const medicare = MEDICARE_WORD.exec(text)
+  if (!medicare) return false
+  const after = text.slice(medicare.index + medicare[0].length)
+  const plan = MEDICARE_PLAN_TOKEN.exec(after)
+  if (!plan) return false
+  return !hasCommercialPayorBrand(after.slice(0, plan.index))
+}
+
+function isMedicareAdvantageText(text: string): boolean {
+  if (MEDICARE_ADVANTAGE_EXCLUSIONS.test(text)) return false
+  return (
+    MEDICARE_ADVANTAGE_MARKERS.some((m) => m.test(text)) ||
+    planTokenFollowsMedicare(text) ||
+    isMedicareAdvantageShorthand(text)
+  )
+}
 
 const MEDICAID_MANAGED_MARKERS = [
   /\bmanaged\b/,
   /\bmco\b/,
   /\bhmo\b/,
+  /medicaid(hmo|mco)\b/,
   /\bhealth plan\b/,
 ]
 
@@ -170,7 +196,7 @@ export function casePayorProfile(
   return {
     payorClass: cls,
     medicareAdvantage:
-      cls === "medicare" && MEDICARE_ADVANTAGE_MARKERS.some((m) => m.test(text)),
+      cls === "medicare" && isMedicareAdvantageText(text),
     medicaidManaged:
       cls === "medicaid" &&
       (MEDICAID_MANAGED_MARKERS.some((m) => m.test(text)) ||

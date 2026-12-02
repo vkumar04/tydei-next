@@ -149,7 +149,10 @@ describe("classifyPayorClass real-world spellings", () => {
     ["Medicaid HMO", "medicaid"],
     ["MCR", "medicare"],
     ["MCR HMO", "medicare"],
-    ["MA", "medicare"],
+    ["MA", "other"],
+    ["MA HMO", "medicare"],
+    ["MA PFFS", "medicare"],
+    ["MAPD", "medicare"],
     ["MA PPO", "medicare"],
     ["Humana Gold Plus", "medicare"],
     ["Molina Medicare", "medicare"],
@@ -172,5 +175,45 @@ describe("classifyPayorClass real-world spellings", () => {
   it("matches whole words, not substrings", () => {
     expect(classifyPayorClass("Depot")).toBe("other")
     expect(classifyPayorClass("Reunited Fund")).toBe("other")
+  })
+})
+
+describe("classifyPayorClass regression table against the pre-follow-up classifier", () => {
+  it.each([
+    ["UnitedHealthcare MedicareComplete", "medicare", "medicare"],
+    ["BlueMedicare HMO", "medicare", "medicare"],
+    ["MedicareBlue PPO", "medicare", "medicare"],
+    ["AARP MedicareComplete", "medicare", "medicare"],
+    ["MedicareAdvantage", "medicare", "medicare"],
+    ["Medicare2", "medicare", "medicare"],
+    ["MedicaidHMO", "medicaid", "medicaid"],
+    ["BCBSTX", "commercial", "commercial"],
+    ["BCBSIL", "commercial", "commercial"],
+    ["UnitedHealthGroup", "commercial", "commercial"],
+    ["UnitedHealthOne", "commercial", "commercial"],
+    ["Cash Balance PPO", "commercial", "commercial"],
+    ["Medicare Supplement PPO", "medicare", "medicare"],
+    ["Medicare/Aetna PPO", "medicare", "medicare"],
+    ["PPO - Medicare", "medicare", "medicare"],
+    ["Medigap", "other", "other"],
+    ["AARP Medigap PPO", "commercial", "commercial"],
+    ["MA", "other", "other"],
+    ["Community Plan", "other", "other"],
+    ["Better Health", "other", "other"],
+    ["BlueCross BlueShield", "other", "commercial"],
+    ["Molina Marketplace", "other", "commercial"],
+    ["CareSource Marketplace", "other", "commercial"],
+    ["Ambetter Exchange", "other", "commercial"],
+    ["UHCCP", "commercial", "medicaid"],
+    ["UHC Community Plan", "commercial", "medicaid"],
+    ["Molina MA", "other", "medicaid"],
+    ["Humana MA", "commercial", "medicare"],
+    ["Humana MA PPO", "commercial", "medicare"],
+    ["MA - Humana", "commercial", "medicare"],
+    ["Aetna MA", "commercial", "medicare"],
+    ["MA PPO", "commercial", "medicare"],
+    ["Kaiser Senior Advantage", "other", "medicare"],
+  ] as const)("%s: was %s, now %s", (raw, _before, expected) => {
+    expect(classifyPayorClass(raw)).toBe(expected)
   })
 })
