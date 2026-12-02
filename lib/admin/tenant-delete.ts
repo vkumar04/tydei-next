@@ -40,6 +40,7 @@ export const FACILITY_RELATION_POLICY: Record<FacilityRelation, TenantRelationPo
   crossVendorTieIns: block("cross-vendor tie-in(s)"),
   vendorNameMappings: block("vendor name mapping(s)"),
   categoryMappings: block("category mapping(s)"),
+  productCategories: block("facility product categor(ies)"),
   facilityAssignments: cleanup,
   proposalEvaluations: block("proposal evaluation(s)"),
   payorVolumeDatasets: block("payor volume dataset(s)"),

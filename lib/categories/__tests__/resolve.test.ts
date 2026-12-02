@@ -26,8 +26,8 @@ const scope = { facilityId: "fac-1" }
 describe("resolveCategoryName", () => {
   it("trims + case-insensitive matches against existing names", async () => {
     findManyMock.mockResolvedValue([
-      { id: "1", name: "Ortho-Extremity" },
-      { id: "2", name: "Ortho-Sports Med" },
+      { id: "1", name: "Ortho-Extremity", facilityId: null },
+      { id: "2", name: "Ortho-Sports Med", facilityId: null },
     ])
     const { resolveCategoryName } = await import("../resolve")
     expect(await resolveCategoryName("ortho-extremity", scope)).toBe("Ortho-Extremity")
@@ -40,7 +40,7 @@ describe("resolveCategoryName", () => {
   })
 
   it("collapses whitespace mismatches", async () => {
-    findManyMock.mockResolvedValue([{ id: "1", name: "Ortho Extremity" }])
+    findManyMock.mockResolvedValue([{ id: "1", name: "Ortho Extremity", facilityId: null }])
     const { resolveCategoryName } = await import("../resolve")
     expect(await resolveCategoryName("Ortho  Extremity", scope)).toBe(
       "Ortho Extremity",
@@ -51,7 +51,7 @@ describe("resolveCategoryName", () => {
   })
 
   it("returns null for un-matched input and never coins a taxonomy row", async () => {
-    findManyMock.mockResolvedValue([{ id: "1", name: "Ortho-Extremity" }])
+    findManyMock.mockResolvedValue([{ id: "1", name: "Ortho-Extremity", facilityId: null }])
     const { resolveCategoryName } = await import("../resolve")
     expect(await resolveCategoryName("Unknown Category", scope)).toBeNull()
     expect(createMock).not.toHaveBeenCalled()
@@ -68,8 +68,8 @@ describe("resolveCategoryName", () => {
 describe("resolveCategoryNamesBulk", () => {
   it("returns a Map keyed by normalized input → canonical name", async () => {
     findManyMock.mockResolvedValue([
-      { id: "1", name: "Ortho-Extremity" },
-      { id: "2", name: "Ortho-Sports Med" },
+      { id: "1", name: "Ortho-Extremity", facilityId: null },
+      { id: "2", name: "Ortho-Sports Med", facilityId: null },
     ])
     const { resolveCategoryNamesBulk } = await import("../resolve")
     const result = await resolveCategoryNamesBulk(

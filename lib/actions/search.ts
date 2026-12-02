@@ -3,6 +3,7 @@
 import { primaryMembershipOf } from "@/lib/auth/membership"
 import { prisma } from "@/lib/db"
 import { requireAuth } from "@/lib/actions/auth"
+import { categoryVisibleWhere } from "@/lib/categories/category-scope"
 import {
   contractsOwnedByVendor,
   contractsPrimaryOwnedByVendor,
@@ -205,7 +206,12 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
       : Promise.resolve([]),
 
     safe(prisma.productCategory.findMany({
-      where: { OR: [{ name: search }, { description: search }] },
+      where: {
+        AND: [
+          categoryVisibleWhere(facilityId ?? null),
+          { OR: [{ name: search }, { description: search }] },
+        ],
+      },
       select: { id: true, name: true, description: true },
       take: 5,
       orderBy: { name: "asc" },

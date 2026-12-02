@@ -70,9 +70,9 @@ async function _createContractTermImpl(
 ) {
   const { facility } = await requireFacility()
   await requireCanMutate()
-  await prisma.contract.findUniqueOrThrow({
+  const owningContract = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(input.contractId, facility.id),
-    select: { id: true },
+    select: { id: true, facilityId: true },
   })
   const data = createTermSchemaWithTierCheck.parse(input)
 
@@ -103,7 +103,10 @@ async function _createContractTermImpl(
     categories?: string[]
   } = { ...termData }
   if (scopedCategoryIds && scopedCategoryIds.length > 0) {
-    termDataWithCategories.categories = await resolveCategoryIdsToNames(scopedCategoryIds)
+    termDataWithCategories.categories = await resolveCategoryIdsToNames(
+      scopedCategoryIds,
+      owningContract.facilityId ?? facility.id,
+    )
   }
 
   const EVERGREEN = new Date(Date.UTC(9999, 11, 31))
@@ -179,9 +182,9 @@ async function _updateContractTermImpl(
     where: { id, contract: contractsOwnedByFacility(facility.id) },
     select: { contractId: true },
   })
-  await prisma.contract.findUniqueOrThrow({
+  const owningContract = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(ownerLookup.contractId, facility.id),
-    select: { id: true },
+    select: { id: true, facilityId: true },
   })
   const data = updateTermSchema.parse(input)
   if (data.tiers !== undefined) {
@@ -229,7 +232,10 @@ async function _updateContractTermImpl(
       : new Date(Date.UTC(9999, 11, 31))
   }
   if (scopedCategoryIds !== undefined) {
-    updateData.categories = await resolveCategoryIdsToNames(scopedCategoryIds)
+    updateData.categories = await resolveCategoryIdsToNames(
+      scopedCategoryIds,
+      owningContract.facilityId ?? facility.id,
+    )
   }
 
   const term = await prisma.$transaction(async (tx) => {

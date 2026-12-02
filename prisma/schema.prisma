@@ -504,6 +504,7 @@ model Facility {
   crossVendorTieIns  CrossVendorTieIn[]
   vendorNameMappings VendorNameMapping[]
   categoryMappings   CategoryMapping[]
+  productCategories  ProductCategory[]
   facilityAssignments FacilityAssignment[]
   proposalEvaluations ProposalEvaluation[]
   payorVolumeDatasets PayorVolumeDataset[]
@@ -795,14 +796,17 @@ model ProductCategory {
   sourceId    String?
   spendTotal  Decimal  @default(0) @db.Decimal(14, 2)
   itemCount   Int      @default(0)
+  facilityId  String?
   createdAt   DateTime @default(now())
 
+  facility Facility?         @relation(fields: [facilityId], references: [id], onDelete: Cascade)
   parent   ProductCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
   children ProductCategory[] @relation("CategoryHierarchy")
 
   contracts          Contract[]
   contractCategories ContractProductCategory[]
 
+  @@index([facilityId])
   @@map("product_category")
 }
 
