@@ -103,3 +103,150 @@ describe("normalizeImportedPayorClass", () => {
     expect(classifyPayorClass("Self Pay  Unknown")).toBe("private")
   })
 })
+
+describe("classifyPayorClass real-world spellings", () => {
+  it.each([
+    ["Worker's Comp", "workers_comp"],
+    ["Worker\u2019s Comp", "workers_comp"],
+    ["Workers Compensation", "workers_comp"],
+    ["Workers' Compensation", "workers_comp"],
+    ["Workmen's Compensation", "workers_comp"],
+    ["Workmans Comp", "workers_comp"],
+    ["Work Comp", "workers_comp"],
+    ["W/C", "workers_comp"],
+    ["WC", "workers_comp"],
+    ["WC - Travelers", "workers_comp"],
+    ["Labor & Industries", "workers_comp"],
+    ["Private Insurance", "commercial"],
+    ["Private Payer", "commercial"],
+    ["Commercial Insurance", "commercial"],
+    ["Commercial Ins", "commercial"],
+    ["Comm", "commercial"],
+    ["PPO", "commercial"],
+    ["HMO", "commercial"],
+    ["EPO", "commercial"],
+    ["Managed Care", "commercial"],
+    ["Group Health", "commercial"],
+    ["Self-Insured Employer", "commercial"],
+    ["BC/BS", "commercial"],
+    ["BCBS PPO", "commercial"],
+    ["Blue Shield", "commercial"],
+    ["Kaiser Permanente", "commercial"],
+    ["United Health Care", "commercial"],
+    ["Health Net", "commercial"],
+    ["Aetna Better Health", "medicaid"],
+    ["Aetna Better Health of Virginia", "medicaid"],
+    ["UnitedHealthcare Community Plan", "medicaid"],
+    ["Anthem HealthKeepers Plus", "medicaid"],
+    ["Healthy Blue", "medicaid"],
+    ["Molina Healthcare", "medicaid"],
+    ["Amerigroup", "medicaid"],
+    ["CareSource", "medicaid"],
+    ["Medi-Cal", "medicaid"],
+    ["MassHealth", "medicaid"],
+    ["MCD", "medicaid"],
+    ["MCD HMO", "medicaid"],
+    ["Medicaid HMO", "medicaid"],
+    ["MCR", "medicare"],
+    ["MCR HMO", "medicare"],
+    ["MA", "other"],
+    ["MA HMO", "medicare"],
+    ["MA PFFS", "medicare"],
+    ["MAPD", "medicare"],
+    ["MA PPO", "medicare"],
+    ["Humana Gold Plus", "medicare"],
+    ["Molina Medicare", "medicare"],
+    ["Self", "private"],
+    ["SelfPay", "private"],
+    ["Cash Pay", "private"],
+    ["Patient Pay", "private"],
+    ["No Insurance", "private"],
+    ["Private", "private"],
+    ["Private Pay", "private"],
+    ["Tricare", "other"],
+    ["VA", "other"],
+    ["Auto Liability", "other"],
+    ["Deposit", "other"],
+    ["Disposable", "other"],
+  ] as const)("%s → %s", (raw, expected) => {
+    expect(classifyPayorClass(raw)).toBe(expected)
+  })
+
+  it("matches whole words, not substrings", () => {
+    expect(classifyPayorClass("Depot")).toBe("other")
+    expect(classifyPayorClass("Reunited Fund")).toBe("other")
+  })
+})
+
+describe("classifyPayorClass regression table against the pre-follow-up classifier", () => {
+  it.each([
+    ["UnitedHealthcare MedicareComplete", "medicare", "medicare"],
+    ["BlueMedicare HMO", "medicare", "medicare"],
+    ["MedicareBlue PPO", "medicare", "medicare"],
+    ["AARP MedicareComplete", "medicare", "medicare"],
+    ["MedicareAdvantage", "medicare", "medicare"],
+    ["Medicare2", "medicare", "medicare"],
+    ["MedicaidHMO", "medicaid", "medicaid"],
+    ["BCBSTX", "commercial", "commercial"],
+    ["BCBSIL", "commercial", "commercial"],
+    ["UnitedHealthGroup", "commercial", "commercial"],
+    ["UnitedHealthOne", "commercial", "commercial"],
+    ["Cash Balance PPO", "commercial", "commercial"],
+    ["Medicare Supplement PPO", "medicare", "medicare"],
+    ["Medicare/Aetna PPO", "medicare", "medicare"],
+    ["PPO - Medicare", "medicare", "medicare"],
+    ["Medigap", "other", "other"],
+    ["AARP Medigap PPO", "commercial", "commercial"],
+    ["MA", "other", "other"],
+    ["Community Plan", "other", "other"],
+    ["Better Health", "other", "other"],
+    ["BlueCross BlueShield", "other", "commercial"],
+    ["Molina Marketplace", "other", "commercial"],
+    ["CareSource Marketplace", "other", "commercial"],
+    ["Ambetter Exchange", "other", "commercial"],
+    ["UHCCP", "commercial", "medicaid"],
+    ["UHC Community Plan", "commercial", "medicaid"],
+    ["Molina MA", "other", "medicaid"],
+    ["Humana MA", "commercial", "medicare"],
+    ["Humana MA PPO", "commercial", "medicare"],
+    ["MA - Humana", "commercial", "medicare"],
+    ["Aetna MA", "commercial", "medicare"],
+    ["MA PPO", "commercial", "medicare"],
+    ["Kaiser Senior Advantage", "other", "medicare"],
+  ] as const)("%s: was %s, now %s", (raw, _before, expected) => {
+    expect(classifyPayorClass(raw)).toBe(expected)
+  })
+})
+
+describe("MA as a Massachusetts suffix is not Medicare Advantage", () => {
+  it.each([
+    ["BCBS of MA", "commercial"],
+    ["Blue Cross Blue Shield of MA", "commercial"],
+    ["BCBS MA", "commercial"],
+    ["Blue Cross MA", "commercial"],
+    ["BCBS of MA HMO", "commercial"],
+    ["BCBS MA PPO", "commercial"],
+    ["BCBSMA", "commercial"],
+    ["Anthem MA", "commercial"],
+    ["Harvard Pilgrim MA", "commercial"],
+    ["Tufts MA", "other"],
+    ["Aetna of MA", "commercial"],
+    ["PPO MA", "commercial"],
+    ["HMO - MA", "commercial"],
+    ["Humana MA", "medicare"],
+    ["Aetna MA", "medicare"],
+    ["UHC MA", "medicare"],
+    ["UnitedHealthcare MA", "medicare"],
+    ["Cigna MA", "medicare"],
+    ["Wellcare MA", "medicare"],
+    ["MA - Humana", "medicare"],
+    ["Humana MA PPO", "medicare"],
+    ["MA PPO", "medicare"],
+    ["MA HMO", "medicare"],
+    ["MAPD", "medicare"],
+    ["Kaiser MA", "commercial"],
+  ] as const)("%s → %s", (raw, expected) => {
+    expect(classifyPayorClass(raw)).toBe(expected)
+  })
+})
+

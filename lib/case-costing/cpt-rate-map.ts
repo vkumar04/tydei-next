@@ -44,24 +44,22 @@ function parseEffectiveFrom(raw: unknown): Date | null {
   return null
 }
 
-interface ScheduleContract {
+export interface ScheduleContract {
   id: string
   payorType: PayorContractType
   payorName: string
 }
 
-const scheduleContractsCache = new WeakMap<
-  Map<string, RateBucket[]>,
-  ScheduleContract[]
->()
-const compatibleIdsCache = new WeakMap<
-  Map<string, RateBucket[]>,
-  Map<string, ReadonlySet<string>>
->()
+export interface CptRateSchedule {
+  rates: Map<string, RateBucket[]>
+  contracts: readonly ScheduleContract[]
+  compatibleContractIds: (payorClass: string | null) => ReadonlySet<string>
+}
 
 export function buildCptRateSchedule(
-  payorContracts: PayorContractRatesRow[],
-): Map<string, RateBucket[]> {
+  payorContracts: readonly PayorContractRatesRow[],
+  facilityContracts: readonly ScheduleContract[] = payorContracts,
+): CptRateSchedule {
   const schedule = new Map<string, RateBucket[]>()
   for (const pc of payorContracts) {
     const termStart = parseEffectiveFrom(pc.effectiveDate)
@@ -95,15 +93,25 @@ export function buildCptRateSchedule(
       return a.effectiveFrom ? 1 : -1
     })
   }
-  scheduleContractsCache.set(
-    schedule,
-    payorContracts.map((pc) => ({
-      id: pc.id,
-      payorType: pc.payorType,
-      payorName: pc.payorName,
-    })),
-  )
-  return schedule
+  const contracts = facilityContracts.map((pc) => ({
+    id: pc.id,
+    payorType: pc.payorType,
+    payorName: pc.payorName,
+  }))
+  const compatibleByClass = new Map<string, ReadonlySet<string>>()
+  const compatibleContractIds = (payorClass: string | null) => {
+    const key = payorClass ?? ""
+    const cached = compatibleByClass.get(key)
+    if (cached) return cached
+    const ids = new Set(
+      compatiblePayorContracts(contracts, casePayorProfile(payorClass)).map(
+        (c) => c.id,
+      ),
+    )
+    compatibleByClass.set(key, ids)
+    return ids
+  }
+  return { rates: schedule, contracts, compatibleContractIds }
 }
 
 export function rateAsOf(
@@ -135,50 +143,6 @@ export function rateAsOf(
   return dated[0].rate
 }
 
-function scheduleContracts(
-  schedule: Map<string, RateBucket[]>,
-): ScheduleContract[] {
-  const cached = scheduleContractsCache.get(schedule)
-  if (cached) return cached
-  const byId = new Map<string, ScheduleContract>()
-  for (const buckets of schedule.values()) {
-    for (const b of buckets) {
-      if (!byId.has(b.payorContractId)) {
-        byId.set(b.payorContractId, {
-          id: b.payorContractId,
-          payorType: b.payorType,
-          payorName: b.payorName,
-        })
-      }
-    }
-  }
-  const contracts = [...byId.values()]
-  scheduleContractsCache.set(schedule, contracts)
-  return contracts
-}
-
-function compatibleContractIds(
-  schedule: Map<string, RateBucket[]>,
-  payorClass: string | null,
-): ReadonlySet<string> {
-  const key = payorClass ?? ""
-  let perSchedule = compatibleIdsCache.get(schedule)
-  if (!perSchedule) {
-    perSchedule = new Map()
-    compatibleIdsCache.set(schedule, perSchedule)
-  }
-  const cached = perSchedule.get(key)
-  if (cached) return cached
-  const ids = new Set(
-    compatiblePayorContracts(
-      scheduleContracts(schedule),
-      casePayorProfile(payorClass),
-    ).map((c) => c.id),
-  )
-  perSchedule.set(key, ids)
-  return ids
-}
-
 export interface CaseForReimbursement {
   storedReimbursement: number
   payorClass: string | null
@@ -188,15 +152,15 @@ export interface CaseForReimbursement {
 
 export function resolveCaseReimbursement(
   c: CaseForReimbursement,
-  schedule: Map<string, RateBucket[]>,
+  schedule: CptRateSchedule,
   caseDate: Date | null,
   today: Date = new Date(),
 ): number {
   if (c.storedReimbursement > 0) return c.storedReimbursement
-  const allowed = compatibleContractIds(schedule, c.payorClass)
+  const allowed = schedule.compatibleContractIds(c.payorClass)
   if (allowed.size === 0) return 0
   const bucketsFor = (code: string) =>
-    schedule.get(code)?.filter((b) => allowed.has(b.payorContractId))
+    schedule.rates.get(code)?.filter((b) => allowed.has(b.payorContractId))
   let computed = 0
   if (c.primaryCptCode) {
     computed = rateAsOf(bucketsFor(c.primaryCptCode), caseDate, today) ?? 0

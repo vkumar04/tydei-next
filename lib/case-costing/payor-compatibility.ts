@@ -1,5 +1,16 @@
-import { classifyPayorClass, type PayorType as CasePayorType } from "./payor-mix"
-import { canonicalizePayorName, payorNameTokens } from "./payor-name"
+import {
+  classifyPayorClass,
+  hasCommercialPayorBrand,
+  isMedicaidManagedBrand,
+  isMedicareAdvantageShorthand,
+  type PayorType as CasePayorType,
+} from "./payor-mix"
+import {
+  canonicalizePayorWords,
+  isPayorBrandToken,
+  payorNamePhrase,
+  payorNameTokens,
+} from "./payor-name"
 
 export type PayorContractType =
   | "commercial"
@@ -16,23 +27,50 @@ export interface CasePayorProfile {
   payorClass: CasePayorType | null
   medicareAdvantage: boolean
   medicaidManaged: boolean
-  identityTokens: ReadonlySet<string>
+  identity: PayorIdentity
 }
 
 const MEDICARE_ADVANTAGE_MARKERS = [
-  /\badvantage\b/,
+  /advantage/,
   /\bmedicare adv\b/,
   /\bpart c\b/,
   /\bmedicare replacement\b/,
-  /\bmedicare hmo\b/,
-  /\bmedicare ppo\b/,
   /\bmanaged medicare\b/,
+  /medicare ?complete/,
+  /\bmapd\b/,
+  /\bgold plus\b/,
 ]
+
+const MEDICARE_ADVANTAGE_EXCLUSIONS =
+  /\b(supplement|supplemental|supp|medigap|secondary)\b/
+
+const MEDICARE_WORD = /\w*medicare\w*|\b(mcr|mcare)\b/
+
+const MEDICARE_PLAN_TOKEN = /\b(hmo|ppo|pffs|snp)\b/
+
+function planTokenFollowsMedicare(text: string): boolean {
+  const medicare = MEDICARE_WORD.exec(text)
+  if (!medicare) return false
+  const after = text.slice(medicare.index + medicare[0].length)
+  const plan = MEDICARE_PLAN_TOKEN.exec(after)
+  if (!plan) return false
+  return !hasCommercialPayorBrand(after.slice(0, plan.index))
+}
+
+function isMedicareAdvantageText(text: string): boolean {
+  if (MEDICARE_ADVANTAGE_EXCLUSIONS.test(text)) return false
+  return (
+    MEDICARE_ADVANTAGE_MARKERS.some((m) => m.test(text)) ||
+    planTokenFollowsMedicare(text) ||
+    isMedicareAdvantageShorthand(text)
+  )
+}
 
 const MEDICAID_MANAGED_MARKERS = [
   /\bmanaged\b/,
   /\bmco\b/,
   /\bhmo\b/,
+  /medicaid(hmo|mco)\b/,
   /\bhealth plan\b/,
 ]
 
@@ -59,7 +97,27 @@ const GENERIC_PAYOR_TOKENS = new Set([
   "worker",
   "comp",
   "compensation",
+  "work",
+  "workman",
+  "workmans",
+  "workmen",
+  "workmens",
   "wc",
+  "w",
+  "mcr",
+  "mcd",
+  "mcare",
+  "mcaid",
+  "ma",
+  "mapd",
+  "pffs",
+  "snp",
+  "hdhp",
+  "comm",
+  "ins",
+  "insurer",
+  "payer",
+  "payor",
   "self",
   "pay",
   "selfpay",
@@ -70,18 +128,28 @@ const GENERIC_PAYOR_TOKENS = new Set([
   "insured",
 ])
 
-const identityCache = new Map<string, ReadonlySet<string>>()
+interface PayorIdentity {
+  tokens: ReadonlySet<string>
+  phrase: readonly string[]
+}
 
-function identityTokens(raw: string | null | undefined): ReadonlySet<string> {
+const EMPTY_IDENTITY: PayorIdentity = { tokens: new Set(), phrase: [] }
+
+const identityCache = new Map<string, PayorIdentity>()
+
+function payorIdentity(raw: string | null | undefined): PayorIdentity {
   const key = raw ?? ""
   const cached = identityCache.get(key)
   if (cached) return cached
-  const tokens = new Set(
-    payorNameTokens(raw).filter((t) => !GENERIC_PAYOR_TOKENS.has(t)),
-  )
+  const identity: PayorIdentity = {
+    tokens: new Set(
+      payorNameTokens(raw).filter((t) => !GENERIC_PAYOR_TOKENS.has(t)),
+    ),
+    phrase: payorNamePhrase(raw).filter((t) => !GENERIC_PAYOR_TOKENS.has(t)),
+  }
   if (identityCache.size > 5000) identityCache.clear()
-  identityCache.set(key, tokens)
-  return tokens
+  identityCache.set(key, identity)
+  return identity
 }
 
 function isSubset(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
@@ -89,30 +157,51 @@ function isSubset(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true
 }
 
-function tokensMatch(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
-  if (a.size === 0 || b.size === 0) return false
-  return isSubset(a, b) || isSubset(b, a)
+function containsPhrase(
+  haystack: readonly string[],
+  needle: readonly string[],
+): boolean {
+  if (needle.length === 0 || needle.length > haystack.length) return false
+  for (let start = 0; start + needle.length <= haystack.length; start++) {
+    if (needle.every((t, i) => haystack[start + i] === t)) return true
+  }
+  return false
+}
+
+function identitiesMatch(a: PayorIdentity, b: PayorIdentity): boolean {
+  if (a.tokens.size === 0 || b.tokens.size === 0) return false
+  const [narrow, wide] = a.tokens.size <= b.tokens.size ? [a, b] : [b, a]
+  if (!isSubset(narrow.tokens, wide.tokens)) return false
+  if (narrow.tokens.size >= 2) return true
+  const [only] = narrow.tokens
+  if (isPayorBrandToken(only)) return true
+  return (
+    containsPhrase(wide.phrase, narrow.phrase) ||
+    containsPhrase(narrow.phrase, wide.phrase)
+  )
 }
 
 export function payorNameMatches(
   caseText: string | null | undefined,
   contractPayorName: string | null | undefined,
 ): boolean {
-  return tokensMatch(identityTokens(caseText), identityTokens(contractPayorName))
+  return identitiesMatch(payorIdentity(caseText), payorIdentity(contractPayorName))
 }
 
 export function casePayorProfile(
   payorClass: string | null | undefined,
 ): CasePayorProfile {
   const cls = classifyPayorClass(payorClass)
-  const text = canonicalizePayorName(payorClass)
+  const text = canonicalizePayorWords(payorClass)
   return {
     payorClass: cls,
     medicareAdvantage:
-      cls === "medicare" && MEDICARE_ADVANTAGE_MARKERS.some((m) => m.test(text)),
+      cls === "medicare" && isMedicareAdvantageText(text),
     medicaidManaged:
-      cls === "medicaid" && MEDICAID_MANAGED_MARKERS.some((m) => m.test(text)),
-    identityTokens: cls === null ? new Set() : identityTokens(payorClass),
+      cls === "medicaid" &&
+      (MEDICAID_MANAGED_MARKERS.some((m) => m.test(text)) ||
+        isMedicaidManagedBrand(payorClass)),
+    identity: cls === null ? EMPTY_IDENTITY : payorIdentity(payorClass),
   }
 }
 
@@ -121,7 +210,7 @@ function nameMatched<T extends PayorContractIdentity>(
   profile: CasePayorProfile,
 ): T[] {
   return items.filter((i) =>
-    tokensMatch(profile.identityTokens, identityTokens(i.payorName)),
+    identitiesMatch(profile.identity, payorIdentity(i.payorName)),
   )
 }
 

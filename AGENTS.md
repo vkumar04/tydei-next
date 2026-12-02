@@ -265,8 +265,43 @@ never the test.
     else prices only by name match. `resolveCaseReimbursement` and the
     single-contract margin surfaces both go through it, and every
     `resolveCaseReimbursement` call passes `payorClass`
-    (`payor-rate-loader-scanner.test.ts`). `classifyPayorClass` stays as is:
-    it also feeds payor-mix scoring.
+    (`payor-rate-loader-scanner.test.ts`).
+    - `classifyPayorClass` (`lib/case-costing/payor-mix.ts`) is the one
+      classifier, shared with payor-mix scoring. `medicaid` and `medicare`
+      match as substrings (glued spellings such as "MedicareComplete" and
+      "BlueMedicare HMO" must keep classifying); every other rule matches
+      whole words on `canonicalizePayorWords`. Order: Medicaid words, Medicare
+      words (MCR, MAPD, "Gold Plus", "Senior Advantage"), MA shorthand,
+      workers' comp, self-pay, Marketplace/Exchange products (commercial),
+      managed-Medicaid brands, commercial words and brands, else `other`.
+    - Bare "MA" is `other` — in several states it means Medical Assistance,
+      and after a payor name it is usually the Massachusetts suffix. A
+      whole-word MA counts as Medicare Advantage only directly before a plan
+      token ("MA PPO", `ma (hmo|ppo|pffs|snp)`; "PPO MA" does not count) or
+      beside a brand on the explicit list Humana, Aetna, UHC/United*, Cigna,
+      Wellcare ("Humana MA"). It never counts after "of", with a Blue plan
+      (Blue Cross/Shield, BCBS*), Anthem, Tufts or Harvard Pilgrim, or with a
+      managed-Medicaid brand, so "BCBS of MA HMO" and "Anthem MA" stay
+      commercial (`isMedicareAdvantageShorthand`). MAPD is always Medicare.
+    - A plan token marks a Medicare case as Medicare Advantage only when it
+      follows the Medicare word with no commercial brand in between, and
+      never when the text says supplement, supp, medigap or secondary — so
+      "Medicare Supplement PPO", "Medicare/Aetna PPO" and "PPO - Medicare"
+      do not pool MA contracts.
+    - Managed-Medicaid brands (Aetna Better Health, UnitedHealthcare/UHC
+      Community Plan, UHCCP, Molina, Amerigroup, CareSource, HealthKeepers,
+      Healthy Blue) classify `medicaid` with the managed flag
+      (`isMedicaidManagedBrand`). Like a commercial brand, a managed brand or
+      a newly recognised commercial name with no name-matched contract pools
+      across the facility's contracts of its own type; that pooling is
+      deliberate.
+    - Changing a classification moves the surgeon scorecard's payor-mix
+      share (`computePayorMix`) and the payor-mix card as well as case
+      pricing: these brands leave the commercial share for Medicaid, and
+      MCR/MA spellings leave it for Medicare. Pin any new spelling in
+      `classify-payor-class.test.ts`.
+    - `payorNameMatches` needs a token-subset match; a lone token must be a
+      known brand (`isPayorBrandToken`) or sit in a shared contiguous phrase.
 - **Rebate units are per-`rebateType`, not a blanket scale.**
   `ContractTier.rebateValue` is a fraction only for `percent_of_spend`; every
   other type stores dollars. Route all Prisma→engine scaling through
