@@ -38,6 +38,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { getUserColumns } from "./user-columns"
+import { buildUpdateInput, editFormFor, type EditForm } from "./user-edit-form"
 import {
   describeAdminTablePage,
   describeAdminTableControlScope,
@@ -81,58 +82,6 @@ const ORG_ROLE_LABELS: Record<OrgRoleValue, string> = {
 function unwrap<T>(result: SafeResult<T>): T {
   if (!result.ok) throw new Error(result.error)
   return result.data
-}
-
-interface EditForm {
-  name: string
-  email: string
-  role: UserRole
-  tenantId: string
-  accessTier: AccessTierValue | ""
-  orgRole: OrgRoleValue | ""
-  confirmRemoveMembership: boolean
-}
-
-function editFormFor(u: AdminUserRow): EditForm {
-  const orgRole = u.orgRole?.split(":")[0]?.trim()
-  return {
-    name: u.name,
-    email: u.email,
-    role: u.role,
-    tenantId: (u.role === "vendor" ? u.vendorId : u.facilityId) ?? "",
-    accessTier: u.accessTier ?? "",
-    orgRole:
-      orgRole === "owner" || orgRole === "admin" || orgRole === "member" ? orgRole : "",
-    confirmRemoveMembership: false,
-  }
-}
-
-function buildUpdateInput(original: AdminUserRow, form: EditForm): AdminUpdateUserInput {
-  const input: AdminUpdateUserInput = {}
-  if (form.name.trim() !== original.name) input.name = form.name.trim()
-  if (form.email.trim().toLowerCase() !== original.email) input.email = form.email.trim()
-  const roleChanged = form.role !== original.role
-  if (roleChanged) input.role = form.role
-  if (form.role === "admin") {
-    if (roleChanged && original.organizationName) {
-      input.confirmRemoveMembership = form.confirmRemoveMembership
-    }
-    return input
-  }
-  const originalTenant = (original.role === "vendor" ? original.vendorId : original.facilityId) ?? ""
-  const tenantChanged = roleChanged || form.tenantId !== originalTenant
-  if (tenantChanged && form.tenantId) {
-    if (form.role === "facility") input.facilityId = form.tenantId
-    else input.vendorId = form.tenantId
-  }
-  const originalOrgRole = editFormFor(original).orgRole
-  if (form.accessTier && (tenantChanged || form.accessTier !== original.accessTier)) {
-    input.accessTier = form.accessTier
-  }
-  if (form.orgRole && (tenantChanged || form.orgRole !== originalOrgRole)) {
-    input.orgRole = form.orgRole
-  }
-  return input
 }
 
 interface UserTableProps {

@@ -36,9 +36,21 @@ import {
   adminDeleteVendor,
   type AdminVendorRow,
 } from "@/lib/actions/admin/vendors"
-import type { AdminCreateVendorInput, AdminDeleteTenantInput } from "@/lib/validators/admin"
+import type {
+  AdminCreateVendorInput,
+  AdminDeleteTenantInput,
+  AdminUpdateVendorInput,
+} from "@/lib/validators/admin"
 import type { SafeResult } from "@/lib/actions/safe-result"
 import { queryKeys } from "@/lib/query-keys"
+import {
+  EMPTY_VENDOR_FORM,
+  vendorCreatePayload,
+  vendorEditForm,
+  vendorStatusOptions,
+  vendorUpdatePayload,
+  type VendorForm,
+} from "./vendor-edit-form"
 
 function unwrapResult<T>(result: SafeResult<T>): T {
   if (!result.ok) throw new Error(result.error)
@@ -46,17 +58,20 @@ function unwrapResult<T>(result: SafeResult<T>): T {
 }
 
 type VendorTier = NonNullable<AdminCreateVendorInput["tier"]>
-type VendorStatus = NonNullable<AdminCreateVendorInput["status"]>
 
 const vendorTiers: { value: VendorTier; label: string }[] = [
   { value: "standard", label: "Standard" },
   { value: "premium", label: "Premium" },
 ]
 
-const vendorStatuses: { value: VendorStatus; label: string }[] = [
-  { value: "active", label: "Active" },
-  { value: "inactive", label: "Inactive" },
-]
+const VENDOR_STATUS_LABELS: Record<string, string> = {
+  active: "Active",
+  inactive: "Inactive",
+}
+
+function vendorStatusLabel(status: string): string {
+  return VENDOR_STATUS_LABELS[status] ?? `${status} (legacy)`
+}
 
 const VENDOR_NOUN = ["vendor", "vendors"] as const
 const SEARCH_DEBOUNCE_MS = 250
@@ -65,9 +80,9 @@ export function VendorTable() {
   const qc = useQueryClient()
   const router = useRouter()
   const [formOpen, setFormOpen] = useState(false)
-  const [editing, setEditing] = useState<AdminVendorRow | null>(null)
+  const [editing, setEditing] = useState<{ row: AdminVendorRow; initial: VendorForm } | null>(null)
   const [deleting, setDeleting] = useState<AdminVendorRow | null>(null)
-  const [formData, setFormData] = useState<Partial<AdminCreateVendorInput>>({})
+  const [formData, setFormData] = useState<VendorForm>(EMPTY_VENDOR_FORM)
 
   const [page, setPage] = useState(1)
   const [searchQuery, setSearchQuery] = useState("")
@@ -112,7 +127,7 @@ export function VendorTable() {
   })
 
   const updateMut = useMutation({
-    mutationFn: async ({ id, input }: { id: string; input: AdminCreateVendorInput }) =>
+    mutationFn: async ({ id, input }: { id: string; input: AdminUpdateVendorInput }) =>
       unwrapResult(await adminUpdateVendor(id, input)),
     onSuccess: () => { invalidate(); setEditing(null); toast.success("Vendor updated") },
     onError: onMutationError("update"),
@@ -126,18 +141,23 @@ export function VendorTable() {
   })
 
   const columns = getAdminVendorColumns(
-    (v) => { setEditing(v); setFormData({ name: v.name, code: v.code ?? "", contactName: v.contactName ?? "", contactEmail: v.contactEmail ?? "", tier: v.tier as VendorTier, status: v.status as VendorStatus }) },
+    (v) => { const initial = vendorEditForm(v); setEditing({ row: v, initial }); setFormData(initial) },
     (v) => setDeleting(v),
     (v) => router.push(`/admin/users?vendorId=${encodeURIComponent(v.id)}`),
   )
 
   const handleSubmit = async () => {
-    const input = formData as AdminCreateVendorInput
     try {
       if (editing) {
-        await updateMut.mutateAsync({ id: editing.id, input })
+        const input = vendorUpdatePayload(editing.initial, formData)
+        if (Object.keys(input).length === 0) {
+          setEditing(null)
+          toast.info("No changes to save")
+          return
+        }
+        await updateMut.mutateAsync({ id: editing.row.id, input })
       } else {
-        await createMut.mutateAsync(input)
+        await createMut.mutateAsync(vendorCreatePayload(formData))
       }
     } catch {}
   }
@@ -243,7 +263,7 @@ export function VendorTable() {
                 className="pl-8"
               />
             </div>
-            <Button size="sm" className="gap-2" onClick={() => { setFormData({}); setFormOpen(true) }}>
+            <Button size="sm" className="gap-2" onClick={() => { setFormData(EMPTY_VENDOR_FORM); setFormOpen(true) }}>
               <Plus className="size-4" /> Add Vendor
             </Button>
           </>
@@ -292,20 +312,20 @@ export function VendorTable() {
         isSubmitting={createMut.isPending || updateMut.isPending}
       >
         <Field label="Vendor Name" required>
-          <Input value={formData.name ?? ""} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="Enter vendor name" />
+          <Input value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="Enter vendor name" />
         </Field>
         <Field label="Code">
-          <Input value={formData.code ?? ""} onChange={(e) => setFormData({ ...formData, code: e.target.value })} placeholder="e.g., STR" />
+          <Input value={formData.code} onChange={(e) => setFormData({ ...formData, code: e.target.value })} placeholder="e.g., STR" />
         </Field>
         <Field label="Contact Name">
-          <Input value={formData.contactName ?? ""} onChange={(e) => setFormData({ ...formData, contactName: e.target.value })} placeholder="Primary contact name" />
+          <Input value={formData.contactName} onChange={(e) => setFormData({ ...formData, contactName: e.target.value })} placeholder="Primary contact name" />
         </Field>
         <Field label="Contact Email">
-          <Input value={formData.contactEmail ?? ""} onChange={(e) => setFormData({ ...formData, contactEmail: e.target.value })} placeholder="admin@vendor.com" />
+          <Input value={formData.contactEmail} onChange={(e) => setFormData({ ...formData, contactEmail: e.target.value })} placeholder="admin@vendor.com" />
         </Field>
         <div className="grid grid-cols-2 gap-4">
           <Field label="Tier">
-            <Select value={formData.tier ?? "standard"} onValueChange={(v) => setFormData({ ...formData, tier: v as VendorTier })}>
+            <Select value={formData.tier} onValueChange={(v) => setFormData({ ...formData, tier: v })}>
               <SelectTrigger aria-label="Tier"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {vendorTiers.map((t) => (
@@ -315,11 +335,13 @@ export function VendorTable() {
             </Select>
           </Field>
           <Field label="Status">
-            <Select value={formData.status ?? "active"} onValueChange={(v) => setFormData({ ...formData, status: v as VendorStatus })}>
+            <Select value={formData.status} onValueChange={(v) => setFormData({ ...formData, status: v })}>
               <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {vendorStatuses.map((t) => (
-                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                {vendorStatusOptions(editing?.initial.status ?? formData.status).map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {vendorStatusLabel(status)}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>

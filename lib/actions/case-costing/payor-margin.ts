@@ -10,11 +10,13 @@ import {
   normalizePayorCptRates,
   type StoredPayorRate,
 } from "@/lib/case-costing/payor-rate-normalize"
-import { loadPayorContractRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
+import {
+  loadPayorContractRateSchedule,
+  payorRateEligibleWhere,
+} from "@/lib/case-costing/payor-rate-schedule"
 import {
   effectivePayorContractStatus,
   payorContractTermContains,
-  PAYOR_RATE_ELIGIBLE_STATUSES,
 } from "@/lib/case-costing/payor-contract-term"
 
 export interface PayorContractOption {
@@ -40,10 +42,7 @@ export async function getPayorContractsForFacility(): Promise<
 > {
   const { facility } = await requireFacility()
   const rows = await prisma.payorContract.findMany({
-    where: {
-      facilityId: facility.id,
-      status: { in: [...PAYOR_RATE_ELIGIBLE_STATUSES] },
-    },
+    where: payorRateEligibleWhere(facility.id),
     select: {
       id: true,
       payorName: true,

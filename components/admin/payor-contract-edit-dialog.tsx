@@ -60,25 +60,22 @@ function isPayorType(value: string): value is PayorType {
 }
 
 export function payorContractEditInitial(
-  row: AdminPayorContractRow,
   detail: AdminPayorContractDetail,
 ): PayorContractEditForm {
   return {
-    payorName: row.payorName,
-    payorType: isPayorType(row.payorType) ? row.payorType : "commercial",
-    contractNumber: row.contractNumber,
-    status: row.storedStatus,
-    effectiveDate: row.effectiveDate.slice(0, 10),
-    expirationDate: row.expirationDate.slice(0, 10),
+    payorName: detail.payorName,
+    payorType: isPayorType(detail.payorType) ? detail.payorType : "commercial",
+    contractNumber: detail.contractNumber,
+    status: detail.storedStatus,
+    effectiveDate: detail.effectiveDate.slice(0, 10),
+    expirationDate: detail.expirationDate.slice(0, 10),
     implantPassthrough: detail.implantPassthrough,
     implantMarkup: String(detail.implantMarkup),
     notes: detail.notes ?? "",
   }
 }
 
-export function payorContractEditPayload(
-  form: PayorContractEditForm,
-): AdminUpdatePayorContractInput {
+function normalizedPayorContractEdit(form: PayorContractEditForm) {
   return {
     payorName: form.payorName.trim(),
     payorType: form.payorType,
@@ -89,7 +86,31 @@ export function payorContractEditPayload(
     implantPassthrough: form.implantPassthrough,
     implantMarkup: Number(form.implantMarkup),
     notes: form.notes,
-  }
+  } satisfies AdminUpdatePayorContractInput
+}
+
+export function payorContractEditPayload(
+  initial: PayorContractEditForm,
+  form: PayorContractEditForm,
+): AdminUpdatePayorContractInput {
+  const before = normalizedPayorContractEdit(initial)
+  const after = normalizedPayorContractEdit(form)
+  const payload: AdminUpdatePayorContractInput = {}
+  if (after.payorName !== before.payorName) payload.payorName = after.payorName
+  if (after.payorType !== before.payorType) payload.payorType = after.payorType
+  if (after.contractNumber !== before.contractNumber)
+    payload.contractNumber = after.contractNumber
+  if (after.status !== before.status) payload.status = after.status
+  if (after.effectiveDate !== before.effectiveDate)
+    payload.effectiveDate = after.effectiveDate
+  if (after.expirationDate !== before.expirationDate)
+    payload.expirationDate = after.expirationDate
+  if (after.implantPassthrough !== before.implantPassthrough)
+    payload.implantPassthrough = after.implantPassthrough
+  if (!Object.is(after.implantMarkup, before.implantMarkup))
+    payload.implantMarkup = after.implantMarkup
+  if (after.notes !== before.notes) payload.notes = after.notes
+  return payload
 }
 
 export function PayorContractEditDialog({
@@ -99,9 +120,10 @@ export function PayorContractEditDialog({
   contract: AdminPayorContractRow
   onClose: () => void
 }) {
-  const { data: detail, isError } = useQuery({
+  const { data: detail, isError, isFetchedAfterMount } = useQuery({
     queryKey: queryKeys.admin.payorContractDetail(contract.id),
     queryFn: () => getPayorContractDetail(contract.id),
+    refetchOnMount: "always",
   })
 
   return (
@@ -114,11 +136,11 @@ export function PayorContractEditDialog({
             changed through a rate import.
           </DialogDescription>
         </DialogHeader>
-        {detail ? (
+        {detail && isFetchedAfterMount ? (
           <PayorContractEditFormBody
             key={contract.id}
             contract={contract}
-            initial={payorContractEditInitial(contract, detail)}
+            initial={payorContractEditInitial(detail)}
             onClose={onClose}
           />
         ) : (
@@ -141,24 +163,24 @@ function PayorContractEditFormBody({
   onClose: () => void
 }) {
   const qc = useQueryClient()
+  const [baseline] = useState(initial)
   const [form, setForm] = useState(initial)
+  const payload = payorContractEditPayload(baseline, form)
+  const hasChanges = Object.keys(payload).length > 0
   const set = <K extends keyof PayorContractEditForm>(
     key: K,
     value: PayorContractEditForm[K],
   ) => setForm((prev) => ({ ...prev, [key]: value }))
 
   const statusOptions = STATUSES.includes(
-    initial.status as (typeof STATUSES)[number],
+    baseline.status as (typeof STATUSES)[number],
   )
     ? [...STATUSES]
-    : [...STATUSES, initial.status]
+    : [...STATUSES, baseline.status]
 
   const saveMut = useMutation({
     mutationFn: async () => {
-      const result = await updatePayorContract(
-        contract.id,
-        payorContractEditPayload(form),
-      )
+      const result = await updatePayorContract(contract.id, payload)
       if (!result.ok) throw new Error(result.error)
       return result.data
     },
@@ -176,6 +198,7 @@ function PayorContractEditFormBody({
     form.payorName.trim() !== "" &&
     form.effectiveDate !== "" &&
     form.expirationDate !== "" &&
+    hasChanges &&
     !saveMut.isPending
 
   return (

@@ -112,6 +112,22 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
     }
   })
 
+  it("only the canonical loader turns the eligible statuses into a where clause", () => {
+    const owners = new Set([
+      "lib/case-costing/payor-contract-term.ts",
+      "lib/case-costing/payor-rate-schedule.ts",
+    ])
+    const offenders: string[] = []
+    for (const root of SCAN_ROOTS) {
+      for (const path of files(join(ROOT, root))) {
+        const rel = relative(ROOT, path)
+        if (owners.has(rel)) continue
+        if (/PAYOR_RATE_ELIGIBLE_STATUSES/.test(readFileSync(path, "utf8"))) offenders.push(rel)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
   it("every allowlisted file still exists", () => {
     for (const rel of [...SCHEDULE_OWNERS, ...Object.keys(CPT_RATE_READERS)]) {
       expect(() => statSync(join(ROOT, rel)), `${rel}`).not.toThrow()

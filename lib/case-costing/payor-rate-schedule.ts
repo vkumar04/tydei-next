@@ -19,6 +19,13 @@ export function payorRateEligibleWhere(
   }
 }
 
+export function payorRateEligibleContractWhere(
+  facilityId: string,
+  payorContractId: string,
+): Prisma.PayorContractWhereInput {
+  return { ...payorRateEligibleWhere(facilityId), id: payorContractId }
+}
+
 export async function loadPayorRateSchedule(
   facilityId: string,
 ): Promise<Map<string, RateBucket[]>> {
@@ -34,7 +41,7 @@ export async function loadPayorContractRateSchedule(
   payorContractId: string,
 ) {
   const contract = await prisma.payorContract.findFirst({
-    where: { id: payorContractId, facilityId },
+    where: payorRateEligibleContractWhere(facilityId, payorContractId),
     select: {
       ...payorRateContractSelect,
       id: true,

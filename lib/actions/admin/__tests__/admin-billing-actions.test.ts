@@ -42,7 +42,9 @@ import {
   cancelSubscription,
   createBillingPortalSession,
   createCheckoutSession,
-  getStripeInvoices,
+  exportStripeInvoices,
+  getStripeInvoicePage,
+  getStripeInvoiceSummary,
   updateAICreditTier,
 } from "@/lib/actions/admin/billing"
 
@@ -220,37 +222,100 @@ describe("cancelSubscription", () => {
   })
 })
 
-describe("getStripeInvoices", () => {
-  function invoices(n: number) {
+describe("Stripe invoice reads", () => {
+  function invoice(i: number, overrides: Record<string, unknown> = {}) {
     return {
+      id: `in_${i}`,
+      status: "paid",
+      amount_due: 100,
+      amount_paid: 100,
+      amount_remaining: 0,
+      created: 1_770_000_000,
+      period_start: 0,
+      period_end: 0,
+      ...overrides,
+    }
+  }
+
+  function iterable(n: number, overrides: Record<string, unknown> = {}) {
+    let pulled = 0
+    return {
+      get pulled() {
+        return pulled
+      },
       async *[Symbol.asyncIterator]() {
         for (let i = 0; i < n; i++) {
-          yield {
-            id: `in_${i}`,
-            status: "paid",
-            amount_due: 100,
-            amount_paid: 100,
-            amount_remaining: 0,
-            created: 1_770_000_000,
-            period_start: 0,
-            period_end: 0,
-          }
+          pulled++
+          yield invoice(i, overrides)
         }
       },
     }
   }
 
-  it("reads every invoice below the cap and says it is complete", async () => {
-    stripe.invoices.list.mockReturnValue(invoices(1_500))
-    const res = await getStripeInvoices({})
-    expect(res.invoices).toHaveLength(1_500)
-    expect(res.truncated).toBe(false)
-    expect(res.summary.paid).toBe(1_500)
+  it("the page view makes one bounded Stripe call and returns a cursor", async () => {
+    stripe.invoices.list.mockResolvedValue({
+      data: Array.from({ length: 25 }, (_, i) => invoice(i)),
+      has_more: true,
+    })
+    const res = await getStripeInvoicePage()
+    expect(stripe.invoices.list).toHaveBeenCalledTimes(1)
+    expect(stripe.invoices.list).toHaveBeenCalledWith({ limit: 25 })
+    expect(res.invoices).toHaveLength(25)
+    expect(res.hasMore).toBe(true)
+    expect(res.nextCursor).toBe("in_24")
   })
 
-  it("flags truncation instead of stopping silently", async () => {
-    stripe.invoices.list.mockReturnValue(invoices(10_001))
-    const res = await getStripeInvoices({})
+  it("load more passes the cursor as starting_after", async () => {
+    stripe.invoices.list.mockResolvedValue({ data: [invoice(30)], has_more: false })
+    const res = await getStripeInvoicePage({ startingAfter: "in_24" })
+    expect(stripe.invoices.list).toHaveBeenCalledWith({ limit: 25, starting_after: "in_24" })
+    expect(res.hasMore).toBe(false)
+    expect(res.nextCursor).toBeNull()
+  })
+
+  it("refuses a malformed cursor without calling Stripe", async () => {
+    await expect(getStripeInvoicePage({ startingAfter: "../x" })).rejects.toThrow()
+    expect(stripe.invoices.list).not.toHaveBeenCalled()
+  })
+
+  it("the summary walks only open, uncollectible and recent paid invoices", async () => {
+    stripe.invoices.list.mockImplementation((params: { status?: string }) => {
+      if (params.status === "open") return iterable(2, { status: "open", amount_remaining: 5_000 })
+      if (params.status === "uncollectible")
+        return iterable(1, { status: "uncollectible", amount_remaining: 700 })
+      return iterable(3, { status: "paid", amount_paid: 1_000 })
+    })
+    const res = await getStripeInvoiceSummary()
+    const calls = stripe.invoices.list.mock.calls.map((c) => c[0])
+    expect(calls).toHaveLength(3)
+    expect(calls).toContainEqual({ status: "open", limit: 100 })
+    expect(calls).toContainEqual({ status: "uncollectible", limit: 100 })
+    const paidCall = calls.find((c: { status?: string }) => c.status === "paid")
+    expect(paidCall.created.gte).toBeGreaterThan(0)
+    expect(calls.every((c: { status?: string }) => c.status !== undefined)).toBe(true)
+    expect(res).toEqual({
+      paid: 30,
+      pending: 100,
+      overdue: 7,
+      outstanding: 107,
+      paidWindowDays: 30,
+      truncated: false,
+      cap: 10_000,
+    })
+  })
+
+  it("the export reads every invoice below the cap and says it is complete", async () => {
+    stripe.invoices.list.mockReturnValue(iterable(1_500))
+    const res = await exportStripeInvoices()
+    expect(res.invoices).toHaveLength(1_500)
+    expect(res.total).toBe(1_500)
+    expect(res.truncated).toBe(false)
+  })
+
+  it("the export flags truncation at the cap instead of stopping silently", async () => {
+    const source = iterable(10_001)
+    stripe.invoices.list.mockReturnValue(source)
+    const res = await exportStripeInvoices()
     expect(res.invoices).toHaveLength(10_000)
     expect(res.truncated).toBe(true)
     expect(res.cap).toBe(10_000)

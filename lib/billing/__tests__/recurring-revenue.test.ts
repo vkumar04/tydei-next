@@ -186,6 +186,7 @@ describe("summarizeRecurringRevenue", () => {
       trialingSubscriptions: 1,
       avgRevenuePerAccount: 749,
       otherCurrencies: [],
+      otherCurrencySubscriptions: 0,
       unpricedItems: 0,
     })
   })
@@ -202,8 +203,30 @@ describe("summarizeRecurringRevenue", () => {
     )
     expect(summary.mrr).toBe(100)
     expect(summary.billableSubscriptions).toBe(1)
-    expect(summary.activeSubscriptions).toBe(3)
+    expect(summary.activeSubscriptions).toBe(1)
     expect(summary.otherCurrencies).toEqual([{ currency: "eur", mrr: 500, subscriptions: 2 }])
+    expect(summary.otherCurrencySubscriptions).toBe(2)
+  })
+
+  it("the active and past-due counts sum to the USD subscriptions behind the headline", () => {
+    const summary = summarizeRecurringRevenue(
+      [
+        subscription("active", [item(10_000, "month")]),
+        subscription("past_due", [item(10_000, "month")]),
+        subscription("past_due", [item(20_000, "month")], { currency: "gbp" }),
+        subscription("active", [item(20_000, "month")], { currency: "eur" }),
+        subscription("trialing", [item(20_000, "month")], { currency: "eur" }),
+      ],
+      new Map(),
+      NOW,
+    )
+    expect(summary.activeSubscriptions + summary.pastDueSubscriptions).toBe(
+      summary.billableSubscriptions,
+    )
+    expect(summary.activeSubscriptions).toBe(1)
+    expect(summary.pastDueSubscriptions).toBe(1)
+    expect(summary.otherCurrencySubscriptions).toBe(2)
+    expect(summary.trialingSubscriptions).toBe(1)
   })
 
   it("surfaces the excluded usage-priced item count", () => {

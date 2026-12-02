@@ -22,6 +22,7 @@ export interface RecurringRevenueSummary {
   trialingSubscriptions: number
   avgRevenuePerAccount: number
   otherCurrencies: CurrencyRecurringRevenue[]
+  otherCurrencySubscriptions: number
   unpricedItems: number
 }
 
@@ -131,27 +132,33 @@ export function summarizeRecurringRevenue(
   coupons: CouponLookup = new Map(),
   nowSeconds: number = Math.floor(Date.now() / 1000),
 ): RecurringRevenueSummary {
-  const byCurrency = new Map<string, { mrr: number; subscriptions: number }>()
-  let activeSubscriptions = 0
-  let pastDueSubscriptions = 0
+  const byCurrency = new Map<
+    string,
+    { mrr: number; subscriptions: number; active: number; pastDue: number }
+  >()
   let trialingSubscriptions = 0
   let unpricedItems = 0
 
   for (const sub of subscriptions) {
     if (sub.status === "trialing") trialingSubscriptions += 1
     if (!BILLABLE_SUBSCRIPTION_STATUSES.includes(sub.status)) continue
-    if (sub.status === "active") activeSubscriptions += 1
-    else pastDueSubscriptions += 1
     const monthly = subscriptionMonthly(sub, coupons, nowSeconds)
     unpricedItems += monthly.unpricedItems
     const currency = (sub.currency ?? PLATFORM_CURRENCY).toLowerCase()
-    const bucket = byCurrency.get(currency) ?? { mrr: 0, subscriptions: 0 }
+    const bucket = byCurrency.get(currency) ?? { mrr: 0, subscriptions: 0, active: 0, pastDue: 0 }
     bucket.mrr += monthly.amount
     bucket.subscriptions += 1
+    if (sub.status === "active") bucket.active += 1
+    else bucket.pastDue += 1
     byCurrency.set(currency, bucket)
   }
 
-  const platform = byCurrency.get(PLATFORM_CURRENCY) ?? { mrr: 0, subscriptions: 0 }
+  const platform = byCurrency.get(PLATFORM_CURRENCY) ?? {
+    mrr: 0,
+    subscriptions: 0,
+    active: 0,
+    pastDue: 0,
+  }
   const mrr = round2(platform.mrr)
   const otherCurrencies = [...byCurrency.entries()]
     .filter(([currency]) => currency !== PLATFORM_CURRENCY)
@@ -162,11 +169,12 @@ export function summarizeRecurringRevenue(
     currency: PLATFORM_CURRENCY,
     mrr,
     billableSubscriptions: platform.subscriptions,
-    activeSubscriptions,
-    pastDueSubscriptions,
+    activeSubscriptions: platform.active,
+    pastDueSubscriptions: platform.pastDue,
     trialingSubscriptions,
     avgRevenuePerAccount: platform.subscriptions > 0 ? round2(mrr / platform.subscriptions) : 0,
     otherCurrencies,
+    otherCurrencySubscriptions: otherCurrencies.reduce((n, c) => n + c.subscriptions, 0),
     unpricedItems,
   }
 }
