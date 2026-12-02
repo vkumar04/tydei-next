@@ -124,26 +124,21 @@ export async function computePerPeriodMarketShare(input: {
     input.queryEnd ??
     new Date(Math.max(...windows.map((w) => w.periodEnd.getTime())))
 
-  const categoryFilter = await buildScopedCategoryFilter(
+  const where = await marketShareCogWhere({
     facilityId,
+    vendorIds,
     scopedCategoryNames,
-  )
+    from: queryStart,
+    to: queryEnd,
+  })
+  const categoryFilter = where.categoryFilter
   const [vendorRows, facilityRows, contractRows] = await Promise.all([
     prisma.cOGRecord.findMany({
-      where: {
-        ...cogFacilityWhere(facilityId),
-        vendorId: { in: vendorIds },
-        transactionDate: { gte: queryStart, lte: queryEnd },
-        ...categoryFilter,
-      },
+      where: where.vendor,
       select: { transactionDate: true, extendedPrice: true, quantity: true },
     }),
     prisma.cOGRecord.findMany({
-      where: {
-        ...cogFacilityWhere(facilityId),
-        transactionDate: { gte: queryStart, lte: queryEnd },
-        ...categoryFilter,
-      },
+      where: where.market,
       select: { transactionDate: true, extendedPrice: true },
     }),
     input.contractId
@@ -203,6 +198,52 @@ export async function computePerPeriodMarketShare(input: {
       qualifyingContractSpend: sumField(contractRows, w.periodStart, w.periodEnd, "extendedPrice"),
     }
   })
+}
+
+async function marketShareCogWhere(input: {
+  facilityId: string | readonly string[]
+  vendorIds: readonly string[]
+  scopedCategoryNames: string[]
+  from: Date
+  to: Date
+}) {
+  const categoryFilter = await buildScopedCategoryFilter(
+    input.facilityId,
+    input.scopedCategoryNames,
+  )
+  const market = {
+    ...cogFacilityWhere(input.facilityId),
+    transactionDate: { gte: input.from, lte: input.to },
+    ...categoryFilter,
+  }
+  return {
+    categoryFilter,
+    market,
+    vendor: { ...market, vendorId: { in: [...input.vendorIds] } },
+  }
+}
+
+export async function computeWindowMarketShare(input: {
+  facilityId: string | readonly string[]
+  vendorIds: readonly string[]
+  scopedCategoryNames: string[]
+  periodStart: Date
+  periodEnd: Date
+}): Promise<number> {
+  const where = await marketShareCogWhere({
+    facilityId: input.facilityId,
+    vendorIds: input.vendorIds,
+    scopedCategoryNames: input.scopedCategoryNames,
+    from: input.periodStart,
+    to: input.periodEnd,
+  })
+  const [vendor, market] = await Promise.all([
+    prisma.cOGRecord.aggregate({ where: where.vendor, _sum: { extendedPrice: true } }),
+    prisma.cOGRecord.aggregate({ where: where.market, _sum: { extendedPrice: true } }),
+  ])
+  const vendorSpend = Number(vendor._sum.extendedPrice ?? 0)
+  const marketSpend = Number(market._sum.extendedPrice ?? 0)
+  return marketSpend > 0 ? (vendorSpend / marketSpend) * 100 : 0
 }
 
 async function buildScopedCategoryFilter(

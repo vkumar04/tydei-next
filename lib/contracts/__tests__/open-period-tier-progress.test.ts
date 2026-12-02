@@ -106,15 +106,15 @@ describe("openPeriodTierProgress", () => {
     expect(judged.reachUnjudgeableReason).toBeNull()
   })
 
-  it("measures the daily rate to today when the facility feed is current, however old the contract's last purchase", () => {
+  it("measures the daily rate through the newest facility feed day, however old the contract's last purchase", () => {
     const progress = openPeriodTierProgress(
       contract,
       { projected: 1_200, headline: 1_200, terms: [{ ...state, latestSpendDate: "2026-05-01T00:00:00.000Z" }] },
       new Date("2026-06-30T00:00:00Z"),
       new Date("2026-06-28T00:00:00Z"),
     )!
-    expect(progress.daysElapsed).toBe(180)
-    expect(progress.monthlySpendRate).toBeCloseTo((60_000 / 180) * 30, 6)
+    expect(progress.daysElapsed).toBe(179)
+    expect(progress.monthlySpendRate).toBeCloseTo((60_000 / 179) * 30, 6)
     expect(progress.reachJudgeable).toBe(true)
     expect(progress.latestSpendDate).toBe("2026-05-01T00:00:00.000Z")
     expect(progress.latestFeedDate).toBe("2026-06-28T00:00:00.000Z")
@@ -127,7 +127,7 @@ describe("openPeriodTierProgress", () => {
       new Date("2026-06-30T00:00:00Z"),
       new Date("2026-06-01T00:00:00Z"),
     )!
-    expect(progress.daysElapsed).toBe(180)
+    expect(progress.daysElapsed).toBe(152)
     expect(progress.reachJudgeable).toBe(false)
     expect(progress.reachUnjudgeableReason).toBe("data_stale")
   })
@@ -140,7 +140,7 @@ describe("openPeriodTierProgress", () => {
       new Date("2026-03-01T00:00:00Z"),
       new Date("2026-02-27T00:00:00Z"),
     )!
-    expect(progress.daysElapsed).toBe(59)
+    expect(progress.daysElapsed).toBe(58)
     expect(progress.reachJudgeable).toBe(true)
     expect(progress.reachableThisPeriod).toBe(false)
 

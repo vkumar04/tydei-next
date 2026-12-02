@@ -185,6 +185,7 @@ export async function buildFacilityEngineOpportunities(
       daysUntilPeriodEnd: reach
         ? (reach.window.end.getTime() - asOf.getTime()) / MS_PER_DAY
         : Number.POSITIVE_INFINITY,
+      daysRemainingInData: clock?.daysRemaining,
       daysSinceData: clock ? clock.daysSinceData : 0,
     }
   })

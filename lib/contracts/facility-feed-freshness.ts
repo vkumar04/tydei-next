@@ -9,11 +9,12 @@ export async function loadFacilityFeedDates(
   const ids = Array.from(new Set(facilityIds))
   const latest = await Promise.all(
     ids.map(async (facilityId) => {
-      const agg = await prisma.cOGRecord.aggregate({
+      const row = await prisma.cOGRecord.findFirst({
         where: { facilityId, transactionDate: { lte: asOf } },
-        _max: { transactionDate: true },
+        orderBy: { transactionDate: "desc" },
+        select: { transactionDate: true },
       })
-      return [facilityId, agg._max.transactionDate ?? null] as const
+      return [facilityId, row?.transactionDate ?? null] as const
     }),
   )
   const out = new Map<string, Date>()

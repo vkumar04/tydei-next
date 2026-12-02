@@ -55,17 +55,23 @@ describe("tierReachFromDays", () => {
 })
 
 describe("tierReachClock", () => {
-  it("runs elapsed and remaining days from today", () => {
+  it("runs elapsed days to the end of the newest feed day and remaining days from there", () => {
     const clock = tierReachClock({ window, asOf: new Date("2026-03-01T00:00:00Z"), latestFeedDate: "2026-02-19T00:00:00.000Z" })
-    expect(clock.daysElapsed).toBe(59)
+    expect(clock.daysElapsed).toBe(50)
     expect(clock.daysSinceData).toBe(10)
     expect(clock.daysElapsed + clock.daysRemaining).toBeCloseTo((window.end.getTime() - window.start.getTime()) / MS_PER_DAY, 9)
   })
 
-  it("measures data age from the facility's newest COG row, never negative", () => {
+  it("never runs the clock past today, and data age is never negative", () => {
     const clock = tierReachClock({ window, asOf: new Date("2026-03-01T00:00:00Z"), latestFeedDate: "2026-03-20T00:00:00.000Z" })
     expect(clock.daysElapsed).toBe(59)
     expect(clock.daysSinceData).toBe(0)
+  })
+
+  it("has no days remaining once the window has ended, whatever the feed date", () => {
+    const clock = tierReachClock({ window, asOf: new Date("2027-01-05T00:00:00Z"), latestFeedDate: "2026-12-26T00:00:00.000Z" })
+    expect(clock.daysRemaining).toBe(0)
+    expect(clock.daysElapsed).toBeCloseTo((window.end.getTime() - window.start.getTime()) / MS_PER_DAY, 9)
   })
 
   it("has no data age when the facilities have imported nothing", () => {
@@ -78,7 +84,7 @@ describe("tierReachClock", () => {
 describe("tierReach", () => {
   const quarter = { start: new Date("2026-10-01T00:00:00.000Z"), end: new Date("2026-12-31T23:59:59.999Z") }
 
-  it("judges a dormant window on the wall clock when the facility feed is current", () => {
+  it("judges a dormant window when the facility feed is current", () => {
     const reach = tierReach({
       spent: 0,
       spendGap: 100_000,
@@ -86,7 +92,7 @@ describe("tierReach", () => {
       asOf: new Date("2026-12-24T00:00:00Z"),
       latestFeedDate: "2026-12-22T00:00:00.000Z",
     })
-    expect(reach.daysElapsed).toBe(84)
+    expect(reach.daysElapsed).toBe(83)
     expect(reach.judgeable).toBe(true)
     expect(reach.reachable).toBe(false)
   })
@@ -104,20 +110,34 @@ describe("tierReach", () => {
     expect(reach.unjudgeableReason).toBe("data_stale")
   })
 
-  it("does not overstate the time left: last purchase 12 days ago with 7 real days left", () => {
+  it("paces a lagging feed over the days it covers, not as if the unimported days had no spend", () => {
     const month = { start: new Date("2026-12-01T00:00:00.000Z"), end: new Date("2026-12-31T23:59:59.999Z") }
     const reach = tierReach({
       spent: 48_000,
       spendGap: 30_000,
       window: month,
       asOf: new Date("2026-12-25T00:00:00Z"),
-      latestFeedDate: "2026-12-13T00:00:00.000Z",
+      latestFeedDate: "2026-12-12T00:00:00.000Z",
+    })
+    expect(reach.daysElapsed).toBe(12)
+    expect(reach.daysRemaining).toBeCloseTo(19, 6)
+    expect(reach.dailySpendRate).toBe(4_000)
+    expect(reach.projectedPeriodSpend).toBeCloseTo(48_000 + 4_000 * 19, 2)
+    expect(reach.reachable).toBe(true)
+    expect(reach.judgeable).toBe(true)
+  })
+
+  it("paces a current feed on the wall clock", () => {
+    const month = { start: new Date("2026-12-01T00:00:00.000Z"), end: new Date("2026-12-31T23:59:59.999Z") }
+    const reach = tierReach({
+      spent: 48_000,
+      spendGap: 30_000,
+      window: month,
+      asOf: new Date("2026-12-25T00:00:00Z"),
+      latestFeedDate: "2026-12-24T00:00:00.000Z",
     })
     expect(reach.daysElapsed).toBe(24)
-    expect(reach.daysRemaining).toBeCloseTo(7, 6)
     expect(reach.dailySpendRate).toBe(2_000)
-    expect(reach.projectedPeriodSpend).toBeCloseTo(48_000 + 2_000 * 7, 2)
     expect(reach.reachable).toBe(false)
-    expect(reach.judgeable).toBe(true)
   })
 })
