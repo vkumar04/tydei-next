@@ -1,3 +1,5 @@
+import type { ReimbursementBasis } from "@/lib/case-costing/reimbursement-basis"
+
 export interface CaseSupplyRow {
   id: string
   vendorItemNo: string | null
@@ -24,6 +26,8 @@ export interface CaseRow {
   primaryCptCode: string | null
   totalSpend: number
   totalReimbursement: number
+  reimbursementBasis: ReimbursementBasis
+  reimbursementContractName: string | null
   margin: number
   complianceStatus: string
   supplies: CaseSupplyRow[]

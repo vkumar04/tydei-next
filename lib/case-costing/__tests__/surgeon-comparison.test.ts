@@ -17,6 +17,7 @@ const c = (
   primaryCptCode,
   totalSpend,
   totalReimbursement,
+  reimbursementBasis: "stored",
   complianceStatus: "compliant",
 })
 

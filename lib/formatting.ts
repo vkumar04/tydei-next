@@ -79,12 +79,12 @@ export function formatCompactNumber(value: number): string {
 
 export function formatCompactCurrency(
   value: number,
-  { kDecimals = 0 }: { kDecimals?: number } = {},
+  { kDecimals = 0, mDecimals = 1 }: { kDecimals?: number; mDecimals?: number } = {},
 ): string {
   if (!Number.isFinite(value)) return "$0"
   const abs = Math.abs(value)
   const sign = value < 0 ? "-" : ""
-  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(1)}M`
+  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(mDecimals)}M`
   if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(kDecimals)}K`
   return formatCurrency(value)
 }

@@ -501,6 +501,8 @@ export function AnalysisDashboardClient({
           avgReimbursementPerCase,
           onAvgReimbursementChange: setAvgReimbursementPerCase,
           measuredReimbursement: effectiveData.measuredReimbursement,
+          contractedReimbursement: effectiveData.measuredContractedReimbursement,
+          estimatedReimbursement: effectiveData.measuredEstimatedReimbursement,
           coverage: effectiveData.reimbursementCoverage,
           annualCaseVolume: assumptions.annualCaseVolume,
           netRevenue: effectiveNetRevenue,

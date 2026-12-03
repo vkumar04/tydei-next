@@ -9,6 +9,7 @@ const mkCase = (p: Partial<CaseForDerivation>): CaseForDerivation => ({
   primaryCptCode: null,
   totalSpend: 0,
   totalReimbursement: 0,
+  reimbursementBasis: "stored",
   payorType: null,
   ...p,
 })

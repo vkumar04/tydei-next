@@ -2,7 +2,10 @@
 
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
-import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import {
+  pricedCaseFields,
+  resolveCaseReimbursement,
+} from "@/lib/case-costing/cpt-rate-map"
 import {
   loadPayorContractRateSchedule,
   payorRateEligibleWhere,
@@ -12,7 +15,11 @@ import {
   effectivePayorContractStatus,
   payorContractTermContains,
 } from "@/lib/case-costing/payor-contract-term"
-import { pricedCaseMargin } from "@/lib/case-costing/priced-margin"
+import {
+  pricedCaseMargin,
+  reimbursementBasisCounts,
+  type ReimbursementBasisCounts,
+} from "@/lib/case-costing/priced-margin"
 import { strandedPayorLinks } from "@/lib/case-costing/stranded-payor-links"
 
 export interface PayorContractOption {
@@ -33,6 +40,11 @@ export interface PayorContractMarginSummary {
   unpricedCases: number
   unpricedSpend: number
   linkedOutOfTermCases: number
+  contractedReimbursement: number
+  estimatedReimbursement: number
+  estimatedCases: number
+  contractedMarginPct: number | null
+  basisCounts: ReimbursementBasisCounts
 }
 
 export async function getPayorContractsForFacility(): Promise<
@@ -101,10 +113,10 @@ export async function getPayorContractMarginSummary(
         .map((c) => new Date(c.dateOfSurgery)),
     )?.outOfTerm ?? 0
 
-  const margin = pricedCaseMargin(
-    cases.map((c) => ({
-      totalSpend: Number(c.totalSpend ?? 0),
-      totalReimbursement: resolveCaseReimbursement(
+  const basisCases = cases.map((c) => ({
+    totalSpend: Number(c.totalSpend ?? 0),
+    ...pricedCaseFields(
+      resolveCaseReimbursement(
         {
           storedReimbursement: Number(c.totalReimbursement ?? 0),
           payorClass: c.payorClass,
@@ -115,9 +127,10 @@ export async function getPayorContractMarginSummary(
         schedule,
         new Date(c.dateOfSurgery),
       ),
-    })),
-  )
-  const totalSpend = cases.reduce((s, c) => s + Number(c.totalSpend ?? 0), 0)
+    ),
+  }))
+  const margin = pricedCaseMargin(basisCases)
+  const totalSpend = basisCases.reduce((s, c) => s + c.totalSpend, 0)
 
   return {
     payorContractId: contract.id,
@@ -132,5 +145,10 @@ export async function getPayorContractMarginSummary(
     unpricedCases: margin.caseCount - margin.pricedCaseCount,
     unpricedSpend: totalSpend - margin.pricedSpend,
     linkedOutOfTermCases,
+    contractedReimbursement: margin.split.contractedReimbursement,
+    estimatedReimbursement: margin.split.estimatedReimbursement,
+    estimatedCases: margin.split.estimatedCaseCount,
+    contractedMarginPct: margin.split.contractedMarginPct,
+    basisCounts: reimbursementBasisCounts(basisCases),
   }
 }

@@ -17,7 +17,7 @@ describe("computeFacilityAverages", () => {
   it("single case → averages equal the single case values", () => {
     const r = computeFacilityAverages({
       cases: [
-        { totalSpend: 8_000, totalReimbursement: 10_000, timeInOrMinutes: 90 },
+        { reimbursementBasis: "stored" as const, totalSpend: 8_000, totalReimbursement: 10_000, timeInOrMinutes: 90 },
       ],
     })
     expect(r.avgCaseCost).toBe(8_000)
@@ -29,9 +29,9 @@ describe("computeFacilityAverages", () => {
   it("averages across multiple cases", () => {
     const r = computeFacilityAverages({
       cases: [
-        { totalSpend: 10_000, totalReimbursement: 20_000, timeInOrMinutes: 60 },
-        { totalSpend: 20_000, totalReimbursement: 30_000, timeInOrMinutes: 120 },
-        { totalSpend: 30_000, totalReimbursement: 50_000, timeInOrMinutes: 180 },
+        { reimbursementBasis: "stored" as const, totalSpend: 10_000, totalReimbursement: 20_000, timeInOrMinutes: 60 },
+        { reimbursementBasis: "stored" as const, totalSpend: 20_000, totalReimbursement: 30_000, timeInOrMinutes: 120 },
+        { reimbursementBasis: "stored" as const, totalSpend: 30_000, totalReimbursement: 50_000, timeInOrMinutes: 180 },
       ],
     })
     expect(r.avgCaseCost).toBe(20_000)
@@ -43,8 +43,8 @@ describe("computeFacilityAverages", () => {
   it("avgMarginPct uses sum-method (not mean of per-case pct)", () => {
     const r = computeFacilityAverages({
       cases: [
-        { totalSpend: 10, totalReimbursement: 100 },
-        { totalSpend: 90_000, totalReimbursement: 100_000 },
+        { reimbursementBasis: "stored" as const, totalSpend: 10, totalReimbursement: 100 },
+        { reimbursementBasis: "stored" as const, totalSpend: 90_000, totalReimbursement: 100_000 },
       ],
     })
     expect(r.avgMarginPct).toBeCloseTo(10.08, 1)
@@ -54,10 +54,10 @@ describe("computeFacilityAverages", () => {
   it("mixed null/non-null timeInOr → averaged from non-null only", () => {
     const r = computeFacilityAverages({
       cases: [
-        { totalSpend: 1, totalReimbursement: 2, timeInOrMinutes: 60 },
-        { totalSpend: 1, totalReimbursement: 2, timeInOrMinutes: null },
-        { totalSpend: 1, totalReimbursement: 2, timeInOrMinutes: 120 },
-        { totalSpend: 1, totalReimbursement: 2},
+        { reimbursementBasis: "stored" as const, totalSpend: 1, totalReimbursement: 2, timeInOrMinutes: 60 },
+        { reimbursementBasis: "stored" as const, totalSpend: 1, totalReimbursement: 2, timeInOrMinutes: null },
+        { reimbursementBasis: "stored" as const, totalSpend: 1, totalReimbursement: 2, timeInOrMinutes: 120 },
+        { reimbursementBasis: "stored" as const, totalSpend: 1, totalReimbursement: 2},
       ],
     })
     expect(r.avgTimeInOrMinutes).toBe(90)
@@ -66,8 +66,8 @@ describe("computeFacilityAverages", () => {
   it("all null timeInOr → avgTimeInOrMinutes is null", () => {
     const r = computeFacilityAverages({
       cases: [
-        { totalSpend: 1, totalReimbursement: 2, timeInOrMinutes: null },
-        { totalSpend: 1, totalReimbursement: 2},
+        { reimbursementBasis: "stored" as const, totalSpend: 1, totalReimbursement: 2, timeInOrMinutes: null },
+        { reimbursementBasis: "stored" as const, totalSpend: 1, totalReimbursement: 2},
       ],
     })
     expect(r.avgTimeInOrMinutes).toBeNull()
@@ -76,8 +76,8 @@ describe("computeFacilityAverages", () => {
   it("avgMarginPct is null when no case is priced", () => {
     const r = computeFacilityAverages({
       cases: [
-        { totalSpend: 1_000, totalReimbursement: 0 },
-        { totalSpend: 2_000, totalReimbursement: 0 },
+        { reimbursementBasis: "stored" as const, totalSpend: 1_000, totalReimbursement: 0 },
+        { reimbursementBasis: "stored" as const, totalSpend: 2_000, totalReimbursement: 0 },
       ],
     })
     expect(r.avgMarginPct).toBeNull()
@@ -88,9 +88,9 @@ describe("computeFacilityAverages", () => {
 
   it("measures margin, reimbursement and priced cost on priced cases; case cost on all cases", () => {
     const cases = [
-      { totalSpend: 400, totalReimbursement: 1_353 },
-      { totalSpend: 20_000, totalReimbursement: 0 },
-      { totalSpend: 18_996.03, totalReimbursement: 0 },
+      { reimbursementBasis: "stored" as const, totalSpend: 400, totalReimbursement: 1_353 },
+      { reimbursementBasis: "stored" as const, totalSpend: 20_000, totalReimbursement: 0 },
+      { reimbursementBasis: "stored" as const, totalSpend: 18_996.03, totalReimbursement: 0 },
     ]
     const r = computeFacilityAverages({ cases })
     const priced = pricedCaseMargin(cases)

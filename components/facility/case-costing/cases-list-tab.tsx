@@ -48,6 +48,8 @@ export function CasesListTab({
         cpt: c.primaryCptCode ?? "—",
         totalSpend,
         totalReimbursement,
+        reimbursementBasis: c.reimbursementBasis,
+        reimbursementContractName: c.reimbursementContractName,
         marginPct: margin.marginPct,
         grossMargin: margin.grossMargin,
         trend: margin.trend,

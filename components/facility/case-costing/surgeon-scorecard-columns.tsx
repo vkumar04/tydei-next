@@ -4,7 +4,16 @@ import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { formatCurrency } from "@/lib/formatting"
-import { formatPricedMarginPct, pricedCoverageLabel } from "@/lib/case-costing/priced-margin"
+import {
+  estimatedCoverageSuffix,
+  formatPricedMarginPct,
+  pricedCoverageLabel,
+} from "@/lib/case-costing/priced-margin"
+import {
+  compactReimbursement,
+  contractedMarginNote,
+  reimbursementSplitNote,
+} from "@/lib/case-costing/reimbursement-display"
 import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
 import type { ScoreColor } from "@/lib/case-costing/score-calc"
 import { UNKNOWN_PAYOR_LABEL } from "@/lib/case-costing/payor-mix"
@@ -66,6 +75,22 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
     ),
   },
   {
+    accessorKey: "totalReimbursement",
+    header: "Reimbursement",
+    accessorFn: (row) => row.totalReimbursement,
+    meta: { filterVariant: "range", filterLabel: "Reimbursement" },
+    cell: ({ row }) => {
+      const s = row.original
+      const note = reimbursementSplitNote(s)
+      return (
+        <div className="flex flex-col text-right tabular-nums">
+          <span>{s.pricedCaseCount > 0 ? compactReimbursement(s.totalReimbursement) : "—"}</span>
+          {note && <span className="text-xs text-muted-foreground">{note}</span>}
+        </div>
+      )
+    },
+  },
+  {
     accessorKey: "avgMarginPct",
     header: "Margin %",
     accessorFn: (row) => row.avgMarginPct ?? undefined,
@@ -90,7 +115,11 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
           </span>
           <span className="text-xs text-muted-foreground">
             {pricedCoverageLabel(s.pricedCaseCount, s.caseCount)}
+            {estimatedCoverageSuffix(s.estimatedCaseCount)}
           </span>
+          {contractedMarginNote(s) && (
+            <span className="text-xs text-muted-foreground">{contractedMarginNote(s)}</span>
+          )}
         </div>
       )
     },

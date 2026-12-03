@@ -1,12 +1,14 @@
 import { inferDominantSpecialty, type Specialty } from "./specialty-infer"
 import { calculateSurgeonScores, type ScoreColor } from "./score-calc"
 import { pricedCaseMargin } from "./priced-margin"
+import type { ReimbursementBasis } from "./reimbursement-basis"
 
 export interface CaseForDerivation {
   surgeonName: string
   primaryCptCode: string | null
   totalSpend: number
   totalReimbursement: number
+  reimbursementBasis: ReimbursementBasis
   payorType: string | null
 }
 
@@ -21,6 +23,10 @@ export interface Surgeon {
   avgMarginPct: number | null
   pricedCaseCount: number
   pricedMargin: number
+  contractedReimbursement: number
+  estimatedReimbursement: number
+  estimatedCaseCount: number
+  contractedMarginPct: number | null
   commercialOrPrivatePayors: number
   totalPayors: number
   payorMixScore: number | null
@@ -99,6 +105,10 @@ export function deriveSurgeons(input: {
       avgMarginPct: priced.marginPct,
       pricedCaseCount: priced.pricedCaseCount,
       pricedMargin: priced.pricedMargin,
+      contractedReimbursement: priced.split.contractedReimbursement,
+      estimatedReimbursement: priced.split.estimatedReimbursement,
+      estimatedCaseCount: priced.split.estimatedCaseCount,
+      contractedMarginPct: priced.split.contractedMarginPct,
       commercialOrPrivatePayors,
       totalPayors,
       payorMixScore: scores.payorMixScore,

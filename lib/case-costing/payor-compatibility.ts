@@ -206,21 +206,34 @@ export function casePayorProfile(
   }
 }
 
-function nameMatched<T extends PayorContractIdentity>(
+export type PayorContractSelectionBasis = "linked" | "name_matched" | "pooled" | "none"
+
+export interface PayorContractSelection<T> {
+  basis: PayorContractSelectionBasis
+  contracts: T[]
+}
+
+function nameMatchedOnly<T extends PayorContractIdentity>(
   items: readonly T[],
   profile: CasePayorProfile,
-): T[] {
-  return items.filter((i) =>
+): PayorContractSelection<T> {
+  const named = items.filter((i) =>
     identitiesMatch(profile.identity, payorIdentity(i.payorName)),
   )
+  return named.length > 0
+    ? { basis: "name_matched", contracts: named }
+    : { basis: "none", contracts: [] }
 }
 
 function narrowWithinClass<T extends PayorContractIdentity>(
   items: readonly T[],
   profile: CasePayorProfile,
-): T[] {
-  const named = nameMatched(items, profile)
-  return named.length > 0 ? named : [...items]
+): PayorContractSelection<T> {
+  const named = nameMatchedOnly(items, profile)
+  if (named.contracts.length > 0) return named
+  return items.length > 0
+    ? { basis: "pooled", contracts: [...items] }
+    : { basis: "none", contracts: [] }
 }
 
 function ofType<T extends PayorContractIdentity>(
@@ -230,14 +243,14 @@ function ofType<T extends PayorContractIdentity>(
   return items.filter((i) => i.payorType === type)
 }
 
-export function compatiblePayorContracts<T extends PayorContractIdentity>(
+export function compatiblePayorContractSelection<T extends PayorContractIdentity>(
   items: readonly T[],
   profile: CasePayorProfile,
-): T[] {
+): PayorContractSelection<T> {
   switch (profile.payorClass) {
     case null:
     case "private":
-      return []
+      return { basis: "none", contracts: [] }
     case "commercial":
       return narrowWithinClass(ofType(items, "commercial"), profile)
     case "workers_comp":
@@ -246,17 +259,24 @@ export function compatiblePayorContracts<T extends PayorContractIdentity>(
       const ma = ofType(items, "medicare_advantage")
       return profile.medicareAdvantage
         ? narrowWithinClass(ma, profile)
-        : nameMatched(ma, profile)
+        : nameMatchedOnly(ma, profile)
     }
     case "medicaid": {
       const managed = ofType(items, "medicaid_managed")
       return profile.medicaidManaged
         ? narrowWithinClass(managed, profile)
-        : nameMatched(managed, profile)
+        : nameMatchedOnly(managed, profile)
     }
     case "other":
-      return nameMatched(items, profile)
+      return nameMatchedOnly(items, profile)
   }
+}
+
+export function compatiblePayorContracts<T extends PayorContractIdentity>(
+  items: readonly T[],
+  profile: CasePayorProfile,
+): T[] {
+  return compatiblePayorContractSelection(items, profile).contracts
 }
 
 export interface CasePayorLink {
@@ -272,12 +292,21 @@ export function linkedPayorContract<T extends { id: string }>(
   return facilityContracts.find((c) => c.id === payorContractId) ?? null
 }
 
+export function payorContractSelectionForCase<
+  T extends PayorContractIdentity & { id: string },
+>(facilityContracts: readonly T[], c: CasePayorLink): PayorContractSelection<T> {
+  const linked = linkedPayorContract(facilityContracts, c.payorContractId)
+  if (linked) return { basis: "linked", contracts: [linked] }
+  return compatiblePayorContractSelection(
+    facilityContracts,
+    casePayorProfile(c.payorClass),
+  )
+}
+
 export function payorContractsForCase<
   T extends PayorContractIdentity & { id: string },
 >(facilityContracts: readonly T[], c: CasePayorLink): T[] {
-  const linked = linkedPayorContract(facilityContracts, c.payorContractId)
-  if (linked) return [linked]
-  return compatiblePayorContracts(facilityContracts, casePayorProfile(c.payorClass))
+  return payorContractSelectionForCase(facilityContracts, c).contracts
 }
 
 export function casePayorMixClass<T extends { id: string; payorType: string }>(

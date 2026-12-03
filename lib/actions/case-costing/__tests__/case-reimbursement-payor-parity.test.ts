@@ -141,6 +141,11 @@ import { getPayorContractMarginSummary } from "@/lib/actions/case-costing/payor-
 import { calculatePayorMargins } from "@/lib/actions/payor-contracts"
 import { getCase, getCases, getCaseCostingReportData } from "@/lib/actions/cases"
 import { getFacilityPayorMix } from "@/lib/actions/case-costing/payor-mix"
+import {
+  reimbursementBasisCounts,
+  reimbursementBasisSplit,
+} from "@/lib/case-costing/priced-margin"
+import type { ReimbursementBasis } from "@/lib/case-costing/reimbursement-basis"
 import { getFacilityAnalysisData } from "@/lib/actions/facility-analysis-data"
 import { getFacilityCurrentStateForVendor } from "@/lib/actions/vendor-prospective"
 
@@ -633,5 +638,257 @@ describe("a case pooled across two contracts is priced once, by per-case resolut
     const renewal = await getPayorContractMarginSummary("pc-aetna-renewal")
     expect(older?.estReimbursement).toBe(36000)
     expect(renewal?.estReimbursement).toBe(27000)
+  })
+})
+
+describe("contracted and estimated reimbursement agree on every surface", () => {
+  const pooledExtras = [
+    { ...caseRows[0]!, id: "uhc-pooled", caseNumber: "uhc-pooled", payorClass: "UnitedHealthcare" },
+    { ...caseRows[0]!, id: "generic-pooled", caseNumber: "generic-pooled", payorClass: "Commercial" },
+  ]
+  const rows = [...caseRows, ...pooledExtras]
+  const expectedBasis: ReimbursementBasis[] = [
+    "name_matched",
+    "name_matched",
+    "pooled",
+    "name_matched",
+    "none",
+    "none",
+    "none",
+    "stored",
+    "none",
+    "none",
+    "none",
+    "linked",
+    "linked",
+    "linked",
+    "linked",
+    "linked",
+    "name_matched",
+    "none",
+    "stored",
+    "pooled",
+    "pooled",
+  ]
+  const estimated = 12000 * 3
+  const contracted = expectedTotal + 12000 * 2 - estimated
+  const priced = CASES.filter((c) => c.expected > 0).length + 2
+  const window = { facilityId: "fac-1", periodStart: "2026-01-01", periodEnd: "2026-12-31" }
+
+  beforeEach(() => {
+    state.contracts = PAYOR_CONTRACTS
+    state.cases = rows
+  })
+
+  it("the fixture has contracted, estimated and unpriced cases", () => {
+    expect([contracted, estimated]).toEqual([98000, 36000])
+    expect(expectedBasis).toHaveLength(rows.length)
+  })
+
+  it("every case list marks each case with the basis the resolver used, and names the contract", async () => {
+    const list = await getCasesForFacility()
+    expect(list.map((r) => r.reimbursementBasis)).toEqual(expectedBasis)
+    const page = await getCases({ pageSize: rows.length })
+    expect(page.cases.map((r) => r.reimbursementBasis)).toEqual(expectedBasis)
+    expect(page.cases.map((r) => r.reimbursementContractName)).toEqual(
+      list.map((r) => r.reimbursementContractName),
+    )
+    const byId = new Map(list.map((r) => [r.id, r]))
+    expect(byId.get("uhc-pooled")?.reimbursementContractName).toBe("Aetna")
+    expect(byId.get("case-0")?.reimbursementContractName).toBe(PAYOR_CONTRACTS[0]!.payorName)
+    expect(byId.get("case-7")?.reimbursementContractName).toBeNull()
+    expect(byId.get("case-4")?.reimbursementContractName).toBeNull()
+    for (const r of list) {
+      const detail = await getCase(r.id)
+      expect(
+        [detail.totalReimbursement, detail.reimbursementBasis, detail.reimbursementContractName],
+        r.id,
+      ).toEqual([r.totalReimbursement, r.reimbursementBasis, r.reimbursementContractName])
+    }
+  })
+
+  it("every facility-wide surface reports the same contracted and estimated totals and counts", async () => {
+    const list = await getCasesForFacility()
+    const listSplit = reimbursementBasisSplit(
+      list.map((r) => ({
+        totalSpend: Number(r.totalSpend),
+        totalReimbursement: r.totalReimbursement,
+        reimbursementBasis: r.reimbursementBasis,
+      })),
+    )
+    const page = await getCases({ pageSize: rows.length })
+    const pageSplit = reimbursementBasisSplit(page.cases)
+    const trueMargin = (await getTrueMarginReport(window)).summary
+    const averages = await getFacilityAveragesForFacility()
+    const scorecards = await getSurgeonScorecardsForFacility()
+    const pdf = (await loadSurgeonScorecardReportData("fac-1")).margin.split
+    const report = await getCaseCostingReportData({})
+    const mix = await getFacilityPayorMix()
+    const vendor = await getFacilityCurrentStateForVendor("fac-1")
+    const analysis = await getFacilityAnalysisData({ start: "2026-01-01", end: "2026-12-31" })
+    const annualize = analysis.measuredReimbursement / (contracted + estimated)
+
+    const surfaces: Record<string, [number, number, number, number]> = {
+      "cases list": [
+        listSplit.contractedReimbursement,
+        listSplit.estimatedReimbursement,
+        listSplit.estimatedCaseCount,
+        listSplit.pricedCaseCount,
+      ],
+      "paged cases": [
+        pageSplit.contractedReimbursement,
+        pageSplit.estimatedReimbursement,
+        pageSplit.estimatedCaseCount,
+        pageSplit.pricedCaseCount,
+      ],
+      "true margin": [
+        trueMargin.contractedRevenue,
+        trueMargin.estimatedRevenue,
+        trueMargin.estimatedCaseCount,
+        trueMargin.pricedCaseCount,
+      ],
+      "facility averages": [
+        averages.contractedReimbursement,
+        averages.estimatedReimbursement,
+        averages.estimatedCaseCount,
+        averages.pricedCaseCount,
+      ],
+      "surgeon scorecards": [
+        scorecards.reduce((n, x) => n + x.contractedReimbursement, 0),
+        scorecards.reduce((n, x) => n + x.estimatedReimbursement, 0),
+        scorecards.reduce((n, x) => n + x.estimatedCaseCount, 0),
+        scorecards.reduce((n, x) => n + x.pricedCaseCount, 0),
+      ],
+      "scorecard pdf": [
+        pdf.contractedReimbursement,
+        pdf.estimatedReimbursement,
+        pdf.estimatedCaseCount,
+        pdf.pricedCaseCount,
+      ],
+      "costing report": [
+        report.contractedReimbursement,
+        report.estimatedReimbursement,
+        report.estimatedCaseCount,
+        report.pricedCaseCount,
+      ],
+      "payor mix": [
+        mix.contractedReimbursement,
+        mix.estimatedReimbursement,
+        mix.estimatedCaseCount,
+        priced,
+      ],
+      "vendor prospective": [
+        vendor.measuredContractedReimbursement,
+        vendor.measuredEstimatedReimbursement,
+        vendor.reimbursementCoverage.estimated,
+        vendor.reimbursementCoverage.withRate,
+      ],
+      "facility analysis": [
+        Math.round(analysis.measuredContractedReimbursement / annualize),
+        Math.round(analysis.measuredEstimatedReimbursement / annualize),
+        analysis.reimbursementCoverage.estimated,
+        analysis.reimbursementCoverage.withRate,
+      ],
+    }
+    for (const [name, got] of Object.entries(surfaces)) {
+      expect(got, name).toEqual([contracted, estimated, 3, priced])
+    }
+    expect(report.totalReimbursement).toBe(contracted + estimated)
+    expect(mix.totalReimbursement).toBe(contracted + estimated)
+    expect(
+      analysis.measuredContractedReimbursement + analysis.measuredEstimatedReimbursement,
+    ).toBeCloseTo(analysis.measuredReimbursement, 6)
+  })
+
+  it("payor mix puts the estimate on the class of the cases it prices", async () => {
+    const mix = await getFacilityPayorMix()
+    expect(mix.estimatedReimbursementByPayor.commercial).toBe(estimated)
+    expect(mix.estimatedCasesByPayor.commercial).toBe(3)
+    const others = Object.entries(mix.estimatedReimbursementByPayor).filter(
+      ([key]) => key !== "commercial",
+    )
+    expect(others.every(([, amount]) => amount === 0)).toBe(true)
+  })
+
+  it("contracted-only margin % leaves the estimated cases out of both sides", async () => {
+    const averages = await getFacilityAveragesForFacility()
+    const contractedCases = priced - 3
+    expect(averages.contractedMarginPct).toBeCloseTo(
+      ((contracted - contractedCases * 1000) / contracted) * 100,
+      9,
+    )
+    expect(averages.avgMarginPct).toBeCloseTo(
+      ((contracted + estimated - priced * 1000) / (contracted + estimated)) * 100,
+      9,
+    )
+    const trueMargin = (await getTrueMarginReport(window)).summary
+    expect(trueMargin.contractedStandardMarginPercent).toBeCloseTo(
+      averages.contractedMarginPct ?? Number.NaN,
+      9,
+    )
+  })
+
+  it("the margin card and the calculator mark the same cases linked, name-matched and pooled", async () => {
+    const list = await getCasesForFacility()
+    const facilityBasis = new Map(list.map((r) => [r.id, r.reimbursementBasis]))
+    for (const payorContractId of ["pc-anthem", "pc-aetna", "pc-ma"]) {
+      const card = await getPayorContractMarginSummary(payorContractId)
+      const calc = await calculatePayorMargins({ payorContractId })
+      expect(card?.basisCounts, payorContractId).toEqual(calc.basisCounts)
+      expect(
+        [card?.contractedReimbursement, card?.estimatedReimbursement, card?.estimatedCases],
+        payorContractId,
+      ).toEqual([calc.contractedReimbursement, calc.estimatedReimbursement, calc.estimatedCases])
+      expect(card?.contractedMarginPct, payorContractId).toBe(calc.contractedMarginPercent)
+      expect(
+        (card?.contractedReimbursement ?? 0) + (card?.estimatedReimbursement ?? 0),
+        payorContractId,
+      ).toBe(card?.estReimbursement)
+      expect(calc.basisCounts).toEqual(
+        reimbursementBasisCounts(
+          calc.caseMargins.map((c) => ({
+            totalReimbursement: c.estimatedReimbursement,
+            reimbursementBasis: c.reimbursementBasis,
+          })),
+        ),
+      )
+      for (const c of calc.caseMargins.filter((x) => x.matched)) {
+        expect(c.reimbursementBasis, `${payorContractId} ${c.caseId}`).toBe(
+          facilityBasis.get(c.caseId),
+        )
+      }
+    }
+    const aetna = await getPayorContractMarginSummary("pc-aetna")
+    expect(aetna?.basisCounts).toEqual({
+      stored: 1,
+      linked: 2,
+      name_matched: 2,
+      pooled: 3,
+      none: 0,
+    })
+    expect([aetna?.contractedReimbursement, aetna?.estimatedReimbursement]).toEqual([
+      12000 * 4 + 3000,
+      estimated,
+    ])
+    const anthem = await getPayorContractMarginSummary("pc-anthem")
+    expect(anthem?.basisCounts.pooled).toBe(3)
+    expect(anthem?.estimatedReimbursement).toBe(30000)
+  })
+
+  it("with nothing pooled, every surface reports no estimate", async () => {
+    state.cases = caseRows.filter((_, i) => expectedBasis[i] !== "pooled")
+    const averages = await getFacilityAveragesForFacility()
+    const mix = await getFacilityPayorMix()
+    const report = await getCaseCostingReportData({})
+    const trueMargin = (await getTrueMarginReport(window)).summary
+    expect([
+      averages.estimatedReimbursement,
+      averages.estimatedCaseCount,
+      mix.estimatedReimbursement,
+      report.estimatedReimbursement,
+      trueMargin.estimatedRevenue,
+    ]).toEqual([0, 0, 0, 0, 0])
+    expect(averages.contractedReimbursement).toBe(expectedTotal - 12000)
+    expect(averages.contractedMarginPct).toBe(averages.avgMarginPct)
   })
 })

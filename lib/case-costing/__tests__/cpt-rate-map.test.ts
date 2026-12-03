@@ -2,10 +2,13 @@ import { describe, it, expect } from "vitest"
 import {
   buildCptRateSchedule,
   rateAsOf,
-  resolveCaseReimbursement,
+  resolveCaseReimbursement as resolveCase,
   type CaseForReimbursement,
   type CptRateSchedule,
 } from "../cpt-rate-map"
+
+const resolveCaseReimbursement = (...args: Parameters<typeof resolveCase>): number =>
+  resolveCase(...args).amount
 
 const multiYearContract = {
   id: "pc-multi",
@@ -495,9 +498,11 @@ describe("multiple-procedure pricing", () => {
         contract("c", "Anthem Blue Cross", []),
         { ...contract("d", "Aetna", []), payorType: "medicare_advantage" as const },
       ])
-      expect(s.payorGroups.get("a")).toBe(s.payorGroups.get("b"))
-      expect(s.payorGroups.get("c")).not.toBe(s.payorGroups.get("a"))
-      expect(s.payorGroups.get("d")).not.toBe(s.payorGroups.get("a"))
+      expect(s.samePayor("a", "b")).toBe(true)
+      expect(s.samePayor("b", "a")).toBe(true)
+      expect(s.samePayor("a", "a")).toBe(true)
+      expect(s.samePayor("c", "a")).toBe(false)
+      expect(s.samePayor("d", "a")).toBe(false)
     })
 
     it("a falling-rate renewal: the newer dated rate wins once it is in effect, not the higher one", () => {
@@ -592,6 +597,173 @@ describe("multiple-procedure pricing", () => {
       expect(priceWith(ruleOnOld, "2024-06-01", two)).toBe(1200)
     })
 
+    describe("an undated rate is dated by its contract's term start", () => {
+      const termed = (
+        id: string,
+        effectiveDate: string | undefined,
+        cptRates: Array<{ cptCode: string; rate: number; effectiveDate?: string }>,
+      ) => ({ ...contract(id, "Aetna", cptRates), effectiveDate })
+
+      it("a newer undated renewal is not beaten by an older dated contract", () => {
+        const pair = [
+          termed("old", "2023-01-01", [{ cptCode: "X", rate: 2000, effectiveDate: "2023-01-01" }]),
+          termed("renewal", "2025-01-01", [{ cptCode: "X", rate: 1500 }]),
+        ]
+        expect(priceWith(pair, "2025-06-01")).toBe(1500)
+        expect(priceWith([...pair].reverse(), "2025-06-01")).toBe(1500)
+        expect(priceWith(pair, "2024-06-01")).toBe(2000)
+      })
+
+      it("an older undated contract still loses to a newer dated one", () => {
+        const pair = [
+          termed("old", "2023-01-01", [{ cptCode: "X", rate: 2000 }]),
+          termed("new", "2025-01-01", [{ cptCode: "X", rate: 1500, effectiveDate: "2025-01-01" }]),
+        ]
+        expect(priceWith(pair, "2025-06-01")).toBe(1500)
+      })
+
+      it("an undated rate on a contract with no term start stays undated", () => {
+        const pair = [
+          termed("copy", undefined, [{ cptCode: "X", rate: 2000 }]),
+          termed("dated", "2023-01-01", [{ cptCode: "X", rate: 1500, effectiveDate: "2024-01-01" }]),
+        ]
+        expect(priceWith(pair, "2025-06-01")).toBe(1500)
+      })
+
+      it("a rate dated before its contract's term start counts from the term start", () => {
+        const pair = [
+          termed("old", "2024-01-01", [{ cptCode: "X", rate: 2000, effectiveDate: "2024-06-01" }]),
+          termed("renewal", "2025-01-01", [{ cptCode: "X", rate: 1500, effectiveDate: "2022-01-01" }]),
+        ]
+        expect(priceWith(pair, "2025-06-01")).toBe(1500)
+      })
+
+      it("two undated contracts with the same term start still take the higher amount", () => {
+        const pair = [
+          termed("a", "2025-01-01", [{ cptCode: "X", rate: 1500 }]),
+          termed("b", "2025-01-01", [{ cptCode: "X", rate: 2000 }]),
+        ]
+        expect(priceWith(pair, "2025-06-01")).toBe(2000)
+      })
+    })
+
+    describe("same-payor matching is pairwise, never chained through a generic name", () => {
+      const blue = (id: string, payorName: string, rate: number, effectiveDate?: string) =>
+        contract(id, payorName, [{ cptCode: "X", rate, effectiveDate }])
+      const texas = "Blue Cross Blue Shield of Texas"
+      const illinois = "Blue Cross Blue Shield of Illinois"
+      const generic = "Blue Cross Blue Shield"
+      const pooled = { payorClass: "Commercial" }
+
+      it("the generic name matches each state plan, and the state plans do not match each other", () => {
+        const s = buildCptRateSchedule([
+          blue("tx", texas, 1),
+          blue("generic", generic, 1),
+          blue("il", illinois, 1),
+        ])
+        expect(s.samePayor("tx", "generic")).toBe(true)
+        expect(s.samePayor("generic", "il")).toBe(true)
+        expect(s.samePayor("tx", "il")).toBe(false)
+      })
+
+      it("a newer state plan does not replace a different state's plan through the generic contract", () => {
+        const pool = [
+          blue("tx", texas, 1000, "2025-01-01"),
+          blue("generic", generic, 1200, "2024-01-01"),
+          blue("il", illinois, 3000, "2023-01-01"),
+        ]
+        expect(priceWith(pool, "2025-06-01", pooled)).toBe(3000)
+        expect(priceWith([...pool].reverse(), "2025-06-01", pooled)).toBe(3000)
+      })
+
+      it("the generic contract is still replaced by a newer contract it matches", () => {
+        const pool = [
+          blue("tx", texas, 1000, "2025-01-01"),
+          blue("generic", generic, 5000, "2024-01-01"),
+        ]
+        expect(priceWith(pool, "2025-06-01", pooled)).toBe(1000)
+      })
+
+      it("a contract replaced by a newer one does not go on to replace an older one", () => {
+        const pool = [
+          blue("tx", texas, 1000, "2025-01-01"),
+          blue("generic", generic, 9000, "2024-01-01"),
+          blue("il", illinois, 800, "2023-01-01"),
+        ]
+        expect(priceWith(pool, "2025-06-01", pooled)).toBe(1000)
+        const withoutTexas = pool.slice(1)
+        expect(priceWith(withoutTexas, "2025-06-01", pooled)).toBe(9000)
+      })
+
+      it("the newest generic contract replaces both state plans it matches", () => {
+        const pool = [
+          blue("tx", texas, 4000, "2023-01-01"),
+          blue("generic", generic, 1200, "2025-01-01"),
+          blue("il", illinois, 3000, "2024-01-01"),
+        ]
+        expect(priceWith(pool, "2025-06-01", pooled)).toBe(1200)
+      })
+    })
+
+    describe("a contract is as current for a case as its oldest rate used", () => {
+      const rule = { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null }
+      const two = { procedureCptCodes: ["X", "Y"] }
+
+      it("one later-dated code does not make an old contract beat its renewal", () => {
+        const pair = [
+          contract(
+            "old",
+            "Aetna",
+            [
+              { cptCode: "X", rate: 2000, effectiveDate: "2023-01-01" },
+              { cptCode: "Y", rate: 300, effectiveDate: "2025-03-01" },
+            ],
+            rule,
+          ),
+          contract(
+            "renewal",
+            "Aetna",
+            [
+              { cptCode: "X", rate: 1500, effectiveDate: "2024-01-01" },
+              { cptCode: "Y", rate: 200, effectiveDate: "2024-01-01" },
+            ],
+            rule,
+          ),
+        ]
+        expect(priceWith(pair, "2025-06-01", two)).toBe(1600)
+        expect(priceWith([...pair].reverse(), "2025-06-01", two)).toBe(1600)
+      })
+
+      it("a case that uses only the amended code follows that code's date", () => {
+        const pair = [
+          contract("old", "Aetna", [
+            { cptCode: "X", rate: 2000, effectiveDate: "2023-01-01" },
+            { cptCode: "Y", rate: 300, effectiveDate: "2025-03-01" },
+          ]),
+          contract("renewal", "Aetna", [
+            { cptCode: "X", rate: 1500, effectiveDate: "2024-01-01" },
+            { cptCode: "Y", rate: 200, effectiveDate: "2024-01-01" },
+          ]),
+        ]
+        const onlyY = { primaryCptCode: "Y", procedureCptCodes: ["Y"] }
+        expect(priceWith(pair, "2025-06-01", onlyY)).toBe(300)
+      })
+
+      it("a code not yet in effect does not date the contract", () => {
+        const pair = [
+          contract("old", "Aetna", [
+            { cptCode: "X", rate: 2000, effectiveDate: "2024-01-01" },
+            { cptCode: "Y", rate: 300, effectiveDate: "2026-01-01" },
+          ]),
+          contract("older", "Aetna", [
+            { cptCode: "X", rate: 2500, effectiveDate: "2023-01-01" },
+            { cptCode: "Y", rate: 100, effectiveDate: "2023-01-01" },
+          ]),
+        ]
+        expect(priceWith(pair, "2025-06-01", two)).toBe(2000)
+      })
+    })
+
     it("when dating cannot decide, a rule on one of the pair wins only if it pays more", () => {
       const rates = [
         { cptCode: "X", rate: 1000 },
@@ -635,5 +807,115 @@ describe("multiple-procedure pricing", () => {
         when,
       ),
     ).toBe(0)
+  })
+})
+
+describe("reimbursement basis", () => {
+  const anthem = {
+    id: "pc-anthem",
+    payorName: "Anthem Blue Cross",
+    payorType: "commercial" as const,
+    cptRates: [{ cptCode: "X", rate: 1000 }],
+  }
+  const aetna = {
+    id: "pc-aetna",
+    payorName: "Aetna",
+    payorType: "commercial" as const,
+    cptRates: [{ cptCode: "X", rate: 800 }],
+  }
+  const schedule = buildCptRateSchedule([anthem, aetna])
+  const resolve = (c: Partial<CaseForReimbursement>) =>
+    resolveCase(
+      {
+        storedReimbursement: 0,
+        payorClass: null,
+        payorContractId: null,
+        primaryCptCode: "X",
+        procedureCptCodes: [],
+        ...c,
+      },
+      schedule,
+      new Date("2025-06-01"),
+      new Date("2025-06-15"),
+    )
+
+  it("a stored reimbursement is the stored basis with no contract", () => {
+    expect(resolve({ storedReimbursement: 4321, payorClass: "Cigna" })).toEqual({
+      amount: 4321,
+      basis: "stored",
+      payorContractId: null,
+    })
+  })
+
+  it("a valid link is the linked basis and names the linked contract", () => {
+    expect(resolve({ payorClass: "Anthem BCBS", payorContractId: "pc-aetna" })).toEqual({
+      amount: 800,
+      basis: "linked",
+      payorContractId: "pc-aetna",
+    })
+  })
+
+  it("a name match is the name_matched basis", () => {
+    expect(resolve({ payorClass: "Aetna PPO" })).toEqual({
+      amount: 800,
+      basis: "name_matched",
+      payorContractId: "pc-aetna",
+    })
+  })
+
+  it("a commercial payor with no contract of its own is pooled and names the contract used", () => {
+    expect(resolve({ payorClass: "Cigna" })).toEqual({
+      amount: 1000,
+      basis: "pooled",
+      payorContractId: "pc-anthem",
+    })
+    expect(resolve({ payorClass: "Commercial" }).basis).toBe("pooled")
+  })
+
+  it("an unpriced case has no basis and no contract, whatever the selection was", () => {
+    const none = { amount: 0, basis: "none", payorContractId: null }
+    expect(resolve({ payorClass: "Medicare" })).toEqual(none)
+    expect(resolve({ payorClass: null })).toEqual(none)
+    expect(resolve({ payorClass: "Cigna", primaryCptCode: "UNRATED" })).toEqual(none)
+    expect(resolve({ payorClass: "Aetna", primaryCptCode: "UNRATED" })).toEqual(none)
+    expect(
+      resolve({ payorClass: "Aetna", payorContractId: "pc-aetna", primaryCptCode: "UNRATED" }),
+    ).toEqual(none)
+  })
+
+  it("a link to a contract outside the facility list is ignored and the basis follows the payorClass", () => {
+    expect(resolve({ payorClass: "Aetna", payorContractId: "pc-gone" }).basis).toBe("name_matched")
+    expect(resolve({ payorClass: "Cigna", payorContractId: "pc-gone" }).basis).toBe("pooled")
+  })
+
+  it("the basis is the selection the schedule made, on the single-contract schedule too", () => {
+    const single = buildCptRateSchedule([anthem], [anthem, aetna])
+    const c = {
+      storedReimbursement: 0,
+      payorClass: "Cigna",
+      payorContractId: null,
+      primaryCptCode: "X",
+      procedureCptCodes: [],
+    }
+    expect(single.contractSelection(c).basis).toBe("pooled")
+    expect(resolveCase(c, single, new Date("2025-06-01")).basis).toBe("pooled")
+    expect(schedule.contractSelection({ ...c, payorClass: "Aetna" }).basis).toBe("name_matched")
+    expect([...schedule.compatibleContractIds(c)].sort()).toEqual(
+      [...schedule.contractSelection(c).ids].sort(),
+    )
+  })
+
+  it("equal amounts from two pooled contracts name the same contract whatever the order", () => {
+    const tie = { ...aetna, cptRates: [{ cptCode: "X", rate: 1000 }] }
+    const c = {
+      storedReimbursement: 0,
+      payorClass: "Cigna",
+      payorContractId: null,
+      primaryCptCode: "X",
+      procedureCptCodes: [],
+    }
+    const when = new Date("2025-06-01")
+    expect(resolveCase(c, buildCptRateSchedule([anthem, tie]), when).payorContractId).toBe("pc-aetna")
+    expect(resolveCase(c, buildCptRateSchedule([tie, anthem]), when).payorContractId).toBe("pc-aetna")
   })
 })

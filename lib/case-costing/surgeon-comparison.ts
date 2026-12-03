@@ -15,9 +15,11 @@ export interface SurgeonComparisonRow {
   surgeonName: string
   totalCases: number
   pricedCases: number
+  estimatedCases: number
   avgSpendPerCase: number
   avgMarginPerPricedCase: number | null
   marginPercent: number | null
+  contractedMarginPercent: number | null
   contractComplianceRate: number
 }
 
@@ -45,9 +47,11 @@ export function aggregateSurgeonComparison(
       surgeonName: name,
       totalCases: list.length,
       pricedCases: priced.pricedCaseCount,
+      estimatedCases: priced.split.estimatedCaseCount,
       avgSpendPerCase: totalSpend / list.length,
       avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
       marginPercent: priced.marginPct,
+      contractedMarginPercent: priced.split.contractedMarginPct,
       contractComplianceRate: (compliant / list.length) * 100,
     }
   })

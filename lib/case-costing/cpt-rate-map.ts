@@ -4,11 +4,13 @@ import {
 } from "./payor-contract-term"
 import {
   linkedPayorContract,
-  payorContractsForCase,
+  payorContractSelectionForCase,
   payorNameMatches,
   type CasePayorLink,
+  type PayorContractSelectionBasis,
   type PayorContractType,
 } from "./payor-compatibility"
+import type { ReimbursementBasis } from "./reimbursement-basis"
 import {
   multiProcedurePayable,
   parseMultiProcedureRule,
@@ -58,22 +60,28 @@ export interface ScheduleContract {
   payorName: string
 }
 
+export interface ScheduleContractSelection {
+  basis: PayorContractSelectionBasis
+  ids: ReadonlySet<string>
+}
+
 export interface CptRateSchedule {
   rates: Map<string, RateBucket[]>
   multiProcedureRules: ReadonlyMap<string, MultiProcedureRule>
-  payorGroups: ReadonlyMap<string, string>
+  samePayor: (contractIdA: string, contractIdB: string) => boolean
   contracts: readonly ScheduleContract[]
+  contractSelection: (c: CasePayorLink) => ScheduleContractSelection
   compatibleContractIds: (c: CasePayorLink) => ReadonlySet<string>
 }
 
-function samePayorGroups(
+function samePayorPairs(
   contracts: readonly ScheduleContract[],
-): Map<string, string> {
-  const parent = new Map<string, string>(contracts.map((c) => [c.id, c.id]))
-  const root = (id: string): string => {
-    let at = id
-    while (parent.get(at) !== at) at = parent.get(at) ?? at
-    return at
+): (contractIdA: string, contractIdB: string) => boolean {
+  const pairs = new Map<string, Set<string>>()
+  const link = (from: string, to: string) => {
+    const set = pairs.get(from) ?? new Set<string>()
+    set.add(to)
+    pairs.set(from, set)
   }
   for (let i = 0; i < contracts.length; i++) {
     for (let j = i + 1; j < contracts.length; j++) {
@@ -81,10 +89,11 @@ function samePayorGroups(
       const b = contracts[j]!
       if (a.payorType !== b.payorType) continue
       if (!payorNameMatches(a.payorName, b.payorName)) continue
-      parent.set(root(b.id), root(a.id))
+      link(a.id, b.id)
+      link(b.id, a.id)
     }
   }
-  return new Map(contracts.map((c) => [c.id, root(c.id)]))
+  return (a, b) => a === b || (pairs.get(a)?.has(b) ?? false)
 }
 
 export function buildCptRateSchedule(
@@ -132,24 +141,29 @@ export function buildCptRateSchedule(
     payorType: pc.payorType,
     payorName: pc.payorName,
   }))
-  const compatibleByClass = new Map<string, ReadonlySet<string>>()
-  const compatibleByLink = new Map<string, ReadonlySet<string>>()
-  const compatibleContractIds = (c: CasePayorLink) => {
+  const selectionByClass = new Map<string, ScheduleContractSelection>()
+  const selectionByLink = new Map<string, ScheduleContractSelection>()
+  const contractSelection = (c: CasePayorLink): ScheduleContractSelection => {
     const linked = linkedPayorContract(contracts, c.payorContractId)
-    const cache = linked ? compatibleByLink : compatibleByClass
+    const cache = linked ? selectionByLink : selectionByClass
     const key = linked ? linked.id : (c.payorClass ?? "")
     const cached = cache.get(key)
     if (cached) return cached
-    const ids = new Set(payorContractsForCase(contracts, c).map((x) => x.id))
-    cache.set(key, ids)
-    return ids
+    const selected = payorContractSelectionForCase(contracts, c)
+    const selection = {
+      basis: selected.basis,
+      ids: new Set(selected.contracts.map((x) => x.id)),
+    }
+    cache.set(key, selection)
+    return selection
   }
   return {
     rates: schedule,
     multiProcedureRules,
-    payorGroups: samePayorGroups(contracts),
+    samePayor: samePayorPairs(contracts),
     contracts,
-    compatibleContractIds,
+    contractSelection,
+    compatibleContractIds: (c) => contractSelection(c).ids,
   }
 }
 
@@ -164,6 +178,11 @@ export function rateAsOf(
 interface DatedRate {
   rate: number
   datedOn: number | null
+}
+
+function laterOf(rateDate: Date | null, termStart: Date | null): number | null {
+  if (rateDate && termStart) return Math.max(rateDate.getTime(), termStart.getTime())
+  return (rateDate ?? termStart)?.getTime() ?? null
 }
 
 function datedRateAsOf(
@@ -182,7 +201,9 @@ function datedRateAsOf(
   if (inTerm.length === 0) return undefined
   const dated = inTerm.filter((b) => b.effectiveFrom)
   if (dated.length === 0) {
-    return { rate: Math.max(...inTerm.map((b) => b.rate)), datedOn: null }
+    let top = inTerm[0]!
+    for (const b of inTerm) if (b.rate > top.rate) top = b
+    return { rate: top.rate, datedOn: asOf ? laterOf(null, top.termStart) : null }
   }
   if (asOf) {
     let chosen: RateBucket | undefined
@@ -191,28 +212,41 @@ function datedRateAsOf(
       else break
     }
     return chosen
-      ? { rate: chosen.rate, datedOn: chosen.effectiveFrom!.getTime() }
+      ? { rate: chosen.rate, datedOn: laterOf(chosen.effectiveFrom, chosen.termStart) }
       : { rate: dated[0].rate, datedOn: null }
   }
   return { rate: dated[0].rate, datedOn: null }
 }
 
 interface ContractPayable {
+  contractId: string
   payable: number
   datedOn: number | null
 }
 
-function bestOfSamePayor(contracts: readonly ContractPayable[]): number {
-  let latest: number | null = null
-  for (const c of contracts) {
-    if (c.datedOn !== null && (latest === null || c.datedOn > latest)) latest = c.datedOn
+function isMoreCurrent(a: ContractPayable, b: ContractPayable): boolean {
+  if (a.datedOn === null) return false
+  return b.datedOn === null || a.datedOn > b.datedOn
+}
+
+function standingContracts(
+  priced: readonly ContractPayable[],
+  samePayor: CptRateSchedule["samePayor"],
+): ContractPayable[] {
+  const newestFirst = [...priced].sort((a, b) => {
+    if (a.datedOn === b.datedOn) return 0
+    if (a.datedOn === null) return 1
+    if (b.datedOn === null) return -1
+    return b.datedOn - a.datedOn
+  })
+  const standing: ContractPayable[] = []
+  for (const c of newestFirst) {
+    const replaced = standing.some(
+      (s) => samePayor(s.contractId, c.contractId) && isMoreCurrent(s, c),
+    )
+    if (!replaced) standing.push(c)
   }
-  let best = 0
-  for (const c of contracts) {
-    if (latest !== null && c.datedOn !== latest) continue
-    if (c.payable > best) best = c.payable
-  }
-  return best
+  return standing
 }
 
 export interface CaseForReimbursement {
@@ -223,15 +257,26 @@ export interface CaseForReimbursement {
   procedureCptCodes: Array<string | null>
 }
 
+export interface CaseReimbursement {
+  amount: number
+  basis: ReimbursementBasis
+  payorContractId: string | null
+}
+
+const UNPRICED: CaseReimbursement = { amount: 0, basis: "none", payorContractId: null }
+
 export function resolveCaseReimbursement(
   c: CaseForReimbursement,
   schedule: CptRateSchedule,
   caseDate: Date | null,
   today: Date = new Date(),
-): number {
-  if (c.storedReimbursement > 0) return c.storedReimbursement
-  const allowed = schedule.compatibleContractIds(c)
-  if (allowed.size === 0) return 0
+): CaseReimbursement {
+  if (c.storedReimbursement > 0) {
+    return { amount: c.storedReimbursement, basis: "stored", payorContractId: null }
+  }
+  const selection = schedule.contractSelection(c)
+  const allowed = selection.ids
+  if (allowed.size === 0) return UNPRICED
   const codes = new Set<string>()
   if (c.primaryCptCode) codes.add(c.primaryCptCode)
   for (const code of c.procedureCptCodes) {
@@ -252,7 +297,7 @@ export function resolveCaseReimbursement(
       bucketsByContract.set(contractId, lists)
     }
   }
-  const byPayor = new Map<string, ContractPayable[]>()
+  const priced: ContractPayable[] = []
   for (const [contractId, lists] of bucketsByContract) {
     const rates: number[] = []
     let datedOn: number | null = null
@@ -260,7 +305,7 @@ export function resolveCaseReimbursement(
       const found = datedRateAsOf(buckets, caseDate, today)
       if (!found) continue
       rates.push(found.rate)
-      if (found.datedOn !== null && (datedOn === null || found.datedOn > datedOn)) {
+      if (found.datedOn !== null && (datedOn === null || found.datedOn < datedOn)) {
         datedOn = found.datedOn
       }
     }
@@ -269,15 +314,33 @@ export function resolveCaseReimbursement(
       schedule.multiProcedureRules.get(contractId) ?? null,
     )
     if (payable <= 0) continue
-    const group = schedule.payorGroups.get(contractId) ?? contractId
-    const list = byPayor.get(group) ?? []
-    list.push({ payable, datedOn })
-    byPayor.set(group, list)
+    priced.push({ contractId, payable, datedOn })
   }
-  let best = 0
-  for (const contracts of byPayor.values()) {
-    const payable = bestOfSamePayor(contracts)
-    if (payable > best) best = payable
+  let best: ContractPayable | null = null
+  for (const candidate of standingContracts(priced, schedule.samePayor)) {
+    if (
+      best === null ||
+      candidate.payable > best.payable ||
+      (candidate.payable === best.payable && candidate.contractId < best.contractId)
+    ) {
+      best = candidate
+    }
   }
-  return best
+  if (best === null) return UNPRICED
+  return { amount: best.payable, basis: selection.basis, payorContractId: best.contractId }
+}
+
+export function scheduleContractName(
+  schedule: Pick<CptRateSchedule, "contracts">,
+  payorContractId: string | null,
+): string | null {
+  if (!payorContractId) return null
+  return schedule.contracts.find((c) => c.id === payorContractId)?.payorName ?? null
+}
+
+export function pricedCaseFields(r: CaseReimbursement): {
+  totalReimbursement: number
+  reimbursementBasis: ReimbursementBasis
+} {
+  return { totalReimbursement: r.amount, reimbursementBasis: r.basis }
 }

@@ -5,7 +5,16 @@ import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency, formatPercent } from "@/lib/formatting"
-import { formatPricedMarginPct, pricedCoverageLabel } from "@/lib/case-costing/priced-margin"
+import {
+  estimatedCoverageSuffix,
+  formatPricedMarginPct,
+  pricedCoverageLabel,
+} from "@/lib/case-costing/priced-margin"
+import {
+  contractedMarginNote,
+  estimatedCasesNote,
+  reimbursementHeadline,
+} from "@/lib/case-costing/reimbursement-display"
 
 export interface CaseCostingHeroProps {
   totalCases: number
@@ -13,6 +22,10 @@ export interface CaseCostingHeroProps {
   avgMarginPct: number | null
   pricedCaseCount: number
   marginCaseCount: number
+  contractedReimbursement: number
+  estimatedReimbursement: number
+  estimatedCaseCount: number
+  contractedMarginPct: number | null
   onContractPct: number
   lowComplianceCases: number
   scopeLabel: string
@@ -25,6 +38,10 @@ export function CaseCostingHero({
   avgMarginPct,
   pricedCaseCount,
   marginCaseCount,
+  contractedReimbursement,
+  estimatedReimbursement,
+  estimatedCaseCount,
+  contractedMarginPct,
   onContractPct,
   lowComplianceCases,
   scopeLabel,
@@ -38,6 +55,9 @@ export function CaseCostingHero({
         : avgMarginPct < 0
           ? "negative"
           : "muted"
+  const split = { contractedReimbursement, estimatedReimbursement, estimatedCaseCount }
+  const estimatedNote = estimatedCasesNote(estimatedCaseCount)
+  const contractedOnly = contractedMarginNote({ contractedMarginPct, estimatedCaseCount })
   const complianceTone: "positive" | "negative" | "muted" =
     onContractPct >= 80 ? "positive" : onContractPct >= 50 ? "muted" : "negative"
 
@@ -89,7 +109,7 @@ export function CaseCostingHero({
         <HeroStat
           label="Avg Margin"
           value={isLoading ? null : formatPricedMarginPct(avgMarginPct)}
-          sublabel={`Reimbursement − spend · ${pricedCoverageLabel(pricedCaseCount, marginCaseCount)}`}
+          sublabel={`Reimbursement − spend · ${pricedCoverageLabel(pricedCaseCount, marginCaseCount)}${estimatedCoverageSuffix(estimatedCaseCount)}`}
           tone={marginTone}
           skeleton={<Skeleton className="h-9 w-28" />}
         />
@@ -101,6 +121,17 @@ export function CaseCostingHero({
           skeleton={<Skeleton className="h-9 w-28" />}
         />
       </div>
+
+      {!isLoading && pricedCaseCount > 0 && (
+        <p className="mt-4 text-sm text-muted-foreground" data-testid="hero-reimbursement-split">
+          Reimbursement{" "}
+          <span className="font-medium tabular-nums text-foreground">
+            {reimbursementHeadline(split)}
+          </span>
+          {estimatedNote ? ` · ${estimatedNote}` : ""}
+          {contractedOnly ? ` · margin ${contractedOnly}` : ""}
+        </p>
+      )}
     </section>
   )
 }

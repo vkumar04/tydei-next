@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest"
 import {
   buildCptRateSchedule,
   rateAsOf,
-  resolveCaseReimbursement,
+  resolveCaseReimbursement as resolveCase,
   type PayorContractRatesRow,
 } from "../cpt-rate-map"
 import {
@@ -12,6 +12,9 @@ import {
   payorContractTermContains,
 } from "../payor-contract-term"
 import type { Prisma } from "@/lib/generated/prisma/client"
+
+const resolveCaseReimbursement = (...args: Parameters<typeof resolveCase>): number =>
+  resolveCase(...args).amount
 
 const CPT = "29881"
 const TODAY = new Date("2026-12-02T15:00:00Z")

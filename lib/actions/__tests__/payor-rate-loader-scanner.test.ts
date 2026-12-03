@@ -112,6 +112,7 @@ function scan() {
   const unselectedReads: string[] = []
   const pricingWithoutPayor: string[] = []
   const pricingWithoutLink: string[] = []
+  const pricingWithoutBasis: string[] = []
   const compatibilityWithoutLink: string[] = []
   const directClassifiers: string[] = []
   const storedReimbursementReads: string[] = []
@@ -132,6 +133,14 @@ function scan() {
           const body = callBody(src, m.index ?? 0, m[0].length)
           if (!/\bpayorClass\b/.test(body)) pricingWithoutPayor.push(lineOf(m.index ?? 0))
           if (!/\bpayorContractId\b/.test(body)) pricingWithoutLink.push(lineOf(m.index ?? 0))
+          const after = src.slice((m.index ?? 0) + body.length, (m.index ?? 0) + body.length + 40)
+          if (/^\s*\??\.amount\b/.test(after)) pricingWithoutBasis.push(lineOf(m.index ?? 0))
+        }
+        if (
+          /\bresolveCaseReimbursement\(/.test(src) &&
+          !/\bpricedCaseFields\(|\.basis\b/.test(src)
+        ) {
+          pricingWithoutBasis.push(rel)
         }
       }
       if (/\bcasesCompatibleWithPayorContract\(/.test(src) && !COMPATIBILITY_OWNERS.has(rel)) {
@@ -203,6 +212,7 @@ function scan() {
     unselectedReads,
     pricingWithoutPayor,
     pricingWithoutLink,
+    pricingWithoutBasis,
     compatibilityWithoutLink,
     directClassifiers,
     storedReimbursementReads,
@@ -240,6 +250,52 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
 
   it("every case-pricing call passes the case's payorContractId", () => {
     expect(found.pricingWithoutLink).toEqual([])
+  })
+
+  it("no case-pricing call keeps the amount and drops the basis", () => {
+    expect(found.pricingWithoutBasis).toEqual([])
+  })
+
+  it("every surface that sums reimbursement reduces it through the basis reducer", () => {
+    const reducers: Record<string, RegExp> = {
+      "lib/actions/cases.ts": /pricedCaseMargin\(/,
+      "lib/actions/case-costing/true-margin.ts": /pricedCaseMargin\(/,
+      "lib/actions/case-costing/payor-margin.ts": /pricedCaseMargin\(/,
+      "lib/actions/payor-contracts.ts": /pricedCaseMargin\(/,
+      "lib/actions/facility-analysis-data.ts": /reimbursementBasisSplit\(/,
+      "lib/actions/vendor-prospective.ts": /reimbursementBasisSplit\(/,
+      "lib/case-costing/payor-mix.ts": /reimbursementBasisSplit\(/,
+      "lib/case-costing/surgeon-derivation.ts": /pricedCaseMargin\(/,
+      "lib/case-costing/facility-averages.ts": /pricedCaseMargin\(/,
+      "lib/case-costing/surgeon-comparison.ts": /pricedCaseMargin\(/,
+      "lib/pdf/surgeon-scorecard-data.ts": /pricedCaseMargin\(/,
+      "scripts/qa-sanity.ts": /reimbursementBasisSplit\(/,
+    }
+    for (const [rel, reducer] of Object.entries(reducers)) {
+      expect(readFileSync(join(ROOT, rel), "utf8"), `${rel}`).toMatch(reducer)
+    }
+    const owner = readFileSync(join(ROOT, "lib/case-costing/priced-margin.ts"), "utf8")
+    expect(owner).toMatch(/const split = reimbursementBasisSplit\(cases\)/)
+  })
+
+  it("the basis comes from the contract selection, not a second heuristic", () => {
+    const resolver = readFileSync(join(ROOT, "lib/case-costing/cpt-rate-map.ts"), "utf8")
+    expect(resolver).toMatch(/payorContractSelectionForCase\(contracts, c\)/)
+    expect(resolver).toMatch(/basis: selection\.basis/)
+    expect(resolver).not.toMatch(/payorNameMatches\([^)]*payorClass/)
+    const offenders: string[] = []
+    for (const root of SCAN_ROOTS) {
+      for (const path of files(join(ROOT, root))) {
+        const rel = relative(ROOT, path)
+        if (rel.startsWith("lib/case-costing/")) continue
+        const src = readFileSync(path, "utf8")
+        if (/reimbursementBasis:\s*"(stored|linked|name_matched|pooled|none)"/.test(src)) {
+          offenders.push(rel)
+        }
+        if (/\bbasis:\s*"(stored|linked|name_matched|pooled)"/.test(src)) offenders.push(rel)
+      }
+    }
+    expect(offenders).toEqual([])
   })
 
   it("every single-contract compatibility check passes payorClass and payorContractId", () => {
@@ -312,6 +368,7 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
       "lib/pdf/surgeon-scorecard-data.ts",
       "lib/actions/facility-analysis-data.ts",
       "lib/actions/vendor-prospective.ts",
+      "lib/actions/case-costing/payor-mix.ts",
       "scripts/qa-sanity.ts",
     ]
     for (const rel of surfaces) {

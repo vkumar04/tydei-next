@@ -16,7 +16,11 @@ import {
   divisionCategoryKeySet,
   categoryInDivisionScope,
 } from "@/lib/divisions/category-scope"
-import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import {
+  pricedCaseFields,
+  resolveCaseReimbursement,
+} from "@/lib/case-costing/cpt-rate-map"
+import { reimbursementBasisSplit } from "@/lib/case-costing/priced-margin"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { vendorRelatedFacilityWhere } from "@/lib/vendors/related-facilities"
 import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
@@ -101,7 +105,9 @@ export interface VendorFacilityCurrentState {
   currentVendorSpend: number
   annualCaseVolume: number
   measuredReimbursement: number
-  reimbursementCoverage: { withRate: number; totalCases: number }
+  measuredContractedReimbursement: number
+  measuredEstimatedReimbursement: number
+  reimbursementCoverage: { withRate: number; estimated: number; totalCases: number }
   hasData: boolean
 }
 
@@ -137,7 +143,9 @@ export async function getFacilityCurrentStateForVendor(
       currentVendorSpend: 0,
       annualCaseVolume: 0,
       measuredReimbursement: 0,
-      reimbursementCoverage: { withRate: 0, totalCases: 0 },
+      measuredContractedReimbursement: 0,
+      measuredEstimatedReimbursement: 0,
+      reimbursementCoverage: { withRate: 0, estimated: 0, totalCases: 0 },
       hasData: false,
     })
   }
@@ -167,26 +175,29 @@ export async function getFacilityCurrentStateForVendor(
 
   let minSurgeryMs = Number.POSITIVE_INFINITY
   let maxSurgeryMs = Number.NEGATIVE_INFINITY
-  let measuredReimbursement = 0
-  let casesWithRate = 0
   for (const c of cases) {
     const t = c.dateOfSurgery.getTime()
     if (t < minSurgeryMs) minSurgeryMs = t
     if (t > maxSurgeryMs) maxSurgeryMs = t
-    const v = resolveCaseReimbursement(
-      {
-        storedReimbursement: Number(c.totalReimbursement),
-        payorClass: c.payorClass,
-        payorContractId: c.payorContractId,
-        primaryCptCode: c.primaryCptCode,
-        procedureCptCodes: c.procedures.map((p) => p.cptCode),
-      },
-      cptRateSchedule,
-      c.dateOfSurgery,
-    )
-    measuredReimbursement += v
-    if (v > 0) casesWithRate += 1
   }
+  const split = reimbursementBasisSplit(
+    cases.map((c) => ({
+      totalSpend: 0,
+      ...pricedCaseFields(
+        resolveCaseReimbursement(
+          {
+            storedReimbursement: Number(c.totalReimbursement),
+            payorClass: c.payorClass,
+            payorContractId: c.payorContractId,
+            primaryCptCode: c.primaryCptCode,
+            procedureCptCodes: c.procedures.map((p) => p.cptCode),
+          },
+          cptRateSchedule,
+          c.dateOfSurgery,
+        ),
+      ),
+    })),
+  )
 
   const spanYears =
     cases.length > 0
@@ -199,8 +210,14 @@ export async function getFacilityCurrentStateForVendor(
     mode: "two_way" as const,
     currentVendorSpend: totalSpend,
     annualCaseVolume: Math.round(cases.length / spanYears),
-    measuredReimbursement,
-    reimbursementCoverage: { withRate: casesWithRate, totalCases: cases.length },
+    measuredReimbursement: split.pricedReimbursement,
+    measuredContractedReimbursement: split.contractedReimbursement,
+    measuredEstimatedReimbursement: split.estimatedReimbursement,
+    reimbursementCoverage: {
+      withRate: split.pricedCaseCount,
+      estimated: split.estimatedCaseCount,
+      totalCases: cases.length,
+    },
     hasData: cogRows.length > 0,
   })
 }

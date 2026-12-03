@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest"
-import { buildCptRateSchedule, resolveCaseReimbursement } from "../cpt-rate-map"
+import { buildCptRateSchedule, resolveCaseReimbursement as resolveCase } from "../cpt-rate-map"
+
+const resolveCaseReimbursement = (...args: Parameters<typeof resolveCase>): number =>
+  resolveCase(...args).amount
 
 const CPT = "22552"
 

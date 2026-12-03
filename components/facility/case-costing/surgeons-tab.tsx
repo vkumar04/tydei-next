@@ -1,5 +1,10 @@
 "use client"
 
+import {
+  compactReimbursement,
+  estimatedCasesNote,
+  reimbursementHeadline,
+} from "@/lib/case-costing/reimbursement-display"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { DataTable } from "@/components/shared/tables/data-table"
 import { EmptyState } from "@/components/shared/empty-state"
@@ -77,6 +82,14 @@ function FacilityPayorMixCard({ summary }: { summary: PayorMixSummary }) {
               summary.reimbursementByPayor[
                 r.key as keyof typeof summary.reimbursementByPayor
               ] ?? 0
+            const estimated =
+              summary.estimatedReimbursementByPayor[
+                r.key as keyof typeof summary.estimatedReimbursementByPayor
+              ] ?? 0
+            const estimatedCases =
+              summary.estimatedCasesByPayor[
+                r.key as keyof typeof summary.estimatedCasesByPayor
+              ] ?? 0
             return (
               <div key={r.key} className="rounded-lg border p-3">
                 <p className="text-xs text-muted-foreground">{r.label}</p>
@@ -86,10 +99,24 @@ function FacilityPayorMixCard({ summary }: { summary: PayorMixSummary }) {
                 <p className="text-xs text-muted-foreground">
                   {formatCurrency(reimb)}
                 </p>
+                {estimatedCases > 0 && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300">
+                    {compactReimbursement(estimated)} estimated · {estimatedCases} case
+                    {estimatedCases === 1 ? "" : "s"}
+                  </p>
+                )}
               </div>
             )
           })}
         </div>
+        {summary.totalReimbursement > 0 && (
+          <p className="mt-3 text-xs text-muted-foreground" data-testid="payor-mix-reimbursement-split">
+            Reimbursement {reimbursementHeadline(summary)}
+            {estimatedCasesNote(summary.estimatedCaseCount)
+              ? ` · ${estimatedCasesNote(summary.estimatedCaseCount)}`
+              : ""}
+          </p>
+        )}
         {summary.casesWithoutPayor > 0 && (
           <p className="mt-3 text-xs text-muted-foreground">
             {UNKNOWN_PAYOR_LABEL} payor: {summary.casesWithoutPayor} case

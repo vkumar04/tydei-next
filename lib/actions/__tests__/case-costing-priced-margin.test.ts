@@ -10,6 +10,7 @@ interface CaseRow {
   payorClass: string | null
   totalSpend: number
   totalReimbursement: number
+  reimbursementBasis: "stored"
 }
 
 let caseRows: CaseRow[] = []
@@ -44,6 +45,7 @@ const caseRow = (surgeonName: string, totalSpend: number, totalReimbursement: nu
   payorClass: "Anthem BCBS",
   totalSpend,
   totalReimbursement,
+  reimbursementBasis: "stored",
 })
 
 beforeEach(() => {

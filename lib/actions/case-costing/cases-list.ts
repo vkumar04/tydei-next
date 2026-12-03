@@ -3,7 +3,10 @@
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
-import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import {
+  resolveCaseReimbursement,
+  scheduleContractName,
+} from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 
 export interface GetCasesForFacilityFilters {
@@ -77,8 +80,13 @@ export async function getCasesForFacility(
     )
     return {
       ...c,
-      totalReimbursement: reimbursement,
-      margin: reimbursement - Number(c.totalSpend),
+      totalReimbursement: reimbursement.amount,
+      reimbursementBasis: reimbursement.basis,
+      reimbursementContractName: scheduleContractName(
+        cptRateSchedule,
+        reimbursement.payorContractId,
+      ),
+      margin: reimbursement.amount - Number(c.totalSpend),
     }
   })
 

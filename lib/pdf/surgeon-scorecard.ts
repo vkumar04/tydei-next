@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db"
 import { addFooter, addHeader, fmtCurrency, fmtDate, getFinalY } from "./shared"
 import { loadSurgeonScorecardReportData } from "./surgeon-scorecard-data"
 import {
+  estimatedCoverageSuffix,
   formatPricedMarginPct,
   pricedCoverageLabel,
 } from "@/lib/case-costing/priced-margin"
@@ -52,10 +53,19 @@ export async function generateSurgeonScorecard(
       ["Total Cases", String(report.totalCases)],
       ["Total Spend", fmtCurrency(report.totalSpend)],
       ["Total Reimbursement", fmtCurrency(report.totalReimbursement)],
+      ["  Contracted", fmtCurrency(report.margin.split.contractedReimbursement)],
+      [
+        "  Estimated (other payors' rates)",
+        `${fmtCurrency(report.margin.split.estimatedReimbursement)} · ${report.margin.split.estimatedCaseCount} case${report.margin.split.estimatedCaseCount === 1 ? "" : "s"}`,
+      ],
       ["Average Case Cost", fmtCurrency(report.avgCaseCost)],
-      ["Priced Cases", pricedCoverageLabel(report.margin.pricedCaseCount, report.margin.caseCount)],
+      [
+        "Priced Cases",
+        `${pricedCoverageLabel(report.margin.pricedCaseCount, report.margin.caseCount)}${estimatedCoverageSuffix(report.margin.split.estimatedCaseCount)}`,
+      ],
       ["Margin (priced cases)", fmtCurrency(report.margin.pricedMargin)],
       ["Margin % (priced cases)", pdfMarginPct(report.margin.marginPct)],
+      ["Margin % (contracted only)", pdfMarginPct(report.margin.split.contractedMarginPct)],
       ["Surgeons", String(report.surgeons.length)],
     ],
     theme: "plain",
@@ -82,14 +92,16 @@ export async function generateSurgeonScorecard(
   y += 6
 
   const surgeonHeaders = [
-    ["Surgeon", "Cases", "Priced", "Spend", "Reimbursement", "Margin (priced)", "Margin %"],
+    ["Surgeon", "Cases", "Priced", "Est.", "Spend", "Reimbursement", "Of which est.", "Margin (priced)", "Margin %"],
   ]
   const surgeonRows = report.surgeons.map((r) => [
     r.name,
     String(r.caseCount),
     String(r.pricedCaseCount),
+    String(r.estimatedCaseCount),
     fmtCurrency(r.totalSpend),
     fmtCurrency(r.totalReimbursement),
+    fmtCurrency(r.estimatedReimbursement),
     r.pricedCaseCount > 0 ? fmtCurrency(r.pricedMargin) : "N/A",
     pdfMarginPct(r.avgMarginPct),
   ])
