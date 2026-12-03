@@ -17,6 +17,7 @@ import {
   optionalContractVisibleWhere,
   optionalPrimaryContractVisibleWhere,
   purchaseOrderLinesVisibleWhere,
+  purchaseOrderPrimaryVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import {
@@ -100,7 +101,15 @@ export async function getVendorPurchaseOrders(input?: {
       take: pageSize,
     }),
     prisma.purchaseOrder.count({ where }),
-    prisma.purchaseOrder.aggregate({ where, _sum: { totalCost: true } }),
+    prisma.purchaseOrder.aggregate({
+      where: {
+        AND: [
+          purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds),
+          { status: { not: "cancelled" } },
+        ],
+      },
+      _sum: { totalCost: true },
+    }),
     prisma.purchaseOrder.groupBy({
       by: ["status"],
       where,
