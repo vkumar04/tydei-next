@@ -193,6 +193,7 @@ function dryExtract(c: Chunk): ChunkExtractData {
     expirationDate: t.expirationDate ?? null,
     totalValue: t.totalValue,
     capitalCost: t.capitalCost,
+    productCategories: t.productCategories ?? [],
     terms: t.tiers?.length
       ? [
           {
@@ -269,8 +270,17 @@ function gradeChunk(c: Chunk, x: ChunkExtractData): FieldGrade[] {
   return out
 }
 
+const CATEGORY_MATCH_SHARE = 0.5
+
+function categoriesMatch(got: readonly string[] | undefined, want: readonly string[]): boolean {
+  const have = (got ?? []).map(norm)
+  const hits = want.filter((w) => have.some((h) => h.includes(norm(w).slice(0, 12)) || norm(w).includes(h.slice(0, 12))))
+  return hits.length >= Math.ceil(want.length * CATEGORY_MATCH_SHARE)
+}
+
 function gradeDoc(truth: DocTruth, x: ExtractedContractData): Record<string, boolean> {
   return {
+    ...(truth.productCategories ? { productCategories: categoriesMatch(x.productCategories, truth.productCategories) } : {}),
     vendor: norm(x.vendorName).includes(norm(truth.vendor)),
     contractNumber: norm(x.contractNumber) === norm(truth.contractNumber),
     effectiveDate: (x.effectiveDate ?? null) === truth.effectiveDate,

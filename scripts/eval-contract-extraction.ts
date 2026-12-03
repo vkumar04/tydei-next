@@ -419,7 +419,7 @@ const CORRUPTIONS: Corruption[] = [
 ]
 
 async function runJevCheck(pdfs: { doc: Doc; pdf: Uint8Array }[], samples: Record<string, unknown>) {
-  const key = process.env.TYPESAFE_API_KEY
+  const key = process.env.TYPESAFE_API_KEY?.trim()
   if (!key) throw new Error("TYPESAFE_API_KEY is not set")
   let falsePositives = 0
   let checkedCorrect = 0
