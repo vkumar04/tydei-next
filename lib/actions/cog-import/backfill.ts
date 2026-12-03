@@ -17,6 +17,8 @@ export interface BackfillResult {
   pendingBefore: number
   pendingAfter: number
   enriched: number
+  recordsScanned: number
+  recordsChanged: number
   onContract: number
   priceVariance: number
   offContract: number
@@ -47,8 +49,12 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
   )
   const changedVendorIds = new Set<string>()
   const changedContractIds = new Set<string>()
+  let recordsScanned = 0
+  let recordsChanged = 0
   for (const vendorId of distinctVendors) {
     const summary = await recomputeMatchStatusesForVendor(vendorId, facility.id)
+    recordsScanned += summary.total
+    recordsChanged += summary.updated
     if (summary.changedContractIds.length === 0) continue
     changedVendorIds.add(vendorId)
     for (const id of summary.changedContractIds) changedContractIds.add(id)
@@ -87,6 +93,8 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
     pendingBefore,
     pendingAfter,
     enriched: Math.max(0, pendingBefore - pendingAfter),
+    recordsScanned,
+    recordsChanged,
     onContract: byStatus.on_contract ?? 0,
     priceVariance: byStatus.price_variance ?? 0,
     offContract: byStatus.off_contract_item ?? 0,

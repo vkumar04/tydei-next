@@ -18,6 +18,7 @@ import {
   type StatusFilterValue,
 } from "./alerts-toolbar"
 import { AlertsListLoading } from "./alerts-list-states"
+import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 
 const SEVERITY_ORDER: Array<"high" | "medium" | "low"> = ["high", "medium", "low"]
 
@@ -35,6 +36,20 @@ export interface AlertsInboxProps {
   isBulkPending?: boolean
   onNavigate?: (id: string) => void
   detailHrefFor?: (alert: AlertRowItem) => string | undefined
+  serverFilters?: AlertsInboxServerFilters
+}
+
+export interface AlertsInboxServerFilters {
+  search: string
+  onSearchChange: (value: string) => void
+  typeFilter: string
+  onTypeChange: (value: string) => void
+  severityFilter: SeverityFilterValue
+  onSeverityChange: (value: SeverityFilterValue) => void
+  typeOptions: string[]
+  page: number
+  pageCount: number
+  onPageChange: (page: number) => void
 }
 
 export function AlertsInbox({
@@ -51,20 +66,31 @@ export function AlertsInbox({
   isBulkPending,
   onNavigate,
   detailHrefFor,
+  serverFilters,
 }: AlertsInboxProps) {
   const canMutate = useCanMutate()
-  const [search, setSearch] = useState("")
-  const [typeFilter, setTypeFilter] = useState<string>("all")
-  const [severityFilter, setSeverityFilter] = useState<SeverityFilterValue>("all")
+  const [localSearch, setLocalSearch] = useState("")
+  const [localType, setLocalType] = useState<string>("all")
+  const [localSeverity, setLocalSeverity] = useState<SeverityFilterValue>("all")
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [pendingDismissIds, setPendingDismissIds] = useState<string[] | null>(null)
+
+  const search = serverFilters?.search ?? localSearch
+  const setSearch = serverFilters?.onSearchChange ?? setLocalSearch
+  const typeFilter = serverFilters?.typeFilter ?? localType
+  const setTypeFilter = serverFilters?.onTypeChange ?? setLocalType
+  const severityFilter = serverFilters?.severityFilter ?? localSeverity
+  const setSeverityFilter = serverFilters?.onSeverityChange ?? setLocalSeverity
 
   const availableTypes = useMemo(() => {
+    if (serverFilters) return serverFilters.typeOptions
     const set = new Set<string>()
     for (const a of alerts) set.add(a.alertType)
     return Array.from(set).sort()
-  }, [alerts])
+  }, [alerts, serverFilters])
 
   const filtered = useMemo(() => {
+    if (serverFilters) return alerts
     const q = search.trim().toLowerCase()
     return alerts.filter((a) => {
       if (typeFilter !== "all" && a.alertType !== typeFilter) return false
@@ -82,7 +108,7 @@ export function AlertsInbox({
       }
       return true
     })
-  }, [alerts, search, typeFilter, severityFilter])
+  }, [alerts, search, typeFilter, severityFilter, serverFilters])
 
   const grouped = useMemo(() => {
     const map: Record<"high" | "medium" | "low", AlertRowItem[]> = {
@@ -175,7 +201,7 @@ export function AlertsInbox({
                     size="sm"
                     variant="outline"
                     disabled={isBulkPending}
-                    onClick={() => runBulk(onBulkDismiss)}
+                    onClick={() => setPendingDismissIds(Array.from(selectedIds))}
                   >
                     Dismiss
                   </Button>
@@ -222,7 +248,7 @@ export function AlertsInbox({
                         selected={selectedIds.has(a.id)}
                         onSelect={(checked) => handleSelect(a.id, checked)}
                         onResolve={() => onResolve(a.id)}
-                        onDismiss={() => onDismiss(a.id)}
+                        onDismiss={() => setPendingDismissIds([a.id])}
                         onNavigate={
                           onNavigate ? () => onNavigate(a.id) : undefined
                         }
@@ -234,7 +260,32 @@ export function AlertsInbox({
               )}
             </ScrollArea>
 
-            {total > alerts.length ? (
+            {serverFilters && serverFilters.pageCount > 1 ? (
+              <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                <span>
+                  Page {serverFilters.page} of {serverFilters.pageCount} ·{" "}
+                  {total.toLocaleString()} alerts
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={serverFilters.page <= 1}
+                    onClick={() => serverFilters.onPageChange(serverFilters.page - 1)}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={serverFilters.page >= serverFilters.pageCount}
+                    onClick={() => serverFilters.onPageChange(serverFilters.page + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            ) : !serverFilters && total > alerts.length ? (
               <p className="mt-3 text-xs text-muted-foreground">
                 Showing first {alerts.length} of {total} alerts.
               </p>
@@ -242,6 +293,34 @@ export function AlertsInbox({
           </>
         )}
       </CardContent>
+      <ConfirmDialog
+        open={pendingDismissIds !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDismissIds(null)
+        }}
+        title={
+          (pendingDismissIds?.length ?? 0) > 1
+            ? `Dismiss ${pendingDismissIds?.length ?? 0} alerts?`
+            : "Dismiss this alert?"
+        }
+        description="Dismissed alerts leave the open list and are not raised again while the same condition persists."
+        variant="destructive"
+        isLoading={Boolean(isBulkPending)}
+        onConfirm={() => {
+          const ids = pendingDismissIds ?? []
+          setPendingDismissIds(null)
+          if (ids.length === 1) {
+            onDismiss(ids[0]!)
+          } else if (ids.length > 1) {
+            onBulkDismiss(ids)
+          }
+          setSelectedIds((prev) => {
+            const next = new Set(prev)
+            for (const id of ids) next.delete(id)
+            return next
+          })
+        }}
+      />
     </Card>
   )
 }

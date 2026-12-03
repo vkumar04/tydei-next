@@ -1,6 +1,5 @@
 "use client"
 
-import { reportMonthsRange } from "@/lib/reports/date-presets"
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
@@ -20,6 +19,7 @@ import {
   ReportPdfButton,
   tabToPdfReportType,
 } from "@/components/shared/reports/report-pdf-button"
+import { reportMonthsRange, vendorsFromContracts } from "@/lib/reports/date-presets"
 import type {
   ReportsContract,
   ReportsDateRange,
@@ -52,18 +52,21 @@ export function ReportsClient({ facilityId }: ReportsClientProps) {
 
   const { data: contractsRaw } = useQuery(reportsHubQueries.contracts(facilityId))
 
-  const { data: vendorsRaw } = useQuery(reportsHubQueries.vendors())
-
   const { data: schedulesRaw } = useQuery(reportsHubQueries.schedules(facilityId))
 
   const contracts = useMemo<ReportsContract[]>(() => {
     return (contractsRaw ?? []) as ReportsContract[]
   }, [contractsRaw])
 
-  const vendors = useMemo<{ id: string; name: string }[]>(() => {
-    const rows = (vendorsRaw ?? []) as { id: string; name: string }[]
-    return rows.map((v) => ({ id: v.id, name: v.name }))
-  }, [vendorsRaw])
+  const vendors = useMemo(() => vendorsFromContracts(contracts), [contracts])
+
+  const vendorContracts = useMemo<ReportsContract[]>(
+    () =>
+      selectedVendorId === "all"
+        ? contracts
+        : contracts.filter((c) => c.vendorId === selectedVendorId),
+    [contracts, selectedVendorId],
+  )
 
   const scheduleStats = useMemo(() => {
     const rows = schedulesRaw ?? []
@@ -80,8 +83,8 @@ export function ReportsClient({ facilityId }: ReportsClientProps) {
     () =>
       selectedContractId === "all"
         ? null
-        : (contracts.find((c) => c.id === selectedContractId) ?? null),
-    [contracts, selectedContractId],
+        : (vendorContracts.find((c) => c.id === selectedContractId) ?? null),
+    [vendorContracts, selectedContractId],
   )
 
   const [routedContractId, setRoutedContractId] = useState<string | null>(
@@ -111,8 +114,8 @@ export function ReportsClient({ facilityId }: ReportsClientProps) {
   return (
     <div className="space-y-6">
       <ReportsHero
-        contractCount={contracts.length}
-        vendorCount={vendors.length}
+        contractCount={vendorContracts.length}
+        vendorCount={vendorsFromContracts(vendorContracts).length}
         activeSchedules={scheduleStats.active}
         totalSchedules={scheduleStats.total}
         lastSentAt={scheduleStats.lastSentAt}
@@ -144,6 +147,7 @@ export function ReportsClient({ facilityId }: ReportsClientProps) {
               reportType={tabToPdfReportType(activeTab)}
               dateRange={dateRange}
               contractId={selectedContractId}
+              vendorId={selectedVendorId}
             />
           </div>
 
@@ -151,6 +155,7 @@ export function ReportsClient({ facilityId }: ReportsClientProps) {
             <ReportsOverviewTab
               facilityId={facilityId}
               dateRange={dateRange}
+              vendorId={selectedVendorId}
             />
           </TabsContent>
 
@@ -163,17 +168,18 @@ export function ReportsClient({ facilityId }: ReportsClientProps) {
                 facilityId={facilityId}
                 dateRange={dateRange}
                 selectedContract={selectedContract}
+                vendorId={selectedVendorId}
               />
             </TabsContent>
           ))}
 
           <TabsContent value="by_rebate_type" className="mt-4">
-            <ReportsByRebateTypeTab />
+            <ReportsByRebateTypeTab vendorId={selectedVendorId} />
           </TabsContent>
 
           <TabsContent value="calculations" className="mt-4">
             <ReportsCalculationsTab
-              contracts={contracts}
+              contracts={vendorContracts}
               selectedContract={selectedContract}
               onSelectContract={setSelectedContractId}
             />

@@ -19,6 +19,7 @@ import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 import { useCOGStats, useClearAllCOGRecords } from "@/hooks/use-cog"
 import { matchCOGToContracts } from "@/lib/actions/cog-match"
 import { backfillCOGEnrichment } from "@/lib/actions/cog-import/backfill"
+import { rematchSummaryMessage } from "@/lib/cog/rematch-summary"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import {
@@ -105,22 +106,7 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
   const backfillMutation = useMutation({
     mutationFn: backfillCOGEnrichment,
     onSuccess: (r) => {
-      const parts: string[] = []
-      if (r.onContract) parts.push(`${r.onContract.toLocaleString()} → on_contract`)
-      if (r.priceVariance)
-        parts.push(`${r.priceVariance.toLocaleString()} → price_variance`)
-      if (r.offContract)
-        parts.push(`${r.offContract.toLocaleString()} → off_contract_item`)
-      if (r.outOfScope)
-        parts.push(`${r.outOfScope.toLocaleString()} → out_of_scope`)
-      if (r.unknownVendor)
-        parts.push(`${r.unknownVendor.toLocaleString()} → unknown_vendor`)
-      if (r.pending) parts.push(`${r.pending.toLocaleString()} still pending`)
-      const summary = parts.length > 0 ? parts.join(", ") : "no changes"
-      toast.success(
-        `Enriched ${r.enriched.toLocaleString()} records — ${summary}`,
-        { duration: 8000 },
-      )
+      toast.success(rematchSummaryMessage(r), { duration: 8000 })
       warnRecomputeFailures("COG enrichment backfill", r)
       refetchStats()
       qc.invalidateQueries({ queryKey: queryKeys.cogRecords.all })

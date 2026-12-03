@@ -9,7 +9,6 @@ export default async function ReportsPage() {
   const queryClient = getQueryClient()
   await Promise.all([
     queryClient.prefetchQuery(reportsHubQueries.contracts(facility.id)),
-    queryClient.prefetchQuery(reportsHubQueries.vendors()),
     queryClient.prefetchQuery(reportsHubQueries.schedules(facility.id)),
   ])
 

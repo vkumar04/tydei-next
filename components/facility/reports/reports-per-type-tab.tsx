@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatDateRange } from "@/lib/formatting"
 import { queryKeys } from "@/lib/query-keys"
 import { getReportData } from "@/lib/actions/reports"
 import { ReportContractHeader } from "./report-contract-header"
@@ -35,6 +35,7 @@ export interface ReportsPerTypeTabProps {
   facilityId: string
   dateRange: ReportsDateRange
   selectedContract: ReportsContract | null
+  vendorId?: string
 }
 
 const TAB_TO_SERVER_TYPE: Record<
@@ -109,6 +110,7 @@ export function ReportsPerTypeTab({
   facilityId,
   dateRange,
   selectedContract,
+  vendorId = "all",
 }: ReportsPerTypeTabProps) {
   const serverType = TAB_TO_SERVER_TYPE[tab]
 
@@ -127,9 +129,10 @@ export function ReportsPerTypeTab({
 
   const contracts = useMemo<ContractRow[]>(() => {
     const rows = (data?.contracts ?? []) as ContractRow[]
-    if (!selectedContract) return rows
-    return rows.filter((c) => c.id === selectedContract.id)
-  }, [data, selectedContract])
+    if (selectedContract) return rows.filter((c) => c.id === selectedContract.id)
+    if (vendorId === "all") return rows
+    return rows.filter((c) => c.vendorId === vendorId)
+  }, [data, selectedContract, vendorId])
 
   const drillDownContract = useMemo<ContractRow | null>(() => {
     if (!selectedContract) return null
@@ -176,7 +179,7 @@ export function ReportsPerTypeTab({
       <div>
         <ReportContractHeader
           facilityName={facilityName}
-          contractId={displayContractNumber(drillDownContract) ?? drillDownContract.name}
+          contractId={displayContractNumber(drillDownContract) ?? "—"}
           contractType={drillDownContract.contractType}
           effectiveDate={drillDownContract.effectiveDate}
           expirationDate={drillDownContract.expirationDate}
@@ -222,7 +225,7 @@ export function ReportsPerTypeTab({
           <div>
             <CardTitle>{TAB_TITLE[tab]}</CardTitle>
             <CardDescription>
-              {dateRange.from} — {dateRange.to}
+              {formatDateRange(dateRange.from, dateRange.to)}
             </CardDescription>
           </div>
           <Badge variant="outline">{aggregates.length} contracts</Badge>

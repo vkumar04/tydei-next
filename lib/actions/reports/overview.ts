@@ -12,12 +12,17 @@ export type { ReportsOverviewPayload } from "@/lib/reports/overview-core"
 export async function getReportsOverview(input?: {
   dateFrom?: Date
   dateTo?: Date
+  vendorId?: string
 }) {
   const { facility } = await requireFacility()
   const referenceDate = input?.dateTo ?? new Date()
+  const vendorId =
+    input?.vendorId && input.vendorId !== "all" ? input.vendorId : null
 
   const contractRows = await prisma.contract.findMany({
-    where: contractsOwnedByFacility(facility.id),
+    where: vendorId
+      ? { AND: [contractsOwnedByFacility(facility.id), { vendorId }] }
+      : contractsOwnedByFacility(facility.id),
     select: {
       status: true,
       expirationDate: true,
@@ -27,8 +32,11 @@ export async function getReportsOverview(input?: {
 
   const cogWhere: {
     facilityId: string
+    vendorId?: string
     transactionDate?: { gte?: Date; lte?: Date }
-  } = { facilityId: facility.id }
+  } = vendorId
+    ? { facilityId: facility.id, vendorId }
+    : { facilityId: facility.id }
   if (input?.dateFrom || input?.dateTo) {
     cogWhere.transactionDate = {}
     if (input?.dateFrom) cogWhere.transactionDate.gte = input.dateFrom
@@ -42,8 +50,11 @@ export async function getReportsOverview(input?: {
 
   const rebateWhere: {
     facilityId: string
+    contract?: { vendorId: string }
     payPeriodEnd?: { gte?: Date; lte?: Date }
-  } = { facilityId: facility.id }
+  } = vendorId
+    ? { facilityId: facility.id, contract: { vendorId } }
+    : { facilityId: facility.id }
   if (input?.dateFrom || input?.dateTo) {
     rebateWhere.payPeriodEnd = {}
     if (input?.dateFrom) rebateWhere.payPeriodEnd.gte = input.dateFrom

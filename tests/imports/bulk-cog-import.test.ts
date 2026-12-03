@@ -177,6 +177,40 @@ describe("bulkImportCOGRecords — duplicateStrategy: 'overwrite'", () => {
     expect(updateCalls[0].id).toBe("existing-1")
     expect(Number(updateCalls[0].data.unitCost)).toBe(999)
   })
+
+  it("scopes the match summary to this import's rows: new rows by importer and start time, overwritten rows by id", async () => {
+    const { prisma } = await import("@/lib/db")
+    const countMock = vi.mocked(prisma.cOGRecord.count)
+    countMock.mockClear()
+    existingRows = [
+      {
+        id: "existing-1",
+        inventoryNumber: "INV-1",
+        transactionDate: new Date("2026-03-15"),
+        vendorItemNo: "AR-100",
+      },
+    ]
+    const before = Date.now()
+
+    await bulkImportCOGRecords({
+      facilityId: "fac-test",
+      records: [recordSeed(), recordSeed({ inventoryNumber: "INV-NEW" })],
+      duplicateStrategy: "overwrite",
+    })
+
+    const wheres = countMock.mock.calls.map(
+      ([args]) => (args as { where: Record<string, unknown> }).where,
+    )
+    const created = wheres.find((w) => w.createdBy === "user-test")
+    expect(created?.facilityId).toBe("fac-test")
+    const gte = (created?.createdAt as { gte: Date }).gte
+    expect(gte.getTime()).toBeGreaterThanOrEqual(before)
+    const overwritten = wheres.find(
+      (w) => (w.id as { in?: string[] } | undefined)?.in?.includes("existing-1"),
+    )
+    expect(overwritten?.facilityId).toBe("fac-test")
+    expect(wheres.some((w) => "createdAt" in w && !("createdBy" in w) && !("id" in w))).toBe(false)
+  })
 })
 
 describe("bulkImportCOGRecords — vendor resolution", () => {

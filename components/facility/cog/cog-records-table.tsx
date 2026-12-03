@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useMemo } from "react"
+import { useSearchParams } from "next/navigation"
 import { Plus, Download, ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { hasCogFilters } from "@/lib/contracts/cog-record-filter"
@@ -78,8 +79,14 @@ export function COGRecordsTable({
   isRerunning,
   totalRecords,
 }: COGRecordsTableProps) {
-  const [vendorFilter, setVendorFilter] = useState<string>("")
-  const [matchFilter, setMatchFilter] = useState<MatchFilterValue>("all")
+  const searchParams = useSearchParams()
+  const [vendorFilter, setVendorFilter] = useState<string>(
+    () => searchParams.get("vendorId") ?? "",
+  )
+  const [matchFilter, setMatchFilter] = useState<MatchFilterValue>(() => {
+    const requested = searchParams.get("matchStatus")
+    return MATCH_FILTER_OPTIONS.find((o) => o.value === requested)?.value ?? "all"
+  })
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
   const pageSize = COG_RECORDS_PAGE_SIZE

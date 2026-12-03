@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { Loader2, Sparkles, AlertTriangle, CheckCircle2 } from "lucide-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { formatPercent } from "@/lib/formatting"
 import {
   Dialog,
   DialogContent,
@@ -84,6 +85,7 @@ export function COGImportDialog({
     skipped: number
     errors: number
     matched?: number
+    onContract?: number
     unmatched?: number
     onContractRate?: number
   } | null>(null)
@@ -731,12 +733,18 @@ export function COGImportDialog({
               </Card>
               <Card className="flex flex-col">
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">Matched to contracts</CardTitle>
+                  <CardTitle className="text-sm">On contract</CardTitle>
                 </CardHeader>
                 <CardContent className="flex-1 space-y-1">
-                  <p className="text-2xl font-bold leading-tight">{result.matched ?? 0}</p>
+                  <p className="text-2xl font-bold leading-tight">
+                    {(result.onContract ?? 0).toLocaleString()}
+                  </p>
                   <p className="text-xs text-muted-foreground">
-                    {result.unmatched ?? 0} unmatched
+                    {(
+                      (result.matched ?? 0) - (result.onContract ?? 0)
+                    ).toLocaleString()}{" "}
+                    off contract or out of scope ·{" "}
+                    {(result.unmatched ?? 0).toLocaleString()} not yet matched
                   </p>
                 </CardContent>
               </Card>
@@ -746,10 +754,14 @@ export function COGImportDialog({
                 </CardHeader>
                 <CardContent className="flex-1 space-y-1">
                   <p className="text-2xl font-bold leading-tight">
-                    {((result.onContractRate ?? 0) * 100).toFixed(1)}%
+                    {formatPercent((result.onContractRate ?? 0) * 100)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {result.matched ?? 0} of {result.imported + result.overwritten} processed
+                    {(result.onContract ?? 0).toLocaleString()} of{" "}
+                    {(
+                      (result.matched ?? 0) + (result.unmatched ?? 0)
+                    ).toLocaleString()}{" "}
+                    rows from this file
                   </p>
                 </CardContent>
               </Card>

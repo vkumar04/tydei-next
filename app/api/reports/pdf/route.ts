@@ -74,6 +74,7 @@ export async function POST(request: NextRequest) {
       scope,
       reportType,
       contractId,
+      vendorId,
       vendorReport,
       payload,
     } = body as {
@@ -92,6 +93,7 @@ export async function POST(request: NextRequest) {
       scope?: "facility" | "vendor"
       reportType?: ReportPerfType
       contractId?: string
+      vendorId?: string
       vendorReport?: "rebates" | "performance" | "roster"
       payload?: unknown
     }
@@ -137,9 +139,11 @@ export async function POST(request: NextRequest) {
         []) as unknown as Parameters<
         typeof generateReportPerformancePDF
       >[0]["contracts"]
-      const contracts = contractId
-        ? allContracts.filter((c) => c.id === contractId)
-        : allContracts
+      const contracts = allContracts.filter(
+        (c) =>
+          (!contractId || c.id === contractId) &&
+          (isVendor || !vendorId || c.vendorId === vendorId),
+      )
 
       pdfBytes = generateReportPerformancePDF({
         entityName: isVendor

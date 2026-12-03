@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo } from "react"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatDateRange } from "@/lib/formatting"
 import { computeRunningCapitalBalances } from "@/lib/reports/running-capital-balance"
 import type { ContractPeriodRow } from "./report-columns"
 
@@ -92,7 +92,7 @@ export function ReportPeriodTable({
             <tr key={row.id} className="border-t">
               <td className="px-4 py-3">{index + 1}</td>
               <td className="px-4 py-3 whitespace-nowrap">
-                {row.periodStart.split("T")[0]} &ndash; {row.periodEnd.split("T")[0]}
+                {formatDateRange(row.periodStart, row.periodEnd)}
               </td>
               {isUsage && (
                 <>
@@ -138,7 +138,7 @@ export function ReportPeriodTable({
         </tbody>
         <tfoot className="bg-primary text-primary-foreground">
           <tr>
-            <td colSpan={2} className="px-4 py-3 font-medium">Total (to date)</td>
+            <td colSpan={2} className="px-4 py-3 font-medium">Total (selected range)</td>
             {isUsage && (
               <>
                 <td className="px-4 py-3 text-right font-medium">{formatCurrency(totalSpend)}</td>

@@ -14,7 +14,12 @@ import { BundleImpactAnalysisCard } from "@/components/contracts/bundle-impact-a
 import { BundleDeleteButton } from "@/components/contracts/bundle-delete-button"
 import { ReadOnlyGuard } from "@/components/shared/auth/can"
 import { requireFacility } from "@/lib/actions/auth"
-import { formatCurrency, formatPercent } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency, formatPercent } from "@/lib/formatting"
+import {
+  BUNDLE_BONUS_LEVEL_LABELS,
+  BUNDLE_MODE_LABELS,
+  BUNDLE_STATUS_LABELS,
+} from "@/lib/contracts/bundle-labels"
 
 const fmt = formatCurrency
 
@@ -41,7 +46,7 @@ export default async function BundleDetailPage({
           </h1>
           <p className="text-sm text-muted-foreground">
             {bundle.primaryContract.vendor.name} ·{" "}
-            <span className="font-mono">{bundle.complianceMode}</span>
+            {BUNDLE_MODE_LABELS[bundle.complianceMode]}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -68,8 +73,13 @@ export default async function BundleDetailPage({
         <CardHeader>
           <CardTitle>Compliance status</CardTitle>
           <CardDescription>
-            Computed live from COG in the bundle&rsquo;s active window via{" "}
-            <span className="font-mono">computeBundleStatus</span>.
+            {status
+              ? `${BUNDLE_STATUS_LABELS[status.summary.complianceStatus]} · on-contract purchases at every participating facility${
+                  status.windowStart || status.windowEnd
+                    ? `, ${formatCalendarDate(status.windowStart)} to ${formatCalendarDate(status.windowEnd)}`
+                    : ", all dates"
+                }.`
+              : "Compliance could not be computed."}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -85,11 +95,11 @@ export default async function BundleDetailPage({
               />
               <Stat
                 label="Applicable rate"
-                value={`${status.allOrNothing.applicableRate}%`}
+                value={formatPercent(status.allOrNothing.applicableRate, 2)}
               />
               <Stat
                 label="Bonus level"
-                value={status.allOrNothing.bonusLevel}
+                value={BUNDLE_BONUS_LEVEL_LABELS[status.allOrNothing.bonusLevel]}
               />
             </>
           )}
@@ -152,46 +162,69 @@ export default async function BundleDetailPage({
                   <th className="py-2 pr-3 text-left font-medium">Name</th>
                   <th className="py-2 pr-3 text-left font-medium">Vendor</th>
                   <th className="py-2 pr-3 text-right font-medium">Min spend</th>
-                  <th className="py-2 pr-3 text-right font-medium">Weight</th>
-                  <th className="py-2 text-right font-medium">Rebate %</th>
+                  <th className="py-2 pr-3 text-right font-medium">Spend</th>
+                  {bundle.complianceMode === "proportional" && (
+                    <th className="py-2 pr-3 text-right font-medium">Weight</th>
+                  )}
+                  {bundle.complianceMode === "cross_vendor" && (
+                    <th className="py-2 pr-3 text-right font-medium">Rebate %</th>
+                  )}
+                  <th className="py-2 text-right font-medium">Status</th>
                 </tr>
               </thead>
               <tbody>
-                {bundle.members.map((m) => {
-                  const name =
-                    m.contract?.name ?? m.vendorId ?? "(unnamed member)"
-                  const vendorName =
-                    m.contract?.vendor?.name ?? m.vendorId ?? "—"
-                  return (
-                    <tr key={m.id} className="border-b last:border-0">
-                      <td className="py-2 pr-3 font-medium">{name}</td>
-                      <td className="py-2 pr-3 text-muted-foreground">
-                        {vendorName}
-                      </td>
+                {(status?.members ?? []).map((m) => (
+                  <tr key={m.memberId} className="border-b last:border-0">
+                    <td className="py-2 pr-3 font-medium">
+                      {m.contractId ? (
+                        <Link
+                          href={`/dashboard/contracts/${m.contractId}`}
+                          className="hover:underline"
+                        >
+                          {m.label}
+                        </Link>
+                      ) : (
+                        m.label
+                      )}
+                    </td>
+                    <td className="py-2 pr-3 text-muted-foreground">
+                      {m.vendorName ?? "—"}
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums">
+                      {m.minimumSpend > 0 ? fmt(m.minimumSpend) : "—"}
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums">
+                      {fmt(m.currentSpend)}
+                    </td>
+                    {bundle.complianceMode === "proportional" && (
                       <td className="py-2 pr-3 text-right tabular-nums">
-                        {m.minimumSpend != null
-                          ? fmt(Number(m.minimumSpend))
-                          : "—"}
+                        {formatPercent(m.weightPercent, 0)}
                       </td>
+                    )}
+                    {bundle.complianceMode === "cross_vendor" && (
                       <td className="py-2 pr-3 text-right tabular-nums">
-                        {formatPercent(Number(m.weightPercent), 0)}
-                      </td>
-                      <td className="py-2 text-right tabular-nums">
                         {m.rebateContribution != null
-                          ? formatPercent(Number(m.rebateContribution), 2)
+                          ? formatPercent(m.rebateContribution, 2)
                           : "—"}
                       </td>
-                    </tr>
-                  )
-                })}
+                    )}
+                    <td className="py-2 text-right">
+                      {m.compliant ? (
+                        <Badge variant="secondary">Met</Badge>
+                      ) : (
+                        <Badge variant="destructive">{fmt(m.shortfall)} short</Badge>
+                      )}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         </CardContent>
       </Card>
 
-      {status?.allOrNothing?.shortfalls &&
-        status.allOrNothing.shortfalls.length > 0 && (
+      {status?.complianceMode === "all_or_nothing" &&
+        status.summary.membersBelowMinimum > 0 && (
           <Card>
             <CardHeader>
               <CardTitle>Non-compliant members</CardTitle>
@@ -202,14 +235,16 @@ export default async function BundleDetailPage({
             </CardHeader>
             <CardContent>
               <ul className="space-y-1 text-sm">
-                {status.allOrNothing.shortfalls.map((s) => (
-                  <li key={s.index}>
-                    <Badge variant="destructive" className="mr-2">
-                      {fmt(s.shortfall)} short
-                    </Badge>
-                    member {s.index + 1}
-                  </li>
-                ))}
+                {status.members
+                  .filter((m) => m.shortfall > 0)
+                  .map((m) => (
+                    <li key={m.memberId}>
+                      <Badge variant="destructive" className="mr-2">
+                        {fmt(m.shortfall)} short
+                      </Badge>
+                      {m.label}
+                    </li>
+                  ))}
               </ul>
             </CardContent>
           </Card>
@@ -219,9 +254,9 @@ export default async function BundleDetailPage({
         bundle.baseRate != null &&
         bundle.members.length > 0 && (
           <BundleImpactAnalysisCard
-            members={bundle.members.map((m) => ({
-              label: m.contract?.name ?? m.vendorId ?? "Member",
-              minimumSpend: Number(m.minimumSpend ?? 0),
+            members={(status?.members ?? []).map((m) => ({
+              label: m.label,
+              minimumSpend: m.minimumSpend,
             }))}
             bundle={{
               baseRate: Number(bundle.baseRate),

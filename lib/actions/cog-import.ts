@@ -1,6 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
+import type { Prisma } from "@/lib/generated/prisma/client"
 import { invalidateFacilitiesAnalytics } from "@/lib/actions/analytics/_cache"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
@@ -18,7 +19,7 @@ import { contractsCoveringVendorsWhere } from "@/lib/contracts/contract-vendor-i
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
 
-const IMPORT_STATS_WINDOW_MS = 60_000
+const STATS_ID_CHUNK = 5000
 
 const BATCH_SIZE = 500
 
@@ -54,6 +55,8 @@ async function runBulkImport(
   data: BulkImportInput,
   affectedFacilityIds: Set<string>,
 ) {
+  const importStartedAt = new Date()
+  const overwrittenIds: string[] = []
   let imported = 0
   let overwritten = 0
   let skipped = 0
@@ -224,6 +227,7 @@ async function runBulkImport(
             ),
           )
           overwritten += toOverwrite.length
+          for (const { id } of toOverwrite) overwrittenIds.push(id)
         } catch (err) {
           console.error("[bulkImportCOGRecords] batch update failed", {
             error: err,
@@ -474,27 +478,34 @@ async function runBulkImport(
     }
   }
 
-  const since = new Date(Date.now() - IMPORT_STATS_WINDOW_MS)
   const facilityId = session.facility.id
-  const [totalForFile, matchedCount, onContractCount] = await Promise.all([
-    prisma.cOGRecord.count({
-      where: { facilityId, createdAt: { gte: since } },
-    }),
-    prisma.cOGRecord.count({
-      where: {
-        facilityId,
-        createdAt: { gte: since },
-        matchStatus: { not: "pending" },
-      },
-    }),
-    prisma.cOGRecord.count({
-      where: {
-        facilityId,
-        createdAt: { gte: since },
-        isOnContract: true,
-      },
-    }),
-  ])
+  const statsScopes: Prisma.COGRecordWhereInput[] = [
+    { createdBy: session.user.id, createdAt: { gte: importStartedAt } },
+  ]
+  for (let i = 0; i < overwrittenIds.length; i += STATS_ID_CHUNK) {
+    statsScopes.push({
+      id: { in: overwrittenIds.slice(i, i + STATS_ID_CHUNK) },
+      createdAt: { lt: importStartedAt },
+    })
+  }
+  let totalForFile = 0
+  let matchedCount = 0
+  let onContractCount = 0
+  for (const scope of statsScopes) {
+    const where = { facilityId, ...scope }
+    const [total, matched, onContract] = await Promise.all([
+      prisma.cOGRecord.count({ where }),
+      prisma.cOGRecord.count({
+        where: { ...where, matchStatus: { not: "pending" } },
+      }),
+      prisma.cOGRecord.count({
+        where: { ...where, matchStatus: { in: ["on_contract", "price_variance"] } },
+      }),
+    ])
+    totalForFile += total
+    matchedCount += matched
+    onContractCount += onContract
+  }
 
   return serialize({
     imported,
@@ -502,6 +513,7 @@ async function runBulkImport(
     skipped,
     errors,
     matched: matchedCount,
+    onContract: onContractCount,
     unmatched: Math.max(0, totalForFile - matchedCount),
     onContractRate: totalForFile > 0 ? onContractCount / totalForFile : 0,
     recomputeFailures,

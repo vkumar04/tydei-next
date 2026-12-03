@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import {
   generateRenewalsICS,
+  renewalContractUrl,
   type RenewalEvent,
 } from "../ics-export"
 
@@ -86,5 +87,18 @@ describe("generateRenewalsICS", () => {
     }
     const folded = lines.filter((l) => l.startsWith(" "))
     expect(folded.length).toBeGreaterThan(0)
+  })
+
+  it("links facility events to the dashboard contract page", () => {
+    const ics = generateRenewalsICS(sample).replace(/\r\n /g, "")
+    expect(ics).toContain(`URL:${renewalContractUrl("ctr_abc123")}`)
+    expect(renewalContractUrl("ctr_abc123")).toMatch(/\/dashboard\/contracts\/ctr_abc123$/)
+    expect(ics).not.toMatch(/[^d]\/contracts\/ctr_abc123/)
+  })
+
+  it("links vendor events to the vendor contract page", () => {
+    const ics = generateRenewalsICS(sample, "vendor").replace(/\r\n /g, "")
+    expect(ics).toContain("/vendor/contracts/ctr_abc123")
+    expect(ics).not.toContain("/dashboard/contracts/")
   })
 })

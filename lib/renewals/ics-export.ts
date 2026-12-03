@@ -12,6 +12,16 @@ const CRLF = "\r\n"
 const PRODID = "-//Tydei//Tydei Renewals//EN"
 const BASE_URL = appUrl
 
+export type RenewalPortal = "facility" | "vendor"
+
+export function renewalContractUrl(
+  contractId: string,
+  portal: RenewalPortal = "facility",
+): string {
+  const base = portal === "vendor" ? "/vendor/contracts" : "/dashboard/contracts"
+  return `${BASE_URL}${base}/${encodeURIComponent(contractId)}`
+}
+
 function escapeText(value: string): string {
   return value
     .replace(/\\/g, "\\\\")
@@ -61,7 +71,11 @@ function foldLine(line: string): string {
   return out.join(CRLF)
 }
 
-function buildEvent(event: RenewalEvent, stamp: string): string[] {
+function buildEvent(
+  event: RenewalEvent,
+  stamp: string,
+  portal: RenewalPortal,
+): string[] {
   const uid = `renewal-${event.contractId}@tydei.app`
   const dtstart = formatDate(event.expirationDate)
   const summary = escapeText(
@@ -71,10 +85,10 @@ function buildEvent(event: RenewalEvent, stamp: string): string[] {
     [
       `${event.daysRemaining} day${event.daysRemaining === 1 ? "" : "s"} remaining until expiration.`,
       `Vendor: ${event.vendorName}`,
-      `Contract: ${BASE_URL}/contracts/${event.contractId}`,
+      `Contract: ${renewalContractUrl(event.contractId, portal)}`,
     ].join("\n"),
   )
-  const url = `${BASE_URL}/contracts/${event.contractId}`
+  const url = renewalContractUrl(event.contractId, portal)
 
   return [
     "BEGIN:VEVENT",
@@ -90,7 +104,10 @@ function buildEvent(event: RenewalEvent, stamp: string): string[] {
   ].map(foldLine)
 }
 
-export function generateRenewalsICS(renewals: RenewalEvent[]): string {
+export function generateRenewalsICS(
+  renewals: RenewalEvent[],
+  portal: RenewalPortal = "facility",
+): string {
   const stamp = formatDateTimeUtc(new Date())
   const lines: string[] = [
     "BEGIN:VCALENDAR",
@@ -103,7 +120,7 @@ export function generateRenewalsICS(renewals: RenewalEvent[]): string {
   ].map(foldLine)
 
   for (const event of renewals) {
-    lines.push(...buildEvent(event, stamp))
+    lines.push(...buildEvent(event, stamp, portal))
   }
 
   lines.push(foldLine("END:VCALENDAR"))

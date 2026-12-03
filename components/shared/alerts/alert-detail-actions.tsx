@@ -1,40 +1,32 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import { CheckCircle, ExternalLink, XCircle } from "lucide-react"
-import type { AlertType } from "@/lib/generated/prisma/client"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 import { useCanMutate } from "@/components/shared/auth/access-context"
+import type { AlertDestination } from "@/lib/alerts/alert-destination"
 
 interface AlertDetailActionsProps {
-  alertType: AlertType
+  destination: AlertDestination | null
   status: string
-  actionLink: string | null
   isPending: boolean
   onResolve: () => void
   onDismiss: () => void
 }
 
-const ACTION_LABELS: Record<string, string> = {
-  off_contract: "View Purchase Order",
-  expiring_contract: "View Contract",
-  tier_threshold: "View Contract",
-  rebate_due: "View Rebate Details",
-  payment_due: "View Contract",
-}
-
 export function AlertDetailActions({
-  alertType,
+  destination,
   status,
-  actionLink,
   isPending,
   onResolve,
   onDismiss,
 }: AlertDetailActionsProps) {
   const canMutate = useCanMutate()
-  const actionLabel = ACTION_LABELS[alertType] ?? "View Details"
+  const [confirmDismiss, setConfirmDismiss] = useState(false)
   const isResolved = status === "resolved"
   const isDismissed = status === "dismissed"
 
@@ -44,11 +36,11 @@ export function AlertDetailActions({
         <CardTitle>Actions</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        {actionLink ? (
+        {destination ? (
           <Button className="w-full" asChild>
-            <Link href={actionLink}>
+            <Link href={destination.href}>
               <ExternalLink className="mr-2 h-4 w-4" />
-              {actionLabel}
+              {destination.label}
             </Link>
           </Button>
         ) : null}
@@ -70,13 +62,25 @@ export function AlertDetailActions({
             variant="ghost"
             className="w-full"
             disabled={isPending}
-            onClick={onDismiss}
+            onClick={() => setConfirmDismiss(true)}
           >
             <XCircle className="mr-2 h-4 w-4" />
             Dismiss Alert
           </Button>
         ) : null}
       </CardContent>
+      <ConfirmDialog
+        open={confirmDismiss}
+        onOpenChange={setConfirmDismiss}
+        title="Dismiss this alert?"
+        description="A dismissed alert leaves the open list and is not raised again while the same condition persists."
+        variant="destructive"
+        isLoading={isPending}
+        onConfirm={() => {
+          setConfirmDismiss(false)
+          onDismiss()
+        }}
+      />
     </Card>
   )
 }
