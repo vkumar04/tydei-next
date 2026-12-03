@@ -17,6 +17,7 @@ import { DataTable } from "@/components/shared/tables/data-table"
 import { TenantDeleteDialog } from "./tenant-delete-dialog"
 import { getFacilityColumns } from "./facility-columns"
 import { FacilityFormDialog } from "./facility-form-dialog"
+import { AICreditTierDialog } from "./ai-credit-tier-dialog"
 import {
   describeAdminTablePage,
   describeAdminTableControlScope,
@@ -50,6 +51,7 @@ export function FacilityTable({ initialCreateOpen = false }: FacilityTableProps 
   const [formOpen, setFormOpen] = useState(initialCreateOpen)
   const [editing, setEditing] = useState<AdminFacilityRow | null>(null)
   const [deleting, setDeleting] = useState<AdminFacilityRow | null>(null)
+  const [creditTarget, setCreditTarget] = useState<AdminFacilityRow | null>(null)
 
   const [page, setPage] = useState(1)
   const [searchQuery, setSearchQuery] = useState("")
@@ -111,6 +113,7 @@ export function FacilityTable({ initialCreateOpen = false }: FacilityTableProps 
     (f) => setEditing(f),
     (f) => setDeleting(f),
     (f) => router.push(`/admin/users?facilityId=${encodeURIComponent(f.id)}`),
+    (f) => setCreditTarget(f),
   )
 
   const facilities = data?.facilities ?? []
@@ -269,6 +272,11 @@ export function FacilityTable({ initialCreateOpen = false }: FacilityTableProps 
           isSubmitting={updateMut.isPending}
         />
       )}
+      <AICreditTierDialog
+        entityType="facility"
+        target={creditTarget}
+        onOpenChange={(open) => { if (!open) setCreditTarget(null) }}
+      />
       <TenantDeleteDialog
         noun="facility"
         target={deleting}

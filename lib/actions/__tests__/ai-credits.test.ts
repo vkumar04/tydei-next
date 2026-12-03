@@ -7,6 +7,8 @@ const {
   usageCreateMock,
   transactionMock,
   authGetSessionMock,
+  creditFindFirstMock,
+  creditCreateMock,
 } = vi.hoisted(() => ({
   memberFindFirstMock: vi.fn(),
   creditFindUniqueOrThrowMock: vi.fn(),
@@ -14,6 +16,8 @@ const {
   usageCreateMock: vi.fn(),
   transactionMock: vi.fn(),
   authGetSessionMock: vi.fn(),
+  creditFindFirstMock: vi.fn(),
+  creditCreateMock: vi.fn(),
 }))
 
 vi.mock("@/lib/db", () => ({
@@ -24,6 +28,8 @@ vi.mock("@/lib/db", () => ({
     member: { findFirst: memberFindFirstMock },
     aICredit: {
       findUniqueOrThrow: creditFindUniqueOrThrowMock,
+      findFirst: creditFindFirstMock,
+      create: creditCreateMock,
       update: creditUpdateMock,
     },
     aIUsageRecord: { create: usageCreateMock },
@@ -42,7 +48,7 @@ vi.mock("next/navigation", () => ({
 }))
 vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
 
-import { useAICredits } from "@/lib/actions/ai-credits"
+import { getAICredits, useAICredits } from "@/lib/actions/ai-credits"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -154,5 +160,30 @@ describe("useAICredits", () => {
 
     expect(result).toEqual({ success: false, remaining: 2 })
     expect(transactionMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("getAICredits lazy provisioning", () => {
+  it("grants the enterprise tier limit, never more", async () => {
+    creditFindFirstMock.mockResolvedValue(null)
+    transactionMock.mockImplementation(async (fn: (tx: unknown) => unknown) =>
+      fn({
+        $executeRaw: vi.fn(async () => 0),
+        aICredit: { findFirst: creditFindFirstMock, create: creditCreateMock },
+      }),
+    )
+    creditCreateMock.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: "cr-new",
+      usedCredits: 0,
+      rolloverCredits: 0,
+      ...data,
+    }))
+
+    const credit = await getAICredits()
+
+    expect(creditCreateMock).toHaveBeenCalledOnce()
+    const data = creditCreateMock.mock.calls[0][0].data
+    expect(data).toMatchObject({ facilityId: "fac-1", tierId: "enterprise", monthlyCredits: 5000 })
+    expect(credit).toMatchObject({ tierId: "enterprise", monthlyCredits: 5000, remaining: 5000 })
   })
 })

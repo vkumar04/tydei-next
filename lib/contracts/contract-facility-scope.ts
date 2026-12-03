@@ -14,6 +14,10 @@ export function contractParticipatingFacilityIds(
   return contract.facilityId ? [contract.facilityId, ...secondary] : secondary
 }
 
+export function contractAnchorFacilityId(contract: ContractFacilityLinks): string | null {
+  return contractParticipatingFacilityIds(contract)[0] ?? null
+}
+
 export function contractAccrualFacilityIds(
   contract: ContractFacilityLinks,
   callerFacilityId: string,

@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
-import { connection } from "next/server"
+import { after, connection } from "next/server"
 import { auth } from "@/lib/auth-server"
 import { resolvePrincipal, type PrincipalDenial } from "@/lib/auth/principal"
 import { loginPathFor, loginReasonMessage } from "@/lib/auth/login-reason"
@@ -111,12 +111,18 @@ export async function requestPasswordReset(
   if (!success) {
     return "rate_limited"
   }
-  const { emailFailed } = await trackEmailDelivery(() =>
-    auth.api.requestPasswordReset({
-      body: { email, redirectTo: "/reset-password" },
-    }),
-  )
-  if (emailFailed) console.error("[requestPasswordReset] reset email was not delivered")
+  after(async () => {
+    try {
+      const { emailFailed } = await trackEmailDelivery(() =>
+        auth.api.requestPasswordReset({
+          body: { email, redirectTo: "/reset-password" },
+        }),
+      )
+      if (emailFailed) console.error("[requestPasswordReset] reset email was not delivered")
+    } catch (err) {
+      console.error("[requestPasswordReset]", err)
+    }
+  })
   return "sent"
 }
 
@@ -156,16 +162,17 @@ export async function resendVerificationEmail(
   )
   if (!success) return "rate_limited"
 
-  try {
-    const { emailFailed } = await trackEmailDelivery(() =>
-      auth.api.sendVerificationEmail({
-        body: { email, callbackURL: "/dashboard" },
-      }),
-    )
-    if (emailFailed) console.error("[resendVerificationEmail] verification email was not delivered")
-    return "sent"
-  } catch (err) {
-    console.error("[resendVerificationEmail]", err)
-    return "sent"
-  }
+  after(async () => {
+    try {
+      const { emailFailed } = await trackEmailDelivery(() =>
+        auth.api.sendVerificationEmail({
+          body: { email, callbackURL: "/dashboard" },
+        }),
+      )
+      if (emailFailed) console.error("[resendVerificationEmail] verification email was not delivered")
+    } catch (err) {
+      console.error("[resendVerificationEmail]", err)
+    }
+  })
+  return "sent"
 }

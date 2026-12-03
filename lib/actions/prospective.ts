@@ -1,7 +1,8 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import type { Prisma } from "@/lib/generated/prisma/client"
+import { Prisma } from "@/lib/generated/prisma/client"
+import { skuKeySql } from "@/lib/divisions/visible-pricing-items"
 import { requireFacility, requireVendor } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
@@ -212,7 +213,7 @@ export async function getCogPricingBenchmarks(input: {
       AND "transactionDate" >= ${windowStart}
       AND "transactionDate" <= ${windowEnd}
       AND (${vendorId}::text IS NULL OR "vendorId" = ${vendorId})
-      AND lower(regexp_replace("vendorItemNo", '[[:space:]]+', '', 'g')) = ANY(${wantedKeys}::text[])
+      AND ${skuKeySql(Prisma.sql`"vendorItemNo"`)} = ANY(${wantedKeys}::text[])
   `
 
   const bySku = new Map<string, { cost: number; qty: number }>()
