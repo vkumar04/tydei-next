@@ -77,6 +77,9 @@ vi.mock("@/lib/actions/notifications", () => ({
 vi.mock("@/lib/cog/recompute", () => ({
   recomputeMatchStatusesForVendor: recomputeMock,
 }))
+vi.mock("@/lib/cog/vendor-cog-recompute", () => ({
+  rematchVendorCogForVendors: vi.fn(async () => []),
+}))
 vi.mock("next/cache", () => ({
   revalidatePath: revalidatePathMock,
   updateTag: vi.fn(),

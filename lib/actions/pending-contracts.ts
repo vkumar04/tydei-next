@@ -22,6 +22,7 @@ import {
 import { serialize } from "@/lib/serialize"
 import { keyBelongsToTenant } from "@/lib/uploads/key-policy"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
+import { rematchVendorCogForVendors } from "@/lib/cog/vendor-cog-recompute"
 import {
   accrualRecomputeWarnings,
   recomputeAccrualsAfterCogChange,
@@ -38,6 +39,7 @@ import {
   extractPendingTerms,
   buildCapitalLineItemsFromPending,
   extractPendingCustomSchedule,
+  pendingCapitalScheduleProblem,
   pendingTermsWithUnknownType,
 } from "@/lib/contracts/pending-extract"
 import {
@@ -168,7 +170,9 @@ async function materializePending(
               cadence: normalizeCadence(first.paymentCadence),
               rows: customRows,
             })
-            const balanceProblem = customScheduleBalanceProblem(entries, financed)
+            const balanceProblem = customScheduleBalanceProblem(entries, financed, {
+              annualInterestRate: Number(first.interestRate),
+            })
             if (balanceProblem) {
               throw new Error(
                 `This submission's per-period capital amounts cannot be approved: ${balanceProblem}`,
@@ -381,16 +385,21 @@ async function materializePending(
     )
   })
 
-  let recomputeFailures: { step: string; reason: string }[] = []
   if (facilityId) {
     await recomputeMatchStatusesForVendor(prisma, {
       vendorId: pending.vendorId,
       facilityId,
     })
+  }
+  const recomputeFailures: { step: string; reason: string }[] = await rematchVendorCogForVendors(
+    [pending.vendorId],
+    { action: "materializePending", contractId: contract.id },
+  )
+  if (facilityId) {
     const accrualReport = await recomputeAccrualsAfterCogChange(facilityId, [pending.vendorId], {
       includeContractIds: [contract.id],
     })
-    recomputeFailures = accrualRecomputeWarnings(accrualReport)
+    recomputeFailures.push(...accrualRecomputeWarnings(accrualReport))
     revalidatePath("/dashboard/cog-data")
     revalidatePath("/dashboard/contracts")
     revalidatePath("/dashboard/alerts")
@@ -496,6 +505,11 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       throw new Error(`Contract data was invalid — ${where}${first?.message ?? "check the form fields."}`)
     }
     throw err
+  }
+
+  const scheduleProblem = pendingCapitalScheduleProblem(data)
+  if (scheduleProblem) {
+    throw new Error(`The per-period capital amounts were not accepted: ${scheduleProblem}`)
   }
 
   assertDocumentKeysOwned(data.documents, [vendor.id, user.id])
@@ -641,6 +655,27 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
   const data = updatePendingContractSchema.parse(input)
   if (data.terms !== undefined) {
     await assertNoPrivateCategoryIds(prisma, pendingTermCategoryIds(data.terms))
+  }
+
+  if (data.capitalLineItems !== undefined || data.amortizationShape !== undefined) {
+    const stored =
+      data.capitalLineItems !== undefined && data.amortizationShape !== undefined
+        ? null
+        : await prisma.pendingContract.findFirst({
+            where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
+            select: { capitalLineItems: true, amortizationShape: true },
+          })
+    const scheduleProblem = pendingCapitalScheduleProblem({
+      capitalLineItems:
+        data.capitalLineItems !== undefined ? data.capitalLineItems : stored?.capitalLineItems,
+      amortizationShape:
+        data.amortizationShape !== undefined ? data.amortizationShape : stored?.amortizationShape,
+    })
+    if (scheduleProblem) {
+      throw new Error(
+        `The per-period capital amounts were not accepted: ${scheduleProblem} Switch the schedule to an even split if the amounts cannot be corrected here.`,
+      )
+    }
   }
 
   if (data.documents !== undefined) {

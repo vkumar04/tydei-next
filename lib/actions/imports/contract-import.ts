@@ -18,7 +18,7 @@ import {
   extractedEvaluationPeriod,
   extractedTermScope,
   prepareExtractedTerms,
-  scopeLabelCandidates,
+  resolveScopeLabel,
 } from "@/lib/ai/extracted-terms"
 import { resolveCategoryName } from "@/lib/categories/resolve"
 import {
@@ -33,6 +33,10 @@ import {
   toSafeDate,
 } from "./shared"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
+import {
+  rematchVendorCogForVendors,
+  type VendorCogRematchFailure,
+} from "@/lib/cog/vendor-cog-recompute"
 
 export type IngestContractInput = {
   extracted: ImportableContractExtract
@@ -50,6 +54,7 @@ export async function ingestExtractedContracts(
   created: number
   failed: number
   results: IngestContractResult[]
+  recomputeFailures: VendorCogRematchFailure[]
 }> {
   const session = await requireFacility()
   await requireCanMutate()
@@ -57,6 +62,7 @@ export async function ingestExtractedContracts(
   const userId = session.user.id
 
   const results: IngestContractResult[] = []
+  const createdVendorIds = new Set<string>()
 
   for (const item of items) {
     const { extracted, sourceFilename } = item
@@ -98,13 +104,17 @@ export async function ingestExtractedContracts(
         const scope = extractedTermScope(term.appliesTo, {
           vendorName: extracted.vendorName,
         })
-        const categories: string[] = []
+        let categories: string[] = []
         if (scope.appliesTo === "specific_category") {
-          for (const candidate of scopeLabelCandidates(scope.scopeLabel ?? "")) {
-            const resolved = await resolveCategoryName(candidate, { facilityId })
-            if (resolved && !categories.includes(resolved)) categories.push(resolved)
-            if (candidate === (scope.scopeLabel ?? "").trim() && resolved) break
-          }
+          categories = Array.from(
+            new Set(
+              await resolveScopeLabel(
+                scope.scopeLabel ?? "",
+                (candidate) => resolveCategoryName(candidate, { facilityId }),
+                { vendorName: extracted.vendorName },
+              ),
+            ),
+          )
           if (categories.length === 0) {
             throw new Error(
               `Term "${term.termName}" is limited to ${scope.scopeLabel ? `"${scope.scopeLabel}"` : "a specific category"}, which matches none of your categories. Create this contract from New Contract, where you can choose the category.`,
@@ -169,7 +179,9 @@ export async function ingestExtractedContracts(
             rows: equipmentSchedule.rows,
           })
         : []
-      const scheduleBalanceProblem = customScheduleBalanceProblem(customEntries, financedCapital)
+      const scheduleBalanceProblem = customScheduleBalanceProblem(customEntries, financedCapital, {
+        annualInterestRate: capitalInterestRate,
+      })
       if (scheduleBalanceProblem) {
         warnings.push(
           `The equipment contribution schedule was not saved, so the contract uses an even split: ${scheduleBalanceProblem} Enter the per-period amounts on the contract's capital item.`,
@@ -318,6 +330,8 @@ export async function ingestExtractedContracts(
         select: { id: true, name: true },
       })
 
+      createdVendorIds.add(vendorId)
+
       await logAudit({
         userId,
         action: "contract.imported_via_mass_upload",
@@ -343,10 +357,14 @@ export async function ingestExtractedContracts(
     }
   }
 
+  const recomputeFailures = await rematchVendorCogForVendors(createdVendorIds, {
+    action: "ingestExtractedContracts",
+  })
+
   revalidatePath("/dashboard/contracts")
   revalidatePath("/dashboard")
 
   const created = results.filter((r) => r.ok).length
   const failed = results.length - created
-  return serialize({ created, failed, results })
+  return serialize({ created, failed, results, recomputeFailures })
 }

@@ -77,6 +77,7 @@ export function customScheduleBalanceTolerance(financedPrincipal: number): numbe
 export function customScheduleBalanceProblem(
   entries: readonly AmortizationEntry[],
   financedPrincipal: number,
+  options: { annualInterestRate?: number | null } = {},
 ): string | null {
   const last = entries[entries.length - 1]
   if (!last) return null
@@ -84,7 +85,46 @@ export function customScheduleBalanceProblem(
   if (Math.abs(closing) <= customScheduleBalanceTolerance(financedPrincipal)) return null
   const money = (n: number) =>
     Math.abs(n).toLocaleString("en-US", { style: "currency", currency: "USD" })
-  return closing > 0
-    ? `The amounts leave ${money(closing)} of the ${money(financedPrincipal)} financed amount unpaid after period ${last.periodNumber}. Raise the amounts, add periods, or correct the financed amount or interest rate.`
-    : `The amounts pay ${money(closing)} more than the ${money(financedPrincipal)} financed amount by period ${last.periodNumber}. Lower the amounts or correct the financed amount or interest rate.`
+  if (closing > 0) {
+    return `The amounts leave ${money(closing)} of the ${money(financedPrincipal)} financed amount unpaid after period ${last.periodNumber}. Raise the amounts, add periods, or correct the financed amount or interest rate.`
+  }
+  const rateGiven = "annualInterestRate" in options
+  if (rateGiven && !((options.annualInterestRate ?? 0) > 0)) {
+    return `The amounts pay ${money(closing)} more than the ${money(financedPrincipal)} financed amount by period ${last.periodNumber}, and no interest rate is set. If the extra ${money(closing)} is interest, enter the interest rate on the capital item so the schedule pays off the financed amount; otherwise lower the amounts or correct the financed amount.`
+  }
+  return `The amounts pay ${money(closing)} more than the ${money(financedPrincipal)} financed amount by period ${last.periodNumber}. Lower the amounts or correct the financed amount or interest rate.`
+}
+
+export interface CapitalScheduleItemInput {
+  contractTotal: number
+  initialSales: number
+  interestRate: number
+  paymentCadence: Cadence
+  paymentType: "fixed" | "variable"
+  customRows?: readonly CustomScheduleRow[] | null
+}
+
+export function capitalItemsScheduleProblem(
+  items: readonly CapitalScheduleItemInput[],
+): string | null {
+  if (items.length !== 1) return null
+  const item = items[0]!
+  if (item.paymentType !== "variable" || !item.customRows || item.customRows.length === 0) {
+    return null
+  }
+  const problem = customScheduleProblem(item.customRows)
+  if (problem) return problem
+  const financedPrincipal = Math.max(0, item.contractTotal - item.initialSales)
+  if (!(financedPrincipal > 0)) {
+    return "Per-period amounts need a financed amount above zero. Enter the equipment total, less any down payment, on the capital item."
+  }
+  const entries = buildCustomAmortizationEntries({
+    financedPrincipal,
+    annualInterestRate: item.interestRate,
+    cadence: item.paymentCadence,
+    rows: item.customRows,
+  })
+  return customScheduleBalanceProblem(entries, financedPrincipal, {
+    annualInterestRate: item.interestRate,
+  })
 }

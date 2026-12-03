@@ -66,6 +66,7 @@ import { EntryModeTabs } from "@/components/vendor/contracts/submission"
 import {
   CapitalLineItemsEditor,
   buildSeededCapitalLineItem,
+  capitalDraftsScheduleProblem,
   customScheduleRowsToSave,
   resolveSeededFinancedTotal,
   type CapitalLineItemDraft,
@@ -436,24 +437,27 @@ export function NewContractClient({
             : equipmentSchedule?.cadence === "quarterly"
               ? 3
               : 1
-      setCapitalItems([
-        buildSeededCapitalLineItem({
-          financedTotal: resolveSeededFinancedTotal({
-            capitalCost: data.capitalCost,
-            totalValue: data.totalValue,
-            fallback: equipmentSchedule?.total ?? form.getValues("annualValue"),
-          }),
-          description: data.description,
-          contractName: data.contractName,
-          downPayment: data.downPayment,
-          interestRatePercent: data.interestRatePercent,
-          termMonths: equipmentSchedule
-            ? equipmentSchedule.rows.length * stepMonths
-            : data.termMonths,
-          paymentCadence: equipmentSchedule?.cadence ?? data.paymentCadence,
-          customRows: equipmentSchedule?.rows,
+      const seededCapitalItem = buildSeededCapitalLineItem({
+        financedTotal: resolveSeededFinancedTotal({
+          capitalCost: data.capitalCost,
+          totalValue: data.totalValue,
+          fallback: equipmentSchedule?.total ?? form.getValues("annualValue"),
         }),
-      ])
+        description: data.description,
+        contractName: data.contractName,
+        downPayment: data.downPayment,
+        interestRatePercent: data.interestRatePercent,
+        termMonths: equipmentSchedule
+          ? equipmentSchedule.rows.length * stepMonths
+          : data.termMonths,
+        paymentCadence: equipmentSchedule?.cadence ?? data.paymentCadence,
+        customRows: equipmentSchedule?.rows,
+      })
+      setCapitalItems([seededCapitalItem])
+      const seededScheduleProblem = capitalDraftsScheduleProblem([seededCapitalItem])
+      if (seededScheduleProblem) {
+        notes.push(`Capital schedule needs a correction before saving. ${seededScheduleProblem}`)
+      }
     }
 
     const matchedId = matchOrCreateVendorId(data.vendorName ?? "", vendors)
@@ -502,7 +506,9 @@ export function NewContractClient({
     let resolvedScopes: Record<string, { id: string; name: string }[]> = {}
     if (scopeLabels.length > 0) {
       try {
-        resolvedScopes = await resolveExtractedScopeCategories(scopeLabels)
+        resolvedScopes = await resolveExtractedScopeCategories(scopeLabels, {
+          vendorName: data.vendorName,
+        })
       } catch (err) {
         console.error("[new-contract] resolveExtractedScopeCategories failed", err)
       }
@@ -658,6 +664,14 @@ export function NewContractClient({
       toast.error(
         "Add at least one Capital / Leased Item before saving a tie-in or capital contract.",
       )
+      return
+    }
+
+    const scheduleProblem = capitalDraftsScheduleProblem(capitalItems)
+    if (scheduleProblem) {
+      toast.error(`Fix the capital schedule before saving. ${scheduleProblem}`, {
+        duration: 12_000,
+      })
       return
     }
 

@@ -8,6 +8,7 @@ import {
   mapExtractedTermType,
 } from "@/lib/ai/extracted-terms"
 import {
+  capitalItemsScheduleProblem,
   customScheduleProblem,
   normalizeCustomScheduleRows,
   type CustomScheduleRow,
@@ -31,6 +32,39 @@ export function extractPendingCustomSchedule(
   }
   const normalized = normalizeCustomScheduleRows(rows)
   return customScheduleProblem(normalized) === null ? normalized : []
+}
+
+export function pendingCapitalScheduleProblem(pending: {
+  capitalLineItems?: unknown
+  amortizationShape?: string | null
+}): string | null {
+  if (pending.amortizationShape === "symmetrical") return null
+  const raw = pending.capitalLineItems
+  if (!Array.isArray(raw) || raw.length !== 1) return null
+  const item = raw[0]
+  if (item === null || typeof item !== "object" || Array.isArray(item)) return null
+  const record = item as Record<string, unknown>
+  if (!Array.isArray(record.customRows) || record.customRows.length === 0) return null
+  const customRows: CustomScheduleRow[] = record.customRows.map((r) => {
+    const row =
+      r !== null && typeof r === "object" && !Array.isArray(r) ? (r as Record<string, unknown>) : {}
+    return {
+      periodNumber: Number(row.periodNumber),
+      amortizationDue: Number(row.amortizationDue),
+    }
+  })
+  return capitalItemsScheduleProblem([
+    {
+      contractTotal: Number(record.contractTotal ?? 0),
+      initialSales: Number(record.initialSales ?? 0),
+      interestRate: Number(record.interestRate ?? 0),
+      paymentCadence: normalizeCadence(
+        typeof record.paymentCadence === "string" ? record.paymentCadence : null,
+      ),
+      paymentType: "variable",
+      customRows,
+    },
+  ])
 }
 
 type PendingPricingItem = {

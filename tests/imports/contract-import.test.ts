@@ -2,6 +2,16 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const contractCreates: Array<Record<string, unknown>> = []
 
+const vendorRematch = vi.hoisted(() =>
+  vi.fn<
+    (
+      vendorIds: Iterable<string>,
+      context: { action: string; contractId?: string },
+    ) => Promise<{ step: string; reason: string }[]>
+  >(),
+)
+const facilityCategories = vi.hoisted(() => ({ names: [] as string[] }))
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
@@ -11,8 +21,16 @@ vi.mock("@/lib/db", () => ({
       }),
     },
     vendor: { update: vi.fn(async () => ({})) },
+    categoryMapping: { findMany: vi.fn(async () => []) },
+    productCategory: {
+      findMany: vi.fn(async () =>
+        facilityCategories.names.map((name, i) => ({ id: `cat-${i}`, name, facilityId: "fac-test" })),
+      ),
+    },
   },
 }))
+
+vi.mock("@/lib/cog/vendor-cog-recompute", () => ({ rematchVendorCogForVendors: vendorRematch }))
 
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn(async () => ({
@@ -34,6 +52,7 @@ vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 
 import { ingestExtractedContracts } from "@/lib/actions/imports/contract-import"
 import type { RichContractExtractData } from "@/lib/ai/schemas"
+import type { ImportableContractExtract } from "@/lib/ai/contract-extract-mapper"
 
 const validExtracted: RichContractExtractData = {
   contractName: "Arthrex 2026 Master Agreement",
@@ -80,6 +99,8 @@ const validExtracted: RichContractExtractData = {
 beforeEach(() => {
   vi.clearAllMocks()
   contractCreates.length = 0
+  facilityCategories.names = []
+  vendorRematch.mockImplementation(async () => [])
 })
 
 describe("ingestExtractedContracts — happy path", () => {
@@ -237,5 +258,77 @@ describe("ingestExtractedContracts — empty input", () => {
     expect(result.created).toBe(0)
     expect(result.failed).toBe(0)
     expect(result.results).toEqual([])
+  })
+})
+
+describe("ingestExtractedContracts — vendor COG re-match", () => {
+  it("re-matches each created contract's vendor once, after every contract is written", async () => {
+    let createdWhenCalled = -1
+    vendorRematch.mockImplementation(async () => {
+      createdWhenCalled = contractCreates.length
+      return []
+    })
+    const result = await ingestExtractedContracts([
+      { extracted: validExtracted },
+      { extracted: { ...validExtracted, contractName: "Arthrex Second" } },
+      { extracted: { ...validExtracted, contractName: "Stryker", vendorName: "Stryker" } },
+    ])
+    expect(result.created).toBe(3)
+    expect(vendorRematch).toHaveBeenCalledOnce()
+    const [vendorIds, context] = vendorRematch.mock.calls[0]!
+    expect([...vendorIds].toSorted()).toEqual(["v-arthrex", "v-stryker"])
+    expect(context).toEqual({ action: "ingestExtractedContracts" })
+    expect(createdWhenCalled).toBe(3)
+    expect(result.recomputeFailures).toEqual([])
+  })
+
+  it("returns a re-match failure instead of swallowing it", async () => {
+    vendorRematch.mockResolvedValue([{ step: "vendor-cog-rematch (vendor v-arthrex)", reason: "timeout" }])
+    const result = await ingestExtractedContracts([{ extracted: validExtracted }])
+    expect(result.created).toBe(1)
+    expect(result.recomputeFailures).toEqual([
+      { step: "vendor-cog-rematch (vendor v-arthrex)", reason: "timeout" },
+    ])
+  })
+
+  it("leaves out the vendor of a contract that failed to import", async () => {
+    const scoped: ImportableContractExtract = {
+      ...validExtracted,
+      vendorName: "Medline",
+      terms: [{ ...validExtracted.terms![0]!, appliesTo: "Cardiology" }],
+    }
+    const result = await ingestExtractedContracts([{ extracted: scoped }, { extracted: validExtracted }])
+    expect(result.failed).toBe(1)
+    expect([...vendorRematch.mock.calls[0]![0]]).toEqual(["v-arthrex"])
+  })
+})
+
+describe("ingestExtractedContracts — category scope labels", () => {
+  const scopedTo = (appliesTo: string): ImportableContractExtract => ({
+    ...validExtracted,
+    terms: [{ ...validExtracted.terms![0]!, appliesTo }],
+  })
+  const savedTerm = () =>
+    (contractCreates[0]!.terms as { create: Array<{ appliesTo: string; categories?: string[] }> }).create[0]!
+
+  it("resolves \"All Sports Medicine products\" to the Sports Medicine category", async () => {
+    facilityCategories.names = ["Sports Medicine", "Trauma"]
+    const result = await ingestExtractedContracts([{ extracted: scopedTo("All Sports Medicine products") }])
+    expect(result.results[0]).toMatchObject({ ok: true })
+    expect(savedTerm()).toMatchObject({ appliesTo: "specific_category", categories: ["Sports Medicine"] })
+  })
+
+  it("drops the vendor's own name from the label", async () => {
+    facilityCategories.names = ["Sports Medicine"]
+    await ingestExtractedContracts([{ extracted: scopedTo("All Arthrex Sports Medicine purchases") }])
+    expect(savedTerm().categories).toEqual(["Sports Medicine"])
+  })
+
+  it("still fails the import when the stripped label matches no category", async () => {
+    facilityCategories.names = ["Trauma"]
+    const result = await ingestExtractedContracts([{ extracted: scopedTo("All Sports Medicine products") }])
+    expect(result.results[0]).toMatchObject({ ok: false })
+    expect((result.results[0] as { error: string }).error).toContain('"All Sports Medicine products"')
+    expect(contractCreates).toHaveLength(0)
   })
 })
