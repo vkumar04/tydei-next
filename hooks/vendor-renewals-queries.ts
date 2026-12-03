@@ -6,6 +6,11 @@ import { getVendorPendingContracts } from "@/lib/actions/pending-contracts"
 import type { ContractStatus } from "@/lib/generated/prisma/client"
 
 export const VENDOR_RENEWALS_WINDOW_DAYS = 365
+export const VENDOR_RENEWALS_WINDOW_OPTIONS = [
+  { days: 365, label: "Next 12 months" },
+  { days: 730, label: "Next 2 years" },
+  { days: 1095, label: "Next 3 years" },
+] as const
 export const VENDOR_RENEWALS_PORTFOLIO_FILTERS = { pageSize: 1 }
 
 export type VendorContractsFilters = {

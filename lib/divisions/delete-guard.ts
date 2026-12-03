@@ -1,3 +1,4 @@
+import { UserFacingError } from "@/lib/action-result"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { prisma } from "@/lib/db"
 
@@ -27,7 +28,7 @@ export async function assertDivisionsDeletable(
       return `"${r.name}" (${parts.join(", ")})`
     })
     .join("; ")
-  throw new Error(
+  throw new UserFacingError(
     `Cannot delete a division that still has contracts assigned: ${detail}. Reassign them to another division first.`,
   )
 }

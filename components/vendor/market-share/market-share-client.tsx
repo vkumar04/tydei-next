@@ -14,7 +14,17 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { MarketShareCharts } from "./market-share-charts"
 import { MarketShareHero } from "./market-share-hero"
-import { getVendorMarketShare } from "@/lib/actions/vendor-analytics"
+import {
+  getVendorMarketShare,
+  type MarketShareEntry,
+} from "@/lib/actions/vendor-analytics"
+import {
+  MARKET_SHARE_RANGES,
+  MARKET_SHARE_RANGE_LABELS,
+  isMarketShareRange,
+  marketShareWindow,
+  type MarketShareRange,
+} from "@/lib/vendor/market-share-window"
 import { queryKeys } from "@/lib/query-keys"
 import { levenshteinSimilarity } from "@/lib/utils/levenshtein"
 
@@ -36,25 +46,22 @@ interface MarketShareClientProps {
 }
 
 export function MarketShareClient({ vendorId }: MarketShareClientProps) {
-  const [timeRange, setTimeRange] = useState("ytd")
+  const [timeRange, setTimeRange] = useState<MarketShareRange>("ytd")
   const [mergedCategories, setMergedCategories] = useState<Map<string, string>>(
     new Map(),
   )
 
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.vendorAnalytics.marketShare(vendorId, { timeRange }),
-    queryFn: () => getVendorMarketShare({ vendorId }),
+    queryFn: () => getVendorMarketShare(marketShareWindow(timeRange, new Date())),
   })
 
   const stats = useMemo<MarketShareStats | null>(() => {
     if (!data) return null
     const totalCategories = data.byCategory.length
-    const totalVendorSpend = data.byCategory.reduce((s, c) => s + c.vendorShare, 0)
-    const totalMarketSpend = data.byCategory.reduce((s, c) => s + c.totalMarket, 0)
-    const overallSharePct =
-      totalMarketSpend > 0
-        ? Math.round((totalVendorSpend / totalMarketSpend) * 1000) / 10
-        : 0
+    const totalVendorSpend = data.overall.vendorSpend
+    const totalMarketSpend = data.overall.marketSpend
+    const overallSharePct = Math.round(data.overall.sharePct * 10) / 10
     const activeContracts = data.activeContracts
     const revenueRank = data.revenueRank ?? 0
     return {
@@ -64,18 +71,23 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
       revenueRank,
       totalVendorSpend,
       totalMarketSpend,
+      priorSharePct: data.prior ? Math.round(data.prior.sharePct * 10) / 10 : null,
     }
   }, [data])
 
   const categoryRows = useMemo<CategoryRow[]>(() => {
     if (!data) return []
-    const consolidated = new Map<string, { vendorShare: number; totalMarket: number }>()
+    const consolidated = new Map<
+      string,
+      { vendorShare: number; totalMarket: number; parts: MarketShareEntry[] }
+    >()
     for (const c of data.byCategory) {
       const target = mergedCategories.get(c.category) ?? c.category
-      const existing = consolidated.get(target) ?? { vendorShare: 0, totalMarket: 0 }
+      const existing = consolidated.get(target) ?? { vendorShare: 0, totalMarket: 0, parts: [] }
       consolidated.set(target, {
         vendorShare: existing.vendorShare + c.vendorShare,
         totalMarket: existing.totalMarket + c.totalMarket,
+        parts: [...existing.parts, c],
       })
     }
     return Array.from(consolidated.entries())
@@ -84,8 +96,8 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
           vals.totalMarket > 0
             ? Math.round((vals.vendorShare / vals.totalMarket) * 1000) / 10
             : 0
-        const trend: "up" | "down" | "flat" =
-          sharePct > 40 ? "up" : sharePct < 15 ? "down" : "flat"
+        const trend =
+          vals.parts.length === 1 ? vals.parts[0].trend : null
         return {
           category,
           yourSpend: vals.vendorShare,
@@ -117,16 +129,12 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
 
   const facilityRows = useMemo<FacilityRow[]>(() => {
     if (!data) return []
-    const totalFacilitySpend = data.byFacility.reduce((s, f) => s + f.share, 0)
     return data.byFacility
       .map((f) => ({
         facility: f.facility,
-        yourSpend: f.share,
-        totalSpend: totalFacilitySpend,
-        sharePct:
-          totalFacilitySpend > 0
-            ? Math.round((f.share / totalFacilitySpend) * 1000) / 10
-            : 0,
+        yourSpend: f.vendorSpend,
+        totalSpend: f.marketSpend,
+        sharePct: Math.round(f.sharePct * 10) / 10,
       }))
       .sort((a, b) => b.sharePct - a.sharePct)
   }, [data])
@@ -145,15 +153,21 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
         title="Market Share Analysis"
         description="Your market share across categories and facilities"
         action={
-          <Select value={timeRange} onValueChange={setTimeRange}>
-            <SelectTrigger className="w-[180px]">
+          <Select
+            value={timeRange}
+            onValueChange={(v) => {
+              if (isMarketShareRange(v)) setTimeRange(v)
+            }}
+          >
+            <SelectTrigger className="w-[180px]" aria-label="Time range">
               <SelectValue placeholder="Time range" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ytd">Year to Date</SelectItem>
-              <SelectItem value="qtd">Quarter to Date</SelectItem>
-              <SelectItem value="12m">Last 12 Months</SelectItem>
-              <SelectItem value="all">All Time</SelectItem>
+              {MARKET_SHARE_RANGES.map((r) => (
+                <SelectItem key={r} value={r}>
+                  {MARKET_SHARE_RANGE_LABELS[r]}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         }

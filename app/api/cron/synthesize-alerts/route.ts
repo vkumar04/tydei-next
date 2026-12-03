@@ -4,6 +4,7 @@ import { revalidateTag } from "next/cache"
 import { facilityAnalyticsTag } from "@/lib/actions/analytics/_cached"
 import { prisma } from "@/lib/db"
 import { runAlertSynthesisForFacility } from "@/lib/alerts/synthesize-persist"
+import { runAlertSynthesisForVendor } from "@/lib/alerts/vendor-synthesize-persist"
 import { expireContracts, type ExpireContractsResult } from "@/lib/contracts/expire-contracts"
 
 function authorized(request: Request, secret: string): boolean {
@@ -56,7 +57,32 @@ export async function GET(request: Request) {
     }
   }
 
+  const vendors = await prisma.vendor.findMany({
+    where: { status: "active" },
+    select: { id: true, name: true },
+  })
+  const vendorFailures: Array<{ vendorId: string; reason: string }> = []
+  const vendorTotals = { created: 0, updated: 0, resolved: 0 }
+  for (const v of vendors) {
+    try {
+      const result = await runAlertSynthesisForVendor(v.id, undefined)
+      vendorTotals.created += result.created
+      vendorTotals.updated += result.updated
+      vendorTotals.resolved += result.resolved
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      console.error("[cron/synthesize-alerts] vendor failed", err, {
+        vendorId: v.id,
+        vendorName: v.name,
+      })
+      vendorFailures.push({ vendorId: v.id, reason })
+    }
+  }
+
   return Response.json({
+    vendors: vendors.length,
+    vendorAlerts: vendorTotals,
+    vendorFailures,
     facilities: facilities.length,
     created,
     updated,

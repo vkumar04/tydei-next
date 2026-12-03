@@ -3,6 +3,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 const expireContracts = vi.hoisted(() => vi.fn())
 const runAlertSynthesisForFacility = vi.hoisted(() => vi.fn())
 const facilityFindMany = vi.hoisted(() => vi.fn())
+const vendorFindMany = vi.hoisted(() => vi.fn())
+const runAlertSynthesisForVendor = vi.hoisted(() => vi.fn())
 const callOrder = vi.hoisted((): string[] => [])
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => undefined) }))
@@ -12,7 +14,13 @@ vi.mock("@/lib/actions/analytics/_cached", () => ({
 }))
 vi.mock("@/lib/contracts/expire-contracts", () => ({ expireContracts }))
 vi.mock("@/lib/alerts/synthesize-persist", () => ({ runAlertSynthesisForFacility }))
-vi.mock("@/lib/db", () => ({ prisma: { facility: { findMany: facilityFindMany } } }))
+vi.mock("@/lib/alerts/vendor-synthesize-persist", () => ({ runAlertSynthesisForVendor }))
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    facility: { findMany: facilityFindMany },
+    vendor: { findMany: vendorFindMany },
+  },
+}))
 
 import { GET } from "@/app/api/cron/synthesize-alerts/route"
 
@@ -34,6 +42,11 @@ beforeEach(() => {
     return { expiring: 2, expired: 5 }
   })
   facilityFindMany.mockResolvedValue([{ id: "fac-1", name: "Facility One" }])
+  vendorFindMany.mockResolvedValue([{ id: "ven-1", name: "Vendor One" }])
+  runAlertSynthesisForVendor.mockImplementation(async () => {
+    callOrder.push("synthesize-vendor")
+    return { created: 3, updated: 0, resolved: 1 }
+  })
   runAlertSynthesisForFacility.mockImplementation(async () => {
     callOrder.push("synthesize")
     return { created: 1, updated: 2, resolved: 0 }
@@ -64,8 +77,12 @@ describe("GET /api/cron/synthesize-alerts", () => {
     const res = await GET(request(`Bearer ${SECRET}`))
     expect(res.status).toBe(200)
     expect(expireContracts).toHaveBeenCalledTimes(1)
-    expect(callOrder).toEqual(["expire", "synthesize"])
+    expect(callOrder).toEqual(["expire", "synthesize", "synthesize-vendor"])
+    expect(runAlertSynthesisForVendor).toHaveBeenCalledWith("ven-1", undefined)
     expect(await res.json()).toEqual({
+      vendors: 1,
+      vendorAlerts: { created: 3, updated: 0, resolved: 1 },
+      vendorFailures: [],
       facilities: 1,
       created: 1,
       updated: 2,

@@ -138,3 +138,40 @@ export function computeCategoryMarketShare(
   result.sort((a, b) => b.categoryTotal - a.categoryTotal)
   return { rows: result, uncategorizedSpend, totalVendorSpend }
 }
+
+export interface MarketShareSummary {
+  vendorSpend: number
+  marketSpend: number
+  sharePct: number
+}
+
+export function summarizeMarketShare(
+  rows: readonly Pick<MarketShareRow, "vendorSpend" | "categoryTotal">[],
+): MarketShareSummary {
+  let vendorSpend = 0
+  let marketSpend = 0
+  for (const r of rows) {
+    vendorSpend += r.vendorSpend
+    marketSpend += r.categoryTotal
+  }
+  return {
+    vendorSpend,
+    marketSpend,
+    sharePct: marketSpend > 0 ? Math.min(100, (vendorSpend / marketSpend) * 100) : 0,
+  }
+}
+
+export type MarketShareTrend = "up" | "down" | "flat"
+
+export const MARKET_SHARE_TREND_DEADBAND_PP = 0.5
+
+export function marketShareTrend(
+  currentPct: number,
+  priorPct: number | null,
+): MarketShareTrend | null {
+  if (priorPct === null) return null
+  const delta = currentPct - priorPct
+  if (delta > MARKET_SHARE_TREND_DEADBAND_PP) return "up"
+  if (delta < -MARKET_SHARE_TREND_DEADBAND_PP) return "down"
+  return "flat"
+}

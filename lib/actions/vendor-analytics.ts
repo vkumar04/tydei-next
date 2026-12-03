@@ -6,21 +6,29 @@ import {
   contractsOwnedByVendor,
   contractsPrimaryOwnedByVendor,
 } from "@/lib/actions/contracts-vendor-auth"
-import { loadContractCategoryMap } from "@/lib/categories/contract-category-map"
 import { serialize } from "@/lib/serialize"
+import { isRebateEarnedInWindow } from "@/lib/contracts/rebate-earned-filter"
 import {
-  sumEarnedRebatesInWindow,
-  sumEarnedRebatesLifetime,
-} from "@/lib/contracts/rebate-earned-filter"
+  earnedRebateRate,
+  loadContractsMatchedDailySpend,
+  loadContractsMatchedSpend,
+  type DailySpend,
+} from "@/lib/contracts/contract-matched-spend"
 import {
   getPeriodRangeStart,
   isPeriodRange,
   type PeriodRange,
 } from "@/lib/dates/period-range"
 import { scaleRebateValueForEngine } from "@/lib/rebates/calculate"
-import { computeCategoryMarketShare } from "@/lib/contracts/market-share-filter"
 import {
-  applyFacilityCategoryMaps,
+  marketShareTrend,
+  type MarketShareSummary,
+  type MarketShareTrend,
+} from "@/lib/contracts/market-share-filter"
+import { loadVendorMarketShare } from "@/lib/vendor/market-share"
+import { priorEqualLengthWindow } from "@/lib/vendor/market-share-window"
+import { z } from "zod"
+import {
   loadConfirmedCategoryMapsForFacilities,
   normalizeCategoryKey,
 } from "@/lib/categories/resolve"
@@ -38,12 +46,24 @@ export interface MarketShareEntry {
   category: string
   vendorShare: number
   totalMarket: number
+  sharePct: number
+  priorSharePct: number | null
+  trend: MarketShareTrend | null
+}
+
+export interface MarketShareFacilityEntry {
+  facility: string
+  vendorSpend: number
+  marketSpend: number
+  sharePct: number
 }
 
 export interface MarketShareData {
   byCategory: MarketShareEntry[]
-  byFacility: { facility: string; share: number }[]
-  trend: { month: string; share: number }[]
+  byFacility: MarketShareFacilityEntry[]
+  overall: MarketShareSummary
+  prior: { sharePct: number; from: string; to: string } | null
+  window: { from: string | null; to: string }
   activeContracts: number
   revenueRank: number | null
 }
@@ -90,8 +110,9 @@ export interface VendorPerformanceContractRow {
   facility: string
   targetSpend: number
   actualSpend: number
-  rebateRate: number
+  rebateRate: number | null
   rebateEarned: number
+  rateBasisSpend: number
   compliance: number
   status: "on-track" | "exceeding" | "at-risk"
 }
@@ -105,6 +126,13 @@ export interface ProductBenchmark {
   percentile: number | null
 }
 
+const marketShareInputSchema = z.object({
+  vendorId: z.string().optional(),
+  facilityId: z.string().min(1).optional(),
+  dateFrom: z.iso.datetime().optional(),
+  dateTo: z.iso.datetime().optional(),
+})
+
 export async function getVendorMarketShare(input: {
   vendorId?: string
   facilityId?: string
@@ -114,110 +142,97 @@ export async function getVendorMarketShare(input: {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   const vendorId = vendor.id
   const owned = contractsOwnedByVendor(vendorId, divisionIds)
-  const { facilityId, dateFrom, dateTo } = input
+  const { facilityId, dateFrom, dateTo } = marketShareInputSchema.parse(input)
 
-  const vendorFacilityIds = (
-    await prisma.cOGRecord.findMany({
-      where: { vendorId },
-      select: { facilityId: true },
-      distinct: ["facilityId"],
-    })
-  ).map((r) => r.facilityId)
-  const scopeFacilityIds = facilityId
-    ? vendorFacilityIds.filter((id) => id === facilityId)
-    : vendorFacilityIds
+  const now = new Date()
+  const to = dateTo ? new Date(dateTo) : now
+  const from = dateFrom ? new Date(dateFrom) : undefined
+  const priorSpan = from ? priorEqualLengthWindow({ from, to }) : null
 
-  const dateWindow =
-    dateFrom && dateTo
-      ? { transactionDate: { gte: new Date(dateFrom), lte: new Date(dateTo) } }
-      : { transactionDate: { lte: new Date() } }
+  const [current, prior, activeContracts] = await Promise.all([
+    loadVendorMarketShare(vendorId, { from, to }, { facilityId }),
+    priorSpan
+      ? loadVendorMarketShare(vendorId, priorSpan, { facilityId })
+      : Promise.resolve(null),
+    prisma.contract.count({
+      where: { AND: [owned, effectiveStatusWhere("active")] },
+    }),
+  ])
 
-  const cogRows =
-    scopeFacilityIds.length > 0
-      ? await prisma.cOGRecord.findMany({
-          where: { facilityId: { in: scopeFacilityIds }, ...dateWindow },
-          select: {
-            facilityId: true,
-            vendorId: true,
-            category: true,
-            extendedPrice: true,
-            contractId: true,
-          },
-        })
-      : []
-
-  const shareContractIds = Array.from(
-    new Set(cogRows.map((r) => r.contractId).filter((v): v is string => !!v)),
+  const priorUsable = prior !== null && prior.summary.marketSpend > 0
+  const priorByCategory = new Map(
+    (prior?.result.rows ?? []).map((r) => [canonicalizeCategoryName(r.category), r.sharePct]),
   )
-  const shareContractCategoryMap = await loadContractCategoryMap(shareContractIds)
-  const categoryMaps = await loadConfirmedCategoryMapsForFacilities(scopeFacilityIds)
-
-  const computed = computeCategoryMarketShare({
-    rows: applyFacilityCategoryMaps(cogRows, shareContractCategoryMap, categoryMaps),
-    contractCategoryMap: shareContractCategoryMap,
-    vendorId,
-  })
-
-  const byCategory = computed.rows.map((r) => ({
-    category: r.category,
-    vendorShare: r.vendorSpend,
-    totalMarket: r.categoryTotal,
-  }))
-
-  const activeContracts = await prisma.contract.count({
-    where: { AND: [owned, effectiveStatusWhere("active")] },
-  })
-  const spendByVendor = new Map<string, number>()
-  for (const r of cogRows) {
-    if (!r.vendorId) continue
-    spendByVendor.set(
-      r.vendorId,
-      (spendByVendor.get(r.vendorId) ?? 0) + Number(r.extendedPrice ?? 0),
-    )
-  }
-  const ranked = Array.from(spendByVendor.entries()).sort((a, b) => b[1] - a[1])
-  const rankIdx = ranked.findIndex(([vid]) => vid === vendorId)
-  const revenueRank = rankIdx >= 0 ? rankIdx + 1 : null
-
-  const vendorFacilityRecords = await prisma.cOGRecord.groupBy({
-    by: ["facilityId"],
-    where: { vendorId },
-    _sum: { extendedPrice: true },
-  })
-
-  const facilityIds = vendorFacilityRecords.map((r) => r.facilityId)
-  const facilities = await prisma.facility.findMany({
-    where: { id: { in: facilityIds } },
-    select: { id: true, name: true },
-  })
-  const facilityMap = new Map(facilities.map((f) => [f.id, f.name]))
-
-  const totalFacilityRecords =
-    facilityIds.length > 0
-      ? await prisma.cOGRecord.groupBy({
-          by: ["facilityId"],
-          where: { facilityId: { in: facilityIds } },
-          _sum: { extendedPrice: true },
-        })
-      : []
-  const facilityTotalMap = new Map(
-    totalFacilityRecords.map((r) => [
-      r.facilityId,
-      Number(r._sum.extendedPrice ?? 0),
-    ]),
-  )
-
-  const byFacility = vendorFacilityRecords.map((r) => {
-    const vendorAt = Number(r._sum.extendedPrice ?? 0)
-    const total = facilityTotalMap.get(r.facilityId) ?? 0
-    const share = total > 0 ? (vendorAt / total) * 100 : 0
+  const byCategory: MarketShareEntry[] = current.result.rows.map((r) => {
+    const priorSharePct = priorUsable
+      ? (priorByCategory.get(canonicalizeCategoryName(r.category)) ?? 0)
+      : null
     return {
-      facility: facilityMap.get(r.facilityId) ?? "Unknown",
-      share: Number(share.toFixed(1)),
+      category: r.category,
+      vendorShare: r.vendorSpend,
+      totalMarket: r.categoryTotal,
+      sharePct: r.sharePct,
+      priorSharePct,
+      trend: marketShareTrend(r.sharePct, priorSharePct),
     }
   })
 
-  return serialize({ byCategory, byFacility, trend: [], activeContracts, revenueRank })
+  const facilities = await prisma.facility.findMany({
+    where: { id: { in: current.byFacility.map((f) => f.facilityId) } },
+    select: { id: true, name: true },
+  })
+  const facilityName = new Map(facilities.map((f) => [f.id, f.name]))
+  const byFacility: MarketShareFacilityEntry[] = current.byFacility.map((f) => ({
+    facility: facilityName.get(f.facilityId) ?? "Unknown",
+    vendorSpend: f.vendorSpend,
+    marketSpend: f.marketSpend,
+    sharePct: f.sharePct,
+  }))
+
+  const revenueRank = await vendorRevenueRank(
+    vendorId,
+    current.byFacility.map((f) => f.facilityId),
+    { from, to },
+  )
+
+  return serialize({
+    byCategory,
+    byFacility,
+    overall: current.summary,
+    prior:
+      prior && priorSpan && prior.summary.marketSpend > 0
+        ? {
+            sharePct: prior.summary.sharePct,
+            from: priorSpan.from.toISOString(),
+            to: priorSpan.to.toISOString(),
+          }
+        : null,
+    window: { from: from ? from.toISOString() : null, to: to.toISOString() },
+    activeContracts,
+    revenueRank,
+  })
+}
+
+async function vendorRevenueRank(
+  vendorId: string,
+  facilityIds: string[],
+  span: { from?: Date; to: Date },
+): Promise<number | null> {
+  if (facilityIds.length === 0) return null
+  const grouped = await prisma.cOGRecord.groupBy({
+    by: ["vendorId"],
+    where: {
+      facilityId: { in: facilityIds },
+      vendorId: { not: null },
+      transactionDate: span.from ? { gte: span.from, lte: span.to } : { lte: span.to },
+    },
+    _sum: { extendedPrice: true },
+  })
+  const ranked = grouped
+    .map((g) => ({ vendorId: g.vendorId, spend: Number(g._sum.extendedPrice ?? 0) }))
+    .sort((a, b) => b.spend - a.spend)
+  const idx = ranked.findIndex((r) => r.vendorId === vendorId)
+  return idx >= 0 ? idx + 1 : null
 }
 
 export async function getVendorPerformance(_vendorId?: string): Promise<VendorPerformanceData> {
@@ -243,11 +258,16 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
         },
         _sum: { extendedPrice: true },
       }),
-      prisma.rebate.findMany({
-        where: { contract: primary },
+      prisma.contract.findMany({
+        where: primary,
         select: {
-          payPeriodEnd: true,
-          rebateEarned: true,
+          id: true,
+          facilityId: true,
+          contractFacilities: { select: { facilityId: true } },
+          rebates: {
+            where: { payPeriodEnd: { gte: trailing12MoStart, lte: now } },
+            select: { payPeriodStart: true, payPeriodEnd: true, rebateEarned: true },
+          },
         },
       }),
       prisma.contract.findMany({
@@ -257,13 +277,29 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
     ])
 
   const totalSpend = Number(cogAgg._sum.extendedPrice ?? 0)
-  const totalRebate = sumEarnedRebatesLifetime(
-    rebateRows.filter(
-      (r) => r.payPeriodEnd && r.payPeriodEnd >= trailing12MoStart,
-    ),
-    now,
+  const earningContracts = rebateRows.filter((c) =>
+    c.rebates.some((r) => isRebateEarnedInWindow(r, trailing12MoStart, now)),
   )
-  const avgRebateRate = totalSpend > 0 ? (totalRebate / totalSpend) * 100 : 0
+  const earliestEarnedStart = earningContracts
+    .flatMap((c) => c.rebates)
+    .reduce<Date | null>(
+      (min, r) => (r.payPeriodStart && (!min || r.payPeriodStart < min) ? r.payPeriodStart : min),
+      null,
+    )
+  const dailySpend = earliestEarnedStart
+    ? await loadContractsMatchedDailySpend(earningContracts, {
+        from: earliestEarnedStart,
+        to: now,
+      })
+    : new Map<string, DailySpend[]>()
+  let rateRebate = 0
+  let rateSpend = 0
+  for (const c of earningContracts) {
+    const basis = earnedRebateRate(c.rebates, dailySpend.get(c.id) ?? [], trailing12MoStart, now)
+    rateRebate += basis.rebateEarned
+    rateSpend += basis.periodSpend
+  }
+  const avgRebateRate = rateSpend > 0 ? (rateRebate / rateSpend) * 100 : 0
 
   const compliance = computeVendorCompliance({
     spend12Mo: totalSpend,
@@ -404,6 +440,8 @@ export async function getVendorPerformanceTiers(
     select: {
       id: true,
       name: true,
+      facilityId: true,
+      contractFacilities: { select: { facilityId: true } },
       facility: { select: { name: true } },
       terms: {
         select: {
@@ -423,25 +461,10 @@ export async function getVendorPerformanceTiers(
     },
   })
 
-  const contractIds = contracts.map((c) => c.id)
-  const cogByContract =
-    contractIds.length > 0
-      ? await prisma.cOGRecord.groupBy({
-          by: ["contractId"],
-          where: {
-            vendorId,
-            contractId: { in: contractIds },
-            transactionDate: { gte: trailing12MoStart, lte: now },
-          },
-          _sum: { extendedPrice: true },
-        })
-      : []
-  const spendMap = new Map(
-    cogByContract.map((r) => [
-      r.contractId ?? "",
-      Number(r._sum.extendedPrice ?? 0),
-    ]),
-  )
+  const spendMap = await loadContractsMatchedSpend(contracts, {
+    from: trailing12MoStart,
+    to: now,
+  })
 
   const out: VendorPerformanceTier[] = []
   for (const c of contracts) {
@@ -487,71 +510,35 @@ export async function getVendorPerformanceContracts(
       name: true,
       totalValue: true,
       annualValue: true,
+      facilityId: true,
+      contractFacilities: { select: { facilityId: true } },
       facility: { select: { name: true } },
+      rebates: {
+        select: {
+          payPeriodStart: true,
+          payPeriodEnd: true,
+          rebateEarned: true,
+        },
+      },
     },
   })
   if (contracts.length === 0) return []
 
-  const contractIds = contracts.map((c) => c.id)
+  const earliestEarnedStart = contracts
+    .flatMap((c) => c.rebates)
+    .filter((r) => isRebateEarnedInWindow(r, rangeStart, now))
+    .reduce<Date | null>(
+      (min, r) => (r.payPeriodStart && (!min || r.payPeriodStart < min) ? r.payPeriodStart : min),
+      null,
+    )
 
-  const [cog12MoByContract, cogRangeByContract, rebateRows] =
-    await Promise.all([
-      prisma.cOGRecord.groupBy({
-        by: ["contractId"],
-        where: {
-          vendorId,
-          contractId: { in: contractIds },
-          transactionDate: { gte: trailing12MoStart, lte: now },
-        },
-        _sum: { extendedPrice: true },
-      }),
-      prisma.cOGRecord.groupBy({
-        by: ["contractId"],
-        where: {
-          vendorId,
-          contractId: { in: contractIds },
-          transactionDate: rangeStart
-            ? { gte: rangeStart, lte: now }
-            : { lte: now },
-        },
-        _sum: { extendedPrice: true },
-      }),
-      prisma.rebate.findMany({
-        where: { contractId: { in: contractIds } },
-        select: {
-          contractId: true,
-          payPeriodEnd: true,
-          rebateEarned: true,
-        },
-      }),
-    ])
-
-  const spend12MoMap = new Map(
-    cog12MoByContract.map((r) => [
-      r.contractId ?? "",
-      Number(r._sum.extendedPrice ?? 0),
-    ]),
-  )
-  const spendRangeMap = new Map(
-    cogRangeByContract.map((r) => [
-      r.contractId ?? "",
-      Number(r._sum.extendedPrice ?? 0),
-    ]),
-  )
-
-  const rebatesByContract = new Map<
-    string,
-    { payPeriodEnd: Date | null; rebateEarned: number }[]
-  >()
-  for (const r of rebateRows) {
-    if (!r.contractId) continue
-    const list = rebatesByContract.get(r.contractId) ?? []
-    list.push({
-      payPeriodEnd: r.payPeriodEnd,
-      rebateEarned: Number(r.rebateEarned ?? 0),
-    })
-    rebatesByContract.set(r.contractId, list)
-  }
+  const [spend12MoMap, spendRangeMap, dailySpend] = await Promise.all([
+    loadContractsMatchedSpend(contracts, { from: trailing12MoStart, to: now }),
+    loadContractsMatchedSpend(contracts, { from: rangeStart, to: now }),
+    earliestEarnedStart
+      ? loadContractsMatchedDailySpend(contracts, { from: earliestEarnedStart, to: now })
+      : Promise.resolve(new Map<string, DailySpend[]>()),
+  ])
 
   const rows: VendorPerformanceContractRow[] = contracts.map((c) => {
     const actualSpend = spendRangeMap.get(c.id) ?? 0
@@ -563,20 +550,16 @@ export async function getVendorPerformanceContracts(
       }) ?? 0
     const status: "on-track" | "exceeding" | "at-risk" =
       compliance >= 100 ? "exceeding" : compliance >= 90 ? "on-track" : "at-risk"
-    const rebateEarned = sumEarnedRebatesInWindow(
-      rebatesByContract.get(c.id) ?? [],
-      rangeStart,
-      now,
-    )
-    const rebateRate = actualSpend > 0 ? (rebateEarned / actualSpend) * 100 : 0
+    const basis = earnedRebateRate(c.rebates, dailySpend.get(c.id) ?? [], rangeStart, now)
     return {
       id: c.id,
       name: c.name,
       facility: c.facility?.name ?? "—",
       targetSpend,
       actualSpend,
-      rebateRate: Math.round(rebateRate * 100) / 100,
-      rebateEarned,
+      rebateRate: basis.ratePct === null ? null : Math.round(basis.ratePct * 100) / 100,
+      rebateEarned: basis.rebateEarned,
+      rateBasisSpend: basis.periodSpend,
       compliance,
       status,
     }

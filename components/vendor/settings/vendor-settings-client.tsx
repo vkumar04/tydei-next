@@ -20,6 +20,7 @@ import {
   Boxes,
   BellRing,
   Fingerprint,
+  Users,
 } from "lucide-react"
 import {
   useVendorProfile,
@@ -51,6 +52,9 @@ import { DivisionsTab } from "@/components/vendor/settings/tabs/divisions-tab"
 import { CogsTab } from "@/components/vendor/settings/tabs/cogs-tab"
 import { AlertsTab } from "@/components/vendor/settings/tabs/alerts-tab"
 import { IdentityTab } from "@/components/vendor/settings/tabs/identity-tab"
+import { UsersTab } from "@/components/vendor/settings/tabs/users-tab"
+import { clientErrorMessage } from "@/lib/action-result"
+import type { NotificationPreferences, UpdateVendorProfileInput } from "@/lib/validators/settings"
 import { useCan } from "@/components/shared/auth/access-context"
 
 interface VendorSettingsClientProps {
@@ -59,7 +63,68 @@ interface VendorSettingsClientProps {
   organizationId: string
 }
 
-export function VendorSettingsClient({
+export function VendorSettingsClient(props: VendorSettingsClientProps) {
+  const canViewOrgSettings = useCan("settings.view")
+  return canViewOrgSettings ? (
+    <VendorOrgSettings {...props} />
+  ) : (
+    <VendorPersonalSettings vendorId={props.vendorId} vendorName={props.vendorName} />
+  )
+}
+
+function VendorPersonalSettings({
+  vendorId,
+  vendorName,
+}: Pick<VendorSettingsClientProps, "vendorId" | "vendorName">) {
+  const [activeTab, setActiveTab] = useState("profile")
+  const prefs = useNotificationPreferences(vendorId)
+
+  return (
+    <div className="flex flex-col gap-6">
+      <section className="rounded-xl border bg-card p-6 shadow-sm">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-muted-foreground">
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Your settings
+          </div>
+          <h1 className="text-balance text-2xl font-semibold leading-tight sm:text-3xl">
+            {vendorName}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Manage your name, email and password. Organization settings are
+            managed by your Super Users.
+          </p>
+        </div>
+      </section>
+
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+        <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 bg-muted/60 p-1">
+          <TabsTrigger value="profile" className="gap-2">
+            <User className="hidden h-4 w-4 sm:inline" />
+            Profile
+          </TabsTrigger>
+          <TabsTrigger value="notifications" className="gap-2">
+            <Bell className="hidden h-4 w-4 sm:inline" />
+            Notifications
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="profile" className="space-y-6">
+          <ProfileTab profileData={undefined} profileIsLoading={false} />
+        </TabsContent>
+        <TabsContent value="notifications" className="space-y-6">
+          <NotificationsTab
+            prefsData={prefs.data}
+            prefsIsLoading={prefs.isLoading}
+            onSavePrefs={() => undefined}
+            readOnly
+          />
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}
+
+function VendorOrgSettings({
   vendorId,
   vendorName,
 }: VendorSettingsClientProps) {
@@ -133,6 +198,7 @@ export function VendorSettingsClient({
     { value: "identity", label: "Identity", Icon: Fingerprint },
     { value: "notifications", label: "Notifications", Icon: Bell },
     { value: "organization", label: "Organization", Icon: Building2 },
+    { value: "users", label: "Users", Icon: Users },
     { value: "divisions", label: "Divisions", Icon: FolderTree },
     { value: "connections", label: "Connections", Icon: Link2 },
     { value: "cogs", label: "COGS", Icon: Boxes },
@@ -209,7 +275,15 @@ export function VendorSettingsClient({
           <NotificationsTab
             prefsData={prefs.data}
             prefsIsLoading={prefs.isLoading}
-            onSavePrefs={(p) => updatePrefs.mutate(p)}
+            onSavePrefs={(p: NotificationPreferences) =>
+              updatePrefs.mutate(p, {
+                onSuccess: () => toast.success("Notification preferences saved"),
+                onError: (err) =>
+                  toast.error(
+                    clientErrorMessage(err, "Could not save notification preferences."),
+                  ),
+              })
+            }
           />
         </TabsContent>
 
@@ -217,7 +291,15 @@ export function VendorSettingsClient({
           <OrganizationTab
             profileData={profile.data}
             profileIsLoading={profile.isLoading}
-            onSaveProfile={(data) => updateProfile.mutate(data)}
+            onSaveProfile={(data: UpdateVendorProfileInput) =>
+              updateProfile.mutate(data, {
+                onSuccess: () => toast.success("Organization profile saved"),
+                onError: (err) =>
+                  toast.error(
+                    clientErrorMessage(err, "Could not save the organization profile."),
+                  ),
+              })
+            }
             isSavingProfile={updateProfile.isPending}
           />
         </TabsContent>
@@ -313,6 +395,10 @@ export function VendorSettingsClient({
           />
         </TabsContent>
 
+        <TabsContent value="users" className="space-y-6">
+          <UsersTab vendorId={vendorId} canManage={canManageMembers} />
+        </TabsContent>
+
         <TabsContent value="divisions" className="space-y-6">
           <DivisionsTab vendorId={vendorId} canManage={canManageMembers} />
         </TabsContent>
@@ -326,7 +412,7 @@ export function VendorSettingsClient({
         </TabsContent>
 
         <TabsContent value="billing" className="space-y-6">
-          <BillingTab />
+          <BillingTab vendorId={vendorId} />
         </TabsContent>
 
         <TabsContent value="ai-credits" className="space-y-6">

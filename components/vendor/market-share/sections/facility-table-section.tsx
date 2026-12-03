@@ -19,7 +19,7 @@ export function FacilityTableSection({ facilityRows }: { facilityRows: FacilityR
             <TableRow>
               <TableHead>Facility Name</TableHead>
               <TableHead className="text-right">Your Sales</TableHead>
-              <TableHead className="text-right">Facility Spend</TableHead>
+              <TableHead className="text-right">Market in Your Categories</TableHead>
               <TableHead className="text-right">Share %</TableHead>
             </TableRow>
           </TableHeader>

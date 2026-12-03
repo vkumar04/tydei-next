@@ -10,7 +10,10 @@ import {
   sumEarnedRebatesYTD,
 } from "@/lib/contracts/rebate-earned-filter"
 import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
-import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
+import {
+  accrualSpendWhere,
+  loadCarveOutSpendExclusion,
+} from "@/lib/contracts/accrual-spend-filter"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import {
   loadContractOpenPeriodProjection,
@@ -100,7 +103,7 @@ export async function getContract(
     prisma.cOGRecord.aggregate({
       where: {
         ...cogFacilityWhere(spendFacilityIds),
-        contractId: contract.id,
+        ...accrualSpendWhere(contract.id),
         transactionDate: { gte: windowStart, lte: windowEnd },
       },
       _sum: { extendedPrice: true },
@@ -132,10 +135,10 @@ export async function getContract(
   const cogSpend = Number(cogAgg._sum.extendedPrice ?? 0)
   const cogVendorSpend = Number(cogVendorAgg._sum.extendedPrice ?? 0)
   const periodSpend = Number(periodAgg._sum.totalSpend ?? 0)
-  const currentSpendSource: "periods" | "contract" | "vendor" =
-    periodSpend > 0 ? "periods" : cogSpend > 0 ? "contract" : "vendor"
-  const currentSpend =
-    periodSpend > 0 ? periodSpend : cogSpend > 0 ? cogSpend : cogVendorSpend
+  const currentSpendSource: "periods" | "contract" | "none" =
+    periodSpend > 0 ? "periods" : cogSpend > 0 ? "contract" : "none"
+  const currentSpend = periodSpend > 0 ? periodSpend : cogSpend
+  const vendorScopeSpend = cogVendorSpend
 
   const termScopedSpend: Record<string, number> = {}
   const termPaidShare: Record<string, number> = {}
@@ -214,6 +217,7 @@ export async function getContract(
     rebateCollected,
     currentSpend,
     currentSpendSource,
+    vendorScopeSpend,
     termScopedSpend,
     termPaidShare,
     termTierState,

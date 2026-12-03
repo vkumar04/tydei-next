@@ -24,9 +24,8 @@ const poolConfig: PoolConfig = {
   ),
 }
 
-const adapter = new PrismaPg({ ...poolConfig, family: 0 } as PoolConfig)
-
 function createPrismaClient(): PrismaClient {
+  const adapter = new PrismaPg({ ...poolConfig, family: 0 } as PoolConfig)
   const client = new PrismaClient({
     adapter,
     log: [
@@ -45,4 +44,4 @@ function createPrismaClient(): PrismaClient {
 
 export const prisma = globalForPrisma.prisma ?? createPrismaClient()
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma
+globalForPrisma.prisma = prisma

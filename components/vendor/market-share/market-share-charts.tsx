@@ -13,16 +13,13 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  LineChart,
-  Line,
 } from "recharts"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { ChartCard } from "@/components/shared/charts/chart-card"
 import { CHART_COLORS, chartTooltipStyle } from "@/lib/chart-config"
-import { formatCurrency } from "@/lib/formatting"
-import { TrendingUp, ChevronDown } from "lucide-react"
+import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
+import { TrendingUp, TrendingDown, ChevronDown } from "lucide-react"
 import type { MarketShareData } from "@/lib/actions/vendor-analytics"
 
 interface MarketShareChartsProps {
@@ -32,16 +29,21 @@ interface MarketShareChartsProps {
 export function MarketShareCharts({ data }: MarketShareChartsProps) {
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null)
 
-  const pieData = data.byCategory.map((c) => ({
-    name: c.category,
-    value: c.totalMarket > 0 ? Math.round((c.vendorShare / c.totalMarket) * 100) : 0,
+  const facilityBars = data.byFacility.map((f) => ({
+    facility: f.facility,
+    share: Math.round(f.sharePct * 10) / 10,
   }))
 
-  const overallShare = useMemo(() => {
-    const totalVendor = data.byCategory.reduce((s, c) => s + c.vendorShare, 0)
-    const totalMarket = data.byCategory.reduce((s, c) => s + c.totalMarket, 0)
-    return totalMarket > 0 ? Math.round((totalVendor / totalMarket) * 100 * 10) / 10 : 0
-  }, [data.byCategory])
+  const pieData = data.byCategory.map((c) => ({
+    name: c.category,
+    value: Math.round(c.sharePct * 10) / 10,
+  }))
+
+  const overallShare = Math.round(data.overall.sharePct * 10) / 10
+  const deltaPp =
+    data.prior !== null
+      ? Math.round((data.overall.sharePct - data.prior.sharePct) * 10) / 10
+      : null
 
   const topCategory = useMemo(() => {
     if (pieData.length === 0) return null
@@ -50,7 +52,7 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -60,28 +62,31 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
           <CardContent>
             <div className="flex items-baseline gap-2">
               <span className="text-3xl font-bold">{overallShare}%</span>
-              <div className="flex items-center text-sm text-green-600 dark:text-green-400">
-                <TrendingUp className="h-4 w-4 mr-1" />
-                +{(overallShare * 0.05).toFixed(1)}%
-              </div>
+              {deltaPp !== null ? (
+                <div
+                  className={`flex items-center text-sm ${
+                    deltaPp > 0
+                      ? "text-green-600 dark:text-green-400"
+                      : deltaPp < 0
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-muted-foreground"
+                  }`}
+                >
+                  {deltaPp > 0 ? (
+                    <TrendingUp className="h-4 w-4 mr-1" aria-hidden="true" />
+                  ) : deltaPp < 0 ? (
+                    <TrendingDown className="h-4 w-4 mr-1" aria-hidden="true" />
+                  ) : null}
+                  {deltaPp > 0 ? "+" : ""}
+                  {deltaPp.toFixed(1)} pts
+                </div>
+              ) : null}
             </div>
-            <p className="text-xs text-muted-foreground mt-1">vs last period</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              vs Industry Average
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-bold text-green-600 dark:text-green-400">
-                +{(overallShare - 25).toFixed(1)}%
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">Industry avg: 25%</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              {data.prior !== null
+                ? `vs ${data.prior.sharePct.toFixed(1)}% in the prior period (${formatCalendarDate(data.prior.from)} – ${formatCalendarDate(data.prior.to)})`
+                : "No prior period to compare"}
+            </p>
           </CardContent>
         </Card>
 
@@ -102,69 +107,37 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {data.trend.length > 0 && (
-          <ChartCard title="Market Share Trend" description="Your overall market share over time">
-            <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={data.trend}>
-                <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                <XAxis
-                  dataKey="month"
-                  tick={{ fontSize: 12, fill: "var(--muted-foreground)" }}
-                  tickLine={{ stroke: "var(--border)" }}
-                  axisLine={{ stroke: "var(--border)" }}
-                />
-                <YAxis
-                  tickFormatter={(v: number) => `${v}%`}
-                  tick={{ fontSize: 12, fill: "var(--muted-foreground)" }}
-                  tickLine={{ stroke: "var(--border)" }}
-                  axisLine={{ stroke: "var(--border)" }}
-                />
-                <Tooltip
-                  formatter={(v) => `${Number(v)}%`}
-                  contentStyle={chartTooltipStyle}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="share"
-                  stroke="var(--chart-2)"
-                  strokeWidth={2}
-                  dot={{ fill: "var(--chart-2)", r: 4 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </ChartCard>
-        )}
-
-        <ChartCard title="Market Share by Facility" description="Your share at each facility">
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={data.byFacility} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-              <XAxis
-                type="number"
-                domain={[0, 100]}
-                tickFormatter={(v: number) => `${v}%`}
-                tick={{ fontSize: 12, fill: "var(--muted-foreground)" }}
-                tickLine={{ stroke: "var(--border)" }}
-                axisLine={{ stroke: "var(--border)" }}
-              />
-              <YAxis
-                type="category"
-                dataKey="facility"
-                tick={{ fontSize: 12, fill: "var(--foreground)" }}
-                tickLine={{ stroke: "var(--border)" }}
-                axisLine={{ stroke: "var(--border)" }}
-                width={120}
-              />
-              <Tooltip
-                formatter={(v) => [`${Number(v)}%`, "Market Share"]}
-                contentStyle={chartTooltipStyle}
-              />
-              <Bar dataKey="share" fill="var(--chart-2)" radius={[0, 4, 4, 0]} name="Market Share" />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-      </div>
+      <ChartCard
+        title="Market Share by Facility"
+        description="Your share of spend in the categories you sell at each facility"
+      >
+        <ResponsiveContainer width="100%" height={300}>
+          <BarChart data={facilityBars} layout="vertical">
+            <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+            <XAxis
+              type="number"
+              domain={[0, 100]}
+              tickFormatter={(v: number) => `${v}%`}
+              tick={{ fontSize: 12, fill: "var(--muted-foreground)" }}
+              tickLine={{ stroke: "var(--border)" }}
+              axisLine={{ stroke: "var(--border)" }}
+            />
+            <YAxis
+              type="category"
+              dataKey="facility"
+              tick={{ fontSize: 12, fill: "var(--foreground)" }}
+              tickLine={{ stroke: "var(--border)" }}
+              axisLine={{ stroke: "var(--border)" }}
+              width={120}
+            />
+            <Tooltip
+              formatter={(v) => [`${Number(v)}%`, "Market Share"]}
+              contentStyle={chartTooltipStyle}
+            />
+            <Bar dataKey="share" fill="var(--chart-2)" radius={[0, 4, 4, 0]} name="Market Share" />
+          </BarChart>
+        </ResponsiveContainer>
+      </ChartCard>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard title="Market Share by Category" description="Your sales as a share of facility category spend">
@@ -191,13 +164,12 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Category Breakdown</CardTitle>
-            <CardDescription>Your market share by product category with trend indicators</CardDescription>
+            <CardDescription>Your market share by product category</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
               {data.byCategory.map((item) => {
-                const share =
-                  item.totalMarket > 0 ? Math.round((item.vendorShare / item.totalMarket) * 100) : 0
+                const share = Math.round(item.sharePct)
 
                 return (
                   <div key={item.category} className="space-y-2">
@@ -254,56 +226,6 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Growth Opportunities</CardTitle>
-          <CardDescription>Categories and facilities where you can increase market share</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="p-4 rounded-lg border">
-              <h4 className="font-medium mb-2">Low-Share Categories</h4>
-              <p className="text-sm text-muted-foreground mb-3">
-                Categories where your market share is below 25%
-              </p>
-              <div className="space-y-2">
-                {pieData
-                  .filter((c) => c.value < 25 && c.value > 0)
-                  .slice(0, 3)
-                  .map((c) => (
-                    <div key={c.name} className="flex items-center justify-between">
-                      <span className="text-sm">{c.name}</span>
-                      <Badge variant="outline">{c.value}%</Badge>
-                    </div>
-                  ))}
-                {pieData.filter((c) => c.value < 25 && c.value > 0).length === 0 && (
-                  <p className="text-sm text-muted-foreground">No low-share categories</p>
-                )}
-              </div>
-            </div>
-            <div className="p-4 rounded-lg border">
-              <h4 className="font-medium mb-2">Facility Opportunities</h4>
-              <p className="text-sm text-muted-foreground mb-3">
-                Facilities where your share is below network average
-              </p>
-              <div className="space-y-2">
-                {data.byFacility
-                  .filter((f) => f.share < overallShare)
-                  .slice(0, 3)
-                  .map((f) => (
-                    <div key={f.facility} className="flex items-center justify-between">
-                      <span className="text-sm">{f.facility}</span>
-                      <Badge variant="outline">{formatCurrency(f.share)}</Badge>
-                    </div>
-                  ))}
-                {data.byFacility.filter((f) => f.share < overallShare).length === 0 && (
-                  <p className="text-sm text-muted-foreground">No below-average facilities</p>
-                )}
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   )
 }

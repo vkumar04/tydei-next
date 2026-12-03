@@ -12,7 +12,7 @@ export async function PortalUserMenu({ portal }: { portal: PortalRole }) {
   return <UserMenu
       user={{ name, email, image }}
       portal={portal}
-      canViewSettings={ctx !== null && can("settings.view", ctx)}
+      canViewSettings={portal === "vendor" || (ctx !== null && can("settings.view", ctx))}
     />
 }
 

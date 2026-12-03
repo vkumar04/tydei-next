@@ -18,6 +18,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
   const params = await searchParams
   const facilityId = firstParam(params.facilityId)
   const vendorId = firstParam(params.vendorId)
+  const initialCreateOpen = firstParam(params.action) === "new"
 
   return (
     <div className="flex flex-col gap-6">
@@ -38,6 +39,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
         key={`${facilityId ?? ""}|${vendorId ?? ""}`}
         facilityId={facilityId}
         vendorId={vendorId}
+        initialCreateOpen={initialCreateOpen}
       />
     </div>
   )

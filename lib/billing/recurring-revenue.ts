@@ -196,16 +196,27 @@ function unresolvedCouponIds(subscriptions: readonly Stripe.Subscription[]): Set
   return ids
 }
 
-export async function loadRecurringRevenue(stripe: Stripe): Promise<RecurringRevenueSummary> {
-  const subscriptions = await stripe.subscriptions
-    .list({
-      limit: 100,
-      expand: ["data.discounts", "data.customer", "data.items.data.discounts"],
-    })
-    .autoPagingToArray({ limit: 10_000 })
+export const SUBSCRIPTION_DISCOUNT_EXPAND = [
+  "data.discounts",
+  "data.customer",
+  "data.items.data.discounts",
+] as const
+
+export async function loadSubscriptionCoupons(
+  stripe: Stripe,
+  subscriptions: readonly Stripe.Subscription[],
+): Promise<Map<string, Stripe.Coupon>> {
   const coupons = new Map<string, Stripe.Coupon>()
   for (const id of unresolvedCouponIds(subscriptions)) {
     coupons.set(id, await stripe.coupons.retrieve(id))
   }
+  return coupons
+}
+
+export async function loadRecurringRevenue(stripe: Stripe): Promise<RecurringRevenueSummary> {
+  const subscriptions = await stripe.subscriptions
+    .list({ limit: 100, expand: [...SUBSCRIPTION_DISCOUNT_EXPAND] })
+    .autoPagingToArray({ limit: 10_000 })
+  const coupons = await loadSubscriptionCoupons(stripe, subscriptions)
   return summarizeRecurringRevenue(subscriptions, coupons)
 }

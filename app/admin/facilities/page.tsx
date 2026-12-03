@@ -4,8 +4,14 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { ArrowLeft } from "lucide-react"
 
-export default async function AdminFacilitiesPage() {
+interface AdminFacilitiesPageProps {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
+}
+
+export default async function AdminFacilitiesPage({ searchParams }: AdminFacilitiesPageProps) {
   await requireAdmin()
+  const params = await searchParams
+  const action = Array.isArray(params.action) ? params.action[0] : params.action
 
   return (
     <div className="flex flex-col gap-6">
@@ -24,7 +30,7 @@ export default async function AdminFacilitiesPage() {
           </div>
         </div>
       </div>
-      <FacilityTable />
+      <FacilityTable initialCreateOpen={action === "new"} />
     </div>
   )
 }

@@ -12,13 +12,15 @@ export default async function VendorSettingsPage() {
   const { vendor } = await requireVendor()
 
   const ctx = await getCurrentAccessContext()
-  if (!ctx || !can("settings.view", ctx)) {
+  if (!ctx) {
     redirect("/vendor/dashboard")
   }
 
   const queryClient = getQueryClient()
   const creditsQuery = settingsQueries.credits(vendor.id, "vendor")
-  await Promise.all([
+  if (!can("settings.view", ctx)) {
+    await queryClient.prefetchQuery(settingsQueries.notificationPreferences(vendor.id))
+  } else await Promise.all([
     queryClient.prefetchQuery(vendorSettingsQueries.vendorProfile(vendor.id)),
     queryClient.prefetchQuery(settingsQueries.notificationPreferences(vendor.id)),
     queryClient.prefetchQuery(settingsQueries.connections(vendor.id, "vendor")),

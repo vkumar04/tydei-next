@@ -13,11 +13,23 @@ export async function sendEmail({
   html: string
   text?: string
 }) {
-  return resend.emails.send({
+  const { data, error } = await resend.emails.send({
     from: "TYDEi <notifications@tydei.com>",
     to,
     subject,
     html,
     text,
   })
+  if (error) {
+    console.error("[sendEmail]", error, { subject })
+    throw new EmailSendError(error.message)
+  }
+  return data
+}
+
+export class EmailSendError extends Error {
+  constructor(detail: string) {
+    super(`Email could not be sent: ${detail}`)
+    this.name = "EmailSendError"
+  }
 }

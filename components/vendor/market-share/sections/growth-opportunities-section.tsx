@@ -18,7 +18,16 @@ export function GrowthOpportunitiesSection({ categoryRows, facilityRows }: Props
   const lowFacilities = facilityRows.filter((r) => r.sharePct < avgShare)
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <section className="space-y-3" aria-labelledby="growth-opportunities-heading">
+      <div>
+        <h3 id="growth-opportunities-heading" className="text-base font-semibold">
+          Growth Opportunities
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Categories and facilities where you can increase market share
+        </p>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -97,6 +106,7 @@ export function GrowthOpportunitiesSection({ categoryRows, facilityRows }: Props
           )}
         </CardContent>
       </Card>
-    </div>
+      </div>
+    </section>
   )
 }

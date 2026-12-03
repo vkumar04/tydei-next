@@ -77,7 +77,10 @@ export function OverviewTab({
       />
       {(contract.contractType === "tie_in" ||
         contract.contractType === "capital") && (
-        <ContractAmortizationCard contractId={contractId} />
+        <ContractAmortizationCard
+          contractId={contractId}
+          showEndOfTermProjection={contract.contractType !== "tie_in"}
+        />
       )}
       {contract.contractType === "tie_in" &&
         (() => {

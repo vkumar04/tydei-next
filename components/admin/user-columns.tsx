@@ -85,9 +85,11 @@ export function getUserColumns(
       header: "Last Login",
       meta: { filterVariant: "none" },
       cell: ({ row }) => {
-        const value = row.original.lastLoginAt ?? row.original.createdAt
+        const value = row.original.lastLoginAt
         return (
-          <span className="text-muted-foreground">{formatDate(value)}</span>
+          <span className="text-muted-foreground">
+            {value ? formatDate(value) : "Never"}
+          </span>
         )
       },
     },

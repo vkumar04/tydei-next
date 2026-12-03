@@ -97,9 +97,6 @@ function reconcileAnnualValue(
   stored: number | null,
   derived: number | null,
 ): number | null {
-  if (derived == null) return stored
-  if (stored == null) return derived
-  return Math.abs(stored - derived) / Math.max(1, derived) > 0.25
-    ? derived
-    : stored
+  if (stored != null && stored > 0) return stored
+  return derived ?? stored
 }

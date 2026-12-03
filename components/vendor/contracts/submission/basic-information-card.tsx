@@ -117,7 +117,7 @@ export function BasicInformationCard({
             </Select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="division">Division</Label>
+            <Label htmlFor="division">Product line (optional)</Label>
             <Input
               id="division"
               value={division}
@@ -125,8 +125,9 @@ export function BasicInformationCard({
               placeholder="e.g., Joint Replacement, Sports Medicine"
             />
             <p className="text-[11px] text-muted-foreground">
-              Your internal division for this contract. Manage your
-              default in Settings → Organization.
+              A free-text label shown on the contract, such as a product
+              line. Who can see the contract is set by the visibility
+              division, not this field.
             </p>
           </div>
         </div>

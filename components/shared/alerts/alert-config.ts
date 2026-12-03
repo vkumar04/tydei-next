@@ -6,6 +6,7 @@ import {
   AlertCircle,
   ShieldAlert,
   FileX,
+  FileCheck,
   Link2,
   PauseCircle,
   type LucideIcon,
@@ -23,6 +24,7 @@ export const alertTypeIconConfig: Record<string, { icon: LucideIcon; color: stri
   compliance_drop: { icon: TrendingDown, color: "text-red-500", label: "Compliance Drop" },
   vendor_inactive: { icon: PauseCircle, color: "text-slate-500", label: "Vendor Inactive" },
   tie_in_at_risk: { icon: Link2, color: "text-purple-500", label: "Tie-In At Risk" },
+  submission_decision: { icon: FileCheck, color: "text-sky-500", label: "Submission Decision" },
 }
 
 export const alertSeverityBadgeConfig: Record<string, StatusConfig & { className: string }> = {
@@ -42,6 +44,7 @@ export const alertColorBg: Record<string, string> = {
   compliance_drop: "text-red-500 bg-red-50 dark:bg-red-950",
   vendor_inactive: "text-slate-500 bg-slate-50 dark:bg-slate-900",
   tie_in_at_risk: "text-purple-500 bg-purple-50 dark:bg-purple-950",
+  submission_decision: "text-sky-500 bg-sky-50 dark:bg-sky-950",
 }
 
 export const statusColors: Record<string, string> = {

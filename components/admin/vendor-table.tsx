@@ -77,10 +77,14 @@ function vendorStatusLabel(status: string): string {
 const VENDOR_NOUN = ["vendor", "vendors"] as const
 const SEARCH_DEBOUNCE_MS = 250
 
-export function VendorTable() {
+interface VendorTableProps {
+  initialCreateOpen?: boolean
+}
+
+export function VendorTable({ initialCreateOpen = false }: VendorTableProps = {}) {
   const qc = useQueryClient()
   const router = useRouter()
-  const [formOpen, setFormOpen] = useState(false)
+  const [formOpen, setFormOpen] = useState(initialCreateOpen)
   const [editing, setEditing] = useState<{ row: AdminVendorRow; initial: VendorForm } | null>(null)
   const [deleting, setDeleting] = useState<AdminVendorRow | null>(null)
   const [formData, setFormData] = useState<VendorForm>(EMPTY_VENDOR_FORM)

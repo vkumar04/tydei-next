@@ -108,7 +108,7 @@ describe("refreshContractMetrics", () => {
     expect(update).not.toHaveBeenCalled()
   })
 
-  it("overwrites annualValue when stored value drifts >25% from derived", async () => {
+  it("keeps a user-entered annualValue even when it differs from the derived value", async () => {
     findFirstOrThrow.mockResolvedValue({
       id: "c1",
       totalValue: 1_000_000,
@@ -132,9 +132,8 @@ describe("refreshContractMetrics", () => {
     const { refreshContractMetrics } = await import("../refresh-metrics")
     const result = await refreshContractMetrics("c1")
 
-    expect(result.annualValue).toBeGreaterThanOrEqual(332_000)
-    expect(result.annualValue).toBeLessThanOrEqual(334_000)
-    expect(result.changed).toBe(true)
+    expect(result.annualValue).toBe(800_000)
+    expect(result.changed).toBe(false)
   })
 
   it("handles totalValue = 0 (no derivation possible) without crashing", async () => {

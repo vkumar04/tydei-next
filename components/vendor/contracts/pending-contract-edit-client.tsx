@@ -171,6 +171,7 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
   const { data: contract, isLoading } = useQuery({
     queryKey: queryKeys.pendingContracts.detail(pendingContractId),
     queryFn: () => getVendorPendingContract(pendingContractId),
+    retry: false,
   })
 
   const [contractName, setContractName] = useState("")
