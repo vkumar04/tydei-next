@@ -8,13 +8,14 @@ import { Card, CardContent } from "@/components/ui/card"
 import { FileText } from "lucide-react"
 import { toast } from "sonner"
 import Link from "next/link"
-import { useExpiringContracts } from "@/hooks/use-renewals"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useVendorContracts } from "@/hooks/use-vendor-contracts"
 import { useVendorPendingContracts } from "@/hooks/use-pending-contracts"
 import {
   VENDOR_RENEWALS_PORTFOLIO_FILTERS,
   VENDOR_RENEWALS_WINDOW_DAYS,
   VENDOR_RENEWALS_WINDOW_OPTIONS,
+  renewalsQueries,
 } from "@/hooks/vendor-renewals-queries"
 import {
   Select,
@@ -69,7 +70,10 @@ function getStage(c: ExpiringContract): Exclude<VendorRenewalStage, "all"> {
 
 export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
   const [windowDays, setWindowDays] = useState<number>(VENDOR_RENEWALS_WINDOW_DAYS)
-  const { data, isLoading } = useExpiringContracts(vendorId, windowDays, "vendor")
+  const { data, isLoading } = useQuery({
+    ...renewalsQueries.expiring(vendorId, windowDays, "vendor"),
+    placeholderData: keepPreviousData,
+  })
   const windowLabel =
     VENDOR_RENEWALS_WINDOW_OPTIONS.find((o) => o.days === windowDays)?.label.toLowerCase() ??
     `next ${windowDays} days`

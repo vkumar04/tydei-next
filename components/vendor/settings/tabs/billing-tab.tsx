@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/table"
 import { getVendorBilling } from "@/lib/actions/vendor-billing"
 import { queryKeys } from "@/lib/query-keys"
-import { formatCurrency, formatDate } from "@/lib/formatting"
+import { formatCurrencyIn, formatDate } from "@/lib/formatting"
 
 export interface BillingTabProps {
   vendorId: string
@@ -47,10 +47,20 @@ function EmptyBilling({ title, body }: { title: string; body: string }) {
 }
 
 export function BillingTab({ vendorId }: BillingTabProps) {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: queryKeys.settings.vendorBilling(vendorId),
     queryFn: () => getVendorBilling(),
+    staleTime: 5 * 60_000,
   })
+
+  if (isError) {
+    return (
+      <EmptyBilling
+        title="Billing details couldn't be loaded"
+        body="Something went wrong loading your billing details. Refresh the page to try again."
+      />
+    )
+  }
 
   if (isLoading || !data) {
     return <Skeleton className="h-64 w-full rounded-xl" />
@@ -94,8 +104,10 @@ export function BillingTab({ vendorId }: BillingTabProps) {
                       <h3 className="text-lg font-semibold">{sub.planName}</h3>
                     </div>
                     <div className="flex items-baseline gap-1">
-                      <span className="text-3xl font-bold">{formatCurrency(sub.monthlyAmount, true)}</span>
-                      <span className="text-muted-foreground">/month {sub.currency !== "USD" ? sub.currency : ""}</span>
+                      <span className="text-3xl font-bold">
+                        {formatCurrencyIn(sub.monthlyAmount, sub.currency)}
+                      </span>
+                      <span className="text-muted-foreground">/month</span>
                     </div>
                   </div>
                   <Badge variant="outline">{statusLabel(sub.status)}</Badge>
@@ -159,14 +171,19 @@ export function BillingTab({ vendorId }: BillingTabProps) {
                   <TableRow key={invoice.id}>
                     <TableCell>{formatDate(invoice.date)}</TableCell>
                     <TableCell>{invoice.period ?? "—"}</TableCell>
-                    <TableCell>{formatCurrency(invoice.amount, true)}</TableCell>
+                    <TableCell>{formatCurrencyIn(invoice.amount, invoice.currency)}</TableCell>
                     <TableCell>
                       <Badge variant="outline">{statusLabel(invoice.status)}</Badge>
                     </TableCell>
                     <TableCell>
                       {invoice.pdfUrl ? (
                         <Button variant="ghost" size="sm" asChild>
-                          <a href={invoice.pdfUrl} target="_blank" rel="noopener noreferrer">
+                          <a
+                            href={invoice.pdfUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Download invoice ${invoice.number ?? ""} from ${formatDate(invoice.date)}`.replace(/\s+/g, " ")}
+                          >
                             Download
                           </a>
                         </Button>

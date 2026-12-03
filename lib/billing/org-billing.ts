@@ -1,7 +1,12 @@
 import type Stripe from "stripe"
 import { findOrgStripeCustomerId } from "@/lib/billing/stripe-customer"
-import { toStripeInvoiceRow, type StripeInvoiceRow } from "@/lib/billing/stripe-rows"
-import { subscriptionMonthly } from "@/lib/billing/recurring-revenue"
+import { toVendorInvoiceRow, type VendorInvoiceRow } from "@/lib/billing/stripe-rows"
+import {
+  loadSubscriptionCoupons,
+  SUBSCRIPTION_DISCOUNT_EXPAND,
+  subscriptionMonthly,
+  type CouponLookup,
+} from "@/lib/billing/recurring-revenue"
 
 export const ORG_BILLING_INVOICE_LIMIT = 12
 
@@ -31,20 +36,31 @@ export type OrgBillingSnapshot =
       status: "ok"
       subscriptions: OrgSubscriptionSummary[]
       paymentMethod: OrgPaymentMethodSummary | null
-      invoices: StripeInvoiceRow[]
+      invoices: VendorInvoiceRow[]
     }
 
-function productName(item: Stripe.SubscriptionItem): string | null {
+export type ProductNameLookup = ReadonlyMap<string, string>
+
+function productIdOf(item: Stripe.SubscriptionItem): string | null {
   const product = item.price.product
-  if (typeof product === "object" && product && !("deleted" in product && product.deleted)) {
-    return (product as Stripe.Product).name
-  }
-  return item.price.nickname ?? null
+  if (typeof product === "string") return product
+  return product && typeof product === "object" ? product.id : null
 }
 
-export function summarizeSubscription(sub: Stripe.Subscription): OrgSubscriptionSummary {
+function productName(item: Stripe.SubscriptionItem, names: ProductNameLookup): string | null {
+  const id = productIdOf(item)
+  return (id ? names.get(id) : undefined) ?? item.price.nickname ?? null
+}
+
+export function summarizeSubscription(
+  sub: Stripe.Subscription,
+  coupons: CouponLookup = new Map(),
+  productNames: ProductNameLookup = new Map(),
+): OrgSubscriptionSummary {
   const items = sub.items.data
-  const names = items.map(productName).filter((n): n is string => Boolean(n))
+  const names = items
+    .map((i) => productName(i, productNames))
+    .filter((n): n is string => Boolean(n))
   const periodEnds = items
     .map((i) => i.current_period_end)
     .filter((n): n is number => typeof n === "number" && n > 0)
@@ -53,7 +69,7 @@ export function summarizeSubscription(sub: Stripe.Subscription): OrgSubscription
     id: sub.id,
     planName: names.length > 0 ? names.join(", ") : "Subscription",
     status: sub.status,
-    monthlyAmount: subscriptionMonthly(sub).amount,
+    monthlyAmount: subscriptionMonthly(sub, coupons).amount,
     currency: (sub.currency ?? "usd").toUpperCase(),
     currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
     cancelAtPeriodEnd: sub.cancel_at_period_end,
@@ -82,7 +98,7 @@ export async function loadOrgBillingSnapshot(
       customer: customerId,
       status: "all",
       limit: 10,
-      expand: ["data.items.data.price.product", "data.default_payment_method"],
+      expand: [...SUBSCRIPTION_DISCOUNT_EXPAND, "data.default_payment_method"],
     }),
     stripe.invoices.list({ customer: customerId, limit: ORG_BILLING_INVOICE_LIMIT }),
     stripe.customers.retrieve(customerId, {
@@ -91,6 +107,14 @@ export async function loadOrgBillingSnapshot(
   ])
 
   const live = subs.data.filter((s) => s.status !== "canceled" && s.status !== "incomplete_expired")
+  const productIds = Array.from(
+    new Set(live.flatMap((s) => s.items.data.map(productIdOf)).filter((id): id is string => !!id)),
+  )
+  const [coupons, products] = await Promise.all([
+    loadSubscriptionCoupons(stripe, live),
+    Promise.all(productIds.map((id) => stripe.products.retrieve(id))),
+  ])
+  const productNames = new Map(products.map((p) => [p.id, p.name]))
   const subscriptionCard = live.map((s) => cardOf(s.default_payment_method)).find(Boolean) ?? null
   const customerCard =
     "deleted" in customer && customer.deleted
@@ -99,8 +123,8 @@ export async function loadOrgBillingSnapshot(
 
   return {
     status: "ok",
-    subscriptions: live.map(summarizeSubscription),
+    subscriptions: live.map((sub) => summarizeSubscription(sub, coupons, productNames)),
     paymentMethod: subscriptionCard ?? customerCard,
-    invoices: invoices.data.map(toStripeInvoiceRow),
+    invoices: invoices.data.map(toVendorInvoiceRow),
   }
 }
