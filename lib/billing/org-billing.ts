@@ -1,5 +1,5 @@
 import type Stripe from "stripe"
-import { findOrgStripeCustomerId } from "@/lib/billing/stripe-customer"
+import { belongsToOrg, resolveOrgStripeCustomer } from "@/lib/billing/stripe-customer"
 import { toVendorInvoiceRow, type VendorInvoiceRow } from "@/lib/billing/stripe-rows"
 import {
   loadSubscriptionCoupons,
@@ -9,6 +9,13 @@ import {
 } from "@/lib/billing/recurring-revenue"
 
 export const ORG_BILLING_INVOICE_LIMIT = 12
+const ORG_BILLING_SHARED_INVOICE_SCAN = 100
+
+function invoiceSubscriptionId(inv: Stripe.Invoice): string | null {
+  const sub = inv.parent?.subscription_details?.subscription
+  if (!sub) return null
+  return typeof sub === "string" ? sub : sub.id
+}
 
 export interface OrgSubscriptionSummary {
   id: string
@@ -90,23 +97,31 @@ export async function loadOrgBillingSnapshot(
   stripe: Stripe,
   organizationId: string,
 ): Promise<OrgBillingSnapshot> {
-  const customerId = await findOrgStripeCustomerId(stripe, organizationId)
-  if (!customerId) return { status: "no_customer" }
+  const resolved = await resolveOrgStripeCustomer(stripe, organizationId)
+  if (!resolved) return { status: "no_customer" }
+  const { customerId, taggedToOrg } = resolved
 
   const [subs, invoices, customer] = await Promise.all([
     stripe.subscriptions.list({
       customer: customerId,
       status: "all",
-      limit: 10,
+      limit: 100,
       expand: [...SUBSCRIPTION_DISCOUNT_EXPAND, "data.default_payment_method"],
     }),
-    stripe.invoices.list({ customer: customerId, limit: ORG_BILLING_INVOICE_LIMIT }),
+    stripe.invoices.list({
+      customer: customerId,
+      limit: taggedToOrg ? ORG_BILLING_INVOICE_LIMIT : ORG_BILLING_SHARED_INVOICE_SCAN,
+    }),
     stripe.customers.retrieve(customerId, {
       expand: ["invoice_settings.default_payment_method"],
     }),
   ])
 
-  const live = subs.data.filter((s) => s.status !== "canceled" && s.status !== "incomplete_expired")
+  const owned = subs.data.filter((s) =>
+    taggedToOrg ? belongsToOrg(s, organizationId) : s.metadata?.organizationId === organizationId,
+  )
+  const ownedIds = new Set(owned.map((s) => s.id))
+  const live = owned.filter((s) => s.status !== "canceled" && s.status !== "incomplete_expired")
   const productIds = Array.from(
     new Set(live.flatMap((s) => s.items.data.map(productIdOf)).filter((id): id is string => !!id)),
   )
@@ -117,14 +132,21 @@ export async function loadOrgBillingSnapshot(
   const productNames = new Map(products.map((p) => [p.id, p.name]))
   const subscriptionCard = live.map((s) => cardOf(s.default_payment_method)).find(Boolean) ?? null
   const customerCard =
-    "deleted" in customer && customer.deleted
+    !taggedToOrg || ("deleted" in customer && customer.deleted)
       ? null
       : cardOf((customer as Stripe.Customer).invoice_settings?.default_payment_method)
+  const ownInvoices = invoices.data
+    .filter((inv) => {
+      const subscriptionId = invoiceSubscriptionId(inv)
+      if (subscriptionId) return ownedIds.has(subscriptionId)
+      return taggedToOrg
+    })
+    .slice(0, ORG_BILLING_INVOICE_LIMIT)
 
   return {
     status: "ok",
     subscriptions: live.map((sub) => summarizeSubscription(sub, coupons, productNames)),
     paymentMethod: subscriptionCard ?? customerCard,
-    invoices: invoices.data.map(toVendorInvoiceRow),
+    invoices: ownInvoices.map(toVendorInvoiceRow),
   }
 }
