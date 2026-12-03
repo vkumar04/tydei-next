@@ -13,6 +13,9 @@ import {
   updateTeamMemberRole,
   updateFeatureFlags,
   updateMemberAccessTier,
+  updateMyNotificationPreferences,
+  resendTeamInvitation,
+  cancelTeamInvitation,
   type FeatureFlagData,
 } from "@/lib/actions/settings"
 import {
@@ -38,7 +41,11 @@ export function useUpdateFacilityProfile(facilityId: string) {
   return useToastMutation(
     (input: UpdateFacilityProfileInput) =>
       updateFacilityProfile(facilityId, input),
-    { invalidate: [queryKeys.settings.facilityProfile(facilityId)] },
+    {
+      invalidate: [queryKeys.settings.facilityProfile(facilityId)],
+      success: "Facility profile saved",
+      error: "Failed to save facility profile",
+    },
   )
 }
 
@@ -61,7 +68,61 @@ export function useUpdateNotificationPreferences(entityId: string) {
   return useToastMutation(
     (prefs: NotificationPreferences) =>
       updateNotificationPreferences(entityId, prefs),
-    { invalidate: [queryKeys.settings.notifications(entityId)] },
+    {
+      invalidate: [queryKeys.settings.notifications(entityId)],
+      success: "Notification preferences saved",
+      error: "Failed to save notification preferences",
+    },
+  )
+}
+
+export function useMyNotificationPreferences() {
+  return useQuery(settingsQueries.myNotificationPreferences())
+}
+
+export function useUpdateMyNotificationPreferences() {
+  return useToastMutation(
+    async (prefs: NotificationPreferences) => {
+      const result = await updateMyNotificationPreferences(prefs)
+      if (!result.ok) throw new Error(result.error)
+    },
+    {
+      invalidate: [queryKeys.settings.myNotifications()],
+      success: "Notification preferences saved",
+      error: "Failed to save notification preferences",
+    },
+  )
+}
+
+export function usePendingInvitations(orgId: string, enabled: boolean) {
+  return useQuery(settingsQueries.pendingInvitations(orgId, enabled))
+}
+
+export function useResendTeamInvitation(orgId: string) {
+  return useToastMutation(
+    async (invitationId: string) => {
+      const result = await resendTeamInvitation(invitationId)
+      if (!result.ok) throw new Error(result.error)
+    },
+    {
+      invalidate: [queryKeys.settings.pendingInvitations(orgId)],
+      success: "Invitation resent",
+      error: "Failed to resend invitation",
+    },
+  )
+}
+
+export function useCancelTeamInvitation(orgId: string) {
+  return useToastMutation(
+    async (invitationId: string) => {
+      const result = await cancelTeamInvitation(invitationId)
+      if (!result.ok) throw new Error(result.error)
+    },
+    {
+      invalidate: [queryKeys.settings.pendingInvitations(orgId)],
+      success: "Invitation cancelled",
+      error: "Failed to cancel invitation",
+    },
   )
 }
 

@@ -23,7 +23,7 @@ export interface MembersTabProps {
   onSetInviteOpen: (open: boolean) => void
   onRemoveMember: (id: string) => void
   onRoleChange: (id: string, role: string) => void
-  onInviteMember: (email: string, role: string) => void
+  onInviteMember: (email: string, role: string) => Promise<boolean>
   onAccessTierChange?: (id: string, tier: string) => void
 }
 
@@ -91,10 +91,9 @@ export function MembersTab({
       <InviteMemberDialog
         open={inviteOpen}
         onOpenChange={onSetInviteOpen}
-        onInvite={async (email, role) => {
-          onInviteMember(email, role)
-        }}
+        onInvite={onInviteMember}
         roles={TEAM_ROLES}
+        defaultRole="member"
       />
     </>
   )

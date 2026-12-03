@@ -227,21 +227,16 @@ export function SettingsClient({ facilityId, organizationId }: SettingsClientPro
             onSetInviteOpen={setInviteOpen}
             onRemoveMember={(id) => removeMember.mutate(id)}
             onRoleChange={(id, role) => updateRole.mutate({ memberId: id, role })}
-            onInviteMember={(email, role) =>
-              inviteMember.mutate(
-                { email, role },
-                {
-                  onSuccess: () => {
-                    toast.success(`Invitation sent to ${email}`)
-                    setInviteOpen(false)
-                  },
-                  onError: (err) =>
-                    toast.error(
-                      err instanceof Error ? err.message : "Failed to send invitation",
-                    ),
-                },
-              )
-            }
+            onInviteMember={async (email, role) => {
+              try {
+                await inviteMember.mutateAsync({ email, role })
+                toast.success(`Invitation sent to ${email}`)
+                return true
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Failed to send invitation")
+                return false
+              }
+            }}
             onAccessTierChange={(id, tier) =>
               updateAccessTier.mutate(
                 { memberId: id, tier },

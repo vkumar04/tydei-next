@@ -75,6 +75,9 @@ vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`REDIRECT:${url}`)
   },
+  unstable_rethrow: (err: unknown) => {
+    if (err instanceof Error && err.message.startsWith("REDIRECT:")) throw err
+  },
 }))
 vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
 
@@ -264,8 +267,9 @@ describe("settings-write actions — requireCan('settings.manage') gate", () => 
 
 describe("member-write actions — requireCan('members.manage') gate", () => {
   describe("inviteTeamMember", () => {
-    it("throws and never calls createInvitation when members.manage is denied", async () => {
+    it("returns the denial as a typed error and never calls createInvitation when members.manage is denied", async () => {
       denyCapability()
+      vi.spyOn(console, "error").mockImplementation(() => undefined)
 
       await expect(
         inviteTeamMember({
@@ -273,7 +277,7 @@ describe("member-write actions — requireCan('members.manage') gate", () => {
           email: "new@example.com",
           role: "admin",
         }),
-      ).rejects.toThrow(/Super User/)
+      ).resolves.toEqual({ ok: false, error: "Managing members requires a Super User" })
 
       expect(requireCanMock).toHaveBeenCalledWith("members.manage")
       expect(authCreateInvitationMock).not.toHaveBeenCalled()
