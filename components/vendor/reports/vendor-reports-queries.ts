@@ -7,14 +7,18 @@ import type { ReportsDateRange } from "./hub/vendor-reports-types"
 
 export const PURCHASE_LEAKAGE_ROW_LIMIT = 250
 
-export function defaultVendorReportsRange(): ReportsDateRange {
+export function vendorReportsRangeMonthsBack(months: number): ReportsDateRange {
   const to = new Date()
   const from = new Date(to)
-  from.setUTCMonth(from.getUTCMonth() - 3)
+  from.setUTCMonth(from.getUTCMonth() - months)
   return {
     from: from.toISOString().split("T")[0],
     to: to.toISOString().split("T")[0],
   }
+}
+
+export function defaultVendorReportsRange(): ReportsDateRange {
+  return vendorReportsRangeMonthsBack(3)
 }
 
 export function todayIso(): string {

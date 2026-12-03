@@ -5,23 +5,36 @@ import {
   todayIso,
 } from "@/components/vendor/reports/vendor-reports-queries"
 
+const originalTz = process.env.TZ
+const ZONES = ["UTC", "America/New_York", "America/Los_Angeles", "Pacific/Auckland", "Asia/Kolkata"]
+
 afterEach(() => {
   vi.useRealTimers()
+  process.env.TZ = originalTz
 })
 
+function inEveryZone(instant: string, check: () => void) {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(instant))
+  for (const zone of ZONES) {
+    process.env.TZ = zone
+    check()
+  }
+}
+
 describe("vendor reports default ranges", () => {
-  it("use UTC calendar days so the server prefetch key matches the browser key", () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date("2026-12-03T00:30:00Z"))
-    expect(todayIso()).toBe("2026-12-03")
-    expect(defaultVendorReportsRange()).toEqual({ from: "2026-09-03", to: "2026-12-03" })
-    expect(ninetyDaysAgoIso()).toBe("2026-09-04")
+  it("give the same UTC days in every timezone just after UTC midnight", () => {
+    inEveryZone("2026-12-03T00:30:00Z", () => {
+      expect(todayIso()).toBe("2026-12-03")
+      expect(defaultVendorReportsRange()).toEqual({ from: "2026-09-03", to: "2026-12-03" })
+      expect(ninetyDaysAgoIso()).toBe("2026-09-04")
+    })
   })
 
-  it("do not shift across a daylight-saving change", () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date("2026-03-09T03:30:00Z"))
-    expect(defaultVendorReportsRange()).toEqual({ from: "2025-12-09", to: "2026-03-09" })
-    expect(ninetyDaysAgoIso()).toBe("2025-12-09")
+  it("give the same UTC days in every timezone at a month end", () => {
+    inEveryZone("2026-05-31T12:00:00Z", () => {
+      expect(defaultVendorReportsRange()).toEqual({ from: "2026-03-03", to: "2026-05-31" })
+      expect(ninetyDaysAgoIso()).toBe("2026-03-02")
+    })
   })
 })
