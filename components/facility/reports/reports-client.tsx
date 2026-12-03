@@ -1,5 +1,6 @@
 "use client"
 
+import { reportMonthsRange } from "@/lib/reports/date-presets"
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
@@ -39,13 +40,7 @@ const TYPE_TO_TAB: Record<string, ReportTabKey> = {
 }
 
 function defaultRange(): ReportsDateRange {
-  const to = new Date()
-  const from = new Date()
-  from.setMonth(from.getMonth() - 3)
-  return {
-    from: from.toISOString().split("T")[0],
-    to: to.toISOString().split("T")[0],
-  }
+  return reportMonthsRange(3)
 }
 
 export function ReportsClient({ facilityId }: ReportsClientProps) {

@@ -1,5 +1,6 @@
 "use client"
 
+import { reportMonthsRange } from "@/lib/reports/date-presets"
 import { useMemo } from "react"
 import { CalendarClock, Filter } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -27,21 +28,11 @@ export interface ReportsControlBarProps {
 }
 
 const DATE_PRESETS: { label: string; months: number }[] = [
-  { label: "30D", months: 1 },
+  { label: "1M", months: 1 },
   { label: "3M", months: 3 },
   { label: "6M", months: 6 },
   { label: "12M", months: 12 },
 ]
-
-function presetRange(months: number): ReportsDateRange {
-  const to = new Date()
-  const from = new Date()
-  from.setMonth(from.getMonth() - months)
-  return {
-    from: from.toISOString().split("T")[0],
-    to: to.toISOString().split("T")[0],
-  }
-}
 
 export function ReportsControlBar({
   dateRange,
@@ -66,7 +57,7 @@ export function ReportsControlBar({
 
   const presets = DATE_PRESETS.map((p) => ({
     label: p.label,
-    range: presetRange(p.months),
+    range: reportMonthsRange(p.months),
   }))
 
   return (
