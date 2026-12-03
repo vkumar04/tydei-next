@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { openPeriodTierStep, payableRebateAtSpend } from "@/lib/contracts/open-period-payable"
+import {
+  openPeriodTierStep,
+  payableRebateAtSpend,
+  pickPayableTierTarget,
+} from "@/lib/contracts/open-period-payable"
 import { buildRebateOpportunities } from "@/lib/rebate-optimizer/engine"
 import type { TierLike } from "@/lib/rebates/calculate"
 import { readFileSync } from "node:fs"
@@ -120,5 +124,79 @@ describe("projection surfaces read the canonical open-period helpers", () => {
     expect(src("lib/actions/rebate-optimizer.ts")).not.toContain("loadOptimizerSpendMap")
     expect(src("lib/actions/rebate-optimizer-engine.ts")).not.toContain("loadOptimizerSpendMap")
     expect(src("lib/actions/contracts/get-contract.ts")).not.toContain("termScopedSpendWhere")
+  })
+})
+
+describe("pickPayableTierTarget", () => {
+  const c = (tier: number, threshold: number, payable: number) => ({ tier, threshold, payable })
+
+  it("targets the first candidate that pays more than today", () => {
+    expect(pickPayableTierTarget([c(2, 100, 60), c(3, 200, 90)], 50)).toEqual({
+      target: c(2, 100, 60),
+      payableStep: true,
+      dip: null,
+    })
+  })
+
+  it("skips a flat tier without a warning", () => {
+    expect(pickPayableTierTarget([c(2, 100, 50), c(3, 200, 90)], 50)).toEqual({
+      target: c(3, 200, 90),
+      payableStep: true,
+      dip: null,
+    })
+  })
+
+  it("skips tiers that pay less and reports the deepest one", () => {
+    const picked = pickPayableTierTarget([c(2, 100, 40), c(3, 150, 20), c(4, 200, 90)], 50)
+    expect(picked.target).toEqual(c(4, 200, 90))
+    expect(picked.dip).toEqual({ ...c(3, 150, 20), shortfall: 30 })
+  })
+
+  it("falls back to the next tier, not payable, when nothing pays more", () => {
+    expect(pickPayableTierTarget([c(2, 100, 50), c(3, 200, 50.004)], 50)).toEqual({
+      target: c(2, 100, 50),
+      payableStep: false,
+      dip: null,
+    })
+    expect(pickPayableTierTarget([], 50)).toEqual({ target: null, payableStep: false, dip: null })
+  })
+})
+
+describe("openPeriodTierStep targets the first later tier that pays more", () => {
+  const fixed = (tierNumber: number, spendMin: number, amount: number) => ({
+    tierNumber,
+    spendMin,
+    rebateValue: 0,
+    fixedRebateAmount: amount,
+  })
+
+  it("looks past a flat next tier", () => {
+    const step = openPeriodTierStep(
+      { tierSpend: 50_000, share: 1 },
+      [fixed(1, 0, 5_000), fixed(2, 100_000, 5_000), fixed(3, 200_000, 20_000)],
+      "cumulative",
+    )
+    expect(step.nextTier?.tierNumber).toBe(3)
+    expect(step.spendGap).toBe(150_000)
+    expect(step.additional).toBeGreaterThan(0)
+    expect(step.dip).toBeNull()
+  })
+
+  it("notes a tier that pays less on the way", () => {
+    const pct = (tierNumber: number, spendMin: number, rebateValue: number) => ({
+      tierNumber,
+      spendMin,
+      rebateValue,
+      fixedRebateAmount: null,
+    })
+    const step = openPeriodTierStep(
+      { tierSpend: 60_000, share: 1 },
+      [pct(1, 0, 5), pct(2, 100_000, 2), pct(3, 200_000, 6)],
+      "cumulative",
+    )
+    expect(step.nextTier?.tierNumber).toBe(3)
+    expect(step.additional).toBeCloseTo(12_000 - 3_000, 6)
+    expect(step.dip).toMatchObject({ tierNumber: 2, threshold: 100_000 })
+    expect(step.dip!.shortfall).toBeCloseTo(1_000, 6)
   })
 })

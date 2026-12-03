@@ -201,15 +201,11 @@ describe("updateFacilityPayorContract warns about links the edit strands", () =>
     expect(result.strandedPayorLinks).toBeNull()
   })
 
-  it("narrowing the term counts the unpriced linked cases now outside it", async () => {
+  it("narrowing the term counts the linked cases outside it", async () => {
     m.caseFindMany.mockResolvedValue(linked)
     const result = await updateFacilityPayorContract("pc-1", { expirationDate: "2024-12-31" })
     expect(m.caseFindMany.mock.calls[0]![0]).toEqual({
-      where: {
-        payorContractId: "pc-1",
-        facilityId: "fac-1",
-        totalReimbursement: { lte: 0 },
-      },
+      where: { payorContractId: "pc-1", facilityId: "fac-1" },
       select: { dateOfSurgery: true },
     })
     expect(result.strandedPayorLinks).toEqual({ outOfTerm: 2, ineligible: 0 })

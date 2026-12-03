@@ -15,11 +15,11 @@ export function strandedPayorLinksMessage(
 ): string | null {
   if (stranded.ineligible > 0) {
     const n = stranded.ineligible
-    return `${action} succeeded, but ${linkedCases(n)} no longer price${n === 1 ? "s" : ""} from this contract: only active and expired contracts price cases, so the link is ignored and payor-class matching applies. Restore the status or re-link the cases.`
+    return `${action} succeeded. ${linkedCases(n)} ${n === 1 ? "does" : "do"} not price from this contract: only active and expired contracts price cases, so the link is ignored and payor-class matching applies. Restore the status or re-link the cases.`
   }
   if (stranded.outOfTerm > 0) {
     const n = stranded.outOfTerm
-    return `${action} succeeded, but ${linkedCases(n)} now ${n === 1 ? "has a surgery date" : "have surgery dates"} outside the contract's term and price${n === 1 ? "s" : ""} $0. Widen the term or re-link the cases.`
+    return `${action} succeeded. ${linkedCases(n)} ${n === 1 ? "is" : "are"} outside the contract's term: ${n === 1 ? "it is" : "they are"} left off this contract's margin card and, without a stored reimbursement, ${n === 1 ? "prices" : "price"} $0. Widen the term or re-link the cases.`
   }
   return null
 }

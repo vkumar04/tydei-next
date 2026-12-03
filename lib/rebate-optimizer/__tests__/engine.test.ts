@@ -492,6 +492,7 @@ describe("buildRebateOpportunities", () => {
       expect(opp.additionalRebate).toBeCloseTo(opp.projectedRebate - opp.currentRebate, 9)
       expect(opp.additionalRebate).toBeGreaterThan(0)
       expect(opp.roi).toBeCloseTo((opp.additionalRebate / 150_000) * 100, 9)
+      expect(opp.dip).toBeNull()
     })
 
     it("still targets the next tier when the next tier itself pays more", () => {
@@ -520,6 +521,10 @@ describe("buildRebateOpportunities", () => {
         spendNeeded: 140_000,
       })
       expect(result.opportunities[0]!.additionalRebate).toBeCloseTo(200_000 * 0.06 - 60_000 * 0.05, 6)
+      const noted = result.opportunities[0]!.dip
+      expect(noted).toMatchObject({ tierNumber: 2, threshold: 100_000 })
+      expect(noted!.payable).toBeCloseTo(100_000 * 0.02, 6)
+      expect(noted!.shortfall).toBeCloseTo(60_000 * 0.05 - 100_000 * 0.02, 6)
     })
 
     it("drops the contract only when no later tier adds payable rebate", () => {

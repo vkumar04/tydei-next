@@ -29,6 +29,7 @@ function opp(overrides: Partial<RebateOpportunity>): RebateOpportunity {
     contractProjected: null,
     topTierThreshold: 100_000,
     whatIf: null,
+    dip: null,
     ...overrides,
   }
 }

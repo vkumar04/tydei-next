@@ -16,6 +16,7 @@ vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn(async () => ({ facility: { id: "fac-1" }, user: { id: "u-1" } })),
 }))
 
+import { countStrandedPayorLinks } from "@/lib/case-costing/stranded-payor-links"
 import {
   getPayorContractMarginSummary,
   getPayorContractsForFacility,
@@ -102,6 +103,39 @@ describe("getPayorContractMarginSummary", () => {
       unpricedCases: 0,
       linkedOutOfTermCases: 2,
     })
+  })
+
+  it("the card's out-of-term link count is the set the edit warning counts", async () => {
+    const contract = {
+      id: "pc-1",
+      payorName: "Aetna",
+      payorType: "commercial",
+      contractNumber: "A-1",
+      status: "active",
+      effectiveDate: new Date("2024-01-01"),
+      expirationDate: new Date("2024-12-31"),
+      cptRates: [{ cptCode: "29881", rate: 1000 }],
+    }
+    const cases = [
+      { id: "linked-in", dateOfSurgery: new Date("2024-05-01"), totalReimbursement: 0, payorContractId: "pc-1" },
+      { id: "linked-out-stored", dateOfSurgery: new Date("2023-12-31"), totalReimbursement: 7000, payorContractId: "pc-1" },
+      { id: "linked-out-unpriced", dateOfSurgery: new Date("2025-06-01"), totalReimbursement: 0, payorContractId: "pc-1" },
+      { id: "linked-elsewhere-out", dateOfSurgery: new Date("2025-06-01"), totalReimbursement: 0, payorContractId: "pc-2" },
+      { id: "pooled-out", dateOfSurgery: new Date("2025-06-01"), totalReimbursement: 0, payorContractId: null },
+    ].map((c) => ({ ...c, payorClass: "Aetna", primaryCptCode: "29881", totalSpend: 100, procedures: [] }))
+    m.contractFindFirst.mockResolvedValue(contract)
+    m.caseFindMany.mockResolvedValue(cases)
+    const summary = await getPayorContractMarginSummary("pc-1")
+    const findMany = vi.fn(async ({ where }: { where: { payorContractId: string } }) =>
+      cases.filter((c) => c.payorContractId === where.payorContractId),
+    )
+    const warning = await countStrandedPayorLinks(
+      { case: { findMany } } as never,
+      { ...contract, facilityId: "fac-1" },
+    )
+    expect(findMany.mock.calls[0]![0].where).toEqual({ payorContractId: "pc-1", facilityId: "fac-1" })
+    expect(warning).toEqual({ outOfTerm: 2, ineligible: 0 })
+    expect(summary?.linkedOutOfTermCases).toBe(warning?.outOfTerm)
   })
 
   it("reports no margin percent when nothing is priced", async () => {

@@ -3,7 +3,8 @@ import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
 import { calculateMarginalRebate } from "@/lib/rebates/engine/shared/marginal"
 import { sortTiersAscending } from "@/lib/rebates/engine/shared/sort-tiers"
 import { payableTierRebate } from "@/lib/contracts/accrual"
-import { hasPayableStep, type OpportunityWhatIf } from "@/lib/rebate-optimizer/what-if"
+import { pickPayableTierTarget } from "@/lib/contracts/open-period-payable"
+import type { OpportunityWhatIf, TierDipNote } from "@/lib/rebate-optimizer/what-if"
 import type {
   RebateTier,
   TierBoundaryRule,
@@ -78,6 +79,7 @@ export interface RebateOpportunity {
   daysRemaining: number | null
   urgency: UrgencyLevel
   whatIf: OpportunityWhatIf
+  dip: TierDipNote | null
 }
 
 export interface RebateOptimizerEngineOutput {
@@ -323,26 +325,36 @@ export function buildRebateOpportunities(
       continue
     }
 
-    const target = gaps
-      .map((gap) => {
-        const gross = computeRebateUplift(
-          currentSpend,
-          gap.spendNeeded,
-          spendTerm.tiers,
-          spendTerm.method,
-          spendTerm.boundaryRule,
-        )
-        const uplift = applyPaidShare(spendTerm, gross, {
-          currentSpend,
-          projectedSpend: currentSpend + gap.spendNeeded,
-          currentTierNumber: gap.currentTier?.tierNumber ?? 0,
-          projectedTierNumber: gap.nextTier?.tierNumber ?? 0,
-        })
-        return { gap, nextTier: gap.nextTier, uplift }
+    const candidates = gaps.flatMap((gap) => {
+      if (gap.nextTier === null) return []
+      const gross = computeRebateUplift(
+        currentSpend,
+        gap.spendNeeded,
+        spendTerm.tiers,
+        spendTerm.method,
+        spendTerm.boundaryRule,
+      )
+      const uplift = applyPaidShare(spendTerm, gross, {
+        currentSpend,
+        projectedSpend: currentSpend + gap.spendNeeded,
+        currentTierNumber: gap.currentTier?.tierNumber ?? 0,
+        projectedTierNumber: gap.nextTier.tierNumber,
       })
-      .find((c) => hasPayableStep(c.uplift.additionalRebate))
+      return [
+        {
+          tier: { gap, nextTier: gap.nextTier, uplift },
+          threshold: gap.nextTier.thresholdMin,
+          payable: uplift.projectedRebate,
+        },
+      ]
+    })
+    const picked = pickPayableTierTarget(
+      candidates,
+      candidates[0]?.tier.uplift.currentRebate ?? 0,
+    )
+    const target = picked.payableStep ? picked.target?.tier : undefined
 
-    if (!target || target.nextTier === null) {
+    if (!target) {
       droppedContracts.push({
         contractId: contract.contractId,
         contractName: contract.contractName,
@@ -375,6 +387,14 @@ export function buildRebateOpportunities(
       daysRemaining,
       urgency: classifyUrgency(gap.spendNeeded, daysRemaining),
       whatIf: termWhatIf(spendTerm),
+      dip: picked.dip
+        ? {
+            tierNumber: picked.dip.tier.nextTier.tierNumber,
+            threshold: picked.dip.threshold,
+            payable: picked.dip.payable,
+            shortfall: picked.dip.shortfall,
+          }
+        : null,
     })
   }
 

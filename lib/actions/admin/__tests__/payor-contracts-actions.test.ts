@@ -236,7 +236,7 @@ describe("updatePayorContract", () => {
     expect(m.caseFindMany).not.toHaveBeenCalled()
   })
 
-  it("narrowing the term returns the unpriced linked cases left outside it, read at the contract's facility", async () => {
+  it("narrowing the term returns the linked cases outside it, read at the contract's facility", async () => {
     m.caseFindMany.mockResolvedValue([
       { dateOfSurgery: new Date("2024-06-01") },
       { dateOfSurgery: new Date("2025-06-01") },
@@ -249,7 +249,6 @@ describe("updatePayorContract", () => {
     expect(m.caseFindMany.mock.calls[0]![0].where).toEqual({
       payorContractId: "pc-1",
       facilityId: "fac-1",
-      totalReimbursement: { lte: 0 },
     })
     expect(m.logAudit.mock.calls[0]![0].metadata.strandedPayorLinks).toEqual({
       outOfTerm: 1,

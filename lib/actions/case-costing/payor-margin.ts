@@ -13,6 +13,7 @@ import {
   payorContractTermContains,
 } from "@/lib/case-costing/payor-contract-term"
 import { pricedCaseMargin } from "@/lib/case-costing/priced-margin"
+import { strandedPayorLinks } from "@/lib/case-costing/stranded-payor-links"
 
 export interface PayorContractOption {
   id: string
@@ -92,11 +93,13 @@ export async function getPayorContractMarginSummary(
   const cases = claimed.filter((c) =>
     payorContractTermContains(contract, c.dateOfSurgery),
   )
-  const linkedOutOfTermCases = claimed.filter(
-    (c) =>
-      c.payorContractId === contract.id &&
-      !payorContractTermContains(contract, c.dateOfSurgery),
-  ).length
+  const linkedOutOfTermCases =
+    strandedPayorLinks(
+      contract,
+      facilityCases
+        .filter((c) => c.payorContractId === contract.id)
+        .map((c) => new Date(c.dateOfSurgery)),
+    )?.outOfTerm ?? 0
 
   const margin = pricedCaseMargin(
     cases.map((c) => ({

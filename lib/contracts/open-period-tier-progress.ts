@@ -7,9 +7,10 @@ import {
 } from "@/lib/contracts/open-period-projection"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import {
-  noPayableStepReason,
+  noPayableStepReasonForShare,
   opportunityStepKind,
   type OpportunityStepKind,
+  type TierDipNote,
 } from "@/lib/rebate-optimizer/what-if"
 import {
   tierReach,
@@ -36,6 +37,7 @@ export interface OpenPeriodTierProgress {
   additional: number
   stepKind: OpportunityStepKind
   noPayableStepReason: string | null
+  dip: TierDipNote | null
   daysElapsed: number
   periodDays: number
   monthlySpendRate: number
@@ -97,9 +99,8 @@ export function openPeriodTierProgress(
     additional: step.additional,
     stepKind,
     noPayableStepReason:
-      stepKind === "no_payable_step"
-        ? noPayableStepReason({ tiers: [], method: "cumulative", share: state.share })
-        : null,
+      stepKind === "no_payable_step" ? noPayableStepReasonForShare(state.share) : null,
+    dip: step.dip,
     daysElapsed: reach.daysElapsed,
     periodDays: reach.periodDays,
     monthlySpendRate: reach.monthlySpendRate,

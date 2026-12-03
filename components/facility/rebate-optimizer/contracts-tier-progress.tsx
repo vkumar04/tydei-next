@@ -11,6 +11,7 @@ import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 import {
   noPayableStepReason,
   opportunityStepKind,
+  tierDipNote,
   opportunityTierRateLabel,
 } from "@/lib/rebate-optimizer/what-if"
 
@@ -144,6 +145,11 @@ export function ContractsTierProgress({
                       {formatCurrency(contract.projectedAdditionalRebate)}
                     </span>
                   </p>
+                  {contract.dip && (
+                    <p className="text-sm text-amber-700 dark:text-amber-400 mt-1">
+                      {tierDipNote(contract.dip, contract.nextTier, contract.nextTierThreshold)}
+                    </p>
+                  )}
                 </div>
               )}
             </div>

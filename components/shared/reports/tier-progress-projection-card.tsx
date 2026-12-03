@@ -8,6 +8,7 @@ import {
 import { StatCard } from "@/components/shared/stats/stat-card"
 import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import type { OpenPeriodTierProgress } from "@/lib/contracts/open-period-tier-progress"
+import { tierDipNote } from "@/lib/rebate-optimizer/what-if"
 
 export function TierProgressProjectionCard({
   progress,
@@ -54,6 +55,11 @@ export function TierProgressProjectionCard({
             }
           />
         </div>
+        {progress.dip && progress.nextTierThreshold !== null ? (
+          <p className="mt-3 text-sm text-amber-700 dark:text-amber-400">
+            {tierDipNote(progress.dip, progress.nextTierNumber, progress.nextTierThreshold)}
+          </p>
+        ) : null}
         {noPayableStep ? (
           <p className="mt-3 text-sm text-muted-foreground">
             No additional rebate projected for reaching Tier{" "}

@@ -37,6 +37,7 @@ const TIER_PROGRESS_CONCURRENCY = 4
 interface ContractTierBasis {
   tierSpend: number
   nextStepPayable: boolean
+  targetTierNumber: number | null
   periodEnd: string
   term: AccrualContract["terms"][number]
 }
@@ -77,6 +78,7 @@ export async function loadOpenPeriodTierBasis(
       ? {
           tierSpend: progress.tierSpend,
           nextStepPayable: progress.stepKind === "payable_step",
+          targetTierNumber: progress.nextTierNumber,
           periodEnd: progress.periodEnd,
           term,
         }
@@ -257,6 +259,7 @@ export async function runAlertSynthesisForFacility(
       vendorName: c.vendor?.name ?? "Unknown vendor",
       currentSpend: basis?.tierSpend ?? 0,
       nextStepPayable: basis?.nextStepPayable ?? false,
+      targetTierNumber: basis?.targetTierNumber ?? null,
       tiers,
       tierPeriodEnd: basis ? new Date(basis.periodEnd) : null,
     }

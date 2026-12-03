@@ -302,16 +302,19 @@ never the test.
 
       A later contract edit can strand a link. `updateFacilityPayorContract`
       and the admin `updatePayorContract` count, after a change to the term
-      or the status, the linked cases with no stored reimbursement that the
-      edit leaves out of term (they price $0) or on a status that is not
-      rate-eligible (the link is ignored and the `payorClass` heuristic
-      applies) with `countStrandedPayorLinks`
-      (`lib/case-costing/stranded-payor-links.ts`), return it as
-      `strandedPayorLinks`, and write it to the audit log. The client calls
-      `warnStrandedPayorLinks("<action label>", result)`
-      (`hooks/stranded-payor-links-toast.ts`), which shows a warning toast.
-      A new caller must do both halves. The payor margin card also counts a
-      contract's own out-of-term links (`linkedOutOfTermCases`).
+      or the status, every case linked to the contract that is out of term
+      (left off the contract's card; $0 unless it has a stored
+      reimbursement) or on a status that is not rate-eligible (the link is
+      ignored and the `payorClass` heuristic applies) with
+      `countStrandedPayorLinks` (`lib/case-costing/stranded-payor-links.ts`),
+      return it as `strandedPayorLinks`, and write it to the audit log. The
+      count is the state after the edit, not what the edit changed, so the
+      toast says "N linked cases are outside the contract's term" and never
+      "now". The client calls `warnStrandedPayorLinks("<action label>",
+      result)` (`hooks/stranded-payor-links-toast.ts`), which shows a
+      warning toast. A new caller must do both halves. The payor margin
+      card's `linkedOutOfTermCases` is the same set through the same
+      `strandedPayorLinks` function.
 
       Every transaction that links a case to a payor contract, or edits,
       moves or deletes one, first takes the row lock with
@@ -421,8 +424,14 @@ never the test.
       detail (`getCases`, `getCase`), the costing report, the payor-mix
       card's reimbursement by payor (`getFacilityPayorMix`), the
       scorecards, true margin — loads `loadPayorRateSchedule` and calls
-      `resolveCaseReimbursement`. The scanner fails a file that reads
-      `totalReimbursement` off a case query without the resolver.
+      `resolveCaseReimbursement`. The scanner works per function: one that
+      selects or aggregates `totalReimbursement` (through any client name
+      or a nested `case` / `cases` relation), or loads a full case row and
+      reads the field, must call the resolver itself or a helper in the
+      same file that does. Raw SQL reading the stored reimbursement or
+      margin off `case_record` fails too, and so does a `payorContract`
+      update or delete, or a case write that sets a link, in a function
+      that has not called `lockPayorContractRow` first.
     - **Payor mix follows the link.** `casePayorMixClass(facilityContracts,
       { payorClass, payorContractId })` returns the linked contract's type
       mapped by `payorMixClassForContractType` (commercial → commercial,
@@ -568,12 +577,23 @@ never the test.
   tier-threshold alert label or skip it through `opportunityStepKind`
   (`lib/rebate-optimizer/what-if.ts`); the alert synthesis passes
   `nextStepPayable` and raises nothing for such a step, so an open alert
-  for it drops out of the keep set and auto-resolves on the next run. The
-  optimizer engine looks past a flat next tier (`laterTierGaps`): it
-  targets the first later tier that adds payable rebate — a fixed-dollar
-  ladder whose next tier pays the same but a later one pays more stays an
-  opportunity — and drops the contract as `NO_ADDITIONAL_REBATE` only when
-  no later tier does. Renewal risk does not read that
+  for it drops out of the keep set and auto-resolves on the next run.
+  Every surface looks past a flat next tier with one rule,
+  `pickPayableTierTarget` (`lib/contracts/open-period-payable.ts`): the
+  target is the first later tier that adds payable rebate, so a
+  fixed-dollar ladder whose next tier pays the same but a later one pays
+  more stays an opportunity. `openPeriodTierStep` applies it, so the
+  optimizer's tier list and ranked list, the Calculations card and the
+  tier-threshold alert (`targetTierNumber`) name the same tier, gap and
+  additional rebate as the optimizer engine (`laterTierGaps`), which
+  drops a contract as `NO_ADDITIONAL_REBATE` only when no later tier pays
+  more; the other surfaces then point at the immediate next tier with
+  "no additional rebate projected". When a skipped tier pays less than
+  today (a rate dip under a cumulative ladder), the step carries `dip`
+  and the tier list and the card print `tierDipNote`: spend that lands
+  between that tier's threshold and the target's earns less. Do not pick
+  a next tier by hand (`rebate-optimizer-open-period.test.ts` compares
+  the surfaces). Renewal risk does not read that
   period-to-date figure: its utilization input is the last closed
   evaluation period's (`lastClosed` on the projection, which carries that
   period's paid `share`), measured payable over payable ceiling

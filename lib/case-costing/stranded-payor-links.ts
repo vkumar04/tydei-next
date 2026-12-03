@@ -41,11 +41,7 @@ export async function countStrandedPayorLinks(
   contract: PayorContractStatusInput & { id: string; facilityId: string },
 ): Promise<StrandedPayorLinks | null> {
   const linked = await tx.case.findMany({
-    where: {
-      payorContractId: contract.id,
-      facilityId: contract.facilityId,
-      totalReimbursement: { lte: 0 },
-    },
+    where: { payorContractId: contract.id, facilityId: contract.facilityId },
     select: { dateOfSurgery: true },
   })
   return strandedPayorLinks(
