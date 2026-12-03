@@ -93,6 +93,15 @@ export function MassUploadQueueList({
                     {doc.error}
                   </p>
                 )}
+                {doc.partialWarning && (
+                  <p
+                    role="alert"
+                    data-testid="partial-extraction-alert"
+                    className="mt-1 rounded border border-destructive/50 bg-destructive/10 px-2 py-1 text-xs text-destructive"
+                  >
+                    {doc.partialWarning}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-2">

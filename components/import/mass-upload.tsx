@@ -202,6 +202,8 @@ export function MassUpload({
               : null
             updateDocument(doc.id, {
               extracted: richData,
+              partialWarning:
+                typeof result?.partialWarning === "string" ? result.partialWarning : null,
               status: "completed",
               progress: 100,
             })
@@ -290,7 +292,7 @@ export function MassUpload({
   const retryFailed = () => {
     const failed = documentsRef.current.filter((d) => d.status === "error")
     failed.forEach((d) =>
-      updateDocument(d.id, { status: "pending", error: null, progress: 0 })
+      updateDocument(d.id, { status: "pending", error: null, partialWarning: null, progress: 0 })
     )
     processAllDocuments()
   }

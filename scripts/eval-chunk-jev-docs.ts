@@ -8,9 +8,10 @@ export type PageTruth = {
   totalValue?: number
   capitalCost?: number
   tiers?: EvalTier[]
+  productCategories?: string[]
 }
 
-export type EvalPage = { kind: string; lines: string[]; terms: boolean; facts: boolean; truth?: PageTruth }
+export type EvalPage = { kind: string; lines: string[]; terms: boolean; facts: boolean; scope?: boolean; truth?: PageTruth }
 
 export type DocTruth = {
   vendor: string
@@ -20,6 +21,7 @@ export type DocTruth = {
   totalValue?: number
   capitalCost?: number
   tiers: EvalTier[]
+  productCategories?: string[]
 }
 
 export type EvalDoc = { name: string; scanned: boolean; pages: EvalPage[]; truth: DocTruth }
@@ -372,6 +374,32 @@ function strykerMsa(): EvalDoc {
   return { name: "stryker-msa", scanned: false, pages, truth }
 }
 
+const MEDTRONIC_CATEGORIES = [
+  "Thoracolumbar fixation systems",
+  "Cervical plates and screws",
+  "Interbody fusion devices",
+  "Bone graft substitutes and biologics",
+  "Spinal cord stimulation leads",
+  "Kyphoplasty kits",
+  "Navigation-enabled instruments",
+]
+
+function coveredCategoriesPage(): EvalPage {
+  return {
+    kind: "covered-categories",
+    lines: [
+      "EXHIBIT A - COVERED PRODUCT CATEGORIES",
+      "",
+      ...MEDTRONIC_CATEGORIES,
+      "Procedures: CPT 22612, 22630, 22633, 22840, 22842, 63650",
+    ],
+    terms: false,
+    facts: false,
+    scope: true,
+    truth: { productCategories: MEDTRONIC_CATEGORIES },
+  }
+}
+
 function medtronicProse(): EvalDoc {
   resetSections()
   const truth: DocTruth = {
@@ -383,6 +411,7 @@ function medtronicProse(): EvalDoc {
       { min: 400_000, type: "percent", value: 3 },
       { min: 900_000, type: "percent", value: 5 },
     ],
+    productCategories: MEDTRONIC_CATEGORIES,
   }
   const cover: EvalPage = {
     kind: "cover",
@@ -433,7 +462,9 @@ function medtronicProse(): EvalDoc {
     incentive,
     boilerplatePage(["recalls"]),
     boilerplatePage(["insurance"]),
-    ...boilerplateRun([["warranty"], ["indemnification"], ["confidentiality"], ["ordering"], ["title"], ["baa"], ["audit"], ["notices"]]),
+    ...boilerplateRun([["warranty"], ["indemnification"], ["confidentiality"]]),
+    coveredCategoriesPage(),
+    ...boilerplateRun([["title"], ["baa"], ["audit"], ["notices"]]),
     signaturePage("Medtronic USA, Inc.", "Lighthouse Surgical Center"),
   ]
   return { name: "medtronic-prose", scanned: false, pages, truth }

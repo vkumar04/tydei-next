@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { createHash } from "node:crypto"
+import { contractExtractionCacheKey } from "@/lib/ai/extraction-cache-key"
 import type { OcrPdfOptions } from "@/lib/ai/ocr-pdf"
 import type { ModelCall } from "../support/ai-route-helpers"
 
@@ -75,6 +76,8 @@ type ExtractResponse = {
   s3Key?: string
   cached?: boolean
   pdfText?: string
+  partial?: boolean
+  reviewWarnings?: { path: string[]; severity: string; message: string }[]
   error?: string
   details?: string
 }
@@ -213,7 +216,8 @@ describe("POST /api/ai/extract-contract — extraction cache", () => {
       s3Key: `contracts/${userId}/1700000000000-abcd1234-omx-agreement.pdf`,
     })
     expect(body.pdfText).toContain(CONTRACT_FIXTURE.contractNumber)
-    const fileHash = createHash("sha256").update(textPdf).digest("hex")
+    const fileHash = contractExtractionCacheKey(textPdf)
+    expect(fileHash).not.toBe(createHash("sha256").update(textPdf).digest("hex"))
     expect(db.contractExtractionCache.findUnique).toHaveBeenCalledWith({
       where: { userId_fileHash: { userId, fileHash } },
     })
@@ -264,7 +268,8 @@ describe("POST /api/ai/extract-contract — text PDF ≤ 10 pages", () => {
     expect(body.s3Key).toMatch(new RegExp(`^contracts/${userId}/\\d+-[0-9a-f]{8}-OMX_Agreement__signed_\\.pdf$`))
     expect(uploadFile).toHaveBeenCalledWith(body.s3Key, expect.any(Uint8Array), "application/pdf")
 
-    const fileHash = createHash("sha256").update(textPdf).digest("hex")
+    const fileHash = contractExtractionCacheKey(textPdf)
+    expect(fileHash).not.toBe(createHash("sha256").update(textPdf).digest("hex"))
     const upsertArg = db.contractExtractionCache.upsert.mock.calls[0]![0] as {
       where: unknown
       create: { userId: string; fileHash: string; filename: string; extracted: unknown; s3Key: string; expiresAt: Date }
@@ -402,6 +407,52 @@ describe("POST /api/ai/extract-contract — chunked path", () => {
       expect.any(Error),
       expect.objectContaining({ userId, file: "twelve.pdf", pageCount: 12 }),
     )
+    expect(recordClaudeUsage).not.toHaveBeenCalled()
+  })
+
+  it("warns, logs and skips the cache when one section of a chunked PDF cannot be read", async () => {
+    ai.generateObject.mockImplementation(async (call) => {
+      if (promptText(call).includes("This is chunk 1-10 of")) throw new Error("529 overloaded_error")
+      return fakeObjectResult(fakeChunk({ vendorName: CONTRACT_FIXTURE.vendor }))
+    })
+    const { status, body } = await uploadPdf(twelvePagePdf, "twelve.pdf")
+    expect(status).toBe(200)
+    expect(body.partial).toBe(true)
+    expect(body.reviewWarnings?.[0]?.message).toMatch(
+      /^Incomplete extraction: 1 of 2 sections of this document could not be read \(pages 1-10\)/,
+    )
+    expect(consoleError).toHaveBeenCalledWith(
+      "[extract-contract] partial extraction: 1 of 2 sections could not be read",
+      expect.objectContaining({
+        userId,
+        file: "twelve.pdf",
+        pageCount: 12,
+        failedSections: [expect.objectContaining({ pageStart: 1, pageEnd: 10, kind: "error" })],
+      }),
+    )
+    expect(db.contractExtractionCache.upsert).not.toHaveBeenCalled()
+  })
+
+  it("reports a complete chunked extraction as not partial and caches it", async () => {
+    ai.generateObject.mockResolvedValue(fakeObjectResult(fakeChunk({ vendorName: CONTRACT_FIXTURE.vendor })))
+    const { body } = await uploadPdf(twelvePagePdf, "twelve.pdf")
+    expect(body.partial).toBe(false)
+    expect(body.reviewWarnings ?? []).toEqual([])
+    expect(db.contractExtractionCache.upsert).toHaveBeenCalledTimes(1)
+  })
+
+  it("answers 499 and records nothing when Next aborts the request with ResponseAborted", async () => {
+    const controller = new AbortController()
+    const aborted = Object.assign(new Error("aborted"), { name: "ResponseAborted" })
+    ai.generateObject.mockImplementation(async () => {
+      controller.abort(aborted)
+      throw aborted
+    })
+    const form = new FormData()
+    form.append("file", fileOf(twelvePagePdf, "twelve.pdf", "application/pdf"))
+    const res = await POST(new Request(URL, { method: "POST", body: form, signal: controller.signal }))
+    expect(res.status).toBe(499)
+    expect(db.contractExtractionCache.upsert).not.toHaveBeenCalled()
     expect(recordClaudeUsage).not.toHaveBeenCalled()
   })
 
