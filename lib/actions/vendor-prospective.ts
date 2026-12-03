@@ -30,6 +30,10 @@ import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { vendorCogScopedByDivisions } from "@/lib/contracts/vendor-cog-scope"
 import {
+  loadFacilityCogForCallerVendor,
+  sumFacilityVendorSpend,
+} from "@/lib/vendors/facility-vendor-spend"
+import {
   dealAssumptionsSchema,
   fractionToWholePct,
   type DealAssumptions,
@@ -135,22 +139,9 @@ export async function getFacilityCurrentStateForVendor(
     },
     select: { id: true },
   })
-  if (!connection) {
-    return serialize({
-      facilityId: facility.id,
-      facilityName: facility.name,
-      mode: "one_way" as const,
-      currentVendorSpend: 0,
-      annualCaseVolume: 0,
-      measuredReimbursement: 0,
-      reimbursementCoverage: { withRate: 0, totalCases: 0 },
-      hasData: false,
-    })
-  }
-
   const { start, end } = getTrailing12MonthWindow()
-  const [vendorSpend, cases, cptRateSchedule] = await Promise.all([
-    prisma.vendorCogRecord.aggregate({
+  if (!connection) {
+    const ownSales = await prisma.vendorCogRecord.aggregate({
       where: {
         AND: [
           vendorCogScopedByDivisions(vendor.id, divisionIds),
@@ -159,6 +150,26 @@ export async function getFacilityCurrentStateForVendor(
       },
       _sum: { extendedPrice: true },
       _count: { _all: true },
+    })
+    return serialize({
+      facilityId: facility.id,
+      facilityName: facility.name,
+      mode: "one_way" as const,
+      currentVendorSpend: Number(ownSales._sum.extendedPrice ?? 0),
+      annualCaseVolume: 0,
+      measuredReimbursement: 0,
+      reimbursementCoverage: { withRate: 0, totalCases: 0 },
+      hasData: ownSales._count._all > 0,
+    })
+  }
+
+  const [vendorRows, cases, cptRateSchedule] = await Promise.all([
+    loadFacilityCogForCallerVendor({
+      facilityId,
+      vendorId: vendor.id,
+      divisionIds,
+      start,
+      end,
     }),
     prisma.case.findMany({
       where: { facilityId },
@@ -174,7 +185,7 @@ export async function getFacilityCurrentStateForVendor(
     loadPayorRateSchedule(facilityId),
   ])
 
-  const totalSpend = Number(vendorSpend._sum.extendedPrice ?? 0)
+  const totalSpend = sumFacilityVendorSpend(vendorRows)
 
   let minSurgeryMs = Number.POSITIVE_INFINITY
   let maxSurgeryMs = Number.NEGATIVE_INFINITY
@@ -215,7 +226,7 @@ export async function getFacilityCurrentStateForVendor(
     annualCaseVolume: Math.round(cases.length / spanYears),
     measuredReimbursement: split.pricedReimbursement,
     reimbursementCoverage: { withRate: split.pricedCaseCount, totalCases: cases.length },
-    hasData: vendorSpend._count._all > 0,
+    hasData: vendorRows.length > 0,
   })
 }
 
@@ -260,26 +271,19 @@ export async function getFacilityActualsForVendor(
   if (!connection) return { mode: "one_way" }
 
   const divisionIds = await callerVendorDivisionIds(user.id, vendor.id)
-  const divisionCategoryKeys = await divisionCategoryKeySet(divisionIds)
 
   const wanted = new Set(
     itemNumbers.map((s) => normalizeSku(s)).filter((s) => s.length > 0),
   )
   const { start, end } = getTrailing12MonthWindow()
 
-  const [vendorRows, facilityCategoryGroups] = await Promise.all([
-    prisma.cOGRecord.findMany({
-      where: {
-        facilityId,
-        vendorId: vendor.id,
-        transactionDate: { gte: start, lte: end },
-      },
-      select: {
-        vendorItemNo: true,
-        extendedPrice: true,
-        quantity: true,
-        category: true,
-      },
+  const [scopedRows, facilityCategoryGroups] = await Promise.all([
+    loadFacilityCogForCallerVendor({
+      facilityId,
+      vendorId: vendor.id,
+      divisionIds,
+      start,
+      end,
     }),
     prisma.cOGRecord.groupBy({
       by: ["category"],
@@ -288,16 +292,11 @@ export async function getFacilityActualsForVendor(
     }),
   ])
 
-  const scopedRows = vendorRows.filter((r) =>
-    categoryInDivisionScope(r.category, divisionCategoryKeys),
-  )
-
-  let vendorSpend = 0
+  const vendorSpend = sumFacilityVendorSpend(scopedRows)
   const vendorCategories = new Set<string>()
   const bySku = new Map<string, { spend: number; qty: number }>()
   for (const r of scopedRows) {
     const spend = Number(r.extendedPrice ?? 0)
-    vendorSpend += spend
     const canon = canonicalizeCategoryName(r.category ?? "")
     if (canon !== "") vendorCategories.add(canon)
     const key = normalizeSku(r.vendorItemNo)

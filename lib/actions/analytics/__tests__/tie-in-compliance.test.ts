@@ -29,6 +29,7 @@ vi.mock("@/lib/db", () => ({
         id: "c-1",
         vendorId: "v-1",
         facilityId: "fac-1",
+        contractFacilities: [{ facilityId: "fac-2" }],
         terms: [
           { id: "t-1", termName: "Primary Term", minimumPurchaseCommitment: 200_000, tiers: [] },
           {
@@ -143,7 +144,7 @@ describe("getTieInCompliance on matched open-period spend", () => {
     }
     const r = await getTieInCompliance("c-1", "all_or_nothing")
     expect(state.windowCalls.map((c) => (c.term as { id: string }).id)).toEqual(["t-3"])
-    expect(state.windowCalls[0]!.facilityIds).toEqual(["fac-1"])
+    expect(state.windowCalls[0]!.facilityIds).toEqual(["fac-1", "fac-2"])
     expect(r.members[2]).toMatchObject({
       currentSpend: 1234,
       periodStart: "2026-07-05T00:00:00.000Z",
@@ -170,6 +171,7 @@ describe("getTieInCompliance on matched open-period spend", () => {
     }
     await getTieInCompliance("c-1", "all_or_nothing")
     expect(state.projectionCalls[0]![1]).toBeNull()
+    expect(state.windowCalls[0]!.facilityIds).toEqual(["fac-1", "fac-2"])
   })
 
   it("does not read trailing-12-month or vendor-wide spend in source", () => {

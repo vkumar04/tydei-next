@@ -97,4 +97,21 @@ describe("submitVendorInvoice", () => {
     expect(errSpy).toHaveBeenCalled()
     errSpy.mockRestore()
   })
+
+  it("returns success with a warning when the recompute fails after the invoice is written", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    recompute.mockRejectedValueOnce(new Error("lock timeout on rebate"))
+    const result = await submitVendorInvoice({
+      facilityId: "fac-1",
+      invoiceNumber: "INV-103",
+      totalAmount: 10,
+    } as Parameters<typeof submitVendorInvoice>[0])
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.data.id).toBe("inv-1")
+    expect(result.data.warning).toMatch(/submitted/)
+    expect(result.data.warning).toMatch(/do not need to resubmit/)
+    expect(result.data.warning).not.toMatch(/lock timeout/)
+    errSpy.mockRestore()
+  })
 })

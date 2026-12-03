@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db"
 import { refreshContractMetricsWithFacility } from "@/lib/contracts/refresh-contract-metrics"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
+import { RECOMPUTE_FAILURE_REASON } from "@/lib/contracts/recompute/failure-reason"
 
 export interface ContractRefreshFailure {
   step: string
@@ -9,9 +10,6 @@ export interface ContractRefreshFailure {
   contractId: string
 }
 
-function reasonOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
 
 export async function recomputeShortfallLedgersForContracts(
   contracts: readonly { id: string; contractType: string }[],
@@ -30,7 +28,7 @@ export async function recomputeShortfallLedgersForContracts(
       await recomputeTieInShortfallLedgerWithFacility(c.id, facilityId)
     } catch (err) {
       console.error("[shortfall-ledger]", err, { contractId: c.id, facilityId })
-      failures.push({ step: "shortfall-ledger", reason: reasonOf(err), contractId: c.id })
+      failures.push({ step: "shortfall-ledger", reason: RECOMPUTE_FAILURE_REASON, contractId: c.id })
     }
   }
   return failures
@@ -83,7 +81,7 @@ export async function refreshContractMetricsForVendor(input: {
         facilityId: input.facilityId,
         contractId: c.id,
       })
-      failures.push({ step: "refresh-metrics", reason: reasonOf(err), contractId: c.id })
+      failures.push({ step: "refresh-metrics", reason: RECOMPUTE_FAILURE_REASON, contractId: c.id })
     }
   }
   const errored = failures.length

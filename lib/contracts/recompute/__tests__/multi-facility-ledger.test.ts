@@ -463,7 +463,7 @@ describe("recomputeAccrualsAfterCogChange reports failures instead of swallowing
       .mockRejectedValueOnce(new Error("lock timeout"))
     const report = await recomputeAccrualsAfterCogChange("f-1", ["v-1"])
     expect(report.failures).toEqual([
-      { step: "accrual-recompute", reason: "lock timeout", contractId: "c-1" },
+      { step: "accrual-recompute", reason: "Failed. Details are in the server log.", contractId: "c-1" },
     ])
     expect(report.recomputedContractIds).toEqual([])
     spy.mockRestore()
@@ -477,7 +477,7 @@ describe("recomputeAccrualsAfterCogChange reports failures instead of swallowing
       .mockRejectedValueOnce(new Error("lock timeout"))
     const result = await updateContract("c-1", { status: "expired" })
     expect(result.recomputeFailures).toEqual([
-      { step: "accrual-recompute (c-1)", reason: "lock timeout" },
+      { step: "accrual-recompute (c-1)", reason: "Failed. Details are in the server log." },
     ])
     expect(result.status).toBe("expired")
     spy.mockRestore()

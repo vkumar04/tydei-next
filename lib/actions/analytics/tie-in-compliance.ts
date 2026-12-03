@@ -19,6 +19,10 @@ import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { isThresholdTermType } from "@/lib/contracts/threshold-tier-payout"
 import {
+  contractAccrualFacilityIds,
+  contractParticipatingFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
+import {
   tieInMemberCompliance,
   type TieInComplianceSummary,
 } from "@/lib/contracts/tie-in-member-compliance"
@@ -89,8 +93,11 @@ async function computeTieInCompliance(
     now,
   )
 
+  const spendFacilityIds = callerFacilityId
+    ? contractAccrualFacilityIds(contract, callerFacilityId)
+    : contractParticipatingFacilityIds(contract)
   const [cogCategoryUniverse, carveOutExclusion] = await Promise.all([
-    facilityCogCategoryUniverse(cogScopeFacilityIds),
+    facilityCogCategoryUniverse(spendFacilityIds),
     loadCarveOutSpendExclusion(contract.id, contract.terms),
   ])
   const members = await Promise.all(
@@ -106,7 +113,7 @@ async function computeTieInCompliance(
         : await loadTermOpenWindowSpend({
             contract,
             term: t,
-            facilityIds: cogScopeFacilityIds,
+            facilityIds: spendFacilityIds,
             cogCategoryUniverse,
             carveOutExclusion,
             thresholdContractCategoryName: isThresholdTermType(t.termType)

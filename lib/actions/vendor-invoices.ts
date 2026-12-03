@@ -57,6 +57,9 @@ export async function getInvoicesForVendor(input?: Partial<InvoiceFilters>) {
   return serialize({ invoices: rows, total })
 }
 
+const SUBMITTED_RECOMPUTE_WARNING =
+  "The invoice was submitted, but the facility's rebate figures could not be refreshed yet. They update on the next recompute; you do not need to resubmit."
+
 export async function submitVendorInvoice(
   input: SubmitVendorInvoiceInput,
 ): Promise<SafeResult<InvoiceWriteResult>> {
@@ -181,7 +184,17 @@ export async function submitVendorInvoice(
     }
 
     await syncPricingErrorAlertsSafely("submitVendorInvoice", data.facilityId)
-    await recomputeAccrualsAfterInvoiceChange(data.facilityId, [vendor.id])
+    let warning: string | undefined
+    try {
+      await recomputeAccrualsAfterInvoiceChange(data.facilityId, [vendor.id])
+    } catch (err) {
+      console.error("[submitVendorInvoice] accrual recompute failed after submit", err, {
+        vendorId: vendor.id,
+        facilityId: data.facilityId,
+        invoiceId: invoice.id,
+      })
+      warning = SUBMITTED_RECOMPUTE_WARNING
+    }
     revalidatePath("/vendor/invoices")
     revalidatePath("/dashboard/invoice-validation")
 
@@ -191,6 +204,7 @@ export async function submitVendorInvoice(
         id: invoice.id,
         invoiceNumber: invoice.invoiceNumber,
         status: invoice.status,
+        ...(warning ? { warning } : {}),
       },
     }
   } catch (err) {

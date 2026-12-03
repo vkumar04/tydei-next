@@ -173,6 +173,12 @@ never the test.
     vendor membership, so it is not the
     boundary: the pages (`notFound()`) and every action still scope by
     themselves.
+  - **Audit lines on a grouped contract.** The primary vendor's Calculations
+    audit (`getVendorRebateCalculationAudit`) lists every COG line matched to
+    its own contract at the contract's participating facilities, including
+    lines bought from the grouped secondary vendors: they drive its rebate.
+    Lines not matched to that contract are never shown, and the query is
+    capped (most recent 5,000).
   - **Other shapes:** `vendorAlertScope(vendorId, divisionIds)`
     (`lib/alerts/vendor-alert-scope.ts`) for alerts — spread it into `AND`; it
     keeps vendor-portal alerts whose contract, if any, is primary-visible and
