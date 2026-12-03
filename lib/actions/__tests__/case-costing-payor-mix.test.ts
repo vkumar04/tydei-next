@@ -4,11 +4,14 @@ interface CaseRow {
   id: string
   facilityId: string
   payorClass?: string | null
+  payorContractId?: string | null
   totalReimbursement: number
 }
 
 let caseRows: CaseRow[] = []
 let lastSelect: Record<string, unknown> | null = null
+let contractRows: Array<{ id: string; payorName: string; payorType: string }> = []
+let lastContractWhere: Record<string, unknown> | null = null
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -26,10 +29,17 @@ vi.mock("@/lib/db", () => ({
             .filter((c) => c.facilityId === where.facilityId)
             .map((c) => ({
               payorClass: c.payorClass ?? null,
+              payorContractId: c.payorContractId ?? null,
               totalReimbursement: c.totalReimbursement,
             }))
         },
       ),
+    },
+    payorContract: {
+      findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+        lastContractWhere = where
+        return contractRows
+      }),
     },
   },
 }))
@@ -53,6 +63,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   caseRows = []
   lastSelect = null
+  contractRows = []
+  lastContractWhere = null
   requireFacilityMock.mockResolvedValue({
     facility: { id: "fac-1" },
     user: { id: "user-1" },
@@ -120,9 +132,40 @@ describe("getFacilityPayorMix", () => {
     expect(result.totalReimbursement).toBe(100)
   })
 
-  it("projects only payorClass + totalReimbursement from Case (no overfetch)", async () => {
+  it("projects only the payor fields + totalReimbursement from Case (no overfetch)", async () => {
     await getFacilityPayorMix()
-    expect(lastSelect).toEqual({ payorClass: true, totalReimbursement: true })
+    expect(lastSelect).toEqual({
+      payorClass: true,
+      payorContractId: true,
+      totalReimbursement: true,
+    })
+  })
+
+  it("a valid link classifies the case by the linked contract's type, not its payorClass", async () => {
+    contractRows = [
+      { id: "pc-ma", payorName: "Humana Gold Plus", payorType: "medicare_advantage" },
+      { id: "pc-mcd", payorName: "Molina", payorType: "medicaid_managed" },
+      { id: "pc-com", payorName: "Aetna", payorType: "commercial" },
+    ]
+    caseRows = [
+      { id: "c-1", facilityId: "fac-1", payorClass: "Humana", payorContractId: "pc-ma", totalReimbursement: 100 },
+      { id: "c-2", facilityId: "fac-1", payorClass: null, payorContractId: "pc-mcd", totalReimbursement: 200 },
+      { id: "c-3", facilityId: "fac-1", payorClass: "Self-Pay", payorContractId: "pc-com", totalReimbursement: 300 },
+      { id: "c-4", facilityId: "fac-1", payorClass: "Humana", payorContractId: null, totalReimbursement: 400 },
+      { id: "c-5", facilityId: "fac-1", payorClass: "Medicare", payorContractId: "pc-gone", totalReimbursement: 500 },
+    ]
+    const result = await getFacilityPayorMix()
+    expect(result.casesWithoutPayor).toBe(0)
+    expect(result.reimbursementByPayor).toMatchObject({
+      medicare: 600,
+      medicaid: 200,
+      commercial: 700,
+      private: 0,
+    })
+    expect(lastContractWhere).toEqual({
+      facilityId: "fac-1",
+      status: { in: ["active", "expired"] },
+    })
   })
 
   it("emits a case_costing.payor_mix_viewed audit log", async () => {

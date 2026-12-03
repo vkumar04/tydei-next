@@ -14,7 +14,7 @@ import {
   type CaseForAverages,
   type FacilityAverages,
 } from "@/lib/case-costing/facility-averages"
-import { classifyPayorClass } from "@/lib/case-costing/payor-mix"
+import { casePayorMixClass } from "@/lib/case-costing/payor-compatibility"
 import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 
@@ -57,7 +57,10 @@ export async function getSurgeonScorecardsForFacility(): Promise<Surgeon[]> {
         cptRateSchedule,
         c.dateOfSurgery,
       ),
-      payorType: classifyPayorClass(c.payorClass),
+      payorType: casePayorMixClass(cptRateSchedule.contracts, {
+        payorClass: c.payorClass,
+        payorContractId: c.payorContractId,
+      }),
     }))
 
   const surgeons = deriveSurgeons({ cases: input })

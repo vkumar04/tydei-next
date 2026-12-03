@@ -3,6 +3,7 @@ import {
   hasCommercialPayorBrand,
   isMedicaidManagedBrand,
   isMedicareAdvantageShorthand,
+  payorMixClassForContractType,
   type PayorType as CasePayorType,
 } from "./payor-mix"
 import {
@@ -277,6 +278,17 @@ export function payorContractsForCase<
   const linked = linkedPayorContract(facilityContracts, c.payorContractId)
   if (linked) return [linked]
   return compatiblePayorContracts(facilityContracts, casePayorProfile(c.payorClass))
+}
+
+export function casePayorMixClass<T extends { id: string; payorType: string }>(
+  facilityContracts: readonly T[],
+  c: CasePayorLink,
+): CasePayorType | null {
+  const linked = linkedPayorContract(facilityContracts, c.payorContractId)
+  return (
+    (linked ? payorMixClassForContractType(linked.payorType) : null) ??
+    classifyPayorClass(c.payorClass)
+  )
 }
 
 export function casesCompatibleWithPayorContract<

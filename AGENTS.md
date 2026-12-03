@@ -306,6 +306,27 @@ never the test.
       `case.updateMany` to null both in the same transaction as the delete
       or move. The foreign key's `SET NULL` is only the backstop for a
       delete that bypasses those actions, and it leaves the source behind.
+    - **Single-contract surfaces price through the same resolver.** The
+      payor margin card (`getPayorContractMarginSummary`) and the margin
+      calculator (`calculatePayorMargins`) filter with
+      `casesCompatibleWithPayorContract` and price every remaining case
+      with `resolveCaseReimbursement` on the single-contract schedule from
+      `loadPayorContractRateSchedule`: stored reimbursement first, then the
+      best in-term rate across the primary and procedure CPTs. A case is
+      "matched" when that amount is above zero, so one contract shows the
+      same matched count and total on both, and the totals reconcile with
+      the facility-wide surfaces. Never call `rateAsOf` or
+      `lookupReimbursement` from an action.
+    - **Payor mix follows the link.** `casePayorMixClass(facilityContracts,
+      { payorClass, payorContractId })` returns the linked contract's type
+      mapped by `payorMixClassForContractType` (commercial → commercial,
+      medicare_advantage → medicare, medicaid_managed → medicaid,
+      workers_comp → workers_comp) when the link is valid, else
+      `classifyPayorClass(payorClass)`. The surgeon scorecards and the
+      payor-mix card call it with the facility's rate-eligible contracts
+      (`schedule.contracts` or `loadPayorContractIdentities`); nothing
+      outside `lib/case-costing/` calls `classifyPayorClass` directly
+      (scanner-enforced).
     - `classifyPayorClass` (`lib/case-costing/payor-mix.ts`) is the one
       classifier, shared with payor-mix scoring. `medicaid` and `medicare`
       match as substrings (glued spellings such as "MedicareComplete" and

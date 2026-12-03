@@ -1,6 +1,10 @@
 import { prisma } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { buildCptRateSchedule, type CptRateSchedule } from "./cpt-rate-map"
+import {
+  buildCptRateSchedule,
+  type CptRateSchedule,
+  type ScheduleContract,
+} from "./cpt-rate-map"
 import { PAYOR_RATE_ELIGIBLE_STATUSES } from "./payor-contract-term"
 
 export const payorRateContractSelect = {
@@ -29,6 +33,21 @@ export function payorRateEligibleContractWhere(
   return { ...payorRateEligibleWhere(facilityId), id: payorContractId }
 }
 
+const payorContractIdentitySelect = {
+  id: true,
+  payorName: true,
+  payorType: true,
+} satisfies Prisma.PayorContractSelect
+
+export async function loadPayorContractIdentities(
+  facilityId: string,
+): Promise<ScheduleContract[]> {
+  return prisma.payorContract.findMany({
+    where: payorRateEligibleWhere(facilityId),
+    select: payorContractIdentitySelect,
+  })
+}
+
 export async function loadPayorRateSchedule(
   facilityId: string,
 ): Promise<CptRateSchedule> {
@@ -48,10 +67,7 @@ export async function loadPayorContractRateSchedule(
       where: payorRateEligibleContractWhere(facilityId, payorContractId),
       select: { ...payorRateContractSelect, contractNumber: true },
     }),
-    prisma.payorContract.findMany({
-      where: payorRateEligibleWhere(facilityId),
-      select: { id: true, payorName: true, payorType: true },
-    }),
+    loadPayorContractIdentities(facilityId),
   ])
   if (!contract) return null
   return {

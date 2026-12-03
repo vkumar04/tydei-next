@@ -179,6 +179,22 @@ export function classifyPayorClass(
   return "other"
 }
 
+const PAYOR_MIX_CLASS_BY_CONTRACT_TYPE: Readonly<Record<string, PayorType>> = {
+  commercial: "commercial",
+  medicare_advantage: "medicare",
+  medicaid_managed: "medicaid",
+  workers_comp: "workers_comp",
+}
+
+export function payorMixClassForContractType(
+  contractPayorType: string | null | undefined,
+): PayorType | null {
+  if (!contractPayorType) return null
+  return Object.hasOwn(PAYOR_MIX_CLASS_BY_CONTRACT_TYPE, contractPayorType)
+    ? PAYOR_MIX_CLASS_BY_CONTRACT_TYPE[contractPayorType]
+    : null
+}
+
 function emptyPayorRecord(): Record<PayorType, number> {
   return {
     commercial: 0,

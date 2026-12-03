@@ -48,9 +48,9 @@ describe("getPayorContractMarginSummary", () => {
       cptRates: [{ cptCode: "29881", rate: 1000 }],
     })
     m.caseFindMany.mockResolvedValue([
-      { id: "c1", payorClass: "Aetna PPO", primaryCptCode: "29881", dateOfSurgery: new Date("2024-05-01"), totalSpend: 400 },
-      { id: "c2", payorClass: "Commercial", primaryCptCode: "29881", dateOfSurgery: new Date("2025-05-01"), totalSpend: 300 },
-      { id: "c3", payorClass: "Aetna", primaryCptCode: "29881", dateOfSurgery: new Date("2023-05-01"), totalSpend: 200 },
+      { id: "c1", payorClass: "Aetna PPO", primaryCptCode: "29881", dateOfSurgery: new Date("2024-05-01"), totalSpend: 400, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "c2", payorClass: "Commercial", primaryCptCode: "29881", dateOfSurgery: new Date("2025-05-01"), totalSpend: 300, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "c3", payorClass: "Aetna", primaryCptCode: "29881", dateOfSurgery: new Date("2023-05-01"), totalSpend: 200, totalReimbursement: 0, payorContractId: null, procedures: [] },
     ])
     const summary = await getPayorContractMarginSummary("pc-1")
     expect(m.contractFindFirst.mock.calls[0]![0].where).toEqual({
@@ -89,9 +89,9 @@ describe("getPayorContractMarginSummary — only the contract's own CPTs match",
 
   it("an in-term case whose CPT the contract does not price is unmatched and adds nothing", async () => {
     m.caseFindMany.mockResolvedValue([
-      { id: "c1", payorClass: "Aetna PPO", primaryCptCode: "27447", dateOfSurgery: new Date("2024-05-01"), totalSpend: 800 },
-      { id: "c2", payorClass: "Commercial", primaryCptCode: null, dateOfSurgery: new Date("2024-05-01"), totalSpend: 50 },
-      { id: "c3", payorClass: "Aetna", primaryCptCode: "29881", dateOfSurgery: new Date("2025-05-01"), totalSpend: 400 },
+      { id: "c1", payorClass: "Aetna PPO", primaryCptCode: "27447", dateOfSurgery: new Date("2024-05-01"), totalSpend: 800, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "c2", payorClass: "Commercial", primaryCptCode: null, dateOfSurgery: new Date("2024-05-01"), totalSpend: 50, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "c3", payorClass: "Aetna", primaryCptCode: "29881", dateOfSurgery: new Date("2025-05-01"), totalSpend: 400, totalReimbursement: 0, payorContractId: null, procedures: [] },
     ])
     const summary = await getPayorContractMarginSummary("pc-1")
     expect(summary).toMatchObject({
@@ -121,13 +121,13 @@ describe("getPayorContractMarginSummary — only cases compatible with the contr
     })
     const at = new Date("2024-05-01")
     m.caseFindMany.mockResolvedValue([
-      { id: "aetna", payorClass: "Aetna PPO", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100 },
-      { id: "pooled", payorClass: "Cigna", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100 },
-      { id: "anthem", payorClass: "Anthem BCBS", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100 },
-      { id: "medicare", payorClass: "Medicare", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100 },
-      { id: "ma", payorClass: "Medicare Advantage", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100 },
-      { id: "self", payorClass: "Self-Pay", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100 },
-      { id: "blank", payorClass: null, primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100 },
+      { id: "aetna", payorClass: "Aetna PPO", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "pooled", payorClass: "Cigna", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "anthem", payorClass: "Anthem BCBS", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "medicare", payorClass: "Medicare", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "ma", payorClass: "Medicare Advantage", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "self", payorClass: "Self-Pay", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "blank", payorClass: null, primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
     ])
     const summary = await getPayorContractMarginSummary("pc-1")
     expect(m.contractFindMany.mock.calls[0]![0].where).toEqual({

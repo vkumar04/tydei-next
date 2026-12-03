@@ -211,6 +211,97 @@ describe("a case linked to a payor contract belongs to that contract on every su
   })
 })
 
+describe("the two single-contract surfaces price a contract's cases the same way", () => {
+  const rows = [
+    { ...caseRows[0]!, id: "primary-rate", payorClass: "Aetna PPO" },
+    {
+      ...caseRows[0]!,
+      id: "procedure-only-rate",
+      payorClass: "Aetna PPO",
+      primaryCptCode: "99999",
+      procedures: [{ id: "p-a", cptCode: "99999" }, { id: "p-b", cptCode: "27447" }],
+    },
+    {
+      ...caseRows[0]!,
+      id: "no-primary",
+      payorClass: "Aetna",
+      primaryCptCode: null,
+      procedures: [{ id: "p-c", cptCode: "27447" }],
+    },
+    { ...caseRows[0]!, id: "stored-below-rate", payorClass: "Aetna PPO", totalReimbursement: 5000 },
+    {
+      ...caseRows[0]!,
+      id: "stored-no-cpt",
+      payorClass: "Aetna PPO",
+      primaryCptCode: "99999",
+      procedures: [],
+      totalReimbursement: 2500,
+    },
+    {
+      ...caseRows[0]!,
+      id: "stored-out-of-term",
+      payorClass: "Aetna PPO",
+      dateOfSurgery: new Date("2027-06-01"),
+      totalReimbursement: 800,
+    },
+    { ...caseRows[0]!, id: "out-of-term", payorClass: "Aetna PPO", dateOfSurgery: new Date("2027-06-01") },
+    { ...caseRows[0]!, id: "unpriced-cpt", payorClass: "Aetna PPO", primaryCptCode: "99999", procedures: [] },
+    { ...caseRows[0]!, id: "linked-in", payorClass: "Anthem BCBS", payorContractId: "pc-aetna" },
+    { ...caseRows[0]!, id: "linked-out", payorClass: "Aetna PPO", payorContractId: "pc-anthem" },
+    { ...caseRows[0]!, id: "self-pay-stored", payorClass: "Self-Pay", totalReimbursement: 3000 },
+  ]
+  const aetnaExpected = 12000 + 12000 + 12000 + 5000 + 2500 + 800 + 12000
+  const anthemExpected = 10000
+
+  beforeEach(() => {
+    state.contracts = PAYOR_CONTRACTS
+    state.cases = rows
+  })
+
+  it("the margin card and the margin calculator report the same matched count and total", async () => {
+    for (const [payorContractId, cases, matched, total] of [
+      ["pc-aetna", 9, 7, aetnaExpected],
+      ["pc-anthem", 1, 1, anthemExpected],
+      ["pc-ma", 0, 0, 0],
+    ] as const) {
+      const card = await getPayorContractMarginSummary(payorContractId)
+      const calc = await calculatePayorMargins({ payorContractId })
+      expect(
+        [card?.totalCases, card?.cptMatched, card?.estReimbursement],
+        `${payorContractId} card`,
+      ).toEqual([cases, matched, total])
+      expect(
+        [calc.totalCases, calc.matchedCases, calc.totalEstimatedReimbursement],
+        `${payorContractId} calculator`,
+      ).toEqual([cases, matched, total])
+    }
+  })
+
+  it("a stored reimbursement wins over the contract rate on both, as it does facility-wide", async () => {
+    const calc = await calculatePayorMargins({ payorContractId: "pc-aetna" })
+    const byId = new Map(calc.caseMargins.map((c) => [c.caseId, c.estimatedReimbursement]))
+    expect(byId.get("stored-below-rate")).toBe(5000)
+    expect(byId.get("stored-no-cpt")).toBe(2500)
+    expect(byId.get("stored-out-of-term")).toBe(800)
+    const facilityWide = new Map(
+      (await getCasesForFacility()).map((r) => [r.id, r.totalReimbursement]),
+    )
+    expect([...byId.keys()].map((id) => [id, facilityWide.get(id)])).toEqual([...byId])
+  })
+
+  it("single-contract totals add up to the facility-wide total, less the cases no contract claims", async () => {
+    const facilityWide = await getCasesForFacility()
+    const facilityTotal = facilityWide.reduce((s, r) => s + r.totalReimbursement, 0)
+    expect(facilityTotal).toBe(aetnaExpected + anthemExpected + 3000)
+    const report = await getTrueMarginReport({
+      facilityId: "fac-1",
+      periodStart: "2026-01-01",
+      periodEnd: "2027-12-31",
+    })
+    expect(report.summary.totalRevenue).toBe(facilityTotal)
+  })
+})
+
 describe("a contract with no CPT rates still claims its payor's cases", () => {
   const anthem: ContractFixture = {
     id: "pc-anthem",

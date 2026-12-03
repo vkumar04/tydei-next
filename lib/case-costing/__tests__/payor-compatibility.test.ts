@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import {
+  casePayorMixClass,
   casePayorProfile,
   casesCompatibleWithPayorContract,
   compatiblePayorContracts,
@@ -8,7 +9,7 @@ import {
   payorNameMatches,
   type PayorContractType,
 } from "../payor-compatibility"
-import { classifyPayorClass } from "../payor-mix"
+import { classifyPayorClass, payorMixClassForContractType } from "../payor-mix"
 import { payorNameTokens } from "../payor-name"
 
 type Contract = { id: string; payorName: string; payorType: PayorContractType }
@@ -414,5 +415,39 @@ describe("an explicit payor-contract link", () => {
     expect(toAnthem({ payorClass: "Anthem BCBS", payorContractId: "aetna" })).toBe(false)
     expect(toAnthem({ payorClass: "Anthem BCBS", payorContractId: null })).toBe(true)
     expect(toAnthem({ payorClass: "Anthem BCBS", payorContractId: "gone" })).toBe(true)
+  })
+})
+
+describe("payor-mix class of a case", () => {
+  const contracts = [ANTHEM, AETNA_MA, MOLINA, WC]
+
+  it("maps every contract payor type onto a payor-mix class", () => {
+    expect(payorMixClassForContractType("commercial")).toBe("commercial")
+    expect(payorMixClassForContractType("medicare_advantage")).toBe("medicare")
+    expect(payorMixClassForContractType("medicaid_managed")).toBe("medicaid")
+    expect(payorMixClassForContractType("workers_comp")).toBe("workers_comp")
+    expect(payorMixClassForContractType("something_new")).toBeNull()
+    expect(payorMixClassForContractType("toString")).toBeNull()
+    expect(payorMixClassForContractType(null)).toBeNull()
+  })
+
+  it("a valid link uses the linked contract's type, whatever payorClass says", () => {
+    expect(casePayorMixClass(contracts, { payorClass: "Aetna", payorContractId: "aetna-ma" })).toBe("medicare")
+    expect(casePayorMixClass(contracts, { payorClass: null, payorContractId: "molina" })).toBe("medicaid")
+    expect(casePayorMixClass(contracts, { payorClass: "Self-Pay", payorContractId: "anthem" })).toBe("commercial")
+    expect(casePayorMixClass(contracts, { payorClass: "Medicare", payorContractId: "wc" })).toBe("workers_comp")
+  })
+
+  it("no link, a stale link or an unmapped contract type falls back to classifyPayorClass", () => {
+    for (const payorClass of ["Aetna", "Medicare", "Molina", "Self-Pay", "Tricare", null]) {
+      for (const payorContractId of [null, undefined, "", "gone"]) {
+        expect(
+          casePayorMixClass(contracts, { payorClass, payorContractId }),
+          `${payorClass} / ${payorContractId}`,
+        ).toBe(classifyPayorClass(payorClass))
+      }
+    }
+    const odd = [{ id: "odd", payorName: "Odd", payorType: "something_new" }]
+    expect(casePayorMixClass(odd, { payorClass: "Medicare", payorContractId: "odd" })).toBe("medicare")
   })
 })

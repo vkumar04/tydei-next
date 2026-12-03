@@ -9,10 +9,14 @@ import type { CaseInput, CaseSupplyInput } from "@/lib/validators/cases"
 import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
 import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
-import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
+import {
+  loadPayorContractIdentities,
+  loadPayorRateSchedule,
+} from "@/lib/case-costing/payor-rate-schedule"
+import { casePayorMixClass } from "@/lib/case-costing/payor-compatibility"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { staleCaseDateWarning } from "@/lib/case-costing/stale-case-date-warning"
-import { classifyPayorClass, normalizeImportedPayorClass } from "@/lib/case-costing/payor-mix"
+import { normalizeImportedPayorClass } from "@/lib/case-costing/payor-mix"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface CaseWithRelations {
@@ -461,13 +465,16 @@ export async function getSurgeonScorecards(
 ): Promise<SurgeonScorecard[]> {
   const { facility } = await requireFacility()
 
-  const cases = await prisma.case.findMany({
-    where: { facilityId: facility.id, surgeonName: { not: null } },
-    include: {
-      procedures: { select: { cptCode: true } },
-      supplies: { select: { isOnContract: true, extendedCost: true } },
-    },
-  })
+  const [cases, facilityPayorContracts] = await Promise.all([
+    prisma.case.findMany({
+      where: { facilityId: facility.id, surgeonName: { not: null } },
+      include: {
+        procedures: { select: { cptCode: true } },
+        supplies: { select: { isOnContract: true, extendedCost: true } },
+      },
+    }),
+    loadPayorContractIdentities(facility.id),
+  ])
 
   function caseDurationMinutes(c: { timeInOr: string | null; timeOutOr: string | null }) {
     if (!c.timeInOr || !c.timeOutOr) return null
@@ -548,7 +555,10 @@ export async function getSurgeonScorecards(
       entry.cptCounts.set(p.cptCode, (entry.cptCounts.get(p.cptCode) ?? 0) + 1)
     }
 
-    const payorType = classifyPayorClass(c.payorClass)
+    const payorType = casePayorMixClass(facilityPayorContracts, {
+      payorClass: c.payorClass,
+      payorContractId: c.payorContractId,
+    })
     if (payorType) {
       entry.payorTotal++
       if (payorType === "commercial") entry.payorCommercial++
