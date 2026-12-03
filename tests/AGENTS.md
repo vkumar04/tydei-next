@@ -169,7 +169,11 @@ with the `mise.toml` runtimes, `bun install --frozen-lockfile`,
 `origin/<base>`, `bunx tsc --noEmit`, `bun run lint:ci`, and the vitest suite
 (integration files skip without `RUN_INTEGRATION=1`). It sets
 `RESEND_API_KEY=re_dummy` and an unreachable dummy `DATABASE_URL`, and holds no
-secrets. The checkout is full-depth so the scanners that list tracked files
+secrets. It pins `TZ=America/New_York`: under UTC,
+`contracts-list-vs-detail-parity.test.ts` "stays in parity across year
+boundary" fails, because the list shows lifetime earned and the detail YTD
+earned, so they agree just after midnight UTC on Jan 1 only while local time
+is still Dec 31. The checkout is full-depth so the scanners that list tracked files
 and the base comparison work. e2e and visual suites do not run in CI.
 `lib/__tests__/migration-timestamp-scanner.test.ts` fails on a malformed
 migration directory name or two directories sharing a timestamp.
