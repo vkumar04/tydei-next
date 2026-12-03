@@ -107,6 +107,7 @@ const PUBLIC_ROUTES = [
   "/login",
   "/sign-up",
   "/sign-up-success",
+  "/no-organization",
   "/forgot-password",
   "/reset-password",
   "/error",

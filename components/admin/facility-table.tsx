@@ -40,10 +40,14 @@ function unwrapResult<T>(result: SafeResult<T>): T {
 const FACILITY_NOUN = ["facility", "facilities"] as const
 const SEARCH_DEBOUNCE_MS = 250
 
-export function FacilityTable() {
+interface FacilityTableProps {
+  initialCreateOpen?: boolean
+}
+
+export function FacilityTable({ initialCreateOpen = false }: FacilityTableProps = {}) {
   const qc = useQueryClient()
   const router = useRouter()
-  const [formOpen, setFormOpen] = useState(false)
+  const [formOpen, setFormOpen] = useState(initialCreateOpen)
   const [editing, setEditing] = useState<AdminFacilityRow | null>(null)
   const [deleting, setDeleting] = useState<AdminFacilityRow | null>(null)
 

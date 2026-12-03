@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { requestPasswordReset } from "@/lib/actions/auth"
+import { EMAIL_NOT_SENT_MESSAGE } from "@/lib/emails/auth-delivery-status"
 import { forgotPasswordSchema, type ForgotPasswordInput } from "@/lib/validators"
 
 export function ForgotPasswordForm() {
@@ -27,8 +28,14 @@ export function ForgotPasswordForm() {
   function onSubmit(data: ForgotPasswordInput) {
     startTransition(async () => {
       try {
-        await requestPasswordReset(data.email)
-        setSent(true)
+        const status = await requestPasswordReset(data.email)
+        if (status === "email_failed") {
+          toast.error(EMAIL_NOT_SENT_MESSAGE)
+        } else if (status === "rate_limited") {
+          toast.error("Too many requests — please wait a minute and try again.")
+        } else {
+          setSent(true)
+        }
       } catch {
         toast.error("Something went wrong")
       }

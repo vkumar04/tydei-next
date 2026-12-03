@@ -240,6 +240,15 @@ export function AdminDashboardClient() {
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
+            <Link href="/admin/health-systems?action=new">
+              <Button variant="outline" className="w-full justify-between">
+                <span className="flex items-center gap-2">
+                  <Building2 className="h-4 w-4" />
+                  Create Health System
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </Link>
             <Link href="/admin/users?action=new">
               <Button variant="outline" className="w-full justify-between">
                 <span className="flex items-center gap-2">

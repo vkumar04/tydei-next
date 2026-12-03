@@ -1,13 +1,14 @@
 import type { Metadata } from "next"
+import { publicPageMetadata } from "@/lib/seo/public-page-metadata"
 import { Mail, MessageSquare, Building2 } from "lucide-react"
 import { ContactForm } from "@/components/marketing/contact-form"
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: "Contact",
   description:
     "Get in touch with the TYDEi team about contract management, rebates, and onboarding for your facility or vendor organization.",
-  alternates: { canonical: "/contact" },
-}
+  path: "/contact",
+})
 
 export default function ContactPage() {
   return (
