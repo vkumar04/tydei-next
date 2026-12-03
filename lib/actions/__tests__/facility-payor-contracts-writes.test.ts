@@ -73,6 +73,42 @@ describe("createFacilityPayorContract", () => {
     expect(m.findMany.mock.calls[0]![0].where.facilityId).toBe("fac-1")
     expect(m.create).not.toHaveBeenCalled()
   })
+
+  const base = {
+    payorName: "Aetna",
+    payorType: "commercial" as const,
+    facilityId: "fac-1",
+    contractNumber: "A-2",
+    effectiveDate: "2024-01-01",
+    expirationDate: "2025-01-01",
+  }
+
+  it("stores the multiple-procedure rule in the one canonical shape", async () => {
+    await createFacilityPayorContract({
+      ...base,
+      multiProcedureRule: { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null },
+    })
+    expect(m.create.mock.calls[0]![0].data.multiProcedureRule).toEqual({
+      primaryPercent: 100,
+      secondaryPercent: 50,
+      additionalPercent: null,
+    })
+  })
+
+  it("stores {} when no rule is given", async () => {
+    await createFacilityPayorContract(base)
+    expect(m.create.mock.calls[0]![0].data.multiProcedureRule).toEqual({})
+  })
+
+  it("rejects an out-of-range rule before writing", async () => {
+    await expect(
+      createFacilityPayorContract({
+        ...base,
+        multiProcedureRule: { primaryPercent: 100, secondaryPercent: 150, additionalPercent: null },
+      }),
+    ).rejects.toThrow()
+    expect(m.create).not.toHaveBeenCalled()
+  })
 })
 
 describe("updateFacilityPayorContract", () => {
@@ -81,6 +117,18 @@ describe("updateFacilityPayorContract", () => {
     const args = m.update.mock.calls[0]![0]
     expect(args.data).toEqual({ notes: "renegotiating" })
     expect(args.where).toEqual({ id: "pc-1", facilityId: "fac-1" })
+  })
+
+  it("a rule-only edit writes just the rule, and null clears it to {}", async () => {
+    await updateFacilityPayorContract("pc-1", {
+      multiProcedureRule: { primaryPercent: 100, secondaryPercent: 50, additionalPercent: 25 },
+    })
+    expect(m.update.mock.calls[0]![0].data).toEqual({
+      multiProcedureRule: { primaryPercent: 100, secondaryPercent: 50, additionalPercent: 25 },
+    })
+    expect(m.update.mock.calls[0]![0].where).toEqual({ id: "pc-1", facilityId: "fac-1" })
+    await updateFacilityPayorContract("pc-1", { multiProcedureRule: null })
+    expect(m.update.mock.calls[1]![0].data).toEqual({ multiProcedureRule: {} })
   })
 
   it("scopes the read to the caller's facility", async () => {

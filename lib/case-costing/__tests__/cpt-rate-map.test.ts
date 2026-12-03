@@ -342,3 +342,165 @@ describe("an explicit payor-contract link", () => {
     expect(price({ payorClass: "Commercial", payorContractId: "pc-anthem" }, expired)).toBe(0)
   })
 })
+
+describe("multiple-procedure pricing", () => {
+  const RULE = { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null }
+  const rates = [
+    { cptCode: "27447", rate: 10000 },
+    { cptCode: "29881", rate: 4000 },
+    { cptCode: "29826", rate: 2000 },
+    { cptCode: "C9290", rate: 451 },
+  ]
+  const aetna = (multiProcedureRule: unknown) => ({
+    id: "pc-aetna",
+    payorName: "Aetna",
+    payorType: "commercial" as const,
+    cptRates: rates,
+    multiProcedureRule,
+  })
+  const when = new Date("2025-09-01")
+  const price = (
+    multiProcedureRule: unknown,
+    c: Partial<CaseForReimbursement>,
+    extra: Parameters<typeof buildCptRateSchedule>[0] = [],
+  ) =>
+    resolveCaseReimbursement(
+      {
+        storedReimbursement: 0,
+        payorClass: "Aetna PPO",
+        payorContractId: null,
+        primaryCptCode: "29881",
+        procedureCptCodes: ["29881", "27447"],
+        ...c,
+      },
+      buildCptRateSchedule([aetna(multiProcedureRule), ...extra]),
+      when,
+    )
+
+  it.each([
+    ["the column default {}", {}],
+    ["null", null],
+    ["undefined", undefined],
+    ["an unreadable rule", { secondaryPercent: 900 }],
+  ])("with %s a case is paid its single highest rate, as before", (_label, raw) => {
+    expect(price(raw, {})).toBe(10000)
+    expect(price(raw, { procedureCptCodes: ["29881", "27447", "29826", "C9290"] })).toBe(10000)
+  })
+
+  it("with a rule the rated procedures are ranked by rate, whichever one is the primary CPT", () => {
+    expect(price(RULE, {})).toBe(12000)
+    expect(price(RULE, { primaryCptCode: "27447", procedureCptCodes: ["29881"] })).toBe(12000)
+  })
+
+  it("pays the third and later procedures at the additional percent, or the secondary percent when unset", () => {
+    const codes = ["29881", "27447", "29826", "C9290"]
+    expect(price(RULE, { procedureCptCodes: codes })).toBe(10000 + 2000 + 1000 + 225.5)
+    expect(
+      price({ ...RULE, additionalPercent: 25 }, { procedureCptCodes: codes }),
+    ).toBe(10000 + 2000 + 500 + 112.75)
+  })
+
+  it("reads both legacy stored shapes as the same 100/50 rule", () => {
+    expect(price({ primary: 100, secondary: 50 }, {})).toBe(12000)
+    expect(price({ reductionPercent: 50, appliesTo: "secondary" }, {})).toBe(12000)
+  })
+
+  it("counts a CPT once however many times the case lists it", () => {
+    expect(
+      price(RULE, {
+        primaryCptCode: "27447",
+        procedureCptCodes: ["27447", "27447", "29881", "29881", null],
+      }),
+    ).toBe(12000)
+  })
+
+  it("an unrated CPT takes no rank", () => {
+    expect(price(RULE, { primaryCptCode: "99999", procedureCptCodes: ["99999", "29881"] })).toBe(4000)
+    expect(price(RULE, { primaryCptCode: "99999", procedureCptCodes: ["99999"] })).toBe(0)
+  })
+
+  it("a stored reimbursement still wins over a rule", () => {
+    expect(price(RULE, { storedReimbursement: 700 })).toBe(700)
+  })
+
+  it("uses each CPT's rate for the surgery date before ranking", () => {
+    const dated = {
+      id: "pc-dated",
+      payorName: "Aetna",
+      payorType: "commercial" as const,
+      multiProcedureRule: RULE,
+      cptRates: [
+        { cptCode: "A", rate: 1000, effectiveDate: "2023-06-01" },
+        { cptCode: "A", rate: 3000, effectiveDate: "2025-06-01" },
+        { cptCode: "B", rate: 2000, effectiveDate: "2023-06-01" },
+      ],
+    }
+    const s = buildCptRateSchedule([dated])
+    const c = {
+      storedReimbursement: 0,
+      payorClass: "Aetna",
+      payorContractId: null,
+      primaryCptCode: "A",
+      procedureCptCodes: ["B"],
+    }
+    expect(resolveCaseReimbursement(c, s, new Date("2024-01-01"))).toBe(2000 + 500)
+    expect(resolveCaseReimbursement(c, s, new Date("2025-09-01"))).toBe(3000 + 1000)
+  })
+
+  it("evaluates each allowed contract on its own and takes the best one, never mixing two contracts' rates", () => {
+    const other = {
+      id: "pc-aetna-2",
+      payorName: "Aetna",
+      payorType: "commercial" as const,
+      cptRates: [
+        { cptCode: "27447", rate: 11500 },
+        { cptCode: "29881", rate: 9000 },
+      ],
+    }
+    expect(price(RULE, {}, [other])).toBe(12000)
+    expect(price({}, {}, [other])).toBe(11500)
+    expect(price(RULE, { procedureCptCodes: ["29881"] }, [other])).toBe(9000)
+  })
+
+  it("an undated rate on one contract is not hidden by a dated rate on another", () => {
+    const datedLow = {
+      id: "pc-aetna-dated",
+      payorName: "Aetna",
+      payorType: "commercial" as const,
+      cptRates: [{ cptCode: "27447", rate: 8000, effectiveDate: "2024-06-01" }],
+    }
+    expect(price({}, { procedureCptCodes: ["27447"], primaryCptCode: "27447" }, [datedLow])).toBe(10000)
+  })
+
+  it("a link prices from the linked contract's rule only", () => {
+    const anthem = {
+      id: "pc-anthem",
+      payorName: "Anthem",
+      payorType: "commercial" as const,
+      cptRates: rates,
+    }
+    expect(price(RULE, { payorContractId: "pc-anthem" }, [anthem])).toBe(10000)
+    expect(price(RULE, { payorClass: "Anthem", payorContractId: "pc-aetna" }, [anthem])).toBe(12000)
+  })
+
+  it("a case out of the contract's term is still $0 under a rule", () => {
+    const termed = {
+      ...aetna(RULE),
+      effectiveDate: new Date("2026-01-01"),
+      expirationDate: new Date("2026-12-31"),
+    }
+    expect(
+      resolveCaseReimbursement(
+        {
+          storedReimbursement: 0,
+          payorClass: "Aetna",
+          payorContractId: null,
+          primaryCptCode: "27447",
+          procedureCptCodes: ["29881"],
+        },
+        buildCptRateSchedule([termed]),
+        when,
+      ),
+    ).toBe(0)
+  })
+})

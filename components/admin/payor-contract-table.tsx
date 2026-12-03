@@ -86,6 +86,14 @@ import {
 import type { SafeResult } from "@/lib/actions/safe-result"
 import { adminGetFacilityOptions } from "@/lib/actions/admin/facilities"
 import { canonicalizePayorName } from "@/lib/case-costing/payor-name"
+import { MultiProcedureRuleFields } from "@/components/shared/payor-contracts/multi-procedure-rule-fields"
+import {
+  EMPTY_MULTI_PROCEDURE_RULE_FORM,
+  formatMultiProcedureRule,
+  multiProcedureRuleCaption,
+  multiProcedureRuleFromForm,
+  type MultiProcedureRuleForm,
+} from "@/lib/case-costing/multi-procedure-rule"
 import { queryKeys } from "@/lib/query-keys"
 import { formatCalendarDate } from "@/lib/formatting"
 
@@ -201,6 +209,9 @@ export function PayorContractTable() {
     expirationDate: "",
     notes: "",
   })
+  const [newRule, setNewRule] = useState<MultiProcedureRuleForm>({
+    ...EMPTY_MULTI_PROCEDURE_RULE_FORM,
+  })
 
   const search = useDeferredValue(searchQuery.trim())
 
@@ -252,6 +263,7 @@ export function PayorContractTable() {
       expirationDate: "",
       notes: "",
     })
+    setNewRule({ ...EMPTY_MULTI_PROCEDURE_RULE_FORM })
   }
 
   const createMut = useMutation({
@@ -287,6 +299,11 @@ export function PayorContractTable() {
       toast.error("Payor name and facility are required")
       return
     }
+    const rule = multiProcedureRuleFromForm(newRule)
+    if (!rule.ok) {
+      toast.error(rule.error)
+      return
+    }
     createMut.mutate({
       payorName: newContract.payorName,
       payorType: newContract.payorType,
@@ -302,6 +319,7 @@ export function PayorContractTable() {
       status: "active",
       cptRates: [],
       grouperRates: [],
+      multiProcedureRule: rule.rule,
       implantPassthrough: true,
       implantMarkup: 0,
       notes: newContract.notes,
@@ -543,6 +561,12 @@ export function PayorContractTable() {
                   />
                 </div>
               </div>
+
+              <MultiProcedureRuleFields
+                idPrefix="new-multiProcedureRule"
+                value={newRule}
+                onChange={setNewRule}
+              />
 
               <div className="space-y-2">
                 <Label htmlFor="notes">Notes</Label>
@@ -911,13 +935,12 @@ export function PayorContractTable() {
                       </CardHeader>
                       <CardContent>
                         <p className="text-2xl font-bold">
-                          {detail?.multiProcedureRule?.primary ?? 100}
-                          % /{" "}
-                          {detail?.multiProcedureRule?.secondary ?? 50}
-                          %
+                          {detail
+                            ? formatMultiProcedureRule(detail.multiProcedureRule)
+                            : "—"}
                         </p>
                         <p className="text-sm text-muted-foreground">
-                          Primary / Secondary procedure rates
+                          {multiProcedureRuleCaption(detail?.multiProcedureRule)}
                         </p>
                       </CardContent>
                     </Card>

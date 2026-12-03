@@ -32,7 +32,7 @@ export function useUpdatePayorContract() {
     ({ id, input }: { id: string; input: UpdatePayorContractInput }) =>
       updateFacilityPayorContract(id, input),
     {
-      invalidate: PAYOR_INVALIDATE,
+      invalidate: [queryKeys.cases.all, ...PAYOR_INVALIDATE],
       success: "Payor contract updated",
       error: "Failed to update payor contract",
     },

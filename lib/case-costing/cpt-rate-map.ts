@@ -8,12 +8,18 @@ import {
   type CasePayorLink,
   type PayorContractType,
 } from "./payor-compatibility"
+import {
+  multiProcedurePayable,
+  parseMultiProcedureRule,
+  type MultiProcedureRule,
+} from "./multi-procedure-rule"
 
 export interface PayorContractRatesRow {
   id: string
   payorName: string
   payorType: PayorContractType
   cptRates: unknown
+  multiProcedureRule?: unknown
   effectiveDate?: PayorContractDate
   expirationDate?: PayorContractDate
 }
@@ -53,6 +59,7 @@ export interface ScheduleContract {
 
 export interface CptRateSchedule {
   rates: Map<string, RateBucket[]>
+  multiProcedureRules: ReadonlyMap<string, MultiProcedureRule>
   contracts: readonly ScheduleContract[]
   compatibleContractIds: (c: CasePayorLink) => ReadonlySet<string>
 }
@@ -62,7 +69,10 @@ export function buildCptRateSchedule(
   facilityContracts: readonly ScheduleContract[] = payorContracts,
 ): CptRateSchedule {
   const schedule = new Map<string, RateBucket[]>()
+  const multiProcedureRules = new Map<string, MultiProcedureRule>()
   for (const pc of payorContracts) {
+    const rule = parseMultiProcedureRule(pc.multiProcedureRule)
+    if (rule) multiProcedureRules.set(pc.id, rule)
     const termStart = parseEffectiveFrom(pc.effectiveDate)
     const termEnd = parseEffectiveFrom(pc.expirationDate)
     const rates = Array.isArray(pc.cptRates)
@@ -111,7 +121,7 @@ export function buildCptRateSchedule(
     cache.set(key, ids)
     return ids
   }
-  return { rates: schedule, contracts, compatibleContractIds }
+  return { rates: schedule, multiProcedureRules, contracts, compatibleContractIds }
 }
 
 export function rateAsOf(
@@ -160,16 +170,38 @@ export function resolveCaseReimbursement(
   if (c.storedReimbursement > 0) return c.storedReimbursement
   const allowed = schedule.compatibleContractIds(c)
   if (allowed.size === 0) return 0
-  const bucketsFor = (code: string) =>
-    schedule.rates.get(code)?.filter((b) => allowed.has(b.payorContractId))
-  let computed = 0
-  if (c.primaryCptCode) {
-    computed = rateAsOf(bucketsFor(c.primaryCptCode), caseDate, today) ?? 0
-  }
+  const codes = new Set<string>()
+  if (c.primaryCptCode) codes.add(c.primaryCptCode)
   for (const code of c.procedureCptCodes) {
-    if (!code) continue
-    const rate = rateAsOf(bucketsFor(code), caseDate, today)
-    if (rate !== undefined && rate > computed) computed = rate
+    if (code) codes.add(code)
   }
-  return computed
+  const bucketsByContract = new Map<string, RateBucket[][]>()
+  for (const code of codes) {
+    const perContract = new Map<string, RateBucket[]>()
+    for (const b of schedule.rates.get(code) ?? []) {
+      if (!allowed.has(b.payorContractId)) continue
+      const list = perContract.get(b.payorContractId) ?? []
+      list.push(b)
+      perContract.set(b.payorContractId, list)
+    }
+    for (const [contractId, buckets] of perContract) {
+      const lists = bucketsByContract.get(contractId) ?? []
+      lists.push(buckets)
+      bucketsByContract.set(contractId, lists)
+    }
+  }
+  let best = 0
+  for (const [contractId, lists] of bucketsByContract) {
+    const rates: number[] = []
+    for (const buckets of lists) {
+      const rate = rateAsOf(buckets, caseDate, today)
+      if (rate !== undefined) rates.push(rate)
+    }
+    const payable = multiProcedurePayable(
+      rates,
+      schedule.multiProcedureRules.get(contractId) ?? null,
+    )
+    if (payable > best) best = payable
+  }
+  return best
 }

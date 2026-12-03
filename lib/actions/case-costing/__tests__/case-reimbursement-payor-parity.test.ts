@@ -8,6 +8,7 @@ type ContractFixture = {
   effectiveDate: Date
   expirationDate: Date
   cptRates: Array<{ cptCode: string; rate: number }>
+  multiProcedureRule?: unknown
 }
 
 const state = vi.hoisted(() => ({
@@ -119,7 +120,11 @@ vi.mock("@/lib/actions/case-costing/supply-rebate-rules", () => ({
 
 import { getCasesForFacility } from "@/lib/actions/case-costing/cases-list"
 import { getTrueMarginReport } from "@/lib/actions/case-costing/true-margin"
-import { getFacilityAveragesForFacility } from "@/lib/actions/case-costing/surgeons"
+import {
+  getFacilityAveragesForFacility,
+  getSurgeonScorecardsForFacility,
+} from "@/lib/actions/case-costing/surgeons"
+import { loadSurgeonScorecardReportData } from "@/lib/pdf/surgeon-scorecard-data"
 import { getPayorContractMarginSummary } from "@/lib/actions/case-costing/payor-margin"
 import { calculatePayorMargins } from "@/lib/actions/payor-contracts"
 import { getCases, getCaseCostingReportData } from "@/lib/actions/cases"
@@ -343,5 +348,127 @@ describe("a contract with no CPT rates still claims its payor's cases", () => {
     expect(summary).toMatchObject({ totalCases: 1, cptMatched: 1, estReimbursement: 10000 })
     const aetna = await getPayorContractMarginSummary("pc-aetna")
     expect(aetna).toMatchObject({ totalCases: 1, cptMatched: 0, estReimbursement: 0 })
+  })
+})
+
+describe("a multiple-procedure rule prices a multi-CPT case the same way on every surface", () => {
+  const twoRates = [
+    { cptCode: "27447", rate: 10000 },
+    { cptCode: "29881", rate: 4000 },
+    { cptCode: "29826", rate: 2000 },
+  ]
+  const anthemNoRule: ContractFixture = {
+    ...PAYOR_CONTRACTS[0]!,
+    cptRates: twoRates,
+    multiProcedureRule: {},
+  }
+  const aetnaRule: ContractFixture = {
+    ...PAYOR_CONTRACTS[1]!,
+    cptRates: twoRates,
+    multiProcedureRule: { primaryPercent: 100, secondaryPercent: 50, additionalPercent: 25 },
+  }
+  const maLegacyRule: ContractFixture = {
+    ...PAYOR_CONTRACTS[2]!,
+    cptRates: twoRates,
+    multiProcedureRule: { reductionPercent: 50, appliesTo: "secondary" },
+  }
+  const procedures = (...codes: string[]) => codes.map((cptCode, i) => ({ id: `mp-${i}`, cptCode }))
+  const fixtures: Array<{
+    id: string
+    payorClass: string
+    link?: string
+    stored?: number
+    primary: string
+    codes: string[]
+    expected: number
+    contract: "pc-anthem" | "pc-aetna" | "pc-ma" | null
+  }> = [
+    { id: "anthem-two", payorClass: "Anthem BCBS", primary: "29881", codes: ["29881", "27447"], expected: 10000, contract: "pc-anthem" },
+    { id: "anthem-three", payorClass: "Anthem BCBS", primary: "29826", codes: ["29826", "29881", "27447"], expected: 10000, contract: "pc-anthem" },
+    { id: "aetna-one", payorClass: "Aetna PPO", primary: "27447", codes: ["27447"], expected: 10000, contract: "pc-aetna" },
+    { id: "aetna-two", payorClass: "Aetna PPO", primary: "29881", codes: ["29881", "27447"], expected: 12000, contract: "pc-aetna" },
+    { id: "aetna-three", payorClass: "Aetna PPO", primary: "29826", codes: ["29826", "29881", "27447"], expected: 12500, contract: "pc-aetna" },
+    { id: "aetna-unrated-primary", payorClass: "Aetna PPO", primary: "99999", codes: ["99999", "29881", "29826"], expected: 5000, contract: "pc-aetna" },
+    { id: "aetna-stored", payorClass: "Aetna PPO", stored: 3000, primary: "29881", codes: ["29881", "27447"], expected: 3000, contract: "pc-aetna" },
+    { id: "ma-legacy-two", payorClass: "Aetna Medicare", primary: "29881", codes: ["29881", "27447", "29826"], expected: 13000, contract: "pc-ma" },
+    { id: "linked-to-rule", payorClass: "Anthem BCBS", link: "pc-aetna", primary: "29881", codes: ["29881", "27447"], expected: 12000, contract: "pc-aetna" },
+    { id: "linked-to-no-rule", payorClass: "Aetna PPO", link: "pc-anthem", primary: "29881", codes: ["29881", "27447"], expected: 10000, contract: "pc-anthem" },
+    { id: "self-pay", payorClass: "Self-Pay", primary: "29881", codes: ["29881", "27447"], expected: 0, contract: null },
+  ]
+  const rows = fixtures.map((f) => ({
+    ...caseRows[0]!,
+    id: f.id,
+    caseNumber: f.id,
+    payorClass: f.payorClass,
+    payorContractId: f.link ?? null,
+    totalReimbursement: f.stored ?? 0,
+    primaryCptCode: f.primary,
+    procedures: procedures(...f.codes),
+  }))
+  const total = fixtures.reduce((s, f) => s + f.expected, 0)
+  const totalFor = (contract: string) =>
+    fixtures.filter((f) => f.contract === contract).reduce((s, f) => s + f.expected, 0)
+
+  beforeEach(() => {
+    state.contracts = [anthemNoRule, aetnaRule, maLegacyRule]
+    state.cases = rows
+  })
+
+  it("the case lists price each case by its contract's rule, or its highest rate when there is none", async () => {
+    const list = await getCasesForFacility()
+    expect(list.map((r) => [r.id, r.totalReimbursement])).toEqual(
+      fixtures.map((f) => [f.id, f.expected]),
+    )
+    const page = await getCases({ pageSize: fixtures.length })
+    expect(page.cases.map((r) => r.totalReimbursement)).toEqual(fixtures.map((f) => f.expected))
+  })
+
+  it("the facility-wide totals agree", async () => {
+    const report = await getTrueMarginReport({
+      facilityId: "fac-1",
+      periodStart: "2026-01-01",
+      periodEnd: "2026-12-31",
+    })
+    expect(report.summary.totalRevenue).toBe(total)
+    const averages = await getFacilityAveragesForFacility()
+    expect((averages.avgReimbursementPerPricedCase ?? 0) * averages.pricedCaseCount).toBeCloseTo(
+      total,
+      6,
+    )
+    expect((await getCaseCostingReportData({})).totalReimbursement).toBe(total)
+    expect((await loadSurgeonScorecardReportData("fac-1")).totalReimbursement).toBe(total)
+    const scorecards = await getSurgeonScorecardsForFacility()
+    expect(scorecards.reduce((s, x) => s + x.totalReimbursement, 0)).toBe(total)
+  })
+
+  it("the single-contract surfaces agree with each other and add up to the facility total", async () => {
+    let sum = 0
+    for (const payorContractId of ["pc-anthem", "pc-aetna", "pc-ma"]) {
+      const card = await getPayorContractMarginSummary(payorContractId)
+      const calc = await calculatePayorMargins({ payorContractId })
+      expect(card?.estReimbursement, `${payorContractId} card`).toBe(totalFor(payorContractId))
+      expect(calc.totalEstimatedReimbursement, `${payorContractId} calculator`).toBe(
+        totalFor(payorContractId),
+      )
+      const byId = new Map(calc.caseMargins.map((c) => [c.caseId, c.estimatedReimbursement]))
+      for (const f of fixtures.filter((x) => x.contract === payorContractId)) {
+        expect(byId.get(f.id), `${f.id}`).toBe(f.expected)
+      }
+      sum += calc.totalEstimatedReimbursement
+    }
+    expect(sum).toBe(total)
+  })
+
+  it("clearing the rule returns every surface to the highest single rate", async () => {
+    state.contracts = [anthemNoRule, { ...aetnaRule, multiProcedureRule: {} }, { ...maLegacyRule, multiProcedureRule: {} }]
+    const list = await getCasesForFacility()
+    const byId = new Map(list.map((r) => [r.id, r.totalReimbursement]))
+    expect(byId.get("aetna-three")).toBe(10000)
+    expect(byId.get("aetna-unrated-primary")).toBe(4000)
+    expect(byId.get("ma-legacy-two")).toBe(10000)
+    const calc = await calculatePayorMargins({ payorContractId: "pc-aetna" })
+    const card = await getPayorContractMarginSummary("pc-aetna")
+    expect(calc.totalEstimatedReimbursement).toBe(card?.estReimbursement)
+    expect(calc.totalEstimatedReimbursement).toBe(10000 + 10000 + 10000 + 4000 + 3000 + 10000)
   })
 })

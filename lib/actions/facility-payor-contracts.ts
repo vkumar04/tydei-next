@@ -11,6 +11,7 @@ import {
   updatePayorContractSchema,
   payorContractRateSchema,
 } from "@/lib/validators/payor-contracts"
+import { multiProcedureRuleToJson } from "@/lib/case-costing/multi-procedure-rule"
 import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
 import { keyBelongsToTenant } from "@/lib/uploads/key-policy"
@@ -61,6 +62,7 @@ export async function createFacilityPayorContract(input: CreatePayorContractInpu
         status: parsed.status ?? "active",
         cptRates: JSON.parse(JSON.stringify(cptRates)),
         grouperRates: JSON.parse(JSON.stringify(grouperRates)),
+        multiProcedureRule: multiProcedureRuleToJson(parsed.multiProcedureRule ?? null),
         implantPassthrough: parsed.implantPassthrough,
         implantMarkup: parsed.implantMarkup,
         notes: parsed.notes,
@@ -76,7 +78,11 @@ export async function createFacilityPayorContract(input: CreatePayorContractInpu
     action: "payor_contract.created",
     entityType: "payorContract",
     entityId: contract.id,
-    metadata: { payorName: parsed.payorName, cptRateCount: cptRates.length },
+    metadata: {
+      payorName: parsed.payorName,
+      cptRateCount: cptRates.length,
+      multiProcedureRule: parsed.multiProcedureRule ?? null,
+    },
   })
 
   return serialize(contract)
@@ -105,6 +111,9 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
   }
   if (parsed.grouperRates !== undefined) {
     data.grouperRates = parsed.grouperRates as Prisma.InputJsonValue
+  }
+  if (parsed.multiProcedureRule !== undefined) {
+    data.multiProcedureRule = multiProcedureRuleToJson(parsed.multiProcedureRule)
   }
 
   const contract = await prisma.$transaction(async (tx) => {
@@ -148,6 +157,9 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
       source: "facility",
       fields: Object.keys(data),
       ...(parsed.cptRates !== undefined && { cptRateCount: parsed.cptRates.length }),
+      ...(parsed.multiProcedureRule !== undefined && {
+        multiProcedureRule: parsed.multiProcedureRule,
+      }),
     },
   })
 

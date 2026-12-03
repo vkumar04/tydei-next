@@ -312,11 +312,49 @@ never the test.
       `casesCompatibleWithPayorContract` and price every remaining case
       with `resolveCaseReimbursement` on the single-contract schedule from
       `loadPayorContractRateSchedule`: stored reimbursement first, then the
-      best in-term rate across the primary and procedure CPTs. A case is
+      contract's in-term rates for the primary and procedure CPTs under its
+      multiple-procedure rule (below). A case is
       "matched" when that amount is above zero, so one contract shows the
       same matched count and total on both, and the totals reconcile with
-      the facility-wide surfaces. Never call `rateAsOf` or
-      `lookupReimbursement` from an action.
+      the facility-wide surfaces. Never call `rateAsOf` from an action.
+    - **Multiple-procedure pricing.** `PayorContract.multiProcedureRule` is
+      one shape, `{ primaryPercent, secondaryPercent, additionalPercent |
+      null }`, each 0–100 (`multiProcedureRuleSchema`,
+      `lib/validators/payor-contracts.ts`); `{}` means the contract has no
+      rule. Read it only through `parseMultiProcedureRule`
+      (`lib/case-costing/multi-procedure-rule.ts`), which returns `null` for
+      `{}` or anything unreadable and still reads the two legacy shapes
+      (`{ primary, secondary }`, `{ reductionPercent, appliesTo:
+      "secondary" }`); write it with `multiProcedureRuleToJson`. The facility
+      and admin create/update actions accept `multiProcedureRule` (`null`
+      clears it), and the extraction's `multiProcedureRules` pre-fills the
+      facility form. `resolveCaseReimbursement` prices each allowed contract
+      on its own: `rateAsOf` for every distinct CPT on the case (primary and
+      procedures together) against that contract's rates, ranked highest
+      first, then `multiProcedurePayable` — with a rule, first × primary %,
+      second × secondary %, the rest × additional % (secondary % when null),
+      each line rounded to the cent; with no rule, the highest rate alone.
+      The case gets the best contract's amount; two contracts' rates are
+      never mixed. The rule lives on `CptRateSchedule.multiProcedureRules`,
+      filled from `payorRateContractSelect`, so every surface gets it from
+      the schedule and none reads the column itself. Decisions:
+      - Rank is by rate, not by `primaryCptCode`. The imported primary is
+        often not the main procedure (C9290 is the "primary" on every case
+        that carries it).
+      - A CPT counts once per case however often it is listed. The data has
+        no units or modifier (-50, -51, -59), and the primary is repeated in
+        the procedure list on every case, so a repeat cannot be told from a
+        bilateral procedure. Bilateral cases are under-priced until a units
+        or modifier field exists.
+      - Add-on and drug codes are not exempt from the reduction and are
+        ranked like any other rated code. Nothing identifies them: case
+        procedures and rate rows carry a bare code, the AMA add-on list is
+        not range-shaped, and the HCPCS letter prefix that would catch
+        C9290 (a drug) also catches S2118 and G0260, which are whole
+        procedures here. For the same reason a case whose only rated code is
+        an add-on or drug code still counts as priced at that rate; no
+        add-on-only rule exists. Do not add a prefix or range heuristic —
+        an explicit per-rate flag is the way to do it.
     - **Payor mix follows the link.** `casePayorMixClass(facilityContracts,
       { payorClass, payorContractId })` returns the linked contract's type
       mapped by `payorMixClassForContractType` (commercial → commercial,
