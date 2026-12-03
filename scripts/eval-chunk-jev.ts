@@ -63,6 +63,7 @@ type Chunk = {
   hasTextLayer: boolean
   terms: boolean
   facts: boolean
+  scope: boolean
   truth: PageTruth
 }
 
@@ -112,6 +113,7 @@ async function buildChunks(doc: EvalDoc, pdf: Uint8Array, size: number): Promise
         hasTextLayer: layer.hasTextLayer,
         terms: pages.some((p) => p.terms),
         facts: pages.some((p) => p.facts),
+        scope: pages.some((p) => p.scope === true),
         truth: mergeTruth(pages.flatMap((p) => (p.truth ? [p.truth] : []))),
       }
     }),
@@ -333,8 +335,12 @@ const CORRUPTIONS: Corruption[] = [
 const pct = (n: number, d: number) => (d ? `${((100 * n) / d).toFixed(1)}%` : "n/a")
 
 async function main() {
-  const key = process.env.TYPESAFE_API_KEY
-  if (!DRY && !key) throw new Error("TYPESAFE_API_KEY is not set (DRY=1 runs without network)")
+  const key = process.env.TYPESAFE_API_KEY?.trim()
+  if (!DRY && !key) {
+    throw new Error(
+      "TYPESAFE_API_KEY is empty. Bun does not override a variable that is already exported, so an empty `export TYPESAFE_API_KEY=` in the shell masks the value in .env; run with `env -u TYPESAFE_API_KEY`. DRY=1 runs without network.",
+    )
+  }
   if (!DRY && ESCALATION && !process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set")
 
   const docs = chunkEvalDocs().filter((d) => !DOCS_FILTER || DOCS_FILTER.has(d.name))
@@ -349,7 +355,7 @@ async function main() {
     const all: Chunk[] = []
     for (const d of docs) all.push(...(await buildChunks(d, pdfs.get(d.name)!, size)))
     chunksBySize.set(size, all)
-    console.log(`size ${size}: ${all.length} chunks (${all.filter((c) => c.terms).length} with terms, ${all.filter((c) => c.facts).length} with facts, ${all.filter((c) => c.index > 0 && !c.terms && !c.facts).length} skippable)`)
+    console.log(`size ${size}: ${all.length} chunks (${all.filter((c) => c.terms).length} with terms, ${all.filter((c) => c.facts).length} with facts, ${all.filter((c) => c.scope).length} with covered products, ${all.filter((c) => c.index > 0 && !c.terms && !c.facts && !c.scope).length} skippable)`)
   }
 
   const prodChunks = chunksBySize.get(MAX_PAGES_PER_CHUNK)!
@@ -387,7 +393,7 @@ async function main() {
     console.log(`\n=== chunk gate @ ${size} pages: ${chunks.length} chunks, ${candidates.length} skippable-position (first chunk always sent)`)
     for (const c of chunks) {
       const g = gate.get(c)!
-      console.log(`  ${c.doc.padEnd(18)} p${String(c.pageStart).padStart(2)}-${String(c.pageEnd).padEnd(2)} truth[T=${c.terms ? 1 : 0} F=${c.facts ? 1 : 0}] jev[T=${g.terms.toFixed(3)} F=${g.facts.toFixed(3)}]`)
+      console.log(`  ${c.doc.padEnd(18)} p${String(c.pageStart).padStart(2)}-${String(c.pageEnd).padEnd(2)} truth[T=${c.terms ? 1 : 0} F=${c.facts ? 1 : 0} S=${c.scope ? 1 : 0}] jev[T=${g.terms.toFixed(3)} F=${g.facts.toFixed(3)}]`)
     }
     for (const t of THRESHOLDS) {
       const termsOnly = { tp: 0, fn: 0, fp: 0, tn: 0 }
@@ -402,7 +408,7 @@ async function main() {
         else termsOnly.tn += 1
         if (c.index === 0) continue
         const keep = g.terms >= t || g.facts >= t
-        const needed = c.terms || c.facts
+        const needed = c.terms || c.facts || c.scope
         if (needed && keep) combined.tp += 1
         else if (needed) {
           combined.fn += 1
@@ -429,6 +435,11 @@ async function main() {
     }
   }
   for (const e of gateErrors) console.log(`  gate error: ${e}`)
+  if (!DRY && gate.size === 0) {
+    throw new Error(
+      `every gate call failed (${gateErrors.length}); stopping before any Claude call. Check TYPESAFE_API_KEY: an empty exported shell value masks .env.`,
+    )
+  }
 
   if (!ESCALATION) return finish({ gateReport, gateErrors })
 

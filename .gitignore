@@ -66,3 +66,8 @@ graphify-out/
 *.traineddata
 scratch-e2e/
 .playwright-mcp/
+
+# eval outputs
+chunk-jev-eval.json
+column-mapping-eval.json
+contract-extraction-eval.json
