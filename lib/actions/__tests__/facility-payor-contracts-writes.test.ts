@@ -7,8 +7,19 @@ const m = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   queryRaw: vi.fn(),
+  caseFindMany: vi.fn(),
   logAudit: vi.fn(),
 }))
+
+const EXISTING = {
+  id: "pc-1",
+  facilityId: "fac-1",
+  payorName: "Aetna",
+  contractNumber: "A-1",
+  status: "active",
+  effectiveDate: new Date("2024-01-01"),
+  expirationDate: new Date("2025-12-31"),
+}
 
 vi.mock("@/lib/db", () => {
   const client = {
@@ -19,6 +30,7 @@ vi.mock("@/lib/db", () => {
       create: m.create,
       update: m.update,
     },
+    case: { findMany: m.caseFindMany },
     $queryRaw: m.queryRaw,
     $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(client),
   }
@@ -47,14 +59,9 @@ beforeEach(() => {
   m.findMany.mockResolvedValue([])
   m.queryRaw.mockResolvedValue([])
   m.create.mockResolvedValue({ id: "pc-new" })
-  m.findUniqueOrThrow.mockResolvedValue({
-    id: "pc-1",
-    payorName: "Aetna",
-    contractNumber: "A-1",
-    effectiveDate: new Date("2024-01-01"),
-    expirationDate: new Date("2025-12-31"),
-  })
-  m.update.mockImplementation(async ({ data }: { data: object }) => ({ id: "pc-1", ...data }))
+  m.findUniqueOrThrow.mockResolvedValue(EXISTING)
+  m.caseFindMany.mockResolvedValue([])
+  m.update.mockImplementation(async ({ data }: { data: object }) => ({ ...EXISTING, ...data }))
 })
 
 describe("createFacilityPayorContract", () => {
@@ -168,6 +175,66 @@ describe("updateFacilityPayorContract", () => {
       id: "pc-1",
       facilityId: "fac-1",
     })
+  })
+})
+
+describe("updateFacilityPayorContract warns about links the edit strands", () => {
+  const linked = [
+    { dateOfSurgery: new Date("2024-03-01") },
+    { dateOfSurgery: new Date("2025-03-01") },
+    { dateOfSurgery: new Date("2025-12-31") },
+  ]
+
+  it("locks the contract row inside the caller's facility before reading it", async () => {
+    await updateFacilityPayorContract("pc-1", { notes: "x" })
+    const [strings, ...values] = m.queryRaw.mock.calls[0]!
+    expect((strings as string[]).join("?")).toMatch(/FROM payor_contract WHERE id = \? AND "facilityId" = \? FOR UPDATE/)
+    expect(values).toEqual(["pc-1", "fac-1"])
+    expect(m.queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      m.findUniqueOrThrow.mock.invocationCallOrder[0]!,
+    )
+  })
+
+  it("an edit that leaves the term and status alone does not count links", async () => {
+    const result = await updateFacilityPayorContract("pc-1", { notes: "x", payorName: "Aetna Inc" })
+    expect(m.caseFindMany).not.toHaveBeenCalled()
+    expect(result.strandedPayorLinks).toBeNull()
+  })
+
+  it("narrowing the term counts the unpriced linked cases now outside it", async () => {
+    m.caseFindMany.mockResolvedValue(linked)
+    const result = await updateFacilityPayorContract("pc-1", { expirationDate: "2024-12-31" })
+    expect(m.caseFindMany.mock.calls[0]![0]).toEqual({
+      where: {
+        payorContractId: "pc-1",
+        facilityId: "fac-1",
+        totalReimbursement: { lte: 0 },
+      },
+      select: { dateOfSurgery: true },
+    })
+    expect(result.strandedPayorLinks).toEqual({ outOfTerm: 2, ineligible: 0 })
+    expect(m.logAudit.mock.calls[0]![0].metadata.strandedPayorLinks).toEqual({
+      outOfTerm: 2,
+      ineligible: 0,
+    })
+  })
+
+  it("a term that still covers every linked case returns no warning", async () => {
+    m.caseFindMany.mockResolvedValue(linked)
+    const result = await updateFacilityPayorContract("pc-1", { effectiveDate: "2024-02-01" })
+    expect(result.strandedPayorLinks).toBeNull()
+  })
+
+  it("a status that is not rate-eligible strands every linked case", async () => {
+    m.caseFindMany.mockResolvedValue(linked)
+    const result = await updateFacilityPayorContract("pc-1", { status: "pending" })
+    expect(result.strandedPayorLinks).toEqual({ outOfTerm: 0, ineligible: 3 })
+  })
+
+  it("active to expired keeps the links pricing", async () => {
+    m.caseFindMany.mockResolvedValue(linked)
+    const result = await updateFacilityPayorContract("pc-1", { status: "expired" })
+    expect(result.strandedPayorLinks).toBeNull()
   })
 })
 

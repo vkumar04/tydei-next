@@ -13,6 +13,10 @@ export interface PayorContractStatusInput extends PayorContractTerm {
 
 export const PAYOR_RATE_ELIGIBLE_STATUSES = ["active", "expired"] as const
 
+export function isPayorRateEligibleStatus(status: string): boolean {
+  return (PAYOR_RATE_ELIGIBLE_STATUSES as readonly string[]).includes(status)
+}
+
 export function payorDayKey(value: PayorContractDate): string | null {
   if (value === null || value === undefined || value === "") return null
   const d = value instanceof Date ? value : new Date(value)

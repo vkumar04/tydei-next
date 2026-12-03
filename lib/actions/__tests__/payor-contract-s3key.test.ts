@@ -7,8 +7,10 @@ const {
   countMock,
   deleteObjectMock,
   caseUpdateManyMock,
+  queryRawMock,
   order,
 } = vi.hoisted(() => ({
+    queryRawMock: vi.fn(),
     order: { calls: [] as string[], inTransaction: false },
     caseUpdateManyMock: vi.fn(),
     createMock: vi.fn(),
@@ -28,6 +30,7 @@ vi.mock("@/lib/db", () => {
       findMany: vi.fn(async () => []),
     },
     case: { updateMany: caseUpdateManyMock },
+    $queryRaw: queryRawMock,
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       order.inTransaction = true
       try {
@@ -73,6 +76,10 @@ beforeEach(() => {
   findUniqueOrThrowMock.mockResolvedValue({ s3Key: null })
   countMock.mockResolvedValue(0)
   order.calls = []
+  queryRawMock.mockImplementation(async () => {
+    order.calls.push(`lock:${order.inTransaction}`)
+    return []
+  })
   caseUpdateManyMock.mockImplementation(async () => {
     order.calls.push(`unlink:${order.inTransaction}`)
     return { count: 1 }
@@ -128,7 +135,8 @@ describe("deleteFacilityPayorContract case links", () => {
       where: { payorContractId: "pc-1", facilityId: "fac-1" },
       data: { payorContractId: null, payorLinkSource: null },
     })
-    expect(order.calls).toEqual(["unlink:true", "delete:true"])
+    expect(order.calls).toEqual(["lock:true", "unlink:true", "delete:true"])
+    expect(queryRawMock.mock.calls[0]!.slice(1)).toEqual(["pc-1", "fac-1"])
   })
 
   it("touches no case when the contract is not the caller's", async () => {
