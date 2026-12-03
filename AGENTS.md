@@ -956,6 +956,43 @@ never the test.
   says how many of the priced cases are estimated, and the contracted-only
   margin % sits beside the priced one — see "Every reimbursement figure
   says how it was priced" above.
+- **Purchase-order lines link to contracts per line.** `POLineItem.contractId`
+  and `isOffContract` are decided on the server by `resolvePOLineContracts`
+  (`lib/purchase-orders/line-contracts.ts`), never taken from the client: a
+  line is on-contract when its item number (`poLineSkuKey` — `vendorItemNo`,
+  then `sku`, through `normalizeSku`) is priced on a contract in scope that
+  was in force on the order date, by a pricing row whose own
+  `effectiveDate` / `expirationDate` (when set) cover that date. When
+  several contracts price the item, `pickLineContract` takes the explicit
+  link (the line's chosen or stored contract, then the PO's contract) if it
+  is one of them, else the single contract that prices it, else reports it
+  ambiguous: create and edit refuse the line until the user chooses (both
+  portals switch to the select list on scan or exception), relink leaves it
+  unlinked. Never pick by price or id. The scope is
+  `facilityPOContractWhere` on the facility side and
+  `contractsPrimaryOwnedByVendor` plus the facility on the vendor side.
+  `PurchaseOrder.contractId` is set only when every on-contract line shares
+  one contract (`summarizePOContract`); `isOffContract` on the PO means no
+  line is on a contract. Product search for both portals goes through
+  `findPOProducts` (`lib/purchase-orders/product-search.ts`): contract
+  pricing first at the contract price, then the pricing file, then (facility
+  only) COG history. Spend and compliance count approved, sent and completed
+  POs only (`PO_COMMITTED_STATUSES`); contract compliance has one loader,
+  `loadContractPOCompliance` (`lib/contracts/po-compliance.ts`), which
+  attributes each line through `poLineAttribution`
+  (`lib/contracts/po-compliance-lines.ts`: contract, off-contract or
+  ambiguous); the PO rebate writers read the same lines through
+  `loadContractPurchaseOrders` (`lib/contracts/po-contract-lines.ts`).
+  A vendor's PO list rows use `optionalContractVisibleWhere` with
+  `purchaseOrderLinesVisibleWhere` (identifying fields and counts only);
+  anything with money or lines — amounts, the hero total, the detail,
+  type, acknowledge and fulfil — goes through
+  `purchaseOrderPrimaryVisibleWhere`, which also requires every line's
+  contract to be primary-owned or empty, because the header contract is
+  empty on a multi-contract PO. Vendor progress (acknowledged, partially
+  fulfilled, fulfilled) sits beside the status (`poVendorProgress`); the
+  vendor acts only on a sent PO and the facility status flow is unchanged.
+  Only a draft can be edited (`updateDraftPurchaseOrder`).
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are
@@ -1196,6 +1233,10 @@ Jev use with `scripts/eval-column-mapping.ts` or
   the Next.js runtime; cached analytics show the old numbers until they
   expire or an in-app recompute busts them). Afterwards dispatch the alerts workflow
   (`gh workflow run synthesize-alerts.yml`) so alerts reflect the new numbers.
+- **After a PO linking change.** Stored PO lines keep their contract link
+  and off-contract flag until they are written again.
+  `scripts/relink-po-line-contracts.ts "<facility name>"` re-resolves every
+  PO line of a facility against contract pricing (dry run unless `--apply`).
 - **Production snapshot.** `bash scripts/refresh-prod-snapshot.sh` dumps the
   Railway `production` database (read-only `pg_dump`) into a local container
   `tydei-prod-snapshot` on port 5437 (`SNAPSHOT_PORT` to change). `--check`

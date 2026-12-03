@@ -17,7 +17,7 @@ export const SKU_WHITESPACE_PATTERN =
 
 const SKU_WHITESPACE_SQL = Prisma.raw(`'${SKU_WHITESPACE_PATTERN}'`)
 
-function skuKeySql(column: Prisma.Sql): Prisma.Sql {
+export function skuKeySql(column: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`lower(regexp_replace(${column}, ${SKU_WHITESPACE_SQL}, '', 'g'))`
 }
 

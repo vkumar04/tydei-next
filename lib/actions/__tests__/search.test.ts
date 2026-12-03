@@ -53,6 +53,7 @@ import {
   contractsOwnedByVendor,
   contractsPrimaryOwnedByVendor,
   optionalContractVisibleWhere,
+  purchaseOrderLinesVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
 
@@ -124,7 +125,10 @@ describe("globalSearch — contract ownership scope (group-vendor drift)", () =>
     const childScope = optionalContractVisibleWhere("v-1", ["d-1"])
     const alertAnd = alertFindManyMock.mock.calls[0][0].where.AND
     expect(alertAnd.slice(0, -1)).toEqual(vendorAlertScope("v-1", ["d-1"]))
-    expect(poFindManyMock.mock.calls[0][0].where.AND).toEqual([childScope])
+    expect(poFindManyMock.mock.calls[0][0].where.AND).toEqual([
+      childScope,
+      purchaseOrderLinesVisibleWhere("v-1", ["d-1"]),
+    ])
   })
 
   it("facility search scopes by facilityId", async () => {

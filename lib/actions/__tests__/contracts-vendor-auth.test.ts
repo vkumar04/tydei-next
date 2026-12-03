@@ -10,6 +10,7 @@ import {
   invoiceDivisionVisibleWhere,
   primaryContractOwnershipWhereVendor,
   optionalContractVisibleWhere,
+  purchaseOrderLinesVisibleWhere,
   pendingContractDivisionVisibleWhere,
   scopeContractWhereToFacility,
   vendorOwnershipWhere,
@@ -142,23 +143,46 @@ describe("contracts-vendor-auth", () => {
     })
   })
 
+  it("purchaseOrderLinesVisibleWhere hides a PO with a line on a contract outside the caller's divisions", () => {
+    expect(purchaseOrderLinesVisibleWhere("v1", undefined)).toEqual({})
+    expect(purchaseOrderLinesVisibleWhere("v1", ["d1"])).toEqual({
+      lineItems: {
+        none: { contract: { NOT: contractsOwnedByVendor("v1", ["d1"]) } },
+      },
+    })
+  })
+
   it("invoiceDivisionVisibleWhere keeps PO-less invoices and scopes PO-linked ones through the PO's contract", () => {
     expect(invoiceDivisionVisibleWhere("v1", undefined)).toEqual({})
     expect(invoiceDivisionVisibleWhere("v1", ["d1"])).toEqual({
       OR: [
         { purchaseOrderId: null },
-        { purchaseOrder: optionalContractVisibleWhere("v1", ["d1"]) },
+        {
+          purchaseOrder: {
+            AND: [
+              optionalContractVisibleWhere("v1", ["d1"]),
+              purchaseOrderLinesVisibleWhere("v1", ["d1"]),
+            ],
+          },
+        },
       ],
     })
+    const ownDivision = { vendorId: "v1", additionalVendorIds: [], vendorDivisionId: "d1" }
+    const otherDivision = { vendorId: "v1", additionalVendorIds: [], vendorDivisionId: "d2" }
     const invoices = [
       { id: "no-po", purchaseOrderId: null, purchaseOrder: null },
-      { id: "po-no-contract", purchaseOrderId: "p1", purchaseOrder: { contractId: null, contract: null } },
+      {
+        id: "po-no-contract",
+        purchaseOrderId: "p1",
+        purchaseOrder: { contractId: null, contract: null, lineItems: [{ contract: null }] },
+      },
       {
         id: "po-own-div",
         purchaseOrderId: "p2",
         purchaseOrder: {
           contractId: "c1",
-          contract: { vendorId: "v1", additionalVendorIds: [], vendorDivisionId: "d1" },
+          contract: ownDivision,
+          lineItems: [{ contract: ownDivision }],
         },
       },
       {
@@ -166,13 +190,37 @@ describe("contracts-vendor-auth", () => {
         purchaseOrderId: "p3",
         purchaseOrder: {
           contractId: "c2",
-          contract: { vendorId: "v1", additionalVendorIds: [], vendorDivisionId: "d2" },
+          contract: otherDivision,
+          lineItems: [{ contract: otherDivision }],
+        },
+      },
+      {
+        id: "po-lines-span-divisions",
+        purchaseOrderId: "p4",
+        purchaseOrder: {
+          contractId: null,
+          contract: null,
+          lineItems: [{ contract: ownDivision }, { contract: otherDivision }],
+        },
+      },
+      {
+        id: "po-lines-own-div-and-off-contract",
+        purchaseOrderId: "p5",
+        purchaseOrder: {
+          contractId: "c1",
+          contract: ownDivision,
+          lineItems: [{ contract: ownDivision }, { contract: null }],
         },
       },
     ]
     expect(
       invoices.filter((i) => matchesWhere(i, invoiceDivisionVisibleWhere("v1", ["d1"]))).map((i) => i.id),
-    ).toEqual(["no-po", "po-no-contract", "po-own-div"])
+    ).toEqual([
+      "no-po",
+      "po-no-contract",
+      "po-own-div",
+      "po-lines-own-div-and-off-contract",
+    ])
   })
 
   describe("contractDivisionVisibleSql", () => {

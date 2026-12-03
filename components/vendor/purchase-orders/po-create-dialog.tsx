@@ -160,7 +160,7 @@ export function POCreateDialog({
             <div className="space-y-2">
               <Label htmlFor="facility">Facility *</Label>
               <Select value={facility} onValueChange={onFacilityChange}>
-                <SelectTrigger>
+                <SelectTrigger id="facility" aria-label="Facility">
                   <SelectValue placeholder="Select facility" />
                 </SelectTrigger>
                 <SelectContent>
@@ -181,7 +181,7 @@ export function POCreateDialog({
                 value={poType}
                 onValueChange={(v) => onPOTypeChange(v as POType)}
               >
-                <SelectTrigger>
+                <SelectTrigger id="poType" aria-label="PO type">
                   <SelectValue placeholder="Select PO type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -217,11 +217,8 @@ export function POCreateDialog({
                 <Label>Add Products</Label>
                 {facility && (
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Showing {facilityProducts.length} products from{" "}
-                    {selectedFacilityObj?.name} price file
-                    {selectedFacilityObj?.contractId && (
-                      <span className="text-green-600 dark:text-green-400 ml-1">(Contract pricing)</span>
-                    )}
+                    Showing {facilityProducts.length} contract and catalog products for{" "}
+                    {selectedFacilityObj?.name}. Search to find more.
                   </p>
                 )}
               </div>
@@ -248,6 +245,7 @@ export function POCreateDialog({
                   variant="ghost"
                   size="sm"
                   onClick={onCameraScan}
+                  aria-label="Scan with camera"
                   className="h-7 px-3"
                 >
                   <Camera className="h-3 w-3" />
@@ -295,19 +293,12 @@ export function POCreateDialog({
                           {facility && (
                             <div className="px-3 py-2 bg-green-50 dark:bg-green-950/30 text-xs font-medium text-green-700 dark:text-green-300 border-b flex items-center justify-between">
                               <span>
-                                Price File Products ({filteredFacilityProductsCount})
+                                Contract and catalog products ({filteredFacilityProductsCount})
                               </span>
-                              {selectedFacilityObj?.contractId && (
-                                <span>Contract Pricing</span>
-                              )}
                             </div>
                           )}
                           <div className="divide-y">
                             {displayedFacilityProducts.map((p) => {
-                              const hasContractPrice = p.contractPrice != null
-                              const displayPrice = hasContractPrice
-                                ? p.contractPrice!
-                                : p.listPrice ?? 0
                               const isSelected = selectedProductToAdd === p.id
                               return (
                                 <div
@@ -316,7 +307,7 @@ export function POCreateDialog({
                                   role="button"
                                   tabIndex={0}
                                   aria-pressed={isSelected}
-                                  aria-label={p.description}
+                                  aria-label={`${p.vendorItemNo} ${p.description}${p.contractName ? ` on ${p.contractName}` : ""}`}
                                   className={`p-3 cursor-pointer hover:bg-muted/50 flex items-start justify-between gap-3 ${isSelected ? "bg-primary/10 border-l-2 border-l-primary" : ""}`}
                                   onClick={() =>
                                     onSelectedProductToAddChange(isSelected ? "" : p.id)
@@ -341,11 +332,15 @@ export function POCreateDialog({
                                   </div>
                                   <div className="text-right shrink-0">
                                     <div className="font-medium">
-                                      {formatCurrency(displayPrice)}
+                                      {formatCurrency(p.unitPrice, true)}
                                     </div>
-                                    {hasContractPrice && (
+                                    {p.onContract ? (
                                       <div className="text-xs text-green-600 dark:text-green-400">
-                                        Contract price
+                                        {p.contractName ?? "Contract price"}
+                                      </div>
+                                    ) : (
+                                      <div className="text-xs text-amber-600 dark:text-amber-400">
+                                        Off-contract
                                       </div>
                                     )}
                                   </div>
@@ -360,9 +355,8 @@ export function POCreateDialog({
                         <>
                           <div className="px-3 py-2 bg-muted/50 text-xs font-medium text-muted-foreground border-y flex items-center justify-between">
                             <span>
-                              Full Catalog ({filteredCatalogProductsCount} more)
+                              More matches ({filteredCatalogProductsCount})
                             </span>
-                            <span>List Price</span>
                           </div>
                           <div className="divide-y">
                             {displayedCatalogProducts.map((p) => {
@@ -374,7 +368,7 @@ export function POCreateDialog({
                                   role="button"
                                   tabIndex={0}
                                   aria-pressed={isSelected}
-                                  aria-label={p.description}
+                                  aria-label={`${p.vendorItemNo} ${p.description}${p.contractName ? ` on ${p.contractName}` : ""}`}
                                   className={`p-3 cursor-pointer hover:bg-muted/50 flex items-start justify-between gap-3 ${isSelected ? "bg-primary/10 border-l-2 border-l-primary" : ""}`}
                                   onClick={() =>
                                     onSelectedProductToAddChange(isSelected ? "" : p.id)
@@ -399,11 +393,17 @@ export function POCreateDialog({
                                   </div>
                                   <div className="text-right shrink-0">
                                     <div className="font-medium">
-                                      {formatCurrency(p.listPrice ?? 0)}
+                                      {formatCurrency(p.unitPrice, true)}
                                     </div>
-                                    <div className="text-xs text-muted-foreground">
-                                      List price
-                                    </div>
+                                    {p.onContract ? (
+                                      <div className="text-xs text-green-600 dark:text-green-400">
+                                        {p.contractName ?? "Contract price"}
+                                      </div>
+                                    ) : (
+                                      <div className="text-xs text-amber-600 dark:text-amber-400">
+                                        Off-contract
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               )
@@ -580,7 +580,7 @@ export function POCreateDialog({
                 <TableHeader>
                   <TableRow>
                     <TableHead className="min-w-[200px]">Product</TableHead>
-                    <TableHead>SKU</TableHead>
+                    <TableHead>Item #</TableHead>
                     <TableHead className="w-[140px]">LOT/SN</TableHead>
                     <TableHead className="w-[80px]">Qty</TableHead>
                     <TableHead className="text-right">Unit Price</TableHead>
@@ -606,7 +606,15 @@ export function POCreateDialog({
                               variant="outline"
                               className="text-[10px] px-1.5 py-0 bg-orange-100 text-orange-800 border-orange-300"
                             >
-                              Exception
+                              Off-contract
+                            </Badge>
+                          )}
+                          {!item.isException && item.contractName && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] px-1.5 py-0 bg-green-100 text-green-800 border-green-300"
+                            >
+                              {item.contractName}
                             </Badge>
                           )}
                         </div>
@@ -622,6 +630,7 @@ export function POCreateDialog({
                       <TableCell>
                         <Input
                           placeholder="LOT/SN"
+                          aria-label={`Lot or serial number for ${item.sku || item.productName}`}
                           value={item.lotSn || ""}
                           onChange={(e) =>
                             onUpdateLotSn(item.productId, e.target.value)
@@ -633,6 +642,7 @@ export function POCreateDialog({
                         <Input
                           type="number"
                           min={1}
+                          aria-label={`Quantity for ${item.sku || item.productName}`}
                           value={item.quantity}
                           onChange={(e) =>
                             onUpdateQuantity(
@@ -644,16 +654,17 @@ export function POCreateDialog({
                         />
                       </TableCell>
                       <TableCell className="text-right">
-                        {formatCurrency(item.unitPrice)}
+                        {formatCurrency(item.unitPrice, true)}
                       </TableCell>
                       <TableCell className="text-right font-medium">
-                        {formatCurrency(item.unitPrice * item.quantity)}
+                        {formatCurrency(item.unitPrice * item.quantity, true)}
                       </TableCell>
                       <TableCell>
                         <Button
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 text-destructive"
+                          aria-label={`Remove ${item.sku || item.productName}`}
                           onClick={() => onRemoveLineItem(item.productId)}
                         >
                           <Trash2 className="h-4 w-4" />
@@ -666,7 +677,7 @@ export function POCreateDialog({
                       Order Total:
                     </TableCell>
                     <TableCell className="text-right font-bold text-lg">
-                      {formatCurrency(lineItemsTotal)}
+                      {formatCurrency(lineItemsTotal, true)}
                     </TableCell>
                     <TableCell></TableCell>
                   </TableRow>

@@ -1,6 +1,5 @@
 import { volumeGrowthBaseline } from "@/lib/contracts/recompute/volume-shared"
-import { prisma } from "@/lib/db"
-import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
+import { loadContractPurchaseOrders } from "@/lib/contracts/po-contract-lines"
 import {
   noAccrualWrite,
   type AccrualWrite,
@@ -83,17 +82,17 @@ export async function computeVolumeFromPurchaseOrders(input: {
   }
   const { start, end } = grid
 
-  const pos = await prisma.purchaseOrder.findMany({
-    where: {
-      ...cogFacilityWhere(scopeFacilityIds),
-      vendorId: { in: vendorIds },
-      orderDate: { gte: start, lte: end },
+  const pos = await loadContractPurchaseOrders({
+    contract: {
+      id: contractId,
+      name: "",
+      effectiveDate: input.contractEffectiveDate,
+      expirationDate: input.contractExpirationDate,
     },
-    select: {
-      id: true,
-      orderDate: true,
-      totalAmount: true,
-    },
+    vendorIds,
+    facilityIds: scopeFacilityIds,
+    orderDateFrom: start,
+    orderDateTo: end,
   })
 
   const sortedTiers: SortedTier[] = term.tiers
@@ -136,11 +135,10 @@ export async function computeVolumeFromPurchaseOrders(input: {
     let poCount = 0
     let spendSum = 0
     for (const po of pos) {
-      if (!po.orderDate) continue
       const t = po.orderDate.getTime()
       if (t < w.periodStart.getTime() || t > w.periodEnd.getTime()) continue
       poCount += 1
-      spendSum += Number(po.totalAmount ?? 0)
+      spendSum += po.spend
     }
     const rebateEarned =
       poCount > 0

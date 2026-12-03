@@ -214,8 +214,20 @@ export const queryKeys = {
     list: (facilityId: string, filters?: Record<string, unknown>) =>
       ["purchaseOrders", "list", facilityId, filters] as const,
     detail: (id: string) => ["purchaseOrders", "detail", id] as const,
-    productSearch: (facilityId: string, query: string) =>
-      ["purchaseOrders", "productSearch", facilityId, query] as const,
+    productSearch: (
+      facilityId: string,
+      vendorId: string,
+      orderDate: string,
+      query: string,
+    ) =>
+      [
+        "purchaseOrders",
+        "productSearch",
+        facilityId,
+        vendorId,
+        orderDate,
+        query,
+      ] as const,
     stats: (facilityId: string) =>
       ["purchaseOrders", "stats", facilityId] as const,
     vendors: (facilityId: string) =>
@@ -229,10 +241,30 @@ export const queryKeys = {
       ["vendorPurchaseOrders", "list", vendorId, page] as const,
     facilities: (vendorId: string) =>
       ["vendorPurchaseOrders", "facilities", vendorId] as const,
-    facilityProducts: (vendorId: string, facilityId: string) =>
-      ["vendorPurchaseOrders", "facilityProducts", vendorId, facilityId] as const,
-    productSearch: (vendorId: string, facilityId: string, query: string) =>
-      ["vendorPurchaseOrders", "productSearch", vendorId, facilityId, query] as const,
+    detail: (vendorId: string, id: string) =>
+      ["vendorPurchaseOrders", "detail", vendorId, id] as const,
+    facilityProducts: (vendorId: string, facilityId: string, orderDate: string) =>
+      [
+        "vendorPurchaseOrders",
+        "facilityProducts",
+        vendorId,
+        facilityId,
+        orderDate,
+      ] as const,
+    productSearch: (
+      vendorId: string,
+      facilityId: string,
+      orderDate: string,
+      query: string,
+    ) =>
+      [
+        "vendorPurchaseOrders",
+        "productSearch",
+        vendorId,
+        facilityId,
+        orderDate,
+        query,
+      ] as const,
   },
   invoices: {
     all: ["invoices"] as const,

@@ -110,8 +110,6 @@ const WIDE_SITE_ALLOWLIST: Record<string, string> = {
     "facility ids for the vendor's own PO",
   "lib/actions/vendor-purchase-orders.ts#getVendorFacilities#contract.findMany{include(contractFacilities,facility);orderBy}:where.AND=contractsOwnedByVendor":
     "facility picker; maps to facility and contract names",
-  "lib/actions/vendor-purchase-orders.ts#getVendorPurchaseOrders#purchaseOrder.aggregate{_sum(totalCost)}:where=where":
-    "totals over the vendor's own purchase orders",
   "lib/actions/vendor-purchase-orders.ts#getVendorPurchaseOrders#purchaseOrder.count{}:where=where":
     "the vendor's own purchase order count",
   "lib/actions/vendor-purchase-orders.ts#getVendorPurchaseOrders#purchaseOrder.findMany{orderBy;select(_count,facility,facilityId,id,isOffContract,orderDate,poNumber,status,totalCost,updatedAt);skip;take}:where=where":

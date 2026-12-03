@@ -16,7 +16,12 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import type { POStatus } from "@/lib/generated/prisma/client"
-import { PO_STATUS_FLOW, isPOStatus } from "@/lib/purchase-orders/status-flow"
+import {
+  PO_STATUS_ACTION_LABEL,
+  PO_STATUS_FLOW,
+  isPOStatus,
+} from "@/lib/purchase-orders/status-flow"
+import { itemCountLabel, poContractLabel } from "@/lib/purchase-orders/labels"
 import { Button } from "@/components/ui/button"
 import {
   Table,
@@ -34,16 +39,17 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
+import { VendorProgressBadge } from "@/components/shared/purchase-orders/vendor-progress-badge"
 import { poStatusConfig } from "@/lib/constants"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 
-const STATUS_ACTION_META: Record<POStatus, { label: string; icon: LucideIcon }> = {
-  draft: { label: "Move to Draft", icon: FileText },
-  pending: { label: "Submit for Approval", icon: FileText },
-  approved: { label: "Approve", icon: CheckCircle2 },
-  sent: { label: "Send to Vendor", icon: Send },
-  completed: { label: "Mark Completed", icon: CheckCircle2 },
-  cancelled: { label: "Cancel PO", icon: XCircle },
+const STATUS_ACTION_ICON: Record<POStatus, LucideIcon> = {
+  draft: FileText,
+  pending: FileText,
+  approved: CheckCircle2,
+  sent: Send,
+  completed: CheckCircle2,
+  cancelled: XCircle,
 }
 
 export interface POTableRow {
@@ -51,19 +57,28 @@ export interface POTableRow {
   poNumber: string
   vendor: { name: string }
   contract: { name: string } | null
+  isOffContract: boolean
   orderDate: Date | string
   totalCost: unknown
   status: string
+  acknowledgedAt?: Date | string | null
+  fulfillmentStatus?: string | null
   _count: { lineItems: number }
 }
 
 export interface POTableProps {
   orders: POTableRow[]
   isLoading: boolean
-  onUpdateStatus: (id: string, status: POStatus) => void
+  onUpdateStatus: (po: POTableRow, status: POStatus) => void
+  onEditDraft: (po: POTableRow) => void
 }
 
-export function POTable({ orders, isLoading, onUpdateStatus }: POTableProps) {
+export function POTable({
+  orders,
+  isLoading,
+  onUpdateStatus,
+  onEditDraft,
+}: POTableProps) {
   const router = useRouter()
   const canMutate = useCanMutate()
 
@@ -112,16 +127,23 @@ export function POTable({ orders, isLoading, onUpdateStatus }: POTableProps) {
               </div>
             </TableCell>
             <TableCell>
-              {po.contract ? (
-                <span className="text-sm">{po.contract.name}</span>
-              ) : (
+              {po.isOffContract ? (
                 <span className="text-xs uppercase tracking-wider text-muted-foreground">
                   Off-contract
                 </span>
+              ) : (
+                <span className="text-sm">{poContractLabel(po)}</span>
               )}
             </TableCell>
             <TableCell>
-              <StatusBadge status={po.status} config={poStatusConfig} />
+              <div className="flex flex-wrap items-center gap-1">
+                <StatusBadge status={po.status} config={poStatusConfig} />
+                <VendorProgressBadge
+                  status={po.status}
+                  acknowledgedAt={po.acknowledgedAt ?? null}
+                  fulfillmentStatus={po.fulfillmentStatus ?? null}
+                />
+              </div>
             </TableCell>
             <TableCell>
               <div className="flex items-center gap-2">
@@ -132,16 +154,20 @@ export function POTable({ orders, isLoading, onUpdateStatus }: POTableProps) {
             <TableCell>
               <div className="flex items-center gap-2">
                 <Package className="h-4 w-4 text-muted-foreground" />
-                {po._count.lineItems} items
+                {itemCountLabel(po._count.lineItems)}
               </div>
             </TableCell>
             <TableCell className="text-right font-medium tabular-nums">
-              {formatCurrency(Number(po.totalCost ?? 0))}
+              {formatCurrency(Number(po.totalCost ?? 0), true)}
             </TableCell>
             <TableCell>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Actions for ${po.poNumber}`}
+                  >
                     <MoreHorizontal className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -155,29 +181,24 @@ export function POTable({ orders, isLoading, onUpdateStatus }: POTableProps) {
                     View Details
                   </DropdownMenuItem>
                   {canMutate && po.status === "draft" && (
-                    <DropdownMenuItem
-                      onClick={() =>
-                        router.push(`/dashboard/purchase-orders/${po.id}`)
-                      }
-                    >
+                    <DropdownMenuItem onClick={() => onEditDraft(po)}>
                       <FileText className="mr-2 h-4 w-4" />
                       Edit Draft
                     </DropdownMenuItem>
                   )}
                   {(canMutate && isPOStatus(po.status) ? PO_STATUS_FLOW[po.status] : []).map(
                     (next) => {
-                      const meta = STATUS_ACTION_META[next]
-                      const Icon = meta.icon
+                      const Icon = STATUS_ACTION_ICON[next]
                       return (
                         <DropdownMenuItem
                           key={next}
-                          onClick={() => onUpdateStatus(po.id, next)}
+                          onClick={() => onUpdateStatus(po, next)}
                           className={
                             next === "cancelled" ? "text-destructive" : undefined
                           }
                         >
                           <Icon className="mr-2 h-4 w-4" />
-                          {meta.label}
+                          {PO_STATUS_ACTION_LABEL[next]}
                         </DropdownMenuItem>
                       )
                     },

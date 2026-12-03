@@ -45,7 +45,7 @@ export function POHero({
                 {totalPOs} {totalPOs === 1 ? "order" : "orders"}
                 {" · "}
                 <span className="text-muted-foreground">
-                  {formatCurrency(totalValue)} lifetime spend
+                  {formatCurrency(totalValue)} committed spend
                 </span>
               </>
             )}
@@ -66,13 +66,13 @@ export function POHero({
         <HeroStat
           label="Total POs"
           value={isLoading ? null : String(totalPOs)}
-          sublabel="Across all statuses"
+          sublabel="Excludes cancelled orders"
           skeleton={<Skeleton className="h-9 w-28" />}
         />
         <HeroStat
           label="On-Contract Spend"
           value={isLoading ? null : formatCurrency(onContractSpend)}
-          sublabel="Orders tied to a contract"
+          sublabel="Contract lines on approved, sent and completed orders"
           tone="positive"
           skeleton={<Skeleton className="h-9 w-28" />}
         />
@@ -81,7 +81,7 @@ export function POHero({
           value={isLoading ? null : formatCurrency(offContractSpend)}
           sublabel={
             spendTotal > 0
-              ? `${offContractShare}% of lifetime spend`
+              ? `${offContractShare}% of committed spend`
               : "No spend yet"
           }
           tone={offContractSpend > 0 ? "negative" : "muted"}

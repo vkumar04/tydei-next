@@ -510,13 +510,28 @@ export async function createScenarioFixtures(scenarios: Scenario[], quarters: Qu
         )
       }
       for (const po of s.purchaseOrders ?? []) {
-        for (let k = 0; k < po.count; k++) {
+        const rows: { suffix: string; status: string; lineContractId: string | null }[] = [
+          ...Array.from({ length: po.count }, (_, k) => ({
+            suffix: String(k),
+            status: "approved",
+            lineContractId: contractId,
+          })),
+          { suffix: "cancelled", status: "cancelled", lineContractId: contractId },
+          { suffix: "offcontract", status: "approved", lineContractId: null },
+        ]
+        for (const [k, row] of rows.entries()) {
           const day = new Date(quarters[po.quarter]!.mid)
           day.setUTCDate(day.getUTCDate() + k)
+          const poId = `${contractId}-po-${po.quarter}-${row.suffix}`
           await c.query(
-            `insert into purchase_order (id, "poNumber", "facilityId", "vendorId", "orderDate", "totalCost", status, "updatedAt")
-             values ($1, $2, $3, $4, $5, 1000, 'approved', now())`,
-            [`${contractId}-po-${po.quarter}-${k}`, `${SCENARIO_PO_PREFIX}${s.key.toUpperCase()}-Q${po.quarter}-${k}`, facilityId, vendorIds.get(s.vendor), isoDate(day)],
+            `insert into purchase_order (id, "poNumber", "facilityId", "vendorId", "contractId", "orderDate", "totalCost", status, "isOffContract", "updatedAt")
+             values ($1, $2, $3, $4, $5, $6, 1000, $7::"POStatus", $8, now())`,
+            [poId, `${SCENARIO_PO_PREFIX}${s.key.toUpperCase()}-Q${po.quarter}-${row.suffix}`, facilityId, vendorIds.get(s.vendor), row.lineContractId, isoDate(day), row.status, row.lineContractId === null],
+          )
+          await c.query(
+            `insert into po_line_item (id, "purchaseOrderId", "vendorItemNo", "inventoryDescription", quantity, "unitPrice", "extendedPrice", "isOffContract", "contractId")
+             values ($1, $2, $3, 'SCENARIO PO LINE', 1, 1000, 1000, $4, $5)`,
+            [`${poId}-l1`, poId, row.lineContractId ? "SCN-PO-ON" : "SCN-PO-OFF-CONTRACT", row.lineContractId === null, row.lineContractId],
           )
         }
       }

@@ -6,10 +6,14 @@ import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
   getPurchaseOrder,
   createPurchaseOrder,
+  updateDraftPurchaseOrder,
   updatePOStatus,
   searchProducts,
 } from "@/lib/actions/purchase-orders"
-import type { POFilters } from "@/lib/validators/purchase-orders"
+import type {
+  POFilters,
+  UpdateDraftPOInput,
+} from "@/lib/validators/purchase-orders"
 import { purchaseOrderQueries } from "@/hooks/purchase-orders-queries"
 import type { POStatus } from "@/lib/generated/prisma/client"
 import { toast } from "sonner"
@@ -29,9 +33,19 @@ export function usePurchaseOrder(id: string) {
 export function useCreatePurchaseOrder() {
   return useToastMutation(createPurchaseOrder, {
     invalidate: [queryKeys.purchaseOrders.all],
-    success: "Purchase order created",
     error: "Failed to create PO",
   })
+}
+
+export function useUpdateDraftPurchaseOrder() {
+  return useToastMutation(
+    ({ id, input }: { id: string; input: UpdateDraftPOInput }) =>
+      updateDraftPurchaseOrder(id, input),
+    {
+      invalidate: [queryKeys.purchaseOrders.all],
+      error: "Failed to update draft PO",
+    },
+  )
 }
 
 export function useUpdatePOStatus() {
@@ -48,11 +62,23 @@ export function useUpdatePOStatus() {
   })
 }
 
-export function useProductSearch(facilityId: string, query: string, vendorId?: string) {
+export function useProductSearch(
+  facilityId: string,
+  query: string,
+  vendorId: string,
+  orderDate: string,
+) {
+  const trimmed = query.trim()
   return useQuery({
-    queryKey: queryKeys.purchaseOrders.productSearch(facilityId, query),
-    queryFn: () => searchProducts({ facilityId, query, vendorId }),
-    enabled: query.length >= 2,
+    queryKey: queryKeys.purchaseOrders.productSearch(
+      facilityId,
+      vendorId,
+      orderDate,
+      trimmed,
+    ),
+    queryFn: () =>
+      searchProducts({ facilityId, query: trimmed, vendorId, orderDate }),
+    enabled: trimmed.length >= 2 && vendorId.length > 0,
   })
 }
 

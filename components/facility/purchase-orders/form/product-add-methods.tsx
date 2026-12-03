@@ -7,17 +7,17 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
+import { formatCurrency } from "@/lib/formatting"
+import type { POProductResult } from "@/lib/purchase-orders/product-search"
 
 type AddMethod = "select" | "scan" | "exception"
 
-type SearchResult = {
-  id: string
-  vendorItemNo: string
-  description: string
-  contractPrice: number | null
-  listPrice?: number | null
-  uom: string
-  vendorId?: string
+type SearchResult = POProductResult
+
+const SOURCE_LABEL: Record<POProductResult["source"], string> = {
+  contract: "Contract",
+  catalog: "Catalog",
+  cog: "Purchase history",
 }
 
 interface ExceptionProduct {
@@ -60,7 +60,7 @@ export interface ProductAddMethodsProps {
   onShowExceptionFormChange: (show: boolean) => void
   exceptionProduct: ExceptionProduct
   onExceptionProductChange: (product: ExceptionProduct) => void
-  onAddException: () => void
+  onAddException: () => void | Promise<void>
   onCancelException: () => void
 }
 
@@ -150,7 +150,8 @@ export function ProductAddMethods({
         {addMethod === "select" && (
           <div className="space-y-3">
             <p className="text-xs text-muted-foreground">
-              Type to search across COG data, contracts, and catalog (min 2 characters)
+              Type to search contract pricing, the catalog and purchase history (min 2
+              characters). Contract items are listed first at the contract price.
             </p>
             <div className="flex gap-2">
               <div className="flex-1 relative">
@@ -165,6 +166,7 @@ export function ProductAddMethods({
                   onFocus={() =>
                     (searchResults ?? []).length > 0 && onShowResultsChange(true)
                   }
+                  aria-label="Search products"
                   placeholder="Type product code, SKU, or description..."
                   className={selectedResult ? "border-primary" : ""}
                 />
@@ -196,11 +198,25 @@ export function ProductAddMethods({
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <Badge variant="outline" className="text-xs">
-                            Contract
+                          <Badge
+                            variant="outline"
+                            className="max-w-[220px] text-xs"
+                            title={result.contractName ?? SOURCE_LABEL[result.source]}
+                          >
+                            <span className="truncate">
+                              {result.onContract
+                                ? (result.contractName ?? "Contract")
+                                : `${SOURCE_LABEL[result.source]} · off-contract`}
+                            </span>
                           </Badge>
-                          <span className="font-medium text-green-600 dark:text-green-400">
-                            ${(result.contractPrice ?? 0).toFixed(2)}
+                          <span
+                            className={
+                              result.onContract
+                                ? "font-medium text-green-600 dark:text-green-400"
+                                : "font-medium text-amber-600 dark:text-amber-400"
+                            }
+                          >
+                            {formatCurrency(result.unitPrice, true)}
                           </span>
                         </div>
                       </button>
@@ -229,10 +245,15 @@ export function ProductAddMethods({
                   onAddQuantityChange(Math.max(1, parseInt(e.target.value) || 1))
                 }
                 className="w-20"
+                aria-label="Quantity to add"
                 min={1}
                 placeholder="Qty"
               />
-              <Button onClick={onAddSelectedProduct} disabled={!selectedResult}>
+              <Button
+                onClick={onAddSelectedProduct}
+                disabled={!selectedResult}
+                aria-label="Add selected product"
+              >
                 <Plus className="h-4 w-4" />
               </Button>
             </div>
@@ -247,12 +268,16 @@ export function ProductAddMethods({
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="text-xs">
+                    {selectedResult.onContract ? "On contract" : "Off-contract"}
+                  </Badge>
                   <span className="font-medium">
-                    ${(selectedResult.contractPrice ?? 0).toFixed(2)}
+                    {formatCurrency(selectedResult.unitPrice, true)}
                   </span>
                   <Button
                     variant="ghost"
                     size="sm"
+                    aria-label="Clear selected product"
                     onClick={onClearSelectedResult}
                   >
                     <XCircle className="h-4 w-4" />
@@ -266,15 +291,16 @@ export function ProductAddMethods({
         {addMethod === "scan" && (
           <div className="space-y-3">
             <p className="text-xs text-muted-foreground">
-              Scan any barcode (UDI, GTIN, SKU). Automatically checks FDA GUDID, then
-              COG data and contracts.
+              Scan or type an item number. It is matched exactly against contract
+              pricing first, then the catalog and purchase history.
             </p>
             <div className="flex gap-2">
               <Input
                 value={skuScanInput}
                 onChange={(e) => onSkuScanInputChange(e.target.value)}
                 onKeyDown={onSkuScanKeyPress}
-                placeholder="Scan barcode or enter UDI/SKU..."
+                aria-label="Scan or enter item number"
+                placeholder="Scan barcode or enter item number..."
                 // oxlint-disable-next-line jsx-a11y/no-autofocus -- barcode-scanner field: hardware scanners type into the focused input immediately, so autofocus is essential to the workflow.
                 autoFocus
               />
@@ -363,8 +389,9 @@ export function ProductAddMethods({
         {addMethod === "exception" && (
           <div className="space-y-4">
             <p className="text-xs text-muted-foreground">
-              Add an item that is not in the standard product catalog. This will be
-              flagged as an exception for review.
+              Add an item that is not on a contract with this vendor. It is recorded as
+              off-contract. An item number that is on contract is added at its contract
+              price instead.
             </p>
             <div className="p-4 border rounded-lg bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800">
               <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 mb-4">
