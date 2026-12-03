@@ -200,15 +200,10 @@ export async function getCogPricingBenchmarks(input: {
 
   const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow()
 
-  const rawSkuVariants = Array.from(
-    new Set(
-      input.itemNumbers.flatMap((s) => [s, s.trim()]).filter((s) => s.length > 0),
-    ),
-  )
   const rows = await prisma.cOGRecord.findMany({
     where: {
       facilityId: facility.id,
-      vendorItemNo: { in: rawSkuVariants, mode: "insensitive" },
+      vendorItemNo: { not: null },
       transactionDate: { gte: windowStart, lte: windowEnd },
       ...(input.vendorId ? { vendorId: input.vendorId } : {}),
     },

@@ -47,3 +47,26 @@ export function classifySpendTrend(monthlySpend: number[]): {
     trend: changePct > 10 ? "up" : changePct < -10 ? "down" : "stable",
   }
 }
+
+export interface CompleteMonthWindow {
+  start: Date
+  endExclusive: Date
+  monthKeys: string[]
+  partialMonthKey: string
+}
+
+export function utcMonthKey(d: Date): string {
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`
+}
+
+export function completeMonthWindow(now: Date, months: number): CompleteMonthWindow {
+  const year = now.getUTCFullYear()
+  const month = now.getUTCMonth()
+  const start = new Date(Date.UTC(year, month - months, 1))
+  const endExclusive = new Date(Date.UTC(year, month, 1))
+  const monthKeys: string[] = []
+  for (let i = months; i >= 1; i--) {
+    monthKeys.push(utcMonthKey(new Date(Date.UTC(year, month - i, 1))))
+  }
+  return { start, endExclusive, monthKeys, partialMonthKey: utcMonthKey(endExclusive) }
+}

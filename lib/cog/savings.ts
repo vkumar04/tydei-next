@@ -29,6 +29,18 @@ export function toSavingsSuppressedReason(
     : null
 }
 
+export function cogRowPriceDiscrepancyReason(row: {
+  savingsAmount: unknown
+  savingsSuppressedReason: string | null | undefined
+  uomMismatch: boolean | null | undefined
+}): SavingsSuppressedReason | null {
+  if (row.savingsAmount !== null && row.savingsAmount !== undefined) return null
+  return (
+    toSavingsSuppressedReason(row.savingsSuppressedReason) ??
+    (row.uomMismatch ? "uom_mismatch" : null)
+  )
+}
+
 export const SAVINGS_SUPPRESSED_LABEL = "Price discrepancy"
 
 export const SAVINGS_SUPPRESSED_DETAIL: Record<SavingsSuppressedReason, string> = {

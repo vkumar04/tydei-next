@@ -203,6 +203,7 @@ import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
 import { refreshContractMetricsForVendor } from "@/lib/contracts/refresh-metrics-for-vendor"
 import { requireFacility } from "@/lib/actions/auth"
 import { refreshContractMetrics } from "@/lib/actions/contracts/refresh-metrics"
+import { logAudit } from "@/lib/audit"
 import { getAccrualTimeline } from "@/lib/actions/contracts/accrual"
 
 function baseContract(): Row {
@@ -424,6 +425,24 @@ describe("updateContract only fans out when an accrual-relevant field changed", 
     await updateContract("c-1", { name: "Renamed", notes: "just a note" })
     expect(recomputeMatchStatusesForVendor).not.toHaveBeenCalled()
     expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
+  it("re-sending the stored compliance rate and market share writes neither and recomputes nothing", async () => {
+    h.state.contract = { ...baseContract(), complianceRate: 66.7, currentMarketShare: 12.5 }
+    const spy = vi.spyOn(engine, "recomputeAccrualForContractWithFacility")
+    await updateContract("c-1", {
+      name: "Renamed",
+      complianceRate: 66.7,
+      currentMarketShare: 12.5,
+    })
+    expect(recomputeMatchStatusesForVendor).not.toHaveBeenCalled()
+    expect(spy).not.toHaveBeenCalled()
+    expect(h.state.contract?.complianceRate).toBe(66.7)
+    const audit = vi.mocked(logAudit).mock.calls.at(-1)?.[0] as
+      | { metadata?: { updatedFields?: string[] } }
+      | undefined
+    expect(audit?.metadata?.updatedFields).toEqual(["name"])
     spy.mockRestore()
   })
 

@@ -20,7 +20,7 @@ import {
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { cogRecordsOrderBy } from "@/lib/cog/cog-records-order-by"
 import {
-  toSavingsSuppressedReason,
+  cogRowPriceDiscrepancyReason,
   type SavingsSuppressedReason,
 } from "@/lib/cog/savings"
 
@@ -358,10 +358,11 @@ export async function getCOGStats() {
       _max: { transactionDate: true },
     }),
     prisma.cOGRecord.groupBy({
-      by: ["savingsSuppressedReason"],
+      by: ["savingsSuppressedReason", "uomMismatch"],
       where: {
         facilityId: facility.id,
-        savingsSuppressedReason: { not: null },
+        savingsAmount: null,
+        OR: [{ savingsSuppressedReason: { not: null } }, { uomMismatch: true }],
       },
       _count: { id: true },
     }),
@@ -372,7 +373,7 @@ export async function getCOGStats() {
     exceeds_spend: 0,
   }
   for (const g of suppressedGroups) {
-    const reason = toSavingsSuppressedReason(g.savingsSuppressedReason)
+    const reason = cogRowPriceDiscrepancyReason({ ...g, savingsAmount: null })
     if (reason) priceDiscrepancyByReason[reason] += g._count.id
   }
   const priceDiscrepancyCount =

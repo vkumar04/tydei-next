@@ -172,13 +172,13 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
     expect(report.complianceRatePct).toBe(100)
   })
 
-  it("empty window reports zero purchases at 100%", async () => {
+  it("empty window reports zero purchases and no rate", async () => {
     const report = await evaluatePurchaseCompliance(WINDOW)
 
     expect(report.totalPurchases).toBe(0)
     expect(report.audits).toEqual([])
     expect(report.auditSampleTruncated).toBe(false)
-    expect(report.complianceRatePct).toBe(100)
+    expect(report.complianceRatePct).toBeNull()
   })
 
   it("scopes the COG read to the caller's facility on every chunk", async () => {
@@ -192,5 +192,71 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
         "fac-1",
       )
     }
+  })
+})
+
+describe("evaluatePurchaseCompliance — matching-engine statuses", () => {
+  function engineRow(
+    id: string,
+    matchStatus: string,
+    extra: Partial<{ variancePercent: number; uomMismatch: boolean; vendorId: string }> = {},
+  ) {
+    return {
+      id,
+      vendorId: extra.vendorId ?? "v-1",
+      vendorName: "Arthrex",
+      vendorItemNo: "SKU-X",
+      unitCost: 100,
+      quantity: 1,
+      transactionDate: new Date("2026-06-03"),
+      matchStatus,
+      variancePercent: extra.variancePercent ?? null,
+      uomMismatch: extra.uomMismatch ?? false,
+      contractPrice: 100,
+    }
+  }
+
+  it("counts unapproved items as non-compliant and discounts as compliant", async () => {
+    cogRows = [
+      engineRow("a", "on_contract"),
+      engineRow("b", "off_contract_item"),
+      engineRow("c", "price_variance", { variancePercent: -12 }),
+      engineRow("d", "price_variance", { variancePercent: 9 }),
+      engineRow("e", "off_contract_item", { vendorId: "v-none" }),
+    ] as unknown as CogRow[]
+
+    const report = await evaluatePurchaseCompliance(WINDOW)
+
+    expect(report.totalPurchases).toBe(5)
+    expect(report.compliantPurchases).toBe(2)
+    expect(report.complianceRatePct).toBe(40)
+    expect(report.byType).toEqual({
+      UNAPPROVED_ITEM: 1,
+      PRICE_VARIANCE: 1,
+      OFF_CONTRACT_VENDOR: 1,
+    })
+  })
+
+  it("matches pending rows against contract pricing through normalizeSku", async () => {
+    cogRows = [
+      {
+        id: "p-1",
+        vendorId: "v-1",
+        vendorName: "Arthrex",
+        vendorItemNo: " sku-on ",
+        unitCost: 100,
+        quantity: 1,
+        transactionDate: new Date("2026-06-02"),
+      },
+    ]
+    const report = await evaluatePurchaseCompliance(WINDOW)
+    expect(report.compliantPurchases).toBe(1)
+  })
+
+  it("refuses an inverted date range instead of reporting 100%", async () => {
+    await expect(
+      evaluatePurchaseCompliance({ fromDate: "2026-12-31", toDate: "2026-01-01" }),
+    ).rejects.toThrow(/start date must be on or before the end date/i)
+    expect(cogFindManyMock).not.toHaveBeenCalled()
   })
 })
