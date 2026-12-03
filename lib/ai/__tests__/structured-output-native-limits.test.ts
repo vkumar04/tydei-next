@@ -56,6 +56,10 @@ const CALL_SITE_SCHEMAS: Record<string, SchemaEntry> = {
     schemas: [["chunkExtractSchema", chunkExtractSchema]],
     haikuOnly: true,
   },
+  "scripts/eval-chunk-jev.ts#chunkExtractSchema": {
+    schemas: [["chunkExtractSchema", chunkExtractSchema]],
+    haikuOnly: true,
+  },
   "app/api/ai/extract-amendment/route.ts#extractedAmendmentSchema": {
     schemas: [["extractedAmendmentSchema", extractedAmendmentSchema]],
   },
@@ -105,6 +109,14 @@ function callText(source: string, openParen: number): string {
   let depth = 0
   for (let i = openParen; i < source.length; i++) {
     const ch = source[i]
+    if (ch === '"' || ch === "'" || ch === "`") {
+      i += 1
+      while (i < source.length && source[i] !== ch) {
+        if (source[i] === "\\") i += 1
+        i += 1
+      }
+      continue
+    }
     if (ch === "(") depth += 1
     else if (ch === ")") {
       depth -= 1
@@ -180,6 +192,14 @@ describe("structured output call sites", () => {
     const source = 'a(generateStructured({ schema: s, outputMode: "plain" })); b(generateStructured({ schema: s }))'
     const texts = [...source.matchAll(CALL_START_RE)].map((m) => callText(source, m.index + m[0].length - 1))
     expect(texts.map((t) => /outputMode:\s*"plain"/.test(t))).toEqual([true, false])
+  })
+
+  it("ignores parentheses inside string and template literals when finding the end of a call", () => {
+    const source =
+      'generateStructured({ schema: s, system: "close ) early", prompt: `a ${f(")")} b`, note: \'(\', outputMode: "plain" }); after()'
+    const text = callText(source, source.indexOf("("))
+    expect(text.endsWith('outputMode: "plain" })')).toBe(true)
+    expect(text).not.toContain("after")
   })
 })
 

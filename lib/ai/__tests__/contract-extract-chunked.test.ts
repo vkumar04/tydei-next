@@ -16,8 +16,14 @@ vi.mock("@/lib/ai/ocr-pdf", async (importActual) => ({
 
 import { NoObjectGeneratedError } from "ai"
 import {
+  CHUNK_CONCURRENCY,
   CHUNK_EXTRACTION_BUDGET_MS,
   CHUNK_MAX_OUTPUT_TOKENS,
+  POST_EXTRACTION_RESERVE_MS,
+  ROUTE_MAX_DURATION_MS,
+  chunkBudgetUntil,
+  createLimiter,
+  extractionDeadline,
   MAX_PAGES_PER_CHUNK,
   MAX_TRUNCATION_SPLIT_DEPTH,
   reportPartialExtraction,
@@ -216,6 +222,59 @@ describe("runChunkedExtraction — failed sections", () => {
 })
 
 describe("runChunkedExtraction — time bound", () => {
+  it("budgets the chunked run from the request deadline, not from when the run starts", () => {
+    expect(extractionDeadline(1_000)).toBe(1_000 + ROUTE_MAX_DURATION_MS - POST_EXTRACTION_RESERVE_MS)
+    const deadline = extractionDeadline(0)
+    expect(chunkBudgetUntil(deadline, 0)).toBe(CHUNK_EXTRACTION_BUDGET_MS)
+    expect(chunkBudgetUntil(deadline, 200_000)).toBe(deadline - 200_000)
+    expect(chunkBudgetUntil(deadline, deadline + 5)).toBe(0)
+  })
+
+  it("reads nothing and fails every section when the request has no time left", async () => {
+    ai.generateObject.mockResolvedValue(fakeObjectResult(fakeChunk()))
+    await expect(run(twentyTwoPages, 22, undefined, 0)).rejects.toThrow(/All 3 chunks failed.*extraction budget/)
+    expect(ai.generateObject).not.toHaveBeenCalled()
+  })
+
+  it("keeps split halves inside the shared concurrency limit", async () => {
+    const sixty = await multiPagePdf(60)
+    let inFlight = 0
+    let peak = 0
+    ai.generateObject.mockImplementation(async (call) => {
+      inFlight += 1
+      peak = Math.max(peak, inFlight)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      inFlight -= 1
+      const [start, end] = rangeOf(call).split("-").map(Number)
+      return end! - start! + 1 > 5 ? truncated() : fakeObjectResult(fakeChunk())
+    })
+    const result = await run(sixty, 60)
+    expect(result.truncatedSplits).toBe(6)
+    expect(result.failedCount).toBe(0)
+    expect(peak).toBeLessThanOrEqual(CHUNK_CONCURRENCY)
+    expect(peak).toBe(CHUNK_CONCURRENCY)
+  })
+
+  it("hands a freed slot to the next waiter without overshooting the limit", async () => {
+    const limited = createLimiter(2)
+    let inFlight = 0
+    let peak = 0
+    const order: number[] = []
+    await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        limited(async () => {
+          inFlight += 1
+          peak = Math.max(peak, inFlight)
+          order.push(i)
+          await new Promise((resolve) => setTimeout(resolve, 2))
+          inFlight -= 1
+        }),
+      ),
+    )
+    expect(peak).toBe(2)
+    expect(order).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
   it("keeps the budget inside the routes' 300-second limit and the split depth enough for one page", () => {
     expect(CHUNK_EXTRACTION_BUDGET_MS).toBeLessThanOrEqual(240_000)
     expect(2 ** MAX_TRUNCATION_SPLIT_DEPTH).toBeGreaterThanOrEqual(MAX_PAGES_PER_CHUNK)

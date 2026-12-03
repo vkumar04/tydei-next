@@ -23,6 +23,8 @@ import {
 } from "@/lib/ai/sanitize-extracted-contract"
 import {
   runChunkedExtraction,
+  chunkBudgetUntil,
+  extractionDeadline,
   reportPartialExtraction,
   MAX_PAGES_PER_CHUNK,
   FALLBACK_PAGES_PER_CHUNK,
@@ -37,6 +39,7 @@ export const maxDuration = 300
 const MAX_BYTES = 25 * 1024 * 1024
 
 export async function POST(request: Request) {
+  const deadline = extractionDeadline()
   try {
     const session = await getActiveSession(await headers())
     if (!session) {
@@ -271,6 +274,7 @@ ${text.trim()}`,
     if (pdfPageCount > MAX_PAGES_PER_CHUNK || !pdfHasTextLayer) {
       try {
         const chunked = await runChunkedExtraction({
+          budgetMs: chunkBudgetUntil(deadline),
           fileData,
           fileName: file.name,
           pageCount: pdfPageCount,
@@ -333,6 +337,7 @@ ${text.trim()}`,
             `[extract-contract] single-call failed for ${file.name} — falling back to chunked extraction`,
           )
           const chunked = await runChunkedExtraction({
+            budgetMs: chunkBudgetUntil(deadline),
             fileData,
             fileName: file.name,
             pageCount: pdfPageCount,

@@ -16,6 +16,8 @@ import { extractPdfText } from "@/lib/ai/pdf-text-helper"
 import type { ContractWarning } from "@/lib/ai/cross-field-warnings"
 import {
   runChunkedExtraction,
+  chunkBudgetUntil,
+  extractionDeadline,
   reportPartialExtraction,
   MAX_PAGES_PER_CHUNK,
   FALLBACK_PAGES_PER_CHUNK,
@@ -80,6 +82,7 @@ function buildExtractedResponse(payload: object, s3Key: string | undefined): Res
 }
 
 export async function POST(req: Request) {
+  const deadline = extractionDeadline()
   const session = await getActiveSession(await headers())
   if (!session) return Response.json({ error: "Unauthorized" }, { status: 401 })
 
@@ -189,6 +192,7 @@ export async function POST(req: Request) {
   if (pdfText.pageCount > MAX_PAGES_PER_CHUNK || !pdfText.hasTextLayer) {
     try {
       const chunked = await runChunkedExtraction({
+        budgetMs: chunkBudgetUntil(deadline),
         fileData,
         fileName: file.name,
         pageCount: pdfText.pageCount,
@@ -302,6 +306,7 @@ export async function POST(req: Request) {
           `[extract-contract/stream] single call returned no object for ${file.name} — falling back to chunked extraction`,
         )
         const chunked = await runChunkedExtraction({
+          budgetMs: chunkBudgetUntil(deadline),
           fileData,
           fileName: file.name,
           pageCount: pdfText.pageCount,
