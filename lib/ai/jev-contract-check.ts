@@ -83,6 +83,26 @@ export function findOrgNames(lines: string[]): Candidate<string>[] {
   return out
 }
 
+export const MAX_CHOICE_CANDIDATES = 120
+
+export function capCandidates<T>(candidates: Candidate<T>[], relevant: RegExp): Candidate<T>[] {
+  if (candidates.length <= MAX_CHOICE_CANDIDATES) return candidates
+  return candidates
+    .map((c, i) => ({ c, i, rank: relevant.test(c.line) ? 0 : 1 }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .slice(0, MAX_CHOICE_CANDIDATES)
+    .sort((a, b) => a.i - b.i)
+    .map((x) => x.c)
+}
+
+const RELEVANT = {
+  vendor: /\b(inc|llc|corp|corporation|company|ltd|supplier|vendor|seller|manufacturer|distributor|between)\b/i,
+  contractNumber: /\b(agreement|contract|ref|reference|no|number)\b|#/i,
+  dates: /\b(effective|commenc|start|begin|expir|ends?|term|through|until)/i,
+  totalValue: /\b(total|aggregate|commit|estimated|value|over the term)/i,
+  capitalCost: /\b(purchase price|capital|equipment|system|valued|cost)\b/i,
+}
+
 function choiceOver<T>(question: string, candidates: Candidate<T>[], noneMeaning: string) {
   const criteria: Record<string, string> = {}
   for (const c of candidates) criteria[c.id] = `"${c.text}" in the line: "${c.line}"`
@@ -124,10 +144,12 @@ export type JevContractSelection = {
 
 export async function selectContractFieldsWithJev(text: string, apiKey: string, signal?: AbortSignal): Promise<JevContractSelection> {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-  const dates = findDates(lines)
-  const money = findMoney(lines)
-  const ids = findIds(lines)
-  const orgs = findOrgNames(lines)
+  const dates = capCandidates(findDates(lines), RELEVANT.dates)
+  const allMoney = findMoney(lines)
+  const totalMoney = capCandidates(allMoney, RELEVANT.totalValue)
+  const capitalMoney = capCandidates(allMoney, RELEVANT.capitalCost)
+  const ids = capCandidates(findIds(lines), RELEVANT.contractNumber)
+  const orgs = capCandidates(findOrgNames(lines), RELEVANT.vendor)
 
   const questions = {
     vendor: choiceOver("Which name is the vendor, supplier, seller, or manufacturer that is party to this contract? Not the facility, hospital, or buyer.", orgs, "No vendor is named."),
@@ -135,8 +157,8 @@ export async function selectContractFieldsWithJev(text: string, apiKey: string, 
     contractType: { type: "choice", instructions: "What type of contract is `document`?", criteria: CONTRACT_TYPES },
     effectiveDate: choiceOver("Which date is when this contract takes effect or its term starts?", dates, "No effective or start date is stated."),
     expirationDate: choiceOver("Which date is when this contract's term ends or expires? Pick none if the contract is evergreen or continues until terminated.", dates, "No end date: evergreen, auto-renewing, or continues until terminated."),
-    totalValue: choiceOver("Which amount is the total committed or expected contract value over the whole term? Not a rebate threshold, tier breakpoint, rebate amount, unit price, or equipment price.", money, "No total contract value is stated."),
-    capitalCost: choiceOver("Which amount is the purchase price or cost of capital equipment? Not a down payment, rebate, or total contract value.", money, "No capital equipment cost is stated."),
+    totalValue: choiceOver("Which amount is the total committed or expected contract value over the whole term? Not a rebate threshold, tier breakpoint, rebate amount, unit price, or equipment price.", totalMoney, "No total contract value is stated."),
+    capitalCost: choiceOver("Which amount is the purchase price or cost of capital equipment? Not a down payment, rebate, or total contract value.", capitalMoney, "No capital equipment cost is stated."),
   }
 
   const res = await fetch(ENDPOINT, {
@@ -162,8 +184,8 @@ export async function selectContractFieldsWithJev(text: string, apiKey: string, 
     contractType: type && type.choice in CONTRACT_TYPES ? { value: type.choice, confidence: type.confidence } : undefined,
     effectiveDate: pick("effectiveDate", dates),
     expirationDate: pick("expirationDate", dates),
-    totalValue: pick("totalValue", money),
-    capitalCost: pick("capitalCost", money),
+    totalValue: pick("totalValue", totalMoney),
+    capitalCost: pick("capitalCost", capitalMoney),
   }
 }
 

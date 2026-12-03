@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  MAX_CHOICE_CANDIDATES,
+  capCandidates,
   checkContractExtractWithJev,
   compareContractSelection,
   findDates,
@@ -108,6 +110,37 @@ describe("checkContractExtractWithJev", () => {
     expect(warnings[0]!.message).toContain("2026-03-01")
     expect(warnings[0]!.message).toContain("Effective Date: March 1, 2026")
     expect(new Headers(fetchMock.mock.calls[0]![1]?.headers).get("authorization")).toBe("Bearer k")
+  })
+
+  it("keeps every choice under the 255-criteria limit on a long price list and keeps the relevant candidates", async () => {
+    vi.stubEnv("TYPESAFE_API_KEY", "k")
+    const priceRows = Array.from({ length: 400 }, (_, i) => `CH-${10000 + i}   Exam Glove Nitrile, Size ${i}   BX   $${(9 + i / 100).toFixed(2)}`)
+    const text = [
+      ...priceRows,
+      "Price Agreement Number: CAH-PA-2026-311 between Cardinal Health, Inc. and the Facility",
+      "Prices effective January 1, 2027 through December 31, 2027.",
+      "Total committed value over the term: $2,400,000",
+    ].join("\n")
+    let body: { questions: Record<string, { criteria: Record<string, string> }> } | undefined
+    fetchMock.mockImplementation(async (_url, init) => {
+      body = JSON.parse(String(init?.body)) as typeof body
+      return Response.json({ answers: {} })
+    })
+    await checkContractExtractWithJev({ extracted: fakeContract(), text, logPrefix: "[t]" })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    for (const q of Object.values(body!.questions)) {
+      expect(Object.keys(q.criteria).length).toBeLessThanOrEqual(MAX_CHOICE_CANDIDATES + 1)
+    }
+    const has = (q: string, needle: string) => Object.values(body!.questions[q]!.criteria).some((d) => d.startsWith(`"${needle}`))
+    expect(has("contractNumber", "CAH-PA-2026-311")).toBe(true)
+    expect(has("vendor", "Cardinal Health")).toBe(true)
+    expect(has("totalValue", "$2,400,000")).toBe(true)
+    expect(has("effectiveDate", "January 1, 2027")).toBe(true)
+  })
+
+  it("leaves short candidate lists untouched", () => {
+    const ids = findIds(["Ref. IS-TI-2026-09", "Item AB-1"])
+    expect(capCandidates(ids, /ref/i)).toBe(ids)
   })
 
   it("swallows API failures and returns no warnings", async () => {
