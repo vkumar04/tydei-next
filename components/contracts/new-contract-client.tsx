@@ -667,7 +667,9 @@ export function NewContractClient({
       return
     }
 
-    const scheduleProblem = capitalDraftsScheduleProblem(capitalItems)
+    const capitalType =
+      form.getValues("contractType") === "tie_in" || form.getValues("contractType") === "capital"
+    const scheduleProblem = capitalType ? capitalDraftsScheduleProblem(capitalItems) : null
     if (scheduleProblem) {
       toast.error(`Fix the capital schedule before saving. ${scheduleProblem}`, {
         duration: 12_000,
@@ -730,7 +732,10 @@ export function NewContractClient({
   }
 
   async function runPostCreateSideEffects(contractId: string) {
-    for (const it of capitalItems) {
+    const savedType = form.getValues("contractType")
+    const capitalItemsToSave =
+      savedType === "tie_in" || savedType === "capital" ? capitalItems : []
+    for (const it of capitalItemsToSave) {
       const res = await createCapitalLineItemSafe(contractId, {
         description: it.description,
         itemNumber: it.itemNumber || null,
@@ -746,7 +751,7 @@ export function NewContractClient({
         toast.error(`Contract saved, but a capital line item failed to persist: ${res.error}`)
       }
     }
-    const customSchedule = customScheduleRowsToSave(capitalItems)
+    const customSchedule = customScheduleRowsToSave(capitalItemsToSave)
     if (customSchedule.unsupported) {
       toast.warning(
         "Per-period capital amounts are saved only when the contract has one capital item. The even-split schedule was kept.",

@@ -34,6 +34,12 @@ export function extractPendingCustomSchedule(
   return customScheduleProblem(normalized) === null ? normalized : []
 }
 
+export const STORED_SCHEDULE_PROBLEM_PREFIX =
+  "The per-period capital amounts stored on this submission cannot be used:"
+
+export const STORED_SCHEDULE_REMEDY =
+  "The amounts cannot be edited here. Keep Amortization on Symmetrical, or withdraw this submission and resubmit it with corrected amounts."
+
 export function pendingCapitalScheduleProblem(pending: {
   capitalLineItems?: unknown
   amortizationShape?: string | null

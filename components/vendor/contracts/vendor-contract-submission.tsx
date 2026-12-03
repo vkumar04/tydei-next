@@ -579,7 +579,8 @@ export function VendorContractSubmission({
       return
     }
 
-    const scheduleProblem = capitalDraftsScheduleProblem(capitalItems)
+    const capitalType = contractType === "capital" || contractType === "tie_in"
+    const scheduleProblem = capitalType ? capitalDraftsScheduleProblem(capitalItems) : null
     if (scheduleProblem) {
       toast.error(`Fix the capital schedule before submitting. ${scheduleProblem}`, {
         duration: 12_000,
@@ -691,7 +692,7 @@ export function VendorContractSubmission({
               : amortizationShape,
           }
         : {}),
-      ...(capitalItems.length > 0 && {
+      ...(capitalType && capitalItems.length > 0 && {
         capitalLineItems: capitalItems.map((it) => ({
           description: it.description,
           itemNumber: it.itemNumber || null,

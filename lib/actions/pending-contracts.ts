@@ -40,6 +40,8 @@ import {
   buildCapitalLineItemsFromPending,
   extractPendingCustomSchedule,
   pendingCapitalScheduleProblem,
+  STORED_SCHEDULE_PROBLEM_PREFIX,
+  STORED_SCHEDULE_REMEDY,
   pendingTermsWithUnknownType,
 } from "@/lib/contracts/pending-extract"
 import {
@@ -385,21 +387,47 @@ async function materializePending(
     )
   })
 
+  const recomputeFailures: { step: string; reason: string }[] = []
   if (facilityId) {
-    await recomputeMatchStatusesForVendor(prisma, {
-      vendorId: pending.vendorId,
-      facilityId,
-    })
+    try {
+      await recomputeMatchStatusesForVendor(prisma, {
+        vendorId: pending.vendorId,
+        facilityId,
+      })
+    } catch (err) {
+      console.error("[materializePending] facility COG re-match failed", err, {
+        vendorId: pending.vendorId,
+        facilityId,
+        contractId: contract.id,
+      })
+      recomputeFailures.push({
+        step: `facility-cog-rematch (vendor ${pending.vendorId})`,
+        reason: err instanceof Error ? err.message : String(err),
+      })
+    }
   }
-  const recomputeFailures: { step: string; reason: string }[] = await rematchVendorCogForVendors(
-    [pending.vendorId],
-    { action: "materializePending", contractId: contract.id },
+  recomputeFailures.push(
+    ...(await rematchVendorCogForVendors([pending.vendorId], {
+      action: "materializePending",
+      contractId: contract.id,
+    })),
   )
   if (facilityId) {
-    const accrualReport = await recomputeAccrualsAfterCogChange(facilityId, [pending.vendorId], {
-      includeContractIds: [contract.id],
-    })
-    recomputeFailures.push(...accrualRecomputeWarnings(accrualReport))
+    try {
+      const accrualReport = await recomputeAccrualsAfterCogChange(facilityId, [pending.vendorId], {
+        includeContractIds: [contract.id],
+      })
+      recomputeFailures.push(...accrualRecomputeWarnings(accrualReport))
+    } catch (err) {
+      console.error("[materializePending] accrual recompute failed", err, {
+        facilityId,
+        contractId: contract.id,
+      })
+      recomputeFailures.push({
+        step: `accrual-recompute (${contract.id})`,
+        reason: err instanceof Error ? err.message : String(err),
+      })
+    }
     revalidatePath("/dashboard/cog-data")
     revalidatePath("/dashboard/contracts")
     revalidatePath("/dashboard/alerts")
@@ -659,24 +687,37 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
     await assertNoPrivateCategoryIds(prisma, pendingTermCategoryIds(data.terms))
   }
 
-  if (data.capitalLineItems !== undefined || data.amortizationShape !== undefined) {
-    const stored =
-      data.capitalLineItems !== undefined && data.amortizationShape !== undefined
-        ? null
-        : await prisma.pendingContract.findFirst({
-            where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
-            select: { capitalLineItems: true, amortizationShape: true },
-          })
+  if (data.capitalLineItems !== undefined) {
+    const shape =
+      data.amortizationShape !== undefined
+        ? data.amortizationShape
+        : (
+            await prisma.pendingContract.findFirst({
+              where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
+              select: { amortizationShape: true },
+            })
+          )?.amortizationShape
     const scheduleProblem = pendingCapitalScheduleProblem({
-      capitalLineItems:
-        data.capitalLineItems !== undefined ? data.capitalLineItems : stored?.capitalLineItems,
-      amortizationShape:
-        data.amortizationShape !== undefined ? data.amortizationShape : stored?.amortizationShape,
+      capitalLineItems: data.capitalLineItems,
+      amortizationShape: shape,
     })
     if (scheduleProblem) {
-      throw new Error(
-        `The per-period capital amounts were not accepted: ${scheduleProblem} Switch the schedule to an even split if the amounts cannot be corrected here.`,
-      )
+      throw new Error(`The per-period capital amounts were not accepted: ${scheduleProblem}`)
+    }
+  } else if (data.amortizationShape !== undefined && data.amortizationShape !== "symmetrical") {
+    const stored = await prisma.pendingContract.findFirst({
+      where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
+      select: { capitalLineItems: true, amortizationShape: true },
+    })
+    const scheduleProblem =
+      stored?.amortizationShape === "symmetrical"
+        ? pendingCapitalScheduleProblem({
+            capitalLineItems: stored.capitalLineItems,
+            amortizationShape: data.amortizationShape,
+          })
+        : null
+    if (scheduleProblem) {
+      throw new Error(`${STORED_SCHEDULE_PROBLEM_PREFIX} ${scheduleProblem} ${STORED_SCHEDULE_REMEDY}`)
     }
   }
 

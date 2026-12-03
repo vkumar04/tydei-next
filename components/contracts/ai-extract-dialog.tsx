@@ -71,6 +71,7 @@ export function AIExtractDialog({
   const [instructionsOpen, setInstructionsOpen] = useState(false)
   const [fileSizeWarning, setFileSizeWarning] = useState("")
   const [confirmReadAll, setConfirmReadAll] = useState(false)
+  const [rerunError, setRerunError] = useState("")
   const inputRef = useRef<HTMLInputElement>(null)
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const processedInitialFileRef = useRef<File | null>(null)
@@ -120,6 +121,9 @@ export function AIExtractDialog({
       setFileSizeWarning("")
     }
 
+    const previous =
+      rerun.readAllPages && extracted ? { extracted, reviewWarnings, confidence } : null
+    setRerunError("")
     setStage("extracting")
     setProgress(0)
     setStepIndex(0)
@@ -244,7 +248,17 @@ export function AIExtractDialog({
       setConfidence(lastValid.confidence ?? 0.9)
       setStage("review")
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to extract contract data. Please try again.")
+      const message =
+        err instanceof Error ? err.message : "Failed to extract contract data. Please try again."
+      if (previous) {
+        setExtracted(previous.extracted)
+        setReviewWarnings(previous.reviewWarnings)
+        setConfidence(previous.confidence)
+        setRerunError(message)
+        setStage("review")
+        return
+      }
+      setError(message)
       setStage("error")
     }
   }
@@ -382,6 +396,16 @@ export function AIExtractDialog({
             <Progress value={progress} className="h-2 w-72" />
             <p className="text-xs text-muted-foreground">This may take 1-3 minutes for large documents</p>
           </div>
+        )}
+
+        {stage === "review" && rerunError && (
+          <Alert variant="destructive" data-testid="read-all-pages-error">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertDescription>
+              Reading all pages failed: {rerunError} The first extraction is shown below, without
+              the edits made before the re-run.
+            </AlertDescription>
+          </Alert>
         )}
 
         {stage === "review" && extracted && (

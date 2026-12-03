@@ -88,7 +88,7 @@ export function findOrgNames(lines: string[]): Candidate<string>[] {
 const JEV_REQUEST_TOKEN_LIMIT = 64_000
 const JEV_QUESTION_TOKEN_LIMIT = 32_000
 const TYPICAL_CHARS_PER_TOKEN = 4
-const WORST_CHARS_PER_TOKEN = 3
+const WORST_CHARS_PER_TOKEN = 2.5
 export const MAX_STATE_CHARS = 50_000
 const CANDIDATE_QUESTION_COUNT = 6
 const SHARE_OF_REQUEST_FOR_CRITERIA = 0.5

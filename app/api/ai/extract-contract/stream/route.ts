@@ -4,7 +4,7 @@ import { headers } from "next/headers"
 import { getActiveSession } from "@/lib/auth/active-session"
 import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
-import { storedFileSize, uploadFile } from "@/lib/storage"
+import { storedFileMatches, uploadFile } from "@/lib/storage"
 import { isOwnContractUploadKey, safeUploadName } from "@/lib/uploads/key-policy"
 import type { ExtractedContractData } from "@/lib/ai/schemas"
 import { extractContractSingle } from "@/lib/ai/contract-extract-single"
@@ -172,7 +172,7 @@ export async function POST(req: Request) {
   if (
     typeof reuseKey === "string" &&
     isOwnContractUploadKey(reuseKey, userId, file.name) &&
-    (await storedFileSize(reuseKey)) === fileData.byteLength
+    (await storedFileMatches(reuseKey, fileData))
   ) {
     s3Key = reuseKey
   } else {

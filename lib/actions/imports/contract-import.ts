@@ -44,16 +44,15 @@ import {
   invalidateFacilitiesAnalytics,
   invalidateVendorAnalytics,
 } from "@/lib/actions/analytics/_cache"
-import {
-  rematchVendorCogForVendors,
-  type VendorCogRematchFailure,
-} from "@/lib/cog/vendor-cog-recompute"
+import { rematchVendorCogForVendors } from "@/lib/cog/vendor-cog-recompute"
 
 export type IngestContractInput = {
   extracted: ImportableContractExtract
   sourceFilename?: string
   s3Key?: string
 }
+
+type RecomputeStepFailure = { step: string; reason: string }
 
 export type IngestContractResult =
   | { ok: true; contractId: string; name: string; warnings: string[] }
@@ -65,7 +64,7 @@ export async function ingestExtractedContracts(
   created: number
   failed: number
   results: IngestContractResult[]
-  recomputeFailures: VendorCogRematchFailure[]
+  recomputeFailures: RecomputeStepFailure[]
 }> {
   const session = await requireFacility()
   await requireCanMutate()
@@ -372,7 +371,7 @@ export async function ingestExtractedContracts(
     }
   }
 
-  const recomputeFailures: VendorCogRematchFailure[] = []
+  const recomputeFailures: RecomputeStepFailure[] = []
   if (createdContractIds.length > 0) {
     for (const vendorId of createdVendorIds) {
       try {

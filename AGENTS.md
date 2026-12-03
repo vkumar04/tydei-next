@@ -837,9 +837,13 @@ never the test.
   `capitalDraftsScheduleProblem`; a submission's JSON:
   `pendingCapitalScheduleProblem`): the capital editor shows it inline, the
   new-contract form refuses to create the contract, and `createPendingContract`
-  / `updatePendingContract` and the vendor forms refuse the submission. When
-  the amounts total more than the financed amount and no interest rate is set,
-  the message says so and asks for the rate.
+  and the vendor submission form refuse the submission. The forms check only
+  a capital or tie-in contract and send no capital items for another type.
+  `updatePendingContract` checks new `capitalLineItems`, and the stored ones
+  only when the save turns a symmetrical schedule into per-period amounts; a
+  notes or terms save is never blocked by a stored schedule the edit form
+  cannot change. When the amounts total more than the financed amount and no
+  interest rate is set, the message says so and asks for the rate.
 - **Vendor COG is re-matched per division.** Every vendor COG re-match goes
   through `recomputeVendorCogPerDivision(vendorId, divisionIds)`
   (`lib/cog/vendor-cog-recompute.ts`): each division's rows are matched
@@ -1088,7 +1092,8 @@ All three send the pinned `JEV_MODEL` (`lib/ai/jev-model.ts`), never
 `jev-latest`. The cross-check pools its criteria budget
 (`poolCriteriaBudgets`): a question with few candidates passes its unused
 share to the ones that overflow, inside the 64k-token request and 32k-token
-question limits.
+question limits. The per-question cap is sized at 2.5 characters per token so
+digit-heavy text keeps headroom; do not size it at the limit.
   - **Off by default.** It runs only when `JEV_CHUNK_GATE=on` and a key is
     set, and only on the streamed upload route
     (`app/api/ai/extract-contract/stream`). Before turning it on for an
@@ -1108,7 +1113,9 @@ question limits.
     confirmation (review edits are lost) and sends `reuseS3Key`, so the route
     keeps the archived copy instead of writing a second one — only for a key
     this user's upload of the same file name minted
-    (`isOwnContractUploadKey`) whose stored size matches.
+    (`isOwnContractUploadKey`) whose stored size and MD5 ETag match
+    (`storedFileMatches`). If the re-run fails, the dialog goes back to the
+    first extraction and shows the error.
 
 For the cross-check and column mapping it selects from candidates that code
 finds in the text; it never generates

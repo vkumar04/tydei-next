@@ -261,7 +261,7 @@ describe("updatePendingContract — capital schedule balance", () => {
       amortizationShape: "symmetrical",
     })
     await expect(updatePendingContract("pend-1", { amortizationShape: "custom" })).rejects.toThrow(
-      /unpaid after period 6.*Switch the schedule to an even split/,
+      /stored on this submission cannot be used: .*unpaid after period 6.*withdraw this submission and resubmit/,
     )
     expect(mocks.pendingFindFirst.mock.calls[0]![0].where).toMatchObject({ id: "pend-1", vendorId: "ven-1" })
     expect(mocks.pendingUpdate).not.toHaveBeenCalled()
@@ -288,6 +288,15 @@ describe("updatePendingContract — capital schedule balance", () => {
       capitalLineItems: [capitalItem(MAKO_INSTALLMENTS)],
     })
     expect(mocks.pendingUpdate).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not block a notes or terms save on a stored schedule the form cannot edit", async () => {
+    mocks.pendingFindFirst.mockResolvedValue({
+      capitalLineItems: [capitalItem(SHORT_INSTALLMENTS)],
+      amortizationShape: "custom",
+    })
+    await updatePendingContract("pend-1", { amortizationShape: "custom", notes: "Updated", terms: [] })
+    expect(mocks.pendingUpdate).toHaveBeenCalledOnce()
   })
 
   it("does not read the row when no capital field changes", async () => {
@@ -319,6 +328,26 @@ describe("approvePendingContract — vendor COG re-match", () => {
     expect((result as { recomputeFailures: unknown[] }).recomputeFailures).toEqual([
       { step: "vendor-cog-rematch (vendor ven-1)", reason: "timeout" },
       { step: "accrual c-9", reason: "boom" },
+    ])
+  })
+
+  it("still re-matches vendor COG and recomputes accruals when the facility re-match throws", async () => {
+    mocks.facilityRematch.mockRejectedValue(new Error("statement timeout"))
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const result = await approvePendingContract("pend-1")
+    expect(mocks.vendorRematch).toHaveBeenCalledOnce()
+    expect(mocks.accruals).toHaveBeenCalledOnce()
+    expect((result as { recomputeFailures: unknown[] }).recomputeFailures).toEqual([
+      { step: "facility-cog-rematch (vendor ven-1)", reason: "statement timeout" },
+    ])
+  })
+
+  it("reports a thrown accrual recompute instead of failing the approval", async () => {
+    mocks.accruals.mockRejectedValue(new Error("pool exhausted"))
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const result = await approvePendingContract("pend-1")
+    expect((result as { recomputeFailures: unknown[] }).recomputeFailures).toEqual([
+      { step: "accrual-recompute (contract-1)", reason: "pool exhausted" },
     ])
   })
 

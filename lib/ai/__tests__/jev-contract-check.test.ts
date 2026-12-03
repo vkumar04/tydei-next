@@ -109,23 +109,25 @@ describe("poolCriteriaBudgets", () => {
     })
     expect(budgets.dates).toBe(3_000)
     expect(budgets.contractNumber).toBe(2_000)
-    expect(budgets.vendor).toBeGreaterThan(2 * BASE_CRITERIA_CHARS_PER_QUESTION)
+    expect(budgets.vendor).toBeGreaterThan(1.5 * BASE_CRITERIA_CHARS_PER_QUESTION)
     expect(budgets.vendor).toBe(MAX_CRITERIA_CHARS_PER_QUESTION)
   })
 
   it("splits what is left evenly between the questions that overflow, and never below the even share", () => {
     const budgets = poolCriteriaBudgets({
       vendor: need(90_000),
-      contractNumber: need(1_000),
+      contractNumber: need(90_000),
       dates: need(1_000, 2),
       totalValue: need(90_000),
       capitalCost: need(90_000),
     })
-    const left = CRITERIA_CHAR_POOL - 3_000
-    expect(budgets.vendor).toBe(Math.floor(left / 3))
-    expect(budgets.totalValue).toBe(budgets.vendor)
-    expect(budgets.capitalCost).toBe(budgets.vendor)
-    expect(budgets.vendor).toBeGreaterThan(BASE_CRITERIA_CHARS_PER_QUESTION)
+    const share = Math.floor((CRITERIA_CHAR_POOL - 2_000) / 4)
+    expect(share).toBeLessThan(MAX_CRITERIA_CHARS_PER_QUESTION)
+    expect(budgets.vendor).toBe(share)
+    expect(budgets.contractNumber).toBe(share)
+    expect(budgets.totalValue).toBe(share)
+    expect(budgets.capitalCost).toBe(share)
+    expect(share).toBeGreaterThan(BASE_CRITERIA_CHARS_PER_QUESTION)
   })
 
   it("keeps the even share when every question overflows", () => {
@@ -155,8 +157,11 @@ describe("poolCriteriaBudgets", () => {
     }
   })
 
-  it("holds the per-question limit under the 32k-token question cap and the pool under the 64k request cap", () => {
-    expect(Math.ceil((MAX_STATE_CHARS + MAX_CRITERIA_CHARS_PER_QUESTION + 1_500) / 3)).toBeLessThanOrEqual(32_000)
+  it("leaves margin under the 32k-token question cap, even for text that tokenizes densely", () => {
+    const fullQuestionChars = MAX_STATE_CHARS + MAX_CRITERIA_CHARS_PER_QUESTION + 1_500
+    expect(Math.ceil(fullQuestionChars / 3)).toBeLessThanOrEqual(32_000 * 0.9)
+    expect(Math.ceil(fullQuestionChars / 2.5)).toBeLessThanOrEqual(32_000)
+    expect(MAX_CRITERIA_CHARS_PER_QUESTION).toBeGreaterThan(BASE_CRITERIA_CHARS_PER_QUESTION)
     expect(Math.ceil((MAX_STATE_CHARS + CRITERIA_CHAR_POOL) / 4)).toBeLessThan(64_000)
   })
 })

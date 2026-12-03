@@ -9,7 +9,11 @@ import {
   storedCapitalItemsHaveCustomRows,
   withoutCustomRows,
 } from "@/lib/contracts/pending-capital-items"
-import { pendingCapitalScheduleProblem } from "@/lib/contracts/pending-extract"
+import {
+  pendingCapitalScheduleProblem,
+  STORED_SCHEDULE_PROBLEM_PREFIX,
+  STORED_SCHEDULE_REMEDY,
+} from "@/lib/contracts/pending-extract"
 import {
   getVendorPendingContract,
   updatePendingContract,
@@ -252,16 +256,19 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
     contract?.status === "revision_requested"
 
   const handleSave = async () => {
-    if (contractType === "capital" || contractType === "tie_in") {
+    if (
+      (contractType === "capital" || contractType === "tie_in") &&
+      amortizationShape !== "symmetrical" &&
+      contract?.amortizationShape === "symmetrical"
+    ) {
       const scheduleProblem = pendingCapitalScheduleProblem({
         capitalLineItems: contract?.capitalLineItems,
         amortizationShape,
       })
       if (scheduleProblem) {
-        toast.error(
-          `Fix the capital schedule before saving. ${scheduleProblem} Switch the schedule to an even split if the amounts cannot be corrected here.`,
-          { duration: 12_000 },
-        )
+        toast.error(`${STORED_SCHEDULE_PROBLEM_PREFIX} ${scheduleProblem} ${STORED_SCHEDULE_REMEDY}`, {
+          duration: 12_000,
+        })
         return
       }
     }
