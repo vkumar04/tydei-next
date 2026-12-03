@@ -41,7 +41,11 @@ vi.mock("@/lib/db", () => ({
         contractDocument: { createMany: vi.fn() },
         productCategory: { findMany: vi.fn().mockResolvedValue([]) },
         contractProductCategory: { createMany: vi.fn() },
-        pendingContract: { updateMany: mocks.txPendingUpdateMany },
+        pendingContract: {
+          updateMany: mocks.txPendingUpdateMany,
+          update: mocks.pendingUpdate,
+          findFirst: mocks.pendingFindFirst,
+        },
       })
       mocks.order.push("commit")
       return result
@@ -85,6 +89,11 @@ import {
   updatePendingContract,
 } from "@/lib/actions/pending-contracts"
 import type { CreatePendingContractInput } from "@/lib/validators/pending-contracts"
+import {
+  applyCapitalItemDrafts,
+  capitalItemDraftsFromStored,
+} from "@/lib/contracts/pending-capital-items"
+import { pendingApprovalCapital } from "@/lib/contracts/pending-extract"
 
 const MAKO_INSTALLMENTS = [80029, 100000, 120000, 140000, 160000, 183266]
 const SHORT_INSTALLMENTS = [...MAKO_INSTALLMENTS.slice(0, 5), 100000]
@@ -303,6 +312,270 @@ describe("updatePendingContract — capital schedule balance", () => {
     await updatePendingContract("pend-1", { contractName: "Renamed" })
     expect(mocks.pendingFindFirst).not.toHaveBeenCalled()
     expect(mocks.pendingUpdate).toHaveBeenCalledOnce()
+  })
+})
+
+function fixedItem(over: Record<string, unknown> = {}) {
+  return {
+    description: "MAKO",
+    itemNumber: null,
+    serialNumber: null,
+    contractTotal: 500000,
+    initialSales: 50000,
+    interestRate: 0,
+    termMonths: 60,
+    paymentType: "fixed" as const,
+    paymentCadence: "monthly" as const,
+    ...over,
+  }
+}
+
+function useStoredRow(initial: Record<string, unknown>) {
+  const store = { row: pendingRow(initial) as Record<string, unknown> }
+  mocks.pendingFindFirst.mockImplementation(async () => store.row)
+  mocks.pendingFindUniqueOrThrow.mockImplementation(async () => store.row)
+  mocks.pendingUpdate.mockImplementation(
+    async ({ where, data }: { where: { status?: { in: string[] } }; data: Record<string, unknown> }) => {
+      if (where.status && !where.status.in.includes(String(store.row.status))) {
+        throw Object.assign(new Error("No record was found for an update."), { code: "P2025" })
+      }
+      store.row = { ...store.row, ...data }
+      return store.row
+    },
+  )
+  return store
+}
+
+function editItems(
+  store: { row: Record<string, unknown> },
+  edit: (drafts: ReturnType<typeof capitalItemDraftsFromStored>) => void,
+) {
+  const drafts = capitalItemDraftsFromStored(store.row.capitalLineItems, String(store.row.contractName))
+  edit(drafts)
+  return applyCapitalItemDrafts(store.row.capitalLineItems, String(store.row.contractName), drafts)
+}
+
+function approvedCapitalItems(): Array<Record<string, unknown>> {
+  return mocks.contractCreate.mock.calls[0]![0].data.capitalLineItems.create
+}
+
+function reviewed(row: Record<string, unknown>) {
+  return pendingApprovalCapital(row as Parameters<typeof pendingApprovalCapital>[0])
+}
+
+describe("pending capital values — one source for the edit form, the review and approval", () => {
+  it("approves at 5% after the vendor revises the rate from 0% to 5%", async () => {
+    const store = useStoredRow({
+      status: "revision_requested",
+      capitalCost: 500000,
+      downPayment: 50000,
+      interestRate: 0,
+      termMonths: 60,
+      paymentCadence: "monthly",
+      amortizationShape: "symmetrical",
+      capitalLineItems: [fixedItem()],
+    })
+    const { items, changed } = editItems(store, (drafts) => {
+      drafts[0]!.interestRatePercent = "5"
+    })
+    expect(changed).toBe(true)
+    await updatePendingContract("pend-1", { amortizationShape: "symmetrical", capitalLineItems: items })
+
+    expect(store.row.interestRate).toBe(0.05)
+    expect((store.row.capitalLineItems as Array<{ interestRate: number }>)[0]!.interestRate).toBe(0.05)
+    expect(mocks.pendingUpdate.mock.calls[0]![0].where).toMatchObject({
+      id: "pend-1",
+      vendorId: "ven-1",
+      status: { in: ["draft", "revision_requested", "rejected"] },
+    })
+
+    store.row = { ...store.row, status: "submitted" }
+    const shown = reviewed(store.row)
+    expect(shown.source).toBe("items")
+    expect(shown.items[0]).toMatchObject({ interestRate: 0.05, contractTotal: 500000, initialSales: 50000 })
+
+    await approvePendingContract("pend-1")
+    expect(approvedCapitalItems()).toEqual([
+      expect.objectContaining({
+        contractTotal: shown.items[0]!.contractTotal,
+        initialSales: shown.items[0]!.initialSales,
+        interestRate: 0.05,
+        termMonths: shown.items[0]!.termMonths,
+        paymentCadence: shown.items[0]!.paymentCadence,
+      }),
+    ])
+  })
+
+  it("refuses a top-level capital value that disagrees with the stored items", async () => {
+    useStoredRow({
+      status: "revision_requested",
+      capitalCost: 500000,
+      interestRate: 0,
+      capitalLineItems: [fixedItem()],
+    })
+    await expect(
+      updatePendingContract("pend-1", { interestRate: 0.05, capitalCost: 500000, amortizationShape: "symmetrical" }),
+    ).rejects.toThrow(/^Interest Rate was not saved: .*capital items/)
+    expect(mocks.pendingUpdate).not.toHaveBeenCalled()
+  })
+
+  it("re-derives drifted columns from the stored items on a save that sends no items", async () => {
+    const store = useStoredRow({
+      status: "rejected",
+      capitalCost: 1,
+      interestRate: 0.09,
+      termMonths: 12,
+      downPayment: 7,
+      paymentCadence: "annual",
+      capitalLineItems: [fixedItem()],
+    })
+    await updatePendingContract("pend-1", { amortizationShape: "symmetrical", notes: "n" })
+    expect(store.row).toMatchObject({
+      capitalCost: 500000,
+      downPayment: 50000,
+      interestRate: 0,
+      termMonths: 60,
+      paymentCadence: "monthly",
+    })
+    expect(mocks.pendingUpdate.mock.calls[0]![0].data).not.toHaveProperty("capitalLineItems")
+  })
+
+  it("still writes the top-level columns for a submission with no capital items", async () => {
+    const store = useStoredRow({ status: "draft", capitalCost: 100000, interestRate: 0 })
+    await updatePendingContract("pend-1", {
+      capitalCost: 120000,
+      interestRate: 0.05,
+      termMonths: 48,
+      downPayment: 20000,
+      paymentCadence: "quarterly",
+      amortizationShape: "symmetrical",
+    })
+    store.row = { ...store.row, status: "submitted" }
+    expect(reviewed(store.row)).toMatchObject({
+      source: "columns",
+      items: [{ contractTotal: 120000, initialSales: 20000, interestRate: 0.05, termMonths: 48, paymentCadence: "quarterly" }],
+    })
+    await approvePendingContract("pend-1")
+    expect(approvedCapitalItems()).toEqual([
+      expect.objectContaining({ contractTotal: 120000, initialSales: 20000, interestRate: 0.05, termMonths: 48 }),
+    ])
+  })
+
+  it("edits each item of a multi-item submission and approves every item as shown", async () => {
+    const store = useStoredRow({
+      status: "revision_requested",
+      capitalCost: 800000,
+      interestRate: 0,
+      amortizationShape: "symmetrical",
+      capitalLineItems: [fixedItem(), fixedItem({ description: "Tower", contractTotal: 300000, initialSales: 0 })],
+    })
+    const { items } = editItems(store, (drafts) => {
+      drafts[1]!.interestRatePercent = "4.25"
+      drafts[1]!.contractTotal = "320000"
+      drafts[1]!.paymentCadence = "quarterly"
+    })
+    await updatePendingContract("pend-1", { amortizationShape: "symmetrical", capitalLineItems: items })
+    expect(store.row).toMatchObject({
+      capitalCost: 820000,
+      downPayment: 50000,
+      interestRate: null,
+      termMonths: 60,
+      paymentCadence: "monthly",
+    })
+
+    store.row = { ...store.row, status: "submitted" }
+    const shown = reviewed(store.row)
+    expect(shown.contractTotal).toBe(820000)
+    expect(shown.items.map((i) => [i.description, i.contractTotal, i.interestRate, i.paymentCadence])).toEqual([
+      ["MAKO", 500000, 0, "monthly"],
+      ["Tower", 320000, 0.0425, "quarterly"],
+    ])
+
+    await approvePendingContract("pend-1")
+    expect(
+      approvedCapitalItems().map((i) => [i.description, i.contractTotal, i.interestRate, i.paymentCadence]),
+    ).toEqual(shown.items.map((i) => [i.description, i.contractTotal, i.interestRate, i.paymentCadence]))
+  })
+
+  it("refuses a changed total or rate on an item whose per-period amounts no longer pay it off", async () => {
+    const store = useStoredRow({
+      status: "revision_requested",
+      capitalCost: 783295,
+      interestRate: 0,
+      amortizationShape: "custom",
+      capitalLineItems: [capitalItem(MAKO_INSTALLMENTS)],
+    })
+    const total = editItems(store, (drafts) => {
+      drafts[0]!.contractTotal = "800000"
+    })
+    expect(total.items[0]!.customRows).toHaveLength(6)
+    await expect(
+      updatePendingContract("pend-1", { amortizationShape: "custom", capitalLineItems: total.items }),
+    ).rejects.toThrow(/per-period capital amounts were not accepted: The amounts leave \$16,705\.00/)
+    const rate = editItems(store, (drafts) => {
+      drafts[0]!.interestRatePercent = "5"
+    })
+    await expect(
+      updatePendingContract("pend-1", { capitalLineItems: rate.items }),
+    ).rejects.toThrow(/per-period capital amounts were not accepted: .*unpaid after period 6/)
+    expect(mocks.pendingUpdate).not.toHaveBeenCalled()
+    expect((store.row.capitalLineItems as Array<{ contractTotal: number }>)[0]!.contractTotal).toBe(783295)
+  })
+
+  it("accepts a rate that makes stored per-period amounts pay off the financed amount", async () => {
+    const store = useStoredRow({
+      status: "revision_requested",
+      amortizationShape: "custom",
+      capitalLineItems: [
+        capitalItem([110000, 105000], { contractTotal: 200000, interestRate: 0, termMonths: 24 }),
+      ],
+    })
+    const { items } = editItems(store, (drafts) => {
+      drafts[0]!.interestRatePercent = "5"
+    })
+    await updatePendingContract("pend-1", { amortizationShape: "custom", capitalLineItems: items })
+    store.row = { ...store.row, status: "submitted" }
+    expect(reviewed(store.row)).toMatchObject({ amortization: "custom", items: [{ interestRate: 0.05 }] })
+    await approvePendingContract("pend-1")
+    const created = mocks.contractCreate.mock.calls[0]![0].data
+    expect(created.amortizationShape).toBe("custom")
+    expect(created.amortizationRows.create).toHaveLength(2)
+    expect(created.capitalLineItems.create[0].interestRate).toBe(0.05)
+  })
+
+  it("stores columns derived from the items when a submission is created", async () => {
+    await createPendingContract(
+      submission({
+        amortizationShape: "symmetrical",
+        capitalCost: 1,
+        interestRate: 0.09,
+        termMonths: 12,
+        downPayment: 5,
+        paymentCadence: "monthly",
+        capitalLineItems: [fixedItem({ interestRate: 0.03 }), fixedItem({ description: "Tower", interestRate: 0.03 })],
+      }),
+    )
+    expect(mocks.pendingCreate.mock.calls[0]![0].data).toMatchObject({
+      capitalCost: 1000000,
+      downPayment: 100000,
+      interestRate: 0.03,
+      termMonths: 60,
+      paymentCadence: "monthly",
+    })
+  })
+
+  it("refuses an edit to a submission that is under review or approved", async () => {
+    const store = useStoredRow({ status: "submitted", capitalLineItems: [fixedItem()] })
+    const { items } = editItems(store, (drafts) => {
+      drafts[0]!.interestRatePercent = "5"
+    })
+    await expect(
+      updatePendingContract("pend-1", { amortizationShape: "symmetrical", capitalLineItems: items }),
+    ).rejects.toThrow(/can no longer be edited/)
+    await expect(updatePendingContract("pend-1", { notes: "late edit" })).rejects.toThrow(
+      /can no longer be edited/,
+    )
+    expect((store.row.capitalLineItems as Array<{ interestRate: number }>)[0]!.interestRate).toBe(0)
   })
 })
 

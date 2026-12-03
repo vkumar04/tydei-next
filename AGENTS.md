@@ -844,6 +844,24 @@ never the test.
   notes or terms save is never blocked by a stored schedule the edit form
   cannot change. When the amounts total more than the financed amount and no
   interest rate is set, the message says so and asks for the rate.
+- **A submission's capital values live on its capital items.** When
+  `PendingContract.capitalLineItems` has items, they are the only source:
+  approval builds the contract from them (`buildCapitalLineItemsFromPending`,
+  `lib/contracts/pending-extract.ts`), the facility review dialog renders the
+  same builder's output (`pendingApprovalCapital` → `PendingCapitalDetails`),
+  and the vendor edit form edits the items themselves, one set of fields per
+  item (`capitalItemDraftsFromStored` / `applyCapitalItemDrafts`,
+  `lib/contracts/pending-capital-items.ts`). The top-level `capitalCost`,
+  `downPayment`, `interestRate`, `termMonths` and `paymentCadence` columns are
+  a copy: `createPendingContract` and `updatePendingContract` write them from
+  `capitalColumnsFromItems` (sums, and a rate or term only when every item
+  shares it), and `updatePendingContract` refuses a top-level value that
+  disagrees with the items. Never display or edit those columns for a
+  submission that has items; they are the source only when it has none.
+  `updatePendingContract` edits only a draft, rejected or revision-requested
+  submission, so nothing changes under a reviewer. The edit form sends
+  `capitalLineItems` only when an item changed, which re-runs the per-period
+  balance check for that save.
 - **Vendor COG is re-matched per division.** Every vendor COG re-match goes
   through `recomputeVendorCogPerDivision(vendorId, divisionIds)`
   (`lib/cog/vendor-cog-recompute.ts`): each division's rows are matched
