@@ -294,7 +294,7 @@ test.describe("Invoice validation flags planted problems end to end", () => {
     await expect(page.getByText("6 findings", { exact: true })).toBeVisible()
     await expect(detailLine(page, SKU.box)).toContainText("True price variance $0.00")
     await expect(detailLine(page, SKU.box)).toContainText("invoice unit = 12 × contract unit")
-    await expect(detailLine(page, SKU.overPo)).toContainText("Billed 2 more than the PO has left (ordered 5, 5 remaining before this line): $200.00.")
+    await expect(detailLine(page, SKU.overPo)).toContainText("Billed 2 more than the PO has left: ordered 5, 5 left after invoices entered earlier and earlier lines on this invoice. $200.00 over.")
     await expect(detailLine(page, SKU.offContract)).toContainText("Off-contract")
     await expect(detailLine(page, SKU.huge)).toContainText("+1450.0%")
     await expect(detailLine(page, SKU.twoContracts)).toContainText(CONTRACT_SECOND_NAME)
