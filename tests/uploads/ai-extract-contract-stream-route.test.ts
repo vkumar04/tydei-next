@@ -283,7 +283,7 @@ describe("POST /api/ai/extract-contract/stream — chunked path", () => {
     ai.generateObject.mockResolvedValue(fakeObjectResult(fakeChunk({ vendorName: CONTRACT_FIXTURE.vendor })))
     const { text } = await uploadPdf(twelvePagePdf, "twelve.pdf")
     expect(chunkRanges()).toEqual(["1-10", "11-12"])
-    expect(JSON.parse(text).chunked).toEqual({ chunks: 2, failedChunks: 0, pages: 12 })
+    expect(JSON.parse(text).chunked).toEqual({ chunks: 2, failedChunks: 0, skippedChunks: 0, pages: 12 })
     expect(JSON.parse(text).partial).toBe(false)
     expect(ai.streamObject).not.toHaveBeenCalled()
   })
@@ -333,7 +333,7 @@ describe("POST /api/ai/extract-contract/stream — chunked path", () => {
     const body = JSON.parse(text)
     expect(status).toBe(200)
     expect(body.partial).toBe(true)
-    expect(body.chunked).toEqual({ chunks: 2, failedChunks: 1, pages: 12 })
+    expect(body.chunked).toEqual({ chunks: 2, failedChunks: 1, skippedChunks: 0, pages: 12 })
     expect(body.reviewWarnings[0].message).toMatch(
       /^Incomplete extraction: 1 of 2 sections of this document could not be read \(pages 11-12\)/,
     )
@@ -349,6 +349,62 @@ describe("POST /api/ai/extract-contract/stream — chunked path", () => {
     expect(db.contractExtractionCache.upsert).not.toHaveBeenCalled()
   })
 
+  describe("Jev chunk gate", () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+
+    function isGateCall(init?: RequestInit): boolean {
+      return "scope" in (JSON.parse(String(init?.body)) as { questions: Record<string, unknown> }).questions
+    }
+
+    beforeEach(() => {
+      fetchMock.mockReset().mockImplementation(async (_url, init) =>
+        isGateCall(init)
+          ? Response.json({ answers: { terms: { noul: 0.02 }, facts: { noul: 0.02 }, scope: { noul: 0.02 } } })
+          : Response.json({ answers: {} }),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      vi.stubEnv("TYPESAFE_API_KEY", "k")
+      ai.generateObject.mockResolvedValue(fakeObjectResult(fakeChunk({ vendorName: CONTRACT_FIXTURE.vendor })))
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+    })
+
+    it("is off by default", async () => {
+      const { text } = await uploadPdf(twelvePagePdf, "twelve.pdf")
+      expect(chunkRanges()).toEqual(["1-10", "11-12"])
+      expect(fetchMock.mock.calls.some(([, init]) => isGateCall(init))).toBe(false)
+      expect(JSON.parse(text).chunked.skippedChunks).toBe(0)
+    })
+
+    it("when on, names the skipped pages at info level and does not cache the result", async () => {
+      vi.stubEnv("JEV_CHUNK_GATE", "on")
+      const { text } = await uploadPdf(twelvePagePdf, "twelve.pdf")
+      const body = JSON.parse(text)
+      expect(chunkRanges()).toEqual(["1-10"])
+      expect(body.partial).toBe(false)
+      expect(body.chunked).toEqual({ chunks: 2, failedChunks: 0, skippedChunks: 1, pages: 12 })
+      expect(body.reviewWarnings).toContainEqual(
+        expect.objectContaining({
+          severity: "info",
+          message: expect.stringMatching(/^Not read: Pages 11–12 were treated as boilerplate and not read\./),
+        }),
+      )
+      expect(db.contractExtractionCache.upsert).not.toHaveBeenCalled()
+    })
+
+    it("reads every page and caches when the user asks to read all pages", async () => {
+      vi.stubEnv("JEV_CHUNK_GATE", "on")
+      const { text } = await uploadPdf(twelvePagePdf, "twelve.pdf", { readAllPages: "1" })
+      expect(chunkRanges()).toEqual(["1-10", "11-12"])
+      expect(fetchMock.mock.calls.some(([, init]) => isGateCall(init))).toBe(false)
+      expect(JSON.parse(text).chunked.skippedChunks).toBe(0)
+      expect(db.contractExtractionCache.upsert).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it("re-reads a truncated section in halves instead of returning it cut off", async () => {
     ai.generateObject.mockImplementation(async (call) => {
       if (promptText(call).includes("This is chunk 1-10 of")) {
@@ -360,7 +416,7 @@ describe("POST /api/ai/extract-contract/stream — chunked path", () => {
     const body = JSON.parse(text)
     expect(chunkRanges().toSorted()).toEqual(["1-10", "1-5", "11-12", "6-10"])
     expect(body.partial).toBe(false)
-    expect(body.chunked).toEqual({ chunks: 3, failedChunks: 0, pages: 12 })
+    expect(body.chunked).toEqual({ chunks: 3, failedChunks: 0, skippedChunks: 0, pages: 12 })
     expect(db.contractExtractionCache.upsert).toHaveBeenCalledTimes(1)
   })
 

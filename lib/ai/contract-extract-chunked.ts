@@ -13,6 +13,8 @@ import {
   type ChunkExtractData,
 } from "@/lib/ai/contract-extract-merger"
 import { getActiveContractExtractPrompt } from "@/lib/ai/prompts/contract-extract"
+import { shouldSkipChunk } from "@/lib/ai/jev-chunk-gate"
+import type { SkippedSection } from "@/lib/ai/skipped-sections-warning"
 
 export const CHUNK_CONCURRENCY = 5
 
@@ -63,31 +65,35 @@ function isTruncationError(err: unknown): boolean {
 }
 
 type SectionOutcome =
-  | { ok: true; pageStart: number; pageEnd: number; data: ChunkExtractData }
+  | { ok: true; pageStart: number; pageEnd: number; data: ChunkExtractData | null }
   | ({ ok: false } & FailedSection)
 
-async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  limit: number,
-  fn: (item: T, index: number) => Promise<R>,
-): Promise<PromiseSettledResult<R>[]> {
-  const results: PromiseSettledResult<R>[] = Array.from({ length: items.length })
-  let cursor = 0
-  const worker = async (): Promise<void> => {
-    while (true) {
-      const i = cursor++
-      if (i >= items.length) return
-      try {
-        const value = await fn(items[i]!, i)
-        results[i] = { status: "fulfilled", value }
-      } catch (reason) {
-        results[i] = { status: "rejected", reason }
-      }
+export function createLimiter(limit: number): <T>(fn: () => Promise<T>) => Promise<T> {
+  let active = 0
+  const queue: (() => void)[] = []
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active < limit) active += 1
+    else await new Promise<void>((resolve) => queue.push(resolve))
+    try {
+      return await fn()
+    } finally {
+      const next = queue.shift()
+      if (next) next()
+      else active -= 1
     }
   }
-  const workerCount = Math.min(limit, items.length)
-  await Promise.all(Array.from({ length: workerCount }, worker))
-  return results
+}
+
+export const ROUTE_MAX_DURATION_MS = 300_000
+
+export const POST_EXTRACTION_RESERVE_MS = 45_000
+
+export function extractionDeadline(start = Date.now()): number {
+  return start + ROUTE_MAX_DURATION_MS - POST_EXTRACTION_RESERVE_MS
+}
+
+export function chunkBudgetUntil(deadline: number, now = Date.now()): number {
+  return Math.max(0, Math.min(CHUNK_EXTRACTION_BUDGET_MS, deadline - now))
 }
 
 export function reportPartialExtraction(
@@ -114,6 +120,7 @@ export interface ChunkedExtractResult {
   failedCount: number
   failedSections: FailedSection[]
   truncatedSplits: number
+  skippedSections: SkippedSection[]
 }
 
 interface ChunkedExtractOptions {
@@ -125,6 +132,7 @@ interface ChunkedExtractOptions {
   abortSignal: AbortSignal
   logPrefix: string
   budgetMs?: number
+  chunkGate?: boolean
 }
 
 export async function runChunkedExtraction(
@@ -132,7 +140,8 @@ export async function runChunkedExtraction(
 ): Promise<ChunkedExtractResult> {
   const budgetMs = opts.budgetMs ?? CHUNK_EXTRACTION_BUDGET_MS
   const budget = new AbortController()
-  const budgetTimer = setTimeout(() => budget.abort(new ChunkBudgetError(budgetMs)), budgetMs)
+  if (budgetMs <= 0) budget.abort(new ChunkBudgetError(budgetMs))
+  const budgetTimer = setTimeout(() => budget.abort(new ChunkBudgetError(budgetMs)), Math.max(0, budgetMs))
   try {
     return await readSectionsWithinBudget(opts, budget.signal, budgetMs)
   } finally {
@@ -153,6 +162,7 @@ async function readSectionsWithinBudget(
     userInstructionsHint,
     abortSignal: callerSignal,
     logPrefix,
+    chunkGate = false,
   } = opts
   const abortSignal = AbortSignal.any([callerSignal, budgetSignal])
   const chunks = await splitPdfByPages(fileData, { maxPagesPerChunk })
@@ -163,8 +173,9 @@ async function readSectionsWithinBudget(
   const chunkPromptText = getActiveContractExtractPrompt().prompt + userInstructionsHint
 
   let truncatedSplits = 0
+  const limited = createLimiter(CHUNK_CONCURRENCY)
 
-  const callChunk = async (chunk: PdfChunk): Promise<ChunkExtractData> => {
+  const callChunk = async (chunk: PdfChunk, rootIndex: number): Promise<ChunkExtractData | null> => {
     const chunkText = await extractPdfText(chunk.pdf)
     const isFirstChunk = chunk.pageStart === 1
     const useVision = !chunkText.hasTextLayer || isFirstChunk
@@ -199,6 +210,16 @@ async function readSectionsWithinBudget(
           text: `OCR text (Tesseract, pages ${chunk.pageStart}-${chunk.pageEnd}) — use these exact figures for any financing / capital / dollar amounts:\n\n${ocrText}`,
         })
       : null
+
+    const skip = chunkGate && await shouldSkipChunk({
+      text: chunkText.hasTextLayer ? chunkText.text : ocrText,
+      firstChunk: rootIndex === 0,
+      pageStart: chunk.pageStart,
+      pageEnd: chunk.pageEnd,
+      signal: abortSignal,
+      logPrefix,
+    })
+    if (skip) return null
 
     const request = () =>
       generateObject({
@@ -264,13 +285,13 @@ async function readSectionsWithinBudget(
     { ok: false, pageStart: chunk.pageStart, pageEnd: chunk.pageEnd, kind, error },
   ]
 
-  const readSection = async (chunk: PdfChunk, depth = 0): Promise<SectionOutcome[]> => {
+  const readSection = async (chunk: PdfChunk, rootIndex: number, depth = 0): Promise<SectionOutcome[]> => {
     if (callerSignal.aborted) throw callerSignal.reason ?? new DOMException("Aborted", "AbortError")
     if (budgetSignal.aborted) {
       return failed(chunk, "timeout", new ChunkBudgetError(budgetMs).message)
     }
     try {
-      const data = await callChunk(chunk)
+      const data = await limited(() => callChunk(chunk, rootIndex))
       return [{ ok: true, pageStart: chunk.pageStart, pageEnd: chunk.pageEnd, data }]
     } catch (err) {
       if (callerSignal.aborted) throw err
@@ -301,6 +322,7 @@ async function readSectionsWithinBudget(
               pageStart: chunk.pageStart + half.pageStart - 1,
               pageEnd: chunk.pageStart + half.pageEnd - 1,
             },
+            rootIndex,
             depth + 1,
           ),
         ),
@@ -309,17 +331,19 @@ async function readSectionsWithinBudget(
     }
   }
 
-  const settled = await mapWithConcurrency(chunks, CHUNK_CONCURRENCY, readSection)
+  const settled = await Promise.allSettled(chunks.map((chunk, index) => readSection(chunk, index)))
 
   const successful: ChunkExtractData[] = []
   const failedSections: FailedSection[] = []
+  const skippedSections: SkippedSection[] = []
   let sectionCount = 0
   for (const res of settled) {
     if (res.status === "rejected") throw res.reason
     for (const outcome of res.value) {
       sectionCount += 1
       if (outcome.ok) {
-        successful.push(outcome.data)
+        if (outcome.data) successful.push(outcome.data)
+        else skippedSections.push({ pageStart: outcome.pageStart, pageEnd: outcome.pageEnd })
       } else {
         failedSections.push({
           pageStart: outcome.pageStart,
@@ -349,5 +373,6 @@ async function readSectionsWithinBudget(
     failedCount: failedSections.length,
     failedSections,
     truncatedSplits,
+    skippedSections,
   }
 }

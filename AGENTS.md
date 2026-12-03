@@ -1061,10 +1061,29 @@ extract routes before caching:
 tool, which has no optional or union limit. Keep that path on Haiku; on Opus
 or Sonnet 5.5 the same schema needs `outputMode: "plain"`.
 
-TypeSafe Jev (`TYPESAFE_API_KEY`) has two jobs: import column mapping
-(`lib/ai/jev-column-mapping.ts`, local fuzzy fallback) and the post-extraction
-cross-check (`lib/ai/jev-contract-check.ts`, surfaced as review warnings). It
-selects from candidates that code finds in the text; it never generates
+TypeSafe Jev (`TYPESAFE_API_KEY`) has three jobs: import column mapping
+(`lib/ai/jev-column-mapping.ts`, local fuzzy fallback), the post-extraction
+cross-check (`lib/ai/jev-contract-check.ts`, surfaced as review warnings), and
+the chunk gate on the chunked extraction path (`lib/ai/jev-chunk-gate.ts`).
+  - **Off by default.** It runs only when `JEV_CHUNK_GATE=on` and a key is
+    set, and only on the streamed upload route
+    (`app/api/ai/extract-contract/stream`). Before turning it on for an
+    environment, run `bun scripts/eval-chunk-jev.ts` on real long and scanned
+    contracts and confirm gate recall stays at 100% at the threshold you use.
+  - **What it asks.** One request per chunk, pinned to `CHUNK_GATE_MODEL`
+    (`jev-1.14.0`), with three Nouls: commercial terms, contract facts, and
+    covered products/scope. The questions live in
+    `lib/ai/jev-chunk-gate-questions.ts`, which the eval imports.
+  - **When a chunk is skipped.** Only a chunk after the first (any half of the
+    first chunk counts as first) where every answer is below
+    `JEV_CHUNK_GATE_THRESHOLD` (default 0.1). A gate failure or timeout, or the
+    caller's `readAllPages=1`, reads the chunk.
+  - **What the user sees.** Skipped pages come back as an info review line
+    (`lib/ai/skipped-sections-warning.ts`) with a "Read all pages" action, and
+    a result with skipped pages is never cached.
+
+For the cross-check and column mapping it selects from candidates that code
+finds in the text; it never generates
 values, so it is not a replacement for a Claude extraction. Measure any new
 Jev use with `scripts/eval-column-mapping.ts` or
 `scripts/eval-contract-extraction.ts` (`CHECK=1`) before switching a surface.

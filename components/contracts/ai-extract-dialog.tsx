@@ -56,6 +56,7 @@ export function AIExtractDialog({
   const [confidence, setConfidence] = useState(0)
   const [error, setError] = useState("")
   const [fileName, setFileName] = useState("")
+  const [lastFile, setLastFile] = useState<File | null>(null)
   const [userInstructions, setUserInstructions] = useState("")
   const [instructionsOpen, setInstructionsOpen] = useState(false)
   const [fileSizeWarning, setFileSizeWarning] = useState("")
@@ -94,7 +95,7 @@ export function AIExtractDialog({
     return stopTick
   }, [stage, stepIndex, stopTick])
 
-  async function handleFile(file: File) {
+  async function handleFile(file: File, readAllPages = false) {
     const MAX_WARN_SIZE = 4 * 1024 * 1024
     if (file.size > MAX_WARN_SIZE) {
       const sizeMB = (file.size / (1024 * 1024)).toFixed(1)
@@ -109,10 +110,12 @@ export function AIExtractDialog({
     setProgress(0)
     setStepIndex(0)
     setFileName(file.name)
+    setLastFile(file)
 
     try {
       const formData = new FormData()
       formData.append("file", file)
+      if (readAllPages) formData.append("readAllPages", "1")
       if (userInstructions.trim()) {
         formData.append("userInstructions", userInstructions.trim())
       }
@@ -373,6 +376,7 @@ export function AIExtractDialog({
             onAccept={handleAccept}
             lockedVendorName={lockedVendorName}
             reviewWarnings={reviewWarnings}
+            onReadAllPages={lastFile ? () => void handleFile(lastFile, true) : undefined}
           />
         )}
 
