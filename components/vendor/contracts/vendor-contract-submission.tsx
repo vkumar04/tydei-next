@@ -51,6 +51,7 @@ import {
 import { PricingColumnMapper } from "@/components/contracts/pricing-column-mapper"
 import { PricingCategoryRemapDialog } from "@/components/pricing/pricing-category-remap-dialog"
 import { toast } from "sonner"
+import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 
 import {
   EntryModeTabs,
@@ -740,6 +741,11 @@ export function VendorContractSubmission({
           )
           .filter((x): x is { facilityName: string; error: string } => x !== null)
         const successes = results.length - failures.length
+        for (const r of results) {
+          if (r.status === "fulfilled" && "recomputeFailures" in r.value) {
+            warnRecomputeFailures("Contract activation", r.value)
+          }
+        }
         if (failures.length === 0) {
           const autoActivated = results.every(
             (r) =>

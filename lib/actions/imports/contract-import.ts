@@ -33,6 +33,17 @@ import {
   toSafeDate,
 } from "./shared"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
+import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
+import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
+import {
+  invalidateContractAnalytics,
+  invalidateFacilitiesAnalytics,
+  invalidateVendorAnalytics,
+} from "@/lib/actions/analytics/_cache"
 import {
   rematchVendorCogForVendors,
   type VendorCogRematchFailure,
@@ -63,6 +74,8 @@ export async function ingestExtractedContracts(
 
   const results: IngestContractResult[] = []
   const createdVendorIds = new Set<string>()
+  const createdContractIds: string[] = []
+  const createdContractIdsWithTerms: string[] = []
 
   for (const item of items) {
     const { extracted, sourceFilename } = item
@@ -331,6 +344,8 @@ export async function ingestExtractedContracts(
       })
 
       createdVendorIds.add(vendorId)
+      createdContractIds.push(contract.id)
+      if (scopedTerms.length > 0) createdContractIdsWithTerms.push(contract.id)
 
       await logAudit({
         userId,
@@ -357,9 +372,52 @@ export async function ingestExtractedContracts(
     }
   }
 
-  const recomputeFailures = await rematchVendorCogForVendors(createdVendorIds, {
-    action: "ingestExtractedContracts",
-  })
+  const recomputeFailures: VendorCogRematchFailure[] = []
+  if (createdContractIds.length > 0) {
+    for (const vendorId of createdVendorIds) {
+      try {
+        await recomputeMatchStatusesForVendor(prisma, { vendorId, facilityId })
+      } catch (err) {
+        console.error("[ingestExtractedContracts] facility COG re-match failed", err, {
+          vendorId,
+          facilityId,
+        })
+        recomputeFailures.push({
+          step: `facility-cog-rematch (vendor ${vendorId})`,
+          reason: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+    recomputeFailures.push(
+      ...(await rematchVendorCogForVendors(createdVendorIds, {
+        action: "ingestExtractedContracts",
+      })),
+    )
+    try {
+      const accrualReport = await recomputeAccrualsAfterCogChange([facilityId], createdVendorIds, {
+        includeContractIds: createdContractIdsWithTerms,
+      })
+      recomputeFailures.push(...accrualRecomputeWarnings(accrualReport))
+    } catch (err) {
+      console.error("[ingestExtractedContracts] accrual recompute failed", err, { facilityId })
+      recomputeFailures.push({
+        step: "accrual-recompute",
+        reason: err instanceof Error ? err.message : String(err),
+      })
+    }
+    try {
+      await recomputeCaseSupplyContractStatus(prisma, facilityId)
+    } catch (err) {
+      console.warn(
+        `[ingestExtractedContracts] recomputeCaseSupplyContractStatus(${facilityId}) failed:`,
+        err,
+      )
+    }
+    await invalidateFacilitiesAnalytics([facilityId])
+    for (const contractId of createdContractIds) await invalidateContractAnalytics(contractId)
+    for (const vendorId of createdVendorIds) await invalidateVendorAnalytics(vendorId)
+    revalidatePath("/dashboard/cog-data")
+  }
 
   revalidatePath("/dashboard/contracts")
   revalidatePath("/dashboard")

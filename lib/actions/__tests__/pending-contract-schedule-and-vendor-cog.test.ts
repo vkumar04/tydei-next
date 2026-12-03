@@ -328,6 +328,21 @@ describe("approvePendingContract — vendor COG re-match", () => {
     expect(mocks.vendorRematch).not.toHaveBeenCalled()
   })
 
+  it("returns the recompute failures to the vendor when the submission auto-activates", async () => {
+    mocks.canAutoActivate.mockReturnValue(true)
+    mocks.pendingFindUniqueOrThrow.mockResolvedValue(pendingRow({ status: "approved" }))
+    mocks.vendorRematch.mockResolvedValue([{ step: "vendor-cog-rematch (vendor ven-1)", reason: "timeout" }])
+    mocks.accruals.mockResolvedValue({ failures: [{ step: "accrual c-9", reason: "boom" }] })
+    const result = await createPendingContract(submission())
+    expect(result).toMatchObject({
+      status: "approved",
+      recomputeFailures: [
+        { step: "vendor-cog-rematch (vendor ven-1)", reason: "timeout" },
+        { step: "accrual c-9", reason: "boom" },
+      ],
+    })
+  })
+
   it("re-matches vendor COG for a standalone auto-activated contract with no facility", async () => {
     mocks.canAutoActivate.mockReturnValue(true)
     mocks.contractFindUnique.mockResolvedValue({ id: "contract-1", vendorId: "ven-1", facilityId: null })

@@ -853,6 +853,11 @@ never the test.
   (`materializePending`) — all through `rematchVendorCogForVendors`, after the
   write commits, with its failures returned as `recomputeFailures` — and
   Admin → Vendors → "Re-match vendor COG" (`adminRematchVendorCog`).
+  Mass upload runs the same post-commit flow as `createContract`, once per
+  batch: facility COG re-match per distinct vendor
+  (`recomputeMatchStatusesForVendor`), the vendor COG re-match, then one
+  `recomputeAccrualsAfterCogChange` for the facility. A failure in any step is
+  returned in `recomputeFailures`; the contracts stay created.
 - **Term writes and the recompute button are audited.** `lib/actions/contract-terms.ts`
   writes `contract_term.created` / `.updated` / `.deleted` / `.tiers_updated`
   with before and after snapshots (`lib/contracts/term-audit.ts`). The

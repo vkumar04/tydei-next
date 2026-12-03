@@ -609,8 +609,10 @@ export async function createPendingContract(input: CreatePendingContractInput) {
     facilityId: data.facilityId ?? null,
   })
   if (canAutoActivate(resolvedMode, data.facilityId ?? null)) {
+    let recomputeFailures: { step: string; reason: string }[]
     try {
-      await materializePending(contract, data.facilityId ?? null, user.id)
+      recomputeFailures = (await materializePending(contract, data.facilityId ?? null, user.id))
+        .recomputeFailures
     } catch (err) {
       console.error("[createPendingContract] auto-activation failed", err, {
         vendorId: vendor.id,
@@ -634,7 +636,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
         AND: [pendingContractDivisionVisibleWhere(divisionIds)],
       },
     })
-    return serialize(activated)
+    return { ...serialize(activated), recomputeFailures }
   }
 
   if (data.facilityId) {
