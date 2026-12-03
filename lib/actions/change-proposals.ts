@@ -110,14 +110,19 @@ export async function createChangeProposal(
     if (!contract) {
       throw new UserFacingError("Contract not found or not owned by this vendor.")
     }
+    if (!contract.facilityId) {
+      throw new UserFacingError(
+        "This contract has no facility to review a proposal. Contact the facility directly.",
+      )
+    }
 
     const proposal = await prisma.contractChangeProposal.create({
       data: {
         contractId: data.contractId,
         vendorId: vendor.id,
         vendorName: vendor.name,
-        facilityId: contract.facilityId ?? data.facilityId,
-        facilityName: contract.facility?.name ?? data.facilityName,
+        facilityId: contract.facilityId,
+        facilityName: contract.facility?.name ?? null,
         proposalType: data.proposalType,
         changes: JSON.parse(JSON.stringify(data.changes)),
         proposedTerms: data.proposedTerms

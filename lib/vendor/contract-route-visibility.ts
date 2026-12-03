@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/db"
-import { getActiveSession } from "@/lib/auth/active-session"
-import { primaryMembershipOf } from "@/lib/auth/membership"
+import { getActiveSessionWithMembership } from "@/lib/auth/active-session"
 import { vendorDivisionIdsForTier } from "@/lib/divisions/division-ids-for-tier"
 import {
   pendingContractDivisionVisibleWhere,
@@ -11,20 +10,43 @@ export type VendorContractRoute =
   | { kind: "contract"; id: string }
   | { kind: "pending"; id: string }
 
+export type VendorContractRouteMatch = VendorContractRoute | { kind: "malformed" }
+
+function decodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return null
+  }
+}
+
 const CONTRACT_ROUTE = /^\/vendor\/contracts\/([^/]+)(?:\/edit)?\/?$/
 const PENDING_ROUTE = /^\/vendor\/contracts\/pending\/([^/]+)(?:\/edit)?\/?$/
 const RESERVED_SEGMENTS = new Set(["new", "pending"])
 
 export function matchVendorContractRoute(
   pathname: string,
-): VendorContractRoute | null {
+): VendorContractRouteMatch | null {
   const pending = PENDING_ROUTE.exec(pathname)
-  if (pending) return { kind: "pending", id: decodeURIComponent(pending[1]) }
+  if (pending) {
+    const id = decodeSegment(pending[1])
+    return id === null ? { kind: "malformed" } : { kind: "pending", id }
+  }
   const contract = CONTRACT_ROUTE.exec(pathname)
   if (contract && !RESERVED_SEGMENTS.has(contract[1])) {
-    return { kind: "contract", id: decodeURIComponent(contract[1]) }
+    const id = decodeSegment(contract[1])
+    return id === null ? { kind: "malformed" } : { kind: "contract", id }
   }
   return null
+}
+
+export function isDocumentNavigation(method: string, headers: Headers): boolean {
+  if (method !== "GET") return false
+  if (headers.has("next-action") || headers.has("rsc") || headers.has("next-router-prefetch")) {
+    return false
+  }
+  const purpose = headers.get("sec-purpose") ?? headers.get("purpose") ?? ""
+  return !purpose.includes("prefetch")
 }
 
 export async function vendorContractExistsForCaller(
@@ -54,21 +76,13 @@ export async function vendorContractRouteMissing(
   requestHeaders: Headers,
   route: VendorContractRoute,
 ): Promise<boolean> {
-  const session = await getActiveSession(requestHeaders)
-  if (!session) return false
-  const member = await prisma.member.findFirst({
-    ...primaryMembershipOf(session.user.id),
-    select: {
-      accessTier: true,
-      organization: { select: { vendor: { select: { id: true } } } },
-    },
-  })
-  const vendorId = member?.organization?.vendor?.id
-  if (!vendorId) return false
+  const active = await getActiveSessionWithMembership(requestHeaders)
+  const vendorId = active?.membership.vendorId
+  if (!active || !vendorId) return false
   const divisionIds = await vendorDivisionIdsForTier(
-    session.user.id,
+    active.session.user.id,
     vendorId,
-    member.accessTier ?? "user",
+    active.membership.accessTier ?? "user",
   )
   return !(await vendorContractExistsForCaller(vendorId, divisionIds, route))
 }

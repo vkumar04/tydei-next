@@ -159,11 +159,12 @@ export async function getVendorMarketShare(input: {
     }),
   ])
 
+  const priorUsable = prior !== null && prior.summary.marketSpend > 0
   const priorByCategory = new Map(
     (prior?.result.rows ?? []).map((r) => [canonicalizeCategoryName(r.category), r.sharePct]),
   )
   const byCategory: MarketShareEntry[] = current.result.rows.map((r) => {
-    const priorSharePct = prior
+    const priorSharePct = priorUsable
       ? (priorByCategory.get(canonicalizeCategoryName(r.category)) ?? 0)
       : null
     return {

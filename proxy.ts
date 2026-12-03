@@ -1,8 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { getSessionCookie } from "better-auth/cookies"
 import {
+  isDocumentNavigation,
   matchVendorContractRoute,
   vendorContractRouteMissing,
+  type VendorContractRoute,
 } from "@/lib/vendor/contract-route-visibility"
 
 const securityHeaders = {
@@ -24,8 +26,15 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url)
   }
 
-  const vendorContractRoute = isApi ? null : matchVendorContractRoute(path)
-  if (vendorContractRoute && (await routeIsMissing(request, vendorContractRoute))) {
+  const vendorContractRoute =
+    !isApi && isDocumentNavigation(request.method, request.headers)
+      ? matchVendorContractRoute(path)
+      : null
+  if (
+    vendorContractRoute &&
+    (vendorContractRoute.kind === "malformed" ||
+      (await routeIsMissing(request, vendorContractRoute)))
+  ) {
     return NextResponse.rewrite(new URL("/vendor/contract-not-found", request.url), {
       status: 404,
     })
@@ -42,7 +51,7 @@ export async function proxy(request: NextRequest) {
 
 async function routeIsMissing(
   request: NextRequest,
-  route: NonNullable<ReturnType<typeof matchVendorContractRoute>>,
+  route: VendorContractRoute,
 ): Promise<boolean> {
   try {
     return await vendorContractRouteMissing(request.headers, route)

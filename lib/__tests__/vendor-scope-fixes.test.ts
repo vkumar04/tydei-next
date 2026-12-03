@@ -12,7 +12,10 @@ import {
 import { marketShareWindow, priorEqualLengthWindow } from "@/lib/vendor/market-share-window"
 import { earnedRebateRate } from "@/lib/contracts/contract-matched-spend"
 import { synthesizeVendorAlerts } from "@/lib/alerts/vendor-synthesizer"
-import { matchVendorContractRoute } from "@/lib/vendor/contract-route-visibility"
+import {
+  isDocumentNavigation,
+  matchVendorContractRoute,
+} from "@/lib/vendor/contract-route-visibility"
 import { rebateNotesForDisplay } from "@/lib/contracts/ledger-notes-display"
 import { vendorAlertDivisionWhere } from "@/lib/alerts/vendor-alert-scope"
 import {
@@ -172,6 +175,9 @@ describe("synthesizeVendorAlerts", () => {
     ])
     expect(r.toCreate.every((a) => a.portalType === "vendor" && a.vendorId === "v-1")).toBe(true)
     expect(r.toCreate.find((a) => a.alertType === "submission_decision")?.metadata.vendor_division_id).toBe("d-1")
+    expect(r.toCreate.find((a) => a.alertType === "tier_threshold")?.dedupeKey).toBe(
+      "vendor:tier_threshold:c-1:2:2026-06-30",
+    )
   })
 
   it("does not recreate a dismissed alert and resolves stale ones", () => {
@@ -194,7 +200,7 @@ describe("synthesizeVendorAlerts", () => {
           alertType: "tier_threshold",
           contractId: "c-1",
           vendorId: "v-1",
-          metadata: { dedupeKey: "vendor:tier_threshold:c-1:2" },
+          metadata: { dedupeKey: "vendor:tier_threshold:c-1:2:2026-03-31" },
           status: "new_alert",
         },
       ],
@@ -223,6 +229,16 @@ describe("vendor contract route matcher", () => {
     expect(matchVendorContractRoute("/vendor/contracts/new")).toBeNull()
     expect(matchVendorContractRoute("/vendor/contracts/pending")).toBeNull()
     expect(matchVendorContractRoute("/vendor/contracts")).toBeNull()
+    expect(matchVendorContractRoute("/vendor/contracts/%E0%A4%A/edit")).toEqual({ kind: "malformed" })
+  })
+
+  it("checks only full-document GET navigations", () => {
+    expect(isDocumentNavigation("GET", new Headers())).toBe(true)
+    expect(isDocumentNavigation("POST", new Headers())).toBe(false)
+    expect(isDocumentNavigation("GET", new Headers({ "next-action": "abc" }))).toBe(false)
+    expect(isDocumentNavigation("GET", new Headers({ rsc: "1" }))).toBe(false)
+    expect(isDocumentNavigation("GET", new Headers({ "next-router-prefetch": "1" }))).toBe(false)
+    expect(isDocumentNavigation("GET", new Headers({ "sec-purpose": "prefetch" }))).toBe(false)
   })
 })
 

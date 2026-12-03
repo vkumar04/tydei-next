@@ -120,7 +120,7 @@ function tierAlerts(input: VendorSynthInput): VendorSynthAlert[] {
     if (!t || !t.payableStep) continue
     if (t.nextTierThreshold <= 0 || t.spendGap <= 0) continue
     if (t.spendGap / t.nextTierThreshold > TIER_THRESHOLD_PERCENT) continue
-    const dedupeKey = `vendor:tier_threshold:${c.id}:${t.nextTierNumber}`
+    const dedupeKey = `vendor:tier_threshold:${c.id}:${t.nextTierNumber}:${t.periodEnd.slice(0, 10)}`
     out.push({
       portalType: "vendor",
       alertType: "tier_threshold",

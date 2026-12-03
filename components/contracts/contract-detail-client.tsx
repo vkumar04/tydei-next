@@ -568,8 +568,8 @@ export function ContractDetailClient({
                 </p>
                 {stats.spendSource === "none" && stats.vendorScopeSpend > 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    {formatCurrency(stats.vendorScopeSpend)} unmatched spend with this
-                    vendor in the contract&apos;s categories
+                    {formatCurrency(stats.vendorScopeSpend)} spent with this vendor in the
+                    contract&apos;s categories (not counted toward this contract)
                   </p>
                 ) : null}
               </div>

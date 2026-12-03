@@ -455,6 +455,7 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
               { facilityId: ctx.facilityId },
               { contract: { facilityId: ctx.facilityId } },
             ],
+            portalType: "facility",
             status: "new_alert",
           },
           orderBy: { createdAt: "desc" },
