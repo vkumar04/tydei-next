@@ -35,8 +35,54 @@ describe("payor contract edit form", () => {
       expirationDate: "2025-12-31",
       implantPassthrough: false,
       implantMarkup: "12.5",
+      multiProcedureRule: { primaryPercent: "", secondaryPercent: "", additionalPercent: "" },
       notes: "",
     })
+  })
+
+  it("starts the multiple-procedure inputs from the stored rule", () => {
+    expect(
+      payorContractEditInitial({
+        ...DETAIL,
+        multiProcedureRule: { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null },
+      }).multiProcedureRule,
+    ).toEqual({ primaryPercent: "100", secondaryPercent: "50", additionalPercent: "" })
+  })
+
+  it("sends a new multiple-procedure rule on its own, and null to clear one", () => {
+    const initial = payorContractEditInitial(DETAIL)
+    const withRule = {
+      ...initial,
+      multiProcedureRule: { primaryPercent: "100", secondaryPercent: "50", additionalPercent: "25" },
+    }
+    const payload = payorContractEditPayload(initial, withRule)
+    expect(payload).toEqual({
+      multiProcedureRule: { primaryPercent: 100, secondaryPercent: 50, additionalPercent: 25 },
+    })
+    expect(adminUpdatePayorContractSchema.parse(payload)).toEqual(payload)
+    expect(payorContractEditPayload(withRule, initial)).toEqual({ multiProcedureRule: null })
+    expect(adminUpdatePayorContractSchema.parse({ multiProcedureRule: null })).toEqual({
+      multiProcedureRule: null,
+    })
+  })
+
+  it("does not send a rule the operator left unchanged or half-typed", () => {
+    const initial = payorContractEditInitial({
+      ...DETAIL,
+      multiProcedureRule: { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null },
+    })
+    expect(
+      payorContractEditPayload(initial, {
+        ...initial,
+        multiProcedureRule: { primaryPercent: "100.0", secondaryPercent: " 50", additionalPercent: "" },
+      }),
+    ).toEqual({})
+    expect(
+      payorContractEditPayload(initial, {
+        ...initial,
+        multiProcedureRule: { primaryPercent: "100", secondaryPercent: "", additionalPercent: "" },
+      }),
+    ).toEqual({})
   })
 
   it("sends nothing when the operator changed nothing", () => {

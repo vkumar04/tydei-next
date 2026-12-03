@@ -11,6 +11,7 @@ import type { CreatePayorContractInput, UpdatePayorContractInput } from "@/lib/v
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 
 const PAYOR_INVALIDATE = [
+  queryKeys.cases.all,
   queryKeys.cases.payorContracts(),
   queryKeys.cases.payorMarginOptions(),
   queryKeys.cases.payorMarginSummaryBase,

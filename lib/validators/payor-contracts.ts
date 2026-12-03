@@ -53,6 +53,24 @@ export const payorContractGrouperSchema = z.object({
 
 export type PayorContractGrouper = z.infer<typeof payorContractGrouperSchema>
 
+const multiProcedurePercent = (label: string) =>
+  z
+    .number()
+    .finite()
+    .min(0, `${label} must be at least 0`)
+    .max(100, `${label} must be at most 100`)
+
+export const multiProcedureRuleSchema = z.object({
+  primaryPercent: multiProcedurePercent("Primary percent").gt(
+    0,
+    "Primary percent must be above 0",
+  ),
+  secondaryPercent: multiProcedurePercent("Secondary percent"),
+  additionalPercent: multiProcedurePercent("Additional percent").nullable(),
+})
+
+export type MultiProcedureRuleInput = z.infer<typeof multiProcedureRuleSchema>
+
 export const payorTypeSchema = z.enum([
   "commercial",
   "medicare_advantage",
@@ -78,6 +96,7 @@ const payorContractFields = {
   status: z.string().trim().min(1).max(40),
   cptRates: z.array(payorContractRateSchema).max(20000),
   grouperRates: z.array(payorContractGrouperSchema).max(5000),
+  multiProcedureRule: multiProcedureRuleSchema.nullable().optional(),
   implantPassthrough: z.boolean(),
   implantMarkup: z.number().finite().min(0).max(999.99),
   notes: z.string().max(10000).optional(),

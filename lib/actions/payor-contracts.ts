@@ -10,6 +10,10 @@ import {
   payorRateEligibleWhere,
 } from "@/lib/case-costing/payor-rate-schedule"
 import { effectivePayorContractStatus } from "@/lib/case-costing/payor-contract-term"
+import {
+  parseMultiProcedureRule,
+  type MultiProcedureRule,
+} from "@/lib/case-costing/multi-procedure-rule"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface FacilityPayorContract {
@@ -21,6 +25,7 @@ export interface FacilityPayorContract {
   expirationDate: string
   status: string
   cptRates: { cptCode: string; description?: string; rate: number }[]
+  multiProcedureRule: MultiProcedureRule | null
   implantPassthrough: boolean
   implantMarkup: number
 }
@@ -39,6 +44,7 @@ export async function getFacilityPayorContracts(): Promise<FacilityPayorContract
       expirationDate: true,
       status: true,
       cptRates: true,
+      multiProcedureRule: true,
       implantPassthrough: true,
       implantMarkup: true,
     },
@@ -56,6 +62,7 @@ export async function getFacilityPayorContracts(): Promise<FacilityPayorContract
       expirationDate: c.expirationDate.toISOString(),
       status: effectivePayorContractStatus(c, today),
       cptRates: (c.cptRates as { cptCode: string; description?: string; rate: number }[]) ?? [],
+      multiProcedureRule: parseMultiProcedureRule(c.multiProcedureRule),
       implantPassthrough: c.implantPassthrough,
       implantMarkup: Number(c.implantMarkup),
     }))

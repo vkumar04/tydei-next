@@ -11,6 +11,10 @@ import {
   updatePayorContractSchema,
   payorContractRateSchema,
 } from "@/lib/validators/payor-contracts"
+import {
+  multiProcedureRuleToJson,
+  parseMultiProcedureRule,
+} from "@/lib/case-costing/multi-procedure-rule"
 import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
 import { keyBelongsToTenant } from "@/lib/uploads/key-policy"
@@ -61,6 +65,7 @@ export async function createFacilityPayorContract(input: CreatePayorContractInpu
         status: parsed.status ?? "active",
         cptRates: JSON.parse(JSON.stringify(cptRates)),
         grouperRates: JSON.parse(JSON.stringify(grouperRates)),
+        multiProcedureRule: multiProcedureRuleToJson(parsed.multiProcedureRule ?? null),
         implantPassthrough: parsed.implantPassthrough,
         implantMarkup: parsed.implantMarkup,
         notes: parsed.notes,
@@ -76,7 +81,11 @@ export async function createFacilityPayorContract(input: CreatePayorContractInpu
     action: "payor_contract.created",
     entityType: "payorContract",
     entityId: contract.id,
-    metadata: { payorName: parsed.payorName, cptRateCount: cptRates.length },
+    metadata: {
+      payorName: parsed.payorName,
+      cptRateCount: cptRates.length,
+      multiProcedureRule: parsed.multiProcedureRule ?? null,
+    },
   })
 
   return serialize(contract)
@@ -106,12 +115,16 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
   if (parsed.grouperRates !== undefined) {
     data.grouperRates = parsed.grouperRates as Prisma.InputJsonValue
   }
+  if (parsed.multiProcedureRule !== undefined) {
+    data.multiProcedureRule = multiProcedureRuleToJson(parsed.multiProcedureRule)
+  }
 
-  const contract = await prisma.$transaction(async (tx) => {
+  const { contract, previousRule } = await prisma.$transaction(async (tx) => {
     const existing = await tx.payorContract.findUniqueOrThrow({
       where: { id, facilityId: session.facility.id },
       select: {
         id: true,
+        multiProcedureRule: true,
         payorName: true,
         contractNumber: true,
         effectiveDate: true,
@@ -133,10 +146,14 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
         excludeId: existing.id,
       })
     }
-    return tx.payorContract.update({
+    const updated = await tx.payorContract.update({
       where: { id: existing.id, facilityId: session.facility.id },
       data,
     })
+    return {
+      contract: updated,
+      previousRule: parseMultiProcedureRule(existing.multiProcedureRule),
+    }
   })
 
   await logAudit({
@@ -148,6 +165,12 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
       source: "facility",
       fields: Object.keys(data),
       ...(parsed.cptRates !== undefined && { cptRateCount: parsed.cptRates.length }),
+      ...(parsed.multiProcedureRule !== undefined && {
+        multiProcedureRule: {
+          from: previousRule ? multiProcedureRuleToJson(previousRule) : null,
+          to: parsed.multiProcedureRule,
+        },
+      }),
     },
   })
 

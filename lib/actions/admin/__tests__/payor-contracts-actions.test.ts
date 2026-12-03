@@ -149,6 +149,7 @@ describe("createPayorContract", () => {
     expect(data).not.toHaveProperty("s3Key")
     expect(data).not.toHaveProperty("uploadedAt")
     expect(data.uploadedBy).toBe("admin-1")
+    expect(data.multiProcedureRule).toEqual({})
     expect(m.logAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: "admin-1",
@@ -190,6 +191,38 @@ describe("updatePayorContract", () => {
     const call = m.logAudit.mock.calls[0]![0]
     expect(call.action).toBe("payor_contract.updated")
     expect(call.metadata.changes).toEqual({ status: { from: "active", to: "expired" } })
+  })
+
+  it("a partial update leaves the multiple-procedure rule alone", async () => {
+    await updatePayorContract("pc-1", { notes: "x" })
+    expect(m.update.mock.calls[0]![0].data).not.toHaveProperty("multiProcedureRule")
+  })
+
+  it("writes a multiple-procedure rule in the canonical shape and audits from the stored legacy shape", async () => {
+    m.findUniqueOrThrow.mockResolvedValue({
+      ...EXISTING,
+      multiProcedureRule: { reductionPercent: 50, appliesTo: "secondary" },
+    })
+    const rule = { primaryPercent: 100, secondaryPercent: 60, additionalPercent: 25 }
+    const result = await updatePayorContract("pc-1", { multiProcedureRule: rule })
+    expect(result.ok).toBe(true)
+    expect(m.update.mock.calls[0]![0].data).toEqual({ multiProcedureRule: rule })
+    expect(m.logAudit.mock.calls[0]![0].metadata.changes).toEqual({
+      multiProcedureRule: {
+        from: { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null },
+        to: rule,
+      },
+    })
+  })
+
+  it("clears the rule to {} on null and rejects an out-of-range percent", async () => {
+    await updatePayorContract("pc-1", { multiProcedureRule: null })
+    expect(m.update.mock.calls[0]![0].data).toEqual({ multiProcedureRule: {} })
+    const bad = await updatePayorContract("pc-1", {
+      multiProcedureRule: { primaryPercent: 100, secondaryPercent: 101, additionalPercent: null },
+    })
+    expect(bad.ok).toBe(false)
+    expect(m.update).toHaveBeenCalledTimes(1)
   })
 
   it("surfaces a missing record as a SafeResult error", async () => {

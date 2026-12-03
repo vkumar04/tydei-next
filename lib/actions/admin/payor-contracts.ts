@@ -28,6 +28,11 @@ import {
   assertPayorTermOrder,
   importPayorCptRatesAtomically,
 } from "@/lib/case-costing/payor-contract-writes"
+import {
+  multiProcedureRuleToJson,
+  parseMultiProcedureRule,
+  type MultiProcedureRule,
+} from "@/lib/case-costing/multi-procedure-rule"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface PayorContractRef {
@@ -76,7 +81,7 @@ export interface AdminPayorContractDetail {
   facilityName: string
   cptRates: PayorContractRate[]
   grouperRates: { grouperName: string; rate: number; cptCodes?: string[] }[]
-  multiProcedureRule: { primary?: number; secondary?: number } | null
+  multiProcedureRule: MultiProcedureRule | null
   implantPassthrough: boolean
   implantMarkup: number
   notes: string | null
@@ -253,10 +258,7 @@ export async function getPayorContractDetail(
     grouperRates: Array.isArray(c.grouperRates)
       ? (c.grouperRates as unknown as AdminPayorContractDetail["grouperRates"])
       : [],
-    multiProcedureRule:
-      c.multiProcedureRule && typeof c.multiProcedureRule === "object"
-        ? (c.multiProcedureRule as AdminPayorContractDetail["multiProcedureRule"])
-        : null,
+    multiProcedureRule: parseMultiProcedureRule(c.multiProcedureRule),
     implantPassthrough: c.implantPassthrough,
     implantMarkup: Number(c.implantMarkup),
     notes: c.notes,
@@ -290,6 +292,7 @@ export async function createPayorContract(
           status: parsed.status,
           cptRates: parsed.cptRates as Prisma.InputJsonValue,
           grouperRates: parsed.grouperRates as Prisma.InputJsonValue,
+          multiProcedureRule: multiProcedureRuleToJson(parsed.multiProcedureRule ?? null),
           implantPassthrough: parsed.implantPassthrough,
           implantMarkup: parsed.implantMarkup,
           notes: parsed.notes,
@@ -313,6 +316,7 @@ export async function createPayorContract(
         expirationDate: parsed.expirationDate,
         status: parsed.status,
         cptRateCount: parsed.cptRates.length,
+        multiProcedureRule: parsed.multiProcedureRule ?? null,
       },
     })
 
@@ -368,6 +372,7 @@ export async function updatePayorContract(
           notes: true,
           cptRates: true,
           grouperRates: true,
+          multiProcedureRule: true,
         },
       })
 
@@ -389,6 +394,8 @@ export async function updatePayorContract(
         data.cptRates = parsed.cptRates as Prisma.InputJsonValue
       if (parsed.grouperRates !== undefined)
         data.grouperRates = parsed.grouperRates as Prisma.InputJsonValue
+      if (parsed.multiProcedureRule !== undefined)
+        data.multiProcedureRule = multiProcedureRuleToJson(parsed.multiProcedureRule)
 
       assertPayorTermOrder(
         parsed.effectiveDate ?? existing.effectiveDate,
@@ -430,6 +437,12 @@ export async function updatePayorContract(
         diff.grouperRates = {
           from: Array.isArray(existing.grouperRates) ? existing.grouperRates.length : 0,
           to: parsed.grouperRates.length,
+        }
+      }
+      if (parsed.multiProcedureRule !== undefined) {
+        diff.multiProcedureRule = {
+          from: parseMultiProcedureRule(existing.multiProcedureRule),
+          to: parsed.multiProcedureRule,
         }
       }
       return { changes: diff, facilityId: existing.facilityId }
