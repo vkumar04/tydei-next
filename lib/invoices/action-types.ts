@@ -12,6 +12,7 @@ export interface InvoiceWriteResult {
   id: string
   invoiceNumber: string
   status: string
+  warning?: string
 }
 
 export interface InvoiceDisputeResult {

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db"
 import { AI_CREDIT_COSTS, type AIAction } from "@/lib/ai/config"
-import { creditGrant } from "@/lib/ai/credit-tiers"
+import { loadCurrentCreditRow } from "@/lib/ai/credit-period"
 
 export interface RecordUsageInput {
   facilityId?: string | null
@@ -18,16 +18,6 @@ export interface RecordUsageResult {
   remaining: number | null
 }
 
-function startOfMonth(d: Date): Date {
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1))
-}
-
-function endOfMonth(d: Date): Date {
-  return new Date(
-    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 23, 59, 59, 999),
-  )
-}
-
 export async function recordClaudeUsage(
   input: RecordUsageInput,
 ): Promise<RecordUsageResult> {
@@ -43,25 +33,7 @@ export async function recordClaudeUsage(
       ? { facilityId: input.facilityId }
       : { vendorId: input.vendorId as string }
 
-    let credit = await prisma.aICredit.findFirst({
-      where,
-      orderBy: { billingPeriodEnd: "desc" },
-    })
-
-    if (!credit) {
-      const now = new Date()
-      credit = await prisma.aICredit.create({
-        data: {
-          facilityId: input.facilityId ?? null,
-          vendorId: input.vendorId ?? null,
-          ...creditGrant(),
-          usedCredits: 0,
-          rolloverCredits: 0,
-          billingPeriodStart: startOfMonth(now),
-          billingPeriodEnd: endOfMonth(now),
-        },
-      })
-    }
+    const credit = await loadCurrentCreditRow(where)
 
     const creditId = credit.id
 

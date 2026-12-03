@@ -45,6 +45,7 @@ import {
   invalidateVendorAnalytics,
 } from "@/lib/actions/analytics/_cache"
 import { rematchVendorCogForVendors } from "@/lib/cog/vendor-cog-recompute"
+import { RECOMPUTE_FAILURE_REASON } from "@/lib/contracts/recompute/failure-reason"
 
 export type IngestContractInput = {
   extracted: ImportableContractExtract
@@ -383,7 +384,7 @@ export async function ingestExtractedContracts(
         })
         recomputeFailures.push({
           step: `facility-cog-rematch (vendor ${vendorId})`,
-          reason: err instanceof Error ? err.message : String(err),
+          reason: RECOMPUTE_FAILURE_REASON,
         })
       }
     }
@@ -401,7 +402,7 @@ export async function ingestExtractedContracts(
       console.error("[ingestExtractedContracts] accrual recompute failed", err, { facilityId })
       recomputeFailures.push({
         step: "accrual-recompute",
-        reason: err instanceof Error ? err.message : String(err),
+        reason: RECOMPUTE_FAILURE_REASON,
       })
     }
     try {

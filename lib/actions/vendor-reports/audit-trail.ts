@@ -24,6 +24,7 @@ import {
 } from "@/lib/contracts/open-period-tier-progress"
 
 const DAY_MS = 86_400_000
+const VENDOR_AUDIT_LINE_QUERY_CAP = 5_000
 
 export async function getVendorRebateCalculationAudit(
   contractId: string,
@@ -103,6 +104,8 @@ export async function getVendorRebateCalculationAudit(
             contractId: true,
             matchStatus: true,
           },
+          orderBy: [{ transactionDate: "desc" }, { id: "asc" }],
+          take: VENDOR_AUDIT_LINE_QUERY_CAP,
         })
 
   const audit = buildLedgerRebateCalcAudit({

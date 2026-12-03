@@ -1,0 +1,158 @@
+import { describe, it, expect } from "vitest"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import {
+  assertTieInCapitalLinkForFacility,
+  resolveVendorTieInCapitalReference,
+  TIE_IN_LINK_NOT_FOUND_MESSAGE,
+  TIE_IN_LINK_OTHER_VENDOR_MESSAGE,
+  TIE_IN_LINK_SELF_MESSAGE,
+  TIE_IN_LINK_WRONG_TYPE_MESSAGE,
+  TIE_IN_REFERENCE_AMBIGUOUS_MESSAGE,
+  TIE_IN_REFERENCE_NOT_FOUND_MESSAGE,
+} from "@/lib/contracts/tie-in-capital-link"
+import { UserFacingError } from "@/lib/action-result"
+
+type Row = {
+  id: string
+  contractNumber: string | null
+  facilityId: string | null
+  vendorId: string
+  vendorDivisionId: string | null
+  contractType: string
+  contractFacilities: { facilityId: string }[]
+}
+
+function matches(row: Row, where: unknown): boolean {
+  if (where === null || typeof where !== "object") return true
+  return Object.entries(where as Record<string, unknown>).every(([key, cond]) => {
+    if (key === "AND") return (cond as unknown[]).every((w) => matches(row, w))
+    if (key === "OR") return (cond as unknown[]).some((w) => matches(row, w))
+    if (key === "contractFacilities") {
+      const some = (cond as { some: { facilityId: string } }).some
+      return row.contractFacilities.some((cf) => cf.facilityId === some.facilityId)
+    }
+    const value = (row as Record<string, unknown>)[key]
+    if (cond !== null && typeof cond === "object") {
+      const op = cond as { in?: unknown[] }
+      if (op.in) return op.in.includes(value)
+      return true
+    }
+    return value === cond
+  })
+}
+
+const row = (over: Partial<Row> & Pick<Row, "id">): Row => ({
+  contractNumber: null,
+  facilityId: "fac-1",
+  vendorId: "v-a",
+  vendorDivisionId: null,
+  contractType: "capital",
+  contractFacilities: [],
+  ...over,
+})
+
+const CONTRACTS: Row[] = [
+  row({ id: "cap-a", contractNumber: "CAP-1" }),
+  row({ id: "cap-a-shared", contractNumber: "CAP-SHARED", facilityId: "fac-9", contractFacilities: [{ facilityId: "fac-1" }] }),
+  row({ id: "cap-other-fac", contractNumber: "CAP-2", facilityId: "fac-2" }),
+  row({ id: "cap-b", contractNumber: "CAP-B", vendorId: "v-b" }),
+  row({ id: "usage-a", contractNumber: "USE-1", contractType: "usage" }),
+  row({ id: "tie-a", contractNumber: "TIE-1", contractType: "tie_in" }),
+  row({ id: "cap-a-div2", contractNumber: "CAP-D2", vendorDivisionId: "div-2" }),
+  row({ id: "cap-dup-1", contractNumber: "CAP-DUP" }),
+  row({ id: "cap-dup-2", contractNumber: "CAP-DUP" }),
+]
+
+const db = {
+  contract: {
+    findFirst: async ({ where }: { where: unknown }) => {
+      const hit = CONTRACTS.find((c) => matches(c, where))
+      return hit ? { id: hit.id, vendorId: hit.vendorId, contractType: hit.contractType } : null
+    },
+    findMany: async ({ where }: { where: unknown }) =>
+      CONTRACTS.filter((c) => matches(c, where)).map((c) => ({
+        id: c.id,
+        contractType: c.contractType,
+      })),
+  },
+} as unknown as Pick<Prisma.TransactionClient, "contract">
+
+const facilityLink = (targetContractId: string, over: { facilityId?: string; vendorId?: string; contractId?: string } = {}) =>
+  assertTieInCapitalLinkForFacility(db, {
+    targetContractId,
+    facilityId: over.facilityId ?? "fac-1",
+    vendorId: over.vendorId ?? "v-a",
+    contractId: over.contractId,
+  })
+
+describe("assertTieInCapitalLinkForFacility (contract create, update and approval)", () => {
+  it("accepts a capital contract of the same vendor at the caller's facility", async () => {
+    await expect(facilityLink("cap-a")).resolves.toBe("cap-a")
+    await expect(facilityLink("cap-a-shared")).resolves.toBe("cap-a-shared")
+  })
+
+  it("refuses another facility's contract without revealing it exists", async () => {
+    await expect(facilityLink("cap-other-fac")).rejects.toThrow(TIE_IN_LINK_NOT_FOUND_MESSAGE)
+    await expect(facilityLink("does-not-exist")).rejects.toThrow(TIE_IN_LINK_NOT_FOUND_MESSAGE)
+  })
+
+  it("refuses another vendor's capital contract", async () => {
+    await expect(facilityLink("cap-b")).rejects.toThrow(TIE_IN_LINK_OTHER_VENDOR_MESSAGE)
+  })
+
+  it("refuses a contract that is not a capital contract", async () => {
+    await expect(facilityLink("usage-a")).rejects.toThrow(TIE_IN_LINK_WRONG_TYPE_MESSAGE)
+    await expect(facilityLink("tie-a")).rejects.toThrow(TIE_IN_LINK_WRONG_TYPE_MESSAGE)
+  })
+
+  it("refuses a link to the contract itself", async () => {
+    await expect(facilityLink("cap-a", { contractId: "cap-a" })).rejects.toThrow(TIE_IN_LINK_SELF_MESSAGE)
+  })
+
+  it("throws a UserFacingError so the message reaches the user", async () => {
+    await expect(facilityLink("cap-b")).rejects.toBeInstanceOf(UserFacingError)
+  })
+})
+
+const vendorRef = (
+  reference: string,
+  over: { vendorId?: string; divisionIds?: string[]; facilityId?: string | null } = {},
+) =>
+  resolveVendorTieInCapitalReference(db, {
+    reference,
+    vendorId: over.vendorId ?? "v-a",
+    divisionIds: over.divisionIds,
+    facilityId: over.facilityId === undefined ? "fac-1" : over.facilityId,
+  })
+
+describe("resolveVendorTieInCapitalReference (vendor submission)", () => {
+  it("resolves the vendor's own capital contract by number or id to its id", async () => {
+    await expect(vendorRef("CAP-1")).resolves.toBe("cap-a")
+    await expect(vendorRef(" cap-a ")).resolves.toBe("cap-a")
+  })
+
+  it("refuses another vendor's capital contract", async () => {
+    await expect(vendorRef("CAP-B")).rejects.toThrow(TIE_IN_REFERENCE_NOT_FOUND_MESSAGE)
+    await expect(vendorRef("cap-b")).rejects.toThrow(TIE_IN_REFERENCE_NOT_FOUND_MESSAGE)
+  })
+
+  it("refuses a capital contract at another facility than the submission's", async () => {
+    await expect(vendorRef("CAP-2")).rejects.toThrow(TIE_IN_REFERENCE_NOT_FOUND_MESSAGE)
+  })
+
+  it("refuses a capital contract in a division the caller cannot see", async () => {
+    await expect(vendorRef("CAP-D2", { divisionIds: ["div-1"] })).rejects.toThrow(
+      TIE_IN_REFERENCE_NOT_FOUND_MESSAGE,
+    )
+    await expect(vendorRef("CAP-D2", { divisionIds: ["div-2"] })).resolves.toBe("cap-a-div2")
+  })
+
+  it("refuses a contract that is not a capital contract", async () => {
+    await expect(vendorRef("USE-1")).rejects.toThrow(TIE_IN_LINK_WRONG_TYPE_MESSAGE)
+  })
+
+  it("refuses a number shared by two capital contracts", async () => {
+    await expect(vendorRef("CAP-DUP")).rejects.toThrow(TIE_IN_REFERENCE_AMBIGUOUS_MESSAGE)
+    await expect(vendorRef("cap-dup-2")).resolves.toBe("cap-dup-2")
+  })
+})

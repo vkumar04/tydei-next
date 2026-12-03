@@ -42,7 +42,7 @@ const createContractBase = z.object({
   additionalVendorIds: z.array(z.string()).optional(),
   facilityIds: z.array(z.string()),
   additionalFacilityIds: z.array(z.string()).optional(),
-  tieInCapitalContractId: z.string().optional(),
+  tieInCapitalContractId: z.string().trim().min(1).nullable().optional(),
   amortizationShape: z.enum(["symmetrical", "custom"]).optional(),
   complianceRate: z.number().min(0).max(100).nullable().optional(),
   currentMarketShare: z.number().min(0).max(100).nullable().optional(),

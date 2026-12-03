@@ -166,6 +166,12 @@ describe("useAICredits", () => {
 describe("getAICredits lazy provisioning", () => {
   it("grants the enterprise tier limit, never more", async () => {
     creditFindFirstMock.mockResolvedValue(null)
+    transactionMock.mockImplementation(async (fn: (tx: unknown) => unknown) =>
+      fn({
+        $executeRaw: vi.fn(async () => 0),
+        aICredit: { findFirst: creditFindFirstMock, create: creditCreateMock },
+      }),
+    )
     creditCreateMock.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
       id: "cr-new",
       usedCredits: 0,

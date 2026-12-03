@@ -263,3 +263,170 @@ ${lines.join("\n\n")}`
     expect(newHits).toEqual([])
   })
 })
+
+interface TieInLinkWriteHit {
+  file: string
+  line: number
+  snippet: string
+}
+
+const TIE_IN_LINK_KEY = /(?:^|[\s{,.(])tieInCapitalContractId\s*(?:[:=](?!=)|[,}])/
+const PENDING_TIE_IN_KEY = /(?:^|[\s{,(])tieInContractId\s*(?:[:=](?!=)|[,}])/
+const CONTRACT_WRITE = /\b(?:prisma|tx)\.contract\.(?:create|createMany|update|updateMany|upsert)\s*\(/
+const PENDING_WRITE = /\b(?:prisma|tx)\.pendingContract\.(?:create|createMany|update|updateMany|upsert)\s*\(/
+
+function insideWhereOrSelect(lines: string[], idx: number): boolean {
+  let depth = 0
+  for (let i = idx; i >= Math.max(0, idx - 40); i--) {
+    const text = i === idx ? lines[i].slice(0, lines[i].search(/tieIn/)) : lines[i]
+    for (let j = text.length - 1; j >= 0; j--) {
+      if (text[j] === "}") depth++
+      else if (text[j] === "{") {
+        if (depth === 0) {
+          const before = text.slice(0, j)
+          if (/\b(where|select|include|AND|OR|NOT)\s*:\s*\[?\s*$/.test(before)) return true
+          if (/\b(data|create|update)\s*:\s*$/.test(before)) return false
+        } else depth--
+      }
+    }
+  }
+  return false
+}
+
+function enclosingFunctionBody(lines: string[], lineIdx: number): string | null {
+  let start = -1
+  for (let i = lineIdx; i >= 0; i--) {
+    if (/^\s*(export\s+)?async\s+function\b|^\s*(export\s+)?function\b/.test(lines[i])) {
+      start = i
+      break
+    }
+  }
+  if (start < 0) return null
+  let parens = 0
+  let angles = 0
+  let braces = 0
+  let inBody = false
+  for (let i = start; i < lines.length; i++) {
+    for (const ch of lines[i]) {
+      if (ch === "(") parens++
+      else if (ch === ")") parens--
+      else if (!inBody && ch === "<") angles++
+      else if (!inBody && ch === ">" && angles > 0) angles--
+      else if (ch === "{") {
+        if (parens === 0 && angles === 0 && braces === 0) inBody = true
+        braces++
+      } else if (ch === "}") {
+        braces--
+        if (inBody && braces === 0) return lines.slice(start, i + 1).join("\n")
+      }
+    }
+  }
+  return lines.slice(start).join("\n")
+}
+
+function scanTieInLinkWrites(rel: string, text: string): TieInLinkWriteHit[] {
+  const lines = text.split("\n")
+  const hits: TieInLinkWriteHit[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const contractKey = TIE_IN_LINK_KEY.test(line) && !/:\s*true\b/.test(line)
+    const pendingKey = PENDING_TIE_IN_KEY.test(line) && !/:\s*true\b/.test(line)
+    if (!contractKey && !pendingKey) continue
+    if (/^\s*(export\s+)?(interface|type)\b/.test(line)) continue
+    if (insideWhereOrSelect(lines, i)) continue
+    const fn = enclosingFunctionBody(lines, i)
+    if (!fn) continue
+    if (contractKey && CONTRACT_WRITE.test(fn) && !/\bassertTieInCapitalLinkForFacility\s*\(/.test(fn)) {
+      hits.push({ file: rel, line: i + 1, snippet: line.trim() })
+    }
+    if (pendingKey && PENDING_WRITE.test(fn) && !/\bresolveVendorTieInCapitalReference\s*\(/.test(fn)) {
+      hits.push({ file: rel, line: i + 1, snippet: line.trim() })
+    }
+  }
+  return hits
+}
+
+describe("tie-in capital link writes are checked", () => {
+  it("every contract or submission write of the tie-in link validates the target first", async () => {
+    const files: string[] = []
+    await walk(path.join(REPO_ROOT, "lib"), files)
+    await walk(path.join(REPO_ROOT, "app/api"), files)
+    const hits: TieInLinkWriteHit[] = []
+    for (const f of files) {
+      const rel = path.relative(REPO_ROOT, f)
+      if (rel.startsWith("lib/generated/")) continue
+      hits.push(...scanTieInLinkWrites(rel, await fs.readFile(f, "utf8")))
+    }
+    expect(
+      hits.map((h) => `${h.file}:${h.line} ${h.snippet}`),
+      "Call assertTieInCapitalLinkForFacility before writing Contract.tieInCapitalContractId, and resolveVendorTieInCapitalReference before writing PendingContract.tieInContractId (lib/contracts/tie-in-capital-link.ts)",
+    ).toEqual([])
+  })
+
+  it("flags an unchecked contract write and accepts a checked one", () => {
+    const unchecked = [
+      "async function make(data: Input) {",
+      "  await prisma.contract.create({",
+      "    data: { name: data.name, tieInCapitalContractId: data.tieInCapitalContractId },",
+      "  })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", unchecked)).toHaveLength(1)
+    const checked = [
+      "async function make(data: Input) {",
+      "  const tieInCapitalContractId = await assertTieInCapitalLinkForFacility(prisma, args)",
+      "  await prisma.contract.create({",
+      "    data: { name: data.name, tieInCapitalContractId },",
+      "  })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", checked)).toEqual([])
+    const assigned = [
+      "async function edit(data: Input) {",
+      "  updateData.tieInCapitalContractId = data.tieInCapitalContractId",
+      "  await tx.contract.update({ where: { id }, data: updateData })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", assigned)).toHaveLength(1)
+    const typedSignature = [
+      "async function make(",
+      "  input: Input & { terms?: Term[] },",
+      "): Promise<{ id: string }> {",
+      "  return prisma.$transaction(async (tx) => {",
+      "    return tx.contract.create({",
+      "      data: {",
+      "        tieInCapitalContractId: input.tieInCapitalContractId,",
+      "      },",
+      "    })",
+      "  })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", typedSignature)).toHaveLength(1)
+  })
+
+  it("ignores reads in where and select", () => {
+    const reads = [
+      "async function read(id: string) {",
+      "  await prisma.contract.update({",
+      "    where: {",
+      "      tieInCapitalContractId: id,",
+      "    },",
+      "    data: { notes: null },",
+      "  })",
+      "  await prisma.contract.findMany({ select: { tieInCapitalContractId: true } })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", reads)).toEqual([])
+  })
+
+  it("flags an unchecked submission write", () => {
+    const unchecked = [
+      "async function submit(data: Input) {",
+      "  await prisma.pendingContract.create({",
+      "    data: { ...(data.tieInContractId !== undefined && { tieInContractId: data.tieInContractId }) },",
+      "  })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", unchecked)).toHaveLength(1)
+  })
+})

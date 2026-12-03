@@ -45,7 +45,7 @@ describe("refreshContractMetricsForVendor", () => {
     })
     expect(result.changedContractIds).toEqual(["c-changed"])
     expect(result.failures).toEqual([
-      { step: "refresh-metrics", reason: "lock timeout", contractId: "c-broken" },
+      { step: "refresh-metrics", reason: "Failed. Details are in the server log.", contractId: "c-broken" },
     ])
     expect(result).toMatchObject({ refreshed: 2, changed: 1, errored: 1 })
   })
@@ -63,7 +63,7 @@ describe("refreshContractMetricsForVendor", () => {
     const result = await refreshContractMetricsForVendor({ vendorId: "v-1", facilityId: "f-1" })
     expect(result.failures).toContainEqual({
       step: "shortfall-ledger",
-      reason: "ledger down",
+      reason: "Failed. Details are in the server log.",
       contractId: "c-broken",
     })
   })
@@ -104,6 +104,6 @@ describe("recomputeShortfallLedgersForContracts", () => {
       ],
       "f-1",
     )
-    expect(failures).toEqual([{ step: "shortfall-ledger", reason: "boom", contractId: "c-tie" }])
+    expect(failures).toEqual([{ step: "shortfall-ledger", reason: "Failed. Details are in the server log.", contractId: "c-tie" }])
   })
 })

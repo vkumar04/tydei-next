@@ -8,6 +8,11 @@ import { requireFacility } from "@/lib/actions/auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { pendingContractDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
 import { resolveSubmissionDivision } from "@/lib/divisions/submission-division"
+import { UserFacingError } from "@/lib/action-result"
+import {
+  assertTieInCapitalLinkForFacility,
+  resolveVendorTieInCapitalReference,
+} from "@/lib/contracts/tie-in-capital-link"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import {
   resolveOperatingMode,
@@ -71,6 +76,7 @@ import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
+import { RECOMPUTE_FAILURE_REASON } from "@/lib/contracts/recompute/failure-reason"
 
 const EDITABLE_PENDING_STATUSES = ["draft", "revision_requested", "rejected"] as const
 
@@ -103,6 +109,20 @@ async function materializePending(
         (pending.status === "approved"
           ? " It was already approved; ask the vendor to resubmit if a new contract is needed."
           : " Ask the vendor to (re)submit it."),
+    )
+  }
+
+  const tieInCapitalContractId =
+    pending.tieInContractId != null && facilityId
+      ? await assertTieInCapitalLinkForFacility(prisma, {
+          targetContractId: pending.tieInContractId,
+          facilityId,
+          vendorId: pending.vendorId,
+        })
+      : null
+  if (pending.tieInContractId != null && !facilityId) {
+    throw new UserFacingError(
+      "This submission links a capital contract but names no facility, so the link cannot be checked. Ask the vendor to resubmit it for one facility.",
     )
   }
 
@@ -218,8 +238,8 @@ async function materializePending(
               },
             }
           })(),
-          ...(pending.tieInContractId != null && {
-            tieInCapitalContractId: pending.tieInContractId,
+          ...(tieInCapitalContractId != null && {
+            tieInCapitalContractId,
           }),
           ...(pending.division != null && { division: pending.division }),
           ...(pending.vendorDivisionId != null && {
@@ -426,7 +446,7 @@ async function materializePending(
       })
       recomputeFailures.push({
         step: `facility-cog-rematch (vendor ${pending.vendorId})`,
-        reason: err instanceof Error ? err.message : String(err),
+        reason: RECOMPUTE_FAILURE_REASON,
       })
     }
   }
@@ -449,7 +469,7 @@ async function materializePending(
       })
       recomputeFailures.push({
         step: `accrual-recompute (${contract.id})`,
-        reason: err instanceof Error ? err.message : String(err),
+        reason: RECOMPUTE_FAILURE_REASON,
       })
     }
     revalidatePath("/dashboard/cog-data")
@@ -576,6 +596,15 @@ export async function createPendingContract(input: CreatePendingContractInput) {
     data.vendorDivisionId,
   )
 
+  const tieInContractId = data.tieInContractId
+    ? await resolveVendorTieInCapitalReference(prisma, {
+        reference: data.tieInContractId,
+        vendorId: vendor.id,
+        divisionIds,
+        facilityId: data.facilityId,
+      })
+    : undefined
+
   let resolvedFacilityName: string | null | undefined = data.facilityName
   if (data.facilityId) {
     const facility = await prisma.facility.findUnique({
@@ -644,9 +673,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       ...(data.capitalLineItems !== undefined && {
         capitalLineItems: data.capitalLineItems as Prisma.InputJsonValue,
       }),
-      ...(data.tieInContractId !== undefined && {
-        tieInContractId: data.tieInContractId,
-      }),
+      ...(tieInContractId !== undefined && { tieInContractId }),
       ...(data.division !== undefined && { division: data.division }),
       terms: data.terms ?? [],
       documents: data.documents ?? [],
@@ -776,6 +803,21 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
       }
     }
     assertDocumentKeysOwned(data.documents, [vendor.id, user.id], carryOver)
+  }
+
+  let tieInContractId: string | undefined
+  if (data.tieInContractId) {
+    const stored = await prisma.pendingContract.findFirst({
+      where: scopedWhere,
+      select: { facilityId: true },
+    })
+    if (!stored) throw new UserFacingError(PENDING_NOT_EDITABLE_MESSAGE)
+    tieInContractId = await resolveVendorTieInCapitalReference(prisma, {
+      reference: data.tieInContractId,
+      vendorId: vendor.id,
+      divisionIds,
+      facilityId: stored.facilityId,
+    })
   }
 
   const touchesCapital =
@@ -916,9 +958,7 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
             amortizationShape: data.amortizationShape,
           }),
         ...capitalWrite,
-        ...(data.tieInContractId !== undefined && {
-          tieInContractId: data.tieInContractId,
-        }),
+        ...(tieInContractId !== undefined && { tieInContractId }),
         ...(data.division !== undefined && { division: data.division }),
         ...(data.terms !== undefined && { terms: data.terms }),
         ...(data.documents !== undefined && { documents: data.documents }),

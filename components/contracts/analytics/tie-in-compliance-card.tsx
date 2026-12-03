@@ -135,7 +135,8 @@ export function TieInComplianceCard({
             </div>
             <p className="text-[11px] text-muted-foreground">
               Member spend is matched spend in each term&apos;s open
-              evaluation period. Projected rebate is the open-period payable
+              evaluation period, measured against the annual minimum prorated
+              to that period&apos;s length. Projected rebate is the open-period payable
               from that matched spend, the same figure as the contract
               header&apos;s projection; it is not the earned ledger. Earned to
               date lives in the contract header (&ldquo;Rebates Earned&rdquo;).
@@ -156,8 +157,8 @@ export function TieInComplianceCard({
                       <span className="font-medium">{m.name}</span>
                       <span className="font-mono text-muted-foreground">
                         {m.periodStart && m.periodEnd
-                          ? `${fmtUsd(m.currentSpend)} / ${fmtUsd(m.minimumSpend)} (${m.metPct.toFixed(0)}%) · ${formatDateRange(m.periodStart, m.periodEnd)}`
-                          : `No open evaluation period · minimum ${fmtUsd(m.minimumSpend)}`}
+                          ? `${fmtUsd(m.currentSpend)} of ${fmtUsd(m.proratedMinimum)} prorated · ${fmtUsd(m.minimumSpend)} annual (${m.metPct.toFixed(0)}%) · ${formatDateRange(m.periodStart, m.periodEnd)}`
+                          : `No open evaluation period · ${fmtUsd(m.minimumSpend)} annual minimum`}
                       </span>
                     </div>
                     <Progress value={m.metPct} />

@@ -582,11 +582,12 @@ export async function resendTeamInvitation(
         console.error("[resendTeamInvitation] cancelling the expired invitation threw", err, {
           invitationId: invitation.id,
         })
-        return { ok: false as const }
+        return { ok: false as const, error: "Cancelling the expired invitation failed." }
       })
       if (!cancelled.ok) {
         console.error("[resendTeamInvitation] new invitation sent; the expired one was not cancelled", {
           invitationId: invitation.id,
+          error: cancelled.error,
         })
       }
     }

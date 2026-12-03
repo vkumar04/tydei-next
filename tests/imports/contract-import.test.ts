@@ -435,7 +435,7 @@ describe("ingestExtractedContracts — facility COG re-match and accrual recompu
     ])
     expect(result).toMatchObject({ created: 2, failed: 0 })
     expect(result.recomputeFailures).toEqual([
-      { step: "facility-cog-rematch (vendor v-arthrex)", reason: "statement timeout" },
+      { step: "facility-cog-rematch (vendor v-arthrex)", reason: "Failed. Details are in the server log." },
       { step: "vendor-cog-rematch (vendor v-stryker)", reason: "deadlock" },
       { step: "accrual (c-1)", reason: "boom" },
     ])
@@ -448,7 +448,7 @@ describe("ingestExtractedContracts — facility COG re-match and accrual recompu
     vi.spyOn(console, "error").mockImplementation(() => {})
     const result = await ingestExtractedContracts([{ extracted: validExtracted }])
     expect(result.created).toBe(1)
-    expect(result.recomputeFailures).toEqual([{ step: "accrual-recompute", reason: "pool exhausted" }])
+    expect(result.recomputeFailures).toEqual([{ step: "accrual-recompute", reason: "Failed. Details are in the server log." }])
   })
 
   it("still reports the batch as created when analytics invalidation throws", async () => {

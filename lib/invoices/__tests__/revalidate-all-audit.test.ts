@@ -18,6 +18,7 @@ describe("revalidate-invoices script audit", () => {
       actorUserId: "u-admin",
       facilityId: "fac-1",
       invoicesProcessed: 7,
+      invoicesUpdated: 2,
       failed: 1,
     })
     expect(logAudit).toHaveBeenCalledWith({
@@ -26,6 +27,7 @@ describe("revalidate-invoices script audit", () => {
       entityType: "invoice",
       metadata: {
         invoicesProcessed: 7,
+        invoicesUpdated: 2,
         failed: 1,
         more: false,
         source: "script",
@@ -42,5 +44,17 @@ describe("revalidate-invoices script audit", () => {
     expect(script).toContain("logScriptRevalidateAll(")
     expect(script).toContain('throw new Error("--apply needs --actor <user email>")')
     expect(script).toMatch(/if \(actorUserId\) \{\s+await logScriptRevalidateAll/)
+  })
+
+  it("the script writes the audit row before the alert sync, so a sync failure cannot skip it", () => {
+    const script = readFileSync(join(root, "scripts/revalidate-invoices.ts"), "utf8")
+    expect(script.indexOf("await logScriptRevalidateAll(")).toBeGreaterThan(0)
+    expect(script.indexOf("await logScriptRevalidateAll(")).toBeLessThan(
+      script.indexOf("await syncPricingErrorAlerts("),
+    )
+    expect(script).toContain(
+      "invoicesProcessed: invoices.length - computeFailures.length - writeFailures",
+    )
+    expect(script).toContain("invoicesUpdated: written")
   })
 })
