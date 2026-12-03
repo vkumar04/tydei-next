@@ -28,6 +28,7 @@ export async function getVendorRebateBreakdownByType(input?: {
       },
       select: {
         contractId: true,
+        payPeriodEnd: true,
         rebateEarned: true,
         rebateCollected: true,
         collectionDate: true,

@@ -43,6 +43,7 @@ import { toast } from "sonner"
 import { useWatch } from "react-hook-form"
 import type { CreateContractInput } from "@/lib/validators/contracts"
 import type { TermFormValues } from "@/lib/validators/contract-terms"
+import { contractUpdatePayload } from "@/lib/contracts/contract-update-payload"
 
 interface EditContractClientProps {
   contractId: string
@@ -355,7 +356,7 @@ function EditContractForm({
       return
     }
 
-    const values = form.getValues()
+    const values = contractUpdatePayload(form.getValues())
 
     let headerSaved = false
     try {

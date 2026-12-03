@@ -4,9 +4,17 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
-import { cogPriceVarianceBand } from "@/lib/contracts/cog-variance-band"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
-import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import {
+  complianceFromMatchStatus,
+  complianceRatePercent,
+  evaluatePurchaseCompliance as evaluatePurchaseAgainstContracts,
+  type CogMatchStatusForCompliance,
+  type ComplianceContract,
+  type ComplianceViolation as ComplianceReason,
+} from "@/lib/contracts/compliance"
+import { parseComplianceWindow } from "@/lib/contracts/compliance-window"
 
 export interface ComplianceViolation {
   type:
@@ -14,6 +22,7 @@ export interface ComplianceViolation {
     | "OUT_OF_PERIOD"
     | "UNAPPROVED_ITEM"
     | "PRICE_VARIANCE"
+    | "UOM_REVIEW"
   severity: "ACCEPTABLE" | "WARNING" | "CRITICAL"
   message: string
   details?: Record<string, unknown>
@@ -34,7 +43,7 @@ export interface PurchaseAudit {
 export interface ComplianceReport {
   totalPurchases: number
   compliantPurchases: number
-  complianceRatePct: number
+  complianceRatePct: number | null
   criticalCount: number
   warningCount: number
   byType: Record<string, number>
@@ -43,6 +52,10 @@ export interface ComplianceReport {
   auditSampleTruncated: boolean
   scanTruncated: boolean
 }
+
+export type ComplianceReportResult =
+  | ({ ok: true } & ComplianceReport)
+  | { ok: false; error: string }
 
 const SCAN_CHUNK = 2_000
 
@@ -55,32 +68,37 @@ export async function evaluatePurchaseCompliance(input: {
   fromDate: string
   toDate: string
   limit?: number
-}): Promise<ComplianceReport> {
-  return withTelemetry(
+}): Promise<ComplianceReportResult> {
+  const range = parseComplianceWindow(input.fromDate, input.toDate)
+  if (!range.ok) return { ok: false, error: range.error }
+  const report = await withTelemetry(
     "evaluatePurchaseCompliance",
     { fromDate: input.fromDate, toDate: input.toDate },
-    () => _evaluatePurchaseComplianceImpl(input),
+    () => _evaluatePurchaseComplianceImpl(input, range),
   )
+  return { ok: true, ...report }
 }
 
-async function _evaluatePurchaseComplianceImpl(input: {
-  fromDate: string
-  toDate: string
-  limit?: number
-}): Promise<ComplianceReport> {
+async function _evaluatePurchaseComplianceImpl(
+  input: {
+    fromDate: string
+    toDate: string
+    limit?: number
+  },
+  range: { from: Date; to: Date },
+): Promise<ComplianceReport> {
   const { facility } = await requireFacility()
-
-  const from = new Date(input.fromDate)
-  const to = new Date(input.toDate)
+  const { from, to } = range
 
   const contracts = await prisma.contract.findMany({
     where: {
       ...contractsOwnedByFacility(facility.id),
-      ...inForceContractWhere(),
+      ...engineEligibleContractWhere(),
     },
     select: {
       id: true,
       vendorId: true,
+      additionalVendorIds: true,
       effectiveDate: true,
       expirationDate: true,
       pricingItems: {
@@ -88,11 +106,25 @@ async function _evaluatePurchaseComplianceImpl(input: {
       },
     },
   })
-  const contractsByVendor = new Map<string, typeof contracts>()
+  const complianceContracts: ComplianceContract[] = []
+  const contractedVendorIds = new Set<string>()
   for (const c of contracts) {
-    const arr = contractsByVendor.get(c.vendorId) ?? []
-    arr.push(c)
-    contractsByVendor.set(c.vendorId, arr)
+    const priceByItem = new Map<string, number>()
+    for (const p of c.pricingItems) {
+      if (p.vendorItemNo) priceByItem.set(p.vendorItemNo, Number(p.unitPrice))
+    }
+    const approvedItems = new Set(priceByItem.keys())
+    for (const vendorId of [c.vendorId, ...(c.additionalVendorIds ?? [])]) {
+      contractedVendorIds.add(vendorId)
+      complianceContracts.push({
+        id: c.id,
+        vendorId,
+        effectiveDate: c.effectiveDate,
+        expirationDate: c.expirationDate ?? new Date(8.64e15),
+        approvedItems,
+        priceByItem,
+      })
+    }
   }
 
   const requestedLimit =
@@ -127,6 +159,10 @@ async function _evaluatePurchaseComplianceImpl(input: {
         unitCost: true,
         quantity: true,
         transactionDate: true,
+        matchStatus: true,
+        contractPrice: true,
+        variancePercent: true,
+        uomMismatch: true,
       },
       orderBy: [{ transactionDate: "desc" }, { id: "desc" }],
       take: SCAN_CHUNK,
@@ -136,7 +172,11 @@ async function _evaluatePurchaseComplianceImpl(input: {
 
     for (const r of chunk) {
       totalPurchases += 1
-      const { violations, isCompliant } = auditPurchase(r, contractsByVendor)
+      const { violations, isCompliant } = auditPurchase(
+        r,
+        complianceContracts,
+        contractedVendorIds,
+      )
 
       if (isCompliant) compliantCount += 1
       for (const v of violations) {
@@ -177,10 +217,7 @@ async function _evaluatePurchaseComplianceImpl(input: {
   return serialize({
     totalPurchases,
     compliantPurchases: compliantCount,
-    complianceRatePct:
-      totalPurchases > 0
-        ? Math.round((compliantCount / totalPurchases) * 1000) / 10
-        : 100,
+    complianceRatePct: complianceRatePercent(compliantCount, totalPurchases),
     criticalCount,
     warningCount,
     byType,
@@ -191,99 +228,106 @@ async function _evaluatePurchaseComplianceImpl(input: {
   })
 }
 
-type ContractsByVendor = Map<
-  string,
-  Array<{
-    effectiveDate: Date
-    expirationDate: Date
-    pricingItems: Array<{ vendorItemNo: string | null; unitPrice: unknown }>
-  }>
->
-
 type CogRowForAudit = {
   vendorId: string | null
   vendorItemNo: string | null
   unitCost: unknown
   transactionDate: Date
+  matchStatus?: CogMatchStatusForCompliance
+  contractPrice?: unknown
+  variancePercent?: unknown
+  uomMismatch?: boolean
+}
+
+function toNumberOrNull(v: unknown): number | null {
+  if (v === null || v === undefined) return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+function violationFor(
+  reason: ComplianceReason,
+  r: CogRowForAudit,
+): ComplianceViolation {
+  switch (reason) {
+    case "off_contract":
+      return {
+        type: "OFF_CONTRACT_VENDOR",
+        severity: "CRITICAL",
+        message: "Purchase from a vendor with no contract at this facility",
+      }
+    case "expired_contract":
+      return {
+        type: "OUT_OF_PERIOD",
+        severity: "CRITICAL",
+        message:
+          "Purchase falls outside the contract's dates, facilities or categories",
+      }
+    case "unapproved_item":
+      return {
+        type: "UNAPPROVED_ITEM",
+        severity: "WARNING",
+        message: r.vendorItemNo
+          ? `Item ${r.vendorItemNo} is not on the contract`
+          : "Item has no SKU to match against the contract",
+      }
+    case "uom_review":
+      return {
+        type: "UOM_REVIEW",
+        severity: "WARNING",
+        message:
+          "Unit of measure differs from the contract price; needs review before it counts as compliant",
+        details: {
+          contractPrice: toNumberOrNull(r.contractPrice),
+          actualPrice: Number(r.unitCost),
+        },
+      }
+    case "price_variance": {
+      const contractPrice = toNumberOrNull(r.contractPrice)
+      const variancePct = toNumberOrNull(r.variancePercent)
+      return {
+        type: "PRICE_VARIANCE",
+        severity: "CRITICAL",
+        message:
+          variancePct !== null
+            ? `Paid ${variancePct.toFixed(1)}% above the contract price`
+            : "Paid more than 5% above the contract price",
+        details: {
+          contractPrice,
+          actualPrice: Number(r.unitCost),
+          variancePct,
+        },
+      }
+    }
+  }
 }
 
 function auditPurchase(
   r: CogRowForAudit,
-  contractsByVendor: ContractsByVendor,
+  contracts: ComplianceContract[],
+  contractedVendorIds: ReadonlySet<string>,
 ): { violations: ComplianceViolation[]; isCompliant: boolean } {
-  const violations: ComplianceViolation[] = []
-
-  const vid = r.vendorId
-  const vendorContracts = vid ? contractsByVendor.get(vid) ?? [] : []
-  const inPeriod = vendorContracts.filter(
-    (c) =>
-      new Date(c.effectiveDate) <= r.transactionDate &&
-      new Date(c.expirationDate) >= r.transactionDate,
-  )
-
-  if (vendorContracts.length === 0) {
-    violations.push({
-      type: "OFF_CONTRACT_VENDOR",
-      severity: "CRITICAL",
-      message: "Purchase from a vendor with no active contract",
-    })
-  } else if (inPeriod.length === 0) {
-    violations.push({
-      type: "OUT_OF_PERIOD",
-      severity: "CRITICAL",
-      message: "Purchase date outside contract period",
-    })
-  } else {
-    const itemNo = r.vendorItemNo
-    const onContract = inPeriod.some((c) =>
-      c.pricingItems.some((p) => p.vendorItemNo === itemNo),
-    )
-    if (!onContract && itemNo) {
-      violations.push({
-        type: "UNAPPROVED_ITEM",
-        severity: "WARNING",
-        message: `Item ${itemNo} not listed on the contract`,
-      })
-    }
-    if (itemNo) {
-      for (const c of inPeriod) {
-        const matched = c.pricingItems.find((p) => p.vendorItemNo === itemNo)
-        if (matched) {
-          const v = cogPriceVarianceBand(
-            Number(r.unitCost),
-            Number(matched.unitPrice),
-          )
-          const severity: ComplianceViolation["severity"] =
-            v.band === "significant_overcharge" ||
-            v.band === "significant_discount"
-              ? "CRITICAL"
-              : v.band === "minor_overcharge" || v.band === "minor_discount"
-                ? "WARNING"
-                : "ACCEPTABLE"
-          if (severity !== "ACCEPTABLE") {
-            const direction = v.band.includes("overcharge")
-              ? "overcharge"
-              : "discount"
-            violations.push({
-              type: "PRICE_VARIANCE",
-              severity,
-              message: `Price variance ${v.variancePct.toFixed(1)}% (${direction})`,
-              details: {
-                contractPrice: Number(matched.unitPrice),
-                actualPrice: Number(r.unitCost),
-                variancePct: v.variancePct,
-                band: v.band,
-              },
-            })
-          }
-          break
-        }
-      }
-    }
-  }
-
+  const fromEngine = complianceFromMatchStatus({
+    matchStatus: r.matchStatus ?? "pending",
+    variancePercent: toNumberOrNull(r.variancePercent),
+    uomMismatch: r.uomMismatch ?? false,
+    vendorHasContract: r.vendorId !== null && contractedVendorIds.has(r.vendorId),
+  })
+  const result =
+    fromEngine ??
+    (r.vendorId
+      ? evaluatePurchaseAgainstContracts(
+          {
+            vendorId: r.vendorId,
+            vendorItemNo: r.vendorItemNo ?? "",
+            unitPrice: Number(r.unitCost),
+            purchaseDate: r.transactionDate,
+          },
+          contracts,
+        )
+      : { compliant: false, reasons: ["off_contract" as const] })
   return {
-    violations,
-    isCompliant: violations.every((v) => v.severity !== "CRITICAL"),
+    violations: result.reasons.map((reason) => violationFor(reason, r)),
+    isCompliant: result.compliant,
   }
 }

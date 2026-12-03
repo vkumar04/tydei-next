@@ -264,11 +264,24 @@ function renderHeaders(tab: PerTypeTab) {
         <>
           <th className="px-4 py-3 text-right font-medium">Spend</th>
           <th className="px-4 py-3 text-right font-medium">Volume</th>
-          <th className="px-4 py-3 text-right font-medium">Rebate Earned</th>
-          <th className="px-4 py-3 text-right font-medium">
-            Rebate Collected
+          <th
+            className="px-4 py-3 text-right font-medium"
+            title="Rebates whose pay period ended within the selected range"
+          >
+            Earned in Range
           </th>
-          <th className="px-4 py-3 text-right font-medium">Uncollected</th>
+          <th
+            className="px-4 py-3 text-right font-medium"
+            title="Collected so far on the rebates earned in the selected range"
+          >
+            Collected on Those Rebates
+          </th>
+          <th
+            className="px-4 py-3 text-right font-medium"
+            title="Earned in range minus collected on those rebates"
+          >
+            Uncollected
+          </th>
         </>
       )
     case "capital":

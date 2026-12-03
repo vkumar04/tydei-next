@@ -1,13 +1,14 @@
 "use server"
 
 import { headers } from "next/headers"
+import { unstable_rethrow } from "next/navigation"
 import { z } from "zod"
 import { prisma } from "@/lib/db"
 import { primaryMembershipOf } from "@/lib/auth/membership"
 import { APIError } from "better-auth/api"
 import { auth } from "@/lib/auth-server"
 import { trackEmailDelivery } from "@/lib/emails/auth-delivery"
-import type { SafeResult } from "@/lib/actions/safe-result"
+import { humanizeActionError, type SafeResult } from "@/lib/actions/safe-result"
 import { clearTenantGrants } from "@/lib/auth/tenant-grants"
 import {
   requireAuth,
@@ -22,7 +23,12 @@ import {
   type UpdateVendorProfileInput,
   type NotificationPreferences,
 } from "@/lib/validators/settings"
-import { parseNotificationPrefs } from "@/lib/notifications/prefs"
+import {
+  parseNotificationPrefs,
+  parseUserNotificationPrefs,
+  withUserNotificationPrefs,
+  withOrgNotificationPrefs,
+} from "@/lib/notifications/prefs"
 import { serialize } from "@/lib/serialize"
 import { rateLimit } from "@/lib/rate-limit"
 import { requireCan } from "@/lib/actions/auth-permissions"
@@ -34,6 +40,7 @@ async function sendInvitation(body: {
   email: string
   role: "admin" | "member"
   organizationId: string
+  resend?: boolean
 }): Promise<SafeResult<null>> {
   try {
     const requestHeaders = await headers()
@@ -311,18 +318,71 @@ export async function updateNotificationPreferences(
   const org = await sessionOrganization()
   if (!org) return
 
-  let parsed: Record<string, unknown> = {}
+  await updateOrganizationMetadataLocked(org.organizationId, (metadata) =>
+    withOrgNotificationPrefs(metadata, parsedPrefs),
+  )
+}
+
+export async function getMyNotificationPreferences(): Promise<NotificationPreferences> {
+  const session = await requireAuth()
+  const org = await sessionOrganization()
+  return parseUserNotificationPrefs(org?.metadata, session.user.id)
+}
+
+export async function updateMyNotificationPreferences(
+  prefs: NotificationPreferences,
+): Promise<SafeResult<null>> {
   try {
-    parsed = JSON.parse(String(org.metadata ?? "{}"))
-  } catch {
+    const parsedPrefs = notificationPreferencesSchema.parse(prefs)
+    const session = await requireAuth()
+    const org = await sessionOrganization()
+    if (!org) return { ok: false, error: "You are not a member of an organization" }
+    await writeMyNotificationPrefs(org.organizationId, session.user.id, parsedPrefs)
+    return { ok: true, data: null }
+  } catch (err) {
+    unstable_rethrow(err)
+    console.error("[updateMyNotificationPreferences]", err)
+    return { ok: false, error: humanizeActionError(err, "Save notification preferences") }
   }
+}
 
-  parsed.notificationPrefs = parsedPrefs
+async function writeMyNotificationPrefs(
+  organizationId: string,
+  userId: string,
+  prefs: NotificationPreferences,
+): Promise<void> {
+  // read-only-guard-skip: writes only the caller's own notification preferences; the read-only tier may set them.
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM organization WHERE id = ${organizationId} FOR UPDATE`
+    // auth-scope-scanner-skip: org id comes from the session member row.
+    const row = await tx.organization.findUnique({
+      where: { id: organizationId },
+      select: { metadata: true },
+    })
+    // auth-scope-scanner-skip: org id comes from the session member row.
+    await tx.organization.update({
+      where: { id: organizationId },
+      data: { metadata: withUserNotificationPrefs(row?.metadata, userId, prefs) },
+    })
+  })
+}
 
-  // auth-scope-scanner-skip: org id comes from the session member row.
-  await prisma.organization.update({
-    where: { id: org.organizationId },
-    data: { metadata: JSON.stringify(parsed) },
+async function updateOrganizationMetadataLocked(
+  organizationId: string,
+  next: (metadata: string | null) => string,
+): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM organization WHERE id = ${organizationId} FOR UPDATE`
+    // auth-scope-scanner-skip: org id comes from the session member row.
+    const row = await tx.organization.findUnique({
+      where: { id: organizationId },
+      select: { metadata: true },
+    })
+    // auth-scope-scanner-skip: org id comes from the session member row.
+    await tx.organization.update({
+      where: { id: organizationId },
+      data: { metadata: next(row?.metadata ?? null) },
+    })
   })
 }
 
@@ -400,26 +460,152 @@ export async function inviteTeamMember(input: {
   email: string
   role: string
 }): Promise<SafeResult<null>> {
-  const parsed = inviteTeamMemberInputSchema.parse(input)
+  try {
+    const parsed = inviteTeamMemberInputSchema.parse(input)
+    const session = await requireAuth()
+    await requireCan("members.manage")
+    await assertCallerCanManage(session.user.id, parsed.organizationId)
+    if (!withinInviteLimit(parsed.organizationId)) {
+      return { ok: false, error: INVITE_LIMIT_MESSAGE }
+    }
+    return await sendInvitation({
+      email: parsed.email,
+      role: parsed.role,
+      organizationId: parsed.organizationId,
+    })
+  } catch (err) {
+    unstable_rethrow(err)
+    console.error("[inviteTeamMember]", err, { organizationId: input.organizationId })
+    return { ok: false, error: humanizeActionError(err, "Invite team member") }
+  }
+}
+
+const INVITE_LIMIT_MESSAGE =
+  "Too many invitations sent in the last hour — please try again later."
+
+function withinInviteLimit(organizationId: string): boolean {
+  return rateLimit(`invite:${organizationId}`, INVITE_LIMIT_PER_HOUR, 60 * 60_000).success
+}
+
+export interface PendingInvitation {
+  id: string
+  email: string
+  role: string
+  createdAt: string
+  expiresAt: string
+  expired: boolean
+}
+
+export async function getPendingInvitations(
+  organizationId: string,
+): Promise<PendingInvitation[]> {
   const session = await requireAuth()
   await requireCan("members.manage")
-  await assertCallerCanManage(session.user.id, parsed.organizationId)
-  const { success: withinInviteLimit } = rateLimit(
-    `invite:${parsed.organizationId}`,
-    INVITE_LIMIT_PER_HOUR,
-    60 * 60_000,
-  )
-  if (!withinInviteLimit) {
-    throw new Error(
-      "Too many invitations sent in the last hour — please try again later.",
-    )
-  }
-
-  return sendInvitation({
-    email: parsed.email,
-    role: parsed.role,
-    organizationId: parsed.organizationId,
+  await assertCallerCanManage(session.user.id, organizationId)
+  const rows = await prisma.invitation.findMany({
+    where: { organizationId, status: "pending" },
+    select: { id: true, email: true, role: true, createdAt: true, expiresAt: true },
+    orderBy: { createdAt: "desc" },
   })
+  const now = Date.now()
+  return rows.map((r) => ({
+    id: r.id,
+    email: r.email,
+    role: baseRoleSegment(r.role ?? "member"),
+    createdAt: r.createdAt.toISOString(),
+    expiresAt: r.expiresAt.toISOString(),
+    expired: r.expiresAt.getTime() <= now,
+  }))
+}
+
+async function callerPendingInvitation(
+  userId: string,
+  invitationId: string,
+): Promise<{
+  id: string
+  email: string
+  role: string | null
+  organizationId: string
+  expiresAt: Date
+}> {
+  const callerMember = await prisma.member.findFirst({
+    ...primaryMembershipOf(userId),
+    select: { organizationId: true },
+  })
+  if (!callerMember) {
+    throw new Error("Not authorized: not a member of this organization")
+  }
+  const invitation = await prisma.invitation.findFirst({
+    where: {
+      id: invitationId,
+      organizationId: callerMember.organizationId,
+      status: "pending",
+    },
+    select: { id: true, email: true, role: true, organizationId: true, expiresAt: true },
+  })
+  if (!invitation) throw new Error("Invitation not found")
+  await assertCallerCanManage(userId, invitation.organizationId)
+  return invitation
+}
+
+const invitationIdSchema = z.string().min(1).max(128)
+
+export async function resendTeamInvitation(
+  invitationId: string,
+): Promise<SafeResult<null>> {
+  try {
+    const id = invitationIdSchema.parse(invitationId)
+    const session = await requireAuth()
+    await requireCan("members.manage")
+    const invitation = await callerPendingInvitation(session.user.id, id)
+    if (!withinInviteLimit(invitation.organizationId)) {
+      return { ok: false, error: INVITE_LIMIT_MESSAGE }
+    }
+    const role = inviteRoleSchema
+      .catch("member")
+      .parse(baseRoleSegment(invitation.role ?? "member"))
+    const expired = invitation.expiresAt.getTime() <= Date.now()
+    if (expired) {
+      const cancelled = await cancelInvitationViaAuth(invitation.id)
+      if (!cancelled.ok) return cancelled
+    }
+    return await sendInvitation({
+      email: invitation.email,
+      role,
+      organizationId: invitation.organizationId,
+      resend: !expired,
+    })
+  } catch (err) {
+    unstable_rethrow(err)
+    console.error("[resendTeamInvitation]", err, { invitationId })
+    return { ok: false, error: humanizeActionError(err, "Resend invitation") }
+  }
+}
+
+export async function cancelTeamInvitation(
+  invitationId: string,
+): Promise<SafeResult<null>> {
+  try {
+    const id = invitationIdSchema.parse(invitationId)
+    const session = await requireAuth()
+    await requireCan("members.manage")
+    const invitation = await callerPendingInvitation(session.user.id, id)
+    return await cancelInvitationViaAuth(invitation.id)
+  } catch (err) {
+    unstable_rethrow(err)
+    console.error("[cancelTeamInvitation]", err, { invitationId })
+    return { ok: false, error: humanizeActionError(err, "Cancel invitation") }
+  }
+}
+
+async function cancelInvitationViaAuth(invitationId: string): Promise<SafeResult<null>> {
+  try {
+    await auth.api.cancelInvitation({ body: { invitationId }, headers: await headers() })
+    return { ok: true, data: null }
+  } catch (err) {
+    if (err instanceof APIError && err.message) return { ok: false, error: err.message }
+    throw err
+  }
 }
 
 export async function removeTeamMember(memberId: string): Promise<void> {

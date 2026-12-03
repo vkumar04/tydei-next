@@ -101,3 +101,9 @@ export function formatCompactCurrency(
   if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(kDecimals)}K`
   return formatCurrency(value)
 }
+
+export function formatSignedPercent(value: number, decimals = 1): string {
+  const rounded = Number.isFinite(value) ? Number(value.toFixed(decimals)) : 0
+  if (rounded === 0) return `${(0).toFixed(decimals)}%`
+  return `${rounded > 0 ? "+" : "-"}${Math.abs(rounded).toFixed(decimals)}%`
+}

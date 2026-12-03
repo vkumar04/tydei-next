@@ -1,6 +1,10 @@
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { prisma } from "@/lib/db"
-import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
 import { computeRebateFromPrismaTiers } from "@/lib/rebates/calculate"
 
 export const PERIODS_CONTRACT_SELECT = {
@@ -10,6 +14,7 @@ export const PERIODS_CONTRACT_SELECT = {
   facilityId: true,
   effectiveDate: true,
   expirationDate: true,
+  contractFacilities: { select: { facilityId: true } },
   terms: {
     select: {
       evaluationPeriod: true,
@@ -25,82 +30,160 @@ export type PeriodsContract = Prisma.ContractGetPayload<{
   select: typeof PERIODS_CONTRACT_SELECT
 }>
 
+export interface SyntheticPeriodWindow {
+  start: Date
+  end: Date
+}
+
+export interface MonthSlice {
+  key: string
+  start: Date
+  end: Date
+}
+
+const DAY_MS = 86_400_000
+
+function startOfUtcDay(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+}
+
+function monthKey(d: Date): string {
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`
+}
+
+export function monthSlicesBetween(start: Date, end: Date): MonthSlice[] {
+  const from = startOfUtcDay(start)
+  const to = startOfUtcDay(end)
+  if (to < from) return []
+  const slices: MonthSlice[] = []
+  let cursor = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 1))
+  while (cursor <= to) {
+    const monthEnd = new Date(
+      Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0),
+    )
+    slices.push({
+      key: monthKey(cursor),
+      start: cursor < from ? from : cursor,
+      end: monthEnd > to ? to : monthEnd,
+    })
+    cursor = new Date(
+      Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1),
+    )
+  }
+  return slices
+}
+
+export function syntheticPeriodRange(
+  contract: Pick<PeriodsContract, "effectiveDate" | "expirationDate">,
+  window: SyntheticPeriodWindow | undefined,
+  now: Date = new Date(),
+): { start: Date; end: Date } | null {
+  const effective = startOfUtcDay(new Date(contract.effectiveDate))
+  const expiration = startOfUtcDay(new Date(contract.expirationDate))
+  const windowStart = window ? startOfUtcDay(window.start) : effective
+  const windowEnd = startOfUtcDay(window ? window.end : now)
+  const start = windowStart > effective ? windowStart : effective
+  const end = windowEnd < expiration ? windowEnd : expiration
+  return end < start ? null : { start, end }
+}
+
+export function reportWindowRange(
+  window: SyntheticPeriodWindow,
+): { start: Date; end: Date } | null {
+  const start = startOfUtcDay(window.start)
+  const end = startOfUtcDay(window.end)
+  return end < start ? null : { start, end }
+}
+
+export interface MonthlySpendInput {
+  transactionDate: Date | null
+  extendedPrice: { toString(): string } | number | null
+}
+
+export function bucketSpendByMonth(
+  slices: readonly MonthSlice[],
+  rows: readonly MonthlySpendInput[],
+): number[] {
+  const index = new Map(slices.map((s, i) => [s.key, i]))
+  const totals = slices.map(() => 0)
+  for (const row of rows) {
+    if (!row.transactionDate) continue
+    const i = index.get(monthKey(new Date(row.transactionDate)))
+    if (i === undefined) continue
+    totals[i] += Number(row.extendedPrice ?? 0)
+  }
+  return totals
+}
+
 export async function computeSyntheticContractPeriods(
   contract: PeriodsContract,
-  facilityId: string,
-  precomputedCogUniverse?: string[],
+  callerFacilityId: string,
+  window?: SyntheticPeriodWindow,
 ) {
-  const { buildUnionCategoryWhereClause } = await import(
-    "@/lib/contracts/cog-category-filter"
+  const range = window
+    ? reportWindowRange(window)
+    : syntheticPeriodRange(contract, window)
+  if (!range) return []
+
+  const facilityScope = cogFacilityWhere(
+    contractAccrualFacilityIds(contract, callerFacilityId),
   )
-  const termScopes = contract.terms.map((t) => ({
-    appliesTo: t.appliesTo,
-    categories: t.categories,
-  }))
-  let cogUniverse = precomputedCogUniverse
-  if (cogUniverse === undefined) {
-    const { facilityCogCategoryUniverse } = await import(
-      "@/lib/contracts/cog-category-universe"
-    )
-    cogUniverse = await facilityCogCategoryUniverse(facilityId)
+  const matchedWhere: Prisma.COGRecordWhereInput = {
+    ...accrualSpendWhere(contract.id),
+    ...facilityScope,
   }
-  const unionCategoryWhere = buildUnionCategoryWhereClause(
-    termScopes,
-    cogUniverse,
-  )
-  const cogRows = await prisma.cOGRecord.findMany({
-    where: {
-      facilityId,
-      vendorId: { in: contractVendorIds(contract) },
-      transactionDate: {
-        gte: new Date(contract.effectiveDate),
-        lte: new Date(contract.expirationDate),
+  const effective = startOfUtcDay(new Date(contract.effectiveDate))
+  const rangeEndExclusive = new Date(range.end.getTime() + DAY_MS)
+
+  const [cogRows, prior] = await Promise.all([
+    prisma.cOGRecord.findMany({
+      where: {
+        ...matchedWhere,
+        transactionDate: { gte: range.start, lt: rangeEndExclusive },
       },
-      ...unionCategoryWhere,
-    },
-    select: { transactionDate: true, extendedPrice: true },
-  })
+      select: { transactionDate: true, extendedPrice: true },
+    }),
+    range.start > effective
+      ? prisma.cOGRecord.aggregate({
+          where: {
+            ...matchedWhere,
+            transactionDate: { gte: effective, lt: range.start },
+          },
+          _sum: { extendedPrice: true },
+        })
+      : Promise.resolve(null),
+  ])
 
-  if (cogRows.length === 0) return []
-
-  const monthBuckets = new Map<string, { start: Date; end: Date; spend: number }>()
-  for (const row of cogRows) {
-    if (!row.transactionDate) continue
-    const d = new Date(row.transactionDate)
-    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`
-    const existing = monthBuckets.get(key)
-    if (existing) {
-      existing.spend += Number(row.extendedPrice ?? 0)
-    } else {
-      const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1))
-      const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0))
-      monthBuckets.set(key, {
-        start,
-        end,
-        spend: Number(row.extendedPrice ?? 0),
-      })
-    }
+  if (
+    !window &&
+    cogRows.length === 0 &&
+    Number(prior?._sum.extendedPrice ?? 0) === 0
+  ) {
+    return []
   }
+
+  const allSlices = monthSlicesBetween(range.start, range.end)
+  const allSpend = bucketSpendByMonth(allSlices, cogRows)
+  const firstActive = window ? 0 : Math.max(0, allSpend.findIndex((v) => v !== 0))
+  const slices = allSlices.slice(firstActive)
+  const spendByMonth = allSpend.slice(firstActive)
 
   const tiers = contract.terms[0]?.tiers ?? []
   const evaluationPeriod = contract.terms[0]?.evaluationPeriod ?? "annual"
-  const sortedKeys = Array.from(monthBuckets.keys()).sort()
-  let cumulative = 0
-  const synthetic = sortedKeys.map((key, idx) => {
-    const bucket = monthBuckets.get(key)!
-    cumulative += bucket.spend
-
-    const tierSpend =
-      evaluationPeriod === "monthly" ? bucket.spend : cumulative
+  let cumulative = Number(prior?._sum.extendedPrice ?? 0)
+  const synthetic = slices.map((slice, idx) => {
+    const spend = spendByMonth[idx]
+    cumulative += spend
+    const tierSpend = evaluationPeriod === "monthly" ? spend : cumulative
     const tierAchieved = computeRebateFromPrismaTiers(tierSpend, tiers).tierAchieved
 
     return {
-      id: `synthetic-${contract.id}-${key}`,
+      id: `synthetic-${contract.id}-${slice.key}`,
       contractId: contract.id,
-      facilityId: contract.facilityId ?? facilityId,
-      periodStart: bucket.start,
-      periodEnd: bucket.end,
-      totalSpend: bucket.spend,
+      facilityId: contract.facilityId ?? callerFacilityId,
+      periodStart: slice.start,
+      periodEnd: slice.end,
+      totalSpend: spend,
       totalVolume: 0,
       rebateEarned: 0,
       rebateCollected: 0,

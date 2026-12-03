@@ -14,7 +14,7 @@ import {
   SAVINGS_SUPPRESSED_DETAIL,
   SAVINGS_SUPPRESSED_LABEL,
   SAVINGS_SUPPRESSED_SHORT,
-  toSavingsSuppressedReason,
+  cogRowPriceDiscrepancyReason,
 } from "@/lib/cog/savings"
 import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
 import { Edit, HelpCircle, StickyNote, Trash2 } from "lucide-react"
@@ -247,9 +247,7 @@ export function getCOGColumns({
       cell: ({ row }) => {
         const raw = row.original.savingsAmount
         if (raw === null || raw === undefined) {
-          const reason =
-            toSavingsSuppressedReason(row.original.savingsSuppressedReason) ??
-            (row.original.uomMismatch ? "uom_mismatch" : null)
+          const reason = cogRowPriceDiscrepancyReason(row.original)
           if (reason) {
             return (
               <span

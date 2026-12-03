@@ -73,6 +73,12 @@ export interface TieInScenarioResult {
   roiPct: number
 }
 
+export const BUNDLE_SPEND_EPSILON = 0.005
+
+export function meetsBundleMinimum(currentSpend: number, minimumSpend: number): boolean {
+  return currentSpend >= minimumSpend - BUNDLE_SPEND_EPSILON
+}
+
 export function computeTieInAllOrNothing(
   members: TieInBundleMember[],
   bundle: TieInBundleRebate,
@@ -80,7 +86,7 @@ export function computeTieInAllOrNothing(
   const totalSpend = members.reduce((s, m) => s + m.currentSpend, 0)
   const shortfalls = members
     .map((m, i) => ({ index: i, shortfall: m.minimumSpend - m.currentSpend }))
-    .filter((s) => s.shortfall > 0)
+    .filter((s) => s.shortfall > BUNDLE_SPEND_EPSILON)
   if (shortfalls.length > 0) {
     return {
       compliant: false,
@@ -129,7 +135,11 @@ export function computeTieInProportional(
       sum +
       Math.min(
         1,
-        m.minimumSpend > 0 ? m.currentSpend / m.minimumSpend : 0,
+        m.minimumSpend > 0
+          ? meetsBundleMinimum(m.currentSpend, m.minimumSpend)
+            ? 1
+            : m.currentSpend / m.minimumSpend
+          : 0,
       ) *
         m.weight,
     0,
@@ -152,7 +162,7 @@ export function computeCrossVendorTieIn(
   facilityBonus: CrossVendorFacilityBonus,
 ): CrossVendorResult {
   const perVendor = vendors.map((v) => {
-    const compliant = v.currentSpend >= v.minimumSpend
+    const compliant = meetsBundleMinimum(v.currentSpend, v.minimumSpend)
     return {
       vendorId: v.vendorId,
       vendorName: v.vendorName,

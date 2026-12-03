@@ -41,7 +41,7 @@ describe("backfillCOGEnrichment", () => {
       { matchStatus: "out_of_scope", _count: 50 },
       { matchStatus: "pending", _count: 420 },
     ])
-    recomputeMock.mockResolvedValue({ updated: 0, changedContractIds: [] })
+    recomputeMock.mockResolvedValue({ total: 30, updated: 4, changedContractIds: [] })
 
     const result = await backfillCOGEnrichment()
 
@@ -53,6 +53,8 @@ describe("backfillCOGEnrichment", () => {
       pendingBefore: 571,
       pendingAfter: 420,
       enriched: 151,
+      recordsScanned: 60,
+      recordsChanged: 8,
       onContract: 400,
       priceVariance: 0,
       offContract: 100,
@@ -74,6 +76,8 @@ describe("backfillCOGEnrichment", () => {
       pendingBefore: 0,
       pendingAfter: 0,
       enriched: 0,
+      recordsScanned: 0,
+      recordsChanged: 0,
       onContract: 0,
       priceVariance: 0,
       offContract: 0,

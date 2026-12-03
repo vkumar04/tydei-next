@@ -27,6 +27,7 @@ import type { ReportsDateRange } from "./reports-types"
 export interface ReportsOverviewTabProps {
   facilityId: string
   dateRange: ReportsDateRange
+  vendorId?: string
 }
 
 const LIFECYCLE_COLORS: Record<string, string> = {
@@ -39,13 +40,20 @@ const LIFECYCLE_COLORS: Record<string, string> = {
 export function ReportsOverviewTab({
   facilityId,
   dateRange,
+  vendorId = "all",
 }: ReportsOverviewTabProps) {
   const { data, isLoading } = useQuery({
-    queryKey: queryKeys.reports.overview(facilityId, dateRange.from, dateRange.to),
+    queryKey: queryKeys.reports.overview(
+      facilityId,
+      dateRange.from,
+      dateRange.to,
+      vendorId,
+    ),
     queryFn: () =>
       getReportsOverview({
         dateFrom: new Date(dateRange.from),
         dateTo: new Date(dateRange.to),
+        vendorId,
       }),
   })
 

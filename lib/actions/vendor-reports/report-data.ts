@@ -119,6 +119,7 @@ export async function getVendorReportData(input: {
     include: {
       vendor: { select: { id: true, name: true } },
       facility: { select: { name: true } },
+      contractFacilities: { select: { facilityId: true } },
       terms: {
         select: {
           evaluationPeriod: true,
@@ -150,34 +151,16 @@ export async function getVendorReportData(input: {
   const windowEnd = new Date(dateTo)
   const windowStart = new Date(dateFrom)
 
-  const { facilityCogCategoryUniverse } = await import(
-    "@/lib/contracts/cog-category-universe"
-  )
-  const distinctFacilityIds = [
-    ...new Set(
-      contracts
-        .map((c) => c.facilityId)
-        .filter((id): id is string => typeof id === "string" && id.length > 0),
-    ),
-  ]
-  const universeByFacility = new Map<string, string[]>()
-  await Promise.all(
-    distinctFacilityIds.map(async (fid) => {
-      universeByFacility.set(fid, await facilityCogCategoryUniverse(fid))
-    }),
-  )
-
   const contractRows = await buildReportDataRows({
     contracts,
     windowStart,
     windowEnd,
     computeSynthetic: (c) =>
       c.facilityId
-        ? computeSyntheticContractPeriods(
-            c,
-            c.facilityId,
-            universeByFacility.get(c.facilityId),
-          )
+        ? computeSyntheticContractPeriods(c, c.facilityId, {
+            start: windowStart,
+            end: windowEnd,
+          })
         : Promise.resolve(null),
     resolveCapital: (c) => getVendorContractCapitalBalance(c.id, vendor.id, divisionIds),
   })

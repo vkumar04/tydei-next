@@ -304,13 +304,6 @@ export async function runAlertSynthesisForFacility(
     const result = deriveBundleShortfalls({
       bundleId: b.id,
       bundleLabel: b.primaryContract.name,
-      members: b.members.map((m) => ({
-        contractId: m.contractId,
-        vendorId: m.vendorId,
-        minimumSpend: m.minimumSpend == null ? null : Number(m.minimumSpend),
-        contractName: m.contract?.name ?? null,
-        vendorName: null,
-      })),
       status,
     })
     bundles.push({

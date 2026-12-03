@@ -1,5 +1,8 @@
-import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
-import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
+import { sumCollectedOnRebatesEarnedInWindow } from "@/lib/contracts/rebate-collected-filter"
+import {
+  isRebateEarnedInWindow,
+  sumEarnedRebatesInWindow,
+} from "@/lib/contracts/rebate-earned-filter"
 import { sumOutstandingRebates } from "@/lib/contracts/rebate-outstanding"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import { reportAsOf, withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
@@ -90,6 +93,22 @@ export interface ReportDataRow {
   periods: ReportPeriodRow[]
 }
 
+export function mergeStoredPeriodPayments(
+  rows: ReportPeriodRow[],
+  stored: readonly PeriodRowInput[],
+): void {
+  for (const p of stored) {
+    const end = p.periodEnd.getTime()
+    const row = rows.find(
+      (r) => end >= Date.parse(r.periodStart) && end < Date.parse(r.periodEnd) + 86_400_000,
+    )
+    if (!row) continue
+    row.totalVolume += p.totalVolume
+    row.paymentExpected += Number(p.paymentExpected)
+    row.paymentActual += Number(p.paymentActual)
+  }
+}
+
 export async function buildReportDataRows<T extends ReportDataContract>(input: {
   contracts: T[]
   windowStart: Date
@@ -101,26 +120,50 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
   const { contracts, windowStart, windowEnd, computeSynthetic, resolveCapital } =
     input
   const asOf = reportAsOf(windowEnd, input.now)
+  const rangeStart = new Date(
+    Date.UTC(
+      windowStart.getUTCFullYear(),
+      windowStart.getUTCMonth(),
+      windowStart.getUTCDate(),
+    ),
+  )
 
   return Promise.all(
     contracts.map(async (c) => {
-      const rebateEarnedCanonical = sumEarnedRebatesLifetime(c.rebates, asOf)
-      const paymentActualSum = c.periods.reduce(
-        (s, p) => s + Number(p.paymentActual),
-        0,
+      const rebatesEarnedInRange = c.rebates.filter((r) =>
+        isRebateEarnedInWindow(r, rangeStart, asOf),
+      )
+      const rebateEarnedCanonical = sumEarnedRebatesInWindow(
+        c.rebates,
+        rangeStart,
+        asOf,
+      )
+      const rebateCollectedCanonical = sumCollectedOnRebatesEarnedInWindow(
+        c.rebates,
+        rangeStart,
+        asOf,
       )
 
-      const spendPeriods = c.periods.filter(
-        (p) =>
-          !(
-            Number(p.totalSpend) === 0 &&
-            Number(p.rebateEarned) === 0 &&
-            Number(p.paymentActual) > 0
-          ),
-      )
-      let periodRows: ReportPeriodRow[] = []
-      if (spendPeriods.length > 0) {
-        periodRows = spendPeriods.map((p) => ({
+      const synthetic = await computeSynthetic(c)
+      let periodRows: ReportPeriodRow[]
+      if (synthetic && synthetic.length > 0) {
+        periodRows = [...synthetic]
+          .sort((x, y) => x.periodStart.getTime() - y.periodStart.getTime())
+          .map((p) => ({
+            id: p.id,
+            periodStart: p.periodStart.toISOString(),
+            periodEnd: p.periodEnd.toISOString(),
+            totalSpend: p.totalSpend,
+            totalVolume: 0,
+            rebateEarned: 0,
+            rebateCollected: 0,
+            paymentExpected: 0,
+            paymentActual: 0,
+            tierAchieved: p.tierAchieved,
+          }))
+        mergeStoredPeriodPayments(periodRows, c.periods)
+      } else {
+        periodRows = c.periods.map((p) => ({
           id: p.id,
           periodStart: p.periodStart.toISOString(),
           periodEnd: p.periodEnd.toISOString(),
@@ -132,29 +175,10 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
           paymentActual: Number(p.paymentActual),
           tierAchieved: p.tierAchieved,
         }))
-      } else {
-        const synthetic = await computeSynthetic(c)
-        if (synthetic) {
-          periodRows = synthetic
-            .filter(
-              (p) => p.periodStart >= windowStart && p.periodEnd <= windowEnd,
-            )
-            .map((p) => ({
-              id: p.id,
-              periodStart: p.periodStart.toISOString(),
-              periodEnd: p.periodEnd.toISOString(),
-              totalSpend: p.totalSpend,
-              totalVolume: 0,
-              rebateEarned: 0,
-              rebateCollected: 0,
-              paymentExpected: 0,
-              paymentActual: 0,
-              tierAchieved: p.tierAchieved,
-            }))
-        }
       }
 
-      periodRows = withBucketedRebates(periodRows, c.rebates, asOf)
+      periodRows = withBucketedRebates(periodRows, c.rebates, asOf, "earned_period")
+      const paymentActualSum = periodRows.reduce((s, p) => s + p.paymentActual, 0)
 
       let capitalCost: number | null = null
       let capitalPaidToDate: number | null = null
@@ -179,8 +203,11 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
         expirationDate: c.expirationDate.toISOString(),
         totalValue: Number(c.totalValue),
         rebateEarnedCanonical,
-        rebateCollectedCanonical: sumCollectedRebates(c.rebates),
-        rebateOutstandingCanonical: sumOutstandingRebates(c.rebates, asOf),
+        rebateCollectedCanonical,
+        rebateOutstandingCanonical: sumOutstandingRebates(
+          rebatesEarnedInRange,
+          asOf,
+        ),
         marginCanonical: rebateEarnedCanonical - paymentActualSum,
         capitalCost,
         capitalPaidToDate,

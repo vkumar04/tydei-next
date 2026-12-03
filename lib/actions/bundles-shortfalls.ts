@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
+import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import { computeBundleStatus } from "@/lib/contracts/bundle-compute"
 import { deriveBundleShortfalls } from "@/lib/contracts/bundle-shortfalls"
@@ -22,14 +23,7 @@ export async function getFacilityBundleShortfalls(): Promise<
   try {
     const { facility } = await requireFacility()
     const bundles = await prisma.tieInBundle.findMany({
-      where: {
-        primaryContract: {
-          OR: [
-            { facilityId: facility.id },
-            { contractFacilities: { some: { facilityId: facility.id } } },
-          ],
-        },
-      },
+      where: { primaryContract: contractsOwnedByFacility(facility.id) },
       select: {
         id: true,
         complianceMode: true,
@@ -37,14 +31,6 @@ export async function getFacilityBundleShortfalls(): Promise<
           select: {
             name: true,
             vendor: { select: { name: true } },
-          },
-        },
-        members: {
-          select: {
-            contractId: true,
-            vendorId: true,
-            minimumSpend: true,
-            contract: { select: { name: true } },
           },
         },
       },
@@ -57,13 +43,6 @@ export async function getFacilityBundleShortfalls(): Promise<
       const result = deriveBundleShortfalls({
         bundleId: b.id,
         bundleLabel: b.primaryContract.name,
-        members: b.members.map((m) => ({
-          contractId: m.contractId,
-          vendorId: m.vendorId,
-          minimumSpend: m.minimumSpend == null ? null : Number(m.minimumSpend),
-          contractName: m.contract?.name ?? null,
-          vendorName: null,
-        })),
         status,
       })
       if (!result.hasShortfalls) continue

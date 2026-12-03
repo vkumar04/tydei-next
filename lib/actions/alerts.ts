@@ -15,6 +15,10 @@ import { excludeSpendTargetAlerts } from "@/lib/alerts/spend-target-filter"
 import { openAlertWhere, type AlertScope } from "@/lib/alerts/alert-scope"
 import { aggregateAlertCounts } from "@/lib/alerts/alert-counts"
 import {
+  alertSearchWhere,
+  alertStatusFilterWhere,
+} from "@/lib/alerts/alert-list-filters"
+import {
   planBulkAction,
   type BulkAlertAction,
 } from "@/lib/alerts/bulk-actions"
@@ -44,11 +48,12 @@ export async function getAlerts(input: AlertFilters) {
 
   if (filters.alertType) conditions.push({ alertType: filters.alertType })
   if (filters.severity) conditions.push({ severity: filters.severity })
-  if (filters.status) {
-    conditions.push({ status: filters.status })
-  } else {
-    conditions.push({ status: { in: ["new_alert", "read"] } })
-  }
+  const statusWhere = filters.status
+    ? { status: filters.status }
+    : alertStatusFilterWhere(filters.statusFilter ?? "open")
+  if (statusWhere) conditions.push(statusWhere)
+  const searchWhere = alertSearchWhere(filters.search)
+  if (searchWhere) conditions.push(searchWhere)
 
   const where: Prisma.AlertWhereInput = { AND: conditions }
   const page = filters.page ?? 1

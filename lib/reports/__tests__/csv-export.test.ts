@@ -20,6 +20,27 @@ describe("toCSV — formula-injection defense (2026-06-17 security fix)", () => 
     })
   }
 
+  it("keeps negative numbers numeric instead of neutralizing them to text", () => {
+    const csv = toCSV({
+      columns: [
+        { key: "amount", label: "Amount" },
+        { key: "formatted", label: "Formatted" },
+      ],
+      rows: [{ amount: -1250.5, formatted: "-0.75" }],
+    })
+    expect(csv.split("\n")[1]).toBe('"-1250.5","-0.75"')
+  })
+
+  it("rounds float noise out of numbers", () => {
+    const csv = toCSV({
+      columns: [{ key: "pct", label: "Pct" }],
+      rows: [{ pct: 0.034 * 100 }, { pct: -0.0000001 }],
+    })
+    const lines = csv.split("\n")
+    expect(lines[1]).toBe('"3.4"')
+    expect(lines[2]).toBe('"0"')
+  })
+
   it("leaves a benign value untouched (no spurious quote prefix)", () => {
     const csv = toCSV({
       columns: [{ key: "description", label: "Description" }],

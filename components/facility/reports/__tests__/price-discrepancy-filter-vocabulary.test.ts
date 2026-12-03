@@ -33,7 +33,8 @@ function discrepancy(
     variancePercent: null,
     quantity: 1,
     totalLineCost: invoicePrice,
-    isFlagged: false,
+    varianceBand: null,
+    uomMismatch: false,
   }
 }
 

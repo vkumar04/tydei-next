@@ -200,24 +200,20 @@ export async function getCogPricingBenchmarks(input: {
 
   const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow()
 
-  const rawSkuVariants = Array.from(
-    new Set(
-      input.itemNumbers.flatMap((s) => [s, s.trim()]).filter((s) => s.length > 0),
-    ),
-  )
-  const rows = await prisma.cOGRecord.findMany({
-    where: {
-      facilityId: facility.id,
-      vendorItemNo: { in: rawSkuVariants, mode: "insensitive" },
-      transactionDate: { gte: windowStart, lte: windowEnd },
-      ...(input.vendorId ? { vendorId: input.vendorId } : {}),
-    },
-    select: {
-      vendorItemNo: true,
-      unitCost: true,
-      quantity: true,
-    },
-  })
+  const wantedKeys = [...wanted]
+  const vendorId = input.vendorId ?? null
+  const rows = await prisma.$queryRaw<
+    { vendorItemNo: string | null; unitCost: unknown; quantity: number | null }[]
+  >`
+    SELECT "vendorItemNo", "unitCost", "quantity"
+    FROM cog_record
+    WHERE "facilityId" = ${facility.id}
+      AND "vendorItemNo" IS NOT NULL
+      AND "transactionDate" >= ${windowStart}
+      AND "transactionDate" <= ${windowEnd}
+      AND (${vendorId}::text IS NULL OR "vendorId" = ${vendorId})
+      AND lower(regexp_replace("vendorItemNo", '[[:space:]]+', '', 'g')) = ANY(${wantedKeys}::text[])
+  `
 
   const bySku = new Map<string, { cost: number; qty: number }>()
   for (const r of rows) {

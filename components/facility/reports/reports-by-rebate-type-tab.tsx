@@ -10,14 +10,19 @@ import {
 } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Badge } from "@/components/ui/badge"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatPercent } from "@/lib/formatting"
+import { termTypeLabel } from "@/lib/reports/labels"
 import { getRebateBreakdownByType } from "@/lib/actions/reports/by-rebate-type"
 import { queryKeys } from "@/lib/query-keys"
 
-export function ReportsByRebateTypeTab() {
+export function ReportsByRebateTypeTab({
+  vendorId = "all",
+}: {
+  vendorId?: string
+}) {
   const { data, isLoading } = useQuery({
-    queryKey: queryKeys.reports.byRebateType(),
-    queryFn: () => getRebateBreakdownByType(),
+    queryKey: queryKeys.reports.byRebateType(vendorId),
+    queryFn: () => getRebateBreakdownByType({ vendorId }),
   })
 
   if (isLoading) {
@@ -36,8 +41,8 @@ export function ReportsByRebateTypeTab() {
     return (
       <Card>
         <CardContent className="py-12 text-center text-sm text-muted-foreground">
-          No rebate rows yet. Once accruals run on your active contracts,
-          this view will show the breakdown by term type.
+          No rebates recorded yet. Once rebates accrue on your active
+          contracts, this view breaks them down by term type.
         </CardContent>
       </Card>
     )
@@ -48,9 +53,8 @@ export function ReportsByRebateTypeTab() {
       <CardHeader>
         <CardTitle>Earned Rebates by Type</CardTitle>
         <CardDescription>
-          Lifetime earned rebates grouped by the underlying term&apos;s
-          type. The writer that produced each row is inferred from the
-          row&apos;s notes prefix.
+          Lifetime earned rebates for closed periods, grouped by the
+          contract term that earned them.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -63,7 +67,7 @@ export function ReportsByRebateTypeTab() {
                 <th className="py-2 pr-3 text-right font-medium">Collected</th>
                 <th className="py-2 pr-3 text-right font-medium">% of total</th>
                 <th className="py-2 pr-3 text-right font-medium">Contracts</th>
-                <th className="py-2 text-right font-medium">Rows</th>
+                <th className="py-2 text-right font-medium">Entries</th>
               </tr>
             </thead>
             <tbody>
@@ -72,17 +76,17 @@ export function ReportsByRebateTypeTab() {
                 return (
                   <tr key={row.termType} className="border-b last:border-0">
                     <td className="py-2 pr-3">
-                      <span className="font-medium capitalize">
-                        {row.termType.replace(/_/g, " ")}
+                      <span className="font-medium">
+                        {termTypeLabel(row.termType)}
                       </span>
                       {row.inferred && row.termType !== "manual" && (
                         <Badge variant="outline" className="ml-2 text-[10px]">
-                          inferred from notes prefix
+                          type estimated
                         </Badge>
                       )}
                       {row.termType === "manual" && (
                         <Badge variant="outline" className="ml-2 text-[10px]">
-                          user-logged rows
+                          entered by users
                         </Badge>
                       )}
                     </td>
@@ -93,7 +97,7 @@ export function ReportsByRebateTypeTab() {
                       {formatCurrency(row.collected)}
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums">
-                      {pct.toFixed(1)}%
+                      {formatPercent(pct)}
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums">
                       {row.contractCount}
@@ -116,7 +120,7 @@ export function ReportsByRebateTypeTab() {
                 </td>
                 <td className="py-2 pr-3" aria-label="Percent of total, not applicable for the total row" />
                 <td className="py-2 pr-3" aria-label="Contracts, not applicable for the total row" />
-                <td className="py-2" aria-label="Rows, not applicable for the total row" />
+                <td className="py-2" aria-label="Entries, not applicable for the total row" />
               </tr>
             </tbody>
           </table>

@@ -66,6 +66,8 @@ export const queryKeys = {
         effectiveDate,
         expirationDate,
       ] as const,
+    derivedMetricsForContract: (contractId: string) =>
+      ["contract-derived-metrics", "contract", contractId] as const,
     tieInCompliance: (contractId: string, mode: string) =>
       ["analytics", "tieInCompliance", contractId, mode] as const,
     vendorCarveOut: (contractId: string) =>
@@ -161,11 +163,16 @@ export const queryKeys = {
       ["reports", "priceDiscrepancies", facilityId, "summary"] as const,
     priceVarianceSeverity: (facilityId: string) =>
       ["reports", "priceDiscrepancies", facilityId, "severity-breakdown"] as const,
-    overview: (facilityId: string, dateFrom: string, dateTo: string) =>
-      ["reports", "overview", facilityId, dateFrom, dateTo] as const,
+    overview: (
+      facilityId: string,
+      dateFrom: string,
+      dateTo: string,
+      vendorId: string = "all",
+    ) => ["reports", "overview", facilityId, dateFrom, dateTo, vendorId] as const,
     audit: (contractId: string) =>
       ["reports", "audit", contractId] as const,
-    byRebateType: () => ["reports", "by-rebate-type"] as const,
+    byRebateType: (vendorId: string = "all") =>
+      ["reports", "by-rebate-type", vendorId] as const,
   },
   vendorReports: {
     contracts: (vendorId: string) =>
@@ -385,9 +392,12 @@ export const queryKeys = {
       ["settings", "vendorProfile", vendorId] as const,
     notifications: (entityId: string) =>
       ["settings", "notifications", entityId] as const,
+    myNotifications: () => ["settings", "myNotifications"] as const,
     team: (orgId: string) => ["settings", "team", orgId] as const,
     vendorBilling: (vendorId: string) =>
       ["settings", "vendorBilling", vendorId] as const,
+    pendingInvitations: (orgId: string) =>
+      ["settings", "team", orgId, "pendingInvitations"] as const,
     featureFlags: (facilityId: string) =>
       ["settings", "featureFlags", facilityId] as const,
     connections: (entityId: string) =>

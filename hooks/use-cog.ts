@@ -16,6 +16,7 @@ import {
 import type { bulkImportCOGRecords } from "@/lib/actions/cog-import"
 import { postImportJson } from "@/lib/api/post-import"
 import { backfillCOGEnrichment } from "@/lib/actions/cog-import/backfill"
+import { rematchSummaryMessage } from "@/lib/cog/rematch-summary"
 import type { BulkImportInput, COGFilters } from "@/lib/validators/cog-records"
 import { cogQueries } from "@/hooks/cog-queries"
 import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
@@ -125,8 +126,7 @@ export function useBackfillCOGEnrichment() {
   return useToastMutation(backfillCOGEnrichment, {
     invalidate: COG_INVALIDATE,
     onSuccess: (r) => warnRecomputeFailures("COG enrichment backfill", r),
-    success: (r) =>
-      `Enriched ${r.enriched} records (${r.pendingAfter} still pending)`,
+    success: (r) => rematchSummaryMessage(r),
     error: "Backfill failed",
   })
 }

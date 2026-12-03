@@ -60,20 +60,20 @@ describe("report data facility vs vendor parity", () => {
     expect(vendor.contracts).toEqual(facility.contracts)
     const [row] = facility.contracts
     expect(row.periods.map((p) => p.rebateEarned)).toEqual([1_200, 800])
-    expect(row.periods.map((p) => p.rebateCollected)).toEqual([0, 1_200])
+    expect(row.periods.map((p) => p.rebateCollected)).toEqual([1_200, 0])
     expect(row.periods.reduce((s, p) => s + p.rebateEarned, 0)).toBe(
       sumEarnedRebatesInWindow(REBATES, d("2026-01-01"), d("2026-02-28")),
     )
-    expect(row.rebateEarnedCanonical).toBe(7_000)
-    expect(row.rebateCollectedCanonical).toBe(6_200)
+    expect(row.rebateEarnedCanonical).toBe(2_000)
+    expect(row.rebateCollectedCanonical).toBe(1_200)
   })
 
-  it("CSV period rows use the bucketed values and end with a canonical totals row", async () => {
+  it("CSV period rows use the bucketed values and end with a totals row that sums the period rows", async () => {
     const csv = await exportReportCSV(INPUT)
     const lines = csv.split("\n")
     expect(lines).toHaveLength(4)
-    expect(lines[1]).toBe("Arthrex Usage,Arthrex,2026-01-01,2026-01-31,50000,10,1200,0,0,0,1")
-    expect(lines[2]).toBe("Arthrex Usage,Arthrex,2026-02-01,2026-02-28,60000,12,800,1200,0,0,1")
-    expect(lines[3]).toBe("Arthrex Usage,Arthrex,Total (to date),,110000,22,7000,6200,0,0,")
+    expect(lines[1]).toBe("Arthrex Usage,Arthrex,2026-01-01,2026-01-31,50000,10,1200,1200,0,0,1")
+    expect(lines[2]).toBe("Arthrex Usage,Arthrex,2026-02-01,2026-02-28,60000,12,800,0,0,0,1")
+    expect(lines[3]).toBe("Arthrex Usage,Arthrex,Total (selected range),,110000,22,2000,1200,0,0,")
   })
 })

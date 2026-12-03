@@ -5,6 +5,8 @@ import {
   getNotificationPreferences,
   getTeamMembers,
   getFeatureFlags,
+  getMyNotificationPreferences,
+  getPendingInvitations,
 } from "@/lib/actions/settings"
 import { getConnections } from "@/lib/actions/connections"
 import {
@@ -24,6 +26,17 @@ export const settingsQueries = {
     queryOptions({
       queryKey: queryKeys.settings.notifications(entityId),
       queryFn: () => getNotificationPreferences(entityId),
+    }),
+  myNotificationPreferences: () =>
+    queryOptions({
+      queryKey: queryKeys.settings.myNotifications(),
+      queryFn: () => getMyNotificationPreferences(),
+    }),
+  pendingInvitations: (orgId: string, enabled = true) =>
+    queryOptions({
+      queryKey: queryKeys.settings.pendingInvitations(orgId),
+      queryFn: () => getPendingInvitations(orgId),
+      enabled: enabled && !!orgId,
     }),
   teamMembers: (orgId: string) =>
     queryOptions({

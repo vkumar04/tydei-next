@@ -1,8 +1,6 @@
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { prisma } from "@/lib/db"
-import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
-import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { deriveContractCadence } from "@/lib/contracts/contract-cadence"
 import { formatTierRebateLabel } from "@/lib/contracts/tier-rebate-label"
 import {
@@ -14,6 +12,14 @@ import {
   toBytes,
 } from "./shared"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import { withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
+import { displayContractStatus } from "@/lib/contracts/lifecycle-status"
+import {
+  contractStatusLabel,
+  contractTypeLabel,
+  humanizeEnum,
+  termTypeLabel,
+} from "@/lib/reports/labels"
 
 export async function generateContractReport(contractId: string): Promise<Uint8Array> {
   const contract = await prisma.contract.findUniqueOrThrow({
@@ -54,8 +60,8 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
 
   const summaryData = [
     ["Contract Number", displayContractNumber(contract) ?? "—"],
-    ["Type", contract.contractType],
-    ["Status", contract.status],
+    ["Type", contractTypeLabel(contract.contractType)],
+    ["Status", contractStatusLabel(displayContractStatus(contract))],
     ["Effective Date", fmtDate(contract.effectiveDate)],
     ["Expiration Date", fmtDate(contract.expirationDate)],
     ["Total Value", fmtCurrency(Number(contract.totalValue))],
@@ -103,7 +109,7 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
     doc.setFontSize(9)
     doc.setTextColor(100, 100, 100)
     doc.text(
-      `${term.termType} | ${term.baselineType} | ${fmtDate(term.effectiveStart)} - ${fmtDate(term.effectiveEnd)}`,
+      `${termTypeLabel(term.termType)} | ${humanizeEnum(term.baselineType)} | ${fmtDate(term.effectiveStart)} - ${fmtDate(term.effectiveEnd)}`,
       14,
       y + 2
     )
@@ -147,19 +153,23 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
     y += 6
 
     const periodHeaders = [["Period", "Total Spend", "Volume", "Rebate Earned", "Rebate Collected", "Tier"]]
-    const periodRows = contract.periods.map((p) => [
+    const periods = withBucketedRebates(contract.periods, contract.rebates)
+    const periodRows = periods.map((p) => [
       `${fmtDate(p.periodStart)} - ${fmtDate(p.periodEnd)}`,
       fmtCurrency(Number(p.totalSpend)),
       p.totalVolume.toLocaleString(),
-      fmtCurrency(Number(p.rebateEarned)),
-      fmtCurrency(Number(p.rebateCollected)),
+      fmtCurrency(p.rebateEarned),
+      fmtCurrency(p.rebateCollected),
       p.tierAchieved ? String(p.tierAchieved) : "-",
     ])
 
-    const totalSpend = contract.periods.reduce((s, p) => s + Number(p.totalSpend), 0)
-    const totalVolume = contract.periods.reduce((s, p) => s + p.totalVolume, 0)
-    const totalRebateEarned = sumEarnedRebatesLifetime(contract.rebates)
-    const totalRebateCollected = sumCollectedRebates(contract.rebates)
+    const totalSpend = periods.reduce((s, p) => s + Number(p.totalSpend), 0)
+    const totalVolume = periods.reduce((s, p) => s + p.totalVolume, 0)
+    const totalRebateEarned = periods.reduce((s, p) => s + p.rebateEarned, 0)
+    const totalRebateCollected = periods.reduce(
+      (s, p) => s + p.rebateCollected,
+      0,
+    )
 
     periodRows.push([
       "TOTAL",

@@ -1,43 +1,72 @@
+import { useState } from "react"
+import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import { TeamTable } from "@/components/shared/settings/team-table"
 import { InviteMemberDialog } from "@/components/shared/settings/invite-member-dialog"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import {
   User,
   Shield,
   UserPlus,
 } from "lucide-react"
-import type { TeamMember } from "@/lib/actions/settings"
+import type { PendingInvitation, TeamMember } from "@/lib/actions/settings"
 import { useCan } from "@/components/shared/auth/access-context"
+import { formatDate } from "@/lib/formatting"
 
 const TEAM_ROLES = [
-  { value: "admin", label: "Admin" },
   { value: "member", label: "Member" },
+  { value: "admin", label: "Admin" },
 ]
+
+const ROLE_LABELS: Record<string, string> = {
+  member: "Member",
+  admin: "Admin",
+  owner: "Owner",
+}
 
 export interface MembersTabProps {
   teamData: TeamMember[] | undefined
   teamIsLoading: boolean
+  invitations: PendingInvitation[] | undefined
+  invitationsIsLoading: boolean
   inviteOpen: boolean
   onSetInviteOpen: (open: boolean) => void
   onRemoveMember: (id: string) => void
   onRoleChange: (id: string, role: string) => void
-  onInviteMember: (email: string, role: string) => void
+  onInviteMember: (email: string, role: string) => Promise<boolean>
+  onResendInvitation: (id: string) => void
+  onCancelInvitation: (id: string) => void
+  pendingInvitationId: string | null
   onAccessTierChange?: (id: string, tier: string) => void
 }
 
 export function MembersTab({
   teamData,
   teamIsLoading,
+  invitations,
+  invitationsIsLoading,
   inviteOpen,
   onSetInviteOpen,
   onRemoveMember,
   onRoleChange,
   onInviteMember,
+  onResendInvitation,
+  onCancelInvitation,
+  pendingInvitationId,
   onAccessTierChange,
 }: MembersTabProps) {
   const canManageMembers = useCan("members.manage")
+  const [pendingCancel, setPendingCancel] = useState<PendingInvitation | null>(null)
   return (
     <>
       <Card>
@@ -88,13 +117,99 @@ export function MembersTab({
         </CardContent>
       </Card>
 
+      {canManageMembers ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Pending invitations</CardTitle>
+            <CardDescription>
+              Invitations that have not been accepted yet
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {invitationsIsLoading ? (
+              <Skeleton className="h-24 rounded-xl" />
+            ) : !invitations || invitations.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No pending invitations.</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Email</TableHead>
+                    <TableHead>Role</TableHead>
+                    <TableHead>Sent</TableHead>
+                    <TableHead>Expires</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {invitations.map((inv) => (
+                    <TableRow key={inv.id}>
+                      <TableCell className="font-medium">{inv.email}</TableCell>
+                      <TableCell>{ROLE_LABELS[inv.role] ?? inv.role}</TableCell>
+                      <TableCell>{formatDate(inv.createdAt)}</TableCell>
+                      <TableCell>
+                        {inv.expired ? (
+                          <Badge variant="outline">Expired</Badge>
+                        ) : (
+                          formatDate(inv.expiresAt)
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={pendingInvitationId === inv.id}
+                            aria-label={`Resend invitation to ${inv.email}`}
+                            onClick={() => onResendInvitation(inv.id)}
+                          >
+                            Resend
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={pendingInvitationId === inv.id}
+                            aria-label={`Cancel invitation to ${inv.email}`}
+                            onClick={() => setPendingCancel(inv)}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <ConfirmDialog
+        open={pendingCancel !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingCancel(null)
+        }}
+        title="Cancel invitation?"
+        description={
+          pendingCancel
+            ? `${pendingCancel.email} will no longer be able to join with this invitation.`
+            : ""
+        }
+        variant="destructive"
+        isLoading={pendingCancel !== null && pendingInvitationId === pendingCancel.id}
+        onConfirm={() => {
+          if (pendingCancel) onCancelInvitation(pendingCancel.id)
+          setPendingCancel(null)
+        }}
+      />
+
       <InviteMemberDialog
         open={inviteOpen}
         onOpenChange={onSetInviteOpen}
-        onInvite={async (email, role) => {
-          onInviteMember(email, role)
-        }}
+        onInvite={onInviteMember}
         roles={TEAM_ROLES}
+        defaultRole="member"
       />
     </>
   )

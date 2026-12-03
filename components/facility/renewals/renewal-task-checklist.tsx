@@ -6,6 +6,7 @@ import { formatDistanceToNow } from "date-fns"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "sonner"
+import { useCanMutate } from "@/components/shared/auth/access-context"
 import {
   getRenewalTasks,
   toggleRenewalTask,
@@ -22,6 +23,7 @@ export function RenewalTaskChecklist({
   commitmentMet,
 }: RenewalTaskChecklistProps) {
   const qc = useQueryClient()
+  const canMutate = useCanMutate()
 
   const { data, isLoading, isError } = useQuery({
     queryKey: queryKeys.renewals.tasks(contractId),
@@ -30,12 +32,15 @@ export function RenewalTaskChecklist({
   })
 
   const toggleMutation = useMutation({
-    mutationFn: (args: { taskKey: string; completed: boolean }) =>
-      toggleRenewalTask({
+    mutationFn: async (args: { taskKey: string; completed: boolean }) => {
+      const result = await toggleRenewalTask({
         contractId,
         taskKey: args.taskKey,
         completed: args.completed,
-      }),
+      })
+      if (!result.ok) throw new Error(result.error)
+      return result.task
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.renewals.tasks(contractId) })
     },
@@ -65,6 +70,11 @@ export function RenewalTaskChecklist({
 
   return (
     <ul className="space-y-2">
+      {canMutate ? null : (
+        <li className="text-xs text-muted-foreground">
+          Your access is read-only, so the checklist can't be changed.
+        </li>
+      )}
       {data.map((t: RenewalTaskItem) => {
         const inputId = `renewal-task-${contractId}-${t.key}`
         return (
@@ -72,7 +82,7 @@ export function RenewalTaskChecklist({
             <Checkbox
               id={inputId}
               checked={t.completed}
-              disabled={toggleMutation.isPending}
+              disabled={!canMutate || toggleMutation.isPending}
               onCheckedChange={(next) => {
                 toggleMutation.mutate({
                   taskKey: t.key,
@@ -84,11 +94,10 @@ export function RenewalTaskChecklist({
             <div className="min-w-0 flex-1">
               <label
                 htmlFor={inputId}
-                className={
-                  t.completed
-                    ? "cursor-pointer text-muted-foreground line-through"
-                    : "cursor-pointer"
-                }
+                className={[
+                  canMutate ? "cursor-pointer" : "cursor-default",
+                  t.completed ? "text-muted-foreground line-through" : "",
+                ].join(" ")}
               >
                 {t.task}
               </label>

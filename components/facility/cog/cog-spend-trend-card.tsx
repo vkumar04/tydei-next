@@ -12,6 +12,23 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cogQueries } from "@/hooks/cog-queries"
+import { formatSignedPercent } from "@/lib/formatting"
+
+const TREND_LABEL: Record<"up" | "down" | "stable", string> = {
+  up: "Up",
+  down: "Down",
+  stable: "Stable",
+}
+
+export function formatMonthKey(key: string): string {
+  const [year, month] = key.split("-").map(Number)
+  if (!year || !month) return key
+  return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  })
+}
 
 export function CogSpendTrendCard({ facilityId }: { facilityId: string }) {
   const { data, isLoading } = useQuery(cogQueries.spendTrend(facilityId))
@@ -52,8 +69,9 @@ export function CogSpendTrendCard({ facilityId }: { facilityId: string }) {
       <CardHeader className="pb-3">
         <CardTitle className="text-sm font-medium">Spend trend</CardTitle>
         <CardDescription>
-          Last 3 months vs prior 3 months. Up = recent avg &gt;10% higher;
-          down = &lt;-10% lower; else stable.
+          Last 3 complete months vs the 3 before. Up means the recent
+          average is more than 10% higher, down more than 10% lower; anything
+          in between is stable.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -62,14 +80,13 @@ export function CogSpendTrendCard({ facilityId }: { facilityId: string }) {
             <p className="text-xs text-muted-foreground">Direction</p>
             <Badge variant="secondary" className={`mt-1 text-xs ${tone}`}>
               <Icon className="mr-1 h-3 w-3" />
-              {trend}
+              {TREND_LABEL[trend]}
             </Badge>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">Change</p>
             <p className="mt-1 text-lg font-semibold tabular-nums">
-              {changePct >= 0 ? "+" : ""}
-              {changePct.toFixed(1)}%
+              {formatSignedPercent(changePct)}
             </p>
           </div>
           <div>
@@ -88,12 +105,16 @@ export function CogSpendTrendCard({ facilityId }: { facilityId: string }) {
         <div className="rounded-md border bg-muted/40 p-2.5">
           <p className="text-xs text-muted-foreground">
             Computed from {data.recordCount.toLocaleString()} COG records
-            across the last 6 months
+            across the last 6 complete months.{" "}
+            {formatMonthKey(data.excludedPartialMonth)} is still in progress
+            and is not included.
           </p>
           <ul className="mt-1.5 grid grid-cols-3 gap-x-3 gap-y-0.5 text-xs sm:grid-cols-6">
             {data.monthlyBreakdown.map((m) => (
               <li key={m.month} className="tabular-nums">
-                <span className="text-muted-foreground">{m.month}:</span>{" "}
+                <span className="text-muted-foreground">
+                  {formatMonthKey(m.month)}:
+                </span>{" "}
                 <span className="font-medium">{fmt(m.spend)}</span>
               </li>
             ))}

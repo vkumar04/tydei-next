@@ -19,12 +19,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { emailSchema } from "@/lib/validators/email"
 
 interface InviteMemberDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onInvite: (email: string, role: string) => Promise<void>
+  onInvite: (email: string, role: string) => Promise<boolean>
   roles: { value: string; label: string }[]
+  defaultRole: string
 }
 
 export function InviteMemberDialog({
@@ -32,23 +34,39 @@ export function InviteMemberDialog({
   onOpenChange,
   onInvite,
   roles,
+  defaultRole,
 }: InviteMemberDialogProps) {
   const [email, setEmail] = useState("")
-  const [role, setRole] = useState(roles[0]?.value ?? "member")
+  const [emailError, setEmailError] = useState<string | null>(null)
+  const [role, setRole] = useState(defaultRole)
   const [isPending, startTransition] = useTransition()
 
+  function reset() {
+    setEmail("")
+    setEmailError(null)
+    setRole(defaultRole)
+  }
+
+  function handleOpenChange(next: boolean) {
+    if (!next) reset()
+    onOpenChange(next)
+  }
+
   function handleInvite() {
-    if (!email) return
+    const parsed = emailSchema().safeParse(email)
+    if (!parsed.success) {
+      setEmailError(parsed.error.issues[0]?.message ?? "Enter a valid email address")
+      return
+    }
+    setEmailError(null)
     startTransition(async () => {
-      await onInvite(email, role)
-      onOpenChange(false)
-      setEmail("")
-      setRole(roles[0]?.value ?? "member")
+      const sent = await onInvite(parsed.data, role)
+      if (sent) handleOpenChange(false)
     })
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Invite Team Member</DialogTitle>
@@ -64,13 +82,23 @@ export function InviteMemberDialog({
               type="email"
               placeholder="team@example.com"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={emailError ? true : undefined}
+              aria-describedby={emailError ? "invite-email-error" : undefined}
+              onChange={(e) => {
+                setEmail(e.target.value)
+                if (emailError) setEmailError(null)
+              }}
             />
+            {emailError ? (
+              <p id="invite-email-error" className="text-xs text-destructive">
+                {emailError}
+              </p>
+            ) : null}
           </div>
           <div className="space-y-2">
             <Label htmlFor="invite-role">Role</Label>
             <Select value={role} onValueChange={setRole}>
-              <SelectTrigger>
+              <SelectTrigger id="invite-role">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -84,10 +112,10 @@ export function InviteMemberDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isPending}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={isPending}>
             Cancel
           </Button>
-          <Button onClick={handleInvite} disabled={isPending || !email}>
+          <Button onClick={handleInvite} disabled={isPending || !email.trim()}>
             {isPending ? "Sending..." : "Send Invite"}
           </Button>
         </DialogFooter>

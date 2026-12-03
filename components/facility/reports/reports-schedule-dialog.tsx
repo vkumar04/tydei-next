@@ -15,7 +15,6 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
@@ -35,6 +34,11 @@ import {
   type ReportSchedule,
   type CreateReportScheduleActionInput,
 } from "@/lib/actions/reports/schedule"
+import {
+  SCHEDULE_FREQUENCY_LABEL,
+  SCHEDULE_REPORT_LABEL,
+  scheduleDisplayName,
+} from "@/lib/reports/schedule-labels"
 
 export interface ReportsScheduleDialogProps {
   facilityId: string
@@ -46,40 +50,28 @@ type SpecReportType = CreateReportScheduleActionInput["reportType"]
 type SpecFrequency = CreateReportScheduleActionInput["frequency"]
 
 const REPORT_TYPES: { value: SpecReportType; label: string }[] = [
-  { value: "usage", label: "Usage" },
-  { value: "capital", label: "Capital" },
-  { value: "service", label: "Service" },
-  { value: "tie_in", label: "Tie-In" },
-  { value: "grouped", label: "Grouped" },
-  { value: "pricing_only", label: "Pricing" },
-  { value: "discrepancy", label: "Price Discrepancy" },
+  { value: "usage", label: SCHEDULE_REPORT_LABEL.contract_performance },
+  { value: "discrepancy", label: SCHEDULE_REPORT_LABEL.spend_analysis },
 ]
 
 const FREQUENCIES: { value: SpecFrequency; label: string }[] = [
-  { value: "daily", label: "Daily" },
-  { value: "weekly", label: "Weekly" },
-  { value: "monthly", label: "Monthly" },
-  { value: "quarterly", label: "Quarterly" },
+  { value: "daily", label: SCHEDULE_FREQUENCY_LABEL.daily },
+  { value: "weekly", label: SCHEDULE_FREQUENCY_LABEL.weekly },
+  { value: "monthly", label: SCHEDULE_FREQUENCY_LABEL.monthly },
 ]
 
 interface FormState {
-  name: string
   reportType: SpecReportType
   frequency: SpecFrequency
   recipients: string[]
   recipientInput: string
-  includeCharts: boolean
-  includeLineItems: boolean
 }
 
 const INITIAL_FORM: FormState = {
-  name: "",
   reportType: "usage",
   frequency: "weekly",
   recipients: [],
   recipientInput: "",
-  includeCharts: true,
-  includeLineItems: false,
 }
 
 export function ReportsScheduleDialog({
@@ -178,32 +170,22 @@ export function ReportsScheduleDialog({
           ? "weekly"
           : "monthly"
     setForm({
-      name: `Schedule ${row.id.slice(0, 6)}`,
       reportType: specType,
       frequency: specFreq,
       recipients: row.emailRecipients,
       recipientInput: "",
-      includeCharts: true,
-      includeLineItems: false,
     })
   }
 
   function submit() {
-    if (!form.name.trim()) {
-      toast.error("Name is required")
-      return
-    }
     if (form.recipients.length === 0) {
       toast.error("Add at least one recipient")
       return
     }
     const payload: CreateReportScheduleActionInput = {
-      name: form.name,
       reportType: form.reportType,
       frequency: form.frequency,
       recipients: form.recipients,
-      includeCharts: form.includeCharts,
-      includeLineItems: form.includeLineItems,
     }
     if (editingId) {
       updateMut.mutate({ id: editingId, patch: payload })
@@ -220,15 +202,14 @@ export function ReportsScheduleDialog({
         <DialogHeader>
           <DialogTitle>Scheduled Reports</DialogTitle>
           <DialogDescription>
-            Configure recurring report delivery. Delivery is deferred — see
-            banner below.
+            Choose which reports to email, how often, and to whom.
           </DialogDescription>
         </DialogHeader>
 
         <Alert>
           <AlertDescription>
-            Scheduled delivery is in development. These settings will apply
-            once the scheduled job goes live.
+            Scheduled emails are not being sent yet. Schedules you save here
+            start sending once delivery is turned on.
           </AlertDescription>
         </Alert>
 
@@ -260,10 +241,7 @@ export function ReportsScheduleDialog({
                 <table className="w-full text-sm">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="px-3 py-2 text-left font-medium">Type</th>
-                      <th className="px-3 py-2 text-left font-medium">
-                        Frequency
-                      </th>
+                      <th className="px-3 py-2 text-left font-medium">Schedule</th>
                       <th className="px-3 py-2 text-left font-medium">
                         Recipients
                       </th>
@@ -274,10 +252,9 @@ export function ReportsScheduleDialog({
                   <tbody>
                     {schedules.map((s) => (
                       <tr key={s.id} className="border-t">
-                        <td className="px-3 py-2 capitalize">
-                          {s.reportType.replace(/_/g, " ")}
+                        <td className="px-3 py-2 font-medium">
+                          {scheduleDisplayName(s)}
                         </td>
-                        <td className="px-3 py-2 capitalize">{s.frequency}</td>
                         <td className="px-3 py-2 text-muted-foreground">
                           {s.emailRecipients.slice(0, 2).join(", ")}
                           {s.emailRecipients.length > 2 &&
@@ -296,7 +273,7 @@ export function ReportsScheduleDialog({
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                aria-label="Edit scheduled report"
+                                aria-label={`Edit ${scheduleDisplayName(s)}`}
                                 onClick={() => startEdit(s)}
                               >
                                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -304,7 +281,7 @@ export function ReportsScheduleDialog({
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                aria-label="Delete scheduled report"
+                                aria-label={`Delete ${scheduleDisplayName(s)}`}
                                 onClick={() => deleteMut.mutate(s.id)}
                                 disabled={deleteMut.isPending}
                               >
@@ -322,18 +299,6 @@ export function ReportsScheduleDialog({
           </div>
         ) : (
           <div className="space-y-4">
-            <div>
-              <Label htmlFor="sched-name">Name</Label>
-              <Input
-                id="sched-name"
-                value={form.name}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, name: e.target.value }))
-                }
-                placeholder="Weekly usage roll-up"
-              />
-            </div>
-
             <div className="grid gap-3 md:grid-cols-2">
               <div>
                 <Label>Report Type</Label>
@@ -423,28 +388,6 @@ export function ReportsScheduleDialog({
               )}
             </div>
 
-            <div className="flex gap-6">
-              <div className="flex items-center gap-2">
-                <Switch
-                  id="inc-charts"
-                  checked={form.includeCharts}
-                  onCheckedChange={(v) =>
-                    setForm((f) => ({ ...f, includeCharts: v }))
-                  }
-                />
-                <Label htmlFor="inc-charts">Include charts</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  id="inc-line-items"
-                  checked={form.includeLineItems}
-                  onCheckedChange={(v) =>
-                    setForm((f) => ({ ...f, includeLineItems: v }))
-                  }
-                />
-                <Label htmlFor="inc-line-items">Include line items</Label>
-              </div>
-            </div>
           </div>
         )}
 
