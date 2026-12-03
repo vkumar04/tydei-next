@@ -18,6 +18,7 @@ type FakeRecord = {
   savingsAmount?: number | null
   variancePercent?: number | null
   uomMismatch?: boolean
+  savingsSuppressedReason?: string | null
 }
 
 function num(v: unknown): number | null {
@@ -47,7 +48,7 @@ function makeDb(opts: {
     },
     $executeRaw: vi.fn(async (sql: Prisma.Sql) => {
       const v = sql.values
-      for (let i = 0; i < v.length; i += 9) {
+      for (let i = 0; i < v.length; i += 10) {
         updates.push({
           id: v[i] as string,
           data: {
@@ -58,11 +59,12 @@ function makeDb(opts: {
             savingsAmount: num(v[i + 5]),
             variancePercent: num(v[i + 6]),
             uomMismatch: v[i + 7],
-            ...(v[i + 8] === null ? {} : { category: v[i + 8] }),
+            savingsSuppressedReason: v[i + 8],
+            ...(v[i + 9] === null ? {} : { category: v[i + 9] }),
           },
         })
       }
-      return v.length / 9
+      return v.length / 10
     }),
   }
   return { db, updates }
@@ -394,6 +396,7 @@ describe("recomputeMatchStatusesForVendor", () => {
           savingsAmount: -150,
           variancePercent: 15,
           uomMismatch: false,
+          savingsSuppressedReason: null,
         },
         {
           id: "r-stale",
@@ -411,6 +414,7 @@ describe("recomputeMatchStatusesForVendor", () => {
           savingsAmount: null,
           variancePercent: null,
           uomMismatch: false,
+          savingsSuppressedReason: null,
         },
       ],
     })
@@ -449,6 +453,7 @@ describe("recomputeMatchStatusesForVendor", () => {
           savingsAmount: null,
           variancePercent: null,
           uomMismatch: false,
+          savingsSuppressedReason: null,
         },
       ],
     })

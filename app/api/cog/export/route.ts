@@ -24,6 +24,7 @@ const CSV_HEADERS = [
   "matchStatus",
   "isOnContract",
   "uomMismatch",
+  "savingsSuppressedReason",
   "category",
   "notes",
 ] as const
@@ -102,6 +103,7 @@ export async function GET(request: Request) {
       csvEscape(r.matchStatus),
       csvEscape(r.isOnContract ? "true" : "false"),
       csvEscape(r.uomMismatch ? "true" : "false"),
+      csvEscape(r.savingsSuppressedReason),
       csvEscape(r.category),
       csvEscape(r.notes),
     ]

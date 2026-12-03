@@ -16,7 +16,7 @@ import {
   writeCogEnrichment,
   type CogEnrichmentWrite,
 } from "@/lib/cog/enrichment-write"
-import { computeCogSavings } from "@/lib/cog/savings"
+import { computeCogSavings, type SavingsSuppressedReason } from "@/lib/cog/savings"
 import { isEngineEligibleStatus } from "@/lib/contracts/lifecycle-status"
 
 export interface VendorCogMatchSummary {
@@ -57,6 +57,7 @@ export function classifyVendorCogRow(
   savingsAmount: number | null
   variancePercent: number | null
   uomMismatch: boolean
+  savingsSuppressedReason: SavingsSuppressedReason | null
 } {
   const skuRaw = vendorCogSkuSource(row)
   const res = resolveContractForCOG(
@@ -76,6 +77,7 @@ export function classifyVendorCogRow(
     savingsAmount: null,
     variancePercent: null,
     uomMismatch: false,
+    savingsSuppressedReason: null,
   }
   if (!res.contractId) return offContract
 
@@ -91,10 +93,11 @@ export function classifyVendorCogRow(
       savingsAmount: null,
       variancePercent: null,
       uomMismatch: false,
+      savingsSuppressedReason: null,
     }
   }
   const variancePct = cp === 0 ? 0 : ((row.unitCost - cp) / cp) * 100
-  const { savingsAmount, uomMismatch } = computeCogSavings({
+  const { savingsAmount, uomMismatch, suppressedReason } = computeCogSavings({
     contractPrice: cp,
     unitCost: row.unitCost,
     quantity: row.quantity,
@@ -108,6 +111,7 @@ export function classifyVendorCogRow(
       savingsAmount,
       variancePercent: Math.round(variancePct * 100) / 100,
       uomMismatch,
+      savingsSuppressedReason: suppressedReason,
     }
   }
   return {
@@ -118,12 +122,14 @@ export function classifyVendorCogRow(
     savingsAmount,
     variancePercent: null,
     uomMismatch,
+    savingsSuppressedReason: suppressedReason,
   }
 }
 
 export async function recomputeMatchStatusesForVendorCog(
   vendorId: string,
   divisionIds?: string[],
+  options: { undivisionedRowsOnly?: boolean } = {},
 ): Promise<VendorCogMatchSummary> {
   const contracts = await prisma.contract.findMany({
     where: contractsOwnedByVendor(vendorId, divisionIds),
@@ -175,7 +181,9 @@ export async function recomputeMatchStatusesForVendorCog(
   const catalogPresent = pricingByVendorItem.size > 0
 
   const records = await prisma.vendorCogRecord.findMany({
-    where: vendorCogScopedByDivisions(vendorId, divisionIds),
+    where: options.undivisionedRowsOnly
+      ? { AND: [vendorCogScopedByDivisions(vendorId, divisionIds), { vendorDivisionId: null }] }
+      : vendorCogScopedByDivisions(vendorId, divisionIds),
     select: {
       id: true,
       vendorItemNo: true,
@@ -192,6 +200,7 @@ export async function recomputeMatchStatusesForVendorCog(
       savingsAmount: true,
       variancePercent: true,
       uomMismatch: true,
+      savingsSuppressedReason: true,
     },
   })
 
@@ -232,4 +241,64 @@ export async function recomputeMatchStatusesForVendorCog(
     priceVariance,
     offContract,
   }
+}
+
+export async function recomputeVendorCogPerDivision(
+  vendorId: string,
+): Promise<VendorCogMatchSummary> {
+  const divisions = await prisma.vendorDivision.findMany({
+    where: { vendorId },
+    select: { id: true },
+    orderBy: { id: "asc" },
+  })
+  const total: VendorCogMatchSummary = {
+    total: 0,
+    updated: 0,
+    onContract: 0,
+    priceVariance: 0,
+    offContract: 0,
+  }
+  const add = (s: VendorCogMatchSummary) => {
+    total.total += s.total
+    total.updated += s.updated
+    total.onContract += s.onContract
+    total.priceVariance += s.priceVariance
+    total.offContract += s.offContract
+  }
+  for (const division of divisions) {
+    add(await recomputeMatchStatusesForVendorCog(vendorId, [division.id]))
+  }
+  add(
+    await recomputeMatchStatusesForVendorCog(vendorId, undefined, {
+      undivisionedRowsOnly: true,
+    }),
+  )
+  return total
+}
+
+export interface VendorCogRematchFailure {
+  step: string
+  reason: string
+}
+
+export async function rematchVendorCogForVendors(
+  vendorIds: Iterable<string>,
+  context: { action: string; contractId?: string },
+): Promise<VendorCogRematchFailure[]> {
+  const failures: VendorCogRematchFailure[] = []
+  for (const vendorId of new Set(vendorIds)) {
+    try {
+      await recomputeVendorCogPerDivision(vendorId)
+    } catch (err) {
+      console.error(`[${context.action}] vendor COG re-match failed`, err, {
+        vendorId,
+        contractId: context.contractId,
+      })
+      failures.push({
+        step: `vendor-cog-rematch (vendor ${vendorId})`,
+        reason: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+  return failures
 }

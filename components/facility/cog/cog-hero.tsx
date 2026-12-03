@@ -11,6 +11,7 @@ export interface CogHeroProps {
   totalItems: number
   onContractCount: number
   offContractCount: number
+  priceDiscrepancyCount?: number
   minPODate: Date | string | null
   maxPODate: Date | string | null
   isLoading?: boolean
@@ -21,10 +22,17 @@ export function CogHero({
   totalItems,
   onContractCount,
   offContractCount,
+  priceDiscrepancyCount = 0,
   minPODate,
   maxPODate,
   isLoading,
 }: CogHeroProps) {
+  const discrepancyNote =
+    priceDiscrepancyCount > 0
+      ? ` · ${priceDiscrepancyCount.toLocaleString()} price ${
+          priceDiscrepancyCount === 1 ? "discrepancy" : "discrepancies"
+        }`
+      : ""
   const onContractPct =
     totalItems > 0 ? Math.round((onContractCount / totalItems) * 100) : 0
   const dateRangeLabel =
@@ -88,7 +96,7 @@ export function CogHero({
           value={isLoading ? null : `${onContractPct}%`}
           sublabel={
             totalItems > 0
-              ? `${onContractCount.toLocaleString()} of ${totalItems.toLocaleString()} records`
+              ? `${onContractCount.toLocaleString()} of ${totalItems.toLocaleString()} records${discrepancyNote}`
               : "No records yet"
           }
           tone={onContractPct > 0 ? "positive" : "muted"}

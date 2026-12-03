@@ -135,6 +135,7 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
   const totalItems = stats?.totalItems ?? 0
   const onContractCount = stats?.onContractCount ?? 0
   const offContractCount = stats?.offContractCount ?? 0
+  const priceDiscrepancyCount = stats?.priceDiscrepancyCount ?? 0
   const minPODate = stats?.minPODate ?? null
   const maxPODate = stats?.maxPODate ?? null
 
@@ -145,6 +146,7 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
         totalItems={totalItems}
         onContractCount={onContractCount}
         offContractCount={offContractCount}
+        priceDiscrepancyCount={priceDiscrepancyCount}
         minPODate={minPODate}
         maxPODate={maxPODate}
         isLoading={statsLoading}

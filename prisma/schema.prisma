@@ -1391,6 +1391,7 @@ model COGRecord {
   savingsAmount        Decimal? @db.Decimal(14, 2)
   variancePercent      Decimal? @db.Decimal(6, 2)
   uomMismatch          Boolean  @default(false)
+  savingsSuppressedReason String?
   fileImportId         String?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
@@ -1436,6 +1437,7 @@ model VendorCogRecord {
   savingsAmount        Decimal? @db.Decimal(14, 2)
   variancePercent      Decimal? @db.Decimal(6, 2)
   uomMismatch          Boolean  @default(false)
+  savingsSuppressedReason String?
   fileImportId         String?
   createdBy            String?
   createdAt            DateTime @default(now())

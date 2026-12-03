@@ -1,6 +1,6 @@
 import type { COGMatchStatus, Prisma } from "@/lib/generated/prisma/client"
 import type { MatchResult } from "@/lib/contracts/match"
-import { computeCogSavings } from "@/lib/cog/savings"
+import { computeCogSavings, type SavingsSuppressedReason } from "@/lib/cog/savings"
 
 export type EnrichmentColumns = {
   matchStatus: COGMatchStatus
@@ -10,6 +10,7 @@ export type EnrichmentColumns = {
   savingsAmount: Prisma.Decimal | number | null
   variancePercent: Prisma.Decimal | number | null
   uomMismatch: boolean
+  savingsSuppressedReason: SavingsSuppressedReason | null
 }
 
 export type RecordForEnrichment = {
@@ -35,10 +36,11 @@ export function enrichCOGRecord(
         savingsAmount: null,
         variancePercent: null,
         uomMismatch: false,
+        savingsSuppressedReason: null,
       }
 
     case "on_contract": {
-      const { savingsAmount, uomMismatch } = computeCogSavings({
+      const { savingsAmount, uomMismatch, suppressedReason } = computeCogSavings({
         contractPrice: result.contractPrice,
         unitCost: record.unitCost,
         quantity: record.quantity,
@@ -51,11 +53,12 @@ export function enrichCOGRecord(
         savingsAmount,
         variancePercent: 0,
         uomMismatch,
+        savingsSuppressedReason: suppressedReason,
       }
     }
 
     case "price_variance": {
-      const { savingsAmount, uomMismatch } = computeCogSavings({
+      const { savingsAmount, uomMismatch, suppressedReason } = computeCogSavings({
         contractPrice: result.contractPrice,
         unitCost: record.unitCost,
         quantity: record.quantity,
@@ -71,6 +74,7 @@ export function enrichCOGRecord(
           Math.min(VARIANCE_CLAMP, result.variancePercent),
         ),
         uomMismatch,
+        savingsSuppressedReason: suppressedReason,
       }
     }
   }

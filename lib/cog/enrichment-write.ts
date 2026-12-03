@@ -16,6 +16,7 @@ export type CogEnrichmentValues = {
   savingsAmount: DecimalLike
   variancePercent: DecimalLike
   uomMismatch: boolean
+  savingsSuppressedReason: string | null
 }
 
 export type CogEnrichmentWrite = CogEnrichmentValues & {
@@ -45,6 +46,8 @@ export function enrichmentChanged(
     current.contractId !== target.contractId ||
     current.isOnContract !== target.isOnContract ||
     current.uomMismatch !== target.uomMismatch ||
+    current.savingsSuppressedReason === undefined ||
+    current.savingsSuppressedReason !== target.savingsSuppressedReason ||
     current.contractPrice === undefined ||
     current.savingsAmount === undefined ||
     current.variancePercent === undefined ||
@@ -65,7 +68,7 @@ export function enrichmentUpdateSql(
 ): Prisma.Sql {
   const tuples = rows.map(
     (r) =>
-      Prisma.sql`(${r.id}::text, ${r.matchStatus}::text, ${r.contractId}::text, ${toCents(r.contractPrice)}::numeric, ${r.isOnContract}::boolean, ${toCents(r.savingsAmount)}::numeric, ${toCents(r.variancePercent)}::numeric, ${r.uomMismatch}::boolean, ${r.fillCategory}::text)`,
+      Prisma.sql`(${r.id}::text, ${r.matchStatus}::text, ${r.contractId}::text, ${toCents(r.contractPrice)}::numeric, ${r.isOnContract}::boolean, ${toCents(r.savingsAmount)}::numeric, ${toCents(r.variancePercent)}::numeric, ${r.uomMismatch}::boolean, ${r.savingsSuppressedReason}::text, ${r.fillCategory}::text)`,
   )
   return Prisma.sql`UPDATE ${TABLE_SQL[table]} AS t SET
     "matchStatus" = v.match_status::"COGMatchStatus",
@@ -75,9 +78,10 @@ export function enrichmentUpdateSql(
     "savingsAmount" = v.savings_amount,
     "variancePercent" = v.variance_percent,
     "uomMismatch" = v.uom_mismatch,
+    "savingsSuppressedReason" = v.savings_suppressed_reason,
     "category" = COALESCE(v.fill_category, t."category"),
     "updatedAt" = (now() AT TIME ZONE 'UTC')
-  FROM (VALUES ${Prisma.join(tuples)}) AS v(id, match_status, contract_id, contract_price, is_on_contract, savings_amount, variance_percent, uom_mismatch, fill_category)
+  FROM (VALUES ${Prisma.join(tuples)}) AS v(id, match_status, contract_id, contract_price, is_on_contract, savings_amount, variance_percent, uom_mismatch, savings_suppressed_reason, fill_category)
   WHERE t."id" = v.id`
 }
 
