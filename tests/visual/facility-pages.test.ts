@@ -48,9 +48,10 @@ test("dashboard has stat cards + charts", async ({ page }) => {
   await expectHeroStats(page, [
     "Active Contracts",
     "Total Spend",
-    "Rebates",
+    "Rebates (cash + capital)",
     "Pending Alerts",
   ])
+  await expectText(page, ["Rebate breakdown", "Cash rebates", "Capital paydown", "Combined total"])
   await expectTabs(page, ["Overview", "Spend", "Alerts"])
   await expectText(page, ["Monthly Spend & Rebate", "Contract Lifecycle"])
 })
