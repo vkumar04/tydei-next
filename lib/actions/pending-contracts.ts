@@ -664,7 +664,15 @@ export async function createPendingContract(input: CreatePendingContractInput) {
         AND: [pendingContractDivisionVisibleWhere(divisionIds)],
       },
     })
-    return { ...serialize(activated), recomputeFailures }
+    if (recomputeFailures.length > 0) {
+      console.error("[createPendingContract] recompute steps failed after auto-activation", {
+        vendorId: vendor.id,
+        facilityId: data.facilityId ?? null,
+        pendingId: contract.id,
+        recomputeFailures,
+      })
+    }
+    return { ...serialize(activated), refreshIncomplete: recomputeFailures.length > 0 }
   }
 
   if (data.facilityId) {

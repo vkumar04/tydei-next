@@ -412,9 +412,13 @@ export async function ingestExtractedContracts(
         err,
       )
     }
-    await invalidateFacilitiesAnalytics([facilityId])
-    for (const contractId of createdContractIds) await invalidateContractAnalytics(contractId)
-    for (const vendorId of createdVendorIds) await invalidateVendorAnalytics(vendorId)
+    try {
+      await invalidateFacilitiesAnalytics([facilityId])
+      for (const contractId of createdContractIds) await invalidateContractAnalytics(contractId)
+      for (const vendorId of createdVendorIds) await invalidateVendorAnalytics(vendorId)
+    } catch (err) {
+      console.warn("[ingestExtractedContracts] analytics invalidation failed:", err)
+    }
     revalidatePath("/dashboard/cog-data")
   }
 

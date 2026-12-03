@@ -357,19 +357,32 @@ describe("approvePendingContract — vendor COG re-match", () => {
     expect(mocks.vendorRematch).not.toHaveBeenCalled()
   })
 
-  it("returns the recompute failures to the vendor when the submission auto-activates", async () => {
+  it("tells the vendor only that the refresh was incomplete, and logs the details server-side", async () => {
     mocks.canAutoActivate.mockReturnValue(true)
     mocks.pendingFindUniqueOrThrow.mockResolvedValue(pendingRow({ status: "approved" }))
     mocks.vendorRematch.mockResolvedValue([{ step: "vendor-cog-rematch (vendor ven-1)", reason: "timeout" }])
-    mocks.accruals.mockResolvedValue({ failures: [{ step: "accrual c-9", reason: "boom" }] })
-    const result = await createPendingContract(submission())
-    expect(result).toMatchObject({
-      status: "approved",
-      recomputeFailures: [
-        { step: "vendor-cog-rematch (vendor ven-1)", reason: "timeout" },
-        { step: "accrual c-9", reason: "boom" },
-      ],
+    mocks.accruals.mockResolvedValue({
+      failures: [{ step: "accrual-recompute (c-other-division)", reason: "relation facility_secret failed" }],
     })
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    const result = await createPendingContract(submission())
+    expect(result).toMatchObject({ status: "approved", refreshIncomplete: true })
+    expect(result).not.toHaveProperty("recomputeFailures")
+    const sent = JSON.stringify(result)
+    expect(sent).not.toContain("c-other-division")
+    expect(sent).not.toContain("facility_secret")
+    expect(sent).not.toContain("timeout")
+    expect(sent).not.toContain("rematch")
+    expect(JSON.stringify(logged.mock.calls)).toContain("c-other-division")
+  })
+
+  it("reports a complete refresh to the vendor when nothing failed", async () => {
+    mocks.canAutoActivate.mockReturnValue(true)
+    mocks.pendingFindUniqueOrThrow.mockResolvedValue(pendingRow({ status: "approved" }))
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    const result = await createPendingContract(submission())
+    expect(result).toMatchObject({ refreshIncomplete: false })
+    expect(logged).not.toHaveBeenCalled()
   })
 
   it("re-matches vendor COG for a standalone auto-activated contract with no facility", async () => {

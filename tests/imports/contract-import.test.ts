@@ -451,6 +451,13 @@ describe("ingestExtractedContracts — facility COG re-match and accrual recompu
     expect(result.recomputeFailures).toEqual([{ step: "accrual-recompute", reason: "pool exhausted" }])
   })
 
+  it("still reports the batch as created when analytics invalidation throws", async () => {
+    post.invalidateFacilities.mockRejectedValueOnce(new Error("cache down"))
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const result = await ingestExtractedContracts([{ extracted: validExtracted }])
+    expect(result).toMatchObject({ created: 1, failed: 0, recomputeFailures: [] })
+  })
+
   it("does no post-commit work when nothing was created", async () => {
     const failing: ImportableContractExtract = {
       ...validExtracted,

@@ -51,7 +51,6 @@ import {
 import { PricingColumnMapper } from "@/components/contracts/pricing-column-mapper"
 import { PricingCategoryRemapDialog } from "@/components/pricing/pricing-category-remap-dialog"
 import { toast } from "sonner"
-import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 
 import {
   EntryModeTabs,
@@ -742,10 +741,15 @@ export function VendorContractSubmission({
           )
           .filter((x): x is { facilityName: string; error: string } => x !== null)
         const successes = results.length - failures.length
-        for (const r of results) {
-          if (r.status === "fulfilled" && "recomputeFailures" in r.value) {
-            warnRecomputeFailures("Contract activation", r.value)
-          }
+        if (
+          results.some(
+            (r) => r.status === "fulfilled" && "refreshIncomplete" in r.value && r.value.refreshIncomplete,
+          )
+        ) {
+          toast.warning(
+            "The contract was activated, but the facility's rebate figures could not be refreshed. The facility can recompute them.",
+            { duration: 12_000 },
+          )
         }
         if (failures.length === 0) {
           const autoActivated = results.every(
