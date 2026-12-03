@@ -16,6 +16,8 @@ import {
   recomputeAccrualsAfterCogChange,
 } from "@/lib/contracts/recompute/after-cog-change"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import { rematchVendorCogForVendors } from "@/lib/cog/vendor-cog-recompute"
 
 export async function deleteContract(id: string) {
   const session = await requireFacility()
@@ -27,6 +29,7 @@ export async function deleteContract(id: string) {
     select: {
       id: true,
       vendorId: true,
+      additionalVendorIds: true,
       facilityId: true,
       contractFacilities: { select: { facilityId: true } },
     },
@@ -45,20 +48,27 @@ export async function deleteContract(id: string) {
   if (existing.facilityId) facilityIds.add(existing.facilityId)
   for (const cf of existing.contractFacilities) facilityIds.add(cf.facilityId)
   if (facilityIds.size === 0) facilityIds.add(facility.id)
+  const vendorIds = contractVendorIds(existing)
   for (const facilityId of facilityIds) {
-    await recomputeMatchStatusesForVendor(prisma, {
-      vendorId: existing.vendorId,
-      facilityId,
-    })
+    for (const vendorId of vendorIds) {
+      await recomputeMatchStatusesForVendor(prisma, { vendorId, facilityId })
+    }
   }
-  const accrualReport = await recomputeAccrualsAfterCogChange([...facilityIds], [
-    existing.vendorId,
-  ])
+  const vendorCogFailures = await rematchVendorCogForVendors(vendorIds, {
+    action: "deleteContract",
+    contractId: id,
+  })
+  const accrualReport = await recomputeAccrualsAfterCogChange([...facilityIds], vendorIds)
   revalidatePath("/dashboard/cog-data")
   revalidatePath("/dashboard/contracts")
   revalidatePath("/dashboard")
   await invalidateContractAnalytics(id)
-  await invalidateVendorAnalytics(existing.vendorId)
+  for (const vendorId of vendorIds) await invalidateVendorAnalytics(vendorId)
   await invalidateFacilitiesAnalytics(facilityIds)
-  return { recomputeFailures: accrualRecomputeWarnings(accrualReport) }
+  return {
+    recomputeFailures: [
+      ...vendorCogFailures,
+      ...accrualRecomputeWarnings(accrualReport),
+    ],
+  }
 }
