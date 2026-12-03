@@ -86,13 +86,16 @@ export async function getPayorContractMarginSummary(
     select: {
       id: true,
       payorClass: true,
+      payorContractId: true,
       primaryCptCode: true,
       dateOfSurgery: true,
       totalSpend: true,
     },
   })
   const compatible = casesCompatibleWithPayorContract(contract.id, facilityContracts)
-  const cases = facilityCases.filter((c) => compatible(c.payorClass))
+  const cases = facilityCases.filter((c) =>
+    compatible({ payorClass: c.payorClass, payorContractId: c.payorContractId }),
+  )
 
   let cptMatched = 0
   let estReimbursement = 0

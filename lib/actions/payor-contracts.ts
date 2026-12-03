@@ -107,7 +107,9 @@ export async function calculatePayorMargins(input: {
     )
   const { contract, schedule: rateSchedule, facilityContracts } = loaded
   const compatible = casesCompatibleWithPayorContract(contract.id, facilityContracts)
-  const cases = facilityCases.filter((c) => compatible(c.payorClass))
+  const cases = facilityCases.filter((c) =>
+    compatible({ payorClass: c.payorClass, payorContractId: c.payorContractId }),
+  )
 
   let totalEstimatedReimbursement = 0
   let totalSpend = 0

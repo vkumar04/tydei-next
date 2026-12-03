@@ -1854,6 +1854,8 @@ model Case {
    * commercial / medicare / medicaid / blue_cross / aetna / united / other.
    */
   payorClass         String?
+  payorContractId    String?
+  payorLinkSource    CasePayorLinkSource?
   dateOfSurgery      DateTime  @db.Date
   timeInOr           String?
   timeOutOr          String?
@@ -1865,17 +1867,25 @@ model Case {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  facility   Facility        @relation(fields: [facilityId], references: [id])
-  procedures CaseProcedure[]
-  supplies   CaseSupply[]
+  facility      Facility        @relation(fields: [facilityId], references: [id])
+  payorContract PayorContract?  @relation(fields: [payorContractId], references: [id], onDelete: SetNull)
+  procedures    CaseProcedure[]
+  supplies      CaseSupply[]
 
   @@unique([facilityId, caseNumber])
   @@index([facilityId])
   @@index([surgeonName])
   @@index([dateOfSurgery])
   @@index([facilityId, payorClass])
+  @@index([facilityId, payorContractId])
   @@index([facilityId, dateOfSurgery])
   @@map("case_record")
+}
+
+enum CasePayorLinkSource {
+  import
+  manual
+  backfill
 }
 
 model CaseProcedure {
@@ -1961,6 +1971,7 @@ model PayorContract {
   notes              String?
 
   facility Facility @relation(fields: [facilityId], references: [id])
+  cases    Case[]
 
   @@index([facilityId])
   @@unique([facilityId, payorName, contractNumber])

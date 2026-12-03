@@ -155,6 +155,7 @@ export async function getCases(input: {
         {
           storedReimbursement: Number(c.totalReimbursement),
           payorClass: c.payorClass,
+          payorContractId: c.payorContractId,
           primaryCptCode: c.primaryCptCode,
           procedureCptCodes: c.procedures.map((p) => p.cptCode),
         },
@@ -782,6 +783,7 @@ export async function getCaseCostingReportData(input: {
       {
         storedReimbursement: Number(c.totalReimbursement),
         payorClass: c.payorClass,
+        payorContractId: c.payorContractId,
         primaryCptCode: c.primaryCptCode,
         procedureCptCodes: c.procedures.map((p) => p.cptCode),
       },

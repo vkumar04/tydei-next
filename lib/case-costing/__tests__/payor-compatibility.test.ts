@@ -3,6 +3,8 @@ import {
   casePayorProfile,
   casesCompatibleWithPayorContract,
   compatiblePayorContracts,
+  linkedPayorContract,
+  payorContractsForCase,
   payorNameMatches,
   type PayorContractType,
 } from "../payor-compatibility"
@@ -350,11 +352,67 @@ describe("payorNameTokens", () => {
 describe("casesCompatibleWithPayorContract", () => {
   it("a case belongs to a contract only when the facility-wide rule picks that contract", () => {
     const toAetna = casesCompatibleWithPayorContract("aetna", [ANTHEM, AETNA, AETNA_MA])
-    expect(toAetna("Aetna PPO")).toBe(true)
-    expect(toAetna("Commercial")).toBe(true)
-    expect(toAetna("Anthem BCBS")).toBe(false)
-    expect(toAetna("Aetna Medicare")).toBe(false)
-    expect(toAetna("Medicare")).toBe(false)
-    expect(toAetna(null)).toBe(false)
+    expect(toAetna({ payorClass: "Aetna PPO", payorContractId: null })).toBe(true)
+    expect(toAetna({ payorClass: "Commercial", payorContractId: null })).toBe(true)
+    expect(toAetna({ payorClass: "Anthem BCBS", payorContractId: null })).toBe(false)
+    expect(toAetna({ payorClass: "Aetna Medicare", payorContractId: null })).toBe(false)
+    expect(toAetna({ payorClass: "Medicare", payorContractId: null })).toBe(false)
+    expect(toAetna({ payorClass: null, payorContractId: null })).toBe(false)
+  })
+})
+
+describe("an explicit payor-contract link", () => {
+  const contracts = [ANTHEM, ANTHEM_HMO, AETNA, AETNA_MA]
+
+  it("resolves to the linked contract alone, whatever payorClass says", () => {
+    for (const payorClass of ["Anthem BCBS", "Aetna PPO", "Commercial", "Medicare", "Self-Pay", null]) {
+      expect(
+        payorContractsForCase(contracts, { payorClass, payorContractId: "anthem-2" }).map(
+          (c) => c.id,
+        ),
+        `${payorClass}`,
+      ).toEqual(["anthem-2"])
+    }
+  })
+
+  it("falls back to the payorClass heuristic when the link is null or not in the list", () => {
+    for (const payorClass of ["Anthem BCBS", "Aetna PPO", "Commercial", "Medicare", "Self-Pay", null]) {
+      const heuristic = ids(payorClass, contracts)
+      for (const payorContractId of [null, undefined, "", "other-facility"]) {
+        expect(
+          payorContractsForCase(contracts, { payorClass, payorContractId }).map((c) => c.id),
+          `${payorClass} / ${payorContractId}`,
+        ).toEqual(heuristic)
+      }
+    }
+  })
+
+  it("linkedPayorContract only finds a contract in the list", () => {
+    expect(linkedPayorContract(contracts, "aetna")).toBe(AETNA)
+    expect(linkedPayorContract(contracts, "missing")).toBeNull()
+    expect(linkedPayorContract(contracts, null)).toBeNull()
+  })
+
+  it("a linked case counts toward its contract only, not the ones payorClass would match", () => {
+    const toAnthem = casesCompatibleWithPayorContract("anthem", contracts)
+    const toAnthemHmo = casesCompatibleWithPayorContract("anthem-2", contracts)
+    const toAetna = casesCompatibleWithPayorContract("aetna", contracts)
+    const unlinked = { payorClass: "Anthem BCBS", payorContractId: null }
+    expect(toAnthem(unlinked)).toBe(true)
+    expect(toAnthemHmo(unlinked)).toBe(true)
+    const linked = { payorClass: "Anthem BCBS", payorContractId: "anthem-2" }
+    expect(toAnthem(linked)).toBe(false)
+    expect(toAnthemHmo(linked)).toBe(true)
+    expect(toAetna(linked)).toBe(false)
+    const crossPayor = { payorClass: "Anthem BCBS", payorContractId: "aetna" }
+    expect(toAetna(crossPayor)).toBe(true)
+    expect(toAnthem(crossPayor)).toBe(false)
+  })
+
+  it("a stale link does not disturb the memoised payorClass answer", () => {
+    const toAnthem = casesCompatibleWithPayorContract("anthem", contracts)
+    expect(toAnthem({ payorClass: "Anthem BCBS", payorContractId: "aetna" })).toBe(false)
+    expect(toAnthem({ payorClass: "Anthem BCBS", payorContractId: null })).toBe(true)
+    expect(toAnthem({ payorClass: "Anthem BCBS", payorContractId: "gone" })).toBe(true)
   })
 })

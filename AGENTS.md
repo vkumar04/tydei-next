@@ -264,8 +264,34 @@ never the test.
     managed marker or a name match to a managed-Medicaid contract; anything
     else prices only by name match. `resolveCaseReimbursement` and the
     single-contract margin surfaces both go through it, and every
-    `resolveCaseReimbursement` call passes `payorClass`
+    `resolveCaseReimbursement` call passes `payorClass` and `payorContractId`
     (`payor-rate-loader-scanner.test.ts`).
+    - **Explicit link.** `Case.payorContractId` (nullable, `onDelete:
+      SetNull`) names the case's payor contract; `Case.payorLinkSource`
+      (`import` / `manual` / `backfill`) says who set it. One resolver,
+      `payorContractsForCase(facilityContracts, { payorClass,
+      payorContractId })`, owns the order, and both the rate schedule
+      (`compatibleContractIds`) and `casesCompatibleWithPayorContract` call
+      it:
+      1. a stored reimbursement above zero wins over everything;
+      2. a link to a contract in the facility's rate-eligible list prices the
+         case from that contract only — no rate for the CPT, or a surgery
+         date outside the contract's term, is $0, never a fall back to the
+         pool — and the case counts toward that contract alone on the
+         single-contract surfaces, whatever its `payorClass` says;
+      3. a link that is not in that list (another facility's contract, a
+         deleted one, a status that is not rate-eligible) is ignored and the
+         `payorClass` heuristic below applies;
+      4. a null link is the `payorClass` heuristic, unchanged.
+
+      Validity is decided against the list the schedule was built with
+      (`linkedPayorContract`), never by a query at pricing time. Select
+      `payorContractId` in every case query that feeds pricing and pass it
+      beside `payorClass`; the scanner fails a call that omits either. The
+      only writer today is `setCasePayorContract`
+      (`lib/actions/case-costing/payor-link.ts`): it scopes the case and the
+      contract to the caller's facility, sets the source to `manual` (null
+      when clearing) and audits the change. Imports do not set the link yet.
     - `classifyPayorClass` (`lib/case-costing/payor-mix.ts`) is the one
       classifier, shared with payor-mix scoring. `medicaid` and `medicare`
       match as substrings (glued spellings such as "MedicareComplete" and
