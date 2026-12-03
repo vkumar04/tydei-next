@@ -246,9 +246,15 @@ describe("getRebateOpportunities (engine-wired)", () => {
     cogAggRows = [{ vendorId: "v-u", _sum: { extendedPrice: 2_500_000 } }]
 
     const result = await getRebateOpportunities()
-    const opp = result.opportunities[0]!
-    expect(opp.currentRebate).toBe(0)
-    expect(opp.additionalRebate).toBe(0)
+    expect(result.opportunities).toHaveLength(0)
+    expect(result.droppedContracts).toEqual([
+      {
+        contractId: "c-unit",
+        contractName: "Per Unit",
+        vendorName: "UnitCo",
+        reason: "NO_ADDITIONAL_REBATE",
+      },
+    ])
   })
 
   it("keeps a spend in the gap between a stored spendMax and the next spendMin in the lower tier", async () => {

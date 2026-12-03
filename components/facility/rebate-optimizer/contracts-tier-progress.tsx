@@ -8,7 +8,11 @@ import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
-import { opportunityTierRateLabel } from "@/lib/rebate-optimizer/what-if"
+import {
+  noPayableStepReason,
+  opportunityStepKind,
+  opportunityTierRateLabel,
+} from "@/lib/rebate-optimizer/what-if"
 
 export interface ContractsTierProgressProps {
   contracts: RebateOpportunity[]
@@ -31,6 +35,7 @@ export function ContractsTierProgress({
     <div className="space-y-6">
       {keyedBy(contracts, (c) => c.contractId).map(({ key, item: contract }) => {
         const progressToNext = contract.percentToNextTier
+        const stepKind = opportunityStepKind(contract)
         const urgency =
           contract.percentToNextTier >= 70
             ? "quick"
@@ -91,7 +96,18 @@ export function ContractsTierProgress({
                 className="h-3"
               />
 
-              {contract.spendGap > 0 && (
+              {stepKind === "no_payable_step" && (
+                <div className="mt-4 p-3 rounded-lg border bg-muted/40">
+                  <p className="text-sm font-medium">
+                    {formatCurrency(contract.spendGap)} more to reach Tier{" "}
+                    {contract.nextTier} · no additional rebate projected
+                  </p>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {noPayableStepReason(contract.whatIf)}
+                  </p>
+                </div>
+              )}
+              {stepKind === "payable_step" && (
                 <div className="mt-4 p-3 rounded-lg border bg-muted/40">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 min-w-0">

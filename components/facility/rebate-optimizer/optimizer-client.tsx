@@ -17,6 +17,7 @@ import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 import type { RebateOpportunity as EngineRebateOpportunity } from "@/lib/actions/rebate-optimizer-engine"
 import { optimizerContractProjectionTotal } from "@/lib/rebate-optimizer/projection-total"
 import { rankOpportunities } from "@/lib/rebate-optimizer/rank-opportunities"
+import { opportunityStepKind } from "@/lib/rebate-optimizer/what-if"
 import { AiInsightsPanel } from "./ai-insights-panel"
 import { CompareScenariosTable } from "./compare-scenarios-table"
 import { ContractsTierProgress } from "./contracts-tier-progress"
@@ -92,7 +93,7 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
       0,
     )
     const highUrgency = opportunities.filter(
-      (o) => o.percentToNextTier >= 70,
+      (o) => o.percentToNextTier >= 70 && opportunityStepKind(o) === "payable_step",
     ).length
     return {
       totalProjected,
