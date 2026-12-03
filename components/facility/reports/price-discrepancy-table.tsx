@@ -48,7 +48,8 @@ export interface PriceDiscrepancy {
   variancePercent: number | null
   quantity: number
   totalLineCost: number
-  isFlagged: boolean
+  varianceBand: CogVarianceBand | null
+  uomMismatch: boolean
 }
 
 export type DiscrepancyType =
@@ -308,17 +309,9 @@ function buildColumns(): ColumnDef<
       accessorKey: "vendorName",
       header: "Vendor",
       meta: { filterVariant: "select", filterLabel: "Vendor" },
-      cell: ({ row }) =>
-        row.original.vendorId ? (
-          <Link
-            href={`/dashboard/vendors/${row.original.vendorId}`}
-            className="text-sm hover:underline text-foreground"
-          >
-            {row.original.vendorName}
-          </Link>
-        ) : (
-          <span className="text-sm">{row.original.vendorName}</span>
-        ),
+      cell: ({ row }) => (
+        <span className="text-sm">{row.original.vendorName}</span>
+      ),
     },
     {
       accessorKey: "contractPrice",
@@ -427,7 +420,7 @@ function buildColumns(): ColumnDef<
       cell: ({ row }) =>
         row.original.invoiceId ? (
           <Button asChild size="sm" variant="ghost">
-            <Link href={`/dashboard/invoices/${row.original.invoiceId}`}>
+            <Link href={`/dashboard/invoice-validation/${row.original.invoiceId}`}>
               <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
               Invoice
             </Link>

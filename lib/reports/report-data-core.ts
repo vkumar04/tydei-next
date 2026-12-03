@@ -1,5 +1,8 @@
-import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
-import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
+import { sumCollectedRebatesInWindow } from "@/lib/contracts/rebate-collected-filter"
+import {
+  isRebateEarnedInWindow,
+  sumEarnedRebatesInWindow,
+} from "@/lib/contracts/rebate-earned-filter"
 import { sumOutstandingRebates } from "@/lib/contracts/rebate-outstanding"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import { reportAsOf, withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
@@ -101,10 +104,26 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
   const { contracts, windowStart, windowEnd, computeSynthetic, resolveCapital } =
     input
   const asOf = reportAsOf(windowEnd, input.now)
+  const windowEndOfDay = new Date(
+    Date.UTC(
+      windowEnd.getUTCFullYear(),
+      windowEnd.getUTCMonth(),
+      windowEnd.getUTCDate(),
+    ) +
+      86_400_000 -
+      1,
+  )
 
   return Promise.all(
     contracts.map(async (c) => {
-      const rebateEarnedCanonical = sumEarnedRebatesLifetime(c.rebates, asOf)
+      const rebateEarnedCanonical = sumEarnedRebatesInWindow(
+        c.rebates,
+        windowStart,
+        asOf,
+      )
+      const rebatesEarnedInWindow = c.rebates.filter((r) =>
+        isRebateEarnedInWindow(r, windowStart, asOf),
+      )
       const paymentActualSum = c.periods.reduce(
         (s, p) => s + Number(p.paymentActual),
         0,
@@ -179,8 +198,15 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
         expirationDate: c.expirationDate.toISOString(),
         totalValue: Number(c.totalValue),
         rebateEarnedCanonical,
-        rebateCollectedCanonical: sumCollectedRebates(c.rebates),
-        rebateOutstandingCanonical: sumOutstandingRebates(c.rebates, asOf),
+        rebateCollectedCanonical: sumCollectedRebatesInWindow(
+          c.rebates,
+          windowStart,
+          windowEndOfDay,
+        ),
+        rebateOutstandingCanonical: sumOutstandingRebates(
+          rebatesEarnedInWindow,
+          asOf,
+        ),
         marginCanonical: rebateEarnedCanonical - paymentActualSum,
         capitalCost,
         capitalPaidToDate,

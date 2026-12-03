@@ -10,6 +10,7 @@ import {
   toBytes,
 } from "./shared"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import { contractTypeLabel } from "@/lib/reports/labels"
 
 export type ReportPerfType = "usage" | "service" | "capital" | "tie_in" | "grouped"
 
@@ -30,6 +31,7 @@ interface ReportPerfContract {
   name: string
   contractNumber: string | null
   vendor: string
+  vendorId?: string
   contractType: string
   effectiveDate: string
   expirationDate: string
@@ -97,6 +99,34 @@ function periodColumnsFor(
   }
 }
 
+export function sumReportPeriods(periods: readonly ReportPerfPeriod[]) {
+  const sum = (pick: (p: ReportPerfPeriod) => number) =>
+    periods.reduce((s, p) => s + pick(p), 0)
+  return {
+    totalSpend: sum((p) => p.totalSpend),
+    totalVolume: sum((p) => p.totalVolume),
+    rebateEarned: sum((p) => p.rebateEarned),
+    rebateCollected: sum((p) => p.rebateCollected),
+    paymentExpected: sum((p) => p.paymentExpected),
+    paymentActual: sum((p) => p.paymentActual),
+  }
+}
+
+function reportPeriodTotalsByHeader(
+  periods: readonly ReportPerfPeriod[],
+): Record<string, string> {
+  const t = sumReportPeriods(periods)
+  return {
+    Spend: fmtCurrency(t.totalSpend),
+    Volume: t.totalVolume.toLocaleString(),
+    "Rebate Earned": fmtCurrency(t.rebateEarned),
+    "Rebate Collected": fmtCurrency(t.rebateCollected),
+    "Payment Expected": fmtCurrency(t.paymentExpected),
+    "Payment Actual": fmtCurrency(t.paymentActual),
+    Variance: fmtCurrency(t.paymentActual - t.paymentExpected),
+  }
+}
+
 export function generateReportPerformancePDF(
   input: ReportPerformanceInput,
 ): Uint8Array {
@@ -139,9 +169,9 @@ export function generateReportPerformancePDF(
     autoTable(doc, {
       startY: y,
       body: [
-        ["Contract ID", displayContractNumber(c) ?? c.name],
+        ["Contract Number", displayContractNumber(c) ?? "—"],
         ["Vendor", c.vendor],
-        ["Type", c.contractType],
+        ["Type", contractTypeLabel(c.contractType)],
         ["Effective", fmtDate(c.effectiveDate)],
         ["Expiration", fmtDate(c.expirationDate)],
         ["Contract Total", fmtCurrency(c.totalValue)],
@@ -174,21 +204,7 @@ export function generateReportPerformancePDF(
       ...(balances ? [fmtCurrency(balances[i])] : []),
     ])
 
-    const totalsByHeader: Record<string, string> = {
-      Spend: fmtCurrency(c.periods.reduce((s, p) => s + p.totalSpend, 0)),
-      Volume: c.periods.reduce((s, p) => s + p.totalVolume, 0).toLocaleString(),
-      "Rebate Earned": fmtCurrency(c.rebateEarnedCanonical),
-      "Rebate Collected": fmtCurrency(c.rebateCollectedCanonical),
-      "Payment Expected": fmtCurrency(
-        c.periods.reduce((s, p) => s + p.paymentExpected, 0),
-      ),
-      "Payment Actual": fmtCurrency(
-        c.periods.reduce((s, p) => s + p.paymentActual, 0),
-      ),
-      Variance: fmtCurrency(
-        c.periods.reduce((s, p) => s + (p.paymentActual - p.paymentExpected), 0),
-      ),
-    }
+    const totalsByHeader = reportPeriodTotalsByHeader(c.periods)
     body.push([
       "TOTAL",
       ...cols.map((col) => totalsByHeader[col.header] ?? ""),

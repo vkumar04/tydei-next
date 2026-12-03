@@ -10,6 +10,8 @@ import { getContractCapitalSchedule } from "@/lib/actions/contracts/tie-in"
 import { buildReportDataRows } from "@/lib/reports/report-data-core"
 import { reportAsOf, withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { cogPriceVarianceBand } from "@/lib/contracts/cog-variance-band"
+import { formatCsvNumber } from "@/lib/reports/csv-export"
 
 export async function getContracts(_facilityId?: string) {
   const { facility } = await requireFacility()
@@ -55,6 +57,7 @@ export async function getReportData(input: {
     },
     include: {
       vendor: { select: { id: true, name: true } },
+      contractFacilities: { select: { facilityId: true } },
       terms: {
         select: {
           evaluationPeriod: true,
@@ -86,17 +89,15 @@ export async function getReportData(input: {
   const windowEnd = new Date(dateTo)
   const windowStart = new Date(dateFrom)
 
-  const { facilityCogCategoryUniverse } = await import(
-    "@/lib/contracts/cog-category-universe"
-  )
-  const reportsCogUniverse = await facilityCogCategoryUniverse(facilityId)
-
   const contractRows = await buildReportDataRows({
     contracts,
     windowStart,
     windowEnd,
     computeSynthetic: (c) =>
-      computeSyntheticContractPeriods(c, facilityId, reportsCogUniverse),
+      computeSyntheticContractPeriods(c, facilityId, {
+        start: windowStart,
+        end: windowEnd,
+      }),
     resolveCapital: async (c) => {
       const sched = await getContractCapitalSchedule(c.id)
       return {
@@ -199,9 +200,9 @@ export async function exportReportCSV(input: {
       ].map(csvCell).join(",")
     )
     const totalLine = [
-      c.name, c.vendor, "Total (to date)", "",
+      c.name, c.vendor, "Total (selected range)", "",
       sum((p) => p.totalSpend), sum((p) => p.totalVolume),
-      c.rebateEarnedCanonical, c.rebateCollectedCanonical,
+      sum((p) => p.rebateEarned), sum((p) => p.rebateCollected),
       sum((p) => p.paymentExpected), sum((p) => p.paymentActual), "",
     ].map(csvCell).join(",")
     return [...periodLines, totalLine]
@@ -211,7 +212,7 @@ export async function exportReportCSV(input: {
 }
 
 function csvCell(value: string | number): string {
-  const text = String(value)
+  const text = typeof value === "number" ? formatCsvNumber(value) : value
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
@@ -279,6 +280,11 @@ export async function getPriceDiscrepancies(_facilityId?: string) {
   return serialize(
     rows.map((r) => {
       const unitCost = Number(r.unitCost)
+      const contractPrice = r.contractPrice != null ? Number(r.contractPrice) : null
+      const variance =
+        contractPrice != null && contractPrice > 0
+          ? cogPriceVarianceBand(unitCost, contractPrice)
+          : null
       return {
         id: r.id,
         invoiceId: "",
@@ -288,12 +294,17 @@ export async function getPriceDiscrepancies(_facilityId?: string) {
         itemDescription: r.inventoryDescription,
         vendorItemNo: r.vendorItemNo,
         invoicePrice: unitCost,
-        contractPrice: r.contractPrice != null ? Number(r.contractPrice) : null,
-        variancePercent: r.variancePercent != null ? Number(r.variancePercent) : null,
+        contractPrice,
+        variancePercent: variance
+          ? Math.round(variance.variancePct * 100) / 100
+          : r.variancePercent != null
+            ? Number(r.variancePercent)
+            : null,
+        varianceBand: variance?.band ?? null,
+        uomMismatch: r.uomMismatch,
         quantity: r.quantity,
         totalLineCost:
           r.extendedPrice != null ? Number(r.extendedPrice) : unitCost * r.quantity,
-        isFlagged: false,
       }
     }),
   )

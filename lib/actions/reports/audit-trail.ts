@@ -4,19 +4,29 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
-import { buildRebateCalcAudit } from "@/lib/reports/coverage"
-import type { RebateCalcAudit } from "@/lib/reports/audit-trail"
+import {
+  buildLedgerRebateCalcAudit,
+  type LedgerRebateCalcAudit,
+} from "@/lib/reports/ledger-audit"
 import { loadContractOpenPeriodProjection } from "@/lib/contracts/open-period-projection"
 import { loadLatestFeedDate } from "@/lib/contracts/facility-feed-freshness"
-import { contractAccrualFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import {
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
+import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
+import {
+  openPeriodLadderTerm,
   openPeriodTierProgress,
   type OpenPeriodTierProgress,
 } from "@/lib/contracts/open-period-tier-progress"
 
+const DAY_MS = 86_400_000
+
 export async function getRebateCalculationAudit(
   contractId: string,
-): Promise<RebateCalcAudit & { openPeriod: OpenPeriodTierProgress | null }> {
+): Promise<LedgerRebateCalcAudit & { openPeriod: OpenPeriodTierProgress | null }> {
   const { facility } = await requireFacility()
 
   const contract = await prisma.contract.findFirstOrThrow({
@@ -31,37 +41,78 @@ export async function getRebateCalculationAudit(
           tiers: { orderBy: { tierNumber: "asc" } },
         },
       },
-      pricingItems: {
-        select: {
-          vendorItemNo: true,
-          effectiveDate: true,
-          expirationDate: true,
-        },
-      },
-    },
-  })
-
-  const poLines = await prisma.pOLineItem.findMany({
-    where: {
-      purchaseOrder: {
-        facilityId: facility.id,
-        vendorId: contract.vendorId,
-      },
-    },
-    include: {
-      purchaseOrder: {
-        select: { poNumber: true, orderDate: true },
-      },
     },
   })
 
   const asOf = new Date()
-  const [projection, latestFeedDate] = await Promise.all([
+  const facilityIds = contractAccrualFacilityIds(contract, facility.id)
+  const [projection, latestFeedDate, carveOut, rebates] = await Promise.all([
     loadContractOpenPeriodProjection(contract, facility.id, asOf),
-    loadLatestFeedDate(contractAccrualFacilityIds(contract, facility.id), asOf),
+    loadLatestFeedDate(facilityIds, asOf),
+    loadCarveOutSpendExclusion(contract.id, contract.terms),
+    prisma.rebate.findMany({
+      where: { contractId: contract.id },
+      select: {
+        id: true,
+        payPeriodStart: true,
+        payPeriodEnd: true,
+        rebateEarned: true,
+        rebateCollected: true,
+        collectionDate: true,
+        notes: true,
+      },
+    }),
   ])
-  return serialize({
-    ...buildRebateCalcAudit(contract, poLines),
-    openPeriod: openPeriodTierProgress(contract, projection, asOf, latestFeedDate),
+  const openPeriod = openPeriodTierProgress(contract, projection, asOf, latestFeedDate)
+  const ladderTerm =
+    openPeriodLadderTerm(contract.terms, projection) ?? contract.terms[0] ?? null
+
+  const windowStart = openPeriod
+    ? new Date(openPeriod.periodStart)
+    : contract.effectiveDate
+  const windowEnd = openPeriod
+    ? new Date(openPeriod.periodEnd)
+    : contract.expirationDate
+  const lines = await prisma.cOGRecord.findMany({
+    where: {
+      ...cogFacilityWhere(facilityIds),
+      transactionDate: {
+        gte: windowStart,
+        lt: new Date(windowEnd.getTime() + DAY_MS),
+      },
+      OR: [
+        { contractId: contract.id },
+        { vendorId: { in: contractVendorIds(contract) } },
+      ],
+    },
+    select: {
+      id: true,
+      poNumber: true,
+      vendorItemNo: true,
+      inventoryDescription: true,
+      transactionDate: true,
+      extendedPrice: true,
+      contractId: true,
+      matchStatus: true,
+    },
   })
+
+  const audit = buildLedgerRebateCalcAudit({
+    contract: {
+      id: contract.id,
+      name: contract.name,
+      vendor: contract.vendor.name,
+      type: contract.contractType,
+      effectiveDate: contract.effectiveDate,
+      expirationDate: contract.expirationDate,
+    },
+    ladderTiers: ladderTerm?.tiers ?? [],
+    openPeriod,
+    lines,
+    carveOut,
+    rebates,
+    asOf,
+  })
+
+  return serialize({ ...audit, openPeriod })
 }

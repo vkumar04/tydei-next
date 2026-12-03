@@ -185,6 +185,22 @@ describe("buildReportDataRows per-period earned/collected", () => {
       resolveCapital: noop,
       now: d("2026-05-01"),
     })
-    expect(row.rebateEarnedCanonical).toBe(7_777 + 1_000 + 2_500.5 + 3_000 + 125)
+    expect(row.rebateEarnedCanonical).toBe(1_000 + 2_500.5 + 3_000 + 125)
+  })
+
+  it("scopes header earned, collected and outstanding to the report range so they match the period rows", async () => {
+    const [row] = await buildReportDataRows({
+      contracts: [contractFixture()],
+      windowStart,
+      windowEnd,
+      computeSynthetic: noop,
+      resolveCapital: noop,
+      now: d("2026-12-01"),
+    })
+    const earnedRows = row.periods.reduce((s, p) => s + p.rebateEarned, 0)
+    const collectedRows = row.periods.reduce((s, p) => s + p.rebateCollected, 0)
+    expect(row.rebateEarnedCanonical).toBe(earnedRows)
+    expect(row.rebateCollectedCanonical).toBe(collectedRows)
+    expect(row.rebateOutstandingCanonical).toBeCloseTo(6_625.5 - 3_900, 6)
   })
 })

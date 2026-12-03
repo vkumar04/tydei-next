@@ -15,11 +15,31 @@ type ContractRow = {
 type CogRow = {
   transactionDate: Date
   extendedPrice: number
+  id?: string
+  poNumber?: string | null
+  vendorItemNo?: string | null
+  inventoryDescription?: string | null
+  contractId?: string | null
+  matchStatus?: string
+}
+
+type OpenPeriodStub = {
+  termId: string
+  periodStart: string
+  periodEnd: string
+  tierSpend: number
+  currentTier: number
+  currentPayable: number
 }
 
 type RebateRow = {
   payPeriodEnd: Date
   rebateEarned: number
+  id?: string
+  payPeriodStart?: Date
+  rebateCollected?: number
+  collectionDate?: Date | null
+  notes?: string | null
 }
 
 type TierRow = {
@@ -72,6 +92,7 @@ let poLineRows: POLineRow[] = []
 let scheduleRows: ScheduleRow[] = []
 
 let contractById: ContractRow | null = null
+let openPeriodStub: OpenPeriodStub | null = null
 let contractVendorName = "Vendor Co"
 
 vi.mock("@/lib/db", () => ({
@@ -175,6 +196,25 @@ vi.mock("@/lib/db", () => ({
   },
 }))
 
+vi.mock("@/lib/contracts/open-period-projection", () => ({
+  loadContractOpenPeriodProjection: vi.fn(async () => ({
+    projected: 0,
+    headline: null,
+    terms: [],
+  })),
+}))
+
+vi.mock("@/lib/contracts/facility-feed-freshness", () => ({
+  loadLatestFeedDate: vi.fn(async () => null),
+}))
+
+vi.mock("@/lib/contracts/open-period-tier-progress", () => ({
+  openPeriodTierProgress: vi.fn(() => openPeriodStub),
+  openPeriodLadderTerm: vi.fn(
+    (terms: Array<{ id: string }>) => (openPeriodStub ? terms[0] ?? null : null),
+  ),
+}))
+
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn(async () => ({
     facility: { id: "fac-test" },
@@ -201,6 +241,7 @@ beforeEach(() => {
   poLineRows = []
   scheduleRows = []
   contractById = null
+  openPeriodStub = null
   contractVendorName = "Vendor Co"
 })
 
@@ -335,93 +376,86 @@ describe("getRebateCalculationAudit", () => {
     totalValue: 1_000_000,
   }
 
+  const twoTiers: TierRow[] = [
+    {
+      tierNumber: 1,
+      tierName: "Tier 1",
+      spendMin: 0,
+      spendMax: 500_000,
+      rebateValue: 0.02,
+      rebateType: "percent_of_spend",
+    },
+    {
+      tierNumber: 2,
+      tierName: "Tier 2",
+      spendMin: 500_000,
+      spendMax: null,
+      rebateValue: 0.04,
+      rebateType: "percent_of_spend",
+    },
+  ]
+
+  const openPeriod = (over: Partial<OpenPeriodStub>): OpenPeriodStub => ({
+    termId: "term-1",
+    periodStart: "2026-01-01T00:00:00.000Z",
+    periodEnd: "2026-12-31T00:00:00.000Z",
+    tierSpend: 0,
+    currentTier: 1,
+    currentPayable: 0,
+    ...over,
+  })
+
   it("assembles the audit payload with contract + tier info", async () => {
     contractById = baseContract
-    tierRows = [
-      {
-        tierNumber: 1,
-        tierName: "Tier 1",
-        spendMin: 0,
-        spendMax: 500_000,
-        rebateValue: 0.02,
-        rebateType: "percent_of_spend",
-      },
-      {
-        tierNumber: 2,
-        tierName: "Tier 2",
-        spendMin: 500_000,
-        spendMax: null,
-        rebateValue: 0.04,
-        rebateType: "percent_of_spend",
-      },
-    ]
+    tierRows = twoTiers
+    openPeriodStub = openPeriod({})
     const result = await getRebateCalculationAudit("c-1")
     expect(result.contract.id).toBe("c-1")
     expect(result.contract.vendor).toBe("Vendor Co")
     expect(result.tiers).toHaveLength(2)
+    expect(result.tiers[0].maxSpend).toBe(500_000)
     expect(result.currentTier).toBe("Tier 1")
   })
 
-  it("partitions PO lines into inclusions vs excluded (off_contract + out_of_scope)", async () => {
+  it("partitions COG lines into matched inclusions vs exclusions by match status", async () => {
     contractById = baseContract
-    tierRows = [
+    tierRows = [{ ...twoTiers[0], spendMax: null, rebateValue: 0.05 }]
+    openPeriodStub = openPeriod({ tierSpend: 100_000, currentPayable: 5_000 })
+    cogRows = [
       {
-        tierNumber: 1,
-        tierName: "Tier 1",
-        spendMin: 0,
-        spendMax: null,
-        rebateValue: 0.05,
-        rebateType: "percent_of_spend",
-      },
-    ]
-    pricingRows = [
-      {
+        id: "cog-1",
+        poNumber: "PO-1",
         vendorItemNo: "SKU-ON",
-        effectiveDate: new Date("2026-01-01"),
-        expirationDate: new Date("2028-12-31"),
-      },
-    ]
-    poLineRows = [
-      {
-        id: "pl-1",
-        vendorItemNo: "SKU-ON",
+        transactionDate: new Date("2026-06-01"),
         extendedPrice: 100_000,
-        purchaseOrder: {
-          poNumber: "PO-1",
-          orderDate: new Date("2026-06-01"),
-          facilityId: "fac-test",
-          vendorId: "v-1",
-        },
+        contractId: "c-1",
+        matchStatus: "on_contract",
       },
       {
-        id: "pl-2",
+        id: "cog-2",
+        poNumber: "PO-2",
         vendorItemNo: "SKU-OFF",
+        transactionDate: new Date("2026-06-02"),
         extendedPrice: 50_000,
-        purchaseOrder: {
-          poNumber: "PO-2",
-          orderDate: new Date("2026-06-01"),
-          facilityId: "fac-test",
-          vendorId: "v-1",
-        },
+        contractId: null,
+        matchStatus: "off_contract_item",
       },
       {
-        id: "pl-3",
-        vendorItemNo: "SKU-ON",
+        id: "cog-3",
+        poNumber: "PO-3",
+        vendorItemNo: "SKU-OTHER",
+        transactionDate: new Date("2026-06-03"),
         extendedPrice: 25_000,
-        purchaseOrder: {
-          poNumber: "PO-3",
-          orderDate: new Date("2030-01-01"),
-          facilityId: "fac-test",
-          vendorId: "v-1",
-        },
+        contractId: "c-other",
+        matchStatus: "on_contract",
       },
     ]
     const result = await getRebateCalculationAudit("c-1")
-    expect(result.inclusions).toHaveLength(1)
-    expect(result.inclusions[0].poNumber).toBe("PO-1")
-    expect(result.excludedPOs).toHaveLength(2)
+    expect(result.inclusions.map((p) => p.poNumber)).toEqual(["PO-1"])
+    expect(result.excludedPOs.map((p) => p.poNumber).sort()).toEqual(["PO-2", "PO-3"])
     expect(result.calc.totalEligibleSpend).toBe(100_000)
-    expect(result.calc.grossRebate).toBe(5000)
+    expect(result.calc.grossRebate).toBe(5_000)
+    expect(result.lineCounts).toEqual({ included: 1, excluded: 2 })
   })
 
   it("returns empty tiers + zero rebate when contract has no terms", async () => {
@@ -432,51 +466,49 @@ describe("getRebateCalculationAudit", () => {
     expect(result.calc.totalEligibleSpend).toBe(0)
     expect(result.calc.grossRebate).toBe(0)
     expect(result.calc.netRebate).toBe(0)
+    expect(result.window).toBeNull()
   })
 
-  it("picks current tier based on cumulative eligible spend", async () => {
+  it("takes the current tier from the open-period projection, not a separate lookup", async () => {
     contractById = baseContract
-    tierRows = [
-      {
-        tierNumber: 1,
-        tierName: "Tier 1",
-        spendMin: 0,
-        spendMax: 500_000,
-        rebateValue: 0.02,
-        rebateType: "percent_of_spend",
-      },
-      {
-        tierNumber: 2,
-        tierName: "Tier 2",
-        spendMin: 500_000,
-        spendMax: null,
-        rebateValue: 0.04,
-        rebateType: "percent_of_spend",
-      },
-    ]
-    pricingRows = [
-      {
-        vendorItemNo: "SKU-ON",
-        effectiveDate: null,
-        expirationDate: null,
-      },
-    ]
-    poLineRows = [
-      {
-        id: "pl-1",
-        vendorItemNo: "SKU-ON",
-        extendedPrice: 600_000,
-        purchaseOrder: {
-          poNumber: "PO-1",
-          orderDate: new Date("2026-06-01"),
-          facilityId: "fac-test",
-          vendorId: "v-1",
-        },
-      },
-    ]
+    tierRows = twoTiers
+    openPeriodStub = openPeriod({ tierSpend: 600_000, currentTier: 2, currentPayable: 24_000 })
     const result = await getRebateCalculationAudit("c-1")
     expect(result.currentTier).toBe("Tier 2")
     expect(result.calc.currentTierRate).toBe(4)
+    expect(result.calc.grossRebate).toBe(24_000)
+  })
+
+  it("reports the Rebate ledger through the canonical reducers", async () => {
+    contractById = baseContract
+    tierRows = twoTiers
+    openPeriodStub = openPeriod({})
+    rebateRows = [
+      {
+        id: "r-1",
+        payPeriodStart: new Date("2026-01-01"),
+        payPeriodEnd: new Date("2026-03-31"),
+        rebateEarned: 1_000,
+        rebateCollected: 400,
+        collectionDate: new Date("2026-04-15"),
+        notes: "[auto-carve-out-accrual] term:t1",
+      },
+      {
+        id: "r-2",
+        payPeriodStart: new Date("2099-01-01"),
+        payPeriodEnd: new Date("2099-03-31"),
+        rebateEarned: 5_000,
+        rebateCollected: 0,
+        collectionDate: null,
+        notes: "[auto-accrual]",
+      },
+    ]
+    const result = await getRebateCalculationAudit("c-1")
+    expect(result.ledger.earnedToDate).toBe(1_000)
+    expect(result.ledger.collectedToDate).toBe(400)
+    expect(result.ledger.outstanding).toBe(600)
+    expect(result.ledger.rows.find((r) => r.id === "r-1")?.source).toBe("Carve Out")
+    expect(result.ledger.rows.find((r) => r.id === "r-2")?.closed).toBe(false)
   })
 })
 

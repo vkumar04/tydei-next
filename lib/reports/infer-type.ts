@@ -1,9 +1,18 @@
-export const PREFIX_TO_INFERRED_TYPE: Record<string, string> = {
+import {
+  AUTO_ACCRUAL_PREFIXES,
+  isEngineAccrualNotes,
+} from "@/lib/contracts/recompute/auto-accrual-prefixes"
+import { isRebateEarnedInWindow } from "@/lib/contracts/rebate-earned-filter"
+
+type EnginePrefix = (typeof AUTO_ACCRUAL_PREFIXES)[number]
+
+export const PREFIX_TO_INFERRED_TYPE: Record<EnginePrefix, string> = {
   "[auto-accrual]": "spend_rebate",
   "[auto-volume-accrual]": "volume_rebate",
   "[auto-po-accrual]": "po_rebate",
   "[auto-threshold-accrual]": "compliance_rebate",
   "[auto-invoice-accrual]": "payment_rebate",
+  "[auto-carve-out-accrual]": "carve_out",
   "[auto-true-up]": "spend_rebate",
 }
 
@@ -11,17 +20,15 @@ export function inferTypeFromNotes(notes: string | null): {
   termId: string | null
   fallbackType: string
 } {
-  if (!notes) return { termId: null, fallbackType: "manual" }
-  for (const [prefix, type] of Object.entries(PREFIX_TO_INFERRED_TYPE)) {
-    if (notes.startsWith(prefix)) {
-      const match = notes.match(/term:([a-z0-9]+)/i)
-      return {
-        termId: match?.[1] ?? null,
-        fallbackType: type,
-      }
-    }
+  if (!notes || !isEngineAccrualNotes(notes)) {
+    return { termId: null, fallbackType: "manual" }
   }
-  return { termId: null, fallbackType: "manual" }
+  const prefix = AUTO_ACCRUAL_PREFIXES.find((p) => notes.startsWith(p))
+  const match = notes.match(/term:([a-z0-9]+)/i)
+  return {
+    termId: match?.[1] ?? null,
+    fallbackType: prefix ? PREFIX_TO_INFERRED_TYPE[prefix] : "manual",
+  }
 }
 
 export interface RebateTypeBucket {
@@ -39,6 +46,7 @@ interface DecimalLike {
 
 export interface RebateRowForBucket {
   contractId: string
+  payPeriodEnd: Date | string | null | undefined
   rebateEarned: DecimalLike | number | string | null | undefined
   rebateCollected: DecimalLike | number | string | null | undefined
   collectionDate: Date | string | null | undefined
@@ -49,6 +57,7 @@ export function bucketRebatesByType(
   rebates: RebateRowForBucket[],
   termTypeById: Map<string, string>,
   sumCollected: (rows: RebateRowForBucket[]) => number,
+  asOf: Date = new Date(),
 ): RebateTypeBucket[] {
   const buckets = new Map<
     string,
@@ -78,7 +87,9 @@ export function bucketRebatesByType(
       contracts: new Set<string>(),
       inferred: false,
     }
-    bucket.earned += Number(r.rebateEarned ?? 0)
+    if (isRebateEarnedInWindow(r, null, asOf)) {
+      bucket.earned += Number(r.rebateEarned ?? 0)
+    }
     bucket.collected += sumCollected([r])
     bucket.rowCount += 1
     bucket.contracts.add(r.contractId)
