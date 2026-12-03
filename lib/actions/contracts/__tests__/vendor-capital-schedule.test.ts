@@ -3,6 +3,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 const mocks = vi.hoisted(() => ({
   findFirstMock: vi.fn(),
   findManyRebateMock: vi.fn().mockResolvedValue([]),
+  cogAggregateMock: vi.fn(async (args: { where: Record<string, unknown> }) => ({
+    _sum: { extendedPrice: args.where.contractId ? 12_345 : 0 },
+  })),
 }))
 
 vi.mock("@/lib/divisions/caller-divisions", async () => {
@@ -20,6 +23,7 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findFirst: mocks.findFirstMock },
     rebate: { findMany: mocks.findManyRebateMock },
+    cOGRecord: { aggregate: mocks.cogAggregateMock },
     contractPeriod: {
       aggregate: vi.fn(async () => ({ _sum: { paymentActual: 0 } })),
     },
@@ -33,7 +37,7 @@ vi.mock("@/lib/actions/auth", () => ({
   })),
 }))
 
-const { findFirstMock, findManyRebateMock } = mocks
+const { findFirstMock, findManyRebateMock, cogAggregateMock } = mocks
 
 vi.mock("@/lib/serialize", () => ({
   serialize: <T,>(x: T): T => x,
@@ -54,6 +58,7 @@ describe("getVendorContractCapitalSchedule (Charles audit suggestion #3)", () =>
       contractType: "tie_in",
       vendorId: "v-test",
       facilityId: "f-1",
+      contractFacilities: [{ facilityId: "f-2" }],
       effectiveDate: new Date("2025-01-01"),
       amortizationShape: "symmetrical",
       amortizationRows: [],
@@ -82,6 +87,12 @@ describe("getVendorContractCapitalSchedule (Charles audit suggestion #3)", () =>
     expect(result.downPayment).toBe(20000)
     expect(result.financedPrincipal).toBe(80000)
     expect(result.schedule.length).toBe(60)
+    expect(result.rolling12Spend).toBe(12_345)
+    const cogWhere = cogAggregateMock.mock.calls[0]![0].where
+    expect(cogWhere.contractId).toBe("c-1")
+    expect(cogWhere.matchStatus).toEqual({ in: ["on_contract", "price_variance"] })
+    expect(cogWhere.facilityId).toEqual({ in: ["f-1", "f-2"] })
+    expect(cogWhere).not.toHaveProperty("vendorId")
     expect(findFirstMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {

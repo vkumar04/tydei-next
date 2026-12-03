@@ -579,12 +579,14 @@ export async function resendTeamInvitation(
     if (expired && (sent.ok || sent.code === "EMAIL_NOT_SENT")) {
       const cancelled = await cancelInvitationViaAuth(invitation.id).catch((err: unknown) => {
         unstable_rethrow(err)
-        return { ok: false as const, error: String(err) }
+        console.error("[resendTeamInvitation] cancelling the expired invitation threw", err, {
+          invitationId: invitation.id,
+        })
+        return { ok: false as const }
       })
       if (!cancelled.ok) {
         console.error("[resendTeamInvitation] new invitation sent; the expired one was not cancelled", {
           invitationId: invitation.id,
-          error: cancelled.error,
         })
       }
     }

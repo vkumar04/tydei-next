@@ -23,8 +23,10 @@ import { staleCaseDateWarning } from "@/lib/case-costing/stale-case-date-warning
 import { normalizeImportedPayorClass } from "@/lib/case-costing/payor-mix"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 import {
+  caseSupplyCompliance,
   computeCaseCompliance,
   summarizeFacilityCompliance,
+  type CaseSupplyCompliance,
 } from "@/lib/case-costing/compliance"
 
 export interface CaseWithRelations {
@@ -39,6 +41,7 @@ export interface CaseWithRelations {
   reimbursementContractName: string | null
   margin: number
   complianceStatus: string
+  supplyCompliance: CaseSupplyCompliance
   procedureCount: number
   supplyCount: number
 }
@@ -127,7 +130,14 @@ export async function getCases(input: {
       where,
       include: {
         procedures: { select: { id: true, cptCode: true } },
-        supplies: { select: { id: true } },
+        supplies: {
+          select: {
+            id: true,
+            vendorItemNo: true,
+            isOnContract: true,
+            extendedCost: true,
+          },
+        },
       },
       orderBy: { dateOfSurgery: "desc" },
       skip: (page - 1) * pageSize,
@@ -168,6 +178,13 @@ export async function getCases(input: {
         ),
         margin: effectiveMargin,
         complianceStatus: c.complianceStatus,
+        supplyCompliance: caseSupplyCompliance(
+          c.supplies.map((s) => ({
+            vendorItemNo: s.vendorItemNo,
+            isOnContract: s.isOnContract,
+            extendedCost: Number(s.extendedCost),
+          })),
+        ),
         procedureCount: c.procedures.length,
         supplyCount: c.supplies.length,
       }

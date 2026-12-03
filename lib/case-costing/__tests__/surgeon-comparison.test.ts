@@ -18,7 +18,12 @@ const c = (
   totalSpend,
   totalReimbursement,
   reimbursementBasis: "stored",
-  complianceStatus: "compliant",
+  supplyCompliance: {
+    totalSupplySpend: totalSpend,
+    onContractSpend: totalSpend,
+    offContractSpend: 0,
+    compliancePercent: 100,
+  },
 })
 
 const cases = [
