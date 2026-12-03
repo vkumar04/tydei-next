@@ -993,6 +993,83 @@ never the test.
   fulfilled, fulfilled) sits beside the status (`poVendorProgress`); the
   vendor acts only on a sent PO and the facility status flow is unchanged.
   Only a draft can be edited (`updateDraftPurchaseOrder`).
+- **Invoice validation has one reducer.** `validateInvoiceLines` and
+  `invoiceValidationTotals` (`lib/invoices/validation.ts`) own every invoice
+  finding and dollar: price variance, off-contract, ambiguous contract, unit
+  mismatch, quantity over the PO, duplicates and a stated-total mismatch.
+  `persistInvoiceValidation` (`lib/invoices/validation-store.ts`) is the only
+  writer of the stored result (`contractPrice`, `variancePercent`,
+  `varianceAmount`, `poExcess*`, `validationFlags`, `pricingContractId`,
+  `Invoice.validatedAt`); the list, export, summary cards and `pricing_error`
+  alerts read those columns through `invoiceRowValidation` /
+  `summarizeInvoices` (`lib/invoices/list-row.ts`), and the detail page
+  computes live through the same reducer. An invoice with no `validatedAt` is
+  "Not validated" — never a match — and a line with no contract price is
+  off-contract, never priced at its own invoice price.
+  - **Which contract prices a line:** `resolveSkuContract`
+    (`lib/contracts/resolve-sku-contract.ts`) over the contracts in force on
+    the invoice date that carry the SKU: the PO line's `contractId`, then
+    the PO's `contractId`, when that contract is a candidate; otherwise the
+    single candidate. Two or more candidates with no explicit link is
+    `ambiguous_contract`: no contract price is assumed and it is a finding.
+    Never pick by closest price. The line stores and shows the contract used
+    and how many other contracts carry the SKU. Candidates come from the same
+    loader as PO lines (`facilityPOContractWhere`, `loadContractPricesBySku`,
+    which drops pricing rows outside their own dates through
+    `contractPriceInForceOn`), and `pickLineContract` delegates to
+    `resolveSkuContract`, so a PO line and its invoice line resolve the same
+    contract and price (`po-invoice-contract-parity.test.ts`). Void invoices
+    are left out of invoice-count rebates, renewal risk and contract
+    insights.
+  - **Units:** when the line and the contract (or PO line) both state a unit
+    and it is the same (case- and space-insensitive), any price difference is
+    a price variance. Only when one side is missing or the units differ is a
+    unit inferred, by `computeCogSavings`'s near-integer-multiple rule; a
+    mismatched line gets `uom_mismatch`, $0 variance and no percent.
+  - **PO quantity:** a line is over the PO when its quantity exceeds what the
+    PO line has left after every earlier invoice on the same PO (ordered by
+    `createdAt`, then id), whatever its approval state, except drafts, void
+    invoices and invoices that repeat an earlier invoice number. Credits
+    (negative quantities) give quantity back; lines in another unit are
+    converted to PO units first. A summary counts the overcharge on units
+    beyond the PO once (`billedOver`), not in both totals.
+  - **Duplicates:** the same vendor, facility and invoice number, normalized
+    by `normalizeInvoiceNumber` (lower case, every whitespace run removed),
+    is rejected on import and vendor submission under a per-number advisory
+    lock (`lib/invoices/invoice-number.ts`), and flagged
+    (`duplicate_invoice`, with `Invoice.duplicateOfId`) on the later of two
+    existing rows; the same total and date under a different number is
+    `possible_duplicate`, unless the two invoices link to different POs.
+    Void invoices are ignored by both checks.
+  - **Void:** `voidInvoice` (facility, `requireCanMutate`, reason audited)
+    sets `status: "void"`. A void invoice consumes no PO quantity, is no
+    duplicate original and drops out of the summary; paid invoices cannot be
+    voided.
+  - **Vendor portal:** vendor invoice reads go through
+    `gateVendorInvoicePricing` (`lib/invoices/vendor-rows.ts`) with an
+    explicit select. Contract-derived fields (contract total, variance,
+    off-contract and over-PO amounts, line flags, flagged count) are returned
+    only when every line's `pricingContractId` is a contract the caller is
+    primary on and can see by division; otherwise they are null. Duplicate
+    flags reach the vendor only when the earlier invoice is visible to them.
+    The facility's `disputeResolutionNote` is never sent to the vendor.
+    `vendor-division-scope-scanner.test.ts` flags a vendor-side invoice read
+    that uses `include`, selects pricing fields or reads validation totals
+    without the gate.
+  - **Invoice actions return `SafeResult`** (`{ ok: false, error }`) instead
+    of throwing, because production redacts thrown server-action messages.
+    Status helpers live in `lib/invoices/status.ts`: `pending` and
+    `submitted` await review, `verified` is approved, then `paid`; `void` is
+    terminal. Approval is refused while the invoice is disputed, has flagged
+    lines or has never been validated. Approve and mark-paid with open
+    findings require an acknowledgement with a reason, recorded on the audit
+    row (`acknowledgedFindings`, `acknowledgementReason`).
+  - `pricing_error` alerts are synthesized from the stored findings
+    (`lib/alerts/invoice-pricing-alerts.ts`), facility portal only, one per
+    invoice awaiting review, and resolve when the invoice is approved or its
+    dispute is resolved or rejected. After changing validation rules, run
+    `scripts/revalidate-invoices.ts` (see Operations) or press
+    **Re-validate invoices** on the Invoice Validation page.
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are
@@ -1237,6 +1314,17 @@ Jev use with `scripts/eval-column-mapping.ts` or
   and off-contract flag until they are written again.
   `scripts/relink-po-line-contracts.ts "<facility name>"` re-resolves every
   PO line of a facility against contract pricing (dry run unless `--apply`).
+- **After an invoice-validation change.** Stored invoice findings are
+  rewritten only when an invoice is re-validated. As a release step, after
+  the deploy and its migrations, run
+  `bun scripts/revalidate-invoices.ts "<facility name>"` once per facility
+  against that environment's database (dry run unless `--apply`; `--help`
+  prints what it does). It recomputes every non-void invoice with
+  `persistInvoiceValidation`, writes only the ones whose stored result is
+  missing or stale (a second run changes nothing), syncs the facility's
+  `pricing_error` alerts and prints a summary. The in-app **Re-validate
+  invoices** button does the same for invoices awaiting review or never
+  validated, in chunks of 100.
 - **Production snapshot.** `bash scripts/refresh-prod-snapshot.sh` dumps the
   Railway `production` database (read-only `pg_dump`) into a local container
   `tydei-prod-snapshot` on port 5437 (`SNAPSHOT_PORT` to change). `--check`

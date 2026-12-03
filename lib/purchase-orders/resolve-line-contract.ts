@@ -1,4 +1,5 @@
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
+import { resolveSkuContract } from "@/lib/contracts/resolve-sku-contract"
 
 export interface LineContractCandidate {
   contractId: string
@@ -36,23 +37,13 @@ export function pickLineContract<T extends LineContractCandidate>(
   candidates: readonly T[],
   line: LineContractRequest,
 ): LineContractPick<T> {
-  if (candidates.length === 0) return { kind: "none" }
-  for (const preferred of [line.contractId, line.poContractId]) {
-    if (!preferred) continue
-    const match = candidates.find((c) => c.contractId === preferred)
-    if (match) return { kind: "contract", candidate: match }
-  }
-  const byContract = new Map<string, T>()
-  for (const c of candidates) {
-    if (!byContract.has(c.contractId)) byContract.set(c.contractId, c)
-  }
-  if (byContract.size === 1) {
-    return { kind: "contract", candidate: Array.from(byContract.values())[0] }
-  }
-  return {
-    kind: "ambiguous",
-    contractIds: Array.from(byContract.keys()).sort(),
-  }
+  const resolution = resolveSkuContract(candidates, {
+    poLineContractId: line.contractId ?? null,
+    poContractId: line.poContractId ?? null,
+  })
+  if (resolution.kind === "resolved") return { kind: "contract", candidate: resolution.candidate }
+  if (resolution.kind === "ambiguous") return { kind: "ambiguous", contractIds: resolution.contractIds }
+  return { kind: "none" }
 }
 
 export interface POContractSummary {

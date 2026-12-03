@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
   primaryContractOwnershipWhereVendor,
-  purchaseOrderLinesVisibleWhere,
+  purchaseOrderPrimaryVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { PO_COMMITTED_STATUSES } from "@/lib/purchase-orders/status-flow"
 import { serialize } from "@/lib/serialize"
@@ -58,7 +58,7 @@ export async function getVendorRebateCalculationAudit(
             status: { in: [...PO_COMMITTED_STATUSES] },
           },
           { OR: [{ contractId: null }, { contractId: contract.id }] },
-          purchaseOrderLinesVisibleWhere(vendor.id, divisionIds),
+          purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds),
         ],
       },
     },

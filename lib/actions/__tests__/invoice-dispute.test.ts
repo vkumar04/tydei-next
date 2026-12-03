@@ -71,6 +71,12 @@ vi.mock("next/cache", () => ({
   revalidatePath: (p: string) => revalidatePathMock(p),
 }))
 
+const syncAlertsMock = vi.fn(async (_label: string, _facilityId: string) => {})
+vi.mock("@/lib/alerts/invoice-pricing-alerts", () => ({
+  syncPricingErrorAlertsSafely: (label: string, facilityId: string) =>
+    syncAlertsMock(label, facilityId),
+}))
+
 import {
   flagInvoiceAsDisputed,
   resolveInvoiceDispute,
@@ -107,36 +113,39 @@ describe("flagInvoiceAsDisputed", () => {
     expect(lastUpdate?.data.disputeStatus).toBe("disputed")
     expect(lastUpdate?.data.disputeNote).toBe("Price mismatch on line 3")
     expect(lastUpdate?.data.disputeAt).toBeInstanceOf(Date)
-    expect(typeof result.disputeAt).toBe("string")
+    expect(result).toEqual({
+      ok: true,
+      data: { id: "inv-1", invoiceNumber: "INV-42", disputeStatus: "disputed" },
+    })
     expect(revalidatePathMock).toHaveBeenCalledWith(
       "/dashboard/invoice-validation"
     )
   })
 
-  it("throws when note is empty", async () => {
+  it("returns a typed error when note is empty", async () => {
     seed({ id: "inv-1" })
 
     await expect(
       flagInvoiceAsDisputed({ invoiceId: "inv-1", note: "" })
-    ).rejects.toThrow(/note is required/i)
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/note is required/i) })
 
     expect(update).not.toHaveBeenCalled()
   })
 
-  it("throws when note is whitespace-only", async () => {
+  it("returns a typed error when note is whitespace-only", async () => {
     seed({ id: "inv-1" })
 
     await expect(
       flagInvoiceAsDisputed({ invoiceId: "inv-1", note: "   " })
-    ).rejects.toThrow(/note is required/i)
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/note is required/i) })
   })
 
-  it("throws when invoice belongs to another facility", async () => {
+  it("returns a typed error when invoice belongs to another facility", async () => {
     seed({ id: "inv-1", facilityId: "fac-other" })
 
     await expect(
       flagInvoiceAsDisputed({ invoiceId: "inv-1", note: "hello" })
-    ).rejects.toThrow(/not found/i)
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/not found/i) })
 
     expect(update).not.toHaveBeenCalled()
   })
@@ -186,6 +195,7 @@ describe("resolveInvoiceDispute", () => {
     expect(logAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({ action: "invoice.dispute_resolved" })
     )
+    expect(syncAlertsMock).toHaveBeenCalledWith("resolveInvoiceDispute", "fac-1")
   })
 
   it("transitions disputed → rejected", async () => {
@@ -206,25 +216,25 @@ describe("resolveInvoiceDispute", () => {
     )
   })
 
-  it("throws when invoice is not currently disputed", async () => {
+  it("returns a typed error when invoice is not currently disputed", async () => {
     seed({ id: "inv-1", disputeStatus: "none" })
 
     await expect(
       resolveInvoiceDispute({ invoiceId: "inv-1", resolution: "resolved" })
-    ).rejects.toThrow(/disputed invoices/i)
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/disputed invoices/i) })
 
     expect(update).not.toHaveBeenCalled()
   })
 
-  it("throws when trying to re-resolve an already-resolved invoice", async () => {
+  it("returns a typed error when trying to re-resolve an already-resolved invoice", async () => {
     seed({ id: "inv-1", disputeStatus: "resolved" })
 
     await expect(
       resolveInvoiceDispute({ invoiceId: "inv-1", resolution: "resolved" })
-    ).rejects.toThrow(/disputed invoices/i)
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/disputed invoices/i) })
   })
 
-  it("appends resolution note to existing disputeNote", async () => {
+  it("stores the resolution note apart from the vendor-visible dispute reason", async () => {
     seed({
       id: "inv-1",
       disputeStatus: "disputed",
@@ -237,12 +247,11 @@ describe("resolveInvoiceDispute", () => {
       note: "Credit memo issued",
     })
 
-    expect(lastUpdate?.data.disputeNote).toBe(
-      "Line 3 overcharge\nResolution: Credit memo issued"
-    )
+    expect(lastUpdate?.data.disputeNote).toBeUndefined()
+    expect(lastUpdate?.data.disputeResolutionNote).toBe("Credit memo issued")
   })
 
-  it("leaves disputeNote unchanged when no resolution note provided", async () => {
+  it("leaves the dispute reason unchanged and clears the resolution note when none is provided", async () => {
     seed({
       id: "inv-1",
       disputeStatus: "disputed",
@@ -254,10 +263,11 @@ describe("resolveInvoiceDispute", () => {
       resolution: "resolved",
     })
 
-    expect(lastUpdate?.data.disputeNote).toBe("Original")
+    expect(lastUpdate?.data.disputeNote).toBeUndefined()
+    expect(lastUpdate?.data.disputeResolutionNote).toBeNull()
   })
 
-  it("throws when invoice belongs to another facility", async () => {
+  it("returns a typed error when invoice belongs to another facility", async () => {
     seed({
       id: "inv-1",
       facilityId: "fac-other",
@@ -266,6 +276,6 @@ describe("resolveInvoiceDispute", () => {
 
     await expect(
       resolveInvoiceDispute({ invoiceId: "inv-1", resolution: "resolved" })
-    ).rejects.toThrow(/not found/i)
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/not found/i) })
   })
 })

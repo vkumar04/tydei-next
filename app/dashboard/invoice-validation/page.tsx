@@ -1,5 +1,6 @@
 import { requireFacility } from "@/lib/actions/auth"
 import { prisma } from "@/lib/db"
+import { isRetiredVendorName } from "@/lib/vendors/retired-vendor"
 import { InvoiceValidationClient } from "@/components/facility/invoices/invoice-validation-client"
 
 export default async function InvoiceValidationPage() {
@@ -14,7 +15,7 @@ export default async function InvoiceValidationPage() {
   return (
     <InvoiceValidationClient
       facilityId={facility.id}
-      vendors={vendors}
+      vendors={vendors.filter((v) => !isRetiredVendorName(v.name))}
     />
   )
 }

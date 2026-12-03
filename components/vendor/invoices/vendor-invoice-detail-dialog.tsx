@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   DollarSign,
   FileText,
+  Lock,
   Package,
   TrendingDown,
   TrendingUp,
@@ -25,9 +26,11 @@ import { Separator } from "@/components/ui/separator"
 import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import {
   isDisputedInvoice,
-  statusConfig,
+  statusEntry,
   type InvoiceRow,
 } from "./vendor-invoice-shared"
+import { isApprovedStatus, isAwaitingReview } from "@/lib/invoices/status"
+import { INVOICE_FLAG_LABEL } from "@/lib/invoices/validation"
 
 export interface VendorInvoiceDetailDialogProps {
   invoice: InvoiceRow | null
@@ -50,19 +53,14 @@ export function VendorInvoiceDetailDialog({
                 <DialogTitle className="text-xl">
                   {invoice.invoiceNumber}
                 </DialogTitle>
-                <Badge
-                  className={
-                    statusConfig[invoice.status]?.color ??
-                    "bg-muted text-muted-foreground"
-                  }
-                >
+                <Badge className={statusEntry(invoice.status).color}>
                   {(() => {
-                    const cfg = statusConfig[invoice.status]
-                    const StatusIcon = cfg?.icon ?? FileText
+                    const cfg = statusEntry(invoice.status)
+                    const StatusIcon = cfg.icon
                     return (
                       <>
                         <StatusIcon className="h-3 w-3 mr-1" />
-                        {cfg?.label ?? invoice.status}
+                        {cfg.label}
                       </>
                     )
                   })()}
@@ -128,44 +126,64 @@ export function VendorInvoiceDetailDialog({
                 </div>
                 <p className="text-lg font-semibold">{invoice.lineItemCount}</p>
               </div>
-              <div className="rounded-lg border p-3 space-y-1">
-                <div className="flex items-center gap-1.5">
-                  {invoice.variancePercent > 0 ? (
-                    <TrendingUp className="h-3.5 w-3.5 text-red-500" />
-                  ) : (
-                    <TrendingDown className="h-3.5 w-3.5 text-green-500" />
-                  )}
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                    Variance
+              {invoice.pricingVisible &&
+              invoice.variance !== null &&
+              invoice.variancePercent !== null ? (
+                <div className="rounded-lg border p-3 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    {invoice.variancePercent > 0 ? (
+                      <TrendingUp className="h-3.5 w-3.5 text-red-500" />
+                    ) : (
+                      <TrendingDown className="h-3.5 w-3.5 text-green-500" />
+                    )}
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                      Variance
+                    </p>
+                  </div>
+                  <p className="text-lg font-semibold">
+                    {formatCurrency(invoice.variance)}{" "}
+                    <span
+                      className={`text-sm ${invoice.variancePercent > 0 ? "text-red-600 dark:text-red-400" : "text-green-600 dark:text-green-400"}`}
+                    >
+                      ({invoice.variancePercent > 0 ? "+" : ""}
+                      {invoice.variancePercent.toFixed(1)}%)
+                    </span>
                   </p>
                 </div>
-                <p className="text-lg font-semibold">
-                  {formatCurrency(invoice.variance)}{" "}
-                  <span
-                    className={`text-sm ${invoice.variancePercent > 0 ? "text-red-600 dark:text-red-400" : "text-green-600 dark:text-green-400"}`}
-                  >
-                    ({invoice.variancePercent > 0 ? "+" : ""}
-                    {invoice.variancePercent.toFixed(1)}%)
-                  </span>
-                </p>
-              </div>
-              <div className="rounded-lg border p-3 space-y-1">
-                <div className="flex items-center gap-1.5">
-                  <AlertTriangle className="h-3.5 w-3.5 text-orange-500" />
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                    Flagged Items
+              ) : (
+                <div className="rounded-lg border p-3 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                      Contract pricing
+                    </p>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {invoice.validated
+                      ? "Reviewed by the facility"
+                      : "Not validated yet"}
                   </p>
                 </div>
-                <p className="text-lg font-semibold">
-                  {invoice.flaggedCount}
-                  {invoice.flaggedCount > 0 && (
-                    <span className="text-sm text-red-500 ml-1">issues</span>
-                  )}
-                </p>
-              </div>
+              )}
+              {invoice.flaggedCount !== null && (
+                <div className="rounded-lg border p-3 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 text-orange-500" />
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                      Flagged Items
+                    </p>
+                  </div>
+                  <p className="text-lg font-semibold">
+                    {invoice.flaggedCount}
+                    {invoice.flaggedCount > 0 && (
+                      <span className="text-sm text-red-500 ml-1">issues</span>
+                    )}
+                  </p>
+                </div>
+              )}
             </div>
 
-            {invoice.flaggedCount > 0 && (
+            {invoice.flaggedCount !== null && invoice.flaggedCount > 0 && (
               <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 p-4">
                 <div className="flex items-center gap-2 text-red-800 dark:text-red-300">
                   <AlertTriangle className="h-5 w-5" />
@@ -180,20 +198,31 @@ export function VendorInvoiceDetailDialog({
               </div>
             )}
 
-            {invoice.status === "validated" && (
-              <div className="rounded-lg border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-950/30 p-4">
-                <div className="flex items-center gap-2 text-green-800 dark:text-green-300">
-                  <CheckCircle2 className="h-5 w-5" />
-                  <span className="font-semibold">Invoice Validated</span>
+            {invoice.validated && invoice.flags.length > 0 && (
+              <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-4">
+                <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="h-5 w-5" />
+                  <span className="font-semibold">Validation findings</span>
                 </div>
-                <p className="text-sm text-green-700 dark:text-green-400 mt-1">
-                  All line items match contracted pricing. Invoice has been
-                  approved for processing.
+                <p className="text-sm text-amber-700 dark:text-amber-400 mt-1">
+                  {invoice.flags.map((f) => INVOICE_FLAG_LABEL[f]).join(" · ")}
                 </p>
               </div>
             )}
 
-            {invoice.status === "approved" && (
+            {isAwaitingReview(invoice.status) && !isDisputedInvoice(invoice) && (
+              <div className="rounded-lg border p-4">
+                <div className="flex items-center gap-2">
+                  <FileText className="h-5 w-5 text-muted-foreground" />
+                  <span className="font-semibold">Awaiting facility review</span>
+                </div>
+                <p className="text-sm text-muted-foreground mt-1">
+                  The facility has this invoice and has not approved it yet.
+                </p>
+              </div>
+            )}
+
+            {isApprovedStatus(invoice.status) && (
               <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 p-4">
                 <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
                   <CheckCircle2 className="h-5 w-5" />
@@ -228,6 +257,11 @@ export function VendorInvoiceDetailDialog({
                   This invoice is under dispute. Please review the flagged
                   items and contact the facility for resolution.
                 </p>
+                {invoice.disputeNote && (
+                  <p className="text-sm text-red-800 dark:text-red-200 mt-2 whitespace-pre-wrap">
+                    {invoice.disputeNote}
+                  </p>
+                )}
               </div>
             )}
 

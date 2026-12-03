@@ -17,6 +17,7 @@ import {
   type InvoiceLineForVariance,
 } from "@/lib/contracts/price-variance"
 import { serialize } from "@/lib/serialize"
+import { VOID_STATUS } from "@/lib/invoices/status"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import {
@@ -61,8 +62,9 @@ export async function getContractInsights(contractId: string) {
           JOIN invoice i ON i.id = il."invoiceId"
           WHERE i."facilityId" IN (${Prisma.join(spendFacilityIds)})
             AND i."vendorId" IN (${Prisma.join(vendorIds)})
+            AND i.status <> ${VOID_STATUS}
             AND il."vendorItemNo" IS NOT NULL
-            AND ${skuKeySql(Prisma.sql`il."vendorItemNo"`)} IN (${Prisma.join(pricedKeys)})
+            AND ${skuKeySql(Prisma.sql`il."vendorItemNo"`)} = ANY(${pricedKeys}::text[])
         `
   const invoiceLines =
     matchedLineIds.length === 0
@@ -70,7 +72,7 @@ export async function getContractInsights(contractId: string) {
       : await prisma.invoiceLineItem.findMany({
           where: {
             id: { in: matchedLineIds.map((r) => r.id) },
-            invoice: { ...spendFacilityWhere, vendorId: { in: vendorIds } },
+            invoice: { ...spendFacilityWhere, vendorId: { in: vendorIds }, status: { not: VOID_STATUS } },
           },
           select: {
             id: true,

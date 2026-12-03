@@ -5,7 +5,11 @@ export const invoiceLineItemSchema = z.object({
   inventoryDescription: z.string().min(1),
   vendorItemNo: z.string().optional(),
   invoicePrice: z.number().min(0),
-  invoiceQuantity: z.number().int().min(1),
+  invoiceQuantity: z
+    .number()
+    .int()
+    .refine((q) => q !== 0, "Quantity cannot be zero"),
+  uom: z.string().trim().max(12).optional(),
 })
 
 export type InvoiceLineItemInput = z.infer<typeof invoiceLineItemSchema>
@@ -22,6 +26,7 @@ export const importInvoiceSchema = z.object({
   shippingAmount: z.number().min(0).optional(),
   discountAmount: z.number().min(0).optional(),
   notes: z.string().max(2000).optional(),
+  statedTotal: z.number().optional(),
   lineItems: z.array(invoiceLineItemSchema).min(1, "At least one line item is required"),
 })
 

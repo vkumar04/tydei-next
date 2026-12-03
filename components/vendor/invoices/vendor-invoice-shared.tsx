@@ -9,14 +9,8 @@ import {
   FileUp,
 } from "lucide-react"
 
-export type InvoiceStatus =
-  | "draft"
-  | "submitted"
-  | "pending"
-  | "validated"
-  | "disputed"
-  | "approved"
-  | "paid"
+import type { InvoiceFlag } from "@/lib/invoices/validation"
+import { vendorInvoiceBucket } from "@/lib/invoices/status"
 
 export type InvoiceRow = {
   id: string
@@ -27,10 +21,20 @@ export type InvoiceRow = {
   totalInvoiceCost: number | string | null
   status: string
   disputeStatus?: "none" | "disputed" | "resolved" | "rejected"
+  disputeNote: string | null
   lineItemCount: number
-  flaggedCount: number
-  variance: number
-  variancePercent: number
+  flaggedCount: number | null
+  variance: number | null
+  variancePercent: number | null
+  validated: boolean
+  pricingVisible: boolean
+  hasFindings: boolean
+  flags: InvoiceFlag[]
+}
+
+export function vendorStatusTab(inv: { status: string }): string {
+  const bucket = vendorInvoiceBucket(inv.status)
+  return bucket === "sent" ? "submitted" : bucket
 }
 
 export function isDisputedInvoice(inv: {
@@ -46,6 +50,14 @@ export interface StatusConfigEntry {
   icon: React.ElementType
 }
 
+export const UNKNOWN_STATUS_COLOR = "bg-muted text-muted-foreground"
+
+export function statusEntry(status: string): StatusConfigEntry {
+  return (
+    statusConfig[status] ?? { label: status, color: UNKNOWN_STATUS_COLOR, icon: FileText }
+  )
+}
+
 export const statusConfig: Record<string, StatusConfigEntry> = {
   draft: {
     label: "Draft",
@@ -59,15 +71,21 @@ export const statusConfig: Record<string, StatusConfigEntry> = {
     icon: FileUp,
   },
   pending: {
-    label: "Pending",
+    label: "In review",
     color:
       "bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300",
     icon: FileText,
   },
-  validated: {
-    label: "Validated",
+  verified: {
+    label: "Approved",
     color:
-      "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300",
+      "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300",
+    icon: CheckCircle2,
+  },
+  validated: {
+    label: "Approved",
+    color:
+      "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300",
     icon: CheckCircle2,
   },
   disputed: {
@@ -80,6 +98,11 @@ export const statusConfig: Record<string, StatusConfigEntry> = {
     color:
       "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300",
     icon: CheckCircle2,
+  },
+  void: {
+    label: "Void",
+    color: UNKNOWN_STATUS_COLOR,
+    icon: FileText,
   },
   paid: {
     label: "Paid",
@@ -97,6 +120,7 @@ export const statusTabs: {
   { value: "all", label: "All", icon: FileText },
   { value: "draft", label: "Draft", icon: Clock },
   { value: "submitted", label: "Sent", icon: FileUp },
+  { value: "approved", label: "Approved", icon: CheckCircle2 },
   { value: "paid", label: "Paid", icon: DollarSign },
   { value: "disputed", label: "Disputed", icon: AlertTriangle },
 ]
