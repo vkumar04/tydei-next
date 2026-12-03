@@ -1,7 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-const { createMock, deleteMock, findUniqueOrThrowMock, countMock, deleteObjectMock } =
-  vi.hoisted(() => ({
+const {
+  createMock,
+  deleteMock,
+  findUniqueOrThrowMock,
+  countMock,
+  deleteObjectMock,
+  caseUpdateManyMock,
+  order,
+} = vi.hoisted(() => ({
+    order: { calls: [] as string[], inTransaction: false },
+    caseUpdateManyMock: vi.fn(),
     createMock: vi.fn(),
     deleteMock: vi.fn(),
     findUniqueOrThrowMock: vi.fn(),
@@ -18,7 +27,15 @@ vi.mock("@/lib/db", () => {
       count: countMock,
       findMany: vi.fn(async () => []),
     },
-    $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(client),
+    case: { updateMany: caseUpdateManyMock },
+    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
+      order.inTransaction = true
+      try {
+        return await fn(client)
+      } finally {
+        order.inTransaction = false
+      }
+    },
   }
   return { prisma: client }
 })
@@ -55,6 +72,15 @@ beforeEach(() => {
   createMock.mockResolvedValue({ id: "pc-1" })
   findUniqueOrThrowMock.mockResolvedValue({ s3Key: null })
   countMock.mockResolvedValue(0)
+  order.calls = []
+  caseUpdateManyMock.mockImplementation(async () => {
+    order.calls.push(`unlink:${order.inTransaction}`)
+    return { count: 1 }
+  })
+  deleteMock.mockImplementation(async () => {
+    order.calls.push(`delete:${order.inTransaction}`)
+    return { id: "pc-1" }
+  })
 })
 
 describe("createFacilityPayorContract s3Key", () => {
@@ -92,6 +118,24 @@ describe("createFacilityPayorContract s3Key", () => {
       }),
     ).rejects.toThrow()
     expect(createMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("deleteFacilityPayorContract case links", () => {
+  it("clears the link and its source on the facility's cases before deleting, in one transaction", async () => {
+    await deleteFacilityPayorContract("pc-1")
+    expect(caseUpdateManyMock).toHaveBeenCalledWith({
+      where: { payorContractId: "pc-1", facilityId: "fac-1" },
+      data: { payorContractId: null, payorLinkSource: null },
+    })
+    expect(order.calls).toEqual(["unlink:true", "delete:true"])
+  })
+
+  it("touches no case when the contract is not the caller's", async () => {
+    findUniqueOrThrowMock.mockRejectedValue(new Error("No PayorContract found"))
+    await expect(deleteFacilityPayorContract("pc-other")).rejects.toThrow()
+    expect(caseUpdateManyMock).not.toHaveBeenCalled()
+    expect(deleteMock).not.toHaveBeenCalled()
   })
 })
 

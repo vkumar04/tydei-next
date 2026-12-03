@@ -6,6 +6,11 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
+import { payorRateEligibleContractWhere } from "@/lib/case-costing/payor-rate-schedule"
+import {
+  payorContractTermContains,
+  payorDayKey,
+} from "@/lib/case-costing/payor-contract-term"
 
 const setCasePayorContractSchema = z.object({
   caseId: z.string().min(1).max(64),
@@ -31,17 +36,29 @@ export async function setCasePayorContract(
   const previous = await prisma.$transaction(async (tx) => {
     const existing = await tx.case.findFirst({
       where: { id: input.caseId, facilityId: facility.id },
-      select: { id: true, payorContractId: true, payorLinkSource: true },
+      select: {
+        id: true,
+        dateOfSurgery: true,
+        payorContractId: true,
+        payorLinkSource: true,
+      },
     })
-    if (!existing) throw new Error("setCasePayorContract: case not found")
+    if (!existing) throw new Error("Could not link the case: case not found.")
 
     if (input.payorContractId) {
       const contract = await tx.payorContract.findFirst({
-        where: { id: input.payorContractId, facilityId: facility.id },
-        select: { id: true },
+        where: payorRateEligibleContractWhere(facility.id, input.payorContractId),
+        select: { id: true, effectiveDate: true, expirationDate: true },
       })
       if (!contract) {
-        throw new Error("setCasePayorContract: payor contract not found")
+        throw new Error(
+          "Could not link the case: payor contract not found or not rate-eligible. Only active and expired contracts price cases.",
+        )
+      }
+      if (!payorContractTermContains(contract, existing.dateOfSurgery)) {
+        throw new Error(
+          `Could not link the case: its surgery date ${payorDayKey(existing.dateOfSurgery)} is outside the contract's term (${payorDayKey(contract.effectiveDate)} to ${payorDayKey(contract.expirationDate)}).`,
+        )
       }
     }
 

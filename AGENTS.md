@@ -291,7 +291,21 @@ never the test.
       only writer today is `setCasePayorContract`
       (`lib/actions/case-costing/payor-link.ts`): it scopes the case and the
       contract to the caller's facility, sets the source to `manual` (null
-      when clearing) and audits the change. Imports do not set the link yet.
+      when clearing) and audits the change. It refuses a contract that is
+      not rate-eligible (`payorRateEligibleContractWhere`) and one whose
+      term does not contain the case's surgery date
+      (`payorContractTermContains`), so a new manual link always prices.
+      Imports do not set the link yet.
+
+      `payorContractId IS NULL` is the source of truth for "unlinked".
+      `payorLinkSource` means something only while the id is set; never
+      query or branch on the source alone. Every write that clears the id
+      clears the source with it: deleting a payor contract (facility and
+      admin actions) and moving one to another facility
+      (`assignPayorContractToFacility`, for the old facility's cases) run
+      `case.updateMany` to null both in the same transaction as the delete
+      or move. The foreign key's `SET NULL` is only the backstop for a
+      delete that bypasses those actions, and it leaves the source behind.
     - `classifyPayorClass` (`lib/case-costing/payor-mix.ts`) is the one
       classifier, shared with payor-mix scoring. `medicaid` and `medicare`
       match as substrings (glued spellings such as "MedicareComplete" and
