@@ -1,3 +1,4 @@
+import { isRequestAborted } from "@/lib/ai/abort"
 import { CHUNK_GATE_MODEL, CHUNK_GATE_QUESTIONS, type ChunkGateQuestion } from "@/lib/ai/jev-chunk-gate-questions"
 
 const ENDPOINT = "https://api.typesafe.ai/v1/systemone"
@@ -65,7 +66,7 @@ export async function shouldSkipChunk(opts: {
     }
     return skip
   } catch (err) {
-    if (opts.signal?.aborted) throw err
+    if (isRequestAborted(err, opts.signal)) throw err
     console.warn(`${opts.logPrefix} chunk gate unavailable for pages ${opts.pageStart}-${opts.pageEnd}; reading them:`, err)
     return false
   }
