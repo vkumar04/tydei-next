@@ -921,9 +921,14 @@ never the test.
   (`lib/purchase-orders/line-contracts.ts`), never taken from the client: a
   line is on-contract when its item number (`poLineSkuKey` — `vendorItemNo`,
   then `sku`, through `normalizeSku`) is priced on a contract in scope that
-  was in force on the order date. A contract id the client sends is only a
-  preference among the contracts that price the item (`pickLineContract`:
-  requested, then matching price, then newest). The scope is
+  was in force on the order date, by a pricing row whose own
+  `effectiveDate` / `expirationDate` (when set) cover that date. When
+  several contracts price the item, `pickLineContract` takes the explicit
+  link (the line's chosen or stored contract, then the PO's contract) if it
+  is one of them, else the single contract that prices it, else reports it
+  ambiguous: create and edit refuse the line until the user chooses (both
+  portals switch to the select list on scan or exception), relink leaves it
+  unlinked. Never pick by price or id. The scope is
   `facilityPOContractWhere` on the facility side and
   `contractsPrimaryOwnedByVendor` plus the facility on the vendor side.
   `PurchaseOrder.contractId` is set only when every on-contract line shares
@@ -934,12 +939,20 @@ never the test.
   only) COG history. Spend and compliance count approved, sent and completed
   POs only (`PO_COMMITTED_STATUSES`); contract compliance has one loader,
   `loadContractPOCompliance` (`lib/contracts/po-compliance.ts`), which
-  attributes each line to one contract. A vendor reads a PO through
-  `optionalContractVisibleWhere` (list) or
-  `optionalPrimaryContractVisibleWhere` (lines and type) together with
-  `purchaseOrderLinesVisibleWhere`, which hides a PO that has a line on a
-  contract outside the caller's divisions. Only a draft can be edited
-  (`updateDraftPurchaseOrder`).
+  attributes each line through `poLineAttribution`
+  (`lib/contracts/po-compliance-lines.ts`: contract, off-contract or
+  ambiguous); the PO rebate writers read the same lines through
+  `loadContractPurchaseOrders` (`lib/contracts/po-contract-lines.ts`).
+  A vendor's PO list rows use `optionalContractVisibleWhere` with
+  `purchaseOrderLinesVisibleWhere` (identifying fields and counts only);
+  anything with money or lines — amounts, the hero total, the detail,
+  type, acknowledge and fulfil — goes through
+  `purchaseOrderPrimaryVisibleWhere`, which also requires every line's
+  contract to be primary-owned or empty, because the header contract is
+  empty on a multi-contract PO. Vendor progress (acknowledged, partially
+  fulfilled, fulfilled) sits beside the status (`poVendorProgress`); the
+  vendor acts only on a sent PO and the facility status flow is unchanged.
+  Only a draft can be edited (`updateDraftPurchaseOrder`).
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are
