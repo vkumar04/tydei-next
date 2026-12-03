@@ -29,7 +29,10 @@ import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import {
   assertTieInCapitalLinkForFacility,
+  capitalChangeStrandsTieInLinks,
+  recheckTieInCapitalLinkInTransaction,
   TieInLinkError,
+  unlinkIncomingTieInLinks,
 } from "@/lib/contracts/tie-in-capital-link"
 import { assertCategoryIdsAssignable } from "@/lib/categories/category-scope"
 import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
@@ -193,6 +196,11 @@ async function _updateContractImpl(
     }
   }
 
+  const strandsIncomingLinks = capitalChangeStrandsTieInLinks(
+    { contractType: existing.contractType, vendorId: existing.vendorId },
+    { contractType: data.contractType, vendorId: data.vendorId },
+  )
+
   const updateData: Prisma.ContractUpdateInput = {}
   if (nextTieInLink !== undefined) {
     updateData.tieInCapitalContractId = nextTieInLink
@@ -252,7 +260,18 @@ async function _updateContractImpl(
         ? Prisma.JsonNull
         : (data.marketShareCommitmentByCategory as Prisma.InputJsonValue)
 
-  const contract = await prisma.$transaction(async (tx) => {
+  const { contract, unlinkedIds } = await prisma.$transaction(async (tx) => {
+    if (typeof nextTieInLink === "string") {
+      await recheckTieInCapitalLinkInTransaction(tx, {
+        targetContractId: nextTieInLink,
+        facilityId: facility.id,
+        vendorId: data.vendorId ?? storedLink.vendorId,
+        contractId: id,
+        ownerFacilityId: storedLink.facilityId,
+      })
+    }
+    const unlinked = strandsIncomingLinks ? await unlinkIncomingTieInLinks(tx, id) : []
+
     if (data.facilityIds !== undefined) {
       await tx.contractFacility.deleteMany({ where: { contractId: id } })
       if (data.facilityIds.length > 0) {
@@ -296,7 +315,7 @@ async function _updateContractImpl(
       })
     }
 
-    return updated
+    return { contract: updated, unlinkedIds: unlinked }
   })
 
   await logAudit({
@@ -306,10 +325,29 @@ async function _updateContractImpl(
     entityId: id,
     metadata: {
       updatedFields: Object.keys(updateData),
-      ...(tieInLinkCleared && {
-        tieInCapitalLinkCleared: {
-          from: storedLink.tieInCapitalContractId,
-          reason: "vendor_changed",
+      ...(nextTieInLink !== undefined &&
+        (nextTieInLink === null
+          ? {
+              tieInCapitalLinkCleared: {
+                from: storedLink.tieInCapitalContractId,
+                to: null,
+                reason: tieInLinkCleared ? "vendor_changed" : "cleared",
+              },
+            }
+          : {
+              tieInCapitalLinkChanged: {
+                from: storedLink.tieInCapitalContractId,
+                to: nextTieInLink,
+              },
+            })),
+      ...(unlinkedIds.length > 0 && {
+        incomingTieInLinksCleared: {
+          count: unlinkedIds.length,
+          contractIds: unlinkedIds,
+          reason:
+            data.vendorId !== undefined && data.vendorId !== existing.vendorId
+              ? "capital_vendor_changed"
+              : "capital_type_changed",
         },
       }),
     },
@@ -378,8 +416,17 @@ async function _updateContractImpl(
   revalidatePath(`/dashboard/contracts/${id}`)
   revalidatePath("/dashboard")
   await invalidateContractAnalytics(id)
+  for (const unlinkedId of unlinkedIds) {
+    revalidatePath(`/dashboard/contracts/${unlinkedId}`)
+    await invalidateContractAnalytics(unlinkedId)
+  }
   await invalidateVendorAnalytics(contract.vendorId)
   await invalidateFacilitiesAnalytics([contract.facilityId, ...participatingFacilityIds])
 
-  return { ...serialize(contract), recomputeFailures, tieInCapitalLinkCleared: tieInLinkCleared }
+  return {
+    ...serialize(contract),
+    recomputeFailures,
+    tieInCapitalLinkCleared: tieInLinkCleared,
+    tieInLinksUnlinked: unlinkedIds.length,
+  }
 }

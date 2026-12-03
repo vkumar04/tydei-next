@@ -29,6 +29,7 @@ import {
   isEngineAccrualNotes,
   preserveEngineAccrualPrefix,
 } from "@/lib/contracts/recompute/auto-accrual-prefixes"
+import { tieInSiblingContractWhere } from "@/lib/contracts/tie-in-capital-link"
 import {
   findOverlappingAutoAccruals,
   toRebateOverlapResult,
@@ -55,7 +56,7 @@ async function revalidateCapitalRoutes(contractId: string): Promise<void> {
       await invalidateContractAnalytics(c.tieInCapitalContractId)
     }
     const siblings = await prisma.contract.findMany({
-      where: { tieInCapitalContractId: contractId },
+      where: tieInSiblingContractWhere({ id: contractId, facilityId: c?.facilityId ?? null }),
       select: { id: true },
     })
     for (const s of siblings) {

@@ -46,9 +46,10 @@ vi.mock("@/lib/db", () => ({
       const result = await fn({
         $executeRaw: async (strings: TemplateStringsArray) => {
           if (strings.join("?").includes("pg_advisory_xact_lock")) mocks.order.push("lock")
+          if (strings.join("?").includes("FOR SHARE")) mocks.order.push("share-lock")
           return 0
         },
-        contract: { create: mocks.contractCreate },
+        contract: { create: mocks.contractCreate, findFirst: mocks.contractFindFirst },
         contractDocument: { createMany: vi.fn() },
         productCategory: { findMany: vi.fn().mockResolvedValue([]) },
         contractProductCategory: { createMany: vi.fn() },
@@ -934,6 +935,26 @@ describe("tie-in capital link on a submission", () => {
     expect(await approvePendingContract("pend-1", undefined, SUBMITTED_AT)).toEqual({
       ok: false,
       error: TIE_IN_LINK_NOT_FOUND_MESSAGE,
+      code: "tie_in_link",
+    })
+    expect(mocks.contractCreate).not.toHaveBeenCalled()
+  })
+
+  it("re-checks the link under a share lock inside the approval transaction", async () => {
+    useStoredRow({ contractType: "tie_in", tieInContractId: "cap-a" })
+    mocks.contractFindFirst.mockResolvedValue({ id: "cap-a", vendorId: "ven-1", contractType: "capital" })
+    await approvePendingContract("pend-1", undefined, SUBMITTED_AT)
+    expect(mocks.order).toContain("share-lock")
+    expect(mocks.contractCreate.mock.calls[0]![0].data.tieInCapitalContractId).toBe("cap-a")
+  })
+
+  it("refuses the approval when the capital contract was retyped before the write", async () => {
+    useStoredRow({ contractType: "tie_in", tieInContractId: "cap-a" })
+    mocks.contractFindFirst
+      .mockResolvedValueOnce({ id: "cap-a", vendorId: "ven-1", contractType: "capital" })
+      .mockResolvedValueOnce({ id: "cap-a", vendorId: "ven-1", contractType: "usage" })
+    expect(await approvePendingContract("pend-1", undefined, SUBMITTED_AT)).toMatchObject({
+      ok: false,
       code: "tie_in_link",
     })
     expect(mocks.contractCreate).not.toHaveBeenCalled()

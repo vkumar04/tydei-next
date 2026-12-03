@@ -2,7 +2,20 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type Target = { id: string; vendorId: string; contractType: string; facilityId: string }
 
-const { createMock, updateMock, findFirstMock, findUniqueOrThrowMock, findUniqueMock, targets } = vi.hoisted(() => ({
+const {
+  createMock,
+  updateMock,
+  findFirstMock,
+  findUniqueOrThrowMock,
+  findUniqueMock,
+  executeRawMock,
+  unlinkMock,
+  calls,
+  targets,
+} = vi.hoisted(() => ({
+  executeRawMock: vi.fn(),
+  unlinkMock: vi.fn(),
+  calls: [] as string[],
   findUniqueMock: vi.fn(),
   createMock: vi.fn(),
   updateMock: vi.fn(),
@@ -19,7 +32,9 @@ vi.mock("@/lib/db", () => {
       findFirst: findFirstMock,
       findUniqueOrThrow: findUniqueOrThrowMock,
       findUnique: findUniqueMock,
+      updateManyAndReturn: unlinkMock,
     },
+    $executeRaw: executeRawMock,
     contractFacility: {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       createMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -55,6 +70,8 @@ vi.mock("@/lib/actions/analytics/_cache", () => ({
 }))
 
 import { createContract } from "@/lib/actions/contracts/create"
+import { logAudit } from "@/lib/audit"
+import { invalidateContractAnalytics } from "@/lib/actions/analytics/_cache"
 import { idempotencyResetForTests } from "@/lib/idempotency"
 import {
   TIE_IN_LINK_NOT_FOUND_MESSAGE,
@@ -97,9 +114,19 @@ beforeEach(() => {
   targets.set("cap-other-fac", { id: "cap-other-fac", vendorId: "v-a", contractType: "capital", facilityId: "fac-2" })
   targets.set("cap-b", { id: "cap-b", vendorId: "v-b", contractType: "capital", facilityId: "fac-1" })
   targets.set("usage-a", { id: "usage-a", vendorId: "v-a", contractType: "usage", facilityId: "fac-1" })
-  findFirstMock.mockImplementation(async ({ where }: { where: { id?: unknown; facilityId?: unknown } }) =>
-    linkLookup(where),
-  )
+  calls.length = 0
+  findFirstMock.mockImplementation(async ({ where }: { where: { id?: unknown; facilityId?: unknown } }) => {
+    calls.push("check")
+    return linkLookup(where)
+  })
+  executeRawMock.mockImplementation(async (sql: TemplateStringsArray, ...values: unknown[]) => {
+    calls.push(`lock:${/FOR SHARE/.test(sql.join("?")) ? "share" : "update"}:${String(values[0])}`)
+    return 1
+  })
+  unlinkMock.mockImplementation(async () => {
+    calls.push("unlink")
+    return []
+  })
   createMock.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
     id: "c-new",
     facilityId: "fac-1",
@@ -114,6 +141,19 @@ describe("createContract tie-in capital link", () => {
     await createContract(input("cap-a"))
     expect(createMock).toHaveBeenCalledTimes(1)
     expect(createMock.mock.calls[0]![0].data.tieInCapitalContractId).toBe("cap-a")
+    const lock = calls.indexOf("lock:share:cap-a")
+    expect(lock).toBeGreaterThan(0)
+    expect(calls.slice(0, lock)).toContain("check")
+    expect(calls[lock + 1]).toBe("check")
+  })
+
+  it("refuses the create when the target was retyped before the write", async () => {
+    executeRawMock.mockImplementationOnce(async () => {
+      targets.set("cap-a", { id: "cap-a", vendorId: "v-a", contractType: "usage", facilityId: "fac-1" })
+      return 1
+    })
+    await expect(createContract(input("cap-a"))).rejects.toThrow(TIE_IN_LINK_WRONG_TYPE_MESSAGE)
+    expect(createMock).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -144,11 +184,10 @@ describe("updateContract tie-in capital link", () => {
       "tieInCapitalContractId" in select ? storedLink : existingSnapshot,
     )
     findUniqueMock.mockResolvedValue(existingSnapshot)
-    updateMock.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
-      id: "c-1",
-      vendorId: "v-a",
-      ...data,
-    }))
+    updateMock.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+      calls.push("update")
+      return { id: "c-1", vendorId: "v-a", ...data }
+    })
   })
 
   it("sets a valid link", async () => {
@@ -208,5 +247,117 @@ describe("updateContract tie-in capital link", () => {
     expect(updateMock).toHaveBeenCalledTimes(1)
     expect(updateMock.mock.calls[0]![0].data.tieInCapitalContractId).toBeNull()
     expect(result.tieInCapitalLinkCleared).toBe(true)
+    expect(vi.mocked(logAudit).mock.calls[0]![0].metadata).toMatchObject({
+      tieInCapitalLinkCleared: { from: "cap-a", to: null, reason: "vendor_changed" },
+    })
+  })
+
+  it("audits an explicit clear with the link it removed", async () => {
+    storedLink.tieInCapitalContractId = "cap-b"
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    await updateContract("c-1", { tieInCapitalContractId: null })
+    expect(vi.mocked(logAudit).mock.calls[0]![0].metadata).toMatchObject({
+      updatedFields: ["tieInCapitalContractId"],
+      tieInCapitalLinkCleared: { from: "cap-b", to: null, reason: "cleared" },
+    })
+  })
+
+  it("audits a new link with the previous one", async () => {
+    storedLink.tieInCapitalContractId = null
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    await updateContract("c-1", { tieInCapitalContractId: "cap-a" })
+    expect(vi.mocked(logAudit).mock.calls[0]![0].metadata).toMatchObject({
+      tieInCapitalLinkChanged: { from: null, to: "cap-a" },
+    })
+  })
+
+  it("re-checks a new link under a share lock on the target inside the write transaction", async () => {
+    storedLink.tieInCapitalContractId = null
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    await updateContract("c-1", { tieInCapitalContractId: "cap-a" })
+    expect(calls).toEqual(["check", "lock:share:cap-a", "check", "update"])
+  })
+
+  it("refuses the save when the target stopped being a capital contract before the write", async () => {
+    storedLink.tieInCapitalContractId = null
+    executeRawMock.mockImplementationOnce(async () => {
+      targets.set("cap-a", { id: "cap-a", vendorId: "v-a", contractType: "usage", facilityId: "fac-1" })
+      return 1
+    })
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    await expect(updateContract("c-1", { tieInCapitalContractId: "cap-a" })).rejects.toThrow(
+      TIE_IN_LINK_WRONG_TYPE_MESSAGE,
+    )
+    expect(updateMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("updateContract on a capital contract with incoming tie-in links", () => {
+  const capitalSnapshot = {
+    ...existingSnapshot,
+    id: "cap-a",
+    vendorId: "v-a",
+    contractType: "capital",
+  }
+  beforeEach(() => {
+    findUniqueOrThrowMock.mockImplementation(async ({ select }: { select: Record<string, unknown> }) =>
+      "tieInCapitalContractId" in select
+        ? { vendorId: "v-a", facilityId: "fac-1", tieInCapitalContractId: null }
+        : capitalSnapshot,
+    )
+    findUniqueMock.mockResolvedValue(capitalSnapshot)
+    updateMock.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+      calls.push("update")
+      return { id: "cap-a", vendorId: "v-a", facilityId: "fac-1", ...data }
+    })
+    unlinkMock.mockImplementation(async () => {
+      calls.push("unlink")
+      return [{ id: "tie-1" }, { id: "tie-2" }]
+    })
+  })
+
+  it.each([
+    ["its vendor changes", { vendorId: "v-b" }, "capital_vendor_changed"],
+    ["its type changes away from capital", { contractType: "usage" as const }, "capital_type_changed"],
+  ])("unlinks every incoming link in the same transaction when %s", async (_label, patch, reason) => {
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    const result = await updateContract("cap-a", patch)
+    expect(calls).toEqual(["lock:update:cap-a", "unlink", "update"])
+    expect(unlinkMock).toHaveBeenCalledWith({
+      where: { tieInCapitalContractId: "cap-a" },
+      data: { tieInCapitalContractId: null },
+      select: { id: true },
+    })
+    expect(result.tieInLinksUnlinked).toBe(2)
+    expect(vi.mocked(logAudit).mock.calls[0]![0].metadata).toMatchObject({
+      incomingTieInLinksCleared: { count: 2, contractIds: ["tie-1", "tie-2"], reason },
+    })
+    const invalidated = vi.mocked(invalidateContractAnalytics).mock.calls.map((c) => c[0])
+    expect(invalidated).toEqual(expect.arrayContaining(["cap-a", "tie-1", "tie-2"]))
+  })
+
+  it.each([
+    ["a rename", { name: "Renamed" }],
+    ["the same vendor and type", { vendorId: "v-a", contractType: "capital" as const }],
+  ])("leaves incoming links alone on %s", async (_label, patch) => {
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    const result = await updateContract("cap-a", patch)
+    expect(unlinkMock).not.toHaveBeenCalled()
+    expect(executeRawMock).not.toHaveBeenCalled()
+    expect(result.tieInLinksUnlinked).toBe(0)
+    expect(vi.mocked(logAudit).mock.calls[0]![0].metadata).not.toHaveProperty("incomingTieInLinksCleared")
+  })
+
+  it("does not look for incoming links when a non-capital contract changes vendor", async () => {
+    const usage = { ...capitalSnapshot, contractType: "usage" }
+    findUniqueOrThrowMock.mockImplementation(async ({ select }: { select: Record<string, unknown> }) =>
+      "tieInCapitalContractId" in select
+        ? { vendorId: "v-a", facilityId: "fac-1", tieInCapitalContractId: null }
+        : usage,
+    )
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    const result = await updateContract("cap-a", { vendorId: "v-b" })
+    expect(unlinkMock).not.toHaveBeenCalled()
+    expect(result.tieInLinksUnlinked).toBe(0)
   })
 })

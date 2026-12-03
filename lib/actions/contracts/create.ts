@@ -33,7 +33,10 @@ import { resolveCategoryIdsToNames } from "@/lib/contracts/resolve-category-name
 import { assertCategoryIdsAssignable } from "@/lib/categories/category-scope"
 import { normalizeScopedItemNumbers } from "@/lib/contracts/normalize-scoped-item-numbers"
 import { humanizeCreateContractError } from "@/lib/contracts/humanize-create-contract-error"
-import { assertTieInCapitalLinkForFacility } from "@/lib/contracts/tie-in-capital-link"
+import {
+  assertTieInCapitalLinkForFacility,
+  recheckTieInCapitalLinkInTransaction,
+} from "@/lib/contracts/tie-in-capital-link"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 
 export async function createContract(
@@ -152,6 +155,13 @@ async function _createContractImpl(
   }
 
   const contract = await prisma.$transaction(async (tx) => {
+    if (tieInCapitalContractId) {
+      await recheckTieInCapitalLinkInTransaction(tx, {
+        targetContractId: tieInCapitalContractId,
+        facilityId: session.facility.id,
+        vendorId: data.vendorId,
+      })
+    }
     const created = await tx.contract.create({
     data: {
       name: data.name,

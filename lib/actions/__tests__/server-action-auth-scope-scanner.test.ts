@@ -281,8 +281,8 @@ const TIE_IN_CHECK: Record<TieInLinkKind, RegExp> = {
   pending: /\bresolveVendorTieInCapitalReference\s*\(/,
 }
 const TIE_IN_WRITE: Record<TieInLinkKind, RegExp> = {
-  contract: /\.\s*contract\s*\.\s*(?:create|createMany|update|updateMany|upsert)\s*\(/,
-  pending: /\.\s*pendingContract\s*\.\s*(?:create|createMany|update|updateMany|upsert)\s*\(/,
+  contract: /\.\s*contract\s*\.\s*(?:create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert)\s*\(/,
+  pending: /\.\s*pendingContract\s*\.\s*(?:create|createMany|createManyAndReturn|update|updateMany|updateManyAndReturn|upsert)\s*\(/,
 }
 const TIE_IN_TABLE: Record<TieInLinkKind, string> = {
   contract: "contract",
@@ -301,7 +301,95 @@ function tieInKeyPattern(field: string): RegExp {
 }
 
 function tieInClearsOnly(line: string, field: string): boolean {
-  return new RegExp(`${field}["'\`]?\\s*\\]?\\s*[:=]\\s*null\\b`).test(line)
+  return new RegExp(`${field}["'\`]?\\s*\\]?\\s*[:=]\\s*null\\s*(?:[,})\\];]|$)`).test(line)
+}
+
+function lineDepthDelta(line: string): number {
+  let depth = 0
+  let quote: string | null = null
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (quote) {
+      if (ch === "\\") i++
+      else if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'") quote = ch
+    else if (ch === "{" || ch === "(" || ch === "[") depth++
+    else if (ch === "}" || ch === ")" || ch === "]") depth--
+  }
+  return depth
+}
+
+const INDENTED_FUNCTION_DECLARATION = /^\s+(?:export\s+)?(?:default\s+)?(?:async\s+)?function\b/
+
+function takeTopLevelValue(rest: string): string {
+  let depth = 0
+  let quote: string | null = null
+  for (let i = 0; i < rest.length; i++) {
+    const ch = rest[i]
+    if (quote) {
+      if (ch === "\\") i++
+      else if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === "`") quote = ch
+    else if (ch === "{" || ch === "(" || ch === "[") depth++
+    else if (ch === "}" || ch === ")" || ch === "]") {
+      if (depth === 0) return rest.slice(0, i).trim()
+      depth--
+    } else if (ch === "," && depth === 0) return rest.slice(0, i).trim()
+  }
+  return rest.trim()
+}
+
+function normalizeTieInValue(value: string): string {
+  return value.replace(/\s*(?:\?\?|\|\|)\s*null$/, "").replace(/\s+/g, " ").trim()
+}
+
+function tieInWrittenValues(line: string, field: string): string[] {
+  if (new RegExp(`^\\s*(?:const|let|var)\\s+${field}\\b`).test(line)) return []
+  const quoted = `["'\`]${field}["'\`]`
+  const values: string[] = []
+  const colon = new RegExp(`(?:(?<![\\w$.'"\`])${field}|${quoted}|\\[\\s*${quoted}\\s*\\])\\s*:(?!:)`, "g")
+  const assign = new RegExp(`(?:\\.${field}|\\[\\s*${quoted}\\s*\\])\\s*=(?![=>])`, "g")
+  const shorthand = new RegExp(`(?<![\\w$.'"\`\\[])${field}(?=\\s*[,}])`, "g")
+  for (const re of [colon, assign]) {
+    for (const m of line.matchAll(re)) {
+      values.push(normalizeTieInValue(takeTopLevelValue(line.slice((m.index ?? 0) + m[0].length))))
+    }
+  }
+  values.push(...Array.from(line.matchAll(shorthand), () => field))
+  return values
+}
+
+const TIE_IN_CONTINUATION_START = /^\s*(?:\?\?|\?|:|&&|\|\|)/
+const TIE_IN_CONTINUATION_END = /(?:=|\?\?|\?|:|&&|\|\||\()\s*$/
+const TIE_IN_ASSIGNMENT = /^\s*(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=(?![=>])/
+
+function tieInTrustedValues(stmt: TopLevelStatement, kind: TieInLinkKind): Set<string> {
+  const trusted = new Set<string>(["null"])
+  const check = new RegExp(TIE_IN_CHECK[kind].source, "g")
+  for (const m of stmt.text.matchAll(check)) {
+    const before = stmt.text.slice(0, m.index ?? 0).split("\n")
+    for (let i = before.length - 1; i >= 0; i--) {
+      const assigned = TIE_IN_ASSIGNMENT.exec(before[i])
+      if (assigned) {
+        trusted.add(assigned[1])
+        break
+      }
+      const continues =
+        TIE_IN_CONTINUATION_START.test(before[i]) ||
+        (i > 0 && TIE_IN_CONTINUATION_END.test(before[i - 1]))
+      if (!continues) break
+    }
+    if (kind === "contract") {
+      const call = stmt.text.slice(m.index ?? 0)
+      const target = /\btargetContractId\s*(?::\s*([^,}\n]+)|(?=\s*[,}]))/.exec(call)
+      if (target) trusted.add(normalizeTieInValue(target[1] ?? "targetContractId"))
+    }
+  }
+  return trusted
 }
 
 function insideWhereOrSelect(lines: string[], idx: number): boolean {
@@ -332,16 +420,19 @@ interface TopLevelStatement {
 function topLevelStatements(lines: string[]): TopLevelStatement[] {
   const out: TopLevelStatement[] = []
   let current: TopLevelStatement | null = null
+  let depth = 0
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    if (/^[A-Za-z_$@]/.test(line)) {
+    if (/^[A-Za-z_$@]/.test(line)) depth = 0
+    if (/^[A-Za-z_$@]/.test(line) || (depth === 0 && INDENTED_FUNCTION_DECLARATION.test(line))) {
       const named =
-        /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/.exec(line) ??
+        /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/.exec(line) ??
         /^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)/.exec(line)
       current = { name: named?.[1] ?? null, start: i, lines: [], text: "" }
       out.push(current)
     }
     if (current) current.lines.push(line)
+    depth = Math.max(0, depth + lineDepthDelta(line))
   }
   for (const s of out) s.text = s.lines.join("\n")
   return out
@@ -352,13 +443,13 @@ function rawSqlTieInWrites(stmt: TopLevelStatement, kind: TieInLinkKind): number
   const table = TIE_IN_TABLE[kind]
   const hits: number[] = []
   const lineAt = (offset: number) => stmt.start + stmt.text.slice(0, offset).split("\n").length - 1
-  const update = new RegExp(`UPDATE\\s+"?${table}"?\\s+(?:AS\\s+\\w+\\s+|\\w+\\s+)?SET\\b([\\s\\S]*?)(?:\\bWHERE\\b|\\bRETURNING\\b|\`)`, "gi")
+  const update = new RegExp(`UPDATE\\s+(?:"?\\w+"?\\.)?"?${table}"?\\s+(?:AS\\s+\\w+\\s+|\\w+\\s+)?SET\\b([\\s\\S]*?)(?:\\bWHERE\\b|\\bRETURNING\\b|\`)`, "gi")
   for (const m of stmt.text.matchAll(update)) {
     const set = m[1] ?? ""
     const col = new RegExp(`"?${field}"?\\s*=\\s*(?!NULL\\b)\\S`, "i").exec(set)
     if (col) hits.push(lineAt((m.index ?? 0) + m[0].indexOf(set) + col.index))
   }
-  const insert = new RegExp(`INSERT\\s+INTO\\s+"?${table}"?\\s*\\(([^)]*)\\)`, "gi")
+  const insert = new RegExp(`INSERT\\s+INTO\\s+(?:"?\\w+"?\\.)?"?${table}"?\\s*\\(([^)]*)\\)`, "gi")
   for (const m of stmt.text.matchAll(insert)) {
     if (new RegExp(`"?${field}"?`).test(m[1] ?? "")) hits.push(lineAt(m.index ?? 0))
   }
@@ -387,7 +478,13 @@ function scanTieInLinkWrites(rel: string, text: string): TieInLinkWriteHit[] {
         keyLines.push(i)
       })
       const checked = check.test(stmt.text)
-      if (checked) continue
+      if (checked) {
+        const trusted = tieInTrustedValues(stmt, kind)
+        for (const i of keyLines) {
+          if (tieInWrittenValues(lines[i], field).some((v) => !trusted.has(v))) hit(i)
+        }
+        continue
+      }
       for (const i of rawSqlTieInWrites(stmt, kind)) hit(i)
       if (keyLines.length === 0) continue
       if (write.test(stmt.text)) for (const i of keyLines) hit(i)
@@ -398,7 +495,7 @@ function scanTieInLinkWrites(rel: string, text: string): TieInLinkWriteHit[] {
       if (!write.test(stmt.text) || check.test(stmt.text)) continue
       stmt.lines.forEach((line, offset) => {
         for (const name of builders) {
-          if (name !== stmt.name && new RegExp(`(?:^|[^\\w$.])${name}\\s*\\(`).test(line)) {
+          if (name !== stmt.name && new RegExp(`(?:^|[^\\w$.]|\\.{3})${name}\\s*\\(`).test(line)) {
             hit(stmt.start + offset)
             return
           }
@@ -617,8 +714,168 @@ describe("tie-in capital link writes are checked", () => {
     expect(scanTieInLinkWrites("x.ts", checkedCaller)).toEqual([])
   })
 
+  it("flags the AndReturn bulk writes", () => {
+    for (const op of ["updateManyAndReturn", "createManyAndReturn"]) {
+      const src = [
+        "async function bulk(data: Input) {",
+        `  await tx.contract.${op}({ where: { id }, data: { tieInCapitalContractId: data.link } })`,
+        "}",
+      ].join("\n")
+      expect(scanTieInLinkWrites("x.ts", src).map(() => op)).toEqual([op])
+    }
+  })
+
+  it("flags a same-file helper patch spread into the data", () => {
+    const spread = [
+      "function linkPatch(data: Input) {",
+      "  return { tieInCapitalContractId: data.link }",
+      "}",
+      "",
+      "export async function edit(id: string, data: Input) {",
+      "  await prisma.contract.update({ where: { id }, data: { name: data.name, ...linkPatch(data) } })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", spread).map((h) => h.line)).toEqual([6])
+  })
+
+  it("does not count a null that is coalesced into another value as a clear", () => {
+    for (const op of ["??", "||"]) {
+      const src = [
+        "async function edit(data: Input) {",
+        `  await prisma.contract.update({ where: { id }, data: { tieInCapitalContractId: null ${op} data.link } })`,
+        "}",
+      ].join("\n")
+      expect(scanTieInLinkWrites("x.ts", src)).toHaveLength(1)
+    }
+    const clear = [
+      "async function unlink(id: string) {",
+      "  await prisma.contract.update({ where: { id }, data: { tieInCapitalContractId: null } })",
+      "  updateData.tieInCapitalContractId = null",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", clear)).toEqual([])
+  })
+
+  it("flags raw SQL on a schema-qualified table", () => {
+    for (const table of ["public.contract", '"public"."contract"', 'public."contract"']) {
+      const src = [
+        "async function relink(id: string, target: string) {",
+        `  await prisma.$executeRaw\`UPDATE ${table} SET "tieInCapitalContractId" = \${target} WHERE "id" = \${id}\``,
+        "}",
+      ].join("\n")
+      expect(scanTieInLinkWrites("x.ts", src).map(() => table)).toEqual([table])
+    }
+    const insert = [
+      "async function copy(row: Row) {",
+      '  await tx.$executeRaw`INSERT INTO public.pending_contract ("id", "tieInContractId") VALUES (${row.id}, ${row.ref})`',
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", insert)).toHaveLength(1)
+    const otherTable = [
+      "async function touch(id: string, target: string) {",
+      '  await prisma.$executeRaw`UPDATE public.contract_pricing SET "tieInCapitalContractId" = ${target} WHERE "id" = ${id}`',
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", otherTable)).toEqual([])
+  })
+
+  it("keeps an indented function declaration apart from the checked function above it", () => {
+    const indented = [
+      "export async function checkedEdit(data: Input) {",
+      "  const link = await assertTieInCapitalLinkForFacility(prisma, args)",
+      "  await prisma.contract.update({ where: { id }, data: { tieInCapitalContractId: link } })",
+      "}",
+      "  async function uncheckedEdit(data: Input) {",
+      "    await prisma.contract.update({ where: { id }, data: { tieInCapitalContractId: data.link } })",
+      "  }",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", indented).map((h) => h.line)).toEqual([6])
+    const nested = [
+      "export async function edit(data: Input) {",
+      "  const link = await assertTieInCapitalLinkForFacility(prisma, args)",
+      "  async function write() {",
+      "    await prisma.contract.update({ where: { id }, data: { tieInCapitalContractId: link } })",
+      "  }",
+      "  await write()",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", nested)).toEqual([])
+  })
+
+  it("flags a write of a value other than the one the check returned or was given", () => {
+    const other = [
+      "async function edit(data: Input) {",
+      "  const link = await assertTieInCapitalLinkForFacility(prisma, { targetContractId: data.a, facilityId, vendorId })",
+      "  await prisma.contract.update({ where: { id }, data: { tieInCapitalContractId: data.b } })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", other).map((h) => h.line)).toEqual([3])
+    const assigned = [
+      "async function edit(data: Input) {",
+      "  await assertTieInCapitalLinkForFacility(prisma, { targetContractId: data.a, facilityId, vendorId })",
+      "  updateData.tieInCapitalContractId = data.b",
+      "  await tx.contract.update({ where: { id }, data: updateData })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", assigned).map((h) => h.line)).toEqual([3])
+    const pending = [
+      "async function submit(data: Input) {",
+      "  const ref = await resolveVendorTieInCapitalReference(prisma, { reference: data.ref, vendorId, divisionIds, facilityId })",
+      "  await prisma.pendingContract.create({ data: { tieInContractId: data.ref } })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", pending).map((h) => h.line)).toEqual([3])
+    const shadowed = [
+      "async function make(data: Input) {",
+      "  await assertTieInCapitalLinkForFacility(prisma, { targetContractId: data.a, facilityId, vendorId })",
+      "  const tieInCapitalContractId = data.b",
+      "  await prisma.contract.create({ data: { tieInCapitalContractId } })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", shadowed).map((h) => h.line)).toEqual([4])
+  })
+
+  it("accepts the checked result, the checked input, or a clear", () => {
+    const tied = [
+      "async function edit(data: Input) {",
+      "  let next: string | null | undefined",
+      "  if (data.link) {",
+      "    next = await assertTieInCapitalLinkForFacility(prisma, {",
+      "      targetContractId: data.link,",
+      "      facilityId,",
+      "    })",
+      "  } else {",
+      "    next = null",
+      "  }",
+      "  const tieInCapitalContractId = data.raw",
+      "    ? await assertTieInCapitalLinkForFacility(prisma, { targetContractId: data.raw })",
+      "    : null",
+      "  updateData.tieInCapitalContractId = next",
+      "  await tx.contract.update({ where: { id }, data: { tieInCapitalContractId: data.link } })",
+      "  await tx.contract.create({ data: { ...(tieInCapitalContractId != null && { tieInCapitalContractId }) } })",
+      "  await tx.contract.update({ where: { id }, data: { tieInCapitalContractId: next ?? null } })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", tied)).toEqual([])
+    const multilineCondition = [
+      "async function approve(pending: Row) {",
+      "  const tieInCapitalContractId =",
+      "    pending.tieInContractId != null && facilityId",
+      "      ? await assertTieInCapitalLinkForFacility(prisma, { targetContractId: pending.tieInContractId })",
+      "      : null",
+      "  await tx.contract.create({ data: { tieInCapitalContractId } })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", multilineCondition)).toEqual([])
+  })
+
   it.each([
     "a patch built in a helper imported from another file",
+    "a same-file helper patch whose caller runs the check: the helper's value is not tied to the checked one",
+    "a value that mixes the checked result with another source in one expression (`cond ? await assert(...) : data.other`)",
+    "a value that spans several lines after the key, or is reassigned between the check and the write",
+    "a method of a class whose other method runs the check (a class body is one statement)",
+    "raw SQL in a function that runs the check: the SQL value is not tied to the checked one",
     "a key name assembled at run time (`data[field]`, a spread of an untyped record)",
     "raw SQL whose table or column name is interpolated, or built outside a tagged template",
     "a write through Prisma's relation API on another model (`capitalContract: { connect }` has no relation today)",

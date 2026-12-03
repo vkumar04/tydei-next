@@ -104,6 +104,38 @@ export async function resolveVendorTieInCapitalReference(
   return capital[0]!.id
 }
 
+type LockingContractClient = Pick<Prisma.TransactionClient, "contract" | "$executeRaw">
+
+export async function recheckTieInCapitalLinkInTransaction(
+  tx: LockingContractClient,
+  input: Parameters<typeof assertTieInCapitalLinkForFacility>[1],
+): Promise<string> {
+  await tx.$executeRaw`SELECT 1 FROM "contract" WHERE "id" = ${input.targetContractId} FOR SHARE`
+  return assertTieInCapitalLinkForFacility(tx, input)
+}
+
+export function capitalChangeStrandsTieInLinks(
+  stored: { contractType: string; vendorId: string },
+  next: { contractType?: string; vendorId?: string },
+): boolean {
+  if (stored.contractType !== TIE_IN_CAPITAL_TARGET_TYPE) return false
+  if (next.vendorId !== undefined && next.vendorId !== stored.vendorId) return true
+  return next.contractType !== undefined && next.contractType !== TIE_IN_CAPITAL_TARGET_TYPE
+}
+
+export async function unlinkIncomingTieInLinks(
+  tx: LockingContractClient,
+  capitalContractId: string,
+): Promise<string[]> {
+  await tx.$executeRaw`SELECT 1 FROM "contract" WHERE "id" = ${capitalContractId} FOR UPDATE`
+  const cleared = await tx.contract.updateManyAndReturn({
+    where: { tieInCapitalContractId: capitalContractId },
+    data: { tieInCapitalContractId: null },
+    select: { id: true },
+  })
+  return cleared.map((c) => c.id)
+}
+
 export function tieInSiblingContractWhere(capital: {
   id: string
   facilityId: string | null

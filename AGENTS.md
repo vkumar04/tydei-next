@@ -943,8 +943,17 @@ never the test.
   approval returns it as `{ ok: false, code: "tie_in_link" }`. An update
   re-checks the link only when the link or the vendor actually changes; a
   vendor change that strands the stored link clears it and returns
-  `tieInCapitalLinkCleared` instead of refusing the save. Deleting a contract
-  clears every link to it in the same transaction. The vendor clears a
+  `tieInCapitalLinkCleared` instead of refusing the save. A write that sets a
+  link re-checks it inside its transaction with
+  `recheckTieInCapitalLinkInTransaction` (a `FOR SHARE` lock on the target).
+  Deleting a contract, or changing a capital contract's vendor or moving its
+  type away from `capital` (`capitalChangeStrandsTieInLinks`), clears every
+  link to it in the same transaction through `unlinkIncomingTieInLinks` (a
+  `FOR UPDATE` lock on the capital contract first, so a concurrent link either
+  lands before and is cleared, or waits and is refused), audits the cleared
+  ids, invalidates those contracts' analytics, and the update returns
+  `tieInLinksUnlinked` for a warning toast (`tieInLinksUnlinkedNotice`). The
+  update audit records every link change as `{ from, to }`. The vendor clears a
   submission's reference with `tieInContractId: null` or `""`. Guarded by
   `scanTieInLinkWrites` in `server-action-auth-scope-scanner.test.ts`.
 - **A carve-out needs a carve-out term.** Pricing rows may carry a

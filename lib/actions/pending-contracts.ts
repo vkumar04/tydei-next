@@ -14,6 +14,7 @@ import { resolveSubmissionDivision } from "@/lib/divisions/submission-division"
 import { UserFacingError } from "@/lib/action-result"
 import {
   assertTieInCapitalLinkForFacility,
+  recheckTieInCapitalLinkInTransaction,
   resolveVendorTieInCapitalReference,
   TIE_IN_LINK_NO_FACILITY_MESSAGE,
   TieInLinkError,
@@ -169,6 +170,13 @@ async function materializePending(
   const contract = await prisma.$transaction(
     async (tx) => {
       await raiseStatementTimeout(tx)
+      if (tieInCapitalContractId != null && facilityId) {
+        await recheckTieInCapitalLinkInTransaction(tx, {
+          targetContractId: tieInCapitalContractId,
+          facilityId,
+          vendorId: pending.vendorId,
+        })
+      }
       const contract = await tx.contract.create({
         data: {
           name: pending.contractName,
@@ -732,6 +740,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       throw new Error(
         `Contract was saved but could not be activated automatically — ${
           err instanceof StaleReviewError ||
+          err instanceof UserFacingError ||
           (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype)
             ? err.message
             : "unknown error"

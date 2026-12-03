@@ -17,6 +17,7 @@ import {
   createPendingContractSchema,
 } from "@/lib/validators/pending-contracts"
 import { denyCrossOrigin, denyUnlessJson } from "@/lib/api/request-guards"
+import { UserFacingError } from "@/lib/action-result"
 
 const MAX_BODY_BYTES = 50 * MB
 
@@ -38,6 +39,7 @@ type TargetResult =
   | { status: "rejected"; reason: string }
 
 function userFacingMessage(error: unknown): string {
+  if (error instanceof UserFacingError) return error.message
   if (error instanceof Error && Object.getPrototypeOf(error) === Error.prototype) {
     return error.message
   }

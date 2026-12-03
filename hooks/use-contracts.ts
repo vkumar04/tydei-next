@@ -17,6 +17,7 @@ import type { ContractFilters } from "@/lib/validators/contracts"
 import type { FacilityScope } from "@/lib/actions/contracts-auth"
 import { toast } from "sonner"
 import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
+import { tieInLinksUnlinkedNotice } from "@/lib/contracts/tie-in-link-notice"
 
 const TIE_IN_LINK_CLEARED_NOTICE =
   "The capital contract link was removed because it pointed at a capital contract of the previous vendor. Its rebates no longer pay down that capital contract."
@@ -201,6 +202,8 @@ export function useUpdateContract() {
       })
       toast.success("Contract updated successfully")
       if (data.tieInCapitalLinkCleared) toast.warning(TIE_IN_LINK_CLEARED_NOTICE, { duration: 12_000 })
+      const unlinkedNotice = tieInLinksUnlinkedNotice(data.tieInLinksUnlinked)
+      if (unlinkedNotice) toast.warning(unlinkedNotice, { duration: 12_000 })
       warnRecomputeFailures("Contract update", data)
     },
     onError: (error) => {

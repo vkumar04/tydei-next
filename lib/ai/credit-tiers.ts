@@ -22,3 +22,30 @@ export function creditGrant(
 export function isOverTierLimit(row: { tierId: CreditTierId; monthlyCredits: number }): boolean {
   return row.monthlyCredits > creditTierLimit(row.tierId)
 }
+
+const CREDIT_PLAN_LABELS: Record<string, string> = {
+  starter: "Starter",
+  professional: "Professional",
+  enterprise: "Enterprise",
+  unlimited: "Unlimited",
+}
+
+export function creditPlanLabel(tierId: string): string {
+  return CREDIT_PLAN_LABELS[tierId] ?? tierId
+}
+
+export function isUnlimitedCreditAllowance(row: {
+  tierId: string
+  monthlyCredits: number
+}): boolean {
+  return row.tierId === "unlimited" || row.monthlyCredits >= CREDIT_TIER_LIMITS.unlimited
+}
+
+export function monthlyCreditAllowanceLabel(row: {
+  tierId: string
+  monthlyCredits: number
+}): string {
+  return isUnlimitedCreditAllowance(row)
+    ? "Unlimited/mo"
+    : `${row.monthlyCredits.toLocaleString("en-US")}/mo`
+}
