@@ -404,7 +404,6 @@ export async function getCOGStats() {
   const uniqueVendors = sortedVendors.length
   const topVendors = sortedVendors.slice(0, 5)
 
-
   return serialize({
     totalItems,
     totalSpend,

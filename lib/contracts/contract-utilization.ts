@@ -3,7 +3,8 @@ import {
   type RebateUtilizationResult,
 } from "@/lib/contracts/performance"
 import type { TierLike } from "@/lib/rebates/calculate"
-import { payableTierRebate, prorateTierLikes } from "@/lib/contracts/accrual"
+import { prorateTierLikes } from "@/lib/contracts/accrual"
+import { summarizeRebateUtilization } from "@/lib/rebate-optimizer/what-if"
 import {
   toDisplayRebateValue,
   isPercentRebateType,
@@ -25,31 +26,36 @@ export type ContractUtilization = RebateUtilizationResult & {
 }
 
 export function payableOpenPeriodUtilization(input: {
-  gross: RebateUtilizationResult
   tiers: readonly TierLike[]
+  method: "cumulative" | "marginal"
   tierSpend: number
   share: number
   projected: number
 }): RebateUtilizationResult {
-  const top = [...input.tiers].sort((a, b) => Number(a.spendMin) - Number(b.spendMin)).at(-1)
-  const ceiling = top
-    ? payableTierRebate({
-        earned: input.gross.maxPossibleRebate,
-        tiers: input.tiers,
-        method: "cumulative",
-        tierSpend: input.tierSpend,
-        tierAchieved: top.tierNumber,
-        share: input.share,
-      })
-    : 0
-  const actualRebate = input.projected
-  const maxPossibleRebate = Math.max(actualRebate, ceiling)
+  const tiers = input.tiers.map((t) => ({
+    tierNumber: t.tierNumber,
+    spendMin: Number(t.spendMin),
+    rebateValue: Number(t.rebateValue),
+    fixedRebateAmount:
+      t.fixedRebateAmount === null || t.fixedRebateAmount === undefined
+        ? null
+        : Number(t.fixedRebateAmount),
+  }))
+  const topTierThreshold = tiers.reduce((max, t) => Math.max(max, t.spendMin), 0)
+  const summary = summarizeRebateUtilization([
+    {
+      currentRebate: input.projected,
+      currentSpend: input.tierSpend,
+      topTierThreshold,
+      whatIf: { tiers, method: input.method, share: input.share },
+    },
+  ])
   return {
-    actualRebate,
-    maxPossibleRebate,
-    utilizationPct: maxPossibleRebate > 0 ? (actualRebate / maxPossibleRebate) * 100 : 0,
-    missedRebate: Math.max(0, maxPossibleRebate - actualRebate),
-    additionalSpendForMaxTier: input.gross.additionalSpendForMaxTier,
+    actualRebate: summary.actualRebate,
+    maxPossibleRebate: summary.maxPossibleRebate,
+    utilizationPct: summary.utilizationPct,
+    missedRebate: summary.missedRebate,
+    additionalSpendForMaxTier: summary.spendToReachCeiling,
   }
 }
 
@@ -122,8 +128,8 @@ export async function computeContractUtilization(
   return {
     utilization: {
       ...payableOpenPeriodUtilization({
-        gross: calculateRebateUtilization(actualSpend, tiers, rebateMethod),
         tiers,
+        method: rebateMethod,
         tierSpend: actualSpend,
         share: openState.share,
         projected: openState.projected,

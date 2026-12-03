@@ -68,7 +68,7 @@ describe("surgeon scorecard margin % is measured on priced cases", () => {
     expect(allCases).toBeCloseTo(-2811.8, 1)
 
     expect(fantry.pricedCaseCount).toBe(2)
-    expect(fantry.pricedSpend).toBeCloseTo(435.66, 2)
+    expect(fantry.pricedMargin).toBeCloseTo(1_353 - 435.66, 2)
     expect(fantry.avgMarginPct).toBeCloseTo(((1_353 - 435.66) / 1_353) * 100, 6)
     expect(fantry.avgMarginPct).toBeGreaterThan(0)
   })
@@ -78,7 +78,7 @@ describe("surgeon scorecard margin % is measured on priced cases", () => {
     for (const s of surgeons) {
       const expected = pricedCaseMargin(caseRows.filter((r) => r.surgeonName === s.name))
       expect(s.pricedCaseCount).toBe(expected.pricedCaseCount)
-      expect(s.avgMarginPct).toBeCloseTo(expected.marginPct ?? 0, 9)
+      expect(s.avgMarginPct).toBe(expected.marginPct)
     }
   })
 
@@ -86,7 +86,7 @@ describe("surgeon scorecard margin % is measured on priced cases", () => {
     const surgeons = await getSurgeonScorecardsForFacility()
     const gabow = surgeons.find((s) => s.name === "Gabow, Andrew")!
     expect(gabow.pricedCaseCount).toBe(0)
-    expect(gabow.avgMarginPct).toBe(0)
+    expect(gabow.avgMarginPct).toBeNull()
   })
 
   it("leaves a fully priced surgeon's margin unchanged", async () => {
@@ -103,7 +103,7 @@ describe("facility average margin % uses the same priced-case basis", () => {
     const expected = pricedCaseMargin(caseRows)
     expect(averages.caseCount).toBe(37)
     expect(averages.pricedCaseCount).toBe(3)
-    expect(averages.avgMarginPct).toBeCloseTo(expected.marginPct!, 9)
+    expect(averages.avgMarginPct).toBe(expected.marginPct)
     expect(averages.avgMarginPct).toBeCloseTo(((5_353 - 1_435.66) / 5_353) * 100, 6)
     expect(averages.avgCaseCost).toBeCloseTo((39_396.03 + 1_000 + 6_043) / 37, 6)
   })
@@ -113,16 +113,54 @@ describe("margin % surfaces share the priced-margin reducer", () => {
   const src = (p: string) => readFileSync(join(__dirname, "..", "..", "..", p), "utf8")
 
   it.each([
-    "lib/actions/case-costing/surgeons.ts",
+    "lib/case-costing/surgeon-derivation.ts",
+    "lib/case-costing/facility-averages.ts",
+    "lib/case-costing/surgeon-comparison.ts",
     "lib/actions/case-costing/true-margin.ts",
-    "app/dashboard/case-costing/compare/compare-client.tsx",
-  ])("%s", (p) => {
+    "lib/pdf/surgeon-scorecard-data.ts",
+  ])("%s calls pricedCaseMargin", (p) => {
     expect(src(p)).toContain("pricedCaseMargin(")
   })
 
-  it("shows priced coverage next to the surgeon margin and hides the percent when nothing is priced", () => {
+  it("the scorecard action does not overwrite the reducer's margin", () => {
+    const action = src("lib/actions/case-costing/surgeons.ts")
+    expect(action).not.toContain("avgMarginPct")
+    expect(action).not.toContain("pricedCaseMargin")
+  })
+
+  it.each([
+    ["components/facility/case-costing/surgeon-scorecard-columns.tsx", "pricedCoverageLabel(s.pricedCaseCount, s.caseCount)"],
+    ["components/facility/case-costing/surgeon-scorecard-columns.tsx", "formatPricedMarginPct(s.avgMarginPct)"],
+    ["components/facility/case-costing/case-costing-hero.tsx", "pricedCoverageLabel(pricedCaseCount, marginCaseCount)"],
+    ["components/facility/case-costing/case-costing-hero.tsx", "formatPricedMarginPct(avgMarginPct)"],
+    ["components/facility/case-costing/financial-tab.tsx", "pricedCoverageLabel(averages.pricedCaseCount, averages.caseCount)"],
+    ["components/facility/case-costing/financial-tab.tsx", "formatPricedMarginPct(facilityMarginPct)"],
+    ["app/dashboard/case-costing/compare/compare-client.tsx", "formatPricedMarginPct(surgeon.marginPercent)"],
+    ["app/dashboard/case-costing/compare/compare-client.tsx", "pricedCoverageLabel("],
+    ["app/dashboard/case-costing/reports/reports-client.tsx", "pricedCoverageLabel(trueMargin.summary.pricedCaseCount, trueMargin.summary.caseCount)"],
+    ["app/dashboard/case-costing/reports/reports-client.tsx", "trueMargin.summary.pricedStandardMargin"],
+    ["lib/pdf/surgeon-scorecard.ts", "pricedCoverageLabel(report.margin.pricedCaseCount, report.margin.caseCount)"],
+  ])("%s shows coverage or a dash: %s", (p, needle) => {
+    expect(src(p)).toContain(needle)
+  })
+
+  it("no margin surface turns an unpriced margin into 0%", () => {
+    for (const p of [
+      "components/facility/case-costing/surgeon-scorecard-columns.tsx",
+      "components/facility/case-costing/case-costing-hero.tsx",
+      "components/facility/case-costing/case-costing-client.tsx",
+      "components/facility/case-costing/financial-tab.tsx",
+      "app/dashboard/case-costing/compare/compare-client.tsx",
+      "lib/case-costing/surgeon-comparison.ts",
+      "lib/pdf/surgeon-scorecard-data.ts",
+    ]) {
+      expect(src(p)).not.toMatch(/(marginPct|avgMarginPct|marginPercent)\s*\?\?\s*0/)
+    }
+  })
+
+  it("sorts and filters an unpriced surgeon as missing, not as 0%", () => {
     const columns = src("components/facility/case-costing/surgeon-scorecard-columns.tsx")
-    expect(columns).toContain('s.pricedCaseCount > 0 ? formatPercent(s.avgMarginPct) : "—"')
-    expect(columns).toContain("pricedCoverageLabel(s.pricedCaseCount, s.caseCount)")
+    expect(columns).toContain("accessorFn: (row) => row.avgMarginPct ?? undefined")
+    expect(columns).toContain('sortUndefined: "last"')
   })
 })

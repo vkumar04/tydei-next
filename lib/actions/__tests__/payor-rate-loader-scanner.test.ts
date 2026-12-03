@@ -136,7 +136,7 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
   it("payor-mix surfaces classify through casePayorMixClass, never classifyPayorClass directly", () => {
     expect(found.directClassifiers).toEqual([])
     for (const rel of [
-      "lib/actions/cases.ts",
+      "lib/pdf/surgeon-scorecard-data.ts",
       "lib/actions/case-costing/surgeons.ts",
       "lib/actions/case-costing/payor-mix.ts",
     ]) {
@@ -151,6 +151,7 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
       "lib/actions/case-costing/cases-list.ts",
       "lib/actions/case-costing/true-margin.ts",
       "lib/actions/case-costing/surgeons.ts",
+      "lib/pdf/surgeon-scorecard-data.ts",
       "lib/actions/facility-analysis-data.ts",
       "lib/actions/vendor-prospective.ts",
       "scripts/qa-sanity.ts",

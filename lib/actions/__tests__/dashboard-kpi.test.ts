@@ -259,7 +259,6 @@ describe("getDashboardKPISummary", () => {
       const result = await getDashboardKPISummary()
       expect(result.totalRebatesEarnedYTD).toBe(33_652.03)
       expect(result.totalRebatesCollectedYTD).toBeCloseTo(310_421.51, 2)
-      expect(result.totalRebatesCollectedOfEarnedYTD).toBe(23_013.26)
       expect(result.rebateCollectionRateYTD).toBeCloseTo(23_013.26 / 33_652.03, 9)
       expect(result.rebateCollectionRateYTD).toBeLessThan(1)
     } finally {

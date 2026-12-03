@@ -1,7 +1,12 @@
+import { pricedCaseMargin } from "./priced-margin"
+
 export interface FacilityAverages {
   avgCaseCost: number
-  avgReimbursementPerCase: number
-  avgMarginPct: number
+  avgPricedCaseCost: number | null
+  avgReimbursementPerPricedCase: number | null
+  avgMarginPct: number | null
+  caseCount: number
+  pricedCaseCount: number
   avgTimeInOrMinutes: number | null
 }
 
@@ -17,41 +22,30 @@ export function computeFacilityAverages(input: {
   const cases = input.cases
   const count = cases.length
 
-  if (count === 0) {
-    return {
-      avgCaseCost: 0,
-      avgReimbursementPerCase: 0,
-      avgMarginPct: 0,
-      avgTimeInOrMinutes: null,
-    }
-  }
-
   let totalSpend = 0
-  let totalReimbursement = 0
   let timeSum = 0
   let timeCount = 0
 
   for (const c of cases) {
     totalSpend += c.totalSpend
-    totalReimbursement += c.totalReimbursement
     if (c.timeInOrMinutes !== null && c.timeInOrMinutes !== undefined) {
       timeSum += c.timeInOrMinutes
       timeCount += 1
     }
   }
 
-  const avgCaseCost = totalSpend / count
-  const avgReimbursementPerCase = totalReimbursement / count
-  const avgMarginPct =
-    totalReimbursement > 0
-      ? ((totalReimbursement - totalSpend) / totalReimbursement) * 100
-      : 0
-  const avgTimeInOrMinutes = timeCount > 0 ? timeSum / timeCount : null
+  const priced = pricedCaseMargin(cases)
+  const anyPriced = priced.pricedCaseCount > 0
 
   return {
-    avgCaseCost,
-    avgReimbursementPerCase,
-    avgMarginPct,
-    avgTimeInOrMinutes,
+    avgCaseCost: count > 0 ? totalSpend / count : 0,
+    avgPricedCaseCost: anyPriced ? priced.pricedSpend / priced.pricedCaseCount : null,
+    avgReimbursementPerPricedCase: anyPriced
+      ? priced.pricedReimbursement / priced.pricedCaseCount
+      : null,
+    avgMarginPct: priced.marginPct,
+    caseCount: count,
+    pricedCaseCount: priced.pricedCaseCount,
+    avgTimeInOrMinutes: timeCount > 0 ? timeSum / timeCount : null,
   }
 }

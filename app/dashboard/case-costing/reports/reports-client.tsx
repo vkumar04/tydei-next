@@ -736,12 +736,12 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                   <div className="mb-4 grid gap-4 sm:grid-cols-3">
                     <div className="rounded-lg border bg-muted/50 p-3">
                       <p className="text-xs text-muted-foreground">
-                        Standard Margin
+                        Standard Margin · priced cases
                       </p>
                       <p className="text-xl font-bold">
                         $
                         {Math.round(
-                          trueMargin.summary.standardMargin,
+                          trueMargin.summary.pricedStandardMargin,
                         ).toLocaleString()}
                       </p>
                       <p className="text-xs text-muted-foreground">
@@ -752,12 +752,12 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                     </div>
                     <div className="rounded-lg border bg-green-50 p-3 dark:bg-green-950/30">
                       <p className="text-xs text-muted-foreground">
-                        True Margin (with rebates)
+                        True Margin (with rebates) · priced cases
                       </p>
                       <p className="text-xl font-bold text-green-700 dark:text-green-400">
                         $
                         {Math.round(
-                          trueMargin.summary.trueMargin,
+                          trueMargin.summary.pricedTrueMargin,
                         ).toLocaleString()}
                       </p>
                       <p className="text-xs text-muted-foreground">
@@ -778,11 +778,22 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {trueMargin.summary.marginImprovementPercent != null
-                          ? `+${trueMargin.summary.marginImprovementPercent.toFixed(2)} pp`
-                          : "—"}
+                          ? `all cases · +${trueMargin.summary.marginImprovementPercent.toFixed(2)} pp on priced cases`
+                          : "all cases"}
                       </p>
                     </div>
                   </div>
+                  <p className="mb-4 text-xs text-muted-foreground">
+                    Margins above cover the{" "}
+                    {trueMargin.summary.pricedCaseCount} of{" "}
+                    {trueMargin.summary.caseCount} cases with a reimbursement
+                    rate. Counting every case, with
+                    unpriced cases as cost and no revenue, standard margin is $
+                    {Math.round(
+                      trueMargin.summary.standardMargin,
+                    ).toLocaleString()}
+                    .
+                  </p>
 
                   <DataTable
                     columns={trueMarginColumns}

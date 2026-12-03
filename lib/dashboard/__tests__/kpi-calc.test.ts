@@ -47,7 +47,6 @@ describe("computeDashboardKPIs", () => {
       spendProgress: 0,
       totalRebatesEarnedYTD: 0,
       totalRebatesCollectedYTD: 0,
-      totalRebatesCollectedOfEarnedYTD: 0,
       rebateCollectionRateYTD: 0,
       totalRebatesEarnedLifetime: 0,
       totalRebatesCollectedLifetime: 0,
@@ -125,7 +124,6 @@ describe("computeDashboardKPIs", () => {
       baseInput({ rebateAgg: agg(33_652.03, 310_421.51, 1_068_715.98, 906_383.62, 23_013.26) }),
     )
     expect(k.totalRebatesCollectedYTD).toBe(310_421.51)
-    expect(k.totalRebatesCollectedOfEarnedYTD).toBe(23_013.26)
     expect(k.rebateCollectionRateYTD).toBeCloseTo(23_013.26 / 33_652.03, 9)
     expect(k.rebateCollectionRateYTD).toBeLessThanOrEqual(1)
   })

@@ -6,11 +6,11 @@ import { EmptyState } from "@/components/shared/empty-state"
 import { User } from "lucide-react"
 import { formatCurrency, formatPercent } from "@/lib/formatting"
 import { surgeonScorecardColumns } from "./surgeon-scorecard-columns"
-import type { SurgeonScorecard } from "@/lib/case-costing/priced-margin"
+import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
 import { UNKNOWN_PAYOR_LABEL, type PayorMixSummary } from "@/lib/case-costing/payor-mix"
 
 interface SurgeonsTabProps {
-  scorecards: SurgeonScorecard[]
+  scorecards: Surgeon[]
   isLoading: boolean
   payorMix: PayorMixSummary | null
 }

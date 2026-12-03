@@ -8,7 +8,6 @@ export interface DashboardKPIs {
   spendProgress: number
   totalRebatesEarnedYTD: number
   totalRebatesCollectedYTD: number
-  totalRebatesCollectedOfEarnedYTD: number
   rebateCollectionRateYTD: number
   totalRebatesEarnedLifetime: number
   totalRebatesCollectedLifetime: number
@@ -80,7 +79,6 @@ export function computeDashboardKPIs(input: KPIInput): DashboardKPIs {
     spendProgress,
     totalRebatesEarnedYTD: rebateAgg.earnedYTD,
     totalRebatesCollectedYTD: rebateAgg.collectedYTD,
-    totalRebatesCollectedOfEarnedYTD: rebateAgg.collectedOfEarnedYTD,
     rebateCollectionRateYTD,
     totalRebatesEarnedLifetime: rebateAgg.earnedLifetime,
     totalRebatesCollectedLifetime: rebateAgg.collectedLifetime,

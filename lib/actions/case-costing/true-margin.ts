@@ -43,8 +43,8 @@ export interface TrueMarginSummary {
   marginImprovementPercent: number | null
   caseCount: number
   pricedCaseCount: number
-  pricedDirectCost: number
-  pricedRebateAllocation: number
+  pricedStandardMargin: number
+  pricedTrueMargin: number
 }
 
 export interface TrueMarginReport {
@@ -278,10 +278,8 @@ export async function getTrueMarginReport(
     0,
   )
   const summaryStandardPct = priced.marginPct
-  const summaryTruePct = pct(
-    priced.pricedReimbursement - priced.pricedSpend + pricedRebateAllocation,
-    priced.pricedReimbursement,
-  )
+  const pricedTrueMargin = priced.pricedMargin + pricedRebateAllocation
+  const summaryTruePct = pct(pricedTrueMargin, priced.pricedReimbursement)
   const summaryImprovementPct =
     summaryStandardPct != null && summaryTruePct != null
       ? summaryTruePct - summaryStandardPct
@@ -312,8 +310,8 @@ export async function getTrueMarginReport(
       marginImprovementPercent: summaryImprovementPct,
       caseCount: priced.caseCount,
       pricedCaseCount: priced.pricedCaseCount,
-      pricedDirectCost: priced.pricedSpend,
-      pricedRebateAllocation,
+      pricedStandardMargin: priced.pricedMargin,
+      pricedTrueMargin,
     },
     procedures,
     vendors,

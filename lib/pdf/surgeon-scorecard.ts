@@ -2,6 +2,15 @@ import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { prisma } from "@/lib/db"
 import { addFooter, addHeader, fmtCurrency, fmtDate, getFinalY } from "./shared"
+import { loadSurgeonScorecardReportData } from "./surgeon-scorecard-data"
+import {
+  formatPricedMarginPct,
+  pricedCoverageLabel,
+} from "@/lib/case-costing/priced-margin"
+
+function pdfMarginPct(marginPct: number | null): string {
+  return marginPct === null ? "N/A" : formatPricedMarginPct(marginPct)
+}
 
 export async function generateSurgeonScorecard(
   facilityId: string,
@@ -12,22 +21,7 @@ export async function generateSurgeonScorecard(
     select: { name: true },
   })
 
-  const caseWhere: Record<string, unknown> = { facilityId }
-  if (surgeonName) caseWhere.surgeonName = surgeonName
-
-  const [caseTotals, perSurgeon] = await Promise.all([
-    prisma.case.aggregate({
-      where: caseWhere,
-      _count: { _all: true },
-      _sum: { totalSpend: true, totalReimbursement: true, margin: true },
-    }),
-    prisma.case.groupBy({
-      by: ["surgeonName"],
-      where: caseWhere,
-      _count: { _all: true },
-      _sum: { totalSpend: true, totalReimbursement: true, margin: true },
-    }),
-  ])
+  const report = await loadSurgeonScorecardReportData(facilityId, surgeonName)
 
   const usageWhere: Record<string, unknown> = { facilityId }
   if (surgeonName) usageWhere.surgeonName = surgeonName
@@ -52,23 +46,17 @@ export async function generateSurgeonScorecard(
   doc.text("Performance Summary", 14, y)
   y += 6
 
-  const totalCases = caseTotals._count._all
-  const totalSpend = Number(caseTotals._sum.totalSpend ?? 0)
-  const totalReimbursement = Number(caseTotals._sum.totalReimbursement ?? 0)
-  const totalMargin = Number(caseTotals._sum.margin ?? 0)
-  const avgCaseCost = totalCases > 0 ? totalSpend / totalCases : 0
-  const marginPct = totalReimbursement > 0 ? (totalMargin / totalReimbursement) * 100 : 0
-
   autoTable(doc, {
     startY: y,
     body: [
-      ["Total Cases", String(totalCases)],
-      ["Total Spend", fmtCurrency(totalSpend)],
-      ["Total Reimbursement", fmtCurrency(totalReimbursement)],
-      ["Total Margin", fmtCurrency(totalMargin)],
-      ["Average Case Cost", fmtCurrency(avgCaseCost)],
-      ["Margin %", `${marginPct.toFixed(1)}%`],
-      ["Surgeons", String(perSurgeon.length)],
+      ["Total Cases", String(report.totalCases)],
+      ["Total Spend", fmtCurrency(report.totalSpend)],
+      ["Total Reimbursement", fmtCurrency(report.totalReimbursement)],
+      ["Average Case Cost", fmtCurrency(report.avgCaseCost)],
+      ["Priced Cases", pricedCoverageLabel(report.margin.pricedCaseCount, report.margin.caseCount)],
+      ["Margin (priced cases)", fmtCurrency(report.margin.pricedMargin)],
+      ["Margin % (priced cases)", pdfMarginPct(report.margin.marginPct)],
+      ["Surgeons", String(report.surgeons.length)],
     ],
     theme: "plain",
     styles: { fontSize: 9, cellPadding: 3 },
@@ -93,33 +81,18 @@ export async function generateSurgeonScorecard(
   doc.text("Surgeon Breakdown", 14, y)
   y += 6
 
-  const surgeonHeaders = [["Surgeon", "Cases", "Spend", "Reimbursement", "Margin", "Margin %"]]
-  const surgeonRows = perSurgeon
-    .map((g) => {
-      const spend = Number(g._sum.totalSpend ?? 0)
-      const reimbursement = Number(g._sum.totalReimbursement ?? 0)
-      const margin = Number(g._sum.margin ?? 0)
-      return {
-        name: g.surgeonName ?? "Unknown",
-        count: g._count._all,
-        spend,
-        reimbursement,
-        margin,
-        mPct:
-          reimbursement > 0
-            ? ((margin / reimbursement) * 100).toFixed(1) + "%"
-            : "N/A",
-      }
-    })
-    .sort((a, b) => b.spend - a.spend)
-    .map((r) => [
-      r.name,
-      String(r.count),
-      fmtCurrency(r.spend),
-      fmtCurrency(r.reimbursement),
-      fmtCurrency(r.margin),
-      r.mPct,
-    ])
+  const surgeonHeaders = [
+    ["Surgeon", "Cases", "Priced", "Spend", "Reimbursement", "Margin (priced)", "Margin %"],
+  ]
+  const surgeonRows = report.surgeons.map((r) => [
+    r.name,
+    String(r.caseCount),
+    String(r.pricedCaseCount),
+    fmtCurrency(r.totalSpend),
+    fmtCurrency(r.totalReimbursement),
+    r.pricedCaseCount > 0 ? fmtCurrency(r.pricedMargin) : "N/A",
+    pdfMarginPct(r.avgMarginPct),
+  ])
 
   autoTable(doc, {
     startY: y,

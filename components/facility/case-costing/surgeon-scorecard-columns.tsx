@@ -3,8 +3,9 @@
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
-import { formatCurrency, formatPercent } from "@/lib/formatting"
-import { pricedCoverageLabel, type SurgeonScorecard } from "@/lib/case-costing/priced-margin"
+import { formatCurrency } from "@/lib/formatting"
+import { formatPricedMarginPct, pricedCoverageLabel } from "@/lib/case-costing/priced-margin"
+import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
 import type { ScoreColor } from "@/lib/case-costing/score-calc"
 import { UNKNOWN_PAYOR_LABEL } from "@/lib/case-costing/payor-mix"
 
@@ -14,7 +15,7 @@ const COLOR_CLASSES: Record<ScoreColor, string> = {
   red: "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300",
 }
 
-export const surgeonScorecardColumns: ColumnDef<SurgeonScorecard>[] = [
+export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
   {
     accessorKey: "name",
     header: "Surgeon",
@@ -67,7 +68,8 @@ export const surgeonScorecardColumns: ColumnDef<SurgeonScorecard>[] = [
   {
     accessorKey: "avgMarginPct",
     header: "Margin %",
-    accessorFn: (row) => row.avgMarginPct,
+    accessorFn: (row) => row.avgMarginPct ?? undefined,
+    sortUndefined: "last",
     meta: { filterVariant: "range", filterLabel: "Margin %" },
     cell: ({ row }) => {
       const s = row.original
@@ -75,7 +77,7 @@ export const surgeonScorecardColumns: ColumnDef<SurgeonScorecard>[] = [
         <div className="flex flex-col text-right tabular-nums">
           <span
             className={cn(
-              s.pricedCaseCount === 0
+              s.avgMarginPct === null
                 ? "text-muted-foreground"
                 : s.avgMarginPct >= 30
                   ? "text-green-600 dark:text-green-400"
@@ -84,7 +86,7 @@ export const surgeonScorecardColumns: ColumnDef<SurgeonScorecard>[] = [
                     : "text-muted-foreground",
             )}
           >
-            {s.pricedCaseCount > 0 ? formatPercent(s.avgMarginPct) : "—"}
+            {formatPricedMarginPct(s.avgMarginPct)}
           </span>
           <span className="text-xs text-muted-foreground">
             {pricedCoverageLabel(s.pricedCaseCount, s.caseCount)}

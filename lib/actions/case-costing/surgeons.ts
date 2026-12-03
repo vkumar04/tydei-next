@@ -7,6 +7,7 @@ import { logAudit } from "@/lib/audit"
 import {
   deriveSurgeons,
   type CaseForDerivation,
+  type Surgeon,
 } from "@/lib/case-costing/surgeon-derivation"
 import {
   computeFacilityAverages,
@@ -16,14 +17,8 @@ import {
 import { casePayorMixClass } from "@/lib/case-costing/payor-compatibility"
 import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
-import {
-  pricedCaseMargin,
-  type PricedCaseCoverage,
-  type PricedMarginCase,
-  type SurgeonScorecard,
-} from "@/lib/case-costing/priced-margin"
 
-export async function getSurgeonScorecardsForFacility(): Promise<SurgeonScorecard[]> {
+export async function getSurgeonScorecardsForFacility(): Promise<Surgeon[]> {
   const { facility, user } = await requireFacility()
 
   const [cases, cptRateSchedule] = await Promise.all([
@@ -68,21 +63,7 @@ export async function getSurgeonScorecardsForFacility(): Promise<SurgeonScorecar
       }),
     }))
 
-  const casesBySurgeon = new Map<string, PricedMarginCase[]>()
-  for (const c of input) {
-    const list = casesBySurgeon.get(c.surgeonName)
-    if (list) list.push(c)
-    else casesBySurgeon.set(c.surgeonName, [c])
-  }
-  const surgeons = deriveSurgeons({ cases: input }).map((s) => {
-    const margin = pricedCaseMargin(casesBySurgeon.get(s.name) ?? [])
-    return {
-      ...s,
-      avgMarginPct: margin.marginPct ?? 0,
-      pricedCaseCount: margin.pricedCaseCount,
-      pricedSpend: margin.pricedSpend,
-    }
-  })
+  const surgeons = deriveSurgeons({ cases: input })
 
   await logAudit({
     userId: user.id,
@@ -98,9 +79,7 @@ export async function getSurgeonScorecardsForFacility(): Promise<SurgeonScorecar
   return serialize(surgeons)
 }
 
-export async function getFacilityAveragesForFacility(): Promise<
-  FacilityAverages & PricedCaseCoverage
-> {
+export async function getFacilityAveragesForFacility(): Promise<FacilityAverages> {
   const { facility, user } = await requireFacility()
 
   const [cases, cptRateSchedule] = await Promise.all([
@@ -135,13 +114,7 @@ export async function getFacilityAveragesForFacility(): Promise<
     timeInOrMinutes: null,
   }))
 
-  const margin = pricedCaseMargin(input)
-  const averages = {
-    ...computeFacilityAverages({ cases: input }),
-    avgMarginPct: margin.marginPct ?? 0,
-    pricedCaseCount: margin.pricedCaseCount,
-    caseCount: margin.caseCount,
-  }
+  const averages = computeFacilityAverages({ cases: input })
 
   await logAudit({
     userId: user.id,

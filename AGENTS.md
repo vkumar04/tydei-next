@@ -544,11 +544,22 @@ never the test.
   separately, and `getCOGStats` carries no savings figure.
 - **Case margin % is measured on priced cases.** A case with no resolved
   reimbursement has unknown revenue, so its spend stays out of every margin
-  percentage: `pricedCaseMargin` (`lib/case-costing/priced-margin.ts`) owns
-  the ratio for the surgeon scorecard, the facility average, the true-margin
-  summary and the surgeon comparison, and each shows its coverage
-  (`pricedCoverageLabel`, "N of M cases priced") or "—" when nothing is
-  priced.
+  percentage. `pricedCaseMargin` (`lib/case-costing/priced-margin.ts`) owns
+  the ratio and returns `null` when nothing is priced; never write
+  `(reimbursement − spend) / reimbursement` over a case list, and never turn
+  the `null` into 0%. It is called inside `deriveSurgeons`,
+  `computeFacilityAverages`, `aggregateSurgeonComparison`
+  (`lib/case-costing/surgeon-comparison.ts`), the true-margin summary and the
+  scorecard PDF's loader (`lib/pdf/surgeon-scorecard-data.ts`), so the
+  surgeon scorecard, the case-costing hero, the Financial tab, the Compare
+  page, the Reports true-margin card and the PDF agree. Every one of those
+  prints its coverage (`pricedCoverageLabel`, "N of M cases priced") and "—"
+  (`formatPricedMarginPct`; "N/A" in the PDF) when nothing is priced; a new
+  margin surface must do both. A dollar margin shown beside the percent is on
+  the same priced cases (`pricedMargin`, `pricedStandardMargin`); an all-case
+  figure — average case cost, the true-margin all-case total — is labelled as
+  all-case. A per-case margin (`calculateMargin`, the cases list) is a single
+  case and needs no coverage.
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are

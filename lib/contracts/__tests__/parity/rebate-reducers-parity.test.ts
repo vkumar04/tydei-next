@@ -246,7 +246,6 @@ describe("parity: Earned YTD across surfaces", () => {
       expect(kpi.totalRebatesEarnedLifetime).toBe(EXPECTED_EARNED_LIFETIME)
       expect(kpi.totalRebatesCollectedLifetime).toBe(EXPECTED_COLLECTED)
       expect(kpi.totalRebatesCollectedYTD).toBe(175)
-      expect(kpi.totalRebatesCollectedOfEarnedYTD).toBe(0)
       expect(kpi.rebateCollectionRateYTD).toBe(0)
     } finally {
       vi.useRealTimers()

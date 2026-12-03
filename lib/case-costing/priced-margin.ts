@@ -1,5 +1,3 @@
-import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
-
 export interface PricedMarginCase {
   totalSpend: number
   totalReimbursement: number
@@ -10,6 +8,7 @@ export interface PricedCaseMargin {
   pricedCaseCount: number
   pricedSpend: number
   pricedReimbursement: number
+  pricedMargin: number
   marginPct: number | null
 }
 
@@ -27,30 +26,21 @@ export function pricedCaseMargin(cases: readonly PricedMarginCase[]): PricedCase
     pricedSpend += c.totalSpend
     pricedReimbursement += c.totalReimbursement
   }
+  const pricedMargin = pricedReimbursement - pricedSpend
   return {
     caseCount: cases.length,
     pricedCaseCount,
     pricedSpend,
     pricedReimbursement,
-    marginPct:
-      pricedReimbursement > 0
-        ? ((pricedReimbursement - pricedSpend) / pricedReimbursement) * 100
-        : null,
+    pricedMargin,
+    marginPct: pricedReimbursement > 0 ? (pricedMargin / pricedReimbursement) * 100 : null,
   }
-}
-
-export interface PricedMarginFields {
-  pricedCaseCount: number
-  pricedSpend: number
-}
-
-export type SurgeonScorecard = Surgeon & PricedMarginFields
-
-export interface PricedCaseCoverage {
-  pricedCaseCount: number
-  caseCount: number
 }
 
 export function pricedCoverageLabel(pricedCaseCount: number, caseCount: number): string {
   return `${pricedCaseCount} of ${caseCount} case${caseCount === 1 ? "" : "s"} priced`
+}
+
+export function formatPricedMarginPct(marginPct: number | null, decimals = 1): string {
+  return marginPct === null ? "—" : `${marginPct.toFixed(decimals)}%`
 }

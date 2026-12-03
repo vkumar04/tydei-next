@@ -77,7 +77,7 @@ export function CaseCostingClient({
     return {
       totalCases,
       avgCostPerCase: averages?.avgCaseCost ?? 0,
-      avgMarginPct: averages?.avgMarginPct ?? 0,
+      avgMarginPct: averages?.avgMarginPct ?? null,
       pricedCaseCount: averages?.pricedCaseCount ?? 0,
       marginCaseCount: averages?.caseCount ?? 0,
       onContractPct: summary?.compliancePercent ?? 0,

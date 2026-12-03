@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import {
+  formatPricedMarginPct,
   isPricedCase,
   pricedCaseMargin,
   pricedCoverageLabel,
@@ -14,6 +15,7 @@ describe("pricedCaseMargin", () => {
     expect(m.pricedCaseCount).toBe(1)
     expect(m.pricedSpend).toBe(400)
     expect(m.pricedReimbursement).toBe(1_353)
+    expect(m.pricedMargin).toBe(953)
     expect(m.marginPct).toBeCloseTo(((1_353 - 400) / 1_353) * 100, 9)
   })
 
@@ -47,6 +49,12 @@ describe("pricedCaseMargin", () => {
     expect(isPricedCase({ totalReimbursement: -5 })).toBe(false)
     expect(isPricedCase({ totalReimbursement: Number.NaN })).toBe(false)
     expect(isPricedCase({ totalReimbursement: 0.01 })).toBe(true)
+  })
+
+  it("formats a missing margin as a dash, never 0%", () => {
+    expect(formatPricedMarginPct(null)).toBe("—")
+    expect(formatPricedMarginPct(0)).toBe("0.0%")
+    expect(formatPricedMarginPct(-482.94)).toBe("-482.9%")
   })
 
   it("labels coverage", () => {
