@@ -14,6 +14,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/shared/tables/data-table"
 import { TenantDeleteDialog } from "./tenant-delete-dialog"
+import { AICreditTierDialog } from "./ai-credit-tier-dialog"
 import { FormDialog } from "@/components/shared/forms/form-dialog"
 import { Field } from "@/components/shared/forms/field"
 import { Input } from "@/components/ui/input"
@@ -87,6 +88,7 @@ export function VendorTable({ initialCreateOpen = false }: VendorTableProps = {}
   const [formOpen, setFormOpen] = useState(initialCreateOpen)
   const [editing, setEditing] = useState<{ row: AdminVendorRow; initial: VendorForm } | null>(null)
   const [deleting, setDeleting] = useState<AdminVendorRow | null>(null)
+  const [creditTarget, setCreditTarget] = useState<AdminVendorRow | null>(null)
   const [formData, setFormData] = useState<VendorForm>(EMPTY_VENDOR_FORM)
 
   const [page, setPage] = useState(1)
@@ -166,6 +168,7 @@ export function VendorTable({ initialCreateOpen = false }: VendorTableProps = {}
       toast.info(`Re-matching vendor COG for ${v.name}…`)
       rematchMut.mutate(v)
     },
+    (v) => setCreditTarget(v),
   )
 
   const handleSubmit = async () => {
@@ -370,6 +373,11 @@ export function VendorTable({ initialCreateOpen = false }: VendorTableProps = {}
           </Field>
         </div>
       </FormDialog>
+      <AICreditTierDialog
+        entityType="vendor"
+        target={creditTarget}
+        onOpenChange={(open) => { if (!open) setCreditTarget(null) }}
+      />
       <TenantDeleteDialog
         noun="vendor"
         target={deleting}

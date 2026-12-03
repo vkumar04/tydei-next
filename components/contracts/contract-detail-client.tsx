@@ -314,8 +314,7 @@ export function ContractDetailClient({
     const joined = (contract.contractCategories ?? [])
       .map((cc) => cc.productCategory)
       .filter(
-        (pc): pc is { id: string; name: string } =>
-          pc !== null && pc !== undefined,
+        (pc): pc is NonNullable<typeof pc> => pc !== null && pc !== undefined,
       )
 
     const seen = new Set<string>()

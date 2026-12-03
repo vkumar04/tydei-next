@@ -38,7 +38,7 @@ describe("recordClaudeUsage", () => {
       facilityId: "f1",
       vendorId: null,
       tierId: "enterprise",
-      monthlyCredits: 1_000_000,
+      monthlyCredits: 5000,
       usedCredits: 0,
       rolloverCredits: 0,
     })
@@ -48,7 +48,7 @@ describe("recordClaudeUsage", () => {
         { id: "usage-1" },
         {
           id: "credit-1",
-          monthlyCredits: 1_000_000,
+          monthlyCredits: 5000,
           rolloverCredits: 0,
           usedCredits: 3,
         },
@@ -72,18 +72,18 @@ describe("recordClaudeUsage", () => {
     expect(result).toEqual({
       recorded: true,
       creditsUsed: 3,
-      remaining: 999_997,
+      remaining: 4997,
     })
   })
 
-  it("lazily provisions a default AICredit row when none exists", async () => {
+  it("lazily provisions a default AICredit row at the enterprise tier limit, never above it", async () => {
     pr.aICredit.findFirst.mockResolvedValue(null)
     pr.aICredit.create.mockResolvedValue({
       id: "credit-new",
       facilityId: "f1",
       vendorId: null,
       tierId: "enterprise",
-      monthlyCredits: 1_000_000,
+      monthlyCredits: 5000,
       usedCredits: 0,
       rolloverCredits: 0,
     })
@@ -91,7 +91,7 @@ describe("recordClaudeUsage", () => {
       { id: "usage-1" },
       {
         id: "credit-new",
-        monthlyCredits: 1_000_000,
+        monthlyCredits: 5000,
         rolloverCredits: 0,
         usedCredits: 10,
       },
@@ -109,7 +109,7 @@ describe("recordClaudeUsage", () => {
     const createArgs = pr.aICredit.create.mock.calls[0][0]
     expect(createArgs.data.facilityId).toBe("f1")
     expect(createArgs.data.tierId).toBe("enterprise")
-    expect(createArgs.data.monthlyCredits).toBe(1_000_000)
+    expect(createArgs.data.monthlyCredits).toBe(5000)
     expect(result.recorded).toBe(true)
     expect(result.creditsUsed).toBe(10)
   })

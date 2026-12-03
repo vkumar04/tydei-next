@@ -4,7 +4,7 @@ import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { Building2, CheckCircle, XCircle } from "lucide-react"
 import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
-import { Pencil, Trash2, Users } from "lucide-react"
+import { Pencil, Sparkles, Trash2, Users } from "lucide-react"
 import type { AdminFacilityRow } from "@/lib/actions/admin/facilities"
 import { formatDate } from "@/lib/formatting"
 import { FACILITY_STATUS_LABELS, facilityStatusLabel } from "@/lib/validators/admin"
@@ -21,7 +21,8 @@ const STATUS_TITLES: Record<string, string> = {
 export function getFacilityColumns(
   onEdit: (facility: AdminFacilityRow) => void,
   onDelete: (facility: AdminFacilityRow) => void,
-  onManageUsers: (facility: AdminFacilityRow) => void
+  onManageUsers: (facility: AdminFacilityRow) => void,
+  onAICredits?: (facility: AdminFacilityRow) => void,
 ): ColumnDef<AdminFacilityRow>[] {
   return [
     {
@@ -102,6 +103,9 @@ export function getFacilityColumns(
           actions={[
             { label: "Edit", icon: Pencil, onClick: () => onEdit(row.original) },
             { label: "Manage Users", icon: Users, onClick: () => onManageUsers(row.original) },
+            ...(onAICredits
+              ? [{ label: "AI credits", icon: Sparkles, onClick: () => onAICredits(row.original) }]
+              : []),
             { label: "Delete", icon: Trash2, onClick: () => onDelete(row.original), variant: "destructive" },
           ]}
         />

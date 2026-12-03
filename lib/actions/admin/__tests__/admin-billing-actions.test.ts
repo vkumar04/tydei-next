@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 
-const { tx, transaction, orgFindUnique, facilityFindUnique, logAudit, stripe } = vi.hoisted(() => {
+const { tx, transaction, orgFindUnique, facilityFindUnique, creditFindFirst, logAudit, stripe } = vi.hoisted(() => {
   const tx = {
     facility: { findUnique: vi.fn() },
     vendor: { findUnique: vi.fn() },
@@ -18,6 +18,7 @@ const { tx, transaction, orgFindUnique, facilityFindUnique, logAudit, stripe } =
     transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
     orgFindUnique: vi.fn(),
     facilityFindUnique: vi.fn(),
+    creditFindFirst: vi.fn(),
     logAudit: vi.fn(),
     stripe,
   }
@@ -31,6 +32,7 @@ vi.mock("@/lib/db", () => ({
     $transaction: transaction,
     organization: { findUnique: orgFindUnique },
     facility: { findUnique: facilityFindUnique },
+    aICredit: { findFirst: creditFindFirst },
   },
 }))
 vi.mock("@/lib/audit", () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }))
@@ -43,6 +45,7 @@ import {
   createBillingPortalSession,
   createCheckoutSession,
   exportStripeInvoices,
+  getAICreditTierForAdmin,
   getStripeInvoicePage,
   getStripeInvoiceSummary,
   updateAICreditTier,
@@ -69,6 +72,34 @@ beforeEach(() => {
   stripe.customers.create.mockResolvedValue({ id: "cus_new" })
   stripe.checkout.sessions.create.mockResolvedValue({ id: "cs_1", url: "https://checkout.test" })
   stripe.billingPortal.sessions.create.mockResolvedValue({ url: "https://portal.test" })
+})
+
+describe("getAICreditTierForAdmin", () => {
+  it("reports the stored allowance against the tier limit", async () => {
+    creditFindFirst.mockResolvedValue({
+      tierId: "enterprise",
+      monthlyCredits: 1_000_000,
+      usedCredits: 406,
+      billingPeriodStart: new Date("2026-06-01T00:00:00Z"),
+      billingPeriodEnd: new Date("2026-06-30T00:00:00Z"),
+    })
+    expect(await getAICreditTierForAdmin({ entityId: "f-1", entityType: "facility" })).toEqual({
+      tierId: "enterprise",
+      monthlyCredits: 1_000_000,
+      usedCredits: 406,
+      tierLimit: 5000,
+      overLimit: true,
+      billingPeriodStart: "2026-06-01",
+      billingPeriodEnd: "2026-06-30",
+    })
+    expect(creditFindFirst.mock.calls[0][0].where).toEqual({ facilityId: "f-1" })
+  })
+
+  it("returns null when the tenant has no credit account", async () => {
+    creditFindFirst.mockResolvedValue(null)
+    expect(await getAICreditTierForAdmin({ entityId: "v-1", entityType: "vendor" })).toBeNull()
+    expect(creditFindFirst.mock.calls[0][0].where).toEqual({ vendorId: "v-1" })
+  })
 })
 
 describe("updateAICreditTier", () => {
@@ -118,6 +149,31 @@ describe("updateAICreditTier", () => {
       data: { tierId: "enterprise", monthlyCredits: 5000 },
     })
     expect(logAudit.mock.calls[0][0].metadata.from).toEqual({ tierId: "starter", monthlyCredits: 500 })
+  })
+
+  it("re-applying the same tier brings an over-granted allowance back to the limit", async () => {
+    tx.aICredit.findFirst.mockResolvedValue({
+      id: "cr-lsc",
+      tierId: "enterprise",
+      monthlyCredits: 1_000_000,
+    })
+    const result = await updateAICreditTier({
+      entityId: "f-1",
+      entityType: "facility",
+      tierId: "enterprise",
+    })
+    expect(result).toEqual({
+      ok: true,
+      data: { creditId: "cr-lsc", tierId: "enterprise", monthlyCredits: 5000 },
+    })
+    expect(tx.aICredit.update).toHaveBeenCalledWith({
+      where: { id: "cr-lsc" },
+      data: { tierId: "enterprise", monthlyCredits: 5000 },
+    })
+    expect(logAudit.mock.calls[0][0].metadata).toMatchObject({
+      from: { tierId: "enterprise", monthlyCredits: 1_000_000 },
+      to: { tierId: "enterprise", monthlyCredits: 5000 },
+    })
   })
 
   it("errors clearly when the tenant does not exist", async () => {

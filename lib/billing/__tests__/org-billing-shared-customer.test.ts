@@ -97,6 +97,73 @@ describe("loadOrgBillingSnapshot on a Stripe customer shared by two organization
   })
 })
 
+function untaggedSub(id: string, last4: string, unitAmount: number) {
+  const sub = subFor(id, "", last4, unitAmount)
+  return { ...sub, metadata: {} }
+}
+
+function taggedCustomerStripe(): Stripe {
+  return {
+    customers: {
+      search: vi.fn().mockResolvedValue({ data: [{ id: "cus_shared", created: 100 }] }),
+      retrieve: vi.fn().mockResolvedValue({
+        id: "cus_shared",
+        invoice_settings: { default_payment_method: card("9999") },
+      }),
+    },
+    subscriptions: {
+      search: vi.fn(),
+      list: vi.fn().mockResolvedValue({
+        data: [
+          subFor("sub_b", "org-2", "2222", 90000),
+          subFor("sub_a", "org-1", "1111", 10000),
+          untaggedSub("sub_legacy", "3333", 5000),
+        ],
+      }),
+    },
+    products: { retrieve: vi.fn().mockResolvedValue({ id: "prod_1", name: "Plan" }) },
+    coupons: { retrieve: vi.fn() },
+    invoices: {
+      list: vi.fn().mockResolvedValue({
+        data: [
+          invoiceFor("in_b", "sub_b"),
+          invoiceFor("in_a", "sub_a"),
+          invoiceFor("in_legacy", "sub_legacy"),
+          invoiceFor("in_x", null),
+        ],
+      }),
+    },
+  } as unknown as Stripe
+}
+
+describe("loadOrgBillingSnapshot on a customer tagged to the caller that also carries another org's tagged subscription", () => {
+  it("keeps its own and untagged subscriptions, never the other org's subscription, invoice or card", async () => {
+    const stripe = taggedCustomerStripe()
+    const snap = await loadOrgBillingSnapshot(stripe, "org-1")
+    if (snap.status !== "ok") throw new Error("expected ok")
+    expect(stripe.subscriptions.search).not.toHaveBeenCalled()
+    expect(snap.subscriptions.map((s) => s.id).sort()).toEqual(["sub_a", "sub_legacy"])
+    expect(snap.subscriptions.map((s) => s.monthlyAmount).sort((x, y) => x - y)).toEqual([50, 100])
+    expect(snap.invoices.map((i) => i.id).sort()).toEqual(["in_a", "in_legacy", "in_x"])
+    expect(snap.paymentMethod?.last4).toBe("1111")
+  })
+
+  it("gives the other organization only the subscription tagged to it", async () => {
+    const stripe = taggedCustomerStripe()
+    vi.mocked(stripe.customers.search).mockResolvedValue({
+      data: [],
+    } as unknown as Awaited<ReturnType<Stripe["customers"]["search"]>>)
+    vi.mocked(stripe.subscriptions.search).mockResolvedValue({
+      data: [{ id: "sub_b", customer: "cus_shared" }],
+    } as unknown as Awaited<ReturnType<Stripe["subscriptions"]["search"]>>)
+    const snap = await loadOrgBillingSnapshot(stripe, "org-2")
+    if (snap.status !== "ok") throw new Error("expected ok")
+    expect(snap.subscriptions.map((s) => s.id)).toEqual(["sub_b"])
+    expect(snap.invoices.map((i) => i.id)).toEqual(["in_b"])
+    expect(snap.paymentMethod?.last4).toBe("2222")
+  })
+})
+
 describe("resolveOrgStripeCustomer", () => {
   it("picks the oldest tagged customer deterministically and logs the duplicates", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)

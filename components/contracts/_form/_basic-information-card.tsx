@@ -89,6 +89,18 @@ interface VendorOption {
 interface CategoryOption {
   id: string
   name: string
+  mapsTo?: string
+}
+
+function CategoryLabel({ category }: { category: CategoryOption }) {
+  return (
+    <span>
+      {category.name}
+      {category.mapsTo && (
+        <span className="ml-1 text-xs text-muted-foreground">(maps to {category.mapsTo})</span>
+      )}
+    </span>
+  )
 }
 
 interface BasicInformationCardProps {
@@ -420,7 +432,7 @@ export function BasicInformationCard({
                           )}>
                             {checked && <span className="text-xs">&#10003;</span>}
                           </div>
-                          {c.name}
+                          <CategoryLabel category={c} />
                         </label>
                       )
                     })}
@@ -433,7 +445,7 @@ export function BasicInformationCard({
                     const cat = categories.find((c) => c.id === id)
                     return cat ? (
                       <Badge key={id} variant="secondary" className="text-xs gap-1">
-                        {cat.name}
+                        <CategoryLabel category={cat} />
                         <button
                           type="button"
                           className="ml-0.5 hover:text-destructive"
