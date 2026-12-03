@@ -22,6 +22,19 @@ export function formatCurrency(value: number, precise = false): string {
     : currencyFormatter.format(shown)
 }
 
+export function formatCurrencyIn(value: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: currency.toUpperCase(),
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value)
+  } catch {
+    return formatCurrency(value, true)
+  }
+}
+
 export function formatCalendarDate(
   date: string | Date | null | undefined,
 ): string {

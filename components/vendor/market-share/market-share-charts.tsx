@@ -18,7 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Progress } from "@/components/ui/progress"
 import { ChartCard } from "@/components/shared/charts/chart-card"
 import { CHART_COLORS, chartTooltipStyle } from "@/lib/chart-config"
-import { formatCurrency, formatDate } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import { TrendingUp, TrendingDown, ChevronDown } from "lucide-react"
 import type { MarketShareData } from "@/lib/actions/vendor-analytics"
 
@@ -84,7 +84,7 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               {data.prior !== null
-                ? `vs ${data.prior.sharePct.toFixed(1)}% in the prior period (${formatDate(data.prior.from)} – ${formatDate(data.prior.to)})`
+                ? `vs ${data.prior.sharePct.toFixed(1)}% in the prior period (${formatCalendarDate(data.prior.from)} – ${formatCalendarDate(data.prior.to)})`
                 : "No prior period to compare"}
             </p>
           </CardContent>

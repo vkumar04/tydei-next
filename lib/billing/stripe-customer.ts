@@ -4,22 +4,61 @@ export function stripeSearchLiteral(value: string): string {
   return `"${value.replace(/["\\]/g, "\\$&")}"`
 }
 
+export function belongsToOrg(
+  candidate: Pick<Stripe.Subscription, "metadata">,
+  orgId: string,
+): boolean {
+  const owner = candidate.metadata?.organizationId
+  return !owner || owner === orgId
+}
+
 function customerIdOf(customer: string | Stripe.Customer | Stripe.DeletedCustomer): string {
   return typeof customer === "string" ? customer : customer.id
+}
+
+export interface OrgStripeCustomer {
+  customerId: string
+  taggedToOrg: boolean
+}
+
+export function pickOrgCustomer(
+  customers: readonly Pick<Stripe.Customer, "id" | "created">[],
+): Pick<Stripe.Customer, "id" | "created"> | null {
+  if (customers.length === 0) return null
+  return [...customers].sort((a, b) => a.created - b.created || a.id.localeCompare(b.id))[0]
+}
+
+export async function resolveOrgStripeCustomer(
+  stripe: Stripe,
+  organizationId: string,
+): Promise<OrgStripeCustomer | null> {
+  const query = `metadata["organizationId"]:${stripeSearchLiteral(organizationId)}`
+  const customers = await stripe.customers.search({ query, limit: 10 })
+  const picked = pickOrgCustomer(customers.data)
+  if (picked) {
+    if (customers.data.length > 1) {
+      console.warn("[resolveOrgStripeCustomer] several Stripe customers carry this organization", {
+        organizationId,
+        customerIds: customers.data.map((c) => c.id),
+        using: picked.id,
+      })
+    }
+    return { customerId: picked.id, taggedToOrg: true }
+  }
+
+  const subscriptions = await stripe.subscriptions.search({ query, limit: 1 })
+  if (subscriptions.data.length > 0) {
+    return { customerId: customerIdOf(subscriptions.data[0].customer), taggedToOrg: false }
+  }
+
+  return null
 }
 
 export async function findOrgStripeCustomerId(
   stripe: Stripe,
   organizationId: string,
 ): Promise<string | null> {
-  const query = `metadata["organizationId"]:${stripeSearchLiteral(organizationId)}`
-  const customers = await stripe.customers.search({ query, limit: 1 })
-  if (customers.data.length > 0) return customers.data[0].id
-
-  const subscriptions = await stripe.subscriptions.search({ query, limit: 1 })
-  if (subscriptions.data.length > 0) return customerIdOf(subscriptions.data[0].customer)
-
-  return null
+  return (await resolveOrgStripeCustomer(stripe, organizationId))?.customerId ?? null
 }
 
 const OPEN_SUBSCRIPTION: ReadonlySet<Stripe.Subscription.Status> = new Set([

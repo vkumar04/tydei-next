@@ -5,7 +5,7 @@ import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { ReadOnlyGuard } from "@/components/shared/auth/can"
+import { MutateOnly } from "@/components/shared/auth/can"
 import { useCanMutate } from "@/components/shared/auth/access-context"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useVendorPendingContracts } from "@/hooks/use-pending-contracts"
@@ -57,13 +57,13 @@ export function VendorPendingContractsList({ vendorId }: VendorPendingContractsL
         <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
           <FileText className="size-8 text-muted-foreground" />
           <p className="text-sm text-muted-foreground">No contract submissions yet.</p>
-          <ReadOnlyGuard title="Read-only access can't submit contracts">
+          <MutateOnly>
             <Button asChild size="sm">
               <Link href="/vendor/contracts/new">
                 <Plus className="size-4" /> Submit a Contract
               </Link>
             </Button>
-          </ReadOnlyGuard>
+          </MutateOnly>
         </CardContent>
       </Card>
     )

@@ -64,8 +64,7 @@ export function PerformanceOverviewTab({
           <CardHeader>
             <CardTitle className="text-base">Monthly Spend Trend</CardTitle>
             <CardDescription>
-              Vendor-scoped purchase volume over the last 12 months
-              (cOGRecord.extendedPrice).
+              Facility purchases of your products over the last 12 months.
             </CardDescription>
           </CardHeader>
           <CardContent>

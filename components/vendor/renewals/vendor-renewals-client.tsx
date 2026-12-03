@@ -8,13 +8,22 @@ import { Card, CardContent } from "@/components/ui/card"
 import { FileText } from "lucide-react"
 import { toast } from "sonner"
 import Link from "next/link"
-import { useExpiringContracts } from "@/hooks/use-renewals"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useVendorContracts } from "@/hooks/use-vendor-contracts"
 import { useVendorPendingContracts } from "@/hooks/use-pending-contracts"
 import {
   VENDOR_RENEWALS_PORTFOLIO_FILTERS,
   VENDOR_RENEWALS_WINDOW_DAYS,
+  VENDOR_RENEWALS_WINDOW_OPTIONS,
+  renewalsQueries,
 } from "@/hooks/vendor-renewals-queries"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import type { ExpiringContract } from "@/lib/actions/renewals"
 import { bucketRenewalWindows } from "@/lib/renewals/hero-summary"
 import { PageHeader } from "@/components/shared/page-header"
@@ -60,7 +69,28 @@ function getStage(c: ExpiringContract): Exclude<VendorRenewalStage, "all"> {
 }
 
 export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
-  const { data, isLoading } = useExpiringContracts(vendorId, VENDOR_RENEWALS_WINDOW_DAYS, "vendor")
+  const [windowDays, setWindowDays] = useState<number>(VENDOR_RENEWALS_WINDOW_DAYS)
+  const { data, isLoading } = useQuery({
+    ...renewalsQueries.expiring(vendorId, windowDays, "vendor"),
+    placeholderData: keepPreviousData,
+  })
+  const windowLabel =
+    VENDOR_RENEWALS_WINDOW_OPTIONS.find((o) => o.days === windowDays)?.label.toLowerCase() ??
+    `next ${windowDays} days`
+  const windowControl = (
+    <Select value={String(windowDays)} onValueChange={(v) => setWindowDays(Number(v))}>
+      <SelectTrigger className="w-[180px]" aria-label="Renewal window">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {VENDOR_RENEWALS_WINDOW_OPTIONS.map((o) => (
+          <SelectItem key={o.days} value={String(o.days)}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
   const { data: portfolioData } = useVendorContracts(vendorId, VENDOR_RENEWALS_PORTFOLIO_FILTERS)
   const { data: pendingData } = useVendorPendingContracts(vendorId)
   const inFlightPendingCount = useMemo(
@@ -147,14 +177,15 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
         <PageHeader
           title="Contract Renewals"
           description="Track and manage upcoming contract renewals across all facilities"
+          action={windowControl}
         />
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
             <FileText className="h-12 w-12 text-muted-foreground/50 mb-4" />
             <h3 className="text-lg font-semibold mb-2">No Expiring Contracts</h3>
             <p className="text-muted-foreground text-center max-w-md mb-4">
-              No contracts are expiring within the next year. Check back later
-              or extend the window.
+              No contracts expire in the {windowLabel}. Choose a longer window
+              above, or check back later.
             </p>
             <Button asChild>
               <Link href="/vendor/contracts">View All Contracts</Link>
@@ -167,11 +198,14 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Contract Renewals</h1>
-        <p className="text-sm text-muted-foreground">
-          Track and manage upcoming contract renewals across all facilities.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Contract Renewals</h1>
+          <p className="text-sm text-muted-foreground">
+            Track and manage upcoming contract renewals across all facilities.
+          </p>
+        </div>
+        {windowControl}
       </div>
 
       <VendorRenewalsControlBar

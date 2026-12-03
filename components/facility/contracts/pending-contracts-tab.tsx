@@ -92,7 +92,7 @@ export function PendingContractsTab({ facilityId, userId }: PendingContractsTabP
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {pc.vendor.name} &middot; Submitted {formatDate(pc.submittedAt)}
-                  {pc.totalValue ? ` &middot; ${formatCurrency(Number(pc.totalValue))}` : ""}
+                  {pc.totalValue ? ` · ${formatCurrency(Number(pc.totalValue))}` : ""}
                 </p>
               </div>
               <Button
