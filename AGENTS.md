@@ -797,6 +797,51 @@ never the test.
   overcharge. Never net the two into one "savings" total; the
   price-discrepancy summary (`getPriceDiscrepancySummary`) reports them
   separately, and `getCOGStats` carries no savings figure.
+  When it withholds savings on a priced row it says why in `suppressedReason`
+  (`uom_mismatch` | `exceeds_spend`), stored as `savingsSuppressedReason` on
+  `cog_record` and `vendor_cog_record`. The COG table shows it as "Price
+  discrepancy" and `getCOGStats` counts it; never show such a row as a bare
+  "—".
+- **Cash rebates and capital paydown are separate figures.** Rebates on
+  `tie_in` and `capital` contracts pay down the equipment balance. A surface
+  that totals rebates across contracts splits them with
+  `splitRebatesByCapital` / `splitEarnedRebatesLifetime` and friends
+  (`lib/contracts/rebate-capital-filter.ts`), which wrap the canonical earned
+  and collected reducers and return `{ cash, capitalPaydown, total }`; render
+  it with `RebateCapitalBreakdown` and keep the combined total visible. The
+  rebate query selects `contract: { select: { contractType: true } }`. Pinned
+  by `rebate-capital-split-parity.test.ts`.
+- **A carve-out needs a carve-out term.** Pricing rows may carry a
+  `carveOutPercent`, but nothing is carved until the contract has a
+  `carve_out` term: every reader goes through `carveOutSpendExclusionFrom` /
+  `isCarvedOutSpendRow` (`lib/contracts/accrual-spend-filter.ts`), the
+  forecast included (`forecastCarveOutRate`). A price-file import never
+  creates that term from one uniform rate or from a rate equal to another
+  term's tier: `ensureCarveOutTermFromPricing` returns `needsConfirmation`,
+  the import returns `carveOutNeedsConfirmation`, and the UI asks
+  (`CarveOutConfirmDialog` → `resolvePricingCarveOut`).
+- **Per-period capital amounts are stored.** A capital item with payment type
+  "variable" saves its amounts through `saveCustomCapitalSchedule`
+  (`lib/actions/contracts/capital-line-items.ts`), which sets
+  `Contract.amortizationShape = "custom"` and rewrites
+  `contract_amortization_schedule` in one transaction. The capital schedule
+  actions and `calculateTieInCapital` (`storedSchedule`) read those rows when
+  they exist and fall back to the even split otherwise. One schedule per
+  contract: it is saved only when the contract has a single capital item.
+- **Vendor COG is re-matched per division.** `recomputeVendorCogPerDivision`
+  (`lib/cog/vendor-cog-recompute.ts`) matches each division's rows against
+  the contracts that division can see, and undivisioned rows against all of
+  the vendor's contracts. `deleteContract` calls it for every vendor on the
+  contract; admins can run it from Admin → Vendors → "Re-match vendor COG"
+  (`adminRematchVendorCog`).
+- **Term writes and accrual recomputes are audited.** `lib/actions/contract-terms.ts`
+  writes `contract_term.created` / `.updated` / `.deleted` / `.tiers_updated`
+  with before and after snapshots (`lib/contracts/term-audit.ts`);
+  `recomputeAccrualForContract` writes `contract.accruals_recomputed` when it
+  changed rows. An audit failure never fails the write.
+- **Editing a contract never re-derives a stored total.** The edit form
+  fills `totalValue` from COG only when the stored value is zero
+  (`shouldDeriveTotalsOnEdit`).
 - **Case margin % is measured on priced cases.** A case with no resolved
   reimbursement has unknown revenue, so its spend stays out of every margin
   percentage. `pricedCaseMargin` (`lib/case-costing/priced-margin.ts`) owns
@@ -903,6 +948,28 @@ optional and 16 nullable/union fields. A schema over either limit
 (`extractedContractSchema` is) must go through
 `generateStructured({ outputMode: "plain" })`; smaller schemas keep the
 default. `temperature` is rejected on 5.5.
+
+Extracted terms go through `lib/ai/extracted-terms.ts` on every save path
+(new contract, mass upload, vendor submission, pending approval) and in both
+extract routes before caching:
+
+- `sanitizeExtractedTerms` drops placeholder names ("No terms visible…",
+  "N/A") and unknown-type terms without tiers; `createTermSchema` rejects a
+  placeholder name server-side.
+- `mapExtractedTermType` returns `null` for an unknown type. Never default one
+  to `spend_rebate`.
+- `extractedTermScope` keeps the extracted scope: a label becomes
+  `specific_category`, resolved through `resolveCategoryName`, and a
+  category-scoped term with no category blocks the save.
+- `isEquipmentContributionTerm` / `buildEquipmentContributionSchedule` turn a
+  `tie_in_equipment_contribution` term into the stored capital schedule, never
+  rebate tiers.
+- `normalizeAIRebateValueChecked` reports a value it cannot store as a
+  percentage; show `rejectedRebateValueMessage`, never zero it silently.
+
+`chunkExtractSchema` (36 optional fields) is still sent through
+`generateObject` in `contract-extract-chunked.ts`; do not add fields to the
+extraction schema until that path moves to `outputMode: "plain"`.
 
 TypeSafe Jev (`TYPESAFE_API_KEY`) has two jobs: import column mapping
 (`lib/ai/jev-column-mapping.ts`, local fuzzy fallback) and the post-extraction

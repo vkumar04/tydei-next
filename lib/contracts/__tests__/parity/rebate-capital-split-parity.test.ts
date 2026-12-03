@@ -149,8 +149,8 @@ describe("cash rebates vs capital paydown split", () => {
     ]
     for (const { file, helper } of surfaces) {
       const src = readFileSync(join(ROOT, file), "utf8")
-      expect(src, file).toContain(helper)
-      expect(src, file).toMatch(/contract:\s*\{\s*select:\s*\{\s*contractType:\s*true\s*\}\s*\}/)
+      expect(src).toContain(helper)
+      expect(src).toMatch(/contract:\s*\{\s*select:\s*\{\s*contractType:\s*true\s*\}\s*\}/)
     }
     const core = readFileSync(join(ROOT, "lib/reports/overview-core.ts"), "utf8")
     expect(core).toContain("splitEarnedRebatesLifetime")

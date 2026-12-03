@@ -81,6 +81,22 @@ async function materializePending(
     }
   }
 
+  const unscopedTerms = pendingTerms
+    .filter(
+      (t, i) =>
+        t.appliesTo === "specific_category" &&
+        t.termType !== "carve_out" &&
+        t.termType !== "market_share" &&
+        t.termType !== "market_share_price_reduction" &&
+        (resolvedCategoryNamesByTerm.get(i) ?? []).length === 0,
+    )
+    .map((t) => `"${t.termName}"`)
+  if (unscopedTerms.length > 0) {
+    throw new Error(
+      `${unscopedTerms.join(", ")} ${unscopedTerms.length === 1 ? "is" : "are"} limited to a specific category, but no category is chosen. Ask the vendor to pick the category (or set the scope to All Products) and resubmit.`,
+    )
+  }
+
   const contract = await prisma.$transaction(
     async (tx) => {
       await raiseStatementTimeout(tx)

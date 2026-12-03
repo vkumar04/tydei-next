@@ -28,6 +28,11 @@ import {
 import { tenantBillingBlocker } from "@/lib/admin/tenant-billing-guard"
 import { diffFields } from "@/lib/admin/audit-diff"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
+import {
+  recomputeVendorCogPerDivision,
+  type VendorCogMatchSummary,
+} from "@/lib/cog/vendor-cog-recompute"
+import { invalidateVendorAnalytics } from "@/lib/actions/analytics/_cache"
 
 export interface AdminVendorRow {
   id: string
@@ -340,4 +345,64 @@ export async function adminGetVendorOptions(): Promise<TenantOption[]> {
     name: v.name,
     canHaveUsers: v.organizationId !== null,
   }))
+}
+
+export interface AdminVendorCogRematchResult extends VendorCogMatchSummary {
+  staleBefore: number
+}
+
+export async function adminRematchVendorCog(
+  vendorId: string,
+): Promise<SafeResult<AdminVendorCogRematchResult>> {
+  return toSafeResult("adminRematchVendorCog", { vendorId }, async () => {
+    const session = await requireAdmin()
+    const vendor = await prisma.vendor.findUnique({
+      where: { id: vendorId },
+      select: { id: true, name: true },
+    })
+    if (!vendor) throw new Error("Vendor not found")
+
+    const matchedRows = await prisma.vendorCogRecord.findMany({
+      where: { vendorId: vendor.id, contractId: { not: null } },
+      select: { contractId: true },
+      distinct: ["contractId"],
+    })
+    const matchedContractIds = matchedRows
+      .map((r) => r.contractId)
+      .filter((id): id is string => id !== null)
+    const liveContracts = matchedContractIds.length
+      ? await prisma.contract.findMany({
+          where: { id: { in: matchedContractIds } },
+          select: { id: true },
+        })
+      : []
+    const liveIds = new Set(liveContracts.map((c) => c.id))
+    const deletedContractIds = matchedContractIds.filter((id) => !liveIds.has(id))
+    const staleBefore = deletedContractIds.length
+      ? await prisma.vendorCogRecord.count({
+          where: { vendorId: vendor.id, contractId: { in: deletedContractIds } },
+        })
+      : 0
+
+    const summary = await recomputeVendorCogPerDivision(vendor.id)
+
+    await logAudit({
+      userId: session.user.id,
+      action: "vendor_cog.rematched",
+      entityType: "vendor",
+      entityId: vendor.id,
+      metadata: {
+        vendorName: vendor.name,
+        rowsOnDeletedContractsBefore: staleBefore,
+        deletedContractIds,
+        total: summary.total,
+        updated: summary.updated,
+        onContract: summary.onContract,
+        priceVariance: summary.priceVariance,
+        offContract: summary.offContract,
+      },
+    })
+    await invalidateVendorAnalytics(vendor.id)
+    return serialize({ ...summary, staleBefore })
+  })
 }
