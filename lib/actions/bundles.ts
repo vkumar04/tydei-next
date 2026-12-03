@@ -9,18 +9,11 @@ import { revalidatePath } from "next/cache"
 import { unstable_rethrow } from "next/navigation"
 import { computeBundleStatus } from "@/lib/contracts/bundle-compute"
 import { reportServerError } from "@/lib/errors/report"
+import { humanizeActionError, type SafeResult } from "@/lib/actions/safe-result"
+import { validateBundleMembers } from "@/lib/contracts/bundle-member-validation"
 import { z } from "zod"
 
-async function assertBundleOwnedByFacility(
-  facilityId: string,
-  bundleId: string,
-): Promise<void> {
-  const owned = await prisma.tieInBundle.findFirst({
-    where: { id: bundleId, primaryContract: contractsOwnedByFacility(facilityId) },
-    select: { id: true },
-  })
-  if (!owned) throw new Error("Bundle not found")
-}
+class BundleInputError extends Error {}
 
 async function assertContractsOwnedByFacility(
   facilityId: string,
@@ -33,7 +26,7 @@ async function assertContractsOwnedByFacility(
     select: { id: true },
   })
   if (found.length !== ids.length) {
-    throw new Error("One or more contracts are not owned by this facility")
+    throw new BundleInputError("One or more contracts are not owned by this facility")
   }
 }
 
@@ -114,6 +107,7 @@ export async function getBundle(bundleId: string) {
           },
         },
         members: {
+          orderBy: { createdAt: "asc" },
           include: {
             contract: {
               select: {
@@ -178,29 +172,81 @@ export async function getBundleMembershipsForContract(contractId: string) {
   }
 }
 
-export async function createBundle(input: CreateBundleInput) {
+function bundleActionError(
+  action: string,
+  fallback: string,
+  err: unknown,
+  context: Record<string, unknown>,
+): { ok: false; error: string } {
+  if (err instanceof BundleInputError) return { ok: false, error: err.message }
+  const { errorId } = reportServerError(action, err, context)
+  return {
+    ok: false,
+    error: `${humanizeActionError(err, fallback)} (ref ${errorId})`,
+  }
+}
+
+function assertValidMembers(
+  mode: z.infer<typeof bundleModeSchema>,
+  members: ReadonlyArray<z.infer<typeof memberInputSchema>>,
+): void {
+  const problem = validateBundleMembers(mode, members)
+  if (problem) throw new BundleInputError(problem)
+}
+
+async function assertVendorsExist(
+  members: ReadonlyArray<{ vendorId?: string | null }>,
+): Promise<void> {
+  const ids = Array.from(
+    new Set(members.map((m) => m.vendorId).filter((id): id is string => !!id)),
+  )
+  if (ids.length === 0) return
+  const found = await prisma.vendor.count({ where: { id: { in: ids } } })
+  if (found !== ids.length) throw new BundleInputError("Unknown vendor in bundle members")
+}
+
+function memberCreateRows(
+  mode: z.infer<typeof bundleModeSchema>,
+  members: ReadonlyArray<z.infer<typeof memberInputSchema>>,
+) {
+  const crossVendor = mode === "cross_vendor"
+  return members.map((m) => ({
+    contractId: crossVendor ? null : (m.contractId ?? null),
+    vendorId: crossVendor ? (m.vendorId ?? null) : null,
+    weightPercent: mode === "proportional" ? m.weightPercent : 0,
+    minimumSpend: m.minimumSpend,
+    rebateContribution: crossVendor ? m.rebateContribution : null,
+  }))
+}
+
+export async function createBundle(
+  input: CreateBundleInput,
+): Promise<SafeResult<{ id: string }>> {
   try {
     const { facility } = await requireFacility()
     await requireCanMutate()
-    const data = createBundleSchema.parse(input)
+    const parsed = createBundleSchema.safeParse(input)
+    if (!parsed.success) {
+      return { ok: false, error: humanizeActionError(parsed.error, "Create bundle") }
+    }
+    const data = parsed.data
+    assertValidMembers(data.complianceMode, data.members)
 
     await assertContractsOwnedByFacility(facility.id, [
       data.primaryContractId,
       ...data.members.map((m) => m.contractId).filter((id): id is string => !!id),
     ])
+    await assertVendorsExist(data.members)
 
-    for (const m of data.members) {
-      if (data.complianceMode === "cross_vendor") {
-        if (!m.vendorId || m.rebateContribution == null) {
-          throw new Error(
-            "cross_vendor members require vendorId + rebateContribution",
-          )
-        }
-      } else if (!m.contractId) {
-        throw new Error(
-          `${data.complianceMode} members require contractId`,
-        )
-      }
+    const existing = await prisma.tieInBundle.findFirst({
+      where: {
+        primaryContractId: data.primaryContractId,
+        primaryContract: contractsOwnedByFacility(facility.id),
+      },
+      select: { id: true },
+    })
+    if (existing) {
+      return { ok: false, error: "That contract already has a tie-in bundle." }
     }
 
     const bundle = await prisma.tieInBundle.create({
@@ -216,31 +262,20 @@ export async function createBundle(input: CreateBundleInput) {
           : null,
         effectiveEnd: data.effectiveEnd ? new Date(data.effectiveEnd) : null,
         members: {
-          create: data.members.map((m) => ({
-            contractId: m.contractId ?? null,
-            vendorId: m.vendorId ?? null,
-            weightPercent: m.weightPercent,
-            minimumSpend: m.minimumSpend,
-            rebateContribution: m.rebateContribution,
-          })),
+          create: memberCreateRows(data.complianceMode, data.members),
         },
       },
       select: { id: true },
     })
     revalidatePath("/dashboard/contracts/bundles")
-    return serialize(bundle)
+    return { ok: true, data: { id: bundle.id } }
   } catch (err) {
     unstable_rethrow(err)
-    const { errorId } = reportServerError("createBundle", err, {
+    return bundleActionError("createBundle", "Create bundle", err, {
       primaryContractId: input.primaryContractId,
       complianceMode: input.complianceMode,
       memberCount: input.members?.length,
     })
-    throw new Error(
-      err instanceof Error
-        ? `${err.message} (ref ${errorId})`
-        : `Failed to create bundle (ref ${errorId})`,
-    )
   }
 }
 
@@ -253,68 +288,132 @@ const updateBundleSchema = z.object({
   facilityBonusRate: z.number().min(0).max(100).nullable().optional(),
   effectiveStart: z.string().nullable().optional(),
   effectiveEnd: z.string().nullable().optional(),
+  members: z.array(memberInputSchema).min(1, "At least one member required").optional(),
 })
 
 export type UpdateBundleInput = z.infer<typeof updateBundleSchema>
 
-export async function updateBundle(input: UpdateBundleInput) {
+function optionalDate(v: string | null | undefined): Date | null | undefined {
+  if (v === undefined) return undefined
+  return v ? new Date(v) : null
+}
+
+export async function updateBundle(
+  input: UpdateBundleInput,
+): Promise<SafeResult<null>> {
   try {
     const { facility } = await requireFacility()
     await requireCanMutate()
-    const data = updateBundleSchema.parse(input)
-    await assertBundleOwnedByFacility(facility.id, data.bundleId)
-    await prisma.tieInBundle.update({
-      where: { id: data.bundleId },
-      data: {
-        complianceMode: data.complianceMode,
-        baseRate: data.baseRate,
-        bonusRate: data.bonusRate,
-        acceleratorMultiplier: data.acceleratorMultiplier,
-        facilityBonusRate: data.facilityBonusRate,
-        effectiveStart:
-          data.effectiveStart === undefined
-            ? undefined
-            : data.effectiveStart
-              ? new Date(data.effectiveStart)
-              : null,
-        effectiveEnd:
-          data.effectiveEnd === undefined
-            ? undefined
-            : data.effectiveEnd
-              ? new Date(data.effectiveEnd)
-              : null,
+    const parsed = updateBundleSchema.safeParse(input)
+    if (!parsed.success) {
+      return { ok: false, error: humanizeActionError(parsed.error, "Update bundle") }
+    }
+    const data = parsed.data
+    const ownedWhere = {
+      id: data.bundleId,
+      primaryContract: contractsOwnedByFacility(facility.id),
+    }
+    const current = await prisma.tieInBundle.findFirst({
+      where: ownedWhere,
+      select: {
+        complianceMode: true,
+        members: {
+          select: {
+            contractId: true,
+            vendorId: true,
+            weightPercent: true,
+            rebateContribution: true,
+          },
+        },
       },
+    })
+    if (!current) return { ok: false, error: "Bundle not found" }
+
+    const mode = data.complianceMode ?? current.complianceMode
+    if (data.members) {
+      assertValidMembers(mode, data.members)
+      await assertContractsOwnedByFacility(
+        facility.id,
+        data.members.map((m) => m.contractId).filter((id): id is string => !!id),
+      )
+      await assertVendorsExist(data.members)
+    } else if (mode !== current.complianceMode) {
+      const problem = validateBundleMembers(
+        mode,
+        current.members.map((m) => ({
+          contractId: m.contractId,
+          vendorId: m.vendorId,
+          weightPercent: Number(m.weightPercent),
+          rebateContribution:
+            m.rebateContribution != null ? Number(m.rebateContribution) : null,
+        })),
+      )
+      if (problem) {
+        return {
+          ok: false,
+          error: `Changing the mode needs member changes too: ${problem}`,
+        }
+      }
+    }
+
+    const members = data.members
+    await prisma.$transaction(async (tx) => {
+      await tx.tieInBundle.updateMany({
+        where: ownedWhere,
+        data: {
+          complianceMode: data.complianceMode,
+          baseRate: data.baseRate,
+          bonusRate: data.bonusRate,
+          acceleratorMultiplier: data.acceleratorMultiplier,
+          facilityBonusRate: data.facilityBonusRate,
+          effectiveStart: optionalDate(data.effectiveStart),
+          effectiveEnd: optionalDate(data.effectiveEnd),
+        },
+      })
+      if (members) {
+        await tx.tieInBundleMember.deleteMany({ where: { bundleId: data.bundleId } })
+        await tx.tieInBundleMember.createMany({
+          data: memberCreateRows(mode, members).map((m) => ({
+            ...m,
+            bundleId: data.bundleId,
+          })),
+        })
+      }
     })
     revalidatePath("/dashboard/contracts/bundles")
     revalidatePath(`/dashboard/contracts/bundles/${data.bundleId}`)
+    return { ok: true, data: null }
   } catch (err) {
     unstable_rethrow(err)
-    const { errorId } = reportServerError("updateBundle", err, {
+    return bundleActionError("updateBundle", "Update bundle", err, {
       bundleId: input.bundleId,
     })
-    throw new Error(
-      err instanceof Error
-        ? `${err.message} (ref ${errorId})`
-        : `Failed to update bundle (ref ${errorId})`,
-    )
   }
 }
 
-export async function deleteBundle(bundleId: string) {
+export async function deleteBundle(
+  bundleId: string,
+): Promise<SafeResult<null>> {
   try {
     const { facility } = await requireFacility()
     await requireCanMutate()
-    await assertBundleOwnedByFacility(facility.id, bundleId)
-    await prisma.tieInBundleMember.deleteMany({ where: { bundleId } })
-    await prisma.tieInBundle.delete({ where: { id: bundleId } })
+    const deleted = await prisma.$transaction(async (tx) => {
+      const owned = await tx.tieInBundle.findFirst({
+        where: { id: bundleId, primaryContract: contractsOwnedByFacility(facility.id) },
+        select: { id: true },
+      })
+      if (!owned) return false
+      await tx.tieInBundleMember.deleteMany({ where: { bundleId: owned.id } })
+      await tx.tieInBundle.deleteMany({
+        where: { id: owned.id, primaryContract: contractsOwnedByFacility(facility.id) },
+      })
+      return true
+    })
+    if (!deleted) return { ok: false, error: "Bundle not found" }
     revalidatePath("/dashboard/contracts/bundles")
+    return { ok: true, data: null }
   } catch (err) {
     unstable_rethrow(err)
-    const { errorId } = reportServerError("deleteBundle", err, { bundleId })
-    throw new Error(
-      err instanceof Error
-        ? `${err.message} (ref ${errorId})`
-        : `Failed to delete bundle (ref ${errorId})`,
-    )
+    return bundleActionError("deleteBundle", "Delete bundle", err, { bundleId })
   }
 }

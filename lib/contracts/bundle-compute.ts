@@ -1,21 +1,66 @@
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client"
+import { ACCRUAL_SPEND_MATCH_STATUSES, accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
 import {
-  computeTieInAllOrNothing,
-  computeTieInProportional,
-  computeCrossVendorTieIn,
-  type TieInAllOrNothingResult,
-  type TieInProportionalResult,
-  type CrossVendorResult,
-} from "@/lib/contracts/tie-in-compliance"
+  cogFacilityWhere,
+  contractAccrualFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
+import { endOfDayUTC } from "@/lib/contracts/recompute/accrual-windows"
+import {
+  evaluateBundle,
+  type BundleEvaluation,
+  type BundleMemberInput,
+} from "@/lib/contracts/bundle-evaluate"
 
 type PrismaLike = PrismaClient | Prisma.TransactionClient
 
-export interface BundleComputeResult {
+export interface BundleComputeResult extends BundleEvaluation {
   bundleId: string
-  complianceMode: "all_or_nothing" | "proportional" | "cross_vendor"
-  allOrNothing?: TieInAllOrNothingResult
-  proportional?: TieInProportionalResult
-  crossVendor?: CrossVendorResult
+  windowStart: Date | null
+  windowEnd: Date | null
+}
+
+const facilityLinkSelect = {
+  facilityId: true,
+  contractFacilities: { select: { facilityId: true } },
+} as const
+
+export function bundleMemberSpendWhere(
+  member: {
+    contractId: string | null
+    vendorId: string | null
+    contract: Parameters<typeof contractAccrualFacilityIds>[0] | null
+  },
+  primaryContract: Parameters<typeof contractAccrualFacilityIds>[0],
+  callerFacilityId: string,
+  windowStart: Date | null,
+  windowEnd: Date | null,
+): Prisma.COGRecordWhereInput | null {
+  const dateWhere: Prisma.COGRecordWhereInput =
+    windowStart || windowEnd
+      ? {
+          transactionDate: {
+            ...(windowStart ? { gte: windowStart } : {}),
+            ...(windowEnd ? { lte: endOfDayUTC(windowEnd) } : {}),
+          },
+        }
+      : {}
+  if (member.contractId && member.contract) {
+    return {
+      ...accrualSpendWhere(member.contractId),
+      ...cogFacilityWhere(contractAccrualFacilityIds(member.contract, callerFacilityId)),
+      ...dateWhere,
+    }
+  }
+  if (member.vendorId) {
+    return {
+      vendorId: member.vendorId,
+      contractId: { not: null },
+      matchStatus: { in: [...ACCRUAL_SPEND_MATCH_STATUSES] },
+      ...cogFacilityWhere(contractAccrualFacilityIds(primaryContract, callerFacilityId)),
+      ...dateWhere,
+    }
+  }
+  return null
 }
 
 export async function computeBundleStatus(
@@ -26,9 +71,18 @@ export async function computeBundleStatus(
   const bundle = await db.tieInBundle.findUnique({
     where: { id: bundleId },
     include: {
+      primaryContract: { select: facilityLinkSelect },
       members: {
+        orderBy: { createdAt: "asc" },
         include: {
-          contract: { select: { id: true, vendorId: true, name: true } },
+          contract: {
+            select: {
+              id: true,
+              name: true,
+              vendor: { select: { name: true } },
+              ...facilityLinkSelect,
+            },
+          },
         },
       },
     },
@@ -38,96 +92,67 @@ export async function computeBundleStatus(
   const windowStart = bundle.effectiveStart ?? null
   const windowEnd = bundle.effectiveEnd ?? null
 
-  const sumSpendForMember = async (member: {
-    contractId: string | null
-    vendorId: string | null
-    contract: { vendorId: string | null } | null
-  }): Promise<number> => {
-    const where: Prisma.COGRecordWhereInput = { facilityId }
-    if (member.contractId) {
-      where.contractId = member.contractId
-    } else if (member.vendorId) {
-      where.vendorId = member.vendorId
-    } else if (member.contract?.vendorId) {
-      where.vendorId = member.contract.vendorId
-    } else {
-      return 0
-    }
-    if (windowStart || windowEnd) {
-      where.transactionDate = {
-        ...(windowStart ? { gte: windowStart } : {}),
-        ...(windowEnd ? { lte: windowEnd } : {}),
+  const vendorOnlyIds = Array.from(
+    new Set(
+      bundle.members
+        .filter((m) => !m.contractId && m.vendorId)
+        .map((m) => m.vendorId as string),
+    ),
+  )
+  const vendors =
+    vendorOnlyIds.length > 0
+      ? await db.vendor.findMany({
+          where: { id: { in: vendorOnlyIds } },
+          select: { id: true, name: true },
+        })
+      : []
+  const vendorNameById = new Map(vendors.map((v) => [v.id, v.name]))
+
+  const inputs: BundleMemberInput[] = await Promise.all(
+    bundle.members.map(async (m) => {
+      const where = bundleMemberSpendWhere(
+        m,
+        bundle.primaryContract,
+        facilityId,
+        windowStart,
+        windowEnd,
+      )
+      const agg = where
+        ? await db.cOGRecord.aggregate({ where, _sum: { extendedPrice: true } })
+        : null
+      return {
+        memberId: m.id,
+        contractId: m.contractId,
+        vendorId: m.vendorId,
+        contractName: m.contract?.name ?? null,
+        vendorName:
+          m.contract?.vendor.name ??
+          (m.vendorId ? (vendorNameById.get(m.vendorId) ?? null) : null),
+        minimumSpend: Number(m.minimumSpend ?? 0),
+        weightPercent: Number(m.weightPercent),
+        rebateContribution:
+          m.rebateContribution != null ? Number(m.rebateContribution) : null,
+        currentSpend: Number(agg?._sum.extendedPrice ?? 0),
       }
-    }
-    const agg = await db.cOGRecord.aggregate({
-      where,
-      _sum: { extendedPrice: true },
-    })
-    return Number(agg._sum.extendedPrice ?? 0)
-  }
-
-  const memberSpends = await Promise.all(
-    bundle.members.map((m) => sumSpendForMember(m)),
+    }),
   )
 
-  if (bundle.complianceMode === "all_or_nothing") {
-    const result = computeTieInAllOrNothing(
-      bundle.members.map((m, i) => ({
-        minimumSpend: Number(m.minimumSpend ?? 0),
-        currentSpend: memberSpends[i]!,
-      })),
-      {
-        baseRate: Number(bundle.baseRate ?? 0),
-        bonusRate: bundle.bonusRate != null ? Number(bundle.bonusRate) : undefined,
-        acceleratorMultiplier:
-          bundle.acceleratorMultiplier != null
-            ? Number(bundle.acceleratorMultiplier)
-            : bundle.bonusMultiplier != null
-              ? Number(bundle.bonusMultiplier)
-              : undefined,
-      },
-    )
-    return {
-      bundleId,
-      complianceMode: "all_or_nothing",
-      allOrNothing: result,
-    }
-  }
-
-  if (bundle.complianceMode === "proportional") {
-    const result = computeTieInProportional(
-      bundle.members.map((m, i) => ({
-        minimumSpend: Number(m.minimumSpend ?? 0),
-        currentSpend: memberSpends[i]!,
-        weight: Number(m.weightPercent) / 100,
-      })),
-      Number(bundle.baseRate ?? 0),
-    )
-    return {
-      bundleId,
-      complianceMode: "proportional",
-      proportional: result,
-    }
-  }
-
-  const result = computeCrossVendorTieIn(
-    bundle.members.map((m, i) => ({
-      vendorId:
-        m.vendorId ?? m.contract?.vendorId ?? `member-${i}`,
-      vendorName: m.contract?.name ?? m.vendorId ?? `Member ${i + 1}`,
-      minimumSpend: Number(m.minimumSpend ?? 0),
-      rebateContribution: Number(m.rebateContribution ?? 0),
-      currentSpend: memberSpends[i]!,
-    })),
+  const evaluation = evaluateBundle(
+    bundle.complianceMode,
     {
-      rate: Number(bundle.facilityBonusRate ?? 0),
-      requirement:
-        bundle.facilityBonusRate != null ? "all_compliant" : "none",
+      baseRate: Number(bundle.baseRate ?? 0),
+      bonusRate: bundle.bonusRate != null ? Number(bundle.bonusRate) : null,
+      acceleratorMultiplier:
+        bundle.acceleratorMultiplier != null
+          ? Number(bundle.acceleratorMultiplier)
+          : bundle.bonusMultiplier != null
+            ? Number(bundle.bonusMultiplier)
+            : null,
+      facilityBonusRate:
+        bundle.facilityBonusRate != null ? Number(bundle.facilityBonusRate) : null,
     },
+    inputs,
   )
-  return {
-    bundleId,
-    complianceMode: "cross_vendor",
-    crossVendor: result,
-  }
+
+  return { bundleId, windowStart, windowEnd, ...evaluation }
 }

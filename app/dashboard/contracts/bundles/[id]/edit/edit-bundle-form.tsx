@@ -21,6 +21,12 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { updateBundle } from "@/lib/actions/bundles"
+import {
+  BundleMembersEditor,
+  bundleMemberPayload,
+  bundleMemberRowFrom,
+  bundleMembersProblem,
+} from "@/components/contracts/bundle-members-editor"
 
 type Mode = "all_or_nothing" | "proportional" | "cross_vendor"
 
@@ -34,7 +40,16 @@ interface EditBundleFormProps {
     facilityBonusRate: number | null
     effectiveStart: string | null
     effectiveEnd: string | null
+    members: Array<{
+      contractId: string | null
+      vendorId: string | null
+      minimumSpend: number | null
+      weightPercent: number
+      rebateContribution: number | null
+    }>
   }
+  contracts: Array<{ id: string; name: string }>
+  vendors: Array<{ id: string; name: string }>
 }
 
 function toDateInput(v: string | null): string {
@@ -44,7 +59,12 @@ function toDateInput(v: string | null): string {
   return d.toISOString().slice(0, 10)
 }
 
-export function EditBundleForm({ bundleId, initial }: EditBundleFormProps) {
+export function EditBundleForm({
+  bundleId,
+  initial,
+  contracts,
+  vendors,
+}: EditBundleFormProps) {
   const router = useRouter()
   const [mode, setMode] = useState<Mode>(initial.complianceMode)
   const [baseRate, setBaseRate] = useState(
@@ -67,15 +87,23 @@ export function EditBundleForm({ bundleId, initial }: EditBundleFormProps) {
   const [effectiveEnd, setEffectiveEnd] = useState(
     toDateInput(initial.effectiveEnd),
   )
+  const [members, setMembers] = useState(() =>
+    initial.members.map(bundleMemberRowFrom),
+  )
   const [submitting, setSubmitting] = useState(false)
 
   const isCrossVendor = mode === "cross_vendor"
   const isAllOrNothing = mode === "all_or_nothing"
 
   async function handleSubmit() {
+    const problem = bundleMembersProblem(mode, members)
+    if (problem) {
+      toast.error(problem)
+      return
+    }
     setSubmitting(true)
     try {
-      await updateBundle({
+      const result = await updateBundle({
         bundleId,
         complianceMode: mode,
         baseRate: baseRate === "" ? null : Number(baseRate),
@@ -86,12 +114,18 @@ export function EditBundleForm({ bundleId, initial }: EditBundleFormProps) {
           facilityBonusRate === "" ? null : Number(facilityBonusRate),
         effectiveStart: effectiveStart || null,
         effectiveEnd: effectiveEnd || null,
+        members: bundleMemberPayload(mode, members),
       })
+      if (!result.ok) {
+        toast.error(`Couldn't update the bundle: ${result.error}`)
+        setSubmitting(false)
+        return
+      }
       toast.success("Bundle updated")
       router.push(`/dashboard/contracts/bundles/${bundleId}`)
       router.refresh()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update")
+    } catch {
+      toast.error("Couldn't update the bundle. Please try again.")
       setSubmitting(false)
     }
   }
@@ -102,7 +136,7 @@ export function EditBundleForm({ bundleId, initial }: EditBundleFormProps) {
         <CardHeader>
           <CardTitle>Bundle settings</CardTitle>
           <CardDescription>
-            Scalar fields only. To rewire members, delete and recreate.
+            Compliance mode, rates and the window the bundle is measured over.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -179,6 +213,14 @@ export function EditBundleForm({ bundleId, initial }: EditBundleFormProps) {
           </div>
         </CardContent>
       </Card>
+
+      <BundleMembersEditor
+        mode={mode}
+        members={members}
+        onChange={setMembers}
+        contracts={contracts}
+        vendors={vendors}
+      />
 
       <div className="flex justify-end gap-2">
         <Button

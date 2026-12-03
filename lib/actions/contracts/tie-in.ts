@@ -7,12 +7,7 @@ import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { requireFacility } from "@/lib/actions/auth"
 import { computeRebateFromPrismaTiers } from "@/lib/rebates/calculate"
-import {
-  evaluateAllOrNothing,
-  evaluateProportional,
-  type TieInMember,
-  type MemberPerformance,
-} from "@/lib/contracts/tie-in"
+import { computeBundleStatus } from "@/lib/contracts/bundle-compute"
 import type { AmortizationEntry } from "@/lib/rebates/engine/types"
 import {
   contractOwnershipWhere,
@@ -56,100 +51,19 @@ export async function getContractTieInBundle(contractId: string) {
       primaryContractId: contractId,
       primaryContract: { is: contractsOwnedByFacility(facility.id) },
     },
-    include: {
-      primaryContract: { select: { id: true, name: true, vendorId: true } },
-      members: {
-        include: {
-          contract: {
-            include: {
-              vendor: { select: { id: true, name: true } },
-              contractFacilities: { select: { facilityId: true } },
-              terms: {
-                include: { tiers: { orderBy: { tierNumber: "asc" } } },
-                orderBy: { createdAt: "asc" },
-              },
-            },
-          },
-        },
-      },
-    },
+    select: { id: true },
   })
 
   if (!bundle) {
     return serialize({ bundle: null })
   }
 
-  const perf: MemberPerformance[] = []
-  for (const m of bundle.members) {
-    if (!m.contract || !m.contractId) continue
-    const cogAgg = await prisma.cOGRecord.aggregate({
-      where: {
-        ...cogFacilityWhere(contractAccrualFacilityIds(m.contract, facility.id)),
-        vendorId: m.contract.vendorId,
-      },
-      _sum: { extendedPrice: true },
-    })
-    const spend = Number(cogAgg._sum.extendedPrice ?? 0)
-    let rebate = 0
-    if (spend > 0) {
-      for (const term of m.contract.terms) {
-        if (term.tiers.length === 0) continue
-        rebate += computeRebateFromPrismaTiers(spend, term.tiers, {
-          method: term.rebateMethod ?? "cumulative",
-        }).rebateEarned
-      }
-    }
-    perf.push({
-      contractId: m.contractId,
-      currentSpend: spend,
-      currentRebate: rebate,
-    })
+  const status = await computeBundleStatus(prisma, bundle.id, facility.id)
+  if (!status) {
+    return serialize({ bundle: null })
   }
 
-  const members: TieInMember[] = bundle.members
-    .filter((m): m is typeof m & { contractId: string } => m.contractId !== null)
-    .map((m) => ({
-      contractId: m.contractId,
-      weightPercent: Number(m.weightPercent),
-      minimumSpend: m.minimumSpend != null ? Number(m.minimumSpend) : null,
-    }))
-
-  const bonusMultiplier =
-    bundle.bonusMultiplier != null ? Number(bundle.bonusMultiplier) : undefined
-
-  const evaluation =
-    bundle.complianceMode === "proportional"
-      ? evaluateProportional(members, perf)
-      : evaluateAllOrNothing(members, perf, { bonusMultiplier })
-
-  const memberRows = bundle.members
-    .filter((m): m is typeof m & { contract: NonNullable<typeof m.contract> } => m.contract !== null)
-    .map((m) => {
-      const p = perf.find((p) => p.contractId === m.contractId)
-      return {
-        contractId: m.contractId,
-        contractName: m.contract.name,
-        vendorName: m.contract.vendor.name,
-        weightPercent: Number(m.weightPercent),
-        minimumSpend: m.minimumSpend != null ? Number(m.minimumSpend) : null,
-        currentSpend: p?.currentSpend ?? 0,
-        currentRebate: p?.currentRebate ?? 0,
-        compliantSoFar:
-          m.minimumSpend == null
-            ? true
-            : (p?.currentSpend ?? 0) >= Number(m.minimumSpend),
-      }
-    })
-
-  return serialize({
-    bundle: {
-      id: bundle.id,
-      complianceMode: bundle.complianceMode,
-      bonusMultiplier: bundle.bonusMultiplier != null ? Number(bundle.bonusMultiplier) : null,
-      members: memberRows,
-      evaluation,
-    },
-  })
+  return serialize({ bundle: { id: bundle.id, status } })
 }
 
 export type {

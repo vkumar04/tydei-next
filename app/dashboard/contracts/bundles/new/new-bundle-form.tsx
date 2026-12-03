@@ -1,6 +1,5 @@
 "use client"
 
-import { newRowKey } from "@/hooks/use-row-keys"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -21,30 +20,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { Trash2, Plus } from "lucide-react"
+import {
+  BundleMembersEditor,
+  bundleMemberPayload,
+  bundleMembersProblem,
+  emptyBundleMember,
+  type BundleMemberRow,
+} from "@/components/contracts/bundle-members-editor"
 import { createBundle } from "@/lib/actions/bundles"
 
 type Mode = "all_or_nothing" | "proportional" | "cross_vendor"
-
-interface MemberRow {
-  _uid: string
-  contractId: string
-  vendorId: string
-  minimumSpend: string
-  weightPercent: string
-  rebateContribution: string
-}
-
-function emptyMember(): MemberRow {
-  return {
-    _uid: newRowKey("member"),
-    contractId: "",
-    vendorId: "",
-    minimumSpend: "",
-    weightPercent: "0",
-    rebateContribution: "",
-  }
-}
 
 export function NewBundleForm({
   contracts,
@@ -62,7 +47,7 @@ export function NewBundleForm({
   const [facilityBonusRate, setFacilityBonusRate] = useState("")
   const [effectiveStart, setEffectiveStart] = useState("")
   const [effectiveEnd, setEffectiveEnd] = useState("")
-  const [members, setMembers] = useState<MemberRow[]>(() => [emptyMember()])
+  const [members, setMembers] = useState<BundleMemberRow[]>(() => [emptyBundleMember()])
   const [submitting, setSubmitting] = useState(false)
 
   const isCrossVendor = mode === "cross_vendor"
@@ -70,6 +55,11 @@ export function NewBundleForm({
   async function handleSubmit() {
     if (!primaryContractId) {
       toast.error("Select a primary contract")
+      return
+    }
+    const problem = bundleMembersProblem(mode, members)
+    if (problem) {
+      toast.error(problem)
       return
     }
     setSubmitting(true)
@@ -87,21 +77,17 @@ export function NewBundleForm({
           : undefined,
         effectiveStart: effectiveStart || undefined,
         effectiveEnd: effectiveEnd || undefined,
-        members: members.map((m) => ({
-          contractId: !isCrossVendor ? m.contractId : undefined,
-          vendorId: isCrossVendor ? m.vendorId : undefined,
-          weightPercent: Number(m.weightPercent || "0"),
-          minimumSpend: m.minimumSpend ? Number(m.minimumSpend) : undefined,
-          rebateContribution:
-            isCrossVendor && m.rebateContribution
-              ? Number(m.rebateContribution)
-              : undefined,
-        })),
+        members: bundleMemberPayload(mode, members),
       })
+      if (!result.ok) {
+        toast.error(`Couldn't create the bundle: ${result.error}`)
+        setSubmitting(false)
+        return
+      }
       toast.success("Bundle created")
-      router.push(`/dashboard/contracts/bundles/${result.id}`)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create bundle")
+      router.push(`/dashboard/contracts/bundles/${result.data.id}`)
+    } catch {
+      toast.error("Couldn't create the bundle. Please try again.")
       setSubmitting(false)
     }
   }
@@ -218,153 +204,13 @@ export function NewBundleForm({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle>Members</CardTitle>
-            <CardDescription>
-              {isCrossVendor
-                ? "Each row: vendor + minimum spend + rebate contribution %."
-                : "Each row: contract + minimum spend (+ weight % for proportional)."}
-            </CardDescription>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setMembers((p) => [...p, emptyMember()])}
-          >
-            <Plus className="mr-1 h-3.5 w-3.5" />
-            Add member
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {members.map((m, i) => (
-            <div
-              key={m._uid}
-              className="grid gap-2 sm:grid-cols-6 rounded border p-3"
-            >
-              {isCrossVendor ? (
-                <div className="sm:col-span-2 space-y-1">
-                  <Label className="text-xs">Vendor</Label>
-                  <Select
-                    value={m.vendorId}
-                    onValueChange={(v) =>
-                      setMembers((prev) =>
-                        prev.map((x, idx) =>
-                          idx === i ? { ...x, vendorId: v } : x,
-                        ),
-                      )
-                    }
-                  >
-                    <SelectTrigger className="h-8">
-                      <SelectValue placeholder="Pick vendor" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {vendors.map((v) => (
-                        <SelectItem key={v.id} value={v.id}>
-                          {v.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              ) : (
-                <div className="sm:col-span-2 space-y-1">
-                  <Label className="text-xs">Contract</Label>
-                  <Select
-                    value={m.contractId}
-                    onValueChange={(v) =>
-                      setMembers((prev) =>
-                        prev.map((x, idx) =>
-                          idx === i ? { ...x, contractId: v } : x,
-                        ),
-                      )
-                    }
-                  >
-                    <SelectTrigger className="h-8">
-                      <SelectValue placeholder="Pick contract" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {contracts.map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {c.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-              <div className="sm:col-span-1 space-y-1">
-                <Label className="text-xs">Min spend $</Label>
-                <Input
-                  className="h-8"
-                  type="number"
-                  value={m.minimumSpend}
-                  onChange={(e) =>
-                    setMembers((prev) =>
-                      prev.map((x, idx) =>
-                        idx === i ? { ...x, minimumSpend: e.target.value } : x,
-                      ),
-                    )
-                  }
-                />
-              </div>
-              {mode === "proportional" && (
-                <div className="sm:col-span-1 space-y-1">
-                  <Label className="text-xs">Weight %</Label>
-                  <Input
-                    className="h-8"
-                    type="number"
-                    step="1"
-                    value={m.weightPercent}
-                    onChange={(e) =>
-                      setMembers((prev) =>
-                        prev.map((x, idx) =>
-                          idx === i ? { ...x, weightPercent: e.target.value } : x,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-              )}
-              {isCrossVendor && (
-                <div className="sm:col-span-1 space-y-1">
-                  <Label className="text-xs">Rebate %</Label>
-                  <Input
-                    className="h-8"
-                    type="number"
-                    step="0.1"
-                    value={m.rebateContribution}
-                    onChange={(e) =>
-                      setMembers((prev) =>
-                        prev.map((x, idx) =>
-                          idx === i
-                            ? { ...x, rebateContribution: e.target.value }
-                            : x,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-              )}
-              <div className="flex items-end justify-end">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  disabled={members.length === 1}
-                  onClick={() =>
-                    setMembers((prev) => prev.filter((_, idx) => idx !== i))
-                  }
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
+      <BundleMembersEditor
+        mode={mode}
+        members={members}
+        onChange={setMembers}
+        contracts={contracts}
+        vendors={vendors}
+      />
 
       <div className="flex justify-end">
         <Button onClick={handleSubmit} disabled={submitting}>
