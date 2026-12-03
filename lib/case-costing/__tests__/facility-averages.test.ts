@@ -1,12 +1,16 @@
 import { describe, it, expect } from "vitest"
 import { computeFacilityAverages } from "../facility-averages"
+import { pricedCaseMargin } from "../priced-margin"
 
 describe("computeFacilityAverages", () => {
   it("empty cases → all zeros, timeInOr null", () => {
     const r = computeFacilityAverages({ cases: [] })
     expect(r.avgCaseCost).toBe(0)
-    expect(r.avgReimbursementPerCase).toBe(0)
-    expect(r.avgMarginPct).toBe(0)
+    expect(r.avgReimbursementPerPricedCase).toBeNull()
+    expect(r.avgPricedCaseCost).toBeNull()
+    expect(r.avgMarginPct).toBeNull()
+    expect(r.caseCount).toBe(0)
+    expect(r.pricedCaseCount).toBe(0)
     expect(r.avgTimeInOrMinutes).toBeNull()
   })
 
@@ -17,7 +21,7 @@ describe("computeFacilityAverages", () => {
       ],
     })
     expect(r.avgCaseCost).toBe(8_000)
-    expect(r.avgReimbursementPerCase).toBe(10_000)
+    expect(r.avgReimbursementPerPricedCase).toBe(10_000)
     expect(r.avgMarginPct).toBe(20)
     expect(r.avgTimeInOrMinutes).toBe(90)
   })
@@ -31,7 +35,7 @@ describe("computeFacilityAverages", () => {
       ],
     })
     expect(r.avgCaseCost).toBe(20_000)
-    expect(r.avgReimbursementPerCase).toBeCloseTo(33_333.333, 2)
+    expect(r.avgReimbursementPerPricedCase).toBeCloseTo(33_333.333, 2)
     expect(r.avgMarginPct).toBe(40)
     expect(r.avgTimeInOrMinutes).toBe(120)
   })
@@ -69,14 +73,36 @@ describe("computeFacilityAverages", () => {
     expect(r.avgTimeInOrMinutes).toBeNull()
   })
 
-  it("avgMarginPct is 0 when total reimbursement is 0 (no NaN)", () => {
+  it("avgMarginPct is null when no case is priced", () => {
     const r = computeFacilityAverages({
       cases: [
         { totalSpend: 1_000, totalReimbursement: 0 },
         { totalSpend: 2_000, totalReimbursement: 0 },
       ],
     })
-    expect(r.avgMarginPct).toBe(0)
-    expect(Number.isNaN(r.avgMarginPct)).toBe(false)
+    expect(r.avgMarginPct).toBeNull()
+    expect(r.avgCaseCost).toBe(1_500)
+    expect(r.pricedCaseCount).toBe(0)
+    expect(r.caseCount).toBe(2)
+  })
+
+  it("measures margin, reimbursement and priced cost on priced cases; case cost on all cases", () => {
+    const cases = [
+      { totalSpend: 400, totalReimbursement: 1_353 },
+      { totalSpend: 20_000, totalReimbursement: 0 },
+      { totalSpend: 18_996.03, totalReimbursement: 0 },
+    ]
+    const r = computeFacilityAverages({ cases })
+    const priced = pricedCaseMargin(cases)
+    expect(r.avgMarginPct).toBe(priced.marginPct)
+    expect(r.avgMarginPct).toBeCloseTo(((1_353 - 400) / 1_353) * 100, 9)
+    expect(r.avgReimbursementPerPricedCase).toBe(1_353)
+    expect(r.avgPricedCaseCost).toBe(400)
+    expect(r.avgCaseCost).toBeCloseTo(39_396.03 / 3, 6)
+    expect(r.pricedCaseCount).toBe(1)
+    expect(r.caseCount).toBe(3)
+    expect(
+      (1 - r.avgPricedCaseCost! / r.avgReimbursementPerPricedCase!) * 100,
+    ).toBeCloseTo(r.avgMarginPct!, 9)
   })
 })

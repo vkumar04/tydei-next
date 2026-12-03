@@ -148,7 +148,10 @@ describe("case reimbursement is payor-filtered the same way on every surface", (
 
   it("facility averages read the same total", async () => {
     const averages = await getFacilityAveragesForFacility()
-    expect(averages.avgReimbursementPerCase * CASES.length).toBeCloseTo(expectedTotal, 6)
+    expect((averages.avgReimbursementPerPricedCase ?? 0) * averages.pricedCaseCount).toBeCloseTo(
+      expectedTotal,
+      6,
+    )
   })
 
   it("the paged case list and the costing report read the same numbers", async () => {

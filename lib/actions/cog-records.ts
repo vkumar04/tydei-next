@@ -322,7 +322,6 @@ export async function getCOGStats() {
     totalItems,
     totalSpendResult,
     onContractCount,
-    matchedAggregate,
     vendorGroups,
     dateRange,
   ] = await Promise.all([
@@ -338,14 +337,6 @@ export async function getCOGStats() {
         facilityId: facility.id,
         matchStatus: { in: ["on_contract", "price_variance"] },
       },
-    }),
-    prisma.cOGRecord.aggregate({
-      where: {
-        facilityId: facility.id,
-        matchStatus: { in: ["on_contract", "price_variance"] },
-      },
-      _sum: { savingsAmount: true },
-      _count: { _all: true },
     }),
     prisma.cOGRecord.groupBy({
       by: ["vendorId", "vendorName"],
@@ -413,11 +404,6 @@ export async function getCOGStats() {
   const uniqueVendors = sortedVendors.length
   const topVendors = sortedVendors.slice(0, 5)
 
-  const matchedCount = matchedAggregate._count._all
-  const totalSavings =
-    matchedCount > 0 ? Number(matchedAggregate._sum.savingsAmount ?? 0) : 0
-  const potentialEstimate = totalSpend * 0.05
-
   return serialize({
     totalItems,
     totalSpend,
@@ -427,8 +413,5 @@ export async function getCOGStats() {
     topVendors,
     minPODate: dateRange._min.transactionDate ?? null,
     maxPODate: dateRange._max.transactionDate ?? null,
-    totalSavings,
-    matchedCount,
-    potentialEstimate,
   })
 }

@@ -450,7 +450,15 @@ never the test.
   lifetime term compares lifetime matched spend to date with the lifetime
   thresholds. The card is labeled "period to date", names its basis, and is
   hidden (with the tier card's projections) on a contract that is not in
-  force (`isContractInForce`). Renewal risk does not read that
+  force (`isContractInForce`). Its dollars are payable, not gross: "rebate at
+  current spend" is the term's open-period `projected`, and the top-tier
+  ceiling carries the same paid share (`payableOpenPeriodUtilization`), so a
+  ladder whose matched spend is all carved out shows $0 and a note
+  (`utilizationPaidShareNote`) instead of the carve-out term's projection.
+  A next tier that adds no payable rebate is not an opportunity: the
+  optimizer engine drops it as `NO_ADDITIONAL_REBATE`, and the tier-progress
+  list labels it through `opportunityStepKind`
+  (`lib/rebate-optimizer/what-if.ts`) instead of pitching a $0 step. Renewal risk does not read that
   period-to-date figure: its utilization input is the last closed
   evaluation period's (`lastClosed` on the projection), and it is omitted
   (the other weights renormalized) when no period has closed or that period
@@ -492,6 +500,15 @@ never the test.
   "Adjustment" (`ledgerCollectionStatus`), never Pending or Overdue. `rows` interleaves period subtotal rows
   (`isPeriodSubtotal`) with the month rows, so read `totals` — never sum
   `rows`.
+- **A collection rate is collected ÷ earned on the same rebate rows.** The
+  dashboard's `rebateCollectionRateYTD` divides
+  `sumCollectedOnRebatesEarnedInWindow` (`lib/contracts/rebate-collected-filter.ts`:
+  collections against rows whose pay period ended in the window) by
+  `sumEarnedRebatesInWindow`; both use `isRebateEarnedInWindow`. Cash received
+  in the window (`sumCollectedRebatesInWindow`, `totalRebatesCollectedYTD`) is
+  a separate figure — a prior-year rebate paid this year belongs to it and
+  never to the rate. Components display the server rate; they do not divide
+  collected by earned themselves.
 - **Engine accrual rows are locked.** A `Rebate` row whose `notes` starts with
   one of `AUTO_ACCRUAL_PREFIXES` belongs to the accrual engine: test with
   `isEngineAccrualNotes`, refuse delete and earned-amount edits, and keep the
@@ -521,6 +538,28 @@ never the test.
   vendor COG) go through `writeCogEnrichment` (`lib/cog/enrichment-write.ts`):
   pass it only the rows `enrichmentChanged` flags, and it writes them in bulk
   batches ordered by id — don't loop per-row updates.
+  `COGRecord.savingsAmount` is signed: positive is an undercharge, negative an
+  overcharge. Never net the two into one "savings" total; the
+  price-discrepancy summary (`getPriceDiscrepancySummary`) reports them
+  separately, and `getCOGStats` carries no savings figure.
+- **Case margin % is measured on priced cases.** A case with no resolved
+  reimbursement has unknown revenue, so its spend stays out of every margin
+  percentage. `pricedCaseMargin` (`lib/case-costing/priced-margin.ts`) owns
+  the ratio and returns `null` when nothing is priced; never write
+  `(reimbursement − spend) / reimbursement` over a case list, and never turn
+  the `null` into 0%. It is called inside `deriveSurgeons`,
+  `computeFacilityAverages`, `aggregateSurgeonComparison`
+  (`lib/case-costing/surgeon-comparison.ts`), the true-margin summary and the
+  scorecard PDF's loader (`lib/pdf/surgeon-scorecard-data.ts`), so the
+  surgeon scorecard, the case-costing hero, the Financial tab, the Compare
+  page, the Reports true-margin card and the PDF agree. Every one of those
+  prints its coverage (`pricedCoverageLabel`, "N of M cases priced") and "—"
+  (`formatPricedMarginPct`; "N/A" in the PDF) when nothing is priced; a new
+  margin surface must do both. A dollar margin shown beside the percent is on
+  the same priced cases (`pricedMargin`, `pricedStandardMargin`); an all-case
+  figure — average case cost, the true-margin all-case total — is labelled as
+  all-case. A per-case margin (`calculateMargin`, the cases list) is a single
+  case and needs no coverage.
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are

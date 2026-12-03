@@ -349,4 +349,97 @@ describe("buildRebateOpportunities", () => {
     )
     expect(r1.opportunities.map((o) => o.contractId)).toEqual(["a", "b", "c"])
   })
+
+  it("drops a contract whose next tier pays no additional rebate (paid share 0)", () => {
+    const merit = [tier(1, 0, null, 10), tier(2, 1_500_000, null, 15), tier(3, 2_000_000, null, 20)]
+    const contracts = [
+      contract({
+        contractId: "carved",
+        spendTermId: "t1",
+        terms: [
+          {
+            termId: "t1",
+            kind: "SPEND_REBATE",
+            method: "CUMULATIVE",
+            boundaryRule: "EXCLUSIVE",
+            tiers: merit,
+            paidShare: 0,
+          },
+          { termId: "t2", kind: "CARVE_OUT", method: "CUMULATIVE", boundaryRule: "EXCLUSIVE", tiers: [] },
+        ],
+      }),
+    ]
+    const result = buildRebateOpportunities(
+      contracts,
+      spendMap([["contract:carved", 233_851.02]]),
+      { now: NOW },
+    )
+
+    expect(result.opportunities).toHaveLength(0)
+    expect(result.droppedContracts).toEqual([
+      {
+        contractId: "carved",
+        contractName: "Test Contract",
+        vendorName: "Test Vendor",
+        reason: "NO_ADDITIONAL_REBATE",
+      },
+    ])
+  })
+
+  it("keeps the same ladder as an opportunity once some spend pays", () => {
+    const merit = [tier(1, 0, null, 10), tier(2, 1_500_000, null, 15), tier(3, 2_000_000, null, 20)]
+    const contracts = [
+      contract({
+        contractId: "partly-carved",
+        spendTermId: "t1",
+        terms: [
+          {
+            termId: "t1",
+            kind: "SPEND_REBATE",
+            method: "CUMULATIVE",
+            boundaryRule: "EXCLUSIVE",
+            tiers: merit,
+            paidShare: 0.5,
+          },
+        ],
+      }),
+    ]
+    const result = buildRebateOpportunities(
+      contracts,
+      spendMap([["contract:partly-carved", 233_851.02]]),
+      { now: NOW },
+    )
+
+    expect(result.droppedContracts).toHaveLength(0)
+    expect(result.opportunities).toHaveLength(1)
+    expect(result.opportunities[0]!.additionalRebate).toBeCloseTo(
+      0.5 * (0.15 * 1_500_000 - 0.1 * 233_851.02),
+      6,
+    )
+  })
+
+  it("never lists an opportunity with a $0 additional rebate", () => {
+    const flat = [tier(1, 0, null, 0), tier(2, 100_000, null, 0)]
+    const contracts = [
+      contract({
+        contractId: "flat",
+        terms: [
+          { termId: "t1", kind: "SPEND_REBATE", method: "CUMULATIVE", boundaryRule: "EXCLUSIVE", tiers: flat },
+        ],
+      }),
+      contract({ contractId: "real", vendorId: "v2" }),
+    ]
+    const result = buildRebateOpportunities(
+      contracts,
+      spendMap([
+        ["v1", 10_000],
+        ["v2", 30_000],
+      ]),
+      { now: NOW },
+    )
+
+    expect(result.opportunities.map((o) => o.contractId)).toEqual(["real"])
+    expect(result.opportunities.every((o) => o.additionalRebate > 0)).toBe(true)
+    expect(result.droppedContracts.map((d) => d.reason)).toEqual(["NO_ADDITIONAL_REBATE"])
+  })
 })

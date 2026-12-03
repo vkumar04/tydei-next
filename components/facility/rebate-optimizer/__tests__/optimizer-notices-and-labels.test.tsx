@@ -93,3 +93,69 @@ describe("ContractsTierProgress rate labels", () => {
     expect(html).toContain("3.5%")
   })
 })
+
+describe("ContractsTierProgress step with no payable rebate", () => {
+  const carved = opportunity({
+    contractName: "Smith & Nephew Rebate Agreement",
+    currentSpend: 233_851.02,
+    nextTierThreshold: 1_500_000,
+    spendGap: 1_266_148.98,
+    projectedAdditionalRebate: 0,
+    currentRebate: 0,
+    percentToNextTier: 15.59,
+    currentRebatePercent: 10,
+    nextRebatePercent: 15,
+    currentTierFixedAmount: null,
+    nextTierFixedAmount: null,
+    whatIf: {
+      tiers: [
+        { tierNumber: 1, spendMin: 0, rebateValue: 10, fixedRebateAmount: null },
+        { tierNumber: 2, spendMin: 1_500_000, rebateValue: 15, fixedRebateAmount: null },
+      ],
+      method: "cumulative",
+      share: 0,
+    },
+  })
+
+  it("does not pitch a $0 step as an unlockable rebate", () => {
+    const html = renderToStaticMarkup(
+      <ContractsTierProgress contracts={[carved]} onOpenCalculator={() => {}} />,
+    )
+    expect(html).not.toContain("more to unlock")
+    expect(html).not.toContain("Potential additional rebate")
+    expect(html).not.toContain("Long Term")
+    expect(html).toContain("no additional rebate projected")
+    expect(html).toContain("carve-out")
+  })
+
+  it("still pitches a step that pays", () => {
+    const html = renderToStaticMarkup(
+      <ContractsTierProgress
+        contracts={[opportunity({ currentTierFixedAmount: null, nextTierFixedAmount: null })]}
+        onOpenCalculator={() => {}}
+      />,
+    )
+    expect(html).toContain("more to unlock")
+    expect(html).toContain("Potential additional rebate")
+    expect(html).not.toContain("no additional rebate projected")
+  })
+
+  it("shows neither box at the top tier", () => {
+    const html = renderToStaticMarkup(
+      <ContractsTierProgress
+        contracts={[opportunity({ spendGap: 0, projectedAdditionalRebate: 0, percentToNextTier: 100 })]}
+        onOpenCalculator={() => {}}
+      />,
+    )
+    expect(html).not.toContain("more to unlock")
+    expect(html).not.toContain("no additional rebate projected")
+  })
+
+  it("counts quick wins only among payable steps", () => {
+    const src = readFileSync(join(__dirname, "..", "optimizer-client.tsx"), "utf8")
+    expect(src).toContain(
+      'o.percentToNextTier >= 70 && opportunityStepKind(o) === "payable_step"',
+    )
+  })
+})
+

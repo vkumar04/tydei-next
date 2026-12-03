@@ -51,6 +51,15 @@ import {
   Cell,
 } from "recharts"
 import { useCases } from "@/hooks/use-case-costing"
+import {
+  formatPricedMarginPct,
+  pricedCoverageLabel,
+} from "@/lib/case-costing/priced-margin"
+import {
+  aggregateSurgeonComparison,
+  procedureAvgMarginPerPricedCase,
+  vendorSwitchScenario,
+} from "@/lib/case-costing/surgeon-comparison"
 
 const COLORS = [
   "#3b82f6",
@@ -60,17 +69,6 @@ const COLORS = [
   "#8b5cf6",
   "#ec4899",
 ]
-
-interface SurgeonAggregate {
-  surgeonId: string
-  surgeonName: string
-  totalCases: number
-  avgSpendPerCase: number
-  avgMarginPerCase: number
-  marginPercent: number
-  contractComplianceRate: number
-  totalRebates: number
-}
 
 interface SurgeonCompareClientProps {
   facilityId: string
@@ -107,56 +105,10 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }))
   }, [cases])
 
-  const comparisonData = useMemo<SurgeonAggregate[]>(() => {
-    if (!selectedProcedure) return []
-    const bySurgeon = new Map<
-      string,
-      {
-        totalCases: number
-        totalSpend: number
-        totalMargin: number
-        totalReimbursement: number
-        compliantCases: number
-      }
-    >()
-    for (const c of cases) {
-      if (c.primaryCptCode !== selectedProcedure) continue
-      const key = c.surgeonName ?? "Unknown Surgeon"
-      const entry = bySurgeon.get(key) ?? {
-        totalCases: 0,
-        totalSpend: 0,
-        totalMargin: 0,
-        totalReimbursement: 0,
-        compliantCases: 0,
-      }
-      entry.totalCases += 1
-      entry.totalSpend += c.totalSpend
-      entry.totalMargin += c.margin
-      entry.totalReimbursement += c.totalReimbursement
-      if (c.complianceStatus === "compliant") entry.compliantCases += 1
-      bySurgeon.set(key, entry)
-    }
-    return Array.from(bySurgeon.entries()).map(([name, d]) => {
-      const avgSpend = d.totalCases > 0 ? d.totalSpend / d.totalCases : 0
-      const avgMargin = d.totalCases > 0 ? d.totalMargin / d.totalCases : 0
-      const marginPct =
-        d.totalReimbursement > 0
-          ? (d.totalMargin / d.totalReimbursement) * 100
-          : 0
-      const compliancePct =
-        d.totalCases > 0 ? (d.compliantCases / d.totalCases) * 100 : 0
-      return {
-        surgeonId: name,
-        surgeonName: name,
-        totalCases: d.totalCases,
-        avgSpendPerCase: avgSpend,
-        avgMarginPerCase: avgMargin,
-        marginPercent: marginPct,
-        contractComplianceRate: compliancePct,
-        totalRebates: 0,
-      }
-    })
-  }, [cases, selectedProcedure])
+  const comparisonData = useMemo(
+    () => aggregateSurgeonComparison(cases, selectedProcedure),
+    [cases, selectedProcedure],
+  )
 
   const filteredData = useMemo(() => {
     if (selectedSurgeons.length === 0) return comparisonData
@@ -170,9 +122,7 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
       .sort((a, b) => a - b)
     const sum = sorted.reduce((s, v) => s + v, 0)
     const avgSpend = sum / sorted.length
-    const avgMargin =
-      comparisonData.reduce((s, d) => s + d.avgMarginPerCase, 0) /
-      comparisonData.length
+    const avgMargin = procedureAvgMarginPerPricedCase(cases, selectedProcedure)
     const p25Index = Math.floor(sorted.length * 0.25)
     const p75Index = Math.floor(sorted.length * 0.75)
     return {
@@ -181,7 +131,7 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
       percentile25: sorted[p25Index] ?? 0,
       percentile75: sorted[p75Index] ?? 0,
     }
-  }, [comparisonData])
+  }, [comparisonData, cases, selectedProcedure])
 
   const spendChartData = useMemo(() => {
     return filteredData.map((d) => ({
@@ -192,22 +142,17 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
   }, [filteredData, benchmark])
 
   const marginChartData = useMemo(() => {
-    return filteredData.map((d) => ({
-      name: d.surgeonName.replace("Dr. ", ""),
-      avgMargin: d.avgMarginPerCase,
-    }))
+    return filteredData.flatMap((d) =>
+      d.avgMarginPerPricedCase === null
+        ? []
+        : [
+            {
+              name: d.surgeonName.replace("Dr. ", ""),
+              avgMargin: d.avgMarginPerPricedCase,
+            },
+          ],
+    )
   }, [filteredData])
-
-  const calculateVendorSwitch = (
-    fromSurgeon: SurgeonAggregate,
-    toSurgeon: SurgeonAggregate
-  ) => {
-    const spendDiff = fromSurgeon.avgSpendPerCase - toSurgeon.avgSpendPerCase
-    const annualSavings = spendDiff * fromSurgeon.totalCases
-    const marginImprovement =
-      toSurgeon.marginPercent - fromSurgeon.marginPercent
-    return { spendDiff, annualSavings, marginImprovement }
-  }
 
   return (
     <div className="space-y-6">
@@ -324,9 +269,13 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                     </span>
                   </div>
                   <div>
-                    <span className="text-muted-foreground">Avg Margin:</span>
+                    <span className="text-muted-foreground">
+                      Avg Margin / Priced Case:
+                    </span>
                     <span className="ml-2 font-medium">
-                      ${Math.round(benchmark.avgMargin).toLocaleString()}
+                      {benchmark.avgMargin === null
+                        ? "—"
+                        : `$${Math.round(benchmark.avgMargin).toLocaleString()}`}
                     </span>
                   </div>
                   <div>
@@ -367,7 +316,7 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                       Avg Spend/Case
                     </TableHead>
                     <TableHead className="text-right">
-                      Avg Margin/Case
+                      Avg Margin/Priced Case
                     </TableHead>
                     <TableHead className="text-right">Margin %</TableHead>
                     <TableHead className="text-right">
@@ -410,13 +359,20 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                           ).toLocaleString()}
                         </TableCell>
                         <TableCell className="text-right text-green-600">
-                          $
-                          {Math.round(
-                            surgeon.avgMarginPerCase
-                          ).toLocaleString()}
+                          {surgeon.avgMarginPerPricedCase === null
+                            ? "—"
+                            : `$${Math.round(
+                                surgeon.avgMarginPerPricedCase
+                              ).toLocaleString()}`}
                         </TableCell>
                         <TableCell className="text-right">
-                          {surgeon.marginPercent.toFixed(1)}%
+                          <div>{formatPricedMarginPct(surgeon.marginPercent)}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {pricedCoverageLabel(
+                              surgeon.pricedCases,
+                              surgeon.totalCases
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className="text-right">
                           <Badge
@@ -514,7 +470,7 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">
-                  Average Margin per Case
+                  Average Margin per Priced Case
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -573,10 +529,7 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                   {filteredData.slice(0, -1).map((surgeon, idx) => {
                     const nextSurgeon = filteredData[idx + 1]
                     if (!nextSurgeon) return null
-                    const scenario = calculateVendorSwitch(
-                      surgeon,
-                      nextSurgeon
-                    )
+                    const scenario = vendorSwitchScenario(surgeon, nextSurgeon)
                     if (scenario.spendDiff <= 0) return null
 
                     return (
@@ -621,7 +574,9 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                               Margin Improvement:
                             </span>
                             <p className="font-medium text-green-600">
-                              +{scenario.marginImprovement.toFixed(1)}%
+                              {scenario.marginImprovement === null
+                                ? "— (no priced cases)"
+                                : `${scenario.marginImprovement >= 0 ? "+" : ""}${scenario.marginImprovement.toFixed(1)} pts`}
                             </p>
                           </div>
                         </div>

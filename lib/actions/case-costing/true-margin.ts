@@ -7,6 +7,7 @@ import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { buildSupplyRebateRuleMap } from "@/lib/actions/case-costing/supply-rebate-rules"
 import { applySupplyRebateRule } from "@/lib/case-costing/attribute-surgeon-rebates"
+import { isPricedCase, pricedCaseMargin } from "@/lib/case-costing/priced-margin"
 
 export interface TrueMarginProcedureRow {
   procedureId: string
@@ -40,6 +41,10 @@ export interface TrueMarginSummary {
   standardMarginPercent: number | null
   trueMarginPercent: number | null
   marginImprovementPercent: number | null
+  caseCount: number
+  pricedCaseCount: number
+  pricedStandardMargin: number
+  pricedTrueMargin: number
 }
 
 export interface TrueMarginReport {
@@ -265,8 +270,16 @@ export async function getTrueMarginReport(
   const totalEffectiveCost = Math.max(0, totalDirectCost - totalRebateAllocation)
   const summaryStandardMargin = totalRevenue - totalDirectCost
   const summaryTrueMargin = summaryStandardMargin + totalRebateAllocation
-  const summaryStandardPct = pct(summaryStandardMargin, totalRevenue)
-  const summaryTruePct = pct(summaryTrueMargin, totalRevenue)
+  const priced = pricedCaseMargin(
+    procedures.map((p) => ({ totalSpend: p.directCost, totalReimbursement: p.totalRevenue })),
+  )
+  const pricedRebateAllocation = procedures.reduce(
+    (sum, p) => (isPricedCase({ totalReimbursement: p.totalRevenue }) ? sum + p.rebateAllocation : sum),
+    0,
+  )
+  const summaryStandardPct = priced.marginPct
+  const pricedTrueMargin = priced.pricedMargin + pricedRebateAllocation
+  const summaryTruePct = pct(pricedTrueMargin, priced.pricedReimbursement)
   const summaryImprovementPct =
     summaryStandardPct != null && summaryTruePct != null
       ? summaryTruePct - summaryStandardPct
@@ -295,6 +308,10 @@ export async function getTrueMarginReport(
       standardMarginPercent: summaryStandardPct,
       trueMarginPercent: summaryTruePct,
       marginImprovementPercent: summaryImprovementPct,
+      caseCount: priced.caseCount,
+      pricedCaseCount: priced.pricedCaseCount,
+      pricedStandardMargin: priced.pricedMargin,
+      pricedTrueMargin,
     },
     procedures,
     vendors,
