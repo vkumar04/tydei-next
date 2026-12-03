@@ -8,6 +8,7 @@ export interface DashboardKPIs {
   spendProgress: number
   totalRebatesEarnedYTD: number
   totalRebatesCollectedYTD: number
+  totalRebatesCollectedOfEarnedYTD: number
   rebateCollectionRateYTD: number
   totalRebatesEarnedLifetime: number
   totalRebatesCollectedLifetime: number
@@ -30,6 +31,7 @@ export interface KPIInput {
   rebateAgg: {
     earnedYTD: number
     collectedYTD: number
+    collectedOfEarnedYTD: number
     earnedLifetime: number
     collectedLifetime: number
   }
@@ -68,7 +70,7 @@ export function computeDashboardKPIs(input: KPIInput): DashboardKPIs {
 
   const rebateCollectionRateYTD =
     rebateAgg.earnedYTD > 0
-      ? clamp01(rebateAgg.collectedYTD / rebateAgg.earnedYTD)
+      ? clamp01(rebateAgg.collectedOfEarnedYTD / rebateAgg.earnedYTD)
       : 0
 
   return {
@@ -78,6 +80,7 @@ export function computeDashboardKPIs(input: KPIInput): DashboardKPIs {
     spendProgress,
     totalRebatesEarnedYTD: rebateAgg.earnedYTD,
     totalRebatesCollectedYTD: rebateAgg.collectedYTD,
+    totalRebatesCollectedOfEarnedYTD: rebateAgg.collectedOfEarnedYTD,
     rebateCollectionRateYTD,
     totalRebatesEarnedLifetime: rebateAgg.earnedLifetime,
     totalRebatesCollectedLifetime: rebateAgg.collectedLifetime,

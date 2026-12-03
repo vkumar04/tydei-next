@@ -14,6 +14,7 @@ import {
   sumEarnedRebatesYTD,
 } from "@/lib/contracts/rebate-earned-filter"
 import {
+  sumCollectedOnRebatesEarnedInWindow,
   sumCollectedRebates,
   sumCollectedRebatesInWindow,
 } from "@/lib/contracts/rebate-collected-filter"
@@ -213,15 +214,17 @@ async function computeDashboardKPISummary(
   })
   const pendingAlerts = alertSummary.totalUnresolved
 
+  const ytdRangeStart = getPeriodRangeStart("ytd", referenceDate)
   const kpis = computeDashboardKPIs({
     contracts: kpiContracts,
     totalSpendYTD: Number(totalSpendYTDAgg._sum.extendedPrice ?? 0),
     onContractSpendYTD: Number(onContractSpendYTDAgg._sum.extendedPrice ?? 0),
     rebateAgg: {
       earnedYTD: sumEarnedRebatesYTD(rebateRows, referenceDate),
-      collectedYTD: sumCollectedRebatesInWindow(
+      collectedYTD: sumCollectedRebatesInWindow(rebateRows, ytdRangeStart, referenceDate),
+      collectedOfEarnedYTD: sumCollectedOnRebatesEarnedInWindow(
         rebateRows,
-        getPeriodRangeStart("ytd", referenceDate),
+        ytdRangeStart,
         referenceDate,
       ),
       earnedLifetime: sumEarnedRebatesLifetime(rebateRows, referenceDate),

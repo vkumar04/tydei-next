@@ -238,6 +238,35 @@ describe("getDashboardKPISummary", () => {
     }
   })
 
+  it("a prior-year rebate collected this year raises cash received, never the collection rate", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-02T12:00:00Z"))
+    try {
+      rebateRows = [
+        {
+          payPeriodEnd: new Date("2025-12-31T00:00:00Z"),
+          rebateEarned: 287_408.25,
+          collectionDate: new Date("2026-06-15T00:00:00Z"),
+          rebateCollected: 287_408.25,
+        },
+        {
+          payPeriodEnd: new Date("2026-03-31T00:00:00Z"),
+          rebateEarned: 33_652.03,
+          collectionDate: new Date("2026-05-01T00:00:00Z"),
+          rebateCollected: 23_013.26,
+        },
+      ]
+      const result = await getDashboardKPISummary()
+      expect(result.totalRebatesEarnedYTD).toBe(33_652.03)
+      expect(result.totalRebatesCollectedYTD).toBeCloseTo(310_421.51, 2)
+      expect(result.totalRebatesCollectedOfEarnedYTD).toBe(23_013.26)
+      expect(result.rebateCollectionRateYTD).toBeCloseTo(23_013.26 / 33_652.03, 9)
+      expect(result.rebateCollectionRateYTD).toBeLessThan(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("scopes the rebate ledger to the caller's facility and its contracts", async () => {
     await getDashboardKPISummary()
     const { prisma } = await import("@/lib/db")

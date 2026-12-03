@@ -1,3 +1,8 @@
+import {
+  isRebateEarnedInWindow,
+  type EarnedRebateLike,
+} from "@/lib/contracts/rebate-earned-filter"
+
 interface DecimalLike {
   toString(): string
 }
@@ -33,5 +38,15 @@ export function sumCollectedRebatesInWindow(
       if (d > end) return false
       return start === null || d >= start
     }),
+  )
+}
+
+export function sumCollectedOnRebatesEarnedInWindow(
+  rebates: readonly (CollectedRebateLike & Pick<EarnedRebateLike, "payPeriodEnd">)[],
+  start: Date | null,
+  today: Date = new Date(),
+): number {
+  return sumCollectedRebates(
+    rebates.filter((r) => isRebateEarnedInWindow(r, start, today)),
   )
 }
