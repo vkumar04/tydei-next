@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db"
 import { AI_CREDIT_COSTS, type AIAction } from "@/lib/ai/config"
+import { creditGrant } from "@/lib/ai/credit-tiers"
 
 export interface RecordUsageInput {
   facilityId?: string | null
@@ -16,8 +17,6 @@ export interface RecordUsageResult {
   creditsUsed: number
   remaining: number | null
 }
-
-const DEFAULT_MONTHLY_CREDITS = 1_000_000
 
 function startOfMonth(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1))
@@ -55,8 +54,7 @@ export async function recordClaudeUsage(
         data: {
           facilityId: input.facilityId ?? null,
           vendorId: input.vendorId ?? null,
-          tierId: "enterprise",
-          monthlyCredits: DEFAULT_MONTHLY_CREDITS,
+          ...creditGrant(),
           usedCredits: 0,
           rolloverCredits: 0,
           billingPeriodStart: startOfMonth(now),

@@ -6,6 +6,7 @@ import { requireAuth } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { AI_CREDIT_COSTS, type AIAction } from "@/lib/ai/config"
 import { serialize } from "@/lib/serialize"
+import { creditGrant } from "@/lib/ai/credit-tiers"
 
 export interface AICredit {
   id: string
@@ -26,8 +27,6 @@ export interface AIUsageRecord {
   description: string
   createdAt: string
 }
-
-const DEFAULT_MONTHLY_CREDITS = 1_000_000
 
 function startOfMonth(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1))
@@ -96,8 +95,7 @@ export async function getAICredits(_input?: {
       data: {
         facilityId: tenant.facilityId,
         vendorId: tenant.facilityId ? null : tenant.vendorId,
-        tierId: "enterprise",
-        monthlyCredits: DEFAULT_MONTHLY_CREDITS,
+        ...creditGrant(),
         usedCredits: 0,
         rolloverCredits: 0,
         billingPeriodStart: startOfMonth(now),

@@ -2,6 +2,7 @@
 
 import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { contractAnchorFacilityId } from "@/lib/contracts/contract-facility-scope"
 import type {
   Credit,
   Payment,
@@ -81,8 +82,9 @@ export async function getVendorContractPeriods(contractId: string) {
     where: primaryContractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: PERIODS_CONTRACT_SELECT,
   })
-  if (!contract.facilityId) return serialize([])
-  return _buildContractPeriods(contract, contract.facilityId)
+  const anchorFacilityId = contractAnchorFacilityId(contract)
+  if (!anchorFacilityId) return serialize([])
+  return _buildContractPeriods(contract, anchorFacilityId)
 }
 
 async function _buildContractPeriods(

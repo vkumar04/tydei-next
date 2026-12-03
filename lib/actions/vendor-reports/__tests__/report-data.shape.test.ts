@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 let findManyWhere: unknown = null
+let contractOverride: Record<string, unknown> | null = null
+const cogFindMany = vi.hoisted(() => vi.fn())
 
 const contractFixture = {
   id: "c-1",
@@ -44,13 +46,11 @@ vi.mock("@/lib/db", () => ({
     contract: {
       findMany: vi.fn(async ({ where }: { where: unknown }) => {
         findManyWhere = where
-        return [contractFixture]
+        return [contractOverride ? { ...contractFixture, ...contractOverride } : contractFixture]
       }),
     },
     cOGRecord: {
-      findMany: vi.fn(async () => [
-        { transactionDate: new Date("2026-01-20T00:00:00Z"), extendedPrice: 42_000 },
-      ]),
+      findMany: cogFindMany,
       aggregate: vi.fn(async () => ({ _sum: { extendedPrice: 0 } })),
     },
   },
@@ -68,6 +68,10 @@ import { getVendorReportData } from "@/lib/actions/vendor-reports/report-data"
 beforeEach(() => {
   vi.clearAllMocks()
   findManyWhere = null
+  contractOverride = null
+  cogFindMany.mockImplementation(async () => [
+    { transactionDate: new Date("2026-01-20T00:00:00Z"), extendedPrice: 42_000 },
+  ])
 })
 
 const EXPECTED_CONTRACT_KEYS = [
@@ -156,6 +160,38 @@ describe("getVendorReportData", () => {
     expect(january.totalVolume).toBe(10)
     expect(january.rebateEarned).toBe(1_000)
     expect(january.rebateCollected).toBe(500)
+  })
+
+  it("a contract with no primary facility reads matched spend from its participating facilities", async () => {
+    contractOverride = {
+      facilityId: null,
+      contractFacilities: [{ facilityId: "fac-3" }, { facilityId: "fac-2" }],
+    }
+    const result = await getVendorReportData({
+      reportType: "usage",
+      dateFrom: "2026-01-01",
+      dateTo: "2026-12-31",
+    })
+    const periods = result.contracts[0].periods
+    expect(periods).toHaveLength(12)
+    expect(periods[0].totalSpend).toBe(42_000)
+    expect(periods[0].totalVolume).toBe(10)
+    const cogWhere = cogFindMany.mock.calls[0][0].where
+    expect(cogWhere.facilityId).toEqual({ in: ["fac-2", "fac-3"] })
+    expect(cogWhere.contractId).toBe("c-1")
+  })
+
+  it("a contract with no facility at all keeps its stored periods", async () => {
+    contractOverride = { facilityId: null, contractFacilities: [] }
+    const result = await getVendorReportData({
+      reportType: "usage",
+      dateFrom: "2026-01-01",
+      dateTo: "2026-12-31",
+    })
+    expect(cogFindMany).not.toHaveBeenCalled()
+    const periods = result.contracts[0].periods
+    expect(periods).toHaveLength(1)
+    expect(periods[0].totalSpend).toBe(50_000)
   })
 
   it("scopes contracts to the primary vendor only", async () => {

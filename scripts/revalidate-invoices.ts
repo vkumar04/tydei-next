@@ -3,8 +3,9 @@ import { computeInvoiceValidation, persistInvoiceValidation } from "@/lib/invoic
 import { syncPricingErrorAlerts } from "@/lib/alerts/invoice-pricing-alerts"
 import { VOID_STATUS } from "@/lib/invoices/status"
 import { mapInBatchesSettled } from "@/lib/utils/map-in-batches"
+import { logScriptRevalidateAll } from "@/lib/invoices/revalidate-all-audit"
 
-const USAGE = `Usage: bun scripts/revalidate-invoices.ts "<facility name>" [--apply]
+const USAGE = `Usage: bun scripts/revalidate-invoices.ts "<facility name>" [--apply --actor <user email>]
 
 Re-runs invoice validation (contract price, units, PO quantity, duplicates,
 stated total) for every non-void invoice of the facility and stores the result
@@ -14,20 +15,36 @@ would change.
 
 Idempotent: an invoice whose stored result already matches is skipped, and a
 second --apply run changes nothing. With --apply it then syncs the facility's
-pricing_error alerts.
+pricing_error alerts and writes one "invoice.revalidated_all" audit row, the
+same action the in-app "Re-validate all" button records, attributed to the
+--actor user, which is required with --apply.
 
 Run once per facility after deploying a validation change.`
 
 const ARGS = process.argv.slice(2)
 const APPLY = ARGS.includes("--apply")
+const actorIndex = ARGS.indexOf("--actor")
+const ACTOR_EMAIL = actorIndex >= 0 ? ARGS[actorIndex + 1] : undefined
 const CONCURRENCY = 4
 
 async function main() {
-  const facilityName = ARGS.find((a) => !a.startsWith("--"))
+  const facilityName = ARGS.find(
+    (a, i) => !a.startsWith("--") && (actorIndex < 0 || i !== actorIndex + 1),
+  )
   if (ARGS.includes("--help") || ARGS.includes("-h") || !facilityName) {
     console.info(USAGE)
     if (!facilityName && !ARGS.includes("--help") && !ARGS.includes("-h")) process.exitCode = 1
     return
+  }
+  let actorUserId: string | null = null
+  if (APPLY) {
+    if (!ACTOR_EMAIL) throw new Error("--apply needs --actor <user email>")
+    const actor = await prisma.user.findFirst({
+      where: { email: ACTOR_EMAIL.toLowerCase() },
+      select: { id: true },
+    })
+    if (!actor) throw new Error(`user not found: ${ACTOR_EMAIL}`)
+    actorUserId = actor.id
   }
   const facility = await prisma.facility.findFirst({
     where: { name: facilityName },
@@ -82,6 +99,14 @@ async function main() {
     }
   }
   const alerts = APPLY ? await syncPricingErrorAlerts(facility.id) : null
+  if (actorUserId) {
+    await logScriptRevalidateAll({
+      actorUserId,
+      facilityId: facility.id,
+      invoicesProcessed: written,
+      failed: computeFailures.length + writeFailures,
+    })
+  }
 
   console.info(
     JSON.stringify(

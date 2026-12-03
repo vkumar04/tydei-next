@@ -24,6 +24,7 @@ import {
   type RecurringRevenueSummary,
 } from "@/lib/billing/recurring-revenue"
 import { findOrCreateOrgStripeCustomer } from "@/lib/billing/stripe-customer"
+import { creditGrant, creditTierLimit, isOverTierLimit } from "@/lib/ai/credit-tiers"
 
 export type { StripeInvoiceRow } from "@/lib/billing/stripe-rows"
 export type { RecurringRevenueSummary } from "@/lib/billing/recurring-revenue"
@@ -61,13 +62,6 @@ export async function getRecurringRevenue(): Promise<RecurringRevenueSummary> {
   return serialize(await loadRecurringRevenue(getStripe()))
 }
 
-const CREDIT_TIER_LIMITS: Record<CreditTierId, number> = {
-  starter: 500,
-  professional: 2000,
-  enterprise: 5000,
-  unlimited: 999999,
-}
-
 const updateAICreditTierSchema = z.object({
   entityId: z.string().min(1),
   entityType: z.enum(["facility", "vendor"]),
@@ -82,6 +76,48 @@ function endOfMonthUtc(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 23, 59, 59, 999))
 }
 
+const aiCreditEntitySchema = updateAICreditTierSchema.pick({ entityId: true, entityType: true })
+
+type AICreditEntityInput = z.input<typeof aiCreditEntitySchema>
+
+export interface AdminAICreditTier {
+  tierId: CreditTierId
+  monthlyCredits: number
+  usedCredits: number
+  tierLimit: number
+  overLimit: boolean
+  billingPeriodStart: string
+  billingPeriodEnd: string
+}
+
+export async function getAICreditTierForAdmin(
+  input: AICreditEntityInput,
+): Promise<AdminAICreditTier | null> {
+  await requireAdmin()
+  const { entityId, entityType } = aiCreditEntitySchema.parse(input)
+  const credit = await prisma.aICredit.findFirst({
+    where: entityType === "facility" ? { facilityId: entityId } : { vendorId: entityId },
+    orderBy: { billingPeriodEnd: "desc" },
+    select: {
+      tierId: true,
+      monthlyCredits: true,
+      usedCredits: true,
+      billingPeriodStart: true,
+      billingPeriodEnd: true,
+    },
+  })
+  if (!credit) return null
+  return serialize({
+    tierId: credit.tierId,
+    monthlyCredits: credit.monthlyCredits,
+    usedCredits: credit.usedCredits,
+    tierLimit: creditTierLimit(credit.tierId),
+    overLimit: isOverTierLimit(credit),
+    billingPeriodStart: credit.billingPeriodStart.toISOString().slice(0, 10),
+    billingPeriodEnd: credit.billingPeriodEnd.toISOString().slice(0, 10),
+  })
+}
+
 type UpdateAICreditTierInput = z.input<typeof updateAICreditTierSchema>
 type UpdatedAICreditTier = Pick<AICredit, "tierId" | "monthlyCredits"> & Record<"creditId", string>
 
@@ -91,7 +127,7 @@ export async function updateAICreditTier(
   return toSafeResult("updateAICreditTier", { entityId: input?.entityId }, async () => {
     const session = await requireAdmin()
     const { entityId, entityType, tierId } = updateAICreditTierSchema.parse(input)
-    const monthlyCredits = CREDIT_TIER_LIMITS[tierId]
+    const { monthlyCredits } = creditGrant(tierId)
 
     const result = await prisma.$transaction(async (tx) => {
       const exists =
