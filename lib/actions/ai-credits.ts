@@ -6,7 +6,7 @@ import { requireAuth } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { AI_CREDIT_COSTS, type AIAction } from "@/lib/ai/config"
 import { serialize } from "@/lib/serialize"
-import { creditGrant } from "@/lib/ai/credit-tiers"
+import { loadCurrentCreditRow } from "@/lib/ai/credit-period"
 
 export interface AICredit {
   id: string
@@ -26,16 +26,6 @@ export interface AIUsageRecord {
   userName: string
   description: string
   createdAt: string
-}
-
-function startOfMonth(d: Date): Date {
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1))
-}
-
-function endOfMonth(d: Date): Date {
-  return new Date(
-    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 23, 59, 59, 999),
-  )
 }
 
 async function sessionTenant(): Promise<{
@@ -83,26 +73,8 @@ export async function getAICredits(_input?: {
     ? { facilityId: tenant.facilityId }
     : { vendorId: tenant.vendorId as string }
 
-  let credit = await prisma.aICredit.findFirst({
-    where,
-    orderBy: { billingPeriodEnd: "desc" },
-  })
-
-  if (!credit) {
-    const now = new Date()
-    // read-only-guard-skip: lazy-provisions the caller's OWN default Enterprise-tier credit row on first read so the AI Credits tab shows real numbers — a read-shaped, idempotent action (mirrors lib/ai/record-usage.ts), not a tenant mutation the read-only tier governs.
-    credit = await prisma.aICredit.create({
-      data: {
-        facilityId: tenant.facilityId,
-        vendorId: tenant.facilityId ? null : tenant.vendorId,
-        ...creditGrant(),
-        usedCredits: 0,
-        rolloverCredits: 0,
-        billingPeriodStart: startOfMonth(now),
-        billingPeriodEnd: endOfMonth(now),
-      },
-    })
-  }
+  // read-only-guard-skip: lazy-provisions the caller's OWN credit row for the current billing period (tier carried over, allowance at the tier limit) so the AI Credits tab shows real numbers; a read-shaped, idempotent action, not a tenant mutation the read-only tier governs.
+  const credit = await loadCurrentCreditRow(where)
 
   const remaining =
     credit.monthlyCredits + credit.rolloverCredits - credit.usedCredits

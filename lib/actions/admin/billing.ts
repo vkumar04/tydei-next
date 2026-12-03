@@ -25,6 +25,7 @@ import {
 } from "@/lib/billing/recurring-revenue"
 import { findOrCreateOrgStripeCustomer } from "@/lib/billing/stripe-customer"
 import { creditGrant, creditTierLimit, isOverTierLimit } from "@/lib/ai/credit-tiers"
+import { ensureCurrentCreditRow } from "@/lib/ai/credit-period"
 
 export type { StripeInvoiceRow } from "@/lib/billing/stripe-rows"
 export type { RecurringRevenueSummary } from "@/lib/billing/recurring-revenue"
@@ -67,14 +68,6 @@ const updateAICreditTierSchema = z.object({
   entityType: z.enum(["facility", "vendor"]),
   tierId: z.enum(CreditTierId),
 })
-
-function startOfMonthUtc(d: Date): Date {
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1))
-}
-
-function endOfMonthUtc(d: Date): Date {
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 23, 59, 59, 999))
-}
 
 const aiCreditEntitySchema = updateAICreditTierSchema.pick({ entityId: true, entityType: true })
 
@@ -136,33 +129,13 @@ export async function updateAICreditTier(
           : await tx.vendor.findUnique({ where: { id: entityId }, select: { id: true } })
       if (!exists) throw new Error(`The ${entityType} to update was not found`)
 
-      const where = entityType === "facility" ? { facilityId: entityId } : { vendorId: entityId }
-      const current = await tx.aICredit.findFirst({
-        where,
-        orderBy: { billingPeriodEnd: "desc" },
-        select: { id: true, tierId: true, monthlyCredits: true },
+      const owner = entityType === "facility" ? { facilityId: entityId } : { vendorId: entityId }
+      const current = await ensureCurrentCreditRow(tx, owner)
+      await tx.aICredit.update({
+        where: { id: current.row.id },
+        data: { tierId, monthlyCredits },
       })
-
-      if (current) {
-        await tx.aICredit.update({
-          where: { id: current.id },
-          data: { tierId, monthlyCredits },
-        })
-        return { creditId: current.id, previous: current, created: false }
-      }
-
-      const now = new Date()
-      const created = await tx.aICredit.create({
-        data: {
-          ...where,
-          tierId,
-          monthlyCredits,
-          billingPeriodStart: startOfMonthUtc(now),
-          billingPeriodEnd: endOfMonthUtc(now),
-        },
-        select: { id: true },
-      })
-      return { creditId: created.id, previous: null, created: true }
+      return { creditId: current.row.id, previous: current.previous, created: current.created }
     })
 
     await logAudit({

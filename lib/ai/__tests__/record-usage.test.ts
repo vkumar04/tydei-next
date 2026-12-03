@@ -11,6 +11,7 @@ vi.mock("@/lib/db", () => ({
       create: vi.fn(),
     },
     $transaction: vi.fn(),
+    $executeRaw: vi.fn(async () => 0),
   },
 }))
 
@@ -27,6 +28,17 @@ const pr = prisma as unknown as {
   $transaction: ReturnType<typeof vi.fn>
 }
 
+const CURRENT_PERIOD = {
+  billingPeriodStart: new Date("2026-12-01T00:00:00Z"),
+  billingPeriodEnd: new Date("2999-12-31T00:00:00Z"),
+}
+
+function usageTransaction(updated: Record<string, unknown>) {
+  pr.$transaction.mockImplementation(async (arg: unknown) =>
+    typeof arg === "function" ? (arg as (tx: unknown) => unknown)(prisma) : [{ id: "usage-1" }, updated],
+  )
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
 })
@@ -41,19 +53,9 @@ describe("recordClaudeUsage", () => {
       monthlyCredits: 5000,
       usedCredits: 0,
       rolloverCredits: 0,
+      ...CURRENT_PERIOD,
     })
-    pr.$transaction.mockImplementation(async (ops: unknown[]) => {
-      void ops
-      return [
-        { id: "usage-1" },
-        {
-          id: "credit-1",
-          monthlyCredits: 5000,
-          rolloverCredits: 0,
-          usedCredits: 3,
-        },
-      ]
-    })
+    usageTransaction({ id: "credit-1", monthlyCredits: 5000, rolloverCredits: 0, usedCredits: 3 })
 
     const result = await recordClaudeUsage({
       facilityId: "f1",
@@ -86,16 +88,9 @@ describe("recordClaudeUsage", () => {
       monthlyCredits: 5000,
       usedCredits: 0,
       rolloverCredits: 0,
+      ...CURRENT_PERIOD,
     })
-    pr.$transaction.mockResolvedValue([
-      { id: "usage-1" },
-      {
-        id: "credit-new",
-        monthlyCredits: 5000,
-        rolloverCredits: 0,
-        usedCredits: 10,
-      },
-    ])
+    usageTransaction({ id: "credit-new", monthlyCredits: 5000, rolloverCredits: 0, usedCredits: 10 })
 
     const result = await recordClaudeUsage({
       facilityId: "f1",
@@ -112,6 +107,45 @@ describe("recordClaudeUsage", () => {
     expect(createArgs.data.monthlyCredits).toBe(5000)
     expect(result.recorded).toBe(true)
     expect(result.creditsUsed).toBe(10)
+  })
+
+  it("debits a fresh current-period row once the stored period has ended", async () => {
+    const june = {
+      id: "credit-june",
+      facilityId: "f1",
+      vendorId: null,
+      tierId: "starter",
+      monthlyCredits: 500,
+      usedCredits: 500,
+      rolloverCredits: 0,
+      billingPeriodStart: new Date("2020-06-01T00:00:00Z"),
+      billingPeriodEnd: new Date("2020-06-30T00:00:00Z"),
+    }
+    pr.aICredit.findFirst.mockResolvedValue(june)
+    pr.aICredit.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: "credit-now",
+      ...data,
+    }))
+    usageTransaction({ id: "credit-now", monthlyCredits: 500, rolloverCredits: 0, usedCredits: 3 })
+
+    const result = await recordClaudeUsage({
+      facilityId: "f1",
+      userId: "u1",
+      userName: "Test",
+      action: "ai_chat_question",
+      description: "x",
+    })
+
+    expect(pr.aICredit.create.mock.calls[0][0].data).toMatchObject({
+      facilityId: "f1",
+      tierId: "starter",
+      monthlyCredits: 500,
+      usedCredits: 0,
+    })
+    expect(pr.aICredit.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "credit-now" } }),
+    )
+    expect(result).toEqual({ recorded: true, creditsUsed: 3, remaining: 497 })
   })
 
   it("returns recorded:false when prisma throws (never throws)", async () => {

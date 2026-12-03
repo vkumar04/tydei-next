@@ -22,7 +22,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { getAICreditTierForAdmin, updateAICreditTier } from "@/lib/actions/admin/billing"
-import { CREDIT_TIER_LIMITS, DEFAULT_CREDIT_TIER } from "@/lib/ai/credit-tiers"
+import { CREDIT_TIER_LIMITS } from "@/lib/ai/credit-tiers"
+import { aiCreditTierFormState } from "@/components/admin/ai-credit-tier-state"
 import type { CreditTierId } from "@/lib/generated/prisma/enums"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -73,12 +74,11 @@ function AICreditTierForm({
 }) {
   const qc = useQueryClient()
   const key = queryKeys.admin.aiCreditTier(entityType, target.id)
-  const { data: current, isLoading } = useQuery({
+  const { data: current, isLoading, isError, refetch } = useQuery({
     queryKey: key,
     queryFn: () => getAICreditTierForAdmin({ entityId: target.id, entityType }),
   })
   const [picked, setPicked] = useState<CreditTierId | null>(null)
-  const tierId = picked ?? current?.tierId ?? DEFAULT_CREDIT_TIER
 
   const save = useMutation({
     mutationFn: async () => {
@@ -96,6 +96,13 @@ function AICreditTierForm({
     onError: (err) =>
       toast.error(err instanceof Error ? err.message : "Could not update the AI credit tier"),
   })
+  const { notice, tierId, canSave } = aiCreditTierFormState({
+    isLoading,
+    isError,
+    currentTierId: current?.tierId,
+    picked,
+    isSaving: save.isPending,
+  })
 
   return (
     <>
@@ -107,9 +114,18 @@ function AICreditTierForm({
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
-        {isLoading ? (
+        {notice === "loading" ? (
           <p className="text-sm text-muted-foreground">Loading current allowance…</p>
-        ) : current ? (
+        ) : notice === "error" ? (
+          <div className="space-y-2 text-sm" role="alert">
+            <p className="text-destructive">
+              Could not load the current AI credit tier, so it cannot be changed right now.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => void refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : notice === "current" && current ? (
           <div className="space-y-1 text-sm">
             <p>
               Current: {TIER_LABELS[current.tierId]}, {credits(current.monthlyCredits)} credits per
@@ -130,7 +146,11 @@ function AICreditTierForm({
         )}
         <div className="space-y-2">
           <Label htmlFor="ai-credit-tier">Tier</Label>
-          <Select value={tierId} onValueChange={(v) => setPicked(v as CreditTierId)}>
+          <Select
+            value={tierId}
+            onValueChange={(v) => setPicked(v as CreditTierId)}
+            disabled={notice === "loading" || notice === "error"}
+          >
             <SelectTrigger id="ai-credit-tier" aria-label="AI credit tier">
               <SelectValue />
             </SelectTrigger>
@@ -148,7 +168,7 @@ function AICreditTierForm({
         <Button variant="outline" onClick={onDone} disabled={save.isPending}>
           Cancel
         </Button>
-        <Button onClick={() => save.mutate()} disabled={save.isPending || isLoading}>
+        <Button onClick={() => save.mutate()} disabled={!canSave}>
           {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Save tier
         </Button>

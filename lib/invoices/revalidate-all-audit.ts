@@ -6,6 +6,7 @@ export async function logScriptRevalidateAll(input: {
   actorUserId: string
   facilityId: string
   invoicesProcessed: number
+  invoicesUpdated: number
   failed: number
 }): Promise<void> {
   await logAudit({
@@ -14,6 +15,7 @@ export async function logScriptRevalidateAll(input: {
     entityType: "invoice",
     metadata: {
       invoicesProcessed: input.invoicesProcessed,
+      invoicesUpdated: input.invoicesUpdated,
       failed: input.failed,
       more: false,
       source: "script",

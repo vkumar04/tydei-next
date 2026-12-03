@@ -98,15 +98,16 @@ async function main() {
       }
     }
   }
-  const alerts = APPLY ? await syncPricingErrorAlerts(facility.id) : null
   if (actorUserId) {
     await logScriptRevalidateAll({
       actorUserId,
       facilityId: facility.id,
-      invoicesProcessed: written,
+      invoicesProcessed: invoices.length - computeFailures.length - writeFailures,
+      invoicesUpdated: written,
       failed: computeFailures.length + writeFailures,
     })
   }
+  const alerts = APPLY ? await syncPricingErrorAlerts(facility.id) : null
 
   console.info(
     JSON.stringify(
