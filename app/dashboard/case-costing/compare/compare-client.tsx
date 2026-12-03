@@ -573,7 +573,15 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                             <span className="text-muted-foreground">
                               Margin Improvement:
                             </span>
-                            <p className="font-medium text-green-600">
+                            <p
+                              className={
+                                scenario.marginImprovement === null
+                                  ? "font-medium text-muted-foreground"
+                                  : scenario.marginImprovement >= 0
+                                    ? "font-medium text-green-600 dark:text-green-400"
+                                    : "font-medium text-red-600 dark:text-red-400"
+                              }
+                            >
                               {scenario.marginImprovement === null
                                 ? "— (no priced cases)"
                                 : `${scenario.marginImprovement >= 0 ? "+" : ""}${scenario.marginImprovement.toFixed(1)} pts`}

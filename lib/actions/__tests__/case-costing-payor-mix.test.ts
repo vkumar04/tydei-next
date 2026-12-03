@@ -5,12 +5,24 @@ interface CaseRow {
   facilityId: string
   payorClass?: string | null
   payorContractId?: string | null
+  primaryCptCode?: string | null
+  dateOfSurgery?: Date
+  procedureCpts?: string[]
   totalReimbursement: number
+}
+
+interface ContractRow {
+  id: string
+  payorName: string
+  payorType: string
+  cptRates?: Array<{ cptCode: string; rate: number }>
+  effectiveDate?: Date
+  expirationDate?: Date
 }
 
 let caseRows: CaseRow[] = []
 let lastSelect: Record<string, unknown> | null = null
-let contractRows: Array<{ id: string; payorName: string; payorType: string }> = []
+let contractRows: ContractRow[] = []
 let lastContractWhere: Record<string, unknown> | null = null
 
 vi.mock("@/lib/db", () => ({
@@ -30,6 +42,9 @@ vi.mock("@/lib/db", () => ({
             .map((c) => ({
               payorClass: c.payorClass ?? null,
               payorContractId: c.payorContractId ?? null,
+              primaryCptCode: c.primaryCptCode ?? null,
+              dateOfSurgery: c.dateOfSurgery ?? new Date("2026-03-01"),
+              procedures: (c.procedureCpts ?? []).map((cptCode) => ({ cptCode })),
               totalReimbursement: c.totalReimbursement,
             }))
         },
@@ -38,7 +53,13 @@ vi.mock("@/lib/db", () => ({
     payorContract: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
         lastContractWhere = where
-        return contractRows
+        return contractRows.map((c) => ({
+          cptRates: [],
+          effectiveDate: new Date("2025-01-01"),
+          expirationDate: new Date("2026-12-31"),
+          status: "active",
+          ...c,
+        }))
       }),
     },
   },
@@ -132,13 +153,40 @@ describe("getFacilityPayorMix", () => {
     expect(result.totalReimbursement).toBe(100)
   })
 
-  it("projects only the payor fields + totalReimbursement from Case (no overfetch)", async () => {
+  it("projects only the payor and pricing fields from Case (no overfetch)", async () => {
     await getFacilityPayorMix()
     expect(lastSelect).toEqual({
       payorClass: true,
       payorContractId: true,
+      primaryCptCode: true,
+      dateOfSurgery: true,
       totalReimbursement: true,
+      procedures: { select: { cptCode: true } },
     })
+  })
+
+  it("prices a case with no stored reimbursement from its payor contract, like every other surface", async () => {
+    contractRows = [
+      { id: "pc-com", payorName: "Aetna", payorType: "commercial", cptRates: [{ cptCode: "27447", rate: 12000 }] },
+      { id: "pc-ma", payorName: "Humana Gold Plus", payorType: "medicare_advantage", cptRates: [{ cptCode: "27447", rate: 7000 }] },
+    ]
+    caseRows = [
+      { id: "rate", facilityId: "fac-1", payorClass: "Aetna PPO", primaryCptCode: "27447", totalReimbursement: 0 },
+      { id: "procedure-rate", facilityId: "fac-1", payorClass: "Aetna", primaryCptCode: "99999", procedureCpts: ["27447"], totalReimbursement: 0 },
+      { id: "stored-wins", facilityId: "fac-1", payorClass: "Aetna", primaryCptCode: "27447", totalReimbursement: 500 },
+      { id: "linked", facilityId: "fac-1", payorClass: "Self-Pay", payorContractId: "pc-ma", primaryCptCode: "27447", totalReimbursement: 0 },
+      { id: "out-of-term", facilityId: "fac-1", payorClass: "Aetna", primaryCptCode: "27447", dateOfSurgery: new Date("2027-06-01"), totalReimbursement: 0 },
+      { id: "traditional-medicare", facilityId: "fac-1", payorClass: "Medicare", primaryCptCode: "27447", totalReimbursement: 0 },
+      { id: "no-payor", facilityId: "fac-1", payorClass: null, primaryCptCode: "27447", totalReimbursement: 0 },
+    ]
+    const result = await getFacilityPayorMix()
+    expect(result.reimbursementByPayor).toMatchObject({
+      commercial: 12000 + 12000 + 500,
+      medicare: 7000,
+      medicaid: 0,
+      private: 0,
+    })
+    expect(result.totalReimbursement).toBe(31500)
   })
 
   it("a valid link classifies the case by the linked contract's type, not its payorClass", async () => {

@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { warnStrandedPayorLinks } from "@/hooks/stranded-payor-links-toast"
 import {
   Dialog,
   DialogContent,
@@ -201,9 +202,10 @@ function PayorContractEditFormBody({
       if (!result.ok) throw new Error(result.error)
       return result.data
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: queryKeys.admin.payorContracts() })
       toast.success("Payor contract updated")
+      warnStrandedPayorLinks("Payor contract update", data)
       onClose()
     },
     onError: (err: Error) => {

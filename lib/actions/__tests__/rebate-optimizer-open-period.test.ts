@@ -8,6 +8,7 @@ import {
   opportunityStepKind,
   projectAdditionalSpend,
   summarizeRebateUtilization,
+  tierDipNote,
   whatIfPayableAtSpend,
 } from "@/lib/rebate-optimizer/what-if"
 import { rankOpportunities } from "@/lib/rebate-optimizer/rank-opportunities"
@@ -210,6 +211,132 @@ describe("fully carved contract (paid share 0)", () => {
   })
 })
 
+describe("a flat next tier: every surface targets the same later tier that pays more", () => {
+  const flatNext = [
+    tier(1, 0, 5_000, "fixed_rebate"),
+    tier(2, 100_000, 5_000, "fixed_rebate"),
+    tier(3, 110_000, 20_000, "fixed_rebate"),
+  ]
+  const NOW = new Date("2026-07-01T00:00:00.000Z")
+
+  async function surfaces(tiers: Tier[], spend: number) {
+    contractRows = [
+      contract("flat", "v-flat", [
+        { id: "t-flat", termType: "spend_rebate", rebateMethod: "cumulative", boundaryRule: "exclusive", tiers },
+      ]),
+    ]
+    spendByVendor.set("v-flat", spend)
+    const { getRebateOpportunities } = await import("@/lib/actions/rebate-optimizer")
+    const list = await getRebateOpportunities()
+    const engine = await (await import("@/lib/actions/rebate-optimizer-engine")).getRebateOpportunities()
+    const { loadContractOpenPeriodProjection } = await import("@/lib/contracts/open-period-projection")
+    const { openPeriodTierProgress } = await import("@/lib/contracts/open-period-tier-progress")
+    const accrualContract = {
+      ...contractRows[0]!,
+      effectiveDate: new Date("2024-01-01T00:00:00.000Z"),
+    } as unknown as Parameters<typeof openPeriodTierProgress>[0] &
+      Parameters<typeof loadContractOpenPeriodProjection>[0]
+    const projection = await loadContractOpenPeriodProjection(accrualContract, "fac-1", NOW)
+    const card = openPeriodTierProgress(accrualContract, projection, NOW, NOW)!
+    const { loadOpenPeriodTierBasis } = await import("@/lib/alerts/synthesize-persist")
+    const { synthesizeAlertsForFacility } = await import("@/lib/alerts/synthesizer")
+    const basis = (await loadOpenPeriodTierBasis("fac-1", NOW)).basis.get("flat")!
+    const alerts = synthesizeAlertsForFacility({
+      facilityId: "fac-1",
+      cogRecords: [],
+      rebates: [],
+      existingAlerts: [],
+      contracts: [
+        {
+          id: "flat",
+          name: "flat",
+          status: "active",
+          expirationDate: new Date("2027-12-31"),
+          annualValue: 0,
+          vendorId: "v-flat",
+          vendorName: "v-flat",
+          currentSpend: basis.tierSpend,
+          nextStepPayable: basis.nextStepPayable,
+          targetTierNumber: basis.targetTierNumber,
+          tiers: tiers.map((t) => ({
+            tierNumber: t.tierNumber,
+            spendMin: t.spendMin,
+            spendMax: null,
+            rebateValue: t.rebateValue,
+            rebateType: t.rebateType,
+          })),
+          tierPeriodEnd: new Date(basis.periodEnd),
+        },
+      ],
+    } as Parameters<typeof synthesizeAlertsForFacility>[0])
+    return {
+      list,
+      ranked: rankOpportunities(list),
+      engine,
+      card,
+      tierAlerts: alerts.toCreate.filter((a) => a.alertType === "tier_threshold"),
+    }
+  }
+
+  it("the tier list, the ranked list, the engine, the Calculations card and the tier alert agree on Tier 3", async () => {
+    const s = await surfaces(flatNext, 95_000)
+    const [row] = s.list
+    const [opp] = s.engine.opportunities
+
+    expect(s.engine.droppedContracts).toEqual([])
+    expect([row!.nextTier, opp!.nextTierNumber, s.card.nextTierNumber]).toEqual([3, 3, 3])
+    expect([row!.spendGap, opp!.spendNeeded, s.card.spendGap]).toEqual([15_000, 15_000, 15_000])
+    expect(row!.projectedAdditionalRebate).toBeGreaterThan(0)
+    expect(opp!.additionalRebate).toBeCloseTo(row!.projectedAdditionalRebate, 6)
+    expect(s.card.additional).toBeCloseTo(row!.projectedAdditionalRebate, 6)
+    expect([opportunityStepKind(row!), s.card.stepKind]).toEqual(["payable_step", "payable_step"])
+    expect(s.ranked.map((o) => o.nextTier)).toEqual([3])
+    expect([row!.dip, opp!.dip, s.card.dip]).toEqual([null, null, null])
+
+    expect(s.tierAlerts).toHaveLength(1)
+    expect(s.tierAlerts[0]!.metadata).toMatchObject({
+      target_tier: 3,
+      tier_threshold: 110_000,
+      amount_needed: 15_000,
+    })
+    expect(s.tierAlerts[0]!.title).toContain("Tier 3")
+  })
+
+  it("a ladder that never pays more is a no-payable step on every surface, pointing at the next tier", async () => {
+    const flat = [
+      tier(1, 0, 5_000, "fixed_rebate"),
+      tier(2, 100_000, 5_000, "fixed_rebate"),
+      tier(3, 110_000, 5_000, "fixed_rebate"),
+    ]
+    const s = await surfaces(flat, 95_000)
+    expect(s.list[0]!.nextTier).toBe(2)
+    expect(opportunityStepKind(s.list[0]!)).toBe("no_payable_step")
+    expect(s.card).toMatchObject({ nextTierNumber: 2, stepKind: "no_payable_step" })
+    expect(s.ranked).toEqual([])
+    expect(s.engine.opportunities).toEqual([])
+    expect(s.engine.droppedContracts.map((d) => d.reason)).toEqual(["NO_ADDITIONAL_REBATE"])
+    expect(s.tierAlerts).toEqual([])
+  })
+
+  it("a ladder with a dip targets the tier after it and every surface carries the same warning", async () => {
+    const dip = [tier(1, 0, 0.05), tier(2, 100_000, 0.02), tier(3, 200_000, 0.06)]
+    const s = await surfaces(dip, 60_000)
+    const expected = { tierNumber: 2, threshold: 100_000, payable: 2_000, shortfall: 1_000 }
+    const [row] = s.list
+    const [opp] = s.engine.opportunities
+    expect([row!.nextTier, opp!.nextTierNumber, s.card.nextTierNumber]).toEqual([3, 3, 3])
+    expect(row!.projectedAdditionalRebate).toBeCloseTo(200_000 * 0.06 - 60_000 * 0.05, 6)
+    for (const found of [row!.dip, opp!.dip, s.card.dip]) {
+      expect(found).toMatchObject({ tierNumber: 2, threshold: 100_000 })
+      expect(found!.payable).toBeCloseTo(expected.payable, 6)
+      expect(found!.shortfall).toBeCloseTo(expected.shortfall, 6)
+    }
+    expect(tierDipNote(row!.dip!, row!.nextTier, row!.nextTierThreshold)).toBe(
+      "Tier 2 pays less than today: spend between $100,000 and $200,000 earns as little as $2,000, $1,000 below the current rebate, until Tier 3 is reached.",
+    )
+  })
+})
+
 describe("non-ladder spend terms: calculator header and what-if share one payout function", () => {
   it.each([
     ["tie_in", 300_000, 8_000, 16_000],
@@ -238,5 +365,33 @@ describe("non-ladder spend terms: calculator header and what-if share one payout
     expect(whatIfPayableAtSpend(row!.whatIf!, row!.currentSpend).payable).toBeCloseTo(row!.currentRebate, 6)
     const step = projectAdditionalSpend(row!, 100_000)!
     expect(step.newRebate).toBeCloseTo(row!.currentRebate + step.increase, 6)
+  })
+
+  it("a tie-in ladder with a flat next tier targets the later tier that pays more", async () => {
+    contractRows = [
+      contract("c-flat-tie-in", "v-t", [
+        {
+          id: "t-flat-tie-in",
+          termType: "tie_in",
+          rebateMethod: "cumulative",
+          boundaryRule: "exclusive",
+          tiers: [
+            tier(1, 0, 5_000, "fixed_rebate"),
+            tier(2, 200_000, 5_000, "fixed_rebate"),
+            tier(3, 500_000, 20_000, "fixed_rebate"),
+          ],
+        },
+      ]),
+    ]
+    spendByVendor.set("v-t", 150_000)
+    const { getRebateOpportunities } = await import("@/lib/actions/rebate-optimizer")
+    const [row] = await getRebateOpportunities()
+    expect(row!.currentTier).toBe(1)
+    expect(row!.nextTier).toBe(3)
+    expect(row!.nextTierThreshold).toBe(500_000)
+    expect(row!.spendGap).toBe(350_000)
+    expect(row!.projectedAdditionalRebate).toBeGreaterThan(0)
+    expect(opportunityStepKind(row!)).toBe("payable_step")
+    expect(rankOpportunities([row!])).toHaveLength(1)
   })
 })

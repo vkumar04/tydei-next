@@ -47,6 +47,17 @@ export async function assertNoDuplicatePayorContract(
   }
 }
 
+export async function lockPayorContractRow(
+  tx: Prisma.TransactionClient,
+  scope: { id: string; facilityId?: string },
+): Promise<void> {
+  if (scope.facilityId === undefined) {
+    await tx.$queryRaw`SELECT id FROM payor_contract WHERE id = ${scope.id} FOR UPDATE`
+    return
+  }
+  await tx.$queryRaw`SELECT id FROM payor_contract WHERE id = ${scope.id} AND "facilityId" = ${scope.facilityId} FOR UPDATE`
+}
+
 export function assertPayorTermOrder(
   effectiveDate: Date | string,
   expirationDate: Date | string,
@@ -73,7 +84,7 @@ export async function importPayorCptRatesAtomically(
   rates: readonly IncomingPayorCptRate[],
 ): Promise<PayorRateImportResult & { facilityId: string }> {
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM payor_contract WHERE id = ${scope.id} FOR UPDATE`
+    await lockPayorContractRow(tx, scope)
     const contract = await tx.payorContract.findFirst({
       where: {
         id: scope.id,

@@ -94,6 +94,7 @@ export function applyEvaluationRebudget(ctx: {
             spendForWindow(lastClosed) - (lastClosedRow.growthBaselineApplied ?? 0),
           ),
           coverage: lastClosed.coverage,
+          share: paidShare(spendForWindow(lastClosed), paidSpendForWindow(lastClosed)),
         }
       }
       if (grid?.openTail && openTailRow) {
@@ -155,6 +156,7 @@ export function applyEvaluationRebudget(ctx: {
         periodEnd: lastBucket.periodEnd.toISOString(),
         tierSpend: lastBucket.qualifyingSpend,
         coverage: lastBucket.coverage,
+        share: paidShare(lastBucket.totalSpend, lastBucket.paidSpend),
       }
     }
     for (let i = 0; i < r.rows.length; i++) {

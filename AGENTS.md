@@ -278,7 +278,8 @@ never the test.
          case from that contract only — no rate for the CPT, or a surgery
          date outside the contract's term, is $0, never a fall back to the
          pool — and the case counts toward that contract alone on the
-         single-contract surfaces, whatever its `payorClass` says;
+         single-contract surfaces, whatever its `payorClass` says (and only
+         while its surgery date is inside the term, like every case there);
       3. a link that is not in that list (another facility's contract, a
          deleted one, a status that is not rate-eligible) is ignored and the
          `payorClass` heuristic below applies;
@@ -294,8 +295,35 @@ never the test.
       when clearing) and audits the change. It refuses a contract that is
       not rate-eligible (`payorRateEligibleContractWhere`) and one whose
       term does not contain the case's surgery date
-      (`payorContractTermContains`), so a new manual link always prices.
-      Imports do not set the link yet.
+      (`payorContractTermContains`), so a new manual link is rate-eligible
+      and in term on the day it is made. It still prices $0 when the
+      contract has no rate for any of the case's CPTs. Imports do not set
+      the link yet.
+
+      A later contract edit can strand a link. `updateFacilityPayorContract`
+      and the admin `updatePayorContract` count, after a change to the term
+      or the status, every case linked to the contract that is out of term
+      (left off the contract's card; $0 unless it has a stored
+      reimbursement) or on a status that is not rate-eligible (the link is
+      ignored and the `payorClass` heuristic applies) with
+      `countStrandedPayorLinks` (`lib/case-costing/stranded-payor-links.ts`),
+      return it as `strandedPayorLinks`, and write it to the audit log. The
+      count is the state after the edit, not what the edit changed, so the
+      toast says "N linked cases are outside the contract's term" and never
+      "now". The client calls `warnStrandedPayorLinks("<action label>",
+      result)` (`hooks/stranded-payor-links-toast.ts`), which shows a
+      warning toast. A new caller must do both halves. The payor margin
+      card's `linkedOutOfTermCases` is the same set through the same
+      `strandedPayorLinks` function.
+
+      Every transaction that links a case to a payor contract, or edits,
+      moves or deletes one, first takes the row lock with
+      `lockPayorContractRow(tx, { id, facilityId? })`
+      (`lib/case-costing/payor-contract-writes.ts`, `SELECT … FOR UPDATE`;
+      facility actions pass their `facilityId`) and only then reads and
+      validates. That is what keeps a link written while an admin moves the
+      contract from pointing across facilities: without the lock the move's
+      `case.updateMany` can run before the link commits.
 
       `payorContractId IS NULL` is the source of truth for "unlinked".
       `payorLinkSource` means something only while the id is set; never
@@ -309,14 +337,23 @@ never the test.
     - **Single-contract surfaces price through the same resolver.** The
       payor margin card (`getPayorContractMarginSummary`) and the margin
       calculator (`calculatePayorMargins`) filter with
-      `casesCompatibleWithPayorContract` and price every remaining case
-      with `resolveCaseReimbursement` on the single-contract schedule from
-      `loadPayorContractRateSchedule`: stored reimbursement first, then the
-      contract's in-term rates for the primary and procedure CPTs under its
-      multiple-procedure rule (below). A case is
-      "matched" when that amount is above zero, so one contract shows the
-      same matched count and total on both, and the totals reconcile with
-      the facility-wide surfaces. Never call `rateAsOf` from an action.
+      `casesCompatibleWithPayorContract`, keep only the cases whose surgery
+      date is inside the contract's term (`payorContractTermContains`), and
+      price every remaining case with `resolveCaseReimbursement` on the
+      single-contract schedule from `loadPayorContractRateSchedule`: stored
+      reimbursement first, then the contract's in-term rates for the primary
+      and procedure CPTs under its multiple-procedure rule (below). A case
+      outside the term is on neither surface,
+      whether or not it has a stored reimbursement: the contract did not
+      cover it. A case is "priced" when that amount is above zero
+      (`pricedCases`; it may come from a stored reimbursement, not a CPT
+      rate), and the margin and margin % are `pricedCaseMargin` over the
+      same list, so one contract shows the same priced count, total and
+      margin on both, and each case is priced the same on every surface.
+      Per-contract totals do not sum to the facility total: a pooled case
+      counts on every compatible contract, and a case outside every
+      compatible contract's term counts on none. Never call `rateAsOf` from
+      an action.
     - **Multiple-procedure pricing.** `PayorContract.multiProcedureRule` is
       one shape, `{ primaryPercent, secondaryPercent, additionalPercent |
       null }`, each 0–100 (`multiProcedureRuleSchema`,
@@ -381,6 +418,20 @@ never the test.
         an add-on or drug code still counts as priced at that rate; no
         add-on-only rule exists. Do not add a prefix or range heuristic —
         an explicit per-rate flag is the way to do it.
+    - **No surface shows the stored reimbursement alone.**
+      `Case.totalReimbursement` is only the resolver's first input and
+      `Case.margin` is never displayed. Every reader — the case list and
+      detail (`getCases`, `getCase`), the costing report, the payor-mix
+      card's reimbursement by payor (`getFacilityPayorMix`), the
+      scorecards, true margin — loads `loadPayorRateSchedule` and calls
+      `resolveCaseReimbursement`. The scanner works per function: one that
+      selects or aggregates `totalReimbursement` (through any client name
+      or a nested `case` / `cases` relation), or loads a full case row and
+      reads the field, must call the resolver itself or a helper in the
+      same file that does. Raw SQL reading the stored reimbursement or
+      margin off `case_record` fails too, and so does a `payorContract`
+      update or delete, or a case write that sets a link, in a function
+      that has not called `lockPayorContractRow` first.
     - **Payor mix follows the link.** `casePayorMixClass(facilityContracts,
       { payorClass, payorContractId })` returns the linked contract's type
       mapped by `payorMixClassForContractType` (commercial → commercial,
@@ -519,14 +570,37 @@ never the test.
   ceiling carries the same paid share (`payableOpenPeriodUtilization`), so a
   ladder whose matched spend is all carved out shows $0 and a note
   (`utilizationPaidShareNote`) instead of the carve-out term's projection.
-  A next tier that adds no payable rebate is not an opportunity: the
-  optimizer engine drops it as `NO_ADDITIONAL_REBATE`, and the tier-progress
-  list labels it through `opportunityStepKind`
-  (`lib/rebate-optimizer/what-if.ts`) instead of pitching a $0 step. Renewal risk does not read that
+  A next tier that adds no payable rebate is not an opportunity, and no
+  surface pitches a $0 step. The tier-progress list, the Reports
+  Calculations card (`stepKind` / `noPayableStepReason` on
+  `openPeriodTierProgress`; "No additional rebate projected") and the
+  tier-threshold alert label or skip it through `opportunityStepKind`
+  (`lib/rebate-optimizer/what-if.ts`); the alert synthesis passes
+  `nextStepPayable` and raises nothing for such a step, so an open alert
+  for it drops out of the keep set and auto-resolves on the next run.
+  Every surface looks past a flat next tier with one rule,
+  `pickPayableTierTarget` (`lib/contracts/open-period-payable.ts`): the
+  target is the first later tier that adds payable rebate, so a
+  fixed-dollar ladder whose next tier pays the same but a later one pays
+  more stays an opportunity. `openPeriodTierStep` applies it, so the
+  optimizer's tier list and ranked list, the Calculations card and the
+  tier-threshold alert (`targetTierNumber`) name the same tier, gap and
+  additional rebate as the optimizer engine (`laterTierGaps`), which
+  drops a contract as `NO_ADDITIONAL_REBATE` only when no later tier pays
+  more; the other surfaces then point at the immediate next tier with
+  "no additional rebate projected". When a skipped tier pays less than
+  today (a rate dip under a cumulative ladder), the step carries `dip`
+  and the tier list and the card print `tierDipNote`: spend that lands
+  between that tier's threshold and the target's earns less. Do not pick
+  a next tier by hand (`rebate-optimizer-open-period.test.ts` compares
+  the surfaces). Renewal risk does not read that
   period-to-date figure: its utilization input is the last closed
-  evaluation period's (`lastClosed` on the projection), and it is omitted
-  (the other weights renormalized) when no period has closed or that period
-  had nothing to earn. Renewal risk has one reducer and one loader,
+  evaluation period's (`lastClosed` on the projection, which carries that
+  period's paid `share`), measured payable over payable ceiling
+  (`closedPeriodUtilization`), and it is omitted (the other weights
+  renormalized) when no period has closed or that period had nothing
+  payable — no ladder ceiling, or matched spend that was all carve-out.
+  Renewal risk has one reducer and one loader,
   `calculateRenewalRisk` / `loadContractRenewalRisk`
   (`lib/contracts/renewal-risk.ts`), used by the contract detail page, the
   facility analytics action and the vendor renewal batch, so a contract
@@ -623,7 +697,11 @@ never the test.
   the same priced cases (`pricedMargin`, `pricedStandardMargin`); an all-case
   figure — average case cost, the true-margin all-case total — is labelled as
   all-case. A per-case margin (`calculateMargin`, the cases list) is a single
-  case and needs no coverage.
+  case and needs no coverage. An average margin in dollars is per priced case
+  (`avgMarginPerPricedCase`): the Reports page's "Avg Margin / Priced Case"
+  card (`getCaseCostingReportData`), its Surgeon Comparison column and its
+  monthly "Margin · priced cases" column, and the single-contract payor
+  margin card and calculator, all print coverage beside it.
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are

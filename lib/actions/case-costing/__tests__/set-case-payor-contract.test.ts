@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
   canMutate: true,
   inTransaction: false,
   writesOutsideTransaction: 0,
+  events: [] as string[],
+  onLock: null as (() => void) | null,
 }))
 
 const m = vi.hoisted(() => ({
@@ -43,6 +45,7 @@ vi.mock("@/lib/db", () => {
   const client = {
     case: {
       findFirst: async ({ where }: { where: { id: string; facilityId: string } }) => {
+        state.events.push("case.read")
         const row = state.cases.find(
           (c) => c.id === where.id && c.facilityId === where.facilityId,
         )
@@ -70,13 +73,24 @@ vi.mock("@/lib/db", () => {
         where,
       }: {
         where: { id: string; facilityId: string; status: { in: string[] } }
-      }) =>
-        state.contracts.find(
-          (c) =>
-            c.id === where.id &&
-            c.facilityId === where.facilityId &&
-            where.status.in.includes(c.status),
-        ) ?? null,
+      }) => {
+        state.events.push("contract.read")
+        return (
+          state.contracts.find(
+            (c) =>
+              c.id === where.id &&
+              c.facilityId === where.facilityId &&
+              where.status.in.includes(c.status),
+          ) ?? null
+        )
+      },
+    },
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      state.events.push(
+        `lock:${state.inTransaction}:${strings.join("?").replace(/\s+/g, " ")}:${values.join(",")}`,
+      )
+      state.onLock?.()
+      return []
     },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       state.inTransaction = true
@@ -110,6 +124,8 @@ beforeEach(() => {
   state.canMutate = true
   state.inTransaction = false
   state.writesOutsideTransaction = 0
+  state.events = []
+  state.onLock = null
   state.cases = [
     { id: "case-1", facilityId: "fac-1", dateOfSurgery: SURGERY, payorContractId: null, payorLinkSource: null },
     { id: "case-linked", facilityId: "fac-1", dateOfSurgery: SURGERY, payorContractId: "pc-1", payorLinkSource: "import" },
@@ -156,6 +172,31 @@ describe("setCasePayorContract", () => {
       data: { payorContractId: "pc-2", payorLinkSource: "manual" },
     })
     expect(state.writesOutsideTransaction).toBe(0)
+  })
+
+  it("locks the contract row inside the caller's facility before it reads the case or the contract", async () => {
+    await setCasePayorContract("case-1", "pc-2")
+    expect(state.events).toEqual([
+      'lock:true:SELECT id FROM payor_contract WHERE id = ? AND "facilityId" = ? FOR UPDATE:pc-2,fac-1',
+      "case.read",
+      "contract.read",
+    ])
+  })
+
+  it("clearing a link takes no contract lock", async () => {
+    await setCasePayorContract("case-linked", null)
+    expect(state.events).toEqual(["case.read"])
+  })
+
+  it("a reassign that commits while the link waits for the lock is seen, so no cross-facility link is written", async () => {
+    state.onLock = () => {
+      state.contracts.find((c) => c.id === "pc-2")!.facilityId = "fac-2"
+    }
+    await expect(setCasePayorContract("case-1", "pc-2")).rejects.toThrow(
+      /payor contract not found or not rate-eligible/,
+    )
+    expect(m.update).not.toHaveBeenCalled()
+    expect(caseById("case-1")).toMatchObject({ payorContractId: null, payorLinkSource: null })
   })
 
   it("replaces an imported link and records the previous one in the audit log", async () => {

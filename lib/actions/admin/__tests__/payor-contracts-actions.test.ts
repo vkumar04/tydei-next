@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   queryRaw: vi.fn(),
   facilityFind: vi.fn(),
   caseUpdateMany: vi.fn(),
+  caseFindMany: vi.fn(),
   logAudit: vi.fn(),
 }))
 
@@ -26,7 +27,7 @@ vi.mock("@/lib/db", () => {
       delete: m.remove,
     },
     facility: { findUniqueOrThrow: m.facilityFind },
-    case: { updateMany: m.caseUpdateMany },
+    case: { updateMany: m.caseUpdateMany, findMany: m.caseFindMany },
     $queryRaw: m.queryRaw,
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       order.inTransaction = true
@@ -86,7 +87,11 @@ beforeEach(() => {
   for (const fn of Object.values(m)) fn.mockReset()
   m.findMany.mockResolvedValue([])
   m.count.mockResolvedValue(0)
-  m.queryRaw.mockResolvedValue([])
+  m.queryRaw.mockImplementation(async () => {
+    order.calls.push(`lock:${order.inTransaction}`)
+    return []
+  })
+  m.caseFindMany.mockResolvedValue([])
   m.create.mockResolvedValue({ id: "pc-new" })
   m.findUniqueOrThrow.mockResolvedValue(EXISTING)
   order.calls = []
@@ -225,6 +230,52 @@ describe("updatePayorContract", () => {
     expect(m.update).toHaveBeenCalledTimes(1)
   })
 
+  it("an edit that leaves the term and status alone reports no stranded links", async () => {
+    const result = await updatePayorContract("pc-1", { notes: "x" })
+    expect(result).toEqual({ ok: true, data: { id: "pc-1", strandedPayorLinks: null } })
+    expect(m.caseFindMany).not.toHaveBeenCalled()
+  })
+
+  it("narrowing the term returns the linked cases outside it, read at the contract's facility", async () => {
+    m.caseFindMany.mockResolvedValue([
+      { dateOfSurgery: new Date("2024-06-01") },
+      { dateOfSurgery: new Date("2025-06-01") },
+    ])
+    const result = await updatePayorContract("pc-1", { expirationDate: "2024-12-31" })
+    expect(result).toEqual({
+      ok: true,
+      data: { id: "pc-1", strandedPayorLinks: { outOfTerm: 1, ineligible: 0 } },
+    })
+    expect(m.caseFindMany.mock.calls[0]![0].where).toEqual({
+      payorContractId: "pc-1",
+      facilityId: "fac-1",
+    })
+    expect(m.logAudit.mock.calls[0]![0].metadata.strandedPayorLinks).toEqual({
+      outOfTerm: 1,
+      ineligible: 0,
+    })
+  })
+
+  it("a status that stops pricing returns every linked case as ineligible", async () => {
+    m.caseFindMany.mockResolvedValue([
+      { dateOfSurgery: new Date("2024-06-01") },
+      { dateOfSurgery: new Date("2025-06-01") },
+    ])
+    const result = await updatePayorContract("pc-1", { status: "terminated" })
+    expect(result).toMatchObject({
+      ok: true,
+      data: { strandedPayorLinks: { outOfTerm: 0, ineligible: 2 } },
+    })
+  })
+
+  it("locks the contract row before reading it", async () => {
+    await updatePayorContract("pc-1", { notes: "x" })
+    expect(order.calls).toEqual(["lock:true", "update:true"])
+    expect(m.queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      m.findUniqueOrThrow.mock.invocationCallOrder[0]!,
+    )
+  })
+
   it("surfaces a missing record as a SafeResult error", async () => {
     m.findUniqueOrThrow.mockRejectedValue(
       Object.assign(new Error("No record"), {
@@ -259,7 +310,7 @@ describe("deletePayorContract / assignPayorContractToFacility", () => {
       where: { payorContractId: "pc-1" },
       data: { payorContractId: null, payorLinkSource: null },
     })
-    expect(order.calls).toEqual(["unlink:true", "delete:true"])
+    expect(order.calls).toEqual(["lock:true", "unlink:true", "delete:true"])
   })
 
   it("moving a contract clears the links from the old facility's cases in the same transaction", async () => {
@@ -269,7 +320,10 @@ describe("deletePayorContract / assignPayorContractToFacility", () => {
       where: { payorContractId: "pc-1", facilityId: "fac-1" },
       data: { payorContractId: null, payorLinkSource: null },
     })
-    expect(order.calls).toEqual(["unlink:true", "update:true"])
+    expect(order.calls).toEqual(["lock:true", "unlink:true", "update:true"])
+    expect(m.queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      m.findUniqueOrThrow.mock.invocationCallOrder[0]!,
+    )
   })
 
   it("a refused move leaves the links alone", async () => {

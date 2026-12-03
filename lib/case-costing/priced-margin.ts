@@ -37,6 +37,12 @@ export function pricedCaseMargin(cases: readonly PricedMarginCase[]): PricedCase
   }
 }
 
+export function avgMarginPerPricedCase(
+  margin: Pick<PricedCaseMargin, "pricedCaseCount" | "pricedMargin">,
+): number | null {
+  return margin.pricedCaseCount > 0 ? margin.pricedMargin / margin.pricedCaseCount : null
+}
+
 export function pricedCoverageLabel(pricedCaseCount: number, caseCount: number): string {
   return `${pricedCaseCount} of ${caseCount} case${caseCount === 1 ? "" : "s"} priced`
 }

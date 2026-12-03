@@ -19,17 +19,44 @@ const CPT_RATE_READERS: Record<string, string> = {
   "lib/actions/admin/payor-contracts.ts": "admin detail dialog shows one contract's rates",
 }
 
-const PAYOR_CALL =
-  /(?:prisma|tx)\.payorContract\.(?:findMany|findFirst|findFirstOrThrow|findUnique|findUniqueOrThrow|count|groupBy|aggregate)\(/g
+const STORED_REIMBURSEMENT_READERS: Record<string, string> = {
+  "lib/actions/imports/case-costing-import.ts#ingestCaseSuppliesCSV":
+    "rewrites the stored margin column after a supply import; it shows nothing",
+}
 
-function files(dir: string, out: string[] = []): string[] {
-  for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name === "generated" || name === "__tests__") continue
-    const path = join(dir, name)
-    if (statSync(path).isDirectory()) files(path, out)
-    else if (/\.(ts|tsx)$/.test(name) && !/\.test\./.test(name)) out.push(path)
+const CASE_READ =
+  /\b\w+\.case\.(?:findMany|findFirst|findFirstOrThrow|findUnique|findUniqueOrThrow|aggregate|groupBy)\(/
+const CASE_ROW_READ =
+  /\b\w+\.case\.(?:findMany|findFirst|findFirstOrThrow|findUnique|findUniqueOrThrow)\(/g
+const CASE_RELATION = /\bcases?:\s*(?:true\b|\{)/
+const FULL_ROW_CASE_RELATION = /\bcases?:\s*(?:true\b|\{\s*(?:include|where|orderBy|take)\b)/
+const SELECTED_STORED_REIMBURSEMENT =
+  /\btotalReimbursement:\s*true\b|_(?:sum|avg|min|max):\s*\{[^}]*\btotalReimbursement\b/
+const PAYOR_CONTRACT_WRITE =
+  /\b\w+\.payorContract\.(?:update|updateMany|delete|deleteMany|upsert)\(/g
+const CASE_WRITE = /\b\w+\.case\.(?:update|updateMany|upsert)\(/g
+const CHUNK_START =
+  /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*(?::[^=\n]+)?=/gm
+
+interface Chunk {
+  name: string
+  start: number
+  text: string
+}
+
+function topLevelChunks(src: string): Chunk[] {
+  const starts = [...src.matchAll(CHUNK_START)].map((m) => ({
+    name: m[1] ?? m[2] ?? "",
+    start: m.index ?? 0,
+  }))
+  const chunks: Chunk[] = []
+  if (starts.length === 0 || starts[0]!.start > 0) {
+    chunks.push({ name: "", start: 0, text: src.slice(0, starts[0]?.start ?? src.length) })
   }
-  return out
+  starts.forEach((s, i) => {
+    chunks.push({ ...s, text: src.slice(s.start, starts[i + 1]?.start ?? src.length) })
+  })
+  return chunks
 }
 
 function callBody(src: string, index: number, openLen: number): string {
@@ -43,6 +70,41 @@ function callBody(src: string, index: number, openLen: number): string {
   return src.slice(index, i)
 }
 
+function loadsFullCaseRow(text: string): boolean {
+  for (const m of text.matchAll(CASE_ROW_READ)) {
+    const body = callBody(text, m.index ?? 0, m[0].length)
+    if (/\binclude:/.test(body) || !/\bselect:/.test(body)) return true
+  }
+  return FULL_ROW_CASE_RELATION.test(text)
+}
+
+function readsStoredReimbursement(text: string): boolean {
+  if (!CASE_READ.test(text) && !CASE_RELATION.test(text)) return false
+  if (SELECTED_STORED_REIMBURSEMENT.test(text)) return true
+  return loadsFullCaseRow(text) && /\.totalReimbursement\b/.test(text)
+}
+
+function rawCaseSqlReads(src: string): number[] {
+  const hits: number[] = []
+  for (const m of src.matchAll(/`[^`]*\bcase_record\b[^`]*`/g)) {
+    if (/totalReimbursement|"margin"|\bmargin\b/.test(m[0])) hits.push(m.index ?? 0)
+  }
+  return hits
+}
+
+const PAYOR_CALL =
+  /(?:prisma|tx)\.payorContract\.(?:findMany|findFirst|findFirstOrThrow|findUnique|findUniqueOrThrow|count|groupBy|aggregate)\(/g
+
+function files(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    if (name === "node_modules" || name === "generated" || name === "__tests__") continue
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) files(path, out)
+    else if (/\.(ts|tsx)$/.test(name) && !/\.test\./.test(name)) out.push(path)
+  }
+  return out
+}
+
 function scan() {
   const scheduleBuilders: string[] = []
   const rawRateReads: string[] = []
@@ -52,6 +114,11 @@ function scan() {
   const pricingWithoutLink: string[] = []
   const compatibilityWithoutLink: string[] = []
   const directClassifiers: string[] = []
+  const storedReimbursementReads: string[] = []
+  const storedMarginReads: string[] = []
+  const rawStoredReads: string[] = []
+  const unlockedPayorWrites: string[] = []
+  const usedReaderAllowances = new Set<string>()
   for (const root of SCAN_ROOTS) {
     for (const path of files(join(ROOT, root))) {
       const rel = relative(ROOT, path)
@@ -76,6 +143,45 @@ function scan() {
         }
         if (!/\bcompatible\(/.test(src)) compatibilityWithoutLink.push(rel)
       }
+      const chunks = topLevelChunks(src)
+      const resolvers = chunks.filter((c) => /\bresolveCaseReimbursement\(/.test(c.text))
+      for (const chunk of chunks) {
+        if (!readsStoredReimbursement(chunk.text)) continue
+        const resolves = resolvers.some(
+          (r) =>
+            r === chunk ||
+            (r.name !== "" && new RegExp(`\\b${r.name}\\(`).test(chunk.text)),
+        )
+        if (resolves) continue
+        const key = `${rel}#${chunk.name}`
+        if (STORED_REIMBURSEMENT_READERS[key]) {
+          usedReaderAllowances.add(key)
+          continue
+        }
+        storedReimbursementReads.push(key)
+      }
+      for (const index of rawCaseSqlReads(src)) rawStoredReads.push(lineOf(index))
+      for (const chunk of chunks) {
+        const locked = chunk.text.search(/\blockPayorContractRow\(/)
+        const isLocked = (at: number) => locked >= 0 && locked < at
+        for (const m of chunk.text.matchAll(PAYOR_CONTRACT_WRITE)) {
+          if (!isLocked(m.index ?? 0)) unlockedPayorWrites.push(lineOf(chunk.start + (m.index ?? 0)))
+        }
+        for (const m of chunk.text.matchAll(CASE_WRITE)) {
+          const body = callBody(chunk.text, m.index ?? 0, m[0].length)
+          const links = /\bpayorContractId\b\s*(?::\s*(?!null\b)|[,}])/.test(
+            body.slice(body.search(/\bdata:/) >= 0 ? body.search(/\bdata:/) : body.length),
+          )
+          if (links && !isLocked(m.index ?? 0)) {
+            unlockedPayorWrites.push(lineOf(chunk.start + (m.index ?? 0)))
+          }
+        }
+      }
+      if (CASE_READ.test(src) || CASE_RELATION.test(src)) {
+        for (const m of src.matchAll(/Number\(\s*\w+\.margin\b/g)) {
+          storedMarginReads.push(lineOf(m.index ?? 0))
+        }
+      }
       if (!rel.startsWith("lib/case-costing/")) {
         for (const m of src.matchAll(/\bclassifyPayorClass\(/g)) {
           directClassifiers.push(lineOf(m.index ?? 0))
@@ -99,6 +205,13 @@ function scan() {
     pricingWithoutLink,
     compatibilityWithoutLink,
     directClassifiers,
+    storedReimbursementReads,
+    storedMarginReads,
+    rawStoredReads,
+    unlockedPayorWrites,
+    unusedReaderAllowances: Object.keys(STORED_REIMBURSEMENT_READERS).filter(
+      (k) => !usedReaderAllowances.has(k),
+    ),
   }
 }
 
@@ -145,10 +258,55 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
     }
   })
 
+  it("no function reads a case's stored reimbursement without resolving it", () => {
+    expect(found.storedReimbursementReads).toEqual([])
+    expect(found.unusedReaderAllowances).toEqual([])
+  })
+
+  it("no raw SQL reads the stored reimbursement or margin off case_record", () => {
+    expect(found.rawStoredReads).toEqual([])
+  })
+
+  it("the stored-reimbursement rule sees any client name, nested relation selects, aggregates and one-hop helpers", () => {
+    const reads = (src: string) =>
+      topLevelChunks(src).some((c) => readsStoredReimbursement(c.text))
+    expect(reads("async function a() { return db.case.findMany({ select: { totalReimbursement: true } }) }")).toBe(true)
+    expect(reads("async function a() { const c = await client.case.findUniqueOrThrow({ where: { id } }); return Number(c.totalReimbursement) }")).toBe(true)
+    expect(reads("async function a() { return prisma.caseSupply.findMany({ select: { case: { select: { totalReimbursement: true } } } }) }")).toBe(true)
+    expect(reads("async function a() { return prisma.payorContract.findMany({ select: { id: true, cases: { select: { totalReimbursement: true } } } }) }")).toBe(true)
+    expect(reads("async function a() { return prisma.case.aggregate({ _sum: { totalSpend: true, totalReimbursement: true } }) }")).toBe(true)
+    expect(reads("async function a() { return prisma.case.findMany({ select: { totalSpend: true } }) }")).toBe(false)
+    expect(reads("async function a(rows) { await prisma.case.findMany({ select: { id: true } }); return rows.map((r) => r.totalReimbursement) }")).toBe(false)
+    expect(reads("async function a() { const rows = await prisma.case.findMany({ include: { procedures: { select: { cptCode: true } } } }); return rows.map((r) => r.totalReimbursement) }")).toBe(true)
+    expect(reads("async function a() { const pc = await prisma.payorContract.findFirst({ select: { id: true, cases: true } }); return pc.cases.map((c) => c.totalReimbursement) }")).toBe(true)
+    expect(reads("async function a() { return prisma.case.updateMany({ data: { totalReimbursement: 0 } }) }")).toBe(false)
+    expect(rawCaseSqlReads('const q = sql`SELECT "totalReimbursement" FROM case_record WHERE id = ${id}`')).toHaveLength(1)
+    expect(rawCaseSqlReads("const q = sql`SELECT sum(margin) FROM case_record`")).toHaveLength(1)
+    expect(rawCaseSqlReads('const q = sql`SELECT id FROM case_record WHERE "facilityId" = ${f}`')).toHaveLength(0)
+    const split = topLevelChunks(
+      "async function read() { return prisma.case.findMany({ select: { totalReimbursement: true } }) }\nfunction price() { return resolveCaseReimbursement(x, s, d) }\n",
+    )
+    expect(split.map((c) => c.name)).toEqual(["read", "price"])
+  })
+
+  it("no case reader shows the stored margin column", () => {
+    expect(found.storedMarginReads).toEqual([])
+  })
+
+  it("every reimbursement read in the case actions goes through the resolver", () => {
+    const src = readFileSync(join(ROOT, "lib/actions/cases.ts"), "utf8")
+    const reads = [...src.matchAll(/Number\(c\.totalReimbursement\)/g)]
+    expect(reads.length).toBeGreaterThan(0)
+    for (const m of reads) {
+      expect(src.slice(0, m.index).trimEnd().endsWith("storedReimbursement:")).toBe(true)
+    }
+  })
+
   it("every case-pricing surface calls loadPayorRateSchedule", () => {
     const surfaces = [
       "lib/actions/cases.ts",
       "lib/actions/case-costing/cases-list.ts",
+      "lib/actions/case-costing/payor-mix.ts",
       "lib/actions/case-costing/true-margin.ts",
       "lib/actions/case-costing/surgeons.ts",
       "lib/pdf/surgeon-scorecard-data.ts",
@@ -172,8 +330,45 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
       expect(src, `${rel}`).toMatch(/loadPayorContractRateSchedule\(/)
       expect(src, `${rel}`).toMatch(/casesCompatibleWithPayorContract\(/)
       expect(src, `${rel}`).toMatch(/resolveCaseReimbursement\(/)
+      expect(src, `${rel}`).toMatch(/payorContractTermContains\(contract, /)
+      expect(src, `${rel}`).toMatch(/pricedCaseMargin\(/)
       expect(src, `${rel}`).not.toMatch(/\b(rateAsOf|lookupReimbursement)\(/)
     }
+  })
+
+  it("every write that links, moves, edits or deletes a payor contract locks its row first", () => {
+    expect(found.unlockedPayorWrites).toEqual([])
+    for (const rel of [
+      "lib/actions/case-costing/payor-link.ts",
+      "lib/actions/facility-payor-contracts.ts",
+      "lib/actions/admin/payor-contracts.ts",
+      "lib/case-costing/payor-contract-writes.ts",
+    ]) {
+      expect(readFileSync(join(ROOT, rel), "utf8"), `${rel}`).toMatch(/\blockPayorContractRow\(/)
+    }
+    const writes = readFileSync(join(ROOT, "lib/case-costing/payor-contract-writes.ts"), "utf8")
+    expect(writes).toMatch(/FROM payor_contract WHERE id = \$\{scope\.id\} AND "facilityId" = \$\{scope\.facilityId\} FOR UPDATE/)
+  })
+
+  it("the lock rule flags an unlocked update, delete or link in any function", () => {
+    const unlocked = (src: string) => {
+      const hits: string[] = []
+      for (const chunk of topLevelChunks(src)) {
+        const locked = chunk.text.search(/\blockPayorContractRow\(/)
+        for (const m of chunk.text.matchAll(PAYOR_CONTRACT_WRITE)) {
+          if (!(locked >= 0 && locked < (m.index ?? 0))) hits.push(chunk.name)
+        }
+      }
+      return hits
+    }
+    expect(unlocked("async function a() { await tx.payorContract.update({ where: { id }, data }) }")).toEqual(["a"])
+    expect(unlocked("async function a() { await db.payorContract.deleteMany({ where: { id } }) }")).toEqual(["a"])
+    expect(unlocked("async function a() { await tx.payorContract.update({ where: { id }, data }); await lockPayorContractRow(tx, { id }) }")).toEqual(["a"])
+    expect(
+      unlocked(
+        "async function a() { await lockPayorContractRow(tx, { id }); await tx.payorContract.update({ where: { id }, data }) }\nasync function b() { await tx.payorContract.delete({ where: { id } }) }",
+      ),
+    ).toEqual(["b"])
   })
 
   it("only the canonical loader turns the eligible statuses into a where clause", () => {
@@ -193,7 +388,11 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
   })
 
   it("every allowlisted file still exists", () => {
-    for (const rel of [...SCHEDULE_OWNERS, ...Object.keys(CPT_RATE_READERS)]) {
+    for (const rel of [
+      ...SCHEDULE_OWNERS,
+      ...Object.keys(CPT_RATE_READERS),
+      ...Object.keys(STORED_REIMBURSEMENT_READERS).map((k) => k.split("#")[0]!),
+    ]) {
       expect(() => statSync(join(ROOT, rel)), `${rel}`).not.toThrow()
     }
   })

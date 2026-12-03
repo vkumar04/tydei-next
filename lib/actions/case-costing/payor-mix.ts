@@ -10,29 +10,43 @@ import {
   type PayorMixSummary,
 } from "@/lib/case-costing/payor-mix"
 import { casePayorMixClass } from "@/lib/case-costing/payor-compatibility"
-import { loadPayorContractIdentities } from "@/lib/case-costing/payor-rate-schedule"
+import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
+import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 
 export async function getFacilityPayorMix(): Promise<PayorMixSummary> {
   const { facility, user } = await requireFacility()
 
-  const [cases, facilityContracts] = await Promise.all([
+  const [cases, schedule] = await Promise.all([
     prisma.case.findMany({
       where: { facilityId: facility.id },
       select: {
         payorClass: true,
         payorContractId: true,
+        primaryCptCode: true,
+        dateOfSurgery: true,
         totalReimbursement: true,
+        procedures: { select: { cptCode: true } },
       },
     }),
-    loadPayorContractIdentities(facility.id),
+    loadPayorRateSchedule(facility.id),
   ])
 
   const input: CaseWithPayor[] = cases.map((c) => ({
-    payorType: casePayorMixClass(facilityContracts, {
+    payorType: casePayorMixClass(schedule.contracts, {
       payorClass: c.payorClass,
       payorContractId: c.payorContractId,
     }),
-    totalReimbursement: Number(c.totalReimbursement),
+    totalReimbursement: resolveCaseReimbursement(
+      {
+        storedReimbursement: Number(c.totalReimbursement),
+        payorClass: c.payorClass,
+        payorContractId: c.payorContractId,
+        primaryCptCode: c.primaryCptCode,
+        procedureCptCodes: c.procedures.map((p) => p.cptCode),
+      },
+      schedule,
+      c.dateOfSurgery,
+    ),
   }))
 
   const summary = computePayorMix(input)
