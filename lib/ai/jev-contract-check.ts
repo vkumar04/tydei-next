@@ -1,4 +1,5 @@
 import { isRequestAborted } from "@/lib/ai/abort"
+import { JEV_MODEL } from "@/lib/ai/jev-model"
 import { ocrPdfBuffer } from "@/lib/ai/ocr-pdf"
 import type { ContractWarning } from "@/lib/ai/cross-field-warnings"
 import type { ExtractedContractData } from "@/lib/ai/schemas"
@@ -91,9 +92,10 @@ const WORST_CHARS_PER_TOKEN = 3
 export const MAX_STATE_CHARS = 50_000
 const CANDIDATE_QUESTION_COUNT = 6
 const SHARE_OF_REQUEST_FOR_CRITERIA = 0.5
+export const MAX_QUOTED_LINE_CHARS = 120
 const CRITERION_CONTEXT_CHARS = 50
-const CRITERION_OVERHEAD_CHARS = 40
-const MAX_CRITERION_CHARS = 2 * CRITERION_CONTEXT_CHARS + 60 + CRITERION_OVERHEAD_CHARS
+const MAX_QUOTED_VALUE_CHARS = 60
+const TYPICAL_CRITERION_CHARS = 140
 
 export const MAX_CRITERIA_CHARS_PER_QUESTION = Math.min(
   Math.floor(((JEV_REQUEST_TOKEN_LIMIT * TYPICAL_CHARS_PER_TOKEN - MAX_STATE_CHARS) * SHARE_OF_REQUEST_FOR_CRITERIA) / CANDIDATE_QUESTION_COUNT),
@@ -102,9 +104,10 @@ export const MAX_CRITERIA_CHARS_PER_QUESTION = Math.min(
 
 const JEV_CHOICE_CRITERIA_LIMIT = 255
 
-export const MAX_CHOICE_CANDIDATES = Math.min(JEV_CHOICE_CRITERIA_LIMIT - 1, Math.floor(MAX_CRITERIA_CHARS_PER_QUESTION / MAX_CRITERION_CHARS))
+export const MAX_CHOICE_CANDIDATES = Math.min(JEV_CHOICE_CRITERIA_LIMIT - 1, Math.floor(MAX_CRITERIA_CHARS_PER_QUESTION / TYPICAL_CRITERION_CHARS))
 
-const TABLE_ROW = /\b[A-Z0-9]+(?:-[A-Z0-9]+)+\b.*\$\s?[\d,]+(?:\.\d+)?\s*$/
+const TABLE_ROW =
+  /^\s*(?:item\s*(?:#|no\.?)\s*:?\s*)?[A-Z0-9]+(?:-[A-Z0-9]+)+\b.*?\s(?:\$\s?[\d,]+(?:\.\d+)?|[\d,]*\d\.\d{2})(?:\s+(?:[A-Z]{1,4}|\/\s?[A-Z]{1,4}))?\s*$/i
 
 export function isTableRow(line: string): boolean {
   return TABLE_ROW.test(line)
@@ -118,15 +121,17 @@ function candidateRank(line: string, relevant: RegExp): number {
 }
 
 export function sourceWindow(text: string, line: string): string {
+  if (line.length <= MAX_QUOTED_LINE_CHARS) return line
   const at = line.indexOf(text)
-  if (at < 0) return line.length <= MAX_CRITERION_CHARS - CRITERION_OVERHEAD_CHARS ? line : `${line.slice(0, MAX_CRITERION_CHARS - CRITERION_OVERHEAD_CHARS)}…`
+  if (at < 0) return `${line.slice(0, MAX_QUOTED_LINE_CHARS)}…`
   const from = Math.max(0, at - CRITERION_CONTEXT_CHARS)
   const to = Math.min(line.length, at + text.length + CRITERION_CONTEXT_CHARS)
   return `${from > 0 ? "…" : ""}${line.slice(from, to)}${to < line.length ? "…" : ""}`
 }
 
 function criterionText<T>(c: Candidate<T>): string {
-  return `"${c.text.slice(0, 60)}" in the line: "${sourceWindow(c.text, c.line)}"`
+  const value = c.line.length <= MAX_QUOTED_LINE_CHARS ? c.text : c.text.slice(0, MAX_QUOTED_VALUE_CHARS)
+  return `"${value}" in the line: "${sourceWindow(c.text, c.line)}"`
 }
 
 export type CappedCandidates<T> = { kept: Candidate<T>[]; dropped: number }
@@ -211,6 +216,7 @@ export type JevContractSelection = {
   totalValue: Pick<number>
   capitalCost: Pick<number>
   dropped?: Partial<Record<CappedField, number>>
+  usage?: { inputTokens: number | null; requestChars: number }
 }
 
 export class JevRequestError extends Error {
@@ -252,17 +258,21 @@ export async function selectContractFieldsWithJev(text: string, apiKey: string, 
     capitalCost: choiceOver("Which amount is the purchase price or cost of capital equipment? Not a down payment, rebate, or total contract value.", capitalMoney.kept, "No capital equipment cost is stated."),
   }
 
+  const requestBody = JSON.stringify({ model: JEV_MODEL, state: { document: state }, questions })
   const res = await fetch(ENDPOINT, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "jev-latest", state: { document: state }, questions }),
+    body: requestBody,
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
   })
   if (!res.ok) {
     await res.body?.cancel()
     throw new JevRequestError(res.status, candidateCounts, state.length)
   }
-  const { answers } = (await res.json()) as { answers: Record<string, ChoiceAnswer | undefined> }
+  const { answers, usage } = (await res.json()) as {
+    answers: Record<string, ChoiceAnswer | undefined>
+    usage?: { input_tokens?: unknown }
+  }
 
   const pick = <T>(key: keyof typeof questions, candidates: Candidate<T>[]): Pick<T> => {
     const a = answers[key]
@@ -280,7 +290,15 @@ export async function selectContractFieldsWithJev(text: string, apiKey: string, 
     expirationDate: pick("expirationDate", dates.kept),
     totalValue: pick("totalValue", totalMoney.kept),
     capitalCost: pick("capitalCost", capitalMoney.kept),
-    ...(Object.keys(dropped).length ? { dropped } : {}),
+    ...(Object.keys(dropped).length
+      ? {
+          dropped,
+          usage: {
+            inputTokens: typeof usage?.input_tokens === "number" ? usage.input_tokens : null,
+            requestChars: requestBody.length,
+          },
+        }
+      : {}),
   }
 }
 
@@ -361,7 +379,9 @@ export async function checkContractExtractWithJev(opts: {
     }
     if (!text?.trim()) return []
     const selection = await selectContractFieldsWithJev(text, apiKey, opts.signal)
-    if (selection.dropped) console.info(`${opts.logPrefix} Jev cross-check candidates dropped to fit the request:`, selection.dropped)
+    if (selection.dropped) {
+      console.info(`${opts.logPrefix} Jev cross-check candidates dropped to fit the request:`, selection.dropped, selection.usage)
+    }
     return compareContractSelection(opts.extracted, selection)
   } catch (err) {
     if (isRequestAborted(err, opts.signal)) throw err

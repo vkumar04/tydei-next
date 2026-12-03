@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   MAX_CHOICE_CANDIDATES,
   MAX_CRITERIA_CHARS_PER_QUESTION,
+  MAX_QUOTED_LINE_CHARS,
   MAX_STATE_CHARS,
   capCandidates,
   checkContractExtractWithJev,
@@ -124,14 +125,14 @@ describe("checkContractExtractWithJev", () => {
     expect(new Headers(fetchMock.mock.calls[0]![1]?.headers).get("authorization")).toBe("Bearer k")
   })
 
-  type Body = { state: { document: string }; questions: Record<string, { criteria: Record<string, string> }> }
+  type Body = { model: string; state: { document: string }; questions: Record<string, { criteria: Record<string, string> }> }
 
   async function capture(text: string) {
     vi.stubEnv("TYPESAFE_API_KEY", "k")
     let body: Body | undefined
     fetchMock.mockImplementation(async (_url, init) => {
       body = JSON.parse(String(init?.body)) as Body
-      return Response.json({ answers: {} })
+      return Response.json({ answers: {}, usage: { input_tokens: 12_345 } })
     })
     await checkContractExtractWithJev({ extracted: fakeContract(), text, logPrefix: "[t]" })
     return body!
@@ -175,6 +176,7 @@ describe("checkContractExtractWithJev", () => {
     expect(console.info).toHaveBeenCalledWith(
       "[t] Jev cross-check candidates dropped to fit the request:",
       expect.objectContaining({ contractNumber: expect.any(Number), totalValue: expect.any(Number) }),
+      { inputTokens: 12_345, requestChars: expect.any(Number) },
     )
   })
 
@@ -236,8 +238,34 @@ describe("checkContractExtractWithJev", () => {
     expect(largestQuestion).toBeLessThanOrEqual(MAX_CRITERIA_CHARS_PER_QUESTION + 1_000)
     expect(worstTokens(body.state.document.length + largestQuestion)).toBeLessThan(32_000)
     for (const q of Object.values(body.questions)) {
-      for (const d of Object.values(q.criteria)) expect(d.length).toBeLessThanOrEqual(220)
+      for (const d of Object.values(q.criteria)) expect(d.length).toBeLessThanOrEqual(2 * MAX_QUOTED_LINE_CHARS + 30)
     }
+  })
+
+  it.each([
+    ["a unit column", (i: number) => `CH-${10000 + i}   Exam Glove Nitrile, Size ${i}   $${(9 + i / 100).toFixed(2)}   BX`],
+    ["no dollar sign", (i: number) => `CH-${10000 + i}   Exam Glove Nitrile, Size ${i}   BX   ${(9 + i / 100).toFixed(2)}`],
+  ])("offers a headline among 400 table rows with %s", async (_label, row) => {
+    const rows = Array.from({ length: 400 }, (_, i) => row(i))
+    rows.splice(200, 0, "Agreement No. ZB-FR-8812    Total Contract Value: $1,200,000")
+    const body = await capture(rows.join("\n"))
+    expect(has(body, "contractNumber", "ZB-FR-8812")).toBe(true)
+    expect(has(body, "totalValue", "$1,200,000")).toBe(true)
+  })
+
+  it("quotes short lines whole, so a short document sends the same criteria as before the cap", async () => {
+    const line = "Agreement No. ZB-FR-8812 between Zimmer Biomet and the Facility, effective 03/15/2026"
+    const body = await capture(line)
+    expect(Object.values(body.questions.contractNumber!.criteria)[0]).toBe(`"ZB-FR-8812" in the line: "${line}"`)
+    expect(body.model).toBe("jev-1.14.0")
+  })
+
+  it("windows a long line around the match", async () => {
+    const long = `${"x ".repeat(100)}Agreement No. ZB-FR-8812${" y".repeat(100)}`
+    const body = await capture(long)
+    const d = Object.values(body.questions.contractNumber!.criteria)[0]!
+    expect(d.startsWith('"ZB-FR-8812" in the line: "…')).toBe(true)
+    expect(d.length).toBeLessThan(long.length)
   })
 
   it("leaves short candidate lists untouched", () => {
