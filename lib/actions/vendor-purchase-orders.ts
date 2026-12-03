@@ -15,7 +15,6 @@ import {
   contractOwnershipWhereVendor,
   contractsPrimaryOwnedByVendor,
   optionalContractVisibleWhere,
-  optionalPrimaryContractVisibleWhere,
   purchaseOrderLinesVisibleWhere,
   purchaseOrderPrimaryVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
@@ -45,7 +44,8 @@ export interface VendorPORow {
   facilityId: string
   facilityName: string
   orderDate: string
-  totalCost: number
+  totalCost: number | null
+  financialsRestricted: boolean
   status: string
   poType: string
   isOffContract: boolean
@@ -127,20 +127,19 @@ export async function getVendorPurchaseOrders(input?: {
   }
   for (const g of statusGroups) statusCounts[g.status] = g._count._all
 
-  const typeRows =
+  const primaryRows =
     pos.length === 0
       ? []
       : await prisma.purchaseOrder.findMany({
           where: {
             AND: [
               { id: { in: pos.map((p) => p.id) } },
-              { vendorId: vendor.id },
-              optionalPrimaryContractVisibleWhere(vendor.id, divisionIds),
+              purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds),
             ],
           },
           select: { id: true, poType: true },
         })
-  const poTypeById = new Map(typeRows.map((r) => [r.id, r.poType]))
+  const poTypeById = new Map(primaryRows.map((r) => [r.id, r.poType]))
 
   return serialize({
     orders: pos.map((p) => ({
@@ -149,7 +148,8 @@ export async function getVendorPurchaseOrders(input?: {
       facilityId: p.facilityId,
       facilityName: p.facility.name,
       orderDate: p.orderDate.toISOString(),
-      totalCost: Number(p.totalCost ?? 0),
+      totalCost: poTypeById.has(p.id) ? Number(p.totalCost ?? 0) : null,
+      financialsRestricted: !poTypeById.has(p.id),
       status: p.status,
       poType: poTypeLabel(poTypeById.get(p.id)),
       isOffContract: p.isOffContract,
@@ -190,18 +190,15 @@ export interface VendorPODetail {
   lineItems: VendorPOLineRow[]
 }
 
-export async function getVendorPurchaseOrder(id: string): Promise<VendorPODetail> {
+export async function getVendorPurchaseOrder(
+  id: string,
+): Promise<VendorPODetail | null> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  if (typeof id !== "string" || !id) throw new Error("Purchase order not found")
+  if (typeof id !== "string" || !id) return null
 
   const po = await prisma.purchaseOrder.findFirst({
     where: {
-      AND: [
-        { id },
-        { vendorId: vendor.id },
-        optionalPrimaryContractVisibleWhere(vendor.id, divisionIds),
-        purchaseOrderLinesVisibleWhere(vendor.id, divisionIds),
-      ],
+      AND: [{ id }, purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds)],
     },
     select: {
       id: true,
@@ -232,7 +229,7 @@ export async function getVendorPurchaseOrder(id: string): Promise<VendorPODetail
       },
     },
   })
-  if (!po) throw new Error("Purchase order not found")
+  if (!po) return null
 
   return serialize({
     id: po.id,

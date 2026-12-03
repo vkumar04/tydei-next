@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { DataTable } from "@/components/shared/tables/data-table"
 import { formatCurrency, formatDate } from "@/lib/formatting"
-import { MoreHorizontal, Eye, Building2 } from "lucide-react"
+import { MoreHorizontal, Eye, Building2, Lock } from "lucide-react"
 import { itemCountLabel } from "@/lib/purchase-orders/labels"
 import { poStatusConfig } from "./types"
 import type { VendorPORow } from "./types"
@@ -76,11 +76,20 @@ export function POTable({ data, isLoading, onViewPO }: POTableProps) {
         accessorKey: "totalCost",
         header: "Amount",
         meta: { filterVariant: "range", filterLabel: "Amount" },
-        cell: ({ row }) => (
-          <span className="font-semibold">
-            {formatCurrency(row.original.totalCost, true)}
-          </span>
-        ),
+        cell: ({ row }) =>
+          row.original.totalCost === null ? (
+            <span
+              className="inline-flex items-center gap-1 text-muted-foreground"
+              title="Priced on a contract managed by the primary vendor"
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              Restricted
+            </span>
+          ) : (
+            <span className="font-semibold">
+              {formatCurrency(row.original.totalCost, true)}
+            </span>
+          ),
       },
       {
         accessorKey: "receivedDate",

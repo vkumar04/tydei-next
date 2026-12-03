@@ -81,8 +81,7 @@ import {
 import {
   contractsOwnedByVendor,
   contractsPrimaryOwnedByVendor,
-  optionalPrimaryContractVisibleWhere,
-  purchaseOrderLinesVisibleWhere,
+  purchaseOrderPrimaryVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 
@@ -375,12 +374,7 @@ describe("getVendorPurchaseOrder", () => {
 
     const args = m.poFindFirst.mock.calls[0][0]
     expect(args.where).toEqual({
-      AND: [
-        { id: "po-9" },
-        { vendorId: "ven-1" },
-        optionalPrimaryContractVisibleWhere("ven-1", ["d-1"]),
-        purchaseOrderLinesVisibleWhere("ven-1", ["d-1"]),
-      ],
+      AND: [{ id: "po-9" }, purchaseOrderPrimaryVisibleWhere("ven-1", ["d-1"])],
     })
     expect(detail).toMatchObject({
       poNumber: "PO-00009",
@@ -417,9 +411,9 @@ describe("getVendorPurchaseOrder", () => {
     }
   })
 
-  it("reports a purchase order outside the caller's scope as not found", async () => {
+  it("returns no detail for a purchase order outside the caller's primary scope", async () => {
     m.poFindFirst.mockResolvedValue(null)
-    await expect(getVendorPurchaseOrder("po-other")).rejects.toThrow(/not found/)
+    await expect(getVendorPurchaseOrder("po-other")).resolves.toBeNull()
   })
 })
 

@@ -72,7 +72,9 @@ export function POViewDialog({
               <div className="text-right">
                 <p className="text-sm text-muted-foreground">Total Amount</p>
                 <p className="text-lg font-bold">
-                  {formatCurrency(selectedPO.totalCost, true)}
+                  {selectedPO.totalCost === null
+                    ? "Restricted"
+                    : formatCurrency(selectedPO.totalCost, true)}
                 </p>
               </div>
             </div>
@@ -119,6 +121,12 @@ export function POViewDialog({
               ) : isError ? (
                 <p className="text-sm text-destructive">
                   Could not load the line items for this purchase order.
+                </p>
+              ) : detail === null ? (
+                <p className="text-sm text-muted-foreground">
+                  Items on this purchase order are priced on a contract managed
+                  by the primary vendor, so its line detail is shown to that
+                  vendor only.
                 </p>
               ) : lines.length === 0 ? (
                 <p className="text-sm text-muted-foreground">

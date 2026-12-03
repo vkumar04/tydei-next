@@ -186,7 +186,8 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
           key: "totalCost",
           label: "Amount",
           format: (v) => {
-            const n = typeof v === "number" ? v : Number(v ?? 0)
+            if (v === null || v === undefined) return ""
+            const n = typeof v === "number" ? v : Number(v)
             return Number.isFinite(n) ? formatExportDollars(n) : ""
           },
         },
