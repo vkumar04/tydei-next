@@ -371,6 +371,98 @@ describe("tier card and utilization read the open evaluation period", () => {
   })
 })
 
+describe("utilization card reads the spend term's open-period payable, not the carve-out projection", () => {
+  const carvedPricing = [{ vendorItemNo: "SKU-CARVED", carveOutPercent: 0.1 }]
+
+  async function withCarvedPricing<T>(run: () => Promise<T>): Promise<T> {
+    const { prisma } = await import("@/lib/db")
+    const findMany = vi.mocked(prisma.contractPricing.findMany)
+    findMany.mockImplementation((async () => carvedPricing) as unknown as typeof findMany)
+    try {
+      return await run()
+    } finally {
+      findMany.mockImplementation((async () => []) as unknown as typeof findMany)
+    }
+  }
+
+  async function openPeriodFor(termId: string) {
+    const { loadContractOpenPeriodProjection, openPeriodTermState, openPeriodStepForTerm } =
+      await import("@/lib/contracts/open-period-projection")
+    type ProjectionContract = Parameters<typeof loadContractOpenPeriodProjection>[0]
+    const contract = contractRow as unknown as ProjectionContract
+    const projection = await loadContractOpenPeriodProjection(contract, "fac-1", NOW)
+    const state = openPeriodTermState(projection, termId)!
+    const step = openPeriodStepForTerm(contract.terms.find((t) => t.id === termId)!, state)
+    return { projection, state, step }
+  }
+
+  it("shows $0 for a spend ladder whose matched spend is all carved out", async () => {
+    cogRows = [
+      row({
+        contractId: "c-1",
+        vendorItemNo: "SKU-CARVED",
+        extendedPrice: 233_851.02,
+        transactionDate: new Date("2026-06-15"),
+      }),
+    ]
+    await withCarvedPricing(async () => {
+      const perf = await getContractPerformance("c-1")
+      const u = perf.utilization!
+      const { projection, state, step } = await openPeriodFor("term-spend")
+
+      expect(state.tierSpend).toBeCloseTo(233_851.02, 2)
+      expect(state.share).toBe(0)
+      expect(state.projected).toBe(0)
+
+      expect(u.paidShare).toBe(0)
+      expect(u.actualRebate).toBe(state.projected)
+      expect(u.actualRebate).toBe(step.currentPayable)
+      expect(u.actualRebate).not.toBeCloseTo(0.1 * 233_851.02, 2)
+      expect(u.maxPossibleRebate).toBe(0)
+      expect(u.missedRebate).toBe(0)
+      expect(u.utilizationPct).toBe(0)
+      expect(u.additionalSpendForMaxTier).toBeCloseTo(2_000_000 - 233_851.02, 2)
+      expect(projection.projected).toBeGreaterThanOrEqual(u.actualRebate)
+    })
+  })
+
+  it("pays the ladder on the non-carved share only, matching the open-period projection", async () => {
+    cogRows = [
+      row({
+        contractId: "c-1",
+        vendorItemNo: "SKU-CARVED",
+        extendedPrice: 600_000,
+        transactionDate: new Date("2026-03-15"),
+      }),
+      row({ contractId: "c-1", extendedPrice: 1_000_000, transactionDate: new Date("2026-06-15") }),
+    ]
+    await withCarvedPricing(async () => {
+      const perf = await getContractPerformance("c-1")
+      const u = perf.utilization!
+      const { state, step } = await openPeriodFor("term-spend")
+
+      expect(state.tierSpend).toBe(1_600_000)
+      expect(state.share).toBeCloseTo(0.625, 9)
+      expect(u.paidShare).toBeCloseTo(0.625, 9)
+      expect(u.actualRebate).toBeCloseTo(state.projected, 2)
+      expect(u.actualRebate).toBeCloseTo(step.currentPayable, 2)
+      expect(u.actualRebate).toBeCloseTo(0.15 * 1_000_000, 2)
+      expect(u.maxPossibleRebate).toBeCloseTo(0.2 * 1_000_000, 2)
+      expect(u.missedRebate).toBeCloseTo(50_000, 2)
+      expect(u.utilizationPct).toBeCloseTo(75, 6)
+    })
+  })
+
+  it("equals the open-period projection when nothing is carved out", async () => {
+    const perf = await getContractPerformance("c-1")
+    const u = perf.utilization!
+    const { state, step } = await openPeriodFor("term-spend")
+    expect(u.paidShare).toBe(1)
+    expect(u.actualRebate).toBeCloseTo(state.projected, 2)
+    expect(u.actualRebate).toBeCloseTo(step.currentPayable, 2)
+  })
+})
+
 describe("renewal risk reads the last closed period's rebate utilization", () => {
   const daysRemaining = Math.ceil(
     (contractRow.expirationDate.getTime() - NOW.getTime()) / (1000 * 60 * 60 * 24),

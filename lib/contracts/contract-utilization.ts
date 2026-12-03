@@ -3,7 +3,7 @@ import {
   type RebateUtilizationResult,
 } from "@/lib/contracts/performance"
 import type { TierLike } from "@/lib/rebates/calculate"
-import { prorateTierLikes } from "@/lib/contracts/accrual"
+import { payableTierRebate, prorateTierLikes } from "@/lib/contracts/accrual"
 import {
   toDisplayRebateValue,
   isPercentRebateType,
@@ -21,6 +21,36 @@ export type ContractUtilization = RebateUtilizationResult & {
   tierCount: number
   basis: UtilizationBasis
   termId: string
+  paidShare: number
+}
+
+export function payableOpenPeriodUtilization(input: {
+  gross: RebateUtilizationResult
+  tiers: readonly TierLike[]
+  tierSpend: number
+  share: number
+  projected: number
+}): RebateUtilizationResult {
+  const top = [...input.tiers].sort((a, b) => Number(a.spendMin) - Number(b.spendMin)).at(-1)
+  const ceiling = top
+    ? payableTierRebate({
+        earned: input.gross.maxPossibleRebate,
+        tiers: input.tiers,
+        method: "cumulative",
+        tierSpend: input.tierSpend,
+        tierAchieved: top.tierNumber,
+        share: input.share,
+      })
+    : 0
+  const actualRebate = input.projected
+  const maxPossibleRebate = Math.max(actualRebate, ceiling)
+  return {
+    actualRebate,
+    maxPossibleRebate,
+    utilizationPct: maxPossibleRebate > 0 ? (actualRebate / maxPossibleRebate) * 100 : 0,
+    missedRebate: Math.max(0, maxPossibleRebate - actualRebate),
+    additionalSpendForMaxTier: input.gross.additionalSpendForMaxTier,
+  }
 }
 
 export async function computeContractUtilization(
@@ -91,11 +121,18 @@ export async function computeContractUtilization(
 
   return {
     utilization: {
-      ...calculateRebateUtilization(actualSpend, tiers, rebateMethod),
+      ...payableOpenPeriodUtilization({
+        gross: calculateRebateUtilization(actualSpend, tiers, rebateMethod),
+        tiers,
+        tierSpend: actualSpend,
+        share: openState.share,
+        projected: openState.projected,
+      }),
       rebateMethod,
       tierCount: tiers.length,
       basis,
       termId: effectiveTerm.id,
+      paidShare: openState.share,
     },
     actualSpend,
     lastClosedUtilizationPct,
