@@ -92,25 +92,37 @@ const WORST_CHARS_PER_TOKEN = 3
 export const MAX_STATE_CHARS = 50_000
 const CANDIDATE_QUESTION_COUNT = 6
 const SHARE_OF_REQUEST_FOR_CRITERIA = 0.5
+const QUESTION_OVERHEAD_CHARS = 1_500
 export const MAX_QUOTED_LINE_CHARS = 120
 const CRITERION_CONTEXT_CHARS = 50
 const MAX_QUOTED_VALUE_CHARS = 60
-const TYPICAL_CRITERION_CHARS = 140
 
-export const MAX_CRITERIA_CHARS_PER_QUESTION = Math.min(
-  Math.floor(((JEV_REQUEST_TOKEN_LIMIT * TYPICAL_CHARS_PER_TOKEN - MAX_STATE_CHARS) * SHARE_OF_REQUEST_FOR_CRITERIA) / CANDIDATE_QUESTION_COUNT),
-  JEV_QUESTION_TOKEN_LIMIT * WORST_CHARS_PER_TOKEN - MAX_STATE_CHARS,
+export const CRITERIA_CHAR_POOL = Math.floor(
+  (JEV_REQUEST_TOKEN_LIMIT * TYPICAL_CHARS_PER_TOKEN - MAX_STATE_CHARS) * SHARE_OF_REQUEST_FOR_CRITERIA,
+)
+
+export const MAX_CRITERIA_CHARS_PER_QUESTION =
+  JEV_QUESTION_TOKEN_LIMIT * WORST_CHARS_PER_TOKEN - MAX_STATE_CHARS - QUESTION_OVERHEAD_CHARS
+
+export const BASE_CRITERIA_CHARS_PER_QUESTION = Math.min(
+  Math.floor(CRITERIA_CHAR_POOL / CANDIDATE_QUESTION_COUNT),
+  MAX_CRITERIA_CHARS_PER_QUESTION,
 )
 
 const JEV_CHOICE_CRITERIA_LIMIT = 255
 
-export const MAX_CHOICE_CANDIDATES = Math.min(JEV_CHOICE_CRITERIA_LIMIT - 1, Math.floor(MAX_CRITERIA_CHARS_PER_QUESTION / TYPICAL_CRITERION_CHARS))
+export const MAX_CHOICE_CANDIDATES = JEV_CHOICE_CRITERIA_LIMIT - 1
 
 const TABLE_ROW =
-  /^\s*(?:item\s*(?:#|no\.?)\s*:?\s*)?[A-Z0-9]+(?:-[A-Z0-9]+)+\b.*?\s(?:\$\s?[\d,]+(?:\.\d+)?|[\d,]*\d\.\d{2})(?:\s+(?:[A-Z]{1,4}|\/\s?[A-Z]{1,4}))?\s*$/i
+  /^\s*(?:item\s*(?:#|no\.?)\s*:?\s*)?([A-Z0-9]+(?:-[A-Z0-9]+)+)\b(.*?)\s(?:\$\s?[\d,]+(?:\.\d+)?|[\d,]*\d\.\d{2})(?:\s+(?:[A-Z]{1,4}|\/\s?[A-Z]{1,4}))?\s*$/i
+
+const LABEL_AFTER_ID = /^\s+[A-Za-z][A-Za-z&/'-]*(?:\s+[A-Za-z][A-Za-z&/'-]*){0,4}\s*:/
 
 export function isTableRow(line: string): boolean {
-  return TABLE_ROW.test(line)
+  const m = TABLE_ROW.exec(line)
+  if (!m) return false
+  if (!/\d/.test(m[1]!)) return false
+  return !LABEL_AFTER_ID.test(m[2]!)
 }
 
 function candidateRank(line: string, relevant: RegExp): number {
@@ -134,12 +146,48 @@ function criterionText<T>(c: Candidate<T>): string {
   return `"${value}" in the line: "${sourceWindow(c.text, c.line)}"`
 }
 
+function criterionChars<T>(c: Candidate<T>): number {
+  return JSON.stringify(criterionText(c)).length + c.id.length + 4
+}
+
+export function criteriaChars<T>(candidates: Candidate<T>[]): number {
+  return candidates.reduce((n, c) => n + criterionChars(c), 0)
+}
+
+export type CriteriaNeed = { chars: number; questions: number }
+
+export function poolCriteriaBudgets<K extends string>(needs: Record<K, CriteriaNeed>): Record<K, number> {
+  const fields = Object.keys(needs) as K[]
+  const demand = (k: K) => Math.min(needs[k].chars, MAX_CRITERIA_CHARS_PER_QUESTION)
+  const budgets = {} as Record<K, number>
+  let open = fields.filter((k) => needs[k].questions > 0)
+  for (const k of fields) budgets[k] = 0
+  let remaining = CRITERIA_CHAR_POOL
+  while (open.length > 0) {
+    const share = Math.floor(remaining / open.reduce((n, k) => n + needs[k].questions, 0))
+    const fits = open.filter((k) => demand(k) <= share)
+    if (fits.length === 0) {
+      for (const k of open) budgets[k] = Math.min(share, MAX_CRITERIA_CHARS_PER_QUESTION)
+      break
+    }
+    for (const k of fits) {
+      budgets[k] = demand(k)
+      remaining -= demand(k) * needs[k].questions
+    }
+    open = open.filter((k) => !fits.includes(k))
+  }
+  return budgets
+}
+
 export type CappedCandidates<T> = { kept: Candidate<T>[]; dropped: number }
 
-export function capCandidates<T>(candidates: Candidate<T>[], relevant: RegExp): CappedCandidates<T> {
-  const size = (c: Candidate<T>) => criterionText(c).length + c.id.length + 6
-  const total = candidates.reduce((n, c) => n + size(c), 0)
-  if (candidates.length <= MAX_CHOICE_CANDIDATES && total <= MAX_CRITERIA_CHARS_PER_QUESTION) return { kept: candidates, dropped: 0 }
+export function capCandidates<T>(
+  candidates: Candidate<T>[],
+  relevant: RegExp,
+  budgetChars: number = BASE_CRITERIA_CHARS_PER_QUESTION,
+): CappedCandidates<T> {
+  const budget = Math.min(budgetChars, MAX_CRITERIA_CHARS_PER_QUESTION)
+  if (candidates.length <= MAX_CHOICE_CANDIDATES && criteriaChars(candidates) <= budget) return { kept: candidates, dropped: 0 }
   const tiers = new Map<number, { c: Candidate<T>; i: number }[]>()
   candidates.forEach((c, i) => {
     const rank = candidateRank(c.line, relevant)
@@ -148,21 +196,22 @@ export function capCandidates<T>(candidates: Candidate<T>[], relevant: RegExp): 
   const chosen: { c: Candidate<T>; i: number }[] = []
   let chars = 0
   const take = (x: { c: Candidate<T>; i: number }) => {
-    if (chosen.length >= MAX_CHOICE_CANDIDATES || chars + size(x.c) > MAX_CRITERIA_CHARS_PER_QUESTION) return false
+    const size = criterionChars(x.c)
+    if (chosen.length >= MAX_CHOICE_CANDIDATES || chars + size > budget) return
     chosen.push(x)
-    chars += size(x.c)
-    return true
+    chars += size
   }
   for (const rank of [...tiers.keys()].sort((a, b) => a - b)) {
     const tier = tiers.get(rank)!
-    const room = MAX_CHOICE_CANDIDATES - chosen.length
-    if (tier.length <= room) {
-      for (const x of tier) take(x)
-      continue
+    let head = 0
+    let tail = tier.length - 1
+    while (head <= tail) {
+      take(tier[head]!)
+      head += 1
+      if (head > tail) break
+      take(tier[tail]!)
+      tail -= 1
     }
-    const head = Math.ceil(room / 2)
-    const ordered = [...tier.slice(0, head), ...tier.slice(tier.length - (room - head))]
-    for (const x of ordered) take(x)
   }
   chosen.sort((a, b) => a.i - b.i)
   return { kept: chosen.map((x) => x.c), dropped: candidates.length - chosen.length }
@@ -237,11 +286,19 @@ export async function selectContractFieldsWithJev(text: string, apiKey: string, 
   const allMoney = findMoney(lines)
   const allIds = findIds(lines)
   const allOrgs = findOrgNames(lines)
-  const dates = capCandidates(allDates, RELEVANT.dates)
-  const totalMoney = capCandidates(allMoney, RELEVANT.totalValue)
-  const capitalMoney = capCandidates(allMoney, RELEVANT.capitalCost)
-  const ids = capCandidates(allIds, RELEVANT.contractNumber)
-  const orgs = capCandidates(allOrgs, RELEVANT.vendor)
+  const moneyChars = criteriaChars(allMoney)
+  const budgets = poolCriteriaBudgets<CappedField>({
+    vendor: { chars: criteriaChars(allOrgs), questions: 1 },
+    contractNumber: { chars: criteriaChars(allIds), questions: 1 },
+    dates: { chars: criteriaChars(allDates), questions: 2 },
+    totalValue: { chars: moneyChars, questions: 1 },
+    capitalCost: { chars: moneyChars, questions: 1 },
+  })
+  const dates = capCandidates(allDates, RELEVANT.dates, budgets.dates)
+  const totalMoney = capCandidates(allMoney, RELEVANT.totalValue, budgets.totalValue)
+  const capitalMoney = capCandidates(allMoney, RELEVANT.capitalCost, budgets.capitalCost)
+  const ids = capCandidates(allIds, RELEVANT.contractNumber, budgets.contractNumber)
+  const orgs = capCandidates(allOrgs, RELEVANT.vendor, budgets.vendor)
   const candidateCounts = { vendor: allOrgs.length, contractNumber: allIds.length, dates: allDates.length, totalValue: allMoney.length, capitalCost: allMoney.length }
   const dropped: Partial<Record<CappedField, number>> = {}
   for (const [field, capped] of [["vendor", orgs], ["contractNumber", ids], ["dates", dates], ["totalValue", totalMoney], ["capitalCost", capitalMoney]] as const) {

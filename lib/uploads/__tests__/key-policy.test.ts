@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import {
+  isOwnContractUploadKey,
   keyBelongsToTenant,
   keyTenantSegment,
+  safeUploadName,
 } from "@/lib/uploads/key-policy"
 import { createPendingContractSchema } from "@/lib/validators/pending-contracts"
 
@@ -87,5 +89,29 @@ describe("pending-contract documents schema (was z.any())", () => {
       documents: [{ url: 42, nested: { deep: true } }],
     })
     expect(parsed.success).toBe(false)
+  })
+})
+
+describe("isOwnContractUploadKey", () => {
+  const key = "contracts/user-7/1785145274790-ab12cd34-OMX_Agreement.pdf"
+
+  it("accepts the key the extract route minted for this user and file name", () => {
+    expect(safeUploadName("OMX Agreement.pdf")).toBe("OMX_Agreement.pdf")
+    expect(isOwnContractUploadKey(key, "user-7", "OMX Agreement.pdf")).toBe(true)
+  })
+
+  it("refuses another user's key, another file, another folder and a malformed stamp", () => {
+    expect(isOwnContractUploadKey(key, "user-8", "OMX Agreement.pdf")).toBe(false)
+    expect(isOwnContractUploadKey(key, "user", "OMX Agreement.pdf")).toBe(false)
+    expect(isOwnContractUploadKey(key, "", "OMX Agreement.pdf")).toBe(false)
+    expect(isOwnContractUploadKey(key, "user-7", "Other.pdf")).toBe(false)
+    expect(isOwnContractUploadKey(key.replace("contracts/", "pricing/"), "user-7", "OMX Agreement.pdf")).toBe(false)
+    expect(isOwnContractUploadKey("contracts/user-7/OMX_Agreement.pdf", "user-7", "OMX Agreement.pdf")).toBe(false)
+    expect(
+      isOwnContractUploadKey("contracts/user-7/1785145274790-ab12cd34-x/OMX_Agreement.pdf", "user-7", "OMX Agreement.pdf"),
+    ).toBe(false)
+    expect(
+      isOwnContractUploadKey("contracts/user-7/../user-8/1785145274790-ab12cd34-OMX_Agreement.pdf", "user-7", "OMX Agreement.pdf"),
+    ).toBe(false)
   })
 })

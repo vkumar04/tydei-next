@@ -15,6 +15,7 @@ const db = vi.hoisted(() => ({
   member: { findFirst: vi.fn() },
 }))
 const uploadFile = vi.hoisted(() => vi.fn<(key: string, body: Uint8Array, type: string) => Promise<void>>())
+const storedFileSize = vi.hoisted(() => vi.fn<(key: string) => Promise<number | null>>())
 const recordClaudeUsage = vi.hoisted(() => vi.fn())
 const getSession = vi.hoisted(() => vi.fn())
 
@@ -31,7 +32,7 @@ vi.mock("@/lib/ai/ocr-pdf", async (importActual) => ({
   ocrPdfBuffer: ocr,
 }))
 vi.mock("@/lib/db", () => ({ prisma: db }))
-vi.mock("@/lib/storage", () => ({ uploadFile }))
+vi.mock("@/lib/storage", () => ({ uploadFile, storedFileSize }))
 vi.mock("@/lib/ai/record-usage", () => ({ recordClaudeUsage }))
 vi.mock("@/lib/auth-server", () => ({
   auth: { api: { getSession: (args: unknown) => getSession(args) } },
@@ -99,6 +100,7 @@ beforeEach(() => {
     organization: { facility: { id: "fac-lighthouse" }, vendor: null },
   })
   uploadFile.mockReset().mockResolvedValue(undefined)
+  storedFileSize.mockReset().mockResolvedValue(null)
   recordClaudeUsage.mockReset().mockResolvedValue({ recorded: true, creditsUsed: 25, remaining: null })
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
   vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -393,6 +395,51 @@ describe("POST /api/ai/extract-contract/stream — chunked path", () => {
         }),
       )
       expect(db.contractExtractionCache.upsert).not.toHaveBeenCalled()
+    })
+
+    it("reuses the archived copy on a read-all-pages re-run instead of writing a second one", async () => {
+      vi.stubEnv("JEV_CHUNK_GATE", "on")
+      const first = await uploadPdf(twelvePagePdf, "twelve.pdf")
+      const s3Key = first.res.headers.get("X-S3-Key")!
+      expect(uploadFile).toHaveBeenCalledTimes(1)
+      storedFileSize.mockResolvedValue(twelvePagePdf.byteLength)
+
+      const second = await uploadPdf(twelvePagePdf, "twelve.pdf", { readAllPages: "1", reuseS3Key: s3Key })
+
+      expect(storedFileSize).toHaveBeenCalledExactlyOnceWith(s3Key)
+      expect(uploadFile).toHaveBeenCalledTimes(1)
+      expect(second.res.headers.get("X-S3-Key")).toBe(s3Key)
+      expect(JSON.parse(second.text).s3Key).toBe(s3Key)
+      expect(JSON.parse(second.text).chunked.skippedChunks).toBe(0)
+      expect(db.contractExtractionCache.upsert).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ create: expect.objectContaining({ s3Key }) }),
+      )
+    })
+
+    it.each([
+      ["another user's key", () => `contracts/someone-else/1785145274790-ab12cd34-twelve.pdf`],
+      ["a key for a different file name", () => `contracts/${userId}/1785145274790-ab12cd34-other.pdf`],
+      ["a key outside the contracts folder", () => `pricing/${userId}/1785145274790-ab12cd34-twelve.pdf`],
+      ["a key with a path after the name", () => `contracts/${userId}/1785145274790-ab12cd34-x/../twelve.pdf`],
+    ])("ignores %s and archives the upload as usual", async (_label, key) => {
+      storedFileSize.mockResolvedValue(twelvePagePdf.byteLength)
+      const { res } = await uploadPdf(twelvePagePdf, "twelve.pdf", { readAllPages: "1", reuseS3Key: key() })
+      expect(storedFileSize).not.toHaveBeenCalled()
+      expect(uploadFile).toHaveBeenCalledTimes(1)
+      expect(res.headers.get("X-S3-Key")).not.toBe(key())
+      expect(res.headers.get("X-S3-Key")).toMatch(new RegExp(`^contracts/${userId}/`))
+    })
+
+    it("archives again when the stored copy is missing or a different size", async () => {
+      const own = `contracts/${userId}/1785145274790-ab12cd34-twelve.pdf`
+      storedFileSize.mockResolvedValue(null)
+      const missing = await uploadPdf(twelvePagePdf, "twelve.pdf", { readAllPages: "1", reuseS3Key: own })
+      expect(missing.res.headers.get("X-S3-Key")).not.toBe(own)
+      db.contractExtractionCache.findUnique.mockResolvedValue(null)
+      storedFileSize.mockResolvedValue(twelvePagePdf.byteLength + 1)
+      const resized = await uploadPdf(twelvePagePdf, "twelve.pdf", { readAllPages: "1", reuseS3Key: own })
+      expect(resized.res.headers.get("X-S3-Key")).not.toBe(own)
+      expect(uploadFile).toHaveBeenCalledTimes(2)
     })
 
     it("reads every page and caches when the user asks to read all pages", async () => {

@@ -3,6 +3,7 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  HeadObjectCommand,
 } from "@aws-sdk/client-s3"
 import { getSignedUrl as awsGetSignedUrl } from "@aws-sdk/s3-request-presigner"
 
@@ -31,6 +32,15 @@ export async function uploadFile(
   })
   await s3.send(command)
   return { key }
+}
+
+export async function storedFileSize(key: string): Promise<number | null> {
+  try {
+    const head = await s3.send(new HeadObjectCommand({ Bucket: BUCKET, Key: key }))
+    return typeof head.ContentLength === "number" ? head.ContentLength : null
+  } catch {
+    return null
+  }
 }
 
 export async function getSignedUrl(

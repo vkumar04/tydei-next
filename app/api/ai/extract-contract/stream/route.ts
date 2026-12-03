@@ -4,7 +4,8 @@ import { headers } from "next/headers"
 import { getActiveSession } from "@/lib/auth/active-session"
 import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
-import { uploadFile } from "@/lib/storage"
+import { storedFileSize, uploadFile } from "@/lib/storage"
+import { isOwnContractUploadKey, safeUploadName } from "@/lib/uploads/key-policy"
 import type { ExtractedContractData } from "@/lib/ai/schemas"
 import { extractContractSingle } from "@/lib/ai/contract-extract-single"
 import { checkContractExtractWithJev } from "@/lib/ai/jev-contract-check"
@@ -167,13 +168,21 @@ export async function POST(req: Request) {
   }
 
   let s3Key: string | undefined
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_")
-  const candidateKey = `contracts/${userId}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeName}`
-  try {
-    await uploadFile(candidateKey, fileData, file.type || "application/pdf")
-    s3Key = candidateKey
-  } catch (err) {
-    console.warn("[extract-contract/stream] S3 archival skipped:", err)
+  const reuseKey = formData.get("reuseS3Key")
+  if (
+    typeof reuseKey === "string" &&
+    isOwnContractUploadKey(reuseKey, userId, file.name) &&
+    (await storedFileSize(reuseKey)) === fileData.byteLength
+  ) {
+    s3Key = reuseKey
+  } else {
+    const candidateKey = `contracts/${userId}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeUploadName(file.name)}`
+    try {
+      await uploadFile(candidateKey, fileData, file.type || "application/pdf")
+      s3Key = candidateKey
+    } catch (err) {
+      console.warn("[extract-contract/stream] S3 archival skipped:", err)
+    }
   }
 
   const pdfText = await extractPdfText(fileData)
