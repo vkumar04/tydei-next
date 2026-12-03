@@ -72,9 +72,9 @@ vendor-division rules for invoices. The actions live in
 Vendor invoice reads select `VENDOR_INVOICE_SELECT` and go through
 `gateVendorInvoicePricing` (`vendor-rows.ts`). Contract-derived fields
 (contract total, variance, off-contract and over-PO amounts, line flags,
-flagged count) are returned only when every line's `pricingContractId` is a
-contract the caller is primary on and can see by division; otherwise they
-are null. Duplicate flags reach the vendor only when the earlier invoice is
+flagged count) are returned only when the invoice is validated and every
+line has a `pricingContractId` that is a contract the caller is primary on
+and can see by division; otherwise they are null. Duplicate flags reach the vendor only when the earlier invoice is
 visible to them. The facility's `disputeResolutionNote` is never sent to the
 vendor. `vendor-division-scope-scanner.test.ts` flags a vendor-side invoice
 read that uses `include`, selects pricing fields or reads validation totals

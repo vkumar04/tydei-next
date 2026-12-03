@@ -158,17 +158,19 @@ never the test.
     is empty on a multi-contract PO. Vendor invoice reads filter with
     `invoiceDivisionVisibleWhere`, select `VENDOR_INVOICE_SELECT` and pass the
     rows through `gateVendorInvoicePricing` (`lib/invoices/vendor-rows.ts`):
-    contract-derived fields are returned only when every line's
-    `pricingContractId` is a contract the caller is primary on and can see by
-    division, otherwise null (details in `lib/invoices/AGENTS.md`).
+    contract-derived fields are returned only when the invoice is validated
+    and every line has a `pricingContractId` that is a contract the caller is
+    primary on and can see by division; otherwise they are null (details in
+    `lib/invoices/AGENTS.md`).
   - **Contract URLs.** `proxy.ts` answers 404 to a full-document GET of
-    `/vendor/contracts/:id`, `…/:id/edit` or `…/pending/:id/edit` the caller
-    cannot see (`lib/vendor/contract-route-visibility.ts`:
+    `/vendor/contracts/:id`, `…/:id/edit`, `…/pending/:id` or
+    `…/pending/:id/edit` the caller cannot see (`lib/vendor/contract-route-visibility.ts`:
     `primaryContractOwnershipWhereVendor` for a contract,
     `pendingContractDivisionVisibleWhere` for a submission), because with
     Cache Components only the proxy can set a request-time 404. It skips
     server actions, RSC and prefetch requests (`isDocumentNavigation`) and
-    lets the request through when the lookup throws, so it is not the
+    lets the request through when the lookup throws or the session has no
+    vendor membership, so it is not the
     boundary: the pages (`notFound()`) and every action still scope by
     themselves.
   - **Other shapes:** `vendorAlertScope(vendorId, divisionIds)`
@@ -273,10 +275,13 @@ never the test.
 - **User-facing failures are returned, not thrown.** Production redacts a
   thrown server-action message to a digest, so an action whose failure the
   user must read returns `SafeResult` (`{ ok: false, error, code? }`,
-  `lib/actions/safe-result.ts`): wrap it in `toSafeResult(label, ctx, fn)`, or
-  catch with `failAction` (`lib/action-result.ts`), which passes through only a
-  `UserFacingError`, zod or access-denied message and logs anything else
-  behind a fixed fallback. Clients unwrap it with `useToastMutation`
+  `lib/actions/safe-result.ts`): wrap it in `toSafeResult(label, ctx, fn)`,
+  which returns the message of whatever was thrown (Prisma errors reduced to
+  a code), or catch with `failAction` (`lib/action-result.ts`), which passes
+  through only a `UserFacingError`, zod or access-denied message and logs
+  anything else behind a fixed fallback. In a vendor action, throw only
+  messages a vendor may read inside `toSafeResult`, or use `failAction`.
+  Clients unwrap it with `useToastMutation`
   (`hooks/use-toast-mutation.ts`), which also hides the opaque prod digest.
 - **Contract lifecycle status goes through `lib/contracts/lifecycle-status.ts`.**
   The stored `Contract.status` lags the dates, so never filter a contract
@@ -816,17 +821,20 @@ never the test.
   - **Reports use the same basis.** The Reports header, per-type tabs and PDF
     totals are rebates earned in the range (`isRebateEarnedInWindow` from the
     range start to `reportAsOf`): earned is `sumEarnedRebatesInWindow`,
-    collected is `sumCollectedOnRebatesEarnedInWindow` and is labelled
-    "collected on rebates earned in range", not cash received, and
+    collected is `sumCollectedOnRebatesEarnedInWindow`, labelled as collected
+    on those earned rebates ("Collected on Earned"), not cash received, and
     outstanding is `sumOutstandingRebates` over the same rows, so earned −
     collected = outstanding (`buildReportDataRows`,
     `lib/reports/report-data-core.ts`). Period rows bucket both by
-    `payPeriodEnd` (`withBucketedRebates(…, "earned_period")`). Report spend
+    `payPeriodEnd` (`withBucketedRebates(…, "earned_period")`). Per-contract
+    report spend (per-type tabs and PDF, `computeSyntheticContractPeriods`)
     is matched, contract-wide spend (`accrualSpendWhere` + `cogFacilityWhere`)
-    on a grid of every calendar month in the range. The Overview vendor
-    filter selects the facility's contracts where that vendor is primary
-    (`reportVendorFilterScope`, `lib/reports/vendor-filter-scope.ts`) and
-    scopes contracts, COG and rebates through that one scope.
+    on a grid of every calendar month in the range. The Overview tab's spend
+    is different: every COG row at the session facility, matched or not. The
+    Overview vendor filter selects the facility's contracts where that vendor
+    is primary (`reportVendorFilterScope`, `lib/reports/vendor-filter-scope.ts`)
+    and scopes contracts and rebates to those contracts, and COG to that
+    vendor's rows plus rows on those contracts (`cogWhere`).
 - **Engine accrual rows are locked.** A `Rebate` row whose `notes` starts with
   one of `AUTO_ACCRUAL_PREFIXES` belongs to the accrual engine: test with
   `isEngineAccrualNotes`, refuse delete and earned-amount edits, and keep the
@@ -877,8 +885,8 @@ never the test.
   classifies each COG row from its stored `matchStatus` with
   `complianceFromMatchStatus` (`lib/contracts/compliance.ts`): `on_contract`
   is compliant; `price_variance` is a violation only for an overcharge above
-  `PRICE_VARIANCE_TOLERANCE` (5%), never for a discount; a row with
-  `uomMismatch` is `uom_review` ("needs review"), not compliant and not a
+  `PRICE_VARIANCE_TOLERANCE` (5%), never for a discount; a `price_variance`
+  row with `uomMismatch` is `uom_review` ("needs review"), not compliant and not a
   price violation; only `pending` rows fall back to
   `evaluatePurchaseCompliance`.
 - **A tie-in bundle has one evaluator.** The bundle page and the contract's
@@ -1350,8 +1358,9 @@ machine, so each one keeps its own copy of everything stateful.
   is connected to `tydei`, a restored dump, or a testcontainer) and point
   `DATABASE_URL` at it. Never run against the shared local DB, and never run
   `bun run db:seed` or `db push` against it without the user's consent. A
-  `tmp` name part lets the seed run without `ALLOW_SEED=1`; the full guard is
-  in `tests/AGENTS.md` → Seeding.
+  `tmp` name part lets the seed run without `ALLOW_SEED=1`; Railway hosts are
+  always refused, and so is seed consent written in a `.env*` file. The full
+  guard is in `tests/AGENTS.md` → Seeding.
 - **Logs go to an agent-specific scratch folder** with unique names (agent id
   plus purpose), never a shared path such as `/tmp/dev.log`.
 - **Don't copy `.env` into a worktree.** Export the variables in the shell

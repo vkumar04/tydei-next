@@ -63,6 +63,6 @@ resolve, run `bun scripts/relink-po-line-contracts.ts "<facility name>"
 --apply --actor <user email>` once per facility
 (`relinkFacilityPurchaseOrders`, `relink.ts`). Without `--apply` it is a dry
 run; `--apply` requires `--actor` and writes each changed PO in one
-transaction with a `purchaseOrder.relinked` audit row. It uses the scope the
-PO would get if created today (a vendor-created PO only links to contracts
-its vendor is primary on) and skips cancelled POs.
+transaction with a `purchaseOrder.relinked` audit row. It uses the creating
+side's scope (a vendor-created PO links only to contracts its vendor is
+primary on, with no division filter) and skips cancelled POs.
