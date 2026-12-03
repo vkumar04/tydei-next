@@ -105,9 +105,7 @@ export interface VendorFacilityCurrentState {
   currentVendorSpend: number
   annualCaseVolume: number
   measuredReimbursement: number
-  measuredContractedReimbursement: number
-  measuredEstimatedReimbursement: number
-  reimbursementCoverage: { withRate: number; estimated: number; totalCases: number }
+  reimbursementCoverage: { withRate: number; totalCases: number }
   hasData: boolean
 }
 
@@ -143,9 +141,7 @@ export async function getFacilityCurrentStateForVendor(
       currentVendorSpend: 0,
       annualCaseVolume: 0,
       measuredReimbursement: 0,
-      measuredContractedReimbursement: 0,
-      measuredEstimatedReimbursement: 0,
-      reimbursementCoverage: { withRate: 0, estimated: 0, totalCases: 0 },
+      reimbursementCoverage: { withRate: 0, totalCases: 0 },
       hasData: false,
     })
   }
@@ -211,13 +207,7 @@ export async function getFacilityCurrentStateForVendor(
     currentVendorSpend: totalSpend,
     annualCaseVolume: Math.round(cases.length / spanYears),
     measuredReimbursement: split.pricedReimbursement,
-    measuredContractedReimbursement: split.contractedReimbursement,
-    measuredEstimatedReimbursement: split.estimatedReimbursement,
-    reimbursementCoverage: {
-      withRate: split.pricedCaseCount,
-      estimated: split.estimatedCaseCount,
-      totalCases: cases.length,
-    },
+    reimbursementCoverage: { withRate: split.pricedCaseCount, totalCases: cases.length },
     hasData: cogRows.length > 0,
   })
 }

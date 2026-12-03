@@ -125,11 +125,32 @@ function fullCaseRowBindings(text: string): string[] {
   return names
 }
 
+function braceBody(text: string, open: number): string {
+  let i = open + 1
+  let depth = 1
+  while (i < text.length && depth > 0) {
+    if (text[i] === "{") depth++
+    else if (text[i] === "}") depth--
+    i++
+  }
+  return text.slice(open, i)
+}
+
+function returnedObjects(text: string): string[] {
+  return [...text.matchAll(/\breturn\s+(?:\w+\(\s*)?\{/g)].map((m) =>
+    braceBody(text, (m.index ?? 0) + m[0].length - 1),
+  )
+}
+
 function exposesFullCaseRow(text: string): boolean {
+  const objects = returnedObjects(text)
   for (const name of fullCaseRowBindings(text)) {
     if (name === "") return true
     if (new RegExp(`\\breturn\\s+(?:serialize\\(\\s*)?${name}\\s*[);,\\n}]`).test(text)) return true
     if (new RegExp(`\\.\\.\\.${name}\\b`).test(text)) return true
+    if (new RegExp(`[\\w.]\\(\\s*(?:[^()]*,\\s*)?${name}\\s*[,)]`).test(text)) return true
+    const member = new RegExp(`[{,]\\s*(?:\\w+\\s*:\\s*)?${name}\\s*[,}]`)
+    if (objects.some((o) => member.test(o))) return true
     for (const m of text.matchAll(
       new RegExp(`\\b${name}\\s*\\.(?:map|flatMap|filter)\\(\\s*\\(?\\s*(\\w+)`, "g"),
     )) {
@@ -139,6 +160,9 @@ function exposesFullCaseRow(text: string): boolean {
   return false
 }
 
+const STORED_REIMBURSEMENT_ACCESS =
+  /\.totalReimbursement\b|\[\s*["'`]totalReimbursement["'`]\s*\]/
+
 function readsStoredReimbursement(text: string, selectConstants: readonly string[] = []): boolean {
   if (queriesStoredReimbursement(text)) return true
   if (!CASE_READ.test(text) && !CASE_RELATION.test(text)) return false
@@ -146,53 +170,91 @@ function readsStoredReimbursement(text: string, selectConstants: readonly string
   if (selectConstants.some((name) => new RegExp(`\\b${name}\\b`).test(text))) return true
   return (
     loadsFullCaseRow(text) &&
-    (/\.totalReimbursement\b/.test(text) ||
+    (STORED_REIMBURSEMENT_ACCESS.test(text) ||
       DESTRUCTURED_STORED_REIMBURSEMENT.test(text) ||
       exposesFullCaseRow(text))
   )
 }
 
+function isStoredSelectConstant(c: Chunk): boolean {
+  return (
+    c.isConst &&
+    c.name !== "" &&
+    !CASE_READ.test(c.text) &&
+    /\btotalReimbursement:\s*true\b/.test(c.text)
+  )
+}
+
 function storedSelectConstants(chunks: readonly Chunk[]): string[] {
-  return chunks
-    .filter(
-      (c) =>
-        c.isConst &&
-        c.name !== "" &&
-        !CASE_READ.test(c.text) &&
-        /\btotalReimbursement:\s*true\b/.test(c.text),
-    )
+  return chunks.filter(isStoredSelectConstant).map((c) => c.name)
+}
+
+function exportedStoredSelectConstants(src: string): string[] {
+  return topLevelChunks(src)
+    .filter((c) => isStoredSelectConstant(c) && /^export\s/.test(c.text))
     .map((c) => c.name)
 }
 
-function storedReimbursementReaders(src: string): string[] {
+function importedStoredSelectConstants(src: string, exported: ReadonlySet<string>): string[] {
+  const names: string[] = []
+  for (const m of src.matchAll(/\bimport\s+(?:type\s+)?\{([^}]*)\}\s*from\b/g)) {
+    for (const part of m[1]!.split(",")) {
+      const [original, alias] = part.trim().replace(/^type\s+/, "").split(/\s+as\s+/)
+      if (original && exported.has(original)) names.push(alias ?? original)
+    }
+  }
+  return names
+}
+
+function storedReimbursementReaders(
+  src: string,
+  exportedConstants: ReadonlySet<string> = new Set(),
+): string[] {
   const chunks = topLevelChunks(src)
+  const imported = importedStoredSelectConstants(src, exportedConstants)
   const constants = storedSelectConstants(chunks)
   return chunks
     .filter((c) =>
-      readsStoredReimbursement(
-        c.text,
-        constants.filter((name) => name !== c.name),
-      ),
+      readsStoredReimbursement(c.text, [
+        ...imported,
+        ...constants.filter((name) => name !== c.name),
+      ]),
     )
     .map((c) => c.name)
 }
 
-function caseWriteLinks(chunkText: string, body: string): boolean {
-  const dataAt = body.search(/\bdata\b\s*[:,}]/)
-  if (dataAt < 0) return false
-  const data = body.slice(dataAt)
-  if (LINK_ASSIGNMENT.test(data)) return true
-  const opaque = /^data\s*[,}]|^data:\s*(?![\s{])|\.\.\.\w/.test(data)
-  return opaque && LINK_ASSIGNMENT.test(chunkText)
+const LINK_CONNECT = /\bpayorContract:\s*\{\s*connect\b/
+const CASE_WRITE_PAYLOAD = /\b(?:data|create|update)\b\s*[:,}]/
+const OPAQUE_PAYLOAD =
+  /(?:^|[{,]\s*)(?:data|create|update)\s*[,}]|\b(?:data|create|update):\s*(?![\s{])|\.\.\.\w/
+
+function setsPayorLink(text: string): boolean {
+  return LINK_ASSIGNMENT.test(text) || LINK_CONNECT.test(text)
 }
 
-function unlockedCaseLinkWrites(chunkText: string): number[] {
-  const locked = chunkText.search(/\blockPayorContractRow\(/)
+function caseWriteLinks(chunk: Chunk, body: string, chunks: readonly Chunk[]): boolean {
+  const payloadAt = body.search(CASE_WRITE_PAYLOAD)
+  if (payloadAt < 0) return false
+  const payload = body.slice(payloadAt)
+  if (setsPayorLink(payload)) return true
+  if (!OPAQUE_PAYLOAD.test(payload)) return false
+  if (setsPayorLink(chunk.text)) return true
+  return chunks.some(
+    (helper) =>
+      helper !== chunk &&
+      helper.name !== "" &&
+      new RegExp(`\\b${helper.name}\\(`).test(chunk.text) &&
+      setsPayorLink(helper.text),
+  )
+}
+
+function unlockedCaseLinkWrites(chunk: Chunk, chunks: readonly Chunk[] = [chunk]): number[] {
+  const locked = chunk.text.search(/\blockPayorContractRow\(/)
   const hits: number[] = []
-  for (const m of chunkText.matchAll(CASE_WRITE)) {
+  for (const m of chunk.text.matchAll(CASE_WRITE)) {
     const at = m.index ?? 0
-    const body = callBody(chunkText, at, m[0].length)
-    if (caseWriteLinks(chunkText, body) && !(locked >= 0 && locked < at)) hits.push(at)
+    const body = callBody(chunk.text, at, m[0].length)
+    if (caseWriteLinks(chunk, body, chunks) && !(locked >= 0 && locked < at)) hits.push(at)
   }
   return hits
 }
@@ -218,7 +280,14 @@ function files(dir: string, out: string[] = []): string[] {
   return out
 }
 
+function allScannedSources(): string[] {
+  return SCAN_ROOTS.flatMap((root) => files(join(ROOT, root))).map((path) =>
+    readFileSync(path, "utf8"),
+  )
+}
+
 function scan() {
+  const exportedSelects = new Set(allScannedSources().flatMap(exportedStoredSelectConstants))
   const scheduleBuilders: string[] = []
   const rawRateReads: string[] = []
   const storedActive: string[] = []
@@ -267,7 +336,7 @@ function scan() {
       }
       const chunks = topLevelChunks(src)
       const resolvers = chunks.filter((c) => /\bresolveCaseReimbursement\(/.test(c.text))
-      const readers = new Set(storedReimbursementReaders(src))
+      const readers = new Set(storedReimbursementReaders(src, exportedSelects))
       for (const chunk of chunks) {
         if (!readers.has(chunk.name)) continue
         const resolves = resolvers.some(
@@ -290,7 +359,7 @@ function scan() {
         for (const m of chunk.text.matchAll(PAYOR_CONTRACT_WRITE)) {
           if (!isLocked(m.index ?? 0)) unlockedPayorWrites.push(lineOf(chunk.start + (m.index ?? 0)))
         }
-        for (const at of unlockedCaseLinkWrites(chunk.text)) {
+        for (const at of unlockedCaseLinkWrites(chunk, chunks)) {
           unlockedPayorWrites.push(lineOf(chunk.start + at))
         }
       }
@@ -540,6 +609,52 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
     ).toEqual([])
   })
 
+  it("the stored-reimbursement rule sees an imported select constant, a row handed to a helper or returned in an object, and bracket access", () => {
+    const exported = new Set(
+      exportedStoredSelectConstants(
+        "export const caseRowSelect = { id: true, totalReimbursement: true } satisfies X\nexport const safeSelect = { id: true }\nconst localSelect = { totalReimbursement: true }\n",
+      ),
+    )
+    expect([...exported]).toEqual(["caseRowSelect"])
+    const readers = (src: string) => storedReimbursementReaders(src, exported)
+    expect(
+      readers(
+        'import { caseRowSelect } from "@/lib/x"\nasync function a() { return prisma.case.findMany({ select: caseRowSelect }) }\n',
+      ),
+    ).toEqual(["a"])
+    expect(
+      readers(
+        'import { safeSelect, caseRowSelect as sel } from "@/lib/x"\nasync function a() { return prisma.case.findMany({ select: sel }) }\nasync function b() { return prisma.case.findMany({ select: safeSelect }) }\n',
+      ),
+    ).toEqual(["a"])
+    expect(
+      readers(
+        'import { safeSelect } from "@/lib/x"\nasync function a() { return prisma.case.findMany({ select: safeSelect }) }\n',
+      ),
+    ).toEqual([])
+    expect(
+      readers("async function a() { const rows = await prisma.case.findMany({ where }); return toClientRows(rows) }"),
+    ).toEqual(["a"])
+    expect(
+      readers("async function a() { const row = await prisma.case.findFirst({ where }); return buildDetail(facility, row) }"),
+    ).toEqual(["a"])
+    expect(
+      readers("async function a() { const rows = await prisma.case.findMany({ where }); return { rows, total: rows.length } }"),
+    ).toEqual(["a"])
+    expect(
+      readers("async function a() { const rows = await prisma.case.findMany({ where }); return serialize({ cases: rows }) }"),
+    ).toEqual(["a"])
+    expect(
+      readers('async function a() { const row = await prisma.case.findFirst({ where }); return Number(row["totalReimbursement"]) }'),
+    ).toEqual(["a"])
+    expect(
+      readers("async function a() { const rows = await prisma.case.findMany({ where }); return { total: rows.length } }"),
+    ).toEqual([])
+    expect(
+      readers("async function a() { const rows = await prisma.case.findMany({ where, select: { id: true } }); return { rows } }"),
+    ).toEqual([])
+  })
+
   it("no case reader shows the stored margin column", () => {
     expect(found.storedMarginReads).toEqual([])
   })
@@ -625,7 +740,7 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
 
   it("the lock rule sees a link set on create, through a data variable or through a spread", () => {
     const unlocked = (src: string) =>
-      topLevelChunks(src).flatMap((c) => unlockedCaseLinkWrites(c.text).map(() => c.name))
+      topLevelChunks(src).flatMap((c, _i, all) => unlockedCaseLinkWrites(c, all).map(() => c.name))
     expect(
       unlocked("async function a() { await tx.case.update({ where: { id }, data: { payorContractId } }) }"),
     ).toEqual(["a"])
@@ -660,6 +775,61 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
     ).toEqual([])
     expect(
       unlocked("async function a() { await tx.case.update({ where: { id }, data: { totalSpend } }) }"),
+    ).toEqual([])
+  })
+
+  it("the lock rule sees a link built in a helper, connected by relation or set through an upsert", () => {
+    const unlocked = (src: string) =>
+      topLevelChunks(src).flatMap((c, _i, all) => unlockedCaseLinkWrites(c, all).map(() => c.name))
+    expect(
+      unlocked(
+        "function buildRows(input) { return input.map((r) => ({ caseNumber: r.n, payorContractId: r.link })) }\nasync function a() { const rows = buildRows(input); await tx.case.createMany({ data: rows }) }\n",
+      ),
+    ).toEqual(["a"])
+    expect(
+      unlocked(
+        "function buildPatch(link) { return { payorContractId: link.id, payorLinkSource } }\nasync function a() { await tx.case.update({ where: { id }, data: buildPatch(link) }) }\n",
+      ),
+    ).toEqual(["a"])
+    expect(
+      unlocked(
+        "function buildPatch(n) { return { caseNumber: n } }\nasync function a() { await tx.case.update({ where: { id }, data: buildPatch(n) }) }\n",
+      ),
+    ).toEqual([])
+    expect(
+      unlocked(
+        "async function a() { await tx.case.update({ where: { id }, data: { payorContract: { connect: { id: link } } } }) }",
+      ),
+    ).toEqual(["a"])
+    expect(
+      unlocked(
+        "async function a() { await tx.case.create({ data: { caseNumber, payorContract: { connect: { id: link } } } }) }",
+      ),
+    ).toEqual(["a"])
+    expect(
+      unlocked(
+        "async function a() { await tx.case.upsert({ where: { id }, create: { caseNumber, payorContractId: link }, update: { caseNumber } }) }",
+      ),
+    ).toEqual(["a"])
+    expect(
+      unlocked(
+        "async function a() { await tx.case.upsert({ where: { id }, create: { caseNumber }, update: { payorContractId } }) }",
+      ),
+    ).toEqual(["a"])
+    expect(
+      unlocked(
+        "async function a() { const create = { caseNumber, payorContractId: link }; await tx.case.upsert({ where: { id }, create, update: { caseNumber } }) }",
+      ),
+    ).toEqual(["a"])
+    expect(
+      unlocked(
+        "async function a() { await tx.case.upsert({ where: { facilityId_caseNumber: key, payorContractId: old }, create: { caseNumber }, update: { caseNumber } }) }",
+      ),
+    ).toEqual([])
+    expect(
+      unlocked(
+        "function buildRows(input) { return input.map((r) => ({ caseNumber: r.n, payorContractId: r.link })) }\nasync function a() { await lockPayorContractRow(tx, scope); await tx.case.createMany({ data: buildRows(input) }) }\n",
+      ),
     ).toEqual([])
   })
 

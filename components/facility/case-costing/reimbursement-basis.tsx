@@ -7,26 +7,6 @@ import {
   reimbursementBasisKind,
   type ReimbursementBasis,
 } from "@/lib/case-costing/reimbursement-basis"
-import {
-  reimbursementSplitNote,
-  type ReimbursementSplitAmounts,
-} from "@/lib/case-costing/reimbursement-display"
-
-export function ReimbursementSplitNote({
-  split,
-  className,
-}: {
-  split: ReimbursementSplitAmounts
-  className?: string
-}) {
-  const note = reimbursementSplitNote(split)
-  if (!note) return null
-  return (
-    <span className={cn("text-xs text-muted-foreground", className)} data-testid="reimbursement-split">
-      {note}
-    </span>
-  )
-}
 
 export function ReimbursementBasisBadge({
   amount,

@@ -5,7 +5,7 @@ import {
 import {
   linkedPayorContract,
   payorContractSelectionForCase,
-  payorNameMatches,
+  sameContractPayor,
   type CasePayorLink,
   type PayorContractSelectionBasis,
   type PayorContractType,
@@ -87,8 +87,7 @@ function samePayorPairs(
     for (let j = i + 1; j < contracts.length; j++) {
       const a = contracts[i]!
       const b = contracts[j]!
-      if (a.payorType !== b.payorType) continue
-      if (!payorNameMatches(a.payorName, b.payorName)) continue
+      if (!sameContractPayor(a, b)) continue
       link(a.id, b.id)
       link(b.id, a.id)
     }
@@ -213,7 +212,7 @@ function datedRateAsOf(
     }
     return chosen
       ? { rate: chosen.rate, datedOn: laterOf(chosen.effectiveFrom, chosen.termStart) }
-      : { rate: dated[0].rate, datedOn: null }
+      : { rate: dated[0].rate, datedOn: laterOf(null, dated[0].termStart) }
   }
   return { rate: dated[0].rate, datedOn: null }
 }
@@ -221,32 +220,36 @@ function datedRateAsOf(
 interface ContractPayable {
   contractId: string
   payable: number
-  datedOn: number | null
+  termStart: number | null
+  ratesDatedOn: number | null
+}
+
+function compareDates(a: number | null, b: number | null): number {
+  if (a === b) return 0
+  if (a === null) return -1
+  if (b === null) return 1
+  return a - b
 }
 
 function isMoreCurrent(a: ContractPayable, b: ContractPayable): boolean {
-  if (a.datedOn === null) return false
-  return b.datedOn === null || a.datedOn > b.datedOn
+  const byTerm = compareDates(a.termStart ?? a.ratesDatedOn, b.termStart ?? b.ratesDatedOn)
+  if (byTerm !== 0) return byTerm > 0
+  return compareDates(a.ratesDatedOn, b.ratesDatedOn) > 0
 }
 
 function standingContracts(
   priced: readonly ContractPayable[],
   samePayor: CptRateSchedule["samePayor"],
 ): ContractPayable[] {
-  const newestFirst = [...priced].sort((a, b) => {
-    if (a.datedOn === b.datedOn) return 0
-    if (a.datedOn === null) return 1
-    if (b.datedOn === null) return -1
-    return b.datedOn - a.datedOn
-  })
-  const standing: ContractPayable[] = []
-  for (const c of newestFirst) {
-    const replaced = standing.some(
-      (s) => samePayor(s.contractId, c.contractId) && isMoreCurrent(s, c),
-    )
-    if (!replaced) standing.push(c)
-  }
-  return standing
+  return priced.filter(
+    (c) =>
+      !priced.some(
+        (other) =>
+          other !== c &&
+          samePayor(other.contractId, c.contractId) &&
+          isMoreCurrent(other, c),
+      ),
+  )
 }
 
 export interface CaseForReimbursement {
@@ -300,21 +303,25 @@ export function resolveCaseReimbursement(
   const priced: ContractPayable[] = []
   for (const [contractId, lists] of bucketsByContract) {
     const rates: number[] = []
-    let datedOn: number | null = null
+    let ratesDatedOn: number | null = null
     for (const buckets of lists) {
       const found = datedRateAsOf(buckets, caseDate, today)
       if (!found) continue
       rates.push(found.rate)
-      if (found.datedOn !== null && (datedOn === null || found.datedOn < datedOn)) {
-        datedOn = found.datedOn
+      if (
+        found.datedOn !== null &&
+        (ratesDatedOn === null || found.datedOn < ratesDatedOn)
+      ) {
+        ratesDatedOn = found.datedOn
       }
     }
+    const termStart = caseDate ? (lists[0]?.[0]?.termStart?.getTime() ?? null) : null
     const payable = multiProcedurePayable(
       rates,
       schedule.multiProcedureRules.get(contractId) ?? null,
     )
     if (payable <= 0) continue
-    priced.push({ contractId, payable, datedOn })
+    priced.push({ contractId, payable, termStart, ratesDatedOn })
   }
   let best: ContractPayable | null = null
   for (const candidate of standingContracts(priced, schedule.samePayor)) {

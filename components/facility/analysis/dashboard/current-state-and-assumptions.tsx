@@ -92,9 +92,12 @@ export interface RevenueControl {
   avgReimbursementPerCase: number
   onAvgReimbursementChange: (value: number) => void
   measuredReimbursement: number
-  contractedReimbursement: number
-  estimatedReimbursement: number
-  coverage: { withRate: number; estimated: number; totalCases: number }
+  coverage: { withRate: number; totalCases: number }
+  estimate?: {
+    contractedReimbursement: number
+    estimatedReimbursement: number
+    estimatedCases: number
+  }
   annualCaseVolume: number
   netRevenue: number
 }
@@ -145,8 +148,8 @@ function RevenueField({ revenue }: { revenue: RevenueControl }) {
             {revenue.coverage.withRate.toLocaleString("en-US")} of{" "}
             {revenue.coverage.totalCases.toLocaleString("en-US")} cases have a
             payor CPT rate.
-            {revenue.coverage.estimated > 0
-              ? ` ${usdCompact(revenue.contractedReimbursement)} contracted · ${usdCompact(revenue.estimatedReimbursement)} estimated: ${revenue.coverage.estimated.toLocaleString("en-US")} case${revenue.coverage.estimated === 1 ? " is" : "s are"} priced from another payor's contract.`
+            {revenue.estimate && revenue.estimate.estimatedCases > 0
+              ? ` ${usdCompact(revenue.estimate.contractedReimbursement)} contracted · ${usdCompact(revenue.estimate.estimatedReimbursement)} estimated: ${revenue.estimate.estimatedCases.toLocaleString("en-US")} case${revenue.estimate.estimatedCases === 1 ? " is" : "s are"} priced from another payor's contract.`
               : ""}
             {revenue.coverage.withRate < revenue.coverage.totalCases
               ? " Load more payor contracts to raise coverage, or switch to Manual."

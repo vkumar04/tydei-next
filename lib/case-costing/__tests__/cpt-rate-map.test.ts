@@ -647,61 +647,138 @@ describe("multiple-procedure pricing", () => {
       })
     })
 
-    describe("same-payor matching is pairwise, never chained through a generic name", () => {
+    describe("same-payor matching is pairwise, and a contract with a more current same-payor contract is always dropped", () => {
       const blue = (id: string, payorName: string, rate: number, effectiveDate?: string) =>
         contract(id, payorName, [{ cptCode: "X", rate, effectiveDate }])
       const texas = "Blue Cross Blue Shield of Texas"
-      const illinois = "Blue Cross Blue Shield of Illinois"
+      const ohio = "Blue Cross Blue Shield of Ohio"
       const generic = "Blue Cross Blue Shield"
       const pooled = { payorClass: "Commercial" }
+      const orders = <T,>(items: T[]): T[][] => [
+        items,
+        [...items].reverse(),
+        [items[1]!, items[0]!, ...items.slice(2)],
+      ]
 
       it("the generic name matches each state plan, and the state plans do not match each other", () => {
         const s = buildCptRateSchedule([
           blue("tx", texas, 1),
           blue("generic", generic, 1),
-          blue("il", illinois, 1),
+          blue("oh", ohio, 1),
         ])
         expect(s.samePayor("tx", "generic")).toBe(true)
-        expect(s.samePayor("generic", "il")).toBe(true)
-        expect(s.samePayor("tx", "il")).toBe(false)
+        expect(s.samePayor("generic", "oh")).toBe(true)
+        expect(s.samePayor("tx", "oh")).toBe(false)
       })
 
-      it("a newer state plan does not replace a different state's plan through the generic contract", () => {
-        const pool = [
-          blue("tx", texas, 1000, "2025-01-01"),
-          blue("generic", generic, 1200, "2024-01-01"),
-          blue("il", illinois, 3000, "2023-01-01"),
-        ]
-        expect(priceWith(pool, "2025-06-01", pooled)).toBe(3000)
-        expect(priceWith([...pool].reverse(), "2025-06-01", pooled)).toBe(3000)
+      it("two state plans with no generic contract between them are different payors: the higher amount wins", () => {
+        const pool = [blue("tx", texas, 1000, "2026-01-01"), blue("oh", ohio, 3000, "2024-01-01")]
+        for (const order of orders(pool)) {
+          expect(priceWith(order, "2026-06-01", pooled)).toBe(3000)
+        }
       })
 
-      it("the generic contract is still replaced by a newer contract it matches", () => {
-        const pool = [
-          blue("tx", texas, 1000, "2025-01-01"),
-          blue("generic", generic, 5000, "2024-01-01"),
-        ]
+      it("adding a newer same-payor contract never brings a dropped one back", () => {
+        const before = [blue("generic", generic, 1200, "2025-01-01"), blue("oh", ohio, 9000, "2024-01-01")]
+        for (const order of orders(before)) {
+          expect(priceWith(order, "2026-06-01", pooled)).toBe(1200)
+        }
+        const after = [...before, blue("tx", texas, 1000, "2026-01-01")]
+        for (const order of orders(after)) {
+          expect(priceWith(order, "2026-06-01", pooled)).toBe(1000)
+        }
+      })
+
+      it("the generic contract is replaced by a newer contract it matches", () => {
+        const pool = [blue("tx", texas, 1000, "2025-01-01"), blue("generic", generic, 5000, "2024-01-01")]
         expect(priceWith(pool, "2025-06-01", pooled)).toBe(1000)
-      })
-
-      it("a contract replaced by a newer one does not go on to replace an older one", () => {
-        const pool = [
-          blue("tx", texas, 1000, "2025-01-01"),
-          blue("generic", generic, 9000, "2024-01-01"),
-          blue("il", illinois, 800, "2023-01-01"),
-        ]
-        expect(priceWith(pool, "2025-06-01", pooled)).toBe(1000)
-        const withoutTexas = pool.slice(1)
-        expect(priceWith(withoutTexas, "2025-06-01", pooled)).toBe(9000)
       })
 
       it("the newest generic contract replaces both state plans it matches", () => {
         const pool = [
           blue("tx", texas, 4000, "2023-01-01"),
           blue("generic", generic, 1200, "2025-01-01"),
-          blue("il", illinois, 3000, "2024-01-01"),
+          blue("oh", ohio, 3000, "2024-01-01"),
         ]
-        expect(priceWith(pool, "2025-06-01", pooled)).toBe(1200)
+        for (const order of orders(pool)) {
+          expect(priceWith(order, "2025-06-01", pooled)).toBe(1200)
+        }
+      })
+
+      it("the most current contract always stands, so a priced case is never left with nothing", () => {
+        const pool = [
+          blue("tx", texas, 10, "2026-01-01"),
+          blue("generic", generic, 20, "2025-01-01"),
+          blue("oh", ohio, 30, "2024-01-01"),
+        ]
+        expect(priceWith(pool, "2026-06-01", pooled)).toBe(10)
+      })
+    })
+
+    describe("term start decides first, and rate dates only break a tie", () => {
+      const termed = (
+        id: string,
+        effectiveDate: string | undefined,
+        cptRates: Array<{ cptCode: string; rate: number; effectiveDate?: string }>,
+      ) => ({ ...contract(id, "Aetna", cptRates), effectiveDate })
+      const two = { procedureCptCodes: ["X", "Y"] }
+      const onlyY = { primaryCptCode: "Y", procedureCptCodes: ["Y"] }
+      const onlyX = { primaryCptCode: "X", procedureCptCodes: ["X"] }
+
+      it("an evergreen contract amended in place loses to the renewal whichever CPTs the case carries", () => {
+        const pair = [
+          termed("evergreen", "2020-01-01", [
+            { cptCode: "X", rate: 2000, effectiveDate: "2020-01-01" },
+            { cptCode: "Y", rate: 900, effectiveDate: "2025-03-01" },
+          ]),
+          termed("renewal", "2023-01-01", [
+            { cptCode: "X", rate: 1500, effectiveDate: "2023-01-01" },
+            { cptCode: "Y", rate: 700, effectiveDate: "2023-01-01" },
+          ]),
+        ]
+        expect(priceWith(pair, "2025-06-01", onlyX)).toBe(1500)
+        expect(priceWith(pair, "2025-06-01", onlyY)).toBe(700)
+        expect(priceWith(pair, "2025-06-01", two)).toBe(1500)
+        expect(priceWith([...pair].reverse(), "2025-06-01", onlyY)).toBe(700)
+      })
+
+      it("with the same term start, the rate dates break the tie", () => {
+        const pair = [
+          termed("a", "2023-01-01", [{ cptCode: "X", rate: 2000, effectiveDate: "2023-01-01" }]),
+          termed("b", "2023-01-01", [{ cptCode: "X", rate: 1500, effectiveDate: "2024-06-01" }]),
+        ]
+        expect(priceWith(pair, "2025-06-01")).toBe(1500)
+        expect(priceWith(pair, "2024-01-01")).toBe(2000)
+      })
+
+      it("a renewal whose rate is not yet in effect is dated by its term start, not left undated", () => {
+        const pair = [
+          termed("old", "2023-01-01", [{ cptCode: "X", rate: 4000 }]),
+          termed("renewal", "2026-01-01", [{ cptCode: "X", rate: 5000, effectiveDate: "2026-02-01" }]),
+        ]
+        expect(priceWith(pair, "2026-01-15")).toBe(5000)
+        expect(priceWith([...pair].reverse(), "2026-01-15")).toBe(5000)
+        expect(priceWith(pair, "2025-06-01")).toBe(4000)
+      })
+
+      it("with the same term start, a rate not yet in effect counts from the term start and the higher amount wins", () => {
+        const pair = [
+          termed("a", "2026-01-01", [{ cptCode: "X", rate: 4000 }]),
+          termed("b", "2026-01-01", [{ cptCode: "X", rate: 5000, effectiveDate: "2026-02-01" }]),
+        ]
+        expect(priceWith(pair, "2026-01-15")).toBe(5000)
+        const lower = [pair[0]!, termed("b", "2026-01-01", [{ cptCode: "X", rate: 3000, effectiveDate: "2026-02-01" }])]
+        expect(priceWith(lower, "2026-01-15")).toBe(4000)
+      })
+
+      it("a contract with no term start is placed by its rate dates", () => {
+        const pair = [
+          termed("termed", "2024-01-01", [{ cptCode: "X", rate: 2000 }]),
+          termed("untermed", undefined, [{ cptCode: "X", rate: 1500, effectiveDate: "2025-01-01" }]),
+        ]
+        expect(priceWith(pair, "2025-06-01")).toBe(1500)
+        const older = [pair[0]!, termed("untermed", undefined, [{ cptCode: "X", rate: 1500, effectiveDate: "2023-01-01" }])]
+        expect(priceWith(older, "2025-06-01")).toBe(2000)
       })
     })
 
@@ -886,6 +963,47 @@ describe("reimbursement basis", () => {
   it("a link to a contract outside the facility list is ignored and the basis follows the payorClass", () => {
     expect(resolve({ payorClass: "Aetna", payorContractId: "pc-gone" }).basis).toBe("name_matched")
     expect(resolve({ payorClass: "Cigna", payorContractId: "pc-gone" }).basis).toBe("pooled")
+  })
+
+  it("a payor name that matches two different payors' contracts is pooled, not name_matched", () => {
+    const texas = { ...anthem, id: "pc-tx", payorName: "Blue Cross Blue Shield of Texas" }
+    const ohio = {
+      ...anthem,
+      id: "pc-oh",
+      payorName: "Blue Cross Blue Shield of Ohio",
+      cptRates: [{ cptCode: "X", rate: 1200 }],
+    }
+    const generic = {
+      ...anthem,
+      id: "pc-generic",
+      payorName: "Blue Cross Blue Shield",
+      cptRates: [{ cptCode: "X", rate: 900 }],
+    }
+    const price = (contracts: Array<typeof anthem>, payorClass: string) =>
+      resolveCase(
+        {
+          storedReimbursement: 0,
+          payorClass,
+          payorContractId: null,
+          primaryCptCode: "X",
+          procedureCptCodes: [],
+        },
+        buildCptRateSchedule(contracts),
+        new Date("2025-06-01"),
+      )
+    expect(price([texas, ohio], "Blue Cross Blue Shield")).toEqual({
+      amount: 1200,
+      basis: "pooled",
+      payorContractId: "pc-oh",
+    })
+    expect(price([texas, ohio, generic], "Blue Cross Blue Shield").basis).toBe("pooled")
+    expect(price([texas, ohio], "Blue Cross Blue Shield of Texas")).toEqual({
+      amount: 1000,
+      basis: "name_matched",
+      payorContractId: "pc-tx",
+    })
+    expect(price([texas, generic], "Blue Cross Blue Shield of Texas").basis).toBe("name_matched")
+    expect(price([texas, generic], "Blue Cross Blue Shield").basis).toBe("name_matched")
   })
 
   it("the basis is the selection the schedule made, on the single-contract schedule too", () => {

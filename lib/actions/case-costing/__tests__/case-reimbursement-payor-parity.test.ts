@@ -777,12 +777,6 @@ describe("contracted and estimated reimbursement agree on every surface", () => 
         mix.estimatedCaseCount,
         priced,
       ],
-      "vendor prospective": [
-        vendor.measuredContractedReimbursement,
-        vendor.measuredEstimatedReimbursement,
-        vendor.reimbursementCoverage.estimated,
-        vendor.reimbursementCoverage.withRate,
-      ],
       "facility analysis": [
         Math.round(analysis.measuredContractedReimbursement / annualize),
         Math.round(analysis.measuredEstimatedReimbursement / annualize),
@@ -794,10 +788,30 @@ describe("contracted and estimated reimbursement agree on every surface", () => 
       expect(got, `${name}`).toEqual([contracted, estimated, 3, priced])
     }
     expect(report.totalReimbursement).toBe(contracted + estimated)
+    expect(vendor.measuredReimbursement).toBe(contracted + estimated)
+    expect(vendor.reimbursementCoverage).toEqual({ withRate: priced, totalCases: rows.length })
     expect(mix.totalReimbursement).toBe(contracted + estimated)
     expect(
       analysis.measuredContractedReimbursement + analysis.measuredEstimatedReimbursement,
     ).toBeCloseTo(analysis.measuredReimbursement, 6)
+  })
+
+  it("the vendor sees the facility's total only, never the contracted and estimated split", async () => {
+    const vendor = await getFacilityCurrentStateForVendor("fac-1")
+    expect(Object.keys(vendor).sort()).toEqual(
+      [
+        "annualCaseVolume",
+        "currentVendorSpend",
+        "facilityId",
+        "facilityName",
+        "hasData",
+        "measuredReimbursement",
+        "mode",
+        "reimbursementCoverage",
+      ].sort(),
+    )
+    expect(Object.keys(vendor.reimbursementCoverage).sort()).toEqual(["totalCases", "withRate"])
+    expect(JSON.stringify(vendor)).not.toMatch(/estimated|contracted|pooled|basis/i)
   })
 
   it("payor mix puts the estimate on the class of the cases it prices", async () => {

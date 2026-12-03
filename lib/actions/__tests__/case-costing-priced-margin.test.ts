@@ -178,13 +178,34 @@ describe("margin % surfaces share the priced-margin reducer", () => {
     ["app/dashboard/case-costing/reports/reports-client.tsx", "reimbursementHeadline(report)"],
     ["app/dashboard/case-costing/reports/reports-client.tsx", "estimatedCoverageSuffix(trueMargin.summary.estimatedCaseCount)"],
     ["app/dashboard/case-costing/reports/reports-client.tsx", "estimatedCoverageSuffix(m.estimatedCases)"],
-    ["components/facility/analysis/dashboard/current-state-and-assumptions.tsx", "revenue.estimatedReimbursement"],
+    ["components/facility/analysis/dashboard/current-state-and-assumptions.tsx", "revenue.estimate.estimatedReimbursement"],
     ["components/facility/analysis/dashboard/analysis-dashboard-client.tsx", "effectiveData.measuredEstimatedReimbursement"],
-    ["components/vendor/prospective/facility-current-state.tsx", "data.measuredEstimatedReimbursement"],
     ["lib/pdf/surgeon-scorecard.ts", "report.margin.split.estimatedReimbursement"],
     ["lib/pdf/surgeon-scorecard.ts", "estimatedCoverageSuffix(report.margin.split.estimatedCaseCount)"],
     ["lib/pdf/surgeon-scorecard.ts", "report.margin.split.contractedMarginPct"],
   ])("%s shows the contracted and estimated split: %s", (p, needle) => {
+    expect(src(p)).toContain(needle)
+  })
+
+  it("the vendor portal carries no contracted or estimated split", () => {
+    for (const p of [
+      "lib/actions/vendor-prospective.ts",
+      "components/vendor/prospective/facility-current-state.tsx",
+    ]) {
+      expect(src(p), `${p}`).not.toMatch(
+        /estimatedReimbursement|contractedReimbursement|estimatedCaseCount|estimatedCases|estimate:/,
+      )
+    }
+  })
+
+  it.each([
+    ["components/facility/case-costing/case-costing-hero.tsx", "!isLoading && estimatedCaseCount > 0 &&"],
+    ["components/facility/case-costing/financial-tab.tsx", "averages && averages.estimatedCaseCount > 0 &&"],
+    ["components/facility/case-costing/surgeons-tab.tsx", "summary.estimatedCaseCount > 0 &&"],
+    ["components/facility/case-costing/surgeons-tab.tsx", "surgeonScorecardColumnsFor(scorecards)"],
+    ["app/dashboard/case-costing/reports/reports-client.tsx", "report.estimatedCaseCount > 0 &&"],
+    ["lib/pdf/surgeon-scorecard.ts", "hasEstimatedReimbursement(split)"],
+  ])("%s adds nothing when no case is estimated: %s", (p, needle) => {
     expect(src(p)).toContain(needle)
   })
 

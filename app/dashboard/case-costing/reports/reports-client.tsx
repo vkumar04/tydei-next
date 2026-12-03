@@ -499,7 +499,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
               {pricedCoverageLabel(report.pricedCaseCount, report.totalCases)}
               {estimatedCoverageSuffix(report.estimatedCaseCount)}
             </p>
-            {report.pricedCaseCount > 0 && (
+            {report.estimatedCaseCount > 0 && (
               <p
                 className="text-xs text-muted-foreground"
                 data-testid="report-reimbursement-split"

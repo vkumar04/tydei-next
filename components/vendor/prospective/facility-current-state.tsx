@@ -288,8 +288,6 @@ function FacilityCurrentStateModel({
           avgReimbursementPerCase,
           onAvgReimbursementChange: setAvgReimbursementPerCase,
           measuredReimbursement: data.measuredReimbursement,
-          contractedReimbursement: data.measuredContractedReimbursement,
-          estimatedReimbursement: data.measuredEstimatedReimbursement,
           coverage: data.reimbursementCoverage,
           annualCaseVolume: assumptions.annualCaseVolume,
           netRevenue: effectiveNetRevenue,

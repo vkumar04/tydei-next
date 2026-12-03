@@ -122,7 +122,7 @@ export function CaseCostingHero({
         />
       </div>
 
-      {!isLoading && pricedCaseCount > 0 && (
+      {!isLoading && estimatedCaseCount > 0 && (
         <p className="mt-4 text-sm text-muted-foreground" data-testid="hero-reimbursement-split">
           Reimbursement{" "}
           <span className="font-medium tabular-nums text-foreground">

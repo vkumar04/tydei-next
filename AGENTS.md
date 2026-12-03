@@ -373,31 +373,43 @@ never the test.
       each line rounded to the cent; with no rule, the highest rate alone.
       Two contracts' rates are never mixed. Which contract's amount the
       case gets depends on whether the allowed contracts are the same payor:
-      - Contracts of the same payor (same `payorType` and `payorNameMatches`
-        on their names; `CptRateSchedule.samePayor(idA, idB)`) are a
-        duplicate or a renewal. The more current one for the case replaces
-        the other, even when it pays less — a renewal with lower rates
-        replaces the old contract, and a dated schedule beats an undated
-        copy. Only when dating cannot decide (both undated, the same date,
-        nothing yet in effect, no surgery date) does the higher amount win.
-        A contract with no rate for the case never wins.
+      - Contracts of the same payor (`sameContractPayor`: same `payorType`
+        and `payorNameMatches` on their names; on the schedule,
+        `CptRateSchedule.samePayor(idA, idB)`) are a duplicate or a renewal.
+        The more current one for the case replaces the other, even when it
+        pays less — a renewal with lower rates replaces the old contract,
+        and a dated schedule beats an undated copy. Only when dating cannot
+        decide (nothing dates either one, the same dates, no surgery date)
+        does the higher amount win. A contract with no rate for the case
+        never wins.
+        - **Term start decides first; rate dates only break a tie**
+          (`isMoreCurrent`). The contract with the later term start
+          (`effectiveDate`) is the more current one, whichever CPTs the
+          case carries, so an evergreen contract amended in place never
+          outranks its renewal for some codes and not others. Rate dates
+          are compared only when the term starts are equal. A contract
+          with no term start is placed by its rate date instead.
         - **A rate's date** is its `effectiveDate`, or its contract's term
           start when the rate has none, and never earlier than the term
-          start. An undated renewal is therefore dated by its term and is
-          not beaten by an older dated contract. A rate with no date on a
-          contract with no term start stays undated.
-        - **A contract's date for a case** is the oldest of the dates of
-          the rates it prices that case with (rates not yet in effect and
-          undated rates are left out). One code amended later does not
-          make an old contract current for a case that also uses its old
-          rates.
-        - **Same-payor matching is pairwise, never chained.** A generic
-          name ("Blue Cross Blue Shield") matches each state plan, but two
-          state plans do not become the same payor through it. Contracts
-          are taken newest first and one is dropped only when a contract
-          still standing matches it by name and is more current
-          (`standingContracts`); the highest amount among those left wins.
-          Do not bring back a union-find or any other grouping.
+          start. A rate that is not yet in effect on the surgery date (the
+          fallback to the contract's earliest rate) counts from the term
+          start too, so a renewal whose first rate starts a few weeks into
+          its term is not left undated. A rate with no date on a contract
+          with no term start stays undated.
+        - **A contract's rate date for a case** is the oldest of the dates
+          of the rates it prices that case with (undated rates are left
+          out). One code amended later does not make a contract current
+          for a case that also uses its older rates.
+        - **Same-payor matching is pairwise, and a drop is final.** A
+          generic name ("Blue Cross Blue Shield") matches each state plan,
+          while two state plans do not match each other. A contract is
+          dropped when any same-payor contract priced for the case is more
+          current — including one that is itself dropped by a third
+          (`standingContracts`). The result does not depend on the order
+          of the contracts, and adding a newer contract can only drop
+          more, never bring a dropped one back. The highest amount among
+          the contracts left wins. Do not bring back a union-find grouping
+          or a "dropped only by a survivor" rule.
       - Across different payors pooled by class, the highest amount wins.
       - A rule set on only one of two same-payor contracts therefore applies
         exactly when that contract is the one in effect for the surgery
@@ -448,14 +460,21 @@ never the test.
       top-level select constant naming the column, destructures it off a
       full-row load, filters, sorts, groups or counts on it (a `where` or
       `orderBy`, on `case.count` too), or returns or spreads a full case
-      row to its caller without naming the field. Raw SQL reading the
+      row to its caller without naming the field — returned directly, in
+      an object (`{ rows }`, `{ cases: rows }`), spread, or handed to a
+      helper — reads it with bracket access, or uses a select constant
+      imported from another file. Raw SQL reading the
       stored reimbursement or margin off `case_record` fails too, and so
       does a `payorContract` update or delete, or a case write that sets a
       link, in a function that has not called `lockPayorContractRow`
       first. The lock rule covers `case.create` / `createMany` as well as
       the updates, and a write whose `data` is a variable or a spread is
-      checked against the whole function, so an import that starts setting
-      links must lock first. Each rule has a self-test in the scanner.
+      checked against the whole function and the same-file helpers it
+      calls (rows built in a helper, `data: buildPatch(...)`). A relation
+      `payorContract: { connect }` counts as a link, and so do the
+      `create` and `update` halves of `case.upsert`. An import that starts
+      setting links must lock first. Each rule has a self-test in the
+      scanner.
     - **Every reimbursement figure says how it was priced.**
       `resolveCaseReimbursement` returns `{ amount, basis, payorContractId }`
       (`CaseReimbursement`), never a bare number. `basis`
@@ -465,6 +484,12 @@ never the test.
       payor by name), `pooled` (the class-pool fallback: no link and no
       name-matched contract, so another payor's contract prices the case)
       or `none` (unpriced; the amount is 0 and the contract id is null).
+      A payor name that matches contracts of two different payors (a case
+      marked "Blue Cross Blue Shield" with a Texas and an Ohio plan on
+      file, which are not `sameContractPayor`) cannot say which plan is
+      the case's own, so that selection is `pooled` too, not
+      `name_matched`; a name that matches one payor's contracts, however
+      many, is `name_matched`.
       `payorContractId` is the contract whose amount won, null for `stored`
       and `none`.
       - The basis is the selection itself, not a second guess:
@@ -497,7 +522,13 @@ never the test.
         `components/facility/case-costing/reimbursement-basis.tsx`). Margin
         % stays measured on all priced cases; `contractedMarginNote` prints
         the contracted-only margin % beside it. With nothing estimated the
-        helpers return nothing and the surface reads as before. Format
+        surface reads exactly as it did before the split existed: the
+        helpers return nothing, the "Reimbursement …" lines, the scorecard
+        table's Reimbursement column (`surgeonScorecardColumnsFor`) and the
+        PDF's contracted / estimated rows and columns
+        (`surgeonScorecardSummaryRows`, `surgeonScorecardTable`) are not
+        rendered. Gate a new line on the estimated count, not on the
+        priced count. Format
         through `lib/case-costing/reimbursement-display.ts`; do not rebuild
         the strings or add contracted and estimated by hand.
       - The single-contract card and calculator report `basisCounts`,
@@ -505,6 +536,12 @@ never the test.
         contracted-only margin: a pooled case there is another payor's case
         priced from this contract. Payor mix reports the estimate per
         class (`estimatedReimbursementByPayor`).
+      - **The split is facility-internal.** How much of a facility's
+        revenue comes from payors it has no contract with never reaches a
+        vendor: `getFacilityCurrentStateForVendor` returns the total and
+        the priced count only, and the vendor screen passes no `estimate`
+        to the shared revenue field. Do not add basis, contracted or
+        estimated fields to a vendor action.
       - Pinned by `case-reimbursement-payor-parity.test.ts` (every surface
         returns the same contracted and estimated totals and counts) and
         `case-costing-priced-margin.test.ts` (every UI surface prints the

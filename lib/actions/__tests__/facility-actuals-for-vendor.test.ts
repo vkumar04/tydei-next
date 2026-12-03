@@ -210,9 +210,7 @@ describe("getFacilityCurrentStateForVendor — mode gate (Charles round-3)", () 
       currentVendorSpend: 0,
       annualCaseVolume: 0,
       measuredReimbursement: 0,
-      measuredContractedReimbursement: 0,
-      measuredEstimatedReimbursement: 0,
-      reimbursementCoverage: { withRate: 0, estimated: 0, totalCases: 0 },
+      reimbursementCoverage: { withRate: 0, totalCases: 0 },
       hasData: false,
     })
     expect(cogFindManyMock).not.toHaveBeenCalled()
@@ -266,7 +264,7 @@ describe("getFacilityCurrentStateForVendor — mode gate (Charles round-3)", () 
     expect(res.currentVendorSpend).toBe(1500)
     expect(res.annualCaseVolume).toBe(2)
     expect(res.measuredReimbursement).toBe(12_000)
-    expect(res.reimbursementCoverage).toEqual({ withRate: 1, estimated: 0, totalCases: 2 })
+    expect(res.reimbursementCoverage).toEqual({ withRate: 1, totalCases: 2 })
     expect(res.hasData).toBe(true)
   })
 

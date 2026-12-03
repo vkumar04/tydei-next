@@ -10,7 +10,7 @@ import { DataTable } from "@/components/shared/tables/data-table"
 import { EmptyState } from "@/components/shared/empty-state"
 import { User } from "lucide-react"
 import { formatCurrency, formatPercent } from "@/lib/formatting"
-import { surgeonScorecardColumns } from "./surgeon-scorecard-columns"
+import { surgeonScorecardColumnsFor } from "./surgeon-scorecard-columns"
 import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
 import { UNKNOWN_PAYOR_LABEL, type PayorMixSummary } from "@/lib/case-costing/payor-mix"
 
@@ -42,7 +42,7 @@ export function SurgeonsTab({
             />
           ) : (
             <DataTable
-              columns={surgeonScorecardColumns}
+              columns={surgeonScorecardColumnsFor(scorecards)}
               data={scorecards}
               isLoading={isLoading}
               enableColumnFilters
@@ -109,7 +109,7 @@ function FacilityPayorMixCard({ summary }: { summary: PayorMixSummary }) {
             )
           })}
         </div>
-        {summary.totalReimbursement > 0 && (
+        {summary.estimatedCaseCount > 0 && (
           <p className="mt-3 text-xs text-muted-foreground" data-testid="payor-mix-reimbursement-split">
             Reimbursement {reimbursementHeadline(summary)}
             {estimatedCasesNote(summary.estimatedCaseCount)

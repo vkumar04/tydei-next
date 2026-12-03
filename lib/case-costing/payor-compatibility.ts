@@ -213,6 +213,22 @@ export interface PayorContractSelection<T> {
   contracts: T[]
 }
 
+export function sameContractPayor(
+  a: PayorContractIdentity,
+  b: PayorContractIdentity,
+): boolean {
+  return a.payorType === b.payorType && payorNameMatches(a.payorName, b.payorName)
+}
+
+function areOnePayor(items: readonly PayorContractIdentity[]): boolean {
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      if (!sameContractPayor(items[i]!, items[j]!)) return false
+    }
+  }
+  return true
+}
+
 function nameMatchedOnly<T extends PayorContractIdentity>(
   items: readonly T[],
   profile: CasePayorProfile,
@@ -220,9 +236,8 @@ function nameMatchedOnly<T extends PayorContractIdentity>(
   const named = items.filter((i) =>
     identitiesMatch(profile.identity, payorIdentity(i.payorName)),
   )
-  return named.length > 0
-    ? { basis: "name_matched", contracts: named }
-    : { basis: "none", contracts: [] }
+  if (named.length === 0) return { basis: "none", contracts: [] }
+  return { basis: areOnePayor(named) ? "name_matched" : "pooled", contracts: named }
 }
 
 function narrowWithinClass<T extends PayorContractIdentity>(

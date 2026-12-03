@@ -79,7 +79,7 @@ export function FinancialTab({
           <CardTitle className="text-base">Facility averages</CardTitle>
         </CardHeader>
         <CardContent>
-          {averages && averages.pricedCaseCount > 0 && (
+          {averages && averages.estimatedCaseCount > 0 && (
             <p
               className="mb-3 text-sm text-muted-foreground"
               data-testid="financial-reimbursement-split"

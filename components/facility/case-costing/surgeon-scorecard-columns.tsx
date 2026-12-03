@@ -24,6 +24,13 @@ const COLOR_CLASSES: Record<ScoreColor, string> = {
   red: "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300",
 }
 
+export function surgeonScorecardColumnsFor(surgeons: readonly Surgeon[]): ColumnDef<Surgeon>[] {
+  if (surgeons.some((s) => s.estimatedCaseCount > 0)) return surgeonScorecardColumns
+  return surgeonScorecardColumns.filter(
+    (c) => !("accessorKey" in c && c.accessorKey === "totalReimbursement"),
+  )
+}
+
 export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
   {
     accessorKey: "name",
