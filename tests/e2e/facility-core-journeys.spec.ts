@@ -44,9 +44,14 @@ test.describe("facility dashboard home", () => {
     await expectHeroStats(page, [
       "Active Contracts",
       "Total Spend",
-      "Rebates",
+      "Rebates (cash + capital)",
       "Pending Alerts",
     ])
+    const breakdown = content(page).getByTestId("rebate-capital-breakdown")
+    await expect(breakdown).toBeVisible({ timeout: LOAD })
+    for (const label of ["Cash rebates", "Capital paydown", "Combined total"]) {
+      await expect(breakdown.getByRole("rowheader", { name: label })).toBeVisible()
+    }
 
     await expect(
       content(page).getByText(/YTD spend tracked across/i),

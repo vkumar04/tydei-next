@@ -37,7 +37,14 @@ import {
   extractPendingPricingItems,
   extractPendingTerms,
   buildCapitalLineItemsFromPending,
+  extractPendingCustomSchedule,
+  pendingTermsWithUnknownType,
 } from "@/lib/contracts/pending-extract"
+import {
+  buildCustomAmortizationEntries,
+  customScheduleBalanceProblem,
+} from "@/lib/contracts/custom-capital-schedule"
+import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import {
   notifyFacilityOfPendingContract,
   notifyVendorOfPendingDecision,
@@ -68,6 +75,14 @@ async function materializePending(
 
   const pricingItems = extractPendingPricingItems(pending.pricingData)
 
+  const unknownTypeTerms = pendingTermsWithUnknownType(pending.terms)
+  if (unknownTypeTerms.length > 0) {
+    throw new Error(
+      `This submission cannot be approved: ${unknownTypeTerms
+        .map((t) => `"${t.termName}" has the unsupported term type "${t.termType}"`)
+        .join("; ")}. Approving would drop ${unknownTypeTerms.length === 1 ? "that term" : "those terms"}. Ask the vendor to correct the term type and resubmit.`,
+    )
+  }
   const pendingTerms = extractPendingTerms(pending.terms, pending.effectiveDate)
 
   const resolvedCategoryNamesByTerm = new Map<number, string[]>()
@@ -76,6 +91,22 @@ async function materializePending(
     if (ids.length > 0) {
       resolvedCategoryNamesByTerm.set(i, await resolveCategoryIdsToNames(ids, facilityId))
     }
+  }
+
+  const unscopedTerms = pendingTerms
+    .filter(
+      (t, i) =>
+        t.appliesTo === "specific_category" &&
+        t.termType !== "carve_out" &&
+        t.termType !== "market_share" &&
+        t.termType !== "market_share_price_reduction" &&
+        (resolvedCategoryNamesByTerm.get(i) ?? []).length === 0,
+    )
+    .map((t) => `"${t.termName}"`)
+  if (unscopedTerms.length > 0) {
+    throw new Error(
+      `${unscopedTerms.join(", ")} ${unscopedTerms.length === 1 ? "is" : "are"} limited to a specific category, but no category is chosen. Ask the vendor to pick the category (or set the scope to All Products) and resubmit.`,
+    )
   }
 
   const contract = await prisma.$transaction(
@@ -118,9 +149,45 @@ async function materializePending(
           }),
           ...(() => {
             const items = buildCapitalLineItemsFromPending(pending)
-            return items.length > 0
-              ? { capitalLineItems: { create: items } }
-              : {}
+            if (items.length === 0) return {}
+            const customRows =
+              pending.amortizationShape === "symmetrical"
+                ? []
+                : extractPendingCustomSchedule(pending.capitalLineItems)
+            const first = items[0]!
+            const financed = Math.max(
+              0,
+              Number(first.contractTotal) - Number(first.initialSales),
+            )
+            if (customRows.length === 0 || financed <= 0) {
+              return { capitalLineItems: { create: items } }
+            }
+            const entries = buildCustomAmortizationEntries({
+              financedPrincipal: financed,
+              annualInterestRate: Number(first.interestRate),
+              cadence: normalizeCadence(first.paymentCadence),
+              rows: customRows,
+            })
+            const balanceProblem = customScheduleBalanceProblem(entries, financed)
+            if (balanceProblem) {
+              throw new Error(
+                `This submission's per-period capital amounts cannot be approved: ${balanceProblem}`,
+              )
+            }
+            return {
+              capitalLineItems: { create: items },
+              amortizationShape: "custom" as const,
+              amortizationRows: {
+                create: entries.map((e) => ({
+                  periodNumber: e.periodNumber,
+                  openingBalance: e.openingBalance.toFixed(2),
+                  interestCharge: e.interestCharge.toFixed(2),
+                  principalDue: e.principalDue.toFixed(2),
+                  amortizationDue: e.amortizationDue.toFixed(2),
+                  closingBalance: e.closingBalance.toFixed(2),
+                })),
+              },
+            }
           })(),
           ...(pending.tieInContractId != null && {
             tieInCapitalContractId: pending.tieInContractId,

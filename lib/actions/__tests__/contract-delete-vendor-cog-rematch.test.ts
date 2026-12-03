@@ -1,0 +1,154 @@
+import { describe, it, expect, vi, beforeEach } from "vitest"
+
+const {
+  findUniqueOrThrowMock,
+  deleteMock,
+  facilityRematchMock,
+  vendorRematchMock,
+  accrualMock,
+  order,
+} = vi.hoisted(() => ({
+  findUniqueOrThrowMock: vi.fn(),
+  deleteMock: vi.fn(),
+  facilityRematchMock: vi.fn(),
+  vendorRematchMock: vi.fn(),
+  accrualMock: vi.fn(),
+  order: [] as string[],
+}))
+
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    contract: {
+      findUniqueOrThrow: findUniqueOrThrowMock,
+      delete: deleteMock,
+    },
+  },
+}))
+
+vi.mock("@/lib/actions/auth", () => ({
+  requireFacility: vi.fn().mockResolvedValue({
+    facility: { id: "fac-A" },
+    user: { id: "u-1" },
+  }),
+}))
+
+vi.mock("@/lib/actions/auth-permissions", () => ({
+  requireCanMutate: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock("@/lib/audit", () => ({
+  logAudit: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock("@/lib/actions/analytics/_cache", () => ({
+  invalidateContractAnalytics: vi.fn().mockResolvedValue(undefined),
+  invalidateFacilitiesAnalytics: vi.fn().mockResolvedValue(undefined),
+  invalidateVendorAnalytics: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock("@/lib/cog/recompute", () => ({
+  recomputeMatchStatusesForVendor: (...args: unknown[]) => facilityRematchMock(...args),
+}))
+
+vi.mock("@/lib/cog/vendor-cog-recompute", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/cog/vendor-cog-recompute")>()
+  return {
+    ...actual,
+    rematchVendorCogForVendors: (...args: unknown[]) => vendorRematchMock(...args),
+  }
+})
+
+vi.mock("@/lib/contracts/recompute/after-cog-change", () => ({
+  recomputeAccrualsAfterCogChange: (...args: unknown[]) => accrualMock(...args),
+  accrualRecomputeWarnings: (report: { failures: { step: string; reason: string }[] }) =>
+    report.failures,
+}))
+
+vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
+
+import { deleteContract } from "@/lib/actions/contracts/delete"
+import { invalidateVendorAnalytics } from "@/lib/actions/analytics/_cache"
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  order.length = 0
+  findUniqueOrThrowMock.mockResolvedValue({
+    id: "c-1",
+    vendorId: "v-stryker",
+    additionalVendorIds: ["v-mako", "v-stryker"],
+    facilityId: "fac-A",
+    contractFacilities: [{ facilityId: "fac-B" }],
+  })
+  deleteMock.mockImplementation(async () => {
+    order.push("delete")
+    return { id: "c-1" }
+  })
+  facilityRematchMock.mockImplementation(async () => {
+    order.push("facility-rematch")
+    return {}
+  })
+  vendorRematchMock.mockImplementation(async () => {
+    order.push("vendor-rematch")
+    return []
+  })
+  accrualMock.mockImplementation(async () => {
+    order.push("accruals")
+    return { recomputedContractIds: [], affectedFacilityIds: [], failures: [] }
+  })
+})
+
+describe("deleteContract re-matches vendor COG", () => {
+  it("re-matches the vendor COG of every vendor on the contract, after the delete", async () => {
+    const result = await deleteContract("c-1")
+
+    expect(vendorRematchMock).toHaveBeenCalledTimes(1)
+    const [vendorIds, context] = vendorRematchMock.mock.calls[0] as [
+      string[],
+      { action: string; contractId: string },
+    ]
+    expect([...vendorIds].sort()).toEqual(["v-mako", "v-stryker"])
+    expect(context).toEqual({ action: "deleteContract", contractId: "c-1" })
+    expect(order.indexOf("delete")).toBeLessThan(order.indexOf("vendor-rematch"))
+    expect(order.indexOf("vendor-rematch")).toBeLessThan(order.indexOf("accruals"))
+    expect(result.recomputeFailures).toEqual([])
+  })
+
+  it("re-matches facility COG for each vendor at each participating facility", async () => {
+    await deleteContract("c-1")
+
+    const pairs = facilityRematchMock.mock.calls.map((call) => {
+      const arg = call[1] as { vendorId: string; facilityId: string }
+      return `${arg.vendorId}|${arg.facilityId}`
+    })
+    expect(new Set(pairs)).toEqual(
+      new Set([
+        "v-stryker|fac-A",
+        "v-stryker|fac-B",
+        "v-mako|fac-A",
+        "v-mako|fac-B",
+      ]),
+    )
+    expect(pairs).toHaveLength(4)
+    expect(
+      vi.mocked(invalidateVendorAnalytics).mock.calls.map((c) => c[0]).sort(),
+    ).toEqual(["v-mako", "v-stryker"])
+  })
+
+  it("returns a vendor COG re-match failure beside the accrual failures", async () => {
+    vendorRematchMock.mockResolvedValue([
+      { step: "vendor-cog-rematch (vendor v-mako)", reason: "statement timeout" },
+    ])
+    accrualMock.mockResolvedValue({
+      recomputedContractIds: [],
+      affectedFacilityIds: [],
+      failures: [{ step: "accrual (c-2)", reason: "boom" }],
+    })
+
+    const result = await deleteContract("c-1")
+
+    expect(result.recomputeFailures).toEqual([
+      { step: "vendor-cog-rematch (vendor v-mako)", reason: "statement timeout" },
+      { step: "accrual (c-2)", reason: "boom" },
+    ])
+  })
+})

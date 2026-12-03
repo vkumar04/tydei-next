@@ -16,6 +16,7 @@ describe("getVendorReportsOverview — shape", () => {
         totalContracts: 0,
         totalValue: 0,
         totalRebates: 0,
+        rebateSplit: { cash: 0, capitalPaydown: 0, total: 0 },
       },
     }
 
@@ -23,7 +24,7 @@ describe("getVendorReportsOverview — shape", () => {
       ["lifecycle", "monthlyTrend", "stats"].sort(),
     )
     expect(Object.keys(payload.stats).sort()).toEqual(
-      ["totalContracts", "totalValue", "totalRebates"].sort(),
+      ["totalContracts", "totalValue", "totalRebates", "rebateSplit"].sort(),
     )
   })
 })

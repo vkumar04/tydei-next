@@ -129,7 +129,9 @@ function AddTransactionButtons({
 
   const recompute = useMutation({
     mutationFn: async () => {
-      const result = await recomputeAccrualForContract(contractId)
+      const result = await recomputeAccrualForContract(contractId, {
+        trigger: "recompute_button",
+      })
       try {
         const { recomputeTieInShortfallLedger } = await import(
           "@/lib/actions/contracts/tie-in-shortfall"

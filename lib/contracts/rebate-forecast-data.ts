@@ -10,7 +10,12 @@ import { buildAccrualTimelineForContract } from "@/lib/contracts/accrual-timelin
 import { headlineProjection } from "@/lib/contracts/headline-projection"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import { buildAccrualWindows } from "@/lib/contracts/recompute/accrual-windows"
-import { carveOutBasisWhere } from "@/lib/contracts/accrual-spend-filter"
+import {
+  carveOutBasisWhere,
+  carveOutSpendExclusionFrom,
+  isCarvedOutSpendRow,
+  type CarveOutTermWindow,
+} from "@/lib/contracts/accrual-spend-filter"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { roundToCents } from "@/lib/money/round"
 import {
@@ -66,6 +71,36 @@ function windowStartMonths(
   return keys
 }
 
+export function forecastCarveOutRate(input: {
+  terms: readonly CarveOutTermWindow[]
+  pricingItems: readonly { vendorItemNo: string | null; carveOutPercent: unknown }[]
+  basisRows: readonly {
+    extendedPrice: unknown
+    vendorItemNo: string | null
+    transactionDate: Date | null
+  }[]
+}): number {
+  const carvedPricing = input.pricingItems.filter((p) => p.carveOutPercent != null)
+  const exclusion = carveOutSpendExclusionFrom(
+    input.terms,
+    carvedPricing.map((p) => p.vendorItemNo),
+  )
+  if (!exclusion) return 0
+  const rateBySku = new Map<string, number>()
+  for (const p of carvedPricing) {
+    rateBySku.set(normalizeSku(p.vendorItemNo), Number(p.carveOutPercent))
+  }
+  let total = 0
+  let carved = 0
+  for (const r of input.basisRows) {
+    const spend = Number(r.extendedPrice ?? 0)
+    total += spend
+    if (!isCarvedOutSpendRow(r, exclusion)) continue
+    carved += spend * (rateBySku.get(normalizeSku(r.vendorItemNo)) ?? 0)
+  }
+  return total > 0 ? carved / total : 0
+}
+
 export async function buildRebateForecastForContract(
   contractId: string,
   callerFacilityId: string | null,
@@ -109,28 +144,25 @@ export async function buildRebateForecastForContract(
     : contractParticipatingFacilityIds(contract)
 
   let carveOutRate = 0
-  if (contract.pricingItems.length > 0 && facilityIds.length > 0) {
-    const rateBySku = new Map<string, number>()
-    for (const p of contract.pricingItems) {
-      if (p.carveOutPercent != null) rateBySku.set(normalizeSku(p.vendorItemNo), Number(p.carveOutPercent))
-    }
+  const hasCarveOutScope =
+    carveOutSpendExclusionFrom(
+      contract.terms,
+      contract.pricingItems.map((p) => p.vendorItemNo),
+    ) !== null
+  if (hasCarveOutScope && facilityIds.length > 0) {
     const basis = await prisma.cOGRecord.findMany({
       where: {
         ...cogFacilityWhere(facilityIds),
         ...carveOutBasisWhere(contract.id, contractVendorIds(contract)),
         transactionDate: { gte: since, lte: now },
       },
-      select: { extendedPrice: true, vendorItemNo: true },
+      select: { extendedPrice: true, vendorItemNo: true, transactionDate: true },
     })
-    let total = 0
-    let carved = 0
-    for (const r of basis) {
-      const spend = Number(r.extendedPrice ?? 0)
-      total += spend
-      const rate = rateBySku.get(normalizeSku(r.vendorItemNo))
-      if (rate !== undefined) carved += spend * rate
-    }
-    carveOutRate = total > 0 ? carved / total : 0
+    carveOutRate = forecastCarveOutRate({
+      terms: contract.terms,
+      pricingItems: contract.pricingItems,
+      basisRows: basis,
+    })
   }
 
   const result = computeRebateForecast({

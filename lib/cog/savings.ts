@@ -11,9 +11,36 @@ export type CogSavingsInput = {
   quantity: number
 }
 
+export const SAVINGS_SUPPRESSED_REASONS = ["uom_mismatch", "exceeds_spend"] as const
+
+export type SavingsSuppressedReason = (typeof SAVINGS_SUPPRESSED_REASONS)[number]
+
 export type CogSavings = {
   savingsAmount: number | null
   uomMismatch: boolean
+  suppressedReason: SavingsSuppressedReason | null
+}
+
+export function toSavingsSuppressedReason(
+  value: string | null | undefined,
+): SavingsSuppressedReason | null {
+  return (SAVINGS_SUPPRESSED_REASONS as readonly string[]).includes(value ?? "")
+    ? (value as SavingsSuppressedReason)
+    : null
+}
+
+export const SAVINGS_SUPPRESSED_LABEL = "Price discrepancy"
+
+export const SAVINGS_SUPPRESSED_DETAIL: Record<SavingsSuppressedReason, string> = {
+  uom_mismatch:
+    "Unit mismatch: contract price and unit cost differ by a whole multiple, so the units likely differ (each vs box). Savings are not computed.",
+  exceeds_spend:
+    "Exceeds spend: the difference between contract price and unit cost is larger than the line's spend, so one of the two prices is likely wrong. Savings are not computed.",
+}
+
+export const SAVINGS_SUPPRESSED_SHORT: Record<SavingsSuppressedReason, string> = {
+  uom_mismatch: "Unit mismatch",
+  exceeds_spend: "Exceeds spend",
 }
 
 export function isLikelyUomMismatch(
@@ -34,16 +61,18 @@ export function isLikelyUomMismatch(
 export function computeCogSavings(input: CogSavingsInput): CogSavings {
   const { contractPrice, unitCost, quantity } = input
   if (contractPrice === null || !(contractPrice > 0)) {
-    return { savingsAmount: null, uomMismatch: false }
+    return { savingsAmount: null, uomMismatch: false, suppressedReason: null }
   }
   if (isLikelyUomMismatch(contractPrice, unitCost)) {
-    return { savingsAmount: null, uomMismatch: true }
+    return { savingsAmount: null, uomMismatch: true, suppressedReason: "uom_mismatch" }
   }
   const extended = unitCost * quantity
-  if (!(extended > 0)) return { savingsAmount: null, uomMismatch: false }
+  if (!(extended > 0)) {
+    return { savingsAmount: null, uomMismatch: false, suppressedReason: null }
+  }
   const raw = (contractPrice - unitCost) * quantity
   if (Math.abs(raw) / extended > MAX_SAVINGS_TO_SPEND_RATIO) {
-    return { savingsAmount: null, uomMismatch: false }
+    return { savingsAmount: null, uomMismatch: false, suppressedReason: "exceeds_spend" }
   }
-  return { savingsAmount: roundToCents(raw), uomMismatch: false }
+  return { savingsAmount: roundToCents(raw), uomMismatch: false, suppressedReason: null }
 }

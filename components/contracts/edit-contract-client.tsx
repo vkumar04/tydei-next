@@ -19,14 +19,19 @@ import { ContractFormBasicInfo } from "@/components/contracts/contract-form"
 import { ContractTermsEntry } from "@/components/contracts/contract-terms-entry"
 import {
   CapitalLineItemsEditor,
+  customScheduleRowsToSave,
   type CapitalLineItemDraft,
 } from "@/components/contracts/capital-line-items-editor"
 import {
   getCapitalLineItems,
+  getCustomCapitalSchedule,
   createCapitalLineItem,
   updateCapitalLineItem,
   deleteCapitalLineItem,
+  saveCustomCapitalSchedule,
 } from "@/lib/actions/contracts/capital-line-items"
+import { shouldDeriveTotalsOnEdit } from "@/lib/contracts/edit-auto-fill"
+import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
 import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import { selectScopeableCategories } from "@/lib/contracts/scopeable-categories"
 import { ContractDocumentsList } from "@/components/contracts/contract-documents-list"
@@ -211,11 +216,17 @@ function EditContractForm({
 
   const [capitalItems, setCapitalItems] = useState<CapitalLineItemDraft[]>([])
   const initialCapitalItemsRef = useRef<CapitalLineItemDraft[]>([])
+  const hadCustomScheduleRef = useRef(false)
 
   useEffect(() => {
     let cancelled = false
-    void getCapitalLineItems(contractKey).then((rows) => {
+    void Promise.all([
+      getCapitalLineItems(contractKey),
+      getCustomCapitalSchedule(contractKey),
+    ]).then(([rows, stored]) => {
       if (cancelled) return
+      const storedRows =
+        stored.shape === "custom" && rows.length === 1 ? stored.rows : []
       const drafts: CapitalLineItemDraft[] = rows.map((r) => ({
         _uid: crypto.randomUUID(),
         id: r.id,
@@ -229,11 +240,13 @@ function EditContractForm({
             ? Math.round(Number(r.interestRate) * 10000) / 100
             : 0,
         termMonths: r.termMonths ?? 60,
-        paymentType: (r.paymentType === "variable"
+        paymentType: (r.paymentType === "variable" || storedRows.length > 0
           ? "variable"
           : "fixed") as "fixed" | "variable",
         paymentCadence: normalizeCadence(r.paymentCadence),
+        ...(storedRows.length > 0 ? { customRows: storedRows } : {}),
       }))
+      hadCustomScheduleRef.current = stored.shape === "custom"
       setCapitalItems(drafts)
       initialCapitalItemsRef.current = drafts
     })
@@ -270,6 +283,7 @@ function EditContractForm({
       ) {
         return {}
       }
+      if (!shouldDeriveTotalsOnEdit(initialFormValues.totalValue)) return {}
       const r = await deriveContractTotalFromCOG(watchedVendorId, {
         effectiveDate: watchedEffective || null,
         expirationDate: watchedExpiration || null,
@@ -329,6 +343,14 @@ function EditContractForm({
     if (invalidTerm) {
       toast.error(
         "Each term needs a name and effective/expiration dates — check the Terms tab",
+      )
+      return
+    }
+
+    const missingScope = missingCategoryScopeTerms(seededTerms)
+    if (missingScope.length > 0) {
+      toast.error(
+        `Choose a category for ${missingScope.map((n) => `"${n}"`).join(", ")}, or set the Product Scope to All Products, before saving.`,
       )
       return
     }
@@ -422,6 +444,20 @@ function EditContractForm({
         } else {
           await createCapitalLineItem(contractId, payload)
         }
+      }
+
+      const isCapitalType = t === "tie_in" || t === "capital"
+      const customSchedule = customScheduleRowsToSave(isCapitalType ? capitalItems : [])
+      if (customSchedule.unsupported) {
+        toast.warning(
+          "Per-period capital amounts are saved only when the contract has one capital item. The stored schedule was left as it was.",
+        )
+      } else if (customSchedule.rows.length > 0 || hadCustomScheduleRef.current) {
+        await saveCustomCapitalSchedule(
+          contractId,
+          { rows: customSchedule.rows },
+          TERM_WRITE_DEFERRED,
+        )
       }
 
       await refreshAccrualsAfterSave()

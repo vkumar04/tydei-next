@@ -18,6 +18,55 @@ import { serialize } from "@/lib/serialize"
 import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-accrual"
 import { resolveTermScopeCategories } from "@/lib/contracts/resolve-category-names"
 import { normalizeScopedItemNumbers } from "@/lib/contracts/normalize-scoped-item-numbers"
+import { logAudit } from "@/lib/audit"
+import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
+import { supportsRebateMethodChoice } from "@/lib/contracts/rebate-method-support"
+import {
+  changedTermFields,
+  termAuditSnapshot,
+  tierAuditSnapshot,
+} from "@/lib/contracts/term-audit"
+
+async function auditTermChange(
+  userId: string,
+  action: string,
+  termId: string,
+  build: () => Record<string, unknown> | null,
+): Promise<void> {
+  try {
+    const metadata = build()
+    if (metadata === null) return
+    await logAudit({
+      userId,
+      action,
+      entityType: "contractTerm",
+      entityId: termId,
+      metadata: JSON.parse(JSON.stringify(metadata)),
+    })
+  } catch (err) {
+    console.error(`[contract-terms] audit ${action} failed`, err, { termId })
+  }
+}
+
+async function loadTermForAudit(termId: string, facilityId: string) {
+  try {
+    return await prisma.contractTerm.findFirst({
+      where: { id: termId, contract: contractsOwnedByFacility(facilityId) },
+      include: {
+        tiers: { orderBy: { tierNumber: "asc" } },
+        products: { select: { vendorItemNo: true } },
+      },
+    })
+  } catch (err) {
+    console.error("[contract-terms] audit snapshot read failed", err, { termId })
+    return null
+  }
+}
+
+const TERM_AUDIT_INCLUDE = {
+  tiers: { orderBy: { tierNumber: "asc" as const } },
+  products: { select: { vendorItemNo: true } },
+}
 
 async function recomputeAccrualSafe(contractId: string): Promise<void> {
   try {
@@ -68,7 +117,7 @@ async function _createContractTermImpl(
   input: CreateTermInput,
   options?: TermWriteOptions,
 ) {
-  const { facility } = await requireFacility()
+  const { facility, user } = await requireFacility()
   await requireCanMutate()
   const owningContract = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(input.contractId, facility.id),
@@ -153,6 +202,15 @@ async function _createContractTermImpl(
     return created
   })
 
+  await auditTermChange(user.id, "contract_term.created", term.id, () => ({
+    contractId: term.contractId,
+    before: null,
+    after: termAuditSnapshot({
+      ...term,
+      products: normalizedScopedItemNumbers.map((vendorItemNo) => ({ vendorItemNo })),
+    }),
+  }))
+
   if (!options?.skipRecompute) await recomputeAccrualSafe(data.contractId)
 
   return serialize(term)
@@ -176,17 +234,25 @@ async function _updateContractTermImpl(
   input: UpdateTermInput,
   options?: TermWriteOptions,
 ) {
-  const { facility } = await requireFacility()
+  const { facility, user } = await requireFacility()
   await requireCanMutate()
   const ownerLookup = await prisma.contractTerm.findUniqueOrThrow({
     where: { id, contract: contractsOwnedByFacility(facility.id) },
-    select: { contractId: true },
+    include: TERM_AUDIT_INCLUDE,
   })
   const owningContract = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(ownerLookup.contractId, facility.id),
     select: { id: true, facilityId: true },
   })
-  const data = updateTermSchema.parse(input)
+  const parsed = updateTermSchema.parse(input)
+  const provided = new Set(
+    Object.entries(input)
+      .filter(([, v]) => v !== undefined)
+      .map(([k]) => k),
+  )
+  const data = Object.fromEntries(
+    Object.entries(parsed).filter(([k]) => provided.has(k)),
+  ) as UpdateTermInput
   if (data.tiers !== undefined) {
     const result = z.object({}).superRefine((_, ctx) => {
       refineTierOrdering(data.tiers ?? [], ctx)
@@ -238,6 +304,40 @@ async function _updateContractTermImpl(
     )
   }
 
+  const effectiveTermType = termData.termType ?? ownerLookup.termType
+  const effectiveAppliesTo = termData.appliesTo ?? ownerLookup.appliesTo
+  const effectiveMethod = termData.rebateMethod ?? ownerLookup.rebateMethod
+  const effectiveCategories =
+    (updateData.categories as string[] | undefined) ?? ownerLookup.categories ?? []
+  const touchesScope =
+    data.appliesTo !== undefined ||
+    scopedCategoryIds !== undefined ||
+    data.termType !== undefined
+  if (
+    touchesScope &&
+    missingCategoryScopeTerms([
+      {
+        termName: termData.termName ?? ownerLookup.termName,
+        termType: effectiveTermType,
+        appliesTo: effectiveAppliesTo,
+        scopedCategoryIds: effectiveCategories,
+      },
+    ]).length > 0
+  ) {
+    throw new Error(
+      `"${termData.termName ?? ownerLookup.termName}" is limited to a specific category, but no category is chosen. Pick the category, or set Product Scope to All Products.`,
+    )
+  }
+  if (
+    (data.rebateMethod !== undefined || data.termType !== undefined) &&
+    effectiveMethod === "marginal" &&
+    !supportsRebateMethodChoice(effectiveTermType)
+  ) {
+    throw new Error(
+      "Marginal applies only to tiered spend, volume, per-use, PO and payment rebate terms. Use Cumulative for this term type.",
+    )
+  }
+
   const term = await prisma.$transaction(async (tx) => {
     const updated = await tx.contractTerm.update({
       where: { id },
@@ -259,12 +359,28 @@ async function _updateContractTermImpl(
       }
     }
 
-    return updated
+    const products =
+      scopedItemNumbers !== undefined
+        ? normalizeScopedItemNumbers(scopedItemNumbers).map((vendorItemNo) => ({
+            vendorItemNo,
+          }))
+        : (ownerLookup.products ?? [])
+    return { ...updated, products }
+  })
+
+  await auditTermChange(user.id, "contract_term.updated", id, () => {
+    const before = termAuditSnapshot(ownerLookup)
+    const after = termAuditSnapshot(term)
+    const changedFields = changedTermFields(before, after)
+    if (changedFields.length === 0) return null
+    return { contractId: term.contractId, changedFields, before, after }
   })
 
   if (!options?.skipRecompute) await recomputeAccrualSafe(term.contractId)
 
-  return serialize(term)
+  const { products: _products, ...updatedTerm } = term
+  void _products
+  return serialize(updatedTerm)
 }
 
 export async function deleteContractTerm(
@@ -283,13 +399,14 @@ async function _deleteContractTermImpl(
   id: string,
   options?: TermWriteOptions,
 ) {
-  const { facility } = await requireFacility()
+  const { facility, user } = await requireFacility()
   await requireCanMutate()
 
   const term = await prisma.contractTerm.findUniqueOrThrow({
     where: { id, contract: contractsOwnedByFacility(facility.id) },
     select: { contractId: true },
   })
+  const termBeforeDelete = await loadTermForAudit(id, facility.id)
   if (term) {
     await prisma.contract.findUniqueOrThrow({
       where: contractOwnershipWhere(term.contractId, facility.id),
@@ -298,6 +415,12 @@ async function _deleteContractTermImpl(
   }
 
   await prisma.contractTerm.delete({ where: { id } })
+
+  await auditTermChange(user.id, "contract_term.deleted", id, () => ({
+    contractId: term.contractId,
+    before: termBeforeDelete ? termAuditSnapshot(termBeforeDelete) : null,
+    after: null,
+  }))
 
   if (term && !options?.skipRecompute) {
     await recomputeAccrualSafe(term.contractId)
@@ -322,11 +445,15 @@ async function _upsertContractTiersImpl(
   tiers: TierInput[],
   options?: TermWriteOptions,
 ) {
-  const { facility } = await requireFacility()
+  const { facility, user } = await requireFacility()
   await requireCanMutate()
   const term = await prisma.contractTerm.findUniqueOrThrow({
     where: { id: termId, contract: contractsOwnedByFacility(facility.id) },
-    select: { contractId: true },
+    select: {
+      contractId: true,
+      termName: true,
+      tiers: { orderBy: { tierNumber: "asc" } },
+    },
   })
   await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(term.contractId, facility.id),
@@ -356,6 +483,13 @@ async function _upsertContractTiersImpl(
       )
     }
     return rows
+  })
+
+  await auditTermChange(user.id, "contract_term.tiers_updated", termId, () => {
+    const before = tierAuditSnapshot(term.tiers)
+    const after = tierAuditSnapshot(created)
+    if (JSON.stringify(before) === JSON.stringify(after)) return null
+    return { contractId: term.contractId, termName: term.termName, before, after }
   })
 
   if (!options?.skipRecompute) await recomputeAccrualSafe(term.contractId)

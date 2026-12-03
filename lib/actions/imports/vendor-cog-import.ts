@@ -4,7 +4,8 @@ import { requireVendor } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { prisma } from "@/lib/db"
 import { logAudit } from "@/lib/audit"
-import { recomputeMatchStatusesForVendorCog } from "@/lib/cog/vendor-cog-recompute"
+import { recomputeVendorCogPerDivision } from "@/lib/cog/vendor-cog-recompute"
+import { UNRESTRICTED_VENDOR_DIVISIONS } from "@/lib/contracts/vendor-cog-scope"
 import { parseMoney, parseDate } from "./shared"
 import {
   ITEM_NUMBER_ALIASES,
@@ -201,9 +202,9 @@ export async function bulkImportVendorCogRecords(
   const result = await prisma.vendorCogRecord.createMany({ data: records })
 
   try {
-    await recomputeMatchStatusesForVendorCog(
+    await recomputeVendorCogPerDivision(
       vendorId,
-      divisionId ? [divisionId] : undefined,
+      divisionId ? [divisionId] : UNRESTRICTED_VENDOR_DIVISIONS,
     )
   } catch (err) {
     console.error("[vendor-cog-import] match recompute failed", err, {

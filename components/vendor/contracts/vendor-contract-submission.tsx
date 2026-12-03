@@ -15,7 +15,33 @@ import {
 import type { TermFormValues } from "@/lib/validators/contract-terms"
 import type { ContractPricingItem } from "@/lib/actions/pricing-files"
 import type { ExtractedContractData } from "@/lib/ai/schemas"
-import { normalizeAIRebateValue } from "@/lib/contracts/rebate-value-normalize"
+import {
+  normalizeAIRebateValueChecked,
+  rejectedRebateValueMessage,
+} from "@/lib/contracts/rebate-value-normalize"
+import {
+  buildEquipmentContributionSchedule,
+  describeDroppedTerm,
+  describeUnknownTypeTerm,
+  extractedEvaluationPeriod,
+  extractedTermScope,
+  prepareExtractedTerms,
+} from "@/lib/ai/extracted-terms"
+import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
+
+type SubmissionRebateType =
+  | "percent_of_spend"
+  | "fixed_rebate"
+  | "fixed_rebate_per_unit"
+  | "per_procedure_rebate"
+
+function toSubmissionRebateType(raw: string | null | undefined): SubmissionRebateType {
+  return raw === "fixed_rebate" ||
+    raw === "fixed_rebate_per_unit" ||
+    raw === "per_procedure_rebate"
+    ? raw
+    : "percent_of_spend"
+}
 import { AIExtractDialog } from "@/components/contracts/ai-extract-dialog"
 import {
   parsePricingFile,
@@ -100,6 +126,7 @@ export function VendorContractSubmission({
     "symmetrical" | "custom"
   >("symmetrical")
   const [capitalItems, setCapitalItems] = useState<CapitalLineItemDraft[]>([])
+  const [extractionNotes, setExtractionNotes] = useState<string[]>([])
 
   const [contractFile, setContractFile] = useState<File | null>(null)
   const [contractS3Key, setContractS3Key] = useState<string | null>(null)
@@ -332,7 +359,33 @@ export function VendorContractSubmission({
       if (!isNaN(expDate.getTime())) setExpirationDate(expDate)
     }
     if (data.totalValue) setContractTotal(String(data.totalValue))
-    const extractedTerms = data.terms ?? []
+    const prepared = prepareExtractedTerms(data.terms)
+    const extractedTerms = prepared.rebateTerms
+    const notes: string[] = [
+      ...prepared.dropped.map(describeDroppedTerm),
+      ...prepared.unknownTypeTerms.map(describeUnknownTypeTerm),
+    ]
+    const equipmentSchedule =
+      prepared.equipmentTerms.length > 0
+        ? buildEquipmentContributionSchedule({
+            term: prepared.equipmentTerms[0]!,
+            paymentCadence: data.paymentCadence,
+            termMonths: data.termMonths,
+            capitalCost: data.capitalCost,
+          })
+        : null
+    if (equipmentSchedule) {
+      notes.push(
+        `"${equipmentSchedule.termName}" is an equipment contribution schedule. Its ${equipmentSchedule.rows.length} scheduled amounts were put on the capital schedule, not into rebate tiers.`,
+        ...equipmentSchedule.warnings,
+      )
+      setContractType("tie_in")
+      setAmortizationShape("custom")
+    } else if (prepared.equipmentTerms.length > 0) {
+      notes.push(
+        `"${prepared.equipmentTerms[0]!.termName ?? "Equipment schedule"}" looks like an equipment contribution schedule but carries no amounts. Enter the per-period amounts on the capital item.`,
+      )
+    }
     const variablePayPeriodNote = extractedTerms
       .filter((t) => t.hasVariablePayPeriods && t.payPeriodDetail)
       .map((t) => `[${t.termName}] Variable pay period: ${t.payPeriodDetail}`)
@@ -353,19 +406,35 @@ export function VendorContractSubmission({
     if (data.paymentCadence) setPaymentCadence(data.paymentCadence)
     if (data.downPayment) setDownPayment(String(data.downPayment))
 
-    if (data.contractType === "tie_in" || data.contractType === "capital") {
+    if (
+      data.contractType === "tie_in" ||
+      data.contractType === "capital" ||
+      equipmentSchedule
+    ) {
+      const stepMonths =
+        equipmentSchedule?.cadence === "annual"
+          ? 12
+          : equipmentSchedule?.cadence === "semi_annual"
+            ? 6
+            : equipmentSchedule?.cadence === "quarterly"
+              ? 3
+              : 1
       setCapitalItems([
         buildSeededCapitalLineItem({
           financedTotal: resolveSeededFinancedTotal({
             capitalCost: data.capitalCost,
             totalValue: data.totalValue,
+            fallback: equipmentSchedule?.total,
           }),
           description: data.description,
           contractName: data.contractName,
           downPayment: data.downPayment,
           interestRatePercent: data.interestRatePercent,
-          termMonths: data.termMonths,
-          paymentCadence: data.paymentCadence,
+          termMonths: equipmentSchedule
+            ? equipmentSchedule.rows.length * stepMonths
+            : data.termMonths,
+          paymentCadence: equipmentSchedule?.cadence ?? data.paymentCadence,
+          customRows: equipmentSchedule?.rows,
         }),
       ])
     }
@@ -377,29 +446,7 @@ export function VendorContractSubmission({
     if (extractedTerms.length > 0) {
       setContractTerms(
         extractedTerms.map((t) => {
-          const aiTermType = String(t.termType ?? "").trim()
-          const termType: TermFormValues["termType"] = (
-            [
-              "spend_rebate",
-              "volume_rebate",
-              "rebate_per_use",
-              "po_rebate",
-              "payment_rebate",
-              "compliance_rebate",
-              "market_share",
-              "fixed_fee",
-              "locked_pricing",
-              "price_reduction",
-              "market_share_price_reduction",
-              "capitated_price_reduction",
-              "capitated_pricing_rebate",
-              "carve_out",
-            ] as const
-          ).includes(aiTermType as TermFormValues["termType"])
-            ? (aiTermType as TermFormValues["termType"])
-            : aiTermType === "growth_rebate"
-              ? "spend_rebate"
-              : "spend_rebate"
+          const termType: TermFormValues["termType"] = t.mappedTermType
 
           const defaultBaselineForTermType = (
             tt: TermFormValues["termType"],
@@ -438,9 +485,15 @@ export function VendorContractSubmission({
             t.baselineType ?? defaultBaselineForTermType(termType)
           const rebateMethod: TermFormValues["rebateMethod"] =
             t.rebateMethod ?? defaultRebateMethodForTermType(termType)
-          const evaluationPeriod: string = t.evaluationPeriod ?? "annual"
+          const evaluationPeriod: string = extractedEvaluationPeriod(t) ?? "annual"
           const paymentTiming: string = t.paymentTiming ?? "quarterly"
-          const appliesTo: string = t.appliesTo ?? "all_products"
+          const scope = extractedTermScope(t.appliesTo, { vendorName: data.vendorName })
+          const appliesTo: string = scope.appliesTo
+          if (scope.appliesTo === "specific_category") {
+            notes.push(
+              `"${t.termName}" is limited to ${scope.scopeLabel ? `"${scope.scopeLabel}"` : "a category"}. Choose its category before submitting.`,
+            )
+          }
 
           return {
             termName: t.termName,
@@ -460,7 +513,13 @@ export function VendorContractSubmission({
             scopedCategoryIds: t.scopedCategoryIds,
             scopedItemNumbers: t.scopedItemNumbers,
             cptCodes: t.cptCodes,
-            tiers: (t.tiers ?? []).map((tier) => ({
+            tiers: (t.tiers ?? []).map((tier) => {
+              const tierType = toSubmissionRebateType(tier.rebateType)
+              const checked = normalizeAIRebateValueChecked(tierType, tier.rebateValue)
+              if (checked.rejected !== null) {
+                notes.push(rejectedRebateValueMessage(t.termName, tier.tierNumber, checked.rejected))
+              }
+              return {
               tierNumber: tier.tierNumber,
               tierName: tier.tierName ?? null,
               spendMin: tier.spendMin ?? 0,
@@ -469,16 +528,10 @@ export function VendorContractSubmission({
               volumeMax: undefined,
               marketShareMin: tier.marketShareMin,
               marketShareMax: undefined,
-              rebateType: ((tier.rebateType ?? "percent_of_spend") as
-                | "percent_of_spend"
-                | "fixed_rebate"
-                | "fixed_rebate_per_unit"
-                | "per_procedure_rebate"),
-              rebateValue: normalizeAIRebateValue(
-                tier.rebateType ?? "percent_of_spend",
-                tier.rebateValue,
-              ),
-            })),
+              rebateType: tierType,
+              rebateValue: checked.value,
+              }
+            }),
           }
         })
       )
@@ -496,6 +549,13 @@ export function VendorContractSubmission({
       }))
     }
 
+    setExtractionNotes(Array.from(new Set(notes)))
+    if (notes.length > 0) {
+      toast.warning(
+        `${notes.length} extraction ${notes.length === 1 ? "note needs" : "notes need"} review. See "Extraction notes" on the form.`,
+        { duration: 10_000 },
+      )
+    }
     toast.success("Contract data extracted and populated")
     setEntryMode("manual")
   }
@@ -504,6 +564,13 @@ export function VendorContractSubmission({
     e.preventDefault()
     if (additionalDocs.some((d) => !d.key)) {
       toast.error("Wait for the additional documents to finish uploading, then submit again.")
+      return
+    }
+    const missingScope = missingCategoryScopeTerms(contractTerms)
+    if (missingScope.length > 0) {
+      toast.error(
+        `Choose a category for ${missingScope.map((n) => `"${n}"`).join(", ")}, or set the Product Scope to All Products, before submitting.`,
+      )
       return
     }
 
@@ -604,7 +671,11 @@ export function VendorContractSubmission({
             termMonths: termMonths ? parseInt(termMonths, 10) : undefined,
             downPayment: downPayment ? parseFloat(downPayment) : undefined,
             paymentCadence,
-            amortizationShape,
+            amortizationShape: capitalItems.some(
+              (it) => it.paymentType === "variable" && (it.customRows?.length ?? 0) > 0,
+            )
+              ? ("custom" as const)
+              : amortizationShape,
           }
         : {}),
       ...(capitalItems.length > 0 && {
@@ -618,6 +689,9 @@ export function VendorContractSubmission({
           termMonths: it.termMonths,
           paymentType: it.paymentType,
           paymentCadence: it.paymentCadence,
+          ...(it.paymentType === "variable" && it.customRows && it.customRows.length > 0
+            ? { customRows: it.customRows }
+            : {}),
         })),
       }),
       pricingData: pricingItems.length > 0
@@ -689,6 +763,19 @@ export function VendorContractSubmission({
 
   return (
     <div className="space-y-6">
+      {extractionNotes.length > 0 && (
+        <div
+          className="rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950/30"
+          data-testid="extraction-notes"
+        >
+          <p className="text-sm font-semibold">Extraction notes</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+            {extractionNotes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <AIExtractDialog
         open={aiExtractOpen}
         onOpenChange={(o) => {

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import { logAudit } from "@/lib/audit"
 import {
   invalidateContractAnalytics,
   invalidateFacilitiesAnalytics,
@@ -19,8 +20,11 @@ export type { RecomputeAccrualResult } from "@/lib/contracts/recompute/accrual-e
 
 export async function recomputeAccrualForContract(
   contractId: string,
+  options?: { trigger?: "recompute_button" },
 ): Promise<RecomputeAccrualResult> {
-  const { facility } = await requireFacility()
+  const session = await requireFacility()
+  const { facility } = session
+  const userId = session.user?.id
   await requireCanMutate()
   try {
     await refreshContractMetricsWithFacility(contractId, facility.id)
@@ -31,6 +35,20 @@ export async function recomputeAccrualForContract(
     })
   }
   const result = await recomputeAccrualForContractWithFacility(contractId, facility.id)
+  if (userId && options?.trigger === "recompute_button") {
+    await logAudit({
+      userId,
+      action: "contract.accruals_recomputed",
+      entityType: "contract",
+      entityId: contractId,
+      metadata: {
+        trigger: "recompute_button",
+        rowsDeleted: result.deleted,
+        rowsInserted: result.inserted,
+        sumEarned: result.sumEarned,
+      },
+    })
+  }
   const links = await prisma.contract.findUnique({
     where: contractOwnershipWhere(contractId, facility.id),
     select: { facilityId: true, contractFacilities: { select: { facilityId: true } } },

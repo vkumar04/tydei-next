@@ -41,6 +41,7 @@ const payloadSchema = z.object({
   contractId: z.string().min(1),
   items: z.array(itemSchema).min(1),
   categoryRemap: z.record(z.string(), z.string()).optional(),
+  mode: z.enum(["replace", "merge"]).default("replace"),
 })
 
 export async function POST(request: Request) {
@@ -76,7 +77,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid contract pricing payload" }, { status: 400 })
     }
 
-    const result = await importContractPricingSafe({ ...parsed.data, mode: "replace" })
+    const { mode, ...payload } = parsed.data
+    const result = await importContractPricingSafe({
+      ...payload,
+      mode: mode === "merge" ? "append" : "replace",
+    })
     return NextResponse.json(result)
   } catch (error) {
     unstable_rethrow(error)

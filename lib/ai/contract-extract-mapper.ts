@@ -1,6 +1,22 @@
 import type { RichContractExtractData } from "@/lib/ai/schemas"
 
-export type ImportableContractExtract = RichContractExtractData & {
+type RichTerm = NonNullable<RichContractExtractData["terms"]>[number]
+type RichTier = NonNullable<RichTerm["tiers"]>[number]
+
+export type ImportableTier = Omit<RichTier, "rebateType"> & {
+  rebateType: string | null
+  tierName?: string | null
+}
+
+export type ImportableTerm = Omit<RichTerm, "termType" | "tiers"> & {
+  termType: string | null
+  appliesTo?: string | null
+  evaluationPeriod?: string | null
+  tiers: ImportableTier[] | null
+}
+
+export type ImportableContractExtract = Omit<RichContractExtractData, "terms"> & {
+  terms: ImportableTerm[] | null
   totalValue?: number | null
 }
 
@@ -41,7 +57,7 @@ export function toRichExtractedContract(
       : null)
 
   return {
-    ...(flat as unknown as RichContractExtractData),
+    ...(flat as unknown as ImportableContractExtract),
     contractId: f.contractId ?? f.contractNumber ?? null,
     totalValue: f.totalValue ?? null,
     tieInDetails,

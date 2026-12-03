@@ -4,6 +4,11 @@ import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { queryKeys } from "@/lib/query-keys"
+import { PendingCapitalSchedule } from "@/components/contracts/pending-capital-schedule"
+import {
+  storedCapitalItemsHaveCustomRows,
+  withoutCustomRows,
+} from "@/lib/contracts/pending-capital-items"
 import {
   getVendorPendingContract,
   updatePendingContract,
@@ -284,6 +289,9 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
               downPayment: downPayment ? Number(downPayment) : undefined,
               paymentCadence,
               amortizationShape,
+              ...(amortizationShape === "symmetrical" && storedCapitalItemsHaveCustomRows(contract?.capitalLineItems)
+                ? { capitalLineItems: withoutCustomRows(contract?.capitalLineItems) }
+                : {}),
             }
           : {}),
         terms: contractTerms,
@@ -619,6 +627,17 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
                   </Select>
                 </Field>
               </div>
+              <PendingCapitalSchedule
+                capitalLineItems={contract?.capitalLineItems}
+                amortizationShape={amortizationShape}
+              />
+              {amortizationShape === "symmetrical" &&
+                storedCapitalItemsHaveCustomRows(contract?.capitalLineItems) && (
+                  <p className="text-xs text-amber-700 dark:text-amber-400">
+                    Saving with Symmetrical removes the per-period capital amounts from this
+                    submission.
+                  </p>
+                )}
             </div>
           )}
 

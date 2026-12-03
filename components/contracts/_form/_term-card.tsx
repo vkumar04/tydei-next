@@ -23,6 +23,7 @@ import { ContractTierRow } from "@/components/contracts/contract-tier-row"
 import type { TermFormValues, TierInput } from "@/lib/validators/contract-terms"
 import type { VendorItem } from "../specific-items-picker"
 import { baselineTypes } from "./_term-type-config"
+import { supportsRebateMethodChoice } from "@/lib/contracts/rebate-method-support"
 import { TermTypeSelect } from "./_term-type-select"
 import { TermVolumeTypeField, TermScopeFields } from "./_term-scope-fields"
 import { TermTieInFields } from "./_term-tie-in-fields"
@@ -196,6 +197,44 @@ export function TermCard({
             </Select>
           </Field>
         </div>
+
+        {supportsRebateMethodChoice(term.termType) && (
+          <Field label="Rebate Method">
+            <Select
+              value={term.rebateMethod === "marginal" ? "marginal" : "cumulative"}
+              onValueChange={(v) =>
+                onUpdate({ rebateMethod: v === "marginal" ? "marginal" : "cumulative" })
+              }
+            >
+              <SelectTrigger aria-label="Rebate Method">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="cumulative">
+                  <div className="flex flex-col">
+                    <span className="font-medium">Cumulative</span>
+                    <span className="text-xs text-muted-foreground">
+                      The tier reached pays its rate on everything in the period.
+                    </span>
+                  </div>
+                </SelectItem>
+                <SelectItem value="marginal">
+                  <div className="flex flex-col">
+                    <span className="font-medium">Marginal</span>
+                    <span className="text-xs text-muted-foreground">
+                      Each tier pays its rate only on the part above its threshold.
+                    </span>
+                  </div>
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              {term.rebateMethod === "marginal"
+                ? "Marginal: a tier starting at 50 procedures pays only on procedures 51 and up."
+                : "Cumulative: reaching a tier applies its rate to the whole period."}
+            </p>
+          </Field>
+        )}
 
         <div className="space-y-2">
           <Label className="inline-flex items-center gap-1">

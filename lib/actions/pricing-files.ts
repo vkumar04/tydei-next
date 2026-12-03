@@ -25,6 +25,7 @@ import { logAudit } from "@/lib/audit"
 import {
   ensureCarveOutTermFromPricing,
   populateCarveOutTermsForContract,
+  type CarveOutNeedsConfirmation,
 } from "@/lib/contracts/populate-carveout-terms"
 import { sanitizePricingRow } from "@/lib/contracts/pricing-row-sanitize"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
@@ -36,6 +37,7 @@ import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import type { ContractPricingItem } from "./pricing-files-types"
 import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
+import { normalizeSku } from "@/lib/contracts/normalize-sku"
 
 async function persistConfirmedCategoryRemap(
   facilityId: string,
@@ -412,7 +414,8 @@ export async function importContractPricing(input: {
 }) {
   const mode = input.mode ?? "replace"
   const skipPostProcessing = input.skipPostProcessing ?? false
-  const { facility } = await requireFacility()
+  const session = await requireFacility()
+  const { facility } = session
   await requireCanMutate()
   const contract = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(input.contractId, facility.id),
@@ -420,6 +423,40 @@ export async function importContractPricing(input: {
   })
 
   if (input.items.length === 0) return { imported: 0 }
+  const countPricingRows = async (): Promise<number | null> => {
+    try {
+      return await prisma.contractPricing.count({ where: { contractId: input.contractId } })
+    } catch (err) {
+      console.error("[importContractPricing] audit row count failed", err, {
+        contractId: input.contractId,
+      })
+      return null
+    }
+  }
+  const rowsBefore = await countPricingRows()
+  const auditImport = async (extra: {
+    imported: number
+    carveOutTermCreated: boolean
+    carveOutConfirmationOffered: boolean
+    postProcessed: boolean
+  }) => {
+    const userId = session.user?.id
+    if (!userId) return
+    const rowsAfter = await countPricingRows()
+    await logAudit({
+      userId,
+      action: "pricing.contract_pricing_imported",
+      entityType: "contract",
+      entityId: input.contractId,
+      metadata: {
+        mode: mode === "append" ? "merge" : "replace",
+        rowsSubmitted: input.items.length,
+        rowsBefore,
+        rowsAfter,
+        ...extra,
+      },
+    })
+  }
 
   const indexByItemNo = new Map<string, number>()
   const dedupedItems: ContractPricingItem[] = []
@@ -428,7 +465,7 @@ export async function importContractPricing(input: {
     if (!raw || typeof raw !== "string") continue
     const trimmed = raw.trim()
     if (!trimmed) continue
-    const key = trimmed.toUpperCase()
+    const key = normalizeSku(trimmed) || trimmed.toUpperCase()
     const existing = indexByItemNo.get(key)
     const normalized = { ...item, vendorItemNo: trimmed }
     if (existing !== undefined) {
@@ -462,15 +499,19 @@ export async function importContractPricing(input: {
           where: { contractId: input.contractId },
         })
       } else {
-        for (let i = 0; i < dedupedItems.length; i += BATCH) {
+        const incomingKeys = new Set(indexByItemNo.keys())
+        const existingRows = await tx.contractPricing.findMany({
+          where: { contractId: input.contractId },
+          select: { id: true, vendorItemNo: true },
+        })
+        const replacedIds = existingRows
+          .filter((r) =>
+            incomingKeys.has(normalizeSku(r.vendorItemNo) || r.vendorItemNo.trim().toUpperCase()),
+          )
+          .map((r) => r.id)
+        for (let i = 0; i < replacedIds.length; i += BATCH) {
           await tx.contractPricing.deleteMany({
-            where: {
-              contractId: input.contractId,
-              vendorItemNo: {
-                in: dedupedItems.slice(i, i + BATCH).map((item) => item.vendorItemNo),
-                mode: "insensitive",
-              },
-            },
+            where: { contractId: input.contractId, id: { in: replacedIds.slice(i, i + BATCH) } },
           })
         }
       }
@@ -503,16 +544,30 @@ export async function importContractPricing(input: {
   )
 
   if (skipPostProcessing) {
-    return { imported, carveOutLinked: 0, carveOutTermCreated: false, recomputeFailures: [] }
+    await auditImport({
+      imported,
+      carveOutTermCreated: false,
+      carveOutConfirmationOffered: false,
+      postProcessed: false,
+    })
+    return {
+      imported,
+      carveOutLinked: 0,
+      carveOutTermCreated: false,
+      carveOutNeedsConfirmation: null,
+      recomputeFailures: [],
+    }
   }
 
   await persistConfirmedCategoryRemap(facility.id, input.categoryRemap)
 
   let carveOutLinked = 0
   let carveOutTermCreated = false
+  let carveOutNeedsConfirmation: CarveOutNeedsConfirmation | null = null
   try {
     const ensured = await ensureCarveOutTermFromPricing(input.contractId)
     carveOutTermCreated = ensured.created
+    carveOutNeedsConfirmation = ensured.needsConfirmation ?? null
   } catch (err) {
     console.warn(
       "[importContractPricing] carve-out term auto-create failed:",
@@ -551,12 +606,97 @@ export async function importContractPricing(input: {
     includeContractIds: [input.contractId],
   })
 
+  await auditImport({
+    imported,
+    carveOutTermCreated,
+    carveOutConfirmationOffered: carveOutNeedsConfirmation !== null,
+    postProcessed: true,
+  })
+
   return {
     imported,
     carveOutLinked,
     carveOutTermCreated,
+    carveOutNeedsConfirmation,
     recomputeFailures: accrualRecomputeWarnings(accrualReport),
   }
+}
+
+export async function resolvePricingCarveOut(input: {
+  contractId: string
+  decision: "create" | "discard"
+}): Promise<{
+  carveOutTermCreated: boolean
+  carveOutLinked: number
+  ratesCleared: number
+  recomputeFailures: { step: string; reason: string }[]
+}> {
+  const { facility, user } = await requireFacility()
+  await requireCanMutate()
+  const contract = await prisma.contract.findUniqueOrThrow({
+    where: contractOwnershipWhere(input.contractId, facility.id),
+    select: { id: true, vendorId: true, additionalVendorIds: true },
+  })
+
+  if (input.decision === "discard") {
+    const hasCarveOutTerm = await prisma.contractTerm.findFirst({
+      where: { contractId: contract.id, termType: "carve_out" },
+      select: { id: true },
+    })
+    if (hasCarveOutTerm) {
+      throw new Error(
+        "This contract already has a carve-out term. Remove the term before clearing the carve-out rates.",
+      )
+    }
+    const cleared = await prisma.contractPricing.updateMany({
+      where: { contractId: contract.id, carveOutPercent: { not: null } },
+      data: { carveOutPercent: null },
+    })
+    await logAudit({
+      userId: user.id,
+      action: "pricing.carve_out_discarded",
+      entityType: "contract",
+      entityId: contract.id,
+      metadata: { ratesCleared: cleared.count },
+    })
+    return {
+      carveOutTermCreated: false,
+      carveOutLinked: 0,
+      ratesCleared: cleared.count,
+      recomputeFailures: [],
+    }
+  }
+
+  const ensured = await ensureCarveOutTermFromPricing(contract.id, { confirmed: true })
+  const populated = await populateCarveOutTermsForContract(contract.id)
+  await logAudit({
+    userId: user.id,
+    action: "pricing.carve_out_confirmed",
+    entityType: "contract",
+    entityId: contract.id,
+    metadata: { termCreated: ensured.created, productsLinked: populated.productsLinked },
+  })
+  const vendorIds = contractVendorIds(contract)
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, vendorIds, {
+    includeContractIds: [contract.id],
+  })
+  return {
+    carveOutTermCreated: ensured.created,
+    carveOutLinked: populated.productsLinked,
+    ratesCleared: 0,
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+  }
+}
+
+export async function resolvePricingCarveOutSafe(input: {
+  contractId: string
+  decision: "create" | "discard"
+}): Promise<SafeResult<Awaited<ReturnType<typeof resolvePricingCarveOut>>>> {
+  return toSafeResult(
+    "resolvePricingCarveOut",
+    { contractId: input.contractId, decision: input.decision },
+    () => resolvePricingCarveOut(input),
+  )
 }
 
 export async function importContractPricingSafe(input: {

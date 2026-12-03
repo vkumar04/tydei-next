@@ -20,6 +20,7 @@ import {
   invalidateVendorAnalytics,
 } from "@/lib/actions/analytics/_cache"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
+import { rematchVendorCogForVendors } from "@/lib/cog/vendor-cog-recompute"
 import {
   accrualRecomputeWarnings,
   recomputeAccrualsAfterCogChange,
@@ -281,12 +282,16 @@ async function _updateContractImpl(
         })
       }
     }
+    const vendorCogFailures = await rematchVendorCogForVendors(vendorsToRecompute, {
+      action: "updateContract",
+      contractId: id,
+    })
     const accrualReport = await recomputeAccrualsAfterCogChange(
       [...facilityIds],
       vendorsToRecompute,
       { includeContractIds: [id] },
     )
-    recomputeFailures = accrualRecomputeWarnings(accrualReport)
+    recomputeFailures = [...vendorCogFailures, ...accrualRecomputeWarnings(accrualReport)]
 
     for (const facilityId of facilityIds) {
       try {

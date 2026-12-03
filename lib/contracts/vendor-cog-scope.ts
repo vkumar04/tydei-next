@@ -7,3 +7,5 @@ export function vendorCogScopedByDivisions(
   if (divisionIds === undefined) return { vendorId }
   return { vendorId, vendorDivisionId: { in: divisionIds } }
 }
+
+export const UNRESTRICTED_VENDOR_DIVISIONS: string[] | undefined = undefined

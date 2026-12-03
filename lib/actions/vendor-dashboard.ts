@@ -17,7 +17,10 @@ import {
   loadConfirmedCategoryMapsForFacilities,
 } from "@/lib/categories/resolve"
 import { loadContractCategoryMap } from "@/lib/categories/contract-category-map"
-import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
+import {
+  CAPITAL_SPLIT_CONTRACT_SELECT,
+  splitEarnedRebatesLifetime,
+} from "@/lib/contracts/rebate-capital-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { effectiveStatusWhere } from "@/lib/contracts/lifecycle-status"
 
@@ -61,7 +64,11 @@ async function computeVendorDashboardStats(
     }),
     prisma.rebate.findMany({
       where: { contract: primary },
-      select: { rebateEarned: true, payPeriodEnd: true },
+      select: {
+        rebateEarned: true,
+        payPeriodEnd: true,
+        contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
+      },
     }),
     prisma.contract.groupBy({
       by: ["facilityId"],
@@ -111,12 +118,15 @@ async function computeVendorDashboardStats(
   const salesTrailing12Mo =
     vendorCogSpend > 0 ? vendorCogSpend12Mo : lifetimeSales
 
+  const totalRebatesSplit = splitEarnedRebatesLifetime(rebateRows)
+
   return serialize({
     activeContracts,
     totalContracts: totalContracts + pendingCount,
     salesTrailing12Mo,
     totalSpend: lifetimeSales,
-    totalRebates: sumEarnedRebatesLifetime(rebateRows),
+    totalRebates: totalRebatesSplit.total,
+    totalRebatesSplit,
     activeFacilities: activeFacilities.length,
     marketSharePercent,
   })

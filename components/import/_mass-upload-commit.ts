@@ -8,6 +8,7 @@ export interface CommitResult {
   totalCreated: number
   totalFailed: number
   errorMessages: string[]
+  warningMessages: string[]
   groupCounts: {
     contracts: number
     invoices: number
@@ -65,6 +66,7 @@ export async function commitCompletedDocuments(
   let totalCreated = 0
   let totalFailed = 0
   const errorMessages: string[] = []
+  const warningMessages: string[] = []
 
   if (contractDocs.length > 0) {
     try {
@@ -78,6 +80,7 @@ export async function commitCompletedDocuments(
       totalFailed += result.failed
       for (const r of result.results) {
         if (!r.ok) errorMessages.push(`${r.name}: ${r.error}`)
+        else for (const w of r.warnings ?? []) warningMessages.push(`${r.name}: ${w}`)
       }
     } catch (err) {
       totalFailed += contractDocs.length
@@ -179,6 +182,7 @@ export async function commitCompletedDocuments(
     totalCreated,
     totalFailed,
     errorMessages,
+    warningMessages,
     groupCounts: {
       contracts: contractDocs.length,
       invoices: invoiceDocs.length,

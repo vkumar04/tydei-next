@@ -19,6 +19,7 @@ import {
 } from "@/lib/actions/analytics/_cache"
 import { idempotencyGet, idempotencyPut } from "@/lib/idempotency"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
+import { rematchVendorCogForVendors } from "@/lib/cog/vendor-cog-recompute"
 import {
   accrualRecomputeWarnings,
   recomputeAccrualsAfterCogChange,
@@ -307,6 +308,10 @@ async function _createContractImpl(
       await recomputeMatchStatusesForVendor(prisma, { vendorId, facilityId })
     }
   }
+  const vendorCogFailures = await rematchVendorCogForVendors(vendorIds, {
+    action: "createContract",
+    contractId: contract.id,
+  })
   const accrualReport = await recomputeAccrualsAfterCogChange([...facilityIds], vendorIds, {
     includeContractIds: dataTerms.length > 0 ? [contract.id] : [],
   })
@@ -330,7 +335,7 @@ async function _createContractImpl(
 
   const result = {
     ...serialize(contract),
-    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+    recomputeFailures: [...vendorCogFailures, ...accrualRecomputeWarnings(accrualReport)],
   }
 
   if (data.idempotencyKey) {

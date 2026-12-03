@@ -16,6 +16,7 @@ const base = {
   savingsAmount: null,
   variancePercent: 15,
   uomMismatch: false,
+  savingsSuppressedReason: null,
 }
 
 function row(id: string): CogEnrichmentWrite {
@@ -50,6 +51,10 @@ describe("enrichmentChanged", () => {
     expect(enrichmentChanged({ ...base, matchStatus: "on_contract" }, base)).toBe(true)
     expect(enrichmentChanged({ ...base, contractId: null }, base)).toBe(true)
     expect(enrichmentChanged({ ...base, uomMismatch: true }, base)).toBe(true)
+    expect(enrichmentChanged({ ...base, savingsSuppressedReason: "exceeds_spend" }, base)).toBe(true)
+    expect(
+      enrichmentChanged(base, { ...base, savingsSuppressedReason: "exceeds_spend" }),
+    ).toBe(true)
     expect(enrichmentChanged({ ...base, savingsAmount: 0 }, base)).toBe(true)
     expect(enrichmentChanged({ ...base, variancePercent: 15.01 }, base)).toBe(true)
   })
@@ -65,15 +70,15 @@ describe("writeCogEnrichment", () => {
     const db = {
       $executeRaw: vi.fn(async (sql: Prisma.Sql) => {
         calls.push(sql)
-        return sql.values.length / 9
+        return sql.values.length / 10
       }),
     }
     const rows = Array.from({ length: 5 }, (_, i) => row(`r-${i}`))
     // @ts-expect-error
     const written = await writeCogEnrichment(db, "cog_record", rows, 2)
     expect(written).toBe(5)
-    expect(calls.map((c) => c.values.length / 9)).toEqual([2, 2, 1])
-    expect(calls[0]!.values.slice(0, 9)).toEqual([
+    expect(calls.map((c) => c.values.length / 10)).toEqual([2, 2, 1])
+    expect(calls[0]!.values.slice(0, 10)).toEqual([
       "r-0",
       "price_variance",
       "c-1",
@@ -82,6 +87,7 @@ describe("writeCogEnrichment", () => {
       null,
       "15.00",
       false,
+      null,
       null,
     ])
   })
@@ -98,6 +104,7 @@ describe("writeCogEnrichment", () => {
     expect(sql).toContain(`UPDATE "vendor_cog_record" AS t`)
     expect(sql).not.toContain(`"cog_record"`)
     expect(sql).toContain(`COALESCE(v.fill_category, t."category")`)
+    expect(sql).toContain(`"savingsSuppressedReason" = v.savings_suppressed_reason`)
   })
 })
 
