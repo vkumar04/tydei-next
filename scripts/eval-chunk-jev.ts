@@ -1,7 +1,9 @@
 import { writeFileSync } from "node:fs"
 import { generateObject, NoObjectGeneratedError } from "ai"
 import { claudeHaiku } from "@/lib/ai/config"
-import { MAX_PAGES_PER_CHUNK } from "@/lib/ai/contract-extract-chunked"
+import { CHUNK_MAX_OUTPUT_TOKENS, MAX_PAGES_PER_CHUNK } from "@/lib/ai/contract-extract-chunked"
+import { askChunkGate, chunkGateSkips, type ChunkGateAnswer } from "@/lib/ai/jev-chunk-gate"
+import { CHUNK_GATE_MODEL, CHUNK_GATE_QUESTIONS } from "@/lib/ai/jev-chunk-gate-questions"
 import { chunkExtractSchema, mergeExtractedContracts, type ChunkExtractData } from "@/lib/ai/contract-extract-merger"
 import type { ContractWarning } from "@/lib/ai/cross-field-warnings"
 import {
@@ -27,7 +29,6 @@ const THRESHOLDS = (process.env.THRESHOLDS ?? "0.02,0.05,0.1,0.2,0.3,0.5,0.7").s
 const ESCALATION = process.env.ESCALATION !== "0"
 const DOCS_FILTER = process.env.DOCS ? new Set(process.env.DOCS.split(",")) : null
 const OUT = process.env.OUT ?? "chunk-jev-eval.json"
-const CHUNK_MAX_OUTPUT_TOKENS = 32_000
 const JEV_ENDPOINT = "https://api.typesafe.ai/v1/systemone"
 const JEV_USD_PER_MTOK_IN = 0.042
 const HAIKU_USD_PER_MTOK_IN = 0.1
@@ -67,7 +68,7 @@ type Chunk = {
   truth: PageTruth
 }
 
-type GateAnswer = { terms: number; facts: number }
+type GateAnswer = ChunkGateAnswer
 
 async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = Array.from({ length: items.length })
@@ -120,40 +121,12 @@ async function buildChunks(doc: EvalDoc, pdf: Uint8Array, size: number): Promise
   )
 }
 
-const GATE_QUESTIONS = {
-  terms: {
-    type: "noul",
-    instructions:
-      "Does `chunk` contain commercial contract terms: rebate or incentive terms, tier thresholds or rates, rebate payment timing, prices or a price list, discounts off list, capital equipment value, financing, or purchase commitments?",
-    criteria: {
-      true: "At least one such term is stated with its specifics somewhere in the pages, even if the rest of the pages are boilerplate.",
-      false: "Only general legal terms, definitions, specifications, signatures, or a bare reference to terms that are stated elsewhere.",
-    },
-  },
-  facts: {
-    type: "noul",
-    instructions:
-      "Does `chunk` state this contract's agreement or contract number, its effective, start, end or expiration date, its term length, or its total contract value?",
-  },
-}
-
 async function askGate(text: string, key: string): Promise<GateAnswer> {
-  const res = await fetch(JEV_ENDPOINT, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "jev-latest", state: { chunk: text }, questions: GATE_QUESTIONS }),
-    signal: AbortSignal.timeout(30_000),
-  })
-  if (!res.ok) throw new Error(`gate HTTP ${res.status} ${(await res.text()).slice(0, 200)}`)
-  const { answers } = (await res.json()) as { answers: Record<string, { noul?: number } | undefined> }
-  const terms = answers.terms?.noul
-  const facts = answers.facts?.noul
-  if (typeof terms !== "number" || typeof facts !== "number") throw new Error("gate answer missing")
-  return { terms, facts }
+  return askChunkGate(text, key)
 }
 
 function dryGate(c: Chunk): GateAnswer {
-  return { terms: c.terms ? 0.9 : 0.04, facts: c.facts ? 0.85 : 0.03 }
+  return { terms: c.terms ? 0.9 : 0.04, facts: c.facts ? 0.85 : 0.03, scope: c.scope ? 0.8 : 0.02 }
 }
 
 const chunkPrompt = getActiveContractExtractPrompt().prompt
@@ -343,6 +316,7 @@ async function main() {
   }
   if (!DRY && ESCALATION && !process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set")
 
+  console.log(`gate model ${CHUNK_GATE_MODEL}, questions: ${Object.keys(CHUNK_GATE_QUESTIONS).join(", ")}`)
   const docs = chunkEvalDocs().filter((d) => !DOCS_FILTER || DOCS_FILTER.has(d.name))
   const pdfs = new Map<string, Uint8Array>()
   for (const d of docs) {
@@ -393,7 +367,7 @@ async function main() {
     console.log(`\n=== chunk gate @ ${size} pages: ${chunks.length} chunks, ${candidates.length} skippable-position (first chunk always sent)`)
     for (const c of chunks) {
       const g = gate.get(c)!
-      console.log(`  ${c.doc.padEnd(18)} p${String(c.pageStart).padStart(2)}-${String(c.pageEnd).padEnd(2)} truth[T=${c.terms ? 1 : 0} F=${c.facts ? 1 : 0} S=${c.scope ? 1 : 0}] jev[T=${g.terms.toFixed(3)} F=${g.facts.toFixed(3)}]`)
+      console.log(`  ${c.doc.padEnd(18)} p${String(c.pageStart).padStart(2)}-${String(c.pageEnd).padEnd(2)} truth[T=${c.terms ? 1 : 0} F=${c.facts ? 1 : 0} S=${c.scope ? 1 : 0}] jev[T=${g.terms.toFixed(3)} F=${g.facts.toFixed(3)} S=${g.scope.toFixed(3)}]`)
     }
     for (const t of THRESHOLDS) {
       const termsOnly = { tp: 0, fn: 0, fp: 0, tn: 0 }
@@ -407,7 +381,7 @@ async function main() {
         else if (sayTerms) termsOnly.fp += 1
         else termsOnly.tn += 1
         if (c.index === 0) continue
-        const keep = g.terms >= t || g.facts >= t
+        const keep = !chunkGateSkips(g, t)
         const needed = c.terms || c.facts || c.scope
         if (needed && keep) combined.tp += 1
         else if (needed) {
@@ -430,7 +404,7 @@ async function main() {
       }
       gateReport.push(row)
       console.log(
-        `  t=${t.toFixed(2)} terms-noul recall=${row.termsRecall} precision=${row.termsPrecision} | gate(terms|facts, non-first) recall=${row.gateRecall} precision=${row.gatePrecision} skippable-caught=${row.skippableCaught} claude-calls-saved=${row.claudeCallsSaved}${dropped.length ? ` DROPPED ${dropped.join(", ")}` : ""}`,
+        `  t=${t.toFixed(2)} terms-noul recall=${row.termsRecall} precision=${row.termsPrecision} | gate(all questions, non-first) recall=${row.gateRecall} precision=${row.gatePrecision} skippable-caught=${row.skippableCaught} claude-calls-saved=${row.claudeCallsSaved}${dropped.length ? ` DROPPED ${dropped.join(", ")}` : ""}`,
       )
     }
   }
@@ -563,7 +537,7 @@ async function main() {
     for (const t of chosen) {
       const kept = cs.filter((c) => {
         const g = gate.get(c)
-        return c.index === 0 || !g || g.terms >= t || g.facts >= t
+        return c.index === 0 || !g || !chunkGateSkips(g, t)
       })
       const gated = gradeDoc(d.truth, mergeExtractedContracts(kept.map((c) => extracted.get(c)!)))
       tally(`gated t=${t}`, gated)
