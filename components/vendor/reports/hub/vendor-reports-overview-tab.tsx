@@ -20,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 import { vendorReportsQueries } from "../vendor-reports-queries"
 import { StatCard } from "@/components/shared/stats/stat-card"
+import { RebateCapitalBreakdown } from "@/components/shared/stats/rebate-capital-breakdown"
 import type { ReportsDateRange } from "./vendor-reports-types"
 
 export interface VendorReportsOverviewTabProps {
@@ -70,11 +71,15 @@ export function VendorReportsOverviewTab({
           value={formatCurrency(data.stats.totalValue)}
         />
         <StatCard
-          label="Total Rebates"
+          label="Total Rebates (cash + capital)"
           value={formatCurrency(data.stats.totalRebates)}
           accent="text-green-600 dark:text-green-400"
         />
       </div>
+
+      <RebateCapitalBreakdown
+        columns={[{ key: "earned", label: "Earned", split: data.stats.rebateSplit }]}
+      />
 
       <div className="grid gap-6 md:grid-cols-2">
         <Card>

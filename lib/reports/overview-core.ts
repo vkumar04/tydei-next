@@ -9,7 +9,10 @@ import {
   type SpendRecord,
   type RebateRecord,
 } from "@/lib/reports/monthly-trend"
-import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
+import {
+  splitEarnedRebatesLifetime,
+  type RebateCapitalSplit,
+} from "@/lib/contracts/rebate-capital-filter"
 
 export interface ReportsOverviewPayload {
   lifecycle: LifecycleDistribution
@@ -18,6 +21,7 @@ export interface ReportsOverviewPayload {
     totalContracts: number
     totalValue: number
     totalRebates: number
+    rebateSplit: RebateCapitalSplit
   }
 }
 
@@ -35,6 +39,7 @@ export interface OverviewCogRow {
 export interface OverviewRebateRow {
   payPeriodEnd: Date
   rebateEarned: { toString(): string } | number | string | null | undefined
+  contract?: { contractType: string | null | undefined } | null
 }
 
 export function buildReportOverview(input: {
@@ -74,13 +79,15 @@ export function buildReportOverview(input: {
     referenceDate,
   })
 
-  const totalRebates = sumEarnedRebatesLifetime(
+  const rebateSplit = splitEarnedRebatesLifetime(
     rebateRows.map((r) => ({
       payPeriodEnd: r.payPeriodEnd,
       rebateEarned: r.rebateEarned,
+      contract: r.contract ?? null,
     })),
     referenceDate,
   )
+  const totalRebates = rebateSplit.total
 
   return {
     lifecycle,
@@ -89,6 +96,7 @@ export function buildReportOverview(input: {
       totalContracts,
       totalValue,
       totalRebates,
+      rebateSplit,
     },
   }
 }

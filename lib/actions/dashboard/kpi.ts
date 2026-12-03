@@ -10,15 +10,10 @@ import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import {
-  sumEarnedRebatesLifetime,
-  sumEarnedRebatesYTD,
-} from "@/lib/contracts/rebate-earned-filter"
-import {
-  sumCollectedOnRebatesEarnedInWindow,
-  sumCollectedRebates,
-  sumCollectedRebatesInWindow,
-} from "@/lib/contracts/rebate-collected-filter"
-import { getPeriodRangeStart } from "@/lib/dates/period-range"
+  buildDashboardRebateSplit,
+  dashboardRebateAggFromSplit,
+  type DashboardRebateSplit,
+} from "@/lib/dashboard/rebate-agg"
 import {
   computeDashboardKPIs,
   type DashboardKPIs,
@@ -44,6 +39,7 @@ import {
 } from "@/lib/alerts/priority-ranker"
 
 export interface DashboardKPISummary extends DashboardKPIs {
+  rebateSplit: DashboardRebateSplit
   spendProjection: SpendProjection
   alertSummary: AlertSummary
   topAlerts: RankedAlert[]
@@ -176,6 +172,7 @@ async function computeDashboardKPISummary(
         rebateEarned: true,
         collectionDate: true,
         rebateCollected: true,
+        contract: { select: { contractType: true } },
       },
     }),
     prisma.alert.findMany({
@@ -214,22 +211,12 @@ async function computeDashboardKPISummary(
   })
   const pendingAlerts = alertSummary.totalUnresolved
 
-  const ytdRangeStart = getPeriodRangeStart("ytd", referenceDate)
+  const rebateSplit = buildDashboardRebateSplit(rebateRows, referenceDate)
   const kpis = computeDashboardKPIs({
     contracts: kpiContracts,
     totalSpendYTD: Number(totalSpendYTDAgg._sum.extendedPrice ?? 0),
     onContractSpendYTD: Number(onContractSpendYTDAgg._sum.extendedPrice ?? 0),
-    rebateAgg: {
-      earnedYTD: sumEarnedRebatesYTD(rebateRows, referenceDate),
-      collectedYTD: sumCollectedRebatesInWindow(rebateRows, ytdRangeStart, referenceDate),
-      collectedOfEarnedYTD: sumCollectedOnRebatesEarnedInWindow(
-        rebateRows,
-        ytdRangeStart,
-        referenceDate,
-      ),
-      earnedLifetime: sumEarnedRebatesLifetime(rebateRows, referenceDate),
-      collectedLifetime: sumCollectedRebates(rebateRows),
-    },
+    rebateAgg: dashboardRebateAggFromSplit(rebateSplit),
     pendingAlerts,
     referenceDate,
   })
@@ -267,6 +254,7 @@ async function computeDashboardKPISummary(
 
   return serialize({
     ...kpis,
+    rebateSplit,
     spendProjection,
     alertSummary,
     topAlerts,

@@ -51,7 +51,11 @@ export async function getReportsOverview(input?: {
 
   const rebateRows = await prisma.rebate.findMany({
     where: rebateWhere,
-    select: { payPeriodEnd: true, rebateEarned: true },
+    select: {
+      payPeriodEnd: true,
+      rebateEarned: true,
+      contract: { select: { contractType: true } },
+    },
   })
 
   return serialize(
