@@ -59,6 +59,7 @@ function opportunity(overrides: Partial<RebateOpportunity>): RebateOpportunity {
     topTierThreshold: 50_000,
     contractProjected: 1_000,
     whatIf: null,
+    dip: null,
     ...overrides,
   }
 }

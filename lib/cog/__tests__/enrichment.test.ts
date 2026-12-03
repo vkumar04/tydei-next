@@ -50,6 +50,7 @@ describe("enrichCOGRecord", () => {
     expect(cols.savingsAmount).toBe(10)
     expect(cols.variancePercent).toBe(0)
     expect(cols.uomMismatch).toBe(false)
+    expect(cols.savingsSuppressedReason).toBeNull()
   })
 
   it("nulls savings and flags a unit-of-measure mismatch when the contract price is a whole multiple of unit cost", () => {
@@ -63,6 +64,7 @@ describe("enrichCOGRecord", () => {
     expect(cols.matchStatus).toBe("price_variance")
     expect(cols.savingsAmount).toBeNull()
     expect(cols.uomMismatch).toBe(true)
+    expect(cols.savingsSuppressedReason).toBe("uom_mismatch")
     expect(cols.variancePercent).toBe(-80)
   })
 
@@ -77,6 +79,8 @@ describe("enrichCOGRecord", () => {
     expect(cols.matchStatus).toBe("price_variance")
     expect(cols.variancePercent).toBeCloseTo(-86.7, 1)
     expect(cols.savingsAmount).toBeNull()
+    expect(cols.uomMismatch).toBe(false)
+    expect(cols.savingsSuppressedReason).toBe("exceeds_spend")
   })
 
   it("Charles 2026-04-29 Bug C: keeps savings when ratio is plausible (≤10×)", () => {

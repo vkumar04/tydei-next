@@ -172,7 +172,7 @@ describe("getFacilityAnalysisData — scope", () => {
     expect(d.netRevenue).toBeGreaterThan(d.annualizedVendorSpend)
     expect(d.measuredReimbursement).toBeCloseTo(300 * (12 / d.windowMonths), 4)
     expect(d.annualCaseVolume).toBe(Math.round(1 * (12 / d.windowMonths)))
-    expect(d.reimbursementCoverage).toEqual({ withRate: 1, totalCases: 1 })
+    expect(d.reimbursementCoverage).toEqual({ withRate: 1, estimated: 0, totalCases: 1 })
     expect(d.avgCoveredCaseReimbursement).toBe(300)
   })
 

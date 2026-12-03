@@ -11,6 +11,10 @@ import {
   updatePayorContractSchema,
   payorContractRateSchema,
 } from "@/lib/validators/payor-contracts"
+import {
+  multiProcedureRuleToJson,
+  parseMultiProcedureRule,
+} from "@/lib/case-costing/multi-procedure-rule"
 import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
 import { keyBelongsToTenant } from "@/lib/uploads/key-policy"
@@ -19,7 +23,12 @@ import {
   assertNoDuplicatePayorContract,
   assertPayorTermOrder,
   importPayorCptRatesAtomically,
+  lockPayorContractRow,
 } from "@/lib/case-costing/payor-contract-writes"
+import {
+  countStrandedPayorLinks,
+  payorTermOrStatusChanged,
+} from "@/lib/case-costing/stranded-payor-links"
 
 export async function createFacilityPayorContract(input: CreatePayorContractInput) {
   const session = await requireFacility()
@@ -61,6 +70,7 @@ export async function createFacilityPayorContract(input: CreatePayorContractInpu
         status: parsed.status ?? "active",
         cptRates: JSON.parse(JSON.stringify(cptRates)),
         grouperRates: JSON.parse(JSON.stringify(grouperRates)),
+        multiProcedureRule: multiProcedureRuleToJson(parsed.multiProcedureRule ?? null),
         implantPassthrough: parsed.implantPassthrough,
         implantMarkup: parsed.implantMarkup,
         notes: parsed.notes,
@@ -76,7 +86,11 @@ export async function createFacilityPayorContract(input: CreatePayorContractInpu
     action: "payor_contract.created",
     entityType: "payorContract",
     entityId: contract.id,
-    metadata: { payorName: parsed.payorName, cptRateCount: cptRates.length },
+    metadata: {
+      payorName: parsed.payorName,
+      cptRateCount: cptRates.length,
+      multiProcedureRule: parsed.multiProcedureRule ?? null,
+    },
   })
 
   return serialize(contract)
@@ -106,14 +120,20 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
   if (parsed.grouperRates !== undefined) {
     data.grouperRates = parsed.grouperRates as Prisma.InputJsonValue
   }
+  if (parsed.multiProcedureRule !== undefined) {
+    data.multiProcedureRule = multiProcedureRuleToJson(parsed.multiProcedureRule)
+  }
 
-  const contract = await prisma.$transaction(async (tx) => {
+  const { contract, previousRule, strandedPayorLinks } = await prisma.$transaction(async (tx) => {
+    await lockPayorContractRow(tx, { id, facilityId: session.facility.id })
     const existing = await tx.payorContract.findUniqueOrThrow({
       where: { id, facilityId: session.facility.id },
       select: {
         id: true,
+        multiProcedureRule: true,
         payorName: true,
         contractNumber: true,
+        status: true,
         effectiveDate: true,
         expirationDate: true,
       },
@@ -133,10 +153,17 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
         excludeId: existing.id,
       })
     }
-    return tx.payorContract.update({
+    const updated = await tx.payorContract.update({
       where: { id: existing.id, facilityId: session.facility.id },
       data,
     })
+    return {
+      contract: updated,
+      previousRule: parseMultiProcedureRule(existing.multiProcedureRule),
+      strandedPayorLinks: payorTermOrStatusChanged(existing, updated)
+        ? await countStrandedPayorLinks(tx, updated)
+        : null,
+    }
   })
 
   await logAudit({
@@ -148,10 +175,17 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
       source: "facility",
       fields: Object.keys(data),
       ...(parsed.cptRates !== undefined && { cptRateCount: parsed.cptRates.length }),
+      ...(parsed.multiProcedureRule !== undefined && {
+        multiProcedureRule: {
+          from: previousRule ? multiProcedureRuleToJson(previousRule) : null,
+          to: parsed.multiProcedureRule,
+        },
+      }),
+      ...(strandedPayorLinks && { strandedPayorLinks: { ...strandedPayorLinks } }),
     },
   })
 
-  return serialize(contract)
+  return serialize({ ...contract, strandedPayorLinks })
 }
 
 export async function deleteFacilityPayorContract(id: string) {
@@ -159,6 +193,7 @@ export async function deleteFacilityPayorContract(id: string) {
   await requireCanMutate()
 
   const existing = await prisma.$transaction(async (tx) => {
+    await lockPayorContractRow(tx, { id, facilityId: session.facility.id })
     const found = await tx.payorContract.findUniqueOrThrow({
       where: { id, facilityId: session.facility.id },
       select: { s3Key: true },

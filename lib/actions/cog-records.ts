@@ -19,6 +19,10 @@ import {
 } from "@/lib/contracts/recompute/after-cog-change"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { cogRecordsOrderBy } from "@/lib/cog/cog-records-order-by"
+import {
+  toSavingsSuppressedReason,
+  type SavingsSuppressedReason,
+} from "@/lib/cog/savings"
 
 export async function getCOGRecords(input: COGFilters) {
   const { facility } = await requireFacility()
@@ -324,6 +328,7 @@ export async function getCOGStats() {
     onContractCount,
     vendorGroups,
     dateRange,
+    suppressedGroups,
   ] = await Promise.all([
     prisma.cOGRecord.count({
       where: { facilityId: facility.id },
@@ -352,7 +357,26 @@ export async function getCOGStats() {
       _min: { transactionDate: true },
       _max: { transactionDate: true },
     }),
+    prisma.cOGRecord.groupBy({
+      by: ["savingsSuppressedReason"],
+      where: {
+        facilityId: facility.id,
+        savingsSuppressedReason: { not: null },
+      },
+      _count: { id: true },
+    }),
   ])
+
+  const priceDiscrepancyByReason: Record<SavingsSuppressedReason, number> = {
+    uom_mismatch: 0,
+    exceeds_spend: 0,
+  }
+  for (const g of suppressedGroups) {
+    const reason = toSavingsSuppressedReason(g.savingsSuppressedReason)
+    if (reason) priceDiscrepancyByReason[reason] += g._count.id
+  }
+  const priceDiscrepancyCount =
+    priceDiscrepancyByReason.uom_mismatch + priceDiscrepancyByReason.exceeds_spend
 
   const totalSpend = Number(totalSpendResult._sum.extendedPrice ?? 0)
   const offContractCount = totalItems - onContractCount
@@ -409,6 +433,8 @@ export async function getCOGStats() {
     totalSpend,
     onContractCount,
     offContractCount,
+    priceDiscrepancyCount,
+    priceDiscrepancyByReason,
     uniqueVendors,
     topVendors,
     minPODate: dateRange._min.transactionDate ?? null,

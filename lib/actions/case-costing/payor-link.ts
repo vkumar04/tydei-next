@@ -7,6 +7,7 @@ import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
 import { payorRateEligibleContractWhere } from "@/lib/case-costing/payor-rate-schedule"
+import { lockPayorContractRow } from "@/lib/case-costing/payor-contract-writes"
 import {
   payorContractTermContains,
   payorDayKey,
@@ -34,6 +35,12 @@ export async function setCasePayorContract(
   const payorLinkSource = input.payorContractId ? "manual" : null
 
   const previous = await prisma.$transaction(async (tx) => {
+    if (input.payorContractId) {
+      await lockPayorContractRow(tx, {
+        id: input.payorContractId,
+        facilityId: facility.id,
+      })
+    }
     const existing = await tx.case.findFirst({
       where: { id: input.caseId, facilityId: facility.id },
       select: {

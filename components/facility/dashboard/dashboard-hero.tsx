@@ -4,6 +4,8 @@ import { AlertTriangle, LayoutDashboard } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { formatCurrency, formatNumber } from "@/lib/formatting"
+import { RebateCapitalBreakdown } from "@/components/shared/stats/rebate-capital-breakdown"
+import type { DashboardRebateSplit } from "@/lib/dashboard/rebate-agg"
 
 export interface DashboardHeroProps {
   totalContracts: number
@@ -15,6 +17,7 @@ export interface DashboardHeroProps {
   totalRebatesCollectedYTD: number
   rebateCollectionRateYTD: number
   totalRebatesEarnedLifetime: number
+  rebateSplit?: DashboardRebateSplit
   pendingAlerts: number
 }
 
@@ -39,6 +42,7 @@ export function DashboardHero({
   totalRebatesCollectedYTD,
   rebateCollectionRateYTD,
   totalRebatesEarnedLifetime,
+  rebateSplit,
   pendingAlerts,
 }: DashboardHeroProps) {
   const onContractPct = percent(onContractSpendYTD, totalSpendYTD)
@@ -93,7 +97,7 @@ export function DashboardHero({
           }
         />
         <HeroStat
-          label="Rebates"
+          label={rebateSplit ? "Rebates (cash + capital)" : "Rebates"}
           value={formatCurrency(totalRebatesEarnedYTD)}
           sublabel={`Earned YTD · ${collectionRate} of it collected · ${formatCurrency(totalRebatesCollectedYTD)} received YTD across all periods · ${formatCurrency(totalRebatesEarnedLifetime)} earned lifetime`}
           tone={
@@ -111,6 +115,25 @@ export function DashboardHero({
           tone={pendingAlerts === 0 ? "positive" : "negative"}
         />
       </div>
+      {rebateSplit ? (
+        <RebateCapitalBreakdown
+          className="mt-6"
+          columns={[
+            { key: "earnedYTD", label: "Earned YTD", split: rebateSplit.earnedYTD },
+            { key: "collectedYTD", label: "Received YTD", split: rebateSplit.collectedYTD },
+            {
+              key: "earnedLifetime",
+              label: "Earned lifetime",
+              split: rebateSplit.earnedLifetime,
+            },
+            {
+              key: "collectedLifetime",
+              label: "Received lifetime",
+              split: rebateSplit.collectedLifetime,
+            },
+          ]}
+        />
+      ) : null}
     </section>
   )
 }

@@ -8,8 +8,16 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { CaseInput, CaseSupplyInput } from "@/lib/validators/cases"
 import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
-import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import {
+  resolveCaseReimbursement,
+  scheduleContractName,
+} from "@/lib/case-costing/cpt-rate-map"
+import type { ReimbursementBasis } from "@/lib/case-costing/reimbursement-basis"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
+import {
+  avgMarginPerPricedCase,
+  pricedCaseMargin,
+} from "@/lib/case-costing/priced-margin"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { staleCaseDateWarning } from "@/lib/case-costing/stale-case-date-warning"
 import { normalizeImportedPayorClass } from "@/lib/case-costing/payor-mix"
@@ -23,6 +31,8 @@ export interface CaseWithRelations {
   primaryCptCode: string | null
   totalSpend: number
   totalReimbursement: number
+  reimbursementBasis: ReimbursementBasis
+  reimbursementContractName: string | null
   margin: number
   complianceStatus: string
   procedureCount: number
@@ -39,6 +49,8 @@ export interface CaseDetail {
   timeOutOr: string | null
   totalSpend: number
   totalReimbursement: number
+  reimbursementBasis: ReimbursementBasis
+  reimbursementContractName: string | null
   margin: number
   complianceStatus: string
   procedures: { id: string; cptCode: string; description: string | null }[]
@@ -68,7 +80,11 @@ export interface CaseCostingReport {
   totalSpend: number
   avgCostPerCase: number
   totalReimbursement: number
-  avgMargin: number
+  pricedCaseCount: number
+  avgMarginPerPricedCase: number | null
+  contractedReimbursement: number
+  estimatedReimbursement: number
+  estimatedCaseCount: number
   complianceRate: number
   monthlyCosts: { month: string; spend: number; reimbursement: number }[]
   topSurgeons: { name: string; cases: number; spend: number }[]
@@ -119,7 +135,7 @@ export async function getCases(input: {
 
   return serialize({
     cases: records.map((c) => {
-      const effectiveReimbursement = resolveCaseReimbursement(
+      const reimbursement = resolveCaseReimbursement(
         {
           storedReimbursement: Number(c.totalReimbursement),
           payorClass: c.payorClass,
@@ -130,6 +146,7 @@ export async function getCases(input: {
         cptRateSchedule,
         c.dateOfSurgery,
       )
+      const effectiveReimbursement = reimbursement.amount
       const effectiveMargin = effectiveReimbursement - Number(c.totalSpend)
 
       return {
@@ -140,6 +157,11 @@ export async function getCases(input: {
         primaryCptCode: c.primaryCptCode,
         totalSpend: Number(c.totalSpend),
         totalReimbursement: effectiveReimbursement,
+        reimbursementBasis: reimbursement.basis,
+        reimbursementContractName: scheduleContractName(
+          cptRateSchedule,
+          reimbursement.payorContractId,
+        ),
         margin: effectiveMargin,
         complianceStatus: c.complianceStatus,
         procedureCount: c.procedures.length,
@@ -153,13 +175,28 @@ export async function getCases(input: {
 export async function getCase(id: string): Promise<CaseDetail> {
   const { facility } = await requireFacility()
 
-  const c = await prisma.case.findUniqueOrThrow({
-    where: { id, facilityId: facility.id },
-    include: {
-      procedures: true,
-      supplies: true,
+  const [c, cptRateSchedule] = await Promise.all([
+    prisma.case.findUniqueOrThrow({
+      where: { id, facilityId: facility.id },
+      include: {
+        procedures: true,
+        supplies: true,
+      },
+    }),
+    loadPayorRateSchedule(facility.id),
+  ])
+  const reimbursement = resolveCaseReimbursement(
+    {
+      storedReimbursement: Number(c.totalReimbursement),
+      payorClass: c.payorClass,
+      payorContractId: c.payorContractId,
+      primaryCptCode: c.primaryCptCode,
+      procedureCptCodes: c.procedures.map((p) => p.cptCode),
     },
-  })
+    cptRateSchedule,
+    c.dateOfSurgery,
+  )
+  const effectiveReimbursement = reimbursement.amount
 
   return serialize({
     id: c.id,
@@ -170,8 +207,13 @@ export async function getCase(id: string): Promise<CaseDetail> {
     timeInOr: c.timeInOr,
     timeOutOr: c.timeOutOr,
     totalSpend: Number(c.totalSpend),
-    totalReimbursement: Number(c.totalReimbursement),
-    margin: Number(c.margin),
+    totalReimbursement: effectiveReimbursement,
+    reimbursementBasis: reimbursement.basis,
+    reimbursementContractName: scheduleContractName(
+      cptRateSchedule,
+      reimbursement.payorContractId,
+    ),
+    margin: effectiveReimbursement - Number(c.totalSpend),
     complianceStatus: c.complianceStatus,
     procedures: c.procedures.map((p) => ({
       id: p.id,
@@ -510,7 +552,7 @@ export async function getCaseCostingReportData(input: {
     }),
     loadPayorRateSchedule(facility.id),
   ])
-  const reimbursementFor = (c: (typeof cases)[number]): number =>
+  const reimbursementFor = (c: (typeof cases)[number]) =>
     resolveCaseReimbursement(
       {
         storedReimbursement: Number(c.totalReimbursement),
@@ -525,10 +567,17 @@ export async function getCaseCostingReportData(input: {
 
   const totalCases = cases.length
   const totalSpend = cases.reduce((s, c) => s + Number(c.totalSpend), 0)
-  const totalReimbursement = cases.reduce(
-    (s, c) => s + reimbursementFor(c),
-    0
+  const priced = pricedCaseMargin(
+    cases.map((c) => {
+      const reimbursement = reimbursementFor(c)
+      return {
+        totalSpend: Number(c.totalSpend),
+        totalReimbursement: reimbursement.amount,
+        reimbursementBasis: reimbursement.basis,
+      }
+    }),
   )
+  const totalReimbursement = priced.pricedReimbursement
   const compliant = cases.filter(
     (c) => c.complianceStatus === "compliant"
   ).length
@@ -538,7 +587,7 @@ export async function getCaseCostingReportData(input: {
     const month = c.dateOfSurgery.toISOString().slice(0, 7)
     const entry = monthlyMap.get(month) ?? { spend: 0, reimbursement: 0 }
     entry.spend += Number(c.totalSpend)
-    entry.reimbursement += reimbursementFor(c)
+    entry.reimbursement += reimbursementFor(c).amount
     monthlyMap.set(month, entry)
   }
 
@@ -556,10 +605,11 @@ export async function getCaseCostingReportData(input: {
     totalSpend,
     avgCostPerCase: totalCases > 0 ? totalSpend / totalCases : 0,
     totalReimbursement,
-    avgMargin:
-      totalCases > 0
-        ? (totalReimbursement - totalSpend) / totalCases
-        : 0,
+    pricedCaseCount: priced.pricedCaseCount,
+    avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
+    contractedReimbursement: priced.split.contractedReimbursement,
+    estimatedReimbursement: priced.split.estimatedReimbursement,
+    estimatedCaseCount: priced.split.estimatedCaseCount,
     complianceRate: totalCases > 0 ? (compliant / totalCases) * 100 : 0,
     monthlyCosts: Array.from(monthlyMap.entries())
       .sort(([a], [b]) => a.localeCompare(b))

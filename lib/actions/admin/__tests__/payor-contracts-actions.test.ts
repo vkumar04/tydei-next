@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   queryRaw: vi.fn(),
   facilityFind: vi.fn(),
   caseUpdateMany: vi.fn(),
+  caseFindMany: vi.fn(),
   logAudit: vi.fn(),
 }))
 
@@ -26,7 +27,7 @@ vi.mock("@/lib/db", () => {
       delete: m.remove,
     },
     facility: { findUniqueOrThrow: m.facilityFind },
-    case: { updateMany: m.caseUpdateMany },
+    case: { updateMany: m.caseUpdateMany, findMany: m.caseFindMany },
     $queryRaw: m.queryRaw,
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       order.inTransaction = true
@@ -86,7 +87,11 @@ beforeEach(() => {
   for (const fn of Object.values(m)) fn.mockReset()
   m.findMany.mockResolvedValue([])
   m.count.mockResolvedValue(0)
-  m.queryRaw.mockResolvedValue([])
+  m.queryRaw.mockImplementation(async () => {
+    order.calls.push(`lock:${order.inTransaction}`)
+    return []
+  })
+  m.caseFindMany.mockResolvedValue([])
   m.create.mockResolvedValue({ id: "pc-new" })
   m.findUniqueOrThrow.mockResolvedValue(EXISTING)
   order.calls = []
@@ -149,6 +154,7 @@ describe("createPayorContract", () => {
     expect(data).not.toHaveProperty("s3Key")
     expect(data).not.toHaveProperty("uploadedAt")
     expect(data.uploadedBy).toBe("admin-1")
+    expect(data.multiProcedureRule).toEqual({})
     expect(m.logAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: "admin-1",
@@ -192,6 +198,84 @@ describe("updatePayorContract", () => {
     expect(call.metadata.changes).toEqual({ status: { from: "active", to: "expired" } })
   })
 
+  it("a partial update leaves the multiple-procedure rule alone", async () => {
+    await updatePayorContract("pc-1", { notes: "x" })
+    expect(m.update.mock.calls[0]![0].data).not.toHaveProperty("multiProcedureRule")
+  })
+
+  it("writes a multiple-procedure rule in the canonical shape and audits from the stored legacy shape", async () => {
+    m.findUniqueOrThrow.mockResolvedValue({
+      ...EXISTING,
+      multiProcedureRule: { reductionPercent: 50, appliesTo: "secondary" },
+    })
+    const rule = { primaryPercent: 100, secondaryPercent: 60, additionalPercent: 25 }
+    const result = await updatePayorContract("pc-1", { multiProcedureRule: rule })
+    expect(result.ok).toBe(true)
+    expect(m.update.mock.calls[0]![0].data).toEqual({ multiProcedureRule: rule })
+    expect(m.logAudit.mock.calls[0]![0].metadata.changes).toEqual({
+      multiProcedureRule: {
+        from: { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null },
+        to: rule,
+      },
+    })
+  })
+
+  it("clears the rule to {} on null and rejects an out-of-range percent", async () => {
+    await updatePayorContract("pc-1", { multiProcedureRule: null })
+    expect(m.update.mock.calls[0]![0].data).toEqual({ multiProcedureRule: {} })
+    const bad = await updatePayorContract("pc-1", {
+      multiProcedureRule: { primaryPercent: 100, secondaryPercent: 101, additionalPercent: null },
+    })
+    expect(bad.ok).toBe(false)
+    expect(m.update).toHaveBeenCalledTimes(1)
+  })
+
+  it("an edit that leaves the term and status alone reports no stranded links", async () => {
+    const result = await updatePayorContract("pc-1", { notes: "x" })
+    expect(result).toEqual({ ok: true, data: { id: "pc-1", strandedPayorLinks: null } })
+    expect(m.caseFindMany).not.toHaveBeenCalled()
+  })
+
+  it("narrowing the term returns the linked cases outside it, read at the contract's facility", async () => {
+    m.caseFindMany.mockResolvedValue([
+      { dateOfSurgery: new Date("2024-06-01") },
+      { dateOfSurgery: new Date("2025-06-01") },
+    ])
+    const result = await updatePayorContract("pc-1", { expirationDate: "2024-12-31" })
+    expect(result).toEqual({
+      ok: true,
+      data: { id: "pc-1", strandedPayorLinks: { outOfTerm: 1, ineligible: 0 } },
+    })
+    expect(m.caseFindMany.mock.calls[0]![0].where).toEqual({
+      payorContractId: "pc-1",
+      facilityId: "fac-1",
+    })
+    expect(m.logAudit.mock.calls[0]![0].metadata.strandedPayorLinks).toEqual({
+      outOfTerm: 1,
+      ineligible: 0,
+    })
+  })
+
+  it("a status that stops pricing returns every linked case as ineligible", async () => {
+    m.caseFindMany.mockResolvedValue([
+      { dateOfSurgery: new Date("2024-06-01") },
+      { dateOfSurgery: new Date("2025-06-01") },
+    ])
+    const result = await updatePayorContract("pc-1", { status: "terminated" })
+    expect(result).toMatchObject({
+      ok: true,
+      data: { strandedPayorLinks: { outOfTerm: 0, ineligible: 2 } },
+    })
+  })
+
+  it("locks the contract row before reading it", async () => {
+    await updatePayorContract("pc-1", { notes: "x" })
+    expect(order.calls).toEqual(["lock:true", "update:true"])
+    expect(m.queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      m.findUniqueOrThrow.mock.invocationCallOrder[0]!,
+    )
+  })
+
   it("surfaces a missing record as a SafeResult error", async () => {
     m.findUniqueOrThrow.mockRejectedValue(
       Object.assign(new Error("No record"), {
@@ -226,7 +310,7 @@ describe("deletePayorContract / assignPayorContractToFacility", () => {
       where: { payorContractId: "pc-1" },
       data: { payorContractId: null, payorLinkSource: null },
     })
-    expect(order.calls).toEqual(["unlink:true", "delete:true"])
+    expect(order.calls).toEqual(["lock:true", "unlink:true", "delete:true"])
   })
 
   it("moving a contract clears the links from the old facility's cases in the same transaction", async () => {
@@ -236,7 +320,10 @@ describe("deletePayorContract / assignPayorContractToFacility", () => {
       where: { payorContractId: "pc-1", facilityId: "fac-1" },
       data: { payorContractId: null, payorLinkSource: null },
     })
-    expect(order.calls).toEqual(["unlink:true", "update:true"])
+    expect(order.calls).toEqual(["lock:true", "unlink:true", "update:true"])
+    expect(m.queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      m.findUniqueOrThrow.mock.invocationCallOrder[0]!,
+    )
   })
 
   it("a refused move leaves the links alone", async () => {

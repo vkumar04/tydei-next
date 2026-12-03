@@ -56,8 +56,21 @@ import {
   useCreatePayorContract,
   useDeletePayorContract,
   useImportPayorRates,
+  useUpdatePayorContract,
 } from "@/hooks/use-payor-contracts-manager"
 import type { CreatePayorContractInput } from "@/lib/validators/payor-contracts"
+import { MultiProcedureRuleFields } from "@/components/shared/payor-contracts/multi-procedure-rule-fields"
+import {
+  EMPTY_MULTI_PROCEDURE_RULE_FORM,
+  formatMultiProcedureRule,
+  multiProcedureRuleCaption,
+  multiProcedureRuleFromForm,
+  multiProcedureRuleToForm,
+  multiProcedureRuleFromExtraction,
+  sameMultiProcedureRule,
+  type MultiProcedureRule,
+  type MultiProcedureRuleForm,
+} from "@/lib/case-costing/multi-procedure-rule"
 
 interface PayorContractsManagerProps {
   facilityId: string
@@ -95,6 +108,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
   const createMutation = useCreatePayorContract()
   const deleteMutation = useDeletePayorContract()
   const importRatesMutation = useImportPayorRates()
+  const updateMutation = useUpdatePayorContract()
   const canMutate = useCanMutate()
 
   const [showUploadDialog, setShowUploadDialog] = useState(false)
@@ -108,6 +122,9 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
   const [effectiveDate, setEffectiveDate] = useState("")
   const [expirationDate, setExpirationDate] = useState("")
   const [notes, setNotes] = useState("")
+  const [ruleForm, setRuleForm] = useState<MultiProcedureRuleForm>({
+    ...EMPTY_MULTI_PROCEDURE_RULE_FORM,
+  })
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [isExtracting, setIsExtracting] = useState(false)
@@ -130,6 +147,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
     setEffectiveDate("")
     setExpirationDate("")
     setNotes("")
+    setRuleForm({ ...EMPTY_MULTI_PROCEDURE_RULE_FORM })
     setSelectedFile(null)
     setIsExtracting(false)
     setExtractionProgress(0)
@@ -200,6 +218,9 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
         }),
       )
       setExtractedGroupers(groupers)
+      setRuleForm(
+        multiProcedureRuleToForm(multiProcedureRuleFromExtraction(extracted.multiProcedureRules)),
+      )
       setExtractionDone(true)
 
       toast.success(
@@ -218,6 +239,12 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
       return
     }
 
+    const rule = multiProcedureRuleFromForm(ruleForm)
+    if (!rule.ok) {
+      toast.error(rule.error)
+      return
+    }
+
     const manualRates = rateText ? parseCPTRatesFromText(rateText) : []
     const allRates = [...extractedRates, ...manualRates]
 
@@ -231,6 +258,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
       status: "active",
       cptRates: allRates,
       grouperRates: extractedGroupers,
+      multiProcedureRule: rule.rule,
       implantPassthrough: true,
       implantMarkup: 0,
       notes: notes || undefined,
@@ -558,6 +586,12 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                 </p>
               </div>
 
+              <MultiProcedureRuleFields
+                idPrefix="payor-multiProcedureRule"
+                value={ruleForm}
+                onChange={setRuleForm}
+              />
+
               <div className="space-y-2">
                 <Label>Notes</Label>
                 <Input
@@ -696,7 +730,29 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                   <span className="text-muted-foreground">Implant Markup:</span>{" "}
                   {previewContract.implantMarkup}%
                 </div>
+                <div className="sm:col-span-2">
+                  <span className="text-muted-foreground">Multiple Procedure Rule:</span>{" "}
+                  {formatMultiProcedureRule(previewContract.multiProcedureRule)}
+                  <span className="text-muted-foreground">
+                    {" — "}
+                    {multiProcedureRuleCaption(previewContract.multiProcedureRule)}
+                  </span>
+                </div>
               </div>
+
+              {canMutate && (
+                <PreviewRuleEditor
+                  key={`${previewContract.id}:${formatMultiProcedureRule(previewContract.multiProcedureRule)}`}
+                  stored={previewContract.multiProcedureRule}
+                  saving={updateMutation.isPending}
+                  onSave={(rule) =>
+                    updateMutation.mutate({
+                      id: previewContract.id,
+                      input: { multiProcedureRule: rule },
+                    })
+                  }
+                />
+              )}
 
               <div>
                 <h4 className="font-medium mb-2">CPT Rates ({previewContract.cptRates.length})</h4>
@@ -734,6 +790,49 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
           )}
         </DialogContent>
       </Dialog>
+    </div>
+  )
+}
+
+function PreviewRuleEditor({
+  stored,
+  saving,
+  onSave,
+}: {
+  stored: MultiProcedureRule | null
+  saving: boolean
+  onSave: (rule: MultiProcedureRule | null) => void
+}) {
+  const [form, setForm] = useState<MultiProcedureRuleForm>(() =>
+    multiProcedureRuleToForm(stored),
+  )
+  const result = multiProcedureRuleFromForm(form)
+  const changed = result.ok && !sameMultiProcedureRule(result.rule, stored)
+  return (
+    <div className="space-y-2 rounded-md border p-3">
+      <MultiProcedureRuleFields
+        idPrefix="preview-multiProcedureRule"
+        value={form}
+        onChange={setForm}
+        disabled={saving}
+      />
+      {!result.ok && (
+        <p className="text-xs text-destructive" role="alert">
+          {result.error}
+        </p>
+      )}
+      <div className="flex justify-end">
+        <Button
+          size="sm"
+          disabled={!changed || saving}
+          onClick={() => {
+            if (result.ok) onSave(result.rule)
+          }}
+        >
+          {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          Save Rule
+        </Button>
+      </div>
     </div>
   )
 }

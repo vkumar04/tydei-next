@@ -54,6 +54,7 @@ E2E_REAL_AI=1 bun run test:e2e   # also run @real-ai specs — real Claude calls
 bun run test:visual      # playwright visual
 bun scripts/eval-column-mapping.ts        # Sonnet vs Jev vs local header matching
 bun scripts/eval-contract-extraction.ts   # per-model extraction accuracy; CHECK=1 scores the Jev cross-check
+bun scripts/eval-chunk-jev.ts             # chunked path: Jev chunk gate + per-chunk check; DRY=1 makes no API calls
 ```
 
 The authoritative `DATABASE_URL` is in `.env` — trust it over any value
@@ -278,7 +279,8 @@ never the test.
          case from that contract only — no rate for the CPT, or a surgery
          date outside the contract's term, is $0, never a fall back to the
          pool — and the case counts toward that contract alone on the
-         single-contract surfaces, whatever its `payorClass` says;
+         single-contract surfaces, whatever its `payorClass` says (and only
+         while its surgery date is inside the term, like every case there);
       3. a link that is not in that list (another facility's contract, a
          deleted one, a status that is not rate-eligible) is ignored and the
          `payorClass` heuristic below applies;
@@ -294,8 +296,35 @@ never the test.
       when clearing) and audits the change. It refuses a contract that is
       not rate-eligible (`payorRateEligibleContractWhere`) and one whose
       term does not contain the case's surgery date
-      (`payorContractTermContains`), so a new manual link always prices.
-      Imports do not set the link yet.
+      (`payorContractTermContains`), so a new manual link is rate-eligible
+      and in term on the day it is made. It still prices $0 when the
+      contract has no rate for any of the case's CPTs. Imports do not set
+      the link yet.
+
+      A later contract edit can strand a link. `updateFacilityPayorContract`
+      and the admin `updatePayorContract` count, after a change to the term
+      or the status, every case linked to the contract that is out of term
+      (left off the contract's card; $0 unless it has a stored
+      reimbursement) or on a status that is not rate-eligible (the link is
+      ignored and the `payorClass` heuristic applies) with
+      `countStrandedPayorLinks` (`lib/case-costing/stranded-payor-links.ts`),
+      return it as `strandedPayorLinks`, and write it to the audit log. The
+      count is the state after the edit, not what the edit changed, so the
+      toast says "N linked cases are outside the contract's term" and never
+      "now". The client calls `warnStrandedPayorLinks("<action label>",
+      result)` (`hooks/stranded-payor-links-toast.ts`), which shows a
+      warning toast. A new caller must do both halves. The payor margin
+      card's `linkedOutOfTermCases` is the same set through the same
+      `strandedPayorLinks` function.
+
+      Every transaction that links a case to a payor contract, or edits,
+      moves or deletes one, first takes the row lock with
+      `lockPayorContractRow(tx, { id, facilityId? })`
+      (`lib/case-costing/payor-contract-writes.ts`, `SELECT … FOR UPDATE`;
+      facility actions pass their `facilityId`) and only then reads and
+      validates. That is what keeps a link written while an admin moves the
+      contract from pointing across facilities: without the lock the move's
+      `case.updateMany` can run before the link commits.
 
       `payorContractId IS NULL` is the source of truth for "unlinked".
       `payorLinkSource` means something only while the id is set; never
@@ -309,14 +338,215 @@ never the test.
     - **Single-contract surfaces price through the same resolver.** The
       payor margin card (`getPayorContractMarginSummary`) and the margin
       calculator (`calculatePayorMargins`) filter with
-      `casesCompatibleWithPayorContract` and price every remaining case
-      with `resolveCaseReimbursement` on the single-contract schedule from
-      `loadPayorContractRateSchedule`: stored reimbursement first, then the
-      best in-term rate across the primary and procedure CPTs. A case is
-      "matched" when that amount is above zero, so one contract shows the
-      same matched count and total on both, and the totals reconcile with
-      the facility-wide surfaces. Never call `rateAsOf` or
-      `lookupReimbursement` from an action.
+      `casesCompatibleWithPayorContract`, keep only the cases whose surgery
+      date is inside the contract's term (`payorContractTermContains`), and
+      price every remaining case with `resolveCaseReimbursement` on the
+      single-contract schedule from `loadPayorContractRateSchedule`: stored
+      reimbursement first, then the contract's in-term rates for the primary
+      and procedure CPTs under its multiple-procedure rule (below). A case
+      outside the term is on neither surface,
+      whether or not it has a stored reimbursement: the contract did not
+      cover it. A case is "priced" when that amount is above zero
+      (`pricedCases`; it may come from a stored reimbursement, not a CPT
+      rate), and the margin and margin % are `pricedCaseMargin` over the
+      same list, so one contract shows the same priced count, total and
+      margin on both, and each case is priced the same on every surface.
+      Per-contract totals do not sum to the facility total: a pooled case
+      counts on every compatible contract, and a case outside every
+      compatible contract's term counts on none. Never call `rateAsOf` from
+      an action.
+    - **Multiple-procedure pricing.** `PayorContract.multiProcedureRule` is
+      one shape, `{ primaryPercent, secondaryPercent, additionalPercent |
+      null }`, each 0–100 (`multiProcedureRuleSchema`,
+      `lib/validators/payor-contracts.ts`); `{}` means the contract has no
+      rule. Read it only through `parseMultiProcedureRule`
+      (`lib/case-costing/multi-procedure-rule.ts`), which returns `null` for
+      `{}` or anything unreadable and still reads the two legacy shapes
+      (`{ primary, secondary }`, `{ reductionPercent, appliesTo:
+      "secondary" }`); write it with `multiProcedureRuleToJson`. The facility
+      and admin create/update actions accept `multiProcedureRule` (`null`
+      clears it), and the extraction's `multiProcedureRules` pre-fills the
+      facility form. `resolveCaseReimbursement` prices each allowed contract
+      on its own: `rateAsOf` for every distinct CPT on the case (primary and
+      procedures together) against that contract's rates, ranked highest
+      first, then `multiProcedurePayable` — with a rule, first × primary %,
+      second × secondary %, the rest × additional % (secondary % when null),
+      each line rounded to the cent; with no rule, the highest rate alone.
+      Two contracts' rates are never mixed. Which contract's amount the
+      case gets depends on whether the allowed contracts are the same payor:
+      - Contracts of the same payor (`sameContractPayor`: same `payorType`
+        and `payorNameMatches` on their names; on the schedule,
+        `CptRateSchedule.samePayor(idA, idB)`) are a duplicate or a renewal.
+        The more current one for the case replaces the other, even when it
+        pays less — a renewal with lower rates replaces the old contract,
+        and a dated schedule beats an undated copy. Only when dating cannot
+        decide (nothing dates either one, the same dates, no surgery date)
+        does the higher amount win. A contract with no rate for the case
+        never wins.
+        - **Term start decides first; rate dates only break a tie**
+          (`isMoreCurrent`). The contract with the later term start
+          (`effectiveDate`) is the more current one, whichever CPTs the
+          case carries, so an evergreen contract amended in place never
+          outranks its renewal for some codes and not others. Rate dates
+          are compared only when the term starts are equal. A contract
+          with no term start is placed by its rate date instead.
+        - **A rate's date** is its `effectiveDate`, or its contract's term
+          start when the rate has none, and never earlier than the term
+          start. A rate that is not yet in effect on the surgery date (the
+          fallback to the contract's earliest rate) counts from the term
+          start too, so a renewal whose first rate starts a few weeks into
+          its term is not left undated. A rate with no date on a contract
+          with no term start stays undated.
+        - **A contract's rate date for a case** is the oldest of the dates
+          of the rates it prices that case with (undated rates are left
+          out). One code amended later does not make a contract current
+          for a case that also uses its older rates.
+        - **Same-payor matching is pairwise, and a drop is final.** A
+          generic name ("Blue Cross Blue Shield") matches each state plan,
+          while two state plans do not match each other. A contract is
+          dropped when any same-payor contract priced for the case is more
+          current — including one that is itself dropped by a third
+          (`standingContracts`). The result does not depend on the order
+          of the contracts, and adding a newer contract can only drop
+          more, never bring a dropped one back. The highest amount among
+          the contracts left wins. Do not bring back a union-find grouping
+          or a "dropped only by a survivor" rule.
+      - Across different payors pooled by class, the highest amount wins.
+      - A rule set on only one of two same-payor contracts therefore applies
+        exactly when that contract is the one in effect for the surgery
+        date. When dating cannot decide, the ruled contract wins only if it
+        pays more. Set the rule on both contracts of a renewal pair, or
+        expire the old one.
+      - The single-contract cards each price a pooled case from their own
+        contract, so their totals overlap on pooled cases and do not sum to
+        the facility total; the facility-wide surfaces price each case once.
+
+      The rule lives on `CptRateSchedule.multiProcedureRules`, filled from
+      `payorRateContractSelect`, so every surface gets it from the schedule
+      and none reads the column itself. `primaryPercent` must be above 0 —
+      the schema and the form refuse it and the parser ignores a stored
+      one, so a 0/0 rule can never price a contract's cases at $0. The
+      facility upload form takes the extracted rule through
+      `multiProcedureRuleFromExtraction`: percents as given, a rule returned
+      as fractions (primary ≤ 1) converted, anything else dropped; a
+      re-extract with no rule clears the inputs. Decisions:
+      - Rank is by rate, not by `primaryCptCode`. The imported primary is
+        often not the main procedure (C9290 is the "primary" on every case
+        that carries it).
+      - A CPT counts once per case however often it is listed. The data has
+        no units or modifier (-50, -51, -59), and the primary is repeated in
+        the procedure list on every case, so a repeat cannot be told from a
+        bilateral procedure. Bilateral cases are under-priced until a units
+        or modifier field exists.
+      - Add-on and drug codes are not exempt from the reduction and are
+        ranked like any other rated code. Nothing identifies them: case
+        procedures and rate rows carry a bare code, the AMA add-on list is
+        not range-shaped, and the HCPCS letter prefix that would catch
+        C9290 (a drug) also catches S2118 and G0260, which are whole
+        procedures here. For the same reason a case whose only rated code is
+        an add-on or drug code still counts as priced at that rate; no
+        add-on-only rule exists. Do not add a prefix or range heuristic —
+        an explicit per-rate flag is the way to do it.
+    - **No surface shows the stored reimbursement alone.**
+      `Case.totalReimbursement` is only the resolver's first input and
+      `Case.margin` is never displayed. Every reader — the case list and
+      detail (`getCases`, `getCase`), the costing report, the payor-mix
+      card's reimbursement by payor (`getFacilityPayorMix`), the
+      scorecards, true margin — loads `loadPayorRateSchedule` and calls
+      `resolveCaseReimbursement`. The scanner works per function: one that
+      selects or aggregates `totalReimbursement` (through any client name
+      or a nested `case` / `cases` relation), or loads a full case row and
+      reads the field, must call the resolver itself or a helper in the
+      same file that does. The same holds for a function that uses a
+      top-level select constant naming the column, destructures it off a
+      full-row load, filters, sorts, groups or counts on it (a `where` or
+      `orderBy`, on `case.count` too), or returns or spreads a full case
+      row to its caller without naming the field — returned directly, in
+      an object (`{ rows }`, `{ cases: rows }`), spread, or handed to a
+      helper — reads it with bracket access, or uses a select constant
+      imported from another file. Raw SQL reading the
+      stored reimbursement or margin off `case_record` fails too, and so
+      does a `payorContract` update or delete, or a case write that sets a
+      link, in a function that has not called `lockPayorContractRow`
+      first. The lock rule covers `case.create` / `createMany` as well as
+      the updates, and a write whose `data` is a variable or a spread is
+      checked against the whole function and the same-file helpers it
+      calls (rows built in a helper, `data: buildPatch(...)`). A relation
+      `payorContract: { connect }` counts as a link, and so do the
+      `create` and `update` halves of `case.upsert`. An import that starts
+      setting links must lock first. Each rule has a self-test in the
+      scanner.
+    - **Every reimbursement figure says how it was priced.**
+      `resolveCaseReimbursement` returns `{ amount, basis, payorContractId }`
+      (`CaseReimbursement`), never a bare number. `basis`
+      (`ReimbursementBasis`, `lib/case-costing/reimbursement-basis.ts`) is
+      `stored` (the case's own stored reimbursement), `linked` (a valid
+      `payorContractId`), `name_matched` (a contract matched to the case's
+      payor by name), `pooled` (the class-pool fallback: no link and no
+      name-matched contract, so another payor's contract prices the case)
+      or `none` (unpriced; the amount is 0 and the contract id is null).
+      A payor name that matches contracts of two different payors (a case
+      marked "Blue Cross Blue Shield" with a Texas and an Ohio plan on
+      file, which are not `sameContractPayor`) cannot say which plan is
+      the case's own, so that selection is `pooled` too, not
+      `name_matched`; a name that matches one payor's contracts, however
+      many, is `name_matched`.
+      `payorContractId` is the contract whose amount won, null for `stored`
+      and `none`.
+      - The basis is the selection itself, not a second guess:
+        `payorContractSelectionForCase` (`payor-compatibility.ts`) returns
+        the allowed contracts together with how they were chosen,
+        `payorContractsForCase` is its contract list, and the schedule
+        exposes it as `contractSelection(c)` (`compatibleContractIds` is its
+        id set). Never derive a basis from `payorClass` or a name
+        comparison outside that function, and never write a basis literal
+        in an action or component.
+      - **Contracted** is `stored`, `linked` and `name_matched`;
+        **estimated** is `pooled`; **unpriced** is an amount of 0
+        (`reimbursementBasisKind`).
+      - **One reducer:** `reimbursementBasisSplit`
+        (`lib/case-costing/priced-margin.ts`) sums contracted, estimated and
+        unpriced amounts, spend and counts, and the contracted-only margin
+        %. `pricedCaseMargin` is built on it and carries it as `split`, so
+        `PricedMarginCase` requires `reimbursementBasis` and a surface
+        cannot total reimbursement without it. `reimbursementBasisCounts`
+        counts priced cases per basis for the single-contract surfaces.
+        Pass the resolver's result on with `pricedCaseFields(...)`; a call
+        that keeps `.amount` and drops the basis fails the scanner.
+      - **Display rule.** Wherever a reimbursement total or a margin is
+        shown and any case in it is estimated, the surface shows the split:
+        the headline is `reimbursementHeadline` ("$1.31M — $494K contracted
+        · $813K estimated"), a secondary line is `reimbursementSplitNote`,
+        a coverage label adds `estimatedCoverageSuffix` ("90 of 674 cases
+        priced · 57 estimated"), and a per-case row carries
+        `ReimbursementBasisBadge` ("estimated from <contract name>";
+        `components/facility/case-costing/reimbursement-basis.tsx`). Margin
+        % stays measured on all priced cases; `contractedMarginNote` prints
+        the contracted-only margin % beside it. With nothing estimated the
+        surface reads exactly as it did before the split existed: the
+        helpers return nothing, the "Reimbursement …" lines, the scorecard
+        table's Reimbursement column (`surgeonScorecardColumnsFor`) and the
+        PDF's contracted / estimated rows and columns
+        (`surgeonScorecardSummaryRows`, `surgeonScorecardTable`) are not
+        rendered. Gate a new line on the estimated count, not on the
+        priced count. Format
+        through `lib/case-costing/reimbursement-display.ts`; do not rebuild
+        the strings or add contracted and estimated by hand.
+      - The single-contract card and calculator report `basisCounts`,
+        `contractedReimbursement`, `estimatedReimbursement` and the
+        contracted-only margin: a pooled case there is another payor's case
+        priced from this contract. Payor mix reports the estimate per
+        class (`estimatedReimbursementByPayor`).
+      - **The split is facility-internal.** How much of a facility's
+        revenue comes from payors it has no contract with never reaches a
+        vendor: `getFacilityCurrentStateForVendor` returns the total and
+        the priced count only, and the vendor screen passes no `estimate`
+        to the shared revenue field. Do not add basis, contracted or
+        estimated fields to a vendor action.
+      - Pinned by `case-reimbursement-payor-parity.test.ts` (every surface
+        returns the same contracted and estimated totals and counts) and
+        `case-costing-priced-margin.test.ts` (every UI surface prints the
+        split through the helpers).
     - **Payor mix follows the link.** `casePayorMixClass(facilityContracts,
       { payorClass, payorContractId })` returns the linked contract's type
       mapped by `payorMixClassForContractType` (commercial → commercial,
@@ -455,14 +685,40 @@ never the test.
   ceiling carries the same paid share (`payableOpenPeriodUtilization`), so a
   ladder whose matched spend is all carved out shows $0 and a note
   (`utilizationPaidShareNote`) instead of the carve-out term's projection.
-  A next tier that adds no payable rebate is not an opportunity: the
-  optimizer engine drops it as `NO_ADDITIONAL_REBATE`, and the tier-progress
-  list labels it through `opportunityStepKind`
-  (`lib/rebate-optimizer/what-if.ts`) instead of pitching a $0 step. Renewal risk does not read that
+  A next tier that adds no payable rebate is not an opportunity, and no
+  surface pitches a $0 step. The tier-progress list, the Reports
+  Calculations card (`stepKind` / `noPayableStepReason` on
+  `openPeriodTierProgress`; "No additional rebate projected") and the
+  tier-threshold alert label or skip it through `opportunityStepKind`
+  (`lib/rebate-optimizer/what-if.ts`); the alert synthesis passes
+  `nextStepPayable` and raises nothing for such a step, so an open alert
+  for it drops out of the keep set and auto-resolves on the next run.
+  Every surface looks past a flat next tier with one rule,
+  `pickPayableTierTarget` (`lib/contracts/open-period-payable.ts`): the
+  target is the first later tier that adds payable rebate, so a
+  fixed-dollar ladder whose next tier pays the same but a later one pays
+  more stays an opportunity. `openPeriodTierStep` applies it, so the
+  optimizer's tier list and ranked list, the Calculations card and the
+  tier-threshold alert (`targetTierNumber`) name the same tier, gap and
+  additional rebate as the optimizer engine (`laterTierGaps`), which
+  drops a contract as `NO_ADDITIONAL_REBATE` only when no later tier pays
+  more; the other surfaces then point at the immediate next tier with
+  "no additional rebate projected". When a skipped tier pays less than
+  today (a rate dip under a cumulative ladder), the step carries `dip`
+  and the tier list and the card print `tierDipNote`: spend that lands
+  in that tier's own band (its threshold up to the next tier's,
+  `dip.bandEnd`) earns less. When more tiers are skipped after it without
+  dipping, the note names that band alone and then the first tier that
+  pays more. Do not pick
+  a next tier by hand (`rebate-optimizer-open-period.test.ts` compares
+  the surfaces). Renewal risk does not read that
   period-to-date figure: its utilization input is the last closed
-  evaluation period's (`lastClosed` on the projection), and it is omitted
-  (the other weights renormalized) when no period has closed or that period
-  had nothing to earn. Renewal risk has one reducer and one loader,
+  evaluation period's (`lastClosed` on the projection, which carries that
+  period's paid `share`), measured payable over payable ceiling
+  (`closedPeriodUtilization`), and it is omitted (the other weights
+  renormalized) when no period has closed or that period had nothing
+  payable — no ladder ceiling, or matched spend that was all carve-out.
+  Renewal risk has one reducer and one loader,
   `calculateRenewalRisk` / `loadContractRenewalRisk`
   (`lib/contracts/renewal-risk.ts`), used by the contract detail page, the
   facility analytics action and the vendor renewal batch, so a contract
@@ -542,6 +798,81 @@ never the test.
   overcharge. Never net the two into one "savings" total; the
   price-discrepancy summary (`getPriceDiscrepancySummary`) reports them
   separately, and `getCOGStats` carries no savings figure.
+  When it withholds savings on a priced row it says why in `suppressedReason`
+  (`uom_mismatch` | `exceeds_spend`), stored as `savingsSuppressedReason` on
+  `cog_record` and `vendor_cog_record`. The COG table shows it as "Price
+  discrepancy" and `getCOGStats` counts it; never show such a row as a bare
+  "—".
+- **Cash rebates and capital paydown are separate figures.** Rebates on
+  `tie_in` and `capital` contracts, and on a contract linked to a capital
+  contract through `tieInCapitalContractId`, pay down the equipment balance
+  (`isCapitalAppliedContract`, the same set the capital schedule reads). A surface
+  that totals rebates across contracts splits them with
+  `splitRebatesByCapital` / `splitEarnedRebatesLifetime` and friends
+  (`lib/contracts/rebate-capital-filter.ts`), which wrap the canonical earned
+  and collected reducers and return `{ cash, capitalPaydown, total }`; render
+  it with `RebateCapitalBreakdown` and keep the combined total visible. The
+  rebate query selects `contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }`. Pinned
+  by `rebate-capital-split-parity.test.ts`.
+- **A carve-out needs a carve-out term.** Pricing rows may carry a
+  `carveOutPercent`, but nothing is carved until the contract has a
+  `carve_out` term: every reader goes through `carveOutSpendExclusionFrom` /
+  `isCarvedOutSpendRow` (`lib/contracts/accrual-spend-filter.ts`), the
+  forecast included (`forecastCarveOutRate`). A price-file import never
+  creates that term from one uniform rate or from a rate equal to another
+  term's tier: `ensureCarveOutTermFromPricing` returns `needsConfirmation`,
+  the import returns `carveOutNeedsConfirmation`, and the UI asks
+  (`CarveOutConfirmDialog` → `resolvePricingCarveOut`).
+- **Per-period capital amounts are stored.** A capital item with payment type
+  "variable" saves its amounts through `saveCustomCapitalSchedule`
+  (`lib/actions/contracts/capital-line-items.ts`), which sets
+  `Contract.amortizationShape = "custom"` and rewrites
+  `contract_amortization_schedule` in one transaction. It refuses a contract
+  with more than one capital item and amounts that do not pay off the
+  financed amount (`customScheduleBalanceProblem`, within the larger of $1 and
+  0.05%). `getContractCapitalSchedule` and its vendor twin read the stored
+  rows, dated by the capital item's cadence (`customScheduleCadence`), and the
+  shortfall ledger follows from that schedule.
+- **Vendor COG is re-matched per division.** Every vendor COG re-match goes
+  through `recomputeVendorCogPerDivision(vendorId, divisionIds)`
+  (`lib/cog/vendor-cog-recompute.ts`): each division's rows are matched
+  against the contracts that division can see, so a division's rows never
+  land on another division's contract. With `UNRESTRICTED_VENDOR_DIVISIONS`
+  (`lib/contracts/vendor-cog-scope.ts`, never a literal `undefined`) it covers
+  every division and then the undivisioned rows against all of the vendor's
+  contracts; with a list it covers only those divisions. Callers: the vendor's
+  own re-match and COG import, contract create, update and delete
+  (`rematchVendorCogForVendors`), and Admin → Vendors → "Re-match vendor COG"
+  (`adminRematchVendorCog`).
+- **Term writes and the recompute button are audited.** `lib/actions/contract-terms.ts`
+  writes `contract_term.created` / `.updated` / `.deleted` / `.tiers_updated`
+  with before and after snapshots (`lib/contracts/term-audit.ts`). The
+  Recompute Earned Rebates button passes `{ trigger: "recompute_button" }` to
+  `recomputeAccrualForContract`, which writes `contract.accruals_recomputed`;
+  recomputes that follow a term or contract edit are covered by that edit's
+  own audit row. An audit failure never fails the write.
+- **A term update changes only the fields it was given.** `updateTermSchema`
+  carries defaults, so `updateContractTerm` keeps only the keys present in
+  the input; never spread the parsed object. The update also refuses a
+  category scope with no category and `marginal` on an unsupported type when
+  the update touches those fields.
+- **Volume baselines go through one helper.** A volume term with
+  `growthOnly` and a `volumeBaseline` pays only on units above the baseline:
+  `volumeGrowthBaseline(term, coverage)` (`lib/contracts/recompute/volume-shared.ts`)
+  feeds `computeVolumeTierRebate` (COG, PO and timeline paths) and the CPT
+  writer's engine config (`NEGOTIATED_FIXED`), prorated on a stub window like
+  the thresholds. `rebateMethod` is chosen in the term form for the types in
+  `MARGINAL_METHOD_TERM_TYPES` (`lib/contracts/rebate-method-support.ts`);
+  the term validators reject `marginal` on any other type.
+- **Contract pricing imports are audited and say their mode.**
+  `importContractPricing` writes `pricing.contract_pricing_imported` with the
+  mode, the row counts before and after, and whether a carve-out term was
+  created or offered. `/api/import-contract-pricing` takes
+  `mode: "replace" | "merge"` (merge upserts by `normalizeSku` of the vendor
+  item number and keeps the rest); the Pricing tab shows which mode is active.
+- **Editing a contract never re-derives a stored total.** The edit form
+  fills `totalValue` from COG only when the stored value is zero
+  (`shouldDeriveTotalsOnEdit`).
 - **Case margin % is measured on priced cases.** A case with no resolved
   reimbursement has unknown revenue, so its spend stays out of every margin
   percentage. `pricedCaseMargin` (`lib/case-costing/priced-margin.ts`) owns
@@ -559,7 +890,14 @@ never the test.
   the same priced cases (`pricedMargin`, `pricedStandardMargin`); an all-case
   figure — average case cost, the true-margin all-case total — is labelled as
   all-case. A per-case margin (`calculateMargin`, the cases list) is a single
-  case and needs no coverage.
+  case and needs no coverage. An average margin in dollars is per priced case
+  (`avgMarginPerPricedCase`): the Reports page's "Avg Margin / Priced Case"
+  card (`getCaseCostingReportData`), its Surgeon Comparison column and its
+  monthly "Margin · priced cases" column, and the single-contract payor
+  margin card and calculator, all print coverage beside it. Coverage also
+  says how many of the priced cases are estimated, and the contracted-only
+  margin % sits beside the priced one — see "Every reimbursement figure
+  says how it was priced" above.
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are
@@ -641,6 +979,31 @@ optional and 16 nullable/union fields. A schema over either limit
 (`extractedContractSchema` is) must go through
 `generateStructured({ outputMode: "plain" })`; smaller schemas keep the
 default. `temperature` is rejected on 5.5.
+
+Extracted terms go through `lib/ai/extracted-terms.ts` on every save path
+(new contract, mass upload, vendor submission, pending approval) and in both
+extract routes before caching:
+
+- `sanitizeExtractedTerms` drops placeholder names ("No terms visible…",
+  "N/A") and unknown-type terms without tiers; `createTermSchema` rejects a
+  placeholder name server-side.
+- `mapExtractedTermType` returns `null` for an unknown type. Never default one
+  to `spend_rebate`.
+- `extractedTermScope` keeps the extracted scope: a label becomes
+  `specific_category`, resolved through `resolveCategoryName`, and a
+  category-scoped term with no category blocks the save. A phrase such as
+  "all Stryker products" is all products only when every word is filler or
+  part of the vendor name passed in `vendorName`.
+- `isEquipmentContributionTerm` / `buildEquipmentContributionSchedule` turn a
+  `tie_in_equipment_contribution` term into the stored capital schedule, never
+  rebate tiers. A term whose type maps to a real term type is never an
+  equipment schedule, whatever its tiers or name say.
+- `normalizeAIRebateValueChecked` reports a value it cannot store as a
+  percentage; show `rejectedRebateValueMessage`, never zero it silently.
+
+`chunkExtractSchema` (36 optional fields) is still sent through
+`generateObject` in `contract-extract-chunked.ts`; do not add fields to the
+extraction schema until that path moves to `outputMode: "plain"`.
 
 TypeSafe Jev (`TYPESAFE_API_KEY`) has two jobs: import column mapping
 (`lib/ai/jev-column-mapping.ts`, local fuzzy fallback) and the post-extraction

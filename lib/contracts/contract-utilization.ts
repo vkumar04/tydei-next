@@ -1,7 +1,5 @@
-import {
-  calculateRebateUtilization,
-  type RebateUtilizationResult,
-} from "@/lib/contracts/performance"
+import type { RebateUtilizationResult } from "@/lib/contracts/performance"
+import { payableRebateAtSpend } from "@/lib/contracts/open-period-payable"
 import type { TierLike } from "@/lib/rebates/calculate"
 import { prorateTierLikes } from "@/lib/contracts/accrual"
 import { summarizeRebateUtilization } from "@/lib/rebate-optimizer/what-if"
@@ -59,6 +57,18 @@ export function payableOpenPeriodUtilization(input: {
   }
 }
 
+export function closedPeriodUtilization(input: {
+  tiers: TierLike[]
+  method: "cumulative" | "marginal"
+  tierSpend: number
+  share: number
+}): RebateUtilizationResult {
+  return payableOpenPeriodUtilization({
+    ...input,
+    projected: payableRebateAtSpend(input).payable,
+  })
+}
+
 export async function computeContractUtilization(
   contract: AccrualContract,
   facilityId: string | null,
@@ -104,11 +114,12 @@ export async function computeContractUtilization(
     | "marginal"
   const closedUtilization =
     lastClosed && tiers.length > 0
-      ? calculateRebateUtilization(
-          lastClosed.tierSpend,
-          prorateTierLikes(tiers, lastClosed.coverage),
-          rebateMethod,
-        )
+      ? closedPeriodUtilization({
+          tiers: prorateTierLikes(tiers, lastClosed.coverage),
+          method: rebateMethod,
+          tierSpend: lastClosed.tierSpend,
+          share: lastClosed.share,
+        })
       : null
   const lastClosedUtilizationPct =
     closedUtilization && closedUtilization.maxPossibleRebate > 0

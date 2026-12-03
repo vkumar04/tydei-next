@@ -2,6 +2,36 @@ import type { Prisma } from "@/lib/generated/prisma/client"
 import { normalizeScopedItemNumbers } from "@/lib/contracts/normalize-scoped-item-numbers"
 import { isPercentRebateType } from "@/lib/contracts/rebate-value-normalize"
 import { normalizeCadence } from "@/lib/contracts/capital-line-items"
+import {
+  extractedTermScope,
+  isPlaceholderTermName,
+  mapExtractedTermType,
+} from "@/lib/ai/extracted-terms"
+import {
+  customScheduleProblem,
+  normalizeCustomScheduleRows,
+  type CustomScheduleRow,
+} from "@/lib/contracts/custom-capital-schedule"
+
+export function extractPendingCustomSchedule(
+  capitalLineItems: Prisma.JsonValue | null | undefined,
+): CustomScheduleRow[] {
+  if (!Array.isArray(capitalLineItems) || capitalLineItems.length !== 1) return []
+  const item = capitalLineItems[0]
+  if (item === null || typeof item !== "object" || Array.isArray(item)) return []
+  const raw = (item as Record<string, unknown>).customRows
+  if (!Array.isArray(raw)) return []
+  const rows: CustomScheduleRow[] = []
+  for (const r of raw) {
+    if (r === null || typeof r !== "object" || Array.isArray(r)) continue
+    const periodNumber = Number((r as Record<string, unknown>).periodNumber)
+    const amortizationDue = Number((r as Record<string, unknown>).amortizationDue)
+    if (!Number.isFinite(periodNumber) || !Number.isFinite(amortizationDue)) continue
+    rows.push({ periodNumber, amortizationDue })
+  }
+  const normalized = normalizeCustomScheduleRows(rows)
+  return customScheduleProblem(normalized) === null ? normalized : []
+}
 
 type PendingPricingItem = {
   vendorItemNo?: unknown
@@ -146,6 +176,24 @@ export function buildCapitalLineItemsFromPending(pending: {
   ]
 }
 
+export function pendingTermsWithUnknownType(
+  termsJson: unknown,
+): { termName: string; termType: string }[] {
+  if (!Array.isArray(termsJson)) return []
+  const out: { termName: string; termType: string }[] = []
+  for (const raw of termsJson) {
+    if (!raw || typeof raw !== "object") continue
+    const t = raw as Record<string, unknown>
+    const termName = coerceString(t.termName)
+    if (!termName || isPlaceholderTermName(termName)) continue
+    const termType = coerceString(t.termType)
+    if (mapExtractedTermType(termType) === null) {
+      out.push({ termName, termType: termType ?? "none" })
+    }
+  }
+  return out
+}
+
 export function extractPendingTerms(termsJson: unknown, contractEffectiveDate?: Date | null): Array<{
   termName: string
   termType: string
@@ -202,8 +250,9 @@ export function extractPendingTerms(termsJson: unknown, contractEffectiveDate?: 
     if (!raw || typeof raw !== "object") continue
     const t = raw as Record<string, unknown>
     const termName = coerceString(t.termName)
-    if (!termName) continue
-    const termType = coerceString(t.termType) ?? "spend_rebate"
+    if (!termName || isPlaceholderTermName(termName)) continue
+    const termType = mapExtractedTermType(coerceString(t.termType))
+    if (termType === null) continue
     const tiersRaw = Array.isArray(t.tiers) ? t.tiers : []
     const tiers = tiersRaw
       .map((rawTier, idx) => {
@@ -304,7 +353,7 @@ export function extractPendingTerms(termsJson: unknown, contractEffectiveDate?: 
       baselineType: coerceString(t.baselineType) ?? "spend_based",
       evaluationPeriod: coerceString(t.evaluationPeriod) ?? "annual",
       paymentTiming: coerceString(t.paymentTiming) ?? "quarterly",
-      appliesTo: coerceString(t.appliesTo) ?? "all_products",
+      appliesTo: extractedTermScope(coerceString(t.appliesTo)).appliesTo,
       rebateMethod:
         coerceString(t.rebateMethod) ?? defaultRebateMethodForTermType(termType),
       effectiveStart: parseDateOr(t.effectiveStart, EPOCH),

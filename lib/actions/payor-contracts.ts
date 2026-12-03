@@ -9,7 +9,19 @@ import {
   loadPayorContractRateSchedule,
   payorRateEligibleWhere,
 } from "@/lib/case-costing/payor-rate-schedule"
-import { effectivePayorContractStatus } from "@/lib/case-costing/payor-contract-term"
+import {
+  effectivePayorContractStatus,
+  payorContractTermContains,
+} from "@/lib/case-costing/payor-contract-term"
+import {
+  isPricedCase,
+  pricedCaseMargin,
+  reimbursementBasisCounts,
+} from "@/lib/case-costing/priced-margin"
+import {
+  parseMultiProcedureRule,
+  type MultiProcedureRule,
+} from "@/lib/case-costing/multi-procedure-rule"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface FacilityPayorContract {
@@ -21,6 +33,7 @@ export interface FacilityPayorContract {
   expirationDate: string
   status: string
   cptRates: { cptCode: string; description?: string; rate: number }[]
+  multiProcedureRule: MultiProcedureRule | null
   implantPassthrough: boolean
   implantMarkup: number
 }
@@ -39,6 +52,7 @@ export async function getFacilityPayorContracts(): Promise<FacilityPayorContract
       expirationDate: true,
       status: true,
       cptRates: true,
+      multiProcedureRule: true,
       implantPassthrough: true,
       implantMarkup: true,
     },
@@ -56,6 +70,7 @@ export async function getFacilityPayorContracts(): Promise<FacilityPayorContract
       expirationDate: c.expirationDate.toISOString(),
       status: effectivePayorContractStatus(c, today),
       cptRates: (c.cptRates as { cptCode: string; description?: string; rate: number }[]) ?? [],
+      multiProcedureRule: parseMultiProcedureRule(c.multiProcedureRule),
       implantPassthrough: c.implantPassthrough,
       implantMarkup: Number(c.implantMarkup),
     }))
@@ -107,19 +122,16 @@ export async function calculatePayorMargins(input: {
     )
   const { contract, schedule: rateSchedule, facilityContracts } = loaded
   const compatible = casesCompatibleWithPayorContract(contract.id, facilityContracts)
-  const cases = facilityCases.filter((c) =>
-    compatible({ payorClass: c.payorClass, payorContractId: c.payorContractId }),
+  const cases = facilityCases.filter(
+    (c) =>
+      compatible({ payorClass: c.payorClass, payorContractId: c.payorContractId }) &&
+      payorContractTermContains(contract, c.dateOfSurgery),
   )
-
-  let totalEstimatedReimbursement = 0
-  let totalSpend = 0
-  let matchedCases = 0
 
   const allCaseMargins = cases.map((c) => {
     const spend = Number(c.totalSpend)
-    totalSpend += spend
 
-    const reimbursement = resolveCaseReimbursement(
+    const resolved = resolveCaseReimbursement(
       {
         storedReimbursement: Number(c.totalReimbursement),
         payorClass: c.payorClass,
@@ -130,9 +142,8 @@ export async function calculatePayorMargins(input: {
       rateSchedule,
       c.dateOfSurgery,
     )
-    const matched = reimbursement > 0
-    if (matched) matchedCases++
-    totalEstimatedReimbursement += reimbursement
+    const reimbursement = resolved.amount
+    const matched = isPricedCase({ totalReimbursement: reimbursement })
 
     return {
       caseId: c.id,
@@ -143,11 +154,24 @@ export async function calculatePayorMargins(input: {
       spend,
       estimatedReimbursement: reimbursement,
       margin: reimbursement - spend,
-      marginPercent:
-        reimbursement > 0 ? ((reimbursement - spend) / reimbursement) * 100 : 0,
+      marginPercent: matched ? ((reimbursement - spend) / reimbursement) * 100 : null,
       matched,
+      reimbursementBasis: resolved.basis,
     }
   })
+  const margin = pricedCaseMargin(
+    allCaseMargins.map((c) => ({
+      totalSpend: c.spend,
+      totalReimbursement: c.estimatedReimbursement,
+      reimbursementBasis: c.reimbursementBasis,
+    })),
+  )
+  const basisCounts = reimbursementBasisCounts(
+    allCaseMargins.map((c) => ({
+      totalReimbursement: c.estimatedReimbursement,
+      reimbursementBasis: c.reimbursementBasis,
+    })),
+  )
 
   const filtered = input.matchedOnly
     ? allCaseMargins.filter((c) => c.matched)
@@ -178,17 +202,18 @@ export async function calculatePayorMargins(input: {
   const limit = input.limit ?? 500
   return serialize({
     payorName: contract.payorName,
-    totalCases: cases.length,
-    matchedCases,
-    totalSpend,
-    totalEstimatedReimbursement,
-    totalMargin: totalEstimatedReimbursement - totalSpend,
-    avgMarginPercent:
-      totalEstimatedReimbursement > 0
-        ? ((totalEstimatedReimbursement - totalSpend) /
-            totalEstimatedReimbursement) *
-          100
-        : 0,
+    totalCases: margin.caseCount,
+    pricedCases: margin.pricedCaseCount,
+    totalSpend: allCaseMargins.reduce((s, c) => s + c.spend, 0),
+    pricedSpend: margin.pricedSpend,
+    totalEstimatedReimbursement: margin.pricedReimbursement,
+    totalMargin: margin.pricedMargin,
+    avgMarginPercent: margin.marginPct,
+    contractedReimbursement: margin.split.contractedReimbursement,
+    estimatedReimbursement: margin.split.estimatedReimbursement,
+    estimatedCases: margin.split.estimatedCaseCount,
+    contractedMarginPercent: margin.split.contractedMarginPct,
+    basisCounts,
     caseMargins: filtered.slice(0, limit),
   })
 }

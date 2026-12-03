@@ -3,17 +3,23 @@
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
-import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import {
+  resolveCaseReimbursement,
+  scheduleContractName,
+} from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { buildSupplyRebateRuleMap } from "@/lib/actions/case-costing/supply-rebate-rules"
 import { applySupplyRebateRule } from "@/lib/case-costing/attribute-surgeon-rebates"
 import { isPricedCase, pricedCaseMargin } from "@/lib/case-costing/priced-margin"
+import type { ReimbursementBasis } from "@/lib/case-costing/reimbursement-basis"
 
 export interface TrueMarginProcedureRow {
   procedureId: string
   procedureName: string
   caseNumber: string
   totalRevenue: number
+  revenueBasis: ReimbursementBasis
+  revenueContractName: string | null
   directCost: number
   rebateAllocation: number
   effectiveCost: number
@@ -45,6 +51,10 @@ export interface TrueMarginSummary {
   pricedCaseCount: number
   pricedStandardMargin: number
   pricedTrueMargin: number
+  contractedRevenue: number
+  estimatedRevenue: number
+  estimatedCaseCount: number
+  contractedStandardMarginPercent: number | null
 }
 
 export interface TrueMarginReport {
@@ -143,6 +153,8 @@ export async function getTrueMarginReport(
     caseNumber: string
     procedureName: string
     totalRevenue: number
+    revenueBasis: ReimbursementBasis
+    revenueContractName: string | null
     directCost: number
     rebate: number
     vendorSpend: Map<string, number>
@@ -159,22 +171,28 @@ export async function getTrueMarginReport(
   const vendorRebateMap = new Map<string, number>()
 
   for (const c of cases) {
+    const reimbursement = resolveCaseReimbursement(
+      {
+        storedReimbursement: Number(c.totalReimbursement),
+        payorClass: c.payorClass,
+        payorContractId: c.payorContractId,
+        primaryCptCode: c.primaryCptCode,
+        procedureCptCodes: c.procedures.map((p) => p.cptCode),
+      },
+      cptRateSchedule,
+      c.dateOfSurgery,
+    )
     const agg: CaseAggregate = {
       caseId: c.id,
       caseNumber: c.caseNumber,
       procedureName: c.primaryCptCode
         ? `${c.primaryCptCode} — ${c.surgeonName ?? "Unknown"}`
         : `Case ${c.caseNumber}`,
-      totalRevenue: resolveCaseReimbursement(
-        {
-          storedReimbursement: Number(c.totalReimbursement),
-          payorClass: c.payorClass,
-          payorContractId: c.payorContractId,
-          primaryCptCode: c.primaryCptCode,
-          procedureCptCodes: c.procedures.map((p) => p.cptCode),
-        },
+      totalRevenue: reimbursement.amount,
+      revenueBasis: reimbursement.basis,
+      revenueContractName: scheduleContractName(
         cptRateSchedule,
-        c.dateOfSurgery,
+        reimbursement.payorContractId,
       ),
       directCost: Number(c.totalSpend),
       rebate: 0,
@@ -250,6 +268,8 @@ export async function getTrueMarginReport(
       procedureName: agg.procedureName,
       caseNumber: agg.caseNumber,
       totalRevenue: agg.totalRevenue,
+      revenueBasis: agg.revenueBasis,
+      revenueContractName: agg.revenueContractName,
       directCost: agg.directCost,
       rebateAllocation: rebate,
       effectiveCost,
@@ -271,7 +291,11 @@ export async function getTrueMarginReport(
   const summaryStandardMargin = totalRevenue - totalDirectCost
   const summaryTrueMargin = summaryStandardMargin + totalRebateAllocation
   const priced = pricedCaseMargin(
-    procedures.map((p) => ({ totalSpend: p.directCost, totalReimbursement: p.totalRevenue })),
+    procedures.map((p) => ({
+      totalSpend: p.directCost,
+      totalReimbursement: p.totalRevenue,
+      reimbursementBasis: p.revenueBasis,
+    })),
   )
   const pricedRebateAllocation = procedures.reduce(
     (sum, p) => (isPricedCase({ totalReimbursement: p.totalRevenue }) ? sum + p.rebateAllocation : sum),
@@ -312,6 +336,10 @@ export async function getTrueMarginReport(
       pricedCaseCount: priced.pricedCaseCount,
       pricedStandardMargin: priced.pricedMargin,
       pricedTrueMargin,
+      contractedRevenue: priced.split.contractedReimbursement,
+      estimatedRevenue: priced.split.estimatedReimbursement,
+      estimatedCaseCount: priced.split.estimatedCaseCount,
+      contractedStandardMarginPercent: priced.split.contractedMarginPct,
     },
     procedures,
     vendors,

@@ -9,7 +9,11 @@ import {
   canonicalizeCategoryName,
   UNCATEGORIZED_CATEGORY,
 } from "@/lib/contracts/category-canonical"
-import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import {
+  pricedCaseFields,
+  resolveCaseReimbursement,
+} from "@/lib/case-costing/cpt-rate-map"
+import { reimbursementBasisSplit } from "@/lib/case-costing/priced-margin"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 
 export interface AnalysisCategoryRow {
@@ -43,7 +47,9 @@ export interface FacilityAnalysisData {
   netRevenue: number
   revenueIsImplied: boolean
   measuredReimbursement: number
-  reimbursementCoverage: { withRate: number; totalCases: number }
+  measuredContractedReimbursement: number
+  measuredEstimatedReimbursement: number
+  reimbursementCoverage: { withRate: number; estimated: number; totalCases: number }
   avgCoveredCaseReimbursement: number
   annualCaseVolume: number
   avgMarginPct: number
@@ -182,25 +188,27 @@ export async function getFacilityAnalysisData(
   const avgMonthlySpend = totalSpend / windowMonths
   const annualizedVendorSpend = avgMonthlySpend * 12
   const annualizedUnfilteredSpend = (unfilteredWindowSpend / windowMonths) * 12
-  let sumReimbursement = 0
-  let sumCaseSpend = 0
-  let casesWithRate = 0
-  for (const c of cases) {
-    const caseReimbursement = resolveCaseReimbursement(
-      {
-        storedReimbursement: Number(c.totalReimbursement),
-        payorClass: c.payorClass,
-        payorContractId: c.payorContractId,
-        primaryCptCode: c.primaryCptCode,
-        procedureCptCodes: c.procedures.map((p) => p.cptCode),
-      },
-      cptRateSchedule,
-      c.dateOfSurgery,
-    )
-    sumReimbursement += caseReimbursement
-    if (caseReimbursement > 0) casesWithRate += 1
-    sumCaseSpend += Number(c.totalSpend)
-  }
+  const split = reimbursementBasisSplit(
+    cases.map((c) => ({
+      totalSpend: Number(c.totalSpend),
+      ...pricedCaseFields(
+        resolveCaseReimbursement(
+          {
+            storedReimbursement: Number(c.totalReimbursement),
+            payorClass: c.payorClass,
+            payorContractId: c.payorContractId,
+            primaryCptCode: c.primaryCptCode,
+            procedureCptCodes: c.procedures.map((p) => p.cptCode),
+          },
+          cptRateSchedule,
+          c.dateOfSurgery,
+        ),
+      ),
+    })),
+  )
+  const sumReimbursement = split.pricedReimbursement
+  const casesWithRate = split.pricedCaseCount
+  const sumCaseSpend = split.pricedSpend + split.unpricedSpend
 
   const annualizeFactor = 12 / windowMonths
   const annualizedReimbursement = sumReimbursement * annualizeFactor
@@ -245,7 +253,13 @@ export async function getFacilityAnalysisData(
     netRevenue,
     revenueIsImplied,
     measuredReimbursement: annualizedReimbursement,
-    reimbursementCoverage: { withRate: casesWithRate, totalCases: cases.length },
+    measuredContractedReimbursement: split.contractedReimbursement * annualizeFactor,
+    measuredEstimatedReimbursement: split.estimatedReimbursement * annualizeFactor,
+    reimbursementCoverage: {
+      withRate: casesWithRate,
+      estimated: split.estimatedCaseCount,
+      totalCases: cases.length,
+    },
     avgCoveredCaseReimbursement:
       casesWithRate > 0 ? sumReimbursement / casesWithRate : 0,
     annualCaseVolume:

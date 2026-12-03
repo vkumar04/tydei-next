@@ -3,6 +3,7 @@
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState } from "react"
 import type { PendingContract, Vendor } from "@/lib/generated/prisma/client"
+import { PendingCapitalSchedule } from "@/components/contracts/pending-capital-schedule"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
@@ -262,6 +263,10 @@ export function PendingReviewDialog({
             {contract.amortizationShape && (
               <div className="flex justify-between"><span className="text-muted-foreground">Amortization</span><span className="capitalize">{contract.amortizationShape}</span></div>
             )}
+            <PendingCapitalSchedule
+              capitalLineItems={contract.capitalLineItems}
+              amortizationShape={contract.amortizationShape}
+            />
             {contract.notes && (
               <div>
                 <p className="text-muted-foreground">Notes</p>

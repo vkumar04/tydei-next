@@ -10,6 +10,7 @@ interface CaseRow {
   payorClass: string | null
   totalSpend: number
   totalReimbursement: number
+  reimbursementBasis: "stored"
 }
 
 let caseRows: CaseRow[] = []
@@ -44,6 +45,7 @@ const caseRow = (surgeonName: string, totalSpend: number, totalReimbursement: nu
   payorClass: "Anthem BCBS",
   totalSpend,
   totalReimbursement,
+  reimbursementBasis: "stored",
 })
 
 beforeEach(() => {
@@ -117,6 +119,10 @@ describe("margin % surfaces share the priced-margin reducer", () => {
     "lib/case-costing/facility-averages.ts",
     "lib/case-costing/surgeon-comparison.ts",
     "lib/actions/case-costing/true-margin.ts",
+    "lib/actions/case-costing/payor-margin.ts",
+    "lib/actions/payor-contracts.ts",
+    "lib/actions/cases.ts",
+    "app/dashboard/case-costing/reports/reports-client.tsx",
     "lib/pdf/surgeon-scorecard-data.ts",
   ])("%s calls pricedCaseMargin", (p) => {
     expect(src(p)).toContain("pricedCaseMargin(")
@@ -139,9 +145,83 @@ describe("margin % surfaces share the priced-margin reducer", () => {
     ["app/dashboard/case-costing/compare/compare-client.tsx", "pricedCoverageLabel("],
     ["app/dashboard/case-costing/reports/reports-client.tsx", "pricedCoverageLabel(trueMargin.summary.pricedCaseCount, trueMargin.summary.caseCount)"],
     ["app/dashboard/case-costing/reports/reports-client.tsx", "trueMargin.summary.pricedStandardMargin"],
+    ["app/dashboard/case-costing/reports/reports-client.tsx", "pricedCoverageLabel(report.pricedCaseCount, report.totalCases)"],
+    ["app/dashboard/case-costing/reports/reports-client.tsx", "report.avgMarginPerPricedCase === null"],
+    ["app/dashboard/case-costing/reports/reports-client.tsx", "pricedCoverageLabel(m.pricedCases, m.cases)"],
+    ["components/facility/case-costing/report-surgeon-comparison-columns.tsx", "pricedCoverageLabel(row.original.pricedCases, row.original.cases)"],
+    ["components/facility/case-costing/report-surgeon-comparison-columns.tsx", 'header: "Avg Margin / Priced Case"'],
+    ["components/facility/case-costing/payor-contract-margin-card.tsx", "pricedCoverageLabel(summary.pricedCases, summary.totalCases)"],
+    ["components/facility/case-costing/payor-contract-margin-card.tsx", "formatPricedMarginPct(summary.marginPct)"],
     ["lib/pdf/surgeon-scorecard.ts", "pricedCoverageLabel(report.margin.pricedCaseCount, report.margin.caseCount)"],
   ])("%s shows coverage or a dash: %s", (p, needle) => {
     expect(src(p)).toContain(needle)
+  })
+
+  it.each([
+    ["components/facility/case-costing/case-costing-hero.tsx", "reimbursementHeadline(split)"],
+    ["components/facility/case-costing/case-costing-hero.tsx", "estimatedCoverageSuffix(estimatedCaseCount)"],
+    ["components/facility/case-costing/case-costing-hero.tsx", "contractedMarginNote("],
+    ["components/facility/case-costing/financial-tab.tsx", "reimbursementHeadline(averages)"],
+    ["components/facility/case-costing/financial-tab.tsx", "estimatedCoverageSuffix(averages.estimatedCaseCount)"],
+    ["components/facility/case-costing/financial-tab.tsx", "contractedMarginNote(averages)"],
+    ["components/facility/case-costing/surgeon-scorecard-columns.tsx", "reimbursementSplitNote(s)"],
+    ["components/facility/case-costing/surgeon-scorecard-columns.tsx", "estimatedCoverageSuffix(s.estimatedCaseCount)"],
+    ["components/facility/case-costing/surgeons-tab.tsx", "reimbursementHeadline(summary)"],
+    ["components/facility/case-costing/surgeons-tab.tsx", "summary.estimatedReimbursementByPayor"],
+    ["components/facility/case-costing/case-list-columns.tsx", "<ReimbursementBasisBadge"],
+    ["components/facility/case-costing/report-true-margin-columns.tsx", "<ReimbursementBasisBadge"],
+    ["components/facility/case-costing/report-surgeon-comparison-columns.tsx", "estimatedCoverageSuffix(row.original.estimatedCases)"],
+    ["components/facility/case-costing/payor-contract-margin-card.tsx", "reimbursementSplitNote("],
+    ["components/facility/case-costing/payor-contract-margin-card.tsx", "basisCountsLabel(summary.basisCounts)"],
+    ["components/facility/case-costing/payor-contract-margin-card.tsx", "formatPricedMarginPct(summary.contractedMarginPct)"],
+    ["app/dashboard/case-costing/compare/compare-client.tsx", "estimatedCoverageSuffix(surgeon.estimatedCases)"],
+    ["app/dashboard/case-costing/reports/reports-client.tsx", "reimbursementHeadline(report)"],
+    ["app/dashboard/case-costing/reports/reports-client.tsx", "estimatedCoverageSuffix(trueMargin.summary.estimatedCaseCount)"],
+    ["app/dashboard/case-costing/reports/reports-client.tsx", "estimatedCoverageSuffix(m.estimatedCases)"],
+    ["components/facility/analysis/dashboard/current-state-and-assumptions.tsx", "revenue.estimate.estimatedReimbursement"],
+    ["components/facility/analysis/dashboard/analysis-dashboard-client.tsx", "effectiveData.measuredEstimatedReimbursement"],
+    ["lib/pdf/surgeon-scorecard.ts", "report.margin.split.estimatedReimbursement"],
+    ["lib/pdf/surgeon-scorecard.ts", "estimatedCoverageSuffix(report.margin.split.estimatedCaseCount)"],
+    ["lib/pdf/surgeon-scorecard.ts", "report.margin.split.contractedMarginPct"],
+  ])("%s shows the contracted and estimated split: %s", (p, needle) => {
+    expect(src(p)).toContain(needle)
+  })
+
+  it("the vendor portal carries no contracted or estimated split", () => {
+    for (const p of [
+      "lib/actions/vendor-prospective.ts",
+      "components/vendor/prospective/facility-current-state.tsx",
+    ]) {
+      expect(src(p), `${p}`).not.toMatch(
+        /estimatedReimbursement|contractedReimbursement|estimatedCaseCount|estimatedCases|estimate:/,
+      )
+    }
+  })
+
+  it.each([
+    ["components/facility/case-costing/case-costing-hero.tsx", "!isLoading && estimatedCaseCount > 0 &&"],
+    ["components/facility/case-costing/financial-tab.tsx", "averages && averages.estimatedCaseCount > 0 &&"],
+    ["components/facility/case-costing/surgeons-tab.tsx", "summary.estimatedCaseCount > 0 &&"],
+    ["components/facility/case-costing/surgeons-tab.tsx", "surgeonScorecardColumnsFor(scorecards)"],
+    ["app/dashboard/case-costing/reports/reports-client.tsx", "report.estimatedCaseCount > 0 &&"],
+    ["lib/pdf/surgeon-scorecard.ts", "hasEstimatedReimbursement(split)"],
+  ])("%s adds nothing when no case is estimated: %s", (p, needle) => {
+    expect(src(p)).toContain(needle)
+  })
+
+  it("the split is formatted by the shared helpers, never rebuilt in a component", () => {
+    for (const p of [
+      "components/facility/case-costing/case-costing-hero.tsx",
+      "components/facility/case-costing/financial-tab.tsx",
+      "components/facility/case-costing/surgeon-scorecard-columns.tsx",
+      "components/facility/case-costing/surgeons-tab.tsx",
+      "components/facility/case-costing/payor-contract-margin-card.tsx",
+      "app/dashboard/case-costing/compare/compare-client.tsx",
+      "app/dashboard/case-costing/reports/reports-client.tsx",
+    ]) {
+      expect(src(p), `${p}`).not.toMatch(/reimbursementBasis\s*===\s*"pooled"|basis\s*===\s*"pooled"/)
+      expect(src(p), `${p}`).not.toMatch(/contractedReimbursement\s*\+|estimatedReimbursement\s*\+/)
+    }
   })
 
   it("no margin surface turns an unpriced margin into 0%", () => {
@@ -156,6 +236,32 @@ describe("margin % surfaces share the priced-margin reducer", () => {
     ]) {
       expect(src(p)).not.toMatch(/(marginPct|avgMarginPct|marginPercent)\s*\?\?\s*0/)
     }
+  })
+
+  it("the Reports page shows no all-case margin dollars", () => {
+    const reports = src("app/dashboard/case-costing/reports/reports-client.tsx")
+    expect(reports).not.toContain("report.avgMargin)")
+    expect(reports).not.toContain("d.totalMargin / d.cases")
+    expect(reports).not.toContain("d.reimbursement - d.spend")
+    expect(reports).toContain("avgMarginPerPricedCase(priced)")
+    expect(reports).toContain("Margin · priced cases")
+    const columns = src("components/facility/case-costing/report-surgeon-comparison-columns.tsx")
+    expect(columns).toContain("accessorFn: (row) => row.avgMarginPerPricedCase ?? undefined")
+    expect(columns).toContain('sortUndefined: "last"')
+    const action = src("lib/actions/cases.ts")
+    expect(action).not.toContain("(totalReimbursement - totalSpend) / totalCases")
+  })
+
+  it("the single-contract margin calculator does not divide all-case spend by priced reimbursement", () => {
+    const calculator = src("lib/actions/payor-contracts.ts")
+    expect(calculator).not.toContain("totalEstimatedReimbursement - totalSpend")
+    expect(calculator).toContain("avgMarginPercent: margin.marginPct")
+  })
+
+  it("the vendor-switch margin improvement is coloured by its sign", () => {
+    const compare = src("app/dashboard/case-costing/compare/compare-client.tsx")
+    expect(compare).toContain("scenario.marginImprovement >= 0")
+    expect(compare).toMatch(/scenario\.marginImprovement >= 0\s*\? "font-medium text-green-600[^"]*"\s*: "font-medium text-red-600/)
   })
 
   it("sorts and filters an unpriced surgeon as missing, not as 0%", () => {

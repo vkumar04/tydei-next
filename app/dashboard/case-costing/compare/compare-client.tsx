@@ -52,9 +52,11 @@ import {
 } from "recharts"
 import { useCases } from "@/hooks/use-case-costing"
 import {
+  estimatedCoverageSuffix,
   formatPricedMarginPct,
   pricedCoverageLabel,
 } from "@/lib/case-costing/priced-margin"
+import { contractedMarginNote } from "@/lib/case-costing/reimbursement-display"
 import {
   aggregateSurgeonComparison,
   procedureAvgMarginPerPricedCase,
@@ -372,7 +374,16 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                               surgeon.pricedCases,
                               surgeon.totalCases
                             )}
+                            {estimatedCoverageSuffix(surgeon.estimatedCases)}
                           </div>
+                          {surgeon.estimatedCases > 0 && (
+                            <div className="text-xs text-muted-foreground">
+                              {contractedMarginNote({
+                                contractedMarginPct: surgeon.contractedMarginPercent,
+                                estimatedCaseCount: surgeon.estimatedCases,
+                              })}
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell className="text-right">
                           <Badge
@@ -573,7 +584,15 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                             <span className="text-muted-foreground">
                               Margin Improvement:
                             </span>
-                            <p className="font-medium text-green-600">
+                            <p
+                              className={
+                                scenario.marginImprovement === null
+                                  ? "font-medium text-muted-foreground"
+                                  : scenario.marginImprovement >= 0
+                                    ? "font-medium text-green-600 dark:text-green-400"
+                                    : "font-medium text-red-600 dark:text-red-400"
+                              }
+                            >
                               {scenario.marginImprovement === null
                                 ? "— (no priced cases)"
                                 : `${scenario.marginImprovement >= 0 ? "+" : ""}${scenario.marginImprovement.toFixed(1)} pts`}

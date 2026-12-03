@@ -27,7 +27,7 @@ import {
   type AccrualCandidate,
 } from "@/lib/contracts/recompute/preserved-collected"
 import type { VolumeRebateTermLike } from "@/lib/contracts/recompute/volume-shared"
-import { termVendorIds } from "@/lib/contracts/recompute/volume-shared"
+import { termVendorIds, volumeGrowthBaseline } from "@/lib/contracts/recompute/volume-shared"
 import { computeVolumeFromCogRecords } from "@/lib/contracts/recompute/volume-cog-writer"
 import { computeVolumeFromPurchaseOrders } from "@/lib/contracts/recompute/volume-po-writer"
 import {
@@ -193,15 +193,16 @@ export async function computeVolumeAccrualForTerm(input: {
       seen.add(key)
     }
     const occurrences = seen.size
+    const baseline = volumeGrowthBaseline(term, w.coverage)
     const volumeConfig: VolumeRebateConfig = {
       type: "VOLUME_REBATE",
       method: term.rebateMethod === "marginal" ? "MARGINAL" : "CUMULATIVE",
       boundaryRule: "EXCLUSIVE",
       tiers: prorateThresholds(tiers, w.coverage),
       cptCodes: term.cptCodes,
-      baselineType: "NONE",
-      negotiatedBaseline: null,
-      growthOnly: false,
+      baselineType: baseline > 0 ? "NEGOTIATED_FIXED" : "NONE",
+      negotiatedBaseline: baseline > 0 ? baseline : null,
+      growthOnly: baseline > 0,
       fixedRebatePerOccurrence: null,
     }
     const periodData: PeriodData = {
@@ -259,9 +260,11 @@ export async function computeVolumeAccrualForTerm(input: {
         percentOfSpendApplied = true
       }
     }
+    const baselineNote =
+      baseline > 0 ? ` · ${Math.max(0, occurrences - baseline)} above baseline ${baseline}` : ""
     const notes = percentOfSpendApplied
-      ? `${termPrefix} · ${occurrences} occurrences · spend=$${bucketSpend.toFixed(2)} · $${rebateEarned.toFixed(2)}`
-      : `${termPrefix} · ${occurrences} occurrences · $${rebateEarned.toFixed(2)}`
+      ? `${termPrefix} · ${occurrences} occurrences${baselineNote} · spend=$${bucketSpend.toFixed(2)} · $${rebateEarned.toFixed(2)}`
+      : `${termPrefix} · ${occurrences} occurrences${baselineNote} · $${rebateEarned.toFixed(2)}`
     return {
       termId: term.id,
       periodStart: w.periodStart,

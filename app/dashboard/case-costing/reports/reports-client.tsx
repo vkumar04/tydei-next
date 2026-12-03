@@ -49,7 +49,17 @@ import {
 import { ChartCard } from "@/components/shared/charts/chart-card"
 import { chartTooltipStyle } from "@/lib/chart-config"
 import { useMountTime } from "@/hooks/use-mount-time"
-import { pricedCoverageLabel } from "@/lib/case-costing/priced-margin"
+import {
+  avgMarginPerPricedCase,
+  estimatedCoverageSuffix,
+  pricedCaseMargin,
+  pricedCoverageLabel,
+} from "@/lib/case-costing/priced-margin"
+import {
+  compactReimbursement,
+  contractedMarginNote,
+  reimbursementHeadline,
+} from "@/lib/case-costing/reimbursement-display"
 import {
   ArrowLeft,
   TrendingUp,
@@ -89,6 +99,11 @@ type DateRange =
   | "60months"
   | "ytd"
   | "all"
+
+function formatSignedDollars(value: number): string {
+  const rounded = Math.round(value)
+  return `${rounded < 0 ? "-" : ""}$${Math.abs(rounded).toLocaleString()}`
+}
 
 function getDateFrom(range: DateRange, now: Date): string | undefined {
   if (range === "all") return undefined
@@ -164,41 +179,28 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
   )
 
   const surgeonStats = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        cases: number
-        totalSpend: number
-        totalReimbursement: number
-        totalMargin: number
-        compliant: number
-      }
-    >()
+    const map = new Map<string, typeof filteredCases>()
     for (const c of filteredCases) {
       const name = c.surgeonName ?? "Unknown"
-      const entry = map.get(name) ?? {
-        cases: 0,
-        totalSpend: 0,
-        totalReimbursement: 0,
-        totalMargin: 0,
-        compliant: 0,
-      }
-      entry.cases++
-      entry.totalSpend += c.totalSpend
-      entry.totalReimbursement += c.totalReimbursement
-      entry.totalMargin += c.margin
-      if (c.complianceStatus === "compliant") entry.compliant++
-      map.set(name, entry)
+      const list = map.get(name)
+      if (list) list.push(c)
+      else map.set(name, [c])
     }
     return Array.from(map.entries())
-      .map(([name, d]) => ({
-        name,
-        cases: d.cases,
-        totalSpend: d.totalSpend,
-        avgMargin: d.cases > 0 ? d.totalMargin / d.cases : 0,
-        complianceRate: d.cases > 0 ? (d.compliant / d.cases) * 100 : 0,
-        totalReimbursement: d.totalReimbursement,
-      }))
+      .map(([name, list]) => {
+        const priced = pricedCaseMargin(list)
+        const compliant = list.filter((c) => c.complianceStatus === "compliant").length
+        return {
+          name,
+          cases: list.length,
+          pricedCases: priced.pricedCaseCount,
+          estimatedCases: priced.split.estimatedCaseCount,
+          totalSpend: list.reduce((s, c) => s + c.totalSpend, 0),
+          avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
+          complianceRate: (compliant / list.length) * 100,
+          totalReimbursement: priced.pricedReimbursement,
+        }
+      })
       .sort((a, b) => b.totalSpend - a.totalSpend)
   }, [filteredCases])
 
@@ -230,27 +232,28 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
   }, [filteredCases])
 
   const monthlySummary = useMemo(() => {
-    const map = new Map<
-      string,
-      { cases: number; spend: number; reimbursement: number }
-    >()
+    const map = new Map<string, typeof filteredCases>()
     for (const c of filteredCases) {
       const month = c.dateOfSurgery.slice(0, 7)
-      const entry = map.get(month) ?? { cases: 0, spend: 0, reimbursement: 0 }
-      entry.cases++
-      entry.spend += c.totalSpend
-      entry.reimbursement += c.totalReimbursement
-      map.set(month, entry)
+      const list = map.get(month)
+      if (list) list.push(c)
+      else map.set(month, [c])
     }
     return Array.from(map.entries())
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([month, d]) => ({
-        month,
-        cases: d.cases,
-        spend: d.spend,
-        reimbursement: d.reimbursement,
-        margin: d.reimbursement - d.spend,
-      }))
+      .map(([month, list]) => {
+        const priced = pricedCaseMargin(list)
+        return {
+          month,
+          cases: list.length,
+          pricedCases: priced.pricedCaseCount,
+          spend: list.reduce((s, c) => s + c.totalSpend, 0),
+          reimbursement: priced.pricedReimbursement,
+          estimatedReimbursement: priced.split.estimatedReimbursement,
+          estimatedCases: priced.split.estimatedCaseCount,
+          pricedMargin: priced.pricedCaseCount > 0 ? priced.pricedMargin : null,
+        }
+      })
   }, [filteredCases])
 
   const rebateStats = useMemo(() => {
@@ -481,14 +484,29 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Avg Margin</CardTitle>
+            <CardTitle className="text-sm font-medium">
+              Avg Margin / Priced Case
+            </CardTitle>
             <TrendingUp className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              ${Math.round(report.avgMargin).toLocaleString()}
+              {report.avgMarginPerPricedCase === null
+                ? "—"
+                : formatSignedDollars(report.avgMarginPerPricedCase)}
             </div>
-            <p className="text-xs text-muted-foreground">Per case</p>
+            <p className="text-xs text-muted-foreground">
+              {pricedCoverageLabel(report.pricedCaseCount, report.totalCases)}
+              {estimatedCoverageSuffix(report.estimatedCaseCount)}
+            </p>
+            {report.estimatedCaseCount > 0 && (
+              <p
+                className="text-xs text-muted-foreground"
+                data-testid="report-reimbursement-split"
+              >
+                Reimbursement {reimbursementHeadline(report)}
+              </p>
+            )}
           </CardContent>
         </Card>
         <Card>
@@ -625,7 +643,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                       <TableHead className="text-right">Cases</TableHead>
                       <TableHead className="text-right">Total Spend</TableHead>
                       <TableHead className="text-right">Reimbursement</TableHead>
-                      <TableHead className="text-right">Margin</TableHead>
+                      <TableHead className="text-right">Margin · priced cases</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -638,17 +656,31 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                         </TableCell>
                         <TableCell className="text-right">
                           ${Math.round(m.reimbursement).toLocaleString()}
+                          {m.estimatedCases > 0 && (
+                            <div className="text-xs text-muted-foreground">
+                              {compactReimbursement(m.estimatedReimbursement)} estimated ·{" "}
+                              {m.estimatedCases} case{m.estimatedCases === 1 ? "" : "s"}
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell className="text-right">
-                          <span
-                            className={
-                              m.margin >= 0
-                                ? "text-green-600 dark:text-green-400"
-                                : "text-red-600 dark:text-red-400"
-                            }
-                          >
-                            ${Math.round(m.margin).toLocaleString()}
-                          </span>
+                          {m.pricedMargin === null ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : (
+                            <span
+                              className={
+                                m.pricedMargin >= 0
+                                  ? "text-green-600 dark:text-green-400"
+                                  : "text-red-600 dark:text-red-400"
+                              }
+                            >
+                              {formatSignedDollars(m.pricedMargin)}
+                            </span>
+                          )}
+                          <div className="text-xs text-muted-foreground">
+                            {pricedCoverageLabel(m.pricedCases, m.cases)}
+                            {estimatedCoverageSuffix(m.estimatedCases)}
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -787,7 +819,18 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                     Margins above cover the{" "}
                     {trueMargin.summary.pricedCaseCount} of{" "}
                     {trueMargin.summary.caseCount} cases with a reimbursement
-                    rate. Counting every case, with
+                    rate{estimatedCoverageSuffix(trueMargin.summary.estimatedCaseCount)}.
+                    {trueMargin.summary.estimatedCaseCount > 0
+                      ? ` Revenue ${reimbursementHeadline({
+                          contractedReimbursement: trueMargin.summary.contractedRevenue,
+                          estimatedReimbursement: trueMargin.summary.estimatedRevenue,
+                          estimatedCaseCount: trueMargin.summary.estimatedCaseCount,
+                        })}; standard margin ${contractedMarginNote({
+                          contractedMarginPct:
+                            trueMargin.summary.contractedStandardMarginPercent,
+                          estimatedCaseCount: trueMargin.summary.estimatedCaseCount,
+                        })}.`
+                      : ""} Counting every case, with
                     unpriced cases as cost and no revenue, standard margin is $
                     {Math.round(
                       trueMargin.summary.standardMargin,

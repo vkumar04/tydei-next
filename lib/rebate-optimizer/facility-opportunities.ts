@@ -7,7 +7,7 @@ import {
   isSpendDollarThresholdTermType,
   pickThresholdMetric,
 } from "@/lib/contracts/tier-metric"
-import { computeTierGap } from "@/lib/rebate-optimizer/engine"
+import { computeTierGap, laterTierGaps } from "@/lib/rebate-optimizer/engine"
 import { sortTiersAscending } from "@/lib/rebates/engine/shared/sort-tiers"
 import type { RebateTier, TierBoundaryRule } from "@/lib/rebates/engine/types"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
@@ -29,7 +29,9 @@ import { mapInBatchesSettled } from "@/lib/utils/map-in-batches"
 import {
   whatIfPayableAtSpend,
   type OpportunityWhatIf,
+  type TierDipNote,
 } from "@/lib/rebate-optimizer/what-if"
+import { pickPayableTierTarget } from "@/lib/contracts/open-period-payable"
 import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
 import { isThresholdTermType } from "@/lib/contracts/threshold-tier-payout"
 
@@ -54,6 +56,7 @@ export interface RebateOpportunity {
   topTierThreshold: number
   contractProjected: number | null
   whatIf: OpportunityWhatIf | null
+  dip: TierDipNote | null
 }
 
 export const OPTIMIZER_PROJECTION_CONCURRENCY = 4
@@ -255,6 +258,7 @@ export async function buildFacilityRebateOpportunities(
             method: config!.method,
             share: state.share,
           },
+          dip: step.dip,
         })
         continue
       }
@@ -321,31 +325,53 @@ export async function buildFacilityRebateOpportunities(
           currentTierFixedAmount: atTop.fixedRebateAmount ?? null,
           nextTierFixedAmount: atTop.fixedRebateAmount ?? null,
           whatIf,
+          dip: null,
         })
         continue
       }
-      const nextThreshold = gap.nextTier.thresholdMin
+      const picked = pickPayableTierTarget(
+        laterTierGaps(metric, tiers, boundaryRule).flatMap((g) =>
+          g.nextTier === null
+            ? []
+            : [
+                {
+                  tier: g.nextTier,
+                  threshold: g.nextTier.thresholdMin,
+                  payable: whatIf
+                    ? whatIfPayableAtSpend(whatIf, g.nextTier.thresholdMin).payable
+                    : payableTierDollars(g.nextTier, spend),
+                },
+              ],
+        ),
+        currentRebate,
+      )
+      const targetTier = picked.target?.tier ?? gap.nextTier
+      const nextThreshold = targetTier.thresholdMin
       opportunities.push({
         ...base,
         currentTier: gap.currentTier?.tierNumber ?? 0,
-        nextTier: gap.nextTier.tierNumber,
+        nextTier: targetTier.tierNumber,
         currentSpend: spend.qualifying,
         nextTierThreshold: nextThreshold,
-        spendGap: gap.spendNeeded,
-        projectedAdditionalRebate: Math.max(
-          0,
-          (whatIf
-            ? whatIfPayableAtSpend(whatIf, nextThreshold).payable
-            : payableTierDollars(gap.nextTier, spend)) - currentRebate,
-        ),
+        spendGap: Math.max(0, nextThreshold - metric),
+        projectedAdditionalRebate: Math.max(0, (picked.target?.payable ?? currentRebate) - currentRebate),
         currentRebate,
         percentToNextTier:
           nextThreshold > 0 ? Math.min(100, (metric / nextThreshold) * 100) : 100,
         currentRebatePercent: gap.currentTier?.rebateValue ?? 0,
-        nextRebatePercent: gap.nextTier.rebateValue,
+        nextRebatePercent: targetTier.rebateValue,
         currentTierFixedAmount: gap.currentTier?.fixedRebateAmount ?? null,
-        nextTierFixedAmount: gap.nextTier.fixedRebateAmount ?? null,
+        nextTierFixedAmount: targetTier.fixedRebateAmount ?? null,
         whatIf,
+        dip: picked.dip
+          ? {
+              tierNumber: picked.dip.tier.tierNumber,
+              threshold: picked.dip.threshold,
+              bandEnd: picked.dip.bandEnd,
+              payable: picked.dip.payable,
+              shortfall: picked.dip.shortfall,
+            }
+          : null,
       })
     }
   }

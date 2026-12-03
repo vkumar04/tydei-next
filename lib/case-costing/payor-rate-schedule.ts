@@ -12,6 +12,7 @@ export const payorRateContractSelect = {
   payorName: true,
   payorType: true,
   cptRates: true,
+  multiProcedureRule: true,
   effectiveDate: true,
   expirationDate: true,
   status: true,

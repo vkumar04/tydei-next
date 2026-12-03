@@ -4,6 +4,7 @@ import React, { useState, useCallback, useLayoutEffect, useRef } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { toRichExtractedContract } from "@/lib/ai/contract-extract-mapper"
+import { sanitizeCachedExtraction } from "@/lib/ai/sanitize-extracted-contract"
 import { queryKeys } from "@/lib/query-keys"
 import { generateId } from "./_mass-upload-helpers"
 import {
@@ -195,10 +196,9 @@ export function MassUpload({
               (result?.extracted as Record<string, unknown> | undefined) ??
               null
             const richData = rawExtract
-              ? (toRichExtractedContract(rawExtract) as unknown as Record<
-                  string,
-                  unknown
-                >)
+              ? (toRichExtractedContract(
+                  sanitizeCachedExtraction(rawExtract) as Record<string, unknown>,
+                ) as unknown as Record<string, unknown>)
               : null
             updateDocument(doc.id, {
               extracted: richData,
@@ -302,7 +302,7 @@ export function MassUpload({
       return
     }
 
-    const { totalCreated, totalFailed, errorMessages, groupCounts } =
+    const { totalCreated, totalFailed, errorMessages, warningMessages, groupCounts } =
       await commitCompletedDocuments(completed)
 
     if (onComplete) {
@@ -321,6 +321,16 @@ export function MassUpload({
     setDocuments([])
     setStep("upload")
     setOverallProgress(0)
+
+    if (warningMessages.length > 0) {
+      toast.warning(
+        `${warningMessages.length} extraction ${warningMessages.length === 1 ? "note needs" : "notes need"} review`,
+        {
+          description: warningMessages.slice(0, 4).join(" · "),
+          duration: 20_000,
+        },
+      )
+    }
 
     if (totalCreated > 0 && totalFailed === 0) {
       toast.success(

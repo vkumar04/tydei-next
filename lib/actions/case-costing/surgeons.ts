@@ -15,7 +15,10 @@ import {
   type FacilityAverages,
 } from "@/lib/case-costing/facility-averages"
 import { casePayorMixClass } from "@/lib/case-costing/payor-compatibility"
-import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import {
+  pricedCaseFields,
+  resolveCaseReimbursement,
+} from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 
 export async function getSurgeonScorecardsForFacility(): Promise<Surgeon[]> {
@@ -46,16 +49,18 @@ export async function getSurgeonScorecardsForFacility(): Promise<Surgeon[]> {
       surgeonName: c.surgeonName,
       primaryCptCode: c.primaryCptCode,
       totalSpend: Number(c.totalSpend),
-      totalReimbursement: resolveCaseReimbursement(
-        {
-          storedReimbursement: Number(c.totalReimbursement),
-          payorClass: c.payorClass,
-          payorContractId: c.payorContractId,
-          primaryCptCode: c.primaryCptCode,
-          procedureCptCodes: c.procedures.map((p) => p.cptCode),
-        },
-        cptRateSchedule,
-        c.dateOfSurgery,
+      ...pricedCaseFields(
+        resolveCaseReimbursement(
+          {
+            storedReimbursement: Number(c.totalReimbursement),
+            payorClass: c.payorClass,
+            payorContractId: c.payorContractId,
+            primaryCptCode: c.primaryCptCode,
+            procedureCptCodes: c.procedures.map((p) => p.cptCode),
+          },
+          cptRateSchedule,
+          c.dateOfSurgery,
+        ),
       ),
       payorType: casePayorMixClass(cptRateSchedule.contracts, {
         payorClass: c.payorClass,
@@ -100,16 +105,18 @@ export async function getFacilityAveragesForFacility(): Promise<FacilityAverages
 
   const input: CaseForAverages[] = cases.map((c) => ({
     totalSpend: Number(c.totalSpend),
-    totalReimbursement: resolveCaseReimbursement(
-      {
-        storedReimbursement: Number(c.totalReimbursement),
-        payorClass: c.payorClass,
-        payorContractId: c.payorContractId,
-        primaryCptCode: c.primaryCptCode,
-        procedureCptCodes: c.procedures.map((p) => p.cptCode),
-      },
-      cptRateSchedule,
-      c.dateOfSurgery,
+    ...pricedCaseFields(
+      resolveCaseReimbursement(
+        {
+          storedReimbursement: Number(c.totalReimbursement),
+          payorClass: c.payorClass,
+          payorContractId: c.payorContractId,
+          primaryCptCode: c.primaryCptCode,
+          procedureCptCodes: c.procedures.map((p) => p.cptCode),
+        },
+        cptRateSchedule,
+        c.dateOfSurgery,
+      ),
     ),
     timeInOrMinutes: null,
   }))

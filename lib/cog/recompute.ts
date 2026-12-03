@@ -238,6 +238,7 @@ export async function recomputeMatchStatusesForVendor(
       savingsAmount: true,
       variancePercent: true,
       uomMismatch: true,
+      savingsSuppressedReason: true,
     },
   })
 
@@ -329,6 +330,9 @@ export async function recomputeMatchStatusesForVendor(
     if (effectiveResult !== result && effectiveResult.status === "on_contract") {
       cols.contractPrice = null
       cols.savingsAmount = null
+      if (cols.savingsSuppressedReason === "exceeds_spend") {
+        cols.savingsSuppressedReason = null
+      }
     }
 
     const matchedCategory =

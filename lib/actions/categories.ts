@@ -8,13 +8,15 @@ import type { ProductCategory } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import {
   categoryMappingScopeWhere,
+  resolveCategoryName,
   loadConfirmedCategoryMap,
   removeInverseCategoryMapping,
   upsertConfirmedCategoryMapping,
 } from "@/lib/categories/resolve"
 import { mappedCategoryUniverse } from "@/lib/contracts/mapped-category-universe"
 import { normalizeCategoryKey } from "@/lib/categories/normalize-key"
-import { categoryVisibleWhere } from "@/lib/categories/category-scope"
+import { categoryVisibleWhere, preferOwnCategories } from "@/lib/categories/category-scope"
+import { scopeLabelCandidates } from "@/lib/ai/extracted-terms"
 import {
   createScopedCategory,
   deleteScopedCategory,
@@ -71,6 +73,40 @@ export async function getCategories(opts?: {
   return serialize(
     categories.filter((c) => !superseded.has(normKey(c.name))),
   )
+}
+
+export async function resolveExtractedScopeCategories(
+  labels: string[],
+): Promise<Record<string, { id: string; name: string }[]>> {
+  const { facility } = await requireFacility()
+  const unique = Array.from(new Set(labels.map((l) => l.trim()).filter(Boolean))).slice(0, 50)
+  if (unique.length === 0) return {}
+  const visible = preferOwnCategories(
+    await prisma.productCategory.findMany({
+      where: categoryVisibleWhere(facility.id),
+      select: { id: true, name: true, facilityId: true },
+      orderBy: { createdAt: "asc" },
+    }),
+    facility.id,
+  )
+  const idByKey = new Map<string, { id: string; name: string }>()
+  for (const c of visible) {
+    const key = normalizeCategoryKey(c.name)
+    if (!idByKey.has(key)) idByKey.set(key, { id: c.id, name: c.name })
+  }
+  const out: Record<string, { id: string; name: string }[]> = {}
+  for (const label of unique) {
+    const matches = new Map<string, { id: string; name: string }>()
+    const candidates = scopeLabelCandidates(label)
+    for (const [i, candidate] of candidates.entries()) {
+      const resolved = await resolveCategoryName(candidate, { facilityId: facility.id })
+      const hit = resolved ? idByKey.get(normalizeCategoryKey(resolved)) : undefined
+      if (hit) matches.set(hit.id, hit)
+      if (i === 0 && hit) break
+    }
+    out[label] = [...matches.values()]
+  }
+  return serialize(out)
 }
 
 export async function getMappedCategoryUniverse(): Promise<string[]> {

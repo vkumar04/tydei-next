@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { warnStrandedPayorLinks } from "@/hooks/stranded-payor-links-toast"
 import {
   Dialog,
   DialogContent,
@@ -31,6 +32,13 @@ import {
 } from "@/lib/actions/admin/payor-contracts"
 import type { AdminUpdatePayorContractInput } from "@/lib/validators/payor-contracts"
 import { queryKeys } from "@/lib/query-keys"
+import { MultiProcedureRuleFields } from "@/components/shared/payor-contracts/multi-procedure-rule-fields"
+import {
+  multiProcedureRuleFromForm,
+  multiProcedureRuleToForm,
+  sameMultiProcedureRule,
+  type MultiProcedureRuleForm,
+} from "@/lib/case-costing/multi-procedure-rule"
 
 type PayorType = NonNullable<AdminUpdatePayorContractInput["payorType"]>
 
@@ -52,6 +60,7 @@ export interface PayorContractEditForm {
   expirationDate: string
   implantPassthrough: boolean
   implantMarkup: string
+  multiProcedureRule: MultiProcedureRuleForm
   notes: string
 }
 
@@ -71,6 +80,7 @@ export function payorContractEditInitial(
     expirationDate: detail.expirationDate.slice(0, 10),
     implantPassthrough: detail.implantPassthrough,
     implantMarkup: String(detail.implantMarkup),
+    multiProcedureRule: multiProcedureRuleToForm(detail.multiProcedureRule),
     notes: detail.notes ?? "",
   }
 }
@@ -110,6 +120,14 @@ export function payorContractEditPayload(
   if (!Object.is(after.implantMarkup, before.implantMarkup))
     payload.implantMarkup = after.implantMarkup
   if (after.notes !== before.notes) payload.notes = after.notes
+  const ruleBefore = multiProcedureRuleFromForm(initial.multiProcedureRule)
+  const ruleAfter = multiProcedureRuleFromForm(form.multiProcedureRule)
+  if (
+    ruleAfter.ok &&
+    !(ruleBefore.ok && sameMultiProcedureRule(ruleBefore.rule, ruleAfter.rule))
+  ) {
+    payload.multiProcedureRule = ruleAfter.rule
+  }
   return payload
 }
 
@@ -184,9 +202,10 @@ function PayorContractEditFormBody({
       if (!result.ok) throw new Error(result.error)
       return result.data
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: queryKeys.admin.payorContracts() })
       toast.success("Payor contract updated")
+      warnStrandedPayorLinks("Payor contract update", data)
       onClose()
     },
     onError: (err: Error) => {
@@ -194,7 +213,9 @@ function PayorContractEditFormBody({
     },
   })
 
+  const ruleResult = multiProcedureRuleFromForm(form.multiProcedureRule)
   const canSave =
+    ruleResult.ok &&
     form.payorName.trim() !== "" &&
     form.effectiveDate !== "" &&
     form.expirationDate !== "" &&
@@ -294,6 +315,18 @@ function PayorContractEditFormBody({
               onChange={(e) => set("implantMarkup", e.target.value)}
             />
           </div>
+        </div>
+        <div className="space-y-1">
+          <MultiProcedureRuleFields
+            idPrefix="edit-multiProcedureRule"
+            value={form.multiProcedureRule}
+            onChange={(v) => set("multiProcedureRule", v)}
+          />
+          {!ruleResult.ok && (
+            <p className="text-xs text-destructive" role="alert">
+              {ruleResult.error}
+            </p>
+          )}
         </div>
         <div className="space-y-2">
           <Label htmlFor="edit-notes">Notes</Label>

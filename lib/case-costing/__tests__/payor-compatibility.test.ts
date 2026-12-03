@@ -5,6 +5,8 @@ import {
   casesCompatibleWithPayorContract,
   compatiblePayorContracts,
   linkedPayorContract,
+  payorContractSelectionForCase,
+  sameContractPayor,
   payorContractsForCase,
   payorNameMatches,
   type PayorContractType,
@@ -449,5 +451,81 @@ describe("payor-mix class of a case", () => {
     }
     const odd = [{ id: "odd", payorName: "Odd", payorType: "something_new" }]
     expect(casePayorMixClass(odd, { payorClass: "Medicare", payorContractId: "odd" })).toBe("medicare")
+  })
+})
+
+describe("payorContractSelectionForCase names how the contracts were chosen", () => {
+  const contracts = [
+    { id: "anthem", payorName: "Anthem Blue Cross", payorType: "commercial" },
+    { id: "aetna", payorName: "Aetna", payorType: "commercial" },
+    { id: "ma", payorName: "Humana Medicare Advantage", payorType: "medicare_advantage" },
+    { id: "wc", payorName: "Travelers", payorType: "workers_comp" },
+  ]
+  const select = (payorClass: string | null, payorContractId: string | null = null) => {
+    const selection = payorContractSelectionForCase(contracts, { payorClass, payorContractId })
+    return [selection.basis, selection.contracts.map((c) => c.id)]
+  }
+
+  it("a valid link is linked, whatever the payorClass says", () => {
+    expect(select("Medicare", "aetna")).toEqual(["linked", ["aetna"]])
+    expect(select(null, "wc")).toEqual(["linked", ["wc"]])
+  })
+
+  it("a name match is name_matched", () => {
+    expect(select("Aetna PPO")).toEqual(["name_matched", ["aetna"]])
+    expect(select("Humana Medicare")).toEqual(["name_matched", ["ma"]])
+  })
+
+  it("a class with no name match is pooled across that class", () => {
+    expect(select("Cigna")).toEqual(["pooled", ["anthem", "aetna"]])
+    expect(select("Commercial")).toEqual(["pooled", ["anthem", "aetna"]])
+    expect(select("Medicare Advantage")).toEqual(["pooled", ["ma"]])
+    expect(select("Workers Comp")).toEqual(["pooled", ["wc"]])
+  })
+
+  it("nothing compatible is none, and an invalid link falls back to the payorClass", () => {
+    expect(select("Medicare")).toEqual(["none", []])
+    expect(select("Self-Pay")).toEqual(["none", []])
+    expect(select(null)).toEqual(["none", []])
+    expect(select("Cigna", "gone")).toEqual(["pooled", ["anthem", "aetna"]])
+    expect(
+      payorContractSelectionForCase([], { payorClass: "Cigna", payorContractId: null }).basis,
+    ).toBe("none")
+  })
+
+  it("a name that matches contracts of different payors is pooled across them", () => {
+    const blues = [
+      { id: "tx", payorName: "Blue Cross Blue Shield of Texas", payorType: "commercial" },
+      { id: "oh", payorName: "Blue Cross Blue Shield of Ohio", payorType: "commercial" },
+      { id: "aetna", payorName: "Aetna", payorType: "commercial" },
+    ]
+    const pick = (payorClass: string) => {
+      const selection = payorContractSelectionForCase(blues, { payorClass, payorContractId: null })
+      return [selection.basis, selection.contracts.map((c) => c.id)]
+    }
+    expect(pick("Blue Cross Blue Shield")).toEqual(["pooled", ["tx", "oh"]])
+    expect(pick("Blue Cross Blue Shield of Ohio")).toEqual(["name_matched", ["oh"]])
+    expect(sameContractPayor(blues[0]!, blues[1]!)).toBe(false)
+    expect(
+      sameContractPayor(blues[0]!, { payorName: "Blue Cross Blue Shield", payorType: "commercial" }),
+    ).toBe(true)
+    expect(
+      sameContractPayor(blues[2]!, { payorName: "Aetna", payorType: "medicare_advantage" }),
+    ).toBe(false)
+  })
+
+  it("selects exactly the contracts payorContractsForCase returns", () => {
+    for (const [payorClass, link] of [
+      ["Aetna PPO", null],
+      ["Cigna", null],
+      ["Medicare", null],
+      ["Medicare", "aetna"],
+      [null, null],
+    ] as const) {
+      const c = { payorClass, payorContractId: link }
+      expect(payorContractSelectionForCase(contracts, c).contracts).toEqual(
+        payorContractsForCase(contracts, c),
+      )
+    }
   })
 })

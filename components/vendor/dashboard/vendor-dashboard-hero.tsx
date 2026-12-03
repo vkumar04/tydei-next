@@ -5,6 +5,8 @@ import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency, formatNumber } from "@/lib/formatting"
+import { RebateCapitalBreakdown } from "@/components/shared/stats/rebate-capital-breakdown"
+import type { RebateCapitalSplit } from "@/lib/contracts/rebate-capital-filter"
 
 export interface VendorDashboardHeroProps {
   vendorName: string
@@ -13,6 +15,7 @@ export interface VendorDashboardHeroProps {
   salesTrailing12Mo: number
   totalSpend: number
   totalRebates: number
+  totalRebatesSplit?: RebateCapitalSplit
   activeFacilities: number
   marketSharePercent: number
   isLoading?: boolean
@@ -25,6 +28,7 @@ export function VendorDashboardHero({
   salesTrailing12Mo,
   totalSpend,
   totalRebates,
+  totalRebatesSplit,
   activeFacilities,
   marketSharePercent,
   isLoading,
@@ -85,13 +89,22 @@ export function VendorDashboardHero({
           skeleton={<Skeleton className="h-9 w-28" />}
         />
         <HeroStat
-          label="Rebates Earned"
+          label={totalRebatesSplit ? "Rebates Earned (cash + capital)" : "Rebates Earned"}
           value={isLoading ? null : formatCurrency(totalRebates)}
           sublabel="Lifetime across facilities"
           tone="positive"
           skeleton={<Skeleton className="h-9 w-28" />}
         />
       </div>
+
+      {totalRebatesSplit && !isLoading ? (
+        <RebateCapitalBreakdown
+          className="mt-6"
+          columns={[
+            { key: "earnedLifetime", label: "Earned lifetime", split: totalRebatesSplit },
+          ]}
+        />
+      ) : null}
 
       <p className="mt-4 text-xs text-muted-foreground">
         You are viewing aggregated data. Individual facility pricing and

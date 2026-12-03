@@ -1,4 +1,5 @@
 import { pricedCaseMargin } from "./priced-margin"
+import type { ReimbursementBasis } from "./reimbursement-basis"
 
 export interface FacilityAverages {
   avgCaseCost: number
@@ -7,12 +8,18 @@ export interface FacilityAverages {
   avgMarginPct: number | null
   caseCount: number
   pricedCaseCount: number
+  pricedReimbursement: number
+  contractedReimbursement: number
+  estimatedReimbursement: number
+  estimatedCaseCount: number
+  contractedMarginPct: number | null
   avgTimeInOrMinutes: number | null
 }
 
 export interface CaseForAverages {
   totalSpend: number
   totalReimbursement: number
+  reimbursementBasis: ReimbursementBasis
   timeInOrMinutes?: number | null
 }
 
@@ -46,6 +53,11 @@ export function computeFacilityAverages(input: {
     avgMarginPct: priced.marginPct,
     caseCount: count,
     pricedCaseCount: priced.pricedCaseCount,
+    pricedReimbursement: priced.pricedReimbursement,
+    contractedReimbursement: priced.split.contractedReimbursement,
+    estimatedReimbursement: priced.split.estimatedReimbursement,
+    estimatedCaseCount: priced.split.estimatedCaseCount,
+    contractedMarginPct: priced.split.contractedMarginPct,
     avgTimeInOrMinutes: timeCount > 0 ? timeSum / timeCount : null,
   }
 }

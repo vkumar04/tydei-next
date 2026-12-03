@@ -1,3 +1,4 @@
+import { volumeGrowthBaseline } from "@/lib/contracts/recompute/volume-shared"
 import { prisma } from "@/lib/db"
 import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import {
@@ -249,6 +250,10 @@ export async function buildVolumeSeriesState(ctx: {
           cumulativeSpend,
           term.rebateMethod,
           { ...cumulativePaid },
+          volumeGrowthBaseline({
+            volumeBaseline: term.volumeBaseline ?? null,
+            growthOnly: term.growthOnly ?? false,
+          }),
         )
         const delta = rebateEarned - prevWindowToDate
         prevWindowToDate = rebateEarned

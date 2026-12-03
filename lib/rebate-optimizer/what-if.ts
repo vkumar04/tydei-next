@@ -1,5 +1,6 @@
 import { payableTierRebate } from "@/lib/contracts/accrual"
 import {
+  addsPayableRebate,
   payableRebateAtSpend,
   type PayableAtSpend,
 } from "@/lib/contracts/open-period-payable"
@@ -59,7 +60,7 @@ export function whatIfTopTierPayableAtSpend(
 }
 
 export function hasPayableStep(additionalRebate: number): boolean {
-  return Number.isFinite(additionalRebate) && Math.round(additionalRebate * 100) > 0
+  return addsPayableRebate(additionalRebate)
 }
 
 export type OpportunityStepKind = "payable_step" | "no_payable_step" | "at_top_tier"
@@ -74,11 +75,29 @@ export function opportunityStepKind(opportunity: {
     : "no_payable_step"
 }
 
-export function noPayableStepReason(whatIf: OpportunityWhatIf | null): string {
-  if (whatIf && clampShare(whatIf.share) <= 0) {
+export function noPayableStepReasonForShare(paidShare: number | null): string {
+  if (paidShare !== null && clampShare(paidShare) <= 0) {
     return "Matched spend so far is on carve-out items, which earn under the carve-out term, so this tier ladder pays $0 on it."
   }
-  return "The next tier pays no more than the current one on this spend."
+  return "No higher tier pays more than the current one on this spend."
+}
+
+export function noPayableStepReason(whatIf: OpportunityWhatIf | null): string {
+  return noPayableStepReasonForShare(whatIf ? whatIf.share : null)
+}
+
+export interface TierDipNote {
+  tierNumber: number
+  threshold: number
+  bandEnd: number
+  payable: number
+  shortfall: number
+}
+
+export function tierDipNote(dip: TierDipNote, targetTier: number, targetThreshold: number): string {
+  const band = `Tier ${dip.tierNumber} pays less than today: spend between ${formatCurrency(dip.threshold)} and ${formatCurrency(dip.bandEnd)} earns as little as ${formatCurrency(dip.payable)}, ${formatCurrency(dip.shortfall)} below the current rebate`
+  if (dip.bandEnd >= targetThreshold) return `${band}, until Tier ${targetTier} is reached.`
+  return `${band}. The first tier that pays more than today is Tier ${targetTier}, at ${formatCurrency(targetThreshold)}.`
 }
 
 export function opportunityTierRateLabel(

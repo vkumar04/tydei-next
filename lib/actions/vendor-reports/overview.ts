@@ -1,5 +1,6 @@
 "use server"
 
+import { CAPITAL_SPLIT_CONTRACT_SELECT } from "@/lib/contracts/rebate-capital-filter"
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
@@ -61,7 +62,11 @@ export async function getVendorReportsOverview(input?: {
 
   const rebateRows = await prisma.rebate.findMany({
     where: rebateWhere,
-    select: { payPeriodEnd: true, rebateEarned: true },
+    select: {
+      payPeriodEnd: true,
+      rebateEarned: true,
+      contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
+    },
   })
 
   return serialize(

@@ -50,6 +50,7 @@ export function VendorDashboardClient({ vendorId, vendorName }: VendorDashboardC
         salesTrailing12Mo={statsData?.salesTrailing12Mo ?? 0}
         totalSpend={statsData?.totalSpend ?? 0}
         totalRebates={statsData?.totalRebates ?? 0}
+        totalRebatesSplit={statsData?.totalRebatesSplit}
         activeFacilities={statsData?.activeFacilities ?? 0}
         marketSharePercent={statsData?.marketSharePercent ?? 0}
         isLoading={!statsData}

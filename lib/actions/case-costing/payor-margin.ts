@@ -2,13 +2,25 @@
 
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
-import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import {
+  pricedCaseFields,
+  resolveCaseReimbursement,
+} from "@/lib/case-costing/cpt-rate-map"
 import {
   loadPayorContractRateSchedule,
   payorRateEligibleWhere,
 } from "@/lib/case-costing/payor-rate-schedule"
 import { casesCompatibleWithPayorContract } from "@/lib/case-costing/payor-compatibility"
-import { effectivePayorContractStatus } from "@/lib/case-costing/payor-contract-term"
+import {
+  effectivePayorContractStatus,
+  payorContractTermContains,
+} from "@/lib/case-costing/payor-contract-term"
+import {
+  pricedCaseMargin,
+  reimbursementBasisCounts,
+  type ReimbursementBasisCounts,
+} from "@/lib/case-costing/priced-margin"
+import { strandedPayorLinks } from "@/lib/case-costing/stranded-payor-links"
 
 export interface PayorContractOption {
   id: string
@@ -19,13 +31,20 @@ export interface PayorContractMarginSummary {
   payorContractId: string
   payorName: string
   totalCases: number
-  cptMatched: number
+  pricedCases: number
   estReimbursement: number
   totalSpend: number
-  matchedSpend: number
+  pricedSpend: number
   totalMargin: number
-  unmatchedCases: number
-  unmatchedSpend: number
+  marginPct: number | null
+  unpricedCases: number
+  unpricedSpend: number
+  linkedOutOfTermCases: number
+  contractedReimbursement: number
+  estimatedReimbursement: number
+  estimatedCases: number
+  contractedMarginPct: number | null
+  basisCounts: ReimbursementBasisCounts
 }
 
 export async function getPayorContractsForFacility(): Promise<
@@ -80,45 +99,56 @@ export async function getPayorContractMarginSummary(
     },
   })
   const compatible = casesCompatibleWithPayorContract(contract.id, facilityContracts)
-  const cases = facilityCases.filter((c) =>
+  const claimed = facilityCases.filter((c) =>
     compatible({ payorClass: c.payorClass, payorContractId: c.payorContractId }),
   )
+  const cases = claimed.filter((c) =>
+    payorContractTermContains(contract, c.dateOfSurgery),
+  )
+  const linkedOutOfTermCases =
+    strandedPayorLinks(
+      contract,
+      facilityCases
+        .filter((c) => c.payorContractId === contract.id)
+        .map((c) => new Date(c.dateOfSurgery)),
+    )?.outOfTerm ?? 0
 
-  let cptMatched = 0
-  let estReimbursement = 0
-  let totalSpend = 0
-  let matchedSpend = 0
-  for (const c of cases) {
-    const spend = Number(c.totalSpend ?? 0)
-    totalSpend += spend
-    const reimbursement = resolveCaseReimbursement(
-      {
-        storedReimbursement: Number(c.totalReimbursement ?? 0),
-        payorClass: c.payorClass,
-        payorContractId: c.payorContractId,
-        primaryCptCode: c.primaryCptCode,
-        procedureCptCodes: c.procedures.map((p) => p.cptCode),
-      },
-      schedule,
-      new Date(c.dateOfSurgery),
-    )
-    if (reimbursement > 0) {
-      cptMatched++
-      estReimbursement += reimbursement
-      matchedSpend += spend
-    }
-  }
+  const basisCases = cases.map((c) => ({
+    totalSpend: Number(c.totalSpend ?? 0),
+    ...pricedCaseFields(
+      resolveCaseReimbursement(
+        {
+          storedReimbursement: Number(c.totalReimbursement ?? 0),
+          payorClass: c.payorClass,
+          payorContractId: c.payorContractId,
+          primaryCptCode: c.primaryCptCode,
+          procedureCptCodes: c.procedures.map((p) => p.cptCode),
+        },
+        schedule,
+        new Date(c.dateOfSurgery),
+      ),
+    ),
+  }))
+  const margin = pricedCaseMargin(basisCases)
+  const totalSpend = basisCases.reduce((s, c) => s + c.totalSpend, 0)
 
   return {
     payorContractId: contract.id,
     payorName: contract.payorName,
-    totalCases: cases.length,
-    cptMatched,
-    estReimbursement,
+    totalCases: margin.caseCount,
+    pricedCases: margin.pricedCaseCount,
+    estReimbursement: margin.pricedReimbursement,
     totalSpend,
-    matchedSpend,
-    totalMargin: estReimbursement - matchedSpend,
-    unmatchedCases: cases.length - cptMatched,
-    unmatchedSpend: totalSpend - matchedSpend,
+    pricedSpend: margin.pricedSpend,
+    totalMargin: margin.pricedMargin,
+    marginPct: margin.marginPct,
+    unpricedCases: margin.caseCount - margin.pricedCaseCount,
+    unpricedSpend: totalSpend - margin.pricedSpend,
+    linkedOutOfTermCases,
+    contractedReimbursement: margin.split.contractedReimbursement,
+    estimatedReimbursement: margin.split.estimatedReimbursement,
+    estimatedCases: margin.split.estimatedCaseCount,
+    contractedMarginPct: margin.split.contractedMarginPct,
+    basisCounts: reimbursementBasisCounts(basisCases),
   }
 }

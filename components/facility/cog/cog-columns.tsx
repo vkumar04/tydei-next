@@ -10,6 +10,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
+import {
+  SAVINGS_SUPPRESSED_DETAIL,
+  SAVINGS_SUPPRESSED_LABEL,
+  SAVINGS_SUPPRESSED_SHORT,
+  toSavingsSuppressedReason,
+} from "@/lib/cog/savings"
 import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
 import { Edit, HelpCircle, StickyNote, Trash2 } from "lucide-react"
 
@@ -241,13 +247,17 @@ export function getCOGColumns({
       cell: ({ row }) => {
         const raw = row.original.savingsAmount
         if (raw === null || raw === undefined) {
-          if (row.original.uomMismatch) {
+          const reason =
+            toSavingsSuppressedReason(row.original.savingsSuppressedReason) ??
+            (row.original.uomMismatch ? "uom_mismatch" : null)
+          if (reason) {
             return (
               <span
-                className="text-xs text-amber-600 dark:text-amber-400"
-                title="Contract price and unit cost differ by a whole multiple, so the units likely differ (each vs box). Savings are not computed."
+                className="flex flex-col text-xs text-amber-600 dark:text-amber-400"
+                title={SAVINGS_SUPPRESSED_DETAIL[reason]}
               >
-                Unit mismatch
+                <span className="font-medium">{SAVINGS_SUPPRESSED_LABEL}</span>
+                <span>{SAVINGS_SUPPRESSED_SHORT[reason]}</span>
               </span>
             )
           }

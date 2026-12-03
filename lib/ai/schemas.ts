@@ -99,7 +99,11 @@ export const extractedContractSchema = z.object({
   terms: z.array(
     z.object({
       termName: z.string().describe("Name of the term/tier structure"),
-      termType: z.string().describe("Type: spend_rebate, volume_rebate, etc."),
+      termType: z
+        .string()
+        .describe(
+          "Type: spend_rebate, volume_rebate, etc. For a fixed equipment contribution or capital payment schedule (dollar amounts due per period, not a rebate) use tie_in_equipment_contribution: one tier per schedule step, tierName naming the periods it covers (for example 'Periods 1-2'), rebateType equipment_contribution and rebateValue the dollar amount per period. Never invent a term: when no terms are visible return an empty terms array.",
+        ),
       baselineType: z
         .enum(["spend_based", "volume_based", "growth_based"])
         .optional()

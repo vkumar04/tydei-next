@@ -1,5 +1,7 @@
 "use client"
 
+import type { ReimbursementBasis } from "@/lib/case-costing/reimbursement-basis"
+import { ReimbursementBasisBadge } from "./reimbursement-basis"
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 
@@ -8,6 +10,8 @@ export interface TrueMarginProcedureRow {
   procedureName: string
   caseNumber: string
   totalRevenue: number
+  revenueBasis: ReimbursementBasis
+  revenueContractName: string | null
   directCost: number
   rebateAllocation: number
   effectiveCost: number
@@ -36,9 +40,16 @@ export const trueMarginColumns: ColumnDef<TrueMarginProcedureRow>[] = [
     accessorFn: (row) => row.totalRevenue,
     meta: { filterVariant: "range", filterLabel: "Revenue" },
     cell: ({ row }) => (
-      <span className="tabular-nums">
-        ${Math.round(row.original.totalRevenue).toLocaleString()}
-      </span>
+      <div className="flex flex-col items-start gap-1">
+        <span className="tabular-nums">
+          ${Math.round(row.original.totalRevenue).toLocaleString()}
+        </span>
+        <ReimbursementBasisBadge
+          amount={row.original.totalRevenue}
+          basis={row.original.revenueBasis}
+          contractName={row.original.revenueContractName}
+        />
+      </div>
     ),
   },
   {

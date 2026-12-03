@@ -1,5 +1,8 @@
 import { prisma } from "@/lib/db"
-import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import {
+  pricedCaseFields,
+  resolveCaseReimbursement,
+} from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { casePayorMixClass } from "@/lib/case-costing/payor-compatibility"
 import {
@@ -45,16 +48,18 @@ export async function loadSurgeonScorecardReportData(
     surgeonName: c.surgeonName || UNKNOWN_SURGEON_REPORT_LABEL,
     primaryCptCode: c.primaryCptCode,
     totalSpend: Number(c.totalSpend),
-    totalReimbursement: resolveCaseReimbursement(
-      {
-        storedReimbursement: Number(c.totalReimbursement),
-        payorClass: c.payorClass,
-        payorContractId: c.payorContractId,
-        primaryCptCode: c.primaryCptCode,
-        procedureCptCodes: c.procedures.map((p) => p.cptCode),
-      },
-      cptRateSchedule,
-      c.dateOfSurgery,
+    ...pricedCaseFields(
+      resolveCaseReimbursement(
+        {
+          storedReimbursement: Number(c.totalReimbursement),
+          payorClass: c.payorClass,
+          payorContractId: c.payorContractId,
+          primaryCptCode: c.primaryCptCode,
+          procedureCptCodes: c.procedures.map((p) => p.cptCode),
+        },
+        cptRateSchedule,
+        c.dateOfSurgery,
+      ),
     ),
     payorType: casePayorMixClass(cptRateSchedule.contracts, {
       payorClass: c.payorClass,

@@ -9,7 +9,15 @@ import {
   getContractPricing,
   type ContractPricingItem,
 } from "@/lib/actions/pricing-files"
-import type { importContractPricingSafe } from "@/lib/actions/pricing-files"
+import {
+  resolvePricingCarveOutSafe,
+  type importContractPricingSafe,
+} from "@/lib/actions/pricing-files"
+import type { CarveOutNeedsConfirmation } from "@/lib/contracts/populate-carveout-terms"
+import {
+  CarveOutConfirmDialog,
+  type CarveOutDecision,
+} from "@/components/pricing/carve-out-confirm-dialog"
 import {
   parsePricingFile,
   buildPricingItems,
@@ -37,6 +45,13 @@ import { CogCategoryMappingDialog } from "@/components/facility/cog/cog-category
 import { PricingCategoryRemapDialog } from "@/components/pricing/pricing-category-remap-dialog"
 import { Tags } from "lucide-react"
 import { queryKeys } from "@/lib/query-keys"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 
 interface ContractPricingTabProps {
   contractId: string
@@ -61,6 +76,8 @@ export function ContractPricingTab({
   const [remapOpen, setRemapOpen] = useState(false)
   const [pendingItems, setPendingItems] = useState<ContractPricingItem[]>([])
   const [detectedCategories, setDetectedCategories] = useState<string[]>([])
+  const [carveOutPrompt, setCarveOutPrompt] = useState<CarveOutNeedsConfirmation | null>(null)
+  const [importMode, setImportMode] = useState<"replace" | "merge">("replace")
 
   const pricingQueryKey = queryKeys.contracts.pricing(contractId)
   const { data: pricing, isLoading } = useQuery({
@@ -76,7 +93,7 @@ export function ContractPricingTab({
     try {
       result = await postImportJson<Awaited<ReturnType<typeof importContractPricingSafe>>>(
         "/api/import-contract-pricing",
-        { contractId, items, categoryRemap },
+        { contractId, items, categoryRemap, mode: importMode },
       )
     } catch (err) {
       result = { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -86,9 +103,37 @@ export function ContractPricingTab({
       await queryClient.invalidateQueries({ queryKey: pricingQueryKey })
       return
     }
-    toast.success(`Imported ${result.data.imported} pricing records`)
+    toast.success(
+      importMode === "merge"
+        ? `Added or updated ${result.data.imported} pricing records. Other items were kept.`
+        : `Replaced the price list with ${result.data.imported} pricing records`,
+    )
     warnRecomputeFailures("Pricing import", result.data)
     await queryClient.invalidateQueries({ queryKey: pricingQueryKey })
+    if ("carveOutNeedsConfirmation" in result.data && result.data.carveOutNeedsConfirmation) {
+      setCarveOutPrompt(result.data.carveOutNeedsConfirmation)
+    }
+  }
+
+  async function handleCarveOutDecision(decision: CarveOutDecision) {
+    const result = await resolvePricingCarveOutSafe({ contractId, decision })
+    if (!result.ok) {
+      toast.error(`Carve-out update failed: ${result.error}`)
+      return
+    }
+    setCarveOutPrompt(null)
+    if (decision === "create") {
+      toast.success(
+        `Carve-out term created with ${result.data.carveOutLinked.toLocaleString()} items`,
+      )
+      warnRecomputeFailures("Carve-out term", result.data)
+    } else {
+      toast.success(
+        `Cleared the carve-out rate on ${result.data.ratesCleared.toLocaleString()} items`,
+      )
+    }
+    await queryClient.invalidateQueries({ queryKey: pricingQueryKey })
+    await queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
   }
 
   async function importWithRemapStep(items: ContractPricingItem[]) {
@@ -220,6 +265,18 @@ export function ContractPricingTab({
             <Download className="mr-2 h-4 w-4" />
             Export CSV
           </Button>
+          <Select
+            value={importMode}
+            onValueChange={(v) => setImportMode(v === "merge" ? "merge" : "replace")}
+          >
+            <SelectTrigger className="w-[230px]" aria-label="Upload mode">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="replace">Upload replaces the list</SelectItem>
+              <SelectItem value="merge">Upload adds or updates items</SelectItem>
+            </SelectContent>
+          </Select>
           <input
             ref={fileInputRef}
             type="file"
@@ -244,6 +301,11 @@ export function ContractPricingTab({
         </div>
       </CardHeader>
       <CardContent>
+        <p className="mb-4 text-xs text-muted-foreground" data-testid="pricing-import-mode-note">
+          {importMode === "merge"
+            ? "Upload mode: add or update. Items in the file are added, or replace the item with the same vendor item number. Items not in the file stay."
+            : "Upload mode: replace. The file becomes the whole price list. Items not in the file are removed."}
+        </p>
         {isLoading ? (
           <p className="text-sm text-muted-foreground">Loading...</p>
         ) : rows.length === 0 ? (
@@ -354,6 +416,11 @@ export function ContractPricingTab({
           setCategoryMapOpen(o)
           if (!o) void queryClient.invalidateQueries({ queryKey: pricingQueryKey })
         }}
+      />
+      <CarveOutConfirmDialog
+        info={carveOutPrompt}
+        onDecide={handleCarveOutDecision}
+        onDismiss={() => setCarveOutPrompt(null)}
       />
       <PricingCategoryRemapDialog
         open={remapOpen}

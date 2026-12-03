@@ -9,6 +9,7 @@ const createManyMock = vi.fn(async (args: { data: unknown[] }) => ({
   count: args.data.length,
 }))
 const deleteManyMock = vi.fn(async (_a?: unknown) => ({ count: 0 }))
+let storedRows: { id: string; vendorItemNo: string }[] = []
 
 const ensureCarveOutMock = vi.fn(async (_id?: string) => ({ created: false }))
 const populateCarveOutMock = vi.fn(async (_id?: string) => ({
@@ -31,6 +32,7 @@ vi.mock("@/lib/db", () => ({
       cb({
         $executeRaw: async () => 0,
         contractPricing: {
+          findMany: async () => storedRows,
           deleteMany: (a: unknown) => deleteManyMock(a),
           createMany: (a: { data: unknown[] }) => createManyMock(a),
         },
@@ -76,6 +78,7 @@ const item = (sku: string) => ({ vendorItemNo: sku, unitPrice: 10 })
 
 beforeEach(() => {
   vi.clearAllMocks()
+  storedRows = []
 })
 
 describe("importContractPricing — mode (feature 5)", () => {
@@ -99,6 +102,10 @@ describe("importContractPricing — mode (feature 5)", () => {
 
   it("mode 'append' never wipes the contract, only the chunk's own SKUs, then inserts", async () => {
     const { importContractPricing } = await import("@/lib/actions/pricing-files")
+    storedRows = [
+      { id: "r-b", vendorItemNo: "B" },
+      { id: "r-z", vendorItemNo: "Z" },
+    ]
     await importContractPricing({
       contractId: "c1",
       items: [item("B")],
@@ -106,7 +113,7 @@ describe("importContractPricing — mode (feature 5)", () => {
     })
     expect(deleteManyMock).toHaveBeenCalledTimes(1)
     expect(deleteManyMock).toHaveBeenCalledWith({
-      where: { contractId: "c1", vendorItemNo: { in: ["B"], mode: "insensitive" } },
+      where: { contractId: "c1", id: { in: ["r-b"] } },
     })
     expect(createManyMock).toHaveBeenCalledTimes(1)
   })
@@ -114,10 +121,32 @@ describe("importContractPricing — mode (feature 5)", () => {
   it("a SKU repeated in a later chunk replaces the earlier row instead of colliding on the unique key", async () => {
     const { importContractPricing } = await import("@/lib/actions/pricing-files")
     await importContractPricing({ contractId: "c1", items: [item("A"), item("B")], mode: "replace", skipPostProcessing: true })
+    storedRows = [
+      { id: "r-a", vendorItemNo: "A" },
+      { id: "r-b", vendorItemNo: "B" },
+    ]
     await importContractPricing({ contractId: "c1", items: [item("b"), item("C")], mode: "append", skipPostProcessing: true })
     expect(deleteManyMock).toHaveBeenLastCalledWith({
-      where: { contractId: "c1", vendorItemNo: { in: ["b", "C"], mode: "insensitive" } },
+      where: { contractId: "c1", id: { in: ["r-b"] } },
     })
+  })
+
+  it("merges on the normalized SKU, so spacing and case do not create a second row", async () => {
+    const { importContractPricing } = await import("@/lib/actions/pricing-files")
+    storedRows = [
+      { id: "r-zz", vendorItemNo: "ZZ 77" },
+      { id: "r-other", vendorItemNo: "ZZ-77" },
+    ]
+    await importContractPricing({
+      contractId: "c1",
+      items: [item("zz77"), item("ZZ77 ")],
+      mode: "append",
+      skipPostProcessing: true,
+    })
+    expect(deleteManyMock).toHaveBeenCalledWith({
+      where: { contractId: "c1", id: { in: ["r-zz"] } },
+    })
+    expect(createManyMock.mock.calls[0]?.[0].data).toHaveLength(1)
   })
 })
 
@@ -188,7 +217,7 @@ describe("importContractPricing — chunked sequence end-to-end (feature 5)", ()
     })
 
     expect(deleteManyMock).toHaveBeenNthCalledWith(1, { where: { contractId: "c1" } })
-    expect(deleteManyMock).toHaveBeenCalledTimes(3)
+    expect(deleteManyMock).toHaveBeenCalledTimes(1)
     expect(createManyMock).toHaveBeenCalledTimes(3)
     expect(recomputeAfterCogMock).toHaveBeenCalledTimes(1)
     expect(ensureCarveOutMock).toHaveBeenCalledTimes(1)

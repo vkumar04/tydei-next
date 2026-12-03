@@ -165,6 +165,29 @@ describe("openPeriodTierProgress", () => {
     expect(progress.daysElapsed).toBe(120)
   })
 
+  it("labels a next tier that pays more as a payable step", () => {
+    const progress = openPeriodTierProgress(
+      contract,
+      { projected: 1_200, headline: 1_200, terms: [state] },
+      new Date("2026-06-30T00:00:00Z"),
+      new Date("2026-06-30T00:00:00Z"),
+    )!
+    expect(progress.stepKind).toBe("payable_step")
+    expect(progress.noPayableStepReason).toBeNull()
+  })
+
+  it("labels a next tier that adds nothing payable, with the carve-out reason when no spend pays", () => {
+    const progress = openPeriodTierProgress(
+      contract,
+      { projected: 0, headline: 0, terms: [{ ...state, payingSpend: 0, share: 0, projected: 0 }] },
+      new Date("2026-06-30T00:00:00Z"),
+      new Date("2026-06-30T00:00:00Z"),
+    )!
+    expect(progress).toMatchObject({ nextTierNumber: 2, spendGap: 40_000, additional: 0 })
+    expect(progress.stepKind).toBe("no_payable_step")
+    expect(progress.noPayableStepReason).toMatch(/carve-out items/)
+  })
+
   it("is null when no ladder term has an open period", () => {
     expect(
       openPeriodTierProgress(contract, { projected: 0, headline: null, terms: [] }, new Date(), new Date()),
@@ -209,5 +232,20 @@ describe("tier-progress surfaces read the open-period projection", () => {
     expect(card).toContain('progress.reachUnjudgeableReason === "data_stale"')
     expect(card).toContain("Waiting for recent purchase data")
     expect(card).not.toContain("progress.spendGap / progress.monthlySpendRate")
+  })
+
+  it("the tier progress card does not pitch a step that adds no payable rebate", () => {
+    const card = src("components/shared/reports/tier-progress-projection-card.tsx")
+    expect(card).toContain('progress.stepKind === "no_payable_step"')
+    expect(card).toContain("No additional rebate projected")
+    expect(card).toContain("progress.noPayableStepReason")
+    expect(card).toContain('noPayableStep ? "None projected" : formatCurrency(progress.additional)')
+  })
+
+  it("the alert synthesis skips a step that adds no payable rebate", () => {
+    expect(src("lib/alerts/synthesize-persist.ts")).toContain(
+      'nextStepPayable: progress.stepKind === "payable_step"',
+    )
+    expect(src("lib/alerts/synthesizer.ts")).toContain("if (c.nextStepPayable === false) continue")
   })
 })

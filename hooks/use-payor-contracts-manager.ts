@@ -9,8 +9,10 @@ import {
 } from "@/lib/actions/facility-payor-contracts"
 import type { CreatePayorContractInput, UpdatePayorContractInput } from "@/lib/validators/payor-contracts"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
+import { warnStrandedPayorLinks } from "@/hooks/stranded-payor-links-toast"
 
 const PAYOR_INVALIDATE = [
+  queryKeys.cases.all,
   queryKeys.cases.payorContracts(),
   queryKeys.cases.payorMarginOptions(),
   queryKeys.cases.payorMarginSummaryBase,
@@ -34,6 +36,7 @@ export function useUpdatePayorContract() {
     {
       invalidate: PAYOR_INVALIDATE,
       success: "Payor contract updated",
+      onSuccess: (r) => warnStrandedPayorLinks("Payor contract update", r),
       error: "Failed to update payor contract",
     },
   )

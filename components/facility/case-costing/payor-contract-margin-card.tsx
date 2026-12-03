@@ -18,6 +18,15 @@ import {
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
+import {
+  estimatedCoverageSuffix,
+  formatPricedMarginPct,
+  pricedCoverageLabel,
+} from "@/lib/case-costing/priced-margin"
+import {
+  basisCountsLabel,
+  reimbursementSplitNote,
+} from "@/lib/case-costing/reimbursement-display"
 import { queryKeys } from "@/lib/query-keys"
 import { getPayorContractMarginSummary } from "@/lib/actions/case-costing/payor-margin"
 import { caseCostingQueries } from "./case-costing-queries"
@@ -42,13 +51,13 @@ export function PayorContractMarginCard() {
       <CardHeader>
         <CardTitle>Payor Contract Margin</CardTitle>
         <CardDescription>
-          Pick a payor contract to estimate reimbursement, CPT coverage,
-          and total margin across this facility&apos;s cases for that
-          contract&apos;s payor.
+          Pick a payor contract to estimate reimbursement, priced-case
+          coverage and margin across this facility&apos;s cases for that
+          contract&apos;s payor with a surgery date inside its term.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <Select value={selected} onValueChange={(v) => setSelected(v)}>
+        <Select value={selected ?? ""} onValueChange={(v) => setSelected(v)}>
           <SelectTrigger className="max-w-md">
             <SelectValue placeholder="Select payor contract" />
           </SelectTrigger>
@@ -73,17 +82,29 @@ export function PayorContractMarginCard() {
               <Stat
                 label="Est. Reimbursement"
                 value={formatCurrency(summary.estReimbursement)}
+                sub={
+                  reimbursementSplitNote({
+                    contractedReimbursement: summary.contractedReimbursement,
+                    estimatedReimbursement: summary.estimatedReimbursement,
+                    estimatedCaseCount: summary.estimatedCases,
+                  }) ?? undefined
+                }
               />
               <Stat
-                label="CPT Matched"
-                value={String(summary.cptMatched)}
-                sub={`${summary.cptMatched} of ${summary.totalCases} cases for this payor matched`}
+                label="Priced Cases"
+                value={String(summary.pricedCases)}
+                sub={[
+                  `${pricedCoverageLabel(summary.pricedCases, summary.totalCases)}${estimatedCoverageSuffix(summary.estimatedCases)} · stored reimbursement or a contract CPT rate`,
+                  basisCountsLabel(summary.basisCounts),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               />
             </div>
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Total Margin
+                  Margin on Priced Cases
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -91,16 +112,36 @@ export function PayorContractMarginCard() {
                   {formatCurrency(summary.totalMargin)}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  vs {formatCurrency(summary.matchedSpend)} spend across{" "}
-                  {summary.cptMatched} matched case
-                  {summary.cptMatched === 1 ? "" : "s"}
+                  {formatPricedMarginPct(summary.marginPct)} margin ·{" "}
+                  {formatCurrency(summary.pricedSpend)} spend ·{" "}
+                  {pricedCoverageLabel(summary.pricedCases, summary.totalCases)}
                 </p>
-                {summary.unmatchedCases > 0 && (
+                {summary.estimatedCases > 0 && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="payor-margin-estimated">
+                    {summary.estimatedCases} pooled case
+                    {summary.estimatedCases === 1 ? " has" : "s have"} no single matching contract and
+                    {summary.estimatedCases === 1 ? " is" : " are"} priced from this contract as an estimate (
+                    {formatCurrency(summary.estimatedReimbursement)}). Margin
+                    without the estimated cases:{" "}
+                    {formatPricedMarginPct(summary.contractedMarginPct)}
+                  </p>
+                )}
+                {summary.unpricedCases > 0 && (
                   <p className="text-xs text-muted-foreground">
-                    {summary.unmatchedCases} unmatched case
-                    {summary.unmatchedCases === 1 ? "" : "s"} for this payor (
-                    {formatCurrency(summary.unmatchedSpend)} spend) excluded
+                    {summary.unpricedCases} unpriced case
+                    {summary.unpricedCases === 1 ? "" : "s"} for this payor (
+                    {formatCurrency(summary.unpricedSpend)} spend) excluded
                     from margin
+                  </p>
+                )}
+                {summary.linkedOutOfTermCases > 0 && (
+                  <p className="text-xs text-amber-600 dark:text-amber-400">
+                    {summary.linkedOutOfTermCases} case
+                    {summary.linkedOutOfTermCases === 1 ? "" : "s"} linked to
+                    this contract {summary.linkedOutOfTermCases === 1 ? "has a" : "have"}{" "}
+                    surgery date{summary.linkedOutOfTermCases === 1 ? "" : "s"}{" "}
+                    outside its term and {summary.linkedOutOfTermCases === 1 ? "is" : "are"}{" "}
+                    not counted here
                   </p>
                 )}
               </CardContent>

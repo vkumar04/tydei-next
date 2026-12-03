@@ -1,5 +1,6 @@
 "use client"
 
+import { supportsRebateMethodChoice } from "@/lib/contracts/rebate-method-support"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -47,6 +48,9 @@ export function getTermTypeChangePatch(
     termType: nextType,
     baselineType: baselineForType,
     appliesTo: appliesToForType,
+    rebateMethod: supportsRebateMethodChoice(nextType)
+      ? (term.rebateMethod ?? "cumulative")
+      : ("cumulative" as const),
     volumeType:
       nextType === "rebate_per_use" ||
       nextType === "capitated_pricing_rebate"

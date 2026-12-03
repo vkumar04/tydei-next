@@ -31,6 +31,7 @@ import {
 } from "./admin-table-page-summary"
 import {
   adminGetVendors,
+  adminRematchVendorCog,
   adminCreateVendor,
   adminUpdateVendor,
   adminDeleteVendor,
@@ -140,10 +141,27 @@ export function VendorTable() {
     onError: onMutationError("delete"),
   })
 
+  const rematchMut = useMutation({
+    mutationFn: async (vendor: AdminVendorRow) =>
+      unwrapResult(await adminRematchVendorCog(vendor.id)),
+    onSuccess: (result, vendor) => {
+      toast.success(
+        `Re-matched ${result.total.toLocaleString()} COG rows for ${vendor.name}: ${result.updated.toLocaleString()} updated, ${result.staleBefore.toLocaleString()} had pointed at deleted contracts`,
+        { duration: 10_000 },
+      )
+    },
+    onError: onMutationError("re-match COG for"),
+  })
+
   const columns = getAdminVendorColumns(
     (v) => { const initial = vendorEditForm(v); setEditing({ row: v, initial }); setFormData(initial) },
     (v) => setDeleting(v),
     (v) => router.push(`/admin/users?vendorId=${encodeURIComponent(v.id)}`),
+    (v) => {
+      if (rematchMut.isPending) return
+      toast.info(`Re-matching vendor COG for ${v.name}…`)
+      rematchMut.mutate(v)
+    },
   )
 
   const handleSubmit = async () => {

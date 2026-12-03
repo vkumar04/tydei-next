@@ -7,6 +7,18 @@ import {
   RebateMethodSchema,
 } from "@/lib/validators"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
+import { supportsRebateMethodChoice } from "@/lib/contracts/rebate-method-support"
+import {
+  PLACEHOLDER_TERM_NAME_MESSAGE,
+  isPlaceholderTermName,
+} from "@/lib/ai/extracted-terms"
+
+const termNameSchema = z
+  .string()
+  .min(1, "Term name is required")
+  .refine((name) => !isPlaceholderTermName(name), {
+    message: PLACEHOLDER_TERM_NAME_MESSAGE,
+  })
 
 const uncappedIfNegative = (v: unknown): unknown =>
   typeof v === "number" && v < 0 ? undefined : v
@@ -117,9 +129,49 @@ export function refineProductCategoryScope(
   }
 }
 
+export function refineRebateMethod(
+  value: { termType?: string; rebateMethod?: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.rebateMethod !== "marginal") return
+  if (supportsRebateMethodChoice(value.termType)) return
+  ctx.addIssue({
+    code: z.ZodIssueCode.custom,
+    path: ["rebateMethod"],
+    message:
+      "Marginal applies only to tiered spend, volume, per-use, PO and payment rebate terms. Use Cumulative for this term type.",
+  })
+}
+
+export function refineCategoryScopeChosen(
+  value: {
+    termName?: string
+    termType?: string
+    appliesTo?: string
+    scopedCategoryIds?: string[]
+    scopedCategoryId?: string
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.appliesTo !== "specific_category") return
+  if (
+    value.termType === "carve_out" ||
+    value.termType === "market_share" ||
+    value.termType === "market_share_price_reduction"
+  ) {
+    return
+  }
+  if ((value.scopedCategoryIds ?? []).length > 0 || value.scopedCategoryId) return
+  ctx.addIssue({
+    code: z.ZodIssueCode.custom,
+    path: ["scopedCategoryIds"],
+    message: `"${value.termName ?? "This term"}" is limited to a specific category, but no category is chosen. Pick the category, or set Product Scope to All Products.`,
+  })
+}
+
 export const createTermSchema = z.object({
   contractId: z.string().min(1, "Contract ID is required"),
-  termName: z.string().min(1, "Term name is required"),
+  termName: termNameSchema,
   termType: TermTypeSchema.default("spend_rebate"),
   baselineType: BaselineTypeSchema.default("spend_based"),
   evaluationPeriod: z.string().optional().default("annual"),
@@ -166,6 +218,8 @@ export const createTermSchemaWithTierCheck = _createTermSchemaBase.superRefine(
   (value, ctx) => {
     refineTierOrdering(value.tiers ?? [], ctx, value.termType)
     refineProductCategoryScope(value, ctx)
+    refineCategoryScopeChosen(value, ctx)
+    refineRebateMethod(value, ctx)
   },
 )
 
@@ -177,7 +231,7 @@ export type UpdateTermInput = z.infer<typeof updateTermSchema>
 
 export const termFormSchema = z.object({
   id: z.string().optional(),
-  termName: z.string().min(1, "Term name is required"),
+  termName: termNameSchema,
   termType: TermTypeSchema.default("spend_rebate"),
   baselineType: BaselineTypeSchema.default("spend_based"),
   evaluationPeriod: z.string().optional().default("annual"),
@@ -223,6 +277,8 @@ export const termFormSchemaWithTierCheck = termFormSchema.superRefine(
   (value, ctx) => {
     refineTierOrdering(value.tiers ?? [], ctx, value.termType)
     refineProductCategoryScope(value, ctx)
+    refineCategoryScopeChosen(value, ctx)
+    refineRebateMethod(value, ctx)
   },
 )
 
