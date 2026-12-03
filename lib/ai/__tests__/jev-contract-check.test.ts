@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   MAX_CHOICE_CANDIDATES,
+  MAX_CRITERIA_CHARS_PER_QUESTION,
+  MAX_STATE_CHARS,
   capCandidates,
   checkContractExtractWithJev,
   compareContractSelection,
   findDates,
   findIds,
   findMoney,
+  selectContractFieldsWithJev,
   type JevContractSelection,
 } from "@/lib/ai/jev-contract-check"
 import { fakeContract } from "@/tests/support/ai-route-helpers"
@@ -64,6 +67,14 @@ describe("compareContractSelection", () => {
     const warnings = compareContractSelection(extracted, { ...agreeing, effectiveDate: pick("2026-01-01", 0.4) })
     expect(warnings).toEqual([])
   })
+
+  it("does not raise a confident warning on a field whose candidates were capped", () => {
+    const extracted = fakeContract({ effectiveDate: "2026-03-01" })
+    const cappedSel = { ...agreeing, dropped: { dates: 40 }, expirationDate: { value: null, confidence: 0.9 } }
+    expect(compareContractSelection(extracted, { ...cappedSel, effectiveDate: pick("2026-01-01", 0.9) })).toEqual([])
+    const strong = compareContractSelection(extracted, { ...cappedSel, effectiveDate: pick("2026-01-01", 0.99) })
+    expect(strong).toEqual([expect.objectContaining({ path: ["effectiveDate"], severity: "info" })])
+  })
 })
 
 describe("checkContractExtractWithJev", () => {
@@ -73,6 +84,7 @@ describe("checkContractExtractWithJev", () => {
     fetchMock.mockReset()
     vi.stubGlobal("fetch", fetchMock)
     vi.spyOn(console, "warn").mockImplementation(() => {})
+    vi.spyOn(console, "info").mockImplementation(() => {})
   })
 
   afterEach(() => {
@@ -112,35 +124,148 @@ describe("checkContractExtractWithJev", () => {
     expect(new Headers(fetchMock.mock.calls[0]![1]?.headers).get("authorization")).toBe("Bearer k")
   })
 
-  it("keeps every choice under the 255-criteria limit on a long price list and keeps the relevant candidates", async () => {
+  type Body = { state: { document: string }; questions: Record<string, { criteria: Record<string, string> }> }
+
+  async function capture(text: string) {
     vi.stubEnv("TYPESAFE_API_KEY", "k")
-    const priceRows = Array.from({ length: 400 }, (_, i) => `CH-${10000 + i}   Exam Glove Nitrile, Size ${i}   BX   $${(9 + i / 100).toFixed(2)}`)
-    const text = [
-      ...priceRows,
-      "Price Agreement Number: CAH-PA-2026-311 between Cardinal Health, Inc. and the Facility",
-      "Prices effective January 1, 2027 through December 31, 2027.",
-      "Total committed value over the term: $2,400,000",
-    ].join("\n")
-    let body: { questions: Record<string, { criteria: Record<string, string> }> } | undefined
+    let body: Body | undefined
     fetchMock.mockImplementation(async (_url, init) => {
-      body = JSON.parse(String(init?.body)) as typeof body
+      body = JSON.parse(String(init?.body)) as Body
       return Response.json({ answers: {} })
     })
     await checkContractExtractWithJev({ extracted: fakeContract(), text, logPrefix: "[t]" })
+    return body!
+  }
+
+  const has = (body: Body, q: string, needle: string) =>
+    Object.values(body.questions[q]!.criteria).some((d) => d.startsWith(`"${needle}`))
+  const idOf = (body: Body, q: string, needle: string) =>
+    Object.entries(body.questions[q]!.criteria).find(([, d]) => d.startsWith(`"${needle}`))![0]
+  const plainRows = (n: number) =>
+    Array.from({ length: n }, (_, i) => `CH-${10000 + i}   Exam Glove Nitrile, Size ${i}   BX   $${(9 + i / 100).toFixed(2)}`)
+  const agreementLines = [
+    "Price Agreement Number: CAH-PA-2026-311 between Cardinal Health, Inc. and the Facility",
+    "Prices effective January 1, 2027 through December 31, 2027.",
+    "Total committed value over the term: $2,400,000",
+    "Purchase Price of the equipment: $1,840,000",
+  ]
+
+  it("keeps every choice under the 255-criteria limit on a long price list and keeps the relevant candidates", async () => {
+    const body = await capture([...plainRows(400), ...agreementLines].join("\n"))
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    for (const q of Object.values(body!.questions)) {
+    for (const q of Object.values(body.questions)) {
       expect(Object.keys(q.criteria).length).toBeLessThanOrEqual(MAX_CHOICE_CANDIDATES + 1)
     }
-    const has = (q: string, needle: string) => Object.values(body!.questions[q]!.criteria).some((d) => d.startsWith(`"${needle}`))
-    expect(has("contractNumber", "CAH-PA-2026-311")).toBe(true)
-    expect(has("vendor", "Cardinal Health")).toBe(true)
-    expect(has("totalValue", "$2,400,000")).toBe(true)
-    expect(has("effectiveDate", "January 1, 2027")).toBe(true)
+    expect(has(body, "contractNumber", "CAH-PA-2026-311")).toBe(true)
+    expect(has(body, "vendor", "Cardinal Health")).toBe(true)
+    expect(has(body, "totalValue", "$2,400,000")).toBe(true)
+    expect(has(body, "effectiveDate", "January 1, 2027")).toBe(true)
+  })
+
+  it("keeps the true values when more rows than the cap carry a field keyword", async () => {
+    const keywordRows = Array.from(
+      { length: 300 },
+      (_, i) => `Item # ZB-${10000 + i}   Total Knee System Sz ${i}, Medline Industries, Inc. equipment   EA   $${(900 + i).toFixed(2)}`,
+    )
+    const body = await capture([...keywordRows, ...agreementLines].join("\n"))
+    expect(has(body, "contractNumber", "CAH-PA-2026-311")).toBe(true)
+    expect(has(body, "vendor", "Cardinal Health")).toBe(true)
+    expect(has(body, "totalValue", "$2,400,000")).toBe(true)
+    expect(has(body, "capitalCost", "$1,840,000")).toBe(true)
+    expect(console.info).toHaveBeenCalledWith(
+      "[t] Jev cross-check candidates dropped to fit the request:",
+      expect.objectContaining({ contractNumber: expect.any(Number), totalValue: expect.any(Number) }),
+    )
+  })
+
+  it("keeps values on lines with no field keyword ahead of table rows", async () => {
+    const body = await capture(
+      [...plainRows(400), "ACME SURGICAL SUPPLY", "ACM-2026-77", "Minimum annual purchases of $2,400,000", "Dated 01/05/2027"].join("\n"),
+    )
+    expect(has(body, "vendor", "ACME SURGICAL SUPPLY")).toBe(true)
+    expect(has(body, "contractNumber", "ACM-2026-77")).toBe(true)
+    expect(has(body, "totalValue", "$2,400,000")).toBe(true)
+    expect(has(body, "effectiveDate", "01/05/2027")).toBe(true)
+  })
+
+  it("keeps the head and the tail of the document when one tier overflows", () => {
+    const ids = findIds(Array.from({ length: 300 }, (_, i) => `Reference R-${1000 + i} applies`))
+    const { kept, dropped } = capCandidates(ids, /reference/i)
+    expect(kept).toHaveLength(MAX_CHOICE_CANDIDATES)
+    expect(dropped).toBe(300 - MAX_CHOICE_CANDIDATES)
+    expect(kept[0]!.value).toBe("R-1000")
+    expect(kept.at(-1)!.value).toBe("R-1299")
+  })
+
+  it("gives total value and capital cost their own candidate lists", async () => {
+    const rows = Array.from({ length: 300 }, (_, i) =>
+      i < 150
+        ? `ZB-${10000 + i}   Total Knee Femoral Sz ${i}   EA   $${(900 + i).toFixed(2)}`
+        : `GE-${10000 + i}   Equipment cart model ${i}   EA   $${(400 + i).toFixed(2)}`,
+    )
+    const body = await capture([...rows, ...agreementLines].join("\n"))
+    const total = Object.values(body.questions.totalValue!.criteria)
+    const capital = Object.values(body.questions.capitalCost!.criteria)
+    expect(total.filter((d) => d.includes("Total Knee")).length).toBeGreaterThan(capital.filter((d) => d.includes("Total Knee")).length)
+    expect(capital.filter((d) => d.includes("Equipment cart")).length).toBeGreaterThan(total.filter((d) => d.includes("Equipment cart")).length)
+    expect(has(body, "totalValue", "$2,400,000")).toBe(true)
+    expect(has(body, "capitalCost", "$1,840,000")).toBe(true)
+  })
+
+  it("resolves a pick among capped candidates and marks the field as capped", async () => {
+    fetchMock.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as Body
+      return Response.json({
+        answers: { contractNumber: { choice: idOf(body, "contractNumber", "CAH-PA-2026-311"), confidence: 0.99 } },
+      })
+    })
+    const selection = await selectContractFieldsWithJev([...plainRows(400), ...agreementLines].join("\n"), "k")
+    expect(selection.contractNumber).toMatchObject({ value: "CAH-PA-2026-311", confidence: 0.99 })
+    expect(selection.dropped?.contractNumber).toBeGreaterThan(0)
+  })
+
+  it("bounds each criterion and the whole request inside Jev's 64k request and 32k question limits", async () => {
+    const para = (i: number) =>
+      `Section ${i}. The Supplier${i} Entity${i} shall deliver Product${i} for $${1000 + i}.00 on 01/${String((i % 28) + 1).padStart(2, "0")}/2027 ref QX-${1000 + i} and ` +
+      "the parties further agree that all obligations survive termination and bind successors and assigns ".repeat(3)
+    const body = await capture(Array.from({ length: 200 }, (_, i) => para(i)).join("\n"))
+    const worstTokens = (chars: number) => Math.ceil(chars / 3)
+    expect(body.state.document.length).toBeLessThanOrEqual(MAX_STATE_CHARS)
+    expect(worstTokens(JSON.stringify(body).length)).toBeLessThan(64_000)
+    const largestQuestion = Math.max(...Object.values(body.questions).map((q) => JSON.stringify(q).length))
+    expect(largestQuestion).toBeLessThanOrEqual(MAX_CRITERIA_CHARS_PER_QUESTION + 1_000)
+    expect(worstTokens(body.state.document.length + largestQuestion)).toBeLessThan(32_000)
+    for (const q of Object.values(body.questions)) {
+      for (const d of Object.values(q.criteria)) expect(d.length).toBeLessThanOrEqual(220)
+    }
   })
 
   it("leaves short candidate lists untouched", () => {
     const ids = findIds(["Ref. IS-TI-2026-09", "Item AB-1"])
-    expect(capCandidates(ids, /ref/i)).toBe(ids)
+    expect(capCandidates(ids, /ref/i)).toEqual({ kept: ids, dropped: 0 })
+  })
+
+  it("logs a rejected request without its body and tells the reviewer the second check did not run", async () => {
+    vi.stubEnv("TYPESAFE_API_KEY", "k")
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    fetchMock.mockResolvedValue(new Response('{"detail":"too long near SECRET-CONTRACT-TEXT"}', { status: 422 }))
+    const warnings = await checkContractExtractWithJev({ extracted: fakeContract(), text: "Vendor: X Corp\nRef AB-12", logPrefix: "[t]" })
+    expect(warnings).toEqual([
+      expect.objectContaining({ severity: "info", message: expect.stringMatching(/^Second check could not run:/) }),
+    ])
+    expect(console.error).toHaveBeenCalledWith(
+      "[t] Jev cross-check rejected: HTTP 422",
+      expect.objectContaining({ candidateCounts: expect.objectContaining({ contractNumber: 1 }), stateChars: 24 }),
+    )
+    const logged = JSON.stringify(vi.mocked(console.error).mock.calls) + JSON.stringify(vi.mocked(console.warn).mock.calls)
+    expect(logged).not.toContain("SECRET-CONTRACT-TEXT")
+  })
+
+  it("treats a 429 as transient and returns no warnings", async () => {
+    vi.stubEnv("TYPESAFE_API_KEY", "k")
+    fetchMock.mockResolvedValue(new Response("slow down", { status: 429 }))
+    expect(await checkContractExtractWithJev({ extracted: fakeContract(), text: "Vendor: X", logPrefix: "[t]" })).toEqual([])
+    expect(console.warn).toHaveBeenCalled()
   })
 
   it("swallows API failures and returns no warnings", async () => {

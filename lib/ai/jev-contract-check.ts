@@ -7,6 +7,7 @@ const ENDPOINT = "https://api.typesafe.ai/v1/systemone"
 const NONE = "none"
 const MIN_CONFIDENCE = 0.7
 const MIN_MONEY_CONFIDENCE = 0.85
+const MIN_CAPPED_CONFIDENCE = 0.95
 const MAX_OCR_PAGES = 10
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
@@ -83,29 +84,96 @@ export function findOrgNames(lines: string[]): Candidate<string>[] {
   return out
 }
 
-export const MAX_CHOICE_CANDIDATES = 120
+const JEV_REQUEST_TOKEN_LIMIT = 64_000
+const JEV_QUESTION_TOKEN_LIMIT = 32_000
+const TYPICAL_CHARS_PER_TOKEN = 4
+const WORST_CHARS_PER_TOKEN = 3
+export const MAX_STATE_CHARS = 50_000
+const CANDIDATE_QUESTION_COUNT = 6
+const SHARE_OF_REQUEST_FOR_CRITERIA = 0.5
+const CRITERION_CONTEXT_CHARS = 50
+const CRITERION_OVERHEAD_CHARS = 40
+const MAX_CRITERION_CHARS = 2 * CRITERION_CONTEXT_CHARS + 60 + CRITERION_OVERHEAD_CHARS
 
-export function capCandidates<T>(candidates: Candidate<T>[], relevant: RegExp): Candidate<T>[] {
-  if (candidates.length <= MAX_CHOICE_CANDIDATES) return candidates
-  return candidates
-    .map((c, i) => ({ c, i, rank: relevant.test(c.line) ? 0 : 1 }))
-    .sort((a, b) => a.rank - b.rank || a.i - b.i)
-    .slice(0, MAX_CHOICE_CANDIDATES)
-    .sort((a, b) => a.i - b.i)
-    .map((x) => x.c)
+export const MAX_CRITERIA_CHARS_PER_QUESTION = Math.min(
+  Math.floor(((JEV_REQUEST_TOKEN_LIMIT * TYPICAL_CHARS_PER_TOKEN - MAX_STATE_CHARS) * SHARE_OF_REQUEST_FOR_CRITERIA) / CANDIDATE_QUESTION_COUNT),
+  JEV_QUESTION_TOKEN_LIMIT * WORST_CHARS_PER_TOKEN - MAX_STATE_CHARS,
+)
+
+const JEV_CHOICE_CRITERIA_LIMIT = 255
+
+export const MAX_CHOICE_CANDIDATES = Math.min(JEV_CHOICE_CRITERIA_LIMIT - 1, Math.floor(MAX_CRITERIA_CHARS_PER_QUESTION / MAX_CRITERION_CHARS))
+
+const TABLE_ROW = /\b[A-Z0-9]+(?:-[A-Z0-9]+)+\b.*\$\s?[\d,]+(?:\.\d+)?\s*$/
+
+export function isTableRow(line: string): boolean {
+  return TABLE_ROW.test(line)
+}
+
+function candidateRank(line: string, relevant: RegExp): number {
+  const table = isTableRow(line)
+  const hit = relevant.test(line)
+  if (!table) return hit ? 0 : 1
+  return hit ? 2 : 3
+}
+
+export function sourceWindow(text: string, line: string): string {
+  const at = line.indexOf(text)
+  if (at < 0) return line.length <= MAX_CRITERION_CHARS - CRITERION_OVERHEAD_CHARS ? line : `${line.slice(0, MAX_CRITERION_CHARS - CRITERION_OVERHEAD_CHARS)}…`
+  const from = Math.max(0, at - CRITERION_CONTEXT_CHARS)
+  const to = Math.min(line.length, at + text.length + CRITERION_CONTEXT_CHARS)
+  return `${from > 0 ? "…" : ""}${line.slice(from, to)}${to < line.length ? "…" : ""}`
+}
+
+function criterionText<T>(c: Candidate<T>): string {
+  return `"${c.text.slice(0, 60)}" in the line: "${sourceWindow(c.text, c.line)}"`
+}
+
+export type CappedCandidates<T> = { kept: Candidate<T>[]; dropped: number }
+
+export function capCandidates<T>(candidates: Candidate<T>[], relevant: RegExp): CappedCandidates<T> {
+  const size = (c: Candidate<T>) => criterionText(c).length + c.id.length + 6
+  const total = candidates.reduce((n, c) => n + size(c), 0)
+  if (candidates.length <= MAX_CHOICE_CANDIDATES && total <= MAX_CRITERIA_CHARS_PER_QUESTION) return { kept: candidates, dropped: 0 }
+  const tiers = new Map<number, { c: Candidate<T>; i: number }[]>()
+  candidates.forEach((c, i) => {
+    const rank = candidateRank(c.line, relevant)
+    tiers.set(rank, [...(tiers.get(rank) ?? []), { c, i }])
+  })
+  const chosen: { c: Candidate<T>; i: number }[] = []
+  let chars = 0
+  const take = (x: { c: Candidate<T>; i: number }) => {
+    if (chosen.length >= MAX_CHOICE_CANDIDATES || chars + size(x.c) > MAX_CRITERIA_CHARS_PER_QUESTION) return false
+    chosen.push(x)
+    chars += size(x.c)
+    return true
+  }
+  for (const rank of [...tiers.keys()].sort((a, b) => a - b)) {
+    const tier = tiers.get(rank)!
+    const room = MAX_CHOICE_CANDIDATES - chosen.length
+    if (tier.length <= room) {
+      for (const x of tier) take(x)
+      continue
+    }
+    const head = Math.ceil(room / 2)
+    const ordered = [...tier.slice(0, head), ...tier.slice(tier.length - (room - head))]
+    for (const x of ordered) take(x)
+  }
+  chosen.sort((a, b) => a.i - b.i)
+  return { kept: chosen.map((x) => x.c), dropped: candidates.length - chosen.length }
 }
 
 const RELEVANT = {
-  vendor: /\b(inc|llc|corp|corporation|company|ltd|supplier|vendor|seller|manufacturer|distributor|between)\b/i,
-  contractNumber: /\b(agreement|contract|ref|reference|no|number)\b|#/i,
-  dates: /\b(effective|commenc|start|begin|expir|ends?|term|through|until)/i,
-  totalValue: /\b(total|aggregate|commit|estimated|value|over the term)/i,
-  capitalCost: /\b(purchase price|capital|equipment|system|valued|cost)\b/i,
+  vendor: /\b(inc\.?|llc|corp\.?|corporation|company|ltd|supplier|vendor|seller|manufacturer|distributor|between)(?![a-z])/i,
+  contractNumber: /\b(agreement|contract|reference|ref)\b/i,
+  dates: /\b(effective|commenc\w*|start\w*|begin\w*|expir\w*|ends?|term|through|until)\b/i,
+  totalValue: /\b(total|aggregate|commit\w*|estimated|contract value|over the term)\b/i,
+  capitalCost: /\b(purchase price|capital|equipment|valued|financ\w*)\b/i,
 }
 
 function choiceOver<T>(question: string, candidates: Candidate<T>[], noneMeaning: string) {
   const criteria: Record<string, string> = {}
-  for (const c of candidates) criteria[c.id] = `"${c.text}" in the line: "${c.line}"`
+  for (const c of candidates) criteria[c.id] = criterionText(c)
   criteria[NONE] = noneMeaning
   return { type: "choice", instructions: question, criteria }
 }
@@ -132,6 +200,8 @@ type ChoiceAnswer = { choice: string; confidence: number }
 
 type Pick<T> = { value: T; text: string; line: string; confidence: number } | { value: null; confidence: number } | undefined
 
+type CappedField = "vendor" | "contractNumber" | "dates" | "totalValue" | "capitalCost"
+
 export type JevContractSelection = {
   vendor: Pick<string>
   contractNumber: Pick<string>
@@ -140,34 +210,58 @@ export type JevContractSelection = {
   expirationDate: Pick<string>
   totalValue: Pick<number>
   capitalCost: Pick<number>
+  dropped?: Partial<Record<CappedField, number>>
+}
+
+export class JevRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly candidateCounts: Record<CappedField, number>,
+    readonly stateChars: number,
+  ) {
+    super(`TypeSafe contract check failed: HTTP ${status}`)
+    this.name = "JevRequestError"
+  }
 }
 
 export async function selectContractFieldsWithJev(text: string, apiKey: string, signal?: AbortSignal): Promise<JevContractSelection> {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-  const dates = capCandidates(findDates(lines), RELEVANT.dates)
+  const state = text.length > MAX_STATE_CHARS ? text.slice(0, MAX_STATE_CHARS) : text
+  const lines = state.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  const allDates = findDates(lines)
   const allMoney = findMoney(lines)
+  const allIds = findIds(lines)
+  const allOrgs = findOrgNames(lines)
+  const dates = capCandidates(allDates, RELEVANT.dates)
   const totalMoney = capCandidates(allMoney, RELEVANT.totalValue)
   const capitalMoney = capCandidates(allMoney, RELEVANT.capitalCost)
-  const ids = capCandidates(findIds(lines), RELEVANT.contractNumber)
-  const orgs = capCandidates(findOrgNames(lines), RELEVANT.vendor)
+  const ids = capCandidates(allIds, RELEVANT.contractNumber)
+  const orgs = capCandidates(allOrgs, RELEVANT.vendor)
+  const candidateCounts = { vendor: allOrgs.length, contractNumber: allIds.length, dates: allDates.length, totalValue: allMoney.length, capitalCost: allMoney.length }
+  const dropped: Partial<Record<CappedField, number>> = {}
+  for (const [field, capped] of [["vendor", orgs], ["contractNumber", ids], ["dates", dates], ["totalValue", totalMoney], ["capitalCost", capitalMoney]] as const) {
+    if (capped.dropped > 0) dropped[field] = capped.dropped
+  }
 
   const questions = {
-    vendor: choiceOver("Which name is the vendor, supplier, seller, or manufacturer that is party to this contract? Not the facility, hospital, or buyer.", orgs, "No vendor is named."),
-    contractNumber: choiceOver("Which identifier is this contract's own agreement, contract, or reference number? Not a product, item, or catalog number.", ids, "The contract has no agreement or reference number."),
+    vendor: choiceOver("Which name is the vendor, supplier, seller, or manufacturer that is party to this contract? Not the facility, hospital, or buyer.", orgs.kept, "No vendor is named."),
+    contractNumber: choiceOver("Which identifier is this contract's own agreement, contract, or reference number? Not a product, item, or catalog number.", ids.kept, "The contract has no agreement or reference number."),
     contractType: { type: "choice", instructions: "What type of contract is `document`?", criteria: CONTRACT_TYPES },
-    effectiveDate: choiceOver("Which date is when this contract takes effect or its term starts?", dates, "No effective or start date is stated."),
-    expirationDate: choiceOver("Which date is when this contract's term ends or expires? Pick none if the contract is evergreen or continues until terminated.", dates, "No end date: evergreen, auto-renewing, or continues until terminated."),
-    totalValue: choiceOver("Which amount is the total committed or expected contract value over the whole term? Not a rebate threshold, tier breakpoint, rebate amount, unit price, or equipment price.", totalMoney, "No total contract value is stated."),
-    capitalCost: choiceOver("Which amount is the purchase price or cost of capital equipment? Not a down payment, rebate, or total contract value.", capitalMoney, "No capital equipment cost is stated."),
+    effectiveDate: choiceOver("Which date is when this contract takes effect or its term starts?", dates.kept, "No effective or start date is stated."),
+    expirationDate: choiceOver("Which date is when this contract's term ends or expires? Pick none if the contract is evergreen or continues until terminated.", dates.kept, "No end date: evergreen, auto-renewing, or continues until terminated."),
+    totalValue: choiceOver("Which amount is the total committed or expected contract value over the whole term? Not a rebate threshold, tier breakpoint, rebate amount, unit price, or equipment price.", totalMoney.kept, "No total contract value is stated."),
+    capitalCost: choiceOver("Which amount is the purchase price or cost of capital equipment? Not a down payment, rebate, or total contract value.", capitalMoney.kept, "No capital equipment cost is stated."),
   }
 
   const res = await fetch(ENDPOINT, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "jev-latest", state: { document: text }, questions }),
+    body: JSON.stringify({ model: "jev-latest", state: { document: state }, questions }),
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
   })
-  if (!res.ok) throw new Error(`TypeSafe contract check failed: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`)
+  if (!res.ok) {
+    await res.body?.cancel()
+    throw new JevRequestError(res.status, candidateCounts, state.length)
+  }
   const { answers } = (await res.json()) as { answers: Record<string, ChoiceAnswer | undefined> }
 
   const pick = <T>(key: keyof typeof questions, candidates: Candidate<T>[]): Pick<T> => {
@@ -179,13 +273,14 @@ export async function selectContractFieldsWithJev(text: string, apiKey: string, 
   }
   const type = answers.contractType
   return {
-    vendor: pick("vendor", orgs),
-    contractNumber: pick("contractNumber", ids),
+    vendor: pick("vendor", orgs.kept),
+    contractNumber: pick("contractNumber", ids.kept),
     contractType: type && type.choice in CONTRACT_TYPES ? { value: type.choice, confidence: type.confidence } : undefined,
-    effectiveDate: pick("effectiveDate", dates),
-    expirationDate: pick("expirationDate", dates),
-    totalValue: pick("totalValue", totalMoney),
-    capitalCost: pick("capitalCost", capitalMoney),
+    effectiveDate: pick("effectiveDate", dates.kept),
+    expirationDate: pick("expirationDate", dates.kept),
+    totalValue: pick("totalValue", totalMoney.kept),
+    capitalCost: pick("capitalCost", capitalMoney.kept),
+    ...(Object.keys(dropped).length ? { dropped } : {}),
   }
 }
 
@@ -195,10 +290,16 @@ const quote = (p: { text: string; line: string }) => (p.line.length <= 100 ? `"$
 
 export function compareContractSelection(extracted: ExtractedContractData, jev: JevContractSelection): ContractWarning[] {
   const warnings: ContractWarning[] = []
-  const warn = (path: string[], message: string) => warnings.push({ path, severity: "warning", message })
+  const capped = (field: CappedField) => (jev.dropped?.[field] ?? 0) > 0
+  const fieldOf: Record<string, CappedField> = { vendorName: "vendor", contractNumber: "contractNumber", effectiveDate: "dates", expirationDate: "dates", totalValue: "totalValue", capitalCost: "capitalCost" }
+  const warn = (path: string[], message: string) => {
+    const field = fieldOf[path[0] ?? ""]
+    warnings.push({ path, severity: field && capped(field) ? "info" : "warning", message })
+  }
+  const floor = (field: CappedField, base: number) => (capped(field) ? Math.max(base, MIN_CAPPED_CONFIDENCE) : base)
 
   const v = jev.vendor
-  if (v && v.value !== null && v.confidence >= MIN_CONFIDENCE) {
+  if (v && v.value !== null && v.confidence >= floor("vendor", MIN_CONFIDENCE)) {
     const a = norm(extracted.vendorName)
     const b = norm(v.value)
     if (a && b && !a.includes(b) && !b.includes(a)) {
@@ -207,7 +308,7 @@ export function compareContractSelection(extracted: ExtractedContractData, jev: 
   }
 
   const n = jev.contractNumber
-  if (n && n.value !== null && n.confidence >= MIN_CONFIDENCE) {
+  if (n && n.value !== null && n.confidence >= floor("contractNumber", MIN_CONFIDENCE)) {
     const current = norm(extracted.contractNumber)
     if (!current) warn(["contractNumber"], `Contract number: the extractor left this blank, but the document appears to state "${n.value}" (${quote(n)}).`)
     else if (current !== norm(n.value)) warn(["contractNumber"], `Contract number: the extractor read "${extracted.contractNumber}", but a second check points to "${n.value}" (${quote(n)}).`)
@@ -219,10 +320,10 @@ export function compareContractSelection(extracted: ExtractedContractData, jev: 
   }
 
   const dateCheck = (key: "effectiveDate" | "expirationDate", label: string, pick: Pick<string>) => {
-    if (!pick || pick.confidence < MIN_CONFIDENCE) return
+    if (!pick || pick.confidence < floor("dates", MIN_CONFIDENCE)) return
     const current = extracted[key] ?? null
     if (pick.value === null) {
-      if (key === "expirationDate" && current) warn([key], `${label}: the extractor read ${current}, but a second check found no end date, which suggests an evergreen contract. Confirm the term.`)
+      if (key === "expirationDate" && current && !capped("dates")) warn([key], `${label}: the extractor read ${current}, but a second check found no end date, which suggests an evergreen contract. Confirm the term.`)
       return
     }
     if (!current) warn([key], `${label}: the extractor left this blank, but the document appears to state ${pick.value} (${quote(pick)}).`)
@@ -232,7 +333,7 @@ export function compareContractSelection(extracted: ExtractedContractData, jev: 
   dateCheck("expirationDate", "Expiration date", jev.expirationDate)
 
   const moneyCheck = (key: "totalValue" | "capitalCost", label: string, pick: Pick<number>) => {
-    if (!pick || pick.value === null || pick.confidence < MIN_MONEY_CONFIDENCE) return
+    if (!pick || pick.value === null || pick.confidence < floor(key, MIN_MONEY_CONFIDENCE)) return
     const current = extracted[key]
     if (current == null) warn([key], `${label}: the extractor left this blank, but the document appears to state ${pick.text} (${quote(pick)}).`)
     else if (Math.abs(current - pick.value) > 0.5) warn([key], `${label}: the extractor read $${current.toLocaleString("en-US")}, but a second check points to ${pick.text} (${quote(pick)}).`)
@@ -260,10 +361,28 @@ export async function checkContractExtractWithJev(opts: {
     }
     if (!text?.trim()) return []
     const selection = await selectContractFieldsWithJev(text, apiKey, opts.signal)
+    if (selection.dropped) console.info(`${opts.logPrefix} Jev cross-check candidates dropped to fit the request:`, selection.dropped)
     return compareContractSelection(opts.extracted, selection)
   } catch (err) {
     if (isRequestAborted(err, opts.signal)) throw err
-    console.warn(`${opts.logPrefix} Jev cross-check skipped:`, err)
+    if (err instanceof JevRequestError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+      console.error(`${opts.logPrefix} Jev cross-check rejected: HTTP ${err.status}`, {
+        candidateCounts: err.candidateCounts,
+        stateChars: err.stateChars,
+      })
+      return [jevCheckUnavailableWarning()]
+    }
+    console.warn(`${opts.logPrefix} Jev cross-check skipped:`, err instanceof JevRequestError ? err.message : err)
     return []
+  }
+}
+
+export const JEV_CHECK_UNAVAILABLE_PREFIX = "Second check could not run:"
+
+export function jevCheckUnavailableWarning(): ContractWarning {
+  return {
+    path: [],
+    severity: "info",
+    message: `${JEV_CHECK_UNAVAILABLE_PREFIX} the automated cross-check of vendor, number, dates and amounts did not run for this document. Review those fields against the PDF yourself.`,
   }
 }
