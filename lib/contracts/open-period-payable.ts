@@ -26,6 +26,7 @@ export interface ClosedPeriodTermSpend {
   periodEnd: string
   tierSpend: number
   coverage: number
+  share: number
 }
 
 export interface PayableAtSpend {

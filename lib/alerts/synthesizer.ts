@@ -41,6 +41,7 @@ export interface SynthContract {
   vendorId: string
   vendorName: string
   currentSpend: number
+  nextStepPayable?: boolean
   tiers: SynthTier[]
   tierPeriodEnd?: Date | null
 }
@@ -364,6 +365,7 @@ function synthTierThreshold(input: SynthInput, now: Date): {
   for (const c of input.contracts) {
     if (!isContractInForce(c, now)) continue
     if (c.tiers.length === 0) continue
+    if (c.nextStepPayable === false) continue
 
     const sorted = [...c.tiers].sort((a, b) => a.spendMin - b.spendMin)
     const nextTier = sorted.find((t) => c.currentSpend < t.spendMin)

@@ -128,6 +128,7 @@ vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
 
 const projectionCalls: Array<string | null> = []
+const closedShare = { value: 1 }
 vi.mock("@/lib/contracts/open-period-projection", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/contracts/open-period-projection")>()
   return {
@@ -162,6 +163,7 @@ vi.mock("@/lib/contracts/open-period-projection", async (importActual) => {
             periodEnd: "2025-12-31T23:59:59.999Z",
             tierSpend: 750_000,
             coverage: 1,
+            share: closedShare.value,
           },
         ],
       }
@@ -178,6 +180,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   actor.side = "facility"
   projectionCalls.length = 0
+  closedShare.value = 1
   contractRow.additionalVendorIds = []
 })
 
@@ -206,6 +209,30 @@ describe("renewal risk is one number on every surface", () => {
     expect(analytics.riskScore).toBe(detail!.riskScore)
     expect(batch!.riskScore).toBe(detail!.riskScore)
     expect(new Set([detail!.riskLevel, analytics.riskLevel, batch!.riskLevel])).toEqual(new Set(["medium"]))
+  })
+
+  it("a partly carved closed period scores the same: the paid share scales earned and ceiling alike", async () => {
+    const full = (await getContractPerformance("c-risk")).renewalRisk!
+    closedShare.value = 0.4
+    const partial = (await getContractPerformance("c-risk")).renewalRisk!
+    const analytics = await getRenewalRisk("c-risk")
+    expect(partial.riskScore).toBeCloseTo(full.riskScore, 9)
+    expect(analytics.riskScore).toBe(partial.riskScore)
+  })
+
+  it("a closed period with nothing payable drops the utilization input on every surface", async () => {
+    closedShare.value = 0
+    const detail = (await getContractPerformance("c-risk")).renewalRisk!
+    const analytics = await getRenewalRisk("c-risk")
+    actor.side = "vendor"
+    const batch = (await getVendorRenewalRiskBatch(["c-risk"]))["c-risk"]!
+
+    const expected =
+      (50 * 0.2 + (100 - 72) * 0.25 + ((4 + 6) / 2) * 10 * 0.2 + 2 * 10 * 0.1) /
+      (0.2 + 0.25 + 0.2 + 0.1)
+    expect(detail.riskScore).toBeCloseTo(expected, 9)
+    expect(analytics.riskScore).toBe(detail.riskScore)
+    expect(batch.riskScore).toBe(detail.riskScore)
   })
 
   it("the vendor batch reads only the contract's vendor invoices at its facilities and the facilities' own open alerts", async () => {

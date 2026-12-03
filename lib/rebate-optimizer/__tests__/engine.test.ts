@@ -6,6 +6,7 @@ import {
   computeROI,
   computeRebateUplift,
   computeTierGap,
+  laterTierGaps,
   type RebateOpportunityContract,
   type VendorSpendMap,
 } from "../engine"
@@ -441,5 +442,109 @@ describe("buildRebateOpportunities", () => {
     expect(result.opportunities.map((o) => o.contractId)).toEqual(["real"])
     expect(result.opportunities.every((o) => o.additionalRebate > 0)).toBe(true)
     expect(result.droppedContracts.map((d) => d.reason)).toEqual(["NO_ADDITIONAL_REBATE"])
+  })
+
+  describe("a later tier that pays more than a flat next tier", () => {
+    const fixed = (
+      tierNumber: number,
+      thresholdMin: number,
+      fixedRebateAmount: number,
+    ): RebateTier => ({
+      tierNumber,
+      thresholdMin,
+      thresholdMax: null,
+      rebateValue: 0,
+      fixedRebateAmount,
+    })
+    const ladder = [fixed(1, 0, 5_000), fixed(2, 100_000, 5_000), fixed(3, 200_000, 20_000), fixed(4, 300_000, 50_000)]
+    const fixedContract = (tiers: RebateTier[], paidShare?: number) =>
+      contract({
+        contractId: "fixed",
+        spendTermId: "t1",
+        terms: [
+          {
+            termId: "t1",
+            kind: "SPEND_REBATE",
+            method: "CUMULATIVE",
+            boundaryRule: "EXCLUSIVE",
+            tiers,
+            ...(paidShare === undefined ? {} : { paidShare }),
+          },
+        ],
+      })
+
+    it("keeps the opportunity and targets the first tier that adds payable rebate", () => {
+      const result = buildRebateOpportunities(
+        [fixedContract(ladder)],
+        spendMap([["contract:fixed", 50_000]]),
+        { now: NOW },
+      )
+
+      expect(result.droppedContracts).toEqual([])
+      expect(result.opportunities).toHaveLength(1)
+      const opp = result.opportunities[0]!
+      expect(opp).toMatchObject({
+        currentTierNumber: 1,
+        nextTierNumber: 3,
+        nextTierThreshold: 200_000,
+        spendNeeded: 150_000,
+      })
+      expect(opp.additionalRebate).toBeCloseTo(opp.projectedRebate - opp.currentRebate, 9)
+      expect(opp.additionalRebate).toBeGreaterThan(0)
+      expect(opp.roi).toBeCloseTo((opp.additionalRebate / 150_000) * 100, 9)
+    })
+
+    it("still targets the next tier when the next tier itself pays more", () => {
+      const result = buildRebateOpportunities(
+        [fixedContract(ladder)],
+        spendMap([["contract:fixed", 150_000]]),
+        { now: NOW },
+      )
+      expect(result.opportunities[0]).toMatchObject({
+        currentTierNumber: 2,
+        nextTierNumber: 3,
+        spendNeeded: 50_000,
+      })
+    })
+
+    it("skips a percent tier that pays less in total and targets the one after it", () => {
+      const dip = [tier(1, 0, null, 5), tier(2, 100_000, null, 2), tier(3, 200_000, null, 6)]
+      const result = buildRebateOpportunities(
+        [fixedContract(dip)],
+        spendMap([["contract:fixed", 60_000]]),
+        { now: NOW },
+      )
+      expect(result.opportunities[0]).toMatchObject({
+        nextTierNumber: 3,
+        nextTierThreshold: 200_000,
+        spendNeeded: 140_000,
+      })
+      expect(result.opportunities[0]!.additionalRebate).toBeCloseTo(200_000 * 0.06 - 60_000 * 0.05, 6)
+    })
+
+    it("drops the contract only when no later tier adds payable rebate", () => {
+      const flat = [fixed(1, 0, 5_000), fixed(2, 100_000, 5_000), fixed(3, 200_000, 5_000)]
+      const result = buildRebateOpportunities(
+        [fixedContract(flat)],
+        spendMap([["contract:fixed", 50_000]]),
+        { now: NOW },
+      )
+      expect(result.opportunities).toEqual([])
+      expect(result.droppedContracts.map((d) => d.reason)).toEqual(["NO_ADDITIONAL_REBATE"])
+    })
+
+    it("lists every tier from the next one up as a candidate", () => {
+      expect(
+        laterTierGaps(50_000, ladder, "EXCLUSIVE").map((g) => [
+          g.nextTier?.tierNumber,
+          g.spendNeeded,
+        ]),
+      ).toEqual([
+        [2, 50_000],
+        [3, 150_000],
+        [4, 250_000],
+      ])
+      expect(laterTierGaps(400_000, ladder, "EXCLUSIVE")).toEqual([])
+    })
   })
 })

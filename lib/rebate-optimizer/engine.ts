@@ -133,6 +133,23 @@ export function computeTierGap(
   return { currentTier, nextTier, spendNeeded }
 }
 
+export function laterTierGaps(
+  currentSpend: number,
+  tiers: RebateTier[],
+  boundaryRule: TierBoundaryRule,
+): TierGap[] {
+  const first = computeTierGap(currentSpend, tiers, boundaryRule)
+  if (first.nextTier === null) return []
+  const nextMin = first.nextTier.thresholdMin
+  return sortTiersAscending(tiers)
+    .filter((t) => t.thresholdMin >= nextMin)
+    .map((t) => ({
+      currentTier: first.currentTier,
+      nextTier: t,
+      spendNeeded: Math.max(0, t.thresholdMin - currentSpend),
+    }))
+}
+
 export function computeRebateUplift(
   currentSpend: number,
   spendNeeded: number,
@@ -295,12 +312,8 @@ export function buildRebateOpportunities(
       continue
     }
 
-    const gap = computeTierGap(
-      currentSpend,
-      spendTerm.tiers,
-      spendTerm.boundaryRule,
-    )
-    if (gap.nextTier === null) {
+    const gaps = laterTierGaps(currentSpend, spendTerm.tiers, spendTerm.boundaryRule)
+    if (gaps.length === 0) {
       droppedContracts.push({
         contractId: contract.contractId,
         contractName: contract.contractName,
@@ -310,21 +323,26 @@ export function buildRebateOpportunities(
       continue
     }
 
-    const gross = computeRebateUplift(
-      currentSpend,
-      gap.spendNeeded,
-      spendTerm.tiers,
-      spendTerm.method,
-      spendTerm.boundaryRule,
-    )
-    const uplift = applyPaidShare(spendTerm, gross, {
-      currentSpend,
-      projectedSpend: currentSpend + gap.spendNeeded,
-      currentTierNumber: gap.currentTier?.tierNumber ?? 0,
-      projectedTierNumber: gap.nextTier.tierNumber,
-    })
+    const target = gaps
+      .map((gap) => {
+        const gross = computeRebateUplift(
+          currentSpend,
+          gap.spendNeeded,
+          spendTerm.tiers,
+          spendTerm.method,
+          spendTerm.boundaryRule,
+        )
+        const uplift = applyPaidShare(spendTerm, gross, {
+          currentSpend,
+          projectedSpend: currentSpend + gap.spendNeeded,
+          currentTierNumber: gap.currentTier?.tierNumber ?? 0,
+          projectedTierNumber: gap.nextTier?.tierNumber ?? 0,
+        })
+        return { gap, nextTier: gap.nextTier, uplift }
+      })
+      .find((c) => hasPayableStep(c.uplift.additionalRebate))
 
-    if (!hasPayableStep(uplift.additionalRebate)) {
+    if (!target || target.nextTier === null) {
       droppedContracts.push({
         contractId: contract.contractId,
         contractName: contract.contractName,
@@ -334,6 +352,7 @@ export function buildRebateOpportunities(
       continue
     }
 
+    const { gap, uplift } = target
     const daysRemaining = daysBetween(now, contract.endDate)
 
     opportunities.push({
@@ -345,9 +364,9 @@ export function buildRebateOpportunities(
       currentSpend,
       currentTierNumber: gap.currentTier?.tierNumber ?? null,
       currentRebateRate: gap.currentTier?.rebateValue ?? 0,
-      nextTierNumber: gap.nextTier.tierNumber,
-      nextRebateRate: gap.nextTier.rebateValue,
-      nextTierThreshold: gap.nextTier.thresholdMin,
+      nextTierNumber: target.nextTier.tierNumber,
+      nextRebateRate: target.nextTier.rebateValue,
+      nextTierThreshold: target.nextTier.thresholdMin,
       spendNeeded: gap.spendNeeded,
       currentRebate: uplift.currentRebate,
       projectedRebate: uplift.projectedRebate,

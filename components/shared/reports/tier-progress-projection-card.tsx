@@ -15,6 +15,7 @@ export function TierProgressProjectionCard({
   progress: OpenPeriodTierProgress
 }) {
   if (progress.nextTierNumber === null) return null
+  const noPayableStep = progress.stepKind === "no_payable_step"
   return (
     <Card>
       <CardHeader>
@@ -45,11 +46,20 @@ export function TierProgressProjectionCard({
           <StatCard
             variant="muted"
             label="Projected Additional Rebate"
-            value={formatCurrency(progress.additional)}
-            accent="text-green-600 dark:text-green-400"
+            value={noPayableStep ? "None projected" : formatCurrency(progress.additional)}
+            accent={
+              noPayableStep
+                ? "text-muted-foreground"
+                : "text-green-600 dark:text-green-400"
+            }
           />
         </div>
-        {progress.reachUnjudgeableReason === "data_stale" ? (
+        {noPayableStep ? (
+          <p className="mt-3 text-sm text-muted-foreground">
+            No additional rebate projected for reaching Tier{" "}
+            {progress.nextTierNumber}. {progress.noPayableStepReason}
+          </p>
+        ) : progress.reachUnjudgeableReason === "data_stale" ? (
           <p className="mt-3 text-sm text-muted-foreground">
             Waiting for recent purchase data to project Tier{" "}
             {progress.nextTierNumber}

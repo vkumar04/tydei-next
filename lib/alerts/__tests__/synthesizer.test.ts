@@ -380,6 +380,28 @@ describe("synthesizer: tier_threshold", () => {
     expect(toCreate).toEqual([])
   })
 
+  it("does not pitch a next tier that adds no payable rebate, and resolves the open alert for it", () => {
+    const existing: SynthExistingAlert = {
+      id: "tier-zero-step",
+      alertType: "tier_threshold",
+      contractId: "c-2",
+      vendorId: "vend-2",
+      metadata: { dedupeKey: "tier_threshold:c-2:2" },
+      status: "new_alert",
+    }
+    const zeroStep = synthesizeAlertsForFacility(
+      baseInput({ contracts: [c({ nextStepPayable: false })], existingAlerts: [existing] }),
+    )
+    expect(zeroStep.toCreate).toEqual([])
+    expect(zeroStep.toResolve).toEqual(["tier-zero-step"])
+
+    const payable = synthesizeAlertsForFacility(
+      baseInput({ contracts: [c({ nextStepPayable: true })], existingAlerts: [existing] }),
+    )
+    expect(payable.toResolve).toEqual([])
+    expect(payable.toCreate).toEqual([])
+  })
+
   it("resolves an existing tier alert when spend now exceeds the tier", () => {
     const input = baseInput({
       contracts: [c({ currentSpend: 110000 })],
