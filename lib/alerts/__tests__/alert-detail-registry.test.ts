@@ -57,6 +57,16 @@ describe("alert type registry", () => {
 })
 
 describe("alertDetailFields", () => {
+  it("renders submission decision fields with a readable decision", () => {
+    const fields = fieldMap("submission_decision", {
+      contract_name: "Arthrex Usage",
+      facility_name: "Lighthouse Surgical Center",
+      decision: "revision_requested",
+    })
+    expect(fields.contract_name).toBe("Arthrex Usage")
+    expect(fields.decision).toBe("Revision requested")
+  })
+
   it("renders tie-in bundle fields", () => {
     const fields = fieldMap("tie_in_at_risk", {
       bundle_label: "Ortho bundle",

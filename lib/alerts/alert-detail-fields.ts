@@ -89,6 +89,17 @@ function period(metadata: Metadata): string | null {
   return v === null ? null : formatAlertPeriod(v)
 }
 
+const DECISION_LABELS: Record<string, string> = {
+  approved: "Approved",
+  rejected: "Rejected",
+  revision_requested: "Revision requested",
+}
+
+function decisionLabel(decision: string | null): string | null {
+  if (decision === null) return null
+  return DECISION_LABELS[decision] ?? decision.replace(/_/g, " ")
+}
+
 function genericFields(m: Metadata): AlertDetailField[] {
   const out: AlertDetailField[] = []
   push(out, "invoice_number", "Invoice", str(m, "invoice_number"), "document")
@@ -101,6 +112,14 @@ function genericFields(m: Metadata): AlertDetailField[] {
 }
 
 const EXTRACTORS: Record<AlertType, (metadata: Metadata) => AlertDetailField[]> = {
+  submission_decision: (m) => {
+    const out: AlertDetailField[] = []
+    push(out, "contract_name", "Submission", str(m, "contract_name"), "document")
+    push(out, "facility_name", "Facility", str(m, "facility_name"), "document")
+    push(out, "decision", "Decision", decisionLabel(str(m, "decision")), "document")
+    push(out, "reviewed_at", "Reviewed", calendar(m, "reviewed_at"), "calendar")
+    return out
+  },
   off_contract: (m) => {
     const out: AlertDetailField[] = []
     push(out, "total_amount", "Off-Contract Spend (12 mo)", money(m, "total_amount"), "money")

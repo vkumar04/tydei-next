@@ -79,5 +79,7 @@ export function alertDestination(input: AlertDestinationInput): AlertDestination
     case "payment_due":
     case "compliance":
       return pick(contract, "View Contract")
+    case "submission_decision":
+      return { href: "/dashboard/contracts", label: "View Contract Submissions" }
   }
 }
