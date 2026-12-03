@@ -19,6 +19,7 @@ import {
 } from "./alerts-toolbar"
 import { AlertsListLoading } from "./alerts-list-states"
 import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
+import { selectionForScope, type ScopedSelection } from "@/lib/alerts/alert-list-filters"
 
 const SEVERITY_ORDER: Array<"high" | "medium" | "low"> = ["high", "medium", "low"]
 
@@ -72,7 +73,26 @@ export function AlertsInbox({
   const [localSearch, setLocalSearch] = useState("")
   const [localType, setLocalType] = useState<string>("all")
   const [localSeverity, setLocalSeverity] = useState<SeverityFilterValue>("all")
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const selectionScope = [
+    statusFilter,
+    serverFilters?.typeFilter ?? localType,
+    serverFilters?.severityFilter ?? localSeverity,
+    (serverFilters?.search ?? localSearch).trim(),
+    serverFilters?.page ?? 1,
+  ].join("|")
+  const [selection, setSelection] = useState<ScopedSelection>({
+    scope: selectionScope,
+    ids: new Set(),
+  })
+  const selectedIds = selectionForScope(selection, selectionScope)
+  const setSelectedIds = useCallback(
+    (update: (prev: ReadonlySet<string>) => ReadonlySet<string>) =>
+      setSelection((current) => ({
+        scope: selectionScope,
+        ids: update(selectionForScope(current, selectionScope)),
+      })),
+    [selectionScope],
+  )
   const [pendingDismissIds, setPendingDismissIds] = useState<string[] | null>(null)
 
   const search = serverFilters?.search ?? localSearch
@@ -131,7 +151,7 @@ export function AlertsInbox({
       else next.delete(id)
       return next
     })
-  }, [])
+  }, [setSelectedIds])
 
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((a) => selectedIds.has(a.id))
@@ -141,9 +161,9 @@ export function AlertsInbox({
       const all = filtered.length > 0 && filtered.every((a) => prev.has(a.id))
       return all ? new Set() : new Set(filtered.map((a) => a.id))
     })
-  }, [filtered])
+  }, [filtered, setSelectedIds])
 
-  const clearSelection = useCallback(() => setSelectedIds(new Set()), [])
+  const clearSelection = useCallback(() => setSelectedIds(() => new Set()), [setSelectedIds])
 
   const runBulk = useCallback(
     (fn: (ids: string[]) => void) => {

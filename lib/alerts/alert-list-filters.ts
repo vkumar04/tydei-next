@@ -37,3 +37,22 @@ export function alertSearchWhere(
     ],
   }
 }
+
+export function clampAlertPage(page: number, total: number, pageSize: number): number {
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
+  return Math.min(Math.max(1, page), pageCount)
+}
+
+export interface ScopedSelection {
+  scope: string
+  ids: ReadonlySet<string>
+}
+
+const EMPTY_SELECTION: ReadonlySet<string> = new Set()
+
+export function selectionForScope(
+  selection: ScopedSelection,
+  scope: string,
+): ReadonlySet<string> {
+  return selection.scope === scope ? selection.ids : EMPTY_SELECTION
+}

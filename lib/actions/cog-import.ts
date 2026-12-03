@@ -56,7 +56,7 @@ async function runBulkImport(
   affectedFacilityIds: Set<string>,
 ) {
   const importStartedAt = new Date()
-  const overwrittenIds: string[] = []
+  const overwrittenIds = new Set<string>()
   let imported = 0
   let overwritten = 0
   let skipped = 0
@@ -227,7 +227,7 @@ async function runBulkImport(
             ),
           )
           overwritten += toOverwrite.length
-          for (const { id } of toOverwrite) overwrittenIds.push(id)
+          for (const { id } of toOverwrite) overwrittenIds.add(id)
         } catch (err) {
           console.error("[bulkImportCOGRecords] batch update failed", {
             error: err,
@@ -482,9 +482,10 @@ async function runBulkImport(
   const statsScopes: Prisma.COGRecordWhereInput[] = [
     { createdBy: session.user.id, createdAt: { gte: importStartedAt } },
   ]
-  for (let i = 0; i < overwrittenIds.length; i += STATS_ID_CHUNK) {
+  const overwrittenIdList = [...overwrittenIds]
+  for (let i = 0; i < overwrittenIdList.length; i += STATS_ID_CHUNK) {
     statsScopes.push({
-      id: { in: overwrittenIds.slice(i, i + STATS_ID_CHUNK) },
+      id: { in: overwrittenIdList.slice(i, i + STATS_ID_CHUNK) },
       createdAt: { lt: importStartedAt },
     })
   }

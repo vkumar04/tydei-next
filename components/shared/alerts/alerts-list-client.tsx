@@ -11,6 +11,7 @@ import {
   useResolveAlert,
 } from "@/hooks/use-alerts"
 import { ALERT_TYPES, isKnownAlertType } from "@/lib/alerts/alert-types"
+import { clampAlertPage } from "@/lib/alerts/alert-list-filters"
 
 import { AlertsHero } from "./alerts-hero"
 import { AlertsInbox } from "./alerts-inbox"
@@ -73,6 +74,10 @@ export function AlertsListClient({ facilityId }: AlertsListClientProps) {
 
   const total = data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const clampedPage = clampAlertPage(page, total, PAGE_SIZE)
+  if (data && clampedPage !== page) {
+    setPage(clampedPage)
+  }
 
   const summary = useMemo(() => {
     const counts = data?.counts
@@ -134,7 +139,7 @@ export function AlertsListClient({ facilityId }: AlertsListClientProps) {
             setPage(1)
           },
           typeOptions: [...ALERT_TYPES],
-          page: Math.min(page, pageCount),
+          page: clampedPage,
           pageCount,
           onPageChange: setPage,
         }}

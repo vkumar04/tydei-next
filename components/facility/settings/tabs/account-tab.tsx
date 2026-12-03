@@ -100,10 +100,19 @@ export function AccountTab({
                 <div key={toggle.key}>
                   <div className="flex items-center justify-between py-3">
                     <div>
-                      <p className="font-medium">{toggle.label}</p>
-                      <p className="text-sm text-muted-foreground">{toggle.description}</p>
+                      <p id={`feature-${toggle.key}-label`} className="font-medium">
+                        {toggle.label}
+                      </p>
+                      <p
+                        id={`feature-${toggle.key}-description`}
+                        className="text-sm text-muted-foreground"
+                      >
+                        {toggle.description}
+                      </p>
                     </div>
                     <Switch
+                      aria-labelledby={`feature-${toggle.key}-label`}
+                      aria-describedby={`feature-${toggle.key}-description`}
                       checked={flagsData[toggle.key]}
                       onCheckedChange={(checked) =>
                         onUpdateFlags(

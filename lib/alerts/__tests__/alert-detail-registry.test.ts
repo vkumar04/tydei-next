@@ -12,6 +12,8 @@ import { alertDestination } from "@/lib/alerts/alert-destination"
 import {
   alertSearchWhere,
   alertStatusFilterWhere,
+  clampAlertPage,
+  selectionForScope,
 } from "@/lib/alerts/alert-list-filters"
 import { alertTypeIconConfig } from "@/components/shared/alerts/alert-config"
 
@@ -162,5 +164,19 @@ describe("alert list filters", () => {
     expect(JSON.stringify(where)).toContain('"contains":"Stryker"')
     expect(JSON.stringify(alertSearchWhere("50%_off"))).toContain('"contains":"50\\\\%\\\\_off"')
     expect(JSON.stringify(where)).toContain('"mode":"insensitive"')
+  })
+
+  it("clamps the page when the last alert on a later page goes away", () => {
+    expect(clampAlertPage(2, 50, 50)).toBe(1)
+    expect(clampAlertPage(2, 51, 50)).toBe(2)
+    expect(clampAlertPage(3, 0, 50)).toBe(1)
+    expect(clampAlertPage(0, 120, 50)).toBe(1)
+  })
+
+  it("drops the bulk selection when the page or filters change", () => {
+    const selection = { scope: "open|all|all||1", ids: new Set(["a", "b"]) }
+    expect([...selectionForScope(selection, "open|all|all||1")]).toEqual(["a", "b"])
+    expect(selectionForScope(selection, "open|all|all||2").size).toBe(0)
+    expect(selectionForScope(selection, "all|all|all||1").size).toBe(0)
   })
 })

@@ -15,9 +15,7 @@ export interface AlertDestination {
 
 function safeFacilityLink(link: string | null): string | null {
   if (!link) return null
-  if (!link.startsWith("/dashboard")) return null
-  if (link.startsWith("//")) return null
-  return link
+  return /^\/dashboard(?:[/?#]|$)/.test(link) ? link : null
 }
 
 function contractLink(contractId: string | null): string | null {

@@ -80,15 +80,22 @@ export function COGRecordsTable({
   totalRecords,
 }: COGRecordsTableProps) {
   const searchParams = useSearchParams()
-  const [vendorFilter, setVendorFilter] = useState<string>(
-    () => searchParams.get("vendorId") ?? "",
-  )
-  const [matchFilter, setMatchFilter] = useState<MatchFilterValue>(() => {
-    const requested = searchParams.get("matchStatus")
-    return MATCH_FILTER_OPTIONS.find((o) => o.value === requested)?.value ?? "all"
-  })
+  const urlVendor = searchParams.get("vendorId") ?? ""
+  const urlMatchStatus = searchParams.get("matchStatus")
+  const urlMatch: MatchFilterValue =
+    MATCH_FILTER_OPTIONS.find((o) => o.value === urlMatchStatus)?.value ?? "all"
+  const urlFilterKey = `${urlVendor}|${urlMatch}`
+  const [vendorFilter, setVendorFilter] = useState<string>(urlVendor)
+  const [matchFilter, setMatchFilter] = useState<MatchFilterValue>(urlMatch)
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
+  const [seededFilterKey, setSeededFilterKey] = useState(urlFilterKey)
+  if (seededFilterKey !== urlFilterKey) {
+    setSeededFilterKey(urlFilterKey)
+    setVendorFilter(urlVendor)
+    setMatchFilter(urlMatch)
+    setPage(1)
+  }
   const pageSize = COG_RECORDS_PAGE_SIZE
   const [manualOpen, setManualOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<COGRecordWithVendor | null>(null)

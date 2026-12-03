@@ -284,4 +284,31 @@ describe("bulkImportCOGRecords — batching", () => {
     expect(createManyCalls[1].data).toHaveLength(500)
     expect(createManyCalls[2].data).toHaveLength(200)
   })
+
+  it("counts an overwritten row once when the file repeats it", async () => {
+    existingRows = [
+      {
+        id: "existing-1",
+        inventoryNumber: "INV-1",
+        transactionDate: new Date("2026-03-15"),
+        vendorItemNo: "AR-100",
+      },
+    ]
+
+    const { prisma } = await import("@/lib/db")
+    const countMock = vi.mocked(prisma.cOGRecord.count)
+    countMock.mockClear()
+
+    await bulkImportCOGRecords({
+      facilityId: "fac-test",
+      records: [recordSeed(), recordSeed()],
+      duplicateStrategy: "overwrite",
+    })
+
+    const idScopes = countMock.mock.calls
+      .map(([args]) => (args as { where: { id?: { in?: string[] } } }).where.id?.in)
+      .filter((ids): ids is string[] => Array.isArray(ids))
+    expect(idScopes.length).toBeGreaterThan(0)
+    for (const ids of idScopes) expect(ids).toEqual(["existing-1"])
+  })
 })

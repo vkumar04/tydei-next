@@ -743,7 +743,7 @@ export function COGImportDialog({
                     {(
                       (result.matched ?? 0) - (result.onContract ?? 0)
                     ).toLocaleString()}{" "}
-                    off contract or out of scope ·{" "}
+                    off contract, out of scope or unknown vendor ·{" "}
                     {(result.unmatched ?? 0).toLocaleString()} not yet matched
                   </p>
                 </CardContent>

@@ -152,6 +152,7 @@ export default async function BundleDetailPage({
           <CardDescription>
             {bundle.members.length} member
             {bundle.members.length === 1 ? "" : "s"} tied to this bundle.
+            {status ? null : " Spend and compliance could not be calculated right now."}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -173,6 +174,46 @@ export default async function BundleDetailPage({
                 </tr>
               </thead>
               <tbody>
+                {!status
+                  ? bundle.members.map((m) => (
+                      <tr key={m.id} className="border-b last:border-0">
+                        <td className="py-2 pr-3 font-medium">
+                          {m.contract ? (
+                            <Link
+                              href={`/dashboard/contracts/${m.contract.id}`}
+                              className="hover:underline"
+                            >
+                              {m.contract.name}
+                            </Link>
+                          ) : (
+                            "Vendor member"
+                          )}
+                        </td>
+                        <td className="py-2 pr-3 text-muted-foreground">
+                          {m.contract?.vendor.name ?? "—"}
+                        </td>
+                        <td className="py-2 pr-3 text-right tabular-nums">
+                          {m.minimumSpend != null && Number(m.minimumSpend) > 0
+                            ? fmt(Number(m.minimumSpend))
+                            : "—"}
+                        </td>
+                        <td className="py-2 pr-3 text-right tabular-nums">—</td>
+                        {bundle.complianceMode === "proportional" && (
+                          <td className="py-2 pr-3 text-right tabular-nums">
+                            {formatPercent(Number(m.weightPercent), 0)}
+                          </td>
+                        )}
+                        {bundle.complianceMode === "cross_vendor" && (
+                          <td className="py-2 pr-3 text-right tabular-nums">
+                            {m.rebateContribution != null
+                              ? formatPercent(Number(m.rebateContribution), 2)
+                              : "—"}
+                          </td>
+                        )}
+                        <td className="py-2 text-right text-muted-foreground">—</td>
+                      </tr>
+                    ))
+                  : null}
                 {(status?.members ?? []).map((m) => (
                   <tr key={m.memberId} className="border-b last:border-0">
                     <td className="py-2 pr-3 font-medium">
@@ -254,10 +295,17 @@ export default async function BundleDetailPage({
         bundle.baseRate != null &&
         bundle.members.length > 0 && (
           <BundleImpactAnalysisCard
-            members={(status?.members ?? []).map((m) => ({
-              label: m.label,
-              minimumSpend: m.minimumSpend,
-            }))}
+            members={
+              status
+                ? status.members.map((m) => ({
+                    label: m.label,
+                    minimumSpend: m.minimumSpend,
+                  }))
+                : bundle.members.map((m) => ({
+                    label: m.contract?.name ?? "Vendor member",
+                    minimumSpend: m.minimumSpend != null ? Number(m.minimumSpend) : 0,
+                  }))
+            }
             bundle={{
               baseRate: Number(bundle.baseRate),
               bonusRate:

@@ -1,3 +1,5 @@
+import { useState } from "react"
+import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -64,6 +66,7 @@ export function MembersTab({
   onAccessTierChange,
 }: MembersTabProps) {
   const canManageMembers = useCan("members.manage")
+  const [pendingCancel, setPendingCancel] = useState<PendingInvitation | null>(null)
   return (
     <>
       <Card>
@@ -157,6 +160,7 @@ export function MembersTab({
                             variant="outline"
                             size="sm"
                             disabled={pendingInvitationId === inv.id}
+                            aria-label={`Resend invitation to ${inv.email}`}
                             onClick={() => onResendInvitation(inv.id)}
                           >
                             Resend
@@ -165,7 +169,8 @@ export function MembersTab({
                             variant="ghost"
                             size="sm"
                             disabled={pendingInvitationId === inv.id}
-                            onClick={() => onCancelInvitation(inv.id)}
+                            aria-label={`Cancel invitation to ${inv.email}`}
+                            onClick={() => setPendingCancel(inv)}
                           >
                             Cancel
                           </Button>
@@ -179,6 +184,25 @@ export function MembersTab({
           </CardContent>
         </Card>
       ) : null}
+
+      <ConfirmDialog
+        open={pendingCancel !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingCancel(null)
+        }}
+        title="Cancel invitation?"
+        description={
+          pendingCancel
+            ? `${pendingCancel.email} will no longer be able to join with this invitation.`
+            : ""
+        }
+        variant="destructive"
+        isLoading={pendingCancel !== null && pendingInvitationId === pendingCancel.id}
+        onConfirm={() => {
+          if (pendingCancel) onCancelInvitation(pendingCancel.id)
+          setPendingCancel(null)
+        }}
+      />
 
       <InviteMemberDialog
         open={inviteOpen}
