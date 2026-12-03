@@ -1,4 +1,8 @@
-import { pricedCaseMargin, type PricedMarginCase } from "./priced-margin"
+import {
+  avgMarginPerPricedCase,
+  pricedCaseMargin,
+  type PricedMarginCase,
+} from "./priced-margin"
 
 export interface SurgeonComparisonCase extends PricedMarginCase {
   surgeonName: string | null
@@ -42,8 +46,7 @@ export function aggregateSurgeonComparison(
       totalCases: list.length,
       pricedCases: priced.pricedCaseCount,
       avgSpendPerCase: totalSpend / list.length,
-      avgMarginPerPricedCase:
-        priced.pricedCaseCount > 0 ? priced.pricedMargin / priced.pricedCaseCount : null,
+      avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
       marginPercent: priced.marginPct,
       contractComplianceRate: (compliant / list.length) * 100,
     }
@@ -54,8 +57,9 @@ export function procedureAvgMarginPerPricedCase(
   cases: readonly SurgeonComparisonCase[],
   procedureCode: string,
 ): number | null {
-  const priced = pricedCaseMargin(cases.filter((c) => c.primaryCptCode === procedureCode))
-  return priced.pricedCaseCount > 0 ? priced.pricedMargin / priced.pricedCaseCount : null
+  return avgMarginPerPricedCase(
+    pricedCaseMargin(cases.filter((c) => c.primaryCptCode === procedureCode)),
+  )
 }
 
 export interface VendorSwitchScenario {

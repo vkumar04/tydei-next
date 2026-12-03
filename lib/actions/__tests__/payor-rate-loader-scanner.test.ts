@@ -19,6 +19,15 @@ const CPT_RATE_READERS: Record<string, string> = {
   "lib/actions/admin/payor-contracts.ts": "admin detail dialog shows one contract's rates",
 }
 
+const STORED_REIMBURSEMENT_READERS: Record<string, string> = {
+  "lib/actions/imports/case-costing-import.ts":
+    "rewrites the stored margin column after a supply import; it shows nothing",
+  "lib/case-costing/stranded-payor-links.ts":
+    "counts linked cases with no stored reimbursement; it prices nothing",
+}
+
+const CASE_READ = /(?:prisma|tx)\.case\.(?:findMany|findFirst|findFirstOrThrow|findUnique|findUniqueOrThrow|aggregate|groupBy)\(/
+
 const PAYOR_CALL =
   /(?:prisma|tx)\.payorContract\.(?:findMany|findFirst|findFirstOrThrow|findUnique|findUniqueOrThrow|count|groupBy|aggregate)\(/g
 
@@ -52,6 +61,8 @@ function scan() {
   const pricingWithoutLink: string[] = []
   const compatibilityWithoutLink: string[] = []
   const directClassifiers: string[] = []
+  const storedReimbursementReads: string[] = []
+  const storedMarginReads: string[] = []
   for (const root of SCAN_ROOTS) {
     for (const path of files(join(ROOT, root))) {
       const rel = relative(ROOT, path)
@@ -76,6 +87,19 @@ function scan() {
         }
         if (!/\bcompatible\(/.test(src)) compatibilityWithoutLink.push(rel)
       }
+      if (
+        CASE_READ.test(src) &&
+        /\btotalReimbursement\b/.test(src) &&
+        !/\bresolveCaseReimbursement\(/.test(src) &&
+        !STORED_REIMBURSEMENT_READERS[rel]
+      ) {
+        storedReimbursementReads.push(rel)
+      }
+      if (CASE_READ.test(src)) {
+        for (const m of src.matchAll(/Number\(\s*\w+\.margin\b/g)) {
+          storedMarginReads.push(lineOf(m.index ?? 0))
+        }
+      }
       if (!rel.startsWith("lib/case-costing/")) {
         for (const m of src.matchAll(/\bclassifyPayorClass\(/g)) {
           directClassifiers.push(lineOf(m.index ?? 0))
@@ -99,6 +123,8 @@ function scan() {
     pricingWithoutLink,
     compatibilityWithoutLink,
     directClassifiers,
+    storedReimbursementReads,
+    storedMarginReads,
   }
 }
 
@@ -145,10 +171,28 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
     }
   })
 
+  it("no file reads a case's stored reimbursement without resolving it", () => {
+    expect(found.storedReimbursementReads).toEqual([])
+  })
+
+  it("no case reader shows the stored margin column", () => {
+    expect(found.storedMarginReads).toEqual([])
+  })
+
+  it("every reimbursement read in the case actions goes through the resolver", () => {
+    const src = readFileSync(join(ROOT, "lib/actions/cases.ts"), "utf8")
+    const reads = [...src.matchAll(/Number\(c\.totalReimbursement\)/g)]
+    expect(reads.length).toBeGreaterThan(0)
+    for (const m of reads) {
+      expect(src.slice(0, m.index).trimEnd().endsWith("storedReimbursement:")).toBe(true)
+    }
+  })
+
   it("every case-pricing surface calls loadPayorRateSchedule", () => {
     const surfaces = [
       "lib/actions/cases.ts",
       "lib/actions/case-costing/cases-list.ts",
+      "lib/actions/case-costing/payor-mix.ts",
       "lib/actions/case-costing/true-margin.ts",
       "lib/actions/case-costing/surgeons.ts",
       "lib/pdf/surgeon-scorecard-data.ts",
@@ -172,8 +216,24 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
       expect(src, `${rel}`).toMatch(/loadPayorContractRateSchedule\(/)
       expect(src, `${rel}`).toMatch(/casesCompatibleWithPayorContract\(/)
       expect(src, `${rel}`).toMatch(/resolveCaseReimbursement\(/)
+      expect(src, `${rel}`).toMatch(/payorContractTermContains\(contract, /)
+      expect(src, `${rel}`).toMatch(/pricedCaseMargin\(/)
       expect(src, `${rel}`).not.toMatch(/\b(rateAsOf|lookupReimbursement)\(/)
     }
+  })
+
+  it("every write that links, moves, edits or deletes a payor contract locks its row first", () => {
+    for (const [rel, minimum] of [
+      ["lib/actions/case-costing/payor-link.ts", 1],
+      ["lib/actions/facility-payor-contracts.ts", 2],
+      ["lib/actions/admin/payor-contracts.ts", 3],
+      ["lib/case-costing/payor-contract-writes.ts", 2],
+    ] as const) {
+      const src = readFileSync(join(ROOT, rel), "utf8")
+      expect(src.match(/\blockPayorContractRow\(/g)?.length ?? 0, `${rel}`).toBeGreaterThanOrEqual(minimum)
+    }
+    const writes = readFileSync(join(ROOT, "lib/case-costing/payor-contract-writes.ts"), "utf8")
+    expect(writes).toMatch(/FROM payor_contract WHERE id = \$\{scope\.id\} AND "facilityId" = \$\{scope\.facilityId\} FOR UPDATE/)
   })
 
   it("only the canonical loader turns the eligible statuses into a where clause", () => {
@@ -193,7 +253,11 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
   })
 
   it("every allowlisted file still exists", () => {
-    for (const rel of [...SCHEDULE_OWNERS, ...Object.keys(CPT_RATE_READERS)]) {
+    for (const rel of [
+      ...SCHEDULE_OWNERS,
+      ...Object.keys(CPT_RATE_READERS),
+      ...Object.keys(STORED_REIMBURSEMENT_READERS),
+    ]) {
       expect(() => statSync(join(ROOT, rel)), `${rel}`).not.toThrow()
     }
   })

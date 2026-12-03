@@ -8,7 +8,11 @@ import {
   payorRateEligibleWhere,
 } from "@/lib/case-costing/payor-rate-schedule"
 import { casesCompatibleWithPayorContract } from "@/lib/case-costing/payor-compatibility"
-import { effectivePayorContractStatus } from "@/lib/case-costing/payor-contract-term"
+import {
+  effectivePayorContractStatus,
+  payorContractTermContains,
+} from "@/lib/case-costing/payor-contract-term"
+import { pricedCaseMargin } from "@/lib/case-costing/priced-margin"
 
 export interface PayorContractOption {
   id: string
@@ -19,13 +23,15 @@ export interface PayorContractMarginSummary {
   payorContractId: string
   payorName: string
   totalCases: number
-  cptMatched: number
+  pricedCases: number
   estReimbursement: number
   totalSpend: number
-  matchedSpend: number
+  pricedSpend: number
   totalMargin: number
-  unmatchedCases: number
-  unmatchedSpend: number
+  marginPct: number | null
+  unpricedCases: number
+  unpricedSpend: number
+  linkedOutOfTermCases: number
 }
 
 export async function getPayorContractsForFacility(): Promise<
@@ -80,45 +86,48 @@ export async function getPayorContractMarginSummary(
     },
   })
   const compatible = casesCompatibleWithPayorContract(contract.id, facilityContracts)
-  const cases = facilityCases.filter((c) =>
+  const claimed = facilityCases.filter((c) =>
     compatible({ payorClass: c.payorClass, payorContractId: c.payorContractId }),
   )
+  const cases = claimed.filter((c) =>
+    payorContractTermContains(contract, c.dateOfSurgery),
+  )
+  const linkedOutOfTermCases = claimed.filter(
+    (c) =>
+      c.payorContractId === contract.id &&
+      !payorContractTermContains(contract, c.dateOfSurgery),
+  ).length
 
-  let cptMatched = 0
-  let estReimbursement = 0
-  let totalSpend = 0
-  let matchedSpend = 0
-  for (const c of cases) {
-    const spend = Number(c.totalSpend ?? 0)
-    totalSpend += spend
-    const reimbursement = resolveCaseReimbursement(
-      {
-        storedReimbursement: Number(c.totalReimbursement ?? 0),
-        payorClass: c.payorClass,
-        payorContractId: c.payorContractId,
-        primaryCptCode: c.primaryCptCode,
-        procedureCptCodes: c.procedures.map((p) => p.cptCode),
-      },
-      schedule,
-      new Date(c.dateOfSurgery),
-    )
-    if (reimbursement > 0) {
-      cptMatched++
-      estReimbursement += reimbursement
-      matchedSpend += spend
-    }
-  }
+  const margin = pricedCaseMargin(
+    cases.map((c) => ({
+      totalSpend: Number(c.totalSpend ?? 0),
+      totalReimbursement: resolveCaseReimbursement(
+        {
+          storedReimbursement: Number(c.totalReimbursement ?? 0),
+          payorClass: c.payorClass,
+          payorContractId: c.payorContractId,
+          primaryCptCode: c.primaryCptCode,
+          procedureCptCodes: c.procedures.map((p) => p.cptCode),
+        },
+        schedule,
+        new Date(c.dateOfSurgery),
+      ),
+    })),
+  )
+  const totalSpend = cases.reduce((s, c) => s + Number(c.totalSpend ?? 0), 0)
 
   return {
     payorContractId: contract.id,
     payorName: contract.payorName,
-    totalCases: cases.length,
-    cptMatched,
-    estReimbursement,
+    totalCases: margin.caseCount,
+    pricedCases: margin.pricedCaseCount,
+    estReimbursement: margin.pricedReimbursement,
     totalSpend,
-    matchedSpend,
-    totalMargin: estReimbursement - matchedSpend,
-    unmatchedCases: cases.length - cptMatched,
-    unmatchedSpend: totalSpend - matchedSpend,
+    pricedSpend: margin.pricedSpend,
+    totalMargin: margin.pricedMargin,
+    marginPct: margin.marginPct,
+    unpricedCases: margin.caseCount - margin.pricedCaseCount,
+    unpricedSpend: totalSpend - margin.pricedSpend,
+    linkedOutOfTermCases,
   }
 }

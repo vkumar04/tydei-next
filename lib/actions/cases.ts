@@ -10,6 +10,10 @@ import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
 import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
+import {
+  avgMarginPerPricedCase,
+  pricedCaseMargin,
+} from "@/lib/case-costing/priced-margin"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { staleCaseDateWarning } from "@/lib/case-costing/stale-case-date-warning"
 import { normalizeImportedPayorClass } from "@/lib/case-costing/payor-mix"
@@ -68,7 +72,8 @@ export interface CaseCostingReport {
   totalSpend: number
   avgCostPerCase: number
   totalReimbursement: number
-  avgMargin: number
+  pricedCaseCount: number
+  avgMarginPerPricedCase: number | null
   complianceRate: number
   monthlyCosts: { month: string; spend: number; reimbursement: number }[]
   topSurgeons: { name: string; cases: number; spend: number }[]
@@ -153,13 +158,27 @@ export async function getCases(input: {
 export async function getCase(id: string): Promise<CaseDetail> {
   const { facility } = await requireFacility()
 
-  const c = await prisma.case.findUniqueOrThrow({
-    where: { id, facilityId: facility.id },
-    include: {
-      procedures: true,
-      supplies: true,
+  const [c, cptRateSchedule] = await Promise.all([
+    prisma.case.findUniqueOrThrow({
+      where: { id, facilityId: facility.id },
+      include: {
+        procedures: true,
+        supplies: true,
+      },
+    }),
+    loadPayorRateSchedule(facility.id),
+  ])
+  const effectiveReimbursement = resolveCaseReimbursement(
+    {
+      storedReimbursement: Number(c.totalReimbursement),
+      payorClass: c.payorClass,
+      payorContractId: c.payorContractId,
+      primaryCptCode: c.primaryCptCode,
+      procedureCptCodes: c.procedures.map((p) => p.cptCode),
     },
-  })
+    cptRateSchedule,
+    c.dateOfSurgery,
+  )
 
   return serialize({
     id: c.id,
@@ -170,8 +189,8 @@ export async function getCase(id: string): Promise<CaseDetail> {
     timeInOr: c.timeInOr,
     timeOutOr: c.timeOutOr,
     totalSpend: Number(c.totalSpend),
-    totalReimbursement: Number(c.totalReimbursement),
-    margin: Number(c.margin),
+    totalReimbursement: effectiveReimbursement,
+    margin: effectiveReimbursement - Number(c.totalSpend),
     complianceStatus: c.complianceStatus,
     procedures: c.procedures.map((p) => ({
       id: p.id,
@@ -525,10 +544,13 @@ export async function getCaseCostingReportData(input: {
 
   const totalCases = cases.length
   const totalSpend = cases.reduce((s, c) => s + Number(c.totalSpend), 0)
-  const totalReimbursement = cases.reduce(
-    (s, c) => s + reimbursementFor(c),
-    0
+  const priced = pricedCaseMargin(
+    cases.map((c) => ({
+      totalSpend: Number(c.totalSpend),
+      totalReimbursement: reimbursementFor(c),
+    })),
   )
+  const totalReimbursement = priced.pricedReimbursement
   const compliant = cases.filter(
     (c) => c.complianceStatus === "compliant"
   ).length
@@ -556,10 +578,8 @@ export async function getCaseCostingReportData(input: {
     totalSpend,
     avgCostPerCase: totalCases > 0 ? totalSpend / totalCases : 0,
     totalReimbursement,
-    avgMargin:
-      totalCases > 0
-        ? (totalReimbursement - totalSpend) / totalCases
-        : 0,
+    pricedCaseCount: priced.pricedCaseCount,
+    avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
     complianceRate: totalCases > 0 ? (compliant / totalCases) * 100 : 0,
     monthlyCosts: Array.from(monthlyMap.entries())
       .sort(([a], [b]) => a.localeCompare(b))

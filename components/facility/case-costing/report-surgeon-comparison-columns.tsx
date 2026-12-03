@@ -2,13 +2,15 @@
 
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
-import { TrendingUp, TrendingDown } from "lucide-react"
+import { TrendingUp, TrendingDown, Minus } from "lucide-react"
+import { pricedCoverageLabel } from "@/lib/case-costing/priced-margin"
 
 export interface SurgeonComparisonRow {
   name: string
   cases: number
+  pricedCases: number
   totalSpend: number
-  avgMargin: number
+  avgMarginPerPricedCase: number | null
   complianceRate: number
   totalReimbursement: number
 }
@@ -43,21 +45,34 @@ export const surgeonComparisonColumns: ColumnDef<SurgeonComparisonRow>[] = [
     ),
   },
   {
-    accessorKey: "avgMargin",
-    header: "Avg Margin",
-    accessorFn: (row) => row.avgMargin,
-    meta: { filterVariant: "range", filterLabel: "Avg Margin" },
-    cell: ({ row }) => (
-      <span
-        className={
-          row.original.avgMargin >= 0
-            ? "tabular-nums text-green-600 dark:text-green-400"
-            : "tabular-nums text-red-600 dark:text-red-400"
-        }
-      >
-        ${Math.round(row.original.avgMargin).toLocaleString()}
-      </span>
-    ),
+    id: "avgMarginPerPricedCase",
+    header: "Avg Margin / Priced Case",
+    accessorFn: (row) => row.avgMarginPerPricedCase ?? undefined,
+    sortUndefined: "last",
+    meta: { filterVariant: "range", filterLabel: "Avg Margin / Priced Case" },
+    cell: ({ row }) => {
+      const value = row.original.avgMarginPerPricedCase
+      return (
+        <div>
+          {value === null ? (
+            <span className="tabular-nums text-muted-foreground">—</span>
+          ) : (
+            <span
+              className={
+                value >= 0
+                  ? "tabular-nums text-green-600 dark:text-green-400"
+                  : "tabular-nums text-red-600 dark:text-red-400"
+              }
+            >
+              {value < 0 ? "-" : ""}${Math.abs(Math.round(value)).toLocaleString()}
+            </span>
+          )}
+          <div className="text-xs text-muted-foreground">
+            {pricedCoverageLabel(row.original.pricedCases, row.original.cases)}
+          </div>
+        </div>
+      )
+    },
   },
   {
     accessorKey: "complianceRate",
@@ -83,11 +98,14 @@ export const surgeonComparisonColumns: ColumnDef<SurgeonComparisonRow>[] = [
     header: "Trend",
     enableSorting: false,
     meta: { filterVariant: "none" },
-    cell: ({ row }) =>
-      row.original.avgMargin >= 0 ? (
+    cell: ({ row }) => {
+      const value = row.original.avgMarginPerPricedCase
+      if (value === null) return <Minus className="size-4 text-muted-foreground" />
+      return value >= 0 ? (
         <TrendingUp className="size-4 text-green-600 dark:text-green-400" />
       ) : (
         <TrendingDown className="size-4 text-red-600 dark:text-red-400" />
-      ),
+      )
+    },
   },
 ]
