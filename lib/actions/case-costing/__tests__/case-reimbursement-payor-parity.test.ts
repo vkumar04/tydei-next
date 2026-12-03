@@ -7,7 +7,7 @@ type ContractFixture = {
   status: string
   effectiveDate: Date
   expirationDate: Date
-  cptRates: Array<{ cptCode: string; rate: number }>
+  cptRates: Array<{ cptCode: string; rate: number; effectiveDate?: string }>
   multiProcedureRule?: unknown
 }
 
@@ -105,12 +105,19 @@ vi.mock("@/lib/db", () => ({
       ),
     },
     contract: { findMany: vi.fn(async () => []) },
+    cOGRecord: { findMany: vi.fn(async () => []) },
+    facility: { findFirst: vi.fn(async () => ({ id: "fac-1", name: "Facility One" })) },
+    connection: { findFirst: vi.fn(async () => ({ id: "conn-1" })) },
   },
 }))
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn(async () => ({
     facility: { id: "fac-1" },
     user: { id: "user-1" },
+  })),
+  requireVendor: vi.fn(async () => ({
+    vendor: { id: "vendor-1" },
+    user: { id: "user-2" },
   })),
 }))
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn(async () => {}) }))
@@ -128,6 +135,19 @@ import { loadSurgeonScorecardReportData } from "@/lib/pdf/surgeon-scorecard-data
 import { getPayorContractMarginSummary } from "@/lib/actions/case-costing/payor-margin"
 import { calculatePayorMargins } from "@/lib/actions/payor-contracts"
 import { getCases, getCaseCostingReportData } from "@/lib/actions/cases"
+import { getFacilityAnalysisData } from "@/lib/actions/facility-analysis-data"
+import { getFacilityCurrentStateForVendor } from "@/lib/actions/vendor-prospective"
+
+async function analysisAndVendorTotals() {
+  const analysis = await getFacilityAnalysisData({ start: "2026-01-01", end: "2026-12-31" })
+  const vendor = await getFacilityCurrentStateForVendor("fac-1")
+  return {
+    analysis: analysis.avgCoveredCaseReimbursement * analysis.reimbursementCoverage.withRate,
+    analysisPriced: analysis.reimbursementCoverage.withRate,
+    vendor: vendor.measuredReimbursement,
+    vendorPriced: vendor.reimbursementCoverage.withRate,
+  }
+}
 
 const expectedTotal = CASES.reduce((s, c) => s + c.expected, 0)
 
@@ -439,6 +459,11 @@ describe("a multiple-procedure rule prices a multi-CPT case the same way on ever
     expect((await loadSurgeonScorecardReportData("fac-1")).totalReimbursement).toBe(total)
     const scorecards = await getSurgeonScorecardsForFacility()
     expect(scorecards.reduce((s, x) => s + x.totalReimbursement, 0)).toBe(total)
+    const extra = await analysisAndVendorTotals()
+    const priced = fixtures.filter((f) => f.expected > 0).length
+    expect(extra.analysis).toBeCloseTo(total, 6)
+    expect(extra.vendor).toBe(total)
+    expect([extra.analysisPriced, extra.vendorPriced]).toEqual([priced, priced])
   })
 
   it("the single-contract surfaces agree with each other and add up to the facility total", async () => {
@@ -470,5 +495,85 @@ describe("a multiple-procedure rule prices a multi-CPT case the same way on ever
     const card = await getPayorContractMarginSummary("pc-aetna")
     expect(calc.totalEstimatedReimbursement).toBe(card?.estReimbursement)
     expect(calc.totalEstimatedReimbursement).toBe(10000 + 10000 + 10000 + 4000 + 3000 + 10000)
+  })
+})
+
+describe("a case pooled across two contracts is priced once, by per-case resolution, on every facility-wide surface", () => {
+  const rates = [
+    { cptCode: "27447", rate: 10000 },
+    { cptCode: "29881", rate: 4000 },
+  ]
+  const anthemNoRule: ContractFixture = { ...PAYOR_CONTRACTS[0]!, cptRates: rates, multiProcedureRule: {} }
+  const aetnaRule: ContractFixture = {
+    ...PAYOR_CONTRACTS[1]!,
+    cptRates: rates,
+    multiProcedureRule: { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null },
+  }
+  const aetnaRenewal: ContractFixture = {
+    ...PAYOR_CONTRACTS[1]!,
+    id: "pc-aetna-renewal",
+    payorName: "Aetna Inc.",
+    cptRates: [
+      { cptCode: "27447", rate: 9000, effectiveDate: "2026-01-01" },
+      { cptCode: "29881", rate: 3000, effectiveDate: "2026-01-01" },
+    ],
+    multiProcedureRule: {},
+  }
+  const twoCodes = [
+    { id: "pool-a", cptCode: "29881" },
+    { id: "pool-b", cptCode: "27447" },
+  ]
+  const pooledRows = [
+    { ...caseRows[0]!, id: "cigna-pooled", caseNumber: "cigna-pooled", payorClass: "Cigna", primaryCptCode: "29881", procedures: twoCodes },
+    { ...caseRows[0]!, id: "anthem-own", caseNumber: "anthem-own", payorClass: "Anthem BCBS", primaryCptCode: "29881", procedures: twoCodes },
+    { ...caseRows[0]!, id: "aetna-own", caseNumber: "aetna-own", payorClass: "Aetna PPO", primaryCptCode: "29881", procedures: twoCodes },
+  ]
+
+  async function facilityWide() {
+    const list = await getCasesForFacility()
+    const report = await getTrueMarginReport({
+      facilityId: "fac-1",
+      periodStart: "2026-01-01",
+      periodEnd: "2026-12-31",
+    })
+    const extra = await analysisAndVendorTotals()
+    return {
+      byId: Object.fromEntries(list.map((r) => [r.id, r.totalReimbursement])),
+      totals: [
+        list.reduce((s, r) => s + r.totalReimbursement, 0),
+        report.summary.totalRevenue,
+        (await getCaseCostingReportData({})).totalReimbursement,
+        (await loadSurgeonScorecardReportData("fac-1")).totalReimbursement,
+        Math.round(extra.analysis * 100) / 100,
+        extra.vendor,
+      ],
+    }
+  }
+
+  it("different payors: the pooled case takes the better contract, and the cards overlap on it", async () => {
+    state.contracts = [anthemNoRule, aetnaRule]
+    state.cases = pooledRows
+    const wide = await facilityWide()
+    expect(wide.byId).toEqual({ "cigna-pooled": 12000, "anthem-own": 10000, "aetna-own": 12000 })
+    expect(wide.totals).toEqual([34000, 34000, 34000, 34000, 34000, 34000])
+    const anthem = await getPayorContractMarginSummary("pc-anthem")
+    const aetna = await getPayorContractMarginSummary("pc-aetna")
+    expect([anthem?.totalCases, anthem?.estReimbursement]).toEqual([2, 20000])
+    expect([aetna?.totalCases, aetna?.estReimbursement]).toEqual([2, 24000])
+    expect((anthem?.estReimbursement ?? 0) + (aetna?.estReimbursement ?? 0)).not.toBe(34000)
+    expect((await calculatePayorMargins({ payorContractId: "pc-anthem" })).totalEstimatedReimbursement).toBe(20000)
+    expect((await calculatePayorMargins({ payorContractId: "pc-aetna" })).totalEstimatedReimbursement).toBe(24000)
+  })
+
+  it("same payor: a renewal with lower dated rates wins over the older undated contract everywhere", async () => {
+    state.contracts = [aetnaRule, aetnaRenewal]
+    state.cases = pooledRows
+    const wide = await facilityWide()
+    expect(wide.byId).toEqual({ "cigna-pooled": 9000, "anthem-own": 9000, "aetna-own": 9000 })
+    expect(wide.totals).toEqual([27000, 27000, 27000, 27000, 27000, 27000])
+    const older = await getPayorContractMarginSummary("pc-aetna")
+    const renewal = await getPayorContractMarginSummary("pc-aetna-renewal")
+    expect(older?.estReimbursement).toBe(36000)
+    expect(renewal?.estReimbursement).toBe(27000)
   })
 })

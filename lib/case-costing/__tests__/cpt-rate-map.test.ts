@@ -462,14 +462,147 @@ describe("multiple-procedure pricing", () => {
     expect(price(RULE, { procedureCptCodes: ["29881"] }, [other])).toBe(9000)
   })
 
-  it("an undated rate on one contract is not hidden by a dated rate on another", () => {
-    const datedLow = {
-      id: "pc-aetna-dated",
-      payorName: "Aetna",
-      payorType: "commercial" as const,
-      cptRates: [{ cptCode: "27447", rate: 8000, effectiveDate: "2024-06-01" }],
-    }
-    expect(price({}, { procedureCptCodes: ["27447"], primaryCptCode: "27447" }, [datedLow])).toBe(10000)
+  describe("two contracts for the same payor", () => {
+    const contract = (
+      id: string,
+      payorName: string,
+      cptRates: Array<{ cptCode: string; rate: number; effectiveDate?: string }>,
+      multiProcedureRule: unknown = {},
+    ) => ({ id, payorName, payorType: "commercial" as const, cptRates, multiProcedureRule })
+    const priceWith = (
+      contracts: Parameters<typeof buildCptRateSchedule>[0],
+      iso: string | null,
+      c: Partial<CaseForReimbursement> = {},
+    ) =>
+      resolveCaseReimbursement(
+        {
+          storedReimbursement: 0,
+          payorClass: "Aetna PPO",
+          payorContractId: null,
+          primaryCptCode: "X",
+          procedureCptCodes: ["X"],
+          ...c,
+        },
+        buildCptRateSchedule(contracts),
+        iso ? new Date(iso) : null,
+        new Date("2025-06-15"),
+      )
+
+    it("groups contracts by payor type and the existing name matcher", () => {
+      const s = buildCptRateSchedule([
+        contract("a", "Aetna", []),
+        contract("b", "Aetna Inc.", []),
+        contract("c", "Anthem Blue Cross", []),
+        { ...contract("d", "Aetna", []), payorType: "medicare_advantage" as const },
+      ])
+      expect(s.payorGroups.get("a")).toBe(s.payorGroups.get("b"))
+      expect(s.payorGroups.get("c")).not.toBe(s.payorGroups.get("a"))
+      expect(s.payorGroups.get("d")).not.toBe(s.payorGroups.get("a"))
+    })
+
+    it("a falling-rate renewal: the newer dated rate wins once it is in effect, not the higher one", () => {
+      const pair = [
+        contract("old", "Aetna", [{ cptCode: "X", rate: 2000, effectiveDate: "2024-01-01" }]),
+        contract("new", "Aetna Inc.", [{ cptCode: "X", rate: 1500, effectiveDate: "2025-01-01" }]),
+      ]
+      expect(priceWith(pair, "2025-06-01")).toBe(1500)
+      expect(priceWith(pair, "2024-06-01")).toBe(2000)
+      expect(priceWith([...pair].reverse(), "2025-06-01")).toBe(1500)
+    })
+
+    it("a rising-rate renewal: the newer dated rate wins once it is in effect", () => {
+      const pair = [
+        contract("old", "Aetna", [{ cptCode: "X", rate: 1500, effectiveDate: "2024-01-01" }]),
+        contract("new", "Aetna", [{ cptCode: "X", rate: 2000, effectiveDate: "2025-01-01" }]),
+      ]
+      expect(priceWith(pair, "2025-06-01")).toBe(2000)
+      expect(priceWith(pair, "2024-06-01")).toBe(1500)
+    })
+
+    it("the production-like pair: a dated schedule wins over an undated copy, whichever is higher", () => {
+      const undated = (rate: number) => contract("undated", "Anthem Health Plans, Inc., dba Anthem Blue Cross and Blue Shield", [{ cptCode: "X", rate }])
+      const dated = contract("dated", "Anthem Health Plans, Inc. dba Anthem Blue Cross and Blue Shield", [
+        { cptCode: "X", rate: 425, effectiveDate: "2023-06-01" },
+        { cptCode: "X", rate: 438, effectiveDate: "2024-06-01" },
+        { cptCode: "X", rate: 451, effectiveDate: "2025-06-01" },
+      ])
+      const anthemCase = { payorClass: "Anthem BCBS" }
+      expect(priceWith([undated(425), dated], "2025-09-01", anthemCase)).toBe(451)
+      expect(priceWith([undated(425), dated], "2024-09-01", anthemCase)).toBe(438)
+      expect(priceWith([undated(900), dated], "2025-09-01", anthemCase)).toBe(451)
+    })
+
+    it("falls back to the higher amount when dating cannot decide", () => {
+      const bothUndated = [
+        contract("a", "Aetna", [{ cptCode: "X", rate: 1500 }]),
+        contract("b", "Aetna", [{ cptCode: "X", rate: 2000 }]),
+      ]
+      expect(priceWith(bothUndated, "2025-06-01")).toBe(2000)
+      const sameDate = [
+        contract("a", "Aetna", [{ cptCode: "X", rate: 1500, effectiveDate: "2025-01-01" }]),
+        contract("b", "Aetna", [{ cptCode: "X", rate: 2000, effectiveDate: "2025-01-01" }]),
+      ]
+      expect(priceWith(sameDate, "2025-06-01")).toBe(2000)
+      const notYetEffective = [
+        contract("a", "Aetna", [{ cptCode: "X", rate: 1500, effectiveDate: "2026-01-01" }]),
+        contract("b", "Aetna", [{ cptCode: "X", rate: 2000, effectiveDate: "2027-01-01" }]),
+      ]
+      expect(priceWith(notYetEffective, "2025-06-01")).toBe(2000)
+      const dated = [
+        contract("old", "Aetna", [{ cptCode: "X", rate: 2000, effectiveDate: "2024-01-01" }]),
+        contract("new", "Aetna", [{ cptCode: "X", rate: 1500, effectiveDate: "2025-01-01" }]),
+      ]
+      expect(priceWith(dated, null)).toBe(2000)
+    })
+
+    it("a contract with no rate for the case never wins the tie-break", () => {
+      const pair = [
+        contract("old", "Aetna", [{ cptCode: "X", rate: 2000, effectiveDate: "2024-01-01" }]),
+        contract("new", "Aetna", [{ cptCode: "Y", rate: 9000, effectiveDate: "2025-01-01" }]),
+      ]
+      expect(priceWith(pair, "2025-06-01")).toBe(2000)
+    })
+
+    it("different payors pooled by class still take the higher contract, dated or not", () => {
+      const pool = [
+        contract("aetna", "Aetna", [{ cptCode: "X", rate: 2000, effectiveDate: "2024-01-01" }]),
+        contract("anthem", "Anthem Blue Cross", [{ cptCode: "X", rate: 1500, effectiveDate: "2025-01-01" }]),
+      ]
+      expect(priceWith(pool, "2025-06-01", { payorClass: "Commercial" })).toBe(2000)
+    })
+
+    it("a rule on only one of the pair applies when that contract is the one in effect", () => {
+      const rule = { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null }
+      const rates = (effectiveDate: string) => [
+        { cptCode: "X", rate: 1000, effectiveDate },
+        { cptCode: "Y", rate: 400, effectiveDate },
+      ]
+      const two = { procedureCptCodes: ["X", "Y"] }
+      const ruleOnNew = [
+        contract("old", "Aetna", rates("2024-01-01")),
+        contract("new", "Aetna", rates("2025-01-01"), rule),
+      ]
+      expect(priceWith(ruleOnNew, "2025-06-01", two)).toBe(1200)
+      expect(priceWith(ruleOnNew, "2024-06-01", two)).toBe(1000)
+      const ruleOnOld = [
+        contract("old", "Aetna", rates("2024-01-01"), rule),
+        contract("new", "Aetna", rates("2025-01-01")),
+      ]
+      expect(priceWith(ruleOnOld, "2025-06-01", two)).toBe(1000)
+      expect(priceWith(ruleOnOld, "2024-06-01", two)).toBe(1200)
+    })
+
+    it("when dating cannot decide, a rule on one of the pair wins only if it pays more", () => {
+      const rates = [
+        { cptCode: "X", rate: 1000 },
+        { cptCode: "Y", rate: 400 },
+      ]
+      const two = { procedureCptCodes: ["X", "Y"] }
+      const pays = (rule: unknown) =>
+        priceWith([contract("a", "Aetna", rates), contract("b", "Aetna", rates, rule)], "2025-06-01", two)
+      expect(pays({ primaryPercent: 100, secondaryPercent: 50, additionalPercent: null })).toBe(1200)
+      expect(pays({ primaryPercent: 80, secondaryPercent: 10, additionalPercent: null })).toBe(1000)
+    })
   })
 
   it("a link prices from the linked contract's rule only", () => {

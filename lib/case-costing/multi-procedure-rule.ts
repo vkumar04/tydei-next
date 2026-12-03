@@ -40,6 +40,7 @@ function ruleFrom(
     primaryRaw === undefined || primaryRaw === null ? 100 : percent(primaryRaw)
   const secondaryPercent = percent(secondaryRaw)
   if (primaryPercent === null || secondaryPercent === null) return null
+  if (primaryPercent <= 0) return null
   const additionalPercent =
     additionalRaw === undefined || additionalRaw === null ? null : percent(additionalRaw)
   if (additionalRaw !== undefined && additionalRaw !== null && additionalPercent === null) {
@@ -64,6 +65,26 @@ export function parseMultiProcedureRule(raw: unknown): MultiProcedureRule | null
     return { primaryPercent: 100, secondaryPercent: 100 - reduction, additionalPercent: null }
   }
   return null
+}
+
+export function multiProcedureRuleFromExtraction(raw: unknown): MultiProcedureRule | null {
+  const r = record(raw)
+  if (!r) return null
+  const values = [r.primaryPercent, r.secondaryPercent, r.additionalPercent]
+  const primary = r.primaryPercent
+  if (typeof primary === "number" && primary > 0 && primary <= 1) {
+    const scaled: Array<number | null> = []
+    for (const v of values) {
+      if (v === undefined || v === null) {
+        scaled.push(null)
+        continue
+      }
+      if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1) return null
+      scaled.push(Math.round(v * 10000) / 100)
+    }
+    return ruleFrom(scaled[0], scaled[1], scaled[2])
+  }
+  return ruleFrom(r.primaryPercent, r.secondaryPercent, r.additionalPercent)
 }
 
 export function multiProcedurePayable(
@@ -143,6 +164,12 @@ export function multiProcedureRuleFromForm(
     (!blank(form.additionalPercent) && additionalPercent === null)
   ) {
     return { ok: false, error: "Multiple procedure percents must be between 0 and 100" }
+  }
+  if (primaryPercent <= 0) {
+    return {
+      ok: false,
+      error: "Primary percent must be above 0. Leave the rule blank if the contract has none",
+    }
   }
   return { ok: true, rule: { primaryPercent, secondaryPercent, additionalPercent } }
 }

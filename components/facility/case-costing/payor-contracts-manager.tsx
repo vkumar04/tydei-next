@@ -66,7 +66,7 @@ import {
   multiProcedureRuleCaption,
   multiProcedureRuleFromForm,
   multiProcedureRuleToForm,
-  parseMultiProcedureRule,
+  multiProcedureRuleFromExtraction,
   sameMultiProcedureRule,
   type MultiProcedureRule,
   type MultiProcedureRuleForm,
@@ -218,8 +218,9 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
         }),
       )
       setExtractedGroupers(groupers)
-      const extractedRule = parseMultiProcedureRule(extracted.multiProcedureRules)
-      if (extractedRule) setRuleForm(multiProcedureRuleToForm(extractedRule))
+      setRuleForm(
+        multiProcedureRuleToForm(multiProcedureRuleFromExtraction(extracted.multiProcedureRules)),
+      )
       setExtractionDone(true)
 
       toast.success(

@@ -11,7 +11,10 @@ import {
   updatePayorContractSchema,
   payorContractRateSchema,
 } from "@/lib/validators/payor-contracts"
-import { multiProcedureRuleToJson } from "@/lib/case-costing/multi-procedure-rule"
+import {
+  multiProcedureRuleToJson,
+  parseMultiProcedureRule,
+} from "@/lib/case-costing/multi-procedure-rule"
 import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
 import { keyBelongsToTenant } from "@/lib/uploads/key-policy"
@@ -116,11 +119,12 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
     data.multiProcedureRule = multiProcedureRuleToJson(parsed.multiProcedureRule)
   }
 
-  const contract = await prisma.$transaction(async (tx) => {
+  const { contract, previousRule } = await prisma.$transaction(async (tx) => {
     const existing = await tx.payorContract.findUniqueOrThrow({
       where: { id, facilityId: session.facility.id },
       select: {
         id: true,
+        multiProcedureRule: true,
         payorName: true,
         contractNumber: true,
         effectiveDate: true,
@@ -142,10 +146,14 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
         excludeId: existing.id,
       })
     }
-    return tx.payorContract.update({
+    const updated = await tx.payorContract.update({
       where: { id: existing.id, facilityId: session.facility.id },
       data,
     })
+    return {
+      contract: updated,
+      previousRule: parseMultiProcedureRule(existing.multiProcedureRule),
+    }
   })
 
   await logAudit({
@@ -158,7 +166,10 @@ export async function updateFacilityPayorContract(id: string, input: UpdatePayor
       fields: Object.keys(data),
       ...(parsed.cptRates !== undefined && { cptRateCount: parsed.cptRates.length }),
       ...(parsed.multiProcedureRule !== undefined && {
-        multiProcedureRule: parsed.multiProcedureRule,
+        multiProcedureRule: {
+          from: previousRule ? multiProcedureRuleToJson(previousRule) : null,
+          to: parsed.multiProcedureRule,
+        },
       }),
     },
   })

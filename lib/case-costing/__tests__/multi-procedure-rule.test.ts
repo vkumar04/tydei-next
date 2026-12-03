@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import {
   formatMultiProcedureRule,
   multiProcedurePayable,
+  multiProcedureRuleFromExtraction,
   multiProcedureRuleFromForm,
   multiProcedureRuleToForm,
   multiProcedureRuleToJson,
@@ -87,6 +88,75 @@ describe("parseMultiProcedureRule", () => {
     expect(multiProcedureRuleSchema.parse(multiProcedureRuleToJson(rule))).toEqual(rule)
     expect(multiProcedureRuleToJson(null)).toEqual({})
     expect(parseMultiProcedureRule(multiProcedureRuleToJson(null))).toBeNull()
+  })
+})
+
+describe("a rule that pays nothing for the primary procedure", () => {
+  const zero = { primaryPercent: 0, secondaryPercent: 0, additionalPercent: null }
+
+  it("is rejected by the server schema with a clear message", () => {
+    const parsed = multiProcedureRuleSchema.safeParse(zero)
+    expect(parsed.success).toBe(false)
+    expect(JSON.stringify(parsed.error?.issues)).toMatch(/Primary percent must be above 0/)
+    expect(multiProcedureRuleSchema.safeParse({ ...zero, secondaryPercent: 50 }).success).toBe(false)
+    expect(
+      multiProcedureRuleSchema.safeParse({ primaryPercent: 100, secondaryPercent: 0, additionalPercent: 0 })
+        .success,
+    ).toBe(true)
+  })
+
+  it("is refused by the form with a clear message", () => {
+    expect(
+      multiProcedureRuleFromForm({ primaryPercent: "0", secondaryPercent: "0", additionalPercent: "" }),
+    ).toEqual({
+      ok: false,
+      error: "Primary percent must be above 0. Leave the rule blank if the contract has none",
+    })
+  })
+
+  it("is never priced when one is already stored", () => {
+    expect(parseMultiProcedureRule(zero)).toBeNull()
+    expect(parseMultiProcedureRule({ primary: 0, secondary: 50 })).toBeNull()
+  })
+})
+
+describe("multiProcedureRuleFromExtraction", () => {
+  it("takes percents as they are", () => {
+    expect(
+      multiProcedureRuleFromExtraction({ primaryPercent: 100, secondaryPercent: 50, additionalPercent: 25 }),
+    ).toEqual({ primaryPercent: 100, secondaryPercent: 50, additionalPercent: 25 })
+    expect(
+      multiProcedureRuleFromExtraction({ primaryPercent: 100, secondaryPercent: 50, additionalPercent: null }),
+    ).toEqual({ primaryPercent: 100, secondaryPercent: 50, additionalPercent: null })
+  })
+
+  it("converts a rule the model returned as fractions", () => {
+    expect(
+      multiProcedureRuleFromExtraction({ primaryPercent: 1, secondaryPercent: 0.5, additionalPercent: 0.25 }),
+    ).toEqual({ primaryPercent: 100, secondaryPercent: 50, additionalPercent: 25 })
+    expect(
+      multiProcedureRuleFromExtraction({ primaryPercent: 1, secondaryPercent: 0.335, additionalPercent: null }),
+    ).toEqual({ primaryPercent: 100, secondaryPercent: 33.5, additionalPercent: null })
+  })
+
+  it.each([
+    ["none", undefined],
+    ["null", null],
+    ["a mix of fraction and percent", { primaryPercent: 1, secondaryPercent: 50, additionalPercent: null }],
+    ["a percent above 100", { primaryPercent: 100, secondaryPercent: 500, additionalPercent: null }],
+    ["a negative percent", { primaryPercent: 100, secondaryPercent: -50, additionalPercent: null }],
+    ["a zero primary", { primaryPercent: 0, secondaryPercent: 0.5, additionalPercent: null }],
+    ["a missing secondary", { primaryPercent: 100 }],
+  ])("returns no rule for %s", (_label, raw) => {
+    expect(multiProcedureRuleFromExtraction(raw)).toBeNull()
+  })
+
+  it("an extraction with no rule clears the form", () => {
+    expect(multiProcedureRuleToForm(multiProcedureRuleFromExtraction(undefined))).toEqual({
+      primaryPercent: "",
+      secondaryPercent: "",
+      additionalPercent: "",
+    })
   })
 })
 

@@ -61,7 +61,10 @@ const multiProcedurePercent = (label: string) =>
     .max(100, `${label} must be at most 100`)
 
 export const multiProcedureRuleSchema = z.object({
-  primaryPercent: multiProcedurePercent("Primary percent"),
+  primaryPercent: multiProcedurePercent("Primary percent").gt(
+    0,
+    "Primary percent must be above 0",
+  ),
   secondaryPercent: multiProcedurePercent("Secondary percent"),
   additionalPercent: multiProcedurePercent("Additional percent").nullable(),
 })

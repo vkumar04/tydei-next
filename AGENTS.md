@@ -334,10 +334,36 @@ never the test.
       first, then `multiProcedurePayable` — with a rule, first × primary %,
       second × secondary %, the rest × additional % (secondary % when null),
       each line rounded to the cent; with no rule, the highest rate alone.
-      The case gets the best contract's amount; two contracts' rates are
-      never mixed. The rule lives on `CptRateSchedule.multiProcedureRules`,
-      filled from `payorRateContractSelect`, so every surface gets it from
-      the schedule and none reads the column itself. Decisions:
+      Two contracts' rates are never mixed. Which contract's amount the
+      case gets depends on whether the allowed contracts are the same payor:
+      - Contracts of the same payor (same `payorType` and `payorNameMatches`
+        on their names; `CptRateSchedule.payorGroups`) are a duplicate or a
+        renewal. The one whose rates for the case carry the most recent
+        effective date on or before the surgery date wins, even when it pays
+        less — a renewal with lower rates replaces the old contract, and a
+        dated schedule beats an undated copy. Only when dating cannot decide
+        (all undated, the same date, nothing yet in effect, no surgery date)
+        does the higher amount win. A contract with no rate for the case
+        never wins.
+      - Across different payors pooled by class, the highest amount wins.
+      - A rule set on only one of two same-payor contracts therefore applies
+        exactly when that contract is the one in effect for the surgery
+        date. When dating cannot decide, the ruled contract wins only if it
+        pays more. Set the rule on both contracts of a renewal pair, or
+        expire the old one.
+      - The single-contract cards each price a pooled case from their own
+        contract, so their totals overlap on pooled cases and do not sum to
+        the facility total; the facility-wide surfaces price each case once.
+
+      The rule lives on `CptRateSchedule.multiProcedureRules`, filled from
+      `payorRateContractSelect`, so every surface gets it from the schedule
+      and none reads the column itself. `primaryPercent` must be above 0 —
+      the schema and the form refuse it and the parser ignores a stored
+      one, so a 0/0 rule can never price a contract's cases at $0. The
+      facility upload form takes the extracted rule through
+      `multiProcedureRuleFromExtraction`: percents as given, a rule returned
+      as fractions (primary ≤ 1) converted, anything else dropped; a
+      re-extract with no rule clears the inputs. Decisions:
       - Rank is by rate, not by `primaryCptCode`. The imported primary is
         often not the main procedure (C9290 is the "primary" on every case
         that carries it).

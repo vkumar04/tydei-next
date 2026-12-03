@@ -131,6 +131,37 @@ describe("updateFacilityPayorContract", () => {
     expect(m.update.mock.calls[1]![0].data).toEqual({ multiProcedureRule: {} })
   })
 
+  it("audits the rule change from the stored rule to the new one", async () => {
+    m.findUniqueOrThrow.mockResolvedValue({
+      id: "pc-1",
+      payorName: "Aetna",
+      contractNumber: "A-1",
+      effectiveDate: new Date("2024-01-01"),
+      expirationDate: new Date("2025-12-31"),
+      multiProcedureRule: { reductionPercent: 50, appliesTo: "secondary" },
+    })
+    await updateFacilityPayorContract("pc-1", {
+      multiProcedureRule: { primaryPercent: 100, secondaryPercent: 60, additionalPercent: null },
+    })
+    expect(m.logAudit.mock.calls[0]![0].metadata.multiProcedureRule).toEqual({
+      from: { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null },
+      to: { primaryPercent: 100, secondaryPercent: 60, additionalPercent: null },
+    })
+    await updateFacilityPayorContract("pc-1", { multiProcedureRule: null })
+    expect(m.logAudit.mock.calls[1]![0].metadata.multiProcedureRule.to).toBeNull()
+    await updateFacilityPayorContract("pc-1", { notes: "x" })
+    expect(m.logAudit.mock.calls[2]![0].metadata).not.toHaveProperty("multiProcedureRule")
+  })
+
+  it("rejects a rule that pays nothing for the primary procedure", async () => {
+    await expect(
+      updateFacilityPayorContract("pc-1", {
+        multiProcedureRule: { primaryPercent: 0, secondaryPercent: 0, additionalPercent: null },
+      }),
+    ).rejects.toThrow(/Primary percent must be above 0/)
+    expect(m.update).not.toHaveBeenCalled()
+  })
+
   it("scopes the read to the caller's facility", async () => {
     await updateFacilityPayorContract("pc-1", { notes: "x" })
     expect(m.findUniqueOrThrow.mock.calls[0]![0].where).toEqual({
