@@ -487,7 +487,7 @@ export function VendorContractSubmission({
             t.rebateMethod ?? defaultRebateMethodForTermType(termType)
           const evaluationPeriod: string = extractedEvaluationPeriod(t) ?? "annual"
           const paymentTiming: string = t.paymentTiming ?? "quarterly"
-          const scope = extractedTermScope(t.appliesTo)
+          const scope = extractedTermScope(t.appliesTo, { vendorName: data.vendorName })
           const appliesTo: string = scope.appliesTo
           if (scope.appliesTo === "specific_category") {
             notes.push(

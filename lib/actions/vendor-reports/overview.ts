@@ -1,5 +1,6 @@
 "use server"
 
+import { CAPITAL_SPLIT_CONTRACT_SELECT } from "@/lib/contracts/rebate-capital-filter"
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
@@ -64,7 +65,7 @@ export async function getVendorReportsOverview(input?: {
     select: {
       payPeriodEnd: true,
       rebateEarned: true,
-      contract: { select: { contractType: true } },
+      contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
     },
   })
 

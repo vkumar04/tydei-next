@@ -1,5 +1,6 @@
 "use client"
 
+import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
 import { useState, useCallback, useMemo } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -126,6 +127,13 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
   }
 
   const handleSave = async () => {
+    const missingScope = missingCategoryScopeTerms(editTerms)
+    if (missingScope.length > 0) {
+      toast.error(
+        `Choose a category for ${missingScope.map((n) => `"${n}"`).join(", ")}, or set the Product Scope to All Products, before saving.`,
+      )
+      return
+    }
     setSaving(true)
     try {
       const existingIds = new Set((terms ?? []).map((t) => t.id))

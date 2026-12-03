@@ -57,6 +57,8 @@ describe("isPlaceholderTermName", () => {
     "No terms visible in current pages",
     "No rebate terms found",
     "No terms",
+    "No rebate terms",
+    "No tiers specified",
     "Not specified",
     "Terms not visible in current pages",
     "Rebate terms not found",
@@ -83,6 +85,11 @@ describe("isPlaceholderTermName", () => {
     "Unknown Vendor Growth Rebate",
     "Null Balance True-Up",
     "Notable Volume Rebate",
+    "No Minimum Rebate",
+    "No Charge Rebate",
+    "No Growth Rebate",
+    "No Threshold Tier",
+    "No Cap Rebates",
   ])("keeps %j", (name) => {
     expect(isPlaceholderTermName(name)).toBe(false)
   })
@@ -168,6 +175,26 @@ describe("extractedTermScope", () => {
     })
   })
 
+  it("reads an all-products phrase as all products, with the vendor's own name allowed", () => {
+    const all = { appliesTo: "all_products", scopeLabel: null }
+    expect(extractedTermScope("All Stryker products", { vendorName: "Stryker" })).toEqual(all)
+    expect(extractedTermScope("all products purchased")).toEqual(all)
+    expect(extractedTermScope("All eligible purchases under this Agreement")).toEqual(all)
+    expect(
+      extractedTermScope("All Smith & Nephew Inc. products", { vendorName: "SMITH & NEPHEW INC" }),
+    ).toEqual(all)
+    expect(extractedTermScope("All spend")).toEqual(all)
+  })
+
+  it("keeps a category that happens to start with all", () => {
+    expect(extractedTermScope("All Sports Medicine products", { vendorName: "Arthrex" })).toEqual({
+      appliesTo: "specific_category",
+      scopeLabel: "All Sports Medicine products",
+    })
+    expect(extractedTermScope("All Stryker products").appliesTo).toBe("specific_category")
+    expect(extractedTermScope("Allograft").appliesTo).toBe("specific_category")
+  })
+
   it("offers the whole label first, then its parts", () => {
     expect(scopeLabelCandidates("Shaver, Pump and RF")).toEqual([
       "Shaver, Pump and RF",
@@ -202,6 +229,57 @@ describe("equipment contribution schedules", () => {
         tiers: [{ tierNumber: 1, rebateType: "percent_of_spend", rebateValue: 3 }],
       }),
     ).toBe(false)
+  })
+
+  it("does not turn a rebate into a capital schedule because of a tier type or a schedule in the name", () => {
+    expect(
+      isEquipmentContributionTerm({
+        termName: "Prompt Payment Rebate",
+        termType: "payment_rebate",
+        tiers: [{ tierNumber: 1, rebateType: "fixed_payment", rebateValue: 5000 }],
+      }),
+    ).toBe(false)
+    expect(
+      isEquipmentContributionTerm({
+        termName: "Quarterly Rebate Payment Schedule",
+        termType: "rebate_schedule",
+        tiers: [{ tierNumber: 1, rebateType: "fixed_payment", rebateValue: 5000 }],
+      }),
+    ).toBe(false)
+    expect(
+      isEquipmentContributionTerm({
+        termName: "Volume Rebate",
+        termType: "volume_rebate",
+        tiers: [{ tierNumber: 1, rebateType: "equipment_contribution", rebateValue: 5000 }],
+      }),
+    ).toBe(false)
+    const prepared = prepareExtractedTerms([
+      {
+        termName: "Prompt Payment Rebate",
+        termType: "payment_rebate",
+        tiers: [{ tierNumber: 1, rebateType: "fixed_payment", rebateValue: 5000 }],
+      },
+      {
+        termName: "Quarterly Rebate Payment Schedule",
+        termType: "rebate_schedule",
+        tiers: [{ tierNumber: 1, rebateType: "fixed_payment", rebateValue: 5000 }],
+      },
+    ])
+    expect(prepared.equipmentTerms).toEqual([])
+    expect(prepared.rebateTerms.map((t) => t.termName)).toEqual(["Prompt Payment Rebate"])
+    expect(prepared.unknownTypeTerms.map((t) => t.termName)).toEqual([
+      "Quarterly Rebate Payment Schedule",
+    ])
+  })
+
+  it("still reads an unknown-type schedule that names equipment or capital", () => {
+    expect(
+      isEquipmentContributionTerm({
+        termName: "Capital Equipment Payment Schedule",
+        termType: "schedule",
+        tiers: [{ tierNumber: 1, rebateType: "fixed_payment", rebateValue: 37009 }],
+      }),
+    ).toBe(true)
   })
 
   it("expands Stryker Flex into 14 escalating semi-annual amounts that total the equipment cost", () => {

@@ -1,5 +1,6 @@
 "use server"
 
+import { CAPITAL_SPLIT_CONTRACT_SELECT } from "@/lib/contracts/rebate-capital-filter"
 import { prisma } from "@/lib/db"
 import { cacheLife, cacheTag } from "next/cache"
 import { facilityAnalyticsTag } from "@/lib/actions/analytics/_cached"
@@ -172,7 +173,7 @@ async function computeDashboardKPISummary(
         rebateEarned: true,
         collectionDate: true,
         rebateCollected: true,
-        contract: { select: { contractType: true } },
+        contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
       },
     }),
     prisma.alert.findMany({

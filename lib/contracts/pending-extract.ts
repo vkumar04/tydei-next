@@ -176,6 +176,24 @@ export function buildCapitalLineItemsFromPending(pending: {
   ]
 }
 
+export function pendingTermsWithUnknownType(
+  termsJson: unknown,
+): { termName: string; termType: string }[] {
+  if (!Array.isArray(termsJson)) return []
+  const out: { termName: string; termType: string }[] = []
+  for (const raw of termsJson) {
+    if (!raw || typeof raw !== "object") continue
+    const t = raw as Record<string, unknown>
+    const termName = coerceString(t.termName)
+    if (!termName || isPlaceholderTermName(termName)) continue
+    const termType = coerceString(t.termType)
+    if (mapExtractedTermType(termType) === null) {
+      out.push({ termName, termType: termType ?? "none" })
+    }
+  }
+  return out
+}
+
 export function extractPendingTerms(termsJson: unknown, contractEffectiveDate?: Date | null): Array<{
   termName: string
   termType: string

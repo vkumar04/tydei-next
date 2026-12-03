@@ -157,8 +157,15 @@ import {
   updateContractTerm,
 } from "@/lib/actions/contract-terms"
 import { shouldDeriveTotalsOnEdit } from "@/lib/contracts/edit-auto-fill"
-import { buildCustomAmortizationEntries } from "@/lib/contracts/custom-capital-schedule"
-import { calculateTieInCapital } from "@/lib/rebates/engine/tie-in-capital"
+import {
+  buildCustomAmortizationEntries,
+  customScheduleBalanceProblem,
+} from "@/lib/contracts/custom-capital-schedule"
+import { pendingTermsWithUnknownType } from "@/lib/contracts/pending-extract"
+import {
+  storedCapitalItemsHaveCustomRows,
+  withoutCustomRows,
+} from "@/lib/contracts/pending-capital-items"
 
 const MAKO_INSTALLMENTS = [80029, 100000, 120000, 140000, 160000, 183266]
 
@@ -274,6 +281,31 @@ describe("saveCustomCapitalSchedule", () => {
     })
   })
 
+  it("refuses per-period amounts when the contract has more than one capital item", async () => {
+    const item = (capitalContract().capitalLineItems as Record<string, unknown>[])[0]!
+    db.contract = capitalContract({
+      capitalLineItems: [
+        { ...item, contractTotal: 400000 },
+        { ...item, id: "li-2", contractTotal: 383295 },
+      ],
+    })
+    await expect(saveCustomCapitalSchedule("c-1", { rows })).rejects.toThrow(
+      "need exactly one capital item, and this contract has 2",
+    )
+    expect(db.scheduleRows).toEqual([])
+    expect(db.contractUpdates).toEqual([])
+  })
+
+  it("refuses amounts that do not pay off the financed amount", async () => {
+    await expect(
+      saveCustomCapitalSchedule("c-1", {
+        rows: rows.map((r) => (r.periodNumber === 6 ? { ...r, amortizationDue: 100000 } : r)),
+      }),
+    ).rejects.toThrow("leave $83,266.00 of the $783,295.00 financed amount unpaid after period 6")
+    expect(db.scheduleRows).toEqual([])
+    expect(db.audit).toEqual([])
+  })
+
   it("rejects a schedule with a gap or without a financed capital item", async () => {
     await expect(
       saveCustomCapitalSchedule("c-1", {
@@ -297,48 +329,7 @@ describe("saveCustomCapitalSchedule", () => {
   })
 })
 
-describe("the capital engine reads a stored schedule", () => {
-  const config = {
-    type: "TIE_IN_CAPITAL" as const,
-    capitalCost: 783295,
-    downPayment: 0,
-    interestRate: 0,
-    termMonths: 72,
-    period: "annual" as const,
-    shortfallHandling: "CARRY_FORWARD" as const,
-    rebateEngine: {
-      type: "SPEND_REBATE" as const,
-      method: "CUMULATIVE" as const,
-      boundaryRule: "EXCLUSIVE" as const,
-      tiers: [],
-      spendBasis: "ALL_SPEND" as const,
-      baselineType: "NONE" as const,
-    },
-  }
-  const periodData = { purchases: [], totalSpend: 0 }
-
-  it("uses the stored amount for the period and the even split when nothing is stored", () => {
-    const stored = buildCustomAmortizationEntries({
-      financedPrincipal: 783295,
-      annualInterestRate: 0,
-      cadence: "annual",
-      rows: MAKO_INSTALLMENTS.map((amortizationDue, i) => ({ periodNumber: i + 1, amortizationDue })),
-    })
-    const custom = calculateTieInCapital(config as never, periodData as never, {
-      periodNumber: 6,
-      storedSchedule: stored,
-    })
-    expect(custom.amortizationEntry?.amortizationDue).toBe(183266)
-
-    const even = calculateTieInCapital(config as never, periodData as never, { periodNumber: 6 })
-    const evenWithEmpty = calculateTieInCapital(config as never, periodData as never, {
-      periodNumber: 6,
-      storedSchedule: [],
-    })
-    expect(even.amortizationEntry?.amortizationDue).toBeCloseTo(783295 / 6, 6)
-    expect(evenWithEmpty.amortizationEntry).toEqual(even.amortizationEntry)
-  })
-
+describe("custom capital schedule math", () => {
   it("charges interest on the opening balance of a stored schedule", () => {
     const entries = buildCustomAmortizationEntries({
       financedPrincipal: 1000,
@@ -351,6 +342,36 @@ describe("the capital engine reads a stored schedule", () => {
     })
     expect(entries[0]).toMatchObject({ interestCharge: 30, principalDue: 500, closingBalance: 500 })
     expect(entries[1]).toMatchObject({ openingBalance: 500, interestCharge: 15, closingBalance: 0 })
+    expect(customScheduleBalanceProblem(entries, 1000)).toBeNull()
+  })
+
+  it("accepts a schedule that lands within tolerance and names the gap otherwise", () => {
+    const build = (last: number) =>
+      buildCustomAmortizationEntries({
+        financedPrincipal: 783295,
+        annualInterestRate: 0,
+        cadence: "annual",
+        rows: [...MAKO_INSTALLMENTS.slice(0, 5), last].map((amortizationDue, i) => ({
+          periodNumber: i + 1,
+          amortizationDue,
+        })),
+      })
+    expect(customScheduleBalanceProblem(build(183266), 783295)).toBeNull()
+    expect(customScheduleBalanceProblem(build(183000), 783295)).toBeNull()
+    expect(customScheduleBalanceProblem(build(100000), 783295)).toContain("$83,266.00")
+    expect(customScheduleBalanceProblem(build(100000), 783295)).toContain("unpaid after period 6")
+    expect(customScheduleBalanceProblem(build(300000), 783295)).toContain("more than")
+  })
+
+  it("dates stored rows by the capital item's cadence in both schedule actions", async () => {
+    const { readFileSync } = await import("node:fs")
+    const { join } = await import("node:path")
+    const src = readFileSync(
+      join(import.meta.dirname, "..", "contracts", "tie-in.ts"),
+      "utf8",
+    )
+    expect(src.match(/period = customScheduleCadence\(lineItems\)/g)).toHaveLength(2)
+    expect(src).not.toContain("period = contractCadence ?? lineItems[0]!.paymentCadence")
   })
 })
 
@@ -504,6 +525,149 @@ describe("contract term changes are audited", () => {
         },
       },
     })
+  })
+})
+
+describe("term refinements also apply on update", () => {
+  const scoped = {
+    id: "t-1",
+    contractId: "c-1",
+    termName: "Distal Rebate",
+    termType: "spend_rebate",
+    baselineType: "spend_based",
+    evaluationPeriod: "annual",
+    paymentTiming: "quarterly",
+    appliesTo: "all_products",
+    rebateMethod: "cumulative",
+    effectiveStart: new Date("2024-01-01T00:00:00Z"),
+    effectiveEnd: new Date("2024-12-31T00:00:00Z"),
+    categories: [] as string[],
+    tiers: [],
+    products: [],
+  }
+
+  it("refuses to scope a term to a category without choosing one", async () => {
+    db.term = scoped
+    await expect(
+      updateContractTerm("t-1", { appliesTo: "specific_category", scopedCategoryIds: [] }),
+    ).rejects.toThrow("no category is chosen")
+    expect(db.audit).toEqual([])
+  })
+
+  it("leaves an unrelated edit of a legacy unscoped term alone", async () => {
+    db.term = { ...scoped, appliesTo: "specific_category" }
+    await expect(updateContractTerm("t-1", { termName: "Distal Rebate 2025" })).resolves.toBeTruthy()
+  })
+
+  it("changes only the fields it was given, never resetting the rest to schema defaults", async () => {
+    db.term = {
+      ...scoped,
+      termType: "volume_rebate",
+      baselineType: "volume_based",
+      evaluationPeriod: "quarterly",
+      paymentTiming: "annual",
+      appliesTo: "specific_items",
+      rebateMethod: "marginal",
+    }
+    const updated = await updateContractTerm("t-1", { termName: "Renamed" })
+    expect(updated).toMatchObject({
+      termName: "Renamed",
+      termType: "volume_rebate",
+      baselineType: "volume_based",
+      evaluationPeriod: "quarterly",
+      paymentTiming: "annual",
+      appliesTo: "specific_items",
+      rebateMethod: "marginal",
+    })
+    expect(db.audit[0]?.metadata.changedFields).toEqual(["termName"])
+  })
+
+  it("refuses marginal on a term type that has no tier ladder", async () => {
+    db.term = { ...scoped, termType: "locked_pricing" }
+    await expect(updateContractTerm("t-1", { rebateMethod: "marginal" })).rejects.toThrow(
+      "Marginal applies only",
+    )
+    db.term = { ...scoped, rebateMethod: "marginal" }
+    await expect(updateContractTerm("t-1", { termType: "fixed_fee" })).rejects.toThrow(
+      "Marginal applies only",
+    )
+    db.term = scoped
+    await expect(updateContractTerm("t-1", { rebateMethod: "marginal" })).resolves.toBeTruthy()
+  })
+})
+
+describe("pending submissions", () => {
+  it("names terms whose type approval cannot save, and ignores placeholders", () => {
+    expect(
+      pendingTermsWithUnknownType([
+        { termName: "Mystery", termType: "something_else" },
+        { termName: "Untyped" },
+        { termName: "Growth", termType: "growth_rebate" },
+        { termName: "N/A", termType: "null" },
+        { termName: "Spend", termType: "spend_rebate" },
+      ]),
+    ).toEqual([
+      { termName: "Mystery", termType: "something_else" },
+      { termName: "Untyped", termType: "none" },
+    ])
+  })
+
+  it("refuses approval instead of dropping the term", async () => {
+    const { readFileSync } = await import("node:fs")
+    const { join } = await import("node:path")
+    const src = readFileSync(join(import.meta.dirname, "..", "pending-contracts.ts"), "utf8")
+    const guard = src.indexOf("pendingTermsWithUnknownType(pending.terms)")
+    expect(guard).toBeGreaterThan(-1)
+    expect(src.indexOf("extractPendingTerms(pending.terms")).toBeGreaterThan(guard)
+    expect(src).toContain("Approving would drop")
+  })
+
+  it("keeps per-period capital rows unless the vendor switches to an even split", () => {
+    const items = [
+      {
+        description: "Mako",
+        contractTotal: 783295,
+        initialSales: 0,
+        interestRate: 0,
+        termMonths: 72,
+        paymentType: "variable",
+        paymentCadence: "annual",
+        customRows: [{ periodNumber: 1, amortizationDue: 80029 }],
+      },
+    ]
+    expect(storedCapitalItemsHaveCustomRows(items)).toBe(true)
+    expect(storedCapitalItemsHaveCustomRows([{ ...items[0], customRows: [] }])).toBe(false)
+    expect(storedCapitalItemsHaveCustomRows(null)).toBe(false)
+    const stripped = withoutCustomRows(items)
+    expect(stripped).toEqual([
+      {
+        description: "Mako",
+        itemNumber: null,
+        serialNumber: null,
+        contractTotal: 783295,
+        initialSales: 0,
+        interestRate: 0,
+        termMonths: 72,
+        paymentType: "fixed",
+        paymentCadence: "annual",
+      },
+    ])
+  })
+})
+
+describe("recompute audit", () => {
+  it("is written for the Recompute Earned Rebates button only", async () => {
+    const { readFileSync } = await import("node:fs")
+    const { join } = await import("node:path")
+    const root = join(import.meta.dirname, "..", "..", "..")
+    const action = readFileSync(join(root, "lib/actions/contracts/recompute-accrual.ts"), "utf8")
+    expect(action).toContain('options?.trigger === "recompute_button"')
+    const button = readFileSync(join(root, "components/contracts/contract-transactions.tsx"), "utf8")
+    expect(button).toContain('trigger: "recompute_button"')
+    const terms = readFileSync(join(root, "lib/actions/contract-terms.ts"), "utf8")
+    expect(terms).toContain("await recomputeAccrualForContract(contractId)")
+    const edit = readFileSync(join(root, "components/contracts/edit-contract-client.tsx"), "utf8")
+    expect(edit).toContain("await recomputeAccrualForContract(contractId)")
   })
 })
 

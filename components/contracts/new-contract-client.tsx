@@ -482,9 +482,14 @@ export function NewContractClient({
 
     const extractedTerms = prepared.rebateTerms
     setAiTermCount(extractedTerms.length)
-    const scopes = extractedTerms.map((t) => extractedTermScope(t.appliesTo))
+    const scopes = extractedTerms.map((t) =>
+      extractedTermScope(t.appliesTo, { vendorName: data.vendorName }),
+    )
     setExtractedScopes(
-      extractedTerms.map((t) => ({ termName: t.termName, appliesTo: t.appliesTo ?? null })),
+      extractedTerms.map((t, i) => ({
+        termName: t.termName,
+        appliesTo: scopes[i]?.appliesTo === "all_products" ? null : (t.appliesTo ?? null),
+      })),
     )
     setExtractedCategoryNames(
       [data.productCategory, ...(data.productCategories ?? [])].filter(

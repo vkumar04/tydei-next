@@ -8,7 +8,10 @@ import {
   type ResolveContext,
 } from "@/lib/cog/match"
 import { contractsOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
-import { vendorCogScopedByDivisions } from "@/lib/contracts/vendor-cog-scope"
+import {
+  UNRESTRICTED_VENDOR_DIVISIONS,
+  vendorCogScopedByDivisions,
+} from "@/lib/contracts/vendor-cog-scope"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import type { COGMatchStatus } from "@/lib/generated/prisma/client"
 import {
@@ -245,12 +248,8 @@ export async function recomputeMatchStatusesForVendorCog(
 
 export async function recomputeVendorCogPerDivision(
   vendorId: string,
+  divisionIds: string[] | undefined = UNRESTRICTED_VENDOR_DIVISIONS,
 ): Promise<VendorCogMatchSummary> {
-  const divisions = await prisma.vendorDivision.findMany({
-    where: { vendorId },
-    select: { id: true },
-    orderBy: { id: "asc" },
-  })
   const total: VendorCogMatchSummary = {
     total: 0,
     updated: 0,
@@ -265,14 +264,26 @@ export async function recomputeVendorCogPerDivision(
     total.priceVariance += s.priceVariance
     total.offContract += s.offContract
   }
-  for (const division of divisions) {
-    add(await recomputeMatchStatusesForVendorCog(vendorId, [division.id]))
+  const scoped =
+    divisionIds === UNRESTRICTED_VENDOR_DIVISIONS
+      ? (
+          await prisma.vendorDivision.findMany({
+            where: { vendorId },
+            select: { id: true },
+            orderBy: { id: "asc" },
+          })
+        ).map((d) => d.id)
+      : [...new Set(divisionIds)].sort()
+  for (const divisionId of scoped) {
+    add(await recomputeMatchStatusesForVendorCog(vendorId, [divisionId]))
   }
-  add(
-    await recomputeMatchStatusesForVendorCog(vendorId, undefined, {
-      undivisionedRowsOnly: true,
-    }),
-  )
+  if (divisionIds === UNRESTRICTED_VENDOR_DIVISIONS) {
+    add(
+      await recomputeMatchStatusesForVendorCog(vendorId, UNRESTRICTED_VENDOR_DIVISIONS, {
+        undivisionedRowsOnly: true,
+      }),
+    )
+  }
   return total
 }
 

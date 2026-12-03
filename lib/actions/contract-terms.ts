@@ -19,6 +19,8 @@ import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-a
 import { resolveTermScopeCategories } from "@/lib/contracts/resolve-category-names"
 import { normalizeScopedItemNumbers } from "@/lib/contracts/normalize-scoped-item-numbers"
 import { logAudit } from "@/lib/audit"
+import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
+import { supportsRebateMethodChoice } from "@/lib/contracts/rebate-method-support"
 import {
   changedTermFields,
   termAuditSnapshot,
@@ -242,7 +244,15 @@ async function _updateContractTermImpl(
     where: contractOwnershipWhere(ownerLookup.contractId, facility.id),
     select: { id: true, facilityId: true },
   })
-  const data = updateTermSchema.parse(input)
+  const parsed = updateTermSchema.parse(input)
+  const provided = new Set(
+    Object.entries(input)
+      .filter(([, v]) => v !== undefined)
+      .map(([k]) => k),
+  )
+  const data = Object.fromEntries(
+    Object.entries(parsed).filter(([k]) => provided.has(k)),
+  ) as UpdateTermInput
   if (data.tiers !== undefined) {
     const result = z.object({}).superRefine((_, ctx) => {
       refineTierOrdering(data.tiers ?? [], ctx)
@@ -291,6 +301,40 @@ async function _updateContractTermImpl(
     updateData.categories = await resolveTermScopeCategories(
       scopedCategoryIds,
       owningContract.facilityId ?? facility.id,
+    )
+  }
+
+  const effectiveTermType = termData.termType ?? ownerLookup.termType
+  const effectiveAppliesTo = termData.appliesTo ?? ownerLookup.appliesTo
+  const effectiveMethod = termData.rebateMethod ?? ownerLookup.rebateMethod
+  const effectiveCategories =
+    (updateData.categories as string[] | undefined) ?? ownerLookup.categories ?? []
+  const touchesScope =
+    data.appliesTo !== undefined ||
+    scopedCategoryIds !== undefined ||
+    data.termType !== undefined
+  if (
+    touchesScope &&
+    missingCategoryScopeTerms([
+      {
+        termName: termData.termName ?? ownerLookup.termName,
+        termType: effectiveTermType,
+        appliesTo: effectiveAppliesTo,
+        scopedCategoryIds: effectiveCategories,
+      },
+    ]).length > 0
+  ) {
+    throw new Error(
+      `"${termData.termName ?? ownerLookup.termName}" is limited to a specific category, but no category is chosen. Pick the category, or set Product Scope to All Products.`,
+    )
+  }
+  if (
+    (data.rebateMethod !== undefined || data.termType !== undefined) &&
+    effectiveMethod === "marginal" &&
+    !supportsRebateMethodChoice(effectiveTermType)
+  ) {
+    throw new Error(
+      "Marginal applies only to tiered spend, volume, per-use, PO and payment rebate terms. Use Cumulative for this term type.",
     )
   }
 

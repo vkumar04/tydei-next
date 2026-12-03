@@ -31,6 +31,7 @@ import {
   saveCustomCapitalSchedule,
 } from "@/lib/actions/contracts/capital-line-items"
 import { shouldDeriveTotalsOnEdit } from "@/lib/contracts/edit-auto-fill"
+import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
 import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import { selectScopeableCategories } from "@/lib/contracts/scopeable-categories"
 import { ContractDocumentsList } from "@/components/contracts/contract-documents-list"
@@ -342,6 +343,14 @@ function EditContractForm({
     if (invalidTerm) {
       toast.error(
         "Each term needs a name and effective/expiration dates — check the Terms tab",
+      )
+      return
+    }
+
+    const missingScope = missingCategoryScopeTerms(seededTerms)
+    if (missingScope.length > 0) {
+      toast.error(
+        `Choose a category for ${missingScope.map((n) => `"${n}"`).join(", ")}, or set the Product Scope to All Products, before saving.`,
       )
       return
     }

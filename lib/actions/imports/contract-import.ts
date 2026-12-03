@@ -21,7 +21,10 @@ import {
   scopeLabelCandidates,
 } from "@/lib/ai/extracted-terms"
 import { resolveCategoryName } from "@/lib/categories/resolve"
-import { buildCustomAmortizationEntries } from "@/lib/contracts/custom-capital-schedule"
+import {
+  buildCustomAmortizationEntries,
+  customScheduleBalanceProblem,
+} from "@/lib/contracts/custom-capital-schedule"
 import {
   findOrCreateVendorByName,
   toContractType,
@@ -92,7 +95,9 @@ export async function ingestExtractedContracts(
         categories: string[]
       }> = []
       for (const term of prepared.rebateTerms) {
-        const scope = extractedTermScope(term.appliesTo)
+        const scope = extractedTermScope(term.appliesTo, {
+          vendorName: extracted.vendorName,
+        })
         const categories: string[] = []
         if (scope.appliesTo === "specific_category") {
           for (const candidate of scopeLabelCandidates(scope.scopeLabel ?? "")) {
@@ -155,14 +160,22 @@ export async function ingestExtractedContracts(
             : equipmentSchedule?.cadence === "quarterly"
               ? 3
               : 1
-      const customEntries = equipmentSchedule
+      const financedCapital = Math.max(0, capitalValue - capitalDownPayment)
+      let customEntries = equipmentSchedule
         ? buildCustomAmortizationEntries({
-            financedPrincipal: Math.max(0, capitalValue - capitalDownPayment),
+            financedPrincipal: financedCapital,
             annualInterestRate: capitalInterestRate ?? 0,
             cadence: equipmentSchedule.cadence,
             rows: equipmentSchedule.rows,
           })
         : []
+      const scheduleBalanceProblem = customScheduleBalanceProblem(customEntries, financedCapital)
+      if (scheduleBalanceProblem) {
+        warnings.push(
+          `The equipment contribution schedule was not saved, so the contract uses an even split: ${scheduleBalanceProblem} Enter the per-period amounts on the contract's capital item.`,
+        )
+        customEntries = []
+      }
 
       const perfPeriodCounts = new Map<string, number>()
       for (const t of prepared.rebateTerms) {
@@ -238,7 +251,7 @@ export async function ingestExtractedContracts(
                       termMonths: equipmentSchedule
                         ? equipmentSchedule.rows.length * scheduleStepMonths
                         : (extracted.tieInDetails?.payoffPeriodMonths ?? null),
-                      paymentType: equipmentSchedule ? "variable" : "fixed",
+                      paymentType: customEntries.length > 0 ? "variable" : "fixed",
                       paymentCadence:
                         equipmentSchedule?.cadence ??
                         extracted.tieInDetails?.paymentCadence ??

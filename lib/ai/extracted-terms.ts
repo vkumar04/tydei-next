@@ -41,12 +41,17 @@ const EQUIPMENT_CONTRIBUTION_TIER_TYPES = new Set([
   "equipment_payment",
   "capital_payment",
   "capital_contribution",
-  "fixed_payment",
-  "scheduled_payment",
 ])
 
-const EQUIPMENT_CONTRIBUTION_NAME =
-  /\b(equipment|capital)\b.*\b(contribution|payment|amortization)\b.*\bschedule\b|\b(contribution|payment|amortization)\s+schedule\b/i
+const SCHEDULED_PAYMENT_TIER_TYPES = new Set(["fixed_payment", "scheduled_payment"])
+
+const EQUIPMENT_NAME_SUBJECT = /\b(?:equipment|capital)\b/i
+const EQUIPMENT_NAME_OBLIGATION = /\b(?:contributions?|payments?|amortization|installments?)\b/i
+
+function nameDescribesEquipmentSchedule(name: string | null | undefined): boolean {
+  const n = name ?? ""
+  return EQUIPMENT_NAME_SUBJECT.test(n) && EQUIPMENT_NAME_OBLIGATION.test(n)
+}
 
 const PLACEHOLDER_EXACT = new Set([
   "",
@@ -63,13 +68,16 @@ const PLACEHOLDER_EXACT = new Set([
   "tba",
   "untitled",
   "placeholder",
+  "no terms",
+  "no rebate terms",
+  "no tiers",
   "-",
   "--",
   "?",
 ])
 
 const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
-  /^no\s+(?:\w+\s+){0,2}(?:terms?|rebates?|tiers?)(?:\s+(?:are\s+|were\s+)?(?:visible|found|available|specified|stated|listed|provided|identified|extracted|present|detected|applicable|defined)\b.*)?$/,
+  /^no\s+(?:\w+\s+){0,2}(?:terms?|rebates?|tiers?)\s+(?:are\s+|were\s+)?(?:visible|found|available|specified|stated|listed|provided|identified|extracted|present|detected|applicable|defined)\b.*$/,
   /^(?:\w+\s+){0,3}(?:(?:are|is|were|was)\s+)?not\s+(?:specified|visible|available|found|provided|stated|applicable|determined|disclosed|legible|readable)(?:\s+(?:in|on|from|within)\b.*)?$/,
   /\b(?:unable|failed)\s+to\s+(?:extract|determine|read|find|locate|identify)\b/,
   /\b(?:cannot|can't|could\s+not|couldn't)\s+(?:be\s+)?(?:extract|determine|read|find|locate|identif)/,
@@ -121,16 +129,14 @@ export interface ExtractedTermLike {
 
 export function isEquipmentContributionTerm(term: ExtractedTermLike): boolean {
   if (EQUIPMENT_CONTRIBUTION_TERM_TYPES.has(normalizeTermTypeKey(term.termType))) return true
-  const tiers = term.tiers ?? []
-  if (tiers.some((t) => EQUIPMENT_CONTRIBUTION_TIER_TYPES.has(normalizeTermTypeKey(t.rebateType)))) {
-    return true
-  }
   if (mapExtractedTermType(term.termType) !== null) return false
+  const tiers = term.tiers ?? []
   if (tiers.length === 0) return false
-  return (
-    EQUIPMENT_CONTRIBUTION_NAME.test(term.termName ?? "") &&
-    tiers.every((t) => normalizeTermTypeKey(t.rebateType) !== "percent_of_spend")
-  )
+  const tierTypes = tiers.map((t) => normalizeTermTypeKey(t.rebateType))
+  if (tierTypes.some((t) => EQUIPMENT_CONTRIBUTION_TIER_TYPES.has(t))) return true
+  if (!nameDescribesEquipmentSchedule(term.termName)) return false
+  if (tierTypes.some((t) => SCHEDULED_PAYMENT_TIER_TYPES.has(t))) return true
+  return tierTypes.every((t) => t !== "percent_of_spend")
 }
 
 export type DroppedTermReason = "placeholder_name" | "unknown_type_without_tiers"
@@ -209,8 +215,78 @@ export type ExtractedTermScope =
   | { appliesTo: "specific_items"; scopeLabel: null }
   | { appliesTo: "specific_category"; scopeLabel: string | null }
 
+const ALL_SCOPE_NOUN = /\b(?:products?|purchases?|spend|items?|skus?|goods|supplies)\b/
+const ALL_SCOPE_FILLER = new Set([
+  "all",
+  "of",
+  "the",
+  "a",
+  "any",
+  "and",
+  "or",
+  "by",
+  "from",
+  "under",
+  "on",
+  "in",
+  "to",
+  "this",
+  "that",
+  "these",
+  "eligible",
+  "qualifying",
+  "qualified",
+  "covered",
+  "contract",
+  "contracted",
+  "agreement",
+  "purchased",
+  "purchase",
+  "purchases",
+  "bought",
+  "sold",
+  "products",
+  "product",
+  "spend",
+  "items",
+  "item",
+  "skus",
+  "sku",
+  "goods",
+  "supplies",
+  "vendor",
+  "supplier",
+  "company",
+  "manufacturer",
+  "facility",
+  "customer",
+  "total",
+  "net",
+  "inc",
+  "llc",
+  "corp",
+  "corporation",
+  "co",
+])
+
+function isAllProductsPhrase(raw: string, vendorName: string | null | undefined): boolean {
+  const text = raw.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
+  if (!/^all\b/.test(text) || !ALL_SCOPE_NOUN.test(text)) return false
+  const vendorWords = new Set(
+    (vendorName ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .split(" ")
+      .filter((w) => w.length > 1),
+  )
+  return text
+    .split(" ")
+    .every((w) => ALL_SCOPE_FILLER.has(w) || vendorWords.has(w))
+}
+
 export function extractedTermScope(
   appliesTo: string | null | undefined,
+  options: { vendorName?: string | null } = {},
 ): ExtractedTermScope {
   const raw = (appliesTo ?? "").trim()
   const key = normalizeTermTypeKey(raw)
@@ -220,6 +296,9 @@ export function extractedTermScope(
   }
   if (key === "specific_category" || key === "specific_categories") {
     return { appliesTo: "specific_category", scopeLabel: null }
+  }
+  if (isAllProductsPhrase(raw, options.vendorName)) {
+    return { appliesTo: "all_products", scopeLabel: null }
   }
   return { appliesTo: "specific_category", scopeLabel: raw }
 }

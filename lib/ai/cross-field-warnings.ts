@@ -78,13 +78,15 @@ export interface TermScopeCheckTerm {
 export function findTermScopeWarnings(input: {
   terms: readonly TermScopeCheckTerm[]
   categories: readonly (string | null | undefined)[]
+  vendorName?: string | null
 }): ContractWarning[] {
   const { terms, categories } = input
+  const scopeOptions = { vendorName: input.vendorName }
   if (terms.length < 2) return []
   const warnings: ContractWarning[] = []
   for (const [idx, term] of terms.entries()) {
-    if (extractedTermScope(term.appliesTo).appliesTo !== "all_products") continue
-    const extracted = extractedTermScope(term.extractedAppliesTo)
+    if (extractedTermScope(term.appliesTo, scopeOptions).appliesTo !== "all_products") continue
+    const extracted = extractedTermScope(term.extractedAppliesTo, scopeOptions)
     const word = categoryWordInTermName(term.termName, categories)
     if (extracted.appliesTo !== "all_products") {
       warnings.push({
@@ -165,6 +167,7 @@ export function findContractWarnings(
           extractedAppliesTo: t.appliesTo,
         })),
       categories: [data.productCategory, ...(data.productCategories ?? [])],
+      vendorName: data.vendorName,
     }),
   )
 

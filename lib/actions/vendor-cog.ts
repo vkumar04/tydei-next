@@ -6,7 +6,7 @@ import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 import { prisma } from "@/lib/db"
 import { serialize } from "@/lib/serialize"
 import { vendorCogScopedByDivisions } from "@/lib/contracts/vendor-cog-scope"
-import { recomputeMatchStatusesForVendorCog } from "@/lib/cog/vendor-cog-recompute"
+import { recomputeVendorCogPerDivision } from "@/lib/cog/vendor-cog-recompute"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface VendorCogRecordRow {
@@ -138,9 +138,6 @@ export async function recomputeVendorCogMatches(): Promise<{
     session.user.id,
     session.vendor.id,
   )
-  const summary = await recomputeMatchStatusesForVendorCog(
-    session.vendor.id,
-    divisionIds,
-  )
+  const summary = await recomputeVendorCogPerDivision(session.vendor.id, divisionIds)
   return { total: summary.total, onContract: summary.onContract }
 }

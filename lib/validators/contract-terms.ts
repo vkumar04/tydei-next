@@ -218,6 +218,7 @@ export const createTermSchemaWithTierCheck = _createTermSchemaBase.superRefine(
   (value, ctx) => {
     refineTierOrdering(value.tiers ?? [], ctx, value.termType)
     refineProductCategoryScope(value, ctx)
+    refineCategoryScopeChosen(value, ctx)
     refineRebateMethod(value, ctx)
   },
 )

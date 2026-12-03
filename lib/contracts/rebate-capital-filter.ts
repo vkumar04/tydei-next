@@ -37,9 +37,29 @@ export const EMPTY_REBATE_CAPITAL_SPLIT: RebateCapitalSplit = {
   total: 0,
 }
 
-export interface ContractTypedRebate {
-  contract: { contractType: string | null | undefined } | null | undefined
+export interface CapitalApplicationContract {
+  contractType: string | null | undefined
+  tieInCapitalContractId?: string | null
 }
+
+export interface ContractTypedRebate {
+  contract: CapitalApplicationContract | null | undefined
+}
+
+export function isCapitalAppliedContract(
+  contract: CapitalApplicationContract | null | undefined,
+): boolean {
+  if (!contract) return false
+  return (
+    isCapitalAppliedContractType(contract.contractType) ||
+    (contract.tieInCapitalContractId ?? null) !== null
+  )
+}
+
+export const CAPITAL_SPLIT_CONTRACT_SELECT = {
+  contractType: true,
+  tieInCapitalContractId: true,
+} as const
 
 export function splitRebatesByCapital<T extends ContractTypedRebate>(
   rebates: readonly T[],
@@ -48,7 +68,7 @@ export function splitRebatesByCapital<T extends ContractTypedRebate>(
   const cashRows: T[] = []
   const capitalRows: T[] = []
   for (const r of rebates) {
-    if (isCapitalAppliedContractType(r.contract?.contractType)) capitalRows.push(r)
+    if (isCapitalAppliedContract(r.contract)) capitalRows.push(r)
     else cashRows.push(r)
   }
   return {

@@ -1,5 +1,6 @@
 "use server"
 
+import { CAPITAL_SPLIT_CONTRACT_SELECT } from "@/lib/contracts/rebate-capital-filter"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
@@ -54,7 +55,7 @@ export async function getReportsOverview(input?: {
     select: {
       payPeriodEnd: true,
       rebateEarned: true,
-      contract: { select: { contractType: true } },
+      contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
     },
   })
 

@@ -41,6 +41,7 @@ import {
   toCadence,
 } from "@/lib/contracts/capital-schedule-aggregate"
 import { emptyCapitalScheduleResult } from "@/lib/contracts/capital-schedule-types"
+import { customScheduleCadence } from "@/lib/contracts/custom-capital-schedule"
 import type {
   ContractCapitalProjection,
   ContractCapitalScheduleResult,
@@ -269,7 +270,7 @@ export async function getContractCapitalSchedule(
       amortizationDue: Number(r.amortizationDue),
       closingBalance: Number(r.closingBalance),
     }))
-    period = contractCadence ?? lineItems[0]!.paymentCadence
+    period = customScheduleCadence(lineItems)
   } else {
     const agg = aggregatePerItemSchedules(lineItems, contractCadence)
     entries = agg.entries
@@ -555,7 +556,7 @@ export async function getVendorContractCapitalSchedule(
       amortizationDue: Number(r.amortizationDue),
       closingBalance: Number(r.closingBalance),
     }))
-    period = lineItems[0]!.paymentCadence
+    period = customScheduleCadence(lineItems)
   } else {
     const agg = aggregatePerItemSchedules(lineItems)
     entries = agg.entries

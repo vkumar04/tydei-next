@@ -38,8 +38,12 @@ import {
   extractPendingTerms,
   buildCapitalLineItemsFromPending,
   extractPendingCustomSchedule,
+  pendingTermsWithUnknownType,
 } from "@/lib/contracts/pending-extract"
-import { buildCustomAmortizationEntries } from "@/lib/contracts/custom-capital-schedule"
+import {
+  buildCustomAmortizationEntries,
+  customScheduleBalanceProblem,
+} from "@/lib/contracts/custom-capital-schedule"
 import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import {
   notifyFacilityOfPendingContract,
@@ -71,6 +75,14 @@ async function materializePending(
 
   const pricingItems = extractPendingPricingItems(pending.pricingData)
 
+  const unknownTypeTerms = pendingTermsWithUnknownType(pending.terms)
+  if (unknownTypeTerms.length > 0) {
+    throw new Error(
+      `This submission cannot be approved: ${unknownTypeTerms
+        .map((t) => `"${t.termName}" has the unsupported term type "${t.termType}"`)
+        .join("; ")}. Approving would drop ${unknownTypeTerms.length === 1 ? "that term" : "those terms"}. Ask the vendor to correct the term type and resubmit.`,
+    )
+  }
   const pendingTerms = extractPendingTerms(pending.terms, pending.effectiveDate)
 
   const resolvedCategoryNamesByTerm = new Map<number, string[]>()
@@ -138,7 +150,10 @@ async function materializePending(
           ...(() => {
             const items = buildCapitalLineItemsFromPending(pending)
             if (items.length === 0) return {}
-            const customRows = extractPendingCustomSchedule(pending.capitalLineItems)
+            const customRows =
+              pending.amortizationShape === "symmetrical"
+                ? []
+                : extractPendingCustomSchedule(pending.capitalLineItems)
             const first = items[0]!
             const financed = Math.max(
               0,
@@ -153,6 +168,12 @@ async function materializePending(
               cadence: normalizeCadence(first.paymentCadence),
               rows: customRows,
             })
+            const balanceProblem = customScheduleBalanceProblem(entries, financed)
+            if (balanceProblem) {
+              throw new Error(
+                `This submission's per-period capital amounts cannot be approved: ${balanceProblem}`,
+              )
+            }
             return {
               capitalLineItems: { create: items },
               amortizationShape: "custom" as const,

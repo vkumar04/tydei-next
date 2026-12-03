@@ -37,6 +37,7 @@ import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import type { ContractPricingItem } from "./pricing-files-types"
 import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
+import { normalizeSku } from "@/lib/contracts/normalize-sku"
 
 async function persistConfirmedCategoryRemap(
   facilityId: string,
@@ -464,7 +465,7 @@ export async function importContractPricing(input: {
     if (!raw || typeof raw !== "string") continue
     const trimmed = raw.trim()
     if (!trimmed) continue
-    const key = trimmed.toUpperCase()
+    const key = normalizeSku(trimmed) || trimmed.toUpperCase()
     const existing = indexByItemNo.get(key)
     const normalized = { ...item, vendorItemNo: trimmed }
     if (existing !== undefined) {
@@ -498,15 +499,19 @@ export async function importContractPricing(input: {
           where: { contractId: input.contractId },
         })
       } else {
-        for (let i = 0; i < dedupedItems.length; i += BATCH) {
+        const incomingKeys = new Set(indexByItemNo.keys())
+        const existingRows = await tx.contractPricing.findMany({
+          where: { contractId: input.contractId },
+          select: { id: true, vendorItemNo: true },
+        })
+        const replacedIds = existingRows
+          .filter((r) =>
+            incomingKeys.has(normalizeSku(r.vendorItemNo) || r.vendorItemNo.trim().toUpperCase()),
+          )
+          .map((r) => r.id)
+        for (let i = 0; i < replacedIds.length; i += BATCH) {
           await tx.contractPricing.deleteMany({
-            where: {
-              contractId: input.contractId,
-              vendorItemNo: {
-                in: dedupedItems.slice(i, i + BATCH).map((item) => item.vendorItemNo),
-                mode: "insensitive",
-              },
-            },
+            where: { contractId: input.contractId, id: { in: replacedIds.slice(i, i + BATCH) } },
           })
         }
       }

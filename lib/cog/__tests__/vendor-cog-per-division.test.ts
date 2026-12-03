@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import type { Prisma } from "@/lib/generated/prisma/client"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 
 type ContractRow = {
   id: string
@@ -192,6 +194,54 @@ describe("recomputeVendorCogPerDivision", () => {
     expect(byId.get("r-a-other")).toMatchObject({ matchStatus: "off_contract_item", contractId: null })
     expect(byId.get("r-b-shared")).toMatchObject({ matchStatus: "on_contract", contractId: "c-shared" })
     expect(byId.get("r-none")).toMatchObject({ matchStatus: "on_contract", contractId: "c-b" })
+  })
+})
+
+describe("recomputeVendorCogPerDivision for a restricted caller", () => {
+  it("re-matches only the caller's divisions, each on its own, and leaves undivisioned rows alone", async () => {
+    state.divisions = [{ id: "div-a" }, { id: "div-b" }, { id: "div-c" }]
+    state.contracts = [contract("c-a", "div-a", "SKU-A"), contract("c-b", "div-b", "SKU-B")]
+    state.rows = [
+      cogRow("r-a", "div-a", "SKU-B", null),
+      cogRow("r-b", "div-b", "SKU-B", null),
+      cogRow("r-none", null, "SKU-B", null),
+    ]
+
+    await recomputeVendorCogPerDivision("v-1", ["div-b", "div-a", "div-a"])
+
+    expect(state.contractScopes).toEqual([["div-a"], ["div-b"]])
+    expect(state.writes).toEqual([{ id: "r-b", matchStatus: "on_contract", contractId: "c-b" }])
+  })
+
+  it("does nothing for a caller with no divisions", async () => {
+    state.rows = [cogRow("r-none", null, "SKU-B", null)]
+    const summary = await recomputeVendorCogPerDivision("v-1", [])
+    expect(summary.total).toBe(0)
+    expect(state.contractScopes).toEqual([])
+  })
+})
+
+describe("every vendor COG re-match goes through the per-division function", () => {
+  const root = join(import.meta.dirname, "..", "..", "..")
+  const callers = [
+    "lib/actions/vendor-cog.ts",
+    "lib/actions/imports/vendor-cog-import.ts",
+    "lib/actions/admin/vendors.ts",
+    "lib/actions/contracts/delete.ts",
+    "lib/actions/contracts/create.ts",
+    "lib/actions/contracts/update.ts",
+  ]
+
+  it.each(callers)("%s", (file) => {
+    const src = readFileSync(join(root, file), "utf8")
+    expect(src).not.toContain("recomputeMatchStatusesForVendorCog")
+    expect(src).toMatch(/recomputeVendorCogPerDivision|rematchVendorCogForVendors/)
+  })
+
+  it("passes no literal undefined for the unrestricted scope", () => {
+    const src = readFileSync(join(root, "lib/cog/vendor-cog-recompute.ts"), "utf8")
+    expect(src).not.toMatch(/recomputeMatchStatusesForVendorCog\(vendorId, undefined/)
+    expect(src).toContain("UNRESTRICTED_VENDOR_DIVISIONS")
   })
 })
 

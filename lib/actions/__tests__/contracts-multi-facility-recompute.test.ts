@@ -10,7 +10,9 @@ const {
   contractFacilityDeleteManyMock,
   contractFacilityCreateManyMock,
   recomputeMock,
+  vendorCogRematchMock,
 } = vi.hoisted(() => ({
+  vendorCogRematchMock: vi.fn(),
   createMock: vi.fn(),
   updateMock: vi.fn(),
   deleteMock: vi.fn(),
@@ -71,6 +73,10 @@ vi.mock("@/lib/cog/recompute", () => ({
   recomputeMatchStatusesForVendor: (...args: unknown[]) => recomputeMock(...args),
 }))
 
+vi.mock("@/lib/cog/vendor-cog-recompute", () => ({
+  rematchVendorCogForVendors: (...args: unknown[]) => vendorCogRematchMock(...args),
+}))
+
 vi.mock("@/lib/actions/contracts/scoring", () => ({
   recomputeContractScore: vi.fn().mockResolvedValue(undefined),
 }))
@@ -88,6 +94,7 @@ import { assertFacilitiesLinkableByCaller } from "@/lib/contracts/health-system-
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vendorCogRematchMock.mockResolvedValue([])
   recomputeMock.mockResolvedValue({
     total: 0,
     updated: 0,
@@ -201,6 +208,56 @@ describe("updateContract — multi-facility recompute (W2.A.1 H-B)", () => {
       new Set(["v-arthrex|fac-A", "v-arthrex|fac-B"]),
     )
     expect(recomputeMock.mock.calls.length).toBe(2)
+  })
+})
+
+describe("create and update re-match vendor COG like delete", () => {
+  it("createContract re-matches the vendor COG of the contract's vendors and returns a failure", async () => {
+    createMock.mockResolvedValue({
+      id: "c-1",
+      vendorId: "v-arthrex",
+      facilityId: "fac-A",
+      contractFacilities: [],
+    })
+    vendorCogRematchMock.mockResolvedValue([
+      { step: "vendor-cog-rematch (vendor v-arthrex)", reason: "timeout" },
+    ])
+
+    const result = await createContract(baseCreateInput)
+
+    expect(vendorCogRematchMock).toHaveBeenCalledTimes(1)
+    const [vendorIds, context] = vendorCogRematchMock.mock.calls[0] as [Iterable<string>, unknown]
+    expect([...vendorIds]).toEqual(["v-arthrex"])
+    expect(context).toEqual({ action: "createContract", contractId: "c-1" })
+    expect(result.recomputeFailures).toContainEqual({
+      step: "vendor-cog-rematch (vendor v-arthrex)",
+      reason: "timeout",
+    })
+  })
+
+  it("updateContract re-matches vendor COG when an accrual-relevant field changed", async () => {
+    findUniqueOrThrowMock.mockResolvedValue({
+      id: "c-1",
+      vendorId: "v-arthrex",
+      additionalVendorIds: [],
+      facilityId: "fac-A",
+      contractFacilities: [],
+    })
+    updateMock.mockResolvedValue({
+      id: "c-1",
+      vendorId: "v-arthrex",
+      additionalVendorIds: [],
+      facilityId: "fac-A",
+      contractFacilities: [],
+    })
+    findUniqueMock.mockResolvedValue(null)
+
+    await updateContract("c-1", { name: "Renamed" })
+
+    expect(vendorCogRematchMock).toHaveBeenCalledTimes(1)
+    const [vendorIds, context] = vendorCogRematchMock.mock.calls[0] as [Iterable<string>, unknown]
+    expect([...vendorIds]).toEqual(["v-arthrex"])
+    expect(context).toEqual({ action: "updateContract", contractId: "c-1" })
   })
 })
 

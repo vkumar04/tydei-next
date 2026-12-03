@@ -26,10 +26,12 @@ vi.mock("@/lib/db", () => ({
       cb({
         $executeRaw: async () => 0,
         contractPricing: {
-          deleteMany: async (args: { where: { vendorItemNo?: { in: string[] } } }) => {
-            const skus = args.where.vendorItemNo?.in
-            if (!skus) state.rows.clear()
-            else for (const s of skus) state.rows.delete(s.toUpperCase())
+          findMany: async () =>
+            [...state.rows.keys()].map((k) => ({ id: `id-${k}`, vendorItemNo: k })),
+          deleteMany: async (args: { where: { id?: { in: string[] } } }) => {
+            const ids = args.where.id?.in
+            if (!ids) state.rows.clear()
+            else for (const id of ids) state.rows.delete(id.replace(/^id-/, ""))
             return { count: 0 }
           },
           createMany: async (args: { data: { vendorItemNo: string; unitPrice: number }[] }) => {

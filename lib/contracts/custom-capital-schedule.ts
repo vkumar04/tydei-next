@@ -63,3 +63,28 @@ export function buildCustomAmortizationEntries(input: {
   }
   return entries
 }
+
+export function customScheduleCadence(
+  lineItems: ReadonlyArray<{ paymentCadence: Cadence }>,
+): Cadence {
+  return lineItems[0]?.paymentCadence ?? "monthly"
+}
+
+export function customScheduleBalanceTolerance(financedPrincipal: number): number {
+  return Math.max(1, financedPrincipal * 0.0005)
+}
+
+export function customScheduleBalanceProblem(
+  entries: readonly AmortizationEntry[],
+  financedPrincipal: number,
+): string | null {
+  const last = entries[entries.length - 1]
+  if (!last) return null
+  const closing = last.closingBalance
+  if (Math.abs(closing) <= customScheduleBalanceTolerance(financedPrincipal)) return null
+  const money = (n: number) =>
+    Math.abs(n).toLocaleString("en-US", { style: "currency", currency: "USD" })
+  return closing > 0
+    ? `The amounts leave ${money(closing)} of the ${money(financedPrincipal)} financed amount unpaid after period ${last.periodNumber}. Raise the amounts, add periods, or correct the financed amount or interest rate.`
+    : `The amounts pay ${money(closing)} more than the ${money(financedPrincipal)} financed amount by period ${last.periodNumber}. Lower the amounts or correct the financed amount or interest rate.`
+}

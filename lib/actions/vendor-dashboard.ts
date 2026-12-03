@@ -17,7 +17,10 @@ import {
   loadConfirmedCategoryMapsForFacilities,
 } from "@/lib/categories/resolve"
 import { loadContractCategoryMap } from "@/lib/categories/contract-category-map"
-import { splitEarnedRebatesLifetime } from "@/lib/contracts/rebate-capital-filter"
+import {
+  CAPITAL_SPLIT_CONTRACT_SELECT,
+  splitEarnedRebatesLifetime,
+} from "@/lib/contracts/rebate-capital-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { effectiveStatusWhere } from "@/lib/contracts/lifecycle-status"
 
@@ -64,7 +67,7 @@ async function computeVendorDashboardStats(
       select: {
         rebateEarned: true,
         payPeriodEnd: true,
-        contract: { select: { contractType: true } },
+        contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
       },
     }),
     prisma.contract.groupBy({

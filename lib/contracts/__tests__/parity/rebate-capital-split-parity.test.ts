@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  isCapitalAppliedContract,
   isCapitalAppliedContractType,
   splitCollectedRebates,
   splitEarnedRebatesLifetime,
@@ -132,6 +133,47 @@ describe("cash rebates vs capital paydown split", () => {
     expect(reports.totalRebates).toBe(facility.total)
   })
 
+  it("counts a usage contract linked to a capital contract as capital paydown, as the capital schedule does", () => {
+    const linked = [
+      {
+        contract: { contractType: "usage", tieInCapitalContractId: "c-capital" },
+        payPeriodEnd: new Date("2026-03-31"),
+        rebateEarned: 900,
+        collectionDate: new Date("2026-04-10"),
+        rebateCollected: 700,
+      },
+      {
+        contract: { contractType: "usage", tieInCapitalContractId: null },
+        payPeriodEnd: new Date("2026-03-31"),
+        rebateEarned: 100,
+        collectionDate: new Date("2026-04-10"),
+        rebateCollected: 100,
+      },
+    ]
+    expect(isCapitalAppliedContract(linked[0]!.contract)).toBe(true)
+    expect(isCapitalAppliedContract(linked[1]!.contract)).toBe(false)
+    const scheduleApplied = sumRebateAppliedToCapital(
+      linked.filter((r) => r.contract.tieInCapitalContractId === "c-capital"),
+      "tie_in",
+    )
+    const collected = splitCollectedRebates(linked)
+    expect(collected.capitalPaydown).toBe(scheduleApplied)
+    expect(collected).toEqual({ cash: 100, capitalPaydown: 700, total: 800 })
+    expect(splitEarnedRebatesLifetime(linked, TODAY)).toEqual({
+      cash: 100,
+      capitalPaydown: 900,
+      total: 1000,
+    })
+  })
+
+  it("reads sibling rebates into the capital schedule by the same link the split uses", () => {
+    const src = readFileSync(join(ROOT, "lib/actions/contracts/tie-in.ts"), "utf8")
+    expect(src).toContain("tieInCapitalContractId: contract.id")
+    const filter = readFileSync(join(ROOT, "lib/contracts/rebate-capital-filter.ts"), "utf8")
+    expect(filter).toContain("contract.tieInCapitalContractId")
+    expect(filter).toContain("tieInCapitalContractId: true")
+  })
+
   it("treats a row without a contract type as cash", () => {
     const split = splitRebatesByCapital(
       [{ contract: null, v: 5 }, { contract: { contractType: "tie_in" }, v: 7 }],
@@ -150,7 +192,7 @@ describe("cash rebates vs capital paydown split", () => {
     for (const { file, helper } of surfaces) {
       const src = readFileSync(join(ROOT, file), "utf8")
       expect(src).toContain(helper)
-      expect(src).toMatch(/contract:\s*\{\s*select:\s*\{\s*contractType:\s*true\s*\}\s*\}/)
+      expect(src).toContain("contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }")
     }
     const core = readFileSync(join(ROOT, "lib/reports/overview-core.ts"), "utf8")
     expect(core).toContain("splitEarnedRebatesLifetime")

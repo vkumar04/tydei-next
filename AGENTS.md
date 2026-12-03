@@ -803,13 +803,15 @@ never the test.
   discrepancy" and `getCOGStats` counts it; never show such a row as a bare
   "—".
 - **Cash rebates and capital paydown are separate figures.** Rebates on
-  `tie_in` and `capital` contracts pay down the equipment balance. A surface
+  `tie_in` and `capital` contracts, and on a contract linked to a capital
+  contract through `tieInCapitalContractId`, pay down the equipment balance
+  (`isCapitalAppliedContract`, the same set the capital schedule reads). A surface
   that totals rebates across contracts splits them with
   `splitRebatesByCapital` / `splitEarnedRebatesLifetime` and friends
   (`lib/contracts/rebate-capital-filter.ts`), which wrap the canonical earned
   and collected reducers and return `{ cash, capitalPaydown, total }`; render
   it with `RebateCapitalBreakdown` and keep the combined total visible. The
-  rebate query selects `contract: { select: { contractType: true } }`. Pinned
+  rebate query selects `contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }`. Pinned
   by `rebate-capital-split-parity.test.ts`.
 - **A carve-out needs a carve-out term.** Pricing rows may carry a
   `carveOutPercent`, but nothing is carved until the contract has a
@@ -824,21 +826,35 @@ never the test.
   "variable" saves its amounts through `saveCustomCapitalSchedule`
   (`lib/actions/contracts/capital-line-items.ts`), which sets
   `Contract.amortizationShape = "custom"` and rewrites
-  `contract_amortization_schedule` in one transaction. The capital schedule
-  actions and `calculateTieInCapital` (`storedSchedule`) read those rows when
-  they exist and fall back to the even split otherwise. One schedule per
-  contract: it is saved only when the contract has a single capital item.
-- **Vendor COG is re-matched per division.** `recomputeVendorCogPerDivision`
-  (`lib/cog/vendor-cog-recompute.ts`) matches each division's rows against
-  the contracts that division can see, and undivisioned rows against all of
-  the vendor's contracts. `deleteContract` calls it for every vendor on the
-  contract; admins can run it from Admin → Vendors → "Re-match vendor COG"
+  `contract_amortization_schedule` in one transaction. It refuses a contract
+  with more than one capital item and amounts that do not pay off the
+  financed amount (`customScheduleBalanceProblem`, within the larger of $1 and
+  0.05%). `getContractCapitalSchedule` and its vendor twin read the stored
+  rows, dated by the capital item's cadence (`customScheduleCadence`), and the
+  shortfall ledger follows from that schedule.
+- **Vendor COG is re-matched per division.** Every vendor COG re-match goes
+  through `recomputeVendorCogPerDivision(vendorId, divisionIds)`
+  (`lib/cog/vendor-cog-recompute.ts`): each division's rows are matched
+  against the contracts that division can see, so a division's rows never
+  land on another division's contract. With `UNRESTRICTED_VENDOR_DIVISIONS`
+  (`lib/contracts/vendor-cog-scope.ts`, never a literal `undefined`) it covers
+  every division and then the undivisioned rows against all of the vendor's
+  contracts; with a list it covers only those divisions. Callers: the vendor's
+  own re-match and COG import, contract create, update and delete
+  (`rematchVendorCogForVendors`), and Admin → Vendors → "Re-match vendor COG"
   (`adminRematchVendorCog`).
-- **Term writes and accrual recomputes are audited.** `lib/actions/contract-terms.ts`
+- **Term writes and the recompute button are audited.** `lib/actions/contract-terms.ts`
   writes `contract_term.created` / `.updated` / `.deleted` / `.tiers_updated`
-  with before and after snapshots (`lib/contracts/term-audit.ts`);
-  `recomputeAccrualForContract` writes `contract.accruals_recomputed` when it
-  changed rows. An audit failure never fails the write.
+  with before and after snapshots (`lib/contracts/term-audit.ts`). The
+  Recompute Earned Rebates button passes `{ trigger: "recompute_button" }` to
+  `recomputeAccrualForContract`, which writes `contract.accruals_recomputed`;
+  recomputes that follow a term or contract edit are covered by that edit's
+  own audit row. An audit failure never fails the write.
+- **A term update changes only the fields it was given.** `updateTermSchema`
+  carries defaults, so `updateContractTerm` keeps only the keys present in
+  the input; never spread the parsed object. The update also refuses a
+  category scope with no category and `marginal` on an unsupported type when
+  the update touches those fields.
 - **Volume baselines go through one helper.** A volume term with
   `growthOnly` and a `volumeBaseline` pays only on units above the baseline:
   `volumeGrowthBaseline(term, coverage)` (`lib/contracts/recompute/volume-shared.ts`)
@@ -851,8 +867,8 @@ never the test.
   `importContractPricing` writes `pricing.contract_pricing_imported` with the
   mode, the row counts before and after, and whether a carve-out term was
   created or offered. `/api/import-contract-pricing` takes
-  `mode: "replace" | "merge"` (merge upserts by vendor item number and keeps
-  the rest); the Pricing tab shows which mode is active.
+  `mode: "replace" | "merge"` (merge upserts by `normalizeSku` of the vendor
+  item number and keeps the rest); the Pricing tab shows which mode is active.
 - **Editing a contract never re-derives a stored total.** The edit form
   fills `totalValue` from COG only when the stored value is zero
   (`shouldDeriveTotalsOnEdit`).
@@ -974,10 +990,13 @@ extract routes before caching:
   to `spend_rebate`.
 - `extractedTermScope` keeps the extracted scope: a label becomes
   `specific_category`, resolved through `resolveCategoryName`, and a
-  category-scoped term with no category blocks the save.
+  category-scoped term with no category blocks the save. A phrase such as
+  "all Stryker products" is all products only when every word is filler or
+  part of the vendor name passed in `vendorName`.
 - `isEquipmentContributionTerm` / `buildEquipmentContributionSchedule` turn a
   `tie_in_equipment_contribution` term into the stored capital schedule, never
-  rebate tiers.
+  rebate tiers. A term whose type maps to a real term type is never an
+  equipment schedule, whatever its tiers or name say.
 - `normalizeAIRebateValueChecked` reports a value it cannot store as a
   percentage; show `rejectedRebateValueMessage`, never zero it silently.
 

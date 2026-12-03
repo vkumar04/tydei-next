@@ -15,6 +15,8 @@ import {
 } from "@/lib/contracts/capital-line-items"
 import {
   buildCustomAmortizationEntries,
+  customScheduleBalanceProblem,
+  customScheduleCadence,
   customScheduleProblem,
   normalizeCustomScheduleRows,
 } from "@/lib/contracts/custom-capital-schedule"
@@ -256,12 +258,19 @@ export async function saveCustomCapitalSchedule(
         "Capital schedule not saved: add a capital item with a financed amount before entering per-period amounts.",
       )
     }
+    if (lineItems.length !== 1) {
+      throw new Error(
+        `Capital schedule not saved: per-period amounts need exactly one capital item, and this contract has ${lineItems.length}.`,
+      )
+    }
     const entries = buildCustomAmortizationEntries({
       financedPrincipal,
       annualInterestRate: lineItems[0]!.interestRate,
-      cadence: lineItems[0]!.paymentCadence,
+      cadence: customScheduleCadence(lineItems),
       rows,
     })
+    const balanceProblem = customScheduleBalanceProblem(entries, financedPrincipal)
+    if (balanceProblem) throw new Error(`Capital schedule not saved: ${balanceProblem}`)
     await prisma.$transaction(async (tx) => {
       await tx.contractAmortizationSchedule.deleteMany({ where: { contractId: contract.id } })
       await tx.contractAmortizationSchedule.createMany({

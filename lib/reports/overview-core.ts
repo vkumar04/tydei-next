@@ -11,6 +11,7 @@ import {
 } from "@/lib/reports/monthly-trend"
 import {
   splitEarnedRebatesLifetime,
+  type CapitalApplicationContract,
   type RebateCapitalSplit,
 } from "@/lib/contracts/rebate-capital-filter"
 
@@ -39,7 +40,7 @@ export interface OverviewCogRow {
 export interface OverviewRebateRow {
   payPeriodEnd: Date
   rebateEarned: { toString(): string } | number | string | null | undefined
-  contract?: { contractType: string | null | undefined } | null
+  contract?: CapitalApplicationContract | null
 }
 
 export function buildReportOverview(input: {

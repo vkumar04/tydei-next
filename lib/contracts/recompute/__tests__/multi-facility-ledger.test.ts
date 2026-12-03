@@ -165,6 +165,9 @@ vi.mock("@/lib/contracts/health-system-facilities", () => ({
   assertFacilitiesLinkableByCaller: vi.fn(async () => undefined),
 }))
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn(async () => undefined) }))
+vi.mock("@/lib/cog/vendor-cog-recompute", () => ({
+  rematchVendorCogForVendors: vi.fn(async () => []),
+}))
 vi.mock("@/lib/cog/recompute", () => ({
   recomputeMatchStatusesForVendor: vi.fn(async () => ({ updated: 0, changedContractIds: [] })),
 }))
