@@ -3,7 +3,9 @@ import { PrismaClient } from "@/lib/generated/prisma/client"
 import { Pool } from "pg"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { clean } from "./seeds/clean"
-import { seedGuardDecision, seedRefusalMessage } from "./seed-guard"
+import { readdirSync, readFileSync } from "node:fs"
+import path from "node:path"
+import { isLoadedEnvFileName, seedGuardDecision, seedRefusalMessage, type SeedEnvFiles } from "./seed-guard"
 
 dns.setDefaultResultOrder("ipv6first")
 import { seedHealthSystems } from "./seeds/health-systems"
@@ -27,7 +29,17 @@ import { seedInvoices } from "./seeds/invoices"
 import { seedCases } from "./seeds/cases"
 import { seedCrossVendorTieIns } from "./seeds/cross-vendor-tie-ins"
 
-const guard = seedGuardDecision(process.env)
+function loadedEnvFiles(dir: string): SeedEnvFiles {
+  const files: Record<string, string> = {}
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isFile() && isLoadedEnvFileName(entry.name)) {
+      files[entry.name] = readFileSync(path.join(dir, entry.name), "utf8")
+    }
+  }
+  return files
+}
+
+const guard = seedGuardDecision(process.env, loadedEnvFiles(process.cwd()))
 if (!guard.allowed) {
   console.error(seedRefusalMessage(guard.reason))
   process.exit(1)

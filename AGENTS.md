@@ -42,9 +42,8 @@ bun run build            # prisma generate + next build + standalone postbuild
 docker compose up -d     # local Postgres 18 (host port 5435 → 5432)
 bun run db:push          # push schema
 bun run db:migrate       # prisma migrate dev (create a migration)
-bun run db:seed          # seed demo data + qa sanity check
-ALLOW_SEED=1 bun run db:seed  # the seed wipes the DB first; refused without ALLOW_SEED=1 unless the DB is local and named *test*/*e2e*/*tmp*
-bun scripts/check-migration-order.ts origin/dev  # new migrations must sort after the base branch's newest (CI runs it)
+ALLOW_SEED=1 bun run db:seed  # wipe + seed demo data + qa sanity check; refused without ALLOW_SEED=1 unless the DB is local and named *test*/*e2e*/*tmp*
+bun scripts/check-migration-order.ts origin/dev  # new migrations must sort after dev's newest (CI runs it on PRs into dev)
 bun run db:studio        # Prisma Studio
 bun run lint             # oxlint
 bun run lint:ci          # oxlint --deny-warnings — must be clean
@@ -1228,7 +1227,10 @@ machine, so each one keeps its own copy of everything stateful.
   is connected to `tydei`, a restored dump, or a testcontainer) and point `DATABASE_URL` at it. Never run against the shared
   local DB, and never run `bun run db:seed` or `db push` against it without the
   user's consent. The seed runs without `ALLOW_SEED=1` only on a local database
-  whose name contains `test`, `e2e` or `tmp`. Never put `ALLOW_SEED` in `.env`.
+  whose name contains `test`, `e2e` or `tmp`; a remote host also needs
+  `ALLOW_REMOTE_SEED=<exact hostname>`, and Railway hosts are always refused.
+  The seed refuses consent written in a `.env*` file; pass it on the command
+  line.
 - **Logs go to an agent-specific scratch folder** with unique names (agent id
   plus purpose), never a shared path such as `/tmp/dev.log`.
 - **Don't copy `.env` into a worktree.** Export the variables in the shell
@@ -1241,5 +1243,7 @@ machine, so each one keeps its own copy of everything stateful.
   branch. Before opening a PR with a migration, check the open PRs
   (`gh pr list`) and use a timestamp later than any of theirs.
   `lib/__tests__/migration-timestamp-scanner.test.ts` rejects duplicate or
-  malformed names, and CI rejects a new migration that does not sort after the
-  newest one on the base branch.
+  malformed names on every PR. On PRs into `dev`, CI also rejects a new
+  migration that does not sort after the newest one on `dev`. Release PRs into
+  `main` skip that check: never rename a migration that is already on `dev` to
+  satisfy it, because the Railway dev database has applied it under its name.
