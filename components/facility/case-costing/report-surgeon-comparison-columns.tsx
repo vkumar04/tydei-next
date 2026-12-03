@@ -3,12 +3,16 @@
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { TrendingUp, TrendingDown, Minus } from "lucide-react"
-import { pricedCoverageLabel } from "@/lib/case-costing/priced-margin"
+import {
+  estimatedCoverageSuffix,
+  pricedCoverageLabel,
+} from "@/lib/case-costing/priced-margin"
 
 export interface SurgeonComparisonRow {
   name: string
   cases: number
   pricedCases: number
+  estimatedCases: number
   totalSpend: number
   avgMarginPerPricedCase: number | null
   complianceRate: number
@@ -69,6 +73,7 @@ export const surgeonComparisonColumns: ColumnDef<SurgeonComparisonRow>[] = [
           )}
           <div className="text-xs text-muted-foreground">
             {pricedCoverageLabel(row.original.pricedCases, row.original.cases)}
+            {estimatedCoverageSuffix(row.original.estimatedCases)}
           </div>
         </div>
       )

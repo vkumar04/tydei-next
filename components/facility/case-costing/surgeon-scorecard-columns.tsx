@@ -4,7 +4,16 @@ import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { formatCurrency } from "@/lib/formatting"
-import { formatPricedMarginPct, pricedCoverageLabel } from "@/lib/case-costing/priced-margin"
+import {
+  estimatedCoverageSuffix,
+  formatPricedMarginPct,
+  pricedCoverageLabel,
+} from "@/lib/case-costing/priced-margin"
+import {
+  compactReimbursement,
+  contractedMarginNote,
+  reimbursementSplitNote,
+} from "@/lib/case-costing/reimbursement-display"
 import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
 import type { ScoreColor } from "@/lib/case-costing/score-calc"
 import { UNKNOWN_PAYOR_LABEL } from "@/lib/case-costing/payor-mix"
@@ -13,6 +22,13 @@ const COLOR_CLASSES: Record<ScoreColor, string> = {
   green: "bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-300",
   amber: "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
   red: "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300",
+}
+
+export function surgeonScorecardColumnsFor(surgeons: readonly Surgeon[]): ColumnDef<Surgeon>[] {
+  if (surgeons.some((s) => s.estimatedCaseCount > 0)) return surgeonScorecardColumns
+  return surgeonScorecardColumns.filter(
+    (c) => !("accessorKey" in c && c.accessorKey === "totalReimbursement"),
+  )
 }
 
 export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
@@ -66,6 +82,22 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
     ),
   },
   {
+    accessorKey: "totalReimbursement",
+    header: "Reimbursement",
+    accessorFn: (row) => row.totalReimbursement,
+    meta: { filterVariant: "range", filterLabel: "Reimbursement" },
+    cell: ({ row }) => {
+      const s = row.original
+      const note = reimbursementSplitNote(s)
+      return (
+        <div className="flex flex-col text-right tabular-nums">
+          <span>{s.pricedCaseCount > 0 ? compactReimbursement(s.totalReimbursement) : "—"}</span>
+          {note && <span className="text-xs text-muted-foreground">{note}</span>}
+        </div>
+      )
+    },
+  },
+  {
     accessorKey: "avgMarginPct",
     header: "Margin %",
     accessorFn: (row) => row.avgMarginPct ?? undefined,
@@ -90,7 +122,11 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
           </span>
           <span className="text-xs text-muted-foreground">
             {pricedCoverageLabel(s.pricedCaseCount, s.caseCount)}
+            {estimatedCoverageSuffix(s.estimatedCaseCount)}
           </span>
+          {contractedMarginNote(s) && (
+            <span className="text-xs text-muted-foreground">{contractedMarginNote(s)}</span>
+          )}
         </div>
       )
     },

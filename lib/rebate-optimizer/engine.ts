@@ -391,6 +391,7 @@ export function buildRebateOpportunities(
         ? {
             tierNumber: picked.dip.tier.nextTier.tierNumber,
             threshold: picked.dip.threshold,
+            bandEnd: picked.dip.bandEnd,
             payable: picked.dip.payable,
             shortfall: picked.dip.shortfall,
           }

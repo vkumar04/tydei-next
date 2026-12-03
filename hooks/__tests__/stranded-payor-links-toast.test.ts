@@ -34,8 +34,13 @@ describe("warnStrandedPayorLinks", () => {
 
   it("says a non-eligible status makes the links fall back to payor-class matching", () => {
     const message = strandedPayorLinksMessage("Edit", { outOfTerm: 0, ineligible: 2 })
-    expect(message).toContain("2 linked cases do not price from this contract")
-    expect(message).toContain("payor-class matching applies")
+    expect(message).toContain("The link on 2 linked cases is ignored")
+    expect(message).toContain("A case with a stored reimbursement keeps that amount")
+    expect(message).toContain("any other is priced by payor-class matching")
+    expect(message).not.toContain("do not price from this contract")
+    expect(strandedPayorLinksMessage("Edit", { outOfTerm: 0, ineligible: 1 })).toContain(
+      "The link on 1 linked case is ignored",
+    )
     expect(message).not.toMatch(/\bnow\b|no longer/)
   })
 

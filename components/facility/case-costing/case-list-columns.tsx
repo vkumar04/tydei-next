@@ -4,6 +4,8 @@ import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { formatCurrency, formatDate, formatPercent } from "@/lib/formatting"
+import type { ReimbursementBasis } from "@/lib/case-costing/reimbursement-basis"
+import { ReimbursementBasisBadge } from "./reimbursement-basis"
 
 export interface CaseListRow {
   id: string
@@ -13,6 +15,8 @@ export interface CaseListRow {
   cpt: string
   totalSpend: number
   totalReimbursement: number
+  reimbursementBasis: ReimbursementBasis
+  reimbursementContractName: string | null
   marginPct: number
   grossMargin: number
   trend: string
@@ -65,11 +69,18 @@ export const caseListColumns: ColumnDef<CaseListRow>[] = [
     accessorFn: (row) => row.totalReimbursement,
     meta: { filterVariant: "range", filterLabel: "Reimb." },
     cell: ({ row }) => (
-      <span className="text-right tabular-nums">
-        {row.original.totalReimbursement > 0
-          ? formatCurrency(row.original.totalReimbursement)
-          : "—"}
-      </span>
+      <div className="flex flex-col items-start gap-1">
+        <span className="text-right tabular-nums">
+          {row.original.totalReimbursement > 0
+            ? formatCurrency(row.original.totalReimbursement)
+            : "—"}
+        </span>
+        <ReimbursementBasisBadge
+          amount={row.original.totalReimbursement}
+          basis={row.original.reimbursementBasis}
+          contractName={row.original.reimbursementContractName}
+        />
+      </div>
     ),
   },
   {

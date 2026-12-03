@@ -29,8 +29,8 @@ describe("computePayorMix", () => {
 
   it("single-payor → 100% share on that payor, 0 on all others", () => {
     const cases: CaseWithPayor[] = [
-      { payorType: "commercial", totalReimbursement: 5000 },
-      { payorType: "commercial", totalReimbursement: 3000 },
+      { reimbursementBasis: "stored", payorType: "commercial", totalReimbursement: 5000 },
+      { reimbursementBasis: "stored", payorType: "commercial", totalReimbursement: 3000 },
     ]
     const r = computePayorMix(cases)
     expect(r.totalCases).toBe(2)
@@ -47,11 +47,11 @@ describe("computePayorMix", () => {
 
   it("multi-payor shares sum to 1 across classified cases", () => {
     const cases: CaseWithPayor[] = [
-      { payorType: "commercial", totalReimbursement: 1000 },
-      { payorType: "commercial", totalReimbursement: 2000 },
-      { payorType: "medicare", totalReimbursement: 500 },
-      { payorType: "medicaid", totalReimbursement: 100 },
-      { payorType: "workers_comp", totalReimbursement: 200 },
+      { reimbursementBasis: "stored", payorType: "commercial", totalReimbursement: 1000 },
+      { reimbursementBasis: "stored", payorType: "commercial", totalReimbursement: 2000 },
+      { reimbursementBasis: "stored", payorType: "medicare", totalReimbursement: 500 },
+      { reimbursementBasis: "stored", payorType: "medicaid", totalReimbursement: 100 },
+      { reimbursementBasis: "stored", payorType: "workers_comp", totalReimbursement: 200 },
     ]
     const r = computePayorMix(cases)
     const sumShares =
@@ -72,9 +72,9 @@ describe("computePayorMix", () => {
 
   it("null-payor cases counted separately via casesWithoutPayor and NOT in share denominator", () => {
     const cases: CaseWithPayor[] = [
-      { payorType: "commercial", totalReimbursement: 1000 },
-      { payorType: null, totalReimbursement: 200 },
-      { payorType: null, totalReimbursement: 300 },
+      { reimbursementBasis: "stored", payorType: "commercial", totalReimbursement: 1000 },
+      { reimbursementBasis: "stored", payorType: null, totalReimbursement: 200 },
+      { reimbursementBasis: "stored", payorType: null, totalReimbursement: 300 },
     ]
     const r = computePayorMix(cases)
     expect(r.totalCases).toBe(3)
@@ -87,8 +87,8 @@ describe("computePayorMix", () => {
 
   it("zero reimbursement cases → safe (no NaN), still counted in shares", () => {
     const cases: CaseWithPayor[] = [
-      { payorType: "medicare", totalReimbursement: 0 },
-      { payorType: "medicare", totalReimbursement: 0 },
+      { reimbursementBasis: "stored", payorType: "medicare", totalReimbursement: 0 },
+      { reimbursementBasis: "stored", payorType: "medicare", totalReimbursement: 0 },
     ]
     const r = computePayorMix(cases)
     expect(r.totalReimbursement).toBe(0)
@@ -99,8 +99,8 @@ describe("computePayorMix", () => {
 
   it("all-null cases → all shares 0, casesWithoutPayor equals totalCases", () => {
     const cases: CaseWithPayor[] = [
-      { payorType: null, totalReimbursement: 100 },
-      { payorType: null, totalReimbursement: 200 },
+      { reimbursementBasis: "stored", payorType: null, totalReimbursement: 100 },
+      { reimbursementBasis: "stored", payorType: null, totalReimbursement: 200 },
     ]
     const r = computePayorMix(cases)
     expect(r.totalCases).toBe(2)
@@ -123,9 +123,9 @@ describe("computePayorMix", () => {
 
   it("reimbursement per payor sums correctly across multiple cases of same type", () => {
     const cases: CaseWithPayor[] = [
-      { payorType: "private", totalReimbursement: 100 },
-      { payorType: "private", totalReimbursement: 250 },
-      { payorType: "other", totalReimbursement: 50 },
+      { reimbursementBasis: "stored", payorType: "private", totalReimbursement: 100 },
+      { reimbursementBasis: "stored", payorType: "private", totalReimbursement: 250 },
+      { reimbursementBasis: "stored", payorType: "other", totalReimbursement: 50 },
     ]
     const r = computePayorMix(cases)
     expect(r.reimbursementByPayor.private).toBe(350)
@@ -135,7 +135,7 @@ describe("computePayorMix", () => {
 
   it("every PayorType key is pre-initialized so callers never hit undefined", () => {
     const cases: CaseWithPayor[] = [
-      { payorType: "commercial", totalReimbursement: 1 },
+      { reimbursementBasis: "stored", payorType: "commercial", totalReimbursement: 1 },
     ]
     const r = computePayorMix(cases)
     expect(Object.keys(r.shares).sort()).toEqual(
@@ -162,8 +162,8 @@ describe("computePayorMix", () => {
 
   it("non-finite reimbursement coerced to 0 (defensive against bad inputs)", () => {
     const cases: CaseWithPayor[] = [
-      { payorType: "commercial", totalReimbursement: Number.NaN },
-      { payorType: "commercial", totalReimbursement: 100 },
+      { reimbursementBasis: "stored", payorType: "commercial", totalReimbursement: Number.NaN },
+      { reimbursementBasis: "stored", payorType: "commercial", totalReimbursement: 100 },
     ]
     const r = computePayorMix(cases)
     expect(r.totalReimbursement).toBe(100)

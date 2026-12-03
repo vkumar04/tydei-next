@@ -2,14 +2,82 @@ import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { prisma } from "@/lib/db"
 import { addFooter, addHeader, fmtCurrency, fmtDate, getFinalY } from "./shared"
-import { loadSurgeonScorecardReportData } from "./surgeon-scorecard-data"
 import {
+  loadSurgeonScorecardReportData,
+  type SurgeonScorecardReportData,
+} from "./surgeon-scorecard-data"
+import {
+  estimatedCoverageSuffix,
   formatPricedMarginPct,
+  hasEstimatedReimbursement,
   pricedCoverageLabel,
 } from "@/lib/case-costing/priced-margin"
 
 function pdfMarginPct(marginPct: number | null): string {
   return marginPct === null ? "N/A" : formatPricedMarginPct(marginPct)
+}
+
+export function surgeonScorecardSummaryRows(report: SurgeonScorecardReportData): string[][] {
+  const split = report.margin.split
+  const hasEstimate = hasEstimatedReimbursement(split)
+  return [
+    ["Total Cases", String(report.totalCases)],
+    ["Total Spend", fmtCurrency(report.totalSpend)],
+    ["Total Reimbursement", fmtCurrency(report.totalReimbursement)],
+    ...(hasEstimate
+      ? [
+          ["  Contracted", fmtCurrency(split.contractedReimbursement)],
+          [
+            "  Estimated (other payors' rates)",
+            `${fmtCurrency(report.margin.split.estimatedReimbursement)} · ${split.estimatedCaseCount} case${split.estimatedCaseCount === 1 ? "" : "s"}`,
+          ],
+        ]
+      : []),
+    ["Average Case Cost", fmtCurrency(report.avgCaseCost)],
+    [
+      "Priced Cases",
+      `${pricedCoverageLabel(report.margin.pricedCaseCount, report.margin.caseCount)}${estimatedCoverageSuffix(report.margin.split.estimatedCaseCount)}`,
+    ],
+    ["Margin (priced cases)", fmtCurrency(report.margin.pricedMargin)],
+    ["Margin % (priced cases)", pdfMarginPct(report.margin.marginPct)],
+    ...(hasEstimate
+      ? [["Margin % (contracted only)", pdfMarginPct(report.margin.split.contractedMarginPct)]]
+      : []),
+    ["Surgeons", String(report.surgeons.length)],
+  ]
+}
+
+export function surgeonScorecardTable(report: SurgeonScorecardReportData): {
+  head: string[][]
+  body: string[][]
+} {
+  const hasEstimate = hasEstimatedReimbursement(report.margin.split)
+  return {
+    head: [
+      [
+        "Surgeon",
+        "Cases",
+        "Priced",
+        ...(hasEstimate ? ["Est."] : []),
+        "Spend",
+        "Reimbursement",
+        ...(hasEstimate ? ["Of which est."] : []),
+        "Margin (priced)",
+        "Margin %",
+      ],
+    ],
+    body: report.surgeons.map((r) => [
+      r.name,
+      String(r.caseCount),
+      String(r.pricedCaseCount),
+      ...(hasEstimate ? [String(r.estimatedCaseCount)] : []),
+      fmtCurrency(r.totalSpend),
+      fmtCurrency(r.totalReimbursement),
+      ...(hasEstimate ? [fmtCurrency(r.estimatedReimbursement)] : []),
+      r.pricedCaseCount > 0 ? fmtCurrency(r.pricedMargin) : "N/A",
+      pdfMarginPct(r.avgMarginPct),
+    ]),
+  }
 }
 
 export async function generateSurgeonScorecard(
@@ -48,16 +116,7 @@ export async function generateSurgeonScorecard(
 
   autoTable(doc, {
     startY: y,
-    body: [
-      ["Total Cases", String(report.totalCases)],
-      ["Total Spend", fmtCurrency(report.totalSpend)],
-      ["Total Reimbursement", fmtCurrency(report.totalReimbursement)],
-      ["Average Case Cost", fmtCurrency(report.avgCaseCost)],
-      ["Priced Cases", pricedCoverageLabel(report.margin.pricedCaseCount, report.margin.caseCount)],
-      ["Margin (priced cases)", fmtCurrency(report.margin.pricedMargin)],
-      ["Margin % (priced cases)", pdfMarginPct(report.margin.marginPct)],
-      ["Surgeons", String(report.surgeons.length)],
-    ],
+    body: surgeonScorecardSummaryRows(report),
     theme: "plain",
     styles: { fontSize: 9, cellPadding: 3 },
     columnStyles: {
@@ -81,18 +140,7 @@ export async function generateSurgeonScorecard(
   doc.text("Surgeon Breakdown", 14, y)
   y += 6
 
-  const surgeonHeaders = [
-    ["Surgeon", "Cases", "Priced", "Spend", "Reimbursement", "Margin (priced)", "Margin %"],
-  ]
-  const surgeonRows = report.surgeons.map((r) => [
-    r.name,
-    String(r.caseCount),
-    String(r.pricedCaseCount),
-    fmtCurrency(r.totalSpend),
-    fmtCurrency(r.totalReimbursement),
-    r.pricedCaseCount > 0 ? fmtCurrency(r.pricedMargin) : "N/A",
-    pdfMarginPct(r.avgMarginPct),
-  ])
+  const { head: surgeonHeaders, body: surgeonRows } = surgeonScorecardTable(report)
 
   autoTable(doc, {
     startY: y,

@@ -52,9 +52,11 @@ import {
 } from "recharts"
 import { useCases } from "@/hooks/use-case-costing"
 import {
+  estimatedCoverageSuffix,
   formatPricedMarginPct,
   pricedCoverageLabel,
 } from "@/lib/case-costing/priced-margin"
+import { contractedMarginNote } from "@/lib/case-costing/reimbursement-display"
 import {
   aggregateSurgeonComparison,
   procedureAvgMarginPerPricedCase,
@@ -372,7 +374,16 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                               surgeon.pricedCases,
                               surgeon.totalCases
                             )}
+                            {estimatedCoverageSuffix(surgeon.estimatedCases)}
                           </div>
+                          {surgeon.estimatedCases > 0 && (
+                            <div className="text-xs text-muted-foreground">
+                              {contractedMarginNote({
+                                contractedMarginPct: surgeon.contractedMarginPercent,
+                                estimatedCaseCount: surgeon.estimatedCases,
+                              })}
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell className="text-right">
                           <Badge

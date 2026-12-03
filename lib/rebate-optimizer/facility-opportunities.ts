@@ -367,6 +367,7 @@ export async function buildFacilityRebateOpportunities(
           ? {
               tierNumber: picked.dip.tier.tierNumber,
               threshold: picked.dip.threshold,
+              bandEnd: picked.dip.bandEnd,
               payable: picked.dip.payable,
               shortfall: picked.dip.shortfall,
             }

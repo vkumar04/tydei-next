@@ -254,6 +254,11 @@ describe("getFacilityAveragesForFacility", () => {
       avgMarginPct: null,
       caseCount: 0,
       pricedCaseCount: 0,
+      pricedReimbursement: 0,
+      contractedReimbursement: 0,
+      estimatedReimbursement: 0,
+      estimatedCaseCount: 0,
+      contractedMarginPct: null,
       avgTimeInOrMinutes: null,
     })
   })

@@ -1,4 +1,6 @@
 import { canonicalizePayorWords } from "./payor-name"
+import { reimbursementBasisSplit } from "./priced-margin"
+import type { ReimbursementBasis } from "./reimbursement-basis"
 
 export type PayorType =
   | "commercial"
@@ -11,13 +13,19 @@ export type PayorType =
 export interface CaseWithPayor {
   payorType: PayorType | null
   totalReimbursement: number
+  reimbursementBasis: ReimbursementBasis
 }
 
 export interface PayorMixSummary {
   shares: Record<PayorType, number>
   reimbursementByPayor: Record<PayorType, number>
+  estimatedReimbursementByPayor: Record<PayorType, number>
+  estimatedCasesByPayor: Record<PayorType, number>
   totalCases: number
   totalReimbursement: number
+  contractedReimbursement: number
+  estimatedReimbursement: number
+  estimatedCaseCount: number
   casesWithoutPayor: number
 }
 
@@ -209,39 +217,48 @@ function emptyPayorRecord(): Record<PayorType, number> {
 export function computePayorMix(cases: CaseWithPayor[]): PayorMixSummary {
   const shares = emptyPayorRecord()
   const reimbursementByPayor = emptyPayorRecord()
+  const estimatedReimbursementByPayor = emptyPayorRecord()
+  const estimatedCasesByPayor = emptyPayorRecord()
   const countByPayor = emptyPayorRecord()
+
+  const pricedInput = (c: CaseWithPayor) => ({
+    totalSpend: 0,
+    totalReimbursement: c.totalReimbursement,
+    reimbursementBasis: c.reimbursementBasis,
+  })
+  const total = reimbursementBasisSplit(cases.map(pricedInput))
 
   let totalClassifiedCases = 0
   let casesWithoutPayor = 0
-  let totalReimbursement = 0
-
   for (const c of cases) {
-    const reimbursement = Number.isFinite(c.totalReimbursement)
-      ? c.totalReimbursement
-      : 0
-    totalReimbursement += reimbursement
-
     if (c.payorType === null) {
       casesWithoutPayor += 1
       continue
     }
-
     countByPayor[c.payorType] += 1
-    reimbursementByPayor[c.payorType] += reimbursement
     totalClassifiedCases += 1
   }
 
-  if (totalClassifiedCases > 0) {
-    for (const p of PAYOR_TYPES) {
-      shares[p] = countByPayor[p] / totalClassifiedCases
-    }
+  for (const p of PAYOR_TYPES) {
+    const split = reimbursementBasisSplit(
+      cases.filter((c) => c.payorType === p).map(pricedInput),
+    )
+    reimbursementByPayor[p] = split.pricedReimbursement
+    estimatedReimbursementByPayor[p] = split.estimatedReimbursement
+    estimatedCasesByPayor[p] = split.estimatedCaseCount
+    if (totalClassifiedCases > 0) shares[p] = countByPayor[p] / totalClassifiedCases
   }
 
   return {
     shares,
     reimbursementByPayor,
+    estimatedReimbursementByPayor,
+    estimatedCasesByPayor,
     totalCases: cases.length,
-    totalReimbursement,
+    totalReimbursement: total.pricedReimbursement,
+    contractedReimbursement: total.contractedReimbursement,
+    estimatedReimbursement: total.estimatedReimbursement,
+    estimatedCaseCount: total.estimatedCaseCount,
     casesWithoutPayor,
   }
 }

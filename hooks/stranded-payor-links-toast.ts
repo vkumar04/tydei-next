@@ -15,7 +15,7 @@ export function strandedPayorLinksMessage(
 ): string | null {
   if (stranded.ineligible > 0) {
     const n = stranded.ineligible
-    return `${action} succeeded. ${linkedCases(n)} ${n === 1 ? "does" : "do"} not price from this contract: only active and expired contracts price cases, so the link is ignored and payor-class matching applies. Restore the status or re-link the cases.`
+    return `${action} succeeded. The link on ${linkedCases(n)} is ignored: only active and expired contracts price cases. A case with a stored reimbursement keeps that amount; any other is priced by payor-class matching. Restore the status or re-link the cases.`
   }
   if (stranded.outOfTerm > 0) {
     const n = stranded.outOfTerm

@@ -11,7 +11,10 @@ import {
 } from "@/lib/case-costing/payor-mix"
 import { casePayorMixClass } from "@/lib/case-costing/payor-compatibility"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
-import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
+import {
+  pricedCaseFields,
+  resolveCaseReimbursement,
+} from "@/lib/case-costing/cpt-rate-map"
 
 export async function getFacilityPayorMix(): Promise<PayorMixSummary> {
   const { facility, user } = await requireFacility()
@@ -36,16 +39,18 @@ export async function getFacilityPayorMix(): Promise<PayorMixSummary> {
       payorClass: c.payorClass,
       payorContractId: c.payorContractId,
     }),
-    totalReimbursement: resolveCaseReimbursement(
-      {
-        storedReimbursement: Number(c.totalReimbursement),
-        payorClass: c.payorClass,
-        payorContractId: c.payorContractId,
-        primaryCptCode: c.primaryCptCode,
-        procedureCptCodes: c.procedures.map((p) => p.cptCode),
-      },
-      schedule,
-      c.dateOfSurgery,
+    ...pricedCaseFields(
+      resolveCaseReimbursement(
+        {
+          storedReimbursement: Number(c.totalReimbursement),
+          payorClass: c.payorClass,
+          payorContractId: c.payorContractId,
+          primaryCptCode: c.primaryCptCode,
+          procedureCptCodes: c.procedures.map((p) => p.cptCode),
+        },
+        schedule,
+        c.dateOfSurgery,
+      ),
     ),
   }))
 

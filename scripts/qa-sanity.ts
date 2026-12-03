@@ -1,5 +1,6 @@
 import { prisma } from "../lib/db"
-import { resolveCaseReimbursement } from "../lib/case-costing/cpt-rate-map"
+import { pricedCaseFields, resolveCaseReimbursement } from "../lib/case-costing/cpt-rate-map"
+import { reimbursementBasisSplit } from "../lib/case-costing/priced-margin"
 import { loadPayorRateSchedule } from "../lib/case-costing/payor-rate-schedule"
 import { ContractType, RebateMethod } from "../lib/generated/prisma/enums"
 
@@ -316,25 +317,30 @@ const invariants: Invariant[] = [
         where: { facilityId: facility.id },
         include: { procedures: { select: { cptCode: true } } },
       })
-      const matched = cases.filter(
-        (c) =>
-          resolveCaseReimbursement(
-            {
-              storedReimbursement: Number(c.totalReimbursement),
-              payorClass: c.payorClass,
-              payorContractId: c.payorContractId,
-              primaryCptCode: c.primaryCptCode,
-              procedureCptCodes: c.procedures.map((p) => p.cptCode),
-            },
-            cptRateSchedule,
-            c.dateOfSurgery,
-          ) > 0,
+      const priced = reimbursementBasisSplit(
+        cases.map((c) => ({
+          totalSpend: Number(c.totalSpend),
+          ...pricedCaseFields(
+            resolveCaseReimbursement(
+              {
+                storedReimbursement: Number(c.totalReimbursement),
+                payorClass: c.payorClass,
+                payorContractId: c.payorContractId,
+                primaryCptCode: c.primaryCptCode,
+                procedureCptCodes: c.procedures.map((p) => p.cptCode),
+              },
+              cptRateSchedule,
+              c.dateOfSurgery,
+            ),
+          ),
+        })),
       )
-      const coverage = matched.length / totalCases
+      const matchedCount = priced.pricedCaseCount
+      const coverage = matchedCount / totalCases
       if (coverage < 0.5) {
         return {
           ok: false,
-          detail: `Only ${matched.length}/${totalCases} cases (${(
+          detail: `Only ${matchedCount}/${totalCases} cases (${(
             coverage * 100
           ).toFixed(
             1,

@@ -19,9 +19,14 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
 import {
+  estimatedCoverageSuffix,
   formatPricedMarginPct,
   pricedCoverageLabel,
 } from "@/lib/case-costing/priced-margin"
+import {
+  basisCountsLabel,
+  reimbursementSplitNote,
+} from "@/lib/case-costing/reimbursement-display"
 import { queryKeys } from "@/lib/query-keys"
 import { getPayorContractMarginSummary } from "@/lib/actions/case-costing/payor-margin"
 import { caseCostingQueries } from "./case-costing-queries"
@@ -77,11 +82,23 @@ export function PayorContractMarginCard() {
               <Stat
                 label="Est. Reimbursement"
                 value={formatCurrency(summary.estReimbursement)}
+                sub={
+                  reimbursementSplitNote({
+                    contractedReimbursement: summary.contractedReimbursement,
+                    estimatedReimbursement: summary.estimatedReimbursement,
+                    estimatedCaseCount: summary.estimatedCases,
+                  }) ?? undefined
+                }
               />
               <Stat
                 label="Priced Cases"
                 value={String(summary.pricedCases)}
-                sub={`${pricedCoverageLabel(summary.pricedCases, summary.totalCases)} · stored reimbursement or a contract CPT rate`}
+                sub={[
+                  `${pricedCoverageLabel(summary.pricedCases, summary.totalCases)}${estimatedCoverageSuffix(summary.estimatedCases)} · stored reimbursement or a contract CPT rate`,
+                  basisCountsLabel(summary.basisCounts),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               />
             </div>
             <Card>
@@ -99,6 +116,16 @@ export function PayorContractMarginCard() {
                   {formatCurrency(summary.pricedSpend)} spend ·{" "}
                   {pricedCoverageLabel(summary.pricedCases, summary.totalCases)}
                 </p>
+                {summary.estimatedCases > 0 && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="payor-margin-estimated">
+                    {summary.estimatedCases} pooled case
+                    {summary.estimatedCases === 1 ? " has" : "s have"} no single matching contract and
+                    {summary.estimatedCases === 1 ? " is" : " are"} priced from this contract as an estimate (
+                    {formatCurrency(summary.estimatedReimbursement)}). Margin
+                    without the estimated cases:{" "}
+                    {formatPricedMarginPct(summary.contractedMarginPct)}
+                  </p>
+                )}
                 {summary.unpricedCases > 0 && (
                   <p className="text-xs text-muted-foreground">
                     {summary.unpricedCases} unpriced case

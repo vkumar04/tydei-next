@@ -89,12 +89,15 @@ export function noPayableStepReason(whatIf: OpportunityWhatIf | null): string {
 export interface TierDipNote {
   tierNumber: number
   threshold: number
+  bandEnd: number
   payable: number
   shortfall: number
 }
 
 export function tierDipNote(dip: TierDipNote, targetTier: number, targetThreshold: number): string {
-  return `Tier ${dip.tierNumber} pays less than today: spend between ${formatCurrency(dip.threshold)} and ${formatCurrency(targetThreshold)} earns as little as ${formatCurrency(dip.payable)}, ${formatCurrency(dip.shortfall)} below the current rebate, until Tier ${targetTier} is reached.`
+  const band = `Tier ${dip.tierNumber} pays less than today: spend between ${formatCurrency(dip.threshold)} and ${formatCurrency(dip.bandEnd)} earns as little as ${formatCurrency(dip.payable)}, ${formatCurrency(dip.shortfall)} below the current rebate`
+  if (dip.bandEnd >= targetThreshold) return `${band}, until Tier ${targetTier} is reached.`
+  return `${band}. The first tier that pays more than today is Tier ${targetTier}, at ${formatCurrency(targetThreshold)}.`
 }
 
 export function opportunityTierRateLabel(

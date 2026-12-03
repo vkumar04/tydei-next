@@ -327,12 +327,31 @@ describe("a flat next tier: every surface targets the same later tier that pays 
     expect([row!.nextTier, opp!.nextTierNumber, s.card.nextTierNumber]).toEqual([3, 3, 3])
     expect(row!.projectedAdditionalRebate).toBeCloseTo(200_000 * 0.06 - 60_000 * 0.05, 6)
     for (const found of [row!.dip, opp!.dip, s.card.dip]) {
-      expect(found).toMatchObject({ tierNumber: 2, threshold: 100_000 })
+      expect(found).toMatchObject({ tierNumber: 2, threshold: 100_000, bandEnd: 200_000 })
       expect(found!.payable).toBeCloseTo(expected.payable, 6)
       expect(found!.shortfall).toBeCloseTo(expected.shortfall, 6)
     }
     expect(tierDipNote(row!.dip!, row!.nextTier, row!.nextTierThreshold)).toBe(
       "Tier 2 pays less than today: spend between $100,000 and $200,000 earns as little as $2,000, $1,000 below the current rebate, until Tier 3 is reached.",
+    )
+  })
+
+  it("when several tiers are skipped and only the first dips, the warning names that band alone", async () => {
+    const ladder = [
+      tier(1, 0, 0.05),
+      tier(2, 100_000, 0.02),
+      tier(3, 150_000, 0.02),
+      tier(4, 300_000, 0.06),
+    ]
+    const s = await surfaces(ladder, 60_000)
+    const [row] = s.list
+    const [opp] = s.engine.opportunities
+    expect([row!.nextTier, opp!.nextTierNumber, s.card.nextTierNumber]).toEqual([4, 4, 4])
+    for (const found of [row!.dip, opp!.dip, s.card.dip]) {
+      expect(found).toMatchObject({ tierNumber: 2, threshold: 100_000, bandEnd: 150_000 })
+    }
+    expect(tierDipNote(row!.dip!, row!.nextTier, row!.nextTierThreshold)).toBe(
+      "Tier 2 pays less than today: spend between $100,000 and $150,000 earns as little as $2,000, $1,000 below the current rebate. The first tier that pays more than today is Tier 4, at $300,000.",
     )
   })
 })

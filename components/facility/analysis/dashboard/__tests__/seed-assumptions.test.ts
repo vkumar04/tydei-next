@@ -12,8 +12,10 @@ function emptyData(over: Partial<FacilityAnalysisData> = {}): FacilityAnalysisDa
     netRevenue: 0,
     annualCaseVolume: 0,
     measuredReimbursement: 0,
+    measuredContractedReimbursement: 0,
+    measuredEstimatedReimbursement: 0,
     revenueIsImplied: false,
-    reimbursementCoverage: { withRate: 0, totalCases: 0 },
+    reimbursementCoverage: { withRate: 0, estimated: 0, totalCases: 0 },
     categories: [],
     vendors: [],
     topVendorConcentrationPct: 0,
@@ -81,7 +83,7 @@ describe("seedRevenue — implied revenue must not revert to the rejected figure
       netRevenue: PROXY,
       measuredReimbursement: MEASURED,
       annualCaseVolume: CASES,
-      reimbursementCoverage: { withRate: CASES, totalCases: CASES },
+      reimbursementCoverage: { withRate: CASES, estimated: 0, totalCases: CASES },
       revenueIsImplied: true,
       hasData: true,
     })
@@ -109,7 +111,7 @@ describe("seedRevenue — implied revenue must not revert to the rejected figure
       netRevenue: 5_000_000,
       measuredReimbursement: 5_000_000,
       annualCaseVolume: 100,
-      reimbursementCoverage: { withRate: 50, totalCases: 100 },
+      reimbursementCoverage: { withRate: 50, estimated: 0, totalCases: 100 },
       revenueIsImplied: false,
       hasData: true,
     })
@@ -129,7 +131,7 @@ describe("no case data — spend must still produce coherent revenue", () => {
       netRevenue: PROXY,
       annualCaseVolume: 0,
       measuredReimbursement: 0,
-      reimbursementCoverage: { withRate: 0, totalCases: 0 },
+      reimbursementCoverage: { withRate: 0, estimated: 0, totalCases: 0 },
       revenueIsImplied: true,
       hasData: true,
     })
