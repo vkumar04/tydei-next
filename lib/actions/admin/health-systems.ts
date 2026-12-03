@@ -36,6 +36,7 @@ type HealthSystemRef = Pick<AdminHealthSystemRow, "id" | "name">
 interface FacilityHealthSystemAssignment {
   facilityId: string
   healthSystemId: string | null
+  retainedContractLinks: number
 }
 
 function duplicateCodeError(err: unknown, code: string | null): unknown {
@@ -165,13 +166,22 @@ export async function adminAssignFacilityHealthSystem(
           if (!target) throw new Error("Health system not found")
         }
 
-        if (facility.healthSystemId !== healthSystemId) {
+        const moved = facility.healthSystemId !== healthSystemId
+        if (moved) {
           await tx.facility.update({
             where: { id: facilityId },
             data: { healthSystemId },
           })
         }
-        return { facility, target }
+        const retainedContractLinks =
+          moved && facility.healthSystemId !== null
+            ? await tx.contract.count({
+                where: {
+                  OR: [{ facilityId }, { contractFacilities: { some: { facilityId } } }],
+                },
+              })
+            : 0
+        return { facility, target, retainedContractLinks }
       })
 
       if (result.facility.healthSystemId !== healthSystemId) {
@@ -187,11 +197,12 @@ export async function adminAssignFacilityHealthSystem(
               name: result.facility.healthSystem?.name ?? null,
             },
             to: { id: result.target?.id ?? null, name: result.target?.name ?? null },
+            retainedContractLinks: result.retainedContractLinks,
           },
         })
       }
 
-      return { facilityId, healthSystemId }
+      return { facilityId, healthSystemId, retainedContractLinks: result.retainedContractLinks }
     },
   )
 }

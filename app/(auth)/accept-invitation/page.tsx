@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { auth } from "@/lib/auth-server"
 import { getActiveSession } from "@/lib/auth/active-session"
 import { findOpenInvitationRecipient } from "@/lib/auth/invitation-lookup"
-import { invitationLifetimeLabel } from "@/lib/auth/invitation-expiry"
+import { invitationLifetimeLabel, maskEmail } from "@/lib/auth/invitation-expiry"
 import { SignOutButton } from "@/components/auth/sign-out-button"
 
 function InvitationUnavailable() {
@@ -76,7 +76,7 @@ async function AcceptInvitationContent({
           You&apos;re signed in as{" "}
           <span className="font-medium text-foreground">{session.user.email}</span>
           , but this invitation was sent to{" "}
-          <span className="font-medium text-foreground">{recipient.email}</span>.
+          <span className="font-medium text-foreground">{maskEmail(recipient.email)}</span>.
           Sign out and sign back in with that address to accept it.
         </p>
         <div className="mt-4 space-y-2">

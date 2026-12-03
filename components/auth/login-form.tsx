@@ -12,7 +12,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { signIn } from "@/lib/auth"
 import { resendVerificationEmail } from "@/lib/actions/auth"
-import { EMAIL_NOT_SENT_MESSAGE } from "@/lib/emails/auth-delivery-status"
 import { loginSchema, type LoginInput } from "@/lib/validators"
 import { DemoLoginButtons } from "./demo-login-buttons"
 import type { DemoAccount } from "@/lib/auth/demo-accounts"
@@ -62,9 +61,7 @@ export function LoginForm({ demoAccounts }: LoginFormProps) {
     if (!unverifiedEmail) return
     startResend(async () => {
       const status = await resendVerificationEmail(unverifiedEmail)
-      if (status === "email_failed") {
-        toast.error(EMAIL_NOT_SENT_MESSAGE)
-      } else if (status === "rate_limited") {
+      if (status === "rate_limited") {
         toast.error("Too many requests — please wait a minute and try again.")
       } else {
         toast.success("If that address needs verifying, a new link is on its way.")

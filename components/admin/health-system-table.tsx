@@ -96,6 +96,11 @@ export function HealthSystemTable({ initialCreateOpen = false }: HealthSystemTab
     onSuccess: (r) => {
       invalidate()
       toast.success(r.healthSystemId ? "Facility assigned" : "Facility removed from health system")
+      if (r.retainedContractLinks > 0) {
+        toast.warning(
+          `This facility keeps its ${r.retainedContractLinks} existing contract link${r.retainedContractLinks === 1 ? "" : "s"} from its previous health system. Review those contracts' participating facilities.`,
+        )
+      }
     },
     onError: onError("Failed to change the facility's health system"),
   })

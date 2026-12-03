@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
+import type { ActionFailure } from "@/lib/action-result"
 import {
   updateFacilityProfile,
   updateVendorProfile,
@@ -70,11 +71,12 @@ export function useTeamMembers(orgId: string) {
 
 export function useInviteTeamMember(orgId: string) {
   return useToastMutation(
-    async (input: { email: string; role: string }) => {
-      const result = await inviteTeamMember({ organizationId: orgId, ...input })
-      if (!result.ok) throw new Error(result.error)
+    (input: { email: string; role: string }) =>
+      inviteTeamMember({ organizationId: orgId, ...input }),
+    {
+      invalidate: [queryKeys.settings.team(orgId)],
+      invalidateOnFailure: savedButNotEmailed,
     },
-    { invalidate: [queryKeys.settings.team(orgId)] },
   )
 }
 
@@ -123,6 +125,7 @@ export function useInviteVendorTeamMember(vendorId: string) {
     (input: { email: string; role: VendorInviteRole }) => inviteVendorMember(input),
     {
       invalidate: [queryKeys.settings.team(vendorId)],
+      invalidateOnFailure: savedButNotEmailed,
       success: (r) => `Invitation sent to ${r.data.email}`,
       error: "Could not send the invitation.",
     },
@@ -132,6 +135,7 @@ export function useInviteVendorTeamMember(vendorId: string) {
 export function useResendVendorInvitation(vendorId: string) {
   return useToastMutation((invitationId: string) => resendVendorInvitation(invitationId), {
     invalidate: [queryKeys.settings.team(vendorId)],
+    invalidateOnFailure: savedButNotEmailed,
     success: (r) => `Invitation resent to ${r.data.email}`,
     error: "Could not resend the invitation.",
   })
@@ -143,4 +147,8 @@ export function useCancelVendorInvitation(vendorId: string) {
     success: (r) => `Invitation to ${r.data.email} canceled`,
     error: "Could not cancel the invitation.",
   })
+}
+
+function savedButNotEmailed(failure: ActionFailure): boolean {
+  return failure.code === "EMAIL_NOT_SENT"
 }

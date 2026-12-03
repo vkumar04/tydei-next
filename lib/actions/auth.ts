@@ -116,7 +116,8 @@ export async function requestPasswordReset(
       body: { email, redirectTo: "/reset-password" },
     }),
   )
-  return emailFailed ? "email_failed" : "sent"
+  if (emailFailed) console.error("[requestPasswordReset] reset email was not delivered")
+  return "sent"
 }
 
 export async function resetPassword(
@@ -161,7 +162,8 @@ export async function resendVerificationEmail(
         body: { email, callbackURL: "/dashboard" },
       }),
     )
-    return emailFailed ? "email_failed" : "sent"
+    if (emailFailed) console.error("[resendVerificationEmail] verification email was not delivered")
+    return "sent"
   } catch (err) {
     console.error("[resendVerificationEmail]", err)
     return "sent"

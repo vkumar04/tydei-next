@@ -9,8 +9,10 @@ const {
   hsFindMany,
   facilityFindUnique,
   facilityUpdate,
+  contractCount,
   logAudit,
 } = vi.hoisted(() => ({
+  contractCount: vi.fn(),
   requireAdminMock: vi.fn(),
   hsCreate: vi.fn(),
   hsUpdate: vi.fn(),
@@ -26,6 +28,7 @@ vi.mock("@/lib/db", () => {
   const client = {
     healthSystem: { create: hsCreate, update: hsUpdate, findUnique: hsFindUnique, findMany: hsFindMany },
     facility: { findUnique: facilityFindUnique, update: facilityUpdate },
+    contract: { count: contractCount },
     $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(client),
   }
   return { prisma: client }
@@ -121,7 +124,11 @@ describe("admin health systems", () => {
 
     hsFindUnique.mockResolvedValueOnce({ id: "hs-1", name: "Lighthouse Health" })
     const ok = await adminAssignFacilityHealthSystem({ facilityId: "f1", healthSystemId: "hs-1" })
-    expect(ok).toEqual({ ok: true, data: { facilityId: "f1", healthSystemId: "hs-1" } })
+    expect(ok).toEqual({
+      ok: true,
+      data: { facilityId: "f1", healthSystemId: "hs-1", retainedContractLinks: 0 },
+    })
+    expect(contractCount).not.toHaveBeenCalled()
     expect(facilityUpdate).toHaveBeenCalledWith({
       where: { id: "f1" },
       data: { healthSystemId: "hs-1" },
@@ -135,6 +142,21 @@ describe("admin health systems", () => {
         }),
       }),
     )
+  })
+
+  it("reports the contract links a facility keeps when it moves between health systems", async () => {
+    facilityFindUnique.mockResolvedValue({
+      name: "F",
+      healthSystemId: "hs-old",
+      healthSystem: { name: "Old" },
+    })
+    hsFindUnique.mockResolvedValue({ id: "hs-1", name: "New" })
+    contractCount.mockResolvedValue(3)
+    const moved = await adminAssignFacilityHealthSystem({ facilityId: "f1", healthSystemId: "hs-1" })
+    expect(moved).toMatchObject({ ok: true, data: { retainedContractLinks: 3 } })
+    expect(contractCount).toHaveBeenCalledWith({
+      where: { OR: [{ facilityId: "f1" }, { contractFacilities: { some: { facilityId: "f1" } } }] },
+    })
   })
 
   it("does not write or audit when the assignment is unchanged", async () => {

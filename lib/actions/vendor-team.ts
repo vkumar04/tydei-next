@@ -9,6 +9,7 @@ import { auth } from "@/lib/auth-server"
 import { requireVendor } from "@/lib/actions/auth"
 import { requireCan } from "@/lib/actions/auth-permissions"
 import { rateLimit } from "@/lib/rate-limit"
+import { trackEmailDelivery } from "@/lib/emails/auth-delivery"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
 import {
@@ -143,15 +144,21 @@ export async function inviteVendorMember(input: {
         "Too many invitations sent in the last hour. Please try again later.",
       )
     }
+    const requestHeaders = await headers()
+    let emailFailed = false
     try {
-      await auth.api.createInvitation({
-        body: {
-          email: parsed.email,
-          role: parsed.role,
-          organizationId: caller.organizationId,
-        },
-        headers: await headers(),
-      })
+      emailFailed = (
+        await trackEmailDelivery(() =>
+          auth.api.createInvitation({
+            body: {
+              email: parsed.email,
+              role: parsed.role,
+              organizationId: caller.organizationId,
+            },
+            headers: requestHeaders,
+          }),
+        )
+      ).emailFailed
     } catch (err) {
       throw apiErrorMessage(err)
     }
@@ -160,8 +167,9 @@ export async function inviteVendorMember(input: {
       action: "vendor.member_invited",
       entityType: "vendor",
       entityId: caller.vendorId,
-      metadata: { role: parsed.role },
+      metadata: { role: parsed.role, emailFailed },
     })
+    if (emailFailed) return invitationEmailNotSent()
     return actionOk({ email: parsed.email })
   } catch (err) {
     unstable_rethrow(err)
@@ -203,16 +211,22 @@ export async function resendVendorInvitation(
       )
     }
     const role = baseRole(invitation.role ?? "member") === "admin" ? "admin" : "member"
+    const requestHeaders = await headers()
+    let emailFailed = false
     try {
-      await auth.api.createInvitation({
-        body: {
-          email: invitation.email,
-          role,
-          organizationId: caller.organizationId,
-          resend: true,
-        },
-        headers: await headers(),
-      })
+      emailFailed = (
+        await trackEmailDelivery(() =>
+          auth.api.createInvitation({
+            body: {
+              email: invitation.email,
+              role,
+              organizationId: caller.organizationId,
+              resend: true,
+            },
+            headers: requestHeaders,
+          }),
+        )
+      ).emailFailed
     } catch (err) {
       throw apiErrorMessage(err)
     }
@@ -221,8 +235,9 @@ export async function resendVendorInvitation(
       action: "vendor.member_invitation_resent",
       entityType: "vendor",
       entityId: caller.vendorId,
-      metadata: { invitationId: invitation.id },
+      metadata: { invitationId: invitation.id, emailFailed },
     })
+    if (emailFailed) return invitationEmailNotSent()
     return actionOk({ email: invitation.email })
   } catch (err) {
     unstable_rethrow(err)
@@ -264,5 +279,14 @@ export async function cancelVendorInvitation(
       organizationId,
       invitationId,
     })
+  }
+}
+
+function invitationEmailNotSent(): ActionResult<{ email: string }> {
+  return {
+    ok: false,
+    code: "EMAIL_NOT_SENT",
+    error:
+      "The invitation was saved, but the email could not be sent. Resend it from the pending invitations list.",
   }
 }
