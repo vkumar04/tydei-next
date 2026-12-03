@@ -36,8 +36,8 @@ const DATE_PRESETS: { label: string; months: number }[] = [
 
 function presetRange(months: number): ReportsDateRange {
   const to = new Date()
-  const from = new Date()
-  from.setMonth(from.getMonth() - months)
+  const from = new Date(to)
+  from.setUTCMonth(from.getUTCMonth() - months)
   return {
     from: from.toISOString().split("T")[0],
     to: to.toISOString().split("T")[0],
