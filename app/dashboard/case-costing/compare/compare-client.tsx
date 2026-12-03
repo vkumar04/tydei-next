@@ -51,6 +51,7 @@ import {
   Cell,
 } from "recharts"
 import { useCases } from "@/hooks/use-case-costing"
+import { pricedCaseMargin, type PricedMarginCase } from "@/lib/case-costing/priced-margin"
 
 const COLORS = [
   "#3b82f6",
@@ -115,7 +116,7 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
         totalCases: number
         totalSpend: number
         totalMargin: number
-        totalReimbursement: number
+        priced: PricedMarginCase[]
         compliantCases: number
       }
     >()
@@ -126,23 +127,20 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
         totalCases: 0,
         totalSpend: 0,
         totalMargin: 0,
-        totalReimbursement: 0,
+        priced: [],
         compliantCases: 0,
       }
       entry.totalCases += 1
       entry.totalSpend += c.totalSpend
       entry.totalMargin += c.margin
-      entry.totalReimbursement += c.totalReimbursement
+      entry.priced.push({ totalSpend: c.totalSpend, totalReimbursement: c.totalReimbursement })
       if (c.complianceStatus === "compliant") entry.compliantCases += 1
       bySurgeon.set(key, entry)
     }
     return Array.from(bySurgeon.entries()).map(([name, d]) => {
       const avgSpend = d.totalCases > 0 ? d.totalSpend / d.totalCases : 0
       const avgMargin = d.totalCases > 0 ? d.totalMargin / d.totalCases : 0
-      const marginPct =
-        d.totalReimbursement > 0
-          ? (d.totalMargin / d.totalReimbursement) * 100
-          : 0
+      const marginPct = pricedCaseMargin(d.priced).marginPct ?? 0
       const compliancePct =
         d.totalCases > 0 ? (d.compliantCases / d.totalCases) * 100 : 0
       return {

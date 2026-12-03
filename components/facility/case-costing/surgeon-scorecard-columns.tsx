@@ -4,7 +4,7 @@ import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { formatCurrency, formatPercent } from "@/lib/formatting"
-import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
+import { pricedCoverageLabel, type SurgeonScorecard } from "@/lib/case-costing/priced-margin"
 import type { ScoreColor } from "@/lib/case-costing/score-calc"
 import { UNKNOWN_PAYOR_LABEL } from "@/lib/case-costing/payor-mix"
 
@@ -14,7 +14,7 @@ const COLOR_CLASSES: Record<ScoreColor, string> = {
   red: "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300",
 }
 
-export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
+export const surgeonScorecardColumns: ColumnDef<SurgeonScorecard>[] = [
   {
     accessorKey: "name",
     header: "Surgeon",
@@ -72,18 +72,24 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
     cell: ({ row }) => {
       const s = row.original
       return (
-        <span
-          className={cn(
-            "text-right tabular-nums",
-            s.avgMarginPct >= 30
-              ? "text-green-600 dark:text-green-400"
-              : s.avgMarginPct > 0
-                ? "text-amber-600 dark:text-amber-400"
-                : "text-muted-foreground",
-          )}
-        >
-          {s.totalReimbursement > 0 ? formatPercent(s.avgMarginPct) : "—"}
-        </span>
+        <div className="flex flex-col text-right tabular-nums">
+          <span
+            className={cn(
+              s.pricedCaseCount === 0
+                ? "text-muted-foreground"
+                : s.avgMarginPct >= 30
+                  ? "text-green-600 dark:text-green-400"
+                  : s.avgMarginPct > 0
+                    ? "text-amber-600 dark:text-amber-400"
+                    : "text-muted-foreground",
+            )}
+          >
+            {s.pricedCaseCount > 0 ? formatPercent(s.avgMarginPct) : "—"}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {pricedCoverageLabel(s.pricedCaseCount, s.caseCount)}
+          </span>
+        </div>
       )
     },
   },

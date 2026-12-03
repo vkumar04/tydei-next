@@ -5,11 +5,14 @@ import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency, formatPercent } from "@/lib/formatting"
+import { pricedCoverageLabel } from "@/lib/case-costing/priced-margin"
 
 export interface CaseCostingHeroProps {
   totalCases: number
   avgCostPerCase: number
   avgMarginPct: number
+  pricedCaseCount: number
+  marginCaseCount: number
   onContractPct: number
   lowComplianceCases: number
   scopeLabel: string
@@ -20,13 +23,21 @@ export function CaseCostingHero({
   totalCases,
   avgCostPerCase,
   avgMarginPct,
+  pricedCaseCount,
+  marginCaseCount,
   onContractPct,
   lowComplianceCases,
   scopeLabel,
   isLoading,
 }: CaseCostingHeroProps) {
   const marginTone: "positive" | "negative" | "muted" =
-    avgMarginPct > 0 ? "positive" : avgMarginPct < 0 ? "negative" : "muted"
+    pricedCaseCount === 0
+      ? "muted"
+      : avgMarginPct > 0
+        ? "positive"
+        : avgMarginPct < 0
+          ? "negative"
+          : "muted"
   const complianceTone: "positive" | "negative" | "muted" =
     onContractPct >= 80 ? "positive" : onContractPct >= 50 ? "muted" : "negative"
 
@@ -77,8 +88,8 @@ export function CaseCostingHero({
         />
         <HeroStat
           label="Avg Margin"
-          value={isLoading ? null : formatPercent(avgMarginPct)}
-          sublabel="Reimbursement − spend"
+          value={isLoading ? null : pricedCaseCount > 0 ? formatPercent(avgMarginPct) : "—"}
+          sublabel={`Reimbursement − spend · ${pricedCoverageLabel(pricedCaseCount, marginCaseCount)}`}
           tone={marginTone}
           skeleton={<Skeleton className="h-9 w-28" />}
         />

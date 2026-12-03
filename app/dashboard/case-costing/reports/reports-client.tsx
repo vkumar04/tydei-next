@@ -49,6 +49,7 @@ import {
 import { ChartCard } from "@/components/shared/charts/chart-card"
 import { chartTooltipStyle } from "@/lib/chart-config"
 import { useMountTime } from "@/hooks/use-mount-time"
+import { pricedCoverageLabel } from "@/lib/case-costing/priced-margin"
 import {
   ArrowLeft,
   TrendingUp,
@@ -745,7 +746,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {trueMargin.summary.standardMarginPercent != null
-                          ? `${trueMargin.summary.standardMarginPercent.toFixed(1)}%`
+                          ? `${trueMargin.summary.standardMarginPercent.toFixed(1)}% on ${pricedCoverageLabel(trueMargin.summary.pricedCaseCount, trueMargin.summary.caseCount)}`
                           : "—"}
                       </p>
                     </div>
@@ -761,7 +762,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {trueMargin.summary.trueMarginPercent != null
-                          ? `${trueMargin.summary.trueMarginPercent.toFixed(1)}%`
+                          ? `${trueMargin.summary.trueMarginPercent.toFixed(1)}% on ${pricedCoverageLabel(trueMargin.summary.pricedCaseCount, trueMargin.summary.caseCount)}`
                           : "—"}
                       </p>
                     </div>

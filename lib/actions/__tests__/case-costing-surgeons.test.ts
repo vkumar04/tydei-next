@@ -252,6 +252,8 @@ describe("getFacilityAveragesForFacility", () => {
       avgReimbursementPerCase: 0,
       avgMarginPct: 0,
       avgTimeInOrMinutes: null,
+      pricedCaseCount: 0,
+      caseCount: 0,
     })
   })
 

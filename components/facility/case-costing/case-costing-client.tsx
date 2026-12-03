@@ -78,6 +78,8 @@ export function CaseCostingClient({
       totalCases,
       avgCostPerCase: averages?.avgCaseCost ?? 0,
       avgMarginPct: averages?.avgMarginPct ?? 0,
+      pricedCaseCount: averages?.pricedCaseCount ?? 0,
+      marginCaseCount: averages?.caseCount ?? 0,
       onContractPct: summary?.compliancePercent ?? 0,
       lowComplianceCases: summary?.casesWithLowCompliance ?? 0,
     }
@@ -91,6 +93,8 @@ export function CaseCostingClient({
         totalCases={heroStats.totalCases}
         avgCostPerCase={heroStats.avgCostPerCase}
         avgMarginPct={heroStats.avgMarginPct}
+        pricedCaseCount={heroStats.pricedCaseCount}
+        marginCaseCount={heroStats.marginCaseCount}
         onContractPct={heroStats.onContractPct}
         lowComplianceCases={heroStats.lowComplianceCases}
         scopeLabel={facilityName}

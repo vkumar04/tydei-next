@@ -9,7 +9,7 @@ import { FinancialTab } from "./financial-tab"
 import { ComplianceTab } from "./compliance-tab"
 import { PayorContractsManager } from "./payor-contracts-manager"
 import type { GetCasesForFacilityFilters } from "@/lib/actions/case-costing/cases-list"
-import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
+import type { SurgeonScorecard } from "@/lib/case-costing/priced-margin"
 import type { FacilityAverages } from "@/lib/case-costing/facility-averages"
 import type { PayorMixSummary } from "@/lib/case-costing/payor-mix"
 import type { FacilityCaseComplianceResult } from "@/lib/actions/case-costing/compliance"
@@ -24,13 +24,13 @@ export interface CaseCostingTabsProps {
     onFiltersChange: (next: GetCasesForFacilityFilters) => void
   }
   surgeons: {
-    scorecards: Surgeon[]
+    scorecards: SurgeonScorecard[]
     isLoading: boolean
     payorMix: PayorMixSummary | null
   }
   financial: {
     averages: FacilityAverages | null
-    scorecards: Surgeon[]
+    scorecards: SurgeonScorecard[]
     isLoading: boolean
   }
   compliance: {

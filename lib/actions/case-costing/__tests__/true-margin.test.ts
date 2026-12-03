@@ -350,3 +350,67 @@ describe("getTrueMarginReport — Revenue backfill", () => {
     expect(report.summary.totalRevenue).toBe(9000)
   })
 })
+
+describe("getTrueMarginReport — summary margin % on priced cases", () => {
+  const supply = (extendedCost: number): SupplyRow => ({
+    extendedCost,
+    contractId: null,
+    isOnContract: false,
+    quantity: 1,
+  })
+  const unpriced = (id: string, totalSpend: number): CaseRow => ({
+    id,
+    caseNumber: id,
+    facilityId: "fac-1",
+    surgeonName: "Dr. A",
+    primaryCptCode: "C9290",
+    payorClass: "Medicare",
+    totalSpend,
+    totalReimbursement: 0,
+    dateOfSurgery: new Date("2026-02-01"),
+    supplies: [supply(totalSpend)],
+    procedures: [],
+  })
+
+  it("leaves the spend of unpriced cases out of the summary percentages", async () => {
+    contractRows = []
+    caseRows = [
+      { ...unpriced("priced", 400), totalReimbursement: 1_353 },
+      unpriced("u-1", 20_000),
+      unpriced("u-2", 18_996.03),
+    ]
+
+    const report = await getTrueMarginReport({
+      facilityId: "fac-1",
+      periodStart: "2026-01-01",
+      periodEnd: "2026-02-28",
+    })
+
+    expect(report.summary.totalRevenue).toBe(1_353)
+    expect(report.summary.totalDirectCost).toBeCloseTo(39_396.03, 2)
+    expect(report.summary.caseCount).toBe(3)
+    expect(report.summary.pricedCaseCount).toBe(1)
+    expect(report.summary.pricedDirectCost).toBe(400)
+    expect(report.summary.standardMarginPercent).toBeCloseTo(((1_353 - 400) / 1_353) * 100, 6)
+    expect(report.summary.trueMarginPercent).toBeCloseTo(((1_353 - 400) / 1_353) * 100, 6)
+    expect(report.summary.standardMarginPercent).toBeGreaterThan(0)
+    const pricedRow = report.procedures.find((p) => p.procedureId === "priced")!
+    expect(report.summary.standardMarginPercent).toBeCloseTo(pricedRow.standardMarginPercent!, 6)
+    expect(report.procedures.find((p) => p.procedureId === "u-1")!.standardMarginPercent).toBeNull()
+  })
+
+  it("has no summary percentage when no case is priced", async () => {
+    contractRows = []
+    caseRows = [unpriced("u-1", 500)]
+
+    const report = await getTrueMarginReport({
+      facilityId: "fac-1",
+      periodStart: "2026-01-01",
+      periodEnd: "2026-02-28",
+    })
+
+    expect(report.summary.pricedCaseCount).toBe(0)
+    expect(report.summary.standardMarginPercent).toBeNull()
+    expect(report.summary.trueMarginPercent).toBeNull()
+  })
+})
