@@ -9,7 +9,7 @@ BEGIN
     WHERE c.conname = 'contract_capital_line_item_contractId_fkey'
       AND n.nspname = current_schema()
   ) THEN
-    LOCK TABLE "contract_capital_line_item" IN SHARE ROW EXCLUSIVE MODE;
+    LOCK TABLE "contract", "contract_capital_line_item" IN SHARE ROW EXCLUSIVE MODE;
 
     DELETE FROM "contract_capital_line_item" li
     WHERE NOT EXISTS (
