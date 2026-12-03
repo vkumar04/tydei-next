@@ -17,6 +17,7 @@ import {
 } from "@/lib/contracts/capital-line-items"
 import { sumRebateAppliedToCapital } from "@/lib/contracts/rebate-capital-filter"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { contractAnchorFacilityId } from "@/lib/contracts/contract-facility-scope"
 
 async function getVendorContractCapitalBalance(
   contractId: string,
@@ -155,13 +156,15 @@ export async function getVendorReportData(input: {
     contracts,
     windowStart,
     windowEnd,
-    computeSynthetic: (c) =>
-      c.facilityId
-        ? computeSyntheticContractPeriods(c, c.facilityId, {
+    computeSynthetic: (c) => {
+      const anchorFacilityId = contractAnchorFacilityId(c)
+      return anchorFacilityId
+        ? computeSyntheticContractPeriods(c, anchorFacilityId, {
             start: windowStart,
             end: windowEnd,
           })
-        : Promise.resolve(null),
+        : Promise.resolve(null)
+    },
     resolveCapital: (c) => getVendorContractCapitalBalance(c.id, vendor.id, divisionIds),
   })
 

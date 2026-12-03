@@ -175,7 +175,7 @@ describe("resendTeamInvitation", () => {
     )
   })
 
-  it("cancels an expired invitation before sending a fresh one", async () => {
+  it("sends a fresh invitation before cancelling the expired one", async () => {
     callerIn("org-1")
     invitationFindFirstMock.mockResolvedValue({
       id: "inv-old",
@@ -195,8 +195,47 @@ describe("resendTeamInvitation", () => {
         body: { email: "a@example.com", role: "member", organizationId: "org-1", resend: false },
       }),
     )
-    expect(authCancelInvitationMock.mock.invocationCallOrder[0]).toBeLessThan(
-      authCreateInvitationMock.mock.invocationCallOrder[0]!,
+    expect(authCreateInvitationMock.mock.invocationCallOrder[0]).toBeLessThan(
+      authCancelInvitationMock.mock.invocationCallOrder[0]!,
+    )
+  })
+
+  it("leaves the expired invitation alone when the new one cannot be created", async () => {
+    callerIn("org-1")
+    invitationFindFirstMock.mockResolvedValue({
+      id: "inv-old",
+      email: "a@example.com",
+      role: "member",
+      organizationId: "org-1",
+      expiresAt: new Date(Date.now() - 86_400_000),
+    })
+    authCreateInvitationMock.mockRejectedValue(
+      new APIError("FORBIDDEN", { message: "Invitation limit reached" }),
+    )
+    await expect(resendTeamInvitation("inv-old")).resolves.toEqual({
+      ok: false,
+      error: "Invitation limit reached",
+    })
+    expect(authCancelInvitationMock).not.toHaveBeenCalled()
+  })
+
+  it("keeps the new invitation and reports success when cancelling the expired one fails", async () => {
+    callerIn("org-1")
+    invitationFindFirstMock.mockResolvedValue({
+      id: "inv-old",
+      email: "a@example.com",
+      role: "member",
+      organizationId: "org-1",
+      expiresAt: new Date(Date.now() - 86_400_000),
+    })
+    authCreateInvitationMock.mockResolvedValue({})
+    authCancelInvitationMock.mockRejectedValue(
+      new APIError("BAD_REQUEST", { message: "Invitation not found" }),
+    )
+    await expect(resendTeamInvitation("inv-old")).resolves.toEqual({ ok: true, data: null })
+    expect(console.error).toHaveBeenCalledWith(
+      "[resendTeamInvitation] new invitation sent; the expired one was not cancelled",
+      expect.objectContaining({ invitationId: "inv-old" }),
     )
   })
 

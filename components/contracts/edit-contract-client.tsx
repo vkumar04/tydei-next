@@ -34,6 +34,7 @@ import { shouldDeriveTotalsOnEdit } from "@/lib/contracts/edit-auto-fill"
 import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
 import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import { selectScopeableCategories } from "@/lib/contracts/scopeable-categories"
+import { linkedCategoryOption } from "@/lib/categories/linked-category-option"
 import { ContractDocumentsList } from "@/components/contracts/contract-documents-list"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
@@ -177,9 +178,9 @@ function EditContractForm({
     const linked = [
       contract.productCategory,
       ...(contract.contractCategories ?? []).map((cc) => cc.productCategory),
-    ].filter((c): c is { id: string; name: string } => !!c && !seen.has(c.id))
+    ].filter((c): c is NonNullable<typeof c> => !!c && !seen.has(c.id))
     const extra = Array.from(new Map(linked.map((c) => [c.id, c] as const)).values())
-    return [...base, ...extra.map((c) => ({ id: c.id, name: c.name, isGlobal: false }))]
+    return [...base, ...extra.map(linkedCategoryOption)]
   }, [liveCategories, categories, contract.productCategory, contract.contractCategories])
   const { data: liveMappedCategories } = useQuery({
     queryKey: queryKeys.categories.mappedUniverse,

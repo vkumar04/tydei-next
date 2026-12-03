@@ -2,9 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const trackEmailDelivery = vi.hoisted(() => vi.fn())
 const rateLimit = vi.hoisted(() => vi.fn(() => ({ success: true })))
+const deferred = vi.hoisted(() => [] as (() => Promise<unknown>)[])
 
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }))
-vi.mock("next/server", () => ({ connection: vi.fn(async () => undefined) }))
+vi.mock("next/server", () => ({
+  connection: vi.fn(async () => undefined),
+  after: vi.fn((task: () => Promise<unknown>) => {
+    deferred.push(task)
+  }),
+}))
 vi.mock("@/lib/auth-server", () => ({
   auth: {
     api: {
@@ -23,8 +29,14 @@ import { maskEmail } from "@/lib/auth/invitation-expiry"
 
 beforeEach(() => {
   vi.clearAllMocks()
+  deferred.length = 0
   rateLimit.mockReturnValue({ success: true })
 })
+
+async function runDeferred() {
+  const tasks = deferred.splice(0)
+  for (const task of tasks) await task()
+}
 
 describe("public auth email actions do not reveal whether an account exists", () => {
   it.each([
@@ -37,6 +49,7 @@ describe("public auth email actions do not reveal whether an account exists", ()
       return { emailFailed: true }
     })
     expect(await action("real-user@example.com")).toBe("sent")
+    await runDeferred()
     expect(consoleError).toHaveBeenCalled()
     consoleError.mockClear()
 
@@ -45,13 +58,45 @@ describe("public auth email actions do not reveal whether an account exists", ()
       return { emailFailed: false }
     })
     expect(await action("nobody@example.com")).toBe("sent")
+    await runDeferred()
     expect(consoleError).not.toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
+  it.each([
+    ["requestPasswordReset", requestPasswordReset],
+    ["resendVerificationEmail", resendVerificationEmail],
+  ] as const)("%s answers before the account lookup and email send run", async (_name, action) => {
+    let settled = false
+    trackEmailDelivery.mockImplementation(async (fn: () => Promise<unknown>) => {
+      await fn()
+      settled = true
+      return { emailFailed: false }
+    })
+    expect(await action("real-user@example.com")).toBe("sent")
+    expect(trackEmailDelivery).not.toHaveBeenCalled()
+    expect(settled).toBe(false)
+    expect(deferred).toHaveLength(1)
+    await runDeferred()
+    expect(settled).toBe(true)
+  })
+
+  it.each([
+    ["requestPasswordReset", requestPasswordReset],
+    ["resendVerificationEmail", resendVerificationEmail],
+  ] as const)("%s logs a failure in the background and still says sent", async (_name, action) => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    trackEmailDelivery.mockRejectedValue(new Error("db down"))
+    expect(await action("someone@example.com")).toBe("sent")
+    await runDeferred()
+    expect(consoleError).toHaveBeenCalled()
     consoleError.mockRestore()
   })
 
   it("still reports rate limiting", async () => {
     rateLimit.mockReturnValue({ success: false })
     expect(await requestPasswordReset("someone@example.com")).toBe("rate_limited")
+    expect(deferred).toHaveLength(0)
   })
 })
 
