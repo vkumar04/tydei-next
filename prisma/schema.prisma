@@ -1646,10 +1646,12 @@ model Invoice {
   status           String   @default("pending")
   disputeStatus    InvoiceDisputeStatus @default(none)
   disputeNote      String?
+  disputeResolutionNote String?
   disputeAt        DateTime?
   statedTotal      Decimal? @db.Decimal(14, 2)
   validationFlags  String[] @default([])
   validatedAt      DateTime?
+  duplicateOfId    String?
   paidAt           DateTime?
   createdAt        DateTime @default(now())
 
@@ -1657,10 +1659,13 @@ model Invoice {
   vendor        Vendor          @relation(fields: [vendorId], references: [id])
   purchaseOrder PurchaseOrder?  @relation(fields: [purchaseOrderId], references: [id])
   lineItems     InvoiceLineItem[]
+  duplicateOf   Invoice?        @relation("InvoiceDuplicateOf", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates    Invoice[]       @relation("InvoiceDuplicateOf")
 
   @@index([facilityId])
   @@index([vendorId])
   @@index([purchaseOrderId])
+  @@index([duplicateOfId])
   @@map("invoice")
 }
 

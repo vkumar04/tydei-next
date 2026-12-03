@@ -99,17 +99,9 @@ export function VendorInvoiceSubmitDialog({
       return result.data
     },
     onSuccess: (result) => {
-      if (result.findingCount === null) {
-        toast.success(`Invoice ${result.invoiceNumber} submitted`, {
-          description: "The facility will validate it during review.",
-        })
-      } else if (result.findingCount > 0) {
-        toast.warning(`Invoice ${result.invoiceNumber} submitted`, {
-          description: `Validation found ${result.findingCount} item${result.findingCount === 1 ? "" : "s"} the facility will review.`,
-        })
-      } else {
-        toast.success(`Invoice ${result.invoiceNumber} submitted — no validation findings`)
-      }
+      toast.success(`Invoice ${result.invoiceNumber} submitted`, {
+        description: "The facility validates it against its contracts during review.",
+      })
       queryClient.invalidateQueries({ queryKey: queryKeys.invoices.all })
       onOpenChange(false)
       setForm(EMPTY_FORM)

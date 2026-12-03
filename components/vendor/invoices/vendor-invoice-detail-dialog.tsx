@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   DollarSign,
   FileText,
+  Lock,
   Package,
   TrendingDown,
   TrendingUp,
@@ -125,44 +126,64 @@ export function VendorInvoiceDetailDialog({
                 </div>
                 <p className="text-lg font-semibold">{invoice.lineItemCount}</p>
               </div>
-              <div className="rounded-lg border p-3 space-y-1">
-                <div className="flex items-center gap-1.5">
-                  {invoice.variancePercent > 0 ? (
-                    <TrendingUp className="h-3.5 w-3.5 text-red-500" />
-                  ) : (
-                    <TrendingDown className="h-3.5 w-3.5 text-green-500" />
-                  )}
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                    Variance
+              {invoice.pricingVisible &&
+              invoice.variance !== null &&
+              invoice.variancePercent !== null ? (
+                <div className="rounded-lg border p-3 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    {invoice.variancePercent > 0 ? (
+                      <TrendingUp className="h-3.5 w-3.5 text-red-500" />
+                    ) : (
+                      <TrendingDown className="h-3.5 w-3.5 text-green-500" />
+                    )}
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                      Variance
+                    </p>
+                  </div>
+                  <p className="text-lg font-semibold">
+                    {formatCurrency(invoice.variance)}{" "}
+                    <span
+                      className={`text-sm ${invoice.variancePercent > 0 ? "text-red-600 dark:text-red-400" : "text-green-600 dark:text-green-400"}`}
+                    >
+                      ({invoice.variancePercent > 0 ? "+" : ""}
+                      {invoice.variancePercent.toFixed(1)}%)
+                    </span>
                   </p>
                 </div>
-                <p className="text-lg font-semibold">
-                  {formatCurrency(invoice.variance)}{" "}
-                  <span
-                    className={`text-sm ${invoice.variancePercent > 0 ? "text-red-600 dark:text-red-400" : "text-green-600 dark:text-green-400"}`}
-                  >
-                    ({invoice.variancePercent > 0 ? "+" : ""}
-                    {invoice.variancePercent.toFixed(1)}%)
-                  </span>
-                </p>
-              </div>
-              <div className="rounded-lg border p-3 space-y-1">
-                <div className="flex items-center gap-1.5">
-                  <AlertTriangle className="h-3.5 w-3.5 text-orange-500" />
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                    Flagged Items
+              ) : (
+                <div className="rounded-lg border p-3 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                      Contract pricing
+                    </p>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {invoice.validated
+                      ? "Reviewed by the facility"
+                      : "Not validated yet"}
                   </p>
                 </div>
-                <p className="text-lg font-semibold">
-                  {invoice.flaggedCount}
-                  {invoice.flaggedCount > 0 && (
-                    <span className="text-sm text-red-500 ml-1">issues</span>
-                  )}
-                </p>
-              </div>
+              )}
+              {invoice.flaggedCount !== null && (
+                <div className="rounded-lg border p-3 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 text-orange-500" />
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                      Flagged Items
+                    </p>
+                  </div>
+                  <p className="text-lg font-semibold">
+                    {invoice.flaggedCount}
+                    {invoice.flaggedCount > 0 && (
+                      <span className="text-sm text-red-500 ml-1">issues</span>
+                    )}
+                  </p>
+                </div>
+              )}
             </div>
 
-            {invoice.flaggedCount > 0 && (
+            {invoice.flaggedCount !== null && invoice.flaggedCount > 0 && (
               <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 p-4">
                 <div className="flex items-center gap-2 text-red-800 dark:text-red-300">
                   <AlertTriangle className="h-5 w-5" />
@@ -236,6 +257,11 @@ export function VendorInvoiceDetailDialog({
                   This invoice is under dispute. Please review the flagged
                   items and contact the facility for resolution.
                 </p>
+                {invoice.disputeNote && (
+                  <p className="text-sm text-red-800 dark:text-red-200 mt-2 whitespace-pre-wrap">
+                    {invoice.disputeNote}
+                  </p>
+                )}
               </div>
             )}
 

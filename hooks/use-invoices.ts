@@ -5,7 +5,6 @@ import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
   getInvoices,
-  getInvoicesForVendor,
   getInvoice,
   getInvoiceSummary,
   importInvoice,
@@ -18,6 +17,7 @@ import {
   revalidateInvoice,
   revalidateAllInvoices,
 } from "@/lib/actions/invoices"
+import { getInvoicesForVendor } from "@/lib/actions/vendor-invoices"
 import {
   flagInvoiceAsDisputed,
   resolveInvoiceDispute,

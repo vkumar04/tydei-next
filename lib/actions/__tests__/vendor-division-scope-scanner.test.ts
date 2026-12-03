@@ -381,6 +381,37 @@ export function scanSource(file: string, original: string): Violation[] {
     }
   }
 
+  if (file !== INVOICE_PRICING_GATE_FILE) {
+    const pricingReadRe = new RegExp(
+      `\\b(?:prisma|tx)\\.(invoice|invoiceLineItem)\\.(?:${READ_OPS})\\s*\\(`,
+      "g",
+    )
+    let pr: RegExpExecArray | null
+    while ((pr = pricingReadRe.exec(src))) {
+      const region = enclosingFunctionRegion(src, pr.index)
+      if (!vendorOnlyFile && !VENDOR_SIDE_MARKERS.some((re) => re.test(region))) continue
+      const open = pr.index + pr[0].length - 1
+      const args = src.slice(open + 1, matchClose(src, open))
+      if (/\binclude\s*:/.test(args)) {
+        push(pr.index, "vendor-invoice-include", src.slice(pr.index, pr.index + 160))
+        continue
+      }
+      const pricingSelect =
+        INVOICE_PRICING_FIELD_RE.test(args) || /\bselect\s*:\s*[A-Za-z_$]/.test(args)
+      if (pricingSelect && !region.includes(INVOICE_PRICING_GATE)) {
+        push(pr.index, "ungated-vendor-invoice-pricing", src.slice(pr.index, pr.index + 160))
+      }
+    }
+    const callRe = new RegExp(INVOICE_PRICING_CALL_RE.source, "g")
+    let pc: RegExpExecArray | null
+    while ((pc = callRe.exec(src))) {
+      const region = enclosingFunctionRegion(src, pc.index)
+      if (!vendorOnlyFile && !VENDOR_SIDE_MARKERS.some((re) => re.test(region))) continue
+      if (region.includes(INVOICE_PRICING_GATE)) continue
+      push(pc.index, "ungated-vendor-invoice-pricing", src.slice(pc.index, pc.index + 160))
+    }
+  }
+
   const rawScopeVars = scopeIdentifiers(src, RAW_SQL_HELPERS)
   for (const raw of rawSqlTemplates(file, src)) {
     const region = enclosingFunctionRegion(src, raw.index)
@@ -442,6 +473,12 @@ export function scanSource(file: string, original: string): Violation[] {
   return out
 }
 
+const INVOICE_PRICING_GATE_FILE = "lib/invoices/vendor-rows.ts"
+const INVOICE_PRICING_GATE = "gateVendorInvoicePricing("
+const INVOICE_PRICING_FIELD_RE =
+  /\b(?:contractPrice|variancePercent|varianceAmount|poExcessAmount|poExcessQuantity|pricingContractId|validationFlags|duplicateOfId|disputeResolutionNote|priceVariance)\s*:/
+const INVOICE_PRICING_CALL_RE =
+  /\b(?:invoiceRowValidation|invoiceValidationTotals|summarizeInvoices|computeInvoiceValidation|vendorInvoiceRow)\s*\(|\.discrepancyCount\b/
 const CONTRACT_TABLE_SQL = /\b(?:FROM|JOIN)\s+"?contract"?(?![_A-Za-z0-9])/i
 const PRICING_TABLE_SQL = /\b(?:FROM|JOIN)\s+"?(?:contract_pricing|pricing_file)"?(?![_A-Za-z0-9])/i
 const VENDOR_KEY_SQL =
@@ -1052,6 +1089,76 @@ describe("vendor division-scope scanner", () => {
   await prisma.invoice.findFirst({
     where: { AND: [{ vendorId: vendor.id }, invoiceDivisionVisibleWhere(vendor.id, divisionIds)] },
   })
+}`),
+      )
+      expect(v).toEqual([])
+    })
+
+    it("flags a vendor invoice read that returns pricing fields without the pricing gate", () => {
+      const v = scanSource(
+        "lib/actions/vendor-x.ts",
+        fixture(`export async function f() {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  return prisma.invoice.findMany({
+    where: { AND: [{ vendorId: vendor.id }, invoiceDivisionVisibleWhere(vendor.id, divisionIds)] },
+    select: { id: true, lineItems: { select: { contractPrice: true, varianceAmount: true } } },
+  })
+}`),
+      )
+      expect(v.map((x) => x.rule)).toContain("ungated-vendor-invoice-pricing")
+    })
+
+    it("flags a vendor invoice read through a select constant, an include, or a validation total without the gate", () => {
+      const v = scanSource(
+        "lib/actions/invoices.ts",
+        fixture(`export async function a() {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  return prisma.invoice.findMany({
+    where: { AND: [{ vendorId: vendor.id }, invoiceDivisionVisibleWhere(vendor.id, divisionIds)] },
+    select: LIST_SELECT,
+  })
+}
+export async function b() {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  return prisma.invoice.findMany({
+    where: { AND: [{ vendorId: vendor.id }, invoiceDivisionVisibleWhere(vendor.id, divisionIds)] },
+    include: { lineItems: true },
+  })
+}
+export async function c() {
+  const { vendor } = await requireVendorDivisionScope()
+  const result = await persistInvoiceValidation("i", "f")
+  return { vendorId: vendor.id, findingCount: result.discrepancyCount }
+}`),
+      )
+      expect(v.map((x) => x.rule).sort()).toEqual([
+        "ungated-vendor-invoice-pricing",
+        "ungated-vendor-invoice-pricing",
+        "vendor-invoice-include",
+      ])
+    })
+
+    it("accepts a vendor invoice read that passes its rows through the pricing gate", () => {
+      const v = scanSource(
+        "lib/actions/vendor-x.ts",
+        fixture(`export async function f() {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  const invoices = await prisma.invoice.findMany({
+    where: { AND: [{ vendorId: vendor.id }, invoiceDivisionVisibleWhere(vendor.id, divisionIds)] },
+    select: VENDOR_INVOICE_SELECT,
+  })
+  return gateVendorInvoicePricing(invoices, vendor.id, divisionIds)
+}`),
+      )
+      expect(v).toEqual([])
+    })
+
+    it("leaves facility-side invoice reads with pricing fields alone", () => {
+      const v = scanSource(
+        "lib/actions/invoices.ts",
+        fixture(`export async function f() {
+  const { facility } = await requireFacility()
+  return prisma.invoice.findMany({ where: { facilityId: facility.id }, include: { lineItems: true } })
 }`),
       )
       expect(v).toEqual([])

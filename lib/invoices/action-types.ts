@@ -19,10 +19,6 @@ export interface InvoiceDisputeResult {
   disputeStatus: "disputed" | "resolved" | "rejected"
 }
 
-export interface VendorInvoiceSubmitResult extends InvoiceWriteResult {
-  findingCount: number | null
-}
-
 export interface InvoiceImportResult extends InvoiceWriteResult {
   findingCount: number
   flags: InvoiceFlag[]

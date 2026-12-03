@@ -31,3 +31,35 @@ BEGIN
       ON DELETE SET NULL ON UPDATE CASCADE;
   END IF;
 END $$;
+
+ALTER TABLE "invoice"
+  ADD COLUMN IF NOT EXISTS "disputeResolutionNote" TEXT,
+  ADD COLUMN IF NOT EXISTS "duplicateOfId" TEXT;
+
+CREATE INDEX IF NOT EXISTS "invoice_duplicateOfId_idx" ON "invoice"("duplicateOfId");
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'invoice_duplicateOfId_fkey'
+  ) THEN
+    ALTER TABLE "invoice"
+      ADD CONSTRAINT "invoice_duplicateOfId_fkey"
+      FOREIGN KEY ("duplicateOfId") REFERENCES "invoice"("id")
+      ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+END $$;
+
+UPDATE "invoice"
+SET
+  "disputeResolutionNote" = substring("disputeNote" from position(E'\nResolution: ' in "disputeNote") + 13),
+  "disputeNote" = NULLIF(btrim(substring("disputeNote" from 1 for position(E'\nResolution: ' in "disputeNote") - 1)), '')
+WHERE "disputeResolutionNote" IS NULL
+  AND position(E'\nResolution: ' in "disputeNote") > 0;
+
+UPDATE "invoice"
+SET
+  "disputeResolutionNote" = substring("disputeNote" from 13),
+  "disputeNote" = NULL
+WHERE "disputeResolutionNote" IS NULL
+  AND "disputeNote" LIKE 'Resolution: %';

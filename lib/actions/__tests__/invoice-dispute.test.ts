@@ -234,7 +234,7 @@ describe("resolveInvoiceDispute", () => {
     ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/disputed invoices/i) })
   })
 
-  it("appends resolution note to existing disputeNote", async () => {
+  it("stores the resolution note apart from the vendor-visible dispute reason", async () => {
     seed({
       id: "inv-1",
       disputeStatus: "disputed",
@@ -247,12 +247,11 @@ describe("resolveInvoiceDispute", () => {
       note: "Credit memo issued",
     })
 
-    expect(lastUpdate?.data.disputeNote).toBe(
-      "Line 3 overcharge\nResolution: Credit memo issued"
-    )
+    expect(lastUpdate?.data.disputeNote).toBeUndefined()
+    expect(lastUpdate?.data.disputeResolutionNote).toBe("Credit memo issued")
   })
 
-  it("leaves disputeNote unchanged when no resolution note provided", async () => {
+  it("leaves the dispute reason unchanged and clears the resolution note when none is provided", async () => {
     seed({
       id: "inv-1",
       disputeStatus: "disputed",
@@ -264,7 +263,8 @@ describe("resolveInvoiceDispute", () => {
       resolution: "resolved",
     })
 
-    expect(lastUpdate?.data.disputeNote).toBe("Original")
+    expect(lastUpdate?.data.disputeNote).toBeUndefined()
+    expect(lastUpdate?.data.disputeResolutionNote).toBeNull()
   })
 
   it("returns a typed error when invoice belongs to another facility", async () => {

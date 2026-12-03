@@ -50,6 +50,7 @@ interface InvoiceValidationDetailProps {
     invoiceDate: string | Date
     disputeStatus: DisputeStatus
     disputeNote: string | null
+    disputeResolutionNote: string | null
     totalInvoiceCost: number
     validatedAt: string | Date | null
   }
@@ -281,6 +282,29 @@ export function InvoiceValidationDetail({
               Dispute note
             </p>
             <p className="text-sm whitespace-pre-wrap">{invoice.disputeNote}</p>
+          </CardContent>
+        </Card>
+      )}
+
+      {!disputeOpen && (invoice.disputeNote || invoice.disputeResolutionNote) && (
+        <Card>
+          <CardContent className="p-4 space-y-2">
+            {invoice.disputeNote && (
+              <div className="space-y-1">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Dispute note
+                </p>
+                <p className="text-sm whitespace-pre-wrap">{invoice.disputeNote}</p>
+              </div>
+            )}
+            {invoice.disputeResolutionNote && (
+              <div className="space-y-1">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Resolution note (facility only)
+                </p>
+                <p className="text-sm whitespace-pre-wrap">{invoice.disputeResolutionNote}</p>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

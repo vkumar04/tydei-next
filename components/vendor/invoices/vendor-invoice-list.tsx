@@ -7,6 +7,7 @@ import {
   CalendarDays,
   Eye,
   Hash,
+  Lock,
   MoreHorizontal,
   TrendingDown,
   TrendingUp,
@@ -204,6 +205,17 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
         const otherFlags = row.original.flags.filter((f) => f !== "price_variance")
         if (!row.original.validated) {
           return <span className="text-sm text-muted-foreground">Not validated</span>
+        }
+        if (!row.original.pricingVisible || variance === null || pct === null) {
+          return (
+            <span
+              className="flex items-center gap-1 text-sm text-muted-foreground"
+              title="Contract pricing on this invoice is reviewed by the facility"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Facility review
+            </span>
+          )
         }
         if (Math.abs(variance) < 0.005 && otherFlags.length > 0) {
           return (

@@ -51,7 +51,7 @@ describe("submitVendorInvoice", () => {
     } as Parameters<typeof submitVendorInvoice>[0])
     expect(result).toEqual({
       ok: true,
-      data: { id: "inv-1", invoiceNumber: "INV-100", status: "submitted", findingCount: 2 },
+      data: { id: "inv-1", invoiceNumber: "INV-100", status: "submitted" },
     })
     expect(invoiceCreate).toHaveBeenCalledTimes(1)
     expect(persist).toHaveBeenCalledWith("inv-1", "fac-1")

@@ -355,7 +355,11 @@ export async function persistInvoiceValidation(
       })
       await tx.invoice.update({
         where: { id: invoiceId, facilityId },
-        data: { validationFlags: result.invoiceFlags, validatedAt: new Date() },
+        data: {
+          validationFlags: result.invoiceFlags,
+          validatedAt: new Date(),
+          duplicateOfId: result.duplicateOf?.invoiceId ?? null,
+        },
       })
     },
     { timeout: 30_000 },

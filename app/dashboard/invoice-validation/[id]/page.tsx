@@ -30,6 +30,7 @@ export default async function InvoiceDetailPage({ params }: Props) {
       invoiceDate: true,
       disputeStatus: true,
       disputeNote: true,
+      disputeResolutionNote: true,
       totalInvoiceCost: true,
       validatedAt: true,
       vendor: { select: { name: true } },
@@ -66,6 +67,7 @@ export default async function InvoiceDetailPage({ params }: Props) {
           invoiceDate: invoice.invoiceDate.toISOString(),
           disputeStatus: invoice.disputeStatus as DisputeStatus,
           disputeNote: invoice.disputeNote ?? null,
+          disputeResolutionNote: invoice.disputeResolutionNote ?? null,
           totalInvoiceCost: Number(invoice.totalInvoiceCost ?? 0),
           validatedAt: invoice.validatedAt ? invoice.validatedAt.toISOString() : null,
         }}

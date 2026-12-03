@@ -21,11 +21,13 @@ export type InvoiceRow = {
   totalInvoiceCost: number | string | null
   status: string
   disputeStatus?: "none" | "disputed" | "resolved" | "rejected"
+  disputeNote: string | null
   lineItemCount: number
-  flaggedCount: number
-  variance: number
-  variancePercent: number
+  flaggedCount: number | null
+  variance: number | null
+  variancePercent: number | null
   validated: boolean
+  pricingVisible: boolean
   hasFindings: boolean
   flags: InvoiceFlag[]
 }

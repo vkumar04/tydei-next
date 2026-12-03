@@ -45,6 +45,7 @@ export async function flagInvoiceAsDisputed(input: {
       data: {
         disputeStatus: "disputed",
         disputeNote: note,
+        disputeResolutionNote: null,
         disputeAt: new Date(),
       },
     })
@@ -93,7 +94,6 @@ export async function resolveInvoiceDispute(input: {
         id: true,
         invoiceNumber: true,
         disputeStatus: true,
-        disputeNote: true,
       },
     })
     if (!existing) {
@@ -104,16 +104,12 @@ export async function resolveInvoiceDispute(input: {
     }
 
     const resolutionNote = input.note?.trim()
-    const combinedNote =
-      resolutionNote && resolutionNote.length > 0
-        ? `${existing.disputeNote ?? ""}\nResolution: ${resolutionNote}`.trim()
-        : existing.disputeNote
 
     await prisma.invoice.update({
       where: { id: existing.id, facilityId: facility.id },
       data: {
         disputeStatus: input.resolution,
-        disputeNote: combinedNote,
+        disputeResolutionNote: resolutionNote && resolutionNote.length > 0 ? resolutionNote : null,
       },
     })
 

@@ -17,17 +17,47 @@ import {
 import { recomputeAccrualsAfterInvoiceChange } from "@/lib/contracts/recompute/after-invoice-change"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import { insensitiveEquals } from "@/lib/db/insensitive-equals"
-import {
-  InvoiceActionError,
-  type VendorInvoiceSubmitResult,
-} from "@/lib/invoices/action-types"
+import { InvoiceActionError, type InvoiceWriteResult } from "@/lib/invoices/action-types"
 import { persistInvoiceValidation } from "@/lib/invoices/validation-store"
 import { syncPricingErrorAlertsSafely } from "@/lib/alerts/invoice-pricing-alerts"
 import { roundToCents } from "@/lib/money/round"
+import { invoiceFiltersSchema, type InvoiceFilters } from "@/lib/validators/invoices"
+import type { Prisma } from "@/lib/generated/prisma/client"
+import { serialize } from "@/lib/serialize"
+import { gateVendorInvoicePricing, VENDOR_INVOICE_SELECT } from "@/lib/invoices/vendor-rows"
+
+export async function getInvoicesForVendor(input?: Partial<InvoiceFilters>) {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  const filters = invoiceFiltersSchema.partial().parse(input ?? {})
+
+  const conditions: Prisma.InvoiceWhereInput[] = [
+    { vendorId: vendor.id },
+    invoiceDivisionVisibleWhere(vendor.id, divisionIds),
+  ]
+  if (filters.status) conditions.push({ status: filters.status })
+
+  const where: Prisma.InvoiceWhereInput = { AND: conditions }
+  const page = filters.page ?? 1
+  const pageSize = filters.pageSize ?? 20
+
+  const [invoices, total] = await Promise.all([
+    prisma.invoice.findMany({
+      where,
+      select: VENDOR_INVOICE_SELECT,
+      orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+    prisma.invoice.count({ where }),
+  ])
+
+  const rows = await gateVendorInvoicePricing(invoices, vendor.id, divisionIds)
+  return serialize({ invoices: rows, total })
+}
 
 export async function submitVendorInvoice(
   input: SubmitVendorInvoiceInput,
-): Promise<SafeResult<VendorInvoiceSubmitResult>> {
+): Promise<SafeResult<InvoiceWriteResult>> {
   const ctx: { vendorId: string | null; facilityId: string | null } = {
     vendorId: null,
     facilityId: null,
@@ -143,10 +173,8 @@ export async function submitVendorInvoice(
       },
     })
 
-    let findingCount: number | null = null
     try {
-      const validation = await persistInvoiceValidation(invoice.id, data.facilityId)
-      findingCount = validation.discrepancyCount
+      await persistInvoiceValidation(invoice.id, data.facilityId)
     } catch (err) {
       console.error("[submitVendorInvoice] validation persist failed", err, {
         vendorId: vendor.id,
@@ -164,7 +192,6 @@ export async function submitVendorInvoice(
       id: invoice.id,
       invoiceNumber: invoice.invoiceNumber,
       status: invoice.status,
-      findingCount,
     }
   })
 }

@@ -4,8 +4,6 @@ import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
-import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
-import { invoiceDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
 import {
   importInvoiceSchema,
   invoiceFiltersSchema,
@@ -88,34 +86,6 @@ function toStoredRow(inv: RowSource): StoredInvoiceForRow {
 function toListRow(inv: ListInvoice) {
   const { lineItems: _lineItems, ...rest } = inv
   return { ...rest, ...invoiceRowValidation(toStoredRow(inv)) }
-}
-
-export async function getInvoicesForVendor(input?: Partial<InvoiceFilters>) {
-  const { vendor, divisionIds } = await requireVendorDivisionScope()
-  const filters = invoiceFiltersSchema.partial().parse(input ?? {})
-
-  const conditions: Prisma.InvoiceWhereInput[] = [
-    { vendorId: vendor.id },
-    invoiceDivisionVisibleWhere(vendor.id, divisionIds),
-  ]
-  if (filters.status) conditions.push({ status: filters.status })
-
-  const where: Prisma.InvoiceWhereInput = { AND: conditions }
-  const page = filters.page ?? 1
-  const pageSize = filters.pageSize ?? 20
-
-  const [invoices, total] = await Promise.all([
-    prisma.invoice.findMany({
-      where,
-      include: LIST_INCLUDE,
-      orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    }),
-    prisma.invoice.count({ where }),
-  ])
-
-  return serialize({ invoices: invoices.map(toListRow), total })
 }
 
 export async function getInvoices(input: InvoiceFilters) {
