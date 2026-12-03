@@ -52,9 +52,16 @@ import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import {
   capitalColumnConflicts,
   capitalColumnsFromItems,
+  CAPITAL_ON_OTHER_TYPE_MESSAGE,
   isCapitalContractType,
   readStoredCapitalItems,
+  sendsCapitalValues,
 } from "@/lib/contracts/pending-capital-items"
+import {
+  StaleReviewError,
+  staleReviewResult,
+  type PendingReviewResult,
+} from "@/lib/contracts/pending-review-result"
 import {
   notifyFacilityOfPendingContract,
   notifyVendorOfPendingDecision,
@@ -70,9 +77,6 @@ const EDITABLE_PENDING_STATUSES = ["draft", "revision_requested", "rejected"] as
 const PENDING_NOT_EDITABLE_MESSAGE =
   "This submission can no longer be edited: it was not found, or it is no longer a draft, rejected or revision-requested submission. Reload the page."
 
-const STALE_REVIEW_MESSAGE =
-  "This submission changed since you opened it. Reload to review the latest version."
-
 function assertReviewedVersion(
   pending: { status: string; submittedAt: Date },
   expectedSubmittedAt: unknown,
@@ -80,7 +84,7 @@ function assertReviewedVersion(
   const expected =
     typeof expectedSubmittedAt === "string" ? new Date(expectedSubmittedAt).getTime() : Number.NaN
   if (expected !== pending.submittedAt.getTime() || pending.status !== "submitted") {
-    throw new Error(STALE_REVIEW_MESSAGE)
+    throw new StaleReviewError()
   }
 }
 
@@ -383,7 +387,7 @@ async function materializePending(
         },
       })
       if (flipped.count !== 1) {
-        throw new Error(
+        throw new StaleReviewError(
           "This submission changed state while it was being approved (someone else approved or withdrew it). No duplicate contract was created — reload and try again.",
         )
       }
@@ -555,6 +559,10 @@ export async function createPendingContract(input: CreatePendingContractInput) {
     throw err
   }
 
+  if (!isCapitalContractType(data.contractType) && sendsCapitalValues(data)) {
+    throw new Error(CAPITAL_ON_OTHER_TYPE_MESSAGE)
+  }
+
   const scheduleProblem = pendingCapitalScheduleProblem(data)
   if (scheduleProblem) {
     throw new Error(`The per-period capital amounts were not accepted: ${scheduleProblem}`)
@@ -683,7 +691,8 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       })
       throw new Error(
         `Contract was saved but could not be activated automatically — ${
-          err instanceof Error && Object.getPrototypeOf(err) === Error.prototype
+          err instanceof StaleReviewError ||
+          (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype)
             ? err.message
             : "unknown error"
         }. It is still listed as a pending submission.`,
@@ -735,6 +744,9 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
 
   const leavingCapital =
     data.contractType !== undefined && !isCapitalContractType(data.contractType)
+  if (leavingCapital && sendsCapitalValues(data)) {
+    throw new Error(CAPITAL_ON_OTHER_TYPE_MESSAGE)
+  }
 
   if (
     !leavingCapital &&
@@ -783,6 +795,14 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
       ...(data.downPayment !== undefined && { downPayment: data.downPayment }),
       ...(data.paymentCadence !== undefined && { paymentCadence: data.paymentCadence }),
     }
+    if (leavingCapital || touchesCapital) {
+      const owned = await tx.pendingContract.findFirst({
+        where: scopedWhere,
+        select: { id: true },
+      })
+      if (!owned) throw new Error(PENDING_NOT_EDITABLE_MESSAGE)
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pending-contract:${id}`}))`
+    }
     if (leavingCapital) {
       capitalWrite = {
         capitalLineItems: Prisma.DbNull,
@@ -794,16 +814,22 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
         amortizationShape: null,
       }
     } else if (touchesCapital) {
-      const owned = await tx.pendingContract.findFirst({
-        where: scopedWhere,
-        select: { id: true },
-      })
-      if (!owned) throw new Error(PENDING_NOT_EDITABLE_MESSAGE)
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pending-contract:${id}`}))`
       const stored = await tx.pendingContract.findFirst({
         where: scopedWhere,
-        select: { capitalLineItems: true, amortizationShape: true, contractName: true },
+        select: {
+          capitalLineItems: true,
+          amortizationShape: true,
+          contractName: true,
+          contractType: true,
+        },
       })
+      if (
+        data.contractType === undefined &&
+        !isCapitalContractType(stored?.contractType) &&
+        sendsCapitalValues(data)
+      ) {
+        throw new Error(CAPITAL_ON_OTHER_TYPE_MESSAGE)
+      }
       if (data.capitalLineItems !== undefined && data.amortizationShape === undefined) {
         const scheduleProblem = pendingCapitalScheduleProblem({
           capitalLineItems: data.capitalLineItems,
@@ -1010,18 +1036,22 @@ export async function approvePendingContract(
   id: string,
   _reviewedByIgnored: string | undefined,
   expectedSubmittedAt: string,
-) {
+): Promise<PendingReviewResult<Awaited<ReturnType<typeof materializePending>>>> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
   const pending = await prisma.pendingContract.findUniqueOrThrow({
     where: { id, facilityId: facility.id },
   })
-  assertReviewedVersion(pending, expectedSubmittedAt)
 
-  const contract = await materializePending(pending, facility.id, user.id)
-
-  return serialize(contract)
+  try {
+    assertReviewedVersion(pending, expectedSubmittedAt)
+    const contract = await materializePending(pending, facility.id, user.id)
+    return { ok: true, data: serialize(contract) }
+  } catch (err) {
+    if (err instanceof StaleReviewError) return staleReviewResult(err)
+    throw err
+  }
 }
 
 async function recordReviewDecision(
@@ -1029,14 +1059,19 @@ async function recordReviewDecision(
   expectedSubmittedAt: string,
   decision: "rejected" | "revision_requested",
   notes: string,
-) {
+): Promise<PendingReviewResult<null>> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
   const pending = await prisma.pendingContract.findUniqueOrThrow({
     where: { id, facilityId: facility.id },
   })
-  assertReviewedVersion(pending, expectedSubmittedAt)
+  try {
+    assertReviewedVersion(pending, expectedSubmittedAt)
+  } catch (err) {
+    if (err instanceof StaleReviewError) return staleReviewResult(err)
+    throw err
+  }
 
   const decided = await prisma.pendingContract.updateMany({
     where: {
@@ -1052,7 +1087,7 @@ async function recordReviewDecision(
       reviewNotes: notes,
     },
   })
-  if (decided.count !== 1) throw new Error(STALE_REVIEW_MESSAGE)
+  if (decided.count !== 1) return staleReviewResult(new StaleReviewError())
 
   void notifyVendorOfPendingDecision({
     contractName: pending.contractName,
@@ -1065,6 +1100,7 @@ async function recordReviewDecision(
 
   revalidatePath("/dashboard/contracts")
   revalidatePath("/vendor/contracts")
+  return { ok: true, data: null }
 }
 
 export async function rejectPendingContract(
@@ -1072,8 +1108,8 @@ export async function rejectPendingContract(
   _reviewedByIgnored: string,
   notes: string,
   expectedSubmittedAt: string,
-) {
-  await recordReviewDecision(id, expectedSubmittedAt, "rejected", notes)
+): Promise<PendingReviewResult<null>> {
+  return recordReviewDecision(id, expectedSubmittedAt, "rejected", notes)
 }
 
 export async function requestRevision(
@@ -1081,6 +1117,6 @@ export async function requestRevision(
   _reviewedByIgnored: string,
   notes: string,
   expectedSubmittedAt: string,
-) {
-  await recordReviewDecision(id, expectedSubmittedAt, "revision_requested", notes)
+): Promise<PendingReviewResult<null>> {
+  return recordReviewDecision(id, expectedSubmittedAt, "revision_requested", notes)
 }
