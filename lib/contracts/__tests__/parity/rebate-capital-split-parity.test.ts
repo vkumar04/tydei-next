@@ -192,8 +192,13 @@ describe("cash rebates vs capital paydown split", () => {
   })
 
   it("reads sibling rebates into the capital schedule by the same link the split uses", () => {
-    const src = readFileSync(join(ROOT, "lib/actions/contracts/tie-in.ts"), "utf8")
-    expect(src).toContain("tieInCapitalContractId: contract.id")
+    const link = readFileSync(join(ROOT, "lib/contracts/tie-in-capital-link.ts"), "utf8")
+    expect(link).toContain("tieInCapitalContractId: capital.id, facilityId: capital.facilityId")
+    for (const file of ["lib/actions/contracts/tie-in.ts", "lib/actions/vendor-reports/report-data.ts"]) {
+      const src = readFileSync(join(ROOT, file), "utf8")
+      expect(src).toContain("tieInSiblingContractWhere(contract)")
+      expect(src).not.toMatch(/tieInCapitalContractId:\s*contract\.id/)
+    }
     const filter = readFileSync(join(ROOT, "lib/contracts/rebate-capital-filter.ts"), "utf8")
     expect(filter).toContain("contract.tieInCapitalContractId")
     expect(filter).toContain("tieInCapitalContractId: true")

@@ -18,6 +18,7 @@ import {
 import { sumRebateAppliedToCapital } from "@/lib/contracts/rebate-capital-filter"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { contractAnchorFacilityId } from "@/lib/contracts/contract-facility-scope"
+import { tieInSiblingContractWhere } from "@/lib/contracts/tie-in-capital-link"
 
 async function getVendorContractCapitalBalance(
   contractId: string,
@@ -78,7 +79,7 @@ async function getVendorContractCapitalBalance(
       where: {
         contract: {
           AND: [
-            { tieInCapitalContractId: contract.id, facilityId: contract.facilityId },
+            tieInSiblingContractWhere(contract),
             contractsPrimaryOwnedByVendor(vendorId, divisionIds),
           ],
         },

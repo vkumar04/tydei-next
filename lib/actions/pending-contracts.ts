@@ -6,12 +6,17 @@ import { invalidateContractAnalytics, invalidateFacilityAnalytics, invalidateVen
 import { Prisma, type PendingContract } from "@/lib/generated/prisma/client"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
-import { pendingContractDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
+import {
+  pendingContractDivisionVisibleWhere,
+  primaryContractOwnershipWhereVendor,
+} from "@/lib/actions/contracts-vendor-auth"
 import { resolveSubmissionDivision } from "@/lib/divisions/submission-division"
 import { UserFacingError } from "@/lib/action-result"
 import {
   assertTieInCapitalLinkForFacility,
   resolveVendorTieInCapitalReference,
+  TIE_IN_LINK_NO_FACILITY_MESSAGE,
+  TieInLinkError,
 } from "@/lib/contracts/tie-in-capital-link"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import {
@@ -65,6 +70,7 @@ import {
 import {
   StaleReviewError,
   staleReviewResult,
+  tieInLinkRefusal,
   type PendingReviewResult,
 } from "@/lib/contracts/pending-review-result"
 import {
@@ -112,6 +118,9 @@ async function materializePending(
     )
   }
 
+  if (pending.tieInContractId != null && !facilityId) {
+    throw new TieInLinkError(TIE_IN_LINK_NO_FACILITY_MESSAGE)
+  }
   const tieInCapitalContractId =
     pending.tieInContractId != null && facilityId
       ? await assertTieInCapitalLinkForFacility(prisma, {
@@ -120,11 +129,6 @@ async function materializePending(
           vendorId: pending.vendorId,
         })
       : null
-  if (pending.tieInContractId != null && !facilityId) {
-    throw new UserFacingError(
-      "This submission links a capital contract but names no facility, so the link cannot be checked. Ask the vendor to resubmit it for one facility.",
-    )
-  }
 
   const pricingItems = extractPendingPricingItems(pending.pricingData)
 
@@ -535,7 +539,16 @@ export async function getVendorPendingContract(id: string) {
     where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
     include: { facility: { select: { id: true, name: true } } },
   })
-  return serialize(contract)
+  const linked = contract.tieInContractId
+    ? await prisma.contract.findFirst({
+        where: primaryContractOwnershipWhereVendor(contract.tieInContractId, vendor.id, divisionIds),
+        select: { contractNumber: true },
+      })
+    : null
+  const tieInContractReference = contract.tieInContractId
+    ? (linked?.contractNumber?.trim() || contract.tieInContractId)
+    : ""
+  return serialize({ ...contract, tieInContractReference })
 }
 
 function assertDocumentKeysOwned(
@@ -805,8 +818,10 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
     assertDocumentKeysOwned(data.documents, [vendor.id, user.id], carryOver)
   }
 
-  let tieInContractId: string | undefined
-  if (data.tieInContractId) {
+  let tieInContractId: string | null | undefined
+  if (data.tieInContractId === null || data.tieInContractId?.trim() === "") {
+    tieInContractId = null
+  } else if (data.tieInContractId) {
     const stored = await prisma.pendingContract.findFirst({
       where: scopedWhere,
       select: { facilityId: true },
@@ -1090,6 +1105,7 @@ export async function approvePendingContract(
     return { ok: true, data: serialize(contract) }
   } catch (err) {
     if (err instanceof StaleReviewError) return staleReviewResult(err)
+    if (err instanceof TieInLinkError) return tieInLinkRefusal(err.message)
     throw err
   }
 }

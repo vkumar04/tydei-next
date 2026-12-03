@@ -927,6 +927,26 @@ never the test.
   `TieInRebateSplit` prints it, so a tie-in rebate stays capital paydown even
   after the financed principal is paid off. Pinned by
   `rebate-capital-split-parity.test.ts`.
+- **A tie-in links only to a capital contract its facility owns.**
+  `lib/contracts/tie-in-capital-link.ts` owns the rule on both sides. Writes
+  (`createContract`, `updateContract`, submission approval) call
+  `assertTieInCapitalLinkForFacility`: the target must have
+  `facilityId` equal to the caller's facility (shared is not enough), the
+  same vendor, and type `capital`, and the linking contract must be owned by
+  the caller's facility. Vendor submissions resolve the reference with
+  `resolveVendorTieInCapitalReference` (id, or contract number trimmed and
+  case-insensitive, among capital contracts the vendor is primary on, can
+  see by division, and the submission's facility owns). Every capital
+  schedule read takes siblings through `tieInSiblingContractWhere` (same
+  link, `facilityId` equal to the capital contract's); vendor reads add
+  `contractsPrimaryOwnedByVendor`. A link failure is a `TieInLinkError`;
+  approval returns it as `{ ok: false, code: "tie_in_link" }`. An update
+  re-checks the link only when the link or the vendor actually changes; a
+  vendor change that strands the stored link clears it and returns
+  `tieInCapitalLinkCleared` instead of refusing the save. Deleting a contract
+  clears every link to it in the same transaction. The vendor clears a
+  submission's reference with `tieInContractId: null` or `""`. Guarded by
+  `scanTieInLinkWrites` in `server-action-auth-scope-scanner.test.ts`.
 - **A carve-out needs a carve-out term.** Pricing rows may carry a
   `carveOutPercent`, but nothing is carved until the contract has a
   `carve_out` term: every reader goes through `carveOutSpendExclusionFrom` /
@@ -993,8 +1013,10 @@ never the test.
   write repeats the check in its `where`, so a change between the read and
   the write is refused too. The refusal is returned (`PendingReviewResult`,
   `lib/contracts/pending-review-result.ts`: `{ ok: false, error, code:
-  "stale_review" }`); the hooks in `hooks/use-pending-contracts.ts` show
-  `error` and invalidate the pending list. Other failures still throw.
+  "stale_review" }`, or `code: "tie_in_link"` when approval refuses the
+  submission's capital contract link); the hooks in
+  `hooks/use-pending-contracts.ts` show `error` and invalidate the pending
+  list. Other failures still throw.
 - **Vendor COG is re-matched per division.** Every vendor COG re-match goes
   through `recomputeVendorCogPerDivision(vendorId, divisionIds)`
   (`lib/cog/vendor-cog-recompute.ts`): each division's rows are matched

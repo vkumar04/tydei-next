@@ -27,7 +27,10 @@ import {
 } from "@/lib/contracts/recompute/after-cog-change"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
-import { assertTieInCapitalLinkForFacility } from "@/lib/contracts/tie-in-capital-link"
+import {
+  assertTieInCapitalLinkForFacility,
+  TieInLinkError,
+} from "@/lib/contracts/tie-in-capital-link"
 import { assertCategoryIdsAssignable } from "@/lib/categories/category-scope"
 import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
@@ -151,30 +154,48 @@ async function _updateContractImpl(
     ],
   )
 
-  const linkTouched =
-    data.tieInCapitalContractId !== undefined || data.vendorId !== undefined
-  if (linkTouched) {
-    const stored = await prisma.contract.findUniqueOrThrow({
-      where: contractOwnershipWhere(id, facility.id),
-      select: { vendorId: true, tieInCapitalContractId: true },
+  const storedLink = await prisma.contract.findUniqueOrThrow({
+    where: contractOwnershipWhere(id, facility.id),
+    select: { vendorId: true, facilityId: true, tieInCapitalContractId: true },
+  })
+  const linkChanged =
+    data.tieInCapitalContractId !== undefined &&
+    data.tieInCapitalContractId !== storedLink.tieInCapitalContractId
+  const vendorChanged = data.vendorId !== undefined && data.vendorId !== storedLink.vendorId
+  let nextTieInLink: string | null | undefined
+  let tieInLinkCleared = false
+  if (linkChanged && data.tieInCapitalContractId) {
+    nextTieInLink = await assertTieInCapitalLinkForFacility(prisma, {
+      targetContractId: data.tieInCapitalContractId,
+      facilityId: facility.id,
+      vendorId: data.vendorId ?? storedLink.vendorId,
+      contractId: id,
+      ownerFacilityId: storedLink.facilityId,
     })
-    const nextLink =
-      data.tieInCapitalContractId !== undefined
-        ? data.tieInCapitalContractId
-        : stored.tieInCapitalContractId
-    if (nextLink) {
-      await assertTieInCapitalLinkForFacility(prisma, {
-        targetContractId: nextLink,
-        facilityId: facility.id,
-        vendorId: data.vendorId ?? stored.vendorId,
-        contractId: id,
-      })
+  } else if (linkChanged) {
+    nextTieInLink = null
+  } else if (vendorChanged && storedLink.tieInCapitalContractId) {
+    const stillValid = await assertTieInCapitalLinkForFacility(prisma, {
+      targetContractId: storedLink.tieInCapitalContractId,
+      facilityId: storedLink.facilityId ?? facility.id,
+      vendorId: data.vendorId ?? storedLink.vendorId,
+      contractId: id,
+    }).then(
+      () => true,
+      (err: unknown) => {
+        if (err instanceof TieInLinkError) return false
+        throw err
+      },
+    )
+    if (!stillValid) {
+      nextTieInLink = null
+      tieInLinkCleared = true
     }
   }
 
   const updateData: Prisma.ContractUpdateInput = {}
-  if (data.tieInCapitalContractId !== undefined) {
-    updateData.tieInCapitalContractId = data.tieInCapitalContractId
+  if (nextTieInLink !== undefined) {
+    updateData.tieInCapitalContractId = nextTieInLink
   }
 
   if (data.name !== undefined) updateData.name = data.name
@@ -283,7 +304,15 @@ async function _updateContractImpl(
     action: "contract.updated",
     entityType: "contract",
     entityId: id,
-    metadata: { updatedFields: Object.keys(updateData) },
+    metadata: {
+      updatedFields: Object.keys(updateData),
+      ...(tieInLinkCleared && {
+        tieInCapitalLinkCleared: {
+          from: storedLink.tieInCapitalContractId,
+          reason: "vendor_changed",
+        },
+      }),
+    },
   })
 
   const after = await prisma.contract.findUnique({
@@ -352,5 +381,5 @@ async function _updateContractImpl(
   await invalidateVendorAnalytics(contract.vendorId)
   await invalidateFacilitiesAnalytics([contract.facilityId, ...participatingFacilityIds])
 
-  return { ...serialize(contract), recomputeFailures }
+  return { ...serialize(contract), recomputeFailures, tieInCapitalLinkCleared: tieInLinkCleared }
 }

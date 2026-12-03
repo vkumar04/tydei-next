@@ -14,6 +14,7 @@ import {
 import { Trash2, Plus } from "lucide-react"
 
 import { ALL_CATEGORIES } from "./construct-form"
+import { uncategorizedShareNote } from "@/components/vendor/prospective/spend-source"
 
 interface CategorySpendRow {
   _uid: string
@@ -28,6 +29,7 @@ interface AssumptionFieldsProps {
   setFloorMargin: Dispatch<SetStateAction<string>>
   currentShare: string
   setCurrentShare: Dispatch<SetStateAction<string>>
+  uncategorizedSpend: number
   targetShare: string
   setTargetShare: Dispatch<SetStateAction<string>>
   categorySpends: CategorySpendRow[]
@@ -56,6 +58,7 @@ export function AssumptionFields({
   setFloorMargin,
   currentShare,
   setCurrentShare,
+  uncategorizedSpend,
   targetShare,
   setTargetShare,
   categorySpends,
@@ -106,6 +109,11 @@ export function AssumptionFields({
             value={currentShare}
             onChange={(e) => setCurrentShare(e.target.value)}
           />
+          {uncategorizedSpend > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              {uncategorizedShareNote(uncategorizedSpend)}
+            </p>
+          ) : null}
         </div>
         <div className="space-y-2">
           <Label htmlFor="target-share">Target share %</Label>

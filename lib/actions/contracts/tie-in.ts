@@ -46,6 +46,7 @@ import {
 } from "@/lib/contracts/capital-schedule-aggregate"
 import { emptyCapitalScheduleResult } from "@/lib/contracts/capital-schedule-types"
 import { customScheduleCadence } from "@/lib/contracts/custom-capital-schedule"
+import { tieInSiblingContractWhere } from "@/lib/contracts/tie-in-capital-link"
 import type {
   ContractCapitalProjection,
   ContractCapitalScheduleResult,
@@ -226,10 +227,7 @@ export async function getContractCapitalSchedule(
   if (isCapital) {
     const siblingRebates = await prisma.rebate.findMany({
       where: {
-        contract: {
-          tieInCapitalContractId: contract.id,
-          facilityId: contract.facilityId,
-        },
+        contract: tieInSiblingContractWhere(contract),
       },
       select: {
         collectionDate: true,
@@ -490,7 +488,7 @@ export async function getVendorContractCapitalSchedule(
       where: {
         contract: {
           AND: [
-            { tieInCapitalContractId: contract.id },
+            tieInSiblingContractWhere(contract),
             contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
           ],
         },
@@ -616,7 +614,7 @@ export async function getContractCapitalProjection(
     select: PROJECTION_SELECT,
   })
   if (!contract) return EMPTY_PROJECTION
-  return _projectCapital(contract, contractAccrualFacilityIds(contract, facility.id))
+  return _projectCapital(contract, contractAccrualFacilityIds(contract, facility.id), null)
 }
 
 export async function getVendorContractCapitalProjection(
@@ -630,12 +628,17 @@ export async function getVendorContractCapitalProjection(
   if (!contract) return EMPTY_PROJECTION
   const facilityIds = contractParticipatingFacilityIds(contract)
   if (facilityIds.length === 0) return EMPTY_PROJECTION
-  return _projectCapital(contract, facilityIds)
+  return _projectCapital(
+    contract,
+    facilityIds,
+    contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
+  )
 }
 
 async function _projectCapital(
   contract: _ProjectionContract,
   facilityIds: readonly string[],
+  vendorSiblingScope: Prisma.ContractWhereInput | null,
 ): Promise<ContractCapitalProjection> {
   const empty = EMPTY_PROJECTION
   const facilityWhere = cogFacilityWhere(facilityIds)
@@ -650,14 +653,12 @@ async function _projectCapital(
   const isCapitalRow = contract.contractType === "capital"
   let allRebates: CollectedRebateLike[] =
     contract.contractType === "tie_in" ? [...contract.rebates] : []
+  const siblingWhere: Prisma.ContractWhereInput = vendorSiblingScope
+    ? { AND: [tieInSiblingContractWhere(contract), vendorSiblingScope] }
+    : tieInSiblingContractWhere(contract)
   if (isCapitalRow) {
     const sib = await prisma.rebate.findMany({
-      where: {
-        contract: {
-          tieInCapitalContractId: contract.id,
-          ...facilityWhere,
-        },
-      },
+      where: { contract: siblingWhere },
       select: { collectionDate: true, rebateCollected: true },
     })
     allRebates = [...sib, ...contract.rebates]
@@ -675,12 +676,7 @@ async function _projectCapital(
     where: useSiblingTrailing90
       ? {
           OR: [
-            {
-              contract: {
-                tieInCapitalContractId: contract.id,
-                ...facilityWhere,
-              },
-            },
+            { contract: siblingWhere },
             { contractId: contract.id, ...facilityWhere },
           ],
           payPeriodEnd: { gte: ninetyDaysAgo, lte: today },

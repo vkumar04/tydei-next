@@ -243,6 +243,7 @@ export type FacilityActualsForVendor =
       items: FacilityActualsItem[]
       currentSharePct: number | null
       categorySpend: number | null
+      uncategorizedSpend: number
     }
 
 export async function getFacilityActualsForVendor(
@@ -294,11 +295,15 @@ export async function getFacilityActualsForVendor(
 
   const vendorSpend = sumFacilityVendorSpend(scopedRows)
   const vendorCategories = new Set<string>()
+  let categorizedVendorSpend = 0
   const bySku = new Map<string, { spend: number; qty: number }>()
   for (const r of scopedRows) {
     const spend = Number(r.extendedPrice ?? 0)
     const canon = canonicalizeCategoryName(r.category ?? "")
-    if (canon !== "") vendorCategories.add(canon)
+    if (canon !== "") {
+      vendorCategories.add(canon)
+      categorizedVendorSpend += spend
+    }
     const key = normalizeSku(r.vendorItemNo)
     if (!key || !wanted.has(key)) continue
     const cur = bySku.get(key) ?? { spend: 0, qty: 0 }
@@ -325,7 +330,7 @@ export async function getFacilityActualsForVendor(
 
   const currentSharePct =
     categorySpend != null
-      ? Math.round((vendorSpend / categorySpend) * 1000) / 10
+      ? Math.round((categorizedVendorSpend / categorySpend) * 1000) / 10
       : null
 
   const result: FacilityActualsForVendor = {
@@ -333,6 +338,7 @@ export async function getFacilityActualsForVendor(
     items,
     currentSharePct,
     categorySpend,
+    uncategorizedSpend: Math.max(0, vendorSpend - categorizedVendorSpend),
   }
   return serialize(result)
 }
