@@ -4,9 +4,11 @@ import { contractsCoveringVendorsWhere } from "@/lib/contracts/contract-vendor-i
 import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import {
-  poLineAttributedContractId,
+  poLineAttribution,
+  poLineCountsForRebate,
   unlinkedPOLineSkuKeys,
   type POComplianceLine,
+  type POLineAttribution,
 } from "@/lib/contracts/po-compliance-lines"
 import {
   loadContractPricesBySku,
@@ -30,7 +32,7 @@ export interface POLineContractScope {
 export interface AttributedPOLine extends POComplianceLine {
   purchaseOrderId: string
   extendedPrice: number
-  attributedContractId: string | null
+  attribution: POLineAttribution
 }
 
 export async function loadAttributedPOLines(
@@ -106,7 +108,7 @@ export async function loadAttributedPOLines(
 
   return lines.map((line) => ({
     ...line,
-    attributedContractId: poLineAttributedContractId(line, candidatesBySku),
+    attribution: poLineAttribution(line, candidatesBySku),
   }))
 }
 
@@ -122,7 +124,7 @@ export async function loadContractPurchaseOrders(
   const lines = await loadAttributedPOLines(scope)
   const byPO = new Map<string, ContractPurchaseOrder>()
   for (const line of lines) {
-    if (line.attributedContractId !== scope.contract.id) continue
+    if (!poLineCountsForRebate(line.attribution, scope.contract.id)) continue
     const po = byPO.get(line.purchaseOrderId) ?? {
       id: line.purchaseOrderId,
       orderDate: line.orderDate,

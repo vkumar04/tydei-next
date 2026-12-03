@@ -39,21 +39,47 @@ function candidateInForce(c: POComplianceCandidate, time: number): boolean {
   return true
 }
 
-export function poLineAttributedContractId(
+export type POLineAttribution =
+  | { kind: "contract"; contractId: string }
+  | { kind: "off_contract" }
+  | { kind: "ambiguous"; contractIds: string[] }
+
+export function poLineAttribution(
   line: POComplianceLine,
   candidatesBySku: ReadonlyMap<string, readonly POComplianceCandidate[]>,
-): string | null {
-  if (line.lineContractId) return line.lineContractId
+): POLineAttribution {
+  if (line.lineContractId) {
+    return { kind: "contract", contractId: line.lineContractId }
+  }
   const key = poLineSkuKey(line)
   const time = line.orderDate.getTime()
   const inForce = (key ? (candidatesBySku.get(key) ?? []) : []).filter((c) =>
     candidateInForce(c, time),
   )
-  const picked = pickLineContract(inForce, {
-    unitPrice: line.unitPrice,
-    contractId: line.poContractId,
-  })
-  return picked?.contractId ?? null
+  const pick = pickLineContract(inForce, { poContractId: line.poContractId })
+  if (pick.kind === "contract") {
+    return { kind: "contract", contractId: pick.candidate.contractId }
+  }
+  if (pick.kind === "ambiguous") {
+    return { kind: "ambiguous", contractIds: pick.contractIds }
+  }
+  return { kind: "off_contract" }
+}
+
+export function poLineCountsForCompliance(
+  attribution: POLineAttribution,
+  contractId: string,
+): boolean {
+  if (attribution.kind === "off_contract") return true
+  if (attribution.kind === "contract") return attribution.contractId === contractId
+  return attribution.contractIds.includes(contractId)
+}
+
+export function poLineCountsForRebate(
+  attribution: POLineAttribution,
+  contractId: string,
+): boolean {
+  return attribution.kind === "contract" && attribution.contractId === contractId
 }
 
 export function poLineBelongsToContract(
@@ -61,8 +87,7 @@ export function poLineBelongsToContract(
   contractId: string,
   candidatesBySku: ReadonlyMap<string, readonly POComplianceCandidate[]>,
 ): boolean {
-  const attributed = poLineAttributedContractId(line, candidatesBySku)
-  return attributed === null || attributed === contractId
+  return poLineCountsForCompliance(poLineAttribution(line, candidatesBySku), contractId)
 }
 
 export function poLinesForContract<T extends POComplianceLine>(input: {

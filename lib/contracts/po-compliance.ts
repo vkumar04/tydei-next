@@ -7,6 +7,7 @@ import {
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { loadAttributedPOLines } from "@/lib/contracts/po-contract-lines"
+import { poLineCountsForCompliance } from "@/lib/contracts/po-compliance-lines"
 import { poLineSkuKey } from "@/lib/purchase-orders/resolve-line-contract"
 
 export interface POComplianceContractInput {
@@ -47,11 +48,7 @@ export async function loadContractPOCompliance(
   })
 
   const purchases: CompliancePurchase[] = lines
-    .filter(
-      (l) =>
-        l.attributedContractId === null ||
-        l.attributedContractId === contract.id,
-    )
+    .filter((l) => poLineCountsForCompliance(l.attribution, contract.id))
     .map((l) => ({
       vendorId: contract.vendorId,
       vendorItemNo: poLineSkuKey(l),

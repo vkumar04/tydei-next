@@ -7,8 +7,9 @@ import {
 } from "@/lib/purchase-orders/resolve-line-contract"
 import { rankPOProducts } from "@/lib/purchase-orders/product-search"
 import {
-  poLineAttributedContractId,
+  poLineAttribution,
   poLineBelongsToContract,
+  poLineCountsForRebate,
   poLinesForContract,
   type POComplianceCandidate,
 } from "@/lib/contracts/po-compliance-lines"
@@ -51,22 +52,31 @@ describe("PO line item numbers", () => {
 })
 
 describe("pickLineContract", () => {
-  it("returns null when no contract prices the item", () => {
-    expect(pickLineContract([], { unitPrice: 10 })).toBeNull()
+  it("finds nothing when no contract prices the item", () => {
+    expect(pickLineContract([], {})).toEqual({ kind: "none" })
   })
 
-  it("honours the requested contract when it prices the item", () => {
-    expect(pickLineContract([mako, flex], { unitPrice: 4249.5, contractId: "c-flex" })).toBe(flex)
+  it("honours the line's contract, then the PO's contract, when it prices the item", () => {
+    expect(pickLineContract([mako, flex], { contractId: "c-flex" })).toEqual({ kind: "contract", candidate: flex })
+    expect(pickLineContract([mako, flex], { poContractId: "c-mako" })).toEqual({ kind: "contract", candidate: mako })
+    expect(
+      pickLineContract([mako, flex], { contractId: "c-flex", poContractId: "c-mako" }),
+    ).toEqual({ kind: "contract", candidate: flex })
   })
 
-  it("ignores a requested contract that does not price the item", () => {
-    expect(pickLineContract([mako], { unitPrice: 1, contractId: "c-foreign" })).toBe(mako)
+  it("takes the single contract that prices the item, ignoring a foreign request", () => {
+    expect(pickLineContract([mako], { contractId: "c-foreign" })).toEqual({ kind: "contract", candidate: mako })
   })
 
-  it("prefers the contract whose price matches the line, then the newest contract", () => {
-    expect(pickLineContract([flex, mako], { unitPrice: 4249.5 })).toBe(mako)
-    expect(pickLineContract([mako, flex], { unitPrice: 4100 })).toBe(flex)
-    expect(pickLineContract([flex, mako], { unitPrice: 1 })).toBe(mako)
+  it("never picks by price or id when two contracts price the item and nothing links one", () => {
+    expect(pickLineContract([flex, mako], {})).toEqual({
+      kind: "ambiguous",
+      contractIds: ["c-flex", "c-mako"],
+    })
+    expect(pickLineContract([mako, flex], { contractId: "c-foreign" })).toEqual({
+      kind: "ambiguous",
+      contractIds: ["c-flex", "c-mako"],
+    })
   })
 })
 
@@ -197,7 +207,7 @@ describe("compliance line attribution", () => {
     const onSingle = line({ poContractId: "c-flex", vendorItemNo: "QA-CUSTOM-001" })
     const onNone = line({ poContractId: null, vendorItemNo: "QA-CUSTOM-001" })
     for (const l of [onSingle, onNone]) {
-      expect(poLineAttributedContractId(l, candidates)).toBeNull()
+      expect(poLineAttribution(l, candidates)).toEqual({ kind: "off_contract" })
       expect(poLineBelongsToContract(l, "c-mako", candidates)).toBe(true)
       expect(poLineBelongsToContract(l, "c-flex", candidates)).toBe(true)
     }
@@ -209,8 +219,8 @@ describe("compliance line attribution", () => {
     ])
     const before = line({ vendorItemNo: "DATED-1", orderDate: new Date("2026-06-01") })
     const after = line({ vendorItemNo: "DATED-1", orderDate: new Date("2026-07-02") })
-    expect(poLineAttributedContractId(before, dated)).toBeNull()
-    expect(poLineAttributedContractId(after, dated)).toBe("c-mako")
+    expect(poLineAttribution(before, dated)).toEqual({ kind: "off_contract" })
+    expect(poLineAttribution(after, dated)).toEqual({ kind: "contract", contractId: "c-mako" })
   })
 
   it("attributes an unlinked line to the contract that prices its item", () => {
@@ -225,15 +235,20 @@ describe("compliance line attribution", () => {
     expect(poLineBelongsToContract(skuOnly, "c-mako", candidates)).toBe(false)
   })
 
-  it("gives an item priced on two contracts to one of them, by price", () => {
+  it("leaves an unlinked item priced on two contracts ambiguous: it counts for compliance on both and for no rebate", () => {
     const atMako = line({ vendorItemNo: "BOTH-1", unitPrice: 4249.5 })
-    const atFlex = line({ vendorItemNo: "BOTH-1", unitPrice: 4100 })
+    expect(poLineAttribution(atMako, candidates)).toEqual({
+      kind: "ambiguous",
+      contractIds: ["c-flex", "c-mako"],
+    })
     expect(
-      poLinesForContract({ contractId: "c-mako", candidatesBySku: candidates, lines: [atMako, atFlex] }),
+      poLinesForContract({ contractId: "c-mako", candidatesBySku: candidates, lines: [atMako] }),
     ).toEqual([atMako])
     expect(
-      poLinesForContract({ contractId: "c-flex", candidatesBySku: candidates, lines: [atMako, atFlex] }),
-    ).toEqual([atFlex])
+      poLinesForContract({ contractId: "c-flex", candidatesBySku: candidates, lines: [atMako] }),
+    ).toEqual([atMako])
+    expect(poLineCountsForRebate(poLineAttribution(atMako, candidates), "c-mako")).toBe(false)
+    expect(poLineCountsForRebate(poLineAttribution(atMako, candidates), "c-flex")).toBe(false)
   })
 
   it("ignores a contract that was not in force on the order date", () => {

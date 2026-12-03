@@ -15,7 +15,10 @@ with the contract scope the PO would get if it were created today:
 
 A line whose item number is priced on one of those contracts (in force on the
 order date, pricing row in force too) is linked and marked on-contract; every
-other line is marked off-contract. A legacy " (Exception)" suffix is dropped
+other line is marked off-contract. When several of those contracts price the
+item, the line's existing contract, then the PO's contract, is kept if it is
+one of them; otherwise the line is left unlinked (no contract, not
+off-contract) and reported, for someone to choose. A legacy " (Exception)" suffix is dropped
 from a line that turns out to be on contract; off-contract lines keep their
 text. The PO's contract is set when its on-contract lines resolve to one
 contract and cleared otherwise.
@@ -71,6 +74,9 @@ async function main() {
         r.status.padEnd(10),
         r.origin.padEnd(8),
         `on-contract lines ${r.onContractLinesBefore}/${r.lineCount} -> ${r.onContractLinesAfter}/${r.lineCount}`,
+        r.ambiguousLinesAfter > 0
+          ? `${r.ambiguousLinesAfter} line(s) priced on several contracts left unlinked`
+          : "",
         `off-contract PO ${r.isOffContractBefore} -> ${r.isOffContractAfter}`,
         `contract ${r.contractIdBefore ?? "none"} -> ${r.contractIdAfter ?? "none"}`,
         r.changed ? (APPLY ? "updated" : "would update") : "unchanged",

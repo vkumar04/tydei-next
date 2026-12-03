@@ -24,6 +24,7 @@ import { logAudit } from "@/lib/audit"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 import { contractsCoveringVendorsWhere } from "@/lib/contracts/contract-vendor-ids"
 import {
+  assertPOLinesUnambiguous,
   facilityPOContractWhere,
   loadPOContracts,
   loadStoredLineContractPrices,
@@ -242,6 +243,7 @@ export async function createPurchaseOrder(input: CreatePOInput) {
     data.lineItems,
     orderDate,
   )
+  assertPOLinesUnambiguous(data.lineItems, resolved.lines)
 
   const totalCost = data.lineItems.reduce(
     (sum, item) => sum + item.quantity * item.unitPrice,
@@ -339,6 +341,7 @@ export async function updateDraftPurchaseOrder(
     data.lineItems,
     orderDate,
   )
+  assertPOLinesUnambiguous(data.lineItems, resolved.lines)
   const totalCost = data.lineItems.reduce(
     (sum, item) => sum + item.quantity * item.unitPrice,
     0,

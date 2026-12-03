@@ -26,6 +26,7 @@ import {
 import { findVisiblePricingFiles } from "@/lib/divisions/visible-pricing-items"
 import { logAudit } from "@/lib/audit"
 import {
+  assertPOLinesUnambiguous,
   loadPOContracts,
   loadStoredLineContractPrices,
   resolvePOLineContracts,
@@ -463,6 +464,7 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
     })),
     orderDate,
   )
+  assertPOLinesUnambiguous(input.lineItems, resolved.lines)
 
   const totalCost = input.lineItems.reduce(
     (sum, item) => sum + item.quantity * item.unitPrice,

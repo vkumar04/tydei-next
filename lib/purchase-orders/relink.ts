@@ -20,6 +20,7 @@ export interface RelinkedPurchaseOrder {
   lineCount: number
   onContractLinesBefore: number
   onContractLinesAfter: number
+  ambiguousLinesAfter: number
   contractIdBefore: string | null
   contractIdAfter: string | null
   isOffContractBefore: boolean
@@ -118,6 +119,7 @@ export async function relinkFacilityPurchaseOrders(
         vendorItemNo: li.vendorItemNo,
         unitPrice: Number(li.unitPrice),
         contractId: li.contractId,
+        poContractId: po.contractId,
       })),
       po.orderDate,
     )
@@ -207,7 +209,10 @@ export async function relinkFacilityPurchaseOrders(
       origin,
       lineCount: po.lineItems.length,
       onContractLinesBefore: po.lineItems.filter((li) => !li.isOffContract).length,
-      onContractLinesAfter: resolved.lines.filter((l) => !l.isOffContract).length,
+      onContractLinesAfter: resolved.lines.filter((l) => l.contractId !== null).length,
+      ambiguousLinesAfter: resolved.lines.filter(
+        (l) => l.ambiguousContractIds.length > 0,
+      ).length,
       contractIdBefore: po.contractId,
       contractIdAfter: resolved.summary.contractId,
       isOffContractBefore: po.isOffContract,

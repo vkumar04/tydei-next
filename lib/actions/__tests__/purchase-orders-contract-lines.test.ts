@@ -168,6 +168,35 @@ describe("createPurchaseOrder — contract linking", () => {
     })
   })
 
+  it("refuses an item priced on two contracts until the line names one, and never picks by price", async () => {
+    const both = [
+      { id: "p-flex-insert", contractId: "c-flex", vendorItemNo: "5536-B-500", description: "insert", category: null, unitPrice: 3999, listPrice: null, uom: "EA" },
+      { id: "p-mako-insert", contractId: "c-mako", vendorItemNo: "5536-B-500", description: "insert", category: null, unitPrice: 4249.5, listPrice: null, uom: "EA" },
+    ]
+    m.contractFindMany.mockResolvedValue([FLEX, MAKO])
+    m.queryRaw.mockResolvedValue(both.map((p) => ({ id: p.id })))
+    m.pricingFindMany.mockResolvedValue(both)
+
+    await expect(
+      createPurchaseOrder({
+        ...base,
+        lineItems: [{ inventoryDescription: "insert", vendorItemNo: "5536-B-500", quantity: 1, unitPrice: 4249.5 }],
+      }),
+    ).rejects.toThrow(/Choose the contract for 5536-b-500/)
+    expect(m.poCreate).not.toHaveBeenCalled()
+
+    await createPurchaseOrder({
+      ...base,
+      lineItems: [
+        { inventoryDescription: "insert", vendorItemNo: "5536-B-500", quantity: 1, unitPrice: 4249.5, contractId: "c-flex" },
+      ],
+    })
+    expect(m.poCreate.mock.calls[0][0].data.lineItems.create[0]).toMatchObject({
+      contractId: "c-flex",
+      isOffContract: false,
+    })
+  })
+
   it("decides per line when the lines span two contracts and leaves the PO contract empty", async () => {
     pricedContracts([FLEX, MAKO])
     await createPurchaseOrder({

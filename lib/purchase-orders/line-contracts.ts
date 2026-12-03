@@ -156,12 +156,14 @@ export interface POLineContractInput {
   sku?: string | null
   unitPrice: number
   contractId?: string | null
+  poContractId?: string | null
 }
 
 export interface ResolvedPOLineContract {
   contractId: string | null
   isOffContract: boolean
   contractPrice: number | null
+  ambiguousContractIds: string[]
 }
 
 export interface ResolvedPOContracts {
@@ -184,11 +186,25 @@ export async function resolvePOLineContracts(
   )
   const resolved = lines.map((line): ResolvedPOLineContract => {
     const key = poLineSkuKey(line)
-    const picked = key ? pickLineContract(prices.get(key) ?? [], line) : null
+    const pick = key
+      ? pickLineContract(prices.get(key) ?? [], {
+          contractId: line.contractId,
+          poContractId: line.poContractId,
+        })
+      : { kind: "none" as const }
+    if (pick.kind === "contract") {
+      return {
+        contractId: pick.candidate.contractId,
+        isOffContract: false,
+        contractPrice: pick.candidate.unitPrice,
+        ambiguousContractIds: [],
+      }
+    }
     return {
-      contractId: picked?.contractId ?? null,
-      isOffContract: !picked,
-      contractPrice: picked?.unitPrice ?? null,
+      contractId: null,
+      isOffContract: pick.kind === "none",
+      contractPrice: null,
+      ambiguousContractIds: pick.kind === "ambiguous" ? pick.contractIds : [],
     }
   })
   return { lines: resolved, summary: summarizePOContract(resolved) }
@@ -222,4 +238,27 @@ export async function loadStoredLineContractPrices(
     )
     return match ? match.unitPrice : null
   })
+}
+
+export class AmbiguousPOLineContractError extends Error {
+  constructor(itemNumbers: readonly string[]) {
+    super(
+      `Choose the contract for ${itemNumbers.join(", ")}: the item is priced on more than one contract in force on the order date.`,
+    )
+    this.name = "AmbiguousPOLineContractError"
+  }
+}
+
+export function assertPOLinesUnambiguous(
+  lines: readonly POLineContractInput[],
+  resolved: readonly ResolvedPOLineContract[],
+): void {
+  const ambiguous = resolved.flatMap((r, i) =>
+    r.ambiguousContractIds.length > 0
+      ? [poLineSkuKey(lines[i]) || `line ${i + 1}`]
+      : [],
+  )
+  if (ambiguous.length > 0) {
+    throw new AmbiguousPOLineContractError(Array.from(new Set(ambiguous)))
+  }
 }
