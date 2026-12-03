@@ -202,8 +202,9 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
   completed (`PO_COMMITTED_STATUSES`, the same set as PO stats and
   compliance), in the window, at any participating facility, from the
   term's vendors, and only the lines attributed to this contract — the
-  line's own `contractId`, else the contract that prices its item on the
-  order date (the PO's header contract preferred when it prices it). A PO
+  line's own `contractId`, else the contract `resolveSkuContract` picks
+  among those pricing its item on the order date (the PO's header contract
+  when it is one of them). A PO
   counts once if any of its lines is on the contract; spend is the sum of
   those lines. Off-contract lines and other contracts' lines never count.
   Compliance reads the same attributed lines (`loadAttributedPOLines`) and
@@ -211,6 +212,9 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
   priced on several contracts with no link to one of them is ambiguous and
   counts toward no contract, in compliance or rebates, until someone
   chooses.
+- **The invoice writer** (`invoice.ts`, `payment_rebate`) counts the term's
+  vendors' invoices in the window at any participating facility, except
+  `cancelled` and void ones (`VOID_STATUS`).
 - **Contract selection** uses `engineEligibleContractWhere()` (active,
   expiring, expired) plus the term's own date window — never
   `status: "active"`. Grouped contracts match on `vendorId` and

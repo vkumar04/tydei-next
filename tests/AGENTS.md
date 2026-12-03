@@ -47,7 +47,7 @@ revalidation functions. A test of the real gate uses `vi.importActual` or its
 own `vi.mock`.
 
 Scanner tests (source-code invariants) live mostly in
-`lib/actions/__tests__/`, plus
+`lib/actions/__tests__/`, plus `lib/__tests__/` (comments, migration names),
 `tests/uploads/request-body-limits-scanner.test.ts`,
 `lib/contracts/__tests__/auth-gate-scanner.test.ts` and
 `lib/validators/__tests__/email-normalization-scanner.test.ts`. When one
@@ -178,12 +178,9 @@ pushes to `dev` (so two merged PRs that collide are caught after merge): install
 with the `mise.toml` runtimes, `bun install --frozen-lockfile`,
 `bunx prisma generate`, `bunx tsc --noEmit`, `bun run lint:ci`, and the vitest
 suite (integration files skip without `RUN_INTEGRATION=1`). On PRs into `dev`
-only, it also runs `scripts/check-migration-order.ts origin/dev`; release PRs
-into `main` skip it, because renaming a migration already on `dev` would break
-the Railway dev database. It sets `RESEND_API_KEY=re_dummy` and an unreachable
+only, it also runs `scripts/check-migration-order.ts origin/dev` (migration
+naming rules: root `AGENTS.md` → Parallel agents). It sets `RESEND_API_KEY=re_dummy` and an unreachable
 dummy `DATABASE_URL`, and holds no secrets. The runner's clock is UTC, so
 date-sensitive tests must pin their clock (`vi.setSystemTime`). The checkout is
 full-depth, without persisted credentials, so the scanners that list tracked
 files and the base comparison work. e2e and visual suites do not run in CI.
-`lib/__tests__/migration-timestamp-scanner.test.ts` fails on a malformed
-migration directory name or two directories sharing a timestamp.

@@ -14,6 +14,10 @@ you are working in:
 - `app/api/AGENTS.md` — route handler guard order, bounded bodies, proxy matcher
 - `lib/contracts/recompute/AGENTS.md` — rebate accrual engine: ledger rows,
   true-ups, windows, spend basis, recompute triggers
+- `lib/purchase-orders/AGENTS.md` — PO line contract links, product search,
+  status flow, vendor acknowledge and fulfil
+- `lib/invoices/AGENTS.md` — invoice validation, units, PO quantity,
+  duplicates, void, vendor pricing gate
 - `tests/AGENTS.md` — how each suite runs, scenario suite, remote mode
 
 ## Where design context lives
@@ -42,7 +46,7 @@ bun run build            # prisma generate + next build + standalone postbuild
 docker compose up -d     # local Postgres 18 (host port 5435 → 5432)
 bun run db:push          # push schema
 bun run db:migrate       # prisma migrate dev (create a migration)
-ALLOW_SEED=1 bun run db:seed  # wipe + seed demo data + qa sanity check; refused without ALLOW_SEED=1 unless the DB is local and named *test*/*e2e*/*tmp*
+ALLOW_SEED=1 bun run db:seed  # wipe + seed demo data + qa sanity check; refused without ALLOW_SEED=1 unless the DB is local with a test/e2e/tmp name part (tests/AGENTS.md → Seeding)
 bun scripts/check-migration-order.ts origin/dev  # new migrations must sort after dev's newest (CI runs it on PRs into dev)
 bun run db:studio        # Prisma Studio
 bun run lint             # oxlint
@@ -145,9 +149,33 @@ never the test.
     `contractId`. `getVendorContracts` nulls `totalValue` on non-primary rows
     (`financialsRestricted`), and the list, recent-contracts and search UIs
     show those rows with a lock instead of a link.
+  - **POs and invoices.** A vendor's PO list rows use
+    `optionalContractVisibleWhere` with `purchaseOrderLinesVisibleWhere`
+    (identifying fields and counts only). Anything with money or lines —
+    amounts, the hero total, the detail, type, acknowledge and fulfil — goes
+    through `purchaseOrderPrimaryVisibleWhere`, which also requires every
+    line's contract to be primary-owned or empty, because the header contract
+    is empty on a multi-contract PO. Vendor invoice reads filter with
+    `invoiceDivisionVisibleWhere`, select `VENDOR_INVOICE_SELECT` and pass the
+    rows through `gateVendorInvoicePricing` (`lib/invoices/vendor-rows.ts`):
+    contract-derived fields are returned only when every line's
+    `pricingContractId` is a contract the caller is primary on and can see by
+    division, otherwise null (details in `lib/invoices/AGENTS.md`).
+  - **Contract URLs.** `proxy.ts` answers 404 to a full-document GET of
+    `/vendor/contracts/:id`, `…/:id/edit` or `…/pending/:id/edit` the caller
+    cannot see (`lib/vendor/contract-route-visibility.ts`:
+    `primaryContractOwnershipWhereVendor` for a contract,
+    `pendingContractDivisionVisibleWhere` for a submission), because with
+    Cache Components only the proxy can set a request-time 404. It skips
+    server actions, RSC and prefetch requests (`isDocumentNavigation`) and
+    lets the request through when the lookup throws, so it is not the
+    boundary: the pages (`notFound()`) and every action still scope by
+    themselves.
   - **Other shapes:** `vendorAlertScope(vendorId, divisionIds)`
-    (`lib/alerts/vendor-alert-scope.ts`) for alerts — spread it into `AND`;
-    `invoiceDivisionVisibleWhere` for vendor invoice reads;
+    (`lib/alerts/vendor-alert-scope.ts`) for alerts — spread it into `AND`; it
+    keeps vendor-portal alerts whose contract, if any, is primary-visible and
+    whose `vendor_division_id` is empty or one of the caller's, and drops
+    proposal alerts;
     `pendingContractDivisionVisibleWhere` for submissions;
     `vendorCogScopedByDivisions` for vendor COG;
     `contractDivisionVisibleSql(alias, vendorId, divisionIds)` interpolated
@@ -179,6 +207,15 @@ never the test.
   read-only `user` access tier must be blocked
   (`read-only-mutation-guard-scanner.test.ts`). Route handlers use the JSON
   gates in `lib/api/import-route-auth.ts` instead — see `app/api/AGENTS.md`.
+  - **No account enumeration.** `requestPasswordReset` and
+    `resendVerificationEmail` (`lib/actions/auth.ts`) answer `"sent"` or
+    `"rate_limited"` (`AuthEmailRequestStatus`) whether or not the account
+    exists or the email went out; a delivery failure is logged without the
+    address (`auth-email-enumeration.test.ts`). Auth emails go through
+    `deliverAuthEmail` (`lib/emails/auth-delivery.ts`), which records failures
+    in a per-request store (`trackEmailDelivery`) because better-auth swallows
+    callback errors. Only an authenticated caller's invite reports
+    `EMAIL_NOT_SENT`.
 - **In a `"use server"` file, every export must be an async function.** A
   local `export type { X }` clause (no `from`) is NOT erased by Turbopack's
   prod transform — it emits `registerServerReference(X, …)`, throws
@@ -228,9 +265,19 @@ never the test.
   (`lib/db-statement-timeout.ts`) as its first statement — it raises the
   timeout for that transaction only. Queries over 200ms are logged as
   `[prisma:slow-query]` with the SQL text and no parameters; keep it that way
-  (parameters carry PHI).
+  (parameters carry PHI). The client is cached on `globalThis` in every
+  environment, production included, so the proxy and the app share one
+  client and one pool per process; don't make that caching dev-only.
 - **Multi-write server-action sequences run in `prisma.$transaction`** using
   `tx`, not `prisma`.
+- **User-facing failures are returned, not thrown.** Production redacts a
+  thrown server-action message to a digest, so an action whose failure the
+  user must read returns `SafeResult` (`{ ok: false, error, code? }`,
+  `lib/actions/safe-result.ts`): wrap it in `toSafeResult(label, ctx, fn)`, or
+  catch with `failAction` (`lib/action-result.ts`), which passes through only a
+  `UserFacingError`, zod or access-denied message and logs anything else
+  behind a fixed fallback. Clients unwrap it with `useToastMutation`
+  (`hooks/use-toast-mutation.ts`), which also hides the opaque prod digest.
 - **Contract lifecycle status goes through `lib/contracts/lifecycle-status.ts`.**
   The stored `Contract.status` lags the dates, so never filter a contract
   query on `status: "active"` or `status: { in: ["active", "expiring"] }`
@@ -766,6 +813,20 @@ never the test.
   a separate figure — a prior-year rebate paid this year belongs to it and
   never to the rate. Components display the server rate; they do not divide
   collected by earned themselves.
+  - **Reports use the same basis.** The Reports header, per-type tabs and PDF
+    totals are rebates earned in the range (`isRebateEarnedInWindow` from the
+    range start to `reportAsOf`): earned is `sumEarnedRebatesInWindow`,
+    collected is `sumCollectedOnRebatesEarnedInWindow` and is labelled
+    "collected on rebates earned in range", not cash received, and
+    outstanding is `sumOutstandingRebates` over the same rows, so earned −
+    collected = outstanding (`buildReportDataRows`,
+    `lib/reports/report-data-core.ts`). Period rows bucket both by
+    `payPeriodEnd` (`withBucketedRebates(…, "earned_period")`). Report spend
+    is matched, contract-wide spend (`accrualSpendWhere` + `cogFacilityWhere`)
+    on a grid of every calendar month in the range. The Overview vendor
+    filter selects the facility's contracts where that vendor is primary
+    (`reportVendorFilterScope`, `lib/reports/vendor-filter-scope.ts`) and
+    scopes contracts, COG and rebates through that one scope.
 - **Engine accrual rows are locked.** A `Rebate` row whose `notes` starts with
   one of `AUTO_ACCRUAL_PREFIXES` belongs to the accrual engine: test with
   `isEngineAccrualNotes`, refuse delete and earned-amount edits, and keep the
@@ -779,7 +840,12 @@ never the test.
   (`contractAccrualFacilityIds` + `cogFacilityWhere`,
   `lib/contracts/contract-facility-scope.ts`) — on the engine and on every
   surface that shows the contract's spend. Don't filter a contract's spend by
-  vendor alone or by the session facility.
+  vendor alone or by the session facility. The vendor portal reads the same
+  basis: performance spend and rebate rate through `loadContractsMatchedSpend`
+  / `earnedRebateRate` (`lib/contracts/contract-matched-spend.ts`), market
+  share through `loadVendorMarketShare` (`lib/vendor/market-share.ts`, on
+  `computeCategoryMarketShare`), with the prior window and per-facility share
+  in the same window.
 - **Recompute failures are returned, not swallowed.** An action that changes
   matched spend or accrual-relevant contract fields re-matches, calls
   `recomputeAccrualsAfterCogChange`, and returns
@@ -787,7 +853,10 @@ never the test.
   (`lib/contracts/recompute/after-cog-change.ts`). The client calls
   `warnRecomputeFailures("<action label>", result)`
   (`hooks/recompute-failures-toast.ts`) on success, which shows a warning
-  toast when the list is non-empty. A new caller must do both halves.
+  toast when the list is non-empty. A new caller must do both halves. A
+  vendor caller never gets the list — its steps name contracts across the
+  facility and other divisions: log it and return only a flag, as
+  `createPendingContract` does on auto-activation (`refreshIncomplete`).
 - **COG savings have one formula:** `computeCogSavings` (`lib/cog/savings.ts`).
   It returns `uomMismatch: true` and no savings when contract price and unit
   cost differ by a near-integer multiple (each vs. box), and no savings when
@@ -802,8 +871,24 @@ never the test.
   When it withholds savings on a priced row it says why in `suppressedReason`
   (`uom_mismatch` | `exceeds_spend`), stored as `savingsSuppressedReason` on
   `cog_record` and `vendor_cog_record`. The COG table shows it as "Price
-  discrepancy" and `getCOGStats` counts it; never show such a row as a bare
-  "—".
+  discrepancy" and `getCOGStats` counts it, both through
+  `cogRowPriceDiscrepancyReason`; never show such a row as a bare "—".
+- **Purchase compliance reads the matching engine.** The compliance report
+  classifies each COG row from its stored `matchStatus` with
+  `complianceFromMatchStatus` (`lib/contracts/compliance.ts`): `on_contract`
+  is compliant; `price_variance` is a violation only for an overcharge above
+  `PRICE_VARIANCE_TOLERANCE` (5%), never for a discount; a row with
+  `uomMismatch` is `uom_review` ("needs review"), not compliant and not a
+  price violation; only `pending` rows fall back to
+  `evaluatePurchaseCompliance`.
+- **A tie-in bundle has one evaluator.** The bundle page and the contract's
+  tie-in card both call `computeBundleStatus` (`lib/contracts/bundle-compute.ts`)
+  and render `evaluateBundle` (`lib/contracts/bundle-evaluate.ts`). Member
+  spend is matched and contract-wide inside the bundle window
+  (`bundleMemberSpendWhere`). A member meets its minimum within half a cent
+  (`meetsBundleMinimum`, `BUNDLE_SPEND_EPSILON`,
+  `lib/contracts/tie-in-compliance.ts`), in every payout mode and in the
+  display; a proportional member with no minimum is not met.
 - **Cash rebates and capital paydown are separate figures.** Rebates on
   `tie_in` and `capital` contracts, and on a contract linked to a capital
   contract through `tieInCapitalContractId`, pay down the equipment balance
@@ -879,11 +964,10 @@ never the test.
   a submission that is no longer `submitted` with "This submission changed
   since you opened it. Reload to review the latest version." The status
   write repeats the check in its `where`, so a change between the read and
-  the write is refused too. The refusal is returned, not thrown
-  (`PendingReviewResult`, `lib/contracts/pending-review-result.ts`:
-  `{ ok: false, error, code: "stale_review" }`), because production redacts
-  a thrown server-action message; the hooks in `hooks/use-pending-contracts.ts`
-  show `error` and invalidate the pending list. Other failures still throw.
+  the write is refused too. The refusal is returned (`PendingReviewResult`,
+  `lib/contracts/pending-review-result.ts`: `{ ok: false, error, code:
+  "stale_review" }`); the hooks in `hooks/use-pending-contracts.ts` show
+  `error` and invalidate the pending list. Other failures still throw.
 - **Vendor COG is re-matched per division.** Every vendor COG re-match goes
   through `recomputeVendorCogPerDivision(vendorId, divisionIds)`
   (`lib/cog/vendor-cog-recompute.ts`): each division's rows are matched
@@ -895,7 +979,8 @@ never the test.
   own re-match and COG import, contract create, update and delete, mass upload
   (`ingestExtractedContracts`) and vendor-submission approval
   (`materializePending`) — all through `rematchVendorCogForVendors`, after the
-  write commits, with its failures returned as `recomputeFailures` — and
+  write commits, with its failures returned as `recomputeFailures` (to a
+  vendor caller only as a flag; see "Recompute failures") — and
   Admin → Vendors → "Re-match vendor COG" (`adminRematchVendorCog`).
   Mass upload runs the same post-commit flow as `createContract`, once per
   batch: facility COG re-match per distinct vendor
@@ -928,9 +1013,11 @@ never the test.
   created or offered. `/api/import-contract-pricing` takes
   `mode: "replace" | "merge"` (merge upserts by `normalizeSku` of the vendor
   item number and keeps the rest); the Pricing tab shows which mode is active.
-- **Editing a contract never re-derives a stored total.** The edit form
-  fills `totalValue` from COG only when the stored value is zero
-  (`shouldDeriveTotalsOnEdit`).
+- **Editing a contract never re-derives a stored total or metric.** The edit
+  form fills `totalValue` from COG only when the stored value is zero
+  (`shouldDeriveTotalsOnEdit`). It previews `complianceRate` and
+  `currentMarketShare` but the save omits them (`contractUpdatePayload`), and
+  `updateContract` writes either only when it differs from the stored value.
 - **Case margin % is measured on priced cases.** A case with no resolved
   reimbursement has unknown revenue, so its spend stays out of every margin
   percentage. `pricedCaseMargin` (`lib/case-costing/priced-margin.ts`) owns
@@ -956,120 +1043,23 @@ never the test.
   says how many of the priced cases are estimated, and the contracted-only
   margin % sits beside the priced one — see "Every reimbursement figure
   says how it was priced" above.
-- **Purchase-order lines link to contracts per line.** `POLineItem.contractId`
-  and `isOffContract` are decided on the server by `resolvePOLineContracts`
-  (`lib/purchase-orders/line-contracts.ts`), never taken from the client: a
-  line is on-contract when its item number (`poLineSkuKey` — `vendorItemNo`,
-  then `sku`, through `normalizeSku`) is priced on a contract in scope that
-  was in force on the order date, by a pricing row whose own
-  `effectiveDate` / `expirationDate` (when set) cover that date. When
-  several contracts price the item, `pickLineContract` takes the explicit
-  link (the line's chosen or stored contract, then the PO's contract) if it
-  is one of them, else the single contract that prices it, else reports it
-  ambiguous: create and edit refuse the line until the user chooses (both
-  portals switch to the select list on scan or exception), relink leaves it
-  unlinked. Never pick by price or id. The scope is
-  `facilityPOContractWhere` on the facility side and
-  `contractsPrimaryOwnedByVendor` plus the facility on the vendor side.
-  `PurchaseOrder.contractId` is set only when every on-contract line shares
-  one contract (`summarizePOContract`); `isOffContract` on the PO means no
-  line is on a contract. Product search for both portals goes through
-  `findPOProducts` (`lib/purchase-orders/product-search.ts`): contract
-  pricing first at the contract price, then the pricing file, then (facility
-  only) COG history. Spend and compliance count approved, sent and completed
-  POs only (`PO_COMMITTED_STATUSES`); contract compliance has one loader,
-  `loadContractPOCompliance` (`lib/contracts/po-compliance.ts`), which
-  attributes each line through `poLineAttribution`
-  (`lib/contracts/po-compliance-lines.ts`: contract, off-contract or
-  ambiguous); the PO rebate writers read the same lines through
-  `loadContractPurchaseOrders` (`lib/contracts/po-contract-lines.ts`).
-  A vendor's PO list rows use `optionalContractVisibleWhere` with
-  `purchaseOrderLinesVisibleWhere` (identifying fields and counts only);
-  anything with money or lines — amounts, the hero total, the detail,
-  type, acknowledge and fulfil — goes through
-  `purchaseOrderPrimaryVisibleWhere`, which also requires every line's
-  contract to be primary-owned or empty, because the header contract is
-  empty on a multi-contract PO. Vendor progress (acknowledged, partially
-  fulfilled, fulfilled) sits beside the status (`poVendorProgress`); the
-  vendor acts only on a sent PO and the facility status flow is unchanged.
-  Only a draft can be edited (`updateDraftPurchaseOrder`).
-- **Invoice validation has one reducer.** `validateInvoiceLines` and
-  `invoiceValidationTotals` (`lib/invoices/validation.ts`) own every invoice
-  finding and dollar: price variance, off-contract, ambiguous contract, unit
-  mismatch, quantity over the PO, duplicates and a stated-total mismatch.
-  `persistInvoiceValidation` (`lib/invoices/validation-store.ts`) is the only
-  writer of the stored result (`contractPrice`, `variancePercent`,
-  `varianceAmount`, `poExcess*`, `validationFlags`, `pricingContractId`,
-  `Invoice.validatedAt`); the list, export, summary cards and `pricing_error`
-  alerts read those columns through `invoiceRowValidation` /
-  `summarizeInvoices` (`lib/invoices/list-row.ts`), and the detail page
-  computes live through the same reducer. An invoice with no `validatedAt` is
-  "Not validated" — never a match — and a line with no contract price is
-  off-contract, never priced at its own invoice price.
-  - **Which contract prices a line:** `resolveSkuContract`
-    (`lib/contracts/resolve-sku-contract.ts`) over the contracts in force on
-    the invoice date that carry the SKU: the PO line's `contractId`, then
-    the PO's `contractId`, when that contract is a candidate; otherwise the
-    single candidate. Two or more candidates with no explicit link is
-    `ambiguous_contract`: no contract price is assumed and it is a finding.
-    Never pick by closest price. The line stores and shows the contract used
-    and how many other contracts carry the SKU. Candidates come from the same
-    loader as PO lines (`facilityPOContractWhere`, `loadContractPricesBySku`,
-    which drops pricing rows outside their own dates through
-    `contractPriceInForceOn`), and `pickLineContract` delegates to
-    `resolveSkuContract`, so a PO line and its invoice line resolve the same
-    contract and price (`po-invoice-contract-parity.test.ts`). Void invoices
-    are left out of invoice-count rebates, renewal risk and contract
-    insights.
-  - **Units:** when the line and the contract (or PO line) both state a unit
-    and it is the same (case- and space-insensitive), any price difference is
-    a price variance. Only when one side is missing or the units differ is a
-    unit inferred, by `computeCogSavings`'s near-integer-multiple rule; a
-    mismatched line gets `uom_mismatch`, $0 variance and no percent.
-  - **PO quantity:** a line is over the PO when its quantity exceeds what the
-    PO line has left after every earlier invoice on the same PO (ordered by
-    `createdAt`, then id), whatever its approval state, except drafts, void
-    invoices and invoices that repeat an earlier invoice number. Credits
-    (negative quantities) give quantity back; lines in another unit are
-    converted to PO units first. A summary counts the overcharge on units
-    beyond the PO once (`billedOver`), not in both totals.
-  - **Duplicates:** the same vendor, facility and invoice number, normalized
-    by `normalizeInvoiceNumber` (lower case, every whitespace run removed),
-    is rejected on import and vendor submission under a per-number advisory
-    lock (`lib/invoices/invoice-number.ts`), and flagged
-    (`duplicate_invoice`, with `Invoice.duplicateOfId`) on the later of two
-    existing rows; the same total and date under a different number is
-    `possible_duplicate`, unless the two invoices link to different POs.
-    Void invoices are ignored by both checks.
-  - **Void:** `voidInvoice` (facility, `requireCanMutate`, reason audited)
-    sets `status: "void"`. A void invoice consumes no PO quantity, is no
-    duplicate original and drops out of the summary; paid invoices cannot be
-    voided.
-  - **Vendor portal:** vendor invoice reads go through
-    `gateVendorInvoicePricing` (`lib/invoices/vendor-rows.ts`) with an
-    explicit select. Contract-derived fields (contract total, variance,
-    off-contract and over-PO amounts, line flags, flagged count) are returned
-    only when every line's `pricingContractId` is a contract the caller is
-    primary on and can see by division; otherwise they are null. Duplicate
-    flags reach the vendor only when the earlier invoice is visible to them.
-    The facility's `disputeResolutionNote` is never sent to the vendor.
-    `vendor-division-scope-scanner.test.ts` flags a vendor-side invoice read
-    that uses `include`, selects pricing fields or reads validation totals
-    without the gate.
-  - **Invoice actions return `SafeResult`** (`{ ok: false, error }`) instead
-    of throwing, because production redacts thrown server-action messages.
-    Status helpers live in `lib/invoices/status.ts`: `pending` and
-    `submitted` await review, `verified` is approved, then `paid`; `void` is
-    terminal. Approval is refused while the invoice is disputed, has flagged
-    lines or has never been validated. Approve and mark-paid with open
-    findings require an acknowledgement with a reason, recorded on the audit
-    row (`acknowledgedFindings`, `acknowledgementReason`).
-  - `pricing_error` alerts are synthesized from the stored findings
-    (`lib/alerts/invoice-pricing-alerts.ts`), facility portal only, one per
-    invoice awaiting review, and resolve when the invoice is approved or its
-    dispute is resolved or rejected. After changing validation rules, run
-    `scripts/revalidate-invoices.ts` (see Operations) or press
-    **Re-validate invoices** on the Invoice Validation page.
+- **A SKU on several contracts resolves by one rule.** `resolveSkuContract`
+  (`lib/contracts/resolve-sku-contract.ts`) takes the contracts in scope that
+  were in force on the order or invoice date and price the item through a
+  pricing row whose own dates cover that date (`loadContractPricesBySku`,
+  `contractPriceInForceOn`, `lib/purchase-orders/line-contracts.ts`). It picks
+  the explicit link — the PO line's contract, then the PO's — when that
+  contract is a candidate, else the single candidate; two or more with no
+  link is ambiguous. Never pick by closest price or by id. PO lines
+  (`pickLineContract` delegates to it), invoice lines, PO compliance and the
+  PO rebate writers all go through it, so a PO line and its invoice line get
+  the same contract and price (`po-invoice-contract-parity.test.ts`), and an
+  ambiguous line counts toward no contract until someone chooses. Details:
+  `lib/purchase-orders/AGENTS.md`, `lib/invoices/AGENTS.md`.
+- **A void invoice counts nowhere.** `voidInvoice` sets `status: "void"`
+  (`VOID_STATUS`, `lib/invoices/status.ts`); void invoices are left out of PO
+  quantity, duplicate checks, the invoice summary, `payment_rebate` accruals,
+  renewal risk and contract insights.
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are
@@ -1092,6 +1082,17 @@ never the test.
   - Guarded by `category-mapping-facility-scope-scanner.test.ts`: every
     `categoryMapping` query names a facility scope, and global writes sit
     behind `requireAdmin`.
+- **Org billing shows only the org's own Stripe objects.** `getVendorBilling`
+  takes the organization from the session vendor, never the client, and reads
+  through `loadOrgBillingSnapshot` (`lib/billing/org-billing.ts`).
+  `resolveOrgStripeCustomer` (`lib/billing/stripe-customer.ts`) reports
+  whether the customer itself is tagged with the org. On a tagged customer,
+  subscriptions tagged to another org are dropped with `belongsToOrg` (shared
+  with the Stripe webhook). On a customer found only through a subscription
+  tag, only subscriptions whose `metadata.organizationId` is the caller's org,
+  their invoices and a card attached to them are shown — never the
+  customer's default card. Monthly amounts use the admin MRR reducer
+  (`subscriptionMonthly`). Pinned by `org-billing-shared-customer.test.ts`.
 - **`.xlsx` parsing goes through `parseXlsxMatrixBounded`**
   (`lib/xlsx/parse-xlsx-bounded.ts`) — never raw `workbook.xlsx.load`. It caps
   decompression bombs and trims the phantom 1M-row tail real exports carry.
@@ -1170,7 +1171,10 @@ Model handles live in `lib/ai/config.ts` (Opus / Sonnet / Haiku 5.5;
   go native — over 10 optionals or an open object — on Opus or Sonnet 5.5,
   where the tool cannot be forced. `extractedContractSchema` (33 optionals, a
   `z.record`) is one. The chunked path sends the same shape to Haiku 5.5
-  through a forced `json` tool, which has no such limits.
+  through a forced `json` tool, which has no such limits: `chunkExtractSchema`
+  (36 optionals) goes through `generateObject` in
+  `contract-extract-chunked.ts` that way. Keep that path on Haiku; on Opus or
+  Sonnet 5.5 it would need `outputMode: "plain"`.
 
 Guarded by `lib/ai/__tests__/structured-output-native-limits.test.ts`: it
 builds the request for every registered schema with the installed SDK and
@@ -1233,11 +1237,6 @@ extract routes before caching:
 - `normalizeAIRebateValueChecked` reports a value it cannot store as a
   percentage; show `rejectedRebateValueMessage`, never zero it silently.
 
-`chunkExtractSchema` (36 optional fields) is sent through `generateObject` in
-`contract-extract-chunked.ts` on Haiku 5.5 as a forced, non-strict `json`
-tool, which has no optional or union limit. Keep that path on Haiku; on Opus
-or Sonnet 5.5 the same schema needs `outputMode: "plain"`.
-
 TypeSafe Jev (`TYPESAFE_API_KEY`) has three jobs: import column mapping
 (`lib/ai/jev-column-mapping.ts`, local fuzzy fallback), the post-extraction
 cross-check (`lib/ai/jev-contract-check.ts`, surfaced as review warnings), and
@@ -1248,13 +1247,16 @@ All three send the pinned `JEV_MODEL` (`lib/ai/jev-model.ts`), never
 share to the ones that overflow, inside the 64k-token request and 32k-token
 question limits. The per-question cap is sized at 2.5 characters per token so
 digit-heavy text keeps headroom; do not size it at the limit.
+
+The chunk gate:
+
   - **Off by default.** It runs only when `JEV_CHUNK_GATE=on` and a key is
     set, and only on the streamed upload route
     (`app/api/ai/extract-contract/stream`). Before turning it on for an
     environment, run `bun scripts/eval-chunk-jev.ts` on real long and scanned
     contracts and confirm gate recall stays at 100% at the threshold you use.
-  - **What it asks.** One request per chunk, pinned to `CHUNK_GATE_MODEL`
-    (`jev-1.14.0`), with three Nouls: commercial terms, contract facts, and
+  - **What it asks.** One request per chunk (`CHUNK_GATE_MODEL`, which is
+    `JEV_MODEL`), with three Nouls: commercial terms, contract facts, and
     covered products/scope. The questions live in
     `lib/ai/jev-chunk-gate-questions.ts`, which the eval imports.
   - **When a chunk is skipped.** Only a chunk after the first (any half of the
@@ -1293,38 +1295,30 @@ Jev use with `scripts/eval-column-mapping.ts` or
   is `.github/workflows/synthesize-alerts.yml` — an hourly GitHub schedule,
   which is best-effort and can lag, pointed at `vars.APP_URL` (default
   `https://tydei.com`). After changing alert or expiry logic, dispatch it by
-  hand instead of waiting: `gh workflow run synthesize-alerts.yml`.
+  hand instead of waiting: `gh workflow run synthesize-alerts.yml`. Each run
+  calls `expireContracts()`, synthesizes facility alerts, then vendor alerts
+  per vendor (`runAlertSynthesisForVendor`,
+  `lib/alerts/vendor-synthesize-persist.ts`: expiring contracts, tier
+  threshold from in-force contracts the vendor is primary on, scoped by
+  their contract; submission decisions carry the submission's
+  `vendor_division_id`).
+  Vendor alerts dedupe on `metadata.dedupeKey` (`vendor:<type>:…`; the tier
+  key carries the period end): a dismissed key is never recreated, an open
+  one is updated in place, and one no longer produced is resolved.
 - **After an engine change.** Deploying new accrual logic does not change
   stored ledgers: `Rebate` rows are rewritten only when something triggers a
-  recompute (a COG, pricing, invoice or contract change — or a person). The
-  primary way is the per-contract **Recompute Earned Rebates** button on the
-  contract's Transactions tab, which also refreshes the contract's metrics and
-  tie-in shortfall ledger and works for any contract the facility can open.
-  `scripts/recompute-facility-accruals.ts "<facility name>"` is a bulk
-  shortcut from a shell (dry run unless `--apply`; `--help` prints what it
-  does). It selects every engine-eligible contract the facility owns or
-  joins through `contractFacilities`, and per contract runs the accrual
-  engine and the stored-metrics refresh. It skips the tie-in / capital
-  shortfall ledger (that reads the session-gated capital schedule — press
-  the button on those contracts) and analytics cache invalidation (needs
-  the Next.js runtime; cached analytics show the old numbers until they
-  expire or an in-app recompute busts them). Afterwards dispatch the alerts workflow
-  (`gh workflow run synthesize-alerts.yml`) so alerts reflect the new numbers.
-- **After a PO linking change.** Stored PO lines keep their contract link
-  and off-contract flag until they are written again.
-  `scripts/relink-po-line-contracts.ts "<facility name>"` re-resolves every
-  PO line of a facility against contract pricing (dry run unless `--apply`).
-- **After an invoice-validation change.** Stored invoice findings are
-  rewritten only when an invoice is re-validated. As a release step, after
-  the deploy and its migrations, run
-  `bun scripts/revalidate-invoices.ts "<facility name>"` once per facility
-  against that environment's database (dry run unless `--apply`; `--help`
-  prints what it does). It recomputes every non-void invoice with
-  `persistInvoiceValidation`, writes only the ones whose stored result is
-  missing or stale (a second run changes nothing), syncs the facility's
-  `pricing_error` alerts and prints a summary. The in-app **Re-validate
-  invoices** button does the same for invoices awaiting review or never
-  validated, in chunks of 100.
+  recompute. Press **Recompute Earned Rebates** on the contract's
+  Transactions tab, or run `scripts/recompute-facility-accruals.ts "<facility
+  name>"` for a whole facility (what it skips is in
+  `lib/contracts/recompute/AGENTS.md`). Then dispatch the alerts workflow so
+  alerts reflect the new numbers.
+- **Post-deploy backfills.** Stored links and findings move only when they
+  are written again. After a PO linking change run
+  `scripts/relink-po-line-contracts.ts` (`lib/purchase-orders/AGENTS.md`);
+  after an invoice-validation change run `scripts/revalidate-invoices.ts`
+  (`lib/invoices/AGENTS.md`) — once per facility, against that environment's
+  database, after its migrations. List them under "Post-deploy steps" in the
+  PR.
 - **Production snapshot.** `bash scripts/refresh-prod-snapshot.sh` dumps the
   Railway `production` database (read-only `pg_dump`) into a local container
   `tydei-prod-snapshot` on port 5437 (`SNAPSHOT_PORT` to change). `--check`
@@ -1353,13 +1347,11 @@ machine, so each one keeps its own copy of everything stateful.
   A mismatched auth origin breaks sign-in.
 - **A private database per agent.** Create a copy (for example
   `createdb -T tydei tydei_tmp_<agent>` on the local container while nothing
-  is connected to `tydei`, a restored dump, or a testcontainer) and point `DATABASE_URL` at it. Never run against the shared
-  local DB, and never run `bun run db:seed` or `db push` against it without the
-  user's consent. The seed runs without `ALLOW_SEED=1` only on a local database
-  whose name contains `test`, `e2e` or `tmp`; a remote host also needs
-  `ALLOW_REMOTE_SEED=<exact hostname>`, and Railway hosts are always refused.
-  The seed refuses consent written in a `.env*` file; pass it on the command
-  line.
+  is connected to `tydei`, a restored dump, or a testcontainer) and point
+  `DATABASE_URL` at it. Never run against the shared local DB, and never run
+  `bun run db:seed` or `db push` against it without the user's consent. A
+  `tmp` name part lets the seed run without `ALLOW_SEED=1`; the full guard is
+  in `tests/AGENTS.md` → Seeding.
 - **Logs go to an agent-specific scratch folder** with unique names (agent id
   plus purpose), never a shared path such as `/tmp/dev.log`.
 - **Don't copy `.env` into a worktree.** Export the variables in the shell
@@ -1376,3 +1368,6 @@ machine, so each one keeps its own copy of everything stateful.
   migration that does not sort after the newest one on `dev`. Release PRs into
   `main` skip that check: never rename a migration that is already on `dev` to
   satisfy it, because the Railway dev database has applied it under its name.
+- **PRs use `.github/pull_request_template.md`**: spec, risk tags, a risk
+  manifest naming each vendor-facing field as identifying or financial,
+  verification evidence, post-deploy steps and the invariants checklist.
