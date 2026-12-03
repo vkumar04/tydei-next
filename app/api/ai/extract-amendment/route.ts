@@ -4,7 +4,7 @@ import {
   withCacheControl,
 } from "@/lib/ai/generate-structured"
 import { headers } from "next/headers"
-import { z } from "zod"
+import { extractedAmendmentSchema, type ExtractedAmendment } from "@/lib/ai/amendment-extract-schema"
 import { getActiveSession } from "@/lib/auth/active-session"
 import { claudeModel } from "@/lib/ai/config"
 import { prisma } from "@/lib/db"
@@ -19,21 +19,7 @@ import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-
 
 const MAX_BYTES = 25 * 1024 * 1024
 
-const amendmentChangeSchema = z.object({
-  field: z.string(),
-  label: z.string(),
-  oldValue: z.string(),
-  newValue: z.string(),
-  type: z.enum(["modified", "added", "removed"]),
-})
-
-const extractedAmendmentSchema = z.object({
-  effectiveDate: z.string().nullable(),
-  changes: z.array(amendmentChangeSchema),
-})
-
-export type AmendmentChange = z.infer<typeof amendmentChangeSchema>
-export type ExtractedAmendment = z.infer<typeof extractedAmendmentSchema>
+export type { AmendmentChange, ExtractedAmendment } from "@/lib/ai/amendment-extract-schema"
 
 export async function POST(request: Request) {
   const logContext: { userId: string | null; contractId: string | null } = { userId: null, contractId: null }

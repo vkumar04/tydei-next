@@ -13,20 +13,23 @@ import { uploadFile } from "@/lib/storage"
 import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
 import { recordContractExtractionUsage } from "@/lib/ai/record-extract-usage"
-import { createHash } from "node:crypto"
 
 import { extractContractSingle } from "@/lib/ai/contract-extract-single"
 import { checkContractExtractWithJev } from "@/lib/ai/jev-contract-check"
+import type { ContractWarning } from "@/lib/ai/cross-field-warnings"
 import {
   sanitizeCachedExtraction,
   sanitizeExtractedContract,
 } from "@/lib/ai/sanitize-extracted-contract"
 import {
   runChunkedExtraction,
+  reportPartialExtraction,
   MAX_PAGES_PER_CHUNK,
   FALLBACK_PAGES_PER_CHUNK,
 } from "@/lib/ai/contract-extract-chunked"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
+import { isRequestAborted } from "@/lib/ai/abort"
+import { contractExtractionCacheKey } from "@/lib/ai/extraction-cache-key"
 import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin, readJsonWithin } from "@/lib/api/bounded-body"
 
 export const maxDuration = 300
@@ -125,7 +128,7 @@ ${text.trim()}`,
         })
         extracted = structured.output
       } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") {
+        if (isRequestAborted(err, request.signal)) {
           return new Response(null, { status: 499 })
         }
         if (!NoObjectGeneratedError.isInstance(err)) throw err
@@ -214,7 +217,7 @@ ${text.trim()}`,
       console.warn("[extract-contract] pdf-text-layer extraction failed:", pdfErr)
     }
 
-    const fileHash = createHash("sha256").update(fileData).digest("hex")
+    const fileHash = contractExtractionCacheKey(fileData)
     const cached = await prisma.contractExtractionCache.findUnique({
       where: { userId_fileHash: { userId, fileHash } },
     })
@@ -263,9 +266,11 @@ ${text.trim()}`,
       : ""
 
     let extracted: ExtractedContractData | undefined
+    let partialWarnings: ContractWarning[] = []
+    const partialLogContext = { userId, file: file.name, pageCount: pdfPageCount }
     if (pdfPageCount > MAX_PAGES_PER_CHUNK || !pdfHasTextLayer) {
       try {
-        const { merged } = await runChunkedExtraction({
+        const chunked = await runChunkedExtraction({
           fileData,
           fileName: file.name,
           pageCount: pdfPageCount,
@@ -274,9 +279,10 @@ ${text.trim()}`,
           abortSignal: request.signal,
           logPrefix: "[extract-contract]",
         })
-        extracted = merged
+        extracted = chunked.merged
+        partialWarnings = reportPartialExtraction(chunked, "[extract-contract]", partialLogContext)
       } catch (chunkErr) {
-        if (chunkErr instanceof Error && chunkErr.name === "AbortError") {
+        if (isRequestAborted(chunkErr, request.signal)) {
           return new Response(null, { status: 499 })
         }
         console.error("[extract-contract] chunked extract error:", chunkErr, {
@@ -311,7 +317,7 @@ ${text.trim()}`,
       })
       extracted = single.extracted
     } catch (aiError: unknown) {
-      if (aiError instanceof Error && aiError.name === "AbortError") {
+      if (isRequestAborted(aiError, request.signal)) {
         return new Response(null, { status: 499 })
       }
       const errorMessage =
@@ -326,7 +332,7 @@ ${text.trim()}`,
           console.info(
             `[extract-contract] single-call failed for ${file.name} — falling back to chunked extraction`,
           )
-          const { merged } = await runChunkedExtraction({
+          const chunked = await runChunkedExtraction({
             fileData,
             fileName: file.name,
             pageCount: pdfPageCount,
@@ -335,7 +341,8 @@ ${text.trim()}`,
             abortSignal: request.signal,
             logPrefix: "[extract-contract]",
           })
-          extracted = merged
+          extracted = chunked.merged
+          partialWarnings = reportPartialExtraction(chunked, "[extract-contract]", partialLogContext)
         } catch (fallbackErr) {
           console.error(
             "[extract-contract] chunked fallback also failed:",
@@ -378,29 +385,31 @@ ${text.trim()}`,
       "[extract-contract]",
     )
 
-    try {
-      const expiresAt = new Date()
-      expiresAt.setDate(expiresAt.getDate() + 30)
-      await prisma.contractExtractionCache.upsert({
-        where: { userId_fileHash: { userId, fileHash } },
-        create: {
-          userId,
-          fileHash,
-          filename: file.name,
-          extracted: extracted as object,
-          confidence: 0.9,
-          s3Key,
-          expiresAt,
-        },
-        update: {
-          extracted: extracted as object,
-          confidence: 0.9,
-          s3Key,
-          expiresAt,
-        },
-      })
-    } catch (cacheErr) {
-      console.warn("[extract-contract] cache write failed:", cacheErr)
+    if (partialWarnings.length === 0) {
+      try {
+        const expiresAt = new Date()
+        expiresAt.setDate(expiresAt.getDate() + 30)
+        await prisma.contractExtractionCache.upsert({
+          where: { userId_fileHash: { userId, fileHash } },
+          create: {
+            userId,
+            fileHash,
+            filename: file.name,
+            extracted: extracted as object,
+            confidence: 0.9,
+            s3Key,
+            expiresAt,
+          },
+          update: {
+            extracted: extracted as object,
+            confidence: 0.9,
+            s3Key,
+            expiresAt,
+          },
+        })
+      } catch (cacheErr) {
+        console.warn("[extract-contract] cache write failed:", cacheErr)
+      }
     }
 
     const reviewWarnings = await checkContractExtractWithJev({
@@ -418,11 +427,12 @@ ${text.trim()}`,
       confidence: 0.9,
       s3Key,
       cached: false,
-      reviewWarnings: [...sanitized.warnings, ...reviewWarnings],
+      reviewWarnings: [...partialWarnings, ...sanitized.warnings, ...reviewWarnings],
+      partial: partialWarnings.length > 0,
       pdfText: pdfTextLayer,
     })
   } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
+    if (isRequestAborted(error, request.signal)) {
       return new Response(null, { status: 499 })
     }
     console.error("Contract extraction error:", error)

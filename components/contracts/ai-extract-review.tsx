@@ -34,6 +34,7 @@ import type { ExtractedContractData } from "@/lib/ai/schemas"
 import type { ContractPricingItem } from "@/lib/actions/pricing-files"
 import { parsePricingFile } from "@/lib/utils/parse-pricing-file"
 import { findContractWarnings, type ContractWarning } from "@/lib/ai/cross-field-warnings"
+import { isPartialExtractionWarning } from "@/lib/ai/partial-extraction-warning"
 
 interface AIExtractReviewProps {
   extracted: ExtractedContractData
@@ -190,7 +191,14 @@ export function AIExtractReview({
     setEditField(null)
   }
 
-  const warnings = useMemo(() => [...(reviewWarnings ?? []), ...findContractWarnings(data)], [data, reviewWarnings])
+  const partialWarnings = (reviewWarnings ?? []).filter(isPartialExtractionWarning)
+  const warnings = useMemo(
+    () => [
+      ...(reviewWarnings ?? []).filter((w) => !isPartialExtractionWarning(w)),
+      ...findContractWarnings(data),
+    ],
+    [data, reviewWarnings],
+  )
 
   const terms = data.terms ?? []
 
@@ -205,6 +213,24 @@ export function AIExtractReview({
           {confidenceLabel} confidence ({Math.round(confidence * 100)}%)
         </Badge>
       </div>
+
+      {partialWarnings.length > 0 ? (
+        <div
+          role="alert"
+          data-testid="partial-extraction-alert"
+          className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 space-y-1.5"
+        >
+          <div className="flex items-center gap-2 text-sm font-semibold text-destructive">
+            <AlertTriangle className="h-4 w-4" />
+            Part of this document was not read
+          </div>
+          {keyedBy(partialWarnings, (w) => w.message).map(({ key, item: w }) => (
+            <p key={key} className="text-xs leading-relaxed text-foreground">
+              {w.message}
+            </p>
+          ))}
+        </div>
+      ) : null}
 
       {warnings.length > 0 ? (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">

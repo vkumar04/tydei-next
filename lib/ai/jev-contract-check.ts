@@ -1,3 +1,4 @@
+import { isRequestAborted } from "@/lib/ai/abort"
 import { ocrPdfBuffer } from "@/lib/ai/ocr-pdf"
 import type { ContractWarning } from "@/lib/ai/cross-field-warnings"
 import type { ExtractedContractData } from "@/lib/ai/schemas"
@@ -239,7 +240,7 @@ export async function checkContractExtractWithJev(opts: {
     const selection = await selectContractFieldsWithJev(text, apiKey, opts.signal)
     return compareContractSelection(opts.extracted, selection)
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") throw err
+    if (isRequestAborted(err, opts.signal)) throw err
     console.warn(`${opts.logPrefix} Jev cross-check skipped:`, err)
     return []
   }

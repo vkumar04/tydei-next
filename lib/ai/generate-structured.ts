@@ -8,6 +8,7 @@ import {
 import type { z } from "zod"
 import { toJSONSchema } from "zod/v4/core"
 import { claudeModel, claudeSonnet } from "@/lib/ai/config"
+import { isAbortLikeError } from "@/lib/ai/abort"
 
 export interface GenerateStructuredInput<T> {
   schema: z.ZodSchema<T>
@@ -28,7 +29,7 @@ export interface GenerateStructuredResult<T> {
 }
 
 function isTransientError(err: unknown): boolean {
-  if (err instanceof Error && err.name === "AbortError") return false
+  if (isAbortLikeError(err)) return false
   const msg = err instanceof Error ? err.message : String(err)
   return (
     /grammar compilation/i.test(msg) ||

@@ -56,6 +56,7 @@ export interface QueuedDocument {
   extracted: Record<string, unknown> | null
   userOverrides: Partial<DocumentClassification> | null
   error: string | null
+  partialWarning?: string | null
   progress: number
   questions: DocumentQuestion[] | null
   answers: Record<string, string>

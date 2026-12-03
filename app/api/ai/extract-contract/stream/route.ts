@@ -1,7 +1,6 @@
 import { recordContractExtractionUsage } from "@/lib/ai/record-extract-usage"
 import { NoObjectGeneratedError } from "ai"
 import { headers } from "next/headers"
-import { createHash } from "node:crypto"
 import { getActiveSession } from "@/lib/auth/active-session"
 import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
@@ -14,12 +13,16 @@ import {
   sanitizeExtractedContract,
 } from "@/lib/ai/sanitize-extracted-contract"
 import { extractPdfText } from "@/lib/ai/pdf-text-helper"
+import type { ContractWarning } from "@/lib/ai/cross-field-warnings"
 import {
   runChunkedExtraction,
+  reportPartialExtraction,
   MAX_PAGES_PER_CHUNK,
   FALLBACK_PAGES_PER_CHUNK,
 } from "@/lib/ai/contract-extract-chunked"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
+import { isRequestAborted } from "@/lib/ai/abort"
+import { contractExtractionCacheKey } from "@/lib/ai/extraction-cache-key"
 import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
 export const maxDuration = 300
@@ -120,8 +123,11 @@ export async function POST(req: Request) {
   const fileData = new Uint8Array(await file.arrayBuffer())
   const userId = session.user.id
   const userName = session.user.name ?? session.user.email ?? "Unknown"
-  const persistExtraction = async (opts: Parameters<typeof cacheExtraction>[0]) => {
-    await cacheExtraction(opts)
+  const persistExtraction = async (
+    opts: Parameters<typeof cacheExtraction>[0],
+    partial: boolean,
+  ) => {
+    if (!partial) await cacheExtraction(opts)
     await recordContractExtractionUsage(
       userId,
       userName,
@@ -129,11 +135,7 @@ export async function POST(req: Request) {
       "[extract-contract/stream]",
     )
   }
-  const EXTRACT_SCHEMA_VERSION = "v3"
-  const fileHash = createHash("sha256")
-    .update(fileData)
-    .update(EXTRACT_SCHEMA_VERSION)
-    .digest("hex")
+  const fileHash = contractExtractionCacheKey(fileData)
 
   const cached = await prisma.contractExtractionCache.findUnique({
     where: { userId_fileHash: { userId, fileHash } },
@@ -183,7 +185,7 @@ export async function POST(req: Request) {
 
   if (pdfText.pageCount > MAX_PAGES_PER_CHUNK || !pdfText.hasTextLayer) {
     try {
-      const { merged: rawMerged, chunkCount } = await runChunkedExtraction({
+      const chunked = await runChunkedExtraction({
         fileData,
         fileName: file.name,
         pageCount: pdfText.pageCount,
@@ -192,8 +194,14 @@ export async function POST(req: Request) {
         abortSignal: req.signal,
         logPrefix: "[extract-contract/stream]",
       })
-      const sanitizedMerged = sanitizeExtractedContract(rawMerged)
+      const { chunkCount } = chunked
+      const sanitizedMerged = sanitizeExtractedContract(chunked.merged)
       const merged = sanitizedMerged.extracted
+      const partialWarnings = reportPartialExtraction(chunked, "[extract-contract/stream]", {
+        userId,
+        file: file.name,
+        pageCount: pdfText.pageCount,
+      })
       const reviewWarnings = await checkContractExtractWithJev({
         extracted: merged,
         text: pdfText.hasTextLayer ? pdfText.text : null,
@@ -209,21 +217,26 @@ export async function POST(req: Request) {
         filename: file.name,
         extracted: merged as object,
         s3Key,
-      })
+      }, partialWarnings.length > 0)
 
       return buildExtractedResponse(
         {
           extracted: merged,
           confidence: 0.9,
           s3Key,
-          reviewWarnings: [...sanitizedMerged.warnings, ...reviewWarnings],
-          chunked: { chunks: chunkCount, pages: pdfText.pageCount },
+          reviewWarnings: [...partialWarnings, ...sanitizedMerged.warnings, ...reviewWarnings],
+          partial: partialWarnings.length > 0,
+          chunked: {
+            chunks: chunkCount,
+            failedChunks: chunked.failedCount,
+            pages: pdfText.pageCount,
+          },
           done: true,
         },
         s3Key,
       )
     } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
+      if (isRequestAborted(error, req.signal)) {
         return new Response(null, { status: 499 })
       }
       console.error(
@@ -250,6 +263,7 @@ export async function POST(req: Request) {
 
   try {
     let extracted: ExtractedContractData
+    let partialWarnings: ContractWarning[] = []
     try {
       extracted = (
         await extractContractSingle({
@@ -262,7 +276,7 @@ export async function POST(req: Request) {
         })
       ).extracted
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
+      if (isRequestAborted(err, req.signal)) {
         return new Response(null, { status: 499 })
       }
       console.error("[extract-contract/stream]", err, {
@@ -280,7 +294,7 @@ export async function POST(req: Request) {
         console.info(
           `[extract-contract/stream] single call returned no object for ${file.name} — falling back to chunked extraction`,
         )
-        const { merged } = await runChunkedExtraction({
+        const chunked = await runChunkedExtraction({
           fileData,
           fileName: file.name,
           pageCount: pdfText.pageCount,
@@ -289,7 +303,12 @@ export async function POST(req: Request) {
           abortSignal: req.signal,
           logPrefix: "[extract-contract/stream]",
         })
-        extracted = merged
+        extracted = chunked.merged
+        partialWarnings = reportPartialExtraction(chunked, "[extract-contract/stream]", {
+          userId,
+          file: file.name,
+          pageCount: pdfText.pageCount,
+        })
       } catch (fallbackErr) {
         console.error(
           "[extract-contract/stream] chunked fallback also failed:",
@@ -322,18 +341,19 @@ export async function POST(req: Request) {
       filename: file.name,
       extracted: extracted as object,
       s3Key,
-    })
+    }, partialWarnings.length > 0)
     return buildExtractedResponse(
       {
         extracted,
         s3Key,
-        reviewWarnings: [...sanitized.warnings, ...reviewWarnings],
+        reviewWarnings: [...partialWarnings, ...sanitized.warnings, ...reviewWarnings],
+        partial: partialWarnings.length > 0,
         done: true,
       },
       s3Key,
     )
   } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
+    if (isRequestAborted(error, req.signal)) {
       return new Response(null, { status: 499 })
     }
     console.error("[extract-contract/stream] extraction error:", error, {
