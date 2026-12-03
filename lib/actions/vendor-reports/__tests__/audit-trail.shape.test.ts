@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const { contractFindFirstMock, loadFeedDatesMock, tierProgressMock } = vi.hoisted(() => ({
+const { contractFindFirstMock, lineFindManyMock, loadFeedDatesMock, tierProgressMock } = vi.hoisted(() => ({
   contractFindFirstMock: vi.fn(),
+  lineFindManyMock: vi.fn(async () => []),
   loadFeedDatesMock: vi.fn(),
   tierProgressMock: vi.fn(),
 }))
@@ -9,7 +10,7 @@ const { contractFindFirstMock, loadFeedDatesMock, tierProgressMock } = vi.hoiste
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findFirst: contractFindFirstMock },
-    pOLineItem: { findMany: vi.fn(async () => []) },
+    pOLineItem: { findMany: lineFindManyMock },
   },
 }))
 
@@ -39,6 +40,7 @@ vi.mock("@/lib/contracts/open-period-tier-progress", () => ({
 }))
 
 import { getVendorRebateCalculationAudit } from "../audit-trail"
+import { matchesWhere } from "@/tests/helpers/match-where"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -73,5 +75,44 @@ describe("getVendorRebateCalculationAudit", () => {
     expect(feedDate).toBe(asOf)
     expect(audit.openPeriod?.reachUnjudgeableReason).toBeNull()
     expect(audit.openPeriod?.latestFeedDate).toBeNull()
+  })
+
+  it("reads only committed PO lines on this contract or on none, from POs whose lines are all in the caller's divisions", async () => {
+    await getVendorRebateCalculationAudit("c-1")
+    const where = (lineFindManyMock.mock.calls[0] as unknown as [{ where: Record<string, unknown> }])[0].where
+    const visibleContract = { id: "c-1", vendorId: "vendor-parent", vendorDivisionId: "vendor-div" }
+    const hiddenContract = { id: "c-9", vendorId: "vendor-parent", vendorDivisionId: "other-div" }
+    const po = (over: Record<string, unknown>) => ({
+      facilityId: "fac-1",
+      vendorId: "vendor-parent",
+      status: "sent",
+      contractId: null,
+      lineItems: [{ contractId: "c-1", contract: visibleContract }],
+      ...over,
+    })
+    const line = (over: Record<string, unknown>) => ({
+      contractId: "c-1",
+      purchaseOrder: po({}),
+      ...over,
+    })
+
+    expect(matchesWhere(line({}), where)).toBe(true)
+    expect(matchesWhere(line({ contractId: null }), where)).toBe(true)
+    expect(matchesWhere(line({ contractId: "c-other" }), where)).toBe(false)
+    expect(matchesWhere(line({ purchaseOrder: po({ status: "cancelled" }) }), where)).toBe(false)
+    expect(matchesWhere(line({ purchaseOrder: po({ status: "pending" }) }), where)).toBe(false)
+    expect(
+      matchesWhere(
+        line({
+          purchaseOrder: po({
+            lineItems: [
+              { contractId: "c-1", contract: visibleContract },
+              { contractId: "c-9", contract: hiddenContract },
+            ],
+          }),
+        }),
+        where,
+      ),
+    ).toBe(false)
   })
 })
