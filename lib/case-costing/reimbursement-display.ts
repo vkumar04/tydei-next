@@ -52,5 +52,6 @@ export function contractedMarginNote(
   decimals = 1,
 ): string | null {
   if (!hasEstimatedReimbursement(split)) return null
+  if (split.contractedMarginPct === null) return "no contracted cases"
   return `${formatPricedMarginPct(split.contractedMarginPct, decimals)} contracted only`
 }

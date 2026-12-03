@@ -129,7 +129,9 @@ export function CaseCostingHero({
             {reimbursementHeadline(split)}
           </span>
           {estimatedNote ? ` · ${estimatedNote}` : ""}
-          {contractedOnly ? ` · margin ${contractedOnly}` : ""}
+          {contractedOnly
+            ? ` · ${contractedMarginPct === null ? "" : "margin "}${contractedOnly}`
+            : ""}
         </p>
       )}
     </section>

@@ -177,6 +177,9 @@ describe("the contracted and estimated display", () => {
 
   it("prints the contracted-only margin beside the priced margin", () => {
     expect(contractedMarginNote(split)).toBe("93.3% contracted only")
+    expect(contractedMarginNote(reimbursementBasisSplit([c(400, 4_000, "pooled")]))).toBe(
+      "no contracted cases",
+    )
   })
 
   it("says nothing extra when no case is estimated", () => {
