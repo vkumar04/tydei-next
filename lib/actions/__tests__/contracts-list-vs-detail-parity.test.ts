@@ -196,7 +196,7 @@ afterEach(() => {
 })
 
 describe("contracts list vs detail parity", () => {
-  it("list row rebateEarned equals detail rebateEarnedYTD", async () => {
+  it("list row rebateEarned equals detail rebateEarned (both lifetime)", async () => {
     const today = new Date()
     const thisYear = today.getFullYear()
 
@@ -228,12 +228,12 @@ describe("contracts list vs detail parity", () => {
     expect(row).toBeDefined()
 
     const detail = (await getContract("c-parity")) as {
-      rebateEarnedYTD: number
+      rebateEarned: number
       rebateCollected: number
       currentSpend: number
     }
 
-    expect(Number(row!.rebateEarned ?? 0)).toBe(Number(detail.rebateEarnedYTD))
+    expect(Number(row!.rebateEarned ?? 0)).toBe(Number(detail.rebateEarned))
     expect(Number(row!.rebateCollected ?? 0)).toBe(Number(detail.rebateCollected))
     expect(Number(row!.currentSpend ?? 0)).toBe(Number(detail.currentSpend))
   })
@@ -257,8 +257,8 @@ describe("contracts list vs detail parity", () => {
     const decRow = decList.contracts.find((c) => c.id === "c-ny") as
       | { rebateEarned?: number }
       | undefined
-    const decDetail = (await getContract("c-ny")) as { rebateEarnedYTD: number }
-    expect(Number(decRow!.rebateEarned ?? 0)).toBe(Number(decDetail.rebateEarnedYTD))
+    const decDetail = (await getContract("c-ny")) as { rebateEarned: number }
+    expect(Number(decRow!.rebateEarned ?? 0)).toBe(Number(decDetail.rebateEarned))
 
     vi.setSystemTime(new Date("2026-01-01T00:01:00Z"))
 
@@ -266,11 +266,13 @@ describe("contracts list vs detail parity", () => {
     const janRow = janList.contracts.find((c) => c.id === "c-ny") as
       | { rebateEarned?: number }
       | undefined
-    const janDetail = (await getContract("c-ny")) as { rebateEarnedYTD: number }
-    expect(Number(janRow!.rebateEarned ?? 0)).toBe(Number(janDetail.rebateEarnedYTD))
+    const janDetail = (await getContract("c-ny")) as { rebateEarned: number }
+    expect(Number(janRow!.rebateEarned ?? 0)).toBe(Number(janDetail.rebateEarned))
   })
 
   it("matches the Charles iMessage 2026-04-20 report", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-04-20T16:00:00Z"))
     const today = new Date()
     const thisYear = today.getFullYear()
 
@@ -303,15 +305,17 @@ describe("contracts list vs detail parity", () => {
       currentSpend?: number
     }
     const detail = (await getContract("c-charles")) as {
+      rebateEarned: number
       rebateEarnedYTD: number
       rebateCollected: number
       currentSpend: number
     }
 
-    expect(Number(row.rebateEarned ?? 0)).toBe(Number(detail.rebateEarnedYTD))
+    expect(Number(row.rebateEarned ?? 0)).toBe(Number(detail.rebateEarned))
     expect(Number(row.rebateCollected ?? 0)).toBe(Number(detail.rebateCollected))
     expect(Number(row.currentSpend ?? 0)).toBe(Number(detail.currentSpend))
 
+    expect(Number(detail.rebateEarned)).toBe(58_660)
     expect(Number(detail.rebateEarnedYTD)).toBe(58_660)
     expect(Number(detail.rebateCollected)).toBe(58_660)
     expect(Number(detail.currentSpend)).toBe(1_536_659)

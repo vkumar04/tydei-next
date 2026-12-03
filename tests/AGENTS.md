@@ -143,3 +143,47 @@ division, checks that the `vendor-user` account (outside the division) loses
 it from the list and gets a 404 on its detail page while the `vendor` super
 user still sees it, and clears the assignment in `afterAll`. It depends on
 that contract and division being in the seed.
+
+## Seeding
+
+The integration, e2e and visual suites need a seeded database, and the seed
+deletes every row first (`prisma/seeds/clean.ts`). `prisma/seed.ts` checks
+`prisma/seed-guard.ts` before it connects and exits 1 unless one of these
+holds:
+
+- the host is local (`localhost`, `127.0.0.1`, `::1` or a socket path) and
+  either `ALLOW_SEED=1` is set (needed for the documented default database
+  `tydei`) or the database name has a `test`, `e2e` or `tmp` part
+  (`tydei_test`, `tydei-e2e`, `tmp_agent_3`);
+- the host is remote and both `ALLOW_SEED=1` and
+  `ALLOW_REMOTE_SEED=<that exact hostname>` are set.
+
+It always refuses:
+
+- Railway hosts (`*.rlwy.net`, `*.railway.internal`, `*.up.railway.app`);
+- `ALLOW_SEED` or `ALLOW_REMOTE_SEED` written in a `.env*` file in the working
+  directory. Bun loads those files on every run, so consent must come from the
+  shell, one command at a time;
+- a `DATABASE_URL` whose host and `?host=` query parameter disagree. When only
+  `?host=` is given, that is the host checked, as `pg` would connect to it.
+
+So the usual local reseed is `ALLOW_SEED=1 bun run db:seed`. No script, test
+or Playwright setup calls the seed; seed it yourself before running those
+suites.
+
+## CI
+
+`.github/workflows/ci.yml` runs on pull requests to `dev` and `main` and on
+pushes to `dev` (so two merged PRs that collide are caught after merge): install
+with the `mise.toml` runtimes, `bun install --frozen-lockfile`,
+`bunx prisma generate`, `bunx tsc --noEmit`, `bun run lint:ci`, and the vitest
+suite (integration files skip without `RUN_INTEGRATION=1`). On PRs into `dev`
+only, it also runs `scripts/check-migration-order.ts origin/dev`; release PRs
+into `main` skip it, because renaming a migration already on `dev` would break
+the Railway dev database. It sets `RESEND_API_KEY=re_dummy` and an unreachable
+dummy `DATABASE_URL`, and holds no secrets. The runner's clock is UTC, so
+date-sensitive tests must pin their clock (`vi.setSystemTime`). The checkout is
+full-depth, without persisted credentials, so the scanners that list tracked
+files and the base comparison work. e2e and visual suites do not run in CI.
+`lib/__tests__/migration-timestamp-scanner.test.ts` fails on a malformed
+migration directory name or two directories sharing a timestamp.

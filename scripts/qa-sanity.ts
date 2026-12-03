@@ -23,7 +23,7 @@ async function getDemoFacility() {
   })
   if (!facility) {
     throw new Error(
-      "Seed is missing the Lighthouse Surgical Center facility. Run `bun run db:seed`.",
+      "Seed is missing the Lighthouse Surgical Center facility. Run `ALLOW_SEED=1 bun run db:seed`.",
     )
   }
   return facility
@@ -80,7 +80,7 @@ const invariants: Invariant[] = [
       })
       return f
         ? { ok: true }
-        : { ok: false, detail: "Run `bun run db:seed`" }
+        : { ok: false, detail: "Run `ALLOW_SEED=1 bun run db:seed`" }
     },
   },
 
@@ -292,7 +292,7 @@ const invariants: Invariant[] = [
       if (pct >= 0.05) {
         return {
           ok: false,
-          detail: `${orphans} of ${total} COG rows (${(pct * 100).toFixed(1)}%) are missing both vendorItemNo and fileImportId. These usually indicate aborted verify-against-oracle / e2e-synthetic runs that left bulk-created rows behind. Run \`bun run db:seed\` to clear, then investigate which script left them.`,
+          detail: `${orphans} of ${total} COG rows (${(pct * 100).toFixed(1)}%) are missing both vendorItemNo and fileImportId. These usually indicate aborted verify-against-oracle / e2e-synthetic runs that left bulk-created rows behind. Run \`ALLOW_SEED=1 bun run db:seed\` to clear, then investigate which script left them.`,
         }
       }
       return { ok: true }
