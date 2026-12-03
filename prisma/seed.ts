@@ -3,6 +3,7 @@ import { PrismaClient } from "@/lib/generated/prisma/client"
 import { Pool } from "pg"
 import { PrismaPg } from "@prisma/adapter-pg"
 import { clean } from "./seeds/clean"
+import { seedGuardDecision, seedRefusalMessage } from "./seed-guard"
 
 dns.setDefaultResultOrder("ipv6first")
 import { seedHealthSystems } from "./seeds/health-systems"
@@ -25,6 +26,13 @@ import { seedPurchaseOrders } from "./seeds/purchase-orders"
 import { seedInvoices } from "./seeds/invoices"
 import { seedCases } from "./seeds/cases"
 import { seedCrossVendorTieIns } from "./seeds/cross-vendor-tie-ins"
+
+const guard = seedGuardDecision(process.env)
+if (!guard.allowed) {
+  console.error(seedRefusalMessage(guard.reason))
+  process.exit(1)
+}
+console.info(guard.reason)
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,

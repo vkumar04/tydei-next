@@ -383,7 +383,7 @@ async function stepTouchedActionSmoke(args: Args): Promise<CheckOutcome> {
     return {
       status: "warn",
       detail:
-        "could not sign in as demo-facility@tydei.com — skipping authed page curls. (Is the DB seeded? `bun run db:seed`)",
+        "could not sign in as demo-facility@tydei.com — skipping authed page curls. (Is the DB seeded? `ALLOW_SEED=1 bun run db:seed`)",
     }
   }
 
@@ -526,7 +526,7 @@ async function stepNumericParity(): Promise<CheckOutcome> {
     return {
       status: "fail",
       detail:
-        "demo facility not found (Lighthouse Community Hospital / Lighthouse Surgical Center). Run `bun run db:seed`.",
+        "demo facility not found (Lighthouse Community Hospital / Lighthouse Surgical Center). Run `ALLOW_SEED=1 bun run db:seed`.",
     }
   }
   const contracts = await prisma.contract.findMany({

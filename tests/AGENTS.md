@@ -143,3 +143,33 @@ division, checks that the `vendor-user` account (outside the division) loses
 it from the list and gets a 404 on its detail page while the `vendor` super
 user still sees it, and clears the assignment in `afterAll`. It depends on
 that contract and division being in the seed.
+
+## Seeding
+
+The integration, e2e and visual suites need a seeded database, and the seed
+deletes every row first (`prisma/seeds/clean.ts`). `prisma/seed.ts` checks
+`prisma/seed-guard.ts` before it connects and exits 1 unless one of these
+holds:
+
+- `ALLOW_SEED=1` is set: explicit consent, for any target, including the
+  documented local default database `tydei`;
+- `DATABASE_URL` points at `localhost`, `127.0.0.1` or `::1` and the database
+  name has a `test`, `e2e` or `tmp` part (`tydei_test`, `tydei-e2e`,
+  `tmp_agent_3`).
+
+So the usual local reseed is `ALLOW_SEED=1 bun run db:seed`. No script, test
+or Playwright setup calls the seed; seed it yourself before running those
+suites. Export `ALLOW_SEED` per command; never put it in `.env`.
+
+## CI
+
+`.github/workflows/ci.yml` runs on pull requests to `dev` and `main`: install
+with the `mise.toml` runtimes, `bun install --frozen-lockfile`,
+`bunx prisma generate`, `scripts/check-migration-order.ts` against
+`origin/<base>`, `bunx tsc --noEmit`, `bun run lint:ci`, and the vitest suite
+(integration files skip without `RUN_INTEGRATION=1`). It sets
+`RESEND_API_KEY=re_dummy` and an unreachable dummy `DATABASE_URL`, and holds no
+secrets. The checkout is full-depth so the scanners that list tracked files
+and the base comparison work. e2e and visual suites do not run in CI.
+`lib/__tests__/migration-timestamp-scanner.test.ts` fails on a malformed
+migration directory name or two directories sharing a timestamp.

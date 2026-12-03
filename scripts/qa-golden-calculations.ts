@@ -215,7 +215,7 @@ async function checkEngine(facilityId: string) {
   })
   const term = contract?.terms.find((t) => t.tiers.length > 0)
   if (!contract || !term) {
-    check("engine: seeded Medtronic Spine tiers", false, "contract or tiers not found — run bun run db:seed")
+    check("engine: seeded Medtronic Spine tiers", false, "contract or tiers not found — run ALLOW_SEED=1 bun run db:seed")
     return
   }
   const tiers: TierLike[] = term.tiers.map((t) => ({
@@ -238,7 +238,7 @@ async function checkEngine(facilityId: string) {
 
 async function main() {
   const facility = await prisma.facility.findFirst({ where: { name: FACILITY_NAME }, select: { id: true } })
-  if (!facility) throw new Error(`facility "${FACILITY_NAME}" not found — run bun run db:seed`)
+  if (!facility) throw new Error(`facility "${FACILITY_NAME}" not found — run ALLOW_SEED=1 bun run db:seed`)
   const facilityId = facility.id
 
   console.log(`${DIM}golden calculation check against ${BASE} · facility ${FACILITY_NAME}${RESET}\n`)

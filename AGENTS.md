@@ -43,6 +43,8 @@ docker compose up -d     # local Postgres 18 (host port 5435 → 5432)
 bun run db:push          # push schema
 bun run db:migrate       # prisma migrate dev (create a migration)
 bun run db:seed          # seed demo data + qa sanity check
+ALLOW_SEED=1 bun run db:seed  # the seed wipes the DB first; refused without ALLOW_SEED=1 unless the DB is local and named *test*/*e2e*/*tmp*
+bun scripts/check-migration-order.ts origin/dev  # new migrations must sort after the base branch's newest (CI runs it)
 bun run db:studio        # Prisma Studio
 bun run lint             # oxlint
 bun run lint:ci          # oxlint --deny-warnings — must be clean
@@ -1212,3 +1214,32 @@ Jev use with `scripts/eval-column-mapping.ts` or
 Demo login buttons are gated by the **`SHOW_DEMO_LOGINS`** server env var (not
 `NEXT_PUBLIC` — when off, credentials never reach the client). Before launch:
 set `SHOW_DEMO_LOGINS=false` **and** delete the demo users from the database.
+
+## Parallel agents
+
+Several agents may work at once, each in its own worktree. They share the
+machine, so each one keeps its own copy of everything stateful.
+
+- **One port slot per agent.** Pick a free port and set all three together:
+  `PORT=31NN BETTER_AUTH_URL=http://localhost:31NN NEXT_PUBLIC_SITE_URL=http://localhost:31NN`.
+  A mismatched auth origin breaks sign-in.
+- **A private database per agent.** Create a copy (for example
+  `createdb -T tydei tydei_tmp_<agent>` on the local container while nothing
+  is connected to `tydei`, a restored dump, or a testcontainer) and point `DATABASE_URL` at it. Never run against the shared
+  local DB, and never run `bun run db:seed` or `db push` against it without the
+  user's consent. The seed runs without `ALLOW_SEED=1` only on a local database
+  whose name contains `test`, `e2e` or `tmp`. Never put `ALLOW_SEED` in `.env`.
+- **Logs go to an agent-specific scratch folder** with unique names (agent id
+  plus purpose), never a shared path such as `/tmp/dev.log`.
+- **Don't copy `.env` into a worktree.** Export the variables in the shell
+  instead; if a copy was needed, delete it before handing back.
+- **An isolated Playwright MCP profile.** `.mcp.json` starts `@playwright/mcp`
+  with `--isolated`, so each MCP client gets an in-memory browser profile and
+  parallel agents don't fight over one persistent profile. Sessions do not keep
+  cookies across a browser close; sign in again.
+- **Migration timestamps are unique across open PRs**, not just on your
+  branch. Before opening a PR with a migration, check the open PRs
+  (`gh pr list`) and use a timestamp later than any of theirs.
+  `lib/__tests__/migration-timestamp-scanner.test.ts` rejects duplicate or
+  malformed names, and CI rejects a new migration that does not sort after the
+  newest one on the base branch.
