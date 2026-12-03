@@ -98,6 +98,18 @@ export interface SynthBundle {
   members: SynthBundleMember[]
 }
 
+export interface SynthInvoiceFinding {
+  invoiceId: string
+  invoiceNumber: string
+  vendorId: string
+  vendorName: string
+  flags: string[]
+  overcharge: number
+  undercharge: number
+  overPoAmount: number
+  offContractAmount: number
+}
+
 export interface SynthInput {
   facilityId: string
   now?: Date
@@ -109,6 +121,7 @@ export interface SynthInput {
   existingAlerts: SynthExistingAlert[]
   expiringWindowDays?: number
   tierBasisUnavailableContractIds?: ReadonlySet<string>
+  invoiceFindings?: SynthInvoiceFinding[]
 }
 
 export interface SynthAlert {
@@ -119,6 +132,7 @@ export interface SynthAlert {
     | "tier_threshold"
     | "rebate_due"
     | "payment_due"
+    | "pricing_error"
     | "compliance_drop"
     | "vendor_inactive"
     | "tie_in_at_risk"
@@ -540,6 +554,90 @@ function synthPaymentDue(input: SynthInput, now: Date): {
   return { create, keepKeys }
 }
 
+export const PRICING_ERROR_HIGH_EXPOSURE = 1000
+
+const PRICING_FLAG_PHRASE: Record<string, string> = {
+  uom_mismatch: "unit-of-measure mismatch",
+  duplicate_invoice: "duplicate invoice number",
+  possible_duplicate: "possible duplicate (same total and date)",
+  total_mismatch: "stated total differs from the line items",
+}
+
+function dollars(amount: number): string {
+  return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function synthPricingError(input: SynthInput): {
+  create: SynthAlert[]
+  keepKeys: Set<string>
+} {
+  const create: SynthAlert[] = []
+  const keepKeys = new Set<string>()
+
+  for (const f of input.invoiceFindings ?? []) {
+    if (f.flags.length === 0) continue
+    const dedupeKey = dedupeKeyFor("pricing_error", f.invoiceId)
+    keepKeys.add(dedupeKey)
+
+    const parts: string[] = []
+    if (f.overcharge > 0) parts.push(`${dollars(f.overcharge)} over contract price`)
+    if (f.undercharge > 0) parts.push(`${dollars(f.undercharge)} under contract price`)
+    if (f.overPoAmount > 0) parts.push(`${dollars(f.overPoAmount)} over the PO quantity`)
+    if (f.offContractAmount > 0) parts.push(`${dollars(f.offContractAmount)} off-contract`)
+    for (const flag of f.flags) {
+      const phrase = PRICING_FLAG_PHRASE[flag]
+      if (phrase) parts.push(phrase)
+    }
+
+    const exposure = f.overcharge + f.overPoAmount + f.offContractAmount
+    const severity: SynthAlert["severity"] =
+      f.flags.includes("duplicate_invoice") || exposure >= PRICING_ERROR_HIGH_EXPOSURE
+        ? "high"
+        : "medium"
+
+    create.push({
+      portalType: "facility",
+      alertType: "pricing_error",
+      title: `Invoice ${f.invoiceNumber} failed validation`,
+      description: `${f.vendorName}: ${parts.join("; ")}.`,
+      severity,
+      facilityId: input.facilityId,
+      vendorId: f.vendorId,
+      actionLink: `/dashboard/invoice-validation/${f.invoiceId}`,
+      metadata: {
+        invoice_id: f.invoiceId,
+        invoice_number: f.invoiceNumber,
+        vendor_name: f.vendorName,
+        flags: [...f.flags].sort(),
+        overcharge: f.overcharge,
+        undercharge: f.undercharge,
+        over_po_amount: f.overPoAmount,
+        off_contract_amount: f.offContractAmount,
+        amount: exposure,
+        dedupeKey,
+      },
+      dedupeKey,
+    })
+  }
+
+  return { create, keepKeys }
+}
+
+export function synthesizePricingErrorAlerts(input: {
+  facilityId: string
+  invoiceFindings: SynthInvoiceFinding[]
+  existingAlerts: SynthExistingAlert[]
+}): SynthResult {
+  return synthesizeAlertsForFacility({
+    facilityId: input.facilityId,
+    cogRecords: [],
+    contracts: [],
+    rebates: [],
+    existingAlerts: input.existingAlerts.filter((a) => a.alertType === "pricing_error"),
+    invoiceFindings: input.invoiceFindings,
+  })
+}
+
 function tierAlertPeriodEnded(alert: SynthExistingAlert, now: Date): boolean {
   const periodEnd = (alert.metadata as { period_end?: unknown }).period_end
   if (typeof periodEnd !== "string") return false
@@ -558,8 +656,10 @@ export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
   const inactive = synthVendorInactive(input, now)
   const tieIn = synthTieInAtRisk(input)
   const compliance = synthComplianceDrop(input, now)
+  const pricing = synthPricingError(input)
 
   const keepKeys = new Set<string>([
+    ...pricing.keepKeys,
     ...off.keepKeys,
     ...exp.keepKeys,
     ...tier.keepKeys,
@@ -576,6 +676,7 @@ export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
     if (a.status === "dismissed") continue
     const meta = a.metadata as { dedupeKey?: unknown }
     if (typeof meta?.dedupeKey !== "string") continue
+    if (a.alertType === "pricing_error" && input.invoiceFindings === undefined) continue
     if (
       a.alertType === "tier_threshold" &&
       a.contractId !== null &&
@@ -596,6 +697,7 @@ export function synthesizeAlertsForFacility(input: SynthInput): SynthResult {
     ...inactive.create,
     ...tieIn.create,
     ...compliance.create,
+    ...pricing.create,
   ]
 
   const toCreate: SynthAlert[] = []

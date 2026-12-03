@@ -993,6 +993,46 @@ never the test.
   fulfilled, fulfilled) sits beside the status (`poVendorProgress`); the
   vendor acts only on a sent PO and the facility status flow is unchanged.
   Only a draft can be edited (`updateDraftPurchaseOrder`).
+- **Invoice validation has one reducer.** `validateInvoiceLines` and
+  `invoiceValidationTotals` (`lib/invoices/validation.ts`) own every invoice
+  finding and dollar: price variance, off-contract, unit mismatch, quantity
+  over the PO, duplicates and a stated-total mismatch.
+  `persistInvoiceValidation` (`lib/invoices/validation-store.ts`) is the only
+  writer of the stored result (`contractPrice`, `variancePercent`,
+  `varianceAmount`, `poExcess*`, `validationFlags`, `pricingContractId`,
+  `Invoice.validatedAt`); the list, export, summary cards and `pricing_error`
+  alerts read those columns through `invoiceRowValidation` /
+  `summarizeInvoices` (`lib/invoices/list-row.ts`), and the detail page
+  computes live through the same reducer. An invoice with no `validatedAt` is
+  "Not validated" — never a match — and a line with no contract price is
+  off-contract, never priced at its own invoice price.
+  - **Which contract prices a line:** the PO line's `contractId`, then the
+    PO's `contractId`, when that contract carries the SKU; otherwise the only
+    contract with the SKU; otherwise the contract whose price is closest to
+    the invoice price (ties: lower price, later effective date, lower id).
+    The line stores and shows the contract used.
+  - **Units:** unit-of-measure detection is `computeCogSavings`'s
+    near-integer-multiple rule. A mismatched line gets the `uom_mismatch`
+    flag, $0 variance and no percent.
+  - **PO quantity:** a line is over the PO when its quantity exceeds what the
+    PO line has left after every earlier non-draft invoice on the same PO
+    (ordered by `createdAt`, then id), whatever its approval state. Credits
+    (negative quantities) give quantity back; box-priced lines are converted
+    to PO units first.
+  - **Duplicates:** the same vendor, facility and invoice number
+    (case-insensitive) is rejected on import and flagged
+    (`duplicate_invoice`) on the later of two existing rows; the same total
+    and date under a different number is `possible_duplicate`.
+  - **Invoice actions return `SafeResult`** (`{ ok: false, error }`) instead
+    of throwing, because production redacts thrown server-action messages.
+    Status helpers live in `lib/invoices/status.ts`: `pending` and
+    `submitted` await review, `verified` is approved, then `paid`. Approval
+    is refused while the invoice is disputed or has flagged lines.
+  - `pricing_error` alerts are synthesized from the stored findings
+    (`lib/alerts/invoice-pricing-alerts.ts`), facility portal only, one per
+    invoice awaiting review, and resolve when the invoice is approved or its
+    dispute is resolved or rejected. After changing validation rules, press
+    **Re-validate invoices** on the Invoice Validation page.
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are

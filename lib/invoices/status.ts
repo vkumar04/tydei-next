@@ -1,0 +1,63 @@
+export const INVOICE_STATUS_LABEL: Record<string, string> = {
+  draft: "Draft",
+  submitted: "Submitted",
+  pending: "Pending review",
+  verified: "Approved",
+  validated: "Approved",
+  approved: "Approved",
+  paid: "Paid",
+  disputed: "Disputed",
+}
+
+export function invoiceStatusLabel(status: string): string {
+  return INVOICE_STATUS_LABEL[status] ?? status
+}
+
+export const AWAITING_REVIEW_STATUSES = ["pending", "submitted"] as const
+export const APPROVED_STATUSES = ["verified", "validated", "approved"] as const
+
+export function isAwaitingReview(status: string): boolean {
+  return (AWAITING_REVIEW_STATUSES as readonly string[]).includes(status)
+}
+
+export function isApprovedStatus(status: string): boolean {
+  return (APPROVED_STATUSES as readonly string[]).includes(status)
+}
+
+export function isPaidStatus(status: string): boolean {
+  return status === "paid"
+}
+
+export function isDisputeOpen(disputeStatus: string | null | undefined): boolean {
+  return disputeStatus === "disputed"
+}
+
+export function isDisputeClosed(disputeStatus: string | null | undefined): boolean {
+  return disputeStatus === "resolved" || disputeStatus === "rejected"
+}
+
+export function isReviewOpen(invoice: {
+  status: string
+  disputeStatus?: string | null
+}): boolean {
+  return isAwaitingReview(invoice.status) && !isDisputeClosed(invoice.disputeStatus)
+}
+
+export type VendorInvoiceBucket = "draft" | "sent" | "approved" | "paid" | "other"
+
+export function vendorInvoiceBucket(status: string): VendorInvoiceBucket {
+  if (status === "draft") return "draft"
+  if (isAwaitingReview(status)) return "sent"
+  if (isApprovedStatus(status)) return "approved"
+  if (isPaidStatus(status)) return "paid"
+  return "other"
+}
+
+export function isOutstandingForVendor(invoice: {
+  status: string
+  disputeStatus?: string | null
+}): boolean {
+  if (isDisputeOpen(invoice.disputeStatus) || invoice.status === "disputed") return false
+  const bucket = vendorInvoiceBucket(invoice.status)
+  return bucket === "draft" || bucket === "sent" || bucket === "approved"
+}

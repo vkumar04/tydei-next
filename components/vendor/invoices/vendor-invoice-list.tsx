@@ -29,10 +29,13 @@ import { VendorInvoiceDetailDialog } from "./vendor-invoice-detail-dialog"
 import { VendorInvoiceHero } from "./vendor-invoice-hero"
 import {
   isDisputedInvoice,
-  statusConfig,
+  statusEntry,
   statusTabs,
+  vendorStatusTab,
   type InvoiceRow,
 } from "./vendor-invoice-shared"
+import { isOutstandingForVendor, isPaidStatus } from "@/lib/invoices/status"
+import { INVOICE_FLAG_LABEL } from "@/lib/invoices/validation"
 import { VendorInvoiceSubmitDialog } from "./vendor-invoice-submit-dialog"
 
 interface VendorInvoiceListProps {
@@ -70,17 +73,9 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
       if (facilityFilter !== "all" && inv.facility?.name !== facilityFilter) {
         return false
       }
-      if (statusFilter === "submitted") {
-        if (
-          inv.status !== "submitted" &&
-          inv.status !== "pending" &&
-          inv.status !== "validated"
-        ) {
-          return false
-        }
-      } else if (statusFilter === "disputed") {
+      if (statusFilter === "disputed") {
         if (!isDisputedInvoice(inv)) return false
-      } else if (statusFilter !== "all" && inv.status !== statusFilter) {
+      } else if (statusFilter !== "all" && vendorStatusTab(inv) !== statusFilter) {
         return false
       }
       if (q.length === 0) return true
@@ -101,17 +96,8 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
       totalInvoiced += amt
       const disputed = isDisputedInvoice(inv)
       if (disputed) disputedCount += 1
-      if (inv.status === "paid") paidAmount += amt
-      else if (
-        !disputed &&
-        (inv.status === "draft" ||
-          inv.status === "submitted" ||
-          inv.status === "pending" ||
-          inv.status === "validated" ||
-          inv.status === "approved")
-      ) {
-        outstandingAmount += amt
-      }
+      if (isPaidStatus(inv.status)) paidAmount += amt
+      else if (isOutstandingForVendor(inv)) outstandingAmount += amt
     }
     return {
       totalCount: allInvoices.length,
@@ -124,20 +110,12 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
 
   const tabCounts = useMemo(() => {
     const counts: Record<string, number> = { all: allInvoices.length }
-    let sent = 0
     let disputed = 0
     for (const inv of allInvoices) {
-      counts[inv.status] = (counts[inv.status] ?? 0) + 1
-      if (
-        inv.status === "submitted" ||
-        inv.status === "pending" ||
-        inv.status === "validated"
-      ) {
-        sent += 1
-      }
+      const tab = vendorStatusTab(inv)
+      counts[tab] = (counts[tab] ?? 0) + 1
       if (isDisputedInvoice(inv)) disputed += 1
     }
-    counts.submitted = sent
     counts.disputed = disputed
     return counts
   }, [allInvoices])
@@ -181,18 +159,24 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
     },
     {
       id: "status",
-      accessorFn: (row) => (statusConfig[row.status] ?? statusConfig.pending).label,
+      accessorFn: (row) => statusEntry(row.status).label,
       header: "Status",
       meta: { filterVariant: "select", filterLabel: "Status" },
       cell: ({ row }) => {
-        const s = row.original.status
-        const config = statusConfig[s] ?? statusConfig.pending
+        const config = statusEntry(row.original.status)
         const StatusIcon = config.icon
         return (
-          <Badge className={config.color}>
-            <StatusIcon className="h-3 w-3 mr-1" />
-            {config.label}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-1">
+            <Badge className={config.color}>
+              <StatusIcon className="h-3 w-3 mr-1" />
+              {config.label}
+            </Badge>
+            {isDisputedInvoice(row.original) && row.original.status !== "disputed" && (
+              <Badge className="bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300">
+                Disputed
+              </Badge>
+            )}
+          </div>
         )
       },
     },
@@ -217,7 +201,18 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
       cell: ({ row }) => {
         const variance = row.original.variance
         const pct = row.original.variancePercent
-        if (variance === 0 && pct === 0) {
+        const otherFlags = row.original.flags.filter((f) => f !== "price_variance")
+        if (!row.original.validated) {
+          return <span className="text-sm text-muted-foreground">Not validated</span>
+        }
+        if (Math.abs(variance) < 0.005 && otherFlags.length > 0) {
+          return (
+            <span className="text-sm text-amber-700 dark:text-amber-300">
+              {otherFlags.map((f) => INVOICE_FLAG_LABEL[f]).join(", ")}
+            </span>
+          )
+        }
+        if (Math.abs(variance) < 0.005) {
           return <span className="text-sm text-muted-foreground">--</span>
         }
         const isPositive = pct > 0
@@ -242,10 +237,16 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
       header: "Priority",
       meta: { filterVariant: "select", filterLabel: "Priority" },
       accessorFn: (row) =>
-        classifyInvoicePriority({ variancePct: row.variancePercent ?? 0 }),
+        classifyInvoicePriority({
+          variancePct: row.variancePercent ?? 0,
+          nonMatchingItem: row.flags.some((f) => f !== "price_variance"),
+        }),
       cell: ({ row }) => {
         const pct = row.original.variancePercent ?? 0
-        const priority = classifyInvoicePriority({ variancePct: pct })
+        const priority = classifyInvoicePriority({
+          variancePct: pct,
+          nonMatchingItem: row.original.flags.some((f) => f !== "price_variance"),
+        })
         if (priority === "none")
           return <span className="text-sm text-muted-foreground">—</span>
         const cls =

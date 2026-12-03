@@ -175,7 +175,7 @@ test.describe("Invoice import dialog persists invoices with their line items", (
     }
   })
 
-  test("EDI invoice whose BIG04 PO is not in tydei imports unlinked", async ({ page }) => {
+  test("EDI invoice whose BIG04 PO is not in tydei is flagged, and imports unlinked only when asked", async ({ page }) => {
     test.setTimeout(120_000)
     const inv: Edi810Invoice = {
       invoiceNumber: `${PREFIX}-EDI-PO`,
@@ -190,9 +190,16 @@ test.describe("Invoice import dialog persists invoices with their line items", (
       mimeType: "text/plain",
       buffer: buildEdi810([inv]),
     })
-    await expect(dialog.getByText(`PO ${inv.poNumber}`)).toBeVisible({ timeout: 15_000 })
+    await expect(dialog.getByText(`PO ${inv.poNumber}`, { exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(
+      dialog.getByText(`Purchase order ${inv.poNumber} was not found for this facility.`, { exact: false }),
+    ).toBeVisible({ timeout: 15_000 })
     await dialog.getByRole("button", { name: "Import 1 Invoice" }).click()
-    await expect(page.getByText(/Imported \d+/).first()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(/was not found\. Fix the PO number in the file/)).toBeVisible({ timeout: 15_000 })
+    expect(await savedInvoice(inv.invoiceNumber), "nothing imported while the PO is unknown").toBeNull()
+    await dialog.getByLabel("Import without a PO link").click()
+    await dialog.getByRole("button", { name: "Import 1 Invoice" }).click()
+    await expect(dialog).toBeHidden({ timeout: 60_000 })
     const saved = await savedInvoice(inv.invoiceNumber)
     expect(saved, "invoice imported without the PO link").not.toBeNull()
     expect(saved!.purchaseOrderId).toBeNull()

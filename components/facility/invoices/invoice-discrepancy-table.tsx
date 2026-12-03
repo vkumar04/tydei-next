@@ -1,11 +1,11 @@
 "use client"
 
+import Link from "next/link"
 import { placeholderKeys } from "@/lib/utils/keyed-list"
-import { Check, Eye, FileText, Flag } from "lucide-react"
+import { BadgeDollarSign, Check, Eye, FileText, Flag } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useCanMutate } from "@/components/shared/auth/access-context"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
@@ -16,6 +16,14 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
+import { INVOICE_FLAG_LABEL, type InvoiceFlag } from "@/lib/invoices/validation"
+import { VARIANCE_DISPLAY_TOLERANCE } from "@/lib/invoices/list-row"
+import {
+  invoiceStatusLabel,
+  isApprovedStatus,
+  isAwaitingReview,
+  isDisputeOpen,
+} from "@/lib/invoices/status"
 
 type DisputeStatus = "none" | "disputed" | "resolved" | "rejected"
 
@@ -23,6 +31,7 @@ export type InvoiceRow = {
   id: string
   invoiceNumber: string
   vendor: { name: string }
+  purchaseOrder?: { id: string; poNumber: string } | null
   invoiceDate: Date | string
   totalInvoiceCost: number | string | null
   totalContractCost: number | null
@@ -31,53 +40,115 @@ export type InvoiceRow = {
   status: string
   flaggedCount: number
   lineItemCount: number
+  validated: boolean
+  hasFindings: boolean
+  flags: InvoiceFlag[]
+  offContractAmount: number
+  overPoAmount: number
   disputeStatus?: DisputeStatus
   disputeNote?: string | null
 }
 
 const statusColors: Record<string, string> = {
+  draft: "bg-muted text-muted-foreground",
+  submitted:
+    "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300",
   pending:
     "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300",
-  disputed:
-    "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
-  resolved:
-    "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300",
   verified:
     "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300",
-  flagged:
-    "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
   validated:
-    "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300",
+    "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300",
+  approved:
+    "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300",
+  paid: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300",
+  disputed: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
 }
 
 export interface InvoiceDiscrepancyTableProps {
   rows: InvoiceRow[]
   loading: boolean
-  selectable: boolean
-  selectedIds: string[]
-  onToggleSelect: (id: string) => void
-  onToggleSelectAll: (checked: boolean) => void
-  selectableRows: InvoiceRow[]
-  onViewDetails: (invoice: InvoiceRow) => void
   onDispute: (invoice: InvoiceRow) => void
   onApprove: (invoiceId: string) => void
+  onMarkPaid: (invoiceId: string) => void
   emptyMessage?: string
+}
+
+export function invoiceDetailHref(invoiceId: string): string {
+  return `/dashboard/invoice-validation/${invoiceId}`
+}
+
+function flagDetail(invoice: InvoiceRow, flag: InvoiceFlag): string {
+  if (flag === "off_contract" && invoice.offContractAmount !== 0) {
+    return `${INVOICE_FLAG_LABEL[flag]} ${formatCurrency(invoice.offContractAmount, true)}`
+  }
+  if (flag === "quantity_over_po" && invoice.overPoAmount !== 0) {
+    return `${INVOICE_FLAG_LABEL[flag]} ${formatCurrency(invoice.overPoAmount, true)}`
+  }
+  return INVOICE_FLAG_LABEL[flag]
+}
+
+function VarianceCell({ invoice }: { invoice: InvoiceRow }) {
+  if (!invoice.validated) {
+    return (
+      <span className="text-amber-600 dark:text-amber-400">Not validated</span>
+    )
+  }
+  if (invoice.lineItemCount === 0) {
+    return <span className="text-muted-foreground">No line items</span>
+  }
+  const shownFlags = invoice.flags.filter((f) => f !== "price_variance")
+  const over = invoice.variance > VARIANCE_DISPLAY_TOLERANCE
+  const under = invoice.variance < -VARIANCE_DISPLAY_TOLERANCE
+  return (
+    <div className="flex flex-col items-end gap-1">
+      {over ? (
+        <div className="flex items-center justify-end gap-2">
+          <span className="font-medium text-red-600 dark:text-red-400">
+            +{formatCurrency(invoice.variance, true)}
+          </span>
+          <Badge variant="outline" className="text-xs">
+            +{invoice.variancePercent.toFixed(1)}%
+          </Badge>
+        </div>
+      ) : under ? (
+        <div className="flex items-center justify-end gap-2">
+          <span className="font-medium text-green-600 dark:text-green-400">
+            {formatCurrency(invoice.variance, true)}
+          </span>
+          <Badge variant="outline" className="text-xs">
+            {invoice.variancePercent.toFixed(1)}%
+          </Badge>
+        </div>
+      ) : shownFlags.length === 0 && invoice.totalContractCost !== null ? (
+        <span className="text-green-600 dark:text-green-400">Match</span>
+      ) : null}
+      {shownFlags.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-1">
+          {shownFlags.map((flag) => (
+            <Badge
+              key={flag}
+              variant="outline"
+              className="border-amber-300 text-xs text-amber-800 dark:border-amber-700 dark:text-amber-200"
+            >
+              {flagDetail(invoice, flag)}
+            </Badge>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function InvoiceDiscrepancyTable({
   rows,
   loading,
-  selectable,
-  selectedIds,
-  onToggleSelect,
-  onToggleSelectAll,
-  selectableRows,
-  onViewDetails,
   onDispute,
   onApprove,
+  onMarkPaid,
   emptyMessage = "No invoices found.",
 }: InvoiceDiscrepancyTableProps) {
-  const colCount = selectable ? 9 : 8
+  const colCount = 8
   const canMutate = useCanMutate()
 
   return (
@@ -85,17 +156,6 @@ export function InvoiceDiscrepancyTable({
       <Table>
         <TableHeader>
           <TableRow>
-            {selectable && (
-              <TableHead className="w-12">
-                <Checkbox
-                  checked={
-                    selectableRows.length > 0 &&
-                    selectedIds.length === selectableRows.length
-                  }
-                  onCheckedChange={(checked) => onToggleSelectAll(!!checked)}
-                />
-              </TableHead>
-            )}
             <TableHead>Invoice</TableHead>
             <TableHead>Vendor</TableHead>
             <TableHead>Date</TableHead>
@@ -118,115 +178,124 @@ export function InvoiceDiscrepancyTable({
               </TableRow>
             ))
           ) : rows.length > 0 ? (
-            rows.map((invoice) => (
-              <TableRow key={invoice.id}>
-                {selectable && (
+            rows.map((invoice) => {
+              const disputeOpen = isDisputeOpen(invoice.disputeStatus)
+              const approvable =
+                isAwaitingReview(invoice.status) &&
+                !disputeOpen &&
+                invoice.flaggedCount === 0
+              return (
+                <TableRow key={invoice.id} data-invoice-number={invoice.invoiceNumber}>
                   <TableCell>
-                    {invoice.status === "pending" && (
-                      <Checkbox
-                        checked={selectedIds.includes(invoice.id)}
-                        onCheckedChange={() => onToggleSelect(invoice.id)}
-                      />
+                    <Link
+                      href={invoiceDetailHref(invoice.id)}
+                      className="flex items-center gap-2 hover:underline"
+                    >
+                      <FileText className="h-4 w-4 text-muted-foreground" />
+                      <span className="font-medium">{invoice.invoiceNumber}</span>
+                    </Link>
+                    {invoice.purchaseOrder && (
+                      <span className="ml-6 text-xs text-muted-foreground">
+                        PO {invoice.purchaseOrder.poNumber}
+                      </span>
                     )}
                   </TableCell>
-                )}
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-muted-foreground" />
-                    <span className="font-medium">{invoice.invoiceNumber}</span>
-                  </div>
-                </TableCell>
-                <TableCell>{invoice.vendor.name}</TableCell>
-                <TableCell>{formatCalendarDate(invoice.invoiceDate)}</TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {formatCurrency(Number(invoice.totalInvoiceCost ?? 0))}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {invoice.totalContractCost !== null ? (
-                    formatCurrency(invoice.totalContractCost)
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {invoice.totalContractCost === null ? (
-                    <span className="text-muted-foreground">—</span>
-                  ) : invoice.variance > 0.01 ? (
-                    <div className="flex items-center justify-end gap-2">
-                      <span className="font-medium text-red-600 dark:text-red-400">
-                        +{formatCurrency(invoice.variance)}
-                      </span>
-                      <Badge variant="outline" className="text-xs">
-                        +{invoice.variancePercent.toFixed(1)}%
-                      </Badge>
-                    </div>
-                  ) : invoice.variance < -0.01 ? (
-                    <div className="flex items-center justify-end gap-2">
-                      <span className="font-medium text-green-600 dark:text-green-400">
-                        {formatCurrency(invoice.variance)}
-                      </span>
-                      <Badge variant="outline" className="text-xs">
-                        {invoice.variancePercent.toFixed(1)}%
-                      </Badge>
-                    </div>
-                  ) : (
-                    <span className="text-green-600 dark:text-green-400">
-                      Match
-                    </span>
-                  )}
-                </TableCell>
-                <TableCell>
-                  <Badge
-                    className={
-                      statusColors[invoice.status] ??
-                      "bg-muted text-muted-foreground"
-                    }
-                  >
-                    {invoice.status}
-                  </Badge>
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex items-center justify-end gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => onViewDetails(invoice)}
-                    >
-                      <Eye className="h-4 w-4" />
-                    </Button>
-                    {canMutate && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        title={
-                          invoice.disputeStatus === "disputed"
-                            ? "Resolve dispute"
-                            : "Flag as disputed"
+                  <TableCell>{invoice.vendor.name}</TableCell>
+                  <TableCell>{formatCalendarDate(invoice.invoiceDate)}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatCurrency(Number(invoice.totalInvoiceCost ?? 0), true)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {invoice.totalContractCost !== null ? (
+                      formatCurrency(invoice.totalContractCost, true)
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <VarianceCell invoice={invoice} />
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Badge
+                        className={
+                          statusColors[invoice.status] ??
+                          "bg-muted text-muted-foreground"
                         }
-                        onClick={() => onDispute(invoice)}
                       >
-                        <Flag
-                          className={
-                            invoice.disputeStatus === "disputed"
-                              ? "h-4 w-4 text-red-600 dark:text-red-400"
-                              : "h-4 w-4"
+                        {invoiceStatusLabel(invoice.status)}
+                      </Badge>
+                      {disputeOpen && (
+                        <Badge className="bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300">
+                          Disputed
+                        </Badge>
+                      )}
+                      {invoice.flaggedCount > 0 && (
+                        <Badge variant="outline" className="text-xs">
+                          {invoice.flaggedCount} flagged
+                        </Badge>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-1">
+                      <Button variant="ghost" size="sm" asChild>
+                        <Link
+                          href={invoiceDetailHref(invoice.id)}
+                          title="View invoice"
+                          aria-label={`View invoice ${invoice.invoiceNumber}`}
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Link>
+                      </Button>
+                      {canMutate && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title={disputeOpen ? "Resolve dispute" : "Flag as disputed"}
+                          aria-label={
+                            disputeOpen
+                              ? `Resolve dispute on ${invoice.invoiceNumber}`
+                              : `Dispute invoice ${invoice.invoiceNumber}`
                           }
-                        />
-                      </Button>
-                    )}
-                    {canMutate && invoice.status === "pending" && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onApprove(invoice.id)}
-                      >
-                        <Check className="h-4 w-4" />
-                      </Button>
-                    )}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))
+                          onClick={() => onDispute(invoice)}
+                        >
+                          <Flag
+                            className={
+                              disputeOpen
+                                ? "h-4 w-4 text-red-600 dark:text-red-400"
+                                : "h-4 w-4"
+                            }
+                          />
+                        </Button>
+                      )}
+                      {canMutate && approvable && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title="Approve invoice"
+                          aria-label={`Approve invoice ${invoice.invoiceNumber}`}
+                          onClick={() => onApprove(invoice.id)}
+                        >
+                          <Check className="h-4 w-4" />
+                        </Button>
+                      )}
+                      {canMutate && isApprovedStatus(invoice.status) && !disputeOpen && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title="Mark paid"
+                          aria-label={`Mark invoice ${invoice.invoiceNumber} paid`}
+                          onClick={() => onMarkPaid(invoice.id)}
+                        >
+                          <BadgeDollarSign className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )
+            })
           ) : (
             <TableRow>
               <TableCell

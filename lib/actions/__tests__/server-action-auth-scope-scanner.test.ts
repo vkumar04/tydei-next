@@ -198,8 +198,6 @@ const BASELINE_HITS = new Set<string>([
   "lib/actions/contracts/proposals.ts:193",
   "lib/actions/contracts/proposals.ts:227",
   "lib/actions/contracts/proposals.ts:243",
-  "lib/actions/invoices/dispute.ts:35",
-  "lib/actions/invoices/dispute.ts:90",
   "lib/actions/renewals/proposals.ts:177",
   "lib/actions/reports/schedule.ts:182",
   "lib/actions/reports/schedule.ts:214",

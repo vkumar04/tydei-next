@@ -37,6 +37,7 @@ import {
   FileText,
   Building2,
   Hash,
+  Ban,
   Package,
   DollarSign,
   RefreshCw,
@@ -48,11 +49,19 @@ import {
 import { useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useImportInvoice } from "@/hooks/use-invoices"
-import { importInvoice as importInvoiceAction } from "@/lib/actions/invoices"
 import {
+  importInvoice as importInvoiceAction,
+  lookupInvoicePurchaseOrders,
+} from "@/lib/actions/invoices"
+import {
+  edi810SignedLine,
+  edi810Totals,
   parseEdi810,
+  type Edi810LineItem,
   type Edi810ParseResult,
 } from "@/lib/invoices/edi-810-parser"
+import type { PurchaseOrderLookup } from "@/lib/invoices/action-types"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   extractedInvoiceSchema,
   type ExtractedInvoiceData,
@@ -111,24 +120,43 @@ function matchVendorByName(
   return vendors.find((v) => v.name.trim().toLowerCase() === needle)
 }
 
+const UOM_OPTIONS = [
+  { value: "EA", label: "EA (Each)" },
+  { value: "BX", label: "BX (Box)" },
+  { value: "CS", label: "CS (Case)" },
+  { value: "PK", label: "PK (Pack)" },
+  { value: "KT", label: "KT (Kit)" },
+]
+
+const EMPTY_LINE_ITEM = {
+  itemNumber: "",
+  description: "",
+  quantity: 1,
+  unitOfMeasure: "EA",
+  unitPrice: 0,
+}
+
+function ediLinePayload(line: Edi810LineItem): { invoicePrice: number; invoiceQuantity: number } {
+  const signed = edi810SignedLine(line)
+  return { invoicePrice: signed.unitPrice, invoiceQuantity: signed.quantity }
+}
+
+function signedQuantity(value: number | null | undefined): number {
+  const rounded = Math.round(value ?? 1)
+  return rounded === 0 ? 1 : rounded
+}
+
 const EMPTY_MANUAL_INVOICE = {
   invoiceNumber: "",
   invoiceDate: "",
-  dueDate: "",
   vendor: "",
-  vendorAccountNumber: "",
   poNumber: "",
-  shipmentNumber: "",
-  billOfLading: "",
-  remitToAddress: "",
-  shipToAddress: "",
   lineItems: [] as ManualLineItem[],
   subtotal: "",
   taxAmount: "",
   shippingAmount: "",
   discountAmount: "",
   totalAmount: "",
-  paymentTerms: "NET30",
   notes: "",
 }
 
@@ -145,13 +173,7 @@ export function InvoiceImportDialog({
 
   const [manualInvoice, setManualInvoice] = useState({ ...EMPTY_MANUAL_INVOICE })
 
-  const [currentLineItem, setCurrentLineItem] = useState({
-    itemNumber: "",
-    description: "",
-    quantity: 1,
-    unitOfMeasure: "EA",
-    unitPrice: 0,
-  })
+  const [currentLineItem, setCurrentLineItem] = useState({ ...EMPTY_LINE_ITEM })
 
   const [ocrExtracting, setOcrExtracting] = useState(false)
   const ocrInputRef = useRef<HTMLInputElement>(null)
@@ -160,22 +182,20 @@ export function InvoiceImportDialog({
   const [ediResult, setEdiResult] = useState<Edi810ParseResult | null>(null)
   const [ediVendorSel, setEdiVendorSel] = useState<Record<number, string>>({})
   const [ediImporting, setEdiImporting] = useState(false)
+  const [ediPoLookup, setEdiPoLookup] = useState<Record<string, PurchaseOrderLookup>>({})
+  const [ediUnlinkPo, setEdiUnlinkPo] = useState<Record<number, boolean>>({})
   const ediInputRef = useRef<HTMLInputElement>(null)
 
   const resetForm = () => {
     setManualInvoice({ ...EMPTY_MANUAL_INVOICE })
-    setCurrentLineItem({
-      itemNumber: "",
-      description: "",
-      quantity: 1,
-      unitOfMeasure: "EA",
-      unitPrice: 0,
-    })
+    setCurrentLineItem({ ...EMPTY_LINE_ITEM })
     setOcrExtracting(false)
     setEdiFileName("")
     setEdiResult(null)
     setEdiVendorSel({})
     setEdiImporting(false)
+    setEdiPoLookup({})
+    setEdiUnlinkPo({})
   }
 
   const handleClose = (open: boolean) => {
@@ -221,16 +241,22 @@ export function InvoiceImportDialog({
           vendorItemNo: li.itemNumber || undefined,
           invoicePrice: li.unitPrice,
           invoiceQuantity: li.quantity,
+          uom: li.unitOfMeasure || undefined,
         })),
       })
       onComplete()
       handleClose(false)
     } catch {
+      return
     }
   }
 
   const addLineItem = () => {
-    if (currentLineItem.itemNumber && currentLineItem.unitPrice > 0) {
+    if (
+      currentLineItem.itemNumber &&
+      currentLineItem.unitPrice > 0 &&
+      currentLineItem.quantity !== 0
+    ) {
       const extendedPrice = currentLineItem.quantity * currentLineItem.unitPrice
       const newLineItem: ManualLineItem = {
         _uid: newRowKey("line"),
@@ -256,13 +282,7 @@ export function InvoiceImportDialog({
           prev.discountAmount
         ),
       }))
-      setCurrentLineItem({
-        itemNumber: "",
-        description: "",
-        quantity: 1,
-        unitOfMeasure: "EA",
-        unitPrice: 0,
-      })
+      setCurrentLineItem({ ...EMPTY_LINE_ITEM })
     }
   }
 
@@ -295,15 +315,17 @@ export function InvoiceImportDialog({
           (li.vendorItemNo ?? "").trim().length > 0
       )
       .map((li, i) => {
-        const quantity = Math.max(1, Math.round(li.quantity ?? 1))
-        const unitPrice = li.unitPrice ?? 0
+        const rawPrice = li.unitPrice ?? 0
+        const quantity =
+          rawPrice < 0 ? -signedQuantity(li.quantity) : signedQuantity(li.quantity)
+        const unitPrice = Math.abs(rawPrice)
         return {
           _uid: newRowKey("line"),
           lineNumber: i + 1,
           itemNumber: li.vendorItemNo ?? "",
           description: li.description ?? "",
           quantity,
-          unitOfMeasure: "EA",
+          unitOfMeasure: "",
           unitPrice,
           extendedPrice: roundToCents(quantity * unitPrice),
         }
@@ -400,6 +422,15 @@ export function InvoiceImportDialog({
       setEdiFileName(file.name)
       setEdiResult(result)
       setEdiVendorSel(sel)
+      setEdiUnlinkPo({})
+      setEdiPoLookup({})
+      const poNumbers = result.invoices
+        .map((inv) => inv.poNumber)
+        .filter((n): n is string => !!n)
+      if (poNumbers.length > 0) {
+        const lookups = await lookupInvoicePurchaseOrders(poNumbers)
+        setEdiPoLookup(Object.fromEntries(lookups.map((l) => [l.poNumber, l])))
+      }
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Failed to read EDI file"
@@ -416,20 +447,31 @@ export function InvoiceImportDialog({
       )
       return
     }
+    const unknownPo = ediResult.invoices.filter(
+      (inv, i) =>
+        inv.poNumber && ediPoLookup[inv.poNumber]?.found === false && !ediUnlinkPo[i]
+    )
+    if (unknownPo.length > 0) {
+      toast.error(
+        `Purchase order ${unknownPo[0].poNumber} on invoice ${unknownPo[0].invoiceNumber} was not found. Fix the PO number in the file, or tick "Import without a PO link" for that invoice.`
+      )
+      return
+    }
 
     setEdiImporting(true)
     const failures: string[] = []
     let imported = 0
+    let findings = 0
     for (let i = 0; i < ediResult.invoices.length; i++) {
       const inv = ediResult.invoices[i]
       const lineItems = inv.lineItems.map((li, n) => ({
+        ...ediLinePayload(li),
         inventoryDescription:
           (li.description ?? "").trim() ||
           (li.vendorItemNo ?? "").trim() ||
           `Line ${n + 1}`,
         vendorItemNo: li.vendorItemNo ?? undefined,
-        invoicePrice: li.unitPrice,
-        invoiceQuantity: Math.max(1, Math.round(li.quantity)),
+        uom: li.uom ?? undefined,
       }))
       const base = {
         facilityId,
@@ -438,14 +480,25 @@ export function InvoiceImportDialog({
         invoiceDate:
           inv.invoiceDate ?? new Date().toISOString().split("T")[0],
         lineItems,
+        statedTotal: inv.totalAmount ?? undefined,
       }
       try {
-        await importInvoiceAction({
+        const result = await importInvoiceAction({
           ...base,
           poNumber: inv.poNumber ?? undefined,
-          unlinkMissingPo: true,
+          unlinkMissingPo: ediUnlinkPo[i] === true,
         })
-        imported++
+        if (result.ok) {
+          imported++
+          findings += result.data.findingCount
+          if (result.data.validationError) {
+            failures.push(
+              `${inv.invoiceNumber}: imported, but validation did not run (${result.data.validationError})`
+            )
+          }
+        } else {
+          failures.push(`${inv.invoiceNumber}: ${result.error}`)
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Unknown error"
         failures.push(`${inv.invoiceNumber}: ${msg}`)
@@ -457,14 +510,18 @@ export function InvoiceImportDialog({
       queryClient.invalidateQueries({ queryKey: queryKeys.invoices.all })
     }
     if (failures.length === 0) {
-      toast.success(
-        `Imported ${imported} invoice${imported === 1 ? "" : "s"} from ${ediFileName}`
-      )
+      const message = `Imported ${imported} invoice${imported === 1 ? "" : "s"} from ${ediFileName}`
+      if (findings > 0) {
+        toast.warning(`${message} — ${findings} finding${findings === 1 ? "" : "s"} to review`)
+      } else {
+        toast.success(message)
+      }
       onComplete()
       handleClose(false)
     } else {
       toast.error(
-        `Imported ${imported}, failed ${failures.length}: ${failures.slice(0, 2).join("; ")}`
+        `Imported ${imported}, ${failures.length} with problems: ${failures.slice(0, 2).join("; ")}`,
+        { duration: 15_000 }
       )
     }
   }
@@ -645,9 +702,15 @@ export function InvoiceImportDialog({
 
                 <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-2">
                   {keyedBy(ediResult.invoices, (inv) => inv.invoiceNumber).map(({ key: invKey, item: inv }, i) => {
-                    const lineSum = inv.lineItems.reduce(
-                      (sum, li) => sum + li.quantity * li.unitPrice,
-                      0
+                    const totals = edi810Totals(inv)
+                    const poLookup = inv.poNumber ? ediPoLookup[inv.poNumber] : undefined
+                    const poMissing = poLookup?.found === false
+                    const poOtherVendor =
+                      poLookup?.found === true &&
+                      !!ediVendorSel[i] &&
+                      poLookup.vendorId !== ediVendorSel[i]
+                    const hasCredit = inv.lineItems.some(
+                      (li) => li.quantity * li.unitPrice < 0
                     )
                     return (
                       <div key={invKey} className="rounded-lg border p-4 space-y-3">
@@ -663,19 +726,67 @@ export function InvoiceImportDialog({
                           {inv.poNumber && (
                             <Badge variant="outline">PO {inv.poNumber}</Badge>
                           )}
+                          {hasCredit && <Badge variant="secondary">Includes credit</Badge>}
                           <span className="ml-auto text-sm text-muted-foreground">
                             {inv.lineItems.length} line
                             {inv.lineItems.length === 1 ? "" : "s"} · $
-                            {lineSum.toFixed(2)}
-                            {inv.totalAmount !== null &&
-                              Math.abs(inv.totalAmount - lineSum) > 0.01 && (
-                                <span title="TDS stated total differs from line-item sum">
-                                  {" "}
-                                  (stated ${inv.totalAmount.toFixed(2)})
-                                </span>
-                              )}
+                            {totals.computedTotal.toFixed(2)}
                           </span>
                         </div>
+                        {totals.difference !== null && totals.statedTotal !== null && (
+                          <div
+                            role="alert"
+                            className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100"
+                          >
+                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              Total mismatch: the file states $
+                              {totals.statedTotal.toFixed(2)} (TDS) but the lines add
+                              up to ${totals.computedTotal.toFixed(2)}. The invoice
+                              will be flagged for review.
+                            </span>
+                          </div>
+                        )}
+                        {poMissing && (
+                          <div
+                            role="alert"
+                            className="space-y-2 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100"
+                          >
+                            <div className="flex gap-2">
+                              <Ban className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                Purchase order {inv.poNumber} was not found for this
+                                facility. This invoice will not import until the PO
+                                number is corrected or you choose to import it without
+                                a PO link.
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Checkbox
+                                id={`edi-unlink-po-${invKey}`}
+                                checked={ediUnlinkPo[i] === true}
+                                onCheckedChange={(checked) =>
+                                  setEdiUnlinkPo((prev) => ({ ...prev, [i]: checked === true }))
+                                }
+                              />
+                              <Label htmlFor={`edi-unlink-po-${invKey}`} className="text-xs">
+                                Import without a PO link
+                              </Label>
+                            </div>
+                          </div>
+                        )}
+                        {poOtherVendor && (
+                          <div
+                            role="alert"
+                            className="flex gap-2 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100"
+                          >
+                            <Ban className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              PO {inv.poNumber} belongs to a different vendor than the
+                              one selected. This invoice will be rejected.
+                            </span>
+                          </div>
+                        )}
                         <div className="flex items-center gap-2">
                           <Label className="text-xs w-16">Vendor</Label>
                           <Select
@@ -708,6 +819,7 @@ export function InvoiceImportDialog({
                               <TableHead>Item/SKU</TableHead>
                               <TableHead>Description</TableHead>
                               <TableHead className="w-16">Qty</TableHead>
+                              <TableHead className="w-16">UoM</TableHead>
                               <TableHead className="w-24">Unit Price</TableHead>
                             </TableRow>
                           </TableHeader>
@@ -720,7 +832,17 @@ export function InvoiceImportDialog({
                                 <TableCell className="text-sm">
                                   {li.description ?? "-"}
                                 </TableCell>
-                                <TableCell>{li.quantity}</TableCell>
+                                <TableCell
+                                  className={
+                                    li.quantity * li.unitPrice < 0
+                                      ? "font-medium text-green-700 dark:text-green-400"
+                                      : undefined
+                                  }
+                                >
+                                  {li.quantity}
+                                  {li.quantity * li.unitPrice < 0 ? " (credit)" : ""}
+                                </TableCell>
+                                <TableCell>{li.uom ?? "-"}</TableCell>
                                 <TableCell>
                                   ${li.unitPrice.toFixed(2)}
                                 </TableCell>
@@ -771,20 +893,6 @@ export function InvoiceImportDialog({
                         }
                       />
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="dueDate">Due Date</Label>
-                      <Input
-                        id="dueDate"
-                        type="date"
-                        value={manualInvoice.dueDate}
-                        onChange={(e) =>
-                          setManualInvoice((prev) => ({
-                            ...prev,
-                            dueDate: e.target.value,
-                          }))
-                        }
-                      />
-                    </div>
                   </div>
                 </div>
 
@@ -814,36 +922,6 @@ export function InvoiceImportDialog({
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="vendorAccountNumber">
-                        Vendor Account #
-                      </Label>
-                      <Input
-                        id="vendorAccountNumber"
-                        value={manualInvoice.vendorAccountNumber}
-                        onChange={(e) =>
-                          setManualInvoice((prev) => ({
-                            ...prev,
-                            vendorAccountNumber: e.target.value,
-                          }))
-                        }
-                        placeholder="ACCT-XXXXX"
-                      />
-                    </div>
-                    <div className="space-y-2 col-span-2">
-                      <Label htmlFor="remitToAddress">Remit-To Address</Label>
-                      <Input
-                        id="remitToAddress"
-                        value={manualInvoice.remitToAddress}
-                        onChange={(e) =>
-                          setManualInvoice((prev) => ({
-                            ...prev,
-                            remitToAddress: e.target.value,
-                          }))
-                        }
-                        placeholder="123 Vendor St, City, State ZIP"
-                      />
-                    </div>
                   </div>
                 </div>
 
@@ -870,36 +948,6 @@ export function InvoiceImportDialog({
                         If provided, must match one of this facility&apos;s
                         purchase orders — the invoice is linked to it.
                       </p>
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="shipmentNumber">
-                        Shipment/Packing Slip #
-                      </Label>
-                      <Input
-                        id="shipmentNumber"
-                        value={manualInvoice.shipmentNumber}
-                        onChange={(e) =>
-                          setManualInvoice((prev) => ({
-                            ...prev,
-                            shipmentNumber: e.target.value,
-                          }))
-                        }
-                        placeholder="SHP-XXXXX"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="billOfLading">Bill of Lading #</Label>
-                      <Input
-                        id="billOfLading"
-                        value={manualInvoice.billOfLading}
-                        onChange={(e) =>
-                          setManualInvoice((prev) => ({
-                            ...prev,
-                            billOfLading: e.target.value,
-                          }))
-                        }
-                        placeholder="BOL-XXXXX"
-                      />
                     </div>
                   </div>
                 </div>
@@ -936,7 +984,7 @@ export function InvoiceImportDialog({
                                 {item.description}
                               </TableCell>
                               <TableCell>{item.quantity}</TableCell>
-                              <TableCell>{item.unitOfMeasure}</TableCell>
+                              <TableCell>{item.unitOfMeasure || "-"}</TableCell>
                               <TableCell>
                                 ${item.unitPrice.toFixed(2)}
                               </TableCell>
@@ -963,7 +1011,7 @@ export function InvoiceImportDialog({
                     <p className="text-xs text-muted-foreground">
                       Enter item details to add line items
                     </p>
-                    <div className="grid grid-cols-6 gap-2">
+                    <div className="grid grid-cols-7 gap-2">
                       <div className="space-y-1">
                         <Label className="text-xs">Item/SKU</Label>
                         <Input
@@ -975,6 +1023,7 @@ export function InvoiceImportDialog({
                             }))
                           }
                           placeholder="SKU-XXX"
+                          aria-label="Item number"
                           className="h-8 text-sm"
                         />
                       </div>
@@ -1004,8 +1053,28 @@ export function InvoiceImportDialog({
                             }))
                           }
                           className="h-8 text-sm"
-                          min={1}
+                          aria-label="Quantity"
                         />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">UoM</Label>
+                        <Select
+                          value={currentLineItem.unitOfMeasure}
+                          onValueChange={(v) =>
+                            setCurrentLineItem((prev) => ({ ...prev, unitOfMeasure: v }))
+                          }
+                        >
+                          <SelectTrigger className="h-8 text-sm" aria-label="Unit of measure">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {UOM_OPTIONS.map((u) => (
+                              <SelectItem key={u.value} value={u.value}>
+                                {u.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
                       <div className="space-y-1">
                         <Label className="text-xs">Unit Price</Label>
@@ -1021,6 +1090,7 @@ export function InvoiceImportDialog({
                           }
                           className="h-8 text-sm"
                           placeholder="0.00"
+                          aria-label="Unit price"
                         />
                       </div>
                       <div className="space-y-1">
@@ -1028,6 +1098,7 @@ export function InvoiceImportDialog({
                         <Button
                           size="sm"
                           className="h-8 w-full"
+                          aria-label="Add line item"
                           onClick={addLineItem}
                         >
                           <Plus className="h-4 w-4" />
@@ -1036,7 +1107,9 @@ export function InvoiceImportDialog({
                     </div>
                   </div>
                   <p className="text-xs text-muted-foreground mt-2">
-                    UoM: EA (Each), BX (Box), CS (Case), PK (Pack), KT (Kit)
+                    Enter a credit or return as a negative quantity. The unit of
+                    measure is saved with the line and checked against the
+                    contract&apos;s unit.
                   </p>
                 </div>
 
@@ -1141,34 +1214,6 @@ export function InvoiceImportDialog({
                             ).toFixed(2)}
                           </span>
                         </div>
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="paymentTerms">Payment Terms</Label>
-                        <Select
-                          value={manualInvoice.paymentTerms}
-                          onValueChange={(v) =>
-                            setManualInvoice((prev) => ({
-                              ...prev,
-                              paymentTerms: v,
-                            }))
-                          }
-                        >
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="NET15">Net 15</SelectItem>
-                            <SelectItem value="NET30">Net 30</SelectItem>
-                            <SelectItem value="NET45">Net 45</SelectItem>
-                            <SelectItem value="NET60">Net 60</SelectItem>
-                            <SelectItem value="DUE_ON_RECEIPT">
-                              Due on Receipt
-                            </SelectItem>
-                            <SelectItem value="2_10_NET30">
-                              2/10 Net 30
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
                       </div>
                     </div>
                   </div>

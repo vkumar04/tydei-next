@@ -2,6 +2,7 @@ export interface Edi810LineItem {
   vendorItemNo: string | null
   description: string | null
   quantity: number
+  uom: string | null
   unitPrice: number
 }
 
@@ -178,10 +179,17 @@ export function parseEdi810(content: string): Edi810ParseResult {
             break
           }
         }
+        if (quantity === 0) {
+          errors.push(
+            `Invoice ${current.invoiceNumber || currentStControl || "(unknown)"}: IT1 line "${seg.slice(0, 6).join("*")}" has a zero quantity — line skipped.`
+          )
+          break
+        }
         current.lineItems.push({
           vendorItemNo,
           description: null,
           quantity,
+          uom: seg[3]?.trim().toUpperCase() || null,
           unitPrice,
         })
         break
@@ -247,4 +255,40 @@ export function parseEdi810(content: string): Edi810ParseResult {
   }
 
   return { invoices, errors }
+}
+
+export interface Edi810Totals {
+  computedTotal: number
+  statedTotal: number | null
+  difference: number | null
+}
+
+export function edi810Totals(invoice: Edi810Invoice): Edi810Totals {
+  const computedTotal =
+    Math.round(
+      invoice.lineItems.reduce((sum, li) => sum + li.quantity * li.unitPrice, 0) * 100,
+    ) / 100
+  const difference =
+    invoice.totalAmount === null
+      ? null
+      : Math.round((invoice.totalAmount - computedTotal) * 100) / 100
+  return {
+    computedTotal,
+    statedTotal: invoice.totalAmount,
+    difference: difference !== null && Math.abs(difference) > 0.01 ? difference : null,
+  }
+}
+
+export function edi810LineQuantity(quantity: number): number {
+  const rounded = Math.round(quantity)
+  if (rounded !== 0) return rounded
+  return quantity < 0 ? -1 : 1
+}
+
+export function edi810SignedLine(line: Edi810LineItem): { quantity: number; unitPrice: number } {
+  const quantity = edi810LineQuantity(line.quantity)
+  return {
+    quantity: line.unitPrice < 0 ? -quantity : quantity,
+    unitPrice: Math.abs(line.unitPrice),
+  }
 }

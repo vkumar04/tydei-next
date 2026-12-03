@@ -898,6 +898,7 @@ model Contract {
   tieInBundlePrimary   TieInBundle?        @relation("PrimaryContract")
   tieInBundleMembers   TieInBundleMember[]
   priceVariances       InvoicePriceVariance[]
+  invoiceLinesPriced   InvoiceLineItem[]      @relation("InvoiceLinePricingContract")
   accruals             RebateAccrual[]
   renewalBriefCaches   RenewalBriefCache[]
   tieInShortfallLedger ContractTieInShortfallLedger[]
@@ -1646,6 +1647,10 @@ model Invoice {
   disputeStatus    InvoiceDisputeStatus @default(none)
   disputeNote      String?
   disputeAt        DateTime?
+  statedTotal      Decimal? @db.Decimal(14, 2)
+  validationFlags  String[] @default([])
+  validatedAt      DateTime?
+  paidAt           DateTime?
   createdAt        DateTime @default(now())
 
   facility      Facility        @relation(fields: [facilityId], references: [id])
@@ -1655,6 +1660,7 @@ model Invoice {
 
   @@index([facilityId])
   @@index([vendorId])
+  @@index([purchaseOrderId])
   @@map("invoice")
 }
 
@@ -1667,14 +1673,22 @@ model InvoiceLineItem {
   invoiceQuantity      Int
   totalLineCost        Decimal  @db.Decimal(14, 2)
   contractPrice        Decimal? @db.Decimal(12, 2)
-  variancePercent      Decimal? @db.Decimal(5, 2)
+  variancePercent      Decimal? @db.Decimal(9, 2)
+  uom                  String?
+  pricingContractId    String?
+  varianceAmount       Decimal? @db.Decimal(14, 2)
+  poExcessQuantity     Int      @default(0)
+  poExcessAmount       Decimal  @default(0) @db.Decimal(14, 2)
+  validationFlags      String[] @default([])
   isFlagged            Boolean  @default(false)
   notes                String?
   createdAt            DateTime @default(now())
 
-  invoice       Invoice               @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  priceVariance InvoicePriceVariance?
+  invoice         Invoice               @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  pricingContract Contract?             @relation("InvoiceLinePricingContract", fields: [pricingContractId], references: [id], onDelete: SetNull)
+  priceVariance   InvoicePriceVariance?
   @@index([invoiceId])
+  @@index([pricingContractId])
 
   @@map("invoice_line_item")
 }
@@ -1685,7 +1699,7 @@ model InvoicePriceVariance {
   contractId        String
   contractPrice     Decimal            @db.Decimal(12, 2)
   actualPrice       Decimal            @db.Decimal(12, 2)
-  variancePercent   Decimal            @db.Decimal(6, 2)
+  variancePercent   Decimal            @db.Decimal(9, 2)
   direction         VarianceDirection
   severity          VarianceSeverity
   dollarImpact      Decimal            @db.Decimal(14, 2)
