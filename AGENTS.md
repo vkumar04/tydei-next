@@ -54,6 +54,7 @@ E2E_REAL_AI=1 bun run test:e2e   # also run @real-ai specs — real Claude calls
 bun run test:visual      # playwright visual
 bun scripts/eval-column-mapping.ts        # Sonnet vs Jev vs local header matching
 bun scripts/eval-contract-extraction.ts   # per-model extraction accuracy; CHECK=1 scores the Jev cross-check
+bun scripts/eval-chunk-jev.ts             # chunked path: Jev chunk gate + per-chunk check; DRY=1 makes no API calls
 ```
 
 The authoritative `DATABASE_URL` is in `.env` — trust it over any value
