@@ -15,7 +15,8 @@ let cogAgg: { _sum: { extendedPrice: number | null } } = {
   _sum: { extendedPrice: 0 },
 }
 let cogGroupBy: Array<{
-  category: string | null
+  category?: string | null
+  contractId?: string | null
   _sum: { extendedPrice: number | null }
 }> = []
 let periodAgg: { _sum: { totalSpend: number | null } } = {
@@ -150,10 +151,12 @@ describe("getVendorSpendTrend — spend bucketed from cOGRecord (Bug 2)", () => 
 })
 
 describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
-  it("falls back to cOGRecord.extendedPrice when ContractPeriod is empty", async () => {
+  it("falls back to matched cOGRecord.extendedPrice when ContractPeriod is empty", async () => {
     contractRow = {
       id: "c-stryker-1",
       vendorId: "v-stryker",
+      facilityId: "f-1",
+      contractFacilities: [],
       totalValue: 0,
       vendor: { id: "v-stryker", name: "Stryker", logoUrl: null },
       facility: { id: "f-1", name: "Lighthouse Surgical Center" },
@@ -164,7 +167,7 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
       changeProposals: [],
     }
     periodAgg = { _sum: { totalSpend: 0 } }
-    cogAgg = { _sum: { extendedPrice: 1_700_000 } }
+    cogGroupBy = [{ contractId: "c-stryker-1", _sum: { extendedPrice: 1_700_000 } }]
 
     const { getVendorContractDetail } = await import(
       "@/lib/actions/vendor-contracts"
@@ -189,7 +192,7 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
       changeProposals: [],
     }
     periodAgg = { _sum: { totalSpend: 1_033_798 } }
-    cogAgg = { _sum: { extendedPrice: 690_620 } }
+    cogGroupBy = [{ contractId: "c-1", _sum: { extendedPrice: 690_620 } }]
     const { getVendorContractDetail } = await import(
       "@/lib/actions/vendor-contracts"
     )
@@ -199,10 +202,12 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
     expect(result.lifetimeTotals.spend).toBe(1_033_798)
   })
 
-  it("scopes the cOG aggregate to contractId only (group-aware, 2026-06-09)", async () => {
+  it("reads the contract's matched spend at its participating facilities, never filtered by vendor", async () => {
     contractRow = {
       id: "c-1",
       vendorId: "v-stryker",
+      facilityId: "f-1",
+      contractFacilities: [{ facilityId: "f-2" }],
       totalValue: 0,
       vendor: { id: "v-stryker", name: "Stryker", logoUrl: null },
       facility: { id: "f-1", name: "Lighthouse" },
@@ -218,15 +223,22 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
     await getVendorContractDetail("c-1")
     const { prisma } = (await import("@/lib/db")) as unknown as {
       prisma: {
-        cOGRecord: { aggregate: ReturnType<typeof vi.fn> }
+        cOGRecord: { groupBy: ReturnType<typeof vi.fn> }
         contract: { findFirstOrThrow: ReturnType<typeof vi.fn> }
       }
     }
-    const call = prisma.cOGRecord.aggregate.mock.calls[0][0] as {
-      where: { contractId?: string; vendorId?: string }
+    const call = prisma.cOGRecord.groupBy.mock.calls[0][0] as {
+      where: {
+        contractId?: { in: string[] }
+        vendorId?: string
+        facilityId?: { in: string[] }
+        matchStatus?: { in: string[] }
+      }
     }
-    expect(call.where.contractId).toBe("c-1")
+    expect(call.where.contractId).toEqual({ in: ["c-1"] })
     expect(call.where.vendorId).toBeUndefined()
+    expect(call.where.facilityId).toEqual({ in: ["f-1", "f-2"] })
+    expect(call.where.matchStatus).toEqual({ in: ["on_contract", "price_variance"] })
     const lookup = prisma.contract.findFirstOrThrow.mock.calls[0][0] as {
       where: unknown
     }

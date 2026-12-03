@@ -4,7 +4,7 @@ import Link from "next/link"
 import { Pencil } from "lucide-react"
 import { PageHeader } from "@/components/shared/page-header"
 import { Button } from "@/components/ui/button"
-import { ReadOnlyGuard } from "@/components/shared/auth/can"
+import { MutateOnly } from "@/components/shared/auth/can"
 import { ContractDocumentsList } from "@/components/contracts/contract-documents-list"
 import {
   VendorContractOverview,
@@ -134,6 +134,7 @@ export function VendorContractDetailClient({
                   contractId={contract.id}
                   fetcher={getVendorContractCapitalSchedule}
                   scope="vendor"
+                  showEndOfTermProjection={false}
                 />
               </>
             ),
@@ -215,14 +216,14 @@ export function VendorContractDetailClient({
               division={contract.vendorDivision}
               isPrimaryVendor={contract.vendorId === sessionVendorId}
             />
-            <ReadOnlyGuard title="Read-only access can't propose changes">
+            <MutateOnly>
               <Button asChild variant="outline" size="sm">
                 <Link href={`/vendor/contracts/${contract.id}/edit`}>
                   <Pencil className="mr-2 h-4 w-4" />
                   Propose Changes
                 </Link>
               </Button>
-            </ReadOnlyGuard>
+            </MutateOnly>
           </div>
         }
       />

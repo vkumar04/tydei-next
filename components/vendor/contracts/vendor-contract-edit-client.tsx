@@ -14,6 +14,7 @@ import { ArrowLeft } from "lucide-react"
 import { toast } from "sonner"
 import Link from "next/link"
 import type { CreateChangeProposalInput } from "@/lib/validators/change-proposals"
+import { clientErrorMessage } from "@/lib/action-result"
 
 interface VendorContractEditClientProps {
   contractId: string
@@ -22,19 +23,42 @@ interface VendorContractEditClientProps {
 export function VendorContractEditClient({ contractId }: VendorContractEditClientProps) {
   const router = useRouter()
 
-  const { data: contract, isLoading } = useQuery({
+  const { data: contract, isLoading, isError } = useQuery({
     queryKey: queryKeys.vendorContracts.detail(contractId),
     queryFn: () => getVendorContractDetail(contractId),
+    retry: false,
   })
 
   const handleSubmit = async (proposal: CreateChangeProposalInput) => {
     try {
-      await createChangeProposal(proposal)
+      const result = await createChangeProposal(proposal)
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
       toast.success("Change proposal submitted successfully")
       router.push(`/vendor/contracts/${contractId}`)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to submit proposal")
+      toast.error(clientErrorMessage(error, "Failed to submit proposal"))
     }
+  }
+
+  if (isError || (!isLoading && !contract)) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Contract not found"
+          description="This contract doesn't exist or isn't visible to your account."
+          action={
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/vendor/contracts">
+                <ArrowLeft className="size-4" /> Back to contracts
+              </Link>
+            </Button>
+          }
+        />
+      </div>
+    )
   }
 
   if (isLoading || !contract) {

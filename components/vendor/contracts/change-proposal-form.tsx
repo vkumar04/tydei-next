@@ -15,7 +15,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Field } from "@/components/shared/forms/field"
-import type { CreateChangeProposalInput } from "@/lib/validators/change-proposals"
+import {
+  isRealProposalChange,
+  NO_REAL_CHANGE_MESSAGE,
+  type CreateChangeProposalInput,
+} from "@/lib/validators/change-proposals"
+import { CONTRACT_EDIT_FIELD_OPTIONS } from "@/lib/contracts/proposal-display"
 
 interface Change {
   _uid: string
@@ -23,27 +28,6 @@ interface Change {
   currentValue: string
   proposedValue: string
 }
-
-const CONTRACT_EDIT_FIELD_OPTIONS: ReadonlyArray<{
-  value: string
-  label: string
-}> = [
-  { value: "name", label: "Contract name" },
-  { value: "vendorName", label: "Vendor name" },
-  { value: "description", label: "Description" },
-  { value: "totalValue", label: "Total value ($)" },
-  { value: "effectiveDate", label: "Effective date" },
-  { value: "expirationDate", label: "Expiration date" },
-  { value: "notes", label: "Notes" },
-  { value: "contractNumber", label: "Contract #" },
-  { value: "annualValue", label: "Annual value ($)" },
-  { value: "gpoAffiliation", label: "GPO affiliation" },
-  { value: "performancePeriod", label: "Performance period" },
-  { value: "rebatePayPeriod", label: "Rebate pay period" },
-  { value: "autoRenewal", label: "Auto-renewal" },
-  { value: "terminationNoticeDays", label: "Termination notice (days)" },
-  { value: "amortizationShape", label: "Amortization shape" },
-]
 
 interface ChangeProposalFormProps {
   contract: { id: string; name: string; vendorId: string; vendorName: string; facilityId?: string; facilityName?: string }
@@ -59,6 +43,12 @@ export function ChangeProposalForm({ contract, onSubmit }: ChangeProposalFormPro
   const [changes, setChanges] = useState<Change[]>(() => [emptyChange()])
   const [message, setMessage] = useState("")
   const [isPending, startTransition] = useTransition()
+  const [showErrors, setShowErrors] = useState(false)
+
+  const realChanges = changes
+    .map(({ _uid, ...c }) => c)
+    .filter(isRealProposalChange)
+  const hasRealChange = realChanges.length > 0
 
   const addChange = () => setChanges([...changes, emptyChange()])
 
@@ -69,6 +59,10 @@ export function ChangeProposalForm({ contract, onSubmit }: ChangeProposalFormPro
   const removeChange = (index: number) => setChanges(changes.filter((_, i) => i !== index))
 
   const handleSubmit = () => {
+    if (!hasRealChange) {
+      setShowErrors(true)
+      return
+    }
     startTransition(async () => {
       await onSubmit({
         contractId: contract.id,
@@ -77,7 +71,7 @@ export function ChangeProposalForm({ contract, onSubmit }: ChangeProposalFormPro
         facilityId: contract.facilityId,
         facilityName: contract.facilityName,
         proposalType,
-        changes: changes.map(({ _uid, ...c }) => c),
+        changes: realChanges,
         vendorMessage: message || undefined,
       })
     })
@@ -149,6 +143,12 @@ export function ChangeProposalForm({ contract, onSubmit }: ChangeProposalFormPro
         <Field label="Message (optional)">
           <Textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} />
         </Field>
+
+        {showErrors && !hasRealChange ? (
+          <p role="alert" className="text-sm text-destructive">
+            {NO_REAL_CHANGE_MESSAGE}
+          </p>
+        ) : null}
 
         <Button onClick={handleSubmit} disabled={isPending}>
           {isPending ? "Submitting..." : "Submit Proposal"}

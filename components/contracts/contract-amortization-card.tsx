@@ -30,12 +30,14 @@ interface ContractAmortizationCardProps {
   contractId: string
   fetcher?: (contractId: string) => Promise<ContractCapitalScheduleResult>
   scope?: "facility" | "vendor"
+  showEndOfTermProjection?: boolean
 }
 
 export function ContractAmortizationCard({
   contractId,
   fetcher = getContractCapitalSchedule,
   scope = "facility",
+  showEndOfTermProjection = true,
 }: ContractAmortizationCardProps) {
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.contracts.capitalSchedule(scope, contractId),
@@ -212,7 +214,7 @@ export function ContractAmortizationCard({
           )
         })()}
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className={`grid gap-4 ${showEndOfTermProjection ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
           <SummaryTile
             label="Remaining Balance"
             tooltip="Financed principal minus everything applied to the balance — collected rebate plus logged payments/credits."
@@ -223,11 +225,13 @@ export function ContractAmortizationCard({
             tooltip="Total applied to the capital balance: collected rebate applied to capital plus logged payments/credits. On a pure capital contract this is your logged payments."
             value={formatCurrency(data.paidToDate)}
           />
-          <SummaryTile
-            label="Projected End-of-Term Balance"
-            tooltip="Projected capital balance at the contract's scheduled end date given the trailing rebate-paydown velocity. $0 means the paydown is on track to retire the balance before the term ends."
-            value={formatCurrency(data.projectedEndOfTermBalance ?? data.remainingBalance)}
-          />
+          {showEndOfTermProjection ? (
+            <SummaryTile
+              label="Projected End-of-Term Balance"
+              tooltip="Projected capital balance at the contract's scheduled end date given the trailing rebate-paydown velocity. $0 means the paydown is on track to retire the balance before the term ends."
+              value={formatCurrency(data.projectedEndOfTermBalance ?? data.remainingBalance)}
+            />
+          ) : null}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

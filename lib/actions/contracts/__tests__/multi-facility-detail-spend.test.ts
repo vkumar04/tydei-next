@@ -150,11 +150,12 @@ describe("a shared contract's detail page reads spend from every participating f
     expect(fromSecondary.termScopedSpend).toEqual(fromPrimary.termScopedSpend)
   })
 
-  it("the vendor-window fallback also spans the participating facilities only", async () => {
+  it("never shows unmatched vendor spend as the contract's own, and scopes it to the participating facilities", async () => {
     h.state.cog = h.state.cog.map((r) => ({ ...r, contractId: null }))
     const detail = await getContract("c-1")
-    expect(detail.currentSpendSource).toBe("vendor")
-    expect(detail.currentSpend).toBe(140_000)
+    expect(detail.currentSpendSource).toBe("none")
+    expect(detail.currentSpend).toBe(0)
+    expect(detail.vendorScopeSpend).toBe(140_000)
   })
 
   it("the on/off-contract card counts the contract's spend at every participating facility", async () => {

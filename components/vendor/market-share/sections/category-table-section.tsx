@@ -76,7 +76,7 @@ export function CategoryTableSection({ categoryRows, stats, mergedCount }: Props
                 <TableHead className="text-right">Your Sales</TableHead>
                 <TableHead className="text-right">Total Market</TableHead>
                 <TableHead className="text-right">Share %</TableHead>
-                <TableHead className="text-center">Trend</TableHead>
+                <TableHead className="text-center">vs Prior Period</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

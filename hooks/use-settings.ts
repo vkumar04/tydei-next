@@ -11,11 +11,16 @@ import {
   removeTeamMember,
   updateTeamMemberRole,
   updateFeatureFlags,
-  getVendorTeamMembers,
-  inviteVendorTeamMember,
   updateMemberAccessTier,
   type FeatureFlagData,
 } from "@/lib/actions/settings"
+import {
+  cancelVendorInvitation,
+  getVendorTeam,
+  inviteVendorMember,
+  resendVendorInvitation,
+} from "@/lib/actions/vendor-team"
+import type { VendorInviteRole } from "@/lib/validators/vendor-team"
 import { settingsQueries } from "@/hooks/settings-queries"
 import { vendorSettingsQueries } from "@/hooks/vendor-settings-queries"
 import type {
@@ -106,20 +111,36 @@ export function useUpdateFeatureFlags(facilityId: string) {
   )
 }
 
-export function useVendorTeamMembers(orgId: string) {
+export function useVendorTeam(vendorId: string) {
   return useQuery({
-    queryKey: queryKeys.settings.team(orgId),
-    queryFn: () => getVendorTeamMembers(orgId),
-    enabled: !!orgId,
+    queryKey: queryKeys.settings.team(vendorId),
+    queryFn: () => getVendorTeam(),
   })
 }
 
-export function useInviteVendorTeamMember(orgId: string) {
+export function useInviteVendorTeamMember(vendorId: string) {
   return useToastMutation(
-    async (input: { email: string; role: string; subRole: string }) => {
-      const result = await inviteVendorTeamMember({ organizationId: orgId, ...input })
-      if (!result.ok) throw new Error(result.error)
+    (input: { email: string; role: VendorInviteRole }) => inviteVendorMember(input),
+    {
+      invalidate: [queryKeys.settings.team(vendorId)],
+      success: (r) => `Invitation sent to ${r.data.email}`,
+      error: "Could not send the invitation.",
     },
-    { invalidate: [queryKeys.settings.team(orgId)] },
   )
+}
+
+export function useResendVendorInvitation(vendorId: string) {
+  return useToastMutation((invitationId: string) => resendVendorInvitation(invitationId), {
+    invalidate: [queryKeys.settings.team(vendorId)],
+    success: (r) => `Invitation resent to ${r.data.email}`,
+    error: "Could not resend the invitation.",
+  })
+}
+
+export function useCancelVendorInvitation(vendorId: string) {
+  return useToastMutation((invitationId: string) => cancelVendorInvitation(invitationId), {
+    invalidate: [queryKeys.settings.team(vendorId)],
+    success: (r) => `Invitation to ${r.data.email} canceled`,
+    error: "Could not cancel the invitation.",
+  })
 }

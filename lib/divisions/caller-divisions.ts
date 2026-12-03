@@ -1,22 +1,13 @@
-import { prisma } from "@/lib/db"
 import { requireVendor } from "@/lib/actions/auth"
 import { getCurrentAccessContext } from "@/lib/actions/auth-permissions"
+import { vendorDivisionIdsForTier } from "@/lib/divisions/division-ids-for-tier"
 
 export async function callerVendorDivisionIds(
   userId: string,
   vendorId: string,
 ): Promise<string[] | undefined> {
   const ctx = await getCurrentAccessContext()
-  if (ctx?.tier === "super") return undefined
-
-  const divisionCount = await prisma.vendorDivision.count({ where: { vendorId } })
-  if (divisionCount === 0) return undefined
-
-  const attached = await prisma.divisionMember.findMany({
-    where: { userId, division: { vendorId } },
-    select: { divisionId: true },
-  })
-  return attached.map((d) => d.divisionId)
+  return vendorDivisionIdsForTier(userId, vendorId, ctx?.tier ?? null)
 }
 
 export async function requireVendorDivisionScope() {

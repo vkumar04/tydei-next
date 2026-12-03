@@ -6,9 +6,16 @@ import {
   type QueryKey,
 } from "@tanstack/react-query"
 import { toast } from "sonner"
+import {
+  clientErrorMessage,
+  isActionFailure,
+  type ActionFailure,
+} from "@/lib/action-result"
+
+const DEFAULT_ERROR = "Something went wrong. Please try again."
 
 export function useToastMutation<TArgs = void, TData = unknown>(
-  mutationFn: (args: TArgs) => Promise<TData>,
+  mutationFn: (args: TArgs) => Promise<TData | ActionFailure>,
   cfg: {
     invalidate?: QueryKey[]
     success?: string | ((data: TData) => string)
@@ -18,7 +25,11 @@ export function useToastMutation<TArgs = void, TData = unknown>(
 ) {
   const qc = useQueryClient()
   return useMutation<TData, Error, TArgs>({
-    mutationFn,
+    mutationFn: async (args) => {
+      const result = await mutationFn(args)
+      if (isActionFailure(result)) throw new Error(result.error)
+      return result
+    },
     onSuccess: (data, args) => {
       if (cfg.invalidate) {
         for (const key of cfg.invalidate) {
@@ -33,7 +44,7 @@ export function useToastMutation<TArgs = void, TData = unknown>(
       }
     },
     onError: cfg.error
-      ? (e) => toast.error(e.message || cfg.error)
+      ? (e) => toast.error(clientErrorMessage(e, cfg.error ?? DEFAULT_ERROR))
       : undefined,
   })
 }

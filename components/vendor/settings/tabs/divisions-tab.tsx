@@ -35,6 +35,7 @@ import type {
   DivisionWithMembers,
   DivisionMemberUser,
 } from "@/lib/actions/division-members"
+import { clientErrorMessage } from "@/lib/action-result"
 
 export interface DivisionsTabProps {
   vendorId: string
@@ -42,7 +43,7 @@ export interface DivisionsTabProps {
 }
 
 function errMessage(err: unknown): string {
-  return err instanceof Error ? err.message : "Unknown error"
+  return clientErrorMessage(err, "Please try again.")
 }
 
 export function DivisionsTab({ vendorId, canManage }: DivisionsTabProps) {

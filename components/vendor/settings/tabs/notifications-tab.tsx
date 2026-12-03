@@ -8,6 +8,7 @@ export interface NotificationsTabProps {
   prefsData: NotificationPreferences | undefined
   prefsIsLoading: boolean
   onSavePrefs: (prefs: NotificationPreferences) => void
+  readOnly?: boolean
 }
 
 interface Row {
@@ -43,12 +44,17 @@ export function NotificationsTab({
   prefsData,
   prefsIsLoading,
   onSavePrefs,
+  readOnly = false,
 }: NotificationsTabProps) {
   return (
     <Card>
       <CardHeader>
         <CardTitle>Notification Preferences</CardTitle>
-        <CardDescription>Choose how and when you want to be notified</CardDescription>
+        <CardDescription>
+          {readOnly
+            ? "These email notifications are set for your whole organization. A Super User can change them."
+            : "Choose how and when your organization is notified by email"}
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         {prefsIsLoading ? (
@@ -69,7 +75,8 @@ export function NotificationsTab({
                       if (!prefsData) return
                       onSavePrefs({ ...prefsData, [row.key]: v })
                     }}
-                    disabled={!prefsData}
+                    disabled={!prefsData || readOnly}
+                    aria-label={row.title}
                   />
                 </div>
                 {idx < ROWS.length - 1 && <Separator />}

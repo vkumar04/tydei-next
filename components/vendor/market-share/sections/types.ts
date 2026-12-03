@@ -3,7 +3,7 @@ export interface CategoryRow {
   yourSpend: number
   totalMarket: number
   sharePct: number
-  trend: "up" | "down" | "flat"
+  trend: "up" | "down" | "flat" | null
 }
 
 export interface FacilityRow {
@@ -26,4 +26,5 @@ export interface MarketShareStats {
   revenueRank: number
   totalVendorSpend: number
   totalMarketSpend: number
+  priorSharePct: number | null
 }

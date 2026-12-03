@@ -92,6 +92,7 @@ enum AlertType {
   compliance_drop
   vendor_inactive
   tie_in_at_risk
+  submission_decision
 }
 
 enum AlertSeverity {

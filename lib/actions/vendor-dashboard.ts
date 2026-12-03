@@ -11,12 +11,7 @@ import {
   pendingContractDivisionVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
-import { computeCategoryMarketShare } from "@/lib/contracts/market-share-filter"
-import {
-  applyFacilityCategoryMaps,
-  loadConfirmedCategoryMapsForFacilities,
-} from "@/lib/categories/resolve"
-import { loadContractCategoryMap } from "@/lib/categories/contract-category-map"
+import { loadVendorMarketShare } from "@/lib/vendor/market-share"
 import {
   CAPITAL_SPLIT_CONTRACT_SELECT,
   splitEarnedRebatesLifetime,
@@ -54,7 +49,7 @@ async function computeVendorDashboardStats(
     activeFacilities,
     vendorSpendAgg,
     vendorSpend12MoAgg,
-    totalSpendAgg,
+    marketShare,
   ] = await Promise.all([
     prisma.contract.count({ where: { AND: [owned, effectiveStatusWhere("active", now)] } }),
     prisma.contract.count({ where: owned }),
@@ -91,16 +86,12 @@ async function computeVendorDashboardStats(
       },
       _sum: { extendedPrice: true },
     }),
-    prisma.cOGRecord.aggregate({
-      _sum: { extendedPrice: true },
-    }),
+    loadVendorMarketShare(vendorId, { to: now }),
   ])
 
   const vendorCogSpend = Number(vendorSpendAgg._sum.extendedPrice ?? 0)
   const vendorCogSpend12Mo = Number(vendorSpend12MoAgg._sum.extendedPrice ?? 0)
-  const totalCogSpend = Number(totalSpendAgg._sum.extendedPrice ?? 0)
-  const marketSharePercent =
-    totalCogSpend > 0 ? (vendorCogSpend / totalCogSpend) * 100 : 0
+  const marketSharePercent = marketShare.summary.sharePct
 
   const pendingCount = await prisma.pendingContract.count({
     where: {
@@ -149,39 +140,8 @@ export async function getVendorMarketShareByCategory(
   const { vendor: sessionVendor } = await requireVendorDivisionScope()
   const vendorId = sessionVendor.id
 
-  const vendorFacilityRows = await prisma.cOGRecord.findMany({
-    where: { vendorId },
-    select: { facilityId: true },
-    distinct: ["facilityId"],
-  })
-  const facilityIds = vendorFacilityRows.map((r) => r.facilityId)
-
-  if (facilityIds.length === 0) {
-    return serialize({ rows: [], uncategorizedSpend: 0, totalVendorSpend: 0 })
-  }
-
-  const cogRows = await prisma.cOGRecord.findMany({
-    where: { facilityId: { in: facilityIds } },
-    select: {
-      facilityId: true,
-      vendorId: true,
-      category: true,
-      extendedPrice: true,
-      contractId: true,
-    },
-  })
-
-  const contractIds = Array.from(
-    new Set(cogRows.map((r) => r.contractId).filter((v): v is string => !!v)),
-  )
-  const contractCategoryMap = await loadContractCategoryMap(contractIds)
-
-  const categoryMaps = await loadConfirmedCategoryMapsForFacilities(facilityIds)
-
-  const computed = computeCategoryMarketShare({
-    rows: applyFacilityCategoryMaps(cogRows, contractCategoryMap, categoryMaps),
-    contractCategoryMap,
-    vendorId,
+  const { result: computed } = await loadVendorMarketShare(vendorId, {
+    to: new Date(),
   })
 
   const rows: VendorMarketShareCategoryRow[] = computed.rows

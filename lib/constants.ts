@@ -28,7 +28,7 @@ export const vendorNav: NavItem[] = [
   { label: "Alerts", href: "/vendor/alerts", icon: "AlertTriangle" },
   { label: "Reports", href: "/vendor/reports", icon: "BarChart3" },
   { label: "AI Assistant", href: "/vendor/ai-agent", icon: "Bot" },
-  { label: "Settings", href: "/vendor/settings", icon: "Settings", permission: "settings.view" },
+  { label: "Settings", href: "/vendor/settings", icon: "Settings" },
 ]
 
 export const adminNav: NavItem[] = [

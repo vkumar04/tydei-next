@@ -90,7 +90,16 @@ describe("getVendorPerformance — radar axes default to null, not stubs", () =>
   it("returns null for delivery / quality / pricing / responsiveness regardless of contract count", async () => {
     contractCount = 5
     contractGroupBy = [{ facilityId: "f-1" }, { facilityId: "f-2" }]
-    contractFindMany = [{ totalValue: 1000, annualValue: 1000 }]
+    contractFindMany = [
+      {
+        id: "c-1",
+        totalValue: 1000,
+        annualValue: 1000,
+        facilityId: "f-1",
+        contractFacilities: [],
+        rebates: [],
+      },
+    ]
     cogAgg = { _sum: { extendedPrice: 500 } }
     rebateFindMany = []
 

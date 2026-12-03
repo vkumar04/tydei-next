@@ -6,8 +6,15 @@ import { prisma } from "@/lib/db"
 import { requireVendor } from "@/lib/actions/auth"
 import { requireCan } from "@/lib/actions/auth-permissions"
 import { serialize } from "@/lib/serialize"
+import { unstable_rethrow } from "next/navigation"
 import { divisionInputSchema } from "@/lib/validators/divisions"
 import { assertDivisionsDeletable } from "@/lib/divisions/delete-guard"
+import {
+  actionOk,
+  failAction,
+  UserFacingError,
+  type ActionResult,
+} from "@/lib/action-result"
 
 export interface DivisionMemberUser {
   id: string
@@ -102,7 +109,7 @@ export async function createVendorDivision(input: {
   name: string
   code: string
   categories?: string[]
-}): Promise<DivisionWithMembers> {
+}): Promise<ActionResult<DivisionWithMembers>> {
   let vendorId: string | undefined
   try {
     await requireCan("members.manage")
@@ -121,18 +128,15 @@ export async function createVendorDivision(input: {
       select: { id: true, name: true, code: true, categories: true, isDefault: true },
     })
 
-    return serialize({ ...created, members: [] })
+    return actionOk(serialize({ ...created, members: [] }))
   } catch (err) {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2002"
-    ) {
-      throw new Error(
-        `A division with code "${input.code}" already exists in your organization.`,
-      )
-    }
-    console.error("[createVendorDivision]", err, { vendorId })
-    throw err
+    unstable_rethrow(err)
+    return failAction(
+      "[createVendorDivision]",
+      duplicateCodeError(err, input.code),
+      "Could not create the division.",
+      { vendorId },
+    )
   }
 }
 
@@ -141,7 +145,7 @@ export async function updateVendorDivision(input: {
   name: string
   code: string
   categories?: string[]
-}): Promise<DivisionWithMembers> {
+}): Promise<ActionResult<DivisionWithMembers>> {
   let vendorId: string | undefined
   try {
     await requireCan("members.manage")
@@ -160,7 +164,7 @@ export async function updateVendorDivision(input: {
       },
     })
     if (result.count === 0) {
-      throw new Error("Division not found")
+      throw new UserFacingError("Division not found")
     }
 
     const updated = await prisma.vendorDivision.findFirstOrThrow({
@@ -178,7 +182,7 @@ export async function updateVendorDivision(input: {
       },
     })
 
-    return serialize({
+    return actionOk(serialize({
       id: updated.id,
       name: updated.name,
       code: updated.code,
@@ -189,22 +193,19 @@ export async function updateVendorDivision(input: {
         name: m.user.name,
         email: m.user.email,
       })),
-    })
+    }))
   } catch (err) {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2002"
-    ) {
-      throw new Error(
-        `A division with code "${input.code}" already exists in your organization.`,
-      )
-    }
-    console.error("[updateVendorDivision]", err, { vendorId })
-    throw err
+    unstable_rethrow(err)
+    return failAction(
+      "[updateVendorDivision]",
+      duplicateCodeError(err, input.code),
+      "Could not update the division.",
+      { vendorId },
+    )
   }
 }
 
-export async function deleteVendorDivision(id: string): Promise<void> {
+export async function deleteVendorDivision(id: string): Promise<ActionResult<null>> {
   let vendorId: string | undefined
   try {
     await requireCan("members.manage")
@@ -220,18 +221,21 @@ export async function deleteVendorDivision(id: string): Promise<void> {
       })
     })
     if (result.count === 0) {
-      throw new Error("Division not found")
+      throw new UserFacingError("Division not found")
     }
+    return actionOk(null)
   } catch (err) {
-    console.error("[deleteVendorDivision]", err, { vendorId })
-    throw err
+    unstable_rethrow(err)
+    return failAction("[deleteVendorDivision]", err, "Could not delete the division.", {
+      vendorId,
+    })
   }
 }
 
 export async function attachUserToDivision(
   divisionId: string,
   userId: string,
-): Promise<void> {
+): Promise<ActionResult<null>> {
   let vendorId: string | undefined
   try {
     await requireCan("members.manage")
@@ -246,17 +250,17 @@ export async function attachUserToDivision(
         where: { id: divId, vendorId: vendor.id },
         select: { id: true },
       })
-      if (!division) throw new Error("Division not found")
+      if (!division) throw new UserFacingError("Division not found")
 
       if (!vendor.organizationId) {
-        throw new Error("Vendor has no organization")
+        throw new UserFacingError("Your vendor has no organization yet.")
       }
       const member = await tx.member.findFirst({
         where: { userId: uId, organizationId: vendor.organizationId },
         select: { id: true },
       })
       if (!member) {
-        throw new Error("User is not a member of your organization")
+        throw new UserFacingError("User is not a member of your organization")
       }
 
       await tx.divisionMember.upsert({
@@ -265,16 +269,21 @@ export async function attachUserToDivision(
         update: {},
       })
     })
+    return actionOk(null)
   } catch (err) {
-    console.error("[attachUserToDivision]", err, { vendorId, divisionId, userId })
-    throw err
+    unstable_rethrow(err)
+    return failAction("[attachUserToDivision]", err, "Could not add the user to the division.", {
+      vendorId,
+      divisionId,
+      userId,
+    })
   }
 }
 
 export async function detachUserFromDivision(
   divisionId: string,
   userId: string,
-): Promise<void> {
+): Promise<ActionResult<null>> {
   let vendorId: string | undefined
   try {
     await requireCan("members.manage")
@@ -289,14 +298,31 @@ export async function detachUserFromDivision(
         where: { id: divId, vendorId: vendor.id },
         select: { id: true },
       })
-      if (!division) throw new Error("Division not found")
+      if (!division) throw new UserFacingError("Division not found")
 
       await tx.divisionMember.deleteMany({
         where: { divisionId: divId, userId: uId },
       })
     })
+    return actionOk(null)
   } catch (err) {
-    console.error("[detachUserFromDivision]", err, { vendorId, divisionId, userId })
-    throw err
+    unstable_rethrow(err)
+    return failAction("[detachUserFromDivision]", err, "Could not remove the user from the division.", {
+      vendorId,
+      divisionId,
+      userId,
+    })
   }
+}
+
+function duplicateCodeError(err: unknown, code: string): unknown {
+  if (
+    err instanceof Prisma.PrismaClientKnownRequestError &&
+    err.code === "P2002"
+  ) {
+    return new UserFacingError(
+      `A division with code "${code}" already exists in your organization.`,
+    )
+  }
+  return err
 }

@@ -84,7 +84,7 @@ export function VendorDashboardHero({
         <HeroStat
           label="Sales (Trailing 12 Mo)"
           value={isLoading ? null : formatCurrency(salesTrailing12Mo)}
-          sublabel={`lifetime ${formatCurrency(totalSpend)} · ${marketSharePercent.toFixed(1)}% market share`}
+          sublabel={`lifetime ${formatCurrency(totalSpend)} · ${marketSharePercent.toFixed(1)}% market share (all time)`}
           tone={marketSharePercent >= 10 ? "positive" : "muted"}
           skeleton={<Skeleton className="h-9 w-28" />}
         />

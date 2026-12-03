@@ -42,7 +42,7 @@ export function VendorCarveOutCard({ contractId }: { contractId: string }) {
         <div className="flex items-center justify-between">
           <CardTitle className="flex items-center gap-2">
             <Scissors className="h-4 w-4" />
-            Carve-out Rebate
+            Carve-out Rebate (calculated)
           </CardTitle>
           <span className="text-lg font-semibold tabular-nums">
             {formatCurrency(data.rebateEarned)}
@@ -53,6 +53,10 @@ export function VendorCarveOutCard({ contractId }: { contractId: string }) {
         <p className="text-xs text-muted-foreground">
           {lineCount} carved-out SKU{lineCount === 1 ? "" : "s"} ·{" "}
           {formatCurrency(eligibleSpend)} eligible spend
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Calculated from carved-out purchases to date. Earned amounts are the
+          rebate rows on the ledger.
         </p>
         {eligibleSpend > 0 && (
           <p className="text-xs text-muted-foreground">
