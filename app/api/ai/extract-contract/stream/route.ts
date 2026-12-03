@@ -20,6 +20,8 @@ import {
   MAX_PAGES_PER_CHUNK,
   FALLBACK_PAGES_PER_CHUNK,
 } from "@/lib/ai/contract-extract-chunked"
+import { chunkGateEnabled } from "@/lib/ai/jev-chunk-gate"
+import { skippedSectionsWarnings } from "@/lib/ai/skipped-sections-warning"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
 import { isRequestAborted } from "@/lib/ai/abort"
 import { contractExtractionCacheKey } from "@/lib/ai/extraction-cache-key"
@@ -103,6 +105,7 @@ export async function POST(req: Request) {
   const file = formData.get("file") as File | null
   const userInstructions =
     (formData.get("userInstructions") as string | null)?.trim() || ""
+  const chunkGate = chunkGateEnabled() && formData.get("readAllPages") !== "1"
   if (!file) return Response.json({ error: "No file provided" }, { status: 400 })
   if (!file.name.toLowerCase().endsWith(".pdf")) {
     return Response.json(
@@ -193,10 +196,12 @@ export async function POST(req: Request) {
         userInstructionsHint,
         abortSignal: req.signal,
         logPrefix: "[extract-contract/stream]",
+        chunkGate,
       })
       const { chunkCount } = chunked
       const sanitizedMerged = sanitizeExtractedContract(chunked.merged)
       const merged = sanitizedMerged.extracted
+      const skippedWarnings = skippedSectionsWarnings(chunked.skippedSections)
       const partialWarnings = reportPartialExtraction(chunked, "[extract-contract/stream]", {
         userId,
         file: file.name,
@@ -217,18 +222,19 @@ export async function POST(req: Request) {
         filename: file.name,
         extracted: merged as object,
         s3Key,
-      }, partialWarnings.length > 0)
+      }, partialWarnings.length > 0 || skippedWarnings.length > 0)
 
       return buildExtractedResponse(
         {
           extracted: merged,
           confidence: 0.9,
           s3Key,
-          reviewWarnings: [...partialWarnings, ...sanitizedMerged.warnings, ...reviewWarnings],
+          reviewWarnings: [...partialWarnings, ...skippedWarnings, ...sanitizedMerged.warnings, ...reviewWarnings],
           partial: partialWarnings.length > 0,
           chunked: {
             chunks: chunkCount,
             failedChunks: chunked.failedCount,
+            skippedChunks: chunked.skippedSections.length,
             pages: pdfText.pageCount,
           },
           done: true,
@@ -264,6 +270,7 @@ export async function POST(req: Request) {
   try {
     let extracted: ExtractedContractData
     let partialWarnings: ContractWarning[] = []
+    let skippedWarnings: ContractWarning[] = []
     try {
       extracted = (
         await extractContractSingle({
@@ -302,8 +309,10 @@ export async function POST(req: Request) {
           userInstructionsHint,
           abortSignal: req.signal,
           logPrefix: "[extract-contract/stream]",
+          chunkGate,
         })
         extracted = chunked.merged
+        skippedWarnings = skippedSectionsWarnings(chunked.skippedSections)
         partialWarnings = reportPartialExtraction(chunked, "[extract-contract/stream]", {
           userId,
           file: file.name,
@@ -341,12 +350,12 @@ export async function POST(req: Request) {
       filename: file.name,
       extracted: extracted as object,
       s3Key,
-    }, partialWarnings.length > 0)
+    }, partialWarnings.length > 0 || skippedWarnings.length > 0)
     return buildExtractedResponse(
       {
         extracted,
         s3Key,
-        reviewWarnings: [...partialWarnings, ...sanitized.warnings, ...reviewWarnings],
+        reviewWarnings: [...partialWarnings, ...skippedWarnings, ...sanitized.warnings, ...reviewWarnings],
         partial: partialWarnings.length > 0,
         done: true,
       },

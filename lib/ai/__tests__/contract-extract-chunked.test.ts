@@ -281,6 +281,91 @@ describe("runChunkedExtraction — time bound", () => {
   })
 })
 
+describe("runChunkedExtraction — Jev chunk gate", () => {
+  const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+
+  function gatedText(init?: RequestInit): string {
+    return (JSON.parse(String(init?.body)) as { state: { chunk: string } }).state.chunk
+  }
+
+  function gateAnswer(low: boolean) {
+    const p = low ? 0.03 : 0.95
+    return Response.json({ answers: { terms: { noul: p }, facts: { noul: 0.02 }, scope: { noul: 0.02 } } })
+  }
+
+  function gated(fileData: Uint8Array, pageCount: number) {
+    return runChunkedExtraction({
+      fileData,
+      fileName: "agreement.pdf",
+      pageCount,
+      maxPagesPerChunk: MAX_PAGES_PER_CHUNK,
+      userInstructionsHint: "",
+      abortSignal: new AbortController().signal,
+      logPrefix: "[test]",
+      chunkGate: true,
+    })
+  }
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal("fetch", fetchMock)
+    vi.stubEnv("TYPESAFE_API_KEY", "k")
+    ai.generateObject.mockResolvedValue(fakeObjectResult(fakeChunk()))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it("skips a later chunk Jev scores low on every question and never gates the first", async () => {
+    fetchMock.mockImplementation(async (_url, init) => gateAnswer(gatedText(init).includes("MARKER-P11")))
+    const result = await gated(twentyTwoPages, 22)
+    expect(ranges().toSorted()).toEqual(["1-10", "21-22"])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls.some(([, init]) => /MARKER-P2(?!\d)/.test(gatedText(init)))).toBe(false)
+    expect(result.skippedSections).toEqual([{ pageStart: 11, pageEnd: 20 }])
+    expect(result.failedCount).toBe(0)
+    expect(result.chunkCount).toBe(3)
+  })
+
+  it("never gates either half of a first chunk that was split after truncating", async () => {
+    fetchMock.mockImplementation(async () => gateAnswer(true))
+    ai.generateObject.mockImplementation(async (call) =>
+      rangeOf(call) === "1-10" ? { ...fakeObjectResult(fakeChunk()), finishReason: "length" as const } : fakeObjectResult(fakeChunk()),
+    )
+    const result = await gated(twentyTwoPages, 22)
+    expect(ranges()).toEqual(expect.arrayContaining(["1-5", "6-10"]))
+    expect(fetchMock.mock.calls.some(([, init]) => /MARKER-P6(?!\d)/.test(gatedText(init)))).toBe(false)
+    expect(result.skippedSections).toEqual([
+      { pageStart: 11, pageEnd: 20 },
+      { pageStart: 21, pageEnd: 22 },
+    ])
+  })
+
+  it("does not gate unless the caller turns it on", async () => {
+    fetchMock.mockImplementation(async () => gateAnswer(true))
+    const result = await run(twentyTwoPages, 22)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(ranges()).toHaveLength(3)
+    expect(result.skippedSections).toEqual([])
+  })
+
+  it("reads every chunk when the gate is down", async () => {
+    fetchMock.mockResolvedValue(new Response("down", { status: 503 }))
+    const result = await gated(twentyTwoPages, 22)
+    expect(ranges().toSorted()).toEqual(["1-10", "11-20", "21-22"])
+    expect(result.skippedSections).toEqual([])
+  })
+
+  it("makes no gate call without TYPESAFE_API_KEY", async () => {
+    vi.stubEnv("TYPESAFE_API_KEY", "")
+    await gated(twentyTwoPages, 22)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(ranges()).toHaveLength(3)
+  })
+})
+
 describe("partial extraction warning", () => {
   const failedSections = [
     { pageStart: 11, pageEnd: 20, kind: "error" as const, error: "boom" },
