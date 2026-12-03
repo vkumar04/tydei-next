@@ -8,7 +8,10 @@ import {
   mapExtractedTermType,
   prepareExtractedTerms,
   sanitizeExtractedTerms,
+  resolveScopeLabel,
+  scopeLabelCandidateGroups,
   scopeLabelCandidates,
+  stripScopeLabelFiller,
 } from "@/lib/ai/extracted-terms"
 import { sanitizeCachedExtraction } from "@/lib/ai/sanitize-extracted-contract"
 import {
@@ -202,6 +205,78 @@ describe("extractedTermScope", () => {
       "Pump",
       "RF",
     ])
+  })
+
+  it("strips filler and the vendor's name from the ends of a scope label", () => {
+    expect(stripScopeLabelFiller("All Sports Medicine products")).toBe("Sports Medicine")
+    expect(stripScopeLabelFiller("All Arthrex Sports Medicine products", { vendorName: "Arthrex, Inc." })).toBe(
+      "Sports Medicine",
+    )
+    expect(stripScopeLabelFiller("Sports Medicine products purchased under this Agreement")).toBe(
+      "Sports Medicine",
+    )
+    expect(stripScopeLabelFiller("the Trauma & Extremities product line items")).toBe(
+      "Trauma & Extremities product line",
+    )
+    expect(stripScopeLabelFiller("All eligible Biologics (allograft) purchases.")).toBe("Biologics (allograft)")
+  })
+
+  it("leaves the inside of a label alone and keeps words that name a category", () => {
+    expect(stripScopeLabelFiller("Bone and Joint")).toBe("Bone and Joint")
+    expect(stripScopeLabelFiller("Total Joint products")).toBe("Total Joint")
+    expect(stripScopeLabelFiller("All Total Joint products")).toBe("Total Joint")
+    expect(stripScopeLabelFiller("Net Wound Care spend")).toBe("Net Wound Care")
+    expect(stripScopeLabelFiller("Stryker Spine")).toBe("Stryker Spine")
+    expect(stripScopeLabelFiller("Stryker Spine", { vendorName: "Stryker" })).toBe("Spine")
+    expect(stripScopeLabelFiller("All products")).toBe("")
+  })
+
+  it("tries the whole label, then the stripped label, then the parts", () => {
+    expect(scopeLabelCandidateGroups("All Sports Medicine products")).toEqual([
+      ["All Sports Medicine products"],
+      ["Sports Medicine"],
+    ])
+    expect(scopeLabelCandidateGroups("Sports Medicine")).toEqual([["Sports Medicine"]])
+    expect(scopeLabelCandidateGroups("All Shaver, Pump and RF products")).toEqual([
+      ["All Shaver, Pump and RF products"],
+      ["Shaver, Pump and RF"],
+      ["All Shaver", "Shaver", "Pump", "RF products", "RF"],
+    ])
+    expect(scopeLabelCandidateGroups("   ")).toEqual([])
+    expect(scopeLabelCandidates("All Sports Medicine products")).toEqual([
+      "All Sports Medicine products",
+      "Sports Medicine",
+    ])
+  })
+
+  it("resolves \"All Sports Medicine products\" to the Sports Medicine category", async () => {
+    const categories = new Map([
+      ["sports medicine", "Sports Medicine"],
+      ["shaver", "Shaver"],
+      ["rf", "RF"],
+    ])
+    const tried: string[] = []
+    const lookup = async (candidate: string) => {
+      tried.push(candidate)
+      return categories.get(candidate.toLowerCase()) ?? null
+    }
+    expect(await resolveScopeLabel("All Sports Medicine products", lookup, { vendorName: "Arthrex" })).toEqual([
+      "Sports Medicine",
+    ])
+    expect(tried).toEqual(["All Sports Medicine products", "Sports Medicine"])
+    expect(await resolveScopeLabel("Sports Medicine", lookup)).toEqual(["Sports Medicine"])
+    expect(await resolveScopeLabel("All Arthrex Sports Medicine purchases", lookup, { vendorName: "Arthrex" })).toEqual([
+      "Sports Medicine",
+    ])
+    expect(await resolveScopeLabel("All Arthrex Sports Medicine purchases", lookup)).toEqual([])
+    expect(await resolveScopeLabel("All Shaver, Pump and RF products", lookup)).toEqual(["Shaver", "RF"])
+    expect(await resolveScopeLabel("All Cardiology products", lookup)).toEqual([])
+  })
+
+  it("stops at the whole label when it is a category, even if a stripped form is one too", async () => {
+    const lookup = async (candidate: string) =>
+      ({ "all access ports": "All Access Ports", "access ports": "Access Ports" })[candidate.toLowerCase()] ?? null
+    expect(await resolveScopeLabel("All Access Ports", lookup)).toEqual(["All Access Ports"])
   })
 
   it("reads the evaluation period from either extraction shape", () => {

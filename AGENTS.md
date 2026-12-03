@@ -832,7 +832,18 @@ never the test.
   financed amount (`customScheduleBalanceProblem`, within the larger of $1 and
   0.05%). `getContractCapitalSchedule` and its vendor twin read the stored
   rows, dated by the capital item's cadence (`customScheduleCadence`), and the
-  shortfall ledger follows from that schedule.
+  shortfall ledger follows from that schedule. The same balance check runs at
+  entry through `capitalItemsScheduleProblem` (drafts:
+  `capitalDraftsScheduleProblem`; a submission's JSON:
+  `pendingCapitalScheduleProblem`): the capital editor shows it inline, the
+  new-contract form refuses to create the contract, and `createPendingContract`
+  and the vendor submission form refuse the submission. The forms check only
+  a capital or tie-in contract and send no capital items for another type.
+  `updatePendingContract` checks new `capitalLineItems`, and the stored ones
+  only when the save turns a symmetrical schedule into per-period amounts; a
+  notes or terms save is never blocked by a stored schedule the edit form
+  cannot change. When the amounts total more than the financed amount and no
+  interest rate is set, the message says so and asks for the rate.
 - **Vendor COG is re-matched per division.** Every vendor COG re-match goes
   through `recomputeVendorCogPerDivision(vendorId, divisionIds)`
   (`lib/cog/vendor-cog-recompute.ts`): each division's rows are matched
@@ -841,9 +852,16 @@ never the test.
   (`lib/contracts/vendor-cog-scope.ts`, never a literal `undefined`) it covers
   every division and then the undivisioned rows against all of the vendor's
   contracts; with a list it covers only those divisions. Callers: the vendor's
-  own re-match and COG import, contract create, update and delete
-  (`rematchVendorCogForVendors`), and Admin → Vendors → "Re-match vendor COG"
-  (`adminRematchVendorCog`).
+  own re-match and COG import, contract create, update and delete, mass upload
+  (`ingestExtractedContracts`) and vendor-submission approval
+  (`materializePending`) — all through `rematchVendorCogForVendors`, after the
+  write commits, with its failures returned as `recomputeFailures` — and
+  Admin → Vendors → "Re-match vendor COG" (`adminRematchVendorCog`).
+  Mass upload runs the same post-commit flow as `createContract`, once per
+  batch: facility COG re-match per distinct vendor
+  (`recomputeMatchStatusesForVendor`), the vendor COG re-match, then one
+  `recomputeAccrualsAfterCogChange` for the facility. A failure in any step is
+  returned in `recomputeFailures`; the contracts stay created.
 - **Term writes and the recompute button are audited.** `lib/actions/contract-terms.ts`
   writes `contract_term.created` / `.updated` / `.deleted` / `.tiers_updated`
   with before and after snapshots (`lib/contracts/term-audit.ts`). The
@@ -1049,6 +1067,11 @@ extract routes before caching:
   category-scoped term with no category blocks the save. A phrase such as
   "all Stryker products" is all products only when every word is filler or
   part of the vendor name passed in `vendorName`.
+- A scope label is resolved with `resolveScopeLabel` (same file), never a
+  hand-rolled loop: the whole label first, then the label with filler words
+  and the vendor's name stripped from both ends (`stripScopeLabelFiller`, so
+  "All Sports Medicine products" finds "Sports Medicine"), then its
+  comma/and-separated parts. It stops at the first step that finds a category.
 - `isEquipmentContributionTerm` / `buildEquipmentContributionSchedule` turn a
   `tie_in_equipment_contribution` term into the stored capital schedule, never
   rebate tiers. A term whose type maps to a real term type is never an
@@ -1065,6 +1088,12 @@ TypeSafe Jev (`TYPESAFE_API_KEY`) has three jobs: import column mapping
 (`lib/ai/jev-column-mapping.ts`, local fuzzy fallback), the post-extraction
 cross-check (`lib/ai/jev-contract-check.ts`, surfaced as review warnings), and
 the chunk gate on the chunked extraction path (`lib/ai/jev-chunk-gate.ts`).
+All three send the pinned `JEV_MODEL` (`lib/ai/jev-model.ts`), never
+`jev-latest`. The cross-check pools its criteria budget
+(`poolCriteriaBudgets`): a question with few candidates passes its unused
+share to the ones that overflow, inside the 64k-token request and 32k-token
+question limits. The per-question cap is sized at 2.5 characters per token so
+digit-heavy text keeps headroom; do not size it at the limit.
   - **Off by default.** It runs only when `JEV_CHUNK_GATE=on` and a key is
     set, and only on the streamed upload route
     (`app/api/ai/extract-contract/stream`). Before turning it on for an
@@ -1080,7 +1109,13 @@ the chunk gate on the chunked extraction path (`lib/ai/jev-chunk-gate.ts`).
     caller's `readAllPages=1`, reads the chunk.
   - **What the user sees.** Skipped pages come back as an info review line
     (`lib/ai/skipped-sections-warning.ts`) with a "Read all pages" action, and
-    a result with skipped pages is never cached.
+    a result with skipped pages is never cached. The action asks for
+    confirmation (review edits are lost) and sends `reuseS3Key`, so the route
+    keeps the archived copy instead of writing a second one — only for a key
+    this user's upload of the same file name minted
+    (`isOwnContractUploadKey`) whose stored size and MD5 ETag match
+    (`storedFileMatches`). If the re-run fails, the dialog goes back to the
+    first extraction and shows the error.
 
 For the cross-check and column mapping it selects from candidates that code
 finds in the text; it never generates

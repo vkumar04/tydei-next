@@ -67,6 +67,7 @@ import { VendorPhase2FieldsCard } from "./submission/vendor-phase2-fields-card"
 import {
   CapitalLineItemsEditor,
   buildSeededCapitalLineItem,
+  capitalDraftsScheduleProblem,
   resolveSeededFinancedTotal,
   type CapitalLineItemDraft,
 } from "@/components/contracts/capital-line-items-editor"
@@ -419,24 +420,27 @@ export function VendorContractSubmission({
             : equipmentSchedule?.cadence === "quarterly"
               ? 3
               : 1
-      setCapitalItems([
-        buildSeededCapitalLineItem({
-          financedTotal: resolveSeededFinancedTotal({
-            capitalCost: data.capitalCost,
-            totalValue: data.totalValue,
-            fallback: equipmentSchedule?.total,
-          }),
-          description: data.description,
-          contractName: data.contractName,
-          downPayment: data.downPayment,
-          interestRatePercent: data.interestRatePercent,
-          termMonths: equipmentSchedule
-            ? equipmentSchedule.rows.length * stepMonths
-            : data.termMonths,
-          paymentCadence: equipmentSchedule?.cadence ?? data.paymentCadence,
-          customRows: equipmentSchedule?.rows,
+      const seededCapitalItem = buildSeededCapitalLineItem({
+        financedTotal: resolveSeededFinancedTotal({
+          capitalCost: data.capitalCost,
+          totalValue: data.totalValue,
+          fallback: equipmentSchedule?.total,
         }),
-      ])
+        description: data.description,
+        contractName: data.contractName,
+        downPayment: data.downPayment,
+        interestRatePercent: data.interestRatePercent,
+        termMonths: equipmentSchedule
+          ? equipmentSchedule.rows.length * stepMonths
+          : data.termMonths,
+        paymentCadence: equipmentSchedule?.cadence ?? data.paymentCadence,
+        customRows: equipmentSchedule?.rows,
+      })
+      setCapitalItems([seededCapitalItem])
+      const seededScheduleProblem = capitalDraftsScheduleProblem([seededCapitalItem])
+      if (seededScheduleProblem) {
+        notes.push(`Capital schedule needs a correction before submitting. ${seededScheduleProblem}`)
+      }
     }
 
     if (!facilityId && facilities.length > 0) {
@@ -574,6 +578,15 @@ export function VendorContractSubmission({
       return
     }
 
+    const capitalType = contractType === "capital" || contractType === "tie_in"
+    const scheduleProblem = capitalType ? capitalDraftsScheduleProblem(capitalItems) : null
+    if (scheduleProblem) {
+      toast.error(`Fix the capital schedule before submitting. ${scheduleProblem}`, {
+        duration: 12_000,
+      })
+      return
+    }
+
     const facilityIdsToSubmit: string[] = isMultiFacility
       ? selectedFacilities.filter(Boolean)
       : facilityId
@@ -678,7 +691,7 @@ export function VendorContractSubmission({
               : amortizationShape,
           }
         : {}),
-      ...(capitalItems.length > 0 && {
+      ...(capitalType && capitalItems.length > 0 && {
         capitalLineItems: capitalItems.map((it) => ({
           description: it.description,
           itemNumber: it.itemNumber || null,
@@ -728,6 +741,16 @@ export function VendorContractSubmission({
           )
           .filter((x): x is { facilityName: string; error: string } => x !== null)
         const successes = results.length - failures.length
+        if (
+          results.some(
+            (r) => r.status === "fulfilled" && "refreshIncomplete" in r.value && r.value.refreshIncomplete,
+          )
+        ) {
+          toast.warning(
+            "The contract was activated, but the facility's rebate figures could not be refreshed. The facility can recompute them.",
+            { duration: 12_000 },
+          )
+        }
         if (failures.length === 0) {
           const autoActivated = results.every(
             (r) =>

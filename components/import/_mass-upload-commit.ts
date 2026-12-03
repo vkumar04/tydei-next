@@ -1,6 +1,7 @@
 import { ingestExtractedContracts } from "@/lib/actions/imports/contract-import"
 import { ingestExtractedInvoices } from "@/lib/actions/imports/invoice-import"
 import { postImportForm } from "@/lib/api/post-import"
+import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 import type { RichContractExtractData } from "@/lib/ai/schemas"
 import type { QueuedDocument } from "./_mass-upload-types"
 
@@ -82,6 +83,7 @@ export async function commitCompletedDocuments(
         if (!r.ok) errorMessages.push(`${r.name}: ${r.error}`)
         else for (const w of r.warnings ?? []) warningMessages.push(`${r.name}: ${w}`)
       }
+      warnRecomputeFailures("Contract import", result)
     } catch (err) {
       totalFailed += contractDocs.length
       errorMessages.push(`Contract ingest failed: ${errorText(err)}`)
