@@ -292,6 +292,7 @@ describe("parseEdi810 — credits, units and stated totals", () => {
   it("compares the TDS total with the line total: 1856.40 + 2005.50 − 225.00 = 3636.90, stated 4086.90", () => {
     const { invoices } = parseEdi810(CREDIT_INVOICE)
     expect(edi810Totals(invoices[0])).toEqual({
+      lineTotal: 3636.9,
       computedTotal: 3636.9,
       statedTotal: 4086.9,
       difference: 450,
@@ -303,6 +304,43 @@ describe("parseEdi810 — credits, units and stated totals", () => {
     expect(edi810Totals(matching.invoices[0]).difference).toBeNull()
     const absent = parseEdi810(CREDIT_INVOICE.replace("TDS*408690~", "").replace("SE*9", "SE*8"))
     expect(edi810Totals(absent.invoices[0])).toMatchObject({ statedTotal: null, difference: null })
+  })
+
+  it("adds TXI tax and SAC charges and subtracts SAC allowances before comparing with TDS", () => {
+    const withFees = CREDIT_INVOICE.replace(
+      "TDS*408690",
+      "TXI*ST*290.95~SAC*C*D240***15000~SAC*A*C310***10000~TDS*397785",
+    ).replace("SE*9", "SE*12")
+    const { invoices, errors } = parseEdi810(withFees)
+    expect(errors).toEqual([])
+    expect(invoices[0]).toMatchObject({ taxAmount: 290.95, chargeAmount: 150, allowanceAmount: 100 })
+    expect(edi810Totals(invoices[0])).toEqual({
+      lineTotal: 3636.9,
+      computedTotal: 3977.85,
+      statedTotal: 3977.85,
+      difference: null,
+    })
+  })
+
+  it("still flags a TDS that differs from lines + tax + charges − allowances", () => {
+    const off = CREDIT_INVOICE.replace("TDS*408690", "TXI*ST*100~SAC*C*D240***5000~TDS*408690").replace(
+      "SE*9",
+      "SE*11",
+    )
+    const { invoices } = parseEdi810(off)
+    expect(edi810Totals(invoices[0])).toMatchObject({ computedTotal: 3786.9, difference: 300 })
+  })
+
+  it("reports an unparseable tax or charge amount and keeps the invoice", () => {
+    const bad = CREDIT_INVOICE.replace("TDS*408690", "TXI*ST*abc~SAC*C*D240***x~TDS*408690").replace(
+      "SE*9",
+      "SE*11",
+    )
+    const { invoices, errors } = parseEdi810(bad)
+    expect(invoices).toHaveLength(1)
+    expect(invoices[0]).toMatchObject({ taxAmount: 0, chargeAmount: 0 })
+    expect(errors.some((e) => e.includes("TXI"))).toBe(true)
+    expect(errors.some((e) => e.includes("SAC"))).toBe(true)
   })
 
   it("skips a zero-quantity line with an error", () => {

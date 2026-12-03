@@ -26,7 +26,9 @@ import {
 } from "@/lib/actions/invoices/dispute"
 import type { ImportInvoiceInput, InvoiceFilters } from "@/lib/validators/invoices"
 import type { SafeResult } from "@/lib/actions/safe-result"
-import { importToastMessage } from "@/lib/invoices/action-types"
+import { importToastMessage, type InvoiceRevalidateAllResult } from "@/lib/invoices/action-types"
+
+const MAX_REVALIDATE_ROUNDS = 500
 import { toast } from "sonner"
 
 export function unwrapInvoiceResult<T>(result: SafeResult<T>): T {
@@ -150,7 +152,21 @@ export function useRevalidateInvoice() {
 }
 
 export function useRevalidateAllInvoices() {
-  return useToastMutation(async () => unwrapInvoiceResult(await revalidateAllInvoices()), {
+  return useToastMutation(async () => {
+    let cursor: string | null = null
+    let invoicesProcessed = 0
+    const failures: InvoiceRevalidateAllResult["failures"] = []
+    for (let round = 0; round < MAX_REVALIDATE_ROUNDS; round++) {
+      const result: InvoiceRevalidateAllResult = unwrapInvoiceResult(
+        await revalidateAllInvoices({ cursor }),
+      )
+      invoicesProcessed += result.invoicesProcessed
+      failures.push(...result.failures)
+      cursor = result.nextCursor
+      if (cursor === null) break
+    }
+    return { invoicesProcessed, failures, nextCursor: cursor }
+  }, {
     invalidate: [queryKeys.invoices.all],
     error: "Failed to re-validate invoices",
     onSuccess: (result) => {

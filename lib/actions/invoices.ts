@@ -16,7 +16,7 @@ import { logAudit } from "@/lib/audit"
 import { roundToCents } from "@/lib/money/round"
 import { recomputeAccrualsAfterInvoiceChange } from "@/lib/contracts/recompute/after-invoice-change"
 import { humanizeActionError, toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
-import { insensitiveEquals } from "@/lib/db/insensitive-equals"
+import { findInvoiceNumberCollision, lockInvoiceNumber } from "@/lib/invoices/invoice-number"
 import {
   InvoiceActionError,
   type InvoiceImportResult,
@@ -46,9 +46,12 @@ import {
 import { openInvoiceFindings, type FindingAcknowledgement } from "@/lib/invoices/findings"
 import { syncPricingErrorAlertsSafely } from "@/lib/alerts/invoice-pricing-alerts"
 import { formatCalendarDate } from "@/lib/formatting"
+import { mapInBatchesSettled } from "@/lib/utils/map-in-batches"
 import { INVOICE_FLAG_LABEL, type InvoiceFlag } from "@/lib/invoices/validation"
 
 const REVALIDATE_AFTER_VOID_LIMIT = 100
+const REVALIDATE_ALL_CHUNK = 100
+const REVALIDATE_ALL_CONCURRENCY = 4
 
 const ROW_LINE_SELECT = {
   id: true,
@@ -246,22 +249,6 @@ export async function importInvoice(
 
     const purchaseOrderId = await resolvePurchaseOrderId(facility.id, data)
 
-    const duplicate = await prisma.invoice.findFirst({
-      where: {
-        facilityId: facility.id,
-        vendorId: data.vendorId,
-        status: { not: VOID_STATUS },
-        invoiceNumber: insensitiveEquals(invoiceNumber),
-      },
-      select: { invoiceNumber: true, invoiceDate: true },
-      orderBy: { createdAt: "asc" },
-    })
-    if (duplicate) {
-      throw new InvoiceActionError(
-        `Invoice ${duplicate.invoiceNumber} from this vendor already exists (dated ${formatCalendarDate(duplicate.invoiceDate)}). Duplicate invoices are not imported.`,
-      )
-    }
-
     const lineSum = data.lineItems.reduce(
       (sum, item) => sum + item.invoicePrice * item.invoiceQuantity,
       0,
@@ -271,32 +258,46 @@ export async function importInvoice(
     const discountAmount = data.discountAmount ?? 0
     const totalCost = roundToCents(lineSum + taxAmount + shippingAmount - discountAmount)
 
-    const invoice = await prisma.invoice.create({
-      data: {
-        invoiceNumber,
+    const invoice = await prisma.$transaction(async (tx) => {
+      await lockInvoiceNumber(tx, facility.id, data.vendorId, invoiceNumber)
+      const duplicate = await findInvoiceNumberCollision(tx, {
         facilityId: facility.id,
         vendorId: data.vendorId,
-        purchaseOrderId,
-        invoiceDate,
-        totalInvoiceCost: totalCost,
-        statedTotal: data.statedTotal ?? null,
-        taxAmount,
-        shippingAmount,
-        discountAmount,
-        notes: data.notes?.trim() || null,
-        status: "pending",
-        lineItems: {
-          create: data.lineItems.map((item) => ({
-            inventoryDescription: item.inventoryDescription,
-            vendorItemNo: item.vendorItemNo,
-            uom: item.uom ? item.uom.toUpperCase() : null,
-            invoicePrice: item.invoicePrice,
-            invoiceQuantity: item.invoiceQuantity,
-            totalLineCost: roundToCents(item.invoicePrice * item.invoiceQuantity),
-          })),
+        invoiceNumber,
+        scope: {},
+      })
+      if (duplicate) {
+        throw new InvoiceActionError(
+          `Invoice ${duplicate.invoiceNumber} from this vendor already exists (dated ${formatCalendarDate(duplicate.invoiceDate)}). Duplicate invoices are not imported.`,
+        )
+      }
+      return tx.invoice.create({
+        data: {
+          invoiceNumber,
+          facilityId: facility.id,
+          vendorId: data.vendorId,
+          purchaseOrderId,
+          invoiceDate,
+          totalInvoiceCost: totalCost,
+          statedTotal: data.statedTotal ?? null,
+          taxAmount,
+          shippingAmount,
+          discountAmount,
+          notes: data.notes?.trim() || null,
+          status: "pending",
+          lineItems: {
+            create: data.lineItems.map((item) => ({
+              inventoryDescription: item.inventoryDescription,
+              vendorItemNo: item.vendorItemNo,
+              uom: item.uom ? item.uom.toUpperCase() : null,
+              invoicePrice: item.invoicePrice,
+              invoiceQuantity: item.invoiceQuantity,
+              totalLineCost: roundToCents(item.invoicePrice * item.invoiceQuantity),
+            })),
+          },
         },
-      },
-      select: { id: true, invoiceNumber: true, status: true, vendorId: true },
+        select: { id: true, invoiceNumber: true, status: true, vendorId: true },
+      })
     })
 
     await logAudit({
@@ -367,39 +368,67 @@ export async function revalidateInvoice(
   })
 }
 
-export async function revalidateAllInvoices(): Promise<SafeResult<InvoiceRevalidateAllResult>> {
+export async function revalidateAllInvoices(
+  input?: { cursor?: string | null },
+): Promise<SafeResult<InvoiceRevalidateAllResult>> {
   const ctx: { facilityId: string | null } = { facilityId: null }
   return toSafeResult("revalidateAllInvoices", ctx, async () => {
     const { facility, user } = await requireFacility()
     ctx.facilityId = facility.id
     await requireCanMutate()
 
+    const cursorId = typeof input?.cursor === "string" ? input.cursor : null
+    const cursor = cursorId
+      ? await prisma.invoice.findFirst({
+          where: { id: cursorId, facilityId: facility.id },
+          select: { id: true, createdAt: true },
+        })
+      : null
+    if (cursorId && !cursor) throw new InvoiceActionError("Re-validation cursor not found")
+
     const invoices = await prisma.invoice.findMany({
       where: {
-        facilityId: facility.id,
-        status: { not: VOID_STATUS },
-        OR: [{ validatedAt: null }, { status: { in: ["pending", "submitted"] } }],
+        AND: [
+          {
+            facilityId: facility.id,
+            status: { not: VOID_STATUS },
+            OR: [{ validatedAt: null }, { status: { in: ["pending", "submitted"] } }],
+          },
+          cursor
+            ? {
+                OR: [
+                  { createdAt: { gt: cursor.createdAt } },
+                  { createdAt: cursor.createdAt, id: { gt: cursor.id } },
+                ],
+              }
+            : {},
+        ],
       },
       select: { id: true, invoiceNumber: true },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: REVALIDATE_ALL_CHUNK + 1,
     })
+    const chunk = invoices.slice(0, REVALIDATE_ALL_CHUNK)
+    const nextCursor = invoices.length > REVALIDATE_ALL_CHUNK ? chunk[chunk.length - 1]!.id : null
 
+    const settled = await mapInBatchesSettled(chunk, REVALIDATE_ALL_CONCURRENCY, (inv) =>
+      persistInvoiceValidation(inv.id, facility.id),
+    )
     const failures: InvoiceRevalidateAllResult["failures"] = []
     let invoicesProcessed = 0
-    for (const inv of invoices) {
-      try {
-        await persistInvoiceValidation(inv.id, facility.id)
+    for (const r of settled) {
+      if (r.ok) {
         invoicesProcessed++
-      } catch (err) {
-        console.error("[revalidateAllInvoices] validation persist failed", err, {
-          facilityId: facility.id,
-          invoiceId: inv.id,
-        })
-        failures.push({
-          invoiceNumber: inv.invoiceNumber,
-          error: humanizeActionError(err, "Invoice validation"),
-        })
+        continue
       }
+      console.error("[revalidateAllInvoices] validation persist failed", r.error, {
+        facilityId: facility.id,
+        invoiceId: r.item.id,
+      })
+      failures.push({
+        invoiceNumber: r.item.invoiceNumber,
+        error: humanizeActionError(r.error, "Invoice validation"),
+      })
     }
 
     await syncPricingErrorAlertsSafely("revalidateAllInvoices", facility.id)
@@ -407,11 +436,11 @@ export async function revalidateAllInvoices(): Promise<SafeResult<InvoiceRevalid
       userId: user.id,
       action: "invoice.revalidated_all",
       entityType: "invoice",
-      metadata: { invoicesProcessed, failed: failures.length },
+      metadata: { invoicesProcessed, failed: failures.length, more: nextCursor !== null },
     })
     revalidatePath("/dashboard/invoice-validation")
 
-    return { invoicesProcessed, failures }
+    return { invoicesProcessed, failures, nextCursor }
   })
 }
 

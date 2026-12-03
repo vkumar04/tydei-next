@@ -480,6 +480,9 @@ export function InvoiceImportDialog({
         invoiceDate:
           inv.invoiceDate ?? new Date().toISOString().split("T")[0],
         lineItems,
+        taxAmount: inv.taxAmount,
+        shippingAmount: inv.chargeAmount,
+        discountAmount: inv.allowanceAmount,
         statedTotal: inv.totalAmount ?? undefined,
       }
       try {
@@ -741,9 +744,13 @@ export function InvoiceImportDialog({
                             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                             <span>
                               Total mismatch: the file states $
-                              {totals.statedTotal.toFixed(2)} (TDS) but the lines add
-                              up to ${totals.computedTotal.toFixed(2)}. The invoice
-                              will be flagged for review.
+                              {totals.statedTotal.toFixed(2)} (TDS) but the lines
+                              (${totals.lineTotal.toFixed(2)}) plus tax ($
+                              {inv.taxAmount.toFixed(2)}) and charges ($
+                              {inv.chargeAmount.toFixed(2)}) less allowances ($
+                              {inv.allowanceAmount.toFixed(2)}) come to $
+                              {totals.computedTotal.toFixed(2)}. The invoice will be
+                              flagged for review.
                             </span>
                           </div>
                         )}

@@ -17,13 +17,17 @@ vi.mock("@/lib/divisions/caller-divisions", async () => {
     })),
   }
 })
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const prisma = {
     contract: { count: vi.fn(async () => 1) },
     purchaseOrder: { count: vi.fn(async () => 0) },
     invoice: { findFirst: vi.fn(async () => null), create: invoiceCreate },
-  },
-}))
+    $executeRaw: vi.fn(async () => 0),
+    $queryRaw: vi.fn(async () => []),
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+  }
+  return { prisma }
+})
 vi.mock("@/lib/actions/auth", () => ({
   requireVendor: vi.fn(async () => ({ vendor: { id: "ven-1" }, user: { id: "u-1" } })),
 }))

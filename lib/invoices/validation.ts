@@ -300,6 +300,7 @@ export interface DuplicateCandidate {
   invoiceDate: Date
   totalInvoiceCost: number
   createdAt: Date
+  purchaseOrderId: string | null
 }
 
 export interface DuplicateFinding {
@@ -337,6 +338,10 @@ export function hasEarlierSameNumber(
   )
 }
 
+function differentPurchaseOrders(a: DuplicateCandidate, b: DuplicateCandidate): boolean {
+  return a.purchaseOrderId !== null && b.purchaseOrderId !== null && a.purchaseOrderId !== b.purchaseOrderId
+}
+
 export function findDuplicate(
   invoice: DuplicateCandidate,
   sameVendorInvoices: readonly DuplicateCandidate[],
@@ -353,6 +358,7 @@ export function findDuplicate(
   const lookalike = earlier.find(
     (other) =>
       sameDay(other.invoiceDate, invoice.invoiceDate) &&
+      !differentPurchaseOrders(other, invoice) &&
       Math.abs(other.totalInvoiceCost - invoice.totalInvoiceCost) < 0.005,
   )
   return lookalike

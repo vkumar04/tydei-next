@@ -35,6 +35,7 @@ export interface InvoiceRevalidateResult {
 export interface InvoiceRevalidateAllResult {
   invoicesProcessed: number
   failures: { invoiceNumber: string; error: string }[]
+  nextCursor: string | null
 }
 
 export interface PurchaseOrderLookup {

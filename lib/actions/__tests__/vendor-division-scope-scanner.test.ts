@@ -381,7 +381,7 @@ export function scanSource(file: string, original: string): Violation[] {
     }
   }
 
-  if (file !== INVOICE_PRICING_GATE_FILE) {
+  if (file !== INVOICE_PRICING_GATE_FILE && /invoice|discrepancyCount|summarizeInvoices/i.test(src)) {
     const pricingReadRe = new RegExp(
       `\\b(?:prisma|tx)\\.(invoice|invoiceLineItem)\\.(?:${READ_OPS})\\s*\\(`,
       "g",

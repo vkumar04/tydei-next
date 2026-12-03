@@ -16,7 +16,7 @@ import {
 } from "@/lib/validators/vendor-invoices"
 import { recomputeAccrualsAfterInvoiceChange } from "@/lib/contracts/recompute/after-invoice-change"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
-import { insensitiveEquals } from "@/lib/db/insensitive-equals"
+import { findInvoiceNumberCollision, lockInvoiceNumber } from "@/lib/invoices/invoice-number"
 import { InvoiceActionError, type InvoiceWriteResult } from "@/lib/invoices/action-types"
 import { persistInvoiceValidation } from "@/lib/invoices/validation-store"
 import { syncPricingErrorAlertsSafely } from "@/lib/alerts/invoice-pricing-alerts"
@@ -89,25 +89,6 @@ export async function submitVendorInvoice(
       throw new InvoiceActionError(`Invoice date "${data.invoiceDate}" is not a valid date`)
     }
 
-    const existing = await prisma.invoice.findFirst({
-      where: {
-        AND: [
-          {
-            vendorId: vendor.id,
-            facilityId: data.facilityId,
-            invoiceNumber: insensitiveEquals(data.invoiceNumber),
-          },
-          invoiceDivisionVisibleWhere(vendor.id, divisionIds),
-        ],
-      },
-      select: { id: true },
-    })
-    if (existing) {
-      throw new InvoiceActionError(
-        `Invoice ${data.invoiceNumber} has already been submitted to this facility.`,
-      )
-    }
-
     let purchaseOrderId: string | null = null
     const poNumber = data.poNumber?.trim()
     if (poNumber) {
@@ -133,29 +114,43 @@ export async function submitVendorInvoice(
       lines.reduce((sum, li) => sum + li.invoicePrice * li.invoiceQuantity, 0),
     )
 
-    const invoice = await prisma.invoice.create({
-      data: {
-        invoiceNumber: data.invoiceNumber,
+    const invoice = await prisma.$transaction(async (tx) => {
+      await lockInvoiceNumber(tx, data.facilityId, vendor.id, data.invoiceNumber)
+      const existing = await findInvoiceNumberCollision(tx, {
         facilityId: data.facilityId,
         vendorId: vendor.id,
-        purchaseOrderId,
-        invoiceDate,
-        totalInvoiceCost: lines.length > 0 ? lineTotal : data.totalAmount,
-        statedTotal: data.totalAmount,
-        notes: data.notes?.trim() || null,
-        status: "submitted",
-        lineItems: {
-          create: lines.map((li) => ({
-            inventoryDescription: li.inventoryDescription,
-            vendorItemNo: li.vendorItemNo,
-            uom: li.uom ? li.uom.toUpperCase() : null,
-            invoicePrice: li.invoicePrice,
-            invoiceQuantity: li.invoiceQuantity,
-            totalLineCost: roundToCents(li.invoicePrice * li.invoiceQuantity),
-          })),
+        invoiceNumber: data.invoiceNumber,
+        scope: invoiceDivisionVisibleWhere(vendor.id, divisionIds),
+      })
+      if (existing) {
+        throw new InvoiceActionError(
+          `Invoice ${data.invoiceNumber} has already been submitted to this facility.`,
+        )
+      }
+      return tx.invoice.create({
+        data: {
+          invoiceNumber: data.invoiceNumber,
+          facilityId: data.facilityId,
+          vendorId: vendor.id,
+          purchaseOrderId,
+          invoiceDate,
+          totalInvoiceCost: lines.length > 0 ? lineTotal : data.totalAmount,
+          statedTotal: data.totalAmount,
+          notes: data.notes?.trim() || null,
+          status: "submitted",
+          lineItems: {
+            create: lines.map((li) => ({
+              inventoryDescription: li.inventoryDescription,
+              vendorItemNo: li.vendorItemNo,
+              uom: li.uom ? li.uom.toUpperCase() : null,
+              invoicePrice: li.invoicePrice,
+              invoiceQuantity: li.invoiceQuantity,
+              totalLineCost: roundToCents(li.invoicePrice * li.invoiceQuantity),
+            })),
+          },
         },
-      },
-      select: { id: true, invoiceNumber: true, status: true },
+        select: { id: true, invoiceNumber: true, status: true },
+      })
     })
 
     await logAudit({

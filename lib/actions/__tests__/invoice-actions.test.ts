@@ -13,10 +13,15 @@ const h = vi.hoisted(() => ({
   syncAlerts: vi.fn(),
   recompute: vi.fn(),
   logAudit: vi.fn(),
+  executeRaw: vi.fn(),
+  queryRaw: vi.fn(),
 }))
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const prisma = {
+    $executeRaw: h.executeRaw,
+    $queryRaw: h.queryRaw,
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
     purchaseOrder: { findFirst: h.poFindFirst },
     vendor: { findUnique: h.vendorFindUnique },
     invoice: {
@@ -26,8 +31,9 @@ vi.mock("@/lib/db", () => ({
       updateMany: h.invoiceUpdateMany,
     },
     invoiceLineItem: { findFirst: h.lineFindFirst, update: h.lineUpdate },
-  },
-}))
+  }
+  return { prisma }
+})
 vi.mock("@/lib/actions/auth", () => ({
   requireFacility: vi.fn(async () => ({ facility: { id: "fac-1" }, user: { id: "user-1" } })),
 }))
@@ -78,6 +84,8 @@ beforeEach(() => {
     vendorId: "ven-1",
   })
   h.invoiceUpdateMany.mockResolvedValue({ count: 1 })
+  h.executeRaw.mockResolvedValue(0)
+  h.queryRaw.mockResolvedValue([])
   h.persist.mockResolvedValue({
     discrepancyCount: 2,
     invoiceFlags: ["duplicate_invoice"],
@@ -126,21 +134,22 @@ describe("importInvoice returns typed results instead of throwing", () => {
     expect(h.invoiceCreate).not.toHaveBeenCalled()
   })
 
-  it("rejects a duplicate invoice number for the same vendor and facility", async () => {
+  it("rejects a duplicate invoice number under a per-number lock, normalized like the stored check", async () => {
+    h.queryRaw.mockResolvedValue([{ id: "inv-0" }])
     h.invoiceFindFirst.mockResolvedValue({
+      id: "inv-0",
       invoiceNumber: "INV-1",
       invoiceDate: new Date("2026-12-01T00:00:00Z"),
     })
-    const result = await importInvoice({ ...BASE_INPUT, invoiceNumber: " inv-1 " })
+    const result = await importInvoice({ ...BASE_INPUT, invoiceNumber: " in v-1 " })
     expect(result.ok).toBe(false)
     expect(result.ok === false && result.error).toMatch(/Invoice INV-1 from this vendor already exists/)
-    const where = h.invoiceFindFirst.mock.calls[0]![0].where
-    expect(where).toMatchObject({
-      facilityId: "fac-1",
-      vendorId: "ven-1",
-      invoiceNumber: { equals: "inv-1", mode: "insensitive" },
-    })
+    const lockKey = h.executeRaw.mock.calls[0]!.slice(1)
+    expect(lockKey).toEqual(["invoice-number:fac-1:ven-1:inv-1"])
+    const sqlValues = h.queryRaw.mock.calls[0]!.slice(1)
+    expect(sqlValues).toEqual(expect.arrayContaining(["fac-1", "ven-1", "void", "inv-1"]))
     expect(h.invoiceCreate).not.toHaveBeenCalled()
+    expect(h.executeRaw.mock.invocationCallOrder[0]).toBeLessThan(h.queryRaw.mock.invocationCallOrder[0]!)
   })
 
   it("keeps credit quantities negative and stores the unit of measure and stated total", async () => {

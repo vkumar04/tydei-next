@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/db"
+import { Prisma } from "@/lib/generated/prisma/client"
+import { skuKeySql } from "@/lib/divisions/visible-pricing-items"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { engineEligibleContractOnDateWhere } from "@/lib/contracts/lifecycle-status"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
@@ -68,21 +70,32 @@ export async function loadPricingBySku(input: {
 }): Promise<Map<string, PricingCandidate[]>> {
   const bySku = new Map<string, PricingCandidate[]>()
   if (input.skus.size === 0) return bySku
-  const rows = await prisma.contractPricing.findMany({
+  const contracts = await prisma.contract.findMany({
     where: {
-      contract: {
-        AND: [
-          contractsOwnedByFacility(input.facilityId),
-          {
-            OR: [
-              { vendorId: input.vendorId },
-              { additionalVendorIds: { has: input.vendorId } },
-            ],
-          },
-          engineEligibleContractOnDateWhere(input.invoiceDate),
-        ],
-      },
+      AND: [
+        contractsOwnedByFacility(input.facilityId),
+        {
+          OR: [
+            { vendorId: input.vendorId },
+            { additionalVendorIds: { has: input.vendorId } },
+          ],
+        },
+        engineEligibleContractOnDateWhere(input.invoiceDate),
+      ],
     },
+    select: { id: true },
+  })
+  if (contracts.length === 0) return bySku
+  const skuKey = skuKeySql(Prisma.sql`cp."vendorItemNo"`)
+  const matched = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT cp.id
+    FROM contract_pricing cp
+    WHERE cp."contractId" IN (${Prisma.join(contracts.map((c) => c.id))})
+      AND ${skuKey} IN (${Prisma.join([...input.skus])})
+  `
+  if (matched.length === 0) return bySku
+  const rows = await prisma.contractPricing.findMany({
+    where: { id: { in: matched.map((m) => m.id) } },
     select: {
       contractId: true,
       vendorItemNo: true,
@@ -207,6 +220,7 @@ export async function computeInvoiceValidation(
         invoiceDate: true,
         totalInvoiceCost: true,
         createdAt: true,
+        purchaseOrderId: true,
       },
     }),
   ])
@@ -265,6 +279,7 @@ export async function computeInvoiceValidation(
       invoiceDate: invoice.invoiceDate,
       totalInvoiceCost: Number(invoice.totalInvoiceCost ?? 0),
       createdAt: invoice.createdAt,
+      purchaseOrderId: invoice.purchaseOrderId,
     },
     sameVendorInvoices.map((o) => ({
       id: o.id,
@@ -272,6 +287,7 @@ export async function computeInvoiceValidation(
       invoiceDate: o.invoiceDate,
       totalInvoiceCost: Number(o.totalInvoiceCost ?? 0),
       createdAt: o.createdAt,
+      purchaseOrderId: o.purchaseOrderId,
     })),
   )
 

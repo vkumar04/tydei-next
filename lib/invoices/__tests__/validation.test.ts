@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   clampVariancePercent,
   findDuplicate,
+  normalizeInvoiceNumber,
   hasEarlierSameNumber,
   invoiceValidationTotals,
   statedTotalMismatch,
@@ -163,6 +164,7 @@ describe("validateInvoiceLines — the five planted problems", () => {
       invoiceDate: new Date("2026-12-03T00:00:00Z"),
       totalInvoiceCost: 2784,
       createdAt: new Date("2026-12-03T13:12:23Z"),
+      purchaseOrderId: null,
     }
     const copy = { ...original, id: "inv-2", invoiceNumber: " qa-inv-1001 ", createdAt: new Date("2026-12-03T13:12:34Z") }
     expect(findDuplicate(copy, [original])).toEqual({
@@ -444,7 +446,25 @@ describe("duplicates and stated totals", () => {
     invoiceDate: new Date("2026-11-01T00:00:00Z"),
     totalInvoiceCost: 500,
     createdAt: new Date("2026-11-02T10:00:00Z"),
+    purchaseOrderId: null as string | null,
   }
+
+  it("normalizes case and every whitespace run the same way as the import check", () => {
+    const later = { ...base, id: "b", invoiceNumber: " inv\t- 1 ", createdAt: new Date("2026-11-03T10:00:00Z") }
+    expect(findDuplicate(later, [base])).toMatchObject({ kind: "duplicate_invoice", invoiceId: "a" })
+    const spaced = { ...base, id: "c", invoiceNumber: "IN V-1", createdAt: new Date("2026-11-03T10:00:00Z") }
+    expect(findDuplicate(spaced, [base])).toMatchObject({ kind: "duplicate_invoice" })
+    expect(normalizeInvoiceNumber(" In V\u00a0-1 ")).toBe("inv-1")
+  })
+
+  it("does not call two invoices on different POs a possible duplicate", () => {
+    const later = { ...base, id: "b", invoiceNumber: "INV-2", createdAt: new Date("2026-11-03T10:00:00Z") }
+    expect(findDuplicate({ ...later, purchaseOrderId: "po-2" }, [{ ...base, purchaseOrderId: "po-1" }])).toBeNull()
+    expect(findDuplicate({ ...later, purchaseOrderId: "po-1" }, [{ ...base, purchaseOrderId: "po-1" }])).toMatchObject({
+      kind: "possible_duplicate",
+    })
+    expect(findDuplicate({ ...later, purchaseOrderId: "po-2" }, [base])).toMatchObject({ kind: "possible_duplicate" })
+  })
 
   it("flags a different number with the same total and date as a possible duplicate", () => {
     const later = { ...base, id: "b", invoiceNumber: "INV-2", createdAt: new Date("2026-11-03T10:00:00Z") }
