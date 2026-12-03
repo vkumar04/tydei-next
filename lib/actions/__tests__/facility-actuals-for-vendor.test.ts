@@ -134,6 +134,7 @@ describe("getFacilityActualsForVendor — two-way sync auto-pull (Wave-2 E)", ()
     ])
     expect(res.categorySpend).toBe(7000)
     expect(res.currentSharePct).toBe(25)
+    expect(res.uncategorizedSpend).toBe(0)
   })
 
   it("gates on status:accepted AND mode:two_way for the caller's own vendor", async () => {
@@ -248,7 +249,27 @@ describe("getFacilityActualsForVendor — category spend never falls back to the
 
     if (res.mode !== "two_way") throw new Error("expected two_way")
     expect(res.categorySpend).toBe(6000)
-    expect(res.currentSharePct).toBe(25)
+    expect(res.currentSharePct).toBe(16.7)
+    expect(res.uncategorizedSpend).toBe(500)
+  })
+
+  it("keeps uncategorized vendor spend out of the share, so it can never pass 100%", async () => {
+    facilityFindFirstMock.mockResolvedValue({ id: "fac-1" })
+    connectionFindFirstMock.mockResolvedValue({ id: "conn-1" })
+    cogFindManyMock.mockResolvedValue([
+      { vendorItemNo: "A", extendedPrice: 1000, quantity: 2, category: "Spine" },
+      { vendorItemNo: "B", extendedPrice: 50_000, quantity: 1, category: "" },
+    ])
+    cogGroupByMock.mockResolvedValue([
+      { category: "Spine", _sum: { extendedPrice: 1000 } },
+      { category: null, _sum: { extendedPrice: 50_000 } },
+    ])
+
+    const res = await getFacilityActualsForVendor("fac-1", [])
+
+    if (res.mode !== "two_way") throw new Error("expected two_way")
+    expect(res.currentSharePct).toBe(100)
+    expect(res.uncategorizedSpend).toBe(50_000)
   })
 })
 

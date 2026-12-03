@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type Target = { id: string; vendorId: string; contractType: string; facilityId: string }
 
-const { createMock, updateMock, findFirstMock, findUniqueOrThrowMock, targets } = vi.hoisted(() => ({
+const { createMock, updateMock, findFirstMock, findUniqueOrThrowMock, findUniqueMock, targets } = vi.hoisted(() => ({
+  findUniqueMock: vi.fn(),
   createMock: vi.fn(),
   updateMock: vi.fn(),
   findFirstMock: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock("@/lib/db", () => {
       update: updateMock,
       findFirst: findFirstMock,
       findUniqueOrThrow: findUniqueOrThrowMock,
+      findUnique: findUniqueMock,
     },
     contractFacility: {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -46,21 +48,25 @@ vi.mock("@/lib/cog/recompute", () => ({ recomputeMatchStatusesForVendor: vi.fn()
 vi.mock("@/lib/actions/contracts/scoring", () => ({ recomputeContractScore: vi.fn() }))
 vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
 vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
+vi.mock("@/lib/actions/analytics/_cache", () => ({
+  invalidateContractAnalytics: vi.fn(),
+  invalidateFacilitiesAnalytics: vi.fn(),
+  invalidateVendorAnalytics: vi.fn(),
+}))
 
 import { createContract } from "@/lib/actions/contracts/create"
 import { idempotencyResetForTests } from "@/lib/idempotency"
 import {
   TIE_IN_LINK_NOT_FOUND_MESSAGE,
   TIE_IN_LINK_OTHER_VENDOR_MESSAGE,
+  TIE_IN_LINK_OWNER_MESSAGE,
   TIE_IN_LINK_WRONG_TYPE_MESSAGE,
 } from "@/lib/contracts/tie-in-capital-link"
 
-function linkLookup(where: { AND?: unknown[] }): Target | null {
-  if (!Array.isArray(where.AND)) return null
-  const idClause = where.AND[0] as { id: string }
-  const scope = where.AND[1] as { OR: [{ facilityId: string }] }
-  const target = targets.get(idClause.id)
-  if (!target || target.facilityId !== scope.OR[0].facilityId) return null
+function linkLookup(where: { id?: unknown; facilityId?: unknown }): Target | null {
+  if (typeof where.id !== "string" || typeof where.facilityId !== "string") return null
+  const target = targets.get(where.id)
+  if (!target || target.facilityId !== where.facilityId) return null
   return target
 }
 
@@ -91,7 +97,9 @@ beforeEach(() => {
   targets.set("cap-other-fac", { id: "cap-other-fac", vendorId: "v-a", contractType: "capital", facilityId: "fac-2" })
   targets.set("cap-b", { id: "cap-b", vendorId: "v-b", contractType: "capital", facilityId: "fac-1" })
   targets.set("usage-a", { id: "usage-a", vendorId: "v-a", contractType: "usage", facilityId: "fac-1" })
-  findFirstMock.mockImplementation(async ({ where }: { where: { AND?: unknown[] } }) => linkLookup(where))
+  findFirstMock.mockImplementation(async ({ where }: { where: { id?: unknown; facilityId?: unknown } }) =>
+    linkLookup(where),
+  )
   createMock.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
     id: "c-new",
     facilityId: "fac-1",
@@ -118,21 +126,24 @@ describe("createContract tie-in capital link", () => {
   })
 })
 
+const existingSnapshot = {
+  id: "c-1",
+  facilityId: "fac-1",
+  status: "active",
+  expirationDate: new Date("2027-01-01"),
+  productCategoryId: null,
+  contractFacilities: [],
+  contractCategories: [],
+}
+
 describe("updateContract tie-in capital link", () => {
+  let storedLink: { vendorId: string; facilityId: string | null; tieInCapitalContractId: string | null }
   beforeEach(() => {
+    storedLink = { vendorId: "v-a", facilityId: "fac-1", tieInCapitalContractId: "cap-a" }
     findUniqueOrThrowMock.mockImplementation(async ({ select }: { select: Record<string, unknown> }) =>
-      "tieInCapitalContractId" in select
-        ? { vendorId: "v-a", tieInCapitalContractId: "cap-a" }
-        : {
-            id: "c-1",
-            facilityId: "fac-1",
-            status: "active",
-            expirationDate: new Date("2027-01-01"),
-            productCategoryId: null,
-            contractFacilities: [],
-            contractCategories: [],
-          },
+      "tieInCapitalContractId" in select ? storedLink : existingSnapshot,
     )
+    findUniqueMock.mockResolvedValue(existingSnapshot)
     updateMock.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
       id: "c-1",
       vendorId: "v-a",
@@ -141,6 +152,7 @@ describe("updateContract tie-in capital link", () => {
   })
 
   it("sets a valid link", async () => {
+    storedLink.tieInCapitalContractId = null
     const { updateContract } = await import("@/lib/actions/contracts/update")
     await updateContract("c-1", { tieInCapitalContractId: "cap-a" }).catch(() => undefined)
     expect(updateMock.mock.calls[0]?.[0].data.tieInCapitalContractId).toBe("cap-a")
@@ -150,10 +162,51 @@ describe("updateContract tie-in capital link", () => {
     ["another facility's contract", { tieInCapitalContractId: "cap-other-fac" }, TIE_IN_LINK_NOT_FOUND_MESSAGE],
     ["another vendor's contract", { tieInCapitalContractId: "cap-b" }, TIE_IN_LINK_OTHER_VENDOR_MESSAGE],
     ["a contract that is not capital", { tieInCapitalContractId: "usage-a" }, TIE_IN_LINK_WRONG_TYPE_MESSAGE],
-    ["a vendor change that strands the stored link", { vendorId: "v-b" }, TIE_IN_LINK_OTHER_VENDOR_MESSAGE],
   ])("refuses %s and writes nothing", async (_label, patch, message) => {
     const { updateContract } = await import("@/lib/actions/contracts/update")
     await expect(updateContract("c-1", patch)).rejects.toThrow(message)
     expect(updateMock).not.toHaveBeenCalled()
+  })
+
+  it("refuses a new link on a contract another facility owns", async () => {
+    storedLink = { vendorId: "v-a", facilityId: "fac-9", tieInCapitalContractId: null }
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    await expect(updateContract("c-1", { tieInCapitalContractId: "cap-a" })).rejects.toThrow(
+      TIE_IN_LINK_OWNER_MESSAGE,
+    )
+    expect(updateMock).not.toHaveBeenCalled()
+  })
+
+  it("does not re-check a stored link when neither the link nor the vendor changes", async () => {
+    storedLink.tieInCapitalContractId = "cap-b"
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    await updateContract("c-1", { vendorId: "v-a", tieInCapitalContractId: "cap-b", name: "Renamed" })
+    expect(findFirstMock).not.toHaveBeenCalled()
+    expect(updateMock).toHaveBeenCalledTimes(1)
+    expect("tieInCapitalContractId" in updateMock.mock.calls[0]![0].data).toBe(false)
+  })
+
+  it("clears a link without checking it", async () => {
+    storedLink.tieInCapitalContractId = "cap-b"
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    await updateContract("c-1", { tieInCapitalContractId: null })
+    expect(findFirstMock).not.toHaveBeenCalled()
+    expect(updateMock.mock.calls[0]![0].data.tieInCapitalContractId).toBeNull()
+  })
+
+  it("keeps a stored link that is still valid after a vendor change", async () => {
+    targets.set("cap-a", { id: "cap-a", vendorId: "v-b", contractType: "capital", facilityId: "fac-1" })
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    const result = await updateContract("c-1", { vendorId: "v-b" })
+    expect("tieInCapitalContractId" in updateMock.mock.calls[0]![0].data).toBe(false)
+    expect(result.tieInCapitalLinkCleared).toBe(false)
+  })
+
+  it("clears, and reports, a stored link that a vendor change strands instead of refusing the save", async () => {
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    const result = await updateContract("c-1", { vendorId: "v-b" })
+    expect(updateMock).toHaveBeenCalledTimes(1)
+    expect(updateMock.mock.calls[0]![0].data.tieInCapitalContractId).toBeNull()
+    expect(result.tieInCapitalLinkCleared).toBe(true)
   })
 })

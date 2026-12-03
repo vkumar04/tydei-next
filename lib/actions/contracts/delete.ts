@@ -35,13 +35,21 @@ export async function deleteContract(id: string) {
     },
   })
 
-  await prisma.contract.delete({ where: { id } })
+  const unlinked = await prisma.$transaction(async (tx) => {
+    const cleared = await tx.contract.updateMany({
+      where: { tieInCapitalContractId: id },
+      data: { tieInCapitalContractId: null },
+    })
+    await tx.contract.delete({ where: { id } })
+    return cleared.count
+  })
 
   await logAudit({
     userId: session.user.id,
     action: "contract.deleted",
     entityType: "contract",
     entityId: id,
+    ...(unlinked > 0 && { metadata: { tieInLinksCleared: unlinked } }),
   })
 
   const facilityIds = new Set<string>()

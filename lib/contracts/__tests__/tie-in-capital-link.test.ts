@@ -5,10 +5,13 @@ import {
   resolveVendorTieInCapitalReference,
   TIE_IN_LINK_NOT_FOUND_MESSAGE,
   TIE_IN_LINK_OTHER_VENDOR_MESSAGE,
+  TIE_IN_LINK_OWNER_MESSAGE,
   TIE_IN_LINK_SELF_MESSAGE,
   TIE_IN_LINK_WRONG_TYPE_MESSAGE,
   TIE_IN_REFERENCE_AMBIGUOUS_MESSAGE,
   TIE_IN_REFERENCE_NOT_FOUND_MESSAGE,
+  TieInLinkError,
+  tieInSiblingContractWhere,
 } from "@/lib/contracts/tie-in-capital-link"
 import { UserFacingError } from "@/lib/action-result"
 
@@ -33,8 +36,14 @@ function matches(row: Row, where: unknown): boolean {
     }
     const value = (row as Record<string, unknown>)[key]
     if (cond !== null && typeof cond === "object") {
-      const op = cond as { in?: unknown[] }
+      const op = cond as { in?: unknown[]; equals?: string; mode?: string }
       if (op.in) return op.in.includes(value)
+      if (op.equals !== undefined) {
+        if (typeof value !== "string") return false
+        return op.mode === "insensitive"
+          ? value.toLowerCase() === op.equals.toLowerCase()
+          : value === op.equals
+      }
       return true
     }
     return value === cond
@@ -73,22 +82,40 @@ const db = {
       CONTRACTS.filter((c) => matches(c, where)).map((c) => ({
         id: c.id,
         contractType: c.contractType,
+        contractNumber: c.contractNumber,
       })),
   },
 } as unknown as Pick<Prisma.TransactionClient, "contract">
 
-const facilityLink = (targetContractId: string, over: { facilityId?: string; vendorId?: string; contractId?: string } = {}) =>
+const facilityLink = (
+  targetContractId: string,
+  over: { facilityId?: string; vendorId?: string; contractId?: string; ownerFacilityId?: string | null } = {},
+) =>
   assertTieInCapitalLinkForFacility(db, {
     targetContractId,
     facilityId: over.facilityId ?? "fac-1",
     vendorId: over.vendorId ?? "v-a",
     contractId: over.contractId,
+    ...(over.ownerFacilityId !== undefined && { ownerFacilityId: over.ownerFacilityId }),
   })
 
 describe("assertTieInCapitalLinkForFacility (contract create, update and approval)", () => {
-  it("accepts a capital contract of the same vendor at the caller's facility", async () => {
+  it("accepts a capital contract of the same vendor owned by the caller's facility", async () => {
     await expect(facilityLink("cap-a")).resolves.toBe("cap-a")
-    await expect(facilityLink("cap-a-shared")).resolves.toBe("cap-a-shared")
+  })
+
+  it("refuses a capital contract that is only shared with the caller's facility", async () => {
+    await expect(facilityLink("cap-a-shared")).rejects.toThrow(TIE_IN_LINK_NOT_FOUND_MESSAGE)
+  })
+
+  it("refuses a link on a contract another facility owns", async () => {
+    await expect(facilityLink("cap-a", { ownerFacilityId: "fac-9" })).rejects.toThrow(
+      TIE_IN_LINK_OWNER_MESSAGE,
+    )
+    await expect(facilityLink("cap-a", { ownerFacilityId: null })).rejects.toThrow(
+      TIE_IN_LINK_OWNER_MESSAGE,
+    )
+    await expect(facilityLink("cap-a", { ownerFacilityId: "fac-1" })).resolves.toBe("cap-a")
   })
 
   it("refuses another facility's contract without revealing it exists", async () => {
@@ -109,8 +136,9 @@ describe("assertTieInCapitalLinkForFacility (contract create, update and approva
     await expect(facilityLink("cap-a", { contractId: "cap-a" })).rejects.toThrow(TIE_IN_LINK_SELF_MESSAGE)
   })
 
-  it("throws a UserFacingError so the message reaches the user", async () => {
+  it("throws a TieInLinkError, a UserFacingError, so the message reaches the user", async () => {
     await expect(facilityLink("cap-b")).rejects.toBeInstanceOf(UserFacingError)
+    await expect(facilityLink("cap-b")).rejects.toBeInstanceOf(TieInLinkError)
   })
 })
 
@@ -129,6 +157,16 @@ describe("resolveVendorTieInCapitalReference (vendor submission)", () => {
   it("resolves the vendor's own capital contract by number or id to its id", async () => {
     await expect(vendorRef("CAP-1")).resolves.toBe("cap-a")
     await expect(vendorRef(" cap-a ")).resolves.toBe("cap-a")
+  })
+
+  it("matches the contract number trimmed and case-insensitively", async () => {
+    await expect(vendorRef("cap-1")).resolves.toBe("cap-a")
+    await expect(vendorRef("  Cap-1  ")).resolves.toBe("cap-a")
+    await expect(vendorRef("cap-dup")).rejects.toThrow(TIE_IN_REFERENCE_AMBIGUOUS_MESSAGE)
+  })
+
+  it("refuses a capital contract only shared with the submission's facility", async () => {
+    await expect(vendorRef("CAP-SHARED")).rejects.toThrow(TIE_IN_REFERENCE_NOT_FOUND_MESSAGE)
   })
 
   it("refuses another vendor's capital contract", async () => {
@@ -154,5 +192,18 @@ describe("resolveVendorTieInCapitalReference (vendor submission)", () => {
   it("refuses a number shared by two capital contracts", async () => {
     await expect(vendorRef("CAP-DUP")).rejects.toThrow(TIE_IN_REFERENCE_AMBIGUOUS_MESSAGE)
     await expect(vendorRef("cap-dup-2")).resolves.toBe("cap-dup-2")
+  })
+})
+
+describe("tieInSiblingContractWhere (every capital schedule read)", () => {
+  it("reads only tie-ins owned by the capital contract's own facility", () => {
+    expect(tieInSiblingContractWhere({ id: "cap-a", facilityId: "fac-1" })).toEqual({
+      tieInCapitalContractId: "cap-a",
+      facilityId: "fac-1",
+    })
+  })
+
+  it("reads nothing for a capital contract with no owning facility", () => {
+    expect(tieInSiblingContractWhere({ id: "cap-a", facilityId: null })).toEqual({ id: { in: [] } })
   })
 })

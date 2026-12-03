@@ -15,6 +15,7 @@ export interface FacilityActualsSyncTargets {
     price?: Map<string, number>
   }) => void
   setCurrentShare: Dispatch<SetStateAction<string>>
+  setUncategorizedSpend: Dispatch<SetStateAction<number>>
   setCategorySpends: Dispatch<
     SetStateAction<{ _uid: string; category: string; spend: string }[]>
   >
@@ -32,6 +33,7 @@ export function useFacilityActualsSync(
     setUsageLoadedCount,
     backfillFromReference,
     setCurrentShare,
+    setUncategorizedSpend,
     setCategorySpends,
   } = targets
   const appliedFacilityActualsRef = useRef<string | null>(null)
@@ -43,6 +45,7 @@ export function useFacilityActualsSync(
     if (appliedFacilityActualsRef.current === facilityId) return
     appliedFacilityActualsRef.current = facilityId
     setActualsSyncMode(null)
+    setUncategorizedSpend(0)
     void getFacilityActualsForVendor(
       facilityId,
       benchmarks.map((b) => b.itemNumber),
@@ -69,6 +72,7 @@ export function useFacilityActualsSync(
         if (share != null) {
           setCurrentShare((prev) => (prev ? prev : String(share)))
         }
+        setUncategorizedSpend(res.uncategorizedSpend)
         const spend = res.categorySpend
         if (spend != null && spend > 0) {
           setCategorySpends((prev) =>
@@ -89,6 +93,7 @@ export function useFacilityActualsSync(
     setUsageLoadedCount,
     backfillFromReference,
     setCurrentShare,
+    setUncategorizedSpend,
     setCategorySpends,
   ])
   return actualsSyncMode

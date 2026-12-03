@@ -18,6 +18,9 @@ import type { FacilityScope } from "@/lib/actions/contracts-auth"
 import { toast } from "sonner"
 import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 
+const TIE_IN_LINK_CLEARED_NOTICE =
+  "The capital contract link was removed because it pointed at a capital contract of the previous vendor. Its rebates no longer pay down that capital contract."
+
 export function useContracts(facilityId: string, filters?: Partial<ContractFilters>) {
   return useQuery({
     ...contractQueries.list(facilityId, filters),
@@ -197,6 +200,7 @@ export function useUpdateContract() {
         queryKey: queryKeys.contracts.detail(variables.id),
       })
       toast.success("Contract updated successfully")
+      if (data.tieInCapitalLinkCleared) toast.warning(TIE_IN_LINK_CLEARED_NOTICE, { duration: 12_000 })
       warnRecomputeFailures("Contract update", data)
     },
     onError: (error) => {

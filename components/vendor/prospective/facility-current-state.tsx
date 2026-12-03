@@ -28,7 +28,7 @@ import {
   FinancialAssumptionsCard,
   type RevenueMode,
 } from "@/components/facility/analysis/dashboard/current-state-and-assumptions"
-import { vendorSpendSource } from "./spend-source"
+import { vendorAssumptionsDescription, vendorSpendSource } from "./spend-source"
 
 interface FacilityOption {
   id: string
@@ -263,9 +263,7 @@ function FacilityCurrentStateModel({
   })
   const spendSublabel = spendSource.sublabel
   const spendSourceNote = spendSource.sourceNote
-  const assumptionsDescription = twoWay
-    ? "Your spend is the facility's purchases from you, and case volume comes from the facility's shared data (two-way connection); annual cases can be overridden. Set the few figures only you know — every number recalculates instantly."
-    : "One-way connection — facility actuals are not shared with your organization. Enter your own assumptions; every number recalculates instantly."
+  const assumptionsDescription = vendorAssumptionsDescription(spendSource, twoWay)
 
   return (
     <div className="space-y-4">

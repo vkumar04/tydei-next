@@ -270,10 +270,39 @@ interface TieInLinkWriteHit {
   snippet: string
 }
 
-const TIE_IN_LINK_KEY = /(?:^|[\s{,.(])tieInCapitalContractId\s*(?:[:=](?!=)|[,}])/
-const PENDING_TIE_IN_KEY = /(?:^|[\s{,(])tieInContractId\s*(?:[:=](?!=)|[,}])/
-const CONTRACT_WRITE = /\b(?:prisma|tx)\.contract\.(?:create|createMany|update|updateMany|upsert)\s*\(/
-const PENDING_WRITE = /\b(?:prisma|tx)\.pendingContract\.(?:create|createMany|update|updateMany|upsert)\s*\(/
+type TieInLinkKind = "contract" | "pending"
+
+const TIE_IN_FIELD: Record<TieInLinkKind, string> = {
+  contract: "tieInCapitalContractId",
+  pending: "tieInContractId",
+}
+const TIE_IN_CHECK: Record<TieInLinkKind, RegExp> = {
+  contract: /\bassertTieInCapitalLinkForFacility\s*\(/,
+  pending: /\bresolveVendorTieInCapitalReference\s*\(/,
+}
+const TIE_IN_WRITE: Record<TieInLinkKind, RegExp> = {
+  contract: /\.\s*contract\s*\.\s*(?:create|createMany|update|updateMany|upsert)\s*\(/,
+  pending: /\.\s*pendingContract\s*\.\s*(?:create|createMany|update|updateMany|upsert)\s*\(/,
+}
+const TIE_IN_TABLE: Record<TieInLinkKind, string> = {
+  contract: "contract",
+  pending: "pending_contract",
+}
+
+function tieInKeyPattern(field: string): RegExp {
+  return new RegExp(
+    [
+      `(?:^|[\\s{,(])${field}\\s*(?:[:=](?!=)|[,}])`,
+      `\\.${field}\\s*=(?![=>])`,
+      `\\[\\s*["'\`]${field}["'\`]\\s*\\]\\s*(?:[:=](?!=))`,
+      `["'\`]${field}["'\`]\\s*:`,
+    ].join("|"),
+  )
+}
+
+function tieInClearsOnly(line: string, field: string): boolean {
+  return new RegExp(`${field}["'\`]?\\s*\\]?\\s*[:=]\\s*null\\b`).test(line)
+}
 
 function insideWhereOrSelect(lines: string[], idx: number): boolean {
   let depth = 0
@@ -293,54 +322,88 @@ function insideWhereOrSelect(lines: string[], idx: number): boolean {
   return false
 }
 
-function enclosingFunctionBody(lines: string[], lineIdx: number): string | null {
-  let start = -1
-  for (let i = lineIdx; i >= 0; i--) {
-    if (/^\s*(export\s+)?async\s+function\b|^\s*(export\s+)?function\b/.test(lines[i])) {
-      start = i
-      break
+interface TopLevelStatement {
+  name: string | null
+  start: number
+  lines: string[]
+  text: string
+}
+
+function topLevelStatements(lines: string[]): TopLevelStatement[] {
+  const out: TopLevelStatement[] = []
+  let current: TopLevelStatement | null = null
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (/^[A-Za-z_$@]/.test(line)) {
+      const named =
+        /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/.exec(line) ??
+        /^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)/.exec(line)
+      current = { name: named?.[1] ?? null, start: i, lines: [], text: "" }
+      out.push(current)
     }
+    if (current) current.lines.push(line)
   }
-  if (start < 0) return null
-  let parens = 0
-  let angles = 0
-  let braces = 0
-  let inBody = false
-  for (let i = start; i < lines.length; i++) {
-    for (const ch of lines[i]) {
-      if (ch === "(") parens++
-      else if (ch === ")") parens--
-      else if (!inBody && ch === "<") angles++
-      else if (!inBody && ch === ">" && angles > 0) angles--
-      else if (ch === "{") {
-        if (parens === 0 && angles === 0 && braces === 0) inBody = true
-        braces++
-      } else if (ch === "}") {
-        braces--
-        if (inBody && braces === 0) return lines.slice(start, i + 1).join("\n")
-      }
-    }
+  for (const s of out) s.text = s.lines.join("\n")
+  return out
+}
+
+function rawSqlTieInWrites(stmt: TopLevelStatement, kind: TieInLinkKind): number[] {
+  const field = TIE_IN_FIELD[kind]
+  const table = TIE_IN_TABLE[kind]
+  const hits: number[] = []
+  const lineAt = (offset: number) => stmt.start + stmt.text.slice(0, offset).split("\n").length - 1
+  const update = new RegExp(`UPDATE\\s+"?${table}"?\\s+(?:AS\\s+\\w+\\s+|\\w+\\s+)?SET\\b([\\s\\S]*?)(?:\\bWHERE\\b|\\bRETURNING\\b|\`)`, "gi")
+  for (const m of stmt.text.matchAll(update)) {
+    const set = m[1] ?? ""
+    const col = new RegExp(`"?${field}"?\\s*=\\s*(?!NULL\\b)\\S`, "i").exec(set)
+    if (col) hits.push(lineAt((m.index ?? 0) + m[0].indexOf(set) + col.index))
   }
-  return lines.slice(start).join("\n")
+  const insert = new RegExp(`INSERT\\s+INTO\\s+"?${table}"?\\s*\\(([^)]*)\\)`, "gi")
+  for (const m of stmt.text.matchAll(insert)) {
+    if (new RegExp(`"?${field}"?`).test(m[1] ?? "")) hits.push(lineAt(m.index ?? 0))
+  }
+  return hits
 }
 
 function scanTieInLinkWrites(rel: string, text: string): TieInLinkWriteHit[] {
   const lines = text.split("\n")
+  const statements = topLevelStatements(lines)
   const hits: TieInLinkWriteHit[] = []
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    const contractKey = TIE_IN_LINK_KEY.test(line) && !/:\s*true\b/.test(line)
-    const pendingKey = PENDING_TIE_IN_KEY.test(line) && !/:\s*true\b/.test(line)
-    if (!contractKey && !pendingKey) continue
-    if (/^\s*(export\s+)?(interface|type)\b/.test(line)) continue
-    if (insideWhereOrSelect(lines, i)) continue
-    const fn = enclosingFunctionBody(lines, i)
-    if (!fn) continue
-    if (contractKey && CONTRACT_WRITE.test(fn) && !/\bassertTieInCapitalLinkForFacility\s*\(/.test(fn)) {
-      hits.push({ file: rel, line: i + 1, snippet: line.trim() })
+  const hit = (line: number) => hits.push({ file: rel, line: line + 1, snippet: lines[line].trim() })
+  for (const kind of ["contract", "pending"] as const) {
+    const field = TIE_IN_FIELD[kind]
+    const key = tieInKeyPattern(field)
+    const check = TIE_IN_CHECK[kind]
+    const write = TIE_IN_WRITE[kind]
+    const builders = new Set<string>()
+    for (const stmt of statements) {
+      const keyLines: number[] = []
+      stmt.lines.forEach((line, offset) => {
+        const i = stmt.start + offset
+        if (!key.test(line) || /:\s*true\b/.test(line)) return
+        if (/^\s*(export\s+)?(interface|type)\b/.test(line)) return
+        if (tieInClearsOnly(line, field)) return
+        if (insideWhereOrSelect(lines, i)) return
+        keyLines.push(i)
+      })
+      const checked = check.test(stmt.text)
+      if (checked) continue
+      for (const i of rawSqlTieInWrites(stmt, kind)) hit(i)
+      if (keyLines.length === 0) continue
+      if (write.test(stmt.text)) for (const i of keyLines) hit(i)
+      else if (stmt.name) builders.add(stmt.name)
     }
-    if (pendingKey && PENDING_WRITE.test(fn) && !/\bresolveVendorTieInCapitalReference\s*\(/.test(fn)) {
-      hits.push({ file: rel, line: i + 1, snippet: line.trim() })
+    if (builders.size === 0) continue
+    for (const stmt of statements) {
+      if (!write.test(stmt.text) || check.test(stmt.text)) continue
+      stmt.lines.forEach((line, offset) => {
+        for (const name of builders) {
+          if (name !== stmt.name && new RegExp(`(?:^|[^\\w$.])${name}\\s*\\(`).test(line)) {
+            hit(stmt.start + offset)
+            return
+          }
+        }
+      })
     }
   }
   return hits
@@ -404,7 +467,7 @@ describe("tie-in capital link writes are checked", () => {
     expect(scanTieInLinkWrites("x.ts", typedSignature)).toHaveLength(1)
   })
 
-  it("ignores reads in where and select", () => {
+  it("ignores reads in where and select, and a write that only clears the link", () => {
     const reads = [
       "async function read(id: string) {",
       "  await prisma.contract.update({",
@@ -414,6 +477,10 @@ describe("tie-in capital link writes are checked", () => {
       "    data: { notes: null },",
       "  })",
       "  await prisma.contract.findMany({ select: { tieInCapitalContractId: true } })",
+      "  await tx.contract.updateMany({",
+      "    where: { tieInCapitalContractId: id },",
+      "    data: { tieInCapitalContractId: null },",
+      "  })",
       "}",
     ].join("\n")
     expect(scanTieInLinkWrites("x.ts", reads)).toEqual([])
@@ -428,5 +495,134 @@ describe("tie-in capital link writes are checked", () => {
       "}",
     ].join("\n")
     expect(scanTieInLinkWrites("x.ts", unchecked)).toHaveLength(1)
+  })
+
+  it("flags a write through a client of any name", () => {
+    for (const client of ["db", "trx", "client", "this.db"]) {
+      const src = [
+        "async function edit(data: Input) {",
+        `  await ${client}.contract.update({ where: { id }, data: { tieInCapitalContractId: data.link } })`,
+        "}",
+      ].join("\n")
+      expect(scanTieInLinkWrites("x.ts", src).map(() => client)).toEqual([client])
+    }
+    const multiline = [
+      "async function edit(data: Input) {",
+      "  await db.contract",
+      "    .update({ where: { id }, data: { tieInCapitalContractId: data.link } })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", multiline)).toHaveLength(1)
+  })
+
+  it("flags a write inside an exported arrow-function const or a wrapped one", () => {
+    const arrow = [
+      "export const edit = async (data: Input) => {",
+      "  await prisma.contract.update({ where: { id }, data: { tieInCapitalContractId: data.link } })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", arrow)).toHaveLength(1)
+    const wrapped = [
+      "export const edit = withAudit(async (data: Input) => {",
+      "  await prisma.$transaction(async (tx) => {",
+      "    await tx.contract.update({",
+      "      where: { id },",
+      "      data: { tieInCapitalContractId: data.link },",
+      "    })",
+      "  })",
+      "})",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", wrapped)).toHaveLength(1)
+    const checkedArrow = [
+      "export const edit = async (data: Input) => {",
+      "  const link = await assertTieInCapitalLinkForFacility(prisma, args)",
+      "  await prisma.contract.update({ where: { id }, data: { tieInCapitalContractId: link } })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", checkedArrow)).toEqual([])
+  })
+
+  it("flags bracket and quoted keys", () => {
+    const bracket = [
+      "async function edit(data: Input) {",
+      '  updateData["tieInCapitalContractId"] = data.link',
+      "  await prisma.contract.update({ where: { id }, data: updateData })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", bracket)).toHaveLength(1)
+    const computed = [
+      "async function edit(data: Input) {",
+      "  await prisma.contract.update({ where: { id }, data: { ['tieInCapitalContractId']: data.link } })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", computed)).toHaveLength(1)
+    const quoted = [
+      "async function edit(data: Input) {",
+      '  await prisma.pendingContract.update({ where: { id }, data: { "tieInContractId": data.ref } })',
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", quoted)).toHaveLength(1)
+  })
+
+  it("flags raw SQL that sets or inserts the link, and ignores a clear or a read", () => {
+    const update = [
+      "async function relink(id: string, target: string) {",
+      "  await prisma.$executeRaw`",
+      '    UPDATE "contract"',
+      '    SET "name" = ${name},',
+      '        "tieInCapitalContractId" = ${target}',
+      '    WHERE "id" = ${id}',
+      "  `",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", update)).toEqual([
+      { file: "x.ts", line: 5, snippet: '"tieInCapitalContractId" = ${target}' },
+    ])
+    const insert = [
+      "async function copy(row: Row) {",
+      '  await tx.$executeRaw`INSERT INTO pending_contract ("id", "tieInContractId") VALUES (${row.id}, ${row.ref})`',
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", insert)).toHaveLength(1)
+    const safe = [
+      "async function unlink(id: string) {",
+      '  await prisma.$executeRaw`UPDATE contract SET "tieInCapitalContractId" = NULL WHERE "tieInCapitalContractId" = ${id}`',
+      '  await prisma.$queryRaw`SELECT id FROM contract WHERE "tieInCapitalContractId" = ${id}`',
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", safe)).toEqual([])
+  })
+
+  it("flags a contract write whose data comes from a same-file helper that sets the link", () => {
+    const helper = [
+      "function linkPatch(data: Input) {",
+      "  return { name: data.name, tieInCapitalContractId: data.link }",
+      "}",
+      "",
+      "export async function edit(id: string, data: Input) {",
+      "  await prisma.contract.update({ where: { id }, data: linkPatch(data) })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", helper)).toEqual([
+      { file: "x.ts", line: 6, snippet: "await prisma.contract.update({ where: { id }, data: linkPatch(data) })" },
+    ])
+    const checkedCaller = [
+      "const linkPatch = (data: Input) => ({ tieInCapitalContractId: data.link })",
+      "",
+      "export async function edit(id: string, data: Input) {",
+      "  await assertTieInCapitalLinkForFacility(prisma, args)",
+      "  await prisma.contract.update({ where: { id }, data: linkPatch(data) })",
+      "}",
+    ].join("\n")
+    expect(scanTieInLinkWrites("x.ts", checkedCaller)).toEqual([])
+  })
+
+  it.each([
+    "a patch built in a helper imported from another file",
+    "a key name assembled at run time (`data[field]`, a spread of an untyped record)",
+    "raw SQL whose table or column name is interpolated, or built outside a tagged template",
+    "a write through Prisma's relation API on another model (`capitalContract: { connect }` has no relation today)",
+  ])("not statically detectable, needs review: %s", (gap) => {
+    expect(gap.length).toBeGreaterThan(0)
   })
 })

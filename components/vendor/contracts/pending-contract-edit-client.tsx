@@ -164,6 +164,15 @@ const CONTRACT_TYPES = [
   { value: "grouped", label: "Grouped" },
 ]
 
+function tieInReferencePatch(
+  edited: string,
+  stored: string,
+): Pick<UpdatePendingContractInput, "tieInContractId"> {
+  const next = edited.trim()
+  if (next === stored.trim()) return {}
+  return { tieInContractId: next === "" ? null : next }
+}
+
 export function PendingContractEditClient({ pendingContractId }: PendingContractEditClientProps) {
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -185,6 +194,7 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
   const [autoRenewal, setAutoRenewal] = useState(false)
   const [terminationNoticeDays, setTerminationNoticeDays] = useState("90")
   const [gpoAffiliation, setGpoAffiliation] = useState("")
+  const [tieInRef, setTieInRef] = useState("")
   const [performancePeriod, setPerformancePeriod] = useState("")
   const [rebatePayPeriod, setRebatePayPeriod] = useState("")
   const [capitalCost, setCapitalCost] = useState("")
@@ -229,6 +239,7 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
         : "90",
     )
     setGpoAffiliation(contract.gpoAffiliation ?? "")
+    setTieInRef(contract.tieInContractReference)
     setPerformancePeriod(contract.performancePeriod ?? "")
     setRebatePayPeriod(contract.rebatePayPeriod ?? "")
     setCapitalCost(
@@ -360,6 +371,7 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
             }
           : {}),
         terms: contractTerms,
+        ...tieInReferencePatch(tieInRef, contract?.tieInContractReference ?? ""),
       }
       await updatePendingContract(pendingContractId, updates)
       if (needsResubmit) {
@@ -541,6 +553,24 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
               />
             </Field>
           </div>
+
+          {(contractType === "capital" ||
+            contractType === "tie_in" ||
+            Boolean(contract.tieInContractReference)) && (
+            <Field label="Capital contract reference">
+              <Input
+                aria-label="Capital contract reference"
+                value={tieInRef}
+                onChange={(e) => setTieInRef(e.target.value)}
+                placeholder="e.g., CAP-2024-001"
+                disabled={!isEditable}
+              />
+              <p className="text-xs text-muted-foreground">
+                The contract number or id of the capital contract this one pays
+                down. Clear it to remove the link.
+              </p>
+            </Field>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Performance Period">

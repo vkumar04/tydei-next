@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest"
-import { vendorSpendSource } from "../spend-source"
+import {
+  uncategorizedShareNote,
+  vendorAssumptionsDescription,
+  vendorSpendSource,
+} from "../spend-source"
 
 describe("vendor prospective spend source label", () => {
   it("labels a deal-estimate figure as the deal estimate, even on a two-way connection with data", () => {
@@ -31,5 +35,30 @@ describe("vendor prospective spend source label", () => {
       expect(s.kind).toBe("manual")
       expect(s.editable).toBe(true)
     }
+  })
+})
+
+describe("Financial Assumptions description names the same spend source", () => {
+  const cases = [
+    { twoWay: true, hasData: true, seededFromDeal: true, says: /deal estimate/ },
+    { twoWay: true, hasData: true, seededFromDeal: false, says: /purchases from you/ },
+    { twoWay: true, hasData: false, seededFromDeal: false, says: /Enter your spend/ },
+    { twoWay: false, hasData: true, seededFromDeal: false, says: /your own COG data/ },
+    { twoWay: false, hasData: false, seededFromDeal: false, says: /Enter your spend/ },
+    { twoWay: false, hasData: true, seededFromDeal: true, says: /deal estimate/ },
+  ]
+
+  it.each(cases)("two-way $twoWay, data $hasData, deal $seededFromDeal", ({ says, ...input }) => {
+    const source = vendorSpendSource(input)
+    const text = vendorAssumptionsDescription(source, input.twoWay)
+    expect(text).toMatch(says)
+    expect(text).toContain(source.assumptionsSentence)
+    expect(/purchases from you/.test(text)).toBe(source.kind === "facility_purchases")
+  })
+})
+
+describe("uncategorized vendor spend note", () => {
+  it("prints the amount left out of the share", () => {
+    expect(uncategorizedShareNote(48_210.4)).toBe("$48,210 uncategorized, not in share")
   })
 })

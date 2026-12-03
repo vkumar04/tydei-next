@@ -169,6 +169,7 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
   const [targetMargin, setTargetMargin] = useState("40")
   const [floorMargin, setFloorMargin] = useState("25")
   const [currentShare, setCurrentShare] = useState("")
+  const [uncategorizedSpend, setUncategorizedSpend] = useState(0)
   const [targetShare, setTargetShare] = useState("")
   const [categorySpends, setCategorySpends] = useState<
     { _uid: string; category: string; spend: string }[]
@@ -217,6 +218,7 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
     setUsageLoadedCount,
     backfillFromReference,
     setCurrentShare,
+    setUncategorizedSpend,
     setCategorySpends,
   })
 
@@ -553,6 +555,7 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
             setFloorMargin={setFloorMargin}
             currentShare={currentShare}
             setCurrentShare={setCurrentShare}
+            uncategorizedSpend={actualsSyncMode === "two_way" ? uncategorizedSpend : 0}
             targetShare={targetShare}
             setTargetShare={setTargetShare}
             categorySpends={categorySpends}
