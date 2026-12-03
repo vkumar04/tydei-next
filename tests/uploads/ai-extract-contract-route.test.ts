@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { createHash } from "node:crypto"
+import { contractExtractionCacheKey } from "@/lib/ai/extraction-cache-key"
 import type { OcrPdfOptions } from "@/lib/ai/ocr-pdf"
 import type { ModelCall } from "../support/ai-route-helpers"
 
@@ -215,7 +216,8 @@ describe("POST /api/ai/extract-contract — extraction cache", () => {
       s3Key: `contracts/${userId}/1700000000000-abcd1234-omx-agreement.pdf`,
     })
     expect(body.pdfText).toContain(CONTRACT_FIXTURE.contractNumber)
-    const fileHash = createHash("sha256").update(textPdf).digest("hex")
+    const fileHash = contractExtractionCacheKey(textPdf)
+    expect(fileHash).not.toBe(createHash("sha256").update(textPdf).digest("hex"))
     expect(db.contractExtractionCache.findUnique).toHaveBeenCalledWith({
       where: { userId_fileHash: { userId, fileHash } },
     })
@@ -266,7 +268,8 @@ describe("POST /api/ai/extract-contract — text PDF ≤ 10 pages", () => {
     expect(body.s3Key).toMatch(new RegExp(`^contracts/${userId}/\\d+-[0-9a-f]{8}-OMX_Agreement__signed_\\.pdf$`))
     expect(uploadFile).toHaveBeenCalledWith(body.s3Key, expect.any(Uint8Array), "application/pdf")
 
-    const fileHash = createHash("sha256").update(textPdf).digest("hex")
+    const fileHash = contractExtractionCacheKey(textPdf)
+    expect(fileHash).not.toBe(createHash("sha256").update(textPdf).digest("hex"))
     const upsertArg = db.contractExtractionCache.upsert.mock.calls[0]![0] as {
       where: unknown
       create: { userId: string; fileHash: string; filename: string; extracted: unknown; s3Key: string; expiresAt: Date }
@@ -436,6 +439,21 @@ describe("POST /api/ai/extract-contract — chunked path", () => {
     expect(body.partial).toBe(false)
     expect(body.reviewWarnings ?? []).toEqual([])
     expect(db.contractExtractionCache.upsert).toHaveBeenCalledTimes(1)
+  })
+
+  it("answers 499 and records nothing when Next aborts the request with ResponseAborted", async () => {
+    const controller = new AbortController()
+    const aborted = Object.assign(new Error("aborted"), { name: "ResponseAborted" })
+    ai.generateObject.mockImplementation(async () => {
+      controller.abort(aborted)
+      throw aborted
+    })
+    const form = new FormData()
+    form.append("file", fileOf(twelvePagePdf, "twelve.pdf", "application/pdf"))
+    const res = await POST(new Request(URL, { method: "POST", body: form, signal: controller.signal }))
+    expect(res.status).toBe(499)
+    expect(db.contractExtractionCache.upsert).not.toHaveBeenCalled()
+    expect(recordClaudeUsage).not.toHaveBeenCalled()
   })
 
   it("names the contract-extraction action in the client error when every chunk fails", async () => {

@@ -1,5 +1,6 @@
 import { generateObject, NoObjectGeneratedError } from "ai"
 import { claudeHaiku } from "@/lib/ai/config"
+import { isRequestAborted } from "@/lib/ai/abort"
 import type { ExtractedContractData } from "@/lib/ai/schemas"
 import { extractPdfText } from "@/lib/ai/pdf-text-helper"
 import { ocrPdfBuffer } from "@/lib/ai/ocr-pdf"
@@ -21,13 +22,24 @@ export const FALLBACK_PAGES_PER_CHUNK = 4
 
 export const CHUNK_MAX_OUTPUT_TOKENS = 32_000
 
-export type ChunkFailureKind = "truncated" | "error"
+export const MAX_TRUNCATION_SPLIT_DEPTH = 4
+
+export const CHUNK_EXTRACTION_BUDGET_MS = 240_000
+
+export type ChunkFailureKind = "truncated" | "error" | "timeout"
 
 export interface FailedSection {
   pageStart: number
   pageEnd: number
   kind: ChunkFailureKind
   error: string
+}
+
+export class ChunkBudgetError extends Error {
+  constructor(budgetMs: number) {
+    super(`Not read within the ${Math.round(budgetMs / 1000)}-second extraction budget`)
+    this.name = "ChunkBudgetError"
+  }
 }
 
 export class ChunkTruncatedError extends Error {
@@ -104,7 +116,7 @@ export interface ChunkedExtractResult {
   truncatedSplits: number
 }
 
-export async function runChunkedExtraction(opts: {
+interface ChunkedExtractOptions {
   fileData: Uint8Array
   fileName: string
   pageCount: number
@@ -112,16 +124,37 @@ export async function runChunkedExtraction(opts: {
   userInstructionsHint: string
   abortSignal: AbortSignal
   logPrefix: string
-}): Promise<ChunkedExtractResult> {
+  budgetMs?: number
+}
+
+export async function runChunkedExtraction(
+  opts: ChunkedExtractOptions,
+): Promise<ChunkedExtractResult> {
+  const budgetMs = opts.budgetMs ?? CHUNK_EXTRACTION_BUDGET_MS
+  const budget = new AbortController()
+  const budgetTimer = setTimeout(() => budget.abort(new ChunkBudgetError(budgetMs)), budgetMs)
+  try {
+    return await readSectionsWithinBudget(opts, budget.signal, budgetMs)
+  } finally {
+    clearTimeout(budgetTimer)
+  }
+}
+
+async function readSectionsWithinBudget(
+  opts: ChunkedExtractOptions,
+  budgetSignal: AbortSignal,
+  budgetMs: number,
+): Promise<ChunkedExtractResult> {
   const {
     fileData,
     fileName,
     pageCount,
     maxPagesPerChunk,
     userInstructionsHint,
-    abortSignal,
+    abortSignal: callerSignal,
     logPrefix,
   } = opts
+  const abortSignal = AbortSignal.any([callerSignal, budgetSignal])
   const chunks = await splitPdfByPages(fileData, { maxPagesPerChunk })
   console.info(
     `${logPrefix} chunking ${fileName} (${pageCount} pages) into ${chunks.length} sub-PDFs of ≤${maxPagesPerChunk} pages`,
@@ -227,23 +260,31 @@ export async function runChunkedExtraction(opts: {
     }
   }
 
-  const readSection = async (chunk: PdfChunk): Promise<SectionOutcome[]> => {
+  const failed = (chunk: PdfChunk, kind: ChunkFailureKind, error: string): SectionOutcome[] => [
+    { ok: false, pageStart: chunk.pageStart, pageEnd: chunk.pageEnd, kind, error },
+  ]
+
+  const readSection = async (chunk: PdfChunk, depth = 0): Promise<SectionOutcome[]> => {
+    if (callerSignal.aborted) throw callerSignal.reason ?? new DOMException("Aborted", "AbortError")
+    if (budgetSignal.aborted) {
+      return failed(chunk, "timeout", new ChunkBudgetError(budgetMs).message)
+    }
     try {
       const data = await callChunk(chunk)
       return [{ ok: true, pageStart: chunk.pageStart, pageEnd: chunk.pageEnd, data }]
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") throw err
+      if (callerSignal.aborted) throw err
+      if (budgetSignal.aborted) {
+        return failed(chunk, "timeout", new ChunkBudgetError(budgetMs).message)
+      }
+      if (isRequestAborted(err)) throw err
       const pages = chunk.pageEnd - chunk.pageStart + 1
-      if (!(err instanceof ChunkTruncatedError) || pages <= 1) {
-        return [
-          {
-            ok: false,
-            pageStart: chunk.pageStart,
-            pageEnd: chunk.pageEnd,
-            kind: err instanceof ChunkTruncatedError ? "truncated" : "error",
-            error: err instanceof Error ? err.message : String(err),
-          },
-        ]
+      if (!(err instanceof ChunkTruncatedError) || pages <= 1 || depth >= MAX_TRUNCATION_SPLIT_DEPTH) {
+        return failed(
+          chunk,
+          err instanceof ChunkTruncatedError ? "truncated" : "error",
+          err instanceof Error ? err.message : String(err),
+        )
       }
       truncatedSplits += 1
       console.warn(
@@ -252,17 +293,19 @@ export async function runChunkedExtraction(opts: {
       const halves = await splitPdfByPages(chunk.pdf, {
         maxPagesPerChunk: Math.ceil(pages / 2),
       })
-      const outcomes: SectionOutcome[] = []
-      for (const half of halves) {
-        outcomes.push(
-          ...(await readSection({
-            pdf: half.pdf,
-            pageStart: chunk.pageStart + half.pageStart - 1,
-            pageEnd: chunk.pageStart + half.pageEnd - 1,
-          })),
-        )
-      }
-      return outcomes
+      const outcomes = await Promise.all(
+        halves.map((half) =>
+          readSection(
+            {
+              pdf: half.pdf,
+              pageStart: chunk.pageStart + half.pageStart - 1,
+              pageEnd: chunk.pageStart + half.pageEnd - 1,
+            },
+            depth + 1,
+          ),
+        ),
+      )
+      return outcomes.flat()
     }
   }
 

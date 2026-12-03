@@ -29,7 +29,6 @@ type Classification =
   | "case_supplies"
   | "unknown"
 
-
 function emptyRich(
   type: Classification,
   confidence: number,

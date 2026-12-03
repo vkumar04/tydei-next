@@ -174,7 +174,7 @@ export async function extractContract(
   })
   if (!res.ok) throw new Error("Extraction failed")
   const json = await res.json()
-  const partial = findPartialExtractionMessage(json?.reviewWarnings)
-  if (partial) toast.warning(`${doc.file.name}: ${partial}`, { duration: 20_000 })
-  return json
+  const partialWarning = findPartialExtractionMessage(json?.reviewWarnings)
+  if (partialWarning) toast.warning(`${doc.file.name}: ${partialWarning}`, { duration: 20_000 })
+  return { ...json, partialWarning }
 }

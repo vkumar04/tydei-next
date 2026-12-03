@@ -19,7 +19,6 @@ import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-
 
 const MAX_BYTES = 25 * 1024 * 1024
 
-
 export type { AmendmentChange, ExtractedAmendment } from "@/lib/ai/amendment-extract-schema"
 
 export async function POST(request: Request) {

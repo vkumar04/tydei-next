@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { createHash } from "node:crypto"
+import { contractExtractionCacheKey } from "@/lib/ai/extraction-cache-key"
 import type { OcrPdfOptions } from "@/lib/ai/ocr-pdf"
 import type { ModelCall } from "../support/ai-route-helpers"
 
@@ -179,7 +180,8 @@ describe("POST /api/ai/extract-contract/stream — cache", () => {
       cached: true,
       done: true,
     })
-    const fileHash = createHash("sha256").update(textPdf).update("v3").digest("hex")
+    const fileHash = contractExtractionCacheKey(textPdf)
+    expect(fileHash).not.toBe(createHash("sha256").update(textPdf).update("v3").digest("hex"))
     expect(db.contractExtractionCache.findUnique).toHaveBeenCalledWith({
       where: { userId_fileHash: { userId, fileHash } },
     })
@@ -360,6 +362,28 @@ describe("POST /api/ai/extract-contract/stream — chunked path", () => {
     expect(body.partial).toBe(false)
     expect(body.chunked).toEqual({ chunks: 3, failedChunks: 0, pages: 12 })
     expect(db.contractExtractionCache.upsert).toHaveBeenCalledTimes(1)
+  })
+
+  it("answers 499 and records nothing when Next aborts the request with ResponseAborted", async () => {
+    const controller = new AbortController()
+    const aborted = Object.assign(new Error("aborted"), { name: "ResponseAborted" })
+    ai.generateObject.mockImplementation(async () => {
+      controller.abort(aborted)
+      throw aborted
+    })
+    const req = new Request(URL, {
+      method: "POST",
+      body: (() => {
+        const form = new FormData()
+        form.append("file", fileOf(twelvePagePdf, "twelve.pdf", "application/pdf"))
+        return form
+      })(),
+      signal: controller.signal,
+    })
+    const res = await POST(req)
+    expect(res.status).toBe(499)
+    expect(db.contractExtractionCache.upsert).not.toHaveBeenCalled()
+    expect(consoleError).not.toHaveBeenCalled()
   })
 
   it("tells the user a failed scan was read by OCR, with its page count", async () => {

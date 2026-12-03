@@ -34,8 +34,14 @@ import {
 const ROOT = path.resolve(__dirname, "../../..")
 
 type SchemaEntry =
-  | { schemas: ReadonlyArray<readonly [string, z.ZodType]>; plainOnly?: boolean }
+  | {
+      schemas: ReadonlyArray<readonly [string, z.ZodType]>
+      plainOnly?: boolean
+      haikuOnly?: boolean
+    }
   | { exempt: string }
+
+const UNFORCED_JSON_TOOL_ALLOWLIST: Record<string, string> = {}
 
 const CALL_SITE_SCHEMAS: Record<string, SchemaEntry> = {
   "app/api/ai/extract-contract/route.ts#extractedContractSchema": {
@@ -48,6 +54,7 @@ const CALL_SITE_SCHEMAS: Record<string, SchemaEntry> = {
   },
   "lib/ai/contract-extract-chunked.ts#chunkExtractSchema": {
     schemas: [["chunkExtractSchema", chunkExtractSchema]],
+    haikuOnly: true,
   },
   "app/api/ai/extract-amendment/route.ts#extractedAmendmentSchema": {
     schemas: [["extractedAmendmentSchema", extractedAmendmentSchema]],
@@ -60,6 +67,7 @@ const CALL_SITE_SCHEMAS: Record<string, SchemaEntry> = {
   },
   "app/api/ai/extract-invoice/route.ts#extractedInvoiceSchema": {
     schemas: [["extractedInvoiceSchema", extractedInvoiceSchema]],
+    plainOnly: true,
   },
   "app/api/ai/extract-payor-contract/route.ts#extractedPayorContractSchema": {
     schemas: [["extractedPayorContractSchema", extractedPayorContractSchema]],
@@ -91,23 +99,38 @@ const CALL_SITE_SCHEMAS: Record<string, SchemaEntry> = {
 
 const SCANNED_DIRS = ["app", "components", "hooks", "lib", "scripts"]
 const SKIPPED_FILES = new Set(["lib/ai/generate-structured.ts"])
-const CALL_RE =
-  /\b(generateStructured|generateObject|streamObject|Output\.object)\(\s*\{[\s\S]{0,400}?\bschema:\s*([^,\n}]+)/g
+const CALL_START_RE = /\b(generateStructured|generateObject|streamObject|Output\.object)\(/g
 
-function structuredCallSites(): string[] {
+function callText(source: string, openParen: number): string {
+  let depth = 0
+  for (let i = openParen; i < source.length; i++) {
+    const ch = source[i]
+    if (ch === "(") depth += 1
+    else if (ch === ")") {
+      depth -= 1
+      if (depth === 0) return source.slice(openParen, i + 1)
+    }
+  }
+  return source.slice(openParen)
+}
+
+function structuredCalls(): Map<string, string[]> {
   const files = execFileSync("git", ["ls-files", "--", ...SCANNED_DIRS], { cwd: ROOT, encoding: "utf8" })
     .split("\n")
     .filter((f) => /\.(ts|tsx)$/.test(f))
     .filter((f) => !f.includes("__tests__") && !f.startsWith("lib/generated/") && !SKIPPED_FILES.has(f))
-  const sites = new Set<string>()
+  const sites = new Map<string, string[]>()
   for (const file of files) {
     const source = readFileSync(path.join(ROOT, file), "utf8")
-    if (!/generateStructured|generateObject|streamObject|Output\.object/.test(source)) continue
-    for (const match of source.matchAll(CALL_RE)) {
-      sites.add(`${file}#${match[2]!.trim()}`)
+    for (const match of source.matchAll(CALL_START_RE)) {
+      const text = callText(source, match.index + match[0].length - 1)
+      const schema = text.match(/^\(\s*\{[\s\S]*?\bschema:\s*([^,\n}]+)/)?.[1]?.trim()
+      if (!schema) continue
+      const site = `${file}#${schema}`
+      sites.set(site, [...(sites.get(site) ?? []), text])
     }
   }
-  return [...sites].toSorted()
+  return sites
 }
 
 const MODELS = [
@@ -123,18 +146,71 @@ const AUDITED = Object.entries(CALL_SITE_SCHEMAS).flatMap(([site, entry]) =>
 
 describe("structured output call sites", () => {
   it("registers every schema passed to generateStructured / generateObject / Output.object", () => {
-    const found = structuredCallSites()
+    const found = [...structuredCalls().keys()].toSorted()
     expect(found.length).toBeGreaterThan(10)
     expect(found.filter((site) => !(site in CALL_SITE_SCHEMAS))).toEqual([])
     expect(Object.keys(CALL_SITE_SCHEMAS).filter((site) => !found.includes(site))).toEqual([])
   })
 
-  it("keeps plain-mode call sites on outputMode: \"plain\"", () => {
+  it("has outputMode: \"plain\" on every call of a plain-only site, checked call by call", () => {
+    const calls = structuredCalls()
+    const missing: string[] = []
     for (const [site, entry] of Object.entries(CALL_SITE_SCHEMAS)) {
       if ("exempt" in entry || !entry.plainOnly) continue
-      const source = readFileSync(path.join(ROOT, site.split("#")[0]!), "utf8")
-      expect(`${site} ${/outputMode:\s*"plain"/.test(source)}`).toBe(`${site} true`)
+      for (const text of calls.get(site) ?? []) {
+        if (!/\boutputMode:\s*"plain"/.test(text)) missing.push(site)
+      }
     }
+    expect(missing).toEqual([])
+  })
+
+  it("pins a Haiku-only call site to the Haiku handle in the call itself", () => {
+    const calls = structuredCalls()
+    const wrong: string[] = []
+    for (const [site, entry] of Object.entries(CALL_SITE_SCHEMAS)) {
+      if ("exempt" in entry || !entry.haikuOnly) continue
+      for (const text of calls.get(site) ?? []) {
+        if (!/\bmodel:\s*claudeHaiku\b/.test(text)) wrong.push(site)
+      }
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it("reads each call on its own, so a second call in the same file is not covered by the first", () => {
+    const source = 'a(generateStructured({ schema: s, outputMode: "plain" })); b(generateStructured({ schema: s }))'
+    const texts = [...source.matchAll(CALL_START_RE)].map((m) => callText(source, m.index + m[0].length - 1))
+    expect(texts.map((t) => /outputMode:\s*"plain"/.test(t))).toEqual([true, false])
+  })
+})
+
+describe("unforced json tool on Opus and Sonnet", () => {
+  it("is what the SDK sends for a schema over ten optionals, where the model may answer in prose", async () => {
+    const sent = await captureAnthropicRequest({
+      modelId: claudeSonnet.modelId,
+      schema: extractedInvoiceSchema,
+      mode: "jsonTool",
+    })
+    expect(`${sent.transport}/${sent.toolChoice}`).toBe("jsonTool/auto")
+  })
+
+  it("no schema reaches Opus or Sonnet as an unforced json tool unless it is plain-only or allowlisted", async () => {
+    const unforced: string[] = []
+    for (const [site, entry] of Object.entries(CALL_SITE_SCHEMAS)) {
+      if ("exempt" in entry || entry.plainOnly || entry.haikuOnly) continue
+      for (const [label, schema] of entry.schemas) {
+        for (const modelId of [claudeModel.modelId, claudeSonnet.modelId]) {
+          for (const mode of MODES) {
+            const sent = await captureAnthropicRequest({ modelId, schema, mode })
+            if (sent.transport === "jsonTool" && sent.toolChoice === "auto") {
+              unforced.push(`${site} (${label}) on ${modelId} / ${mode}`)
+            }
+          }
+        }
+      }
+    }
+    const allowed = Object.keys(UNFORCED_JSON_TOOL_ALLOWLIST)
+    expect(unforced.filter((u) => !allowed.some((site) => u.startsWith(site)))).toEqual([])
+    expect(allowed.filter((site) => !unforced.some((u) => u.startsWith(site)))).toEqual([])
   })
 })
 

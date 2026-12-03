@@ -52,6 +52,7 @@ async function extractChunk(
 ): Promise<ExtractedInvoiceData> {
   const { output } = await generateStructured({
     schema: extractedInvoiceSchema,
+    outputMode: "plain",
     messages: [
       {
         role: "user",

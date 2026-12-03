@@ -16,8 +16,10 @@ vi.mock("@/lib/ai/ocr-pdf", async (importActual) => ({
 
 import { NoObjectGeneratedError } from "ai"
 import {
+  CHUNK_EXTRACTION_BUDGET_MS,
   CHUNK_MAX_OUTPUT_TOKENS,
   MAX_PAGES_PER_CHUNK,
+  MAX_TRUNCATION_SPLIT_DEPTH,
   reportPartialExtraction,
   runChunkedExtraction,
 } from "@/lib/ai/contract-extract-chunked"
@@ -75,8 +77,14 @@ function truncatedNoObject(): NoObjectGeneratedError {
   })
 }
 
-function run(fileData: Uint8Array, pageCount: number, signal = new AbortController().signal) {
+function run(
+  fileData: Uint8Array,
+  pageCount: number,
+  signal = new AbortController().signal,
+  budgetMs?: number,
+) {
   return runChunkedExtraction({
+    budgetMs,
     fileData,
     fileName: "agreement.pdf",
     pageCount,
@@ -175,6 +183,28 @@ describe("runChunkedExtraction — failed sections", () => {
     expect(result.failedCount).toBe(0)
   })
 
+  it("propagates Next's ResponseAborted, identified by the signal, instead of counting unread sections", async () => {
+    const controller = new AbortController()
+    const aborted = Object.assign(new Error("aborted"), { name: "ResponseAborted" })
+    ai.generateObject.mockImplementation(async (call) => {
+      if (rangeOf(call) === "11-20") {
+        controller.abort(aborted)
+        throw aborted
+      }
+      return fakeObjectResult(fakeChunk())
+    })
+    await expect(run(twentyTwoPages, 22, controller.signal)).rejects.toBe(aborted)
+  })
+
+  it("treats any error as an abort once the caller's signal is aborted", async () => {
+    const controller = new AbortController()
+    ai.generateObject.mockImplementation(async () => {
+      controller.abort()
+      throw new Error("socket hang up")
+    })
+    await expect(run(twentyTwoPages, 22, controller.signal)).rejects.toThrow("socket hang up")
+  })
+
   it("propagates an abort instead of counting it as an unread section", async () => {
     const abort = Object.assign(new Error("aborted"), { name: "AbortError" })
     ai.generateObject.mockImplementation(async (call) => {
@@ -182,6 +212,72 @@ describe("runChunkedExtraction — failed sections", () => {
       return fakeObjectResult(fakeChunk())
     })
     await expect(run(twentyTwoPages, 22)).rejects.toBe(abort)
+  })
+})
+
+describe("runChunkedExtraction — time bound", () => {
+  it("keeps the budget inside the routes' 300-second limit and the split depth enough for one page", () => {
+    expect(CHUNK_EXTRACTION_BUDGET_MS).toBeLessThanOrEqual(240_000)
+    expect(2 ** MAX_TRUNCATION_SPLIT_DEPTH).toBeGreaterThanOrEqual(MAX_PAGES_PER_CHUNK)
+  })
+
+  it("reads the two halves of a truncated chunk at the same time", async () => {
+    let inFlight = 0
+    let peakHalves = 0
+    ai.generateObject.mockImplementation(async (call) => {
+      const range = rangeOf(call)
+      if (range === "11-20") return truncated()
+      const half = range === "11-15" || range === "16-20"
+      if (half) {
+        inFlight += 1
+        peakHalves = Math.max(peakHalves, inFlight)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        inFlight -= 1
+      }
+      return fakeObjectResult(fakeChunk())
+    })
+    const result = await run(twentyTwoPages, 22)
+    expect(peakHalves).toBe(2)
+    expect(result.failedCount).toBe(0)
+  })
+
+  it("counts sections still unread when the budget runs out, and keeps the ones already read", async () => {
+    ai.generateObject.mockImplementation(async (call) => {
+      if (rangeOf(call) !== "11-20") return fakeObjectResult(fakeChunk())
+      const signal = (call as { abortSignal?: AbortSignal }).abortSignal!
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true })
+      })
+    })
+    const result = await run(twentyTwoPages, 22, undefined, 60)
+    expect(result.failedSections).toEqual([
+      expect.objectContaining({ pageStart: 11, pageEnd: 20, kind: "timeout" }),
+    ])
+    expect(result.chunkCount).toBe(3)
+    expect(partialExtractionWarning(result)?.message).toContain("1 of 3 sections")
+  })
+
+  it("stops splitting at the depth cap and counts the section as truncated", async () => {
+    ai.generateObject.mockResolvedValue(truncated())
+    const sixtyFour = await multiPagePdf(40)
+    const result = await runChunkedExtraction({
+      fileData: sixtyFour,
+      fileName: "dense.pdf",
+      pageCount: 40,
+      maxPagesPerChunk: 40,
+      userInstructionsHint: "",
+      abortSignal: new AbortController().signal,
+      logPrefix: "[test]",
+    }).catch((err: unknown) => err)
+    expect(String(result)).toMatch(/chunks failed/)
+    const smallest = Math.min(
+      ...ranges().map((r) => {
+        const [start, end] = r.split("-").map(Number)
+        return end! - start! + 1
+      }),
+    )
+    expect(smallest).toBeGreaterThan(1)
+    expect(ai.generateObject.mock.calls.length).toBeLessThanOrEqual(2 ** (MAX_TRUNCATION_SPLIT_DEPTH + 1) - 1)
   })
 })
 

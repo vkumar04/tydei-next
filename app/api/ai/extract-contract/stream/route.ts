@@ -1,7 +1,6 @@
 import { recordContractExtractionUsage } from "@/lib/ai/record-extract-usage"
 import { NoObjectGeneratedError } from "ai"
 import { headers } from "next/headers"
-import { createHash } from "node:crypto"
 import { getActiveSession } from "@/lib/auth/active-session"
 import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
@@ -22,6 +21,8 @@ import {
   FALLBACK_PAGES_PER_CHUNK,
 } from "@/lib/ai/contract-extract-chunked"
 import { denyUnlessWriter } from "@/lib/api/import-route-auth"
+import { isRequestAborted } from "@/lib/ai/abort"
+import { contractExtractionCacheKey } from "@/lib/ai/extraction-cache-key"
 import { MULTIPART_OVERHEAD_BYTES, readFormDataWithin } from "@/lib/api/bounded-body"
 
 export const maxDuration = 300
@@ -134,11 +135,7 @@ export async function POST(req: Request) {
       "[extract-contract/stream]",
     )
   }
-  const EXTRACT_SCHEMA_VERSION = "v3"
-  const fileHash = createHash("sha256")
-    .update(fileData)
-    .update(EXTRACT_SCHEMA_VERSION)
-    .digest("hex")
+  const fileHash = contractExtractionCacheKey(fileData)
 
   const cached = await prisma.contractExtractionCache.findUnique({
     where: { userId_fileHash: { userId, fileHash } },
@@ -239,7 +236,7 @@ export async function POST(req: Request) {
         s3Key,
       )
     } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
+      if (isRequestAborted(error, req.signal)) {
         return new Response(null, { status: 499 })
       }
       console.error(
@@ -279,7 +276,7 @@ export async function POST(req: Request) {
         })
       ).extracted
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
+      if (isRequestAborted(err, req.signal)) {
         return new Response(null, { status: 499 })
       }
       console.error("[extract-contract/stream]", err, {
@@ -356,7 +353,7 @@ export async function POST(req: Request) {
       s3Key,
     )
   } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
+    if (isRequestAborted(error, req.signal)) {
       return new Response(null, { status: 499 })
     }
     console.error("[extract-contract/stream] extraction error:", error, {
