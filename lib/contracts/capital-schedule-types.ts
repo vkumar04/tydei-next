@@ -1,4 +1,8 @@
 import type { NormalizedCapitalLineItem } from "@/lib/contracts/capital-line-items"
+import {
+  EMPTY_REBATE_CAPITAL_SPLIT,
+  type RebateCapitalSplit,
+} from "@/lib/contracts/rebate-capital-filter"
 
 export interface ContractCapitalScheduleRow {
   periodNumber: number
@@ -24,6 +28,7 @@ export interface ContractCapitalScheduleResult {
   remainingBalance: number
   paidToDate: number
   rebateAppliedToCapital: number
+  rebateCapitalSplit: RebateCapitalSplit
   paymentsAppliedToCapital: number
   projectedEndOfTermBalance: number | null
   contractType: string
@@ -67,6 +72,7 @@ export function emptyCapitalScheduleResult(
     remainingBalance: 0,
     paidToDate: 0,
     rebateAppliedToCapital: 0,
+    rebateCapitalSplit: { ...EMPTY_REBATE_CAPITAL_SPLIT },
     paymentsAppliedToCapital: 0,
     projectedEndOfTermBalance: null,
     contractType,

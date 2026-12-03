@@ -71,6 +71,7 @@ import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
+import { RECOMPUTE_FAILURE_REASON } from "@/lib/contracts/recompute/failure-reason"
 
 const EDITABLE_PENDING_STATUSES = ["draft", "revision_requested", "rejected"] as const
 
@@ -426,7 +427,7 @@ async function materializePending(
       })
       recomputeFailures.push({
         step: `facility-cog-rematch (vendor ${pending.vendorId})`,
-        reason: err instanceof Error ? err.message : String(err),
+        reason: RECOMPUTE_FAILURE_REASON,
       })
     }
   }
@@ -449,7 +450,7 @@ async function materializePending(
       })
       recomputeFailures.push({
         step: `accrual-recompute (${contract.id})`,
-        reason: err instanceof Error ? err.message : String(err),
+        reason: RECOMPUTE_FAILURE_REASON,
       })
     }
     revalidatePath("/dashboard/cog-data")

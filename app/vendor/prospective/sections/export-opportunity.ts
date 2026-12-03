@@ -43,7 +43,7 @@ export function facilityCurrentStateRows(
       : `manual: ${formatCompactCurrency(f.avgReimbursementPerCase)}/case × ${f.annualCaseVolume.toLocaleString("en-US")} cases`
   return [
     ["Facility", f.facilityName],
-    ["Facility supply spend", formatCompactCurrency(f.currentVendorSpend)],
+    ["Your spend at this facility", formatCompactCurrency(f.currentVendorSpend)],
     ["Net revenue", `${formatCompactCurrency(f.netRevenue)} (${revenueBasis})`],
     ["EBITDA", `${formatCompactCurrency(f.ebitda)} (${pct(f.ebitdaMarginPct)} margin)`],
     [

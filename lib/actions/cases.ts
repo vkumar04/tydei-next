@@ -22,6 +22,10 @@ import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-
 import { staleCaseDateWarning } from "@/lib/case-costing/stale-case-date-warning"
 import { normalizeImportedPayorClass } from "@/lib/case-costing/payor-mix"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
+import {
+  computeCaseCompliance,
+  summarizeFacilityCompliance,
+} from "@/lib/case-costing/compliance"
 
 export interface CaseWithRelations {
   id: string
@@ -547,7 +551,12 @@ export async function getCaseCostingReportData(input: {
   const [cases, cptRateSchedule] = await Promise.all([
     prisma.case.findMany({
       where,
-      include: { procedures: { select: { cptCode: true } } },
+      include: {
+        procedures: { select: { cptCode: true } },
+        supplies: {
+          select: { vendorItemNo: true, isOnContract: true, extendedCost: true },
+        },
+      },
       orderBy: { dateOfSurgery: "asc" },
     }),
     loadPayorRateSchedule(facility.id),
@@ -578,9 +587,18 @@ export async function getCaseCostingReportData(input: {
     }),
   )
   const totalReimbursement = priced.pricedReimbursement
-  const compliant = cases.filter(
-    (c) => c.complianceStatus === "compliant"
-  ).length
+  const compliance = summarizeFacilityCompliance(
+    computeCaseCompliance(
+      cases.map((c) => ({
+        caseId: c.id,
+        supplies: c.supplies.map((sup) => ({
+          vendorItemNo: sup.vendorItemNo,
+          isOnContract: sup.isOnContract,
+          extendedCost: Number(sup.extendedCost),
+        })),
+      })),
+    ),
+  )
 
   const monthlyMap = new Map<string, { spend: number; reimbursement: number }>()
   for (const c of cases) {
@@ -610,7 +628,7 @@ export async function getCaseCostingReportData(input: {
     contractedReimbursement: priced.split.contractedReimbursement,
     estimatedReimbursement: priced.split.estimatedReimbursement,
     estimatedCaseCount: priced.split.estimatedCaseCount,
-    complianceRate: totalCases > 0 ? (compliant / totalCases) * 100 : 0,
+    complianceRate: compliance.compliancePercent,
     monthlyCosts: Array.from(monthlyMap.entries())
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([month, data]) => ({ month, ...data })),

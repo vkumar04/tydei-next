@@ -173,6 +173,12 @@ never the test.
     vendor membership, so it is not the
     boundary: the pages (`notFound()`) and every action still scope by
     themselves.
+  - **Audit lines on a grouped contract.** The primary vendor's Calculations
+    audit (`getVendorRebateCalculationAudit`) lists every COG line matched to
+    its own contract at the contract's participating facilities, including
+    lines bought from the grouped secondary vendors: they drive its rebate.
+    Lines not matched to that contract are never shown, and the query is
+    capped (most recent 5,000).
   - **Other shapes:** `vendorAlertScope(vendorId, divisionIds)`
     (`lib/alerts/vendor-alert-scope.ts`) for alerts — spread it into `AND`; it
     keeps vendor-portal alerts whose contract, if any, is primary-visible and
@@ -203,6 +209,15 @@ never the test.
     `ANY("additionalVendorIds")` outside `RAW_AGGREGATE_ALLOWLIST`,
     `$queryRawUnsafe` / `$executeRawUnsafe` with a non-literal string, and a
     bare imported `sql` tag all fail. Stale allowlist entries fail as well.
+- **Vendor-reachable actions never return raw error text.** An exported
+  server action a vendor can call (it, or a same-file helper, calls
+  `requireVendor`, `requireVendorDivisionScope`, `requireAuth`,
+  `requireContractScope` or `resolveCallerTenant`) returns
+  `failAction(tag, err, fallback, ctx)` after `unstable_rethrow(err)`, and
+  throws `UserFacingError` (or a subclass such as `InvoiceActionError`) for a
+  message the user should see. `toSafeResult`, `humanizeActionError` and
+  `error: err.message` are for facility- and admin-only actions. Guarded by
+  `vendor-error-text-scanner.test.ts`.
 - **Auth gates:** `requireFacility()` / `requireVendor()` / `requireAdmin()`
   from `@/lib/actions/auth`. Never raw session checks. Mutating actions also
   gate on `requireCanMutate()` (`lib/actions/auth-permissions.ts`) — the
@@ -906,8 +921,12 @@ never the test.
   (`lib/contracts/rebate-capital-filter.ts`), which wrap the canonical earned
   and collected reducers and return `{ cash, capitalPaydown, total }`; render
   it with `RebateCapitalBreakdown` and keep the combined total visible. The
-  rebate query selects `contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }`. Pinned
-  by `rebate-capital-split-parity.test.ts`.
+  rebate query selects `contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }`. The
+  contract header's "applied to capital · cash rebate" line uses the same rule:
+  the capital schedule returns `rebateCapitalSplit` (`splitCollectedRebates`) and
+  `TieInRebateSplit` prints it, so a tie-in rebate stays capital paydown even
+  after the financed principal is paid off. Pinned by
+  `rebate-capital-split-parity.test.ts`.
 - **A carve-out needs a carve-out term.** Pricing rows may carry a
   `carveOutPercent`, but nothing is carved until the contract has a
   `carve_out` term: every reader goes through `carveOutSpendExclusionFrom` /

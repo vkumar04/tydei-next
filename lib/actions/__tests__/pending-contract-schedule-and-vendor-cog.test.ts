@@ -856,7 +856,7 @@ describe("approvePendingContract — vendor COG re-match", () => {
     expect(mocks.vendorRematch).toHaveBeenCalledOnce()
     expect(mocks.accruals).toHaveBeenCalledOnce()
     expect(recomputeFailuresOf(result)).toEqual([
-      { step: "facility-cog-rematch (vendor ven-1)", reason: "statement timeout" },
+      { step: "facility-cog-rematch (vendor ven-1)", reason: "Failed. Details are in the server log." },
     ])
   })
 
@@ -865,7 +865,7 @@ describe("approvePendingContract — vendor COG re-match", () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     const result = await approvePendingContract("pend-1", undefined, SUBMITTED_AT)
     expect(recomputeFailuresOf(result)).toEqual([
-      { step: "accrual-recompute (contract-1)", reason: "pool exhausted" },
+      { step: "accrual-recompute (contract-1)", reason: "Failed. Details are in the server log." },
     ])
   })
 

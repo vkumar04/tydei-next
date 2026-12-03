@@ -211,13 +211,21 @@ describe("tier-progress surfaces read the open-period projection", () => {
   it.each([
     "components/vendor/reports/hub/vendor-reports-calculations-tab.tsx",
     "components/facility/reports/reports-calculations-tab.tsx",
-  ])("%s projects from the open period, not trailing PO spend", (p) => {
+  ])("%s renders the shared ledger audit", (p) => {
     const tab = src(p)
     expect(tab).not.toContain("computeTierProgressProjection")
-    expect(tab).not.toContain("totalEligibleSpend,")
     expect(tab).not.toContain("recentSpend / 3")
-    expect(tab).toContain("data?.openPeriod")
-    expect(tab).toContain("<TierProgressProjectionCard progress={progress} />")
+    expect(tab).toContain("<LedgerCalculationAudit data={data} onClear={onClear} />")
+  })
+
+  it("the shared ledger audit projects from the open period, not trailing PO spend", () => {
+    const view = src("components/shared/reports/ledger-calculation-audit.tsx")
+    expect(view).not.toContain("computeTierProgressProjection")
+    expect(view).not.toContain("totalEligibleSpend,")
+    expect(view).not.toContain("recentSpend / 3")
+    expect(view).toContain("const progress = data.openPeriod")
+    expect(view).toContain("<TierProgressProjectionCard progress={progress} />")
+    expect(view).toContain("data.ledger.earnedToDate")
   })
 
   it("the trailing-three-month projection helper is gone", () => {

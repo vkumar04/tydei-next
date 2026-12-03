@@ -102,6 +102,7 @@ export function VendorInvoiceSubmitDialog({
       toast.success(`Invoice ${result.invoiceNumber} submitted`, {
         description: "The facility validates it against its contracts during review.",
       })
+      if (result.warning) toast.warning(result.warning)
       queryClient.invalidateQueries({ queryKey: queryKeys.invoices.all })
       onOpenChange(false)
       setForm(EMPTY_FORM)

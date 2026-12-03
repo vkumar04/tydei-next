@@ -1,8 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const { contractFindFirstMock, lineFindManyMock, loadFeedDatesMock, tierProgressMock } = vi.hoisted(() => ({
+const {
+  contractFindFirstMock,
+  cogFindManyMock,
+  rebateFindManyMock,
+  poLineFindManyMock,
+  loadFeedDatesMock,
+  tierProgressMock,
+} = vi.hoisted(() => ({
   contractFindFirstMock: vi.fn(),
-  lineFindManyMock: vi.fn(async () => []),
+  cogFindManyMock: vi.fn(async (): Promise<unknown[]> => []),
+  rebateFindManyMock: vi.fn(async (): Promise<unknown[]> => []),
+  poLineFindManyMock: vi.fn(async () => []),
   loadFeedDatesMock: vi.fn(),
   tierProgressMock: vi.fn(),
 }))
@@ -10,7 +19,10 @@ const { contractFindFirstMock, lineFindManyMock, loadFeedDatesMock, tierProgress
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: { findFirst: contractFindFirstMock },
-    pOLineItem: { findMany: lineFindManyMock },
+    cOGRecord: { findMany: cogFindManyMock },
+    rebate: { findMany: rebateFindManyMock },
+    pOLineItem: { findMany: poLineFindManyMock },
+    contractPricing: { findMany: vi.fn(async () => []) },
   },
 }))
 
@@ -20,10 +32,6 @@ vi.mock("@/lib/divisions/caller-divisions", () => ({
     user: { id: "user-1" },
     divisionIds: ["vendor-div"],
   })),
-}))
-
-vi.mock("@/lib/reports/coverage", () => ({
-  buildRebateCalcAudit: vi.fn(() => ({ contractId: "c-1" })),
 }))
 
 vi.mock("@/lib/contracts/open-period-projection", () => ({
@@ -37,26 +45,48 @@ vi.mock("@/lib/contracts/facility-feed-freshness", () => ({
 
 vi.mock("@/lib/contracts/open-period-tier-progress", () => ({
   openPeriodTierProgress: tierProgressMock,
+  openPeriodLadderTerm: vi.fn(() => null),
 }))
 
 import { getVendorRebateCalculationAudit } from "../audit-trail"
 import { matchesWhere } from "@/tests/helpers/match-where"
 
+const rebate = (over: Record<string, unknown>) => ({
+  id: "r-1",
+  payPeriodStart: new Date("2025-07-05T00:00:00Z"),
+  payPeriodEnd: new Date("2026-07-05T00:00:00Z"),
+  rebateEarned: 578_860.67,
+  rebateCollected: 578_860.67,
+  collectionDate: new Date("2026-07-10T00:00:00Z"),
+  notes: null,
+  ...over,
+})
+
 beforeEach(() => {
   vi.clearAllMocks()
   contractFindFirstMock.mockResolvedValue({
     id: "c-1",
+    name: "Flex",
+    contractType: "tie_in",
     facilityId: "fac-1",
     vendorId: "vendor-div",
+    vendorDivisionId: "vendor-div",
     additionalVendorIds: ["vendor-other"],
     contractFacilities: [{ facilityId: "fac-2" }],
+    effectiveDate: new Date("2025-01-05T00:00:00Z"),
+    expirationDate: new Date("2028-01-05T00:00:00Z"),
+    vendor: { id: "vendor-div", name: "Stryker" },
     terms: [],
-    pricingItems: [],
   })
   loadFeedDatesMock.mockResolvedValue(new Date("2026-11-20T00:00:00Z"))
   tierProgressMock.mockImplementation((_c, _p, _asOf, latestFeedDate: Date | null) => ({
     reachUnjudgeableReason: latestFeedDate ? null : "data_stale",
     latestFeedDate: latestFeedDate ? latestFeedDate.toISOString() : null,
+    periodStart: "2026-07-05",
+    periodEnd: "2027-07-04",
+    tierSpend: 1000,
+    currentTier: 0,
+    currentPayable: 0,
   }))
 })
 
@@ -77,42 +107,61 @@ describe("getVendorRebateCalculationAudit", () => {
     expect(audit.openPeriod?.latestFeedDate).toBeNull()
   })
 
-  it("reads only committed PO lines on this contract or on none, from POs whose lines are all in the caller's divisions", async () => {
+  it("reports earned, collected and outstanding from the contract's Rebate rows, not purchase orders", async () => {
+    rebateFindManyMock.mockResolvedValueOnce([
+      rebate({}),
+      rebate({
+        id: "r-open",
+        payPeriodStart: new Date("2026-07-05T00:00:00Z"),
+        payPeriodEnd: new Date("2099-01-01T00:00:00Z"),
+        rebateEarned: 5000,
+        rebateCollected: 0,
+        collectionDate: null,
+      }),
+    ])
+    const audit = await getVendorRebateCalculationAudit("c-1")
+    expect(poLineFindManyMock).not.toHaveBeenCalled()
+    expect(audit.ledger.earnedToDate).toBeCloseTo(578_860.67, 2)
+    expect(audit.ledger.collectedToDate).toBeCloseTo(578_860.67, 2)
+    expect(audit.ledger.outstanding).toBeCloseTo(0, 2)
+    expect(audit.ledger.rows).toHaveLength(2)
+  })
+
+  it("reads Rebate rows only for this contract inside the caller's primary, division scope", async () => {
     await getVendorRebateCalculationAudit("c-1")
-    const where = (lineFindManyMock.mock.calls[0] as unknown as [{ where: Record<string, unknown> }])[0].where
-    const visibleContract = { id: "c-1", vendorId: "vendor-parent", vendorDivisionId: "vendor-div" }
-    const hiddenContract = { id: "c-9", vendorId: "vendor-parent", vendorDivisionId: "other-div" }
-    const po = (over: Record<string, unknown>) => ({
-      facilityId: "fac-1",
-      vendorId: "vendor-parent",
-      status: "sent",
-      contractId: null,
-      lineItems: [{ contractId: "c-1", contract: visibleContract }],
-      ...over,
-    })
+    const where = (rebateFindManyMock.mock.calls[0] as unknown as [{ where: Record<string, unknown> }])[0].where
+    const own = { id: "c-1", vendorId: "vendor-parent", vendorDivisionId: "vendor-div" }
+    expect(matchesWhere({ contractId: "c-1", contract: own }, where)).toBe(true)
+    expect(matchesWhere({ contractId: "c-2", contract: { ...own, id: "c-2" } }, where)).toBe(false)
+    expect(
+      matchesWhere({ contractId: "c-1", contract: { ...own, vendorDivisionId: "other-div" } }, where),
+    ).toBe(false)
+    expect(
+      matchesWhere({ contractId: "c-1", contract: { ...own, vendorId: "vendor-other" } }, where),
+    ).toBe(false)
+  })
+
+  it("lists only COG lines matched to this contract at its participating facilities", async () => {
+    await getVendorRebateCalculationAudit("c-1")
+    const where = (cogFindManyMock.mock.calls[0] as unknown as [{ where: Record<string, unknown> }])[0].where
     const line = (over: Record<string, unknown>) => ({
       contractId: "c-1",
-      purchaseOrder: po({}),
+      facilityId: "fac-1",
+      vendorId: "vendor-parent",
+      transactionDate: new Date("2026-08-01T00:00:00Z"),
       ...over,
     })
-
     expect(matchesWhere(line({}), where)).toBe(true)
-    expect(matchesWhere(line({ contractId: null }), where)).toBe(true)
-    expect(matchesWhere(line({ contractId: "c-other" }), where)).toBe(false)
-    expect(matchesWhere(line({ purchaseOrder: po({ status: "cancelled" }) }), where)).toBe(false)
-    expect(matchesWhere(line({ purchaseOrder: po({ status: "pending" }) }), where)).toBe(false)
-    expect(
-      matchesWhere(
-        line({
-          purchaseOrder: po({
-            lineItems: [
-              { contractId: "c-1", contract: visibleContract },
-              { contractId: "c-9", contract: hiddenContract },
-            ],
-          }),
-        }),
-        where,
-      ),
-    ).toBe(false)
+    expect(matchesWhere(line({ facilityId: "fac-2", vendorId: "vendor-other" }), where)).toBe(true)
+    expect(matchesWhere(line({ contractId: null }), where)).toBe(false)
+    expect(matchesWhere(line({ contractId: "c-9" }), where)).toBe(false)
+    expect(matchesWhere(line({ facilityId: "fac-9" }), where)).toBe(false)
+    expect(matchesWhere(line({ transactionDate: new Date("2026-01-01T00:00:00Z") }), where)).toBe(false)
+  })
+
+  it("throws when the contract is not primary-owned in the caller's divisions", async () => {
+    contractFindFirstMock.mockResolvedValueOnce(null)
+    await expect(getVendorRebateCalculationAudit("c-1")).rejects.toThrow("Contract not found")
+    expect(rebateFindManyMock).not.toHaveBeenCalled()
   })
 })

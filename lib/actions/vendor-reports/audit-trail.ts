@@ -3,22 +3,32 @@
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
+  contractsPrimaryOwnedByVendor,
   primaryContractOwnershipWhereVendor,
-  purchaseOrderPrimaryVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
-import { PO_COMMITTED_STATUSES } from "@/lib/purchase-orders/status-flow"
 import { serialize } from "@/lib/serialize"
-import { buildRebateCalcAudit } from "@/lib/reports/coverage"
-import type { RebateCalcAudit } from "@/lib/reports/audit-trail"
+import {
+  buildLedgerRebateCalcAudit,
+  type LedgerRebateCalcAudit,
+} from "@/lib/reports/ledger-audit"
 import { loadContractOpenPeriodProjection } from "@/lib/contracts/open-period-projection"
 import {
+  cogFacilityWhere,
+  contractParticipatingFacilityIds,
+} from "@/lib/contracts/contract-facility-scope"
+import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
+import {
+  openPeriodLadderTerm,
   openPeriodTierProgress,
   type OpenPeriodTierProgress,
 } from "@/lib/contracts/open-period-tier-progress"
 
+const DAY_MS = 86_400_000
+const VENDOR_AUDIT_LINE_QUERY_CAP = 5_000
+
 export async function getVendorRebateCalculationAudit(
   contractId: string,
-): Promise<RebateCalcAudit & { openPeriod: OpenPeriodTierProgress | null }> {
+): Promise<LedgerRebateCalcAudit & { openPeriod: OpenPeriodTierProgress | null }> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contract = await prisma.contract.findFirst({
@@ -33,13 +43,6 @@ export async function getVendorRebateCalculationAudit(
           tiers: { orderBy: { tierNumber: "asc" } },
         },
       },
-      pricingItems: {
-        select: {
-          vendorItemNo: true,
-          effectiveDate: true,
-          expirationDate: true,
-        },
-      },
     },
   })
 
@@ -47,33 +50,80 @@ export async function getVendorRebateCalculationAudit(
     throw new Error("Contract not found")
   }
 
-  const poLines = await prisma.pOLineItem.findMany({
-    where: {
-      OR: [{ contractId: contract.id }, { contractId: null }],
-      purchaseOrder: {
-        AND: [
-          {
-            facilityId: contract.facilityId ?? undefined,
-            vendorId: vendor.id,
-            status: { in: [...PO_COMMITTED_STATUSES] },
+  const asOf = new Date()
+  const [projection, carveOut, rebates] = await Promise.all([
+    loadContractOpenPeriodProjection(contract, null, asOf),
+    loadCarveOutSpendExclusion(contract.id, contract.terms),
+    prisma.rebate.findMany({
+      where: {
+        contractId: contract.id,
+        contract: contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
+      },
+      select: {
+        id: true,
+        payPeriodStart: true,
+        payPeriodEnd: true,
+        rebateEarned: true,
+        rebateCollected: true,
+        collectionDate: true,
+        notes: true,
+      },
+    }),
+  ])
+  const progress = openPeriodTierProgress(contract, projection, asOf, asOf)
+  const openPeriod = progress ? { ...progress, latestFeedDate: null } : null
+  const ladderTerm =
+    openPeriodLadderTerm(contract.terms, projection) ?? contract.terms[0] ?? null
+
+  const windowStart = openPeriod
+    ? new Date(openPeriod.periodStart)
+    : contract.effectiveDate
+  const windowEnd = openPeriod
+    ? new Date(openPeriod.periodEnd)
+    : contract.expirationDate
+  const facilityIds = contractParticipatingFacilityIds(contract)
+  const lines =
+    facilityIds.length === 0
+      ? []
+      : await prisma.cOGRecord.findMany({
+          where: {
+            contractId: contract.id,
+            ...cogFacilityWhere(facilityIds),
+            transactionDate: {
+              gte: windowStart,
+              lt: new Date(windowEnd.getTime() + DAY_MS),
+            },
           },
-          { OR: [{ contractId: null }, { contractId: contract.id }] },
-          purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds),
-        ],
-      },
+          select: {
+            id: true,
+            poNumber: true,
+            vendorItemNo: true,
+            inventoryDescription: true,
+            transactionDate: true,
+            extendedPrice: true,
+            contractId: true,
+            matchStatus: true,
+          },
+          orderBy: [{ transactionDate: "desc" }, { id: "asc" }],
+          take: VENDOR_AUDIT_LINE_QUERY_CAP,
+        })
+
+  const audit = buildLedgerRebateCalcAudit({
+    contract: {
+      id: contract.id,
+      name: contract.name,
+      vendor: contract.vendor.name,
+      type: contract.contractType,
+      effectiveDate: contract.effectiveDate,
+      expirationDate: contract.expirationDate,
     },
-    include: {
-      purchaseOrder: {
-        select: { poNumber: true, orderDate: true },
-      },
-    },
+    ladderTiers: ladderTerm?.tiers ?? [],
+    openPeriod,
+    lines,
+    carveOut,
+    rebates,
+    asOf,
   })
 
-  const asOf = new Date()
-  const projection = await loadContractOpenPeriodProjection(contract, null, asOf)
-  const openPeriod = openPeriodTierProgress(contract, projection, asOf, asOf)
-  return serialize({
-    ...buildRebateCalcAudit(contract, poLines),
-    openPeriod: openPeriod ? { ...openPeriod, latestFeedDate: null } : null,
-  })
+  return serialize({ ...audit, openPeriod })
 }
