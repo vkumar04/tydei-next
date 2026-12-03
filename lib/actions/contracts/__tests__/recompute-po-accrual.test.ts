@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
-const { findManyMock, deleteManyMock, createManyMock } = vi.hoisted(() => ({
+const { findManyMock, deleteManyMock, createManyMock, contractFindManyMock, queryRawMock, pricingFindManyMock } = vi.hoisted(() => ({
   findManyMock: vi.fn(),
+  contractFindManyMock: vi.fn(),
+  queryRawMock: vi.fn(),
+  pricingFindManyMock: vi.fn(),
   deleteManyMock: vi.fn(),
   createManyMock: vi.fn(),
 }))
@@ -11,7 +14,10 @@ vi.mock("@/lib/db", () => ({
     $executeRaw: vi.fn(async () => 0),
     $transaction: async (fn: (tx: unknown) => unknown) =>
       fn((await import("@/lib/db")).prisma),
-    purchaseOrder: { findMany: findManyMock },
+    pOLineItem: { findMany: findManyMock },
+    contract: { findMany: contractFindManyMock },
+    contractPricing: { findMany: pricingFindManyMock },
+    $queryRaw: queryRawMock,
     rebate: { findMany: vi.fn().mockResolvedValue([]), deleteMany: deleteManyMock, createMany: createManyMock },
   },
 }))
@@ -42,8 +48,27 @@ const TERM_BASE = {
   ],
 }
 
+function poLine(
+  purchaseOrderId: string,
+  orderDate: Date,
+  over: Partial<{ contractId: string | null; vendorItemNo: string; extendedPrice: number; poContractId: string | null }> = {},
+) {
+  return {
+    purchaseOrderId,
+    vendorItemNo: over.vendorItemNo ?? "ITEM-1",
+    sku: null,
+    unitPrice: 10,
+    extendedPrice: over.extendedPrice ?? 10,
+    contractId: over.contractId === undefined ? "c-1" : over.contractId,
+    purchaseOrder: { orderDate, contractId: over.poContractId ?? null },
+  }
+}
+
 beforeEach(() => {
   findManyMock.mockReset()
+  contractFindManyMock.mockReset().mockResolvedValue([])
+  queryRawMock.mockReset().mockResolvedValue([])
+  pricingFindManyMock.mockReset().mockResolvedValue([])
   deleteManyMock.mockReset().mockResolvedValue({ count: 0 })
   createManyMock.mockReset().mockResolvedValue({ count: 0 })
 })
@@ -51,10 +76,9 @@ beforeEach(() => {
 describe("recomputePoAccrualForTerm", () => {
   it("counts POs and applies cumulative tier rate", async () => {
     findManyMock.mockResolvedValue(
-      Array.from({ length: 12 }, (_, i) => ({
-        id: `po-${i}`,
-        orderDate: new Date(Date.UTC(2025, 5, 1 + (i % 28))),
-      })),
+      Array.from({ length: 12 }, (_, i) =>
+        poLine(`po-${i}`, new Date(Date.UTC(2025, 5, 1 + (i % 28)))),
+      ),
     )
     const r = await recomputePoAccrualForTerm({
       contractId: "c-1",
@@ -69,7 +93,43 @@ describe("recomputePoAccrualForTerm", () => {
     expect(createManyMock).toHaveBeenCalledOnce()
   })
 
-  it("queries with submitted/approved/received status and within window", async () => {
+  it("counts a PO once however many of its lines are on the contract, and never for another contract's lines", async () => {
+    const day = new Date(Date.UTC(2025, 5, 1))
+    findManyMock.mockResolvedValue([
+      ...Array.from({ length: 10 }, (_, i) => poLine(`po-${i}`, day)),
+      poLine("po-0", day, { vendorItemNo: "ITEM-2" }),
+      poLine("po-other", day, { contractId: "c-other" }),
+      poLine("po-other-2", day, { contractId: "c-other" }),
+    ])
+    const r = await recomputePoAccrualForTerm({
+      contractId: "c-1",
+      vendorId: "v-1",
+      facilityId: "f-1",
+      contractEffectiveDate: new Date(Date.UTC(2025, 0, 1)),
+      contractExpirationDate: new Date(Date.UTC(2026, 11, 31)),
+      term: TERM_BASE,
+    })
+    expect(r.sumEarned).toBe(2_000)
+  })
+
+  it("does not count a PO whose only line is off-contract", async () => {
+    const day = new Date(Date.UTC(2025, 5, 1))
+    findManyMock.mockResolvedValue([
+      poLine("po-1", day),
+      poLine("po-off", day, { contractId: null, vendorItemNo: "NOT-PRICED" }),
+    ])
+    const r = await recomputePoAccrualForTerm({
+      contractId: "c-1",
+      vendorId: "v-1",
+      facilityId: "f-1",
+      contractEffectiveDate: new Date(Date.UTC(2025, 0, 1)),
+      contractExpirationDate: new Date(Date.UTC(2026, 11, 31)),
+      term: TERM_BASE,
+    })
+    expect(r.sumEarned).toBe(50)
+  })
+
+  it("queries committed POs only (approved, sent, completed) within the window", async () => {
     findManyMock.mockResolvedValue([])
     await recomputePoAccrualForTerm({
       contractId: "c-1",
@@ -79,15 +139,12 @@ describe("recomputePoAccrualForTerm", () => {
       contractExpirationDate: new Date(Date.UTC(2026, 11, 31)),
       term: TERM_BASE,
     })
-    const args = findManyMock.mock.calls[0][0]
-    expect(args.where.vendorId).toEqual({ in: ["v-1"] })
-    expect(args.where.facilityId).toBe("f-1")
-    expect(args.where.status.in).toEqual([
-      "pending",
-      "approved",
-      "sent",
-      "completed",
-    ])
+    const po = findManyMock.mock.calls[0][0].where.purchaseOrder
+    expect(po.vendorId).toEqual({ in: ["v-1"] })
+    expect(po.facilityId).toBe("f-1")
+    expect(po.status.in).toEqual(["approved", "sent", "completed"])
+    expect(po.orderDate.gte).toBeInstanceOf(Date)
+    expect(po.orderDate.lte).toBeInstanceOf(Date)
   })
 
   it("#2: spans the full vendor set for grouped contracts", async () => {
@@ -101,8 +158,8 @@ describe("recomputePoAccrualForTerm", () => {
       contractExpirationDate: new Date(Date.UTC(2026, 11, 31)),
       term: TERM_BASE,
     })
-    const args = findManyMock.mock.calls[0][0]
-    expect(args.where.vendorId).toEqual({ in: ["v-1", "v-2"] })
+    const po = findManyMock.mock.calls[0][0].where.purchaseOrder
+    expect(po.vendorId).toEqual({ in: ["v-1", "v-2"] })
   })
 
   it("idempotent: deletes prior auto-po rows for the term before insert", async () => {

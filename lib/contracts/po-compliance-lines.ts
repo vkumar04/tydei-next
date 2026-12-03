@@ -15,6 +15,8 @@ export interface POComplianceLine {
 
 export interface POComplianceCandidate extends LineContractCandidate {
   contractExpirationDate: Date
+  pricingEffectiveDate?: Date | null
+  pricingExpirationDate?: Date | null
 }
 
 export function unlinkedPOLineSkuKeys(
@@ -22,11 +24,36 @@ export function unlinkedPOLineSkuKeys(
 ): string[] {
   const keys = new Set<string>()
   for (const line of lines) {
-    if (line.lineContractId || line.poContractId) continue
+    if (line.lineContractId) continue
     const key = poLineSkuKey(line)
     if (key) keys.add(key)
   }
   return Array.from(keys)
+}
+
+function candidateInForce(c: POComplianceCandidate, time: number): boolean {
+  if (c.contractEffectiveDate.getTime() > time) return false
+  if (c.contractExpirationDate.getTime() < time) return false
+  if (c.pricingEffectiveDate && c.pricingEffectiveDate.getTime() > time) return false
+  if (c.pricingExpirationDate && c.pricingExpirationDate.getTime() < time) return false
+  return true
+}
+
+export function poLineAttributedContractId(
+  line: POComplianceLine,
+  candidatesBySku: ReadonlyMap<string, readonly POComplianceCandidate[]>,
+): string | null {
+  if (line.lineContractId) return line.lineContractId
+  const key = poLineSkuKey(line)
+  const time = line.orderDate.getTime()
+  const inForce = (key ? (candidatesBySku.get(key) ?? []) : []).filter((c) =>
+    candidateInForce(c, time),
+  )
+  const picked = pickLineContract(inForce, {
+    unitPrice: line.unitPrice,
+    contractId: line.poContractId,
+  })
+  return picked?.contractId ?? null
 }
 
 export function poLineBelongsToContract(
@@ -34,17 +61,8 @@ export function poLineBelongsToContract(
   contractId: string,
   candidatesBySku: ReadonlyMap<string, readonly POComplianceCandidate[]>,
 ): boolean {
-  if (line.lineContractId) return line.lineContractId === contractId
-  if (line.poContractId) return line.poContractId === contractId
-  const key = poLineSkuKey(line)
-  const time = line.orderDate.getTime()
-  const inForce = (key ? (candidatesBySku.get(key) ?? []) : []).filter(
-    (c) =>
-      c.contractEffectiveDate.getTime() <= time &&
-      c.contractExpirationDate.getTime() >= time,
-  )
-  const picked = pickLineContract(inForce, { unitPrice: line.unitPrice })
-  return picked === null || picked.contractId === contractId
+  const attributed = poLineAttributedContractId(line, candidatesBySku)
+  return attributed === null || attributed === contractId
 }
 
 export function poLinesForContract<T extends POComplianceLine>(input: {

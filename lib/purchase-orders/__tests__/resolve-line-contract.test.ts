@@ -7,6 +7,7 @@ import {
 } from "@/lib/purchase-orders/resolve-line-contract"
 import { rankPOProducts } from "@/lib/purchase-orders/product-search"
 import {
+  poLineAttributedContractId,
   poLineBelongsToContract,
   poLinesForContract,
   type POComplianceCandidate,
@@ -183,10 +184,33 @@ describe("compliance line attribution", () => {
     expect(poLineBelongsToContract(linked, "c-flex", candidates)).toBe(false)
   })
 
-  it("falls back to the PO's contract for a line without its own link", () => {
-    const viaPo = line({ poContractId: "c-flex", vendorItemNo: "MAKO-1" })
-    expect(poLineBelongsToContract(viaPo, "c-flex", candidates)).toBe(true)
-    expect(poLineBelongsToContract(viaPo, "c-mako", candidates)).toBe(false)
+  it("prefers the PO's contract for an unlinked line only when that contract prices the item", () => {
+    const onBoth = line({ poContractId: "c-flex", vendorItemNo: "BOTH-1", unitPrice: 4249.5 })
+    expect(poLineBelongsToContract(onBoth, "c-flex", candidates)).toBe(true)
+    expect(poLineBelongsToContract(onBoth, "c-mako", candidates)).toBe(false)
+    const makoItem = line({ poContractId: "c-flex", vendorItemNo: "MAKO-1" })
+    expect(poLineBelongsToContract(makoItem, "c-mako", candidates)).toBe(true)
+    expect(poLineBelongsToContract(makoItem, "c-flex", candidates)).toBe(false)
+  })
+
+  it("treats an off-contract line the same on a single-contract PO and on an all-off-contract PO", () => {
+    const onSingle = line({ poContractId: "c-flex", vendorItemNo: "QA-CUSTOM-001" })
+    const onNone = line({ poContractId: null, vendorItemNo: "QA-CUSTOM-001" })
+    for (const l of [onSingle, onNone]) {
+      expect(poLineAttributedContractId(l, candidates)).toBeNull()
+      expect(poLineBelongsToContract(l, "c-mako", candidates)).toBe(true)
+      expect(poLineBelongsToContract(l, "c-flex", candidates)).toBe(true)
+    }
+  })
+
+  it("ignores a pricing row outside its own dates", () => {
+    const dated = new Map<string, POComplianceCandidate[]>([
+      ["dated-1", [{ ...mako, pricingEffectiveDate: new Date("2026-07-01"), pricingExpirationDate: null }]],
+    ])
+    const before = line({ vendorItemNo: "DATED-1", orderDate: new Date("2026-06-01") })
+    const after = line({ vendorItemNo: "DATED-1", orderDate: new Date("2026-07-02") })
+    expect(poLineAttributedContractId(before, dated)).toBeNull()
+    expect(poLineAttributedContractId(after, dated)).toBe("c-mako")
   })
 
   it("attributes an unlinked line to the contract that prices its item", () => {
