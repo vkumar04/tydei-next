@@ -453,14 +453,20 @@ export async function deletePayorContract(
   return toSafeResult("deletePayorContract", { payorContractId: id }, async () => {
     const session = await requireAdmin()
     const contractId = idSchema.parse(id)
-    const deleted = await prisma.payorContract.delete({
-      where: { id: contractId },
-      select: {
-        id: true,
-        facilityId: true,
-        payorName: true,
-        contractNumber: true,
-      },
+    const deleted = await prisma.$transaction(async (tx) => {
+      await tx.case.updateMany({
+        where: { payorContractId: contractId },
+        data: { payorContractId: null, payorLinkSource: null },
+      })
+      return tx.payorContract.delete({
+        where: { id: contractId },
+        select: {
+          id: true,
+          facilityId: true,
+          payorName: true,
+          contractNumber: true,
+        },
+      })
     })
     await logAudit({
       userId: session.user.id,
@@ -558,6 +564,12 @@ export async function assignPayorContractToFacility(
           contractNumber: existing.contractNumber,
           excludeId: existing.id,
         })
+        if (existing.facilityId !== targetFacilityId) {
+          await tx.case.updateMany({
+            where: { payorContractId: existing.id, facilityId: existing.facilityId },
+            data: { payorContractId: null, payorLinkSource: null },
+          })
+        }
         await tx.payorContract.update({
           where: { id: existing.id, facilityId: existing.facilityId },
           data: { facilityId: targetFacilityId },

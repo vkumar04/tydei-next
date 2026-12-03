@@ -258,21 +258,44 @@ export function compatiblePayorContracts<T extends PayorContractIdentity>(
   }
 }
 
+export interface CasePayorLink {
+  payorClass: string | null | undefined
+  payorContractId: string | null | undefined
+}
+
+export function linkedPayorContract<T extends { id: string }>(
+  facilityContracts: readonly T[],
+  payorContractId: string | null | undefined,
+): T | null {
+  if (!payorContractId) return null
+  return facilityContracts.find((c) => c.id === payorContractId) ?? null
+}
+
+export function payorContractsForCase<
+  T extends PayorContractIdentity & { id: string },
+>(facilityContracts: readonly T[], c: CasePayorLink): T[] {
+  const linked = linkedPayorContract(facilityContracts, c.payorContractId)
+  if (linked) return [linked]
+  return compatiblePayorContracts(facilityContracts, casePayorProfile(c.payorClass))
+}
+
 export function casesCompatibleWithPayorContract<
   T extends PayorContractIdentity & { id: string },
 >(
   payorContractId: string,
   facilityContracts: readonly T[],
-): (payorClass: string | null | undefined) => boolean {
+): (c: CasePayorLink) => boolean {
   const memo = new Map<string, boolean>()
-  return (payorClass) => {
-    const key = payorClass ?? ""
+  return (c) => {
+    const linked = linkedPayorContract(facilityContracts, c.payorContractId)
+    if (linked) return linked.id === payorContractId
+    const key = c.payorClass ?? ""
     const cached = memo.get(key)
     if (cached !== undefined) return cached
     const ok = compatiblePayorContracts(
       facilityContracts,
-      casePayorProfile(payorClass),
-    ).some((c) => c.id === payorContractId)
+      casePayorProfile(c.payorClass),
+    ).some((x) => x.id === payorContractId)
     memo.set(key, ok)
     return ok
   }

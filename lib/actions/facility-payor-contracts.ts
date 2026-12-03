@@ -158,13 +158,19 @@ export async function deleteFacilityPayorContract(id: string) {
   const session = await requireFacility()
   await requireCanMutate()
 
-  const existing = await prisma.payorContract.findUniqueOrThrow({
-    where: { id, facilityId: session.facility.id },
-    select: { s3Key: true },
-  })
-
-  await prisma.payorContract.delete({
-    where: { id, facilityId: session.facility.id },
+  const existing = await prisma.$transaction(async (tx) => {
+    const found = await tx.payorContract.findUniqueOrThrow({
+      where: { id, facilityId: session.facility.id },
+      select: { s3Key: true },
+    })
+    await tx.case.updateMany({
+      where: { payorContractId: id, facilityId: session.facility.id },
+      data: { payorContractId: null, payorLinkSource: null },
+    })
+    await tx.payorContract.delete({
+      where: { id, facilityId: session.facility.id },
+    })
+    return found
   })
 
   if (existing.s3Key) {

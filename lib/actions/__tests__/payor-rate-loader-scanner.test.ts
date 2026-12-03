@@ -10,6 +10,8 @@ const SCHEDULE_OWNERS = new Set([
   "lib/case-costing/payor-rate-schedule.ts",
 ])
 
+const COMPATIBILITY_OWNERS = new Set(["lib/case-costing/payor-compatibility.ts"])
+
 const CPT_RATE_READERS: Record<string, string> = {
   "lib/case-costing/payor-rate-schedule.ts": "the canonical rate loader",
   "lib/case-costing/payor-contract-writes.ts": "atomic rate import merges onto the stored rates",
@@ -47,6 +49,8 @@ function scan() {
   const storedActive: string[] = []
   const unselectedReads: string[] = []
   const pricingWithoutPayor: string[] = []
+  const pricingWithoutLink: string[] = []
+  const compatibilityWithoutLink: string[] = []
   for (const root of SCAN_ROOTS) {
     for (const path of files(join(ROOT, root))) {
       const rel = relative(ROOT, path)
@@ -59,7 +63,17 @@ function scan() {
         for (const m of src.matchAll(/\bresolveCaseReimbursement\(/g)) {
           const body = callBody(src, m.index ?? 0, m[0].length)
           if (!/\bpayorClass\b/.test(body)) pricingWithoutPayor.push(lineOf(m.index ?? 0))
+          if (!/\bpayorContractId\b/.test(body)) pricingWithoutLink.push(lineOf(m.index ?? 0))
         }
+      }
+      if (/\bcasesCompatibleWithPayorContract\(/.test(src) && !COMPATIBILITY_OWNERS.has(rel)) {
+        for (const m of src.matchAll(/\bcompatible\(/g)) {
+          const body = callBody(src, m.index ?? 0, m[0].length)
+          if (!/\bpayorClass\b/.test(body) || !/\bpayorContractId\b/.test(body)) {
+            compatibilityWithoutLink.push(lineOf(m.index ?? 0))
+          }
+        }
+        if (!/\bcompatible\(/.test(src)) compatibilityWithoutLink.push(rel)
       }
       for (const m of src.matchAll(PAYOR_CALL)) {
         const body = callBody(src, m.index ?? 0, m[0].length)
@@ -76,6 +90,8 @@ function scan() {
     storedActive,
     unselectedReads,
     pricingWithoutPayor,
+    pricingWithoutLink,
+    compatibilityWithoutLink,
   }
 }
 
@@ -100,6 +116,14 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
 
   it("every case-pricing call passes the case's payorClass", () => {
     expect(found.pricingWithoutPayor).toEqual([])
+  })
+
+  it("every case-pricing call passes the case's payorContractId", () => {
+    expect(found.pricingWithoutLink).toEqual([])
+  })
+
+  it("every single-contract compatibility check passes payorClass and payorContractId", () => {
+    expect(found.compatibilityWithoutLink).toEqual([])
   })
 
   it("every case-pricing surface calls loadPayorRateSchedule", () => {

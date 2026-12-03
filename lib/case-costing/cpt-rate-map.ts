@@ -3,8 +3,9 @@ import {
   type PayorContractDate,
 } from "./payor-contract-term"
 import {
-  casePayorProfile,
-  compatiblePayorContracts,
+  linkedPayorContract,
+  payorContractsForCase,
+  type CasePayorLink,
   type PayorContractType,
 } from "./payor-compatibility"
 
@@ -53,7 +54,7 @@ export interface ScheduleContract {
 export interface CptRateSchedule {
   rates: Map<string, RateBucket[]>
   contracts: readonly ScheduleContract[]
-  compatibleContractIds: (payorClass: string | null) => ReadonlySet<string>
+  compatibleContractIds: (c: CasePayorLink) => ReadonlySet<string>
 }
 
 export function buildCptRateSchedule(
@@ -99,16 +100,15 @@ export function buildCptRateSchedule(
     payorName: pc.payorName,
   }))
   const compatibleByClass = new Map<string, ReadonlySet<string>>()
-  const compatibleContractIds = (payorClass: string | null) => {
-    const key = payorClass ?? ""
-    const cached = compatibleByClass.get(key)
+  const compatibleByLink = new Map<string, ReadonlySet<string>>()
+  const compatibleContractIds = (c: CasePayorLink) => {
+    const linked = linkedPayorContract(contracts, c.payorContractId)
+    const cache = linked ? compatibleByLink : compatibleByClass
+    const key = linked ? linked.id : (c.payorClass ?? "")
+    const cached = cache.get(key)
     if (cached) return cached
-    const ids = new Set(
-      compatiblePayorContracts(contracts, casePayorProfile(payorClass)).map(
-        (c) => c.id,
-      ),
-    )
-    compatibleByClass.set(key, ids)
+    const ids = new Set(payorContractsForCase(contracts, c).map((x) => x.id))
+    cache.set(key, ids)
     return ids
   }
   return { rates: schedule, contracts, compatibleContractIds }
@@ -146,6 +146,7 @@ export function rateAsOf(
 export interface CaseForReimbursement {
   storedReimbursement: number
   payorClass: string | null
+  payorContractId: string | null
   primaryCptCode: string | null
   procedureCptCodes: Array<string | null>
 }
@@ -157,7 +158,7 @@ export function resolveCaseReimbursement(
   today: Date = new Date(),
 ): number {
   if (c.storedReimbursement > 0) return c.storedReimbursement
-  const allowed = schedule.compatibleContractIds(c.payorClass)
+  const allowed = schedule.compatibleContractIds(c)
   if (allowed.size === 0) return 0
   const bucketsFor = (code: string) =>
     schedule.rates.get(code)?.filter((b) => allowed.has(b.payorContractId))

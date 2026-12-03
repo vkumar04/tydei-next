@@ -9,8 +9,11 @@ const m = vi.hoisted(() => ({
   remove: vi.fn(),
   queryRaw: vi.fn(),
   facilityFind: vi.fn(),
+  caseUpdateMany: vi.fn(),
   logAudit: vi.fn(),
 }))
+
+const order = vi.hoisted(() => ({ calls: [] as string[], inTransaction: false }))
 
 vi.mock("@/lib/db", () => {
   const client = {
@@ -23,8 +26,16 @@ vi.mock("@/lib/db", () => {
       delete: m.remove,
     },
     facility: { findUniqueOrThrow: m.facilityFind },
+    case: { updateMany: m.caseUpdateMany },
     $queryRaw: m.queryRaw,
-    $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(client),
+    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
+      order.inTransaction = true
+      try {
+        return await fn(client)
+      } finally {
+        order.inTransaction = false
+      }
+    },
   }
   return { prisma: client }
 })
@@ -78,10 +89,15 @@ beforeEach(() => {
   m.queryRaw.mockResolvedValue([])
   m.create.mockResolvedValue({ id: "pc-new" })
   m.findUniqueOrThrow.mockResolvedValue(EXISTING)
-  m.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
-    ...EXISTING,
-    ...data,
-  }))
+  order.calls = []
+  m.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+    order.calls.push(`update:${order.inTransaction}`)
+    return { ...EXISTING, ...data }
+  })
+  m.caseUpdateMany.mockImplementation(async () => {
+    order.calls.push(`unlink:${order.inTransaction}`)
+    return { count: 2 }
+  })
 })
 
 describe("createPayorContract", () => {
@@ -198,6 +214,43 @@ describe("deletePayorContract / assignPayorContractToFacility", () => {
     })
     expect(await deletePayorContract("pc-1")).toEqual({ ok: true, data: { id: "pc-1" } })
     expect(m.logAudit.mock.calls[0]![0].action).toBe("payor_contract.deleted")
+  })
+
+  it("clears the link and its source on every linked case before deleting, in one transaction", async () => {
+    m.remove.mockImplementation(async () => {
+      order.calls.push(`delete:${order.inTransaction}`)
+      return { id: "pc-1", facilityId: "fac-1", payorName: "Aetna", contractNumber: "A-1" }
+    })
+    await deletePayorContract("pc-1")
+    expect(m.caseUpdateMany).toHaveBeenCalledWith({
+      where: { payorContractId: "pc-1" },
+      data: { payorContractId: null, payorLinkSource: null },
+    })
+    expect(order.calls).toEqual(["unlink:true", "delete:true"])
+  })
+
+  it("moving a contract clears the links from the old facility's cases in the same transaction", async () => {
+    m.facilityFind.mockResolvedValue({ id: "fac-2" })
+    await assignPayorContractToFacility("pc-1", "fac-2")
+    expect(m.caseUpdateMany).toHaveBeenCalledWith({
+      where: { payorContractId: "pc-1", facilityId: "fac-1" },
+      data: { payorContractId: null, payorLinkSource: null },
+    })
+    expect(order.calls).toEqual(["unlink:true", "update:true"])
+  })
+
+  it("a refused move leaves the links alone", async () => {
+    m.facilityFind.mockResolvedValue({ id: "fac-2" })
+    m.findMany.mockResolvedValue([{ id: "pc-9", payorName: "AETNA." }])
+    await assignPayorContractToFacility("pc-1", "fac-2")
+    expect(m.caseUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it("re-assigning a contract to its own facility keeps its links", async () => {
+    m.facilityFind.mockResolvedValue({ id: "fac-1" })
+    const result = await assignPayorContractToFacility("pc-1", "fac-1")
+    expect(result.ok).toBe(true)
+    expect(m.caseUpdateMany).not.toHaveBeenCalled()
   })
 
   it("refuses to move a contract onto a facility that already has its canonical twin", async () => {

@@ -50,6 +50,7 @@ function price(
     {
       storedReimbursement: stored,
       payorClass,
+      payorContractId: null,
       primaryCptCode: CPT,
       procedureCptCodes: [],
     },
