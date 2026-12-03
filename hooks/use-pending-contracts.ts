@@ -76,8 +76,15 @@ function invalidateAllContractDownstream(qc: ReturnType<typeof useQueryClient>) 
 export function useApprovePendingContract() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, reviewedBy }: { id: string; reviewedBy: string }) =>
-      approvePendingContract(id, reviewedBy),
+    mutationFn: ({
+      id,
+      reviewedBy,
+      submittedAt,
+    }: {
+      id: string
+      reviewedBy: string
+      submittedAt: string
+    }) => approvePendingContract(id, reviewedBy, submittedAt),
     onSuccess: async (result) => {
       await invalidateAllContractDownstream(qc)
       toast.success("Contract approved")
@@ -90,8 +97,17 @@ export function useApprovePendingContract() {
 export function useRejectPendingContract() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, reviewedBy, notes }: { id: string; reviewedBy: string; notes: string }) =>
-      rejectPendingContract(id, reviewedBy, notes),
+    mutationFn: ({
+      id,
+      reviewedBy,
+      notes,
+      submittedAt,
+    }: {
+      id: string
+      reviewedBy: string
+      notes: string
+      submittedAt: string
+    }) => rejectPendingContract(id, reviewedBy, notes, submittedAt),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: queryKeys.pendingContracts.all })
       toast.success("Contract rejected")
@@ -103,8 +119,17 @@ export function useRejectPendingContract() {
 export function useRequestRevision() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, reviewedBy, notes }: { id: string; reviewedBy: string; notes: string }) =>
-      requestRevision(id, reviewedBy, notes),
+    mutationFn: ({
+      id,
+      reviewedBy,
+      notes,
+      submittedAt,
+    }: {
+      id: string
+      reviewedBy: string
+      notes: string
+      submittedAt: string
+    }) => requestRevision(id, reviewedBy, notes, submittedAt),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: queryKeys.pendingContracts.all })
       toast.success("Revision requested")

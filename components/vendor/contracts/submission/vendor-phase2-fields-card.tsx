@@ -22,6 +22,7 @@ export function VendorPhase2FieldsCard(props: {
   gpoAffiliation: string
   onGpoAffiliationChange: (v: string) => void
   showCapital: boolean
+  capitalValuesOnItems: boolean
   capitalCost: string
   onCapitalCostChange: (v: string) => void
   interestRate: string
@@ -107,83 +108,93 @@ export function VendorPhase2FieldsCard(props: {
                 Required for capital + tie-in contracts so the facility
                 can render the amortization schedule on approve.
               </p>
+              {props.capitalValuesOnItems && (
+                <p className="text-xs text-muted-foreground" data-testid="capital-values-on-items">
+                  Cost, down payment, interest rate, term and payment cadence are entered on
+                  each capital item below. The contract is built from those items.
+                </p>
+              )}
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1">
-                <Label htmlFor="vc-capital-cost">Capital Cost</Label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
-                  <Input
-                    id="vc-capital-cost"
-                    type="number"
-                    step="0.01"
-                    value={props.capitalCost}
-                    onChange={(e) => props.onCapitalCostChange(e.target.value)}
-                    className="pl-7"
-                    placeholder="0"
-                  />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="vc-interest-rate">Interest Rate (%)</Label>
-                <div className="relative">
-                  <Input
-                    id="vc-interest-rate"
-                    type="number"
-                    step="0.01"
-                    value={props.interestRate}
-                    onChange={(e) => props.onInterestRateChange(e.target.value)}
-                    placeholder="0"
-                    className="pr-8"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">%</span>
-                </div>
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="vc-term-months">Term (months)</Label>
-                <Input
-                  id="vc-term-months"
-                  type="number"
-                  min="0"
-                  value={props.termMonths}
-                  onChange={(e) => props.onTermMonthsChange(e.target.value)}
-                  placeholder="60"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="vc-down-payment">Down Payment</Label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
-                  <Input
-                    id="vc-down-payment"
-                    type="number"
-                    step="0.01"
-                    value={props.downPayment}
-                    onChange={(e) => props.onDownPaymentChange(e.target.value)}
-                    className="pl-7"
-                    placeholder="0"
-                  />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="vc-payment-cadence">Payment Cadence</Label>
-                <Select
-                  value={props.paymentCadence}
-                  onValueChange={(v) =>
-                    props.onPaymentCadenceChange(v as "monthly" | "quarterly" | "semi_annual" | "annual")
-                  }
-                >
-                  <SelectTrigger id="vc-payment-cadence">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="monthly">Monthly</SelectItem>
-                    <SelectItem value="quarterly">Quarterly</SelectItem>
-                    <SelectItem value="semi_annual">Semi-Annual</SelectItem>
-                    <SelectItem value="annual">Annual</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              {!props.capitalValuesOnItems && (
+                <>
+                  <div className="space-y-1">
+                    <Label htmlFor="vc-capital-cost">Capital Cost</Label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
+                      <Input
+                        id="vc-capital-cost"
+                        type="number"
+                        step="0.01"
+                        value={props.capitalCost}
+                        onChange={(e) => props.onCapitalCostChange(e.target.value)}
+                        className="pl-7"
+                        placeholder="0"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="vc-interest-rate">Interest Rate (%)</Label>
+                    <div className="relative">
+                      <Input
+                        id="vc-interest-rate"
+                        type="number"
+                        step="0.01"
+                        value={props.interestRate}
+                        onChange={(e) => props.onInterestRateChange(e.target.value)}
+                        placeholder="0"
+                        className="pr-8"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">%</span>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="vc-term-months">Term (months)</Label>
+                    <Input
+                      id="vc-term-months"
+                      type="number"
+                      min="0"
+                      value={props.termMonths}
+                      onChange={(e) => props.onTermMonthsChange(e.target.value)}
+                      placeholder="60"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="vc-down-payment">Down Payment</Label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
+                      <Input
+                        id="vc-down-payment"
+                        type="number"
+                        step="0.01"
+                        value={props.downPayment}
+                        onChange={(e) => props.onDownPaymentChange(e.target.value)}
+                        className="pl-7"
+                        placeholder="0"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="vc-payment-cadence">Payment Cadence</Label>
+                    <Select
+                      value={props.paymentCadence}
+                      onValueChange={(v) =>
+                        props.onPaymentCadenceChange(v as "monthly" | "quarterly" | "semi_annual" | "annual")
+                      }
+                    >
+                      <SelectTrigger id="vc-payment-cadence">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="monthly">Monthly</SelectItem>
+                        <SelectItem value="quarterly">Quarterly</SelectItem>
+                        <SelectItem value="semi_annual">Semi-Annual</SelectItem>
+                        <SelectItem value="annual">Annual</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </>
+              )}
               <div className="space-y-1">
                 <Label htmlFor="vc-amortization-shape">Amortization</Label>
                 <Select

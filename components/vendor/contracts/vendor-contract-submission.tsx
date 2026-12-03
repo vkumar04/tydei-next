@@ -325,6 +325,10 @@ export function VendorContractSubmission({
           financedTotal: Number(capitalCost) || Number(contractTotal) || 0,
           contractName,
           description,
+          downPayment: Number(downPayment) || null,
+          interestRatePercent: Number(interestRate) || null,
+          termMonths: Number(termMonths) || null,
+          paymentCadence,
         }),
       ])
     }
@@ -677,13 +681,15 @@ export function VendorContractSubmission({
         : undefined,
       ...(contractType === "capital" || contractType === "tie_in"
         ? {
-            capitalCost: capitalCost ? parseFloat(capitalCost) : undefined,
-            interestRate: interestRate
-              ? parseFloat(interestRate) / 100
-              : undefined,
-            termMonths: termMonths ? parseInt(termMonths, 10) : undefined,
-            downPayment: downPayment ? parseFloat(downPayment) : undefined,
-            paymentCadence,
+            ...(capitalItems.length === 0 && {
+              capitalCost: capitalCost ? parseFloat(capitalCost) : undefined,
+              interestRate: interestRate
+                ? parseFloat(interestRate) / 100
+                : undefined,
+              termMonths: termMonths ? parseInt(termMonths, 10) : undefined,
+              downPayment: downPayment ? parseFloat(downPayment) : undefined,
+              paymentCadence,
+            }),
             amortizationShape: capitalItems.some(
               (it) => it.paymentType === "variable" && (it.customRows?.length ?? 0) > 0,
             )
@@ -928,6 +934,7 @@ export function VendorContractSubmission({
               showCapital={
                 contractType === "capital" || contractType === "tie_in"
               }
+              capitalValuesOnItems={capitalItems.length > 0}
               capitalCost={capitalCost}
               onCapitalCostChange={setCapitalCost}
               interestRate={interestRate}

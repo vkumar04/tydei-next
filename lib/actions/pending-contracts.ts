@@ -3,7 +3,7 @@
 import { ZodError } from "zod"
 import { prisma } from "@/lib/db"
 import { invalidateContractAnalytics, invalidateFacilityAnalytics, invalidateVendorAnalytics } from "@/lib/actions/analytics/_cache"
-import type { Prisma, PendingContract } from "@/lib/generated/prisma/client"
+import { Prisma, type PendingContract } from "@/lib/generated/prisma/client"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { pendingContractDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
@@ -38,7 +38,7 @@ import {
   extractPendingPricingItems,
   extractPendingTerms,
   buildCapitalLineItemsFromPending,
-  extractPendingCustomSchedule,
+  pendingApprovalCustomRows,
   pendingCapitalScheduleProblem,
   STORED_SCHEDULE_PROBLEM_PREFIX,
   STORED_SCHEDULE_REMEDY,
@@ -50,6 +50,12 @@ import {
 } from "@/lib/contracts/custom-capital-schedule"
 import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import {
+  capitalColumnConflicts,
+  capitalColumnsFromItems,
+  isCapitalContractType,
+  readStoredCapitalItems,
+} from "@/lib/contracts/pending-capital-items"
+import {
   notifyFacilityOfPendingContract,
   notifyVendorOfPendingDecision,
 } from "@/lib/actions/notifications"
@@ -58,6 +64,25 @@ import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
+
+const EDITABLE_PENDING_STATUSES = ["draft", "revision_requested", "rejected"] as const
+
+const PENDING_NOT_EDITABLE_MESSAGE =
+  "This submission can no longer be edited: it was not found, or it is no longer a draft, rejected or revision-requested submission. Reload the page."
+
+const STALE_REVIEW_MESSAGE =
+  "This submission changed since you opened it. Reload to review the latest version."
+
+function assertReviewedVersion(
+  pending: { status: string; submittedAt: Date },
+  expectedSubmittedAt: unknown,
+): void {
+  const expected =
+    typeof expectedSubmittedAt === "string" ? new Date(expectedSubmittedAt).getTime() : Number.NaN
+  if (expected !== pending.submittedAt.getTime() || pending.status !== "submitted") {
+    throw new Error(STALE_REVIEW_MESSAGE)
+  }
+}
 
 function pendingTermCategoryIds(terms: unknown): string[] {
   return extractPendingTerms(terms, null).flatMap((t) => t.scopedCategoryIds)
@@ -154,26 +179,20 @@ async function materializePending(
           ...(() => {
             const items = buildCapitalLineItemsFromPending(pending)
             if (items.length === 0) return {}
-            const customRows =
-              pending.amortizationShape === "symmetrical"
-                ? []
-                : extractPendingCustomSchedule(pending.capitalLineItems)
+            const customRows = pendingApprovalCustomRows(pending)
             const first = items[0]!
-            const financed = Math.max(
-              0,
-              Number(first.contractTotal) - Number(first.initialSales),
-            )
-            if (customRows.length === 0 || financed <= 0) {
+            const financed = Math.max(0, first.contractTotal - first.initialSales)
+            if (customRows.length === 0) {
               return { capitalLineItems: { create: items } }
             }
             const entries = buildCustomAmortizationEntries({
               financedPrincipal: financed,
-              annualInterestRate: Number(first.interestRate),
+              annualInterestRate: first.interestRate,
               cadence: normalizeCadence(first.paymentCadence),
               rows: customRows,
             })
             const balanceProblem = customScheduleBalanceProblem(entries, financed, {
-              annualInterestRate: Number(first.interestRate),
+              annualInterestRate: first.interestRate,
             })
             if (balanceProblem) {
               throw new Error(
@@ -354,6 +373,7 @@ async function materializePending(
           id: pending.id,
           vendorId: pending.vendorId,
           status: "submitted",
+          submittedAt: pending.submittedAt,
         },
         data: {
           status: "approved",
@@ -557,6 +577,16 @@ export async function createPendingContract(input: CreatePendingContractInput) {
     resolvedFacilityName = facility?.name ?? data.facilityName
   }
 
+  const itemColumns = capitalColumnsFromItems(data.capitalLineItems ?? [])
+  if (itemColumns) {
+    const conflicts = capitalColumnConflicts(itemColumns, data)
+    if (conflicts.length > 0) {
+      throw new Error(
+        `${conflicts.join(", ")} ${conflicts.length === 1 ? "does" : "do"} not match this submission's capital items. Capital values are entered on the capital items, and approval builds the contract from them. Reload the form and submit again.`,
+      )
+    }
+  }
+
   let contract: Awaited<ReturnType<typeof prisma.pendingContract.create>>
   try {
     contract = await prisma.pendingContract.create({
@@ -591,12 +621,14 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       ...(data.terminationNoticeDays !== undefined && {
         terminationNoticeDays: data.terminationNoticeDays,
       }),
-      ...(data.capitalCost !== undefined && { capitalCost: data.capitalCost }),
-      ...(data.interestRate !== undefined && { interestRate: data.interestRate }),
-      ...(data.termMonths !== undefined && { termMonths: data.termMonths }),
-      ...(data.downPayment !== undefined && { downPayment: data.downPayment }),
-      ...(data.paymentCadence !== undefined && {
-        paymentCadence: data.paymentCadence,
+      ...(itemColumns ?? {
+        ...(data.capitalCost !== undefined && { capitalCost: data.capitalCost }),
+        ...(data.interestRate !== undefined && { interestRate: data.interestRate }),
+        ...(data.termMonths !== undefined && { termMonths: data.termMonths }),
+        ...(data.downPayment !== undefined && { downPayment: data.downPayment }),
+        ...(data.paymentCadence !== undefined && {
+          paymentCadence: data.paymentCadence,
+        }),
       }),
       ...(data.amortizationShape !== undefined && {
         amortizationShape: data.amortizationShape,
@@ -695,43 +727,32 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
     await assertNoPrivateCategoryIds(prisma, pendingTermCategoryIds(data.terms))
   }
 
-  if (data.capitalLineItems !== undefined) {
-    const shape =
-      data.amortizationShape !== undefined
-        ? data.amortizationShape
-        : (
-            await prisma.pendingContract.findFirst({
-              where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
-              select: { amortizationShape: true },
-            })
-          )?.amortizationShape
+  const scopedWhere = {
+    id,
+    vendorId: vendor.id,
+    AND: [pendingContractDivisionVisibleWhere(divisionIds)],
+  }
+
+  const leavingCapital =
+    data.contractType !== undefined && !isCapitalContractType(data.contractType)
+
+  if (
+    !leavingCapital &&
+    data.capitalLineItems !== undefined &&
+    data.amortizationShape !== undefined
+  ) {
     const scheduleProblem = pendingCapitalScheduleProblem({
       capitalLineItems: data.capitalLineItems,
-      amortizationShape: shape,
+      amortizationShape: data.amortizationShape,
     })
     if (scheduleProblem) {
       throw new Error(`The per-period capital amounts were not accepted: ${scheduleProblem}`)
-    }
-  } else if (data.amortizationShape !== undefined && data.amortizationShape !== "symmetrical") {
-    const stored = await prisma.pendingContract.findFirst({
-      where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
-      select: { capitalLineItems: true, amortizationShape: true },
-    })
-    const scheduleProblem =
-      stored?.amortizationShape === "symmetrical"
-        ? pendingCapitalScheduleProblem({
-            capitalLineItems: stored.capitalLineItems,
-            amortizationShape: data.amortizationShape,
-          })
-        : null
-    if (scheduleProblem) {
-      throw new Error(`${STORED_SCHEDULE_PROBLEM_PREFIX} ${scheduleProblem} ${STORED_SCHEDULE_REMEDY}`)
     }
   }
 
   if (data.documents !== undefined) {
     const existing = await prisma.pendingContract.findFirst({
-      where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
+      where: scopedWhere,
       select: { documents: true },
     })
     const carryOver = new Set<string>()
@@ -745,57 +766,145 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
     assertDocumentKeysOwned(data.documents, [vendor.id, user.id], carryOver)
   }
 
-  const contract = await prisma.pendingContract.update({
-    where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
-    data: {
-      ...(data.contractName !== undefined && { contractName: data.contractName }),
-      ...(data.contractType !== undefined && { contractType: data.contractType }),
-      ...(data.effectiveDate !== undefined && { effectiveDate: data.effectiveDate ? new Date(data.effectiveDate) : null }),
-      ...(data.expirationDate !== undefined && { expirationDate: data.expirationDate ? new Date(data.expirationDate) : null }),
-      ...(data.totalValue !== undefined && { totalValue: data.totalValue }),
-      ...(data.contractNumber !== undefined && {
-        contractNumber: normalizeContractNumber(data.contractNumber),
-      }),
-      ...(data.annualValue !== undefined && {
-        annualValue: data.annualValue,
-      }),
-      ...(data.gpoAffiliation !== undefined && {
-        gpoAffiliation: data.gpoAffiliation,
-      }),
-      ...(data.performancePeriod !== undefined && {
-        performancePeriod: data.performancePeriod,
-      }),
-      ...(data.rebatePayPeriod !== undefined && {
-        rebatePayPeriod: data.rebatePayPeriod,
-      }),
-      ...(data.autoRenewal !== undefined && {
-        autoRenewal: data.autoRenewal,
-      }),
-      ...(data.terminationNoticeDays !== undefined && {
-        terminationNoticeDays: data.terminationNoticeDays,
-      }),
+  const touchesCapital =
+    data.capitalLineItems !== undefined ||
+    data.capitalCost !== undefined ||
+    data.interestRate !== undefined ||
+    data.termMonths !== undefined ||
+    data.downPayment !== undefined ||
+    data.paymentCadence !== undefined ||
+    data.amortizationShape !== undefined
+
+  const contract = await prisma.$transaction(async (tx) => {
+    let capitalWrite: Prisma.PendingContractUpdateInput = {
       ...(data.capitalCost !== undefined && { capitalCost: data.capitalCost }),
       ...(data.interestRate !== undefined && { interestRate: data.interestRate }),
       ...(data.termMonths !== undefined && { termMonths: data.termMonths }),
       ...(data.downPayment !== undefined && { downPayment: data.downPayment }),
-      ...(data.paymentCadence !== undefined && {
-        paymentCadence: data.paymentCadence,
-      }),
-      ...(data.amortizationShape !== undefined && {
-        amortizationShape: data.amortizationShape,
-      }),
-      ...(data.capitalLineItems !== undefined && {
-        capitalLineItems: data.capitalLineItems as Prisma.InputJsonValue,
-      }),
-      ...(data.tieInContractId !== undefined && {
-        tieInContractId: data.tieInContractId,
-      }),
-      ...(data.division !== undefined && { division: data.division }),
-      ...(data.terms !== undefined && { terms: data.terms }),
-      ...(data.documents !== undefined && { documents: data.documents }),
-      ...(data.pricingData !== undefined && { pricingData: data.pricingData }),
-      ...(data.notes !== undefined && { notes: data.notes }),
-    },
+      ...(data.paymentCadence !== undefined && { paymentCadence: data.paymentCadence }),
+    }
+    if (leavingCapital) {
+      capitalWrite = {
+        capitalLineItems: Prisma.DbNull,
+        capitalCost: null,
+        downPayment: null,
+        interestRate: null,
+        termMonths: null,
+        paymentCadence: null,
+        amortizationShape: null,
+      }
+    } else if (touchesCapital) {
+      const owned = await tx.pendingContract.findFirst({
+        where: scopedWhere,
+        select: { id: true },
+      })
+      if (!owned) throw new Error(PENDING_NOT_EDITABLE_MESSAGE)
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pending-contract:${id}`}))`
+      const stored = await tx.pendingContract.findFirst({
+        where: scopedWhere,
+        select: { capitalLineItems: true, amortizationShape: true, contractName: true },
+      })
+      if (data.capitalLineItems !== undefined && data.amortizationShape === undefined) {
+        const scheduleProblem = pendingCapitalScheduleProblem({
+          capitalLineItems: data.capitalLineItems,
+          amortizationShape: stored?.amortizationShape,
+        })
+        if (scheduleProblem) {
+          throw new Error(`The per-period capital amounts were not accepted: ${scheduleProblem}`)
+        }
+      }
+      if (
+        data.capitalLineItems === undefined &&
+        data.amortizationShape !== undefined &&
+        data.amortizationShape !== "symmetrical" &&
+        stored?.amortizationShape === "symmetrical"
+      ) {
+        const scheduleProblem = pendingCapitalScheduleProblem({
+          capitalLineItems: stored.capitalLineItems,
+          amortizationShape: data.amortizationShape,
+        })
+        if (scheduleProblem) {
+          throw new Error(
+            `${STORED_SCHEDULE_PROBLEM_PREFIX} ${scheduleProblem} ${STORED_SCHEDULE_REMEDY}`,
+          )
+        }
+      }
+      const effectiveItems =
+        data.capitalLineItems ??
+        readStoredCapitalItems(
+          stored?.capitalLineItems,
+          data.contractName ?? stored?.contractName ?? "Capital equipment",
+        )
+      const itemColumns = capitalColumnsFromItems(effectiveItems)
+      if (itemColumns) {
+        const conflicts = capitalColumnConflicts(itemColumns, data)
+        if (conflicts.length > 0) {
+          throw new Error(
+            `${conflicts.join(", ")} ${conflicts.length === 1 ? "was" : "were"} not saved: this submission's capital values are stored on its capital items, and approval builds the contract from them. Reload the page and change the values on the items.`,
+          )
+        }
+        capitalWrite = {
+          ...itemColumns,
+          ...(data.capitalLineItems !== undefined && {
+            capitalLineItems: data.capitalLineItems as Prisma.InputJsonValue,
+          }),
+        }
+      } else if (data.capitalLineItems !== undefined) {
+        capitalWrite = {
+          ...capitalWrite,
+          capitalLineItems: data.capitalLineItems as Prisma.InputJsonValue,
+        }
+      }
+    }
+    return tx.pendingContract.update({
+      where: { ...scopedWhere, status: { in: [...EDITABLE_PENDING_STATUSES] } },
+      data: {
+        ...(data.contractName !== undefined && { contractName: data.contractName }),
+        ...(data.contractType !== undefined && { contractType: data.contractType }),
+        ...(data.effectiveDate !== undefined && { effectiveDate: data.effectiveDate ? new Date(data.effectiveDate) : null }),
+        ...(data.expirationDate !== undefined && { expirationDate: data.expirationDate ? new Date(data.expirationDate) : null }),
+        ...(data.totalValue !== undefined && { totalValue: data.totalValue }),
+        ...(data.contractNumber !== undefined && {
+          contractNumber: normalizeContractNumber(data.contractNumber),
+        }),
+        ...(data.annualValue !== undefined && {
+          annualValue: data.annualValue,
+        }),
+        ...(data.gpoAffiliation !== undefined && {
+          gpoAffiliation: data.gpoAffiliation,
+        }),
+        ...(data.performancePeriod !== undefined && {
+          performancePeriod: data.performancePeriod,
+        }),
+        ...(data.rebatePayPeriod !== undefined && {
+          rebatePayPeriod: data.rebatePayPeriod,
+        }),
+        ...(data.autoRenewal !== undefined && {
+          autoRenewal: data.autoRenewal,
+        }),
+        ...(data.terminationNoticeDays !== undefined && {
+          terminationNoticeDays: data.terminationNoticeDays,
+        }),
+        ...(!leavingCapital &&
+          data.amortizationShape !== undefined && {
+            amortizationShape: data.amortizationShape,
+          }),
+        ...capitalWrite,
+        ...(data.tieInContractId !== undefined && {
+          tieInContractId: data.tieInContractId,
+        }),
+        ...(data.division !== undefined && { division: data.division }),
+        ...(data.terms !== undefined && { terms: data.terms }),
+        ...(data.documents !== undefined && { documents: data.documents }),
+        ...(data.pricingData !== undefined && { pricingData: data.pricingData }),
+        ...(data.notes !== undefined && { notes: data.notes }),
+      },
+    })
+  }).catch((err: unknown) => {
+    if (typeof err === "object" && err !== null && "code" in err && err.code === "P2025") {
+      throw new Error(PENDING_NOT_EDITABLE_MESSAGE)
+    }
+    throw err
   })
   return serialize(contract)
 }
@@ -897,43 +1006,60 @@ export async function getFacilityPendingContracts(_facilityId?: string) {
   return serialize(contracts)
 }
 
-export async function approvePendingContract(id: string, _reviewedByIgnored?: string) {
+export async function approvePendingContract(
+  id: string,
+  _reviewedByIgnored: string | undefined,
+  expectedSubmittedAt: string,
+) {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
   const pending = await prisma.pendingContract.findUniqueOrThrow({
     where: { id, facilityId: facility.id },
   })
+  assertReviewedVersion(pending, expectedSubmittedAt)
 
   const contract = await materializePending(pending, facility.id, user.id)
 
   return serialize(contract)
 }
 
-export async function rejectPendingContract(id: string, _reviewedByIgnored: string, notes: string) {
+async function recordReviewDecision(
+  id: string,
+  expectedSubmittedAt: string,
+  decision: "rejected" | "revision_requested",
+  notes: string,
+) {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
   const pending = await prisma.pendingContract.findUniqueOrThrow({
     where: { id, facilityId: facility.id },
   })
+  assertReviewedVersion(pending, expectedSubmittedAt)
 
-  await prisma.pendingContract.update({
-    where: { id, facilityId: facility.id },
+  const decided = await prisma.pendingContract.updateMany({
+    where: {
+      id,
+      facilityId: facility.id,
+      status: "submitted",
+      submittedAt: pending.submittedAt,
+    },
     data: {
-      status: "rejected",
+      status: decision,
       reviewedAt: new Date(),
       reviewedBy: user.id,
       reviewNotes: notes,
     },
   })
+  if (decided.count !== 1) throw new Error(STALE_REVIEW_MESSAGE)
 
   void notifyVendorOfPendingDecision({
     contractName: pending.contractName,
     vendorName: pending.vendorName,
     facilityName: pending.facilityName,
     pendingId: pending.id,
-    decision: "rejected",
+    decision,
     reviewNotes: notes,
   })
 
@@ -941,33 +1067,20 @@ export async function rejectPendingContract(id: string, _reviewedByIgnored: stri
   revalidatePath("/vendor/contracts")
 }
 
-export async function requestRevision(id: string, _reviewedByIgnored: string, notes: string) {
-  const { facility, user } = await requireFacility()
-  await requireCanMutate()
+export async function rejectPendingContract(
+  id: string,
+  _reviewedByIgnored: string,
+  notes: string,
+  expectedSubmittedAt: string,
+) {
+  await recordReviewDecision(id, expectedSubmittedAt, "rejected", notes)
+}
 
-  const pending = await prisma.pendingContract.findUniqueOrThrow({
-    where: { id, facilityId: facility.id },
-  })
-
-  await prisma.pendingContract.update({
-    where: { id, facilityId: facility.id },
-    data: {
-      status: "revision_requested",
-      reviewedAt: new Date(),
-      reviewedBy: user.id,
-      reviewNotes: notes,
-    },
-  })
-
-  void notifyVendorOfPendingDecision({
-    contractName: pending.contractName,
-    vendorName: pending.vendorName,
-    facilityName: pending.facilityName,
-    pendingId: pending.id,
-    decision: "revision_requested",
-    reviewNotes: notes,
-  })
-
-  revalidatePath("/dashboard/contracts")
-  revalidatePath("/vendor/contracts")
+export async function requestRevision(
+  id: string,
+  _reviewedByIgnored: string,
+  notes: string,
+  expectedSubmittedAt: string,
+) {
+  await recordReviewDecision(id, expectedSubmittedAt, "revision_requested", notes)
 }

@@ -5,15 +5,22 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { queryKeys } from "@/lib/query-keys"
 import { PendingCapitalSchedule } from "@/components/contracts/pending-capital-schedule"
+import { PendingCapitalItemFields } from "./pending-capital-item-fields"
 import {
+  applyCapitalItemDrafts,
+  capitalItemDraftsFromStored,
+  capitalItemDraftsProblem,
   storedCapitalItemsHaveCustomRows,
   withoutCustomRows,
+  type PendingCapitalItemDraft,
 } from "@/lib/contracts/pending-capital-items"
 import {
+  EDITED_SCHEDULE_REMEDY,
   pendingCapitalScheduleProblem,
   STORED_SCHEDULE_PROBLEM_PREFIX,
   STORED_SCHEDULE_REMEDY,
 } from "@/lib/contracts/pending-extract"
+import { formatCurrency } from "@/lib/formatting"
 import {
   getVendorPendingContract,
   updatePendingContract,
@@ -189,6 +196,7 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
   const [amortizationShape, setAmortizationShape] = useState<
     "symmetrical" | "custom"
   >("symmetrical")
+  const [capitalItemDrafts, setCapitalItemDrafts] = useState<PendingCapitalItemDraft[]>([])
   const [contractTerms, setContractTerms] = useState<TermFormValues[]>([])
   const [saving, setSaving] = useState(false)
 
@@ -244,7 +252,15 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
       (contract.amortizationShape as "symmetrical" | "custom") ??
         "symmetrical",
     )
+    setCapitalItemDrafts(
+      capitalItemDraftsFromStored(contract.capitalLineItems, contract.contractName),
+    )
     setContractTerms(hydrateTermsForForm(contract.terms))
+  }
+
+  const hasCapitalItems = capitalItemDrafts.length > 0
+  const patchCapitalItemDraft = (key: string, patch: Partial<PendingCapitalItemDraft>) => {
+    setCapitalItemDrafts((prev) => prev.map((d) => (d.key === key ? { ...d, ...patch } : d)))
   }
 
   const isEditable =
@@ -256,20 +272,44 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
     contract?.status === "revision_requested"
 
   const handleSave = async () => {
-    if (
-      (contractType === "capital" || contractType === "tie_in") &&
-      amortizationShape !== "symmetrical" &&
-      contract?.amortizationShape === "symmetrical"
-    ) {
-      const scheduleProblem = pendingCapitalScheduleProblem({
-        capitalLineItems: contract?.capitalLineItems,
-        amortizationShape,
-      })
-      if (scheduleProblem) {
-        toast.error(`${STORED_SCHEDULE_PROBLEM_PREFIX} ${scheduleProblem} ${STORED_SCHEDULE_REMEDY}`, {
-          duration: 12_000,
-        })
+    const capitalType = contractType === "capital" || contractType === "tie_in"
+    let editedCapitalItems: UpdatePendingContractInput["capitalLineItems"]
+    if (capitalType && hasCapitalItems && contract) {
+      const draftsProblem = capitalItemDraftsProblem(capitalItemDrafts)
+      if (draftsProblem) {
+        toast.error(draftsProblem)
         return
+      }
+      const { items, changed } = applyCapitalItemDrafts(
+        contract.capitalLineItems,
+        contract.contractName,
+        capitalItemDrafts,
+      )
+      if (
+        amortizationShape !== "symmetrical" &&
+        (changed || contract.amortizationShape === "symmetrical")
+      ) {
+        const scheduleProblem = pendingCapitalScheduleProblem({
+          capitalLineItems: items,
+          amortizationShape,
+        })
+        if (scheduleProblem) {
+          toast.error(
+            changed
+              ? `The per-period capital amounts no longer match the capital values: ${scheduleProblem} ${EDITED_SCHEDULE_REMEDY}`
+              : `${STORED_SCHEDULE_PROBLEM_PREFIX} ${scheduleProblem} ${STORED_SCHEDULE_REMEDY}`,
+            { duration: 12_000 },
+          )
+          return
+        }
+      }
+      const stripRows =
+        amortizationShape === "symmetrical" &&
+        storedCapitalItemsHaveCustomRows(contract.capitalLineItems)
+      if (stripRows) {
+        editedCapitalItems = withoutCustomRows(items)
+      } else if (changed) {
+        editedCapitalItems = items
       }
     }
     setSaving(true)
@@ -300,7 +340,13 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
           | "semi_annual"
           | "annual"
           | undefined,
-        ...(contractType === "capital" || contractType === "tie_in"
+        ...(capitalType && hasCapitalItems
+          ? {
+              amortizationShape,
+              ...(editedCapitalItems ? { capitalLineItems: editedCapitalItems } : {}),
+            }
+          : {}),
+        ...(capitalType && !hasCapitalItems
           ? {
               capitalCost: capitalCost ? Number(capitalCost) : undefined,
               interestRate: interestRate
@@ -310,9 +356,6 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
               downPayment: downPayment ? Number(downPayment) : undefined,
               paymentCadence,
               amortizationShape,
-              ...(amortizationShape === "symmetrical" && storedCapitalItemsHaveCustomRows(contract?.capitalLineItems)
-                ? { capitalLineItems: withoutCustomRows(contract?.capitalLineItems) }
-                : {}),
             }
           : {}),
         terms: contractTerms,
@@ -559,6 +602,16 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
             />
           </div>
 
+          {hasCapitalItems && contractType !== "capital" && contractType !== "tie_in" && (
+            <p
+              className="text-xs text-amber-700 dark:text-amber-400"
+              data-testid="capital-items-removed-note"
+            >
+              Saving with this contract type removes the capital items and capital values from
+              this submission. Choose Capital or Tie-In to keep them.
+            </p>
+          )}
+
           {(contractType === "capital" || contractType === "tie_in") && (
             <div className="space-y-3 rounded-md border bg-muted/30 p-3">
               <div>
@@ -568,66 +621,106 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
                   can render the amortization schedule on approve.
                 </p>
               </div>
+              {capitalItemDrafts.length > 1 && (
+                <div className="space-y-3" data-testid="pending-capital-items">
+                  <p className="text-xs text-muted-foreground">
+                    This submission has {capitalItemDrafts.length} capital items. Approval
+                    creates one capital line per item, so each item is edited on its own.
+                    Combined capital cost:{" "}
+                    {formatCurrency(
+                      capitalItemDrafts.reduce((sum, d) => sum + (Number(d.contractTotal) || 0), 0),
+                    )}
+                    .
+                  </p>
+                  {capitalItemDrafts.map((draft) => (
+                    <fieldset
+                      key={draft.key}
+                      className="space-y-3 rounded-md border bg-background p-3"
+                      data-testid="pending-capital-item"
+                    >
+                      <legend className="px-1 text-sm font-medium">{draft.description}</legend>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <PendingCapitalItemFields
+                          draft={draft}
+                          disabled={!isEditable}
+                          onChange={(patch) => patchCapitalItemDraft(draft.key, patch)}
+                        />
+                      </div>
+                    </fieldset>
+                  ))}
+                </div>
+              )}
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Capital Cost ($)">
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={capitalCost}
-                    onChange={(e) => setCapitalCost(e.target.value)}
-                    placeholder="0"
+                {capitalItemDrafts.length === 1 && (
+                  <PendingCapitalItemFields
+                    draft={capitalItemDrafts[0]!}
                     disabled={!isEditable}
+                    onChange={(patch) => patchCapitalItemDraft(capitalItemDrafts[0]!.key, patch)}
                   />
-                </Field>
-                <Field label="Interest Rate (%)">
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={interestRate}
-                    onChange={(e) => setInterestRate(e.target.value)}
-                    placeholder="0"
-                    disabled={!isEditable}
-                  />
-                </Field>
-                <Field label="Term (months)">
-                  <Input
-                    type="number"
-                    min="0"
-                    value={termMonths}
-                    onChange={(e) => setTermMonths(e.target.value)}
-                    placeholder="60"
-                    disabled={!isEditable}
-                  />
-                </Field>
-                <Field label="Down Payment ($)">
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={downPayment}
-                    onChange={(e) => setDownPayment(e.target.value)}
-                    placeholder="0"
-                    disabled={!isEditable}
-                  />
-                </Field>
-                <Field label="Payment Cadence">
-                  <Select
-                    value={paymentCadence}
-                    onValueChange={(v) =>
-                      setPaymentCadence(v as "monthly" | "quarterly" | "semi_annual" | "annual")
-                    }
-                    disabled={!isEditable}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="monthly">Monthly</SelectItem>
-                      <SelectItem value="quarterly">Quarterly</SelectItem>
-                      <SelectItem value="semi_annual">Semi-Annual</SelectItem>
-                      <SelectItem value="annual">Annual</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
+                )}
+                {!hasCapitalItems && (
+                  <>
+                    <Field label="Capital Cost ($)">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={capitalCost}
+                        onChange={(e) => setCapitalCost(e.target.value)}
+                        placeholder="0"
+                        disabled={!isEditable}
+                      />
+                    </Field>
+                    <Field label="Interest Rate (%)">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={interestRate}
+                        onChange={(e) => setInterestRate(e.target.value)}
+                        placeholder="0"
+                        disabled={!isEditable}
+                      />
+                    </Field>
+                    <Field label="Term (months)">
+                      <Input
+                        type="number"
+                        min="0"
+                        value={termMonths}
+                        onChange={(e) => setTermMonths(e.target.value)}
+                        placeholder="60"
+                        disabled={!isEditable}
+                      />
+                    </Field>
+                    <Field label="Down Payment ($)">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={downPayment}
+                        onChange={(e) => setDownPayment(e.target.value)}
+                        placeholder="0"
+                        disabled={!isEditable}
+                      />
+                    </Field>
+                    <Field label="Payment Cadence">
+                      <Select
+                        value={paymentCadence}
+                        onValueChange={(v) =>
+                          setPaymentCadence(v as "monthly" | "quarterly" | "semi_annual" | "annual")
+                        }
+                        disabled={!isEditable}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="monthly">Monthly</SelectItem>
+                          <SelectItem value="quarterly">Quarterly</SelectItem>
+                          <SelectItem value="semi_annual">Semi-Annual</SelectItem>
+                          <SelectItem value="annual">Annual</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </>
+                )}
                 <Field label="Amortization">
                   <Select
                     value={amortizationShape}

@@ -25,6 +25,10 @@ type PendingContractWithVendor = PendingContract & {
   vendor: Pick<Vendor, "id" | "name" | "logoUrl">
 }
 
+function reviewedVersion(contract: { submittedAt: Date | string }): string {
+  return new Date(contract.submittedAt).toISOString()
+}
+
 interface PendingContractsTabProps {
   facilityId: string
   userId: string
@@ -141,15 +145,29 @@ export function PendingContractsTab({ facilityId, userId }: PendingContractsTabP
           open={!!reviewTarget}
           onOpenChange={(open) => { if (!open) setReviewTarget(null) }}
           onApprove={() => {
-            approve.mutate({ id: reviewTarget.id, reviewedBy: userId })
+            approve.mutate({
+              id: reviewTarget.id,
+              reviewedBy: userId,
+              submittedAt: reviewedVersion(reviewTarget),
+            })
             setReviewTarget(null)
           }}
           onReject={(notes) => {
-            reject.mutate({ id: reviewTarget.id, reviewedBy: userId, notes })
+            reject.mutate({
+              id: reviewTarget.id,
+              reviewedBy: userId,
+              notes,
+              submittedAt: reviewedVersion(reviewTarget),
+            })
             setReviewTarget(null)
           }}
           onRequestRevision={(notes) => {
-            revision.mutate({ id: reviewTarget.id, reviewedBy: userId, notes })
+            revision.mutate({
+              id: reviewTarget.id,
+              reviewedBy: userId,
+              notes,
+              submittedAt: reviewedVersion(reviewTarget),
+            })
             setReviewTarget(null)
           }}
           isSubmitting={isSubmitting}
