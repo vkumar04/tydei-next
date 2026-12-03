@@ -1,6 +1,9 @@
 "use server"
 
 import { prisma } from "@/lib/db"
+import { Prisma } from "@/lib/generated/prisma/client"
+import { normalizeSku } from "@/lib/contracts/normalize-sku"
+import { skuKeySql } from "@/lib/divisions/visible-pricing-items"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import {
@@ -42,28 +45,51 @@ export async function getContractInsights(contractId: string) {
 
   const compliance = await loadContractPOCompliance(contract, spendFacilityIds)
 
-  const invoiceLines = await prisma.invoiceLineItem.findMany({
-    where: {
-      vendorItemNo: { in: contract.pricingItems.map((p) => p.vendorItemNo) },
-      invoice: { ...spendFacilityWhere, vendorId: { in: vendorIds } },
-    },
-    select: {
-      id: true,
-      vendorItemNo: true,
-      invoicePrice: true,
-      invoiceQuantity: true,
-    },
-  })
+  const pricedKeys = Array.from(
+    new Set(
+      contract.pricingItems
+        .map((p) => normalizeSku(p.vendorItemNo))
+        .filter((k) => k.length > 0),
+    ),
+  )
+  const matchedLineIds =
+    pricedKeys.length === 0 || vendorIds.length === 0
+      ? []
+      : await prisma.$queryRaw<{ id: string }[]>`
+          SELECT il.id
+          FROM invoice_line_item il
+          JOIN invoice i ON i.id = il."invoiceId"
+          WHERE i."facilityId" IN (${Prisma.join(spendFacilityIds)})
+            AND i."vendorId" IN (${Prisma.join(vendorIds)})
+            AND il."vendorItemNo" IS NOT NULL
+            AND ${skuKeySql(Prisma.sql`il."vendorItemNo"`)} IN (${Prisma.join(pricedKeys)})
+        `
+  const invoiceLines =
+    matchedLineIds.length === 0
+      ? []
+      : await prisma.invoiceLineItem.findMany({
+          where: {
+            id: { in: matchedLineIds.map((r) => r.id) },
+            invoice: { ...spendFacilityWhere, vendorId: { in: vendorIds } },
+          },
+          select: {
+            id: true,
+            vendorItemNo: true,
+            invoicePrice: true,
+            invoiceQuantity: true,
+          },
+        })
   const priceLookup: ContractPriceLookup = new Map()
   for (const item of contract.pricingItems) {
-    priceLookup.set(`${contract.id}::${item.vendorItemNo}`, Number(item.unitPrice))
+    const key = normalizeSku(item.vendorItemNo)
+    if (key) priceLookup.set(`${contract.id}::${key}`, Number(item.unitPrice))
   }
   const varianceLines: InvoiceLineForVariance[] = invoiceLines
     .filter((l): l is typeof l & { vendorItemNo: string } => l.vendorItemNo != null)
     .map((l) => ({
       id: l.id,
       contractId: contract.id,
-      vendorItemNo: l.vendorItemNo,
+      vendorItemNo: normalizeSku(l.vendorItemNo),
       actualPrice: Number(l.invoicePrice),
       quantity: l.invoiceQuantity,
     }))
