@@ -15,7 +15,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/shared/empty-state"
 import { TrendingUp } from "lucide-react"
-import { formatCurrency, formatPercent } from "@/lib/formatting"
+import { formatCurrency } from "@/lib/formatting"
+import { formatPricedMarginPct, pricedCoverageLabel } from "@/lib/case-costing/priced-margin"
 import { chartTooltipStyle } from "@/lib/chart-config"
 import type { FacilityAverages } from "@/lib/case-costing/facility-averages"
 import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
@@ -33,15 +34,25 @@ export function FinancialTab({
 }: FinancialTabProps) {
   const chartData = useMemo(() => {
     return [...scorecards]
-      .filter((s) => s.totalReimbursement > 0)
       .sort((a, b) => b.caseCount - a.caseCount)
+      .flatMap((s) =>
+        s.avgMarginPct === null
+          ? []
+          : [
+              {
+                surgeon: shortenName(s.name),
+                marginPct: Number(s.avgMarginPct.toFixed(1)),
+                coverage: pricedCoverageLabel(s.pricedCaseCount, s.caseCount),
+              },
+            ],
+      )
       .slice(0, 10)
-      .map((s) => ({
-        surgeon: shortenName(s.name),
-        marginPct: Number(s.avgMarginPct.toFixed(1)),
-        avgSpend: Math.round(s.avgSpendPerCase),
-      }))
   }, [scorecards])
+
+  const facilityMarginPct = averages?.avgMarginPct ?? null
+  const coverage = averages
+    ? pricedCoverageLabel(averages.pricedCaseCount, averages.caseCount)
+    : null
 
   if (isLoading) {
     return (
@@ -63,26 +74,33 @@ export function FinancialTab({
             <Stat
               label="Avg case cost"
               value={formatCurrency(averages?.avgCaseCost ?? 0)}
+              sublabel={`all ${averages?.caseCount ?? 0} cases`}
             />
             <Stat
               label="Avg reimbursement"
-              value={formatCurrency(averages?.avgReimbursementPerCase ?? 0)}
+              value={
+                averages?.avgReimbursementPerPricedCase != null
+                  ? formatCurrency(averages.avgReimbursementPerPricedCase)
+                  : "—"
+              }
+              sublabel={
+                averages?.avgPricedCaseCost != null
+                  ? `per priced case · avg cost ${formatCurrency(averages.avgPricedCaseCost)} on those cases`
+                  : "per priced case"
+              }
             />
             <Stat
               label="Avg margin %"
-              value={
-                averages && averages.avgReimbursementPerCase > 0
-                  ? formatPercent(averages.avgMarginPct)
-                  : "—"
-              }
+              value={formatPricedMarginPct(facilityMarginPct)}
+              sublabel={coverage ?? undefined}
               tone={
-                averages?.avgMarginPct !== undefined
-                  ? averages.avgMarginPct >= 30
+                facilityMarginPct === null
+                  ? "muted"
+                  : facilityMarginPct >= 30
                     ? "positive"
-                    : averages.avgMarginPct > 0
+                    : facilityMarginPct > 0
                       ? "warn"
                       : "muted"
-                  : "muted"
               }
             />
             <Stat
@@ -100,7 +118,7 @@ export function FinancialTab({
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
-            Margin % by surgeon (top 10 by volume)
+            Margin % by surgeon, priced cases only (top 10 by volume)
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -130,21 +148,25 @@ export function FinancialTab({
                   tickFormatter={(v: number) => `${v}%`}
                 />
                 <Tooltip
-                  formatter={(value) => {
+                  formatter={(value, _name, item) => {
                     const n =
                       typeof value === "number" ? value : Number(value ?? 0)
-                    return [`${n.toFixed(1)}%`, "Margin %"]
+                    const rowCoverage =
+                      (item?.payload as { coverage?: string } | undefined)?.coverage
+                    return [
+                      `${n.toFixed(1)}%${rowCoverage ? ` · ${rowCoverage}` : ""}`,
+                      "Margin %",
+                    ]
                   }}
                   contentStyle={chartTooltipStyle}
                 />
-                {averages &&
-                  averages.avgReimbursementPerCase > 0 && (
+                {facilityMarginPct !== null && (
                     <ReferenceLine
-                      y={Number(averages.avgMarginPct.toFixed(1))}
+                      y={Number(facilityMarginPct.toFixed(1))}
                       stroke="var(--muted-foreground)"
                       strokeDasharray="4 2"
                       label={{
-                        value: `Facility avg ${averages.avgMarginPct.toFixed(1)}%`,
+                        value: `Facility avg ${facilityMarginPct.toFixed(1)}% · ${coverage}`,
                         position: "insideTopRight",
                         fill: "var(--muted-foreground)",
                         fontSize: 10,
@@ -164,10 +186,11 @@ export function FinancialTab({
 interface StatProps {
   label: string
   value: string
+  sublabel?: string
   tone?: "positive" | "warn" | "muted"
 }
 
-function Stat({ label, value, tone }: StatProps) {
+function Stat({ label, value, sublabel, tone }: StatProps) {
   const toneClass =
     tone === "positive"
       ? "text-green-600 dark:text-green-400"
@@ -180,6 +203,7 @@ function Stat({ label, value, tone }: StatProps) {
     <div className="rounded-lg border p-3">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className={`text-lg font-bold tabular-nums ${toneClass}`}>{value}</p>
+      {sublabel && <p className="text-xs text-muted-foreground">{sublabel}</p>}
     </div>
   )
 }

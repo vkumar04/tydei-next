@@ -3,7 +3,7 @@ import { determineTier } from "@/lib/rebates/engine/shared/determine-tier"
 import { calculateMarginalRebate } from "@/lib/rebates/engine/shared/marginal"
 import { sortTiersAscending } from "@/lib/rebates/engine/shared/sort-tiers"
 import { payableTierRebate } from "@/lib/contracts/accrual"
-import type { OpportunityWhatIf } from "@/lib/rebate-optimizer/what-if"
+import { hasPayableStep, type OpportunityWhatIf } from "@/lib/rebate-optimizer/what-if"
 import type {
   RebateTier,
   TierBoundaryRule,
@@ -42,6 +42,7 @@ export type DropReason =
   | "ZERO_SPEND"
   | "NO_TIERS"
   | "NO_OPEN_PERIOD"
+  | "NO_ADDITIONAL_REBATE"
   | "PROJECTION_FAILED"
 
 export interface DroppedContract {
@@ -322,6 +323,16 @@ export function buildRebateOpportunities(
       currentTierNumber: gap.currentTier?.tierNumber ?? 0,
       projectedTierNumber: gap.nextTier.tierNumber,
     })
+
+    if (!hasPayableStep(uplift.additionalRebate)) {
+      droppedContracts.push({
+        contractId: contract.contractId,
+        contractName: contract.contractName,
+        vendorName: contract.vendorName,
+        reason: "NO_ADDITIONAL_REBATE",
+      })
+      continue
+    }
 
     const daysRemaining = daysBetween(now, contract.endDate)
 

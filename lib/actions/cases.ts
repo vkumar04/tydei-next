@@ -12,7 +12,7 @@ import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { staleCaseDateWarning } from "@/lib/case-costing/stale-case-date-warning"
-import { classifyPayorClass, normalizeImportedPayorClass } from "@/lib/case-costing/payor-mix"
+import { normalizeImportedPayorClass } from "@/lib/case-costing/payor-mix"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export interface CaseWithRelations {
@@ -53,25 +53,6 @@ export interface CaseDetail {
   }[]
 }
 
-export interface SurgeonScorecard {
-  surgeonName: string
-  caseCount: number
-  totalSpend: number
-  avgSpendPerCase: number
-  totalReimbursement: number
-  totalMargin: number
-  avgMargin: number
-  marginPercent: number
-  complianceRate: number
-  onContractPercent: number
-  trend: "up" | "down"
-  topProcedures: { cptCode: string; count: number }[]
-  payorMixPct: number | null
-  bmiUnder40Pct: number | null
-  ageUnder65Pct: number | null
-  avgCaseTimeMinutes: number | null
-}
-
 export interface CPTCodeAnalysis {
   cptCode: string
   description: string | null
@@ -80,19 +61,6 @@ export interface CPTCodeAnalysis {
   minCost: number
   maxCost: number
   surgeonBreakdown: { surgeonName: string; avgCost: number; count: number }[]
-}
-
-export interface SurgeonComparison {
-  surgeons: string[]
-  dimensions: {
-    label: string
-    key: string
-    values: Record<string, number>
-  }[]
-  barData: {
-    metric: string
-    values: Record<string, number>
-  }[]
 }
 
 export interface CaseCostingReport {
@@ -155,6 +123,7 @@ export async function getCases(input: {
         {
           storedReimbursement: Number(c.totalReimbursement),
           payorClass: c.payorClass,
+          payorContractId: c.payorContractId,
           primaryCptCode: c.primaryCptCode,
           procedureCptCodes: c.procedures.map((p) => p.cptCode),
         },
@@ -455,167 +424,6 @@ export async function importCaseProcedures(input: {
   return { imported, skipped }
 }
 
-export async function getSurgeonScorecards(
-  _facilityId?: string
-): Promise<SurgeonScorecard[]> {
-  const { facility } = await requireFacility()
-
-  const cases = await prisma.case.findMany({
-    where: { facilityId: facility.id, surgeonName: { not: null } },
-    include: {
-      procedures: { select: { cptCode: true } },
-      supplies: { select: { isOnContract: true, extendedCost: true } },
-    },
-  })
-
-  function caseDurationMinutes(c: { timeInOr: string | null; timeOutOr: string | null }) {
-    if (!c.timeInOr || !c.timeOutOr) return null
-    const [inH, inM] = c.timeInOr.split(":").map(Number)
-    const [outH, outM] = c.timeOutOr.split(":").map(Number)
-    if ([inH, inM, outH, outM].some((n) => Number.isNaN(n))) return null
-    const start = inH * 60 + inM
-    const end = outH * 60 + outM
-    const diff = end - start
-    if (!Number.isFinite(diff)) return null
-    return diff > 0 ? diff : diff + 24 * 60
-  }
-
-  function ageAtSurgery(dob: Date | null, surg: Date) {
-    if (!dob) return null
-    const ms = surg.getTime() - dob.getTime()
-    if (ms <= 0) return null
-    return ms / (365.25 * 24 * 60 * 60 * 1000)
-  }
-
-  const surgeonMap = new Map<
-    string,
-    {
-      cases: typeof cases
-      totalSpend: number
-      totalReimbursement: number
-      totalMargin: number
-      compliant: number
-      onContract: number
-      totalSupplies: number
-      cptCounts: Map<string, number>
-      payorTotal: number
-      payorCommercial: number
-      bmiTotal: number
-      bmiUnder40: number
-      ageTotal: number
-      ageUnder65: number
-      timeTotal: number
-      timeCount: number
-    }
-  >()
-
-  for (const c of cases) {
-    const name = c.surgeonName!
-    if (!surgeonMap.has(name)) {
-      surgeonMap.set(name, {
-        cases: [],
-        totalSpend: 0,
-        totalReimbursement: 0,
-        totalMargin: 0,
-        compliant: 0,
-        onContract: 0,
-        totalSupplies: 0,
-        cptCounts: new Map(),
-        payorTotal: 0,
-        payorCommercial: 0,
-        bmiTotal: 0,
-        bmiUnder40: 0,
-        ageTotal: 0,
-        ageUnder65: 0,
-        timeTotal: 0,
-        timeCount: 0,
-      })
-    }
-    const entry = surgeonMap.get(name)!
-    entry.cases.push(c)
-    entry.totalSpend += Number(c.totalSpend)
-    entry.totalReimbursement += Number(c.totalReimbursement)
-    entry.totalMargin += Number(c.margin)
-    if (c.complianceStatus === "compliant") entry.compliant++
-
-    for (const s of c.supplies) {
-      entry.totalSupplies++
-      if (s.isOnContract) entry.onContract++
-    }
-
-    for (const p of c.procedures) {
-      entry.cptCounts.set(p.cptCode, (entry.cptCounts.get(p.cptCode) ?? 0) + 1)
-    }
-
-    const payorType = classifyPayorClass(c.payorClass)
-    if (payorType) {
-      entry.payorTotal++
-      if (payorType === "commercial") entry.payorCommercial++
-    }
-    if (c.patientBmi != null) {
-      entry.bmiTotal++
-      if (Number(c.patientBmi) < 40) entry.bmiUnder40++
-    }
-    const age = ageAtSurgery(c.patientDob, c.dateOfSurgery)
-    if (age != null) {
-      entry.ageTotal++
-      if (age < 65) entry.ageUnder65++
-    }
-    const dur = caseDurationMinutes(c)
-    if (dur != null) {
-      entry.timeTotal += dur
-      entry.timeCount++
-    }
-  }
-
-  return serialize(Array.from(surgeonMap.entries()).map(([name, data]) => {
-    const caseCount = data.cases.length
-    const topProcedures = Array.from(data.cptCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([cptCode, count]) => ({ cptCode, count }))
-
-    const marginPercent =
-      data.totalReimbursement > 0
-        ? (data.totalMargin / data.totalReimbursement) * 100
-        : 0
-
-    return {
-      surgeonName: name,
-      caseCount,
-      totalSpend: data.totalSpend,
-      avgSpendPerCase: caseCount > 0 ? data.totalSpend / caseCount : 0,
-      totalReimbursement: data.totalReimbursement,
-      totalMargin: data.totalMargin,
-      avgMargin: caseCount > 0 ? data.totalMargin / caseCount : 0,
-      marginPercent: Math.round(marginPercent * 10) / 10,
-      complianceRate: caseCount > 0 ? (data.compliant / caseCount) * 100 : 0,
-      onContractPercent:
-        data.totalSupplies > 0
-          ? (data.onContract / data.totalSupplies) * 100
-          : 0,
-      trend: (marginPercent >= 25 ? "up" : "down") as "up" | "down",
-      topProcedures,
-      payorMixPct:
-        data.payorTotal > 0
-          ? Math.round((data.payorCommercial / data.payorTotal) * 1000) / 10
-          : null,
-      bmiUnder40Pct:
-        data.bmiTotal > 0
-          ? Math.round((data.bmiUnder40 / data.bmiTotal) * 1000) / 10
-          : null,
-      ageUnder65Pct:
-        data.ageTotal > 0
-          ? Math.round((data.ageUnder65 / data.ageTotal) * 1000) / 10
-          : null,
-      avgCaseTimeMinutes:
-        data.timeCount > 0
-          ? Math.round((data.timeTotal / data.timeCount) * 10) / 10
-          : null,
-    }
-  }))
-}
-
 export async function getCPTAnalysis(
   _facilityId?: string
 ): Promise<CPTCodeAnalysis[]> {
@@ -671,81 +479,6 @@ export async function getCPTAnalysis(
     .sort((a, b) => b.caseCount - a.caseCount))
 }
 
-export async function compareSurgeons(input: {
-  facilityId?: string
-  surgeonNames: string[]
-  cptCode?: string
-}): Promise<SurgeonComparison> {
-  await requireFacility()
-
-  const scorecards = await getSurgeonScorecards()
-  const selected = scorecards.filter((s) =>
-    input.surgeonNames.includes(s.surgeonName)
-  )
-
-  const maxSpend = Math.max(...selected.map((s) => s.avgSpendPerCase), 1)
-  const maxCases = Math.max(...selected.map((s) => s.caseCount), 1)
-
-  const dimensions = [
-    {
-      label: "Cost Efficiency",
-      key: "costEfficiency",
-      values: Object.fromEntries(
-        selected.map((s) => [
-          s.surgeonName,
-          Math.round(100 - (s.avgSpendPerCase / maxSpend) * 100),
-        ])
-      ),
-    },
-    {
-      label: "Volume",
-      key: "volume",
-      values: Object.fromEntries(
-        selected.map((s) => [
-          s.surgeonName,
-          Math.round((s.caseCount / maxCases) * 100),
-        ])
-      ),
-    },
-    {
-      label: "Compliance",
-      key: "compliance",
-      values: Object.fromEntries(
-        selected.map((s) => [s.surgeonName, Math.round(s.complianceRate)])
-      ),
-    },
-    {
-      label: "On-Contract",
-      key: "onContract",
-      values: Object.fromEntries(
-        selected.map((s) => [s.surgeonName, Math.round(s.onContractPercent)])
-      ),
-    },
-  ]
-
-  const barData = [
-    {
-      metric: "Avg Spend/Case",
-      values: Object.fromEntries(
-        selected.map((s) => [s.surgeonName, Math.round(s.avgSpendPerCase)])
-      ),
-    },
-    {
-      metric: "Total Cases",
-      values: Object.fromEntries(
-        selected.map((s) => [s.surgeonName, s.caseCount])
-      ),
-    },
-    {
-      metric: "Compliance %",
-      values: Object.fromEntries(
-        selected.map((s) => [s.surgeonName, Math.round(s.complianceRate)])
-      ),
-    },
-  ]
-
-  return serialize({ surgeons: input.surgeonNames, dimensions, barData })
-}
 
 export async function getCaseCostingReportData(input: {
   facilityId?: string
@@ -782,6 +515,7 @@ export async function getCaseCostingReportData(input: {
       {
         storedReimbursement: Number(c.totalReimbursement),
         payorClass: c.payorClass,
+        payorContractId: c.payorContractId,
         primaryCptCode: c.primaryCptCode,
         procedureCptCodes: c.procedures.map((p) => p.cptCode),
       },

@@ -114,6 +114,7 @@ export function DashboardClient({
         onContractSpendYTD={kpi.onContractSpendYTD}
         totalRebatesEarnedYTD={kpi.totalRebatesEarnedYTD}
         totalRebatesCollectedYTD={kpi.totalRebatesCollectedYTD}
+        rebateCollectionRateYTD={kpi.rebateCollectionRateYTD}
         totalRebatesEarnedLifetime={kpi.totalRebatesEarnedLifetime}
         pendingAlerts={kpi.pendingAlerts}
       />

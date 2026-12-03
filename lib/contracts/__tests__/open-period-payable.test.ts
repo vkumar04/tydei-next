@@ -10,8 +10,8 @@ const percentTiers: TierLike[] = [
   { tierNumber: 2, spendMin: 150_000, rebateValue: 15 },
 ]
 
-function optimizerCurrentRebate(spend: number, share: number, fixedTop = false) {
-  const { opportunities } = buildRebateOpportunities(
+function optimizerResult(spend: number, share: number, fixedTop = false) {
+  return buildRebateOpportunities(
     [
       {
         contractId: "c",
@@ -45,7 +45,10 @@ function optimizerCurrentRebate(spend: number, share: number, fixedTop = false) 
     new Map([["contract:c", spend]]),
     { now: new Date("2026-12-01T00:00:00Z") },
   )
-  return opportunities[0]!
+}
+
+function optimizerCurrentRebate(spend: number, share: number, fixedTop = false) {
+  return optimizerResult(spend, share, fixedTop).opportunities[0]!
 }
 
 describe("open-period payable rules", () => {
@@ -66,7 +69,9 @@ describe("open-period payable rules", () => {
   it("carve-out: every SKU carved pays nothing on a percent tier", () => {
     const r = payableRebateAtSpend({ tierSpend: 80_000, tiers: percentTiers, method: "cumulative", share: 0 })
     expect(r.payable).toBe(0)
-    expect(optimizerCurrentRebate(80_000, 0).currentRebate).toBe(0)
+    const optimizer = optimizerResult(80_000, 0)
+    expect(optimizer.opportunities).toHaveLength(0)
+    expect(optimizer.droppedContracts.map((d) => d.reason)).toEqual(["NO_ADDITIONAL_REBATE"])
   })
 
   it("fixed tiers pay in full whatever the carved share", () => {
@@ -76,7 +81,10 @@ describe("open-period payable rules", () => {
     ]
     const r = payableRebateAtSpend({ tierSpend: 200_000, tiers: fixed, method: "cumulative", share: 0.25 })
     expect(r.payable).toBe(30_000)
-    expect(optimizerCurrentRebate(200_000, 0.25, true).currentRebate).toBe(30_000)
+    expect(optimizerCurrentRebate(200_000, 0.5, true).currentRebate).toBe(30_000)
+    expect(optimizerResult(200_000, 0.25, true).droppedContracts.map((d) => d.reason)).toEqual([
+      "NO_ADDITIONAL_REBATE",
+    ])
   })
 
   it("the next-tier step scales the uplift by the paid share", () => {

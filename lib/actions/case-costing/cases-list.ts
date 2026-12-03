@@ -68,6 +68,7 @@ export async function getCasesForFacility(
       {
         storedReimbursement: Number(c.totalReimbursement),
         payorClass: c.payorClass,
+        payorContractId: c.payorContractId,
         primaryCptCode: c.primaryCptCode,
         procedureCptCodes: c.procedures.map((p) => p.cptCode),
       },

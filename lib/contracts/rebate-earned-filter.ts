@@ -36,16 +36,25 @@ export function sumEarnedRebatesYTD(
   )
 }
 
+export function isRebateEarnedInWindow(
+  rebate: Pick<EarnedRebateLike, "payPeriodEnd">,
+  start: Date | null,
+  today: Date = new Date(),
+): boolean {
+  const end = coercePayPeriodEnd(rebate.payPeriodEnd)
+  if (end === null) return false
+  if (end > today) return false
+  return start === null || end >= start
+}
+
 export function sumEarnedRebatesInWindow(
   rebates: readonly EarnedRebateLike[],
   start: Date | null,
   today: Date = new Date(),
 ): number {
-  return rebates.reduce((sum, r) => {
-    const end = coercePayPeriodEnd(r.payPeriodEnd)
-    if (end === null) return sum
-    if (end > today) return sum
-    if (start !== null && end < start) return sum
-    return sum + Number(r.rebateEarned ?? 0)
-  }, 0)
+  return rebates.reduce(
+    (sum, r) =>
+      isRebateEarnedInWindow(r, start, today) ? sum + Number(r.rebateEarned ?? 0) : sum,
+    0,
+  )
 }

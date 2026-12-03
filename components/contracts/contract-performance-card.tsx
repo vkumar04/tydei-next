@@ -17,6 +17,7 @@ import { getContractPerformance } from "@/lib/actions/contracts/performance-read
 import { getCategoryMarketShareForVendor } from "@/lib/actions/cog/category-market-share"
 import { getCarveOutRebate } from "@/lib/actions/contracts/carve-out"
 import { queryKeys } from "@/lib/query-keys"
+import { utilizationPaidShareNote } from "@/lib/contracts/term-tier-basis"
 import { Scissors } from "lucide-react"
 
 export function ContractPerformanceCard({
@@ -56,6 +57,7 @@ export function ContractPerformanceCard({
   const hasCarveOut =
     !!carveOut && (carveOut.rebateEarned > 0 || carveOutLineCount > 0)
   const util = showProjections ? data.utilization : null
+  const paidShareNote = util ? utilizationPaidShareNote(util.paidShare) : null
   if (!util && !data.renewalRisk && !vendorId && !hasCarveOut)
     return null
 
@@ -108,7 +110,7 @@ export function ContractPerformanceCard({
                 Rebate utilization · period to date
               </div>
               <span className="text-lg font-semibold tabular-nums">
-                {formatPercent(util.utilizationPct)}
+                {util.maxPossibleRebate > 0 ? formatPercent(util.utilizationPct) : "—"}
               </span>
             </div>
             <Progress value={Math.min(100, util.utilizationPct)} />
@@ -145,6 +147,9 @@ export function ContractPerformanceCard({
                 ? `Basis: lifetime matched spend, period to date (${formatDateRange(util.basis.periodStart, util.basis.periodEnd)}), against the lifetime tier thresholds.`
                 : `Basis: matched spend period to date in the current ${util.basis.evaluationPeriod.replace(/_/g, " ")} evaluation period (${formatDateRange(util.basis.periodStart, util.basis.periodEnd)}) against the per-period tier thresholds.`}
             </p>
+            {paidShareNote && (
+              <p className="text-xs text-muted-foreground">{paidShareNote}</p>
+            )}
             <p className="text-xs text-muted-foreground">
               Projection of what current spend earns at the tier — not
               earned-to-date. The header &ldquo;Rebates Earned&rdquo; counts
@@ -158,7 +163,10 @@ export function ContractPerformanceCard({
                   : "Retroactive (dollar-one)"}
               </span>{" "}
               · {util.tierCount} tier{util.tierCount === 1 ? "" : "s"}
-              {util.rebateMethod === "cumulative" && util.missedRebate === 0 && util.tierCount > 1 && (
+              {util.rebateMethod === "cumulative" &&
+                util.missedRebate === 0 &&
+                util.maxPossibleRebate > 0 &&
+                util.tierCount > 1 && (
                 <>
                   {" "}
                   · Missed $0 is by design under retroactive math once the

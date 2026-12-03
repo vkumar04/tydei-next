@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest"
 import { rankOpportunities } from "@/lib/rebate-optimizer/rank-opportunities"
+import {
+  hasPayableStep,
+  noPayableStepReason,
+  opportunityStepKind,
+} from "@/lib/rebate-optimizer/what-if"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 
 function opp(overrides: Partial<RebateOpportunity>): RebateOpportunity {
@@ -87,3 +92,44 @@ describe("rankOpportunities", () => {
     expect(input.map((o) => o.contractId)).toEqual(snapshot)
   })
 })
+
+describe("opportunityStepKind", () => {
+  it("is a payable step only when the next tier adds at least a cent", () => {
+    expect(opportunityStepKind({ spendGap: 3_556_894.46, projectedAdditionalRebate: 216_706.83 })).toBe(
+      "payable_step",
+    )
+    expect(opportunityStepKind({ spendGap: 1_266_148.98, projectedAdditionalRebate: 0 })).toBe(
+      "no_payable_step",
+    )
+    expect(opportunityStepKind({ spendGap: 1_000, projectedAdditionalRebate: 0.004 })).toBe(
+      "no_payable_step",
+    )
+    expect(opportunityStepKind({ spendGap: 0, projectedAdditionalRebate: 0 })).toBe("at_top_tier")
+  })
+
+  it("treats non-finite uplift as not payable", () => {
+    expect(hasPayableStep(Number.NaN)).toBe(false)
+    expect(hasPayableStep(Number.POSITIVE_INFINITY)).toBe(false)
+    expect(hasPayableStep(0.01)).toBe(true)
+  })
+
+  it("keeps a carve-out-only term out of the ranked opportunities", () => {
+    const ranked = rankOpportunities([
+      opp({ contractId: "carved", spendGap: 1_266_148.98, projectedAdditionalRebate: 0 }),
+      opp({ contractId: "at-top", spendGap: 0, projectedAdditionalRebate: 0, percentToNextTier: 100 }),
+      opp({ contractId: "real", spendGap: 3_556_894.46, projectedAdditionalRebate: 216_706.83 }),
+    ])
+    expect(ranked.map((o) => o.contractId)).toEqual(["real"])
+  })
+
+  it("names the carve-out when the paid share is zero", () => {
+    expect(
+      noPayableStepReason({ tiers: [], method: "cumulative", share: 0 }),
+    ).toContain("carve-out")
+    expect(noPayableStepReason({ tiers: [], method: "cumulative", share: 1 })).not.toContain(
+      "carve-out",
+    )
+    expect(noPayableStepReason(null)).not.toContain("carve-out")
+  })
+})
+

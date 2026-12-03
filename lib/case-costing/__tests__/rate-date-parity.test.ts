@@ -26,6 +26,7 @@ function viaCanonical(asOf: Date) {
     {
       storedReimbursement: 0,
       payorClass: "Commercial",
+      payorContractId: null,
       primaryCptCode: CPT,
       procedureCptCodes: [],
     },

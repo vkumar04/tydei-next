@@ -30,6 +30,7 @@ export interface KPIInput {
   rebateAgg: {
     earnedYTD: number
     collectedYTD: number
+    collectedOfEarnedYTD: number
     earnedLifetime: number
     collectedLifetime: number
   }
@@ -68,7 +69,7 @@ export function computeDashboardKPIs(input: KPIInput): DashboardKPIs {
 
   const rebateCollectionRateYTD =
     rebateAgg.earnedYTD > 0
-      ? clamp01(rebateAgg.collectedYTD / rebateAgg.earnedYTD)
+      ? clamp01(rebateAgg.collectedOfEarnedYTD / rebateAgg.earnedYTD)
       : 0
 
   return {

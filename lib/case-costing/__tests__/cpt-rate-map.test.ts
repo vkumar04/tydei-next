@@ -3,6 +3,8 @@ import {
   buildCptRateSchedule,
   rateAsOf,
   resolveCaseReimbursement,
+  type CaseForReimbursement,
+  type CptRateSchedule,
 } from "../cpt-rate-map"
 
 const multiYearContract = {
@@ -92,7 +94,7 @@ describe("resolveCaseReimbursement", () => {
 
   it("short-circuits to the stored reimbursement when set", () => {
     const r = resolveCaseReimbursement(
-      { storedReimbursement: 9999, payorClass: "Commercial", primaryCptCode: "22552", procedureCptCodes: [] },
+      { storedReimbursement: 9999, payorClass: "Commercial", payorContractId: null, primaryCptCode: "22552", procedureCptCodes: [] },
       schedule,
       new Date("2025-09-01"),
     )
@@ -101,14 +103,14 @@ describe("resolveCaseReimbursement", () => {
 
   it("uses the rate effective as of the case's surgery date", () => {
     const year1 = resolveCaseReimbursement(
-      { storedReimbursement: 0, payorClass: "Commercial", primaryCptCode: "22552", procedureCptCodes: [] },
+      { storedReimbursement: 0, payorClass: "Commercial", payorContractId: null, primaryCptCode: "22552", procedureCptCodes: [] },
       schedule,
       new Date("2023-12-15"),
     )
     expect(year1).toBe(11164)
 
     const year3 = resolveCaseReimbursement(
-      { storedReimbursement: 0, payorClass: "Commercial", primaryCptCode: "22552", procedureCptCodes: [] },
+      { storedReimbursement: 0, payorClass: "Commercial", payorContractId: null, primaryCptCode: "22552", procedureCptCodes: [] },
       schedule,
       new Date("2025-12-15"),
     )
@@ -128,7 +130,7 @@ describe("resolveCaseReimbursement", () => {
       },
     ])
     const r = resolveCaseReimbursement(
-      { storedReimbursement: 0, payorClass: "Commercial", primaryCptCode: "100", procedureCptCodes: ["200"] },
+      { storedReimbursement: 0, payorClass: "Commercial", payorContractId: null, primaryCptCode: "100", procedureCptCodes: ["200"] },
       s,
       new Date("2023-09-01"),
     )
@@ -138,14 +140,14 @@ describe("resolveCaseReimbursement", () => {
   it("a stored reimbursement wins even for a self-pay case", () => {
     expect(
       resolveCaseReimbursement(
-        { storedReimbursement: 4200, payorClass: "Self-Pay", primaryCptCode: "22552", procedureCptCodes: [] },
+        { storedReimbursement: 4200, payorClass: "Self-Pay", payorContractId: null, primaryCptCode: "22552", procedureCptCodes: [] },
         schedule,
         new Date("2025-09-01"),
       ),
     ).toBe(4200)
     expect(
       resolveCaseReimbursement(
-        { storedReimbursement: 0, payorClass: "Self-Pay", primaryCptCode: "22552", procedureCptCodes: [] },
+        { storedReimbursement: 0, payorClass: "Self-Pay", payorContractId: null, primaryCptCode: "22552", procedureCptCodes: [] },
         schedule,
         new Date("2025-09-01"),
       ),
@@ -162,7 +164,7 @@ describe("resolveCaseReimbursement", () => {
     ] as const) {
       expect(
         resolveCaseReimbursement(
-          { storedReimbursement: 0, payorClass, primaryCptCode: code, procedureCptCodes: [] },
+          { storedReimbursement: 0, payorClass, payorContractId: null, primaryCptCode: code, procedureCptCodes: [] },
           pooled,
           new Date(iso),
         ),
@@ -174,7 +176,7 @@ describe("resolveCaseReimbursement", () => {
   it("a Medicare case gets no commercial contract rate", () => {
     expect(
       resolveCaseReimbursement(
-        { storedReimbursement: 0, payorClass: "Medicare", primaryCptCode: "22552", procedureCptCodes: [] },
+        { storedReimbursement: 0, payorClass: "Medicare", payorContractId: null, primaryCptCode: "22552", procedureCptCodes: [] },
         schedule,
         new Date("2025-09-01"),
       ),
@@ -192,6 +194,7 @@ describe("the schedule carries its facility contract list explicitly", () => {
   const aetnaCase = {
     storedReimbursement: 0,
     payorClass: "Aetna PPO",
+    payorContractId: null,
     primaryCptCode: "22552",
     procedureCptCodes: [],
   }
@@ -200,7 +203,7 @@ describe("the schedule carries its facility contract list explicitly", () => {
   it("exposes every contract it was built from, rated or not", () => {
     const s = buildCptRateSchedule([multiYearContract, aetnaNoRates])
     expect(s.contracts.map((c) => c.id)).toEqual([multiYearContract.id, "pc-aetna"])
-    expect([...s.compatibleContractIds("Aetna PPO")]).toEqual(["pc-aetna"])
+    expect([...s.compatibleContractIds({ payorClass: "Aetna PPO", payorContractId: null })]).toEqual(["pc-aetna"])
   })
 
   it("a contract with no rates still narrows the case away from the pool", () => {
@@ -222,5 +225,120 @@ describe("the schedule carries its facility contract list explicitly", () => {
   it("a copied schedule object resolves the same as the original", () => {
     const s = buildCptRateSchedule([multiYearContract, aetnaNoRates])
     expect(resolveCaseReimbursement(aetnaCase, { ...s }, when)).toBe(0)
+  })
+})
+
+describe("an explicit payor-contract link", () => {
+  const anthem = {
+    id: "pc-anthem",
+    payorName: "Anthem Blue Cross",
+    payorType: "commercial" as const,
+    cptRates: [
+      { cptCode: "22552", rate: 10000 },
+      { cptCode: "29827", rate: 4000 },
+    ],
+  }
+  const aetna = {
+    id: "pc-aetna",
+    payorName: "Aetna",
+    payorType: "commercial" as const,
+    cptRates: [{ cptCode: "22552", rate: 12000 }],
+  }
+  const humanaMa = {
+    id: "pc-humana-ma",
+    payorName: "Humana Gold Plus",
+    payorType: "medicare_advantage" as const,
+    cptRates: [{ cptCode: "22552", rate: 7000 }],
+  }
+  const schedule = buildCptRateSchedule([anthem, aetna, humanaMa])
+  const when = new Date("2025-09-01")
+  const price = (
+    c: Partial<CaseForReimbursement>,
+    s: CptRateSchedule = schedule,
+  ) =>
+    resolveCaseReimbursement(
+      {
+        storedReimbursement: 0,
+        payorClass: null,
+        payorContractId: null,
+        primaryCptCode: "22552",
+        procedureCptCodes: [],
+        ...c,
+      },
+      s,
+      when,
+    )
+
+  it("prices from the linked contract even when payorClass names another payor", () => {
+    expect(price({ payorClass: "Anthem BCBS" })).toBe(10000)
+    expect(price({ payorClass: "Anthem BCBS", payorContractId: "pc-aetna" })).toBe(12000)
+  })
+
+  it("prices a case whose payorClass the heuristic cannot place", () => {
+    expect(price({ payorClass: null })).toBe(0)
+    expect(price({ payorClass: null, payorContractId: "pc-anthem" })).toBe(10000)
+    expect(price({ payorClass: "Self-Pay", payorContractId: "pc-anthem" })).toBe(10000)
+    expect(price({ payorClass: "Medicare", payorContractId: "pc-humana-ma" })).toBe(7000)
+  })
+
+  it("stops pooling: a generic commercial case takes only the linked contract's rate", () => {
+    expect(price({ payorClass: "Commercial" })).toBe(12000)
+    expect(price({ payorClass: "Commercial", payorContractId: "pc-anthem" })).toBe(10000)
+  })
+
+  it("a linked contract with no rate for the CPT prices $0 with no fallback to the pool", () => {
+    expect(price({ payorClass: "Commercial", primaryCptCode: "29827" })).toBe(4000)
+    expect(
+      price({ payorClass: "Commercial", primaryCptCode: "29827", payorContractId: "pc-aetna" }),
+    ).toBe(0)
+    expect(
+      price({
+        payorClass: "Anthem BCBS",
+        primaryCptCode: "29827",
+        procedureCptCodes: ["29827"],
+        payorContractId: "pc-aetna",
+      }),
+    ).toBe(0)
+  })
+
+  it("a stored reimbursement still wins over the link", () => {
+    expect(price({ storedReimbursement: 4200, payorContractId: "pc-aetna" })).toBe(4200)
+  })
+
+  it("a link to a contract outside the facility list falls back to the payorClass heuristic", () => {
+    expect(price({ payorClass: "Anthem BCBS", payorContractId: "pc-other-facility" })).toBe(10000)
+    expect(price({ payorClass: "Medicare", payorContractId: "pc-other-facility" })).toBe(0)
+    expect(price({ payorClass: null, payorContractId: "pc-deleted" })).toBe(0)
+  })
+
+  it("a null or empty link resolves exactly as the payorClass heuristic", () => {
+    for (const payorClass of ["Anthem BCBS", "Aetna PPO", "Commercial", "Medicare", "Self-Pay", null]) {
+      const expected = [
+        ...schedule.compatibleContractIds({ payorClass, payorContractId: null }),
+      ]
+      expect(
+        [...schedule.compatibleContractIds({ payorClass, payorContractId: "" })],
+        `${payorClass}`,
+      ).toEqual(expected)
+      expect(
+        [...schedule.compatibleContractIds({ payorClass, payorContractId: undefined })],
+        `${payorClass}`,
+      ).toEqual(expected)
+    }
+  })
+
+  it("a link is valid against the facility list, not only the rated contracts", () => {
+    const anthemOnly = buildCptRateSchedule([anthem], [anthem, aetna, humanaMa])
+    expect(price({ payorClass: "Anthem BCBS" }, anthemOnly)).toBe(10000)
+    expect(price({ payorClass: "Anthem BCBS", payorContractId: "pc-aetna" }, anthemOnly)).toBe(0)
+    expect(price({ payorClass: "Aetna PPO", payorContractId: "pc-anthem" }, anthemOnly)).toBe(10000)
+  })
+
+  it("the linked contract's own term still applies", () => {
+    const expired = buildCptRateSchedule([
+      { ...anthem, effectiveDate: "2023-01-01", expirationDate: "2024-12-31" },
+      aetna,
+    ])
+    expect(price({ payorClass: "Commercial", payorContractId: "pc-anthem" }, expired)).toBe(0)
   })
 })

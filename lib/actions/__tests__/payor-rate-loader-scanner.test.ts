@@ -10,6 +10,8 @@ const SCHEDULE_OWNERS = new Set([
   "lib/case-costing/payor-rate-schedule.ts",
 ])
 
+const COMPATIBILITY_OWNERS = new Set(["lib/case-costing/payor-compatibility.ts"])
+
 const CPT_RATE_READERS: Record<string, string> = {
   "lib/case-costing/payor-rate-schedule.ts": "the canonical rate loader",
   "lib/case-costing/payor-contract-writes.ts": "atomic rate import merges onto the stored rates",
@@ -47,6 +49,9 @@ function scan() {
   const storedActive: string[] = []
   const unselectedReads: string[] = []
   const pricingWithoutPayor: string[] = []
+  const pricingWithoutLink: string[] = []
+  const compatibilityWithoutLink: string[] = []
+  const directClassifiers: string[] = []
   for (const root of SCAN_ROOTS) {
     for (const path of files(join(ROOT, root))) {
       const rel = relative(ROOT, path)
@@ -59,6 +64,21 @@ function scan() {
         for (const m of src.matchAll(/\bresolveCaseReimbursement\(/g)) {
           const body = callBody(src, m.index ?? 0, m[0].length)
           if (!/\bpayorClass\b/.test(body)) pricingWithoutPayor.push(lineOf(m.index ?? 0))
+          if (!/\bpayorContractId\b/.test(body)) pricingWithoutLink.push(lineOf(m.index ?? 0))
+        }
+      }
+      if (/\bcasesCompatibleWithPayorContract\(/.test(src) && !COMPATIBILITY_OWNERS.has(rel)) {
+        for (const m of src.matchAll(/\bcompatible\(/g)) {
+          const body = callBody(src, m.index ?? 0, m[0].length)
+          if (!/\bpayorClass\b/.test(body) || !/\bpayorContractId\b/.test(body)) {
+            compatibilityWithoutLink.push(lineOf(m.index ?? 0))
+          }
+        }
+        if (!/\bcompatible\(/.test(src)) compatibilityWithoutLink.push(rel)
+      }
+      if (!rel.startsWith("lib/case-costing/")) {
+        for (const m of src.matchAll(/\bclassifyPayorClass\(/g)) {
+          directClassifiers.push(lineOf(m.index ?? 0))
         }
       }
       for (const m of src.matchAll(PAYOR_CALL)) {
@@ -76,6 +96,9 @@ function scan() {
     storedActive,
     unselectedReads,
     pricingWithoutPayor,
+    pricingWithoutLink,
+    compatibilityWithoutLink,
+    directClassifiers,
   }
 }
 
@@ -102,12 +125,33 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
     expect(found.pricingWithoutPayor).toEqual([])
   })
 
+  it("every case-pricing call passes the case's payorContractId", () => {
+    expect(found.pricingWithoutLink).toEqual([])
+  })
+
+  it("every single-contract compatibility check passes payorClass and payorContractId", () => {
+    expect(found.compatibilityWithoutLink).toEqual([])
+  })
+
+  it("payor-mix surfaces classify through casePayorMixClass, never classifyPayorClass directly", () => {
+    expect(found.directClassifiers).toEqual([])
+    for (const rel of [
+      "lib/pdf/surgeon-scorecard-data.ts",
+      "lib/actions/case-costing/surgeons.ts",
+      "lib/actions/case-costing/payor-mix.ts",
+    ]) {
+      const src = readFileSync(join(ROOT, rel), "utf8")
+      expect(src, `${rel}`).toMatch(/casePayorMixClass\(/)
+    }
+  })
+
   it("every case-pricing surface calls loadPayorRateSchedule", () => {
     const surfaces = [
       "lib/actions/cases.ts",
       "lib/actions/case-costing/cases-list.ts",
       "lib/actions/case-costing/true-margin.ts",
       "lib/actions/case-costing/surgeons.ts",
+      "lib/pdf/surgeon-scorecard-data.ts",
       "lib/actions/facility-analysis-data.ts",
       "lib/actions/vendor-prospective.ts",
       "scripts/qa-sanity.ts",
@@ -127,6 +171,8 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
       const src = readFileSync(join(ROOT, rel), "utf8")
       expect(src, `${rel}`).toMatch(/loadPayorContractRateSchedule\(/)
       expect(src, `${rel}`).toMatch(/casesCompatibleWithPayorContract\(/)
+      expect(src, `${rel}`).toMatch(/resolveCaseReimbursement\(/)
+      expect(src, `${rel}`).not.toMatch(/\b(rateAsOf|lookupReimbursement)\(/)
     }
   })
 

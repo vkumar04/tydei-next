@@ -166,88 +166,58 @@ beforeEach(() => {
   vendorTable = []
 })
 
-describe("getCOGStats — Total Savings (Charles W1.M)", () => {
-  it("returns totalSavings=0 and matchedCount=0 when no rows are matched", async () => {
-    cogRows = Array.from({ length: 100 }).map((_, i) => ({
-      id: `r-${i}`,
+describe("getCOGStats — no savings headline", () => {
+  const matchedRows: CogRow[] = [
+    {
+      id: "r-1",
       facilityId: "fac-1",
-      vendorId: null,
-      vendorName: `Vendor ${i % 3}`,
-      extendedPrice: 306_184.04,
+      vendorId: "v-1",
+      vendorName: "Medtronic",
+      extendedPrice: 10_000,
+      savingsAmount: 250,
+      matchStatus: "on_contract",
+      transactionDate: new Date("2026-02-01"),
+    },
+    {
+      id: "r-2",
+      facilityId: "fac-1",
+      vendorId: "v-1",
+      vendorName: "Medtronic",
+      extendedPrice: 5_000,
+      savingsAmount: -2_120,
+      matchStatus: "price_variance",
+      transactionDate: new Date("2026-02-02"),
+    },
+    {
+      id: "r-3",
+      facilityId: "fac-1",
+      vendorId: "v-2",
+      vendorName: "Stryker",
+      extendedPrice: 2_000,
       savingsAmount: null,
-      matchStatus: "off_contract_item" as const,
-      transactionDate: new Date("2026-01-15"),
-    }))
+      matchStatus: "off_contract_item",
+      transactionDate: new Date("2026-02-03"),
+    },
+  ]
 
+  it("does not net overcharges against undercharges into a savings figure", async () => {
+    cogRows = matchedRows
     const stats = await getCOGStats()
 
-    expect(stats.totalItems).toBe(100)
-    expect(stats.totalSpend).toBeCloseTo(30_618_404, 0)
-    expect(stats.matchedCount).toBe(0)
-    expect(stats.totalSavings).toBe(0)
-    expect(stats.potentialEstimate).toBeCloseTo(30_618_404 * 0.05, 0)
-  })
-
-  it("returns the real SUM(savingsAmount) when rows are matched", async () => {
-    cogRows = [
-      {
-        id: "r-1",
-        facilityId: "fac-1",
-        vendorId: "v-1",
-        vendorName: "Medtronic",
-        extendedPrice: 10_000,
-        savingsAmount: 250,
-        matchStatus: "on_contract",
-        transactionDate: new Date("2026-02-01"),
-      },
-      {
-        id: "r-2",
-        facilityId: "fac-1",
-        vendorId: "v-1",
-        vendorName: "Medtronic",
-        extendedPrice: 5_000,
-        savingsAmount: -120,
-        matchStatus: "price_variance",
-        transactionDate: new Date("2026-02-02"),
-      },
-      {
-        id: "r-3",
-        facilityId: "fac-1",
-        vendorId: "v-2",
-        vendorName: "Stryker",
-        extendedPrice: 2_000,
-        savingsAmount: null,
-        matchStatus: "off_contract_item",
-        transactionDate: new Date("2026-02-03"),
-      },
-    ]
-
-    const stats = await getCOGStats()
-
-    expect(stats.matchedCount).toBe(2)
-    expect(stats.totalSavings).toBe(130)
     expect(stats.totalSpend).toBe(17_000)
-    expect(stats.potentialEstimate).toBeCloseTo(17_000 * 0.05, 5)
+    expect(stats).not.toHaveProperty("totalSavings")
+    expect(stats).not.toHaveProperty("matchedCount")
+    expect(stats).not.toHaveProperty("potentialEstimate")
+    expect(Object.values(stats)).not.toContain(250 - 2_120)
+    expect(Object.values(stats)).not.toContain(17_000 * 0.05)
   })
 
-  it("never returns totalSpend × 0.05 as totalSavings", async () => {
-    cogRows = [
-      {
-        id: "r-1",
-        facilityId: "fac-1",
-        vendorId: null,
-        vendorName: null,
-        extendedPrice: 1_000_000,
-        savingsAmount: null,
-        matchStatus: "pending",
-        transactionDate: null,
-      },
-    ]
+  it("never aggregates savingsAmount", async () => {
+    cogRows = matchedRows
+    await getCOGStats()
 
-    const stats = await getCOGStats()
-
-    expect(stats.totalSavings).toBe(0)
-    expect(stats.totalSavings).not.toBe(stats.potentialEstimate)
+    const summed = aggregate.mock.calls.filter((c) => c[0]?._sum?.savingsAmount !== undefined)
+    expect(summed).toHaveLength(0)
   })
 })
 

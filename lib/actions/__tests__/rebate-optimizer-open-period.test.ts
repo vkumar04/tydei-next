@@ -5,10 +5,12 @@ import {
   setOpenPeriodSpend,
 } from "@/tests/support/open-period-projection-fake"
 import {
+  opportunityStepKind,
   projectAdditionalSpend,
   summarizeRebateUtilization,
   whatIfPayableAtSpend,
 } from "@/lib/rebate-optimizer/what-if"
+import { rankOpportunities } from "@/lib/rebate-optimizer/rank-opportunities"
 import { evaluateScenario } from "@/components/facility/rebate-optimizer/scenario-math"
 
 type Tier = {
@@ -169,12 +171,32 @@ describe("fully carved contract (paid share 0)", () => {
     expect(summary.missedRebate).toBe(0)
     expect(summary.maxPossibleRebate).toBe(0)
 
+  })
+
+  it("is not offered as an opportunity: the engine drops it and the tier list labels the step", async () => {
+    const { getRebateOpportunities } = await import("@/lib/actions/rebate-optimizer")
+    const [opp] = await getRebateOpportunities()
+    expect(opp!.spendGap).toBeGreaterThan(0)
+    expect(opportunityStepKind(opp!)).toBe("no_payable_step")
+    expect(rankOpportunities([opp!])).toEqual([])
+
     const engine = await import("@/lib/actions/rebate-optimizer-engine")
     const result = await engine.getRebateOpportunities()
+    expect(result.opportunities).toEqual([])
+    expect(result.rankedAlerts).toEqual([])
+    expect(result.droppedContracts).toEqual([
+      expect.objectContaining({ contractId: "smith-nephew", reason: "NO_ADDITIONAL_REBATE" }),
+    ])
+  })
+
+  it("comes back as an engine opportunity once part of the spend pays", async () => {
+    payingByVendor.set("v-sn", 100_000)
+    const engine = await import("@/lib/actions/rebate-optimizer-engine")
+    const result = await engine.getRebateOpportunities()
+    expect(result.droppedContracts).toEqual([])
+    expect(result.opportunities[0]!.additionalRebate).toBeCloseTo((20_000 - 5_000) * 0.4, 6)
     const scenario = evaluateScenario(result.opportunities[0]!, 600_000)
-    expect(result.opportunities[0]!.additionalRebate).toBe(0)
-    expect(scenario.projectedRebate).toBe(0)
-    expect(scenario.rebateDelta).toBe(0)
+    expect(scenario.rebateDelta).toBeGreaterThan(0)
   })
 
   it("scales a partly carved contract's what-if by its paid share", async () => {

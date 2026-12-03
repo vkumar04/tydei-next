@@ -4,6 +4,7 @@ import {
 } from "@/lib/contracts/performance"
 import type { TierLike } from "@/lib/rebates/calculate"
 import { prorateTierLikes } from "@/lib/contracts/accrual"
+import { summarizeRebateUtilization } from "@/lib/rebate-optimizer/what-if"
 import {
   toDisplayRebateValue,
   isPercentRebateType,
@@ -21,6 +22,41 @@ export type ContractUtilization = RebateUtilizationResult & {
   tierCount: number
   basis: UtilizationBasis
   termId: string
+  paidShare: number
+}
+
+export function payableOpenPeriodUtilization(input: {
+  tiers: readonly TierLike[]
+  method: "cumulative" | "marginal"
+  tierSpend: number
+  share: number
+  projected: number
+}): RebateUtilizationResult {
+  const tiers = input.tiers.map((t) => ({
+    tierNumber: t.tierNumber,
+    spendMin: Number(t.spendMin),
+    rebateValue: Number(t.rebateValue),
+    fixedRebateAmount:
+      t.fixedRebateAmount === null || t.fixedRebateAmount === undefined
+        ? null
+        : Number(t.fixedRebateAmount),
+  }))
+  const topTierThreshold = tiers.reduce((max, t) => Math.max(max, t.spendMin), 0)
+  const summary = summarizeRebateUtilization([
+    {
+      currentRebate: input.projected,
+      currentSpend: input.tierSpend,
+      topTierThreshold,
+      whatIf: { tiers, method: input.method, share: input.share },
+    },
+  ])
+  return {
+    actualRebate: summary.actualRebate,
+    maxPossibleRebate: summary.maxPossibleRebate,
+    utilizationPct: summary.utilizationPct,
+    missedRebate: summary.missedRebate,
+    additionalSpendForMaxTier: summary.spendToReachCeiling,
+  }
 }
 
 export async function computeContractUtilization(
@@ -91,11 +127,18 @@ export async function computeContractUtilization(
 
   return {
     utilization: {
-      ...calculateRebateUtilization(actualSpend, tiers, rebateMethod),
+      ...payableOpenPeriodUtilization({
+        tiers,
+        method: rebateMethod,
+        tierSpend: actualSpend,
+        share: openState.share,
+        projected: openState.projected,
+      }),
       rebateMethod,
       tierCount: tiers.length,
       basis,
       termId: effectiveTerm.id,
+      paidShare: openState.share,
     },
     actualSpend,
     lastClosedUtilizationPct,

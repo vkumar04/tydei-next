@@ -242,6 +242,7 @@ describe("deriveSurgeons", () => {
       }),
     ]
     const [s] = deriveSurgeons({ cases })
-    expect(s!.avgMarginPct).toBe(0)
+    expect(s!.avgMarginPct).toBeNull()
+    expect(s!.pricedCaseCount).toBe(0)
   })
 })

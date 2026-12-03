@@ -183,6 +183,7 @@ describe("getSurgeonScorecardsForFacility", () => {
       surgeonName: true,
       primaryCptCode: true,
       payorClass: true,
+      payorContractId: true,
       totalSpend: true,
       totalReimbursement: true,
       dateOfSurgery: true,
@@ -248,8 +249,11 @@ describe("getFacilityAveragesForFacility", () => {
     const result = await getFacilityAveragesForFacility()
     expect(result).toEqual({
       avgCaseCost: 0,
-      avgReimbursementPerCase: 0,
-      avgMarginPct: 0,
+      avgPricedCaseCost: null,
+      avgReimbursementPerPricedCase: null,
+      avgMarginPct: null,
+      caseCount: 0,
+      pricedCaseCount: 0,
       avgTimeInOrMinutes: null,
     })
   })
@@ -275,7 +279,7 @@ describe("getFacilityAveragesForFacility", () => {
     ]
     const result = await getFacilityAveragesForFacility()
     expect(result.avgCaseCost).toBe(2000)
-    expect(result.avgReimbursementPerCase).toBe(3000)
+    expect(result.avgReimbursementPerPricedCase).toBe(3000)
     expect(result.avgMarginPct).toBeCloseTo(33.3333, 3)
     expect(result.avgTimeInOrMinutes).toBeNull()
   })
@@ -309,6 +313,7 @@ describe("getFacilityAveragesForFacility", () => {
       totalSpend: true,
       totalReimbursement: true,
       payorClass: true,
+      payorContractId: true,
       primaryCptCode: true,
       dateOfSurgery: true,
       procedures: { select: { cptCode: true } },

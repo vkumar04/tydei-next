@@ -58,6 +58,29 @@ export function whatIfTopTierPayableAtSpend(
   })
 }
 
+export function hasPayableStep(additionalRebate: number): boolean {
+  return Number.isFinite(additionalRebate) && Math.round(additionalRebate * 100) > 0
+}
+
+export type OpportunityStepKind = "payable_step" | "no_payable_step" | "at_top_tier"
+
+export function opportunityStepKind(opportunity: {
+  spendGap: number
+  projectedAdditionalRebate: number
+}): OpportunityStepKind {
+  if (!(opportunity.spendGap > 0)) return "at_top_tier"
+  return hasPayableStep(opportunity.projectedAdditionalRebate)
+    ? "payable_step"
+    : "no_payable_step"
+}
+
+export function noPayableStepReason(whatIf: OpportunityWhatIf | null): string {
+  if (whatIf && clampShare(whatIf.share) <= 0) {
+    return "Matched spend so far is on carve-out items, which earn under the carve-out term, so this tier ladder pays $0 on it."
+  }
+  return "The next tier pays no more than the current one on this spend."
+}
+
 export function opportunityTierRateLabel(
   ratePercent: number,
   fixedAmount: number | null,

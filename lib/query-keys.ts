@@ -246,12 +246,8 @@ export const queryKeys = {
     list: (facilityId: string, filters?: Record<string, unknown>) =>
       ["cases", "list", facilityId, filters] as const,
     detail: (id: string) => ["cases", "detail", id] as const,
-    surgeonScorecards: (facilityId: string) =>
-      ["cases", "surgeonScorecards", facilityId] as const,
     cptAnalysis: (facilityId: string) =>
       ["cases", "cptAnalysis", facilityId] as const,
-    surgeonComparison: (facilityId: string, surgeons: string[]) =>
-      ["cases", "comparison", facilityId, surgeons] as const,
     reportData: (facilityId: string, filters?: Record<string, unknown>) =>
       ["cases", "reportData", facilityId, filters] as const,
     surgeonRebateContribution: (

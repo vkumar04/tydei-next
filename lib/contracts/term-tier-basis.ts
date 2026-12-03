@@ -45,3 +45,11 @@ export interface UtilizationBasis {
   periodStart: string
   periodEnd: string
 }
+
+export function utilizationPaidShareNote(paidShare: number): string | null {
+  if (!Number.isFinite(paidShare) || paidShare >= 1) return null
+  if (paidShare <= 0) {
+    return "All matched spend this period is on carve-out items, which earn under the carve-out term. It counts toward the tier thresholds, but the tier ladder pays $0 on it."
+  }
+  return `${(paidShare * 100).toFixed(1)}% of matched spend this period pays on the tier ladder. Carve-out items count toward the tier thresholds and earn under the carve-out term.`
+}

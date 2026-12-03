@@ -14,7 +14,7 @@ import {
   type CaseForAverages,
   type FacilityAverages,
 } from "@/lib/case-costing/facility-averages"
-import { classifyPayorClass } from "@/lib/case-costing/payor-mix"
+import { casePayorMixClass } from "@/lib/case-costing/payor-compatibility"
 import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 
@@ -28,6 +28,7 @@ export async function getSurgeonScorecardsForFacility(): Promise<Surgeon[]> {
         surgeonName: true,
         primaryCptCode: true,
         payorClass: true,
+        payorContractId: true,
         totalSpend: true,
         totalReimbursement: true,
         dateOfSurgery: true,
@@ -49,13 +50,17 @@ export async function getSurgeonScorecardsForFacility(): Promise<Surgeon[]> {
         {
           storedReimbursement: Number(c.totalReimbursement),
           payorClass: c.payorClass,
+          payorContractId: c.payorContractId,
           primaryCptCode: c.primaryCptCode,
           procedureCptCodes: c.procedures.map((p) => p.cptCode),
         },
         cptRateSchedule,
         c.dateOfSurgery,
       ),
-      payorType: classifyPayorClass(c.payorClass),
+      payorType: casePayorMixClass(cptRateSchedule.contracts, {
+        payorClass: c.payorClass,
+        payorContractId: c.payorContractId,
+      }),
     }))
 
   const surgeons = deriveSurgeons({ cases: input })
@@ -84,6 +89,7 @@ export async function getFacilityAveragesForFacility(): Promise<FacilityAverages
         totalSpend: true,
         totalReimbursement: true,
         payorClass: true,
+        payorContractId: true,
         primaryCptCode: true,
         dateOfSurgery: true,
         procedures: { select: { cptCode: true } },
@@ -98,6 +104,7 @@ export async function getFacilityAveragesForFacility(): Promise<FacilityAverages
       {
         storedReimbursement: Number(c.totalReimbursement),
         payorClass: c.payorClass,
+        payorContractId: c.payorContractId,
         primaryCptCode: c.primaryCptCode,
         procedureCptCodes: c.procedures.map((p) => p.cptCode),
       },

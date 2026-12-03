@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
-import { rateAsOf } from "@/lib/case-costing/cpt-rate-map"
+import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 import { casesCompatibleWithPayorContract } from "@/lib/case-costing/payor-compatibility"
 import {
   loadPayorContractRateSchedule,
@@ -107,7 +107,9 @@ export async function calculatePayorMargins(input: {
     )
   const { contract, schedule: rateSchedule, facilityContracts } = loaded
   const compatible = casesCompatibleWithPayorContract(contract.id, facilityContracts)
-  const cases = facilityCases.filter((c) => compatible(c.payorClass))
+  const cases = facilityCases.filter((c) =>
+    compatible({ payorClass: c.payorClass, payorContractId: c.payorContractId }),
+  )
 
   let totalEstimatedReimbursement = 0
   let totalSpend = 0
@@ -117,27 +119,18 @@ export async function calculatePayorMargins(input: {
     const spend = Number(c.totalSpend)
     totalSpend += spend
 
-    let reimbursement = 0
-    let matched = false
-    if (c.primaryCptCode) {
-      const r = rateAsOf(rateSchedule.rates.get(c.primaryCptCode), c.dateOfSurgery)
-      if (r !== undefined) {
-        reimbursement = r
-        matched = true
-      }
-    }
-    for (const p of c.procedures) {
-      if (!p.cptCode) continue
-      const r = rateAsOf(rateSchedule.rates.get(p.cptCode), c.dateOfSurgery)
-      if (r !== undefined) {
-        if (r > reimbursement) reimbursement = r
-        matched = true
-      }
-    }
-    if (!matched) {
-      reimbursement = Number(c.totalReimbursement)
-      if (reimbursement > 0) matched = true
-    }
+    const reimbursement = resolveCaseReimbursement(
+      {
+        storedReimbursement: Number(c.totalReimbursement),
+        payorClass: c.payorClass,
+        payorContractId: c.payorContractId,
+        primaryCptCode: c.primaryCptCode,
+        procedureCptCodes: c.procedures.map((p) => p.cptCode),
+      },
+      rateSchedule,
+      c.dateOfSurgery,
+    )
+    const matched = reimbursement > 0
     if (matched) matchedCases++
     totalEstimatedReimbursement += reimbursement
 

@@ -3,7 +3,8 @@
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
-import { formatCurrency, formatPercent } from "@/lib/formatting"
+import { formatCurrency } from "@/lib/formatting"
+import { formatPricedMarginPct, pricedCoverageLabel } from "@/lib/case-costing/priced-margin"
 import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
 import type { ScoreColor } from "@/lib/case-costing/score-calc"
 import { UNKNOWN_PAYOR_LABEL } from "@/lib/case-costing/payor-mix"
@@ -67,23 +68,30 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
   {
     accessorKey: "avgMarginPct",
     header: "Margin %",
-    accessorFn: (row) => row.avgMarginPct,
+    accessorFn: (row) => row.avgMarginPct ?? undefined,
+    sortUndefined: "last",
     meta: { filterVariant: "range", filterLabel: "Margin %" },
     cell: ({ row }) => {
       const s = row.original
       return (
-        <span
-          className={cn(
-            "text-right tabular-nums",
-            s.avgMarginPct >= 30
-              ? "text-green-600 dark:text-green-400"
-              : s.avgMarginPct > 0
-                ? "text-amber-600 dark:text-amber-400"
-                : "text-muted-foreground",
-          )}
-        >
-          {s.totalReimbursement > 0 ? formatPercent(s.avgMarginPct) : "—"}
-        </span>
+        <div className="flex flex-col text-right tabular-nums">
+          <span
+            className={cn(
+              s.avgMarginPct === null
+                ? "text-muted-foreground"
+                : s.avgMarginPct >= 30
+                  ? "text-green-600 dark:text-green-400"
+                  : s.avgMarginPct > 0
+                    ? "text-amber-600 dark:text-amber-400"
+                    : "text-muted-foreground",
+            )}
+          >
+            {formatPricedMarginPct(s.avgMarginPct)}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {pricedCoverageLabel(s.pricedCaseCount, s.caseCount)}
+          </span>
+        </div>
       )
     },
   },

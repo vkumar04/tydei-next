@@ -9,9 +9,7 @@ import {
   getCase,
   importCases,
   importCaseSupplies,
-  getSurgeonScorecards,
   getCPTAnalysis,
-  compareSurgeons,
   getCaseCostingReportData,
   deleteAllCases,
 } from "@/lib/actions/cases"
@@ -78,29 +76,10 @@ export function useImportCaseSupplies() {
   )
 }
 
-export function useSurgeonScorecards(facilityId: string) {
-  return useQuery({
-    queryKey: queryKeys.cases.surgeonScorecards(facilityId),
-    queryFn: () => getSurgeonScorecards(facilityId),
-  })
-}
-
 export function useCPTAnalysis(facilityId: string) {
   return useQuery({
     queryKey: queryKeys.cases.cptAnalysis(facilityId),
     queryFn: () => getCPTAnalysis(facilityId),
-  })
-}
-
-export function useSurgeonComparison(
-  facilityId: string,
-  surgeonNames: string[],
-  enabled = true
-) {
-  return useQuery({
-    queryKey: queryKeys.cases.surgeonComparison(facilityId, surgeonNames),
-    queryFn: () => compareSurgeons({ facilityId, surgeonNames }),
-    enabled: enabled && surgeonNames.length >= 2,
   })
 }
 
