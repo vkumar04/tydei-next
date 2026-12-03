@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { buildCptRateSchedule, type RateBucket } from "./cpt-rate-map"
+import { buildCptRateSchedule, type CptRateSchedule } from "./cpt-rate-map"
 import { PAYOR_RATE_ELIGIBLE_STATUSES } from "./payor-contract-term"
 
 export const payorRateContractSelect = {
@@ -31,7 +31,7 @@ export function payorRateEligibleContractWhere(
 
 export async function loadPayorRateSchedule(
   facilityId: string,
-): Promise<Map<string, RateBucket[]>> {
+): Promise<CptRateSchedule> {
   const contracts = await prisma.payorContract.findMany({
     where: payorRateEligibleWhere(facilityId),
     select: payorRateContractSelect,
@@ -56,7 +56,7 @@ export async function loadPayorContractRateSchedule(
   if (!contract) return null
   return {
     contract,
-    schedule: buildCptRateSchedule([contract]),
+    schedule: buildCptRateSchedule([contract], facilityContracts),
     facilityContracts,
   }
 }

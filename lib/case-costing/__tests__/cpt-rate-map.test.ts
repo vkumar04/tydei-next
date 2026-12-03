@@ -29,13 +29,13 @@ const seededContract = {
 describe("buildCptRateSchedule", () => {
   it("groups rates by CPT, sorted ascending by effective date", () => {
     const s = buildCptRateSchedule([multiYearContract])
-    const buckets = s.get("22552")!
+    const buckets = s.rates.get("22552")!
     expect(buckets.map((b) => b.rate)).toEqual([11164, 11490, 11844])
     expect(buckets[0]!.effectiveFrom).toBeInstanceOf(Date)
   })
 
   it("stamps each bucket with its contract's id, payor name and payor type", () => {
-    const [bucket] = buildCptRateSchedule([multiYearContract]).get("22552")!
+    const [bucket] = buildCptRateSchedule([multiYearContract]).rates.get("22552")!
     expect(bucket).toMatchObject({
       payorContractId: "pc-multi",
       payorName: "Anthem Blue Cross",
@@ -52,13 +52,13 @@ describe("buildCptRateSchedule", () => {
         cptRates: [{ cpt: "10", rate: 5, effectiveFrom: "2024-01-01" }],
       },
     ])
-    expect(s.get("10")![0]!.rate).toBe(5)
-    expect(s.get("10")![0]!.effectiveFrom).toBeInstanceOf(Date)
+    expect(s.rates.get("10")![0]!.rate).toBe(5)
+    expect(s.rates.get("10")![0]!.effectiveFrom).toBeInstanceOf(Date)
   })
 })
 
 describe("rateAsOf — date-aware selection", () => {
-  const buckets = buildCptRateSchedule([multiYearContract]).get("22552")!
+  const buckets = buildCptRateSchedule([multiYearContract]).rates.get("22552")!
 
   it("picks the Year-1 rate for a Year-1 case", () => {
     expect(rateAsOf(buckets, new Date("2024-03-01"))).toBe(11164)
@@ -77,7 +77,7 @@ describe("rateAsOf — date-aware selection", () => {
   })
 
   it("keeps legacy highest-wins for undated rates regardless of date", () => {
-    const undated = buildCptRateSchedule([seededContract]).get("29827")!
+    const undated = buildCptRateSchedule([seededContract]).rates.get("29827")!
     expect(rateAsOf(undated, new Date("2024-01-01"))).toBe(4500)
     expect(rateAsOf(undated, null)).toBe(4500)
   })
@@ -179,5 +179,48 @@ describe("resolveCaseReimbursement", () => {
         new Date("2025-09-01"),
       ),
     ).toBe(0)
+  })
+})
+
+describe("the schedule carries its facility contract list explicitly", () => {
+  const aetnaNoRates = {
+    id: "pc-aetna",
+    payorName: "Aetna",
+    payorType: "commercial" as const,
+    cptRates: [],
+  }
+  const aetnaCase = {
+    storedReimbursement: 0,
+    payorClass: "Aetna PPO",
+    primaryCptCode: "22552",
+    procedureCptCodes: [],
+  }
+  const when = new Date("2024-03-01")
+
+  it("exposes every contract it was built from, rated or not", () => {
+    const s = buildCptRateSchedule([multiYearContract, aetnaNoRates])
+    expect(s.contracts.map((c) => c.id)).toEqual([multiYearContract.id, "pc-aetna"])
+    expect([...s.compatibleContractIds("Aetna PPO")]).toEqual(["pc-aetna"])
+  })
+
+  it("a contract with no rates still narrows the case away from the pool", () => {
+    const s = buildCptRateSchedule([multiYearContract, aetnaNoRates])
+    expect(resolveCaseReimbursement(aetnaCase, s, when)).toBe(0)
+  })
+
+  it("a single-contract schedule narrows against the facility list passed in", () => {
+    const alone = buildCptRateSchedule([multiYearContract])
+    expect(resolveCaseReimbursement(aetnaCase, alone, when)).toBe(11164)
+    const scoped = buildCptRateSchedule(
+      [multiYearContract],
+      [multiYearContract, aetnaNoRates],
+    )
+    expect(scoped.contracts).toHaveLength(2)
+    expect(resolveCaseReimbursement(aetnaCase, scoped, when)).toBe(0)
+  })
+
+  it("a copied schedule object resolves the same as the original", () => {
+    const s = buildCptRateSchedule([multiYearContract, aetnaNoRates])
+    expect(resolveCaseReimbursement(aetnaCase, { ...s }, when)).toBe(0)
   })
 })

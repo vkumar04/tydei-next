@@ -120,7 +120,7 @@ export async function calculatePayorMargins(input: {
     let reimbursement = 0
     let matched = false
     if (c.primaryCptCode) {
-      const r = rateAsOf(rateSchedule.get(c.primaryCptCode), c.dateOfSurgery)
+      const r = rateAsOf(rateSchedule.rates.get(c.primaryCptCode), c.dateOfSurgery)
       if (r !== undefined) {
         reimbursement = r
         matched = true
@@ -128,7 +128,7 @@ export async function calculatePayorMargins(input: {
     }
     for (const p of c.procedures) {
       if (!p.cptCode) continue
-      const r = rateAsOf(rateSchedule.get(p.cptCode), c.dateOfSurgery)
+      const r = rateAsOf(rateSchedule.rates.get(p.cptCode), c.dateOfSurgery)
       if (r !== undefined) {
         if (r > reimbursement) reimbursement = r
         matched = true

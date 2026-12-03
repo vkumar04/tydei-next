@@ -164,12 +164,12 @@ describe("rate selection honors the payor contract term", () => {
   })
 
   it("rateAsOf returns undefined, not a stale rate, when no term covers the date", () => {
-    const buckets = buildCptRateSchedule(withIdentity([contract2024])).get(CPT)
+    const buckets = buildCptRateSchedule(withIdentity([contract2024])).rates.get(CPT)
     expect(rateAsOf(buckets, new Date("2025-02-02"), TODAY)).toBeUndefined()
   })
 
   it("carries each contract's term onto its buckets", () => {
-    const [bucket] = buildCptRateSchedule(withIdentity([contract2024])).get(CPT)!
+    const [bucket] = buildCptRateSchedule(withIdentity([contract2024])).rates.get(CPT)!
     expect(bucket!.termStart?.toISOString().slice(0, 10)).toBe("2024-01-01")
     expect(bucket!.termEnd?.toISOString().slice(0, 10)).toBe("2024-12-31")
   })

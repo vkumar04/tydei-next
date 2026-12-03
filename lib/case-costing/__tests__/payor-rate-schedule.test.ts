@@ -56,8 +56,8 @@ describe("loadPayorRateSchedule", () => {
       },
     ])
     const schedule = await loadPayorRateSchedule("fac-1")
-    expect(rateAsOf(schedule.get("27447"), new Date("2023-05-01"))).toBe(9000)
-    expect(rateAsOf(schedule.get("27447"), new Date("2024-05-01"))).toBeUndefined()
+    expect(rateAsOf(schedule.rates.get("27447"), new Date("2023-05-01"))).toBe(9000)
+    expect(rateAsOf(schedule.rates.get("27447"), new Date("2024-05-01"))).toBeUndefined()
   })
 })
 
@@ -113,7 +113,7 @@ describe("loadPayorContractRateSchedule", () => {
     const loaded = await loadPayorContractRateSchedule("fac-1", "pc-9")
     expect(loaded!.facilityContracts.map((c) => c.id)).toEqual(["pc-9", "pc-10"])
     expect(findMany.mock.calls[0]![0].where).toEqual(payorRateEligibleWhere("fac-1"))
-    expect(rateAsOf(loaded!.schedule.get("29881"), new Date("2025-06-01"))).toBe(1500)
-    expect(rateAsOf(loaded!.schedule.get("29881"), new Date("2026-06-01"))).toBeUndefined()
+    expect(rateAsOf(loaded!.schedule.rates.get("29881"), new Date("2025-06-01"))).toBe(1500)
+    expect(rateAsOf(loaded!.schedule.rates.get("29881"), new Date("2026-06-01"))).toBeUndefined()
   })
 })

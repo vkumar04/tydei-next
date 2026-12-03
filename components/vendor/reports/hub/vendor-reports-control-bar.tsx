@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { DateRangePicker } from "@/components/shared/forms/date-range-picker"
+import { vendorReportsRangeMonthsBack } from "@/components/vendor/reports/vendor-reports-queries"
 import type {
   ReportsDateRange,
   VendorReportsContract,
@@ -34,15 +35,6 @@ const DATE_PRESETS: { label: string; months: number }[] = [
   { label: "12M", months: 12 },
 ]
 
-function presetRange(months: number): ReportsDateRange {
-  const to = new Date()
-  const from = new Date()
-  from.setMonth(from.getMonth() - months)
-  return {
-    from: from.toISOString().split("T")[0],
-    to: to.toISOString().split("T")[0],
-  }
-}
 
 export function VendorReportsControlBar({
   dateRange,
@@ -66,7 +58,7 @@ export function VendorReportsControlBar({
 
   const presets = DATE_PRESETS.map((p) => ({
     label: p.label,
-    range: presetRange(p.months),
+    range: vendorReportsRangeMonthsBack(p.months),
   }))
 
   return (
