@@ -44,7 +44,7 @@ export function basisCountsLabel(counts: ReimbursementBasisCounts): string | nul
 
 export function estimatedCasesNote(estimatedCaseCount: number): string | null {
   if (estimatedCaseCount <= 0) return null
-  return `${estimatedCaseCount} case${estimatedCaseCount === 1 ? "" : "s"} priced from another payor's contract`
+  return `${estimatedCaseCount} case${estimatedCaseCount === 1 ? "" : "s"} estimated from a pooled contract`
 }
 
 export function contractedMarginNote(

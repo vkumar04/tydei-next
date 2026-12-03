@@ -119,8 +119,8 @@ export function PayorContractMarginCard() {
                 {summary.estimatedCases > 0 && (
                   <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="payor-margin-estimated">
                     {summary.estimatedCases} pooled case
-                    {summary.estimatedCases === 1 ? " is" : "s are"} another payor&apos;s,
-                    priced from this contract as an estimate (
+                    {summary.estimatedCases === 1 ? " has" : "s have"} no single matching contract and
+                    {summary.estimatedCases === 1 ? " is" : " are"} priced from this contract as an estimate (
                     {formatCurrency(summary.estimatedReimbursement)}). Margin
                     without the estimated cases:{" "}
                     {formatPricedMarginPct(summary.contractedMarginPct)}

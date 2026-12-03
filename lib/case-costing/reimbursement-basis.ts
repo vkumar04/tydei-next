@@ -40,8 +40,8 @@ export function reimbursementBasisDescription(
         : "Priced from a contract matched to the case's payor by name"
     case "pooled":
       return contractName
-        ? `Estimated from ${contractName}: the case's payor has no contract of its own`
-        : "Estimated from another payor's contract: the case's payor has no contract of its own"
+        ? `Estimated from ${contractName}: the case's payor could not be matched to a single contract of its own`
+        : "Estimated from a pooled contract: the case's payor could not be matched to a single contract of its own"
     case "none":
       return "No reimbursement could be resolved"
   }

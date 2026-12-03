@@ -171,8 +171,8 @@ describe("the contracted and estimated display", () => {
     expect(
       `${pricedCoverageLabel(split.pricedCaseCount, split.caseCount)}${estimatedCoverageSuffix(split.estimatedCaseCount)}`,
     ).toBe("90 of 91 cases priced · 57 estimated")
-    expect(estimatedCasesNote(57)).toBe("57 cases priced from another payor's contract")
-    expect(estimatedCasesNote(1)).toBe("1 case priced from another payor's contract")
+    expect(estimatedCasesNote(57)).toBe("57 cases estimated from a pooled contract")
+    expect(estimatedCasesNote(1)).toBe("1 case estimated from a pooled contract")
   })
 
   it("prints the contracted-only margin beside the priced margin", () => {
