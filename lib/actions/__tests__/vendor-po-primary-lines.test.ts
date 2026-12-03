@@ -138,7 +138,7 @@ describe("getVendorPurchaseOrder on a multi-contract PO", () => {
       await expect(getVendorPurchaseOrder("po-multi")).resolves.toBeNull()
       expect(m.poFindFirst.mock.calls[0][0].where).toEqual({
         AND: [
-          { id: "po-multi" },
+          { id: "po-multi", vendorId: "ven-arthrex" },
           purchaseOrderPrimaryVisibleWhere("ven-arthrex", divisionIds),
         ],
       })

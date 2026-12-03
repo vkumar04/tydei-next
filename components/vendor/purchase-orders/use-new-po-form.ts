@@ -10,6 +10,11 @@ import {
   searchVendorProducts,
 } from "@/lib/actions/vendor-purchase-orders"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
+import { formatCurrency } from "@/lib/formatting"
+import {
+  resolveExactProductMatch,
+  type ExactProductMatch,
+} from "@/lib/purchase-orders/exact-match"
 import type { POLineItem, POType, VendorProductRow } from "./types"
 
 const EMPTY_EXCEPTION = {
@@ -149,43 +154,47 @@ export function useNewPOForm(vendorId: string) {
     setProductSearch("")
   }, [selectedProductToAdd, facilityProducts, searchResults, newPOLineItems])
 
+  const lookupExactProduct = useCallback(
+    async (itemNumber: string): Promise<ExactProductMatch<VendorProductRow>> => {
+      const local = resolveExactProductMatch(
+        [...facilityProducts, ...searchResults],
+        itemNumber,
+      )
+      if (local.kind === "choose") return local
+      if (normalizeSku(itemNumber).length < 2) return local
+      const remote = await searchVendorProducts({
+        vendorId,
+        facilityId: newPOFacility || undefined,
+        query: itemNumber,
+        orderDate: newPODate || undefined,
+      })
+      const merged = resolveExactProductMatch(
+        [...facilityProducts, ...searchResults, ...remote],
+        itemNumber,
+      )
+      return merged.kind === "none" ? local : merged
+    },
+    [facilityProducts, searchResults, vendorId, newPOFacility, newPODate],
+  )
+
+  const askForContractChoice = useCallback(
+    (itemNumber: string, options: readonly VendorProductRow[]) => {
+      setAddMethod("select")
+      setSelectedProductToAdd("")
+      setProductSearch(itemNumber)
+      toast.info("Choose a contract", {
+        description: `${itemNumber} is priced on ${options.length} contracts (${options
+          .map((o) => `${o.contractName ?? "contract"} ${formatCurrency(o.unitPrice, true)}`)
+          .join(", ")}). Pick the line to add from the product list.`,
+      })
+    },
+    [],
+  )
+
   const handleScanProduct = useCallback(async () => {
     const scanned = scanInput.trim()
     if (!scanned) return
     const termKey = normalizeSku(scanned)
-    const matchesScan = (p: VendorProductRow) =>
-      normalizeSku(p.vendorItemNo) === termKey
-
-    let product =
-      facilityProducts.find(matchesScan) ?? searchResults.find(matchesScan)
-
-    if (!product && termKey.length >= 2) {
-      try {
-        const remote = await searchVendorProducts({
-          vendorId,
-          facilityId: newPOFacility || undefined,
-          query: scanned,
-          orderDate: newPODate || undefined,
-        })
-        product = remote.find(matchesScan)
-      } catch (err) {
-        toast.error("Scan lookup failed", {
-          description: err instanceof Error ? err.message : "Unknown error",
-        })
-        return
-      }
-    }
-
-    if (!product) {
-      setExceptionProduct({ ...EMPTY_EXCEPTION, sku: scanned })
-      setShowExceptionForm(true)
-      toast.info("Product not found", {
-        description: "You can add this as a product exception",
-      })
-      return
-    }
-
-    const found = product
     const existing = newPOLineItems.find(
       (item) => normalizeSku(item.sku) === termKey,
     )
@@ -198,25 +207,45 @@ export function useNewPOForm(vendorId: string) {
         ),
       )
       toast.success("Quantity updated", {
-        description: `${found.description} qty: ${existing.quantity + 1}`,
+        description: `${existing.productName} qty: ${existing.quantity + 1}`,
       })
-    } else {
-      setNewPOLineItems((prev) => [...prev, lineFromProduct(found)])
-      toast.success(found.onContract ? "Contract product added" : "Off-contract product added", {
-        description: found.description,
-      })
+      setScanInput("")
+      return
     }
 
+    let found: ExactProductMatch<VendorProductRow>
+    try {
+      found = await lookupExactProduct(scanned)
+    } catch (err) {
+      toast.error("Scan lookup failed", {
+        description: err instanceof Error ? err.message : "Unknown error",
+      })
+      return
+    }
+
+    if (found.kind === "choose") {
+      askForContractChoice(scanned, found.options)
+      setScanInput("")
+      return
+    }
+
+    const product = found.kind === "one" ? found.product : undefined
+    if (!product) {
+      setExceptionProduct({ ...EMPTY_EXCEPTION, sku: scanned })
+      setShowExceptionForm(true)
+      toast.info("Product not found", {
+        description: "You can add this as a product exception",
+      })
+      return
+    }
+
+    setNewPOLineItems((prev) => [...prev, lineFromProduct(product)])
+    toast.success(product.onContract ? "Contract product added" : "Off-contract product added", {
+      description: product.description,
+    })
+
     setScanInput("")
-  }, [
-    scanInput,
-    facilityProducts,
-    searchResults,
-    newPOLineItems,
-    newPOFacility,
-    newPODate,
-    vendorId,
-  ])
+  }, [scanInput, newPOLineItems, lookupExactProduct, askForContractChoice])
 
   const handleScanKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") {
@@ -225,7 +254,7 @@ export function useNewPOForm(vendorId: string) {
     }
   }
 
-  const handleAddException = () => {
+  const handleAddException = async () => {
     if (!exceptionProduct.name || !exceptionProduct.unitPrice) {
       toast.error("Missing information", {
         description: "Please enter product name and price",
@@ -240,6 +269,35 @@ export function useNewPOForm(vendorId: string) {
     }
 
     const sku = exceptionProduct.sku.trim()
+    let exact: ExactProductMatch<VendorProductRow> = { kind: "none" }
+    if (sku) {
+      try {
+        exact = await lookupExactProduct(sku)
+      } catch {
+        exact = { kind: "none" }
+      }
+    }
+    if (exact.kind === "choose") {
+      setShowExceptionForm(false)
+      setExceptionProduct(EMPTY_EXCEPTION)
+      setScanInput("")
+      askForContractChoice(sku, exact.options)
+      return
+    }
+    if (exact.kind === "one" && exact.product.onContract) {
+      const contractProduct = exact.product
+      const key = normalizeSku(contractProduct.vendorItemNo)
+      if (!newPOLineItems.some((item) => normalizeSku(item.sku) === key)) {
+        setNewPOLineItems((prev) => [...prev, lineFromProduct(contractProduct)])
+      }
+      toast.info("Item is on contract", {
+        description: `${contractProduct.vendorItemNo} is priced on ${contractProduct.contractName ?? "a contract"}, so it was added at the contract price instead of as an exception.`,
+      })
+      setShowExceptionForm(false)
+      setExceptionProduct(EMPTY_EXCEPTION)
+      setScanInput("")
+      return
+    }
     setNewPOLineItems((prev) => [
       ...prev,
       {

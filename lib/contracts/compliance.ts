@@ -32,7 +32,17 @@ export interface ComplianceRateResult {
   violationCounts: Record<ComplianceViolation, number>
 }
 
-const PRICE_VARIANCE_TOLERANCE = 0.05
+export const PRICE_VARIANCE_TOLERANCE = 0.05
+
+export function isPriceVariance(
+  unitPrice: number,
+  contractPrice: number | null | undefined,
+): boolean {
+  if (contractPrice === null || contractPrice === undefined || contractPrice <= 0) {
+    return false
+  }
+  return (unitPrice - contractPrice) / contractPrice > PRICE_VARIANCE_TOLERANCE
+}
 
 function emptyViolationCounts(): Record<ComplianceViolation, number> {
   return {
@@ -73,12 +83,8 @@ export function evaluatePurchaseCompliance(
     }
   }
 
-  const contractPrice = contract.priceByItem.get(purchase.vendorItemNo)
-  if (contractPrice !== undefined && contractPrice > 0) {
-    const variance = (purchase.unitPrice - contractPrice) / contractPrice
-    if (variance > PRICE_VARIANCE_TOLERANCE) {
-      reasons.push("price_variance")
-    }
+  if (isPriceVariance(purchase.unitPrice, contract.priceByItem.get(purchase.vendorItemNo))) {
+    reasons.push("price_variance")
   }
 
   return {

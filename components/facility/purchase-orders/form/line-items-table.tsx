@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/lib/formatting"
+import { ContractPriceFlag } from "@/components/shared/purchase-orders/contract-price-flag"
 import type { UILineItem } from "../po-create-form"
 
 export interface LineItemsTableProps {
@@ -122,6 +123,10 @@ export function LineItemsTable({
                   aria-label={`Unit price for ${item.vendorItemNo ?? item.inventoryDescription}`}
                   step="0.01"
                   min={0}
+                />
+                <ContractPriceFlag
+                  unitPrice={item.unitPrice}
+                  contractPrice={item.isOffContract ? null : item.contractPrice}
                 />
               </TableCell>
               <TableCell className="text-right font-medium">

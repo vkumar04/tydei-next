@@ -47,6 +47,22 @@ export interface POContractPrice {
   unitPrice: number
   listPrice: number | null
   uom: string
+  pricingEffectiveDate: Date | null
+  pricingExpirationDate: Date | null
+}
+
+export function contractPriceInForceOn(
+  price: Pick<POContractPrice, "pricingEffectiveDate" | "pricingExpirationDate">,
+  date: Date,
+): boolean {
+  const t = date.getTime()
+  if (price.pricingEffectiveDate && price.pricingEffectiveDate.getTime() > t) {
+    return false
+  }
+  if (price.pricingExpirationDate && price.pricingExpirationDate.getTime() < t) {
+    return false
+  }
+  return true
 }
 
 export async function loadPOContracts(
@@ -70,6 +86,8 @@ export function toPOContractPrice(
     unitPrice: Prisma.Decimal | number
     listPrice: Prisma.Decimal | number | null
     uom: string
+    effectiveDate?: Date | null
+    expirationDate?: Date | null
   },
   contract: POContractOption,
 ): POContractPrice {
@@ -85,6 +103,8 @@ export function toPOContractPrice(
     unitPrice: Number(row.unitPrice),
     listPrice: row.listPrice == null ? null : Number(row.listPrice),
     uom: row.uom,
+    pricingEffectiveDate: row.effectiveDate ?? null,
+    pricingExpirationDate: row.expirationDate ?? null,
   }
 }
 
@@ -92,6 +112,7 @@ export async function loadContractPricesBySku(
   db: Db,
   contracts: readonly POContractOption[],
   skus: readonly (string | null | undefined)[],
+  onDate?: Date,
 ): Promise<Map<string, POContractPrice[]>> {
   const result = new Map<string, POContractPrice[]>()
   const keys = Array.from(
@@ -120,9 +141,11 @@ export async function loadContractPricesBySku(
   for (const row of rows) {
     const contract = contractById.get(row.contractId)
     if (!contract) continue
+    const price = toPOContractPrice(row, contract)
+    if (onDate && !contractPriceInForceOn(price, onDate)) continue
     const key = normalizeSku(row.vendorItemNo)
     const list = result.get(key) ?? []
-    list.push(toPOContractPrice(row, contract))
+    list.push(price)
     result.set(key, list)
   }
   return result
@@ -150,12 +173,14 @@ export async function resolvePOLineContracts(
   db: Db,
   contractWhere: Prisma.ContractWhereInput,
   lines: readonly POLineContractInput[],
+  orderDate: Date,
 ): Promise<ResolvedPOContracts> {
   const contracts = await loadPOContracts(db, contractWhere)
   const prices = await loadContractPricesBySku(
     db,
     contracts,
     lines.map((l) => poLineSkuKey(l)),
+    orderDate,
   )
   const resolved = lines.map((line): ResolvedPOLineContract => {
     const key = poLineSkuKey(line)
@@ -167,4 +192,34 @@ export async function resolvePOLineContracts(
     }
   })
   return { lines: resolved, summary: summarizePOContract(resolved) }
+}
+
+export async function loadStoredLineContractPrices(
+  db: Db,
+  lines: readonly {
+    contractId: string | null
+    vendorItemNo: string | null
+    sku: string | null
+  }[],
+  orderDate: Date,
+): Promise<(number | null)[]> {
+  const contractIds = Array.from(
+    new Set(lines.map((l) => l.contractId).filter((id): id is string => !!id)),
+  )
+  if (contractIds.length === 0) return lines.map(() => null)
+  const contracts = await loadPOContracts(db, { id: { in: contractIds } })
+  const prices = await loadContractPricesBySku(
+    db,
+    contracts,
+    lines.map((l) => poLineSkuKey(l)),
+    orderDate,
+  )
+  return lines.map((line) => {
+    if (!line.contractId) return null
+    const key = poLineSkuKey(line)
+    const match = (prices.get(key) ?? []).find(
+      (p) => p.contractId === line.contractId,
+    )
+    return match ? match.unitPrice : null
+  })
 }

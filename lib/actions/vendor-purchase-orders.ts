@@ -27,6 +27,7 @@ import { findVisiblePricingFiles } from "@/lib/divisions/visible-pricing-items"
 import { logAudit } from "@/lib/audit"
 import {
   loadPOContracts,
+  loadStoredLineContractPrices,
   resolvePOLineContracts,
 } from "@/lib/purchase-orders/line-contracts"
 import { poLineItemNumber } from "@/lib/purchase-orders/resolve-line-contract"
@@ -173,6 +174,7 @@ export interface VendorPOLineRow {
   uom: string
   isOffContract: boolean
   contractName: string | null
+  contractPrice: number | null
   lotNumber: string | null
   serialNumber: string | null
 }
@@ -198,7 +200,10 @@ export async function getVendorPurchaseOrder(
 
   const po = await prisma.purchaseOrder.findFirst({
     where: {
-      AND: [{ id }, purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds)],
+      AND: [
+        { id, vendorId: vendor.id },
+        purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds),
+      ],
     },
     select: {
       id: true,
@@ -224,12 +229,23 @@ export async function getVendorPurchaseOrder(
           isOffContract: true,
           lotNumber: true,
           serialNumber: true,
+          contractId: true,
           contract: { select: { name: true } },
         },
       },
     },
   })
   if (!po) return null
+
+  const contractPrices = await loadStoredLineContractPrices(
+    prisma,
+    po.lineItems.map((li) => ({
+      contractId: li.contractId,
+      vendorItemNo: li.vendorItemNo,
+      sku: li.sku,
+    })),
+    po.orderDate,
+  )
 
   return serialize({
     id: po.id,
@@ -241,8 +257,9 @@ export async function getVendorPurchaseOrder(
     poType: poTypeLabel(po.poType),
     isOffContract: po.isOffContract,
     contractName: po.contract?.name ?? null,
-    lineItems: po.lineItems.map((li) => ({
+    lineItems: po.lineItems.map((li, index) => ({
       id: li.id,
+      contractPrice: contractPrices[index],
       itemNumber: poLineItemNumber(li),
       description: li.inventoryDescription,
       quantity: li.quantity,
@@ -317,13 +334,14 @@ async function findVendorProducts(input: {
   limit: number
 }): Promise<VendorProductRow[]> {
   const { vendorId, divisionIds, facilityId, query, limit } = input
+  const orderDate = parseOrderDate(input.orderDate)
   const [contracts, pricingFiles] = await Promise.all([
     facilityId
       ? loadPOContracts(prisma, {
           AND: [
             contractsPrimaryOwnedByVendor(vendorId, divisionIds),
             contractsOwnedByFacility(facilityId),
-            engineEligibleContractOnDateWhere(parseOrderDate(input.orderDate)),
+            engineEligibleContractOnDateWhere(orderDate),
           ],
         })
       : Promise.resolve([]),
@@ -334,6 +352,7 @@ async function findVendorProducts(input: {
     query,
     offContract: pricingFileCandidates(pricingFiles),
     limit,
+    orderDate,
   })
 }
 
@@ -442,6 +461,7 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
       ...item,
       contractId: item.contractId ?? input.contractId,
     })),
+    orderDate,
   )
 
   const totalCost = input.lineItems.reduce(

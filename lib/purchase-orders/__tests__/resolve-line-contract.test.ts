@@ -106,6 +106,8 @@ describe("rankPOProducts", () => {
     unitPrice: 100,
     listPrice: 150,
     uom: "EA",
+    pricingEffectiveDate: null,
+    pricingExpirationDate: null,
   })
   const off = (id: string, source: "catalog" | "cog", vendorItemNo: string) => ({
     id,

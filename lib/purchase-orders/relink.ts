@@ -119,6 +119,7 @@ export async function relinkFacilityPurchaseOrders(
         unitPrice: Number(li.unitPrice),
         contractId: li.contractId,
       })),
+      po.orderDate,
     )
     const lineUpdates = po.lineItems.flatMap((li, index) => {
       const next = resolved.lines[index]

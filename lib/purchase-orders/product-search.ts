@@ -3,6 +3,7 @@ import { Prisma } from "@/lib/generated/prisma/client"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { escapeLike, insensitiveContains } from "@/lib/db/insensitive-equals"
 import {
+  contractPriceInForceOn,
   loadContractPricesBySku,
   toPOContractPrice,
   type POContractOption,
@@ -112,6 +113,8 @@ export function rankPOProducts(input: {
     if (source !== 0) return source
     const item = a.vendorItemNo.localeCompare(b.vendorItemNo)
     if (item !== 0) return item
+    const contract = (a.contractName ?? "").localeCompare(b.contractName ?? "")
+    if (contract !== 0) return contract
     return a.id.localeCompare(b.id)
   })
   return results.slice(0, Math.max(0, Math.trunc(input.limit)))
@@ -122,8 +125,9 @@ export async function findPOProducts(input: {
   query?: string
   offContract: readonly OffContractProductCandidate[]
   limit: number
+  orderDate?: Date
 }): Promise<POProductResult[]> {
-  const { contracts, offContract, limit } = input
+  const { contracts, offContract, limit, orderDate } = input
   const query = input.query?.trim() ?? ""
   const take = Math.max(0, Math.trunc(limit))
   if (take === 0) return []
@@ -151,13 +155,18 @@ export async function findPOProducts(input: {
   const contractPrices: POContractPrice[] = []
   for (const row of matched) {
     const contract = contractById.get(row.contractId)
-    if (contract) contractPrices.push(toPOContractPrice(row, contract))
+    if (!contract) continue
+    const price = toPOContractPrice(row, contract)
+    if (orderDate && !contractPriceInForceOn(price, orderDate)) continue
+    contractPrices.push(price)
   }
 
-  const exact = await loadContractPricesBySku(prisma, contracts, [
-    query,
-    ...offContract.map((c) => c.vendorItemNo),
-  ])
+  const exact = await loadContractPricesBySku(
+    prisma,
+    contracts,
+    [query, ...offContract.map((c) => c.vendorItemNo)],
+    orderDate,
+  )
   for (const prices of exact.values()) contractPrices.push(...prices)
 
   return rankPOProducts({ query, contractPrices, offContract, limit: take })

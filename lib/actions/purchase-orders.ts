@@ -26,6 +26,7 @@ import { contractsCoveringVendorsWhere } from "@/lib/contracts/contract-vendor-i
 import {
   facilityPOContractWhere,
   loadPOContracts,
+  loadStoredLineContractPrices,
   resolvePOLineContracts,
   type ResolvedPOLineContract,
 } from "@/lib/purchase-orders/line-contracts"
@@ -196,7 +197,18 @@ export async function getPurchaseOrder(id: string) {
       },
     },
   })
-  return serialize(po)
+  const contractPrices = await loadStoredLineContractPrices(
+    prisma,
+    po.lineItems,
+    po.orderDate,
+  )
+  return serialize({
+    ...po,
+    lineItems: po.lineItems.map((li, index) => ({
+      ...li,
+      contractPrice: contractPrices[index],
+    })),
+  })
 }
 
 export async function createPurchaseOrder(input: CreatePOInput) {
@@ -228,6 +240,7 @@ export async function createPurchaseOrder(input: CreatePOInput) {
     prisma,
     facilityPOContractWhere(facility.id, data.vendorId, orderDate),
     data.lineItems,
+    orderDate,
   )
 
   const totalCost = data.lineItems.reduce(
@@ -324,6 +337,7 @@ export async function updateDraftPurchaseOrder(
     prisma,
     facilityPOContractWhere(facility.id, current.vendorId, orderDate),
     data.lineItems,
+    orderDate,
   )
   const totalCost = data.lineItems.reduce(
     (sum, item) => sum + item.quantity * item.unitPrice,
@@ -476,6 +490,7 @@ export async function searchProducts(input: {
     query,
     offContract: [...pricingFileCandidates(pricingFiles), ...cogCandidates],
     limit: PRODUCT_SEARCH_LIMIT,
+    orderDate,
   })
 
   return serialize(results)

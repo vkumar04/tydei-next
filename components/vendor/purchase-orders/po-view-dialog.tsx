@@ -22,6 +22,7 @@ import { getVendorPurchaseOrder } from "@/lib/actions/vendor-purchase-orders"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import { queryKeys } from "@/lib/query-keys"
 import { itemCountLabel, poContractLabel } from "@/lib/purchase-orders/labels"
+import { ContractPriceFlag } from "@/components/shared/purchase-orders/contract-price-flag"
 import { poStatusConfig } from "./types"
 import type { VendorPORow } from "./types"
 
@@ -171,6 +172,10 @@ export function POViewDialog({
                           <TableCell>{li.uom}</TableCell>
                           <TableCell className="text-right tabular-nums">
                             {formatCurrency(li.unitPrice, true)}
+                            <ContractPriceFlag
+                              unitPrice={li.unitPrice}
+                              contractPrice={li.contractPrice}
+                            />
                           </TableCell>
                           <TableCell className="text-right tabular-nums">
                             {formatCurrency(li.extendedPrice, true)}

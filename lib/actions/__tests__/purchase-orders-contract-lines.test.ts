@@ -374,7 +374,10 @@ describe("getVendorPurchaseOrder", () => {
 
     const args = m.poFindFirst.mock.calls[0][0]
     expect(args.where).toEqual({
-      AND: [{ id: "po-9" }, purchaseOrderPrimaryVisibleWhere("ven-1", ["d-1"])],
+      AND: [
+        { id: "po-9", vendorId: "ven-1" },
+        purchaseOrderPrimaryVisibleWhere("ven-1", ["d-1"]),
+      ],
     })
     expect(detail).toMatchObject({
       poNumber: "PO-00009",

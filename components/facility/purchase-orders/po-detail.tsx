@@ -20,6 +20,7 @@ import {
 } from "@/lib/purchase-orders/status-flow"
 import { poLineItemNumber } from "@/lib/purchase-orders/resolve-line-contract"
 import { poContractLabel } from "@/lib/purchase-orders/labels"
+import { ContractPriceFlag } from "@/components/shared/purchase-orders/contract-price-flag"
 import { POCreateDialog } from "./po-create-form"
 import {
   POStatusConfirmDialog,
@@ -30,7 +31,10 @@ import {
 type PODetail = PurchaseOrder & {
   vendor: Pick<Vendor, "id" | "name">
   contract: Pick<Contract, "id" | "name"> | null
-  lineItems: (POLineItem & { contract: Pick<Contract, "id" | "name"> | null })[]
+  lineItems: (POLineItem & {
+    contract: Pick<Contract, "id" | "name"> | null
+    contractPrice?: number | null
+  })[]
 }
 
 function maskMrn(mrn: string): string {
@@ -290,6 +294,10 @@ export function PODetailView({ order }: PODetailViewProps) {
                     <TableCell>{li.quantity}</TableCell>
                     <TableCell>
                       {formatCurrency(Number(li.unitPrice), true)}
+                      <ContractPriceFlag
+                        unitPrice={Number(li.unitPrice)}
+                        contractPrice={li.contractPrice}
+                      />
                     </TableCell>
                     <TableCell>
                       {formatCurrency(Number(li.extendedPrice), true)}

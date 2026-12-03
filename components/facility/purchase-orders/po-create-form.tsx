@@ -11,9 +11,14 @@ import {
 } from "@/hooks/use-purchase-orders"
 import { searchProducts } from "@/lib/actions/purchase-orders"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
+import { formatCurrency } from "@/lib/formatting"
 import { toast } from "sonner"
 import type { POLineItemInput } from "@/lib/validators/purchase-orders"
 import type { POProductResult } from "@/lib/purchase-orders/product-search"
+import {
+  resolveExactProductMatch,
+  type ExactProductMatch,
+} from "@/lib/purchase-orders/exact-match"
 
 import { OrderHeader } from "./form/order-header"
 import { PatientBillingInfo } from "./form/patient-billing-info"
@@ -39,6 +44,7 @@ export interface PODraftLine {
   isOffContract: boolean
   contractId: string | null
   contract?: { id: string; name: string } | null
+  contractPrice?: number | null
   lotNumber: string | null
   serialNumber: string | null
 }
@@ -84,6 +90,7 @@ export interface UILineItem extends POLineItemInput {
   lotNumber: string
   serialNumber: string
   contractName: string | null
+  contractPrice: number | null
 }
 
 const DEFAULT_BILL_TO = "Accounts Payable - 123 Medical Center Dr, City, ST 12345"
@@ -120,6 +127,7 @@ function lineFromProduct(
     isOffContract: !product.onContract,
     contractId: product.contractId ?? undefined,
     contractName: product.contractName,
+    contractPrice: product.contractPrice,
     lotNumber: "",
     serialNumber: "",
   }
@@ -139,6 +147,7 @@ function draftLines(draft: PODraft | undefined): UILineItem[] {
     isOffContract: li.isOffContract,
     contractId: li.contractId ?? undefined,
     contractName: li.contract?.name ?? null,
+    contractPrice: li.contractPrice ?? null,
     lotNumber: li.lotNumber ?? "",
     serialNumber: li.serialNumber ?? "",
   }))
@@ -283,18 +292,33 @@ export function POCreateDialog({
   }, [])
 
   const lookupExactProduct = useCallback(
-    async (sku: string): Promise<POProductResult | null> => {
+    async (sku: string): Promise<ExactProductMatch<POProductResult>> => {
       const key = normalizeSku(sku)
-      if (key.length < 2 || !vendorId) return null
+      if (key.length < 2 || !vendorId) return { kind: "none" }
       const results = await searchProducts({
         facilityId,
         query: sku.trim(),
         vendorId,
         orderDate,
       })
-      return results.find((r) => normalizeSku(r.vendorItemNo) === key) ?? null
+      return resolveExactProductMatch(results, sku)
     },
     [facilityId, vendorId, orderDate],
+  )
+
+  const askForContractChoice = useCallback(
+    (itemNumber: string, options: readonly POProductResult[]) => {
+      setAddMethod("select")
+      setSelectedResult(null)
+      setSearchQuery(itemNumber)
+      setShowResults(true)
+      toast.info("Choose a contract", {
+        description: `${itemNumber} is priced on ${options.length} contracts (${options
+          .map((o) => `${o.contractName ?? "contract"} ${formatCurrency(o.unitPrice, true)}`)
+          .join(", ")}). Pick the line to add from the search results.`,
+      })
+    },
+    [],
   )
 
   const addSelectedProduct = useCallback(() => {
@@ -318,8 +342,13 @@ export function POCreateDialog({
     if (!scanned) return
     setIsLookingUp(true)
     try {
-      const match = await lookupExactProduct(scanned)
-      if (!match) {
+      const found = await lookupExactProduct(scanned)
+      if (found.kind === "choose") {
+        askForContractChoice(scanned, found.options)
+        setSkuScanInput("")
+        return
+      }
+      if (found.kind === "none") {
         setExceptionProduct({ ...EMPTY_EXCEPTION, sku: scanned })
         setShowExceptionForm(true)
         toast.error("No product found", {
@@ -327,6 +356,7 @@ export function POCreateDialog({
         })
         return
       }
+      const match = found.product
       setLineItems((prev) => [...prev, lineFromProduct(match, 1, "scan")])
       toast.success(
         match.onContract
@@ -343,7 +373,7 @@ export function POCreateDialog({
     } finally {
       setIsLookingUp(false)
     }
-  }, [skuScanInput, lookupExactProduct])
+  }, [skuScanInput, lookupExactProduct, askForContractChoice])
 
   const handleSkuScanKeyPress = useCallback(
     (e: React.KeyboardEvent) => {
@@ -368,15 +398,25 @@ export function POCreateDialog({
     const qty = addQuantity || 1
     const sku = exceptionProduct.sku.trim()
 
-    let exactMatch: POProductResult | null = null
+    let exactMatch: ExactProductMatch<POProductResult> = { kind: "none" }
     if (sku) {
       try {
         exactMatch = await lookupExactProduct(sku)
       } catch {
-        exactMatch = null
+        exactMatch = { kind: "none" }
       }
     }
-    const contractMatch = exactMatch?.onContract ? exactMatch : null
+    if (exactMatch.kind === "choose") {
+      setShowExceptionForm(false)
+      setExceptionProduct(EMPTY_EXCEPTION)
+      setSkuScanInput("")
+      askForContractChoice(sku, exactMatch.options)
+      return
+    }
+    const contractMatch =
+      exactMatch.kind === "one" && exactMatch.product.onContract
+        ? exactMatch.product
+        : null
 
     if (contractMatch) {
       setLineItems((prev) => [
@@ -404,6 +444,7 @@ export function POCreateDialog({
           uom: "EA",
           isOffContract: true,
           contractName: null,
+          contractPrice: null,
           lotNumber: "",
           serialNumber: "",
         },
@@ -415,7 +456,7 @@ export function POCreateDialog({
     setAddQuantity(1)
     setSkuScanInput("")
     setAddMethod("select")
-  }, [exceptionProduct, addQuantity, lookupExactProduct])
+  }, [exceptionProduct, addQuantity, lookupExactProduct, askForContractChoice])
 
   const handleCancelException = useCallback(() => {
     setShowExceptionForm(false)
@@ -473,7 +514,14 @@ export function POCreateDialog({
         notes: poNotes.trim() || undefined,
         submit: !asDraft,
         lineItems: lineItems.map(
-          ({ _id, contractName: _contractName, lotNumber, serialNumber, ...rest }) => ({
+          ({
+            _id,
+            contractName: _contractName,
+            contractPrice: _contractPrice,
+            lotNumber,
+            serialNumber,
+            ...rest
+          }) => ({
             ...rest,
             lotNumber: lotNumber.trim() || undefined,
             serialNumber: serialNumber.trim() || undefined,
