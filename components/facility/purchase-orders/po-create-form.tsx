@@ -4,11 +4,16 @@ import { useState, useMemo, useCallback, useRef, useEffect } from "react"
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
-import { useCreatePurchaseOrder, useProductSearch } from "@/hooks/use-purchase-orders"
+import {
+  useCreatePurchaseOrder,
+  useProductSearch,
+  useUpdateDraftPurchaseOrder,
+} from "@/hooks/use-purchase-orders"
 import { searchProducts } from "@/lib/actions/purchase-orders"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { toast } from "sonner"
 import type { POLineItemInput } from "@/lib/validators/purchase-orders"
+import type { POProductResult } from "@/lib/purchase-orders/product-search"
 
 import { OrderHeader } from "./form/order-header"
 import { PatientBillingInfo } from "./form/patient-billing-info"
@@ -22,11 +27,46 @@ interface Vendor {
   name: string
 }
 
+export interface PODraftLine {
+  id: string
+  sku: string | null
+  inventoryDescription: string
+  vendorItemNo: string | null
+  manufacturerNo: string | null
+  quantity: number
+  unitPrice: unknown
+  uom: string
+  isOffContract: boolean
+  contractId: string | null
+  contract?: { id: string; name: string } | null
+  lotNumber: string | null
+  serialNumber: string | null
+}
+
+export interface PODraft {
+  id: string
+  poNumber: string
+  vendorId: string
+  vendor: { id: string; name: string }
+  orderDate: Date | string
+  procedureDate: Date | string | null
+  patientMrn: string | null
+  patientInitials: string | null
+  billToAddress: string | null
+  paymentTerms: string | null
+  departmentCode: string | null
+  glCode: string | null
+  specialInstructions: string | null
+  notes: string | null
+  lineItems: PODraftLine[]
+}
+
 interface POCreateFormProps {
   facilityId: string
   vendors: Vendor[]
   open: boolean
   onOpenChange: (open: boolean) => void
+  draft?: PODraft
 }
 
 type AddMethod = "select" | "scan" | "exception"
@@ -39,67 +79,146 @@ interface ExceptionProduct {
   reason: string
 }
 
-interface UILineItem extends POLineItemInput {
+export interface UILineItem extends POLineItemInput {
   _id: string
   lotNumber: string
   serialNumber: string
+  contractName: string | null
 }
 
-type SearchResult = {
-  id: string
-  vendorItemNo: string
-  description: string
-  contractPrice: number | null
-  listPrice?: number | null
-  uom: string
-  vendorId?: string
+const DEFAULT_BILL_TO = "Accounts Payable - 123 Medical Center Dr, City, ST 12345"
+const EMPTY_EXCEPTION: ExceptionProduct = {
+  sku: "",
+  name: "",
+  description: "",
+  unitPrice: "",
+  reason: "",
 }
 
-export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCreateFormProps) {
+function todayIso(): string {
+  return new Date().toISOString().split("T")[0]
+}
+
+function isoDay(value: Date | string | null | undefined): string {
+  if (!value) return ""
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString().split("T")[0]
+}
+
+function lineFromProduct(
+  product: POProductResult,
+  quantity: number,
+  idPrefix: string,
+): UILineItem {
+  return {
+    _id: `${idPrefix}-${Date.now()}-${product.id}`,
+    inventoryDescription: product.description,
+    vendorItemNo: product.vendorItemNo,
+    quantity,
+    unitPrice: product.unitPrice,
+    uom: product.uom || "EA",
+    isOffContract: !product.onContract,
+    contractId: product.contractId ?? undefined,
+    contractName: product.contractName,
+    lotNumber: "",
+    serialNumber: "",
+  }
+}
+
+function draftLines(draft: PODraft | undefined): UILineItem[] {
+  if (!draft) return []
+  return draft.lineItems.map((li) => ({
+    _id: li.id,
+    sku: li.sku ?? undefined,
+    inventoryDescription: li.inventoryDescription,
+    vendorItemNo: li.vendorItemNo ?? li.sku ?? undefined,
+    manufacturerNo: li.manufacturerNo ?? undefined,
+    quantity: li.quantity,
+    unitPrice: Number(li.unitPrice),
+    uom: li.uom,
+    isOffContract: li.isOffContract,
+    contractId: li.contractId ?? undefined,
+    contractName: li.contract?.name ?? null,
+    lotNumber: li.lotNumber ?? "",
+    serialNumber: li.serialNumber ?? "",
+  }))
+}
+
+export function POCreateDialog({
+  facilityId,
+  vendors,
+  open,
+  onOpenChange,
+  draft,
+}: POCreateFormProps) {
   const create = useCreatePurchaseOrder()
+  const updateDraft = useUpdateDraftPurchaseOrder()
+  const isEditing = draft !== undefined
+  const isPending = create.isPending || updateDraft.isPending
 
-  const [vendorId, setVendorId] = useState("")
+  const [vendorId, setVendorId] = useState(draft?.vendorId ?? "")
   const [orderDate, setOrderDate] = useState(
-    () => new Date().toISOString().split("T")[0],
+    () => isoDay(draft?.orderDate) || todayIso(),
   )
-  const [procedureDate, setProcedureDate] = useState("")
-  const [patientMRN, setPatientMRN] = useState("")
-  const [patientInitials, setPatientInitials] = useState("")
-  const [billToAddress, setBillToAddress] = useState("Accounts Payable - 123 Medical Center Dr, City, ST 12345")
-  const [paymentTerms, setPaymentTerms] = useState("NET30")
-  const [departmentCode, setDepartmentCode] = useState("")
-  const [glCode, setGlCode] = useState("")
-  const [specialInstructions, setSpecialInstructions] = useState("")
-  const [poNotes, setPONotes] = useState("")
+  const [procedureDate, setProcedureDate] = useState(() =>
+    isoDay(draft?.procedureDate),
+  )
+  const [patientMRN, setPatientMRN] = useState(draft?.patientMrn ?? "")
+  const [patientInitials, setPatientInitials] = useState(
+    draft?.patientInitials ?? "",
+  )
+  const [billToAddress, setBillToAddress] = useState(
+    draft ? (draft.billToAddress ?? "") : DEFAULT_BILL_TO,
+  )
+  const [paymentTerms, setPaymentTerms] = useState(
+    draft ? (draft.paymentTerms ?? "") : "NET30",
+  )
+  const [departmentCode, setDepartmentCode] = useState(
+    draft?.departmentCode ?? "",
+  )
+  const [glCode, setGlCode] = useState(draft?.glCode ?? "")
+  const [specialInstructions, setSpecialInstructions] = useState(
+    draft?.specialInstructions ?? "",
+  )
+  const [poNotes, setPONotes] = useState(draft?.notes ?? "")
 
-  const [lineItems, setLineItems] = useState<UILineItem[]>([])
+  const [lineItems, setLineItems] = useState<UILineItem[]>(() =>
+    draftLines(draft),
+  )
   const [addQuantity, setAddQuantity] = useState(1)
   const [addMethod, setAddMethod] = useState<AddMethod>("select")
 
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedResult, setSelectedResult] = useState<SearchResult | null>(null)
+  const [selectedResult, setSelectedResult] = useState<POProductResult | null>(
+    null,
+  )
   const [showResults, setShowResults] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const searchResultsRef = useRef<HTMLDivElement>(null)
 
   const { data: searchResults, isFetching: isSearching } = useProductSearch(
     facilityId,
-    searchQuery,
-    vendorId || undefined,
+    selectedResult ? "" : searchQuery,
+    vendorId,
+    orderDate,
   )
 
   const [skuScanInput, setSkuScanInput] = useState("")
   const [isLookingUp, setIsLookingUp] = useState(false)
 
   const [showExceptionForm, setShowExceptionForm] = useState(false)
-  const [exceptionProduct, setExceptionProduct] = useState<ExceptionProduct>({
-    sku: "", name: "", description: "", unitPrice: "", reason: "",
-  })
+  const [exceptionProduct, setExceptionProduct] =
+    useState<ExceptionProduct>(EMPTY_EXCEPTION)
 
   const total = useMemo(
     () => lineItems.reduce((sum, li) => sum + li.quantity * li.unitPrice, 0),
     [lineItems],
   )
+
+  const vendorOptions = useMemo(() => {
+    if (!draft || vendors.some((v) => v.id === draft.vendor.id)) return vendors
+    return [...vendors, draft.vendor]
+  }, [vendors, draft])
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -118,11 +237,11 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
 
   const resetForm = useCallback(() => {
     setVendorId("")
-    setOrderDate(new Date().toISOString().split("T")[0])
+    setOrderDate(todayIso())
     setProcedureDate("")
     setPatientMRN("")
     setPatientInitials("")
-    setBillToAddress("Accounts Payable - 123 Medical Center Dr, City, ST 12345")
+    setBillToAddress(DEFAULT_BILL_TO)
     setPaymentTerms("NET30")
     setDepartmentCode("")
     setGlCode("")
@@ -137,7 +256,7 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
     setSkuScanInput("")
     setIsLookingUp(false)
     setShowExceptionForm(false)
-    setExceptionProduct({ sku: "", name: "", description: "", unitPrice: "", reason: "" })
+    setExceptionProduct(EMPTY_EXCEPTION)
   }, [])
 
   const handleVendorChange = useCallback((v: string) => {
@@ -152,7 +271,7 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
     setSelectedResult(null)
   }, [])
 
-  const handleSelectResult = useCallback((result: SearchResult) => {
+  const handleSelectResult = useCallback((result: POProductResult) => {
     setSelectedResult(result)
     setSearchQuery(`${result.vendorItemNo} - ${result.description}`)
     setShowResults(false)
@@ -163,28 +282,35 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
     setSearchQuery("")
   }, [])
 
+  const lookupExactProduct = useCallback(
+    async (sku: string): Promise<POProductResult | null> => {
+      const key = normalizeSku(sku)
+      if (key.length < 2 || !vendorId) return null
+      const results = await searchProducts({
+        facilityId,
+        query: sku.trim(),
+        vendorId,
+        orderDate,
+      })
+      return results.find((r) => normalizeSku(r.vendorItemNo) === key) ?? null
+    },
+    [facilityId, vendorId, orderDate],
+  )
+
   const addSelectedProduct = useCallback(() => {
     if (!selectedResult) return
-    const price = selectedResult.contractPrice ?? selectedResult.listPrice ?? 0
     setLineItems((prev) => [
       ...prev,
-      {
-        _id: `new-${Date.now()}`,
-        inventoryDescription: selectedResult.description,
-        vendorItemNo: selectedResult.vendorItemNo,
-        quantity: addQuantity,
-        unitPrice: price,
-        uom: selectedResult.uom || "EA",
-        isOffContract: false,
-        lotNumber: "",
-        serialNumber: "",
-      },
+      lineFromProduct(selectedResult, addQuantity, "new"),
     ])
     setSearchQuery("")
     setSelectedResult(null)
     setShowResults(false)
     setAddQuantity(1)
-    toast.success("Product added", { description: selectedResult.description })
+    toast.success(
+      selectedResult.onContract ? "Contract item added" : "Off-contract item added",
+      { description: selectedResult.description },
+    )
   }, [selectedResult, addQuantity])
 
   const handleScanLookup = useCallback(async () => {
@@ -192,37 +318,24 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
     if (!scanned) return
     setIsLookingUp(true)
     try {
-      const results = await searchProducts({
-        facilityId,
-        query: scanned,
-        vendorId: vendorId || undefined,
-      })
-      const scannedKey = normalizeSku(scanned)
-      const match =
-        results.find((r) => normalizeSku(r.vendorItemNo) === scannedKey) ??
-        results[0]
+      const match = await lookupExactProduct(scanned)
       if (!match) {
+        setExceptionProduct({ ...EMPTY_EXCEPTION, sku: scanned })
+        setShowExceptionForm(true)
         toast.error("No product found", {
-          description: `No catalog match for "${scanned}"`,
+          description: `No contract, catalog or purchase-history match for "${scanned}". Add it as an exception below.`,
         })
         return
       }
-      setLineItems((prev) => [
-        ...prev,
-        {
-          _id: `scan-${Date.now()}`,
-          inventoryDescription: match.description,
-          vendorItemNo: match.vendorItemNo,
-          quantity: 1,
-          unitPrice: match.contractPrice ?? match.listPrice ?? 0,
-          uom: match.uom || "EA",
-          isOffContract: false,
-          lotNumber: "",
-          serialNumber: "",
-        },
-      ])
-      toast.success("Product added from scan", { description: match.description })
+      setLineItems((prev) => [...prev, lineFromProduct(match, 1, "scan")])
+      toast.success(
+        match.onContract
+          ? "Contract item added from scan"
+          : "Off-contract item added from scan",
+        { description: match.description },
+      )
       setSkuScanInput("")
+      setShowExceptionForm(false)
     } catch (err) {
       toast.error("Scan lookup failed", {
         description: err instanceof Error ? err.message : "Unknown error",
@@ -230,7 +343,7 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
     } finally {
       setIsLookingUp(false)
     }
-  }, [skuScanInput, facilityId, vendorId])
+  }, [skuScanInput, lookupExactProduct])
 
   const handleSkuScanKeyPress = useCallback(
     (e: React.KeyboardEvent) => {
@@ -242,7 +355,7 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
     [handleScanLookup],
   )
 
-  const handleAddException = useCallback(() => {
+  const handleAddException = useCallback(async () => {
     if (!exceptionProduct.name || !exceptionProduct.unitPrice) {
       toast.error("Missing information", { description: "Please enter product name and price" })
       return
@@ -253,35 +366,60 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
       return
     }
     const qty = addQuantity || 1
-    const description = exceptionProduct.description
-      ? `${exceptionProduct.name} - ${exceptionProduct.description} (Exception${exceptionProduct.reason ? `: ${exceptionProduct.reason}` : ""})`
-      : `${exceptionProduct.name} (Exception${exceptionProduct.reason ? `: ${exceptionProduct.reason}` : ""})`
+    const sku = exceptionProduct.sku.trim()
 
-    setLineItems((prev) => [
-      ...prev,
-      {
-        _id: `exc-${Date.now()}`,
-        inventoryDescription: description,
-        vendorItemNo: exceptionProduct.sku || `EXC-${Date.now()}`,
-        quantity: qty,
-        unitPrice: price,
-        uom: "EA",
-        isOffContract: true,
-        lotNumber: "",
-        serialNumber: "",
-      },
-    ])
-    toast.success("Exception item added", { description: exceptionProduct.name })
+    let exactMatch: POProductResult | null = null
+    if (sku) {
+      try {
+        exactMatch = await lookupExactProduct(sku)
+      } catch {
+        exactMatch = null
+      }
+    }
+    const contractMatch = exactMatch?.onContract ? exactMatch : null
+
+    if (contractMatch) {
+      setLineItems((prev) => [
+        ...prev,
+        lineFromProduct(contractMatch, qty, "new"),
+      ])
+      toast.info("Item is on contract", {
+        description: `${contractMatch.vendorItemNo} is priced on ${contractMatch.contractName ?? "a contract"} — added at the contract price instead of as an exception.`,
+      })
+    } else {
+      const base = exceptionProduct.description
+        ? `${exceptionProduct.name} - ${exceptionProduct.description}`
+        : exceptionProduct.name
+      const description = exceptionProduct.reason
+        ? `${base} (Reason: ${exceptionProduct.reason})`
+        : base
+      setLineItems((prev) => [
+        ...prev,
+        {
+          _id: `exc-${Date.now()}`,
+          inventoryDescription: description,
+          vendorItemNo: sku || undefined,
+          quantity: qty,
+          unitPrice: price,
+          uom: "EA",
+          isOffContract: true,
+          contractName: null,
+          lotNumber: "",
+          serialNumber: "",
+        },
+      ])
+      toast.success("Exception item added", { description: exceptionProduct.name })
+    }
     setShowExceptionForm(false)
-    setExceptionProduct({ sku: "", name: "", description: "", unitPrice: "", reason: "" })
+    setExceptionProduct(EMPTY_EXCEPTION)
     setAddQuantity(1)
     setSkuScanInput("")
     setAddMethod("select")
-  }, [exceptionProduct, addQuantity])
+  }, [exceptionProduct, addQuantity, lookupExactProduct])
 
   const handleCancelException = useCallback(() => {
     setShowExceptionForm(false)
-    setExceptionProduct({ sku: "", name: "", description: "", unitPrice: "", reason: "" })
+    setExceptionProduct(EMPTY_EXCEPTION)
     setSkuScanInput("")
   }, [])
 
@@ -322,9 +460,7 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
         toast.error("Please select a vendor")
         return
       }
-      await create.mutateAsync({
-        facilityId,
-        vendorId,
+      const body = {
         orderDate,
         procedureDate: procedureDate || undefined,
         patientMrn: patientMRN.trim() || undefined,
@@ -336,18 +472,25 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
         specialInstructions: specialInstructions.trim() || undefined,
         notes: poNotes.trim() || undefined,
         submit: !asDraft,
-        lineItems: lineItems.map(({ _id, lotNumber, serialNumber, ...rest }) => ({
-          ...rest,
-          lotNumber: lotNumber.trim() || undefined,
-          serialNumber: serialNumber.trim() || undefined,
-        })),
-      })
+        lineItems: lineItems.map(
+          ({ _id, contractName: _contractName, lotNumber, serialNumber, ...rest }) => ({
+            ...rest,
+            lotNumber: lotNumber.trim() || undefined,
+            serialNumber: serialNumber.trim() || undefined,
+          }),
+        ),
+      }
+      if (draft) {
+        await updateDraft.mutateAsync({ id: draft.id, input: body })
+      } else {
+        await create.mutateAsync({ facilityId, vendorId, ...body })
+      }
       if (asDraft) {
-        toast.success("PO saved as draft")
+        toast.success(draft ? "Draft PO updated" : "PO saved as draft")
       } else {
         toast.success("PO submitted", { description: "Sent to vendor" })
       }
-      resetForm()
+      if (!draft) resetForm()
       onOpenChange(false)
     },
     [
@@ -365,6 +508,8 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
       specialInstructions,
       poNotes,
       create,
+      updateDraft,
+      draft,
       resetForm,
       onOpenChange,
     ],
@@ -375,21 +520,26 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
       open={open}
       onOpenChange={(o) => {
         onOpenChange(o)
-        if (!o) resetForm()
+        if (!o && !isEditing) resetForm()
       }}
     >
-      <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-5xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Create Bill Only PO</DialogTitle>
+          <DialogTitle>
+            {draft ? `Edit Draft ${draft.poNumber}` : "Create Bill Only PO"}
+          </DialogTitle>
           <DialogDescription>
-            Create a purchase order for products already used in a procedure
+            {draft
+              ? "Change the header and line items. A draft stays editable until it is submitted."
+              : "Create a purchase order for products already used in a procedure"}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <OrderHeader
-            vendors={vendors}
+            vendors={vendorOptions}
             vendorId={vendorId}
+            vendorLocked={isEditing}
             orderDate={orderDate}
             procedureDate={procedureDate}
             onVendorChange={handleVendorChange}
@@ -468,7 +618,8 @@ export function POCreateDialog({ facilityId, vendors, open, onOpenChange }: POCr
 
         <DialogFooterActions
           lineItemCount={lineItems.length}
-          isPending={create.isPending}
+          isPending={isPending}
+          isEditing={isEditing}
           onCancel={() => onOpenChange(false)}
           onSaveDraft={() => handleSubmit(true)}
           onSubmit={() => handleSubmit(false)}

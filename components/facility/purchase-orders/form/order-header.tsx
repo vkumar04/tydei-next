@@ -15,6 +15,7 @@ interface Vendor {
 export interface OrderHeaderProps {
   vendors: Vendor[]
   vendorId: string
+  vendorLocked?: boolean
   orderDate: string
   procedureDate: string
   onVendorChange: (vendorId: string) => void
@@ -25,6 +26,7 @@ export interface OrderHeaderProps {
 export function OrderHeader({
   vendors,
   vendorId,
+  vendorLocked = false,
   orderDate,
   procedureDate,
   onVendorChange,
@@ -40,8 +42,12 @@ export function OrderHeader({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="space-y-2">
           <Label>Select Vendor *</Label>
-          <Select value={vendorId} onValueChange={onVendorChange}>
-            <SelectTrigger>
+          <Select
+            value={vendorId}
+            onValueChange={onVendorChange}
+            disabled={vendorLocked}
+          >
+            <SelectTrigger aria-label="Vendor">
               <SelectValue placeholder="Choose a vendor" />
             </SelectTrigger>
             <SelectContent>
@@ -57,16 +63,18 @@ export function OrderHeader({
           </Select>
         </div>
         <div className="space-y-2">
-          <Label>PO Date *</Label>
+          <Label htmlFor="po-order-date">PO Date *</Label>
           <Input
+            id="po-order-date"
             type="date"
             value={orderDate}
             onChange={(e) => onOrderDateChange(e.target.value)}
           />
         </div>
         <div className="space-y-2">
-          <Label>Procedure Date</Label>
+          <Label htmlFor="po-procedure-date">Procedure Date</Label>
           <Input
+            id="po-procedure-date"
             type="date"
             value={procedureDate}
             onChange={(e) => onProcedureDateChange(e.target.value)}

@@ -916,6 +916,30 @@ never the test.
   says how many of the priced cases are estimated, and the contracted-only
   margin % sits beside the priced one — see "Every reimbursement figure
   says how it was priced" above.
+- **Purchase-order lines link to contracts per line.** `POLineItem.contractId`
+  and `isOffContract` are decided on the server by `resolvePOLineContracts`
+  (`lib/purchase-orders/line-contracts.ts`), never taken from the client: a
+  line is on-contract when its item number (`poLineSkuKey` — `vendorItemNo`,
+  then `sku`, through `normalizeSku`) is priced on a contract in scope that
+  was in force on the order date. A contract id the client sends is only a
+  preference among the contracts that price the item (`pickLineContract`:
+  requested, then matching price, then newest). The scope is
+  `facilityPOContractWhere` on the facility side and
+  `contractsPrimaryOwnedByVendor` plus the facility on the vendor side.
+  `PurchaseOrder.contractId` is set only when every on-contract line shares
+  one contract (`summarizePOContract`); `isOffContract` on the PO means no
+  line is on a contract. Product search for both portals goes through
+  `findPOProducts` (`lib/purchase-orders/product-search.ts`): contract
+  pricing first at the contract price, then the pricing file, then (facility
+  only) COG history. Spend and compliance count approved, sent and completed
+  POs only (`PO_COMMITTED_STATUSES`); contract compliance has one loader,
+  `loadContractPOCompliance` (`lib/contracts/po-compliance.ts`), which
+  attributes each line to one contract. A vendor reads a PO through
+  `optionalContractVisibleWhere` (list) or
+  `optionalPrimaryContractVisibleWhere` (lines and type) together with
+  `purchaseOrderLinesVisibleWhere`, which hides a PO that has a line on a
+  contract outside the caller's divisions. Only a draft can be edited
+  (`updateDraftPurchaseOrder`).
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are
@@ -1156,6 +1180,10 @@ Jev use with `scripts/eval-column-mapping.ts` or
   the Next.js runtime; cached analytics show the old numbers until they
   expire or an in-app recompute busts them). Afterwards dispatch the alerts workflow
   (`gh workflow run synthesize-alerts.yml`) so alerts reflect the new numbers.
+- **After a PO linking change.** Stored PO lines keep their contract link
+  and off-contract flag until they are written again.
+  `scripts/relink-po-line-contracts.ts "<facility name>"` re-resolves every
+  PO line of a facility against contract pricing (dry run unless `--apply`).
 - **Production snapshot.** `bash scripts/refresh-prod-snapshot.sh` dumps the
   Railway `production` database (read-only `pg_dump`) into a local container
   `tydei-prod-snapshot` on port 5437 (`SNAPSHOT_PORT` to change). `--check`

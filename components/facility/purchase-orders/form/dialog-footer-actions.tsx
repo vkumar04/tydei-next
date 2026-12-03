@@ -7,6 +7,7 @@ import { DialogFooter } from "@/components/ui/dialog"
 export interface DialogFooterActionsProps {
   lineItemCount: number
   isPending: boolean
+  isEditing?: boolean
   onCancel: () => void
   onSaveDraft: () => void
   onSubmit: () => void
@@ -15,6 +16,7 @@ export interface DialogFooterActionsProps {
 export function DialogFooterActions({
   lineItemCount,
   isPending,
+  isEditing = false,
   onCancel,
   onSaveDraft,
   onSubmit,
@@ -30,7 +32,7 @@ export function DialogFooterActions({
         disabled={lineItemCount === 0 || isPending}
       >
         {isPending && <Loader2 className="animate-spin" />}
-        Save as Draft
+        {isEditing ? "Save Draft" : "Save as Draft"}
       </Button>
       <Button
         onClick={onSubmit}

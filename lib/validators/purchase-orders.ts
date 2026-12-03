@@ -21,8 +21,10 @@ export type POLineItemInput = z.infer<typeof poLineItemSchema>
 export const createPOSchema = z.object({
   facilityId: z.string().min(1),
   vendorId: z.string().min(1, "Vendor is required"),
-  contractId: z.string().optional(),
-  orderDate: z.string().min(1, "Order date is required"),
+  orderDate: z
+    .string()
+    .min(1, "Order date is required")
+    .refine((s) => !Number.isNaN(new Date(s).getTime()), "Invalid order date"),
   procedureDate: z
     .string()
     .refine(
@@ -44,6 +46,35 @@ export const createPOSchema = z.object({
 
 export type CreatePOInput = z.input<typeof createPOSchema>
 
+export const updateDraftPOSchema = createPOSchema.omit({
+  facilityId: true,
+  vendorId: true,
+})
+
+export type UpdateDraftPOInput = z.input<typeof updateDraftPOSchema>
+
+export const PO_TYPES = [
+  "standard",
+  "blanket",
+  "planned",
+  "contract",
+  "emergency",
+] as const
+
+export type POTypeValue = (typeof PO_TYPES)[number]
+
+export const PO_TYPE_LABELS: Record<POTypeValue, string> = {
+  standard: "Standard",
+  blanket: "Blanket",
+  planned: "Planned",
+  contract: "Contract",
+  emergency: "Emergency",
+}
+
+export function poTypeLabel(poType: string | null | undefined): string {
+  return PO_TYPE_LABELS[(poType ?? "standard") as POTypeValue] ?? "Standard"
+}
+
 export const vendorPOLineItemSchema = z.object({
   sku: z.string().optional(),
   inventoryDescription: z.string().min(1, "Description is required"),
@@ -52,11 +83,14 @@ export const vendorPOLineItemSchema = z.object({
   unitPrice: z.number().min(0, "Price must be non-negative"),
   uom: z.string().default("EA"),
   isOffContract: z.boolean().default(false),
+  contractId: z.string().optional(),
+  lotNumber: z.string().trim().max(100).optional(),
 })
 
 export const createVendorPOSchema = z.object({
   facilityId: z.string().min(1, "Facility is required"),
   contractId: z.string().optional(),
+  poType: z.enum(PO_TYPES).default("standard"),
   orderDate: z
     .string()
     .min(1, "Order date is required")

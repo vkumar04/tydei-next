@@ -7,8 +7,13 @@ export interface CSVExportInput<TRow extends Record<string, unknown>> {
   rows: TRow[]
 }
 
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/
+
 function escapeCell(value: string): string {
-  const neutralized = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  const neutralized =
+    /^[=+\-@\t\r]/.test(value) && !PLAIN_NUMBER.test(value)
+      ? `'${value}`
+      : value
   return `"${neutralized.replace(/"/g, '""')}"`
 }
 

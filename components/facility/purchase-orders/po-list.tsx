@@ -17,6 +17,13 @@ import { POCreateDialog } from "./po-create-form"
 import { POHero } from "./po-hero"
 import { POControlBar } from "./po-control-bar"
 import { POTable, type POTableRow } from "./po-table"
+import { PODraftEditDialog } from "./po-draft-edit-dialog"
+import {
+  POStatusConfirmDialog,
+  needsPOStatusConfirmation,
+  type PendingPOStatusChange,
+} from "./po-status-confirm-dialog"
+import { poContractLabel } from "@/lib/purchase-orders/labels"
 import { toast } from "sonner"
 import type { POStatus } from "@/lib/generated/prisma/client"
 import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
@@ -38,6 +45,9 @@ export function POList({ facilityId }: POListProps) {
   const [searchQuery, setSearchQuery] = useState("")
   const [newPOOpen, setNewPOOpen] = useState(false)
   const [page, setPage] = useState(1)
+  const [editDraftId, setEditDraftId] = useState<string | null>(null)
+  const [pendingStatus, setPendingStatus] =
+    useState<PendingPOStatusChange | null>(null)
 
   const { data, isLoading } = usePurchaseOrders(facilityId, {
     status: status === "all" ? undefined : status,
@@ -66,17 +76,25 @@ export function POList({ facilityId }: POListProps) {
   }
 
   const tabCounts = {
-    all: stats?.totalPOs ?? 0,
-    onContract: stats?.onContractCount ?? 0,
-    offContract: stats?.offContractCount ?? 0,
+    all: stats?.allCount ?? 0,
+    onContract: stats?.listOnContractCount ?? 0,
+    offContract: stats?.listOffContractCount ?? 0,
     pending: stats?.statusCounts?.pending ?? 0,
+  }
+
+  const requestStatusChange = (po: POTableRow, next: POStatus) => {
+    if (needsPOStatusConfirmation(next)) {
+      setPendingStatus({ id: po.id, poNumber: po.poNumber, status: next })
+      return
+    }
+    updateStatus.mutate({ id: po.id, status: next })
   }
 
   const visibleOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return orders.filter((po) => {
-      if (tab === "on-contract" && !po.contract) return false
-      if (tab === "off-contract" && po.contract) return false
+      if (tab === "on-contract" && po.isOffContract) return false
+      if (tab === "off-contract" && !po.isOffContract) return false
       if (tab === "pending" && po.status !== "pending") return false
       if (q) {
         if (
@@ -93,7 +111,7 @@ export function POList({ facilityId }: POListProps) {
   const isEmpty =
     !statsLoading &&
     stats !== undefined &&
-    stats.totalPOs === 0
+    stats.allCount === 0
 
   const vendorList = (vendors ?? []).map(
     (v: { id: string; name: string }) => ({ id: v.id, name: v.name }),
@@ -107,7 +125,7 @@ export function POList({ facilityId }: POListProps) {
     const exportRows: Record<string, unknown>[] = visibleOrders.map((po) => ({
       poNumber: po.poNumber,
       vendorName: po.vendor?.name ?? "",
-      contractName: po.contract?.name ?? "",
+      contractName: poContractLabel(po),
       status: po.status,
       orderDate: po.orderDate,
       lineItems: po._count?.lineItems ?? 0,
@@ -225,9 +243,8 @@ export function POList({ facilityId }: POListProps) {
               <POTable
                 orders={visibleOrders}
                 isLoading={isLoading}
-                onUpdateStatus={(id, next) =>
-                  updateStatus.mutate({ id, status: next })
-                }
+                onUpdateStatus={requestStatusChange}
+                onEditDraft={(po) => setEditDraftId(po.id)}
               />
               {totalPages > 1 && (
                 <div className="flex items-center justify-between border-t pt-4 mt-4">
@@ -264,6 +281,22 @@ export function POList({ facilityId }: POListProps) {
         vendors={vendorList}
         open={newPOOpen}
         onOpenChange={setNewPOOpen}
+      />
+
+      <PODraftEditDialog
+        facilityId={facilityId}
+        vendors={vendorList}
+        orderId={editDraftId}
+        onClose={() => setEditDraftId(null)}
+      />
+
+      <POStatusConfirmDialog
+        pending={pendingStatus}
+        onCancel={() => setPendingStatus(null)}
+        onConfirm={(change) => {
+          setPendingStatus(null)
+          updateStatus.mutate({ id: change.id, status: change.status })
+        }}
       />
     </div>
   )

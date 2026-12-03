@@ -11,6 +11,7 @@ import {
 import { DataTable } from "@/components/shared/tables/data-table"
 import { formatCurrency, formatDate } from "@/lib/formatting"
 import { MoreHorizontal, Eye, Building2 } from "lucide-react"
+import { itemCountLabel } from "@/lib/purchase-orders/labels"
 import { poStatusConfig } from "./types"
 import type { VendorPORow } from "./types"
 
@@ -44,7 +45,14 @@ export function POTable({ data, isLoading, onViewPO }: POTableProps) {
         accessorKey: "poType",
         header: "Type",
         meta: { filterVariant: "select", filterLabel: "Type" },
-        cell: ({ row }) => <span className="text-sm">{row.original.poType}</span>,
+        cell: ({ row }) => (
+          <div className="flex flex-col text-sm">
+            <span>{row.original.poType}</span>
+            {row.original.isOffContract && (
+              <span className="text-xs text-muted-foreground">Off-contract</span>
+            )}
+          </div>
+        ),
       },
       {
         accessorKey: "status",
@@ -60,14 +68,18 @@ export function POTable({ data, isLoading, onViewPO }: POTableProps) {
         accessorKey: "itemCount",
         header: "Items",
         meta: { filterVariant: "range", filterLabel: "Items" },
-        cell: ({ row }) => <span className="text-sm">{row.original.itemCount}</span>,
+        cell: ({ row }) => (
+          <span className="text-sm">{itemCountLabel(row.original.itemCount)}</span>
+        ),
       },
       {
         accessorKey: "totalCost",
         header: "Amount",
         meta: { filterVariant: "range", filterLabel: "Amount" },
         cell: ({ row }) => (
-          <span className="font-semibold">{formatCurrency(row.original.totalCost)}</span>
+          <span className="font-semibold">
+            {formatCurrency(row.original.totalCost, true)}
+          </span>
         ),
       },
       {
@@ -83,7 +95,12 @@ export function POTable({ data, isLoading, onViewPO }: POTableProps) {
         cell: ({ row }) => (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" onClick={(e) => e.stopPropagation()}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Actions for ${row.original.poNumber}`}
+                onClick={(e) => e.stopPropagation()}
+              >
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>

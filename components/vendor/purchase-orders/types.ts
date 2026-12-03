@@ -1,14 +1,13 @@
 import type { VendorPORow, VendorFacilityRow, VendorProductRow } from "@/lib/actions/vendor-purchase-orders"
 
-export type POType = "standard" | "blanket" | "planned" | "contract" | "emergency"
+import {
+  PO_TYPE_LABELS,
+  type POTypeValue,
+} from "@/lib/validators/purchase-orders"
 
-export const poTypeLabels: Record<POType, string> = {
-  standard: "Standard",
-  blanket: "Blanket",
-  planned: "Planned",
-  contract: "Contract",
-  emergency: "Emergency",
-}
+export type POType = POTypeValue
+
+export const poTypeLabels: Record<POType, string> = PO_TYPE_LABELS
 
 export const poTypeDescriptions: Record<POType, string> = {
   standard: "One-time purchase order for immediate needs",
@@ -39,6 +38,8 @@ export interface POLineItem {
   uom: string
   isException?: boolean
   exceptionReason?: string
+  contractId?: string
+  contractName?: string
 }
 
 export type { VendorPORow, VendorFacilityRow, VendorProductRow }

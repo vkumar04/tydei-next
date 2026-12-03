@@ -25,6 +25,20 @@ function matchField(value: unknown, cond: unknown): boolean {
       case "hasSome":
         if (!Array.isArray(value) || !(arg as unknown[]).some((a) => value.includes(a))) return false
         break
+      case "none":
+        if (
+          Array.isArray(value) &&
+          value.some((v) => matchesWhere(v as Row, arg as Where))
+        )
+          return false
+        break
+      case "some":
+        if (
+          !Array.isArray(value) ||
+          !value.some((v) => matchesWhere(v as Row, arg as Where))
+        )
+          return false
+        break
       case "gt":
         if (!((value as number) > (arg as number))) return false
         break

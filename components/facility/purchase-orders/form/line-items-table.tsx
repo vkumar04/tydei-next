@@ -6,13 +6,9 @@ import { Button } from "@/components/ui/button"
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
-import type { POLineItemInput } from "@/lib/validators/purchase-orders"
-
-interface UILineItem extends POLineItemInput {
-  _id: string
-  lotNumber: string
-  serialNumber: string
-}
+import { Badge } from "@/components/ui/badge"
+import { formatCurrency } from "@/lib/formatting"
+import type { UILineItem } from "../po-create-form"
 
 export interface LineItemsTableProps {
   lineItems: UILineItem[]
@@ -38,6 +34,7 @@ export function LineItemsTable({
           <TableRow>
             <TableHead>Product Code</TableHead>
             <TableHead>Description</TableHead>
+            <TableHead>Contract</TableHead>
             <TableHead className="w-28">Lot #</TableHead>
             <TableHead className="w-28">Serial #</TableHead>
             <TableHead className="w-20">Qty</TableHead>
@@ -59,12 +56,29 @@ export function LineItemsTable({
                 {item.inventoryDescription}
               </TableCell>
               <TableCell>
+                {item.isOffContract ? (
+                  <Badge className="border-0 bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300">
+                    Off-contract
+                  </Badge>
+                ) : (
+                  <Badge
+                    className="max-w-[180px] border-0 bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300"
+                    title={item.contractName ?? "On contract"}
+                  >
+                    <span className="truncate">
+                      {item.contractName ?? "On contract"}
+                    </span>
+                  </Badge>
+                )}
+              </TableCell>
+              <TableCell>
                 <Input
                   value={item.lotNumber || ""}
                   onChange={(e) =>
                     onUpdateField(item._id, "lotNumber", e.target.value)
                   }
-                  className="h-8 text-sm"
+                  className="h-8 min-w-20 text-sm"
+                  aria-label={`Lot number for ${item.vendorItemNo ?? item.inventoryDescription}`}
                   placeholder="Lot"
                 />
               </TableCell>
@@ -74,7 +88,8 @@ export function LineItemsTable({
                   onChange={(e) =>
                     onUpdateField(item._id, "serialNumber", e.target.value)
                   }
-                  className="h-8 text-sm"
+                  className="h-8 min-w-20 text-sm"
+                  aria-label={`Serial number for ${item.vendorItemNo ?? item.inventoryDescription}`}
                   placeholder="S/N"
                 />
               </TableCell>
@@ -89,6 +104,7 @@ export function LineItemsTable({
                     )
                   }
                   className="w-16 h-8"
+                  aria-label={`Quantity for ${item.vendorItemNo ?? item.inventoryDescription}`}
                   min={1}
                 />
               </TableCell>
@@ -103,18 +119,20 @@ export function LineItemsTable({
                     )
                   }
                   className="w-24 h-8 text-right"
+                  aria-label={`Unit price for ${item.vendorItemNo ?? item.inventoryDescription}`}
                   step="0.01"
                   min={0}
                 />
               </TableCell>
               <TableCell className="text-right font-medium">
-                ${(item.quantity * item.unitPrice).toFixed(2)}
+                {formatCurrency(item.quantity * item.unitPrice, true)}
               </TableCell>
               <TableCell>
                 <Button
                   variant="ghost"
                   size="icon"
                   onClick={() => onRemoveLineItem(item._id)}
+                  aria-label={`Remove ${item.vendorItemNo ?? item.inventoryDescription}`}
                   className="h-8 w-8"
                 >
                   <Trash2 className="h-4 w-4 text-destructive" />

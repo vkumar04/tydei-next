@@ -149,16 +149,20 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
 
     createMutation.mutate({
       facilityId: form.newPOFacility,
-      contractId: form.selectedFacilityObj?.contractId ?? undefined,
+      poType: form.newPOType,
       orderDate: form.newPODate,
       lineItems: form.newPOLineItems.map((item) => ({
-        sku: item.sku,
-        inventoryDescription: item.productName,
-        vendorItemNo: item.vendorItemNo,
+        sku: item.sku || undefined,
+        inventoryDescription: item.exceptionReason
+          ? `${item.productName} (Reason: ${item.exceptionReason})`
+          : item.productName,
+        vendorItemNo: item.vendorItemNo || item.sku || undefined,
         quantity: item.quantity,
         unitPrice: item.unitPrice,
         uom: item.uom,
         isOffContract: item.isException ?? false,
+        contractId: item.contractId,
+        lotNumber: item.lotSn?.trim() || undefined,
       })),
     })
   }
@@ -172,6 +176,7 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
       columns: [
         { key: "poNumber", label: "PO Number" },
         { key: "facilityName", label: "Facility" },
+        { key: "poType", label: "Type" },
         {
           key: "status",
           label: "Status",
@@ -287,6 +292,7 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
       )}
 
       <POViewDialog
+        vendorId={vendorId}
         open={isViewDialogOpen}
         onOpenChange={setIsViewDialogOpen}
         selectedPO={selectedPO}

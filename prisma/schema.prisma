@@ -133,6 +133,14 @@ enum POStatus {
   cancelled
 }
 
+enum POType {
+  standard
+  blanket
+  planned
+  contract
+  emergency
+}
+
 enum ProposalType {
   term_change
   new_term
@@ -875,6 +883,7 @@ model Contract {
   creditEntries      Credit[]
   alerts             Alert[]
   purchaseOrders     PurchaseOrder[]
+  poLineItems        POLineItem[]
   surgeonUsages      SurgeonUsage[]
   contractFacilities   ContractFacility[]
   contractCategories   ContractProductCategory[]
@@ -1554,6 +1563,7 @@ model PurchaseOrder {
   orderDate     DateTime @db.Date
   totalCost     Decimal? @db.Decimal(14, 2)
   status        POStatus @default(draft)
+  poType        POType?
   isOffContract Boolean  @default(false)
   procedureDate       DateTime? @db.Date
   patientMrn          String?
@@ -1598,7 +1608,9 @@ model POLineItem {
   createdAt            DateTime @default(now())
 
   purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  contract      Contract?     @relation(fields: [contractId], references: [id], onDelete: SetNull)
   @@index([purchaseOrderId])
+  @@index([contractId])
 
   @@map("po_line_item")
 }

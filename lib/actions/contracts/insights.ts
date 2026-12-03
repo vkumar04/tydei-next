@@ -4,12 +4,10 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import {
-  calculateComplianceRate,
   calculateMarketShare,
-  type CompliancePurchase,
-  type ComplianceContract,
   type MarketShareResult,
 } from "@/lib/contracts/compliance"
+import { loadContractPOCompliance } from "@/lib/contracts/po-compliance"
 import {
   analyzePriceDiscrepancies,
   type ContractPriceLookup,
@@ -30,9 +28,6 @@ export async function getContractInsights(contractId: string) {
     where: contractOwnershipWhere(contractId, facility.id),
     include: {
       pricingItems: true,
-      purchaseOrders: {
-        include: { lineItems: true },
-      },
       productCategory: { select: { name: true } },
       contractCategories: {
         include: { productCategory: { select: { name: true } } },
@@ -40,50 +35,12 @@ export async function getContractInsights(contractId: string) {
       contractFacilities: { select: { facilityId: true } },
     },
   })
-  const spendFacilityWhere = cogFacilityWhere(
-    contractAccrualFacilityIds(contract, facility.id),
-  )
-
-  const priceMap = new Map<string, number>()
-  for (const item of contract.pricingItems) {
-    priceMap.set(item.vendorItemNo, Number(item.unitPrice))
-  }
-  const approvedItems = new Set(
-    contract.pricingItems.map((p) => p.vendorItemNo),
-  )
-  const complianceContract: ComplianceContract = {
-    id: contract.id,
-    vendorId: contract.vendorId,
-    effectiveDate: contract.effectiveDate,
-    expirationDate: contract.expirationDate,
-    approvedItems,
-    priceByItem: priceMap,
-  }
+  const spendFacilityIds = contractAccrualFacilityIds(contract, facility.id)
+  const spendFacilityWhere = cogFacilityWhere(spendFacilityIds)
 
   const vendorIds = contractVendorIds(contract)
 
-  const poLines = await prisma.pOLineItem.findMany({
-    where: {
-      purchaseOrder: {
-        ...spendFacilityWhere,
-        vendorId: { in: vendorIds },
-      },
-    },
-    include: { purchaseOrder: { select: { orderDate: true } } },
-  })
-
-  const purchases: CompliancePurchase[] = poLines.map((l) => ({
-    vendorId: contract.vendorId,
-    vendorItemNo: l.vendorItemNo ?? "",
-    unitPrice: Number(l.unitPrice),
-    purchaseDate: l.purchaseOrder?.orderDate ?? contract.effectiveDate,
-  }))
-
-  const compliance = calculateComplianceRate(
-    purchases,
-    [complianceContract],
-    new Date(),
-  )
+  const compliance = await loadContractPOCompliance(contract, spendFacilityIds)
 
   const invoiceLines = await prisma.invoiceLineItem.findMany({
     where: {

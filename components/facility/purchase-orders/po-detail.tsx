@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useCanMutate } from "@/components/shared/auth/access-context"
 import type { PurchaseOrder, POLineItem, Vendor, Contract } from "@/lib/generated/prisma/client"
@@ -14,19 +14,36 @@ import { poStatusConfig } from "@/lib/constants"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import { useUpdatePOStatus } from "@/hooks/use-purchase-orders"
-import { PO_STATUS_FLOW } from "@/lib/purchase-orders/status-flow"
+import {
+  PO_STATUS_ACTION_LABEL,
+  PO_STATUS_FLOW,
+} from "@/lib/purchase-orders/status-flow"
+import { poLineItemNumber } from "@/lib/purchase-orders/resolve-line-contract"
+import { poContractLabel } from "@/lib/purchase-orders/labels"
+import { POCreateDialog } from "./po-create-form"
+import {
+  POStatusConfirmDialog,
+  needsPOStatusConfirmation,
+  type PendingPOStatusChange,
+} from "./po-status-confirm-dialog"
 
 type PODetail = PurchaseOrder & {
   vendor: Pick<Vendor, "id" | "name">
   contract: Pick<Contract, "id" | "name"> | null
-  lineItems: POLineItem[]
+  lineItems: (POLineItem & { contract: Pick<Contract, "id" | "name"> | null })[]
 }
 
 function maskMrn(mrn: string): string {
   return `•••${mrn.slice(-4)}`
 }
 
-function OnContractBadge({ isOffContract }: { isOffContract: boolean }) {
+function OnContractBadge({
+  isOffContract,
+  contractName,
+}: {
+  isOffContract: boolean
+  contractName: string | null
+}) {
   if (isOffContract) {
     return (
       <Badge className="border-0 bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300">
@@ -36,7 +53,7 @@ function OnContractBadge({ isOffContract }: { isOffContract: boolean }) {
   }
   return (
     <Badge className="border-0 bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300">
-      On-contract
+      {contractName ?? "On-contract"}
     </Badge>
   )
 }
@@ -50,6 +67,16 @@ export function PODetailView({ order }: PODetailViewProps) {
   const updateStatus = useUpdatePOStatus()
   const canMutate = useCanMutate()
   const nextStatuses = canMutate ? (PO_STATUS_FLOW[order.status] ?? []) : []
+  const [editOpen, setEditOpen] = useState(false)
+  const [pendingStatus, setPendingStatus] =
+    useState<PendingPOStatusChange | null>(null)
+  const canEditDraft = canMutate && order.status === "draft"
+
+  const applyStatus = (status: PendingPOStatusChange["status"]) =>
+    updateStatus.mutate(
+      { id: order.id, status },
+      { onSuccess: () => router.refresh() },
+    )
 
   const hasLotSerial = useMemo(
     () => order.lineItems.some((li) => li.lotNumber || li.serialNumber),
@@ -89,9 +116,12 @@ export function PODetailView({ order }: PODetailViewProps) {
           <div className="flex justify-between"><span className="text-muted-foreground">Vendor</span><span>{order.vendor.name}</span></div>
           <div className="flex justify-between"><span className="text-muted-foreground">Order Date</span><span>{formatCalendarDate(order.orderDate)}</span></div>
           <div className="flex justify-between"><span className="text-muted-foreground">Total Cost</span><span className="font-medium">{formatCurrency(Number(order.totalCost ?? 0), true)}</span></div>
-          {order.contract && (
-            <div className="flex justify-between"><span className="text-muted-foreground">Contract</span><span>{order.contract.name}</span></div>
-          )}
+          <div className="flex justify-between"><span className="text-muted-foreground">Contract</span><span>
+              {poContractLabel(
+                order,
+                order.lineItems.map((li) => li.contract?.name),
+              )}
+            </span></div>
           {(order.procedureDate || order.patientMrn || order.patientInitials ||
             order.departmentCode || order.glCode || order.paymentTerms ||
             order.billToAddress || order.specialInstructions || order.notes) && (
@@ -128,22 +158,36 @@ export function PODetailView({ order }: PODetailViewProps) {
               )}
             </div>
           )}
-          {nextStatuses.length > 0 && (
-            <div className="flex gap-2 pt-2">
+          {(nextStatuses.length > 0 || canEditDraft) && (
+            <div className="flex flex-wrap gap-2 pt-2">
+              {canEditDraft && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setEditOpen(true)}
+                >
+                  Edit Draft
+                </Button>
+              )}
               {nextStatuses.map((s) => (
                 <Button
                   key={s}
                   size="sm"
                   variant={s === "cancelled" ? "destructive" : "default"}
-                  onClick={() =>
-                    updateStatus.mutate(
-                      { id: order.id, status: s },
-                      { onSuccess: () => router.refresh() },
-                    )
-                  }
+                  onClick={() => {
+                    if (needsPOStatusConfirmation(s)) {
+                      setPendingStatus({
+                        id: order.id,
+                        poNumber: order.poNumber,
+                        status: s,
+                      })
+                      return
+                    }
+                    applyStatus(s)
+                  }}
                   disabled={updateStatus.isPending}
                 >
-                  {poStatusConfig[s]?.label ?? s}
+                  {PO_STATUS_ACTION_LABEL[s]}
                 </Button>
               ))}
             </div>
@@ -230,7 +274,9 @@ export function PODetailView({ order }: PODetailViewProps) {
                 order.lineItems.map((li) => (
                   <TableRow key={li.id}>
                     <TableCell>{li.inventoryDescription}</TableCell>
-                    <TableCell>{li.vendorItemNo ?? "-"}</TableCell>
+                    <TableCell className="font-mono text-sm">
+                      {poLineItemNumber(li) ?? "-"}
+                    </TableCell>
                     {hasLotSerial && (
                       <TableCell className="font-mono text-sm">
                         {li.lotNumber ?? "-"}
@@ -250,7 +296,10 @@ export function PODetailView({ order }: PODetailViewProps) {
                     </TableCell>
                     <TableCell>{li.uom}</TableCell>
                     <TableCell>
-                      <OnContractBadge isOffContract={li.isOffContract} />
+                      <OnContractBadge
+                        isOffContract={li.isOffContract}
+                        contractName={li.contract?.name ?? null}
+                      />
                     </TableCell>
                   </TableRow>
                 ))
@@ -259,6 +308,29 @@ export function PODetailView({ order }: PODetailViewProps) {
           </Table>
         </CardContent>
       </Card>
+
+      {canEditDraft && (
+        <POCreateDialog
+          key={`${order.id}:${String(order.updatedAt)}`}
+          facilityId={order.facilityId}
+          vendors={[order.vendor]}
+          open={editOpen}
+          onOpenChange={(open) => {
+            setEditOpen(open)
+            if (!open) router.refresh()
+          }}
+          draft={order}
+        />
+      )}
+
+      <POStatusConfirmDialog
+        pending={pendingStatus}
+        onCancel={() => setPendingStatus(null)}
+        onConfirm={(change) => {
+          setPendingStatus(null)
+          applyStatus(change.status)
+        }}
+      />
     </div>
   )
 }
