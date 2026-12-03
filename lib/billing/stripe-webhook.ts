@@ -1,6 +1,6 @@
 import type Stripe from "stripe"
 import { prisma } from "@/lib/db"
-import { stripeSearchLiteral } from "@/lib/billing/stripe-customer"
+import { belongsToOrg, stripeSearchLiteral } from "@/lib/billing/stripe-customer"
 
 export const BILLING_SUSPENDED = "billing_suspended"
 
@@ -37,10 +37,6 @@ function customerIdOf(sub: Stripe.Subscription): string | null {
   return typeof customer === "string" ? customer : customer.id
 }
 
-function belongsToOrg(candidate: Stripe.Subscription, orgId: string): boolean {
-  const owner = candidate.metadata?.organizationId
-  return !owner || owner === orgId
-}
 
 export async function orgHasOtherLiveSubscription(
   stripe: Stripe,

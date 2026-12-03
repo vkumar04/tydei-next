@@ -42,7 +42,7 @@ import {
 import { toast } from "sonner"
 import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
-import { formatCurrency, formatDate } from "@/lib/formatting"
+import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import { useSubmitRenewalProposal } from "@/hooks/use-renewals"
 import { useCanMutate } from "@/components/shared/auth/access-context"
 import type { ExpiringContract } from "@/lib/actions/renewals"
@@ -226,7 +226,7 @@ export function VendorRenewalPipeline({
                           {renewal.contractType?.replace(/_/g, " ") ?? "N/A"}
                         </Badge>
                       </TableCell>
-                      <TableCell>{formatDate(renewal.expirationDate)}</TableCell>
+                      <TableCell>{formatCalendarDate(renewal.expirationDate)}</TableCell>
                       <TableCell>
                         <span
                           className={
@@ -393,7 +393,7 @@ export function VendorRenewalPipeline({
                       <div>
                         <p className="text-muted-foreground">Expiration Date</p>
                         <p className="font-medium">
-                          {formatDate(selectedRenewal.expirationDate)}
+                          {formatCalendarDate(selectedRenewal.expirationDate)}
                         </p>
                       </div>
                       <div>

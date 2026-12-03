@@ -13,6 +13,7 @@ import {
   type AdminCategoryRow,
 } from "@/lib/actions/admin/categories"
 import { queryKeys } from "@/lib/query-keys"
+import { categoryAlreadyExistsMessage } from "@/lib/categories/duplicate-message"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -74,10 +75,14 @@ export function AdminCategoriesClient() {
       if (!res.ok) throw new Error(res.error)
       return res.data
     },
-    onSuccess: (data) => {
+    onSuccess: (data, requested) => {
       refresh()
       setNewName("")
-      toast.success(data.existed ? `"${data.name}" already exists` : `Created "${data.name}"`)
+      if (data.existed) {
+        toast.info(categoryAlreadyExistsMessage(requested, data.name))
+      } else {
+        toast.success(`Created "${data.name}"`)
+      }
     },
     onError: (err) => toast.error(err.message),
   })

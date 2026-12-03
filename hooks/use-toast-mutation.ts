@@ -21,13 +21,19 @@ export function useToastMutation<TArgs = void, TData = unknown>(
     success?: string | ((data: TData) => string)
     error?: string
     onSuccess?: (data: TData, args: TArgs) => void
+    invalidateOnFailure?: (failure: ActionFailure) => boolean
   } = {},
 ) {
   const qc = useQueryClient()
   return useMutation<TData, Error, TArgs>({
     mutationFn: async (args) => {
       const result = await mutationFn(args)
-      if (isActionFailure(result)) throw new Error(result.error)
+      if (isActionFailure(result)) {
+        if (cfg.invalidateOnFailure?.(result) && cfg.invalidate) {
+          for (const key of cfg.invalidate) qc.invalidateQueries({ queryKey: key })
+        }
+        throw new Error(result.error)
+      }
       return result
     },
     onSuccess: (data, args) => {

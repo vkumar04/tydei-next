@@ -9,6 +9,27 @@ import { AcceptInvitationForm } from "@/components/auth/accept-invitation-form"
 import { Button } from "@/components/ui/button"
 import { auth } from "@/lib/auth-server"
 import { getActiveSession } from "@/lib/auth/active-session"
+import { findOpenInvitationRecipient } from "@/lib/auth/invitation-lookup"
+import { invitationLifetimeLabel, maskEmail } from "@/lib/auth/invitation-expiry"
+import { SignOutButton } from "@/components/auth/sign-out-button"
+
+function InvitationUnavailable() {
+  return (
+    <AuthCard
+      title="Invitation unavailable"
+      description="This invitation can't be opened."
+    >
+      <p className="text-sm text-muted-foreground">
+        It may have expired, already been accepted, or been cancelled.
+        Invitations are valid for {invitationLifetimeLabel()} — ask for a new
+        one if yours has lapsed.
+      </p>
+      <Button asChild variant="outline" className="mt-4 w-full">
+        <Link href="/dashboard">Go to dashboard</Link>
+      </Button>
+    </AuthCard>
+  )
+}
 
 async function AcceptInvitationContent({
   searchParams,
@@ -39,39 +60,13 @@ async function AcceptInvitationContent({
     )
   }
 
-  let invitation: Awaited<ReturnType<typeof auth.api.getInvitation>> | null = null
-  let lookupFailed = false
-  try {
-    invitation = await auth.api.getInvitation({
-      query: { id },
-      headers: requestHeaders,
-    })
-  } catch {
-    lookupFailed = true
-  }
+  const recipient = await findOpenInvitationRecipient(id)
+  if (!recipient) return <InvitationUnavailable />
 
-  if (lookupFailed || !invitation) {
-    return (
-      <AuthCard
-        title="Invitation unavailable"
-        description="This invitation can't be opened."
-      >
-        <p className="text-sm text-muted-foreground">
-          It may have expired, already been accepted, or been sent to a
-          different address. Invitations are valid for 7 days — ask for a new
-          one if yours has lapsed.
-        </p>
-        <Button asChild variant="outline" className="mt-4 w-full">
-          <Link href="/dashboard">Go to dashboard</Link>
-        </Button>
-      </AuthCard>
-    )
-  }
-
-  const invitedEmail = invitation.email?.toLowerCase()
+  const invitedEmail = recipient.email.toLowerCase()
   const signedInEmail = session.user.email?.toLowerCase()
 
-  if (invitedEmail && signedInEmail && invitedEmail !== signedInEmail) {
+  if (signedInEmail && invitedEmail !== signedInEmail) {
     return (
       <AuthCard
         title="Wrong account"
@@ -81,15 +76,33 @@ async function AcceptInvitationContent({
           You&apos;re signed in as{" "}
           <span className="font-medium text-foreground">{session.user.email}</span>
           , but this invitation was sent to{" "}
-          <span className="font-medium text-foreground">{invitation.email}</span>.
+          <span className="font-medium text-foreground">{maskEmail(recipient.email)}</span>.
           Sign out and sign back in with that address to accept it.
         </p>
-        <Button asChild variant="outline" className="mt-4 w-full">
-          <Link href="/dashboard">Go to dashboard</Link>
-        </Button>
+        <div className="mt-4 space-y-2">
+          <SignOutButton
+            redirectTo={`/login?callbackUrl=${encodeURIComponent(`/accept-invitation?id=${id}`)}`}
+            label="Sign out and switch account"
+          />
+          <Button asChild variant="outline" className="w-full">
+            <Link href="/dashboard">Go to dashboard</Link>
+          </Button>
+        </div>
       </AuthCard>
     )
   }
+
+  let invitation: Awaited<ReturnType<typeof auth.api.getInvitation>> | null = null
+  try {
+    invitation = await auth.api.getInvitation({
+      query: { id },
+      headers: requestHeaders,
+    })
+  } catch {
+    invitation = null
+  }
+
+  if (!invitation) return <InvitationUnavailable />
 
   return (
     <AuthCard

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db"
 import { primaryMembershipOf } from "@/lib/auth/membership"
 import { APIError } from "better-auth/api"
 import { auth } from "@/lib/auth-server"
+import { trackEmailDelivery } from "@/lib/emails/auth-delivery"
 import type { SafeResult } from "@/lib/actions/safe-result"
 import { clearTenantGrants } from "@/lib/auth/tenant-grants"
 import {
@@ -35,7 +36,18 @@ async function sendInvitation(body: {
   organizationId: string
 }): Promise<SafeResult<null>> {
   try {
-    await auth.api.createInvitation({ body, headers: await headers() })
+    const requestHeaders = await headers()
+    const { emailFailed } = await trackEmailDelivery(() =>
+      auth.api.createInvitation({ body, headers: requestHeaders }),
+    )
+    if (emailFailed) {
+      return {
+        ok: false,
+        error:
+          "The invitation was saved, but the email could not be sent. Resend it from the pending invitations list.",
+        code: "EMAIL_NOT_SENT",
+      }
+    }
     return { ok: true, data: null }
   } catch (err) {
     if (err instanceof APIError && err.message) return { ok: false, error: err.message }

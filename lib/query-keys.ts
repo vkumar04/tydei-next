@@ -354,6 +354,8 @@ export const queryKeys = {
     notifications: (entityId: string) =>
       ["settings", "notifications", entityId] as const,
     team: (orgId: string) => ["settings", "team", orgId] as const,
+    vendorBilling: (vendorId: string) =>
+      ["settings", "vendorBilling", vendorId] as const,
     featureFlags: (facilityId: string) =>
       ["settings", "featureFlags", facilityId] as const,
     connections: (entityId: string) =>
@@ -455,6 +457,7 @@ export const queryKeys = {
         : (["admin", "payorContracts", filters] as const),
     payorContractStats: () => ["admin", "payorContracts", "stats"] as const,
     categories: () => ["admin", "categories"] as const,
+    healthSystems: () => ["admin", "healthSystems"] as const,
     payorContractDetail: (id: string) =>
       ["admin", "payorContracts", "detail", id] as const,
   },

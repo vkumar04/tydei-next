@@ -1,6 +1,7 @@
 import { Button, Section, Text } from "@react-email/components"
 
 import { Layout, colors, button, heading, paragraph } from "./_components/layout"
+import { invitationLifetimeLabel } from "@/lib/auth/invitation-expiry"
 
 export interface TeamInviteProps {
   inviterName: string
@@ -57,7 +58,7 @@ export default function TeamInvite({
       </Button>
 
       <Text style={{ margin: "24px 0 0", color: colors.faint, fontSize: "12px" }}>
-        This invitation expires in 7 days. If you did not expect it, you can
+        This invitation expires in {invitationLifetimeLabel()}. If you did not expect it, you can
         safely ignore this email.
       </Text>
     </Layout>

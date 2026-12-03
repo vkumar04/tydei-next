@@ -60,8 +60,12 @@ export function LoginForm({ demoAccounts }: LoginFormProps) {
   function handleResendVerification() {
     if (!unverifiedEmail) return
     startResend(async () => {
-      await resendVerificationEmail(unverifiedEmail)
-      toast.success("If that address needs verifying, a new link is on its way.")
+      const status = await resendVerificationEmail(unverifiedEmail)
+      if (status === "rate_limited") {
+        toast.error("Too many requests — please wait a minute and try again.")
+      } else {
+        toast.success("If that address needs verifying, a new link is on its way.")
+      }
     })
   }
 
@@ -141,7 +145,15 @@ export function LoginForm({ demoAccounts }: LoginFormProps) {
       </motion.div>
 
       <motion.div variants={fadeInUp} className="space-y-2">
-        <Label htmlFor="password">Password</Label>
+        <div className="flex items-center justify-between">
+          <Label htmlFor="password">Password</Label>
+          <Link
+            href="/forgot-password"
+            className="text-xs font-medium text-primary hover:underline"
+          >
+            Forgot password?
+          </Link>
+        </div>
         <Input
           id="password"
           type="password"
@@ -197,9 +209,9 @@ export function LoginForm({ demoAccounts }: LoginFormProps) {
       )}
 
       <motion.p variants={fadeInUp} className="text-center text-sm text-muted-foreground">
-        Don&apos;t have an account?{" "}
+        Accounts are invitation-only. Got an invitation?{" "}
         <Link href="/sign-up" className="font-medium text-primary hover:underline">
-          Contact your administrator
+          Create your account
         </Link>
       </motion.p>
     </motion.form>

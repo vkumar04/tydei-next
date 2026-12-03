@@ -3,7 +3,7 @@
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import type { Contract, Facility, ProductCategory } from "@/lib/generated/prisma/client"
 import { Eye, FileText, Building2, Trash2, Lock } from "lucide-react"
-import { formatCurrency, formatDate } from "@/lib/formatting"
+import { formatCurrency, formatDate, formatCalendarDate } from "@/lib/formatting"
 import { contractStatusConfig } from "@/lib/constants"
 import { displayContractStatus } from "@/lib/contracts/lifecycle-status"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
@@ -110,7 +110,7 @@ export function getVendorContractColumns(
       accessorKey: "expirationDate",
       header: "End Date",
       meta: { filterVariant: "none" },
-      cell: ({ row }) => formatDate(row.original.expirationDate),
+      cell: ({ row }) => formatCalendarDate(row.original.expirationDate),
     },
     {
       accessorKey: "totalValue",

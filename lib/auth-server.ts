@@ -9,6 +9,8 @@ import { prisma } from "@/lib/db"
 import { can, type Permission } from "@/lib/auth/permissions"
 import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 import { clearTenantGrants } from "@/lib/auth/tenant-grants"
+import { deliverAuthEmail } from "@/lib/emails/auth-delivery"
+import { ORGANIZATION_INVITATION_EXPIRES_IN_SECONDS } from "@/lib/auth/invitation-expiry"
 
 const stripeClient = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -346,25 +348,19 @@ export const auth = betterAuth({
     requireEmailVerification: true,
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
-      if (!resend) {
-        console.error(
-          "[auth-server.sendResetPassword] RESEND_API_KEY missing — no reset email sent",
-          { userId: user.id },
-        )
-        throw new Error("Email delivery is not configured. Contact support.")
-      }
-      const { resetPasswordEmail } = await import("@/lib/emails/render")
-      const { subject, html, text } = await resetPasswordEmail({
-        url,
-        userName: user.name,
-      })
-      await resend.emails.send({
-        from: AUTH_FROM,
-        to: user.email,
-        subject,
-        html,
-        text,
-      })
+      await deliverAuthEmail(
+        resend,
+        "[auth-server.sendResetPassword]",
+        async () => {
+          const { resetPasswordEmail } = await import("@/lib/emails/render")
+          const { subject, html, text } = await resetPasswordEmail({
+            url,
+            userName: user.name,
+          })
+          return { from: AUTH_FROM, to: user.email, subject, html, text }
+        },
+        { userId: user.id },
+      )
     },
   },
   databaseHooks: {
@@ -404,62 +400,45 @@ export const auth = betterAuth({
     changeEmail: {
       enabled: true,
       sendChangeEmailConfirmation: async ({ user, newEmail, url }) => {
-        if (!resend) {
-          console.error(
-            "[auth-server.sendChangeEmailConfirmation] RESEND_API_KEY missing — email change cannot be confirmed",
-            { userId: user.id },
-          )
-          return
-        }
-        try {
-          const { changeEmailConfirmationEmail } = await import("@/lib/emails/render")
-          const { subject, html, text } = await changeEmailConfirmationEmail({
-            url,
-            newEmail,
-            userName: user.name,
-          })
-          await resend.emails.send({
-            from: AUTH_FROM,
-            to: user.email,
-            subject,
-            html,
-            text,
-          })
-        } catch (err) {
-          console.error("[auth-server.sendChangeEmailConfirmation]", err, {
-            userId: user.id,
-          })
-        }
+        await deliverAuthEmail(
+          resend,
+          "[auth-server.sendChangeEmailConfirmation]",
+          async () => {
+            const { changeEmailConfirmationEmail } = await import("@/lib/emails/render")
+            const { subject, html, text } = await changeEmailConfirmationEmail({
+              url,
+              newEmail,
+              userName: user.name,
+            })
+            return { from: AUTH_FROM, to: user.email, subject, html, text }
+          },
+          { userId: user.id },
+        )
       },
     },
   },
   emailVerification: {
     sendOnSignIn: true,
     sendVerificationEmail: async ({ user, url }) => {
-      if (!resend) {
-        console.error(
-          "[auth-server.sendVerificationEmail] RESEND_API_KEY missing — no verification email sent",
-          { userId: user.id },
-        )
-        throw new Error("Email delivery is not configured. Contact support.")
-      }
-      const { verifyEmailEmail } = await import("@/lib/emails/render")
-      const { subject, html, text } = await verifyEmailEmail({
-        url,
-        userName: user.name,
-      })
-      await resend.emails.send({
-        from: AUTH_FROM,
-        to: user.email,
-        subject,
-        html,
-        text,
-      })
+      await deliverAuthEmail(
+        resend,
+        "[auth-server.sendVerificationEmail]",
+        async () => {
+          const { verifyEmailEmail } = await import("@/lib/emails/render")
+          const { subject, html, text } = await verifyEmailEmail({
+            url,
+            userName: user.name,
+          })
+          return { from: AUTH_FROM, to: user.email, subject, html, text }
+        },
+        { userId: user.id },
+      )
     },
   },
   plugins: [
     organization({
       allowUserToCreateOrganization: false,
+      invitationExpiresIn: ORGANIZATION_INVITATION_EXPIRES_IN_SECONDS,
       disableOrganizationDeletion: true,
       schema: {
         member: {
@@ -474,37 +453,27 @@ export const auth = betterAuth({
         },
       },
       sendInvitationEmail: async (data) => {
-        if (!resend) {
-          console.error(
-            "[auth-server.sendInvitationEmail] RESEND_API_KEY missing — invitation created but no email sent",
-            { invitationId: data.id, email: data.email },
-          )
-          return
-        }
-        try {
-          const { teamInviteEmail } = await import("@/lib/emails/render")
-          const { appUrl } = await import("@/lib/site-url")
-          const { subject, html, text } = await teamInviteEmail({
-            inviterName:
-              data.inviter.user.name || data.inviter.user.email || "A teammate",
-            orgName: data.organization.name,
-            inviteUrl: `${appUrl}/accept-invitation?id=${data.id}`,
-            roleLabel: roleLabelFor(data.role),
-          })
-          await resend.emails.send({
-            from: AUTH_FROM,
-            to: data.email,
-            subject,
-            html,
-            text,
-          })
-        } catch (err) {
-          console.error("[auth-server.sendInvitationEmail]", err, {
+        await deliverAuthEmail(
+          resend,
+          "[auth-server.sendInvitationEmail]",
+          async () => {
+            const { teamInviteEmail } = await import("@/lib/emails/render")
+            const { appUrl } = await import("@/lib/site-url")
+            const { subject, html, text } = await teamInviteEmail({
+              inviterName:
+                data.inviter.user.name || data.inviter.user.email || "A teammate",
+              orgName: data.organization.name,
+              inviteUrl: `${appUrl}/accept-invitation?id=${data.id}`,
+              roleLabel: roleLabelFor(data.role),
+            })
+            return { from: AUTH_FROM, to: data.email, subject, html, text }
+          },
+          {
             invitationId: data.id,
             email: data.email,
             organizationId: data.organization.id,
-          })
-        }
+          },
+        )
       },
       organizationHooks: {
         beforeCreateInvitation: async ({ invitation, inviter, organization: org }) => {

@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DataTable } from "@/components/shared/tables/data-table"
-import { formatCurrency, formatDate } from "@/lib/formatting"
+import { formatCurrency, formatDate, formatCalendarDate } from "@/lib/formatting"
 import { StatusBadge, RecommendationBadge, scoreColor } from "./shared"
 import { useVendorProposalDetail } from "@/hooks/use-prospective"
 import type {
@@ -315,7 +315,7 @@ function TermsTab({
       ? [{ label: "Contract Length", value: `${proposal.contractLengthMonths} mo` }]
       : []),
     ...(detail?.startDate
-      ? [{ label: "Start Date", value: formatDate(detail.startDate) }]
+      ? [{ label: "Start Date", value: formatCalendarDate(detail.startDate) }]
       : []),
     ...(detail?.paymentTerms
       ? [{ label: "Payment Terms", value: detail.paymentTerms }]
