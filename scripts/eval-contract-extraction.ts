@@ -343,6 +343,11 @@ async function extract(model: string, pdf: Uint8Array, hint: string) {
 }
 
 async function main() {
+  if (process.env.CHECK === "1" && !process.env.TYPESAFE_API_KEY?.trim()) {
+    throw new Error(
+      "CHECK=1 needs TYPESAFE_API_KEY, and it is empty. Bun does not override a variable that is already exported, so an empty `export TYPESAFE_API_KEY=` in the shell masks the value in .env; run with `env -u TYPESAFE_API_KEY`. Stopping before any Claude call.",
+    )
+  }
   const set = process.env.SET === "holdout" ? HOLDOUT : process.env.SET === "all" ? [...DOCS, ...HOLDOUT] : DOCS
   const pdfs = await Promise.all(
     set.map(async (d) => {

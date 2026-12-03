@@ -10,7 +10,7 @@ export type PageTruth = {
   tiers?: EvalTier[]
 }
 
-export type EvalPage = { kind: string; lines: string[]; terms: boolean; facts: boolean; truth?: PageTruth }
+export type EvalPage = { kind: string; lines: string[]; terms: boolean; facts: boolean; scope?: boolean; truth?: PageTruth }
 
 export type DocTruth = {
   vendor: string
@@ -372,6 +372,27 @@ function strykerMsa(): EvalDoc {
   return { name: "stryker-msa", scanned: false, pages, truth }
 }
 
+function coveredCategoriesPage(): EvalPage {
+  return {
+    kind: "covered-categories",
+    lines: [
+      "EXHIBIT A - COVERED PRODUCT CATEGORIES",
+      "",
+      "Thoracolumbar fixation systems",
+      "Cervical plates and screws",
+      "Interbody fusion devices",
+      "Bone graft substitutes and biologics",
+      "Spinal cord stimulation leads",
+      "Kyphoplasty kits",
+      "Navigation-enabled instruments",
+      "Procedures: CPT 22612, 22630, 22633, 22840, 22842, 63650",
+    ],
+    terms: false,
+    facts: false,
+    scope: true,
+  }
+}
+
 function medtronicProse(): EvalDoc {
   resetSections()
   const truth: DocTruth = {
@@ -433,7 +454,9 @@ function medtronicProse(): EvalDoc {
     incentive,
     boilerplatePage(["recalls"]),
     boilerplatePage(["insurance"]),
-    ...boilerplateRun([["warranty"], ["indemnification"], ["confidentiality"], ["ordering"], ["title"], ["baa"], ["audit"], ["notices"]]),
+    ...boilerplateRun([["warranty"], ["indemnification"], ["confidentiality"]]),
+    coveredCategoriesPage(),
+    ...boilerplateRun([["title"], ["baa"], ["audit"], ["notices"]]),
     signaturePage("Medtronic USA, Inc.", "Lighthouse Surgical Center"),
   ]
   return { name: "medtronic-prose", scanned: false, pages, truth }
