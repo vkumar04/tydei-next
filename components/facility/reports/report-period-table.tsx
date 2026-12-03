@@ -55,7 +55,12 @@ export function ReportPeriodTable({
                 <th className="px-4 py-3 text-right font-medium">Spend</th>
                 <th className="px-4 py-3 text-right font-medium">Volume</th>
                 <th className="px-4 py-3 text-right font-medium">Rebate (Earned)</th>
-                <th className="px-4 py-3 text-right font-medium">Rebate (Collected)</th>
+                <th
+                  className="px-4 py-3 text-right font-medium"
+                  title="Collected so far on the rebates earned in this period"
+                >
+                  Rebate (Collected on Earned)
+                </th>
               </>
             )}
             {isService && (
