@@ -116,4 +116,37 @@ describe("deriveBundleShortfalls", () => {
     expect(r.summary.membersBelowMinimum).toBe(0)
     expect(r.summary.complianceStatus).toBe("compliant")
   })
+
+  it("uses the same half-cent tolerance as the payout math in every mode", () => {
+    const near = { minimumSpend: 100_000, currentSpend: 99_999.998 }
+    const aon = evaluateBundle("all_or_nothing", rates, [
+      member({ memberId: "a", contractId: "c1", ...near }),
+    ])
+    expect(aon.members[0]?.compliant).toBe(true)
+    expect(aon.summary.complianceStatus).toBe("compliant")
+    expect(aon.summary.rebateEarned).toBeGreaterThan(0)
+
+    const prop = evaluateBundle("proportional", rates, [
+      member({ memberId: "a", contractId: "c1", weightPercent: 100, ...near }),
+    ])
+    expect(prop.members[0]?.compliant).toBe(true)
+    expect(prop.summary.complianceStatus).toBe("compliant")
+    expect(prop.proportional?.overallCompliance).toBe(1)
+
+    const cv = evaluateBundle("cross_vendor", { ...rates, facilityBonusRate: 1 }, [
+      member({ memberId: "a", vendorId: "v1", rebateContribution: 2, ...near }),
+    ])
+    expect(cv.members[0]?.compliant).toBe(true)
+    expect(cv.members[0]?.rebate).toBeGreaterThan(0)
+    expect(cv.summary.complianceStatus).toBe("compliant")
+  })
+
+  it("counts a proportional member with no minimum in membersBelowMinimum, like its compliant flag", () => {
+    const r = evaluateBundle("proportional", rates, [
+      member({ memberId: "a", contractId: "c1", minimumSpend: 100, currentSpend: 100, weightPercent: 50 }),
+      member({ memberId: "b", contractId: "c2", minimumSpend: 0, currentSpend: 500, weightPercent: 50 }),
+    ])
+    expect(r.summary.membersBelowMinimum).toBe(r.members.filter((m) => !m.compliant).length)
+    expect(r.summary.membersBelowMinimum).toBe(1)
+  })
 })

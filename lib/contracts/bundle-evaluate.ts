@@ -2,6 +2,7 @@ import {
   computeTieInAllOrNothing,
   computeTieInProportional,
   computeCrossVendorTieIn,
+  meetsBundleMinimum,
   type TieInAllOrNothingResult,
   type TieInProportionalResult,
   type CrossVendorResult,
@@ -57,7 +58,6 @@ export interface BundleEvaluation {
   crossVendor?: CrossVendorResult
 }
 
-const SPEND_EPSILON = 0.005
 const COMPLIANCE_EPSILON = 1e-9
 
 function memberLabel(m: BundleMemberInput, index: number): string {
@@ -70,16 +70,19 @@ export function evaluateBundle(
   inputs: readonly BundleMemberInput[],
 ): BundleEvaluation {
   const base = inputs.map((m, i) => {
-    const shortfall = Math.max(0, m.minimumSpend - m.currentSpend)
+    const shortfall = meetsBundleMinimum(m.currentSpend, m.minimumSpend)
+      ? 0
+      : m.minimumSpend - m.currentSpend
     const unsetProportionalMinimum = mode === "proportional" && !(m.minimumSpend > 0)
     return {
       ...m,
       label: memberLabel(m, i),
       shortfall,
-      compliant: !unsetProportionalMinimum && shortfall <= SPEND_EPSILON,
+      compliant:
+        !unsetProportionalMinimum && meetsBundleMinimum(m.currentSpend, m.minimumSpend),
     }
   })
-  const membersBelowMinimum = base.filter((m) => m.shortfall > SPEND_EPSILON).length
+  const membersBelowMinimum = base.filter((m) => !m.compliant).length
   const compliantCount = base.length - membersBelowMinimum
 
   if (mode === "all_or_nothing") {

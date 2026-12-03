@@ -117,6 +117,12 @@ export function violationTypeLabel(type: string): string {
   return VIOLATION_TYPE_LABEL[type] ?? type.replace(/_/g, " ").toLowerCase()
 }
 
+export function needsReviewLabel(byType: Record<string, number>): string | null {
+  const count = byType.UOM_REVIEW ?? 0
+  if (count <= 0) return null
+  return `${count.toLocaleString()} need review (unit of measure differs); counted as not compliant`
+}
+
 export function formatComplianceRate(pct: number | null): string {
   return pct === null ? "—" : `${pct.toFixed(1)}%`
 }
@@ -243,6 +249,11 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
                   scanTruncated: data.scanTruncated,
                 })}
               </p>
+              {needsReviewLabel(data.byType) ? (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  {needsReviewLabel(data.byType)}
+                </p>
+              ) : null}
             </CardContent>
           </Card>
           <Card>
