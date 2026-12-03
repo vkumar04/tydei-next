@@ -9,6 +9,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { Textarea } from "@/components/ui/textarea"
@@ -60,6 +70,8 @@ export function AIExtractDialog({
   const [userInstructions, setUserInstructions] = useState("")
   const [instructionsOpen, setInstructionsOpen] = useState(false)
   const [fileSizeWarning, setFileSizeWarning] = useState("")
+  const [confirmReadAll, setConfirmReadAll] = useState(false)
+  const [rerunError, setRerunError] = useState("")
   const inputRef = useRef<HTMLInputElement>(null)
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const processedInitialFileRef = useRef<File | null>(null)
@@ -95,7 +107,10 @@ export function AIExtractDialog({
     return stopTick
   }, [stage, stepIndex, stopTick])
 
-  async function handleFile(file: File, readAllPages = false) {
+  async function handleFile(
+    file: File,
+    rerun: { readAllPages?: boolean; reuseS3Key?: string | null } = {},
+  ) {
     const MAX_WARN_SIZE = 4 * 1024 * 1024
     if (file.size > MAX_WARN_SIZE) {
       const sizeMB = (file.size / (1024 * 1024)).toFixed(1)
@@ -106,6 +121,9 @@ export function AIExtractDialog({
       setFileSizeWarning("")
     }
 
+    const previous =
+      rerun.readAllPages && extracted ? { extracted, reviewWarnings, confidence } : null
+    setRerunError("")
     setStage("extracting")
     setProgress(0)
     setStepIndex(0)
@@ -115,7 +133,8 @@ export function AIExtractDialog({
     try {
       const formData = new FormData()
       formData.append("file", file)
-      if (readAllPages) formData.append("readAllPages", "1")
+      if (rerun.readAllPages) formData.append("readAllPages", "1")
+      if (rerun.reuseS3Key) formData.append("reuseS3Key", rerun.reuseS3Key)
       if (userInstructions.trim()) {
         formData.append("userInstructions", userInstructions.trim())
       }
@@ -229,7 +248,17 @@ export function AIExtractDialog({
       setConfidence(lastValid.confidence ?? 0.9)
       setStage("review")
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to extract contract data. Please try again.")
+      const message =
+        err instanceof Error ? err.message : "Failed to extract contract data. Please try again."
+      if (previous) {
+        setExtracted(previous.extracted)
+        setReviewWarnings(previous.reviewWarnings)
+        setConfidence(previous.confidence)
+        setRerunError(message)
+        setStage("review")
+        return
+      }
+      setError(message)
       setStage("error")
     }
   }
@@ -369,6 +398,16 @@ export function AIExtractDialog({
           </div>
         )}
 
+        {stage === "review" && rerunError && (
+          <Alert variant="destructive" data-testid="read-all-pages-error">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertDescription>
+              Reading all pages failed: {rerunError} The first extraction is shown below, without
+              the edits made before the re-run.
+            </AlertDescription>
+          </Alert>
+        )}
+
         {stage === "review" && extracted && (
           <AIExtractReview
             extracted={extracted}
@@ -376,9 +415,31 @@ export function AIExtractDialog({
             onAccept={handleAccept}
             lockedVendorName={lockedVendorName}
             reviewWarnings={reviewWarnings}
-            onReadAllPages={lastFile ? () => void handleFile(lastFile, true) : undefined}
+            onReadAllPages={lastFile ? () => setConfirmReadAll(true) : undefined}
           />
         )}
+
+        <AlertDialog open={confirmReadAll} onOpenChange={setConfirmReadAll}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Read all pages?</AlertDialogTitle>
+              <AlertDialogDescription>
+                The document is read again from the first page, which can take a few minutes.
+                Any edits you made in this review will be lost.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep my edits</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  if (lastFile) void handleFile(lastFile, { readAllPages: true, reuseS3Key: s3Key })
+                }}
+              >
+                Discard edits and read all pages
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {stage === "error" && (
           <div className="flex flex-col items-center gap-4 py-8">

@@ -11,10 +11,18 @@ import { clientIp } from "@/lib/actions/request-ip"
 import type { UserRole } from "@/lib/generated/prisma/client"
 import { roleConfig } from "@/lib/constants"
 import { AccessDeniedError } from "@/lib/auth/access-denied"
+import {
+  resetPasswordFailure,
+  type ResetPasswordResult,
+} from "@/lib/auth/reset-password-result"
+import { trackEmailDelivery } from "@/lib/emails/auth-delivery"
+import type { AuthEmailRequestStatus } from "@/lib/emails/auth-delivery-status"
 
 async function denyingARender(): Promise<boolean> {
   return !(await headers()).has("next-action")
 }
+
+const NO_ORGANIZATION_PATH = "/no-organization"
 
 const SESSION_EXPIRED_MESSAGE = "Your session has expired. Please sign in again."
 
@@ -61,7 +69,7 @@ export async function requireFacility() {
   const { session, facility } = await requirePrincipal("facility")
 
   if (!facility) {
-    if (await denyingARender()) redirect("/login")
+    if (await denyingARender()) redirect(NO_ORGANIZATION_PATH)
     throw new AccessDeniedError(
       "Your account isn't linked to a facility yet. Contact your administrator.",
     )
@@ -74,7 +82,7 @@ export async function requireVendor() {
   const { session, vendor } = await requirePrincipal("vendor")
 
   if (!vendor) {
-    if (await denyingARender()) redirect("/login")
+    if (await denyingARender()) redirect(NO_ORGANIZATION_PATH)
     throw new AccessDeniedError(
       "Your account isn't linked to a vendor yet. Contact your administrator.",
     )
@@ -92,47 +100,72 @@ const RESET_SUBMIT_LIMIT = 10
 const VERIFY_RESEND_LIMIT = 3
 const ONE_MINUTE = 60_000
 
-export async function requestPasswordReset(email: string) {
+export async function requestPasswordReset(
+  email: string,
+): Promise<AuthEmailRequestStatus> {
   const { success } = rateLimit(
     `pwreset:${await clientIp()}`,
     RESET_REQUEST_LIMIT,
     ONE_MINUTE,
   )
   if (!success) {
-    return
+    return "rate_limited"
   }
-  await auth.api.requestPasswordReset({
-    body: { email, redirectTo: "/reset-password" },
-  })
+  const { emailFailed } = await trackEmailDelivery(() =>
+    auth.api.requestPasswordReset({
+      body: { email, redirectTo: "/reset-password" },
+    }),
+  )
+  if (emailFailed) console.error("[requestPasswordReset] reset email was not delivered")
+  return "sent"
 }
 
-export async function resetPassword(token: string, newPassword: string) {
+export async function resetPassword(
+  token: string,
+  newPassword: string,
+): Promise<ResetPasswordResult> {
   const { success } = rateLimit(
     `pwsubmit:${await clientIp()}`,
     RESET_SUBMIT_LIMIT,
     ONE_MINUTE,
   )
   if (!success) {
-    throw new Error("Too many attempts — please wait a minute and try again.")
+    return {
+      ok: false,
+      reason: "rate_limited",
+      error: "Too many attempts — please wait a minute and try again.",
+    }
   }
-  await auth.api.resetPassword({
-    body: { token, newPassword },
-  })
+  try {
+    await auth.api.resetPassword({
+      body: { token, newPassword },
+    })
+    return { ok: true }
+  } catch (err) {
+    return resetPasswordFailure(err)
+  }
 }
 
-export async function resendVerificationEmail(email: string) {
+export async function resendVerificationEmail(
+  email: string,
+): Promise<AuthEmailRequestStatus> {
   const { success } = rateLimit(
     `verifyresend:${await clientIp()}`,
     VERIFY_RESEND_LIMIT,
     ONE_MINUTE,
   )
-  if (!success) return
+  if (!success) return "rate_limited"
 
   try {
-    await auth.api.sendVerificationEmail({
-      body: { email, callbackURL: "/dashboard" },
-    })
+    const { emailFailed } = await trackEmailDelivery(() =>
+      auth.api.sendVerificationEmail({
+        body: { email, callbackURL: "/dashboard" },
+      }),
+    )
+    if (emailFailed) console.error("[resendVerificationEmail] verification email was not delivered")
+    return "sent"
   } catch (err) {
     console.error("[resendVerificationEmail]", err)
+    return "sent"
   }
 }

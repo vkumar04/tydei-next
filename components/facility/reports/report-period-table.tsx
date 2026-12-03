@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo } from "react"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatDateRange } from "@/lib/formatting"
 import { computeRunningCapitalBalances } from "@/lib/reports/running-capital-balance"
 import type { ContractPeriodRow } from "./report-columns"
 
@@ -55,7 +55,12 @@ export function ReportPeriodTable({
                 <th className="px-4 py-3 text-right font-medium">Spend</th>
                 <th className="px-4 py-3 text-right font-medium">Volume</th>
                 <th className="px-4 py-3 text-right font-medium">Rebate (Earned)</th>
-                <th className="px-4 py-3 text-right font-medium">Rebate (Collected)</th>
+                <th
+                  className="px-4 py-3 text-right font-medium"
+                  title="Collected so far on the rebates earned in this period"
+                >
+                  Rebate (Collected on Earned)
+                </th>
               </>
             )}
             {isService && (
@@ -73,7 +78,12 @@ export function ReportPeriodTable({
                 <th className="px-3 py-3 text-right font-medium">Vol. Target</th>
                 <th className="px-3 py-3 text-right font-medium">Vol. Actual</th>
                 <th className="px-3 py-3 text-right font-medium">Rebate Earned</th>
-                <th className="px-3 py-3 text-right font-medium">Rebate Collected</th>
+                <th
+                  className="px-3 py-3 text-right font-medium"
+                  title="Collected so far on the rebates earned in this period"
+                >
+                  Rebate (Collected on Earned)
+                </th>
                 <th className="px-3 py-3 text-right font-medium">Payment Actual</th>
                 <th className="px-3 py-3 text-right font-medium">Balance</th>
               </>
@@ -82,7 +92,12 @@ export function ReportPeriodTable({
               <>
                 <th className="px-4 py-3 text-right font-medium">Spend</th>
                 <th className="px-4 py-3 text-right font-medium">Rebate Earned</th>
-                <th className="px-4 py-3 text-right font-medium">Rebate Collected</th>
+                <th
+                  className="px-4 py-3 text-right font-medium"
+                  title="Collected so far on the rebates earned in this period"
+                >
+                  Rebate (Collected on Earned)
+                </th>
               </>
             )}
           </tr>
@@ -92,7 +107,7 @@ export function ReportPeriodTable({
             <tr key={row.id} className="border-t">
               <td className="px-4 py-3">{index + 1}</td>
               <td className="px-4 py-3 whitespace-nowrap">
-                {row.periodStart.split("T")[0]} &ndash; {row.periodEnd.split("T")[0]}
+                {formatDateRange(row.periodStart, row.periodEnd)}
               </td>
               {isUsage && (
                 <>
@@ -138,7 +153,7 @@ export function ReportPeriodTable({
         </tbody>
         <tfoot className="bg-primary text-primary-foreground">
           <tr>
-            <td colSpan={2} className="px-4 py-3 font-medium">Total (to date)</td>
+            <td colSpan={2} className="px-4 py-3 font-medium">Total (selected range)</td>
             {isUsage && (
               <>
                 <td className="px-4 py-3 text-right font-medium">{formatCurrency(totalSpend)}</td>

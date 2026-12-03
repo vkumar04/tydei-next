@@ -269,7 +269,9 @@ export async function saveCustomCapitalSchedule(
       cadence: customScheduleCadence(lineItems),
       rows,
     })
-    const balanceProblem = customScheduleBalanceProblem(entries, financedPrincipal)
+    const balanceProblem = customScheduleBalanceProblem(entries, financedPrincipal, {
+      annualInterestRate: lineItems[0]!.interestRate,
+    })
     if (balanceProblem) throw new Error(`Capital schedule not saved: ${balanceProblem}`)
     await prisma.$transaction(async (tx) => {
       await tx.contractAmortizationSchedule.deleteMany({ where: { contractId: contract.id } })

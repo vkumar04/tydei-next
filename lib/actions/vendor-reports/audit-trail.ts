@@ -2,7 +2,11 @@
 
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
-import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import {
+  primaryContractOwnershipWhereVendor,
+  purchaseOrderPrimaryVisibleWhere,
+} from "@/lib/actions/contracts-vendor-auth"
+import { PO_COMMITTED_STATUSES } from "@/lib/purchase-orders/status-flow"
 import { serialize } from "@/lib/serialize"
 import { buildRebateCalcAudit } from "@/lib/reports/coverage"
 import type { RebateCalcAudit } from "@/lib/reports/audit-trail"
@@ -45,9 +49,17 @@ export async function getVendorRebateCalculationAudit(
 
   const poLines = await prisma.pOLineItem.findMany({
     where: {
+      OR: [{ contractId: contract.id }, { contractId: null }],
       purchaseOrder: {
-        facilityId: contract.facilityId ?? undefined,
-        vendorId: contract.vendorId,
+        AND: [
+          {
+            facilityId: contract.facilityId ?? undefined,
+            vendorId: vendor.id,
+            status: { in: [...PO_COMMITTED_STATUSES] },
+          },
+          { OR: [{ contractId: null }, { contractId: contract.id }] },
+          purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds),
+        ],
       },
     },
     include: {

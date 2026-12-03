@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest"
-import { parseEdi810 } from "@/lib/invoices/edi-810-parser"
+import {
+  edi810LineQuantity,
+  edi810SignedLine,
+  edi810Totals,
+  parseEdi810,
+} from "@/lib/invoices/edi-810-parser"
 
 const SINGLE_INVOICE = [
   "ISA*00*          *00*          *ZZ*SENDERID       *ZZ*RECEIVERID     *260610*1200*U*00401*000000001*0*P*>",
@@ -65,12 +70,14 @@ describe("parseEdi810 — single invoice", () => {
       vendorItemNo: "SKU-100",
       description: "SURGICAL GLOVES BOX",
       quantity: 10,
+      uom: "EA",
       unitPrice: 25.5,
     })
     expect(inv.lineItems[1]).toEqual({
       vendorItemNo: "SKU-200",
       description: "SUTURE KIT",
       quantity: 2,
+      uom: "CS",
       unitPrice: 100,
     })
   })
@@ -123,7 +130,7 @@ describe("parseEdi810 — missing optional segments", () => {
     expect(inv.poNumber).toBeNull()
     expect(inv.totalAmount).toBeNull()
     expect(inv.lineItems).toEqual([
-      { vendorItemNo: "MIN-1", description: null, quantity: 4, unitPrice: 12.5 },
+      { vendorItemNo: "MIN-1", description: null, quantity: 4, uom: "EA", unitPrice: 12.5 },
     ])
   })
 })
@@ -254,5 +261,106 @@ describe("parseEdi810 — malformed input", () => {
     expect(invoices[0].invoiceNumber).toBe("INV-PIPE")
     expect(invoices[0].vendorName).toBe("PIPE VENDOR")
     expect(invoices[0].lineItems[0].vendorItemNo).toBe("P-1")
+  })
+})
+
+describe("parseEdi810 — credits, units and stated totals", () => {
+  const CREDIT_INVOICE = [
+    "ST*810*0001",
+    "BIG*20261203*QA-EDI-2002**PO-99999",
+    "N1*VN*ARTHREX",
+    "IT1*1*2*EA*928.20**VP*AR-13995N",
+    "IT1*2*1*BX*2005.50**VP*AR-2600SBS-8",
+    "IT1*3*-1*EA*225.00**VP*AR-8400CDS",
+    "PID*F****DISSECTOR CURVED 4.0MM - CREDIT RETURN",
+    "TDS*408690",
+    "SE*9*0001",
+  ].join("~") + "~"
+
+  it("keeps a credit line's negative quantity", () => {
+    const { invoices, errors } = parseEdi810(CREDIT_INVOICE)
+    expect(errors).toEqual([])
+    expect(invoices[0].lineItems.map((li) => li.quantity)).toEqual([2, 1, -1])
+    expect(edi810LineQuantity(invoices[0].lineItems[2].quantity)).toBe(-1)
+  })
+
+  it("reads the unit of measure from IT103", () => {
+    const { invoices } = parseEdi810(CREDIT_INVOICE)
+    expect(invoices[0].lineItems.map((li) => li.uom)).toEqual(["EA", "BX", "EA"])
+  })
+
+  it("compares the TDS total with the line total: 1856.40 + 2005.50 − 225.00 = 3636.90, stated 4086.90", () => {
+    const { invoices } = parseEdi810(CREDIT_INVOICE)
+    expect(edi810Totals(invoices[0])).toEqual({
+      lineTotal: 3636.9,
+      computedTotal: 3636.9,
+      statedTotal: 4086.9,
+      difference: 450,
+    })
+  })
+
+  it("reports no difference when TDS matches or is absent", () => {
+    const matching = parseEdi810(CREDIT_INVOICE.replace("TDS*408690", "TDS*363690"))
+    expect(edi810Totals(matching.invoices[0]).difference).toBeNull()
+    const absent = parseEdi810(CREDIT_INVOICE.replace("TDS*408690~", "").replace("SE*9", "SE*8"))
+    expect(edi810Totals(absent.invoices[0])).toMatchObject({ statedTotal: null, difference: null })
+  })
+
+  it("adds TXI tax and SAC charges and subtracts SAC allowances before comparing with TDS", () => {
+    const withFees = CREDIT_INVOICE.replace(
+      "TDS*408690",
+      "TXI*ST*290.95~SAC*C*D240***15000~SAC*A*C310***10000~TDS*397785",
+    ).replace("SE*9", "SE*12")
+    const { invoices, errors } = parseEdi810(withFees)
+    expect(errors).toEqual([])
+    expect(invoices[0]).toMatchObject({ taxAmount: 290.95, chargeAmount: 150, allowanceAmount: 100 })
+    expect(edi810Totals(invoices[0])).toEqual({
+      lineTotal: 3636.9,
+      computedTotal: 3977.85,
+      statedTotal: 3977.85,
+      difference: null,
+    })
+  })
+
+  it("still flags a TDS that differs from lines + tax + charges − allowances", () => {
+    const off = CREDIT_INVOICE.replace("TDS*408690", "TXI*ST*100~SAC*C*D240***5000~TDS*408690").replace(
+      "SE*9",
+      "SE*11",
+    )
+    const { invoices } = parseEdi810(off)
+    expect(edi810Totals(invoices[0])).toMatchObject({ computedTotal: 3786.9, difference: 300 })
+  })
+
+  it("reports an unparseable tax or charge amount and keeps the invoice", () => {
+    const bad = CREDIT_INVOICE.replace("TDS*408690", "TXI*ST*abc~SAC*C*D240***x~TDS*408690").replace(
+      "SE*9",
+      "SE*11",
+    )
+    const { invoices, errors } = parseEdi810(bad)
+    expect(invoices).toHaveLength(1)
+    expect(invoices[0]).toMatchObject({ taxAmount: 0, chargeAmount: 0 })
+    expect(errors.some((e) => e.includes("TXI"))).toBe(true)
+    expect(errors.some((e) => e.includes("SAC"))).toBe(true)
+  })
+
+  it("skips a zero-quantity line with an error", () => {
+    const { invoices, errors } = parseEdi810(
+      CREDIT_INVOICE.replace("IT1*3*-1*EA", "IT1*3*0*EA"),
+    )
+    expect(invoices[0].lineItems).toHaveLength(2)
+    expect(errors.some((e) => e.includes("zero quantity"))).toBe(true)
+  })
+
+  it("stores a credit as a negative quantity at a positive price, however the file signs it", () => {
+    const base = { vendorItemNo: "X", description: null, uom: "EA" }
+    expect(edi810SignedLine({ ...base, quantity: -1, unitPrice: 225 })).toEqual({ quantity: -1, unitPrice: 225 })
+    expect(edi810SignedLine({ ...base, quantity: 1, unitPrice: -225 })).toEqual({ quantity: -1, unitPrice: 225 })
+    expect(edi810SignedLine({ ...base, quantity: 2, unitPrice: 10 })).toEqual({ quantity: 2, unitPrice: 10 })
+  })
+
+  it("rounds fractional quantities without losing the sign", () => {
+    expect(edi810LineQuantity(2.4)).toBe(2)
+    expect(edi810LineQuantity(-0.3)).toBe(-1)
+    expect(edi810LineQuantity(0.2)).toBe(1)
   })
 })

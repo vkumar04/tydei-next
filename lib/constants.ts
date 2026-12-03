@@ -13,7 +13,7 @@ export const facilityNav: NavItem[] = [
   { label: "Reports", href: "/dashboard/reports", icon: "BarChart3" },
   { label: "Alerts", href: "/dashboard/alerts", icon: "AlertTriangle" },
   { label: "AI Agent", href: "/dashboard/ai-agent", icon: "Bot" },
-  { label: "Settings", href: "/dashboard/settings", icon: "Settings", permission: "settings.view" },
+  { label: "Settings", href: "/dashboard/settings", icon: "Settings" },
 ]
 
 export const vendorNav: NavItem[] = [
@@ -28,12 +28,13 @@ export const vendorNav: NavItem[] = [
   { label: "Alerts", href: "/vendor/alerts", icon: "AlertTriangle" },
   { label: "Reports", href: "/vendor/reports", icon: "BarChart3" },
   { label: "AI Assistant", href: "/vendor/ai-agent", icon: "Bot" },
-  { label: "Settings", href: "/vendor/settings", icon: "Settings", permission: "settings.view" },
+  { label: "Settings", href: "/vendor/settings", icon: "Settings" },
 ]
 
 export const adminNav: NavItem[] = [
   { label: "Dashboard", href: "/admin/dashboard", icon: "LayoutDashboard" },
   { label: "Facilities", href: "/admin/facilities", icon: "Building2" },
+  { label: "Health Systems", href: "/admin/health-systems", icon: "Network" },
   { label: "Payor Contracts", href: "/admin/payor-contracts", icon: "CreditCard" },
   { label: "Categories", href: "/admin/categories", icon: "Tags" },
   { label: "Vendors", href: "/admin/vendors", icon: "Truck" },

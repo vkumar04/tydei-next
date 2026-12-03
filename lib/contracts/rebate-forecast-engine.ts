@@ -90,7 +90,8 @@ export function computeRebateForecast(
   const seasonal = seasonalDecompose(values)
   const meanValue = values.reduce((a, b) => a + b, 0) / values.length
 
-  const growthRatePct = meanValue > 0 ? (slope / meanValue) * 100 * 12 : 0
+  const growthRatePct =
+    meanValue > 0 ? Math.max(-100, (slope / meanValue) * 100 * 12) : 0
   const trend: RebateForecast["trend"] =
     growthRatePct > 5
       ? "increasing"

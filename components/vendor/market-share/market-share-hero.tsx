@@ -20,8 +20,14 @@ interface CompetitorGap {
 export function MarketShareHero({ stats, categoryRows }: MarketShareHeroProps) {
   const leaderCount = categoryRows.filter((r) => r.sharePct >= 50).length
 
-  const yoyLabel = "—"
-  const yoySub = "not yet tracked"
+  const priorDelta =
+    stats.priorSharePct !== null ? stats.overallSharePct - stats.priorSharePct : null
+  const changeLabel =
+    priorDelta === null ? "—" : `${priorDelta > 0 ? "+" : ""}${priorDelta.toFixed(1)} pts`
+  const changeSub =
+    stats.priorSharePct === null
+      ? "no prior period"
+      : `from ${stats.priorSharePct.toFixed(1)}% in the prior period`
 
   const topCompetitor: CompetitorGap | null = categoryRows.length
     ? categoryRows.reduce<CompetitorGap | null>((best, r) => {
@@ -97,10 +103,10 @@ export function MarketShareHero({ stats, categoryRows }: MarketShareHeroProps) {
           tone={leaderCount > 0 ? "positive" : "muted"}
         />
         <HeroStat
-          label="YoY Growth"
-          value={yoyLabel}
-          sublabel={yoySub}
-          tone="muted"
+          label="Share Change"
+          value={changeLabel}
+          sublabel={changeSub}
+          tone={priorDelta === null || priorDelta === 0 ? "muted" : priorDelta > 0 ? "positive" : "negative"}
         />
         <HeroStat
           label="Top Competitor Category"

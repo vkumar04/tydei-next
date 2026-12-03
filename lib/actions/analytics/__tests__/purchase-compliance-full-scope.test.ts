@@ -57,6 +57,12 @@ vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
 
 import { evaluatePurchaseCompliance } from "@/lib/actions/analytics/purchase-compliance"
 
+async function okReport(input: Parameters<typeof evaluatePurchaseCompliance>[0]) {
+  const result = await evaluatePurchaseCompliance(input)
+  if (!result.ok) throw new Error(result.error)
+  return result
+}
+
 const WINDOW = { fromDate: "2026-01-01", toDate: "2026-12-31" }
 
 function offContractRows(n: number, prefix = "cog"): CogRow[] {
@@ -101,7 +107,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   it("counts every purchase in the window, not the audit sample", async () => {
     cogRows = offContractRows(1200)
 
-    const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 500 })
+    const report = await okReport({ ...WINDOW, limit: 500 })
 
     expect(report.totalPurchases).toBe(1200)
     expect(report.audits).toHaveLength(500)
@@ -113,7 +119,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   it("violation counters keep climbing past the audit-sample cap", async () => {
     cogRows = offContractRows(1200)
 
-    const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 500 })
+    const report = await okReport({ ...WINDOW, limit: 500 })
 
     expect(report.criticalCount).toBe(1200)
     expect(report.byType.OFF_CONTRACT_VENDOR).toBe(1200)
@@ -124,7 +130,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   it("the rate's denominator is the window, never the capped sample", async () => {
     cogRows = [...compliantRows(500), ...offContractRows(700)]
 
-    const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 500 })
+    const report = await okReport({ ...WINDOW, limit: 500 })
 
     expect(report.audits).toHaveLength(500)
     expect(report.audits.every((a) => a.isCompliant)).toBe(true)
@@ -136,7 +142,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   it("compliant + violating counts sum to the full window total", async () => {
     cogRows = [...compliantRows(900), ...offContractRows(300)]
 
-    const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 100 })
+    const report = await okReport({ ...WINDOW, limit: 100 })
 
     expect(report.compliantPurchases + report.criticalCount).toBe(
       report.totalPurchases,
@@ -164,7 +170,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   it("does not truncate when the window fits inside the sample", async () => {
     cogRows = compliantRows(12)
 
-    const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 500 })
+    const report = await okReport({ ...WINDOW, limit: 500 })
 
     expect(report.totalPurchases).toBe(12)
     expect(report.audits).toHaveLength(12)
@@ -172,13 +178,13 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
     expect(report.complianceRatePct).toBe(100)
   })
 
-  it("empty window reports zero purchases at 100%", async () => {
-    const report = await evaluatePurchaseCompliance(WINDOW)
+  it("empty window reports zero purchases and no rate", async () => {
+    const report = await okReport(WINDOW)
 
     expect(report.totalPurchases).toBe(0)
     expect(report.audits).toEqual([])
     expect(report.auditSampleTruncated).toBe(false)
-    expect(report.complianceRatePct).toBe(100)
+    expect(report.complianceRatePct).toBeNull()
   })
 
   it("scopes the COG read to the caller's facility on every chunk", async () => {
@@ -192,5 +198,74 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
         "fac-1",
       )
     }
+  })
+})
+
+describe("evaluatePurchaseCompliance — matching-engine statuses", () => {
+  function engineRow(
+    id: string,
+    matchStatus: string,
+    extra: Partial<{ variancePercent: number; uomMismatch: boolean; vendorId: string }> = {},
+  ) {
+    return {
+      id,
+      vendorId: extra.vendorId ?? "v-1",
+      vendorName: "Arthrex",
+      vendorItemNo: "SKU-X",
+      unitCost: 100,
+      quantity: 1,
+      transactionDate: new Date("2026-06-03"),
+      matchStatus,
+      variancePercent: extra.variancePercent ?? null,
+      uomMismatch: extra.uomMismatch ?? false,
+      contractPrice: 100,
+    }
+  }
+
+  it("counts unapproved items as non-compliant and discounts as compliant", async () => {
+    cogRows = [
+      engineRow("a", "on_contract"),
+      engineRow("b", "off_contract_item"),
+      engineRow("c", "price_variance", { variancePercent: -12 }),
+      engineRow("d", "price_variance", { variancePercent: 9 }),
+      engineRow("e", "off_contract_item", { vendorId: "v-none" }),
+    ] as unknown as CogRow[]
+
+    const report = await okReport(WINDOW)
+
+    expect(report.totalPurchases).toBe(5)
+    expect(report.compliantPurchases).toBe(2)
+    expect(report.complianceRatePct).toBe(40)
+    expect(report.byType).toEqual({
+      UNAPPROVED_ITEM: 1,
+      PRICE_VARIANCE: 1,
+      OFF_CONTRACT_VENDOR: 1,
+    })
+  })
+
+  it("matches pending rows against contract pricing through normalizeSku", async () => {
+    cogRows = [
+      {
+        id: "p-1",
+        vendorId: "v-1",
+        vendorName: "Arthrex",
+        vendorItemNo: " sku-on ",
+        unitCost: 100,
+        quantity: 1,
+        transactionDate: new Date("2026-06-02"),
+      },
+    ]
+    const report = await okReport(WINDOW)
+    expect(report.compliantPurchases).toBe(1)
+  })
+
+  it("refuses an inverted date range instead of reporting 100%", async () => {
+    const result = await evaluatePurchaseCompliance({
+      fromDate: "2026-12-31",
+      toDate: "2026-01-01",
+    })
+    expect(result.ok).toBe(false)
+    expect(result.ok ? "" : result.error).toMatch(/start date must be on or before the end date/i)
+    expect(cogFindManyMock).not.toHaveBeenCalled()
   })
 })

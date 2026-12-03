@@ -282,24 +282,31 @@ export function ContractFormBasicInfo({
     [selectedCategoryIds, categories],
   )
   const metricsQuery = useQuery({
-    queryKey: queryKeys.contracts.derivedMetrics(
-      vendorId,
-      [...selectedCategoryNames].sort(),
-      effectiveDateStr,
-      expirationDateStr,
-    ),
+    queryKey: contractId
+      ? queryKeys.contracts.derivedMetricsForContract(contractId)
+      : queryKeys.contracts.derivedMetrics(
+          vendorId,
+          [...selectedCategoryNames].sort(),
+          effectiveDateStr,
+          expirationDateStr,
+        ),
     queryFn: () =>
-      computeContractMetrics({
-        vendorId: vendorId!,
-        productCategories: selectedCategoryNames,
-        effectiveDate: effectiveDateStr || undefined,
-        expirationDate: expirationDateStr || undefined,
-      }),
-    enabled: !!vendorId && selectedCategoryNames.length > 0,
+      contractId
+        ? computeContractMetrics({ contractId })
+        : computeContractMetrics({
+            vendorId: vendorId!,
+            productCategories: selectedCategoryNames,
+            effectiveDate: effectiveDateStr || undefined,
+            expirationDate: expirationDateStr || undefined,
+          }),
+    enabled: contractId
+      ? true
+      : !!vendorId && selectedCategoryNames.length > 0,
     staleTime: 60_000,
   })
 
   useEffect(() => {
+    if (contractId) return
     if (metricsQuery.data) {
       setValue("complianceRate", metricsQuery.data.complianceRate ?? null, {
         shouldDirty: false,
@@ -310,7 +317,7 @@ export function ContractFormBasicInfo({
         { shouldDirty: false },
       )
     }
-  }, [metricsQuery.data, setValue])
+  }, [contractId, metricsQuery.data, setValue])
 
   useEffect(() => {
     if (!totalValue || totalValue === 0) {

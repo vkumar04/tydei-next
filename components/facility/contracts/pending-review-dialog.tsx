@@ -4,6 +4,7 @@ import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState } from "react"
 import type { PendingContract, Vendor } from "@/lib/generated/prisma/client"
 import { PendingCapitalSchedule } from "@/components/contracts/pending-capital-schedule"
+import { PendingCapitalDetails } from "@/components/contracts/pending-capital-details"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
@@ -245,24 +246,7 @@ export function PendingReviewDialog({
             {contract.terminationNoticeDays != null && (
               <div className="flex justify-between"><span className="text-muted-foreground">Termination notice</span><span>{contract.terminationNoticeDays} days</span></div>
             )}
-            {contract.capitalCost != null && (
-              <div className="flex justify-between"><span className="text-muted-foreground">Capital cost</span><span>{formatCurrency(Number(contract.capitalCost))}</span></div>
-            )}
-            {contract.interestRate != null && (
-              <div className="flex justify-between"><span className="text-muted-foreground">Interest rate</span><span>{(Number(contract.interestRate) * 100).toFixed(2)}%</span></div>
-            )}
-            {contract.termMonths != null && (
-              <div className="flex justify-between"><span className="text-muted-foreground">Term</span><span>{contract.termMonths} months</span></div>
-            )}
-            {contract.downPayment != null && (
-              <div className="flex justify-between"><span className="text-muted-foreground">Down payment</span><span>{formatCurrency(Number(contract.downPayment))}</span></div>
-            )}
-            {contract.paymentCadence && (
-              <div className="flex justify-between"><span className="text-muted-foreground">Payment cadence</span><span className="capitalize">{contract.paymentCadence}</span></div>
-            )}
-            {contract.amortizationShape && (
-              <div className="flex justify-between"><span className="text-muted-foreground">Amortization</span><span className="capitalize">{contract.amortizationShape}</span></div>
-            )}
+            <PendingCapitalDetails pending={contract} />
             <PendingCapitalSchedule
               capitalLineItems={contract.capitalLineItems}
               amortizationShape={contract.amortizationShape}

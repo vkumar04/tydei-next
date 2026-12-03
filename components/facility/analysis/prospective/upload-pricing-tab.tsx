@@ -33,7 +33,7 @@ import {
 import { getCogPricingBenchmarks } from "@/lib/actions/prospective"
 import { readPricingRows, pricingRowsToItems } from "./pricing-file-reader"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatSignedPercent } from "@/lib/formatting"
 import type {
   PricingFileAnalysisRecord,
   VendorOption,
@@ -257,7 +257,7 @@ function PricingAnalysisResults({
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <Stat
               label="Avg variance"
-              value={`${s.avgVariancePercent >= 0 ? "+" : ""}${s.avgVariancePercent.toFixed(1)}%`}
+              value={formatSignedPercent(s.avgVariancePercent)}
               tone={s.avgVariancePercent < 0 ? "good" : "warn"}
             />
             <Stat
@@ -308,18 +308,18 @@ function PricingAnalysisResults({
                       {line.description}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      ${line.proposedPrice.toFixed(2)}
+                      {formatCurrency(line.proposedPrice, true)}
                     </TableCell>
                     <TableCell className="text-right tabular-nums text-muted-foreground">
                       {line.currentPrice !== null
-                        ? `$${line.currentPrice.toFixed(2)}`
+                        ? formatCurrency(line.currentPrice, true)
                         : "—"}
                     </TableCell>
                     <TableCell
                       className={`text-right tabular-nums ${varianceColor(line.variancePercent)}`}
                     >
                       {line.variancePercent !== null
-                        ? `${line.variancePercent >= 0 ? "+" : ""}${line.variancePercent.toFixed(1)}%`
+                        ? formatSignedPercent(line.variancePercent)
                         : "—"}
                     </TableCell>
                     <TableCell className="text-right tabular-nums text-emerald-700">

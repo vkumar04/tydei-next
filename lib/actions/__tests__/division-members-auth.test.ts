@@ -94,9 +94,7 @@ describe("createVendorDivision", () => {
   it("blocks the write when requireCan('members.manage') throws (non-Super)", async () => {
     requireCanMock.mockRejectedValue(new Error("Forbidden"))
 
-    await expect(
-      createVendorDivision({ name: "West", code: "WST" }),
-    ).rejects.toThrow()
+    expect(await createVendorDivision({ name: "West", code: "WST" }),).toMatchObject({ ok: false })
 
     expect(requireCanMock).toHaveBeenCalledWith(PERM)
     expect(divisionCreateMock).not.toHaveBeenCalled()
@@ -123,7 +121,7 @@ describe("createVendorDivision", () => {
       unknown
     >
     expect(data.vendorId).toBe("vendor-caller")
-    expect(result.members).toEqual([])
+    expect(result).toMatchObject({ ok: true, data: { members: [] } })
   })
 
   it("catches a P2002 unique violation and rethrows a friendly message", async () => {
@@ -134,9 +132,10 @@ describe("createVendorDivision", () => {
       }),
     )
 
-    await expect(
-      createVendorDivision({ name: "West", code: "DUP" }),
-    ).rejects.toThrow(/A division with code "DUP" already exists/)
+    expect(await createVendorDivision({ name: "West", code: "DUP" }),).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/A division with code "DUP" already exists/),
+    })
   })
 })
 
@@ -144,9 +143,7 @@ describe("updateVendorDivision", () => {
   it("blocks the write when requireCan throws (non-Super)", async () => {
     requireCanMock.mockRejectedValue(new Error("Forbidden"))
 
-    await expect(
-      updateVendorDivision({ id: "div-1", name: "West", code: "WST" }),
-    ).rejects.toThrow()
+    expect(await updateVendorDivision({ id: "div-1", name: "West", code: "WST" }),).toMatchObject({ ok: false })
 
     expect(divisionUpdateManyMock).not.toHaveBeenCalled()
   })
@@ -174,9 +171,10 @@ describe("updateVendorDivision", () => {
   it("throws 'Division not found' on a foreign id (count 0) — no re-read", async () => {
     divisionUpdateManyMock.mockResolvedValue({ count: 0 })
 
-    await expect(
-      updateVendorDivision({ id: "div-foreign", name: "X", code: "Y" }),
-    ).rejects.toThrow(/Division not found/)
+    expect(await updateVendorDivision({ id: "div-foreign", name: "X", code: "Y" }),).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/Division not found/),
+    })
 
     expect(divisionFindFirstOrThrowMock).not.toHaveBeenCalled()
   })
@@ -189,9 +187,10 @@ describe("updateVendorDivision", () => {
       }),
     )
 
-    await expect(
-      updateVendorDivision({ id: "div-1", name: "West", code: "DUP" }),
-    ).rejects.toThrow(/A division with code "DUP" already exists/)
+    expect(await updateVendorDivision({ id: "div-1", name: "West", code: "DUP" }),).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/A division with code "DUP" already exists/),
+    })
   })
 })
 
@@ -199,7 +198,7 @@ describe("deleteVendorDivision", () => {
   it("blocks the delete when requireCan throws (non-Super)", async () => {
     requireCanMock.mockRejectedValue(new Error("Forbidden"))
 
-    await expect(deleteVendorDivision("div-1")).rejects.toThrow()
+    expect(await deleteVendorDivision("div-1")).toMatchObject({ ok: false })
 
     expect(divisionDeleteManyMock).not.toHaveBeenCalled()
   })
@@ -221,18 +220,22 @@ describe("deleteVendorDivision", () => {
       { name: "Recon", _count: { contracts: 2, pendingContracts: 0 } },
     ])
 
-    await expect(deleteVendorDivision("div-1")).rejects.toThrow(
-      /still has contracts assigned: "Recon" \(2 contract\(s\)\)/,
-    )
+    expect(await deleteVendorDivision("div-1")).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(
+        /still has contracts assigned: "Recon" \(2 contract\(s\)\)/,
+      ),
+    })
     expect(divisionDeleteManyMock).not.toHaveBeenCalled()
   })
 
   it("throws 'Division not found' on a foreign id (count 0)", async () => {
     divisionDeleteManyMock.mockResolvedValue({ count: 0 })
 
-    await expect(deleteVendorDivision("div-foreign")).rejects.toThrow(
-      /Division not found/,
-    )
+    expect(await deleteVendorDivision("div-foreign")).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/Division not found/),
+    })
   })
 })
 
@@ -240,9 +243,7 @@ describe("attachUserToDivision", () => {
   it("blocks the attach when requireCan throws (non-Super)", async () => {
     requireCanMock.mockRejectedValue(new Error("Forbidden"))
 
-    await expect(
-      attachUserToDivision("div-1", "user-1"),
-    ).rejects.toThrow()
+    expect(await attachUserToDivision("div-1", "user-1"),).toMatchObject({ ok: false })
 
     expect(transactionMock).not.toHaveBeenCalled()
     expect(txDivisionMemberUpsertMock).not.toHaveBeenCalled()
@@ -272,9 +273,10 @@ describe("attachUserToDivision", () => {
   it("IDOR: rejects a cross-tenant division id (guard 1 miss) — no upsert", async () => {
     txDivisionFindFirstMock.mockResolvedValue(null)
 
-    await expect(
-      attachUserToDivision("div-foreign", "user-1"),
-    ).rejects.toThrow(/Division not found/)
+    expect(await attachUserToDivision("div-foreign", "user-1"),).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/Division not found/),
+    })
 
     expect(txMemberFindFirstMock).not.toHaveBeenCalled()
     expect(txDivisionMemberUpsertMock).not.toHaveBeenCalled()
@@ -284,9 +286,10 @@ describe("attachUserToDivision", () => {
     txDivisionFindFirstMock.mockResolvedValue({ id: "div-1" })
     txMemberFindFirstMock.mockResolvedValue(null)
 
-    await expect(
-      attachUserToDivision("div-1", "user-foreign"),
-    ).rejects.toThrow(/not a member of your organization/)
+    expect(await attachUserToDivision("div-1", "user-foreign"),).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/not a member of your organization/),
+    })
 
     expect(txDivisionMemberUpsertMock).not.toHaveBeenCalled()
   })
@@ -296,9 +299,7 @@ describe("detachUserFromDivision", () => {
   it("blocks the detach when requireCan throws (non-Super)", async () => {
     requireCanMock.mockRejectedValue(new Error("Forbidden"))
 
-    await expect(
-      detachUserFromDivision("div-1", "user-1"),
-    ).rejects.toThrow()
+    expect(await detachUserFromDivision("div-1", "user-1"),).toMatchObject({ ok: false })
 
     expect(transactionMock).not.toHaveBeenCalled()
     expect(txDivisionMemberDeleteManyMock).not.toHaveBeenCalled()
@@ -323,9 +324,10 @@ describe("detachUserFromDivision", () => {
   it("IDOR: rejects a cross-tenant division id (guard miss) — no delete", async () => {
     txDivisionFindFirstMock.mockResolvedValue(null)
 
-    await expect(
-      detachUserFromDivision("div-foreign", "user-1"),
-    ).rejects.toThrow(/Division not found/)
+    expect(await detachUserFromDivision("div-foreign", "user-1"),).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/Division not found/),
+    })
 
     expect(txDivisionMemberDeleteManyMock).not.toHaveBeenCalled()
   })

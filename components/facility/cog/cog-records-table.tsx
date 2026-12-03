@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useMemo } from "react"
+import { useSearchParams } from "next/navigation"
 import { Plus, Download, ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { hasCogFilters } from "@/lib/contracts/cog-record-filter"
@@ -78,10 +79,23 @@ export function COGRecordsTable({
   isRerunning,
   totalRecords,
 }: COGRecordsTableProps) {
-  const [vendorFilter, setVendorFilter] = useState<string>("")
-  const [matchFilter, setMatchFilter] = useState<MatchFilterValue>("all")
+  const searchParams = useSearchParams()
+  const urlVendor = searchParams.get("vendorId") ?? ""
+  const urlMatchStatus = searchParams.get("matchStatus")
+  const urlMatch: MatchFilterValue =
+    MATCH_FILTER_OPTIONS.find((o) => o.value === urlMatchStatus)?.value ?? "all"
+  const urlFilterKey = `${urlVendor}|${urlMatch}`
+  const [vendorFilter, setVendorFilter] = useState<string>(urlVendor)
+  const [matchFilter, setMatchFilter] = useState<MatchFilterValue>(urlMatch)
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
+  const [seededFilterKey, setSeededFilterKey] = useState(urlFilterKey)
+  if (seededFilterKey !== urlFilterKey) {
+    setSeededFilterKey(urlFilterKey)
+    setVendorFilter(urlVendor)
+    setMatchFilter(urlMatch)
+    setPage(1)
+  }
   const pageSize = COG_RECORDS_PAGE_SIZE
   const [manualOpen, setManualOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<COGRecordWithVendor | null>(null)

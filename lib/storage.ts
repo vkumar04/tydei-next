@@ -3,7 +3,9 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  HeadObjectCommand,
 } from "@aws-sdk/client-s3"
+import { createHash } from "node:crypto"
 import { getSignedUrl as awsGetSignedUrl } from "@aws-sdk/s3-request-presigner"
 
 const s3 = new S3Client({
@@ -31,6 +33,17 @@ export async function uploadFile(
   })
   await s3.send(command)
   return { key }
+}
+
+export async function storedFileMatches(key: string, body: Uint8Array): Promise<boolean> {
+  try {
+    const head = await s3.send(new HeadObjectCommand({ Bucket: BUCKET, Key: key }))
+    if (head.ContentLength !== body.byteLength) return false
+    const etag = (head.ETag ?? "").replace(/^W\//, "").replace(/"/g, "").toLowerCase()
+    return etag === createHash("md5").update(body).digest("hex")
+  } catch {
+    return false
+  }
 }
 
 export async function getSignedUrl(

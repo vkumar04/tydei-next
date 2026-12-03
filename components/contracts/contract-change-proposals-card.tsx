@@ -17,6 +17,7 @@ import {
 } from "@/lib/actions/contracts/proposals"
 import { CounterProposeDialog } from "@/components/contracts/counter-propose-dialog"
 import { queryKeys } from "@/lib/query-keys"
+import { proposalChangeRows, proposedTermRows } from "@/lib/contracts/proposal-display"
 
 type ProposalRow = Awaited<
   ReturnType<typeof getPendingProposalsForContract>
@@ -97,7 +98,8 @@ export function ContractChangeProposalsCard({
       </CardHeader>
       <CardContent className="space-y-4">
         {proposals.map((p: ProposalRow) => {
-          const payload = p.proposedTerms ?? p.changes
+          const changeRows = proposalChangeRows(p.changes)
+          const termRows = proposedTermRows(p.proposedTerms)
           const currentNote = notes[p.id] ?? ""
           return (
             <div key={p.id} className="space-y-2 rounded-md border p-3">
@@ -117,9 +119,41 @@ export function ContractChangeProposalsCard({
                   {p.vendorMessage}
                 </p>
               ) : null}
-              <pre className="max-h-60 overflow-auto rounded-md bg-muted p-2 text-xs">
-                {JSON.stringify(payload, null, 2)}
-              </pre>
+              {changeRows.length > 0 ? (
+                <div className="max-h-60 overflow-auto rounded-md border">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/50 text-muted-foreground">
+                      <tr>
+                        <th scope="col" className="px-2 py-1 text-left font-medium">Field</th>
+                        <th scope="col" className="px-2 py-1 text-left font-medium">Current</th>
+                        <th scope="col" className="px-2 py-1 text-left font-medium">Proposed</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {changeRows.map((row) => (
+                        <tr key={row.key} className="border-t">
+                          <td className="px-2 py-1 font-medium">{row.label}</td>
+                          <td className="px-2 py-1 text-muted-foreground">{row.current}</td>
+                          <td className="px-2 py-1">{row.proposed}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+              {termRows.length > 0 ? (
+                <dl className="space-y-1 rounded-md border p-2 text-xs">
+                  {termRows.map((row) => (
+                    <div key={row.key} className="flex gap-2">
+                      <dt className="shrink-0 font-medium">{row.label}</dt>
+                      <dd className="text-muted-foreground">{row.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+              {changeRows.length === 0 && termRows.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No field changes were included.</p>
+              ) : null}
               <Textarea
                 placeholder="Notes (required for reject / revision)"
                 value={currentNote}

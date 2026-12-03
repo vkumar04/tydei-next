@@ -22,7 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Boxes, Loader2, Lock, RefreshCw, Upload } from "lucide-react"
-import { formatCurrency, formatDate } from "@/lib/formatting"
+import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import {
   useImportVendorCog,
   useRecomputeVendorCog,
@@ -222,7 +222,7 @@ export function CogsTab({ vendorId, isOneWay, activeDivisionId }: CogsTabProps) 
           <CardContent>
             <p className="text-xs text-muted-foreground">
               {stats?.latestTransactionDate
-                ? `Latest: ${formatDate(stats.latestTransactionDate)}`
+                ? `Latest: ${formatCalendarDate(stats.latestTransactionDate)}`
                 : "No records yet"}
             </p>
           </CardContent>
@@ -370,7 +370,7 @@ export function CogsTab({ vendorId, isOneWay, activeDivisionId }: CogsTabProps) 
                             : "—"}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
-                          {formatDate(row.transactionDate)}
+                          {formatCalendarDate(row.transactionDate)}
                         </TableCell>
                         <TableCell>
                           {row.isOnContract ? (

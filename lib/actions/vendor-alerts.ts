@@ -7,7 +7,7 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { AlertFilters } from "@/lib/validators/alerts"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
-import { vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
+import { vendorAlertDivisionWhere, vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
 import { aggregateAlertCounts } from "@/lib/alerts/alert-counts"
 
 export async function getVendorAlerts(input: Omit<AlertFilters, "facilityId" | "portalType"> & { vendorId?: string }) {
@@ -49,7 +49,7 @@ export async function resolveVendorAlert(id: string) {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   await prisma.alert.update({
-    where: { id, vendorId: vendor.id, AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds)] },
+    where: { id, vendorId: vendor.id, AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds), vendorAlertDivisionWhere(divisionIds)] },
     data: { status: "resolved", resolvedAt: new Date() },
   })
 }
@@ -58,7 +58,7 @@ export async function dismissVendorAlert(id: string) {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   await prisma.alert.update({
-    where: { id, vendorId: vendor.id, AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds)] },
+    where: { id, vendorId: vendor.id, AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds), vendorAlertDivisionWhere(divisionIds)] },
     data: { status: "dismissed", dismissedAt: new Date() },
   })
 }
@@ -67,7 +67,7 @@ export async function bulkResolveVendorAlerts(ids: string[]) {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   const result = await prisma.alert.updateMany({
-    where: { id: { in: ids }, vendorId: vendor.id, AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds)] },
+    where: { id: { in: ids }, vendorId: vendor.id, AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds), vendorAlertDivisionWhere(divisionIds)] },
     data: { status: "resolved", resolvedAt: new Date() },
   })
   return { resolved: result.count }
@@ -77,7 +77,7 @@ export async function bulkDismissVendorAlerts(ids: string[]) {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   const result = await prisma.alert.updateMany({
-    where: { id: { in: ids }, vendorId: vendor.id, AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds)] },
+    where: { id: { in: ids }, vendorId: vendor.id, AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds), vendorAlertDivisionWhere(divisionIds)] },
     data: { status: "dismissed", dismissedAt: new Date() },
   })
   return { dismissed: result.count }
@@ -87,7 +87,7 @@ export async function markVendorAlertRead(id: string) {
   // read-only-guard-skip: cosmetic read-state only; never un-resolves.
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   await prisma.alert.updateMany({
-    where: { id, vendorId: vendor.id, status: "new_alert", AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds)] },
+    where: { id, vendorId: vendor.id, status: "new_alert", AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds), vendorAlertDivisionWhere(divisionIds)] },
     data: { status: "read", readAt: new Date() },
   })
 }
@@ -96,7 +96,7 @@ export async function bulkMarkVendorAlertsRead(ids: string[]) {
   // read-only-guard-skip: cosmetic read-state only; only new_alert→read.
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   const result = await prisma.alert.updateMany({
-    where: { id: { in: ids }, vendorId: vendor.id, status: "new_alert", AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds)] },
+    where: { id: { in: ids }, vendorId: vendor.id, status: "new_alert", AND: [optionalPrimaryContractVisibleWhere(vendor.id, divisionIds), vendorAlertDivisionWhere(divisionIds)] },
     data: { status: "read", readAt: new Date() },
   })
   return { updated: result.count }

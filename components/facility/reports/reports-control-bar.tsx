@@ -12,6 +12,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { DateRangePicker } from "@/components/shared/forms/date-range-picker"
+import { reportMonthsRange } from "@/lib/reports/date-presets"
+import { contractStatusLabel, contractTypeLabel } from "@/lib/reports/labels"
 import type { ReportsContract, ReportsDateRange } from "./reports-types"
 
 export interface ReportsControlBarProps {
@@ -27,21 +29,11 @@ export interface ReportsControlBarProps {
 }
 
 const DATE_PRESETS: { label: string; months: number }[] = [
-  { label: "30D", months: 1 },
+  { label: "1M", months: 1 },
   { label: "3M", months: 3 },
   { label: "6M", months: 6 },
   { label: "12M", months: 12 },
 ]
-
-function presetRange(months: number): ReportsDateRange {
-  const to = new Date()
-  const from = new Date()
-  from.setMonth(from.getMonth() - months)
-  return {
-    from: from.toISOString().split("T")[0],
-    to: to.toISOString().split("T")[0],
-  }
-}
 
 export function ReportsControlBar({
   dateRange,
@@ -66,7 +58,7 @@ export function ReportsControlBar({
 
   const presets = DATE_PRESETS.map((p) => ({
     label: p.label,
-    range: presetRange(p.months),
+    range: reportMonthsRange(p.months),
   }))
 
   return (
@@ -108,7 +100,7 @@ export function ReportsControlBar({
                 <div className="flex items-center gap-2">
                   <span>{c.name}</span>
                   <Badge variant="outline" className="text-[10px] px-1 py-0">
-                    {c.contractType}
+                    {contractTypeLabel(c.contractType)}
                   </Badge>
                 </div>
               </SelectItem>
@@ -140,11 +132,11 @@ export function ReportsControlBar({
                 selectedContract.status === "active" ? "default" : "secondary"
               }
             >
-              {selectedContract.status}
+              {contractStatusLabel(selectedContract.status)}
             </Badge>
           </div>
           <Badge className="bg-primary/10 text-primary hover:bg-primary/10">
-            {selectedContract.contractType} Contract
+            {contractTypeLabel(selectedContract.contractType)} contract
           </Badge>
         </div>
       )}

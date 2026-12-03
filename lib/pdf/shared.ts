@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 
 interface AutoTableDoc extends jsPDF {
   lastAutoTable?: { finalY: number }
@@ -16,12 +16,8 @@ export function toBytes(doc: jsPDF): Uint8Array {
 
 export const fmtCurrency = formatCurrency
 
-export function fmtDate(date: Date | string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(new Date(date))
+export function fmtDate(date: Date | string | null | undefined): string {
+  return formatCalendarDate(date)
 }
 
 export function addHeader(doc: jsPDF, title: string, subtitle?: string) {

@@ -1,7 +1,7 @@
+import { JEV_MODEL } from "@/lib/ai/jev-model"
 import { redactPhiSampleValues } from "@/lib/ai/phi-redaction"
 
 const ENDPOINT = "https://api.typesafe.ai/v1/systemone"
-const MODEL = "jev-latest"
 const TIMEOUT_MS = 15_000
 const NONE = "(none)"
 const MIN_FALLBACK_PROBABILITY = 0.3
@@ -110,7 +110,7 @@ export async function mapColumnsWithJev(
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: MODEL,
+      model: JEV_MODEL,
       state: {
         headers: sourceHeaders,
         sample_rows: redactPhiSampleValues(sourceHeaders, sampleRows.slice(0, 3)),

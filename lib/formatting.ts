@@ -22,6 +22,19 @@ export function formatCurrency(value: number, precise = false): string {
     : currencyFormatter.format(shown)
 }
 
+export function formatCurrencyIn(value: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: currency.toUpperCase(),
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value)
+  } catch {
+    return formatCurrency(value, true)
+  }
+}
+
 export function formatCalendarDate(
   date: string | Date | null | undefined,
 ): string {
@@ -87,4 +100,10 @@ export function formatCompactCurrency(
   if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(mDecimals)}M`
   if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(kDecimals)}K`
   return formatCurrency(value)
+}
+
+export function formatSignedPercent(value: number, decimals = 1): string {
+  const rounded = Number.isFinite(value) ? Number(value.toFixed(decimals)) : 0
+  if (rounded === 0) return `${(0).toFixed(decimals)}%`
+  return `${rounded > 0 ? "+" : "-"}${Math.abs(rounded).toFixed(decimals)}%`
 }

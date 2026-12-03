@@ -50,6 +50,44 @@ export function primaryContractOwnershipWhereVendor(
   return { AND: [{ id }, contractsPrimaryOwnedByVendor(vendorId, divisionIds)] }
 }
 
+export function purchaseOrderLinesVisibleWhere(
+  vendorId: string,
+  divisionIds: string[] | undefined,
+): Prisma.PurchaseOrderWhereInput {
+  if (divisionIds === undefined) return {}
+  return {
+    lineItems: {
+      none: { contract: { NOT: contractsOwnedByVendor(vendorId, divisionIds) } },
+    },
+  }
+}
+
+export function purchaseOrderLinesPrimaryWhere(
+  vendorId: string,
+  divisionIds: string[] | undefined,
+): Prisma.PurchaseOrderWhereInput {
+  return {
+    lineItems: {
+      none: {
+        contract: { NOT: contractsPrimaryOwnedByVendor(vendorId, divisionIds) },
+      },
+    },
+  }
+}
+
+export function purchaseOrderPrimaryVisibleWhere(
+  vendorId: string,
+  divisionIds: string[] | undefined,
+): Prisma.PurchaseOrderWhereInput {
+  return {
+    AND: [
+      { vendorId },
+      optionalPrimaryContractVisibleWhere(vendorId, divisionIds),
+      purchaseOrderLinesPrimaryWhere(vendorId, divisionIds),
+    ],
+  }
+}
+
 export function invoiceDivisionVisibleWhere(
   vendorId: string,
   divisionIds: string[] | undefined,
@@ -58,7 +96,14 @@ export function invoiceDivisionVisibleWhere(
   return {
     OR: [
       { purchaseOrderId: null },
-      { purchaseOrder: optionalContractVisibleWhere(vendorId, divisionIds) },
+      {
+        purchaseOrder: {
+          AND: [
+            optionalContractVisibleWhere(vendorId, divisionIds),
+            purchaseOrderLinesVisibleWhere(vendorId, divisionIds),
+          ],
+        },
+      },
     ],
   }
 }

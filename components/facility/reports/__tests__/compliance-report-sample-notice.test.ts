@@ -6,6 +6,7 @@ import {
   buildScanCeilingNotice,
   buildComplianceRateSubtitle,
   buildViolationScopeLabel,
+  needsReviewLabel,
 } from "@/components/facility/reports/compliance-report-client"
 
 describe("buildAuditSampleNotice", () => {
@@ -193,5 +194,14 @@ describe("buildViolationScopeLabel", () => {
     expect(buildViolationScopeLabel(true)).toBe(
       "violations · purchases scanned (partial)",
     )
+  })
+})
+
+describe("needsReviewLabel", () => {
+  it("names the UOM rows that need review and is absent when there are none", () => {
+    expect(needsReviewLabel({ UOM_REVIEW: 72, PRICE_VARIANCE: 3 })).toBe(
+      "72 need review (unit of measure differs); counted as not compliant",
+    )
+    expect(needsReviewLabel({ PRICE_VARIANCE: 3 })).toBeNull()
   })
 })

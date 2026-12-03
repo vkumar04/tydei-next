@@ -10,7 +10,9 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { DataTable } from "@/components/shared/tables/data-table"
 import { formatCurrency, formatDate } from "@/lib/formatting"
-import { MoreHorizontal, Eye, Building2 } from "lucide-react"
+import { MoreHorizontal, Eye, Building2, Lock } from "lucide-react"
+import { itemCountLabel } from "@/lib/purchase-orders/labels"
+import { PO_VENDOR_PROGRESS_LABEL } from "@/lib/purchase-orders/status-flow"
 import { poStatusConfig } from "./types"
 import type { VendorPORow } from "./types"
 
@@ -44,7 +46,14 @@ export function POTable({ data, isLoading, onViewPO }: POTableProps) {
         accessorKey: "poType",
         header: "Type",
         meta: { filterVariant: "select", filterLabel: "Type" },
-        cell: ({ row }) => <span className="text-sm">{row.original.poType}</span>,
+        cell: ({ row }) => (
+          <div className="flex flex-col text-sm">
+            <span>{row.original.poType}</span>
+            {row.original.isOffContract && (
+              <span className="text-xs text-muted-foreground">Off-contract</span>
+            )}
+          </div>
+        ),
       },
       {
         accessorKey: "status",
@@ -53,22 +62,43 @@ export function POTable({ data, isLoading, onViewPO }: POTableProps) {
         cell: ({ row }) => {
           const s = row.original.status
           const config = poStatusConfig[s] ?? { label: s, color: "bg-muted text-muted-foreground" }
-          return <Badge className={config.color}>{config.label}</Badge>
+          const progress = row.original.vendorProgress
+          return (
+            <div className="flex flex-wrap items-center gap-1">
+              <Badge className={config.color}>{config.label}</Badge>
+              {progress && (
+                <Badge variant="outline">{PO_VENDOR_PROGRESS_LABEL[progress]}</Badge>
+              )}
+            </div>
+          )
         },
       },
       {
         accessorKey: "itemCount",
         header: "Items",
         meta: { filterVariant: "range", filterLabel: "Items" },
-        cell: ({ row }) => <span className="text-sm">{row.original.itemCount}</span>,
+        cell: ({ row }) => (
+          <span className="text-sm">{itemCountLabel(row.original.itemCount)}</span>
+        ),
       },
       {
         accessorKey: "totalCost",
         header: "Amount",
         meta: { filterVariant: "range", filterLabel: "Amount" },
-        cell: ({ row }) => (
-          <span className="font-semibold">{formatCurrency(row.original.totalCost)}</span>
-        ),
+        cell: ({ row }) =>
+          row.original.totalCost === null ? (
+            <span
+              className="inline-flex items-center gap-1 text-muted-foreground"
+              title="Priced on a contract managed by the primary vendor"
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              Restricted
+            </span>
+          ) : (
+            <span className="font-semibold">
+              {formatCurrency(row.original.totalCost, true)}
+            </span>
+          ),
       },
       {
         accessorKey: "receivedDate",
@@ -83,7 +113,12 @@ export function POTable({ data, isLoading, onViewPO }: POTableProps) {
         cell: ({ row }) => (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" onClick={(e) => e.stopPropagation()}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Actions for ${row.original.poNumber}`}
+                onClick={(e) => e.stopPropagation()}
+              >
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>

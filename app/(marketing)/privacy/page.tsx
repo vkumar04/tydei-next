@@ -1,13 +1,14 @@
 import type { Metadata } from "next"
+import { publicPageMetadata } from "@/lib/seo/public-page-metadata"
 import Link from "next/link"
 import { LegalPage } from "@/components/marketing/legal-page"
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
   title: "Privacy Policy",
   description:
     "How TYDEi collects, uses, protects, and shares information across its healthcare contract management platform.",
-  alternates: { canonical: "/privacy" },
-}
+  path: "/privacy",
+})
 
 export default function PrivacyPage() {
   return (

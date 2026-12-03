@@ -333,7 +333,8 @@ export function ContractPerformanceCard({
                 Renewal risk
               </div>
               <Badge variant={riskBadgeVariant} className="text-xs">
-                {risk.riskLevel}
+                {risk.riskLevel.charAt(0).toUpperCase() + risk.riskLevel.slice(1)}{" "}
+                risk
               </Badge>
             </div>
             <div className="flex items-baseline gap-2">
@@ -344,7 +345,7 @@ export function ContractPerformanceCard({
             </div>
             <p className="text-xs text-muted-foreground">
               Weighted composite — days-to-expiration 20% · compliance 25% ·
-              price variance 20% · responsiveness 15% · rebate utilization
+              price variance 20% · rebate utilization
               10% · open issues 10%.
             </p>
           </div>

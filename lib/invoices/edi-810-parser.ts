@@ -2,6 +2,7 @@ export interface Edi810LineItem {
   vendorItemNo: string | null
   description: string | null
   quantity: number
+  uom: string | null
   unitPrice: number
 }
 
@@ -12,6 +13,9 @@ export interface Edi810Invoice {
   poNumber: string | null
   lineItems: Edi810LineItem[]
   totalAmount: number | null
+  taxAmount: number
+  chargeAmount: number
+  allowanceAmount: number
 }
 
 export interface Edi810ParseResult {
@@ -25,6 +29,10 @@ function parseBigDate(raw: string | undefined): string | null {
   const day = Number(raw.slice(6, 8))
   if (month < 1 || month > 12 || day < 1 || day > 31) return null
   return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`
+}
+
+function roundCents(value: number): number {
+  return Math.round(value * 100) / 100
 }
 
 function parseNumber(raw: string | undefined): number | null {
@@ -123,6 +131,9 @@ export function parseEdi810(content: string): Edi810ParseResult {
           poNumber: null,
           lineItems: [],
           totalAmount: null,
+          taxAmount: 0,
+          chargeAmount: 0,
+          allowanceAmount: 0,
         }
         currentStControl = seg[2] ?? null
         currentSegmentCount = 1
@@ -178,10 +189,17 @@ export function parseEdi810(content: string): Edi810ParseResult {
             break
           }
         }
+        if (quantity === 0) {
+          errors.push(
+            `Invoice ${current.invoiceNumber || currentStControl || "(unknown)"}: IT1 line "${seg.slice(0, 6).join("*")}" has a zero quantity — line skipped.`
+          )
+          break
+        }
         current.lineItems.push({
           vendorItemNo,
           description: null,
           quantity,
+          uom: seg[3]?.trim().toUpperCase() || null,
           unitPrice,
         })
         break
@@ -193,6 +211,44 @@ export function parseEdi810(content: string): Edi810ParseResult {
         if (description) {
           const last = current.lineItems[current.lineItems.length - 1]
           if (last.description === null) last.description = description
+        }
+        break
+      }
+
+      case "TXI": {
+        if (!current) break
+        const amount = parseNumber(seg[2])
+        if (amount === null) {
+          if (seg[2] !== undefined && seg[2].trim() !== "") {
+            errors.push(
+              `Invoice ${current.invoiceNumber || "(unknown)"}: unparseable TXI tax amount "${seg[2]}".`
+            )
+          }
+          break
+        }
+        current.taxAmount = roundCents(current.taxAmount + amount)
+        break
+      }
+
+      case "SAC": {
+        if (!current) break
+        const indicator = seg[1]?.trim().toUpperCase()
+        const cents = parseNumber(seg[5])
+        if (cents === null) {
+          if (seg[5] !== undefined && seg[5].trim() !== "") {
+            errors.push(
+              `Invoice ${current.invoiceNumber || "(unknown)"}: unparseable SAC amount "${seg[5]}".`
+            )
+          }
+          break
+        }
+        const amount = Math.abs(Math.round(cents)) / 100
+        if (indicator === "C") current.chargeAmount = roundCents(current.chargeAmount + amount)
+        else if (indicator === "A") current.allowanceAmount = roundCents(current.allowanceAmount + amount)
+        else if (indicator !== "N") {
+          errors.push(
+            `Invoice ${current.invoiceNumber || "(unknown)"}: SAC segment with unknown indicator "${seg[1] ?? ""}" ignored.`
+          )
         }
         break
       }
@@ -247,4 +303,44 @@ export function parseEdi810(content: string): Edi810ParseResult {
   }
 
   return { invoices, errors }
+}
+
+export interface Edi810Totals {
+  lineTotal: number
+  computedTotal: number
+  statedTotal: number | null
+  difference: number | null
+}
+
+export function edi810Totals(invoice: Edi810Invoice): Edi810Totals {
+  const lineTotal = roundCents(
+    invoice.lineItems.reduce((sum, li) => sum + li.quantity * li.unitPrice, 0),
+  )
+  const computedTotal = roundCents(
+    lineTotal + invoice.taxAmount + invoice.chargeAmount - invoice.allowanceAmount,
+  )
+  const difference =
+    invoice.totalAmount === null
+      ? null
+      : Math.round((invoice.totalAmount - computedTotal) * 100) / 100
+  return {
+    lineTotal,
+    computedTotal,
+    statedTotal: invoice.totalAmount,
+    difference: difference !== null && Math.abs(difference) > 0.01 ? difference : null,
+  }
+}
+
+export function edi810LineQuantity(quantity: number): number {
+  const rounded = Math.round(quantity)
+  if (rounded !== 0) return rounded
+  return quantity < 0 ? -1 : 1
+}
+
+export function edi810SignedLine(line: Edi810LineItem): { quantity: number; unitPrice: number } {
+  const quantity = edi810LineQuantity(line.quantity)
+  return {
+    quantity: line.unitPrice < 0 ? -quantity : quantity,
+    unitPrice: Math.abs(line.unitPrice),
+  }
 }

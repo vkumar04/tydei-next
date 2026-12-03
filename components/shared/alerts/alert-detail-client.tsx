@@ -14,6 +14,8 @@ import {
   useMarkAlertRead,
   useResolveAlert,
 } from "@/hooks/use-alerts"
+import { isKnownAlertType } from "@/lib/alerts/alert-types"
+import { alertDestination } from "@/lib/alerts/alert-destination"
 
 import { AlertDetailHeader } from "./alert-detail-header"
 import { AlertDetailMetadata } from "./alert-detail-metadata"
@@ -25,30 +27,12 @@ interface AlertDetailClientProps {
   alertId: string
 }
 
-const KNOWN_TYPES = new Set([
-  "off_contract",
-  "expiring_contract",
-  "tier_threshold",
-  "rebate_due",
-  "payment_due",
-  "pricing_error",
-  "compliance",
-])
-
 export function AlertDetailClient({ alertId }: AlertDetailClientProps) {
   const router = useRouter()
   const { data: alert, isLoading, isError } = useAlert(alertId)
 
   const resolve = useResolveAlert()
   const dismiss = useDismissAlert()
-  const markRead = useMarkAlertRead()
-
-  useEffect(() => {
-    if (alert && alert.status === "new_alert") {
-      markRead.mutate(alert.id)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alert?.id])
 
   if (isLoading) {
     return (
@@ -66,12 +50,20 @@ export function AlertDetailClient({ alertId }: AlertDetailClientProps) {
     return <AlertNotFound />
   }
 
-  if (!KNOWN_TYPES.has(alert.alertType)) {
+  const alertType = alert.alertType
+  if (!isKnownAlertType(alertType)) {
     return <UnknownAlertType />
   }
 
   const metadata = (alert.metadata ?? {}) as Record<string, unknown>
   const isPending = resolve.isPending || dismiss.isPending
+  const destination = alertDestination({
+    alertType,
+    actionLink: alert.actionLink,
+    contractId: alert.contractId,
+    vendorId: alert.vendorId,
+    metadata,
+  })
 
   const handleResolve = () => {
     resolve.mutate(alert.id, {
@@ -90,7 +82,7 @@ export function AlertDetailClient({ alertId }: AlertDetailClientProps) {
       <AlertDetailHeader
         alert={{
           title: alert.title,
-          alertType: alert.alertType,
+          alertType,
           severity: alert.severity,
           status: alert.status,
           createdAt: new Date(alert.createdAt),
@@ -108,39 +100,45 @@ export function AlertDetailClient({ alertId }: AlertDetailClientProps) {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-6">
           <AlertDetailMetadata
+            alertType={alertType}
             metadata={metadata}
             vendorName={alert.vendor?.name ?? null}
             facilityName={alert.facility?.name ?? null}
             contractName={alert.contract?.name ?? null}
-            contractExpirationDate={
-              alert.contract?.expirationDate
-                ? new Date(alert.contract.expirationDate)
-                : null
-            }
+            contractExpirationDate={alert.contract?.expirationDate ?? null}
           />
 
-          {alert.alertType === "off_contract" ? (
+          {alertType === "off_contract" ? (
             <AlertDetailOffContractItems metadata={metadata} />
           ) : null}
 
-          {alert.alertType === "tier_threshold" ? (
+          {alertType === "tier_threshold" ? (
             <AlertDetailTierProgress metadata={metadata} />
           ) : null}
         </div>
 
         <div className="space-y-6">
           <AlertDetailActions
-            alertType={alert.alertType}
+            destination={destination}
             status={alert.status}
-            actionLink={alert.actionLink}
             isPending={isPending}
             onResolve={handleResolve}
             onDismiss={handleDismiss}
           />
         </div>
       </div>
+
+      <MarkReadOnView alertId={alert.id} status={alert.status} />
     </div>
   )
+}
+
+function MarkReadOnView({ alertId, status }: { alertId: string; status: string }) {
+  const { mutate } = useMarkAlertRead()
+  useEffect(() => {
+    if (status === "new_alert") mutate(alertId)
+  }, [alertId, status, mutate])
+  return null
 }
 
 function AlertNotFound() {
@@ -166,10 +164,10 @@ function UnknownAlertType() {
   return (
     <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 text-center">
       <AlertTriangle className="h-12 w-12 text-muted-foreground" />
-      <h2 className="text-xl font-semibold">Unknown alert type</h2>
+      <h2 className="text-xl font-semibold">This alert can&apos;t be shown</h2>
       <p className="text-muted-foreground max-w-md">
-        This alert could not be rendered because its type is not recognized by
-        the current build.
+        Its type isn&apos;t supported by this version of the app. It has been
+        left unread.
       </p>
       <Button asChild variant="outline">
         <Link href="/dashboard/alerts">

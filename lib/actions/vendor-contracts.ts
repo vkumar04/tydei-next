@@ -1,6 +1,8 @@
 "use server"
 
 import { prisma } from "@/lib/db"
+import { loadContractsMatchedSpend } from "@/lib/contracts/contract-matched-spend"
+import { rebateNotesForDisplay } from "@/lib/contracts/ledger-notes-display"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { Prisma } from "@/lib/generated/prisma/client"
 import type { ContractStatus } from "@/lib/generated/prisma/client"
@@ -218,6 +220,7 @@ export async function getVendorContractDetail(id: string, _vendorId?: string) {
       documents: { orderBy: { uploadDate: "desc" } },
       periods: { orderBy: { periodEnd: "desc" }, take: 4 },
       changeProposals: { orderBy: { submittedAt: "desc" } },
+      contractFacilities: { select: { facilityId: true } },
     },
   })
 
@@ -226,10 +229,7 @@ export async function getVendorContractDetail(id: string, _vendorId?: string) {
       where: { contractId: id },
       _sum: { totalSpend: true },
     }),
-    prisma.cOGRecord.aggregate({
-      where: { contractId: id },
-      _sum: { extendedPrice: true },
-    }),
+    loadContractsMatchedSpend([contract]),
     prisma.rebate.findMany({
       where: { contractId: id },
       select: {
@@ -246,12 +246,16 @@ export async function getVendorContractDetail(id: string, _vendorId?: string) {
     }),
   ])
   const periodSpend = Number(spendAgg._sum.totalSpend ?? 0)
-  const cogSpend = Number(cogAgg._sum.extendedPrice ?? 0)
+  const cogSpend = cogAgg.get(contract.id) ?? 0
   const lifetimeTotals = {
     spend: periodSpend > 0 ? periodSpend : cogSpend,
     rebateEarned: sumEarnedRebatesLifetime(rebateRows),
     rebateCollected: sumCollectedRebates(rebateRows),
   }
 
-  return serialize({ ...contract, lifetimeTotals, rebates: rebateRows })
+  return serialize({
+    ...contract,
+    lifetimeTotals,
+    rebates: rebateRows.map((r) => ({ ...r, notes: rebateNotesForDisplay(r.notes) })),
+  })
 }

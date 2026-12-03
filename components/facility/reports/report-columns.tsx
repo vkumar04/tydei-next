@@ -50,7 +50,7 @@ export function getReportColumns(reportType: string): ColumnDef<ContractPeriodRo
     },
     {
       accessorKey: "rebateCollected",
-      header: "Rebate Collected",
+      header: "Rebate (Collected on Earned)",
       cell: ({ getValue }) => formatCurrency(getValue<number>()),
     },
     {

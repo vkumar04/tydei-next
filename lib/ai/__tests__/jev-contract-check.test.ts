@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  BASE_CRITERIA_CHARS_PER_QUESTION,
+  CRITERIA_CHAR_POOL,
   MAX_CHOICE_CANDIDATES,
   MAX_CRITERIA_CHARS_PER_QUESTION,
   MAX_QUOTED_LINE_CHARS,
@@ -10,6 +12,10 @@ import {
   findDates,
   findIds,
   findMoney,
+  findOrgNames,
+  criteriaChars,
+  isTableRow,
+  poolCriteriaBudgets,
   selectContractFieldsWithJev,
   type JevContractSelection,
 } from "@/lib/ai/jev-contract-check"
@@ -40,6 +46,123 @@ describe("candidate finders", () => {
 
   it("keeps only hyphenated identifiers that contain a digit", () => {
     expect(findIds(["Agreement No. ZB-FR-8812 between X-Y", "Ref. IS-TI-2026-09"]).map((i) => i.value)).toEqual(["ZB-FR-8812", "IS-TI-2026-09"])
+  })
+})
+
+describe("isTableRow", () => {
+  it("reads a price-list line that starts with a catalog number as a table row", () => {
+    for (const line of [
+      "CH-10042   Exam Glove Nitrile, Size M   BX   $9.42",
+      "CH-10042   Exam Glove Nitrile, Size M   $9.42   BX",
+      "CH-10042   Exam Glove Nitrile, Size M   BX   9.42",
+      "Item # ZB-10007   Total Knee System Sz 7   EA   $907.00",
+      "Item No: AR-1927BF Suture Anchor 5.5mm 412.00 / EA",
+      "7210-0042 Shaver blade 4.0 $118.50",
+    ]) {
+      expect(`${line} => ${isTableRow(line)}`).toBe(`${line} => true`)
+    }
+  })
+
+  it("does not read hyphenated prose as a table row", () => {
+    for (const line of [
+      "Down-payment due at signing: $184,000",
+      "Year-end rebate paid by check: $10,000",
+      "Non-refundable deposit of $25,000.00",
+      "Tie-in commitment over the term $2,400,000",
+      "Agreement No. ZB-FR-8812    Total Contract Value: $1,200,000",
+    ]) {
+      expect(`${line} => ${isTableRow(line)}`).toBe(`${line} => false`)
+    }
+  })
+
+  it("does not read a headline that starts with the contract number as a table row", () => {
+    for (const line of [
+      "ZB-FR-8812 Total Contract Value: $1,200,000",
+      "OMX-2026-0417   Purchase Price: $785,195.00",
+      "CAH-PA-2026-311 Aggregate commitment over the term: $2,400,000",
+      "Q4-2026 rebate: $10,000",
+    ]) {
+      expect(`${line} => ${isTableRow(line)}`).toBe(`${line} => false`)
+    }
+  })
+
+  it("still reads a row whose description holds a colon after a number as a table row", () => {
+    expect(isTableRow("AR-1927BF Anchor 5.5mm: box of 10 $412.00")).toBe(true)
+  })
+})
+
+describe("poolCriteriaBudgets", () => {
+  const need = (chars: number, questions = 1) => ({ chars, questions })
+
+  it("gives every question its own need when the document is short", () => {
+    const budgets = poolCriteriaBudgets({ vendor: need(900), contractNumber: need(120), dates: need(300, 2), totalValue: need(0), capitalCost: need(0) })
+    expect(budgets).toEqual({ vendor: 900, contractNumber: 120, dates: 300, totalValue: 0, capitalCost: 0 })
+  })
+
+  it("moves the share the dates and identifiers leave unused to the vendor question", () => {
+    const budgets = poolCriteriaBudgets({
+      vendor: need(90_000),
+      contractNumber: need(2_000),
+      dates: need(3_000, 2),
+      totalValue: need(4_000),
+      capitalCost: need(4_000),
+    })
+    expect(budgets.dates).toBe(3_000)
+    expect(budgets.contractNumber).toBe(2_000)
+    expect(budgets.vendor).toBeGreaterThan(1.5 * BASE_CRITERIA_CHARS_PER_QUESTION)
+    expect(budgets.vendor).toBe(MAX_CRITERIA_CHARS_PER_QUESTION)
+  })
+
+  it("splits what is left evenly between the questions that overflow, and never below the even share", () => {
+    const budgets = poolCriteriaBudgets({
+      vendor: need(90_000),
+      contractNumber: need(90_000),
+      dates: need(1_000, 2),
+      totalValue: need(90_000),
+      capitalCost: need(90_000),
+    })
+    const share = Math.floor((CRITERIA_CHAR_POOL - 2_000) / 4)
+    expect(share).toBeLessThan(MAX_CRITERIA_CHARS_PER_QUESTION)
+    expect(budgets.vendor).toBe(share)
+    expect(budgets.contractNumber).toBe(share)
+    expect(budgets.totalValue).toBe(share)
+    expect(budgets.capitalCost).toBe(share)
+    expect(share).toBeGreaterThan(BASE_CRITERIA_CHARS_PER_QUESTION)
+  })
+
+  it("keeps the even share when every question overflows", () => {
+    const budgets = poolCriteriaBudgets({ vendor: need(1e6), contractNumber: need(1e6), dates: need(1e6, 2), totalValue: need(1e6), capitalCost: need(1e6) })
+    for (const b of Object.values(budgets)) expect(b).toBe(BASE_CRITERIA_CHARS_PER_QUESTION)
+  })
+
+  it("never spends more than the pool or more than one question may hold", () => {
+    const shapes: [number, number, number, number, number][] = [
+      [90_000, 2_000, 3_000, 4_000, 4_000],
+      [90_000, 90_000, 500, 90_000, 90_000],
+      [20_000, 30_000, 40_000, 50_000, 60_000],
+      [0, 0, 0, 0, 0],
+      [1e6, 1e6, 1e6, 1e6, 1e6],
+    ]
+    for (const [vendor, contractNumber, dates, totalValue, capitalCost] of shapes) {
+      const budgets = poolCriteriaBudgets({
+        vendor: need(vendor),
+        contractNumber: need(contractNumber),
+        dates: need(dates, 2),
+        totalValue: need(totalValue),
+        capitalCost: need(capitalCost),
+      })
+      const spent = budgets.vendor + budgets.contractNumber + 2 * budgets.dates + budgets.totalValue + budgets.capitalCost
+      expect(spent).toBeLessThanOrEqual(CRITERIA_CHAR_POOL)
+      for (const b of Object.values(budgets)) expect(b).toBeLessThanOrEqual(MAX_CRITERIA_CHARS_PER_QUESTION)
+    }
+  })
+
+  it("leaves margin under the 32k-token question cap, even for text that tokenizes densely", () => {
+    const fullQuestionChars = MAX_STATE_CHARS + MAX_CRITERIA_CHARS_PER_QUESTION + 1_500
+    expect(Math.ceil(fullQuestionChars / 3)).toBeLessThanOrEqual(32_000 * 0.9)
+    expect(Math.ceil(fullQuestionChars / 2.5)).toBeLessThanOrEqual(32_000)
+    expect(MAX_CRITERIA_CHARS_PER_QUESTION).toBeGreaterThan(BASE_CRITERIA_CHARS_PER_QUESTION)
+    expect(Math.ceil((MAX_STATE_CHARS + CRITERIA_CHAR_POOL) / 4)).toBeLessThan(64_000)
   })
 })
 
@@ -266,6 +389,32 @@ describe("checkContractExtractWithJev", () => {
     const d = Object.values(body.questions.contractNumber!.criteria)[0]!
     expect(d.startsWith('"ZB-FR-8812" in the line: "…')).toBe(true)
     expect(d.length).toBeLessThan(long.length)
+  })
+
+  it("lets the vendor question keep more names than its even share when the dates are few", async () => {
+    const names = Array.from(
+      { length: 600 },
+      (_, i) => `Schedule ${i}: Supplier Northwind${i} Medical Holdings, Inc. and Affiliate Meridian${i} Surgical Partners, LLC`,
+    )
+    const lines = [...names.slice(0, 300), ...agreementLines, ...names.slice(300)]
+    const orgs = findOrgNames(lines.join("\n").slice(0, MAX_STATE_CHARS).split("\n"))
+    expect(criteriaChars(orgs)).toBeGreaterThan(MAX_CRITERIA_CHARS_PER_QUESTION)
+    const evenShare = capCandidates(orgs, /inc|llc/i).kept.length
+    const body = await capture(lines.join("\n"))
+    const sent = Object.keys(body.questions.vendor!.criteria).length - 1
+    expect(sent).toBeGreaterThan(evenShare)
+    expect(sent).toBeLessThanOrEqual(MAX_CHOICE_CANDIDATES)
+    expect(JSON.stringify(body.questions.vendor).length).toBeLessThanOrEqual(MAX_CRITERIA_CHARS_PER_QUESTION + 1_000)
+    expect(JSON.stringify(body.questions.vendor).length).toBeGreaterThan(BASE_CRITERIA_CHARS_PER_QUESTION)
+    expect(Math.ceil((body.state.document.length + JSON.stringify(body.questions.vendor).length) / 3)).toBeLessThan(32_000)
+    expect(Math.ceil(JSON.stringify(body).length / 3)).toBeLessThan(64_000)
+    expect(Object.keys(body.questions.effectiveDate!.criteria).length - 1).toBe(2)
+  })
+
+  it("counts a criterion at the size it has in the request body", () => {
+    const ids = findIds(['Ref. "IS-TI-2026-09" per the "Master" agreement'])
+    const criteria = { [ids[0]!.id]: `"IS-TI-2026-09" in the line: "${ids[0]!.line}"` }
+    expect(criteriaChars(ids)).toBe(JSON.stringify(criteria).length - 2 + 1)
   })
 
   it("leaves short candidate lists untouched", () => {

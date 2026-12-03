@@ -1,7 +1,11 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { PriceDiscrepancyTable } from "@/components/facility/reports/price-discrepancy-table"
+import {
+  PriceDiscrepancyTable,
+  V0_BAND_LABEL,
+} from "@/components/facility/reports/price-discrepancy-table"
+import type { CogVarianceBand } from "@/lib/contracts/cog-variance-band"
 import { PriceVarianceDashboard } from "@/components/facility/reports/price-variance-dashboard"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
@@ -63,9 +67,15 @@ export function PriceDiscrepancyClient() {
           format: (v) => formatExportDollars(v as number),
         },
         {
-          key: "isFlagged",
-          label: "Flagged",
-          format: (v) => (v ? "true" : "false"),
+          key: "varianceBand",
+          label: "Severity",
+          format: (v) =>
+            v == null ? "" : V0_BAND_LABEL[v as CogVarianceBand],
+        },
+        {
+          key: "uomMismatch",
+          label: "Unit of Measure Mismatch",
+          format: (v) => (v ? "Yes" : "No"),
         },
       ],
       rows,

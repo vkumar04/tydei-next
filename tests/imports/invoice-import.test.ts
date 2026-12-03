@@ -25,6 +25,12 @@ vi.mock("@/lib/actions/auth", () => ({
 }))
 
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn(async () => {}) }))
+vi.mock("@/lib/invoices/validation-store", () => ({
+  persistInvoiceValidation: vi.fn(async () => ({ discrepancyCount: 0 })),
+}))
+vi.mock("@/lib/alerts/invoice-pricing-alerts", () => ({
+  syncPricingErrorAlertsSafely: vi.fn(async () => undefined),
+}))
 
 vi.mock("@/lib/vendors/resolve", () => ({
   resolveVendorId: vi.fn(async (name: string | null) => {

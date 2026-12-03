@@ -1,11 +1,17 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { getSessionCookie } from "better-auth/cookies"
+import {
+  isDocumentNavigation,
+  matchVendorContractRoute,
+  vendorContractRouteMissing,
+  type VendorContractRoute,
+} from "@/lib/vendor/contract-route-visibility"
 
 const securityHeaders = {
   "X-DNS-Prefetch-Control": "on",
 }
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname
   const isApi = path.startsWith("/api/")
 
@@ -20,6 +26,20 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(url)
   }
 
+  const vendorContractRoute =
+    !isApi && isDocumentNavigation(request.method, request.headers)
+      ? matchVendorContractRoute(path)
+      : null
+  if (
+    vendorContractRoute &&
+    (vendorContractRoute.kind === "malformed" ||
+      (await routeIsMissing(request, vendorContractRoute)))
+  ) {
+    return NextResponse.rewrite(new URL("/vendor/contract-not-found", request.url), {
+      status: 404,
+    })
+  }
+
   const response = NextResponse.next()
 
   for (const [key, value] of Object.entries(securityHeaders)) {
@@ -27,6 +47,18 @@ export function proxy(request: NextRequest) {
   }
 
   return response
+}
+
+async function routeIsMissing(
+  request: NextRequest,
+  route: VendorContractRoute,
+): Promise<boolean> {
+  try {
+    return await vendorContractRouteMissing(request.headers, route)
+  } catch (err) {
+    console.error("[proxy:vendor-contract-route]", err)
+    return false
+  }
 }
 
 export const config = {

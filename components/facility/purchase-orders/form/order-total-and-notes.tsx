@@ -2,6 +2,7 @@
 
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { formatCurrency } from "@/lib/formatting"
 
 export interface OrderTotalAndNotesProps {
   total: number
@@ -28,7 +29,7 @@ export function OrderTotalAndNotes({
             <div className="flex items-center gap-4">
               <span className="text-muted-foreground">Order Total:</span>
               <span className="text-2xl font-bold">
-                ${total.toLocaleString()}
+                {formatCurrency(total, true)}
               </span>
             </div>
           </div>

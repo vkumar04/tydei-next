@@ -10,7 +10,37 @@ import {
   searchVendorProducts,
 } from "@/lib/actions/vendor-purchase-orders"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
-import type { POLineItem, POType } from "./types"
+import { formatCurrency } from "@/lib/formatting"
+import {
+  resolveExactProductMatch,
+  type ExactProductMatch,
+} from "@/lib/purchase-orders/exact-match"
+import type { POLineItem, POType, VendorProductRow } from "./types"
+
+const EMPTY_EXCEPTION = {
+  sku: "",
+  name: "",
+  description: "",
+  lotSn: "",
+  unitPrice: "",
+  reason: "",
+}
+
+function lineFromProduct(product: VendorProductRow): POLineItem {
+  return {
+    productId: product.id,
+    productName: product.description,
+    sku: product.vendorItemNo,
+    vendorItemNo: product.vendorItemNo,
+    lotSn: "",
+    quantity: 1,
+    unitPrice: product.unitPrice,
+    uom: product.uom,
+    isException: !product.onContract,
+    contractId: product.contractId ?? undefined,
+    contractName: product.contractName ?? undefined,
+  }
+}
 
 export function useNewPOForm(vendorId: string) {
   const [newPOFacility, setNewPOFacility] = useState("")
@@ -22,14 +52,7 @@ export function useNewPOForm(vendorId: string) {
   const [addMethod, setAddMethod] = useState<"select" | "scan">("select")
   const [scanInput, setScanInput] = useState("")
   const [showExceptionForm, setShowExceptionForm] = useState(false)
-  const [exceptionProduct, setExceptionProduct] = useState({
-    sku: "",
-    name: "",
-    description: "",
-    lotSn: "",
-    unitPrice: "",
-    reason: "",
-  })
+  const [exceptionProduct, setExceptionProduct] = useState(EMPTY_EXCEPTION)
 
   const { data: facilities = [] } = useQuery({
     queryKey: queryKeys.vendorPurchaseOrders.facilities(vendorId),
@@ -39,24 +62,36 @@ export function useNewPOForm(vendorId: string) {
   const selectedFacilityObj = facilities.find((f) => f.id === newPOFacility)
 
   const { data: facilityProducts = [] } = useQuery({
-    queryKey: queryKeys.vendorPurchaseOrders.facilityProducts(vendorId, newPOFacility),
-    queryFn: () => getVendorFacilityProducts({ vendorId, facilityId: newPOFacility }),
+    queryKey: queryKeys.vendorPurchaseOrders.facilityProducts(
+      vendorId,
+      newPOFacility,
+      newPODate,
+    ),
+    queryFn: () =>
+      getVendorFacilityProducts({
+        vendorId,
+        facilityId: newPOFacility,
+        orderDate: newPODate || undefined,
+      }),
     enabled: !!newPOFacility,
   })
 
+  const trimmedSearch = productSearch.trim()
   const { data: searchResults = [] } = useQuery({
     queryKey: queryKeys.vendorPurchaseOrders.productSearch(
       vendorId,
       newPOFacility,
-      productSearch,
+      newPODate,
+      trimmedSearch,
     ),
     queryFn: () =>
       searchVendorProducts({
         vendorId,
         facilityId: newPOFacility || undefined,
-        query: productSearch,
+        query: trimmedSearch,
+        orderDate: newPODate || undefined,
       }),
-    enabled: productSearch.length >= 2,
+    enabled: trimmedSearch.length >= 2,
   })
 
   const searchTerm = productSearch.toLowerCase().trim()
@@ -74,12 +109,8 @@ export function useNewPOForm(vendorId: string) {
 
   const filteredCatalogProducts = useMemo(() => {
     if (searchTerm.length < 2) return []
-    const facilityIds = new Set(
-      facilityProducts.map((p) => normalizeSku(p.vendorItemNo)),
-    )
-    return searchResults.filter(
-      (p) => !facilityIds.has(normalizeSku(p.vendorItemNo)),
-    )
+    const listedIds = new Set(facilityProducts.map((p) => p.id))
+    return searchResults.filter((p) => !listedIds.has(p.id))
   }, [searchResults, facilityProducts, searchTerm])
 
   const displayedFacilityProducts = filteredFacilityProducts.slice(0, 50)
@@ -93,15 +124,16 @@ export function useNewPOForm(vendorId: string) {
     0
   )
 
+  const handleFacilityChange = useCallback((facilityId: string) => {
+    setNewPOFacility(facilityId)
+    setNewPOLineItems([])
+    setSelectedProductToAdd("")
+  }, [])
+
   const handleAddLineItem = useCallback(() => {
-    let product = facilityProducts.find((p) => p.id === selectedProductToAdd)
-    let isFromCatalog = false
-
-    if (!product) {
-      product = searchResults.find((p) => p.id === selectedProductToAdd)
-      isFromCatalog = true
-    }
-
+    const product =
+      facilityProducts.find((p) => p.id === selectedProductToAdd) ??
+      searchResults.find((p) => p.id === selectedProductToAdd)
     if (!product) return
 
     const productKey = normalizeSku(product.vendorItemNo)
@@ -110,64 +142,96 @@ export function useNewPOForm(vendorId: string) {
       return
     }
 
-    const price = product.contractPrice ?? product.listPrice ?? 0
+    setNewPOLineItems((prev) => [...prev, lineFromProduct(product)])
 
-    setNewPOLineItems((prev) => [
-      ...prev,
-      {
-        productId: product.id,
-        productName: product.description,
-        sku: product.vendorItemNo,
-        vendorItemNo: product.vendorItemNo,
-        lotSn: "",
-        quantity: 1,
-        unitPrice: price,
-        uom: product.uom,
-      },
-    ])
-
-    if (isFromCatalog && newPOFacility) {
-      toast.info("Product from catalog", {
-        description: "This product is not in the facility price file",
+    if (!product.onContract) {
+      toast.info("Off-contract product", {
+        description: "This item is not priced on a contract at this facility",
       })
     }
 
     setSelectedProductToAdd("")
     setProductSearch("")
-  }, [selectedProductToAdd, facilityProducts, searchResults, newPOLineItems, newPOFacility])
+  }, [selectedProductToAdd, facilityProducts, searchResults, newPOLineItems])
 
-  const handleScanProduct = useCallback(() => {
-    if (!scanInput.trim()) return
+  const lookupExactProduct = useCallback(
+    async (itemNumber: string): Promise<ExactProductMatch<VendorProductRow>> => {
+      const local = resolveExactProductMatch(
+        [...facilityProducts, ...searchResults],
+        itemNumber,
+      )
+      if (local.kind === "choose") return local
+      if (normalizeSku(itemNumber).length < 2) return local
+      const remote = await searchVendorProducts({
+        vendorId,
+        facilityId: newPOFacility || undefined,
+        query: itemNumber,
+        orderDate: newPODate || undefined,
+      })
+      const merged = resolveExactProductMatch(
+        [...facilityProducts, ...searchResults, ...remote],
+        itemNumber,
+      )
+      return merged.kind === "none" ? local : merged
+    },
+    [facilityProducts, searchResults, vendorId, newPOFacility, newPODate],
+  )
 
-    const term = scanInput.trim().toUpperCase()
-    const termKey = normalizeSku(scanInput)
-    const allProducts = newPOFacility ? facilityProducts : searchResults
+  const askForContractChoice = useCallback(
+    (itemNumber: string, options: readonly VendorProductRow[]) => {
+      setAddMethod("select")
+      setSelectedProductToAdd("")
+      setProductSearch(itemNumber)
+      toast.info("Choose a contract", {
+        description: `${itemNumber} is priced on ${options.length} contracts (${options
+          .map((o) => `${o.contractName ?? "contract"} ${formatCurrency(o.unitPrice, true)}`)
+          .join(", ")}). Pick the line to add from the product list.`,
+      })
+    },
+    [],
+  )
 
-    const matchesScan = (p: { vendorItemNo: string; description: string }) =>
-      normalizeSku(p.vendorItemNo) === termKey ||
-      p.vendorItemNo.toUpperCase().includes(term) ||
-      p.description.toUpperCase().includes(term)
-
-    let product = allProducts.find(matchesScan)
-
-    if (!product && newPOFacility) {
-      product = searchResults.find(matchesScan)
-      if (product) {
-        toast.info("Product from catalog", {
-          description: "This product is not in the facility price file - using list price",
-        })
-      }
+  const handleScanProduct = useCallback(async () => {
+    const scanned = scanInput.trim()
+    if (!scanned) return
+    const termKey = normalizeSku(scanned)
+    const existing = newPOLineItems.find(
+      (item) => normalizeSku(item.sku) === termKey,
+    )
+    if (existing) {
+      setNewPOLineItems((prev) =>
+        prev.map((item) =>
+          item.productId === existing.productId
+            ? { ...item, quantity: item.quantity + 1 }
+            : item,
+        ),
+      )
+      toast.success("Quantity updated", {
+        description: `${existing.productName} qty: ${existing.quantity + 1}`,
+      })
+      setScanInput("")
+      return
     }
 
-    if (!product) {
-      setExceptionProduct({
-        sku: scanInput.trim(),
-        name: "",
-        description: "",
-        lotSn: "",
-        unitPrice: "",
-        reason: "",
+    let found: ExactProductMatch<VendorProductRow>
+    try {
+      found = await lookupExactProduct(scanned)
+    } catch (err) {
+      toast.error("Scan lookup failed", {
+        description: err instanceof Error ? err.message : "Unknown error",
       })
+      return
+    }
+
+    if (found.kind === "choose") {
+      askForContractChoice(scanned, found.options)
+      setScanInput("")
+      return
+    }
+
+    const product = found.kind === "one" ? found.product : undefined
+    if (!product) {
+      setExceptionProduct({ ...EMPTY_EXCEPTION, sku: scanned })
       setShowExceptionForm(true)
       toast.info("Product not found", {
         description: "You can add this as a product exception",
@@ -175,38 +239,13 @@ export function useNewPOForm(vendorId: string) {
       return
     }
 
-    const price = product.contractPrice ?? product.listPrice ?? 0
-
-    const productKey = normalizeSku(product.vendorItemNo)
-    const existingIdx = newPOLineItems.findIndex(
-      (item) => normalizeSku(item.sku) === productKey
-    )
-    if (existingIdx !== -1) {
-      const updated = [...newPOLineItems]
-      updated[existingIdx].quantity += 1
-      setNewPOLineItems(updated)
-      toast.success("Quantity updated", {
-        description: `${product.description} qty: ${updated[existingIdx].quantity}`,
-      })
-    } else {
-      setNewPOLineItems((prev) => [
-        ...prev,
-        {
-          productId: product.id,
-          productName: product.description,
-          sku: product.vendorItemNo,
-          vendorItemNo: product.vendorItemNo,
-          lotSn: "",
-          quantity: 1,
-          unitPrice: price,
-          uom: product.uom,
-        },
-      ])
-      toast.success("Product added", { description: product.description })
-    }
+    setNewPOLineItems((prev) => [...prev, lineFromProduct(product)])
+    toast.success(product.onContract ? "Contract product added" : "Off-contract product added", {
+      description: product.description,
+    })
 
     setScanInput("")
-  }, [scanInput, facilityProducts, searchResults, newPOLineItems, newPOFacility])
+  }, [scanInput, newPOLineItems, lookupExactProduct, askForContractChoice])
 
   const handleScanKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") {
@@ -215,7 +254,7 @@ export function useNewPOForm(vendorId: string) {
     }
   }
 
-  const handleAddException = () => {
+  const handleAddException = async () => {
     if (!exceptionProduct.name || !exceptionProduct.unitPrice) {
       toast.error("Missing information", {
         description: "Please enter product name and price",
@@ -229,13 +268,44 @@ export function useNewPOForm(vendorId: string) {
       return
     }
 
+    const sku = exceptionProduct.sku.trim()
+    let exact: ExactProductMatch<VendorProductRow> = { kind: "none" }
+    if (sku) {
+      try {
+        exact = await lookupExactProduct(sku)
+      } catch {
+        exact = { kind: "none" }
+      }
+    }
+    if (exact.kind === "choose") {
+      setShowExceptionForm(false)
+      setExceptionProduct(EMPTY_EXCEPTION)
+      setScanInput("")
+      askForContractChoice(sku, exact.options)
+      return
+    }
+    if (exact.kind === "one" && exact.product.onContract) {
+      const contractProduct = exact.product
+      const key = normalizeSku(contractProduct.vendorItemNo)
+      if (!newPOLineItems.some((item) => normalizeSku(item.sku) === key)) {
+        setNewPOLineItems((prev) => [...prev, lineFromProduct(contractProduct)])
+      }
+      toast.info("Item is on contract", {
+        description: `${contractProduct.vendorItemNo} is priced on ${contractProduct.contractName ?? "a contract"}, so it was added at the contract price instead of as an exception.`,
+      })
+      setShowExceptionForm(false)
+      setExceptionProduct(EMPTY_EXCEPTION)
+      setScanInput("")
+      return
+    }
     setNewPOLineItems((prev) => [
       ...prev,
       {
         productId: `exception-${Date.now()}`,
-        productName: `${exceptionProduct.name} (Exception)`,
+        productName: exceptionProduct.name,
         description: exceptionProduct.description,
-        sku: exceptionProduct.sku || `EXC-${Date.now()}`,
+        sku,
+        vendorItemNo: sku || undefined,
         lotSn: exceptionProduct.lotSn,
         quantity: 1,
         unitPrice: price,
@@ -247,13 +317,13 @@ export function useNewPOForm(vendorId: string) {
 
     toast.success("Exception product added", { description: exceptionProduct.name })
     setShowExceptionForm(false)
-    setExceptionProduct({ sku: "", name: "", description: "", lotSn: "", unitPrice: "", reason: "" })
+    setExceptionProduct(EMPTY_EXCEPTION)
     setScanInput("")
   }
 
   const handleCancelException = () => {
     setShowExceptionForm(false)
-    setExceptionProduct({ sku: "", name: "", description: "", lotSn: "", unitPrice: "", reason: "" })
+    setExceptionProduct(EMPTY_EXCEPTION)
     setScanInput("")
   }
 
@@ -292,12 +362,12 @@ export function useNewPOForm(vendorId: string) {
     setAddMethod("select")
     setShowExceptionForm(false)
     setSelectedProductToAdd("")
-    setExceptionProduct({ sku: "", name: "", description: "", lotSn: "", unitPrice: "", reason: "" })
+    setExceptionProduct(EMPTY_EXCEPTION)
   }
 
   return {
     newPOFacility,
-    setNewPOFacility,
+    setNewPOFacility: handleFacilityChange,
     newPOType,
     setNewPOType,
     newPODate,

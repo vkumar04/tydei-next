@@ -66,6 +66,7 @@ import { EntryModeTabs } from "@/components/vendor/contracts/submission"
 import {
   CapitalLineItemsEditor,
   buildSeededCapitalLineItem,
+  capitalDraftsScheduleProblem,
   customScheduleRowsToSave,
   resolveSeededFinancedTotal,
   type CapitalLineItemDraft,
@@ -436,24 +437,27 @@ export function NewContractClient({
             : equipmentSchedule?.cadence === "quarterly"
               ? 3
               : 1
-      setCapitalItems([
-        buildSeededCapitalLineItem({
-          financedTotal: resolveSeededFinancedTotal({
-            capitalCost: data.capitalCost,
-            totalValue: data.totalValue,
-            fallback: equipmentSchedule?.total ?? form.getValues("annualValue"),
-          }),
-          description: data.description,
-          contractName: data.contractName,
-          downPayment: data.downPayment,
-          interestRatePercent: data.interestRatePercent,
-          termMonths: equipmentSchedule
-            ? equipmentSchedule.rows.length * stepMonths
-            : data.termMonths,
-          paymentCadence: equipmentSchedule?.cadence ?? data.paymentCadence,
-          customRows: equipmentSchedule?.rows,
+      const seededCapitalItem = buildSeededCapitalLineItem({
+        financedTotal: resolveSeededFinancedTotal({
+          capitalCost: data.capitalCost,
+          totalValue: data.totalValue,
+          fallback: equipmentSchedule?.total ?? form.getValues("annualValue"),
         }),
-      ])
+        description: data.description,
+        contractName: data.contractName,
+        downPayment: data.downPayment,
+        interestRatePercent: data.interestRatePercent,
+        termMonths: equipmentSchedule
+          ? equipmentSchedule.rows.length * stepMonths
+          : data.termMonths,
+        paymentCadence: equipmentSchedule?.cadence ?? data.paymentCadence,
+        customRows: equipmentSchedule?.rows,
+      })
+      setCapitalItems([seededCapitalItem])
+      const seededScheduleProblem = capitalDraftsScheduleProblem([seededCapitalItem])
+      if (seededScheduleProblem) {
+        notes.push(`Capital schedule needs a correction before saving. ${seededScheduleProblem}`)
+      }
     }
 
     const matchedId = matchOrCreateVendorId(data.vendorName ?? "", vendors)
@@ -502,7 +506,9 @@ export function NewContractClient({
     let resolvedScopes: Record<string, { id: string; name: string }[]> = {}
     if (scopeLabels.length > 0) {
       try {
-        resolvedScopes = await resolveExtractedScopeCategories(scopeLabels)
+        resolvedScopes = await resolveExtractedScopeCategories(scopeLabels, {
+          vendorName: data.vendorName,
+        })
       } catch (err) {
         console.error("[new-contract] resolveExtractedScopeCategories failed", err)
       }
@@ -661,6 +667,16 @@ export function NewContractClient({
       return
     }
 
+    const capitalType =
+      form.getValues("contractType") === "tie_in" || form.getValues("contractType") === "capital"
+    const scheduleProblem = capitalType ? capitalDraftsScheduleProblem(capitalItems) : null
+    if (scheduleProblem) {
+      toast.error(`Fix the capital schedule before saving. ${scheduleProblem}`, {
+        duration: 12_000,
+      })
+      return
+    }
+
     if (!termScopesAreChosen()) return
 
     if (extractionComplete) {
@@ -716,7 +732,10 @@ export function NewContractClient({
   }
 
   async function runPostCreateSideEffects(contractId: string) {
-    for (const it of capitalItems) {
+    const savedType = form.getValues("contractType")
+    const capitalItemsToSave =
+      savedType === "tie_in" || savedType === "capital" ? capitalItems : []
+    for (const it of capitalItemsToSave) {
       const res = await createCapitalLineItemSafe(contractId, {
         description: it.description,
         itemNumber: it.itemNumber || null,
@@ -732,7 +751,7 @@ export function NewContractClient({
         toast.error(`Contract saved, but a capital line item failed to persist: ${res.error}`)
       }
     }
-    const customSchedule = customScheduleRowsToSave(capitalItems)
+    const customSchedule = customScheduleRowsToSave(capitalItemsToSave)
     if (customSchedule.unsupported) {
       toast.warning(
         "Per-period capital amounts are saved only when the contract has one capital item. The even-split schedule was kept.",

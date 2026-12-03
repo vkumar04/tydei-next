@@ -49,6 +49,9 @@ const updatedAlerts: Array<{ id: string; data: Record<string, unknown> }> = []
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    invoice: {
+      findMany: vi.fn(async () => []),
+    },
     alert: {
       findMany: vi.fn(
         async ({ where }: { where?: Record<string, unknown> } = {}) => {

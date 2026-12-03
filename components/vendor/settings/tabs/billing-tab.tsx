@@ -1,8 +1,11 @@
+"use client"
+
+import { useQuery } from "@tanstack/react-query"
+import { Crown, CreditCard, Info } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Separator } from "@/components/ui/separator"
-import { Crown, Pencil } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
   TableBody,
@@ -11,110 +14,186 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { getVendorBilling } from "@/lib/actions/vendor-billing"
+import { queryKeys } from "@/lib/query-keys"
+import { formatCurrencyIn, formatDate } from "@/lib/formatting"
 
-const INVOICES = [
-  { date: "Jan 1, 2024", description: "Enterprise Plan - Monthly", amount: "$2,499.00" },
-  { date: "Dec 1, 2023", description: "Enterprise Plan - Monthly", amount: "$2,499.00" },
-  { date: "Nov 1, 2023", description: "Enterprise Plan - Monthly", amount: "$2,499.00" },
-]
+export interface BillingTabProps {
+  vendorId: string
+}
 
-export function BillingTab() {
+function statusLabel(status: string): string {
+  return status.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase())
+}
+
+function EmptyBilling({ title, body }: { title: string; body: string }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Billing</CardTitle>
+        <CardDescription>Your subscription and invoices</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex items-start gap-3 rounded-lg border bg-muted/40 p-4">
+          <Info className="mt-0.5 size-4 text-muted-foreground" />
+          <div className="space-y-1">
+            <p className="font-medium">{title}</p>
+            <p className="text-sm text-muted-foreground">{body}</p>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+export function BillingTab({ vendorId }: BillingTabProps) {
+  const { data, isLoading, isError } = useQuery({
+    queryKey: queryKeys.settings.vendorBilling(vendorId),
+    queryFn: () => getVendorBilling(),
+    staleTime: 5 * 60_000,
+  })
+
+  if (isError) {
+    return (
+      <EmptyBilling
+        title="Billing details couldn't be loaded"
+        body="Something went wrong loading your billing details. Refresh the page to try again."
+      />
+    )
+  }
+
+  if (isLoading || !data) {
+    return <Skeleton className="h-64 w-full rounded-xl" />
+  }
+
+  if (data.status === "not_configured" || data.status === "no_customer" || data.status === "no_organization") {
+    return (
+      <EmptyBilling
+        title="No billing account yet"
+        body="Your organization has no subscription on file. Contact your account manager to set up billing."
+      />
+    )
+  }
+
+  if (data.status === "unavailable") {
+    return (
+      <EmptyBilling
+        title="Billing details are unavailable right now"
+        body="We couldn't reach the billing provider. Try again in a few minutes."
+      />
+    )
+  }
+
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
           <CardTitle>Current Plan</CardTitle>
-          <CardDescription>Manage your subscription and billing</CardDescription>
+          <CardDescription>Your organization&apos;s subscription</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="rounded-lg border-2 border-primary/20 bg-primary/5 p-6">
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="mb-2 flex items-center gap-2">
-                  <Crown className="h-5 w-5 text-primary" />
-                  <h3 className="text-lg font-semibold">Enterprise Plan</h3>
+        <CardContent className="space-y-4">
+          {data.subscriptions.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No active subscription.</p>
+          ) : (
+            data.subscriptions.map((sub) => (
+              <div key={sub.id} className="rounded-lg border-2 border-primary/20 bg-primary/5 p-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <div className="mb-2 flex items-center gap-2">
+                      <Crown className="h-5 w-5 text-primary" />
+                      <h3 className="text-lg font-semibold">{sub.planName}</h3>
+                    </div>
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-3xl font-bold">
+                        {formatCurrencyIn(sub.monthlyAmount, sub.currency)}
+                      </span>
+                      <span className="text-muted-foreground">/month</span>
+                    </div>
+                  </div>
+                  <Badge variant="outline">{statusLabel(sub.status)}</Badge>
                 </div>
-                <p className="mb-4 text-sm text-muted-foreground">Unlimited AI credits</p>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-3xl font-bold">Custom</span>
-                  <span className="text-muted-foreground">pricing</span>
-                </div>
+                {sub.currentPeriodEnd ? (
+                  <p className="mt-4 text-sm text-muted-foreground">
+                    {sub.cancelAtPeriodEnd ? "Ends" : "Renews"} {formatDate(sub.currentPeriodEnd)}
+                  </p>
+                ) : null}
               </div>
-              <Badge className="bg-primary/10 text-primary hover:bg-primary/10">Active</Badge>
-            </div>
-            <Separator className="my-4" />
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Next billing date: February 1, 2024</span>
-              <Button variant="outline" size="sm">
-                Manage Plan
-              </Button>
-            </div>
-          </div>
+            ))
+          )}
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
           <CardTitle>Payment Method</CardTitle>
-          <CardDescription>Manage your payment information</CardDescription>
+          <CardDescription>The card on file for your organization</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between rounded-lg border p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-16 items-center justify-center rounded border bg-muted">
-                <span className="text-xs font-bold tracking-wide text-foreground">VISA</span>
-              </div>
+        <CardContent>
+          {data.paymentMethod ? (
+            <div className="flex items-center gap-3 rounded-lg border p-4">
+              <CreditCard className="size-5 text-muted-foreground" />
               <div>
-                <p className="font-medium">Visa ending in 4242</p>
-                <p className="text-sm text-muted-foreground">Expires 12/2025</p>
+                <p className="font-medium capitalize">
+                  {data.paymentMethod.brand} ending in {data.paymentMethod.last4}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Expires {String(data.paymentMethod.expMonth).padStart(2, "0")}/{data.paymentMethod.expYear}
+                </p>
               </div>
             </div>
-            <Button variant="ghost" size="sm">
-              <Pencil className="h-4 w-4" />
-            </Button>
-          </div>
-          <Button variant="outline" className="w-full">
-            Add Payment Method
-          </Button>
+          ) : (
+            <p className="text-sm text-muted-foreground">No card on file.</p>
+          )}
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
           <CardTitle>Billing History</CardTitle>
-          <CardDescription>View and download past invoices</CardDescription>
+          <CardDescription>Your most recent invoices</CardDescription>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead>Amount</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {INVOICES.map((invoice) => (
-                <TableRow key={invoice.date}>
-                  <TableCell>{invoice.date}</TableCell>
-                  <TableCell>{invoice.description}</TableCell>
-                  <TableCell>{invoice.amount}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className="border-primary/40 text-primary">
-                      Paid
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <Button variant="ghost" size="sm">
-                      Download
-                    </Button>
-                  </TableCell>
+          {data.invoices.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No invoices yet.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Period</TableHead>
+                  <TableHead>Amount</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead />
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {data.invoices.map((invoice) => (
+                  <TableRow key={invoice.id}>
+                    <TableCell>{formatDate(invoice.date)}</TableCell>
+                    <TableCell>{invoice.period ?? "—"}</TableCell>
+                    <TableCell>{formatCurrencyIn(invoice.amount, invoice.currency)}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{statusLabel(invoice.status)}</Badge>
+                    </TableCell>
+                    <TableCell>
+                      {invoice.pdfUrl ? (
+                        <Button variant="ghost" size="sm" asChild>
+                          <a
+                            href={invoice.pdfUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Download invoice ${invoice.number ?? ""} from ${formatDate(invoice.date)}`.replace(/\s+/g, " ")}
+                          >
+                            Download
+                          </a>
+                        </Button>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
     </div>

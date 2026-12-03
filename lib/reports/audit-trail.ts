@@ -1,3 +1,5 @@
+export const AUDIT_LINE_DISPLAY_CAP = 250
+
 export interface AuditContractInfo {
   id: string
   name: string

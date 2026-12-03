@@ -2,7 +2,7 @@
 
 import { useMountTime } from "@/hooks/use-mount-time"
 import { keyedBy } from "@/lib/utils/keyed-list"
-import { formatCurrency, formatDate } from "@/lib/formatting"
+import { formatCurrency, formatDate, formatSignedPercent } from "@/lib/formatting"
 import type { ProposalVerdict } from "@/lib/prospective-analysis/proposal-verdict"
 import type { PricingFileAnalysis } from "@/lib/prospective-analysis/pricing-file-analysis"
 import type { VendorLookbackComparison } from "@/lib/actions/prospective-analysis"
@@ -241,7 +241,7 @@ export function ProposalReportPrint({
             />
             <FactRow
               label="Avg variance"
-              value={`${pricing.summary.avgVariancePercent.toFixed(1)}%`}
+              value={formatSignedPercent(pricing.summary.avgVariancePercent)}
             />
             <FactRow
               label="Proposed annual spend"

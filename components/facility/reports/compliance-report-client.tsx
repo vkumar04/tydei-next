@@ -22,6 +22,7 @@ import {
 import { queryKeys } from "@/lib/query-keys"
 import { formatNumber } from "@/lib/formatting"
 import { evaluatePurchaseCompliance } from "@/lib/actions/analytics/purchase-compliance"
+import { parseComplianceWindow } from "@/lib/contracts/compliance-window"
 
 const TODAY_ISO = () => new Date().toISOString().slice(0, 10)
 const NINETY_DAYS_AGO_ISO = () => {
@@ -104,6 +105,28 @@ export function buildViolationScopeLabel(scanTruncated: boolean): string {
     : "violations · all purchases in this window"
 }
 
+const VIOLATION_TYPE_LABEL: Record<string, string> = {
+  OFF_CONTRACT_VENDOR: "Vendor not on contract",
+  OUT_OF_PERIOD: "Outside contract scope",
+  UNAPPROVED_ITEM: "Item not on contract",
+  PRICE_VARIANCE: "Paid above contract price",
+  UOM_REVIEW: "Needs review: unit of measure differs",
+}
+
+export function violationTypeLabel(type: string): string {
+  return VIOLATION_TYPE_LABEL[type] ?? type.replace(/_/g, " ").toLowerCase()
+}
+
+export function needsReviewLabel(byType: Record<string, number>): string | null {
+  const count = byType.UOM_REVIEW ?? 0
+  if (count <= 0) return null
+  return `${count.toLocaleString()} need review (unit of measure differs); counted as not compliant`
+}
+
+export function formatComplianceRate(pct: number | null): string {
+  return pct === null ? "—" : `${pct.toFixed(1)}%`
+}
+
 function severityBadge(s: "ACCEPTABLE" | "WARNING" | "CRITICAL") {
   if (s === "CRITICAL") return <Badge variant="destructive">Critical</Badge>
   if (s === "WARNING") return <Badge variant="secondary">Warning</Badge>
@@ -114,8 +137,12 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
   const [from, setFrom] = useState<string>(NINETY_DAYS_AGO_ISO())
   const [to, setTo] = useState<string>(TODAY_ISO())
 
-  const { data, isLoading, isFetching } = useQuery({
+  const range = parseComplianceWindow(from, to)
+  const clientWindowError = range.ok ? null : range.error
+
+  const { data: result, isLoading, isFetching } = useQuery({
     queryKey: queryKeys.analytics.purchaseCompliance(facilityId, { from, to }),
+    enabled: range.ok,
     queryFn: () =>
       evaluatePurchaseCompliance({
         fromDate: from,
@@ -125,6 +152,8 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
     staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,
   })
+  const data = result?.ok ? result : null
+  const windowError = clientWindowError ?? (result && !result.ok ? result.error : null)
 
   const sampleNotice = data
     ? buildAuditSampleNotice({
@@ -190,7 +219,16 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
         </div>
       </div>
 
-      {isLoading || !data ? (
+      {windowError ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+        >
+          {windowError}
+        </p>
+      ) : null}
+
+      {windowError ? null : isLoading || !data ? (
         <Skeleton className="h-32 w-full" />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -201,7 +239,9 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold">{data.complianceRatePct}%</div>
+              <div className="text-3xl font-bold">
+                {formatComplianceRate(data.complianceRatePct)}
+              </div>
               <p className="text-xs text-muted-foreground">
                 {buildComplianceRateSubtitle({
                   compliantPurchases: data.compliantPurchases,
@@ -209,6 +249,11 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
                   scanTruncated: data.scanTruncated,
                 })}
               </p>
+              {needsReviewLabel(data.byType) ? (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  {needsReviewLabel(data.byType)}
+                </p>
+              ) : null}
             </CardContent>
           </Card>
           <Card>
@@ -246,7 +291,7 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
                 {Object.entries(data.byType).map(([t, n]) => (
                   <div key={t} className="flex justify-between">
                     <span className="text-muted-foreground">
-                      {t.replace(/_/g, " ").toLowerCase()}
+                      {violationTypeLabel(t)}
                     </span>
                     <span className="font-mono">{formatNumber(n)}</span>
                   </div>
@@ -288,7 +333,11 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
           )}
         </CardHeader>
         <CardContent>
-          {isLoading || !data ? (
+          {windowError ? (
+            <p className="py-12 text-center text-sm text-muted-foreground">
+              Fix the date range to see the audit.
+            </p>
+          ) : isLoading || !data ? (
             <Skeleton className="h-64 w-full" />
           ) : data.totalPurchases === 0 ? (
             <p className="py-12 text-center text-sm text-muted-foreground">

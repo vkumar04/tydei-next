@@ -185,11 +185,13 @@ describe("getRenewalTasks", () => {
 describe("toggleRenewalTask", () => {
   it("creates a row with completedBy/completedAt when completed=true", async () => {
     contractRows = [{ id: "c-1" }]
-    const result = await toggleRenewalTask({
+    const res = await toggleRenewalTask({
       contractId: "c-1",
       taskKey: "prepare-negotiation-strategy",
       completed: true,
     })
+    if (!res.ok) throw new Error(res.error)
+    const result = res.task
     expect(result.persisted).toBe(true)
     expect(result.completed).toBe(true)
     expect(result.completedById).toBe("user-1")
@@ -207,11 +209,13 @@ describe("toggleRenewalTask", () => {
       taskKey: "prepare-negotiation-strategy",
       completed: true,
     })
-    const result = await toggleRenewalTask({
+    const res = await toggleRenewalTask({
       contractId: "c-1",
       taskKey: "prepare-negotiation-strategy",
       completed: false,
     })
+    if (!res.ok) throw new Error(res.error)
+    const result = res.task
     expect(result.completed).toBe(false)
     expect(result.completedById).toBeNull()
     expect(result.completedAt).toBeNull()
@@ -233,33 +237,36 @@ describe("toggleRenewalTask", () => {
       taskKey: "draft-renewal-terms",
       completed: true,
     })
-    expect(first.completed).toBe(true)
-    expect(second.completed).toBe(true)
-    expect(second.completedById).toBe("user-1")
+    if (!first.ok || !second.ok) throw new Error("toggle failed")
+    expect(first.task.completed).toBe(true)
+    expect(second.task.completed).toBe(true)
+    expect(second.task.completedById).toBe("user-1")
     expect(taskRows).toHaveLength(1)
   })
 
-  it("throws when contract not owned by facility", async () => {
+  it("returns a typed error when contract not owned by facility", async () => {
     contractRows = []
-    await expect(
-      toggleRenewalTask({
-        contractId: "c-other",
-        taskKey: "review-performance",
-        completed: true,
-      }),
-    ).rejects.toThrow(/contract not found/i)
+    const res = await toggleRenewalTask({
+      contractId: "c-other",
+      taskKey: "review-performance",
+      completed: true,
+    })
+    expect(res.ok).toBe(false)
+    if (res.ok) return
+    expect(res.error).toMatch(/contract not found/i)
     expect(logAuditMock).not.toHaveBeenCalled()
     expect(taskRows).toHaveLength(0)
   })
 
-  it("throws on unknown taskKey", async () => {
+  it("returns a typed error on unknown taskKey", async () => {
     contractRows = [{ id: "c-1" }]
-    await expect(
-      toggleRenewalTask({
-        contractId: "c-1",
-        taskKey: "not-a-real-key",
-        completed: true,
-      }),
-    ).rejects.toThrow(/unknown renewal task key/i)
+    const res = await toggleRenewalTask({
+      contractId: "c-1",
+      taskKey: "not-a-real-key",
+      completed: true,
+    })
+    expect(res.ok).toBe(false)
+    if (res.ok) return
+    expect(res.error).toMatch(/unknown renewal task/i)
   })
 })

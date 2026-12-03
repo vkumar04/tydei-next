@@ -42,14 +42,12 @@ export function SiteHeader() {
             </Button>
           ) : (
             <>
-              <Link href="/login">
-                <Button variant="ghost" size="sm">
-                  Sign In
-                </Button>
-              </Link>
-              <Link href="/sign-up">
-                <Button size="sm">Get Started</Button>
-              </Link>
+              <Button variant="ghost" size="sm" asChild>
+                <Link href="/login">Sign In</Link>
+              </Button>
+              <Button size="sm" asChild>
+                <Link href="/contact">Request Access</Link>
+              </Button>
             </>
           )}
         </div>
@@ -59,6 +57,8 @@ export function SiteHeader() {
           size="icon"
           className="md:hidden"
           onClick={() => setMobileOpen(!mobileOpen)}
+          aria-label={mobileOpen ? "Close menu" : "Open menu"}
+          aria-expanded={mobileOpen}
         >
           {mobileOpen ? <X className="size-5" /> : <Menu className="size-5" />}
         </Button>
@@ -79,7 +79,7 @@ export function SiteHeader() {
                     <Link href="/login">Sign In</Link>
                   </Button>
                   <Button size="sm" asChild className="flex-1">
-                    <Link href="/sign-up">Get Started</Link>
+                    <Link href="/contact">Request Access</Link>
                   </Button>
                 </>
               )}

@@ -4,10 +4,15 @@ import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatPercent } from "@/lib/formatting"
 import { getContractTieInBundle } from "@/lib/actions/contracts/tie-in"
 import { queryKeys } from "@/lib/query-keys"
+import {
+  BUNDLE_MODE_LABELS,
+  BUNDLE_STATUS_LABELS,
+} from "@/lib/contracts/bundle-labels"
 
 interface ContractTieInCardProps {
   contractId: string
@@ -36,24 +41,18 @@ export function ContractTieInCard({ contractId }: ContractTieInCardProps) {
     return null
   }
 
-  const { bundle } = data
-  const evaluation = bundle.evaluation as {
-    complianceStatus: "compliant" | "non_compliant" | "partial"
-    baseRebate: number
-    totalRebate: number
-    bonusRebate?: number
-    failingMembers?: string[]
-    weightedCompliancePercent?: number
-  }
+  const { id, status } = data.bundle
+  const { summary, complianceMode } = status
 
   const statusVariant: "default" | "secondary" | "destructive" =
-    evaluation.complianceStatus === "compliant"
+    summary.complianceStatus === "compliant"
       ? "default"
-      : evaluation.complianceStatus === "partial"
+      : summary.complianceStatus === "partial"
         ? "secondary"
         : "destructive"
 
-  const statusLabel = evaluation.complianceStatus.replace("_", " ")
+  const showWeight = complianceMode === "proportional"
+  const showRebate = complianceMode === "cross_vendor"
 
   return (
     <Card>
@@ -61,44 +60,46 @@ export function ContractTieInCard({ contractId }: ContractTieInCardProps) {
         <div>
           <CardTitle>Tie-In Bundle</CardTitle>
           <p className="text-xs text-muted-foreground pt-1">
-            Mode: {bundle.complianceMode.replace(/_/g, " ")}
-            {bundle.bonusMultiplier != null &&
-              ` · Bonus multiplier ${Number(bundle.bonusMultiplier).toFixed(2)}×`}
+            {BUNDLE_MODE_LABELS[complianceMode]}
           </p>
         </div>
-        <Badge variant={statusVariant} className="capitalize shrink-0">
-          {statusLabel}
-        </Badge>
+        <div className="flex shrink-0 items-center gap-2">
+          <Badge variant={statusVariant}>
+            {BUNDLE_STATUS_LABELS[summary.complianceStatus]}
+          </Badge>
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/dashboard/contracts/bundles/${id}`}>View bundle</Link>
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
-            <div className="text-xs text-muted-foreground">Base Rebate</div>
+            <div className="text-xs text-muted-foreground">Bundle Spend</div>
             <div className="text-lg font-semibold tabular-nums">
-              {formatCurrency(Number(evaluation.baseRebate))}
+              {formatCurrency(summary.totalSpend)}
             </div>
           </div>
-          {"bonusRebate" in evaluation && evaluation.bonusRebate !== undefined && (
+          {summary.overallCompliancePercent != null && (
             <div>
-              <div className="text-xs text-muted-foreground">Bonus</div>
+              <div className="text-xs text-muted-foreground">Weighted Compliance</div>
               <div className="text-lg font-semibold tabular-nums">
-                {formatCurrency(Number(evaluation.bonusRebate))}
+                {formatPercent(summary.overallCompliancePercent, 1)}
               </div>
             </div>
           )}
-          {"weightedCompliancePercent" in evaluation &&
-            evaluation.weightedCompliancePercent !== undefined && (
-              <div>
-                <div className="text-xs text-muted-foreground">Weighted Compliance</div>
-                <div className="text-lg font-semibold tabular-nums">
-                  {Number(evaluation.weightedCompliancePercent).toFixed(1)}%
-                </div>
+          {summary.facilityBonus != null && (
+            <div>
+              <div className="text-xs text-muted-foreground">Facility Bonus</div>
+              <div className="text-lg font-semibold tabular-nums">
+                {formatCurrency(summary.facilityBonus)}
               </div>
-            )}
+            </div>
+          )}
           <div>
-            <div className="text-xs text-muted-foreground">Total Rebate</div>
+            <div className="text-xs text-muted-foreground">Rebate Earned</div>
             <div className="text-lg font-semibold tabular-nums">
-              {formatCurrency(Number(evaluation.totalRebate))}
+              {formatCurrency(summary.rebateEarned)}
             </div>
           </div>
         </div>
@@ -110,48 +111,58 @@ export function ContractTieInCard({ contractId }: ContractTieInCardProps) {
           <table className="w-full text-sm">
             <thead className="text-xs text-muted-foreground">
               <tr className="border-b">
-                <th className="py-2 text-left font-medium">Contract</th>
-                <th className="py-2 text-right font-medium">Weight</th>
+                <th className="py-2 text-left font-medium">Member</th>
+                {showWeight && <th className="py-2 text-right font-medium">Weight</th>}
                 <th className="py-2 text-right font-medium">Minimum</th>
                 <th className="py-2 text-right font-medium">Spend</th>
-                <th className="py-2 text-right font-medium">Rebate</th>
+                {showRebate && <th className="py-2 text-right font-medium">Rebate</th>}
                 <th className="py-2 text-center font-medium">Status</th>
               </tr>
             </thead>
             <tbody>
-              {bundle.members.map((m) => (
-                <tr key={m.contractId} className="border-b last:border-0 hover:bg-muted/30">
+              {status.members.map((m) => (
+                <tr key={m.memberId} className="border-b last:border-0 hover:bg-muted/30">
                   <td className="py-2">
-                    <Link
-                      href={`/dashboard/contracts/${m.contractId}`}
-                      className="font-medium hover:underline"
-                    >
-                      {m.contractName}
-                    </Link>
-                    <div className="text-xs text-muted-foreground">
-                      {m.vendorName}
-                    </div>
+                    {m.contractId ? (
+                      <Link
+                        href={`/dashboard/contracts/${m.contractId}`}
+                        className="font-medium hover:underline"
+                      >
+                        {m.label}
+                      </Link>
+                    ) : (
+                      <span className="font-medium">{m.label}</span>
+                    )}
+                    {m.contractId && m.vendorName && (
+                      <div className="text-xs text-muted-foreground">
+                        {m.vendorName}
+                      </div>
+                    )}
+                  </td>
+                  {showWeight && (
+                    <td className="py-2 text-right tabular-nums">
+                      {formatPercent(m.weightPercent, 0)}
+                    </td>
+                  )}
+                  <td className="py-2 text-right tabular-nums">
+                    {m.minimumSpend > 0 ? formatCurrency(m.minimumSpend) : "—"}
                   </td>
                   <td className="py-2 text-right tabular-nums">
-                    {Number(m.weightPercent).toFixed(0)}%
+                    {formatCurrency(m.currentSpend)}
                   </td>
-                  <td className="py-2 text-right tabular-nums">
-                    {m.minimumSpend != null ? formatCurrency(Number(m.minimumSpend)) : "—"}
-                  </td>
-                  <td className="py-2 text-right tabular-nums">
-                    {formatCurrency(Number(m.currentSpend))}
-                  </td>
-                  <td className="py-2 text-right tabular-nums">
-                    {formatCurrency(Number(m.currentRebate))}
-                  </td>
+                  {showRebate && (
+                    <td className="py-2 text-right tabular-nums">
+                      {formatCurrency(m.rebate ?? 0)}
+                    </td>
+                  )}
                   <td className="py-2 text-center">
-                    {m.compliantSoFar ? (
+                    {m.compliant ? (
                       <Badge variant="default" className="text-xs">
-                        met
+                        Met
                       </Badge>
                     ) : (
                       <Badge variant="destructive" className="text-xs">
-                        under
+                        {formatCurrency(m.shortfall)} short
                       </Badge>
                     )}
                   </td>

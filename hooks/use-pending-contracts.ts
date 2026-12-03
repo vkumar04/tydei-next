@@ -73,15 +73,34 @@ function invalidateAllContractDownstream(qc: ReturnType<typeof useQueryClient>) 
   ])
 }
 
+export async function refuseStaleReview(
+  qc: Pick<ReturnType<typeof useQueryClient>, "invalidateQueries">,
+  message: string,
+): Promise<void> {
+  toast.error(message, { duration: 12_000 })
+  await qc.invalidateQueries({ queryKey: queryKeys.pendingContracts.all })
+}
+
 export function useApprovePendingContract() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, reviewedBy }: { id: string; reviewedBy: string }) =>
-      approvePendingContract(id, reviewedBy),
+    mutationFn: ({
+      id,
+      reviewedBy,
+      submittedAt,
+    }: {
+      id: string
+      reviewedBy: string
+      submittedAt: string
+    }) => approvePendingContract(id, reviewedBy, submittedAt),
     onSuccess: async (result) => {
+      if (!result.ok) {
+        await refuseStaleReview(qc, result.error)
+        return
+      }
       await invalidateAllContractDownstream(qc)
       toast.success("Contract approved")
-      warnRecomputeFailures("Contract approval", result)
+      warnRecomputeFailures("Contract approval", result.data)
     },
     onError: (e) => toast.error(e.message || "Failed to approve"),
   })
@@ -90,9 +109,22 @@ export function useApprovePendingContract() {
 export function useRejectPendingContract() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, reviewedBy, notes }: { id: string; reviewedBy: string; notes: string }) =>
-      rejectPendingContract(id, reviewedBy, notes),
-    onSuccess: async () => {
+    mutationFn: ({
+      id,
+      reviewedBy,
+      notes,
+      submittedAt,
+    }: {
+      id: string
+      reviewedBy: string
+      notes: string
+      submittedAt: string
+    }) => rejectPendingContract(id, reviewedBy, notes, submittedAt),
+    onSuccess: async (result) => {
+      if (!result.ok) {
+        await refuseStaleReview(qc, result.error)
+        return
+      }
       await qc.invalidateQueries({ queryKey: queryKeys.pendingContracts.all })
       toast.success("Contract rejected")
     },
@@ -103,9 +135,22 @@ export function useRejectPendingContract() {
 export function useRequestRevision() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, reviewedBy, notes }: { id: string; reviewedBy: string; notes: string }) =>
-      requestRevision(id, reviewedBy, notes),
-    onSuccess: async () => {
+    mutationFn: ({
+      id,
+      reviewedBy,
+      notes,
+      submittedAt,
+    }: {
+      id: string
+      reviewedBy: string
+      notes: string
+      submittedAt: string
+    }) => requestRevision(id, reviewedBy, notes, submittedAt),
+    onSuccess: async (result) => {
+      if (!result.ok) {
+        await refuseStaleReview(qc, result.error)
+        return
+      }
       await qc.invalidateQueries({ queryKey: queryKeys.pendingContracts.all })
       toast.success("Revision requested")
     },

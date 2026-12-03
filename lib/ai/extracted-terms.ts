@@ -269,19 +269,57 @@ const ALL_SCOPE_FILLER = new Set([
   "co",
 ])
 
-function isAllProductsPhrase(raw: string, vendorName: string | null | undefined): boolean {
-  const text = raw.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
-  if (!/^all\b/.test(text) || !ALL_SCOPE_NOUN.test(text)) return false
-  const vendorWords = new Set(
+function scopeWordKey(word: string): string {
+  return word.toLowerCase().replace(/[^a-z0-9]+/g, "")
+}
+
+function vendorNameWords(vendorName: string | null | undefined): Set<string> {
+  return new Set(
     (vendorName ?? "")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, " ")
       .split(" ")
       .filter((w) => w.length > 1),
   )
+}
+
+function isAllProductsPhrase(raw: string, vendorName: string | null | undefined): boolean {
+  const text = raw.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
+  if (!/^all\b/.test(text) || !ALL_SCOPE_NOUN.test(text)) return false
+  const vendorWords = vendorNameWords(vendorName)
   return text
     .split(" ")
     .every((w) => ALL_SCOPE_FILLER.has(w) || vendorWords.has(w))
+}
+
+const SCOPE_LABEL_KEPT_WORDS = new Set(["total", "net"])
+
+export function stripScopeLabelFiller(
+  label: string,
+  options: { vendorName?: string | null } = {},
+): string {
+  const vendorWords = vendorNameWords(options.vendorName)
+  const droppable = (word: string) => {
+    const parts = word
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim()
+      .split(" ")
+      .filter(Boolean)
+    if (parts.length === 0) return true
+    return parts.every(
+      (w) => (ALL_SCOPE_FILLER.has(w) && !SCOPE_LABEL_KEPT_WORDS.has(w)) || vendorWords.has(w),
+    )
+  }
+  const words = label.trim().split(/\s+/).filter(Boolean)
+  let start = 0
+  let end = words.length
+  while (start < end && droppable(words[start]!)) start += 1
+  while (end > start && droppable(words[end - 1]!)) end -= 1
+  return words
+    .slice(start, end)
+    .join(" ")
+    .replace(/^[^A-Za-z0-9(]+|[^A-Za-z0-9)]+$/g, "")
 }
 
 export function extractedTermScope(
@@ -303,14 +341,59 @@ export function extractedTermScope(
   return { appliesTo: "specific_category", scopeLabel: raw }
 }
 
-export function scopeLabelCandidates(label: string): string[] {
-  const whole = label.trim()
-  if (!whole) return []
-  const parts = whole
+function splitScopeLabel(label: string): string[] {
+  return label
     .split(/\s*(?:,|;|\/|&|\band\b)\s*/i)
     .map((p) => p.trim())
     .filter((p) => p.length > 1)
-  return Array.from(new Set([whole, ...parts]))
+}
+
+export function scopeLabelCandidateGroups(
+  label: string,
+  options: { vendorName?: string | null } = {},
+): string[][] {
+  const whole = label.trim()
+  if (!whole) return []
+  const seen = new Set<string>([scopeWordKey(whole)])
+  const fresh = (candidates: string[]) =>
+    candidates.filter((c) => {
+      const key = scopeWordKey(c)
+      if (c.length < 2 || !key || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  const stripped = stripScopeLabelFiller(whole, options)
+  const strippedGroup = fresh([stripped])
+  const parts = fresh(
+    [...splitScopeLabel(whole), ...splitScopeLabel(stripped)].flatMap((part) => [
+      part,
+      stripScopeLabelFiller(part, options),
+    ]),
+  )
+  return [[whole], strippedGroup, parts].filter((group) => group.length > 0)
+}
+
+export function scopeLabelCandidates(
+  label: string,
+  options: { vendorName?: string | null } = {},
+): string[] {
+  return scopeLabelCandidateGroups(label, options).flat()
+}
+
+export async function resolveScopeLabel<T>(
+  label: string,
+  lookup: (candidate: string) => Promise<T | null | undefined>,
+  options: { vendorName?: string | null } = {},
+): Promise<T[]> {
+  for (const group of scopeLabelCandidateGroups(label, options)) {
+    const hits: T[] = []
+    for (const candidate of group) {
+      const hit = await lookup(candidate)
+      if (hit != null) hits.push(hit)
+    }
+    if (hits.length > 0) return hits
+  }
+  return []
 }
 
 export function periodsPerYear(cadence: ExtractionPeriod): number {

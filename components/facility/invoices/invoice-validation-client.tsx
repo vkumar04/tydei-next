@@ -1,11 +1,16 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { AlertTriangle, RefreshCw } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useCanMutate } from "@/components/shared/auth/access-context"
 import {
   useApproveInvoice,
   useInvoiceSummary,
   useInvoices,
+  useMarkInvoicePaid,
+  useRevalidateAllInvoices,
 } from "@/hooks/use-invoices"
 import { toast } from "sonner"
 import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
@@ -14,7 +19,14 @@ import {
   formatExportDollars,
   formatExportPercent,
 } from "@/lib/reports/export-formatters"
-import { InvoiceDetailsDialog } from "./invoice-details-dialog"
+import { INVOICE_FLAG_LABEL, type InvoiceFlag } from "@/lib/invoices/validation"
+import {
+  invoiceStatusLabel,
+  isApprovedStatus,
+  isAwaitingReview,
+  isDisputeOpen,
+  isPaidStatus,
+} from "@/lib/invoices/status"
 import {
   InvoiceValidationHero,
   type InvoiceValidationHeroStats,
@@ -24,6 +36,7 @@ import {
   InvoiceDiscrepancyTable,
   type InvoiceRow,
 } from "./invoice-discrepancy-table"
+import { InvoiceReasonDialog, type InvoiceReasonRequest } from "./invoice-reason-dialog"
 import dynamic from "next/dynamic"
 
 const InvoiceImportDialog = dynamic(
@@ -48,6 +61,17 @@ interface InvoiceValidationClientProps {
 
 type TabValue = "awaiting" | "flagged" | "approved" | "disputed" | "all"
 
+const PAGE_SIZE = 200
+
+const EMPTY_STATS: InvoiceValidationHeroStats = {
+  totalInvoices: 0,
+  awaitingReview: 0,
+  awaitingWithFindings: 0,
+  flaggedVariance: 0,
+  flaggedVariancePercent: 0,
+  recovered: 0,
+}
+
 export function InvoiceValidationClient({
   facilityId,
   vendors,
@@ -57,13 +81,9 @@ export function InvoiceValidationClient({
   const [vendorFilter, setVendorFilter] = useState("all")
   const [disputeFilter, setDisputeFilter] = useState<"all" | "disputed">("all")
   const [activeTab, setActiveTab] = useState<TabValue>("awaiting")
-  const [selectedInvoices, setSelectedInvoices] = useState<string[]>([])
-  const [detailsDialogOpen, setDetailsDialogOpen] = useState(false)
-  const [selectedInvoice, setSelectedInvoice] = useState<InvoiceRow | null>(
-    null,
-  )
   const [disputeDialogInvoice, setDisputeDialogInvoice] =
     useState<InvoiceRow | null>(null)
+  const canMutate = useCanMutate()
 
   const { data: summary, isLoading: summaryLoading } =
     useInvoiceSummary(facilityId)
@@ -71,15 +91,14 @@ export function InvoiceValidationClient({
   const { data, isLoading: tableLoading } = useInvoices(facilityId, {
     facilityId,
     vendorId: vendorFilter === "all" ? undefined : vendorFilter,
-    pageSize: 200,
+    pageSize: PAGE_SIZE,
   })
 
   const invoices = useMemo(
     () => (data?.invoices ?? []) as InvoiceRow[],
     [data],
   )
-
-  const variancePercent = summary?.variancePercent ?? 0
+  const totalMatching = data?.total ?? invoices.length
 
   const searchFiltered = useMemo(() => {
     return invoices.filter((inv) => {
@@ -89,75 +108,35 @@ export function InvoiceValidationClient({
         inv.invoiceNumber.toLowerCase().includes(q) ||
         inv.vendor.name.toLowerCase().includes(q)
       const matchesDispute =
-        disputeFilter === "all" || inv.disputeStatus === "disputed"
+        disputeFilter === "all" || isDisputeOpen(inv.disputeStatus)
       return matchesSearch && matchesDispute
     })
   }, [invoices, searchQuery, disputeFilter])
 
-  const awaitingInvoices = useMemo(
-    () => searchFiltered.filter((i) => i.status === "pending"),
-    [searchFiltered],
+  const awaitingInvoices = searchFiltered.filter((i) => isAwaitingReview(i.status))
+  const flaggedInvoices = searchFiltered.filter((i) => i.hasFindings)
+  const approvedInvoices = searchFiltered.filter(
+    (i) => isApprovedStatus(i.status) || isPaidStatus(i.status),
   )
-  const flaggedInvoices = useMemo(
-    () => searchFiltered.filter((i) => Math.abs(i.variance) > 0.01),
-    [searchFiltered],
-  )
-  const approvedInvoices = useMemo(
-    () =>
-      searchFiltered.filter(
-        (i) => i.status === "verified" || i.status === "validated",
-      ),
-    [searchFiltered],
-  )
-  const disputedInvoices = useMemo(
-    () =>
-      searchFiltered.filter(
-        (i) => i.disputeStatus === "disputed" || i.status === "disputed",
-      ),
-    [searchFiltered],
+  const disputedInvoices = searchFiltered.filter(
+    (i) => isDisputeOpen(i.disputeStatus) || i.status === "disputed",
   )
 
-  const heroStats = useMemo<InvoiceValidationHeroStats>(() => {
-    const flaggedVariance = invoices.reduce(
-      (sum, inv) => (inv.variance > 0 ? sum + inv.variance : sum),
-      0,
-    )
-    const recovered = invoices.reduce(
-      (sum, inv) =>
-        inv.disputeStatus === "resolved" && inv.variance > 0
-          ? sum + inv.variance
-          : sum,
-      0,
-    )
-    return {
-      totalInvoices: invoices.length,
-      awaitingReview: invoices.filter((i) => i.status === "pending").length,
-      flaggedVariance,
-      recovered,
-      variancePercent,
-    }
-  }, [invoices, variancePercent])
-
-  const toggleSelectInvoice = (id: string) => {
-    setSelectedInvoices((prev) =>
-      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id],
-    )
-  }
-
-  const handleViewDetails = (invoice: InvoiceRow) => {
-    setSelectedInvoice(invoice)
-    setDetailsDialogOpen(true)
-  }
-
-  const handleDisputeInvoice = (invoice: InvoiceRow) => {
-    setDisputeDialogInvoice(invoice)
-  }
+  const heroStats: InvoiceValidationHeroStats = summary ?? EMPTY_STATS
+  const notValidated = summary?.notValidated ?? 0
 
   const approveInvoice = useApproveInvoice()
-  const handleApproveInvoice = (invoiceId: string) => {
-    approveInvoice.mutate(invoiceId)
+  const markPaid = useMarkInvoicePaid()
+  const revalidateAll = useRevalidateAllInvoices()
+  const [reasonRequest, setReasonRequest] = useState<InvoiceReasonRequest | null>(null)
+  const decide = (action: "approve" | "pay", row: InvoiceRow) => {
+    if (row.flags.length > 0) {
+      setReasonRequest({ action, invoiceId: row.id, invoiceNumber: row.invoiceNumber, flags: row.flags })
+      return
+    }
+    if (action === "approve") approveInvoice.mutate({ invoiceId: row.id })
+    else markPaid.mutate({ invoiceId: row.id })
   }
-
 
   const handleExport = () => {
     if (searchFiltered.length === 0) {
@@ -193,19 +172,48 @@ export function InvoiceValidationClient({
         {
           key: "totalContractCost",
           label: "Contract Amount",
-          format: (v) => (v == null ? "" : formatExportDollars(v as number)),
+          format: (v, row) =>
+            v == null || !row.validated ? "" : formatExportDollars(v as number),
         },
         {
           key: "variance",
-          label: "Variance",
-          format: (v) => formatExportDollars(v as number),
+          label: "Price Variance",
+          format: (v, row) =>
+            row.validated && row.totalContractCost !== null
+              ? formatExportDollars(v as number)
+              : "",
         },
         {
           key: "variancePercent",
-          label: "Variance %",
-          format: (v) => formatExportPercent(v as number),
+          label: "Price Variance %",
+          format: (v, row) =>
+            row.validated && row.totalContractCost !== null
+              ? formatExportPercent(v as number)
+              : "",
         },
-        { key: "status", label: "Status" },
+        {
+          key: "offContractAmount",
+          label: "Off-Contract Amount",
+          format: (v, row) => (row.validated ? formatExportDollars(v as number) : ""),
+        },
+        {
+          key: "overPoAmount",
+          label: "Over PO Amount",
+          format: (v, row) => (row.validated ? formatExportDollars(v as number) : ""),
+        },
+        {
+          key: "flags",
+          label: "Findings",
+          format: (v, row) =>
+            row.validated
+              ? (v as InvoiceFlag[]).map((f) => INVOICE_FLAG_LABEL[f]).join("; ")
+              : "Not validated",
+        },
+        {
+          key: "status",
+          label: "Status",
+          format: (v) => invoiceStatusLabel(String(v ?? "")),
+        },
         {
           key: "disputeStatus",
           label: "Dispute Status",
@@ -233,36 +241,49 @@ export function InvoiceValidationClient({
     URL.revokeObjectURL(url)
   }
 
-  const handleToggleSelectAll = (checked: boolean) => {
-    if (checked) {
-      setSelectedInvoices(awaitingInvoices.map((i) => i.id))
-    } else {
-      setSelectedInvoices([])
-    }
-  }
-
-  const renderTable = (
-    rows: InvoiceRow[],
-    opts: { selectable?: boolean; emptyMessage?: string } = {},
-  ) => (
+  const renderTable = (rows: InvoiceRow[], emptyMessage: string) => (
     <InvoiceDiscrepancyTable
       rows={rows}
       loading={tableLoading}
-      selectable={opts.selectable ?? false}
-      selectedIds={selectedInvoices}
-      onToggleSelect={toggleSelectInvoice}
-      onToggleSelectAll={handleToggleSelectAll}
-      selectableRows={awaitingInvoices}
-      onViewDetails={handleViewDetails}
-      onDispute={handleDisputeInvoice}
-      onApprove={handleApproveInvoice}
-      emptyMessage={opts.emptyMessage}
+      onDispute={setDisputeDialogInvoice}
+      onApprove={(row) => decide("approve", row)}
+      onMarkPaid={(row) => decide("pay", row)}
+      emptyMessage={emptyMessage}
     />
   )
 
   return (
     <div className="space-y-6">
       <InvoiceValidationHero stats={heroStats} loading={summaryLoading} />
+
+      {notValidated > 0 && (
+        <div
+          data-testid="invoices-not-validated"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>
+            {notValidated} invoice{notValidated === 1 ? " has" : "s have"} not
+            been validated against contract pricing and purchase orders.
+          </span>
+          {canMutate && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto gap-2"
+              disabled={revalidateAll.isPending}
+              onClick={() => revalidateAll.mutate()}
+            >
+              <RefreshCw
+                className={
+                  revalidateAll.isPending ? "h-4 w-4 animate-spin" : "h-4 w-4"
+                }
+              />
+              Re-validate invoices
+            </Button>
+          )}
+        </div>
+      )}
 
       <InvoiceValidationControlBar
         vendors={vendors}
@@ -276,6 +297,14 @@ export function InvoiceValidationClient({
         onExportClick={handleExport}
         exportDisabled={tableLoading || searchFiltered.length === 0}
       />
+
+      {totalMatching > invoices.length && (
+        <p className="text-sm text-muted-foreground">
+          Showing the {invoices.length} most recent of {totalMatching} invoices.
+          The summary cards cover all of them; narrow the list with the vendor
+          filter.
+        </p>
+      )}
 
       <Tabs
         value={activeTab}
@@ -297,40 +326,21 @@ export function InvoiceValidationClient({
           <TabsTrigger value="all">All ({searchFiltered.length})</TabsTrigger>
         </TabsList>
         <TabsContent value="awaiting" className="mt-4">
-          {renderTable(awaitingInvoices, {
-            selectable: true,
-            emptyMessage: "No invoices awaiting review.",
-          })}
+          {renderTable(awaitingInvoices, "No invoices awaiting review.")}
         </TabsContent>
         <TabsContent value="flagged" className="mt-4">
-          {renderTable(flaggedInvoices, {
-            emptyMessage: "No flagged variances.",
-          })}
+          {renderTable(flaggedInvoices, "No invoices with validation findings.")}
         </TabsContent>
         <TabsContent value="approved" className="mt-4">
-          {renderTable(approvedInvoices, {
-            emptyMessage: "No approved invoices.",
-          })}
+          {renderTable(approvedInvoices, "No approved invoices.")}
         </TabsContent>
         <TabsContent value="disputed" className="mt-4">
-          {renderTable(disputedInvoices, {
-            emptyMessage: "No disputed invoices.",
-          })}
+          {renderTable(disputedInvoices, "No disputed invoices.")}
         </TabsContent>
         <TabsContent value="all" className="mt-4">
-          {renderTable(searchFiltered, {
-            emptyMessage: "No invoices found.",
-          })}
+          {renderTable(searchFiltered, "No invoices found.")}
         </TabsContent>
       </Tabs>
-
-      <InvoiceDetailsDialog
-        open={detailsDialogOpen}
-        onOpenChange={setDetailsDialogOpen}
-        invoice={selectedInvoice}
-        onApprove={handleApproveInvoice}
-        onDispute={handleDisputeInvoice}
-      />
 
       {disputeDialogInvoice && (
         <InvoiceDisputeDialog
@@ -345,6 +355,18 @@ export function InvoiceValidationClient({
           existingNote={disputeDialogInvoice.disputeNote ?? null}
         />
       )}
+
+      <InvoiceReasonDialog
+        request={reasonRequest}
+        pending={approveInvoice.isPending || markPaid.isPending}
+        onCancel={() => setReasonRequest(null)}
+        onConfirm={(request, reason) => {
+          setReasonRequest(null)
+          const input = { invoiceId: request.invoiceId, acknowledgement: { reason } }
+          if (request.action === "approve") approveInvoice.mutate(input)
+          else markPaid.mutate(input)
+        }}
+      />
 
       <InvoiceImportDialog
         facilityId={facilityId}

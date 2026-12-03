@@ -68,3 +68,37 @@ export const adminDeleteTenantSchema = z.object({
 })
 
 export type AdminDeleteTenantInput = z.infer<typeof adminDeleteTenantSchema>
+
+const optionalHealthSystemText = z
+  .string()
+  .trim()
+  .max(500)
+  .optional()
+  .transform((v) => (v ? v : null))
+
+export const adminHealthSystemSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(200),
+  code: z
+    .string()
+    .trim()
+    .max(50)
+    .optional()
+    .transform((v) => (v ? v.toUpperCase() : null)),
+  headquarters: optionalHealthSystemText,
+  primaryContactEmail: optionalEmailSchema("Enter a valid email").transform((v) =>
+    v ? v : null,
+  ),
+  phone: optionalHealthSystemText,
+  website: optionalHealthSystemText,
+})
+
+export type AdminHealthSystemInput = z.input<typeof adminHealthSystemSchema>
+
+export const adminAssignFacilityHealthSystemSchema = z.object({
+  facilityId: z.string().min(1),
+  healthSystemId: z.string().min(1).nullable(),
+})
+
+export type AdminAssignFacilityHealthSystemInput = z.infer<
+  typeof adminAssignFacilityHealthSystemSchema
+>

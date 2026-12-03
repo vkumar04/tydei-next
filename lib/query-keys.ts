@@ -66,6 +66,8 @@ export const queryKeys = {
         effectiveDate,
         expirationDate,
       ] as const,
+    derivedMetricsForContract: (contractId: string) =>
+      ["contract-derived-metrics", "contract", contractId] as const,
     tieInCompliance: (contractId: string, mode: string) =>
       ["analytics", "tieInCompliance", contractId, mode] as const,
     vendorCarveOut: (contractId: string) =>
@@ -161,11 +163,16 @@ export const queryKeys = {
       ["reports", "priceDiscrepancies", facilityId, "summary"] as const,
     priceVarianceSeverity: (facilityId: string) =>
       ["reports", "priceDiscrepancies", facilityId, "severity-breakdown"] as const,
-    overview: (facilityId: string, dateFrom: string, dateTo: string) =>
-      ["reports", "overview", facilityId, dateFrom, dateTo] as const,
+    overview: (
+      facilityId: string,
+      dateFrom: string,
+      dateTo: string,
+      vendorId: string = "all",
+    ) => ["reports", "overview", facilityId, dateFrom, dateTo, vendorId] as const,
     audit: (contractId: string) =>
       ["reports", "audit", contractId] as const,
-    byRebateType: () => ["reports", "by-rebate-type"] as const,
+    byRebateType: (vendorId: string = "all") =>
+      ["reports", "by-rebate-type", vendorId] as const,
   },
   vendorReports: {
     contracts: (vendorId: string) =>
@@ -214,8 +221,20 @@ export const queryKeys = {
     list: (facilityId: string, filters?: Record<string, unknown>) =>
       ["purchaseOrders", "list", facilityId, filters] as const,
     detail: (id: string) => ["purchaseOrders", "detail", id] as const,
-    productSearch: (facilityId: string, query: string) =>
-      ["purchaseOrders", "productSearch", facilityId, query] as const,
+    productSearch: (
+      facilityId: string,
+      vendorId: string,
+      orderDate: string,
+      query: string,
+    ) =>
+      [
+        "purchaseOrders",
+        "productSearch",
+        facilityId,
+        vendorId,
+        orderDate,
+        query,
+      ] as const,
     stats: (facilityId: string) =>
       ["purchaseOrders", "stats", facilityId] as const,
     vendors: (facilityId: string) =>
@@ -229,10 +248,30 @@ export const queryKeys = {
       ["vendorPurchaseOrders", "list", vendorId, page] as const,
     facilities: (vendorId: string) =>
       ["vendorPurchaseOrders", "facilities", vendorId] as const,
-    facilityProducts: (vendorId: string, facilityId: string) =>
-      ["vendorPurchaseOrders", "facilityProducts", vendorId, facilityId] as const,
-    productSearch: (vendorId: string, facilityId: string, query: string) =>
-      ["vendorPurchaseOrders", "productSearch", vendorId, facilityId, query] as const,
+    detail: (vendorId: string, id: string) =>
+      ["vendorPurchaseOrders", "detail", vendorId, id] as const,
+    facilityProducts: (vendorId: string, facilityId: string, orderDate: string) =>
+      [
+        "vendorPurchaseOrders",
+        "facilityProducts",
+        vendorId,
+        facilityId,
+        orderDate,
+      ] as const,
+    productSearch: (
+      vendorId: string,
+      facilityId: string,
+      orderDate: string,
+      query: string,
+    ) =>
+      [
+        "vendorPurchaseOrders",
+        "productSearch",
+        vendorId,
+        facilityId,
+        orderDate,
+        query,
+      ] as const,
   },
   invoices: {
     all: ["invoices"] as const,
@@ -353,7 +392,12 @@ export const queryKeys = {
       ["settings", "vendorProfile", vendorId] as const,
     notifications: (entityId: string) =>
       ["settings", "notifications", entityId] as const,
+    myNotifications: () => ["settings", "myNotifications"] as const,
     team: (orgId: string) => ["settings", "team", orgId] as const,
+    vendorBilling: (vendorId: string) =>
+      ["settings", "vendorBilling", vendorId] as const,
+    pendingInvitations: (orgId: string) =>
+      ["settings", "team", orgId, "pendingInvitations"] as const,
     featureFlags: (facilityId: string) =>
       ["settings", "featureFlags", facilityId] as const,
     connections: (entityId: string) =>
@@ -455,6 +499,7 @@ export const queryKeys = {
         : (["admin", "payorContracts", filters] as const),
     payorContractStats: () => ["admin", "payorContracts", "stats"] as const,
     categories: () => ["admin", "categories"] as const,
+    healthSystems: () => ["admin", "healthSystems"] as const,
     payorContractDetail: (id: string) =>
       ["admin", "payorContracts", "detail", id] as const,
   },

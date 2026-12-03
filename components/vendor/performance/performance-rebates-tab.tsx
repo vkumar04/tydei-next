@@ -150,7 +150,9 @@ export function PerformanceRebatesTab({
                   </TableCell>
                   <TableCell className="text-right">{formatPerfCurrency(contract.targetSpend)}</TableCell>
                   <TableCell className="text-right">{formatPerfCurrency(contract.actualSpend)}</TableCell>
-                  <TableCell className="text-right">{contract.rebateRate}%</TableCell>
+                  <TableCell className="text-right">
+                    {contract.rebateRate === null ? "—" : `${contract.rebateRate}%`}
+                  </TableCell>
                   <TableCell className="text-right font-medium text-emerald-600 dark:text-emerald-400">
                     {formatPerfCurrency(contract.rebateEarned)}
                   </TableCell>
@@ -216,9 +218,8 @@ export function PerformanceRebatesTab({
             {displayedRebateTiers.length === 0 ? (
               <div className="rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">
                 No rebate tiers are configured on the selected
-                contracts yet. Once a ContractTier row is added in the
-                contract terms, its threshold and trailing-12-month
-                progress will appear here.
+                contracts yet. Once a tier is added to a contract term,
+                its threshold and progress will appear here.
               </div>
             ) : (
               displayedRebateTiers.map((tier) => (

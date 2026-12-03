@@ -9,17 +9,21 @@ import { bucketRebatesByType } from "@/lib/reports/infer-type"
 
 export type { RebateTypeBucket } from "@/lib/reports/infer-type"
 
-export async function getRebateBreakdownByType() {
+export async function getRebateBreakdownByType(input?: { vendorId?: string }) {
   try {
     const { facility } = await requireFacility()
 
-    const baseWhere = contractsOwnedByFacility(facility.id)
+    const vendorId = input?.vendorId && input.vendorId !== "all" ? input.vendorId : null
+    const baseWhere = vendorId
+      ? { AND: [contractsOwnedByFacility(facility.id), { vendorId }] }
+      : contractsOwnedByFacility(facility.id)
     const rebates = await prisma.rebate.findMany({
       where: {
         contract: baseWhere,
       },
       select: {
         contractId: true,
+        payPeriodEnd: true,
         rebateEarned: true,
         rebateCollected: true,
         collectionDate: true,

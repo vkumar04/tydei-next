@@ -35,7 +35,7 @@ vi.mock("@/lib/divisions/caller-divisions", async () => {
 })
 vi.mock("@/lib/db", () => ({
   prisma: {
-    contract: { count: contractCountMock },
+    contract: { count: contractCountMock, findMany: vi.fn(async () => []) },
     cOGRecord: { count: cogCountMock },
     purchaseOrder: {
       count: poCountMock,
@@ -204,12 +204,13 @@ describe("getVendorPurchaseOrders — PHI exclusion", () => {
   it("queries with an explicit select that excludes patient fields", async () => {
     await getVendorPurchaseOrders()
 
-    expect(poFindManyMock).toHaveBeenCalledOnce()
-    const args = poFindManyMock.mock.calls[0][0]
-    expect(args.select).toBeDefined()
-    expect(args.include).toBeUndefined()
-    for (const field of PATIENT_FIELDS) {
-      expect(args.select).not.toHaveProperty(field)
+    expect(poFindManyMock).toHaveBeenCalledTimes(2)
+    for (const [args] of poFindManyMock.mock.calls) {
+      expect(args.select).toBeDefined()
+      expect(args.include).toBeUndefined()
+      for (const field of PATIENT_FIELDS) {
+        expect(args.select).not.toHaveProperty(field)
+      }
     }
   })
 

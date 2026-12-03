@@ -105,16 +105,40 @@ const SCANNED_DIRS = ["app", "components", "hooks", "lib", "scripts"]
 const SKIPPED_FILES = new Set(["lib/ai/generate-structured.ts"])
 const CALL_START_RE = /\b(generateStructured|generateObject|streamObject|Output\.object)\(/g
 
+function literalEnd(source: string, start: number): number {
+  const quote = source[start]
+  let i = start + 1
+  while (i < source.length && source[i] !== quote) {
+    if (source[i] === "\\") i += 2
+    else if (quote === "`" && source[i] === "$" && source[i + 1] === "{") i = expressionEnd(source, i + 1) + 1
+    else i += 1
+  }
+  return i
+}
+
+function expressionEnd(source: string, openBrace: number): number {
+  let depth = 0
+  for (let i = openBrace; i < source.length; i++) {
+    const ch = source[i]
+    if (ch === '"' || ch === "'" || ch === "`") {
+      i = literalEnd(source, i)
+      continue
+    }
+    if (ch === "{") depth += 1
+    else if (ch === "}") {
+      depth -= 1
+      if (depth === 0) return i
+    }
+  }
+  return source.length
+}
+
 function callText(source: string, openParen: number): string {
   let depth = 0
   for (let i = openParen; i < source.length; i++) {
     const ch = source[i]
     if (ch === '"' || ch === "'" || ch === "`") {
-      i += 1
-      while (i < source.length && source[i] !== ch) {
-        if (source[i] === "\\") i += 1
-        i += 1
-      }
+      i = literalEnd(source, i)
       continue
     }
     if (ch === "(") depth += 1
@@ -200,6 +224,24 @@ describe("structured output call sites", () => {
     const text = callText(source, source.indexOf("("))
     expect(text.endsWith('outputMode: "plain" })')).toBe(true)
     expect(text).not.toContain("after")
+  })
+
+  it("reads through a template nested inside a template expression", () => {
+    const source = [
+      "generateStructured({ schema: s, prompt: `a ${long ? `x ) ${f({ k: \"}\" })} )` : \"(\"} b ) \\` c`, ",
+      'outputMode: "plain" }); after(generateStructured({ schema: t }))',
+    ].join("")
+    const texts = [...source.matchAll(CALL_START_RE)].map((m) => callText(source, m.index + m[0].length - 1))
+    expect(texts).toHaveLength(2)
+    expect(texts[0]!.endsWith('outputMode: "plain" })')).toBe(true)
+    expect(texts[0]).not.toContain("after")
+    expect(texts[1]).toBe("({ schema: t })")
+    expect(texts.map((t) => /outputMode:\s*"plain"/.test(t))).toEqual([true, false])
+  })
+
+  it("stops at the end of the source when a literal is never closed", () => {
+    const source = "generateStructured({ schema: s, prompt: `a ${b"
+    expect(callText(source, source.indexOf("("))).toBe(source.slice(source.indexOf("(")))
   })
 })
 

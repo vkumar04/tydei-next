@@ -9,6 +9,8 @@ import type { NotificationPreferences } from "@/lib/validators/settings"
 interface NotificationSettingsProps {
   preferences: NotificationPreferences
   onSave: (prefs: NotificationPreferences) => Promise<void>
+  title?: string
+  description?: string
 }
 
 const ALERT_TOGGLES: {
@@ -70,6 +72,8 @@ const CHANNEL_TOGGLES: { key: keyof NotificationPreferences; label: string }[] =
 export function NotificationSettings({
   preferences,
   onSave,
+  title = "Notification Preferences",
+  description = "Choose how and when you want to be notified",
 }: NotificationSettingsProps) {
   function handleToggle(key: keyof NotificationPreferences, value: boolean) {
     void onSave({ ...preferences, [key]: value })
@@ -82,10 +86,8 @@ export function NotificationSettings({
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>Notification Preferences</CardTitle>
-          <CardDescription>
-            Choose how and when you want to be notified
-          </CardDescription>
+          <CardTitle>{title}</CardTitle>
+          <CardDescription>{description}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="space-y-4">

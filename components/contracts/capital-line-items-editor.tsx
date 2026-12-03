@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select"
 import { formatCurrency } from "@/lib/formatting"
 import { TieInAmortizationPreview } from "@/components/contracts/tie-in-amortization-preview"
+import { capitalItemsScheduleProblem } from "@/lib/contracts/custom-capital-schedule"
 
 export interface CapitalLineItemDraft {
   id?: string
@@ -45,6 +46,21 @@ export function customScheduleRowsToSave(
   if (variable.length === 0) return { rows: [], unsupported: false }
   if (items.length !== 1) return { rows: [], unsupported: true }
   return { rows: variable[0]!.customRows ?? [], unsupported: false }
+}
+
+export function capitalDraftsScheduleProblem(
+  items: readonly CapitalLineItemDraft[],
+): string | null {
+  return capitalItemsScheduleProblem(
+    items.map((it) => ({
+      contractTotal: it.contractTotal,
+      initialSales: it.initialSales,
+      interestRate: Math.min(1, Math.max(0, it.interestRatePercent / 100)),
+      paymentCadence: it.paymentCadence,
+      paymentType: it.paymentType,
+      customRows: it.customRows,
+    })),
+  )
 }
 
 export function makeEmptyCapitalLineItem(): CapitalLineItemDraft {
@@ -113,6 +129,7 @@ export function CapitalLineItemsEditor({
   onChange,
 }: CapitalLineItemsEditorProps) {
   const items = itemsProp ?? []
+  const scheduleProblem = capitalDraftsScheduleProblem(items)
   const [expandedIds, setExpandedIds] = useState<Set<string>>(
     () => new Set(items.length === 0 ? [] : [items[0]._uid]),
   )
@@ -403,6 +420,15 @@ export function CapitalLineItemsEditor({
                               update(item._uid, { customRows: rows })
                             }
                           />
+                          {scheduleProblem && (
+                            <p
+                              role="alert"
+                              data-testid="capital-schedule-problem"
+                              className="mt-3 text-sm text-destructive"
+                            >
+                              {scheduleProblem}
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>

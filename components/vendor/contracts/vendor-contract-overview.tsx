@@ -1,6 +1,8 @@
 "use client"
 
 import { useMountTime } from "@/hooks/use-mount-time"
+import { rebateNotesForDisplay } from "@/lib/contracts/ledger-notes-display"
+import { performancePeriodDefinitions } from "@/lib/contract-definitions"
 import { useState, useMemo } from "react"
 import { formatCurrency, formatDate, formatCalendarDate, formatDateRange } from "@/lib/formatting"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
@@ -247,8 +249,8 @@ export function VendorContractOverview({
 
               <InfoRow icon={DollarSign} label="Total Value" value={formatCurrency(Number(contract.totalValue))} />
               <InfoRow icon={DollarSign} label="Annual Value" value={formatCurrency(Number(contract.annualValue))} />
-              <InfoRow label="Performance Period" value={<span className="capitalize">{deriveContractCadence(contract.terms, contract).performancePeriod.replace("_", " ")}</span>} />
-              <InfoRow label="Rebate Pay Period" value={<span className="capitalize">{deriveContractCadence(contract.terms, contract).rebatePayPeriod.replace("_", " ")}</span>} />
+              <InfoRow label="Performance Period" value={<span>{periodLabel(deriveContractCadence(contract.terms, contract).performancePeriod)}</span>} />
+              <InfoRow label="Rebate Pay Period" value={<span>{periodLabel(deriveContractCadence(contract.terms, contract).rebatePayPeriod)}</span>} />
 
               {contract.gpoAffiliation && (
                 <>
@@ -318,7 +320,7 @@ export function VendorContractOverview({
                         )}
                         <div>
                           <span className="text-muted-foreground">Evaluation: </span>
-                          <span className="capitalize">{term.evaluationPeriod}</span>
+                          <span>{periodLabel(term.evaluationPeriod)}</span>
                         </div>
                       </div>
 
@@ -451,7 +453,7 @@ export function VendorContractOverview({
                         </TableCell>
                         <TableCell>
                           <span className="text-sm text-muted-foreground">
-                            {r.notes ?? "--"}
+                            {rebateNotesForDisplay(r.notes) ?? "--"}
                           </span>
                         </TableCell>
                       </TableRow>
@@ -523,4 +525,12 @@ export function VendorContractOverview({
       </Tabs>
     </div>
   )
+}
+
+function periodLabel(value: string | null | undefined): string {
+  if (!value) return "—"
+  const known = (performancePeriodDefinitions as Record<string, { label: string } | undefined>)[value]
+  if (known) return known.label
+  const spaced = value.replace(/_/g, " ")
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }

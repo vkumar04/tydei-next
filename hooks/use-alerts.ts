@@ -1,6 +1,11 @@
 "use client"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useAlertMutation } from "@/hooks/use-alert-mutation"
 import {
@@ -25,6 +30,7 @@ export function useAlerts(facilityId: string, filters: Partial<AlertFilters> = {
   return useQuery({
     queryKey: queryKeys.alerts.list("facility", facilityId, filters),
     queryFn: () => getAlerts({ portalType: "facility", ...filters }),
+    placeholderData: keepPreviousData,
   })
 }
 

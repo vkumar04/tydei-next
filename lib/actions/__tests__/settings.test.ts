@@ -54,7 +54,11 @@ vi.mock("@/lib/db", () => {
       update: vendorUpdateMock,
     },
     user: { findUnique: userFindUniqueMock },
-    organization: { update: organizationUpdateMock },
+    organization: {
+      update: organizationUpdateMock,
+      findUnique: async () => ({ metadata: JSON.stringify({ keep: "me" }) }),
+    },
+    $queryRaw: async () => [],
     facilityAssignment: { deleteMany: facilityAssignmentDeleteManyMock },
     divisionMember: { deleteMany: divisionMemberDeleteManyMock },
     $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(client),
@@ -75,6 +79,9 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }))
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`REDIRECT:${url}`)
+  },
+  unstable_rethrow: (err: unknown) => {
+    if (err instanceof Error && err.message.startsWith("REDIRECT:")) throw err
   },
 }))
 vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
@@ -141,7 +148,7 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
           email: "new@example.com",
           role: "owner",
         }),
-      ).rejects.toThrow()
+      ).resolves.toMatchObject({ ok: false })
 
       expect(authCreateInvitationMock).not.toHaveBeenCalled()
       expect(invitationCreateMock).not.toHaveBeenCalled()
@@ -193,10 +200,11 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
       })
     })
 
-    it("still throws unexpected createInvitation failures", async () => {
+    it("returns unexpected createInvitation failures as a typed error and logs them", async () => {
       asUser("u-admin", "facility")
       memberFindFirstMock.mockResolvedValue({ role: "owner" })
       authCreateInvitationMock.mockRejectedValue(new Error("db down"))
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined)
 
       await expect(
         inviteTeamMember({
@@ -204,7 +212,39 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
           email: "x@example.com",
           role: "member",
         }),
-      ).rejects.toThrow(/db down/)
+      ).resolves.toEqual({ ok: false, error: "db down" })
+      expect(errorSpy).toHaveBeenCalledWith(
+        "[inviteTeamMember]",
+        expect.any(Error),
+        { organizationId: "org-1" },
+      )
+      errorSpy.mockRestore()
+    })
+
+    it("returns a malformed email as a typed error without calling auth", async () => {
+      asUser("u-admin", "facility")
+      vi.spyOn(console, "error").mockImplementation(() => undefined)
+      const result = await inviteTeamMember({
+        organizationId: "org-1",
+        email: "not-an-email",
+        role: "member",
+      })
+      expect(result.ok).toBe(false)
+      expect(authCreateInvitationMock).not.toHaveBeenCalled()
+    })
+
+    it("returns a non-member caller's refusal as a typed error", async () => {
+      asUser("u-admin", "facility")
+      memberFindFirstMock.mockResolvedValue(null)
+      vi.spyOn(console, "error").mockImplementation(() => undefined)
+      await expect(
+        inviteTeamMember({
+          organizationId: "org-other",
+          email: "x@example.com",
+          role: "member",
+        }),
+      ).resolves.toMatchObject({ ok: false })
+      expect(authCreateInvitationMock).not.toHaveBeenCalled()
     })
   })
 

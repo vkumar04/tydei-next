@@ -120,24 +120,24 @@ describe("requireFacility", () => {
     expect(redirectMock).not.toHaveBeenCalled()
   })
 
-  it("redirects to /login when the member has no facility", async () => {
+  it("redirects to /no-organization when the member has no facility", async () => {
     authGetSessionMock.mockResolvedValue({ user: { id: "u-1" } })
     userFindUniqueMock.mockResolvedValue({ role: "facility" })
     memberFindFirstMock.mockResolvedValue({
       organization: { facility: null },
     })
 
-    await expect(requireFacility()).rejects.toThrow("REDIRECT:/login")
-    expect(redirectMock).toHaveBeenCalledWith("/login")
+    await expect(requireFacility()).rejects.toThrow("REDIRECT:/no-organization")
+    expect(redirectMock).toHaveBeenCalledWith("/no-organization")
   })
 
-  it("redirects to /login when there is no member row", async () => {
+  it("redirects to /no-organization when there is no member row", async () => {
     authGetSessionMock.mockResolvedValue({ user: { id: "u-1" } })
     userFindUniqueMock.mockResolvedValue({ role: "facility" })
     memberFindFirstMock.mockResolvedValue(null)
 
-    await expect(requireFacility()).rejects.toThrow("REDIRECT:/login")
-    expect(redirectMock).toHaveBeenCalledWith("/login")
+    await expect(requireFacility()).rejects.toThrow("REDIRECT:/no-organization")
+    expect(redirectMock).toHaveBeenCalledWith("/no-organization")
   })
 
   it("redirects on role mismatch even when a facility membership exists", async () => {
@@ -169,24 +169,24 @@ describe("requireVendor", () => {
     expect(redirectMock).not.toHaveBeenCalled()
   })
 
-  it("redirects to /login when the member has no vendor", async () => {
+  it("redirects to /no-organization when the member has no vendor", async () => {
     authGetSessionMock.mockResolvedValue({ user: { id: "u-2" } })
     userFindUniqueMock.mockResolvedValue({ role: "vendor" })
     memberFindFirstMock.mockResolvedValue({
       organization: { vendor: null },
     })
 
-    await expect(requireVendor()).rejects.toThrow("REDIRECT:/login")
-    expect(redirectMock).toHaveBeenCalledWith("/login")
+    await expect(requireVendor()).rejects.toThrow("REDIRECT:/no-organization")
+    expect(redirectMock).toHaveBeenCalledWith("/no-organization")
   })
 
-  it("redirects to /login when there is no member row", async () => {
+  it("redirects to /no-organization when there is no member row", async () => {
     authGetSessionMock.mockResolvedValue({ user: { id: "u-2" } })
     userFindUniqueMock.mockResolvedValue({ role: "vendor" })
     memberFindFirstMock.mockResolvedValue(null)
 
-    await expect(requireVendor()).rejects.toThrow("REDIRECT:/login")
-    expect(redirectMock).toHaveBeenCalledWith("/login")
+    await expect(requireVendor()).rejects.toThrow("REDIRECT:/no-organization")
+    expect(redirectMock).toHaveBeenCalledWith("/no-organization")
   })
 
   it("redirects on role mismatch even when a vendor membership exists", async () => {

@@ -33,3 +33,7 @@ export function ReadOnlyGuard({
     </div>
   )
 }
+
+export function MutateOnly({ children }: { children: ReactNode }) {
+  return useCanMutate() ? <>{children}</> : null
+}

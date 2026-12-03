@@ -92,6 +92,7 @@ enum AlertType {
   compliance_drop
   vendor_inactive
   tie_in_at_risk
+  submission_decision
 }
 
 enum AlertSeverity {
@@ -131,6 +132,19 @@ enum POStatus {
   sent
   completed
   cancelled
+}
+
+enum POFulfillmentStatus {
+  partial
+  fulfilled
+}
+
+enum POType {
+  standard
+  blanket
+  planned
+  contract
+  emergency
 }
 
 enum ProposalType {
@@ -343,6 +357,8 @@ model User {
   contractExtractionCache ContractExtractionCache[]
   divisionMembers      DivisionMember[]
   facilityAssignments  FacilityAssignment[]
+  acknowledgedPurchaseOrders PurchaseOrder[] @relation("POAcknowledgedBy")
+  fulfilledPurchaseOrders    PurchaseOrder[] @relation("POFulfilledBy")
 
   @@index([role])
   @@map("user")
@@ -875,6 +891,7 @@ model Contract {
   creditEntries      Credit[]
   alerts             Alert[]
   purchaseOrders     PurchaseOrder[]
+  poLineItems        POLineItem[]
   surgeonUsages      SurgeonUsage[]
   contractFacilities   ContractFacility[]
   contractCategories   ContractProductCategory[]
@@ -882,6 +899,7 @@ model Contract {
   tieInBundlePrimary   TieInBundle?        @relation("PrimaryContract")
   tieInBundleMembers   TieInBundleMember[]
   priceVariances       InvoicePriceVariance[]
+  invoiceLinesPriced   InvoiceLineItem[]      @relation("InvoiceLinePricingContract")
   accruals             RebateAccrual[]
   renewalBriefCaches   RenewalBriefCache[]
   tieInShortfallLedger ContractTieInShortfallLedger[]
@@ -1554,7 +1572,13 @@ model PurchaseOrder {
   orderDate     DateTime @db.Date
   totalCost     Decimal? @db.Decimal(14, 2)
   status        POStatus @default(draft)
+  poType        POType?
   isOffContract Boolean  @default(false)
+  acknowledgedAt    DateTime?
+  acknowledgedById  String?
+  fulfillmentStatus POFulfillmentStatus?
+  fulfilledAt       DateTime?
+  fulfilledById     String?
   procedureDate       DateTime? @db.Date
   patientMrn          String?
   patientInitials     String?
@@ -1570,6 +1594,8 @@ model PurchaseOrder {
   facility  Facility     @relation(fields: [facilityId], references: [id])
   vendor    Vendor       @relation(fields: [vendorId], references: [id])
   contract  Contract?    @relation(fields: [contractId], references: [id])
+  acknowledgedBy User?   @relation("POAcknowledgedBy", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+  fulfilledBy    User?   @relation("POFulfilledBy", fields: [fulfilledById], references: [id], onDelete: SetNull)
   lineItems POLineItem[]
   invoices  Invoice[]
 
@@ -1588,6 +1614,7 @@ model POLineItem {
   vendorItemNo         String?
   manufacturerNo       String?
   quantity             Int
+  quantityFulfilled    Int      @default(0)
   unitPrice            Decimal  @db.Decimal(12, 2)
   extendedPrice        Decimal  @db.Decimal(14, 2)
   uom                  String   @default("EA")
@@ -1598,7 +1625,9 @@ model POLineItem {
   createdAt            DateTime @default(now())
 
   purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  contract      Contract?     @relation(fields: [contractId], references: [id], onDelete: SetNull)
   @@index([purchaseOrderId])
+  @@index([contractId])
 
   @@map("po_line_item")
 }
@@ -1618,16 +1647,26 @@ model Invoice {
   status           String   @default("pending")
   disputeStatus    InvoiceDisputeStatus @default(none)
   disputeNote      String?
+  disputeResolutionNote String?
   disputeAt        DateTime?
+  statedTotal      Decimal? @db.Decimal(14, 2)
+  validationFlags  String[] @default([])
+  validatedAt      DateTime?
+  duplicateOfId    String?
+  paidAt           DateTime?
   createdAt        DateTime @default(now())
 
   facility      Facility        @relation(fields: [facilityId], references: [id])
   vendor        Vendor          @relation(fields: [vendorId], references: [id])
   purchaseOrder PurchaseOrder?  @relation(fields: [purchaseOrderId], references: [id])
   lineItems     InvoiceLineItem[]
+  duplicateOf   Invoice?        @relation("InvoiceDuplicateOf", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates    Invoice[]       @relation("InvoiceDuplicateOf")
 
   @@index([facilityId])
   @@index([vendorId])
+  @@index([purchaseOrderId])
+  @@index([duplicateOfId])
   @@map("invoice")
 }
 
@@ -1640,14 +1679,22 @@ model InvoiceLineItem {
   invoiceQuantity      Int
   totalLineCost        Decimal  @db.Decimal(14, 2)
   contractPrice        Decimal? @db.Decimal(12, 2)
-  variancePercent      Decimal? @db.Decimal(5, 2)
+  variancePercent      Decimal? @db.Decimal(9, 2)
+  uom                  String?
+  pricingContractId    String?
+  varianceAmount       Decimal? @db.Decimal(14, 2)
+  poExcessQuantity     Int      @default(0)
+  poExcessAmount       Decimal  @default(0) @db.Decimal(14, 2)
+  validationFlags      String[] @default([])
   isFlagged            Boolean  @default(false)
   notes                String?
   createdAt            DateTime @default(now())
 
-  invoice       Invoice               @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  priceVariance InvoicePriceVariance?
+  invoice         Invoice               @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  pricingContract Contract?             @relation("InvoiceLinePricingContract", fields: [pricingContractId], references: [id], onDelete: SetNull)
+  priceVariance   InvoicePriceVariance?
   @@index([invoiceId])
+  @@index([pricingContractId])
 
   @@map("invoice_line_item")
 }
@@ -1658,7 +1705,7 @@ model InvoicePriceVariance {
   contractId        String
   contractPrice     Decimal            @db.Decimal(12, 2)
   actualPrice       Decimal            @db.Decimal(12, 2)
-  variancePercent   Decimal            @db.Decimal(6, 2)
+  variancePercent   Decimal            @db.Decimal(9, 2)
   direction         VarianceDirection
   severity          VarianceSeverity
   dollarImpact      Decimal            @db.Decimal(14, 2)

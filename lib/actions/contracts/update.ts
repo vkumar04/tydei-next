@@ -59,6 +59,14 @@ function sortedIds(ids: readonly string[] | undefined): string[] {
   return [...(ids ?? [])].sort()
 }
 
+function sameStoredMetric(
+  next: number | null | undefined,
+  stored: { toString(): string } | null,
+): boolean {
+  if (next == null || stored == null) return next == null && stored == null
+  return Math.abs(Number(next) - Number(stored.toString())) < 0.005
+}
+
 function accrualRelevanceKey(c: AccrualRelevantSnapshot): string {
   return JSON.stringify([
     c.status,
@@ -180,9 +188,15 @@ async function _updateContractImpl(
 
   if (data.amortizationShape !== undefined)
     updateData.amortizationShape = data.amortizationShape
-  if (data.complianceRate !== undefined)
+  if (
+    data.complianceRate !== undefined &&
+    !sameStoredMetric(data.complianceRate, existing.complianceRate)
+  )
     updateData.complianceRate = data.complianceRate
-  if (data.currentMarketShare !== undefined)
+  if (
+    data.currentMarketShare !== undefined &&
+    !sameStoredMetric(data.currentMarketShare, existing.currentMarketShare)
+  )
     updateData.currentMarketShare = data.currentMarketShare
   if (data.marketShareCommitment !== undefined)
     updateData.marketShareCommitment = data.marketShareCommitment

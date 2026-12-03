@@ -1,9 +1,10 @@
 "use client"
 
-import { useTransition } from "react"
+import { useState, useTransition } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -19,6 +20,7 @@ interface ResetPasswordFormProps {
 export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
+  const [linkError, setLinkError] = useState<string | null>(null)
 
   const {
     register,
@@ -31,13 +33,25 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
   function onSubmit(data: ResetPasswordInput) {
     startTransition(async () => {
       try {
-        await resetPasswordAction(token, data.password)
-        toast.success("Password reset successfully")
-        router.push("/login")
+        const result = await resetPasswordAction(token, data.password)
+        if (result.ok) {
+          toast.success("Password reset successfully")
+          router.push("/login")
+          return
+        }
+        if (result.reason === "invalid_token") {
+          setLinkError(result.error)
+          return
+        }
+        toast.error(result.error)
       } catch {
-        toast.error("Failed to reset password")
+        toast.error("We couldn't reset your password. Please try again.")
       }
     })
+  }
+
+  if (linkError) {
+    return <ResetLinkInvalid message={linkError} />
   }
 
   return (
@@ -73,5 +87,19 @@ export function ResetPasswordForm({ token }: ResetPasswordFormProps) {
         Reset Password
       </Button>
     </form>
+  )
+}
+
+export function ResetLinkInvalid({ message }: { message: string }) {
+  return (
+    <div className="space-y-4 text-center" role="alert">
+      <p className="text-sm text-muted-foreground">{message}</p>
+      <Button asChild className="w-full">
+        <Link href="/forgot-password">Request a new reset link</Link>
+      </Button>
+      <Button asChild variant="outline" className="w-full">
+        <Link href="/login">Back to Sign In</Link>
+      </Button>
+    </div>
   )
 }

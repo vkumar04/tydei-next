@@ -1,4 +1,5 @@
 import {
+  sumCollectedOnRebatesEarnedInWindow,
   sumCollectedRebatesInWindow,
   type CollectedRebateLike,
 } from "@/lib/contracts/rebate-collected-filter"
@@ -18,6 +19,8 @@ export interface PeriodRebateBucket {
 }
 
 export type BucketableRebate = EarnedRebateLike & CollectedRebateLike
+
+export type CollectedBucketBasis = "collection_date" | "earned_period"
 
 const DAY_MS = 86_400_000
 
@@ -47,6 +50,7 @@ export function bucketRebatesByPeriod(
   rebates: readonly BucketableRebate[],
   periods: readonly RebatePeriodWindow[],
   asOf: Date = new Date(),
+  collectedBasis: CollectedBucketBasis = "collection_date",
 ): PeriodRebateBucket[] {
   const windows: ResolvedWindow[] = periods.map((p) => {
     const start = toDate(p.periodStart) ?? new Date(Number.NaN)
@@ -67,11 +71,10 @@ export function bucketRebatesByPeriod(
     const earnedCutoff = w.end < asOf ? w.end : asOf
     return {
       rebateEarned: sumEarnedRebatesInWindow(earnedGroups[i], w.start, earnedCutoff),
-      rebateCollected: sumCollectedRebatesInWindow(
-        collectedGroups[i],
-        w.start,
-        w.end,
-      ),
+      rebateCollected:
+        collectedBasis === "earned_period"
+          ? sumCollectedOnRebatesEarnedInWindow(earnedGroups[i], w.start, earnedCutoff)
+          : sumCollectedRebatesInWindow(collectedGroups[i], w.start, w.end),
     }
   })
 }
@@ -80,8 +83,9 @@ export function withBucketedRebates<P extends RebatePeriodWindow>(
   periods: readonly P[],
   rebates: readonly BucketableRebate[],
   asOf: Date = new Date(),
+  collectedBasis: CollectedBucketBasis = "collection_date",
 ): Array<P & PeriodRebateBucket> {
-  const buckets = bucketRebatesByPeriod(rebates, periods, asOf)
+  const buckets = bucketRebatesByPeriod(rebates, periods, asOf, collectedBasis)
   return periods.map((p, i) => ({ ...p, ...buckets[i] }))
 }
 

@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
       daysRemaining: c.daysUntilExpiry,
     }))
 
-    const ics = generateRenewalsICS(events)
+    const ics = generateRenewalsICS(events, facilityId ? "facility" : "vendor")
 
     const today = new Date().toISOString().slice(0, 10)
     const filename = `renewals-${today}.ics`

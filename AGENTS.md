@@ -42,7 +42,8 @@ bun run build            # prisma generate + next build + standalone postbuild
 docker compose up -d     # local Postgres 18 (host port 5435 → 5432)
 bun run db:push          # push schema
 bun run db:migrate       # prisma migrate dev (create a migration)
-bun run db:seed          # seed demo data + qa sanity check
+ALLOW_SEED=1 bun run db:seed  # wipe + seed demo data + qa sanity check; refused without ALLOW_SEED=1 unless the DB is local and named *test*/*e2e*/*tmp*
+bun scripts/check-migration-order.ts origin/dev  # new migrations must sort after dev's newest (CI runs it on PRs into dev)
 bun run db:studio        # Prisma Studio
 bun run lint             # oxlint
 bun run lint:ci          # oxlint --deny-warnings — must be clean
@@ -832,7 +833,57 @@ never the test.
   financed amount (`customScheduleBalanceProblem`, within the larger of $1 and
   0.05%). `getContractCapitalSchedule` and its vendor twin read the stored
   rows, dated by the capital item's cadence (`customScheduleCadence`), and the
-  shortfall ledger follows from that schedule.
+  shortfall ledger follows from that schedule. The same balance check runs at
+  entry through `capitalItemsScheduleProblem` (drafts:
+  `capitalDraftsScheduleProblem`; a submission's JSON:
+  `pendingCapitalScheduleProblem`): the capital editor shows it inline, the
+  new-contract form refuses to create the contract, and `createPendingContract`
+  and the vendor submission form refuse the submission. The forms check only
+  a capital or tie-in contract and send no capital items for another type.
+  `updatePendingContract` checks new `capitalLineItems`, and the stored ones
+  only when the save turns a symmetrical schedule into per-period amounts; a
+  notes or terms save is never blocked by a stored schedule the edit form
+  cannot change. When the amounts total more than the financed amount and no
+  interest rate is set, the message says so and asks for the rate.
+- **A submission's capital values live on its capital items.** When
+  `PendingContract.capitalLineItems` has items, they are the only source:
+  approval builds the contract from them (`buildCapitalLineItemsFromPending`,
+  `lib/contracts/pending-extract.ts`), the facility review dialog renders the
+  same builder's output (`pendingApprovalCapital` → `PendingCapitalDetails`),
+  and the vendor edit form edits the items themselves, one set of fields per
+  item (`capitalItemDraftsFromStored` / `applyCapitalItemDrafts`,
+  `lib/contracts/pending-capital-items.ts`). The top-level `capitalCost`,
+  `downPayment`, `interestRate`, `termMonths` and `paymentCadence` columns are
+  a copy: `createPendingContract` and `updatePendingContract` write them from
+  `capitalColumnsFromItems` (sums, and a rate, term or cadence only when
+  every item shares it, else null), and both refuse a top-level value that
+  disagrees with the items (`capitalColumnConflicts`). Never display or edit
+  those columns for a submission that has items; they are the source only
+  when it has none. The submission form hides its Phase-2 capital inputs once
+  a capital item exists and sends no top-level capital values with items. The
+  edit form sends `capitalLineItems` only when an item changed, which re-runs
+  the per-period balance check for that save. A save whose contract type is
+  not capital or tie-in clears the items and the capital columns, so the
+  dialog and approval both show none. Capital items or values sent for such
+  a type are refused by `createPendingContract` and `updatePendingContract`
+  (`sendsCapitalValues`), including an update that omits the type while the
+  stored type is not capital or tie-in. A line is `variable` only when approval
+  stores per-period amounts.
+- **A review decision names the version it was made on.**
+  `updatePendingContract` edits only a draft, rejected or revision-requested
+  submission, so a submitted one cannot be edited in place. It can still be
+  sent back, edited and resubmitted while a reviewer's dialog stays open on
+  the old values. `approvePendingContract`, `rejectPendingContract` and
+  `requestRevision` therefore take the `submittedAt` the dialog was opened
+  with (a resubmit sets a new one) and refuse a mismatch, a missing value or
+  a submission that is no longer `submitted` with "This submission changed
+  since you opened it. Reload to review the latest version." The status
+  write repeats the check in its `where`, so a change between the read and
+  the write is refused too. The refusal is returned, not thrown
+  (`PendingReviewResult`, `lib/contracts/pending-review-result.ts`:
+  `{ ok: false, error, code: "stale_review" }`), because production redacts
+  a thrown server-action message; the hooks in `hooks/use-pending-contracts.ts`
+  show `error` and invalidate the pending list. Other failures still throw.
 - **Vendor COG is re-matched per division.** Every vendor COG re-match goes
   through `recomputeVendorCogPerDivision(vendorId, divisionIds)`
   (`lib/cog/vendor-cog-recompute.ts`): each division's rows are matched
@@ -841,9 +892,16 @@ never the test.
   (`lib/contracts/vendor-cog-scope.ts`, never a literal `undefined`) it covers
   every division and then the undivisioned rows against all of the vendor's
   contracts; with a list it covers only those divisions. Callers: the vendor's
-  own re-match and COG import, contract create, update and delete
-  (`rematchVendorCogForVendors`), and Admin → Vendors → "Re-match vendor COG"
-  (`adminRematchVendorCog`).
+  own re-match and COG import, contract create, update and delete, mass upload
+  (`ingestExtractedContracts`) and vendor-submission approval
+  (`materializePending`) — all through `rematchVendorCogForVendors`, after the
+  write commits, with its failures returned as `recomputeFailures` — and
+  Admin → Vendors → "Re-match vendor COG" (`adminRematchVendorCog`).
+  Mass upload runs the same post-commit flow as `createContract`, once per
+  batch: facility COG re-match per distinct vendor
+  (`recomputeMatchStatusesForVendor`), the vendor COG re-match, then one
+  `recomputeAccrualsAfterCogChange` for the facility. A failure in any step is
+  returned in `recomputeFailures`; the contracts stay created.
 - **Term writes and the recompute button are audited.** `lib/actions/contract-terms.ts`
   writes `contract_term.created` / `.updated` / `.deleted` / `.tiers_updated`
   with before and after snapshots (`lib/contracts/term-audit.ts`). The
@@ -898,6 +956,120 @@ never the test.
   says how many of the priced cases are estimated, and the contracted-only
   margin % sits beside the priced one — see "Every reimbursement figure
   says how it was priced" above.
+- **Purchase-order lines link to contracts per line.** `POLineItem.contractId`
+  and `isOffContract` are decided on the server by `resolvePOLineContracts`
+  (`lib/purchase-orders/line-contracts.ts`), never taken from the client: a
+  line is on-contract when its item number (`poLineSkuKey` — `vendorItemNo`,
+  then `sku`, through `normalizeSku`) is priced on a contract in scope that
+  was in force on the order date, by a pricing row whose own
+  `effectiveDate` / `expirationDate` (when set) cover that date. When
+  several contracts price the item, `pickLineContract` takes the explicit
+  link (the line's chosen or stored contract, then the PO's contract) if it
+  is one of them, else the single contract that prices it, else reports it
+  ambiguous: create and edit refuse the line until the user chooses (both
+  portals switch to the select list on scan or exception), relink leaves it
+  unlinked. Never pick by price or id. The scope is
+  `facilityPOContractWhere` on the facility side and
+  `contractsPrimaryOwnedByVendor` plus the facility on the vendor side.
+  `PurchaseOrder.contractId` is set only when every on-contract line shares
+  one contract (`summarizePOContract`); `isOffContract` on the PO means no
+  line is on a contract. Product search for both portals goes through
+  `findPOProducts` (`lib/purchase-orders/product-search.ts`): contract
+  pricing first at the contract price, then the pricing file, then (facility
+  only) COG history. Spend and compliance count approved, sent and completed
+  POs only (`PO_COMMITTED_STATUSES`); contract compliance has one loader,
+  `loadContractPOCompliance` (`lib/contracts/po-compliance.ts`), which
+  attributes each line through `poLineAttribution`
+  (`lib/contracts/po-compliance-lines.ts`: contract, off-contract or
+  ambiguous); the PO rebate writers read the same lines through
+  `loadContractPurchaseOrders` (`lib/contracts/po-contract-lines.ts`).
+  A vendor's PO list rows use `optionalContractVisibleWhere` with
+  `purchaseOrderLinesVisibleWhere` (identifying fields and counts only);
+  anything with money or lines — amounts, the hero total, the detail,
+  type, acknowledge and fulfil — goes through
+  `purchaseOrderPrimaryVisibleWhere`, which also requires every line's
+  contract to be primary-owned or empty, because the header contract is
+  empty on a multi-contract PO. Vendor progress (acknowledged, partially
+  fulfilled, fulfilled) sits beside the status (`poVendorProgress`); the
+  vendor acts only on a sent PO and the facility status flow is unchanged.
+  Only a draft can be edited (`updateDraftPurchaseOrder`).
+- **Invoice validation has one reducer.** `validateInvoiceLines` and
+  `invoiceValidationTotals` (`lib/invoices/validation.ts`) own every invoice
+  finding and dollar: price variance, off-contract, ambiguous contract, unit
+  mismatch, quantity over the PO, duplicates and a stated-total mismatch.
+  `persistInvoiceValidation` (`lib/invoices/validation-store.ts`) is the only
+  writer of the stored result (`contractPrice`, `variancePercent`,
+  `varianceAmount`, `poExcess*`, `validationFlags`, `pricingContractId`,
+  `Invoice.validatedAt`); the list, export, summary cards and `pricing_error`
+  alerts read those columns through `invoiceRowValidation` /
+  `summarizeInvoices` (`lib/invoices/list-row.ts`), and the detail page
+  computes live through the same reducer. An invoice with no `validatedAt` is
+  "Not validated" — never a match — and a line with no contract price is
+  off-contract, never priced at its own invoice price.
+  - **Which contract prices a line:** `resolveSkuContract`
+    (`lib/contracts/resolve-sku-contract.ts`) over the contracts in force on
+    the invoice date that carry the SKU: the PO line's `contractId`, then
+    the PO's `contractId`, when that contract is a candidate; otherwise the
+    single candidate. Two or more candidates with no explicit link is
+    `ambiguous_contract`: no contract price is assumed and it is a finding.
+    Never pick by closest price. The line stores and shows the contract used
+    and how many other contracts carry the SKU. Candidates come from the same
+    loader as PO lines (`facilityPOContractWhere`, `loadContractPricesBySku`,
+    which drops pricing rows outside their own dates through
+    `contractPriceInForceOn`), and `pickLineContract` delegates to
+    `resolveSkuContract`, so a PO line and its invoice line resolve the same
+    contract and price (`po-invoice-contract-parity.test.ts`). Void invoices
+    are left out of invoice-count rebates, renewal risk and contract
+    insights.
+  - **Units:** when the line and the contract (or PO line) both state a unit
+    and it is the same (case- and space-insensitive), any price difference is
+    a price variance. Only when one side is missing or the units differ is a
+    unit inferred, by `computeCogSavings`'s near-integer-multiple rule; a
+    mismatched line gets `uom_mismatch`, $0 variance and no percent.
+  - **PO quantity:** a line is over the PO when its quantity exceeds what the
+    PO line has left after every earlier invoice on the same PO (ordered by
+    `createdAt`, then id), whatever its approval state, except drafts, void
+    invoices and invoices that repeat an earlier invoice number. Credits
+    (negative quantities) give quantity back; lines in another unit are
+    converted to PO units first. A summary counts the overcharge on units
+    beyond the PO once (`billedOver`), not in both totals.
+  - **Duplicates:** the same vendor, facility and invoice number, normalized
+    by `normalizeInvoiceNumber` (lower case, every whitespace run removed),
+    is rejected on import and vendor submission under a per-number advisory
+    lock (`lib/invoices/invoice-number.ts`), and flagged
+    (`duplicate_invoice`, with `Invoice.duplicateOfId`) on the later of two
+    existing rows; the same total and date under a different number is
+    `possible_duplicate`, unless the two invoices link to different POs.
+    Void invoices are ignored by both checks.
+  - **Void:** `voidInvoice` (facility, `requireCanMutate`, reason audited)
+    sets `status: "void"`. A void invoice consumes no PO quantity, is no
+    duplicate original and drops out of the summary; paid invoices cannot be
+    voided.
+  - **Vendor portal:** vendor invoice reads go through
+    `gateVendorInvoicePricing` (`lib/invoices/vendor-rows.ts`) with an
+    explicit select. Contract-derived fields (contract total, variance,
+    off-contract and over-PO amounts, line flags, flagged count) are returned
+    only when every line's `pricingContractId` is a contract the caller is
+    primary on and can see by division; otherwise they are null. Duplicate
+    flags reach the vendor only when the earlier invoice is visible to them.
+    The facility's `disputeResolutionNote` is never sent to the vendor.
+    `vendor-division-scope-scanner.test.ts` flags a vendor-side invoice read
+    that uses `include`, selects pricing fields or reads validation totals
+    without the gate.
+  - **Invoice actions return `SafeResult`** (`{ ok: false, error }`) instead
+    of throwing, because production redacts thrown server-action messages.
+    Status helpers live in `lib/invoices/status.ts`: `pending` and
+    `submitted` await review, `verified` is approved, then `paid`; `void` is
+    terminal. Approval is refused while the invoice is disputed, has flagged
+    lines or has never been validated. Approve and mark-paid with open
+    findings require an acknowledgement with a reason, recorded on the audit
+    row (`acknowledgedFindings`, `acknowledgementReason`).
+  - `pricing_error` alerts are synthesized from the stored findings
+    (`lib/alerts/invoice-pricing-alerts.ts`), facility portal only, one per
+    invoice awaiting review, and resolve when the invoice is approved or its
+    dispute is resolved or rejected. After changing validation rules, run
+    `scripts/revalidate-invoices.ts` (see Operations) or press
+    **Re-validate invoices** on the Invoice Validation page.
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are
@@ -1049,6 +1221,11 @@ extract routes before caching:
   category-scoped term with no category blocks the save. A phrase such as
   "all Stryker products" is all products only when every word is filler or
   part of the vendor name passed in `vendorName`.
+- A scope label is resolved with `resolveScopeLabel` (same file), never a
+  hand-rolled loop: the whole label first, then the label with filler words
+  and the vendor's name stripped from both ends (`stripScopeLabelFiller`, so
+  "All Sports Medicine products" finds "Sports Medicine"), then its
+  comma/and-separated parts. It stops at the first step that finds a category.
 - `isEquipmentContributionTerm` / `buildEquipmentContributionSchedule` turn a
   `tie_in_equipment_contribution` term into the stored capital schedule, never
   rebate tiers. A term whose type maps to a real term type is never an
@@ -1065,6 +1242,12 @@ TypeSafe Jev (`TYPESAFE_API_KEY`) has three jobs: import column mapping
 (`lib/ai/jev-column-mapping.ts`, local fuzzy fallback), the post-extraction
 cross-check (`lib/ai/jev-contract-check.ts`, surfaced as review warnings), and
 the chunk gate on the chunked extraction path (`lib/ai/jev-chunk-gate.ts`).
+All three send the pinned `JEV_MODEL` (`lib/ai/jev-model.ts`), never
+`jev-latest`. The cross-check pools its criteria budget
+(`poolCriteriaBudgets`): a question with few candidates passes its unused
+share to the ones that overflow, inside the 64k-token request and 32k-token
+question limits. The per-question cap is sized at 2.5 characters per token so
+digit-heavy text keeps headroom; do not size it at the limit.
   - **Off by default.** It runs only when `JEV_CHUNK_GATE=on` and a key is
     set, and only on the streamed upload route
     (`app/api/ai/extract-contract/stream`). Before turning it on for an
@@ -1080,7 +1263,13 @@ the chunk gate on the chunked extraction path (`lib/ai/jev-chunk-gate.ts`).
     caller's `readAllPages=1`, reads the chunk.
   - **What the user sees.** Skipped pages come back as an info review line
     (`lib/ai/skipped-sections-warning.ts`) with a "Read all pages" action, and
-    a result with skipped pages is never cached.
+    a result with skipped pages is never cached. The action asks for
+    confirmation (review edits are lost) and sends `reuseS3Key`, so the route
+    keeps the archived copy instead of writing a second one — only for a key
+    this user's upload of the same file name minted
+    (`isOwnContractUploadKey`) whose stored size and MD5 ETag match
+    (`storedFileMatches`). If the re-run fails, the dialog goes back to the
+    first extraction and shows the error.
 
 For the cross-check and column mapping it selects from candidates that code
 finds in the text; it never generates
@@ -1121,6 +1310,21 @@ Jev use with `scripts/eval-column-mapping.ts` or
   the Next.js runtime; cached analytics show the old numbers until they
   expire or an in-app recompute busts them). Afterwards dispatch the alerts workflow
   (`gh workflow run synthesize-alerts.yml`) so alerts reflect the new numbers.
+- **After a PO linking change.** Stored PO lines keep their contract link
+  and off-contract flag until they are written again.
+  `scripts/relink-po-line-contracts.ts "<facility name>"` re-resolves every
+  PO line of a facility against contract pricing (dry run unless `--apply`).
+- **After an invoice-validation change.** Stored invoice findings are
+  rewritten only when an invoice is re-validated. As a release step, after
+  the deploy and its migrations, run
+  `bun scripts/revalidate-invoices.ts "<facility name>"` once per facility
+  against that environment's database (dry run unless `--apply`; `--help`
+  prints what it does). It recomputes every non-void invoice with
+  `persistInvoiceValidation`, writes only the ones whose stored result is
+  missing or stale (a second run changes nothing), syncs the facility's
+  `pricing_error` alerts and prints a summary. The in-app **Re-validate
+  invoices** button does the same for invoices awaiting review or never
+  validated, in chunks of 100.
 - **Production snapshot.** `bash scripts/refresh-prod-snapshot.sh` dumps the
   Railway `production` database (read-only `pg_dump`) into a local container
   `tydei-prod-snapshot` on port 5437 (`SNAPSHOT_PORT` to change). `--check`
@@ -1138,3 +1342,37 @@ Jev use with `scripts/eval-column-mapping.ts` or
 Demo login buttons are gated by the **`SHOW_DEMO_LOGINS`** server env var (not
 `NEXT_PUBLIC` — when off, credentials never reach the client). Before launch:
 set `SHOW_DEMO_LOGINS=false` **and** delete the demo users from the database.
+
+## Parallel agents
+
+Several agents may work at once, each in its own worktree. They share the
+machine, so each one keeps its own copy of everything stateful.
+
+- **One port slot per agent.** Pick a free port and set all three together:
+  `PORT=31NN BETTER_AUTH_URL=http://localhost:31NN NEXT_PUBLIC_SITE_URL=http://localhost:31NN`.
+  A mismatched auth origin breaks sign-in.
+- **A private database per agent.** Create a copy (for example
+  `createdb -T tydei tydei_tmp_<agent>` on the local container while nothing
+  is connected to `tydei`, a restored dump, or a testcontainer) and point `DATABASE_URL` at it. Never run against the shared
+  local DB, and never run `bun run db:seed` or `db push` against it without the
+  user's consent. The seed runs without `ALLOW_SEED=1` only on a local database
+  whose name contains `test`, `e2e` or `tmp`; a remote host also needs
+  `ALLOW_REMOTE_SEED=<exact hostname>`, and Railway hosts are always refused.
+  The seed refuses consent written in a `.env*` file; pass it on the command
+  line.
+- **Logs go to an agent-specific scratch folder** with unique names (agent id
+  plus purpose), never a shared path such as `/tmp/dev.log`.
+- **Don't copy `.env` into a worktree.** Export the variables in the shell
+  instead; if a copy was needed, delete it before handing back.
+- **An isolated Playwright MCP profile.** `.mcp.json` starts `@playwright/mcp`
+  with `--isolated`, so each MCP client gets an in-memory browser profile and
+  parallel agents don't fight over one persistent profile. Sessions do not keep
+  cookies across a browser close; sign in again.
+- **Migration timestamps are unique across open PRs**, not just on your
+  branch. Before opening a PR with a migration, check the open PRs
+  (`gh pr list`) and use a timestamp later than any of theirs.
+  `lib/__tests__/migration-timestamp-scanner.test.ts` rejects duplicate or
+  malformed names on every PR. On PRs into `dev`, CI also rejects a new
+  migration that does not sort after the newest one on `dev`. Release PRs into
+  `main` skip that check: never rename a migration that is already on `dev` to
+  satisfy it, because the Railway dev database has applied it under its name.

@@ -1,5 +1,4 @@
-import { prisma } from "@/lib/db"
-import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
+import { loadContractPurchaseOrders } from "@/lib/contracts/po-contract-lines"
 import {
   noAccrualWrite,
   persistTermAccrualWrite,
@@ -87,14 +86,17 @@ export async function computePoAccrualForTerm(input: {
   }
   const { start, end } = grid
 
-  const purchaseOrders = await prisma.purchaseOrder.findMany({
-    where: {
-      vendorId: { in: vendorIds },
-      ...cogFacilityWhere(scopeFacilityIds),
-      orderDate: { gte: start, lte: end },
-      status: { in: ["pending", "approved", "sent", "completed"] },
+  const purchaseOrders = await loadContractPurchaseOrders({
+    contract: {
+      id: contractId,
+      name: "",
+      effectiveDate: input.contractEffectiveDate,
+      expirationDate: input.contractExpirationDate,
     },
-    select: { id: true, orderDate: true },
+    vendorIds,
+    facilityIds: scopeFacilityIds,
+    orderDateFrom: start,
+    orderDateTo: end,
   })
 
   const tiers: RebateTier[] = term.tiers

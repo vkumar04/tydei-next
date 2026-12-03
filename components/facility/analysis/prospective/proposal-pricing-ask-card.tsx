@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/table"
 import { FileSpreadsheet, Loader2, Upload } from "lucide-react"
 import type { PricingFileAnalysis } from "@/lib/prospective-analysis/pricing-file-analysis"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatSignedPercent } from "@/lib/formatting"
 
 export function ProposalPricingAskCard({
   analysis,
@@ -103,7 +103,7 @@ export function ProposalPricingAskCard({
                       : "text-red-600"
                   }`}
                 >
-                  {analysis.summary.avgVariancePercent.toFixed(1)}%
+                  {formatSignedPercent(analysis.summary.avgVariancePercent)}
                 </p>
               </div>
               <div>
@@ -159,7 +159,7 @@ export function ProposalPricingAskCard({
                         }`}
                       >
                         {l.variancePercent !== null
-                          ? `${l.variancePercent.toFixed(1)}%`
+                          ? formatSignedPercent(l.variancePercent)
                           : "—"}
                       </TableCell>
                     </TableRow>

@@ -9,7 +9,8 @@ import {
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { ReadOnlyGuard } from "@/components/shared/auth/can"
+import { NewBundleButton } from "@/components/contracts/new-bundle-button"
+import { BUNDLE_MODE_LABELS } from "@/lib/contracts/bundle-labels"
 import { requireFacility } from "@/lib/actions/auth"
 
 export default async function BundlesPage() {
@@ -22,22 +23,15 @@ export default async function BundlesPage() {
         <div>
           <h1 className="text-2xl font-semibold">Tie-In Bundles</h1>
           <p className="text-sm text-muted-foreground">
-            Multi-product contracts with combined compliance + rebate
-            structures. Each bundle evaluates via{" "}
-            <span className="font-mono">all_or_nothing</span>,{" "}
-            <span className="font-mono">proportional</span>, or{" "}
-            <span className="font-mono">cross_vendor</span> semantics.
+            Contracts grouped under one compliance and rebate structure:
+            all-or-nothing, proportional, or cross-vendor.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" asChild>
             <Link href="/dashboard/contracts">← Contracts</Link>
           </Button>
-          <ReadOnlyGuard title="Read-only access can't create bundles">
-            <Button asChild>
-              <Link href="/dashboard/contracts/bundles/new">+ New bundle</Link>
-            </Button>
-          </ReadOnlyGuard>
+          <NewBundleButton />
         </div>
       </div>
 
@@ -46,9 +40,8 @@ export default async function BundlesPage() {
           <CardHeader>
             <CardTitle>No bundles yet</CardTitle>
             <CardDescription>
-              Create a tie-in bundle from a contract&rsquo;s detail page, or
-              via the <span className="font-mono">createBundle</span> server
-              action once the create form lands.
+              A bundle ties several contracts together so their minimums and
+              rebates are evaluated as one.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -67,7 +60,7 @@ export default async function BundlesPage() {
                       {b.primaryContract.name}
                     </CardTitle>
                     <Badge variant="outline" className="shrink-0 text-xs">
-                      {b.complianceMode}
+                      {BUNDLE_MODE_LABELS[b.complianceMode]}
                     </Badge>
                   </div>
                   <CardDescription className="truncate">

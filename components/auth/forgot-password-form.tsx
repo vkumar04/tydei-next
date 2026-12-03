@@ -27,8 +27,12 @@ export function ForgotPasswordForm() {
   function onSubmit(data: ForgotPasswordInput) {
     startTransition(async () => {
       try {
-        await requestPasswordReset(data.email)
-        setSent(true)
+        const status = await requestPasswordReset(data.email)
+        if (status === "rate_limited") {
+          toast.error("Too many requests — please wait a minute and try again.")
+        } else {
+          setSent(true)
+        }
       } catch {
         toast.error("Something went wrong")
       }

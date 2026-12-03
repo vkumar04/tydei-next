@@ -53,7 +53,7 @@ bun install
 docker compose up -d         # Postgres 18 on host port 5435
 cp .env.example .env         # then fill in the values you need
 bun run db:push              # create the schema
-bun run db:seed              # demo data + sanity check
+ALLOW_SEED=1 bun run db:seed # wipes the DB first, then demo data + sanity check
 bun dev                      # http://localhost:3000
 ```
 
@@ -92,7 +92,7 @@ bun start                  # serve the standalone build
 
 bun run db:push            # push the Prisma schema (local iteration)
 bun run db:migrate         # create/apply a migration in development
-bun run db:seed            # seed demo data
+ALLOW_SEED=1 bun run db:seed  # wipe and seed demo data (refused without ALLOW_SEED=1)
 bun run db:studio          # Prisma Studio
 
 bun run lint               # oxlint

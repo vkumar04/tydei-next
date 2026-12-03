@@ -31,7 +31,8 @@ const h = vi.hoisted(() => {
   const cogWheres: Where[] = []
   const poWheres: Where[] = []
   const invoiceWheres: Where[] = []
-  return { contract, cogWheres, poWheres, invoiceWheres }
+  const rawValues: unknown[][] = []
+  return { contract, cogWheres, poWheres, invoiceWheres, rawValues }
 })
 
 vi.mock("@/lib/db", () => ({
@@ -41,6 +42,10 @@ vi.mock("@/lib/db", () => ({
       findUniqueOrThrow: async () => h.contract,
     },
     contractPricing: { findMany: async () => [] },
+    $queryRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+      h.rawValues.push(values)
+      return [{ id: "il-1" }]
+    },
     rebate: { findMany: async () => [] },
     pOLineItem: {
       findMany: async ({ where }: { where: Where }) => {
@@ -81,6 +86,7 @@ beforeEach(() => {
   h.cogWheres.length = 0
   h.poWheres.length = 0
   h.invoiceWheres.length = 0
+  h.rawValues.length = 0
 })
 
 describe("secondary contract tabs read every participating facility", () => {
@@ -97,9 +103,16 @@ describe("secondary contract tabs read every participating facility", () => {
   })
 
   it("insights scope PO, invoice and COG reads to every participating facility", async () => {
-    await getContractInsights("c-1")
+    const pricingItems = h.contract.pricingItems
+    h.contract.pricingItems = [{ vendorItemNo: "SPN-1", unitPrice: 10 }]
+    try {
+      await getContractInsights("c-1")
+    } finally {
+      h.contract.pricingItems = pricingItems
+    }
     expect(h.poWheres.map((w) => w.facilityId)).toEqual([everyParticipant])
     expect(h.invoiceWheres.map((w) => w.facilityId)).toEqual([everyParticipant])
+    expect(JSON.stringify(h.rawValues[0])).toContain('"f-owner","f-1","f-2"')
     expect(h.cogWheres.length).toBeGreaterThan(0)
     for (const where of h.cogWheres) expect(where.facilityId).toEqual(everyParticipant)
   })

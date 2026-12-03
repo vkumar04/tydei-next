@@ -9,9 +9,10 @@ import { formatCurrency } from "@/lib/formatting"
 export interface InvoiceValidationHeroStats {
   totalInvoices: number
   awaitingReview: number
+  awaitingWithFindings: number
   flaggedVariance: number
+  flaggedVariancePercent: number
   recovered: number
-  variancePercent: number
 }
 
 export interface InvoiceValidationHeroProps {
@@ -26,9 +27,10 @@ export function InvoiceValidationHero({
   const {
     totalInvoices,
     awaitingReview,
+    awaitingWithFindings,
     flaggedVariance,
+    flaggedVariancePercent,
     recovered,
-    variancePercent,
   } = stats
 
   const statusLabel =
@@ -46,7 +48,7 @@ export function InvoiceValidationHero({
 
   const headline =
     flaggedVariance > 0
-      ? `${formatCurrency(flaggedVariance)} in pricing variance flagged across ${totalInvoices} invoice${totalInvoices === 1 ? "" : "s"}.`
+      ? `${formatCurrency(flaggedVariance)} billed over contract price or PO quantity on invoices awaiting review.`
       : totalInvoices > 0
         ? `Tracking ${totalInvoices} invoice${totalInvoices === 1 ? "" : "s"} against contract pricing.`
         : "No invoices imported yet."
@@ -82,20 +84,24 @@ export function InvoiceValidationHero({
           label="Awaiting Review"
           value={loading ? null : awaitingReview.toString()}
           sublabel={
-            awaitingReview > 0
-              ? "with pricing discrepancies"
-              : "nothing pending"
+            awaitingReview === 0
+              ? "nothing pending"
+              : awaitingWithFindings > 0
+                ? `${awaitingWithFindings} with validation findings`
+                : "none with findings"
           }
-          tone={awaitingReview > 0 ? "negative" : "muted"}
+          tone={awaitingWithFindings > 0 ? "negative" : "muted"}
           skeleton={<Skeleton className="h-9 w-28 sm:h-10" />}
         />
         <HeroStat
           label="Flagged Variance"
           value={loading ? null : formatCurrency(flaggedVariance)}
           sublabel={
-            flaggedVariance > 0
-              ? `avg ${variancePercent.toFixed(1)}% over contract`
-              : "within contract pricing"
+            flaggedVariance <= 0
+              ? "nothing over contract on open invoices"
+              : flaggedVariancePercent > 0
+                ? `overcharged lines avg ${flaggedVariancePercent.toFixed(1)}% over contract`
+                : "over PO quantity on open invoices"
           }
           tone={flaggedVariance > 0 ? "negative" : "muted"}
           skeleton={<Skeleton className="h-9 w-28 sm:h-10" />}
@@ -103,7 +109,7 @@ export function InvoiceValidationHero({
         <HeroStat
           label="Recovered"
           value={loading ? null : formatCurrency(recovered)}
-          sublabel="from resolved disputes"
+          sublabel="overbilling on resolved disputes"
           tone={recovered > 0 ? "positive" : "muted"}
           skeleton={<Skeleton className="h-9 w-28 sm:h-10" />}
         />

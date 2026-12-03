@@ -1,23 +1,57 @@
 "use server"
 
+import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { serialize } from "@/lib/serialize"
 import {
   createVendorPOSchema,
+  poTypeLabel,
+  vendorPOFulfillmentSchema,
   type CreateVendorPOInput,
+  type VendorPOFulfillmentInput,
 } from "@/lib/validators/purchase-orders"
+import {
+  canVendorAcknowledge,
+  canVendorFulfil,
+  fulfillmentStatusFor,
+  poVendorProgress,
+  type POVendorProgress,
+} from "@/lib/purchase-orders/status-flow"
 import type { POStatus, Prisma } from "@/lib/generated/prisma/client"
 import {
-  contractOwnershipWhereVendor,
   contractsOwnedByVendor,
+  contractOwnershipWhereVendor,
+  contractsPrimaryOwnedByVendor,
   optionalContractVisibleWhere,
+  purchaseOrderLinesVisibleWhere,
+  purchaseOrderPrimaryVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
-import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
+import {
+  engineEligibleContractOnDateWhere,
+  inForceContractWhere,
+} from "@/lib/contracts/lifecycle-status"
 import { findVisiblePricingFiles } from "@/lib/divisions/visible-pricing-items"
+import { logAudit } from "@/lib/audit"
+import {
+  assertPOLinesUnambiguous,
+  loadPOContracts,
+  loadStoredLineContractPrices,
+  resolvePOLineContracts,
+} from "@/lib/purchase-orders/line-contracts"
+import { poLineItemNumber } from "@/lib/purchase-orders/resolve-line-contract"
+import {
+  findPOProducts,
+  pricingFileCandidates,
+  type POProductResult,
+} from "@/lib/purchase-orders/product-search"
 
-export type { CreateVendorPOInput } from "@/lib/validators/purchase-orders"
+export type {
+  CreateVendorPOInput,
+  VendorPOFulfillmentInput,
+} from "@/lib/validators/purchase-orders"
 
 export interface VendorPORow {
   id: string
@@ -25,9 +59,12 @@ export interface VendorPORow {
   facilityId: string
   facilityName: string
   orderDate: string
-  totalCost: number
+  totalCost: number | null
+  financialsRestricted: boolean
   status: string
+  vendorProgress: POVendorProgress | null
   poType: string
+  isOffContract: boolean
   itemCount: number
   receivedDate: string | null
 }
@@ -39,6 +76,11 @@ export interface VendorPOListResult {
   statusCounts: Record<POStatus, number>
 }
 
+function parseOrderDate(value: string | undefined): Date {
+  const parsed = value ? new Date(value) : new Date()
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed
+}
+
 export async function getVendorPurchaseOrders(input?: {
   page?: number
   pageSize?: number
@@ -48,7 +90,11 @@ export async function getVendorPurchaseOrders(input?: {
   const page = Math.max(1, input?.page ?? 1)
   const pageSize = Math.min(100, Math.max(1, input?.pageSize ?? 50))
   const where: Prisma.PurchaseOrderWhereInput = {
-    AND: [{ vendorId: vendor.id }, optionalContractVisibleWhere(vendor.id, divisionIds)],
+    AND: [
+      { vendorId: vendor.id },
+      optionalContractVisibleWhere(vendor.id, divisionIds),
+      purchaseOrderLinesVisibleWhere(vendor.id, divisionIds),
+    ],
   }
 
   const [pos, total, sumAgg, statusGroups] = await Promise.all([
@@ -66,12 +112,20 @@ export async function getVendorPurchaseOrders(input?: {
         facility: { select: { name: true } },
         _count: { select: { lineItems: true } },
       },
-      orderBy: { orderDate: "desc" },
+      orderBy: [{ orderDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
     prisma.purchaseOrder.count({ where }),
-    prisma.purchaseOrder.aggregate({ where, _sum: { totalCost: true } }),
+    prisma.purchaseOrder.aggregate({
+      where: {
+        AND: [
+          purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds),
+          { status: { not: "cancelled" } },
+        ],
+      },
+      _sum: { totalCost: true },
+    }),
     prisma.purchaseOrder.groupBy({
       by: ["status"],
       where,
@@ -89,6 +143,29 @@ export async function getVendorPurchaseOrders(input?: {
   }
   for (const g of statusGroups) statusCounts[g.status] = g._count._all
 
+  const primaryRows =
+    pos.length === 0
+      ? []
+      : await prisma.purchaseOrder.findMany({
+          where: {
+            AND: [
+              { id: { in: pos.map((p) => p.id) } },
+              purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds),
+            ],
+          },
+          select: {
+            id: true,
+            poType: true,
+            status: true,
+            acknowledgedAt: true,
+            fulfillmentStatus: true,
+          },
+        })
+  const poTypeById = new Map(primaryRows.map((r) => [r.id, r.poType]))
+  const progressById = new Map(
+    primaryRows.map((r) => [r.id, poVendorProgress(r)]),
+  )
+
   return serialize({
     orders: pos.map((p) => ({
       id: p.id,
@@ -96,9 +173,12 @@ export async function getVendorPurchaseOrders(input?: {
       facilityId: p.facilityId,
       facilityName: p.facility.name,
       orderDate: p.orderDate.toISOString(),
-      totalCost: Number(p.totalCost ?? 0),
+      totalCost: poTypeById.has(p.id) ? Number(p.totalCost ?? 0) : null,
+      financialsRestricted: !poTypeById.has(p.id),
       status: p.status,
-      poType: p.isOffContract ? "Off-Contract" : "Standard",
+      vendorProgress: progressById.get(p.id) ?? null,
+      poType: poTypeLabel(poTypeById.get(p.id)),
+      isOffContract: p.isOffContract,
       itemCount: p._count.lineItems,
       receivedDate:
         p.status === "completed" ? p.updatedAt.toISOString() : null,
@@ -106,6 +186,134 @@ export async function getVendorPurchaseOrders(input?: {
     total,
     totalValue: Number(sumAgg._sum.totalCost ?? 0),
     statusCounts,
+  })
+}
+
+export interface VendorPOLineRow {
+  id: string
+  itemNumber: string | null
+  description: string
+  quantity: number
+  unitPrice: number
+  extendedPrice: number
+  uom: string
+  quantityFulfilled: number
+  isOffContract: boolean
+  contractName: string | null
+  contractPrice: number | null
+  lotNumber: string | null
+  serialNumber: string | null
+}
+
+export interface VendorPODetail {
+  id: string
+  poNumber: string
+  facilityName: string
+  orderDate: string
+  totalCost: number
+  status: string
+  poType: string
+  isOffContract: boolean
+  contractName: string | null
+  acknowledgedAt: string | null
+  fulfillmentStatus: string | null
+  fulfilledAt: string | null
+  vendorProgress: POVendorProgress | null
+  canAcknowledge: boolean
+  canFulfil: boolean
+  lineItems: VendorPOLineRow[]
+}
+
+export async function getVendorPurchaseOrder(
+  id: string,
+): Promise<VendorPODetail | null> {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  if (typeof id !== "string" || !id) return null
+
+  const po = await prisma.purchaseOrder.findFirst({
+    where: {
+      AND: [
+        { id, vendorId: vendor.id },
+        purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds),
+      ],
+    },
+    select: {
+      id: true,
+      poNumber: true,
+      orderDate: true,
+      totalCost: true,
+      status: true,
+      poType: true,
+      isOffContract: true,
+      acknowledgedAt: true,
+      fulfillmentStatus: true,
+      fulfilledAt: true,
+      facility: { select: { name: true } },
+      contract: { select: { name: true } },
+      lineItems: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          sku: true,
+          vendorItemNo: true,
+          inventoryDescription: true,
+          quantity: true,
+          quantityFulfilled: true,
+          unitPrice: true,
+          extendedPrice: true,
+          uom: true,
+          isOffContract: true,
+          lotNumber: true,
+          serialNumber: true,
+          contractId: true,
+          contract: { select: { name: true } },
+        },
+      },
+    },
+  })
+  if (!po) return null
+
+  const contractPrices = await loadStoredLineContractPrices(
+    prisma,
+    po.lineItems.map((li) => ({
+      contractId: li.contractId,
+      vendorItemNo: li.vendorItemNo,
+      sku: li.sku,
+    })),
+    po.orderDate,
+  )
+
+  return serialize({
+    id: po.id,
+    poNumber: po.poNumber,
+    facilityName: po.facility.name,
+    orderDate: po.orderDate.toISOString(),
+    totalCost: Number(po.totalCost ?? 0),
+    status: po.status,
+    poType: poTypeLabel(po.poType),
+    isOffContract: po.isOffContract,
+    contractName: po.contract?.name ?? null,
+    acknowledgedAt: po.acknowledgedAt?.toISOString() ?? null,
+    fulfillmentStatus: po.fulfillmentStatus,
+    fulfilledAt: po.fulfilledAt?.toISOString() ?? null,
+    vendorProgress: poVendorProgress(po),
+    canAcknowledge: canVendorAcknowledge(po),
+    canFulfil: canVendorFulfil(po),
+    lineItems: po.lineItems.map((li, index) => ({
+      id: li.id,
+      contractPrice: contractPrices[index],
+      itemNumber: poLineItemNumber(li),
+      description: li.inventoryDescription,
+      quantity: li.quantity,
+      unitPrice: Number(li.unitPrice),
+      extendedPrice: Number(li.extendedPrice),
+      uom: li.uom,
+      quantityFulfilled: li.quantityFulfilled,
+      isOffContract: li.isOffContract,
+      contractName: li.contract?.name ?? null,
+      lotNumber: li.lotNumber,
+      serialNumber: li.serialNumber,
+    })),
   })
 }
 
@@ -158,82 +366,108 @@ export async function getVendorFacilities(_vendorId?: string): Promise<VendorFac
 const SEARCH_LIMIT = 30
 const FACILITY_LIMIT = 200
 
-export interface VendorProductRow {
-  id: string
-  vendorItemNo: string
-  description: string
-  contractPrice: number | null
-  listPrice: number | null
-  uom: string
-  category: string | null
+export type VendorProductRow = POProductResult
+
+async function findVendorProducts(input: {
+  vendorId: string
+  divisionIds: string[] | undefined
+  facilityId: string | undefined
+  query: string | undefined
+  orderDate: string | undefined
+  limit: number
+}): Promise<VendorProductRow[]> {
+  const { vendorId, divisionIds, facilityId, query, limit } = input
+  const orderDate = parseOrderDate(input.orderDate)
+  const [contracts, pricingFiles] = await Promise.all([
+    facilityId
+      ? loadPOContracts(prisma, {
+          AND: [
+            contractsPrimaryOwnedByVendor(vendorId, divisionIds),
+            contractsOwnedByFacility(facilityId),
+            engineEligibleContractOnDateWhere(orderDate),
+          ],
+        })
+      : Promise.resolve([]),
+    findVisiblePricingFiles({ vendorId, divisionIds, facilityId, query, limit }),
+  ])
+  return findPOProducts({
+    contracts,
+    query,
+    offContract: pricingFileCandidates(pricingFiles),
+    limit,
+    orderDate,
+  })
 }
 
 export async function searchVendorProducts(input: {
   vendorId?: string
   facilityId?: string
   query: string
+  orderDate?: string
 }): Promise<VendorProductRow[]> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  const vendorId = vendor.id
-  const { facilityId, query } = input
+  const query = typeof input.query === "string" ? input.query.trim() : ""
+  const facilityId =
+    typeof input.facilityId === "string" && input.facilityId
+      ? input.facilityId
+      : undefined
 
-  if (!query || query.length < 2) return []
+  if (query.length < 2) return []
 
-  const results = await findVisiblePricingFiles({
-    vendorId,
+  const results = await findVendorProducts({
+    vendorId: vendor.id,
     divisionIds,
     facilityId,
     query,
+    orderDate: typeof input.orderDate === "string" ? input.orderDate : undefined,
     limit: SEARCH_LIMIT,
   })
-
-  return serialize(
-    results.map((r) => ({
-      id: r.id,
-      vendorItemNo: r.vendorItemNo,
-      description: r.productDescription,
-      contractPrice: r.contractPrice ? Number(r.contractPrice) : null,
-      listPrice: r.listPrice ? Number(r.listPrice) : null,
-      uom: r.uom,
-      category: r.category,
-    }))
-  )
+  return serialize(results)
 }
 
 export async function getVendorFacilityProducts(input: {
   vendorId?: string
   facilityId: string
+  orderDate?: string
 }): Promise<VendorProductRow[]> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  const vendorId = vendor.id
-  const { facilityId } = input
+  const facilityId = typeof input.facilityId === "string" ? input.facilityId : ""
   if (!facilityId) return []
 
-  const results = await findVisiblePricingFiles({
-    vendorId,
+  const results = await findVendorProducts({
+    vendorId: vendor.id,
     divisionIds,
     facilityId,
+    query: undefined,
+    orderDate: typeof input.orderDate === "string" ? input.orderDate : undefined,
     limit: FACILITY_LIMIT,
   })
-
-  return serialize(
-    results.map((r) => ({
-      id: r.id,
-      vendorItemNo: r.vendorItemNo,
-      description: r.productDescription,
-      contractPrice: r.contractPrice ? Number(r.contractPrice) : null,
-      listPrice: r.listPrice ? Number(r.listPrice) : null,
-      uom: r.uom,
-      category: r.category,
-    }))
-  )
+  return serialize(results)
 }
 
 export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
-  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  const { vendor, divisionIds, user } = await requireVendorDivisionScope()
   await requireCanMutate()
 
   const input = createVendorPOSchema.parse(rawInput)
+
+  const hasRelationship =
+    (await prisma.contract.count({
+      where: {
+        AND: [
+          contractsOwnedByVendor(vendor.id, divisionIds),
+          contractsOwnedByFacility(input.facilityId),
+        ],
+      },
+    })) > 0 ||
+    (await prisma.purchaseOrder.count({
+      where: { vendorId: vendor.id, facilityId: input.facilityId },
+    })) > 0
+  if (!hasRelationship) {
+    throw new Error(
+      "No relationship with this facility — purchase orders are only allowed at facilities you already serve.",
+    )
+  }
 
   if (input.contractId) {
     const contract = await prisma.contract.findFirst({
@@ -254,34 +488,25 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
     if (!facilityOnContract) {
       throw new Error("Contract belongs to a different facility.")
     }
-  } else {
-    const hasRelationship =
-      (await prisma.contract.count({
-        where: {
-          AND: [
-            contractsOwnedByVendor(vendor.id, divisionIds),
-            {
-              OR: [
-                { facilityId: input.facilityId },
-                {
-                  contractFacilities: {
-                    some: { facilityId: input.facilityId },
-                  },
-                },
-              ],
-            },
-          ],
-        },
-      })) > 0 ||
-      (await prisma.purchaseOrder.count({
-        where: { vendorId: vendor.id, facilityId: input.facilityId },
-      })) > 0
-    if (!hasRelationship) {
-      throw new Error(
-        "No relationship with this facility — off-contract POs are only allowed at facilities you already serve.",
-      )
-    }
   }
+
+  const orderDate = new Date(input.orderDate)
+  const resolved = await resolvePOLineContracts(
+    prisma,
+    {
+      AND: [
+        contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
+        contractsOwnedByFacility(input.facilityId),
+        engineEligibleContractOnDateWhere(orderDate),
+      ],
+    },
+    input.lineItems.map((item) => ({
+      ...item,
+      contractId: item.contractId ?? input.contractId,
+    })),
+    orderDate,
+  )
+  assertPOLinesUnambiguous(input.lineItems, resolved.lines)
 
   const totalCost = input.lineItems.reduce(
     (sum, item) => sum + item.quantity * item.unitPrice,
@@ -298,21 +523,24 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
         poNumber,
         facilityId: input.facilityId,
         vendorId: vendor.id,
-        contractId: input.contractId ?? null,
-        orderDate: new Date(input.orderDate),
+        contractId: resolved.summary.contractId,
+        orderDate,
         totalCost,
         status: "pending",
-        isOffContract: !input.contractId,
+        poType: input.poType,
+        isOffContract: resolved.summary.isOffContract,
         lineItems: {
-          create: input.lineItems.map((item) => ({
-            sku: item.sku,
+          create: input.lineItems.map((item, index) => ({
+            sku: item.sku?.trim() || null,
             inventoryDescription: item.inventoryDescription,
-            vendorItemNo: item.vendorItemNo,
+            vendorItemNo: poLineItemNumber(item),
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             extendedPrice: item.quantity * item.unitPrice,
             uom: item.uom,
-            isOffContract: item.isOffContract,
+            isOffContract: resolved.lines[index].isOffContract,
+            contractId: resolved.lines[index].contractId,
+            lotNumber: item.lotNumber || null,
           })),
         },
       },
@@ -335,6 +563,24 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
   }
   if (!po) throw new Error("Failed to allocate a PO number")
 
+  await logAudit({
+    userId: user.id,
+    action: "purchaseOrder.created",
+    entityType: "purchaseOrder",
+    entityId: po.id,
+    metadata: {
+      poNumber: po.poNumber,
+      source: "vendor",
+      vendorId: vendor.id,
+      facilityId: input.facilityId,
+      poType: input.poType,
+      lineItemCount: input.lineItems.length,
+      totalCost,
+      contractIds: resolved.summary.contractIds,
+      status: po.status,
+    },
+  })
+
   return serialize({
     id: po.id,
     poNumber: po.poNumber,
@@ -343,4 +589,186 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
     totalCost: Number(po.totalCost ?? 0),
     status: po.status,
   })
+}
+
+function vendorActionablePOWhere(
+  id: string,
+  vendorId: string,
+  divisionIds: string[] | undefined,
+): Prisma.PurchaseOrderWhereInput {
+  return {
+    AND: [
+      { id, vendorId },
+      purchaseOrderPrimaryVisibleWhere(vendorId, divisionIds),
+    ],
+  }
+}
+
+export async function acknowledgeVendorPurchaseOrder(
+  id: string,
+): Promise<{ id: string; acknowledgedAt: string }> {
+  const { vendor, divisionIds, user } = await requireVendorDivisionScope()
+  await requireCanMutate()
+  if (typeof id !== "string" || !id) throw new Error("Purchase order not found")
+
+  const acknowledgedAt = new Date()
+  await prisma.$transaction(async (tx) => {
+    const po = await tx.purchaseOrder.findFirst({
+      where: vendorActionablePOWhere(id, vendor.id, divisionIds),
+      select: {
+        id: true,
+        poNumber: true,
+        facilityId: true,
+        status: true,
+        acknowledgedAt: true,
+        fulfillmentStatus: true,
+      },
+    })
+    if (!po) throw new Error("Purchase order not found")
+    if (!canVendorAcknowledge(po)) {
+      throw new Error(
+        po.acknowledgedAt
+          ? "This purchase order is already acknowledged"
+          : "Only a purchase order sent to you can be acknowledged",
+      )
+    }
+    const claimed = await tx.purchaseOrder.updateMany({
+      where: { id, vendorId: vendor.id, status: "sent", acknowledgedAt: null },
+      data: { acknowledgedAt, acknowledgedById: user.id },
+    })
+    if (claimed.count !== 1) {
+      throw new Error("This purchase order changed; reload it and try again")
+    }
+    await tx.auditLog.create({
+      data: {
+        userId: user.id,
+        action: "purchaseOrder.acknowledged",
+        entityType: "purchaseOrder",
+        entityId: id,
+        metadata: {
+          poNumber: po.poNumber,
+          source: "vendor",
+          vendorId: vendor.id,
+          facilityId: po.facilityId,
+        },
+      },
+    })
+  })
+
+  revalidatePath("/dashboard/purchase-orders")
+  revalidatePath(`/dashboard/purchase-orders/${id}`)
+  return serialize({ id, acknowledgedAt: acknowledgedAt.toISOString() })
+}
+
+export async function updateVendorPOFulfillment(
+  rawInput: VendorPOFulfillmentInput,
+): Promise<{ id: string; fulfillmentStatus: "partial" | "fulfilled" | null }> {
+  const { vendor, divisionIds, user } = await requireVendorDivisionScope()
+  await requireCanMutate()
+  const input = vendorPOFulfillmentSchema.parse(rawInput)
+  const id = input.id
+
+  const now = new Date()
+  const fulfillmentStatus = await prisma.$transaction(async (tx) => {
+    const po = await tx.purchaseOrder.findFirst({
+      where: vendorActionablePOWhere(id, vendor.id, divisionIds),
+      select: {
+        id: true,
+        poNumber: true,
+        facilityId: true,
+        status: true,
+        acknowledgedAt: true,
+        fulfillmentStatus: true,
+        lineItems: {
+          select: { id: true, quantity: true, quantityFulfilled: true },
+        },
+      },
+    })
+    if (!po) throw new Error("Purchase order not found")
+    if (!canVendorFulfil(po)) {
+      throw new Error(
+        po.status === "sent"
+          ? "Acknowledge the purchase order before recording what shipped"
+          : "Only a purchase order sent to you can be fulfilled",
+      )
+    }
+
+    const requested = new Map(
+      (input.lines ?? []).map((l) => [l.lineId, l.quantityFulfilled]),
+    )
+    for (const lineId of requested.keys()) {
+      if (!po.lineItems.some((li) => li.id === lineId)) {
+        throw new Error("A line is not on this purchase order")
+      }
+    }
+    const next = po.lineItems.map((li) => {
+      const quantityFulfilled = input.markAllFulfilled
+        ? li.quantity
+        : (requested.get(li.id) ?? li.quantityFulfilled)
+      if (quantityFulfilled > li.quantity) {
+        throw new Error("Shipped quantity cannot exceed the ordered quantity")
+      }
+      return { ...li, before: li.quantityFulfilled, quantityFulfilled }
+    })
+
+    const changed = next.filter((li) => li.before !== li.quantityFulfilled)
+    for (const li of changed) {
+      const updated = await tx.pOLineItem.updateMany({
+        where: {
+          id: li.id,
+          purchaseOrderId: id,
+          purchaseOrder: { vendorId: vendor.id },
+        },
+        data: { quantityFulfilled: li.quantityFulfilled },
+      })
+      if (updated.count !== 1) {
+        throw new Error("This purchase order changed; reload it and try again")
+      }
+    }
+
+    const status = fulfillmentStatusFor(next)
+    const claimed = await tx.purchaseOrder.updateMany({
+      where: {
+        id,
+        vendorId: vendor.id,
+        status: "sent",
+        acknowledgedAt: { not: null },
+      },
+      data: {
+        fulfillmentStatus: status,
+        fulfilledAt: status ? now : null,
+        fulfilledById: status ? user.id : null,
+      },
+    })
+    if (claimed.count !== 1) {
+      throw new Error("This purchase order changed; reload it and try again")
+    }
+    await tx.auditLog.create({
+      data: {
+        userId: user.id,
+        action: "purchaseOrder.fulfillmentUpdated",
+        entityType: "purchaseOrder",
+        entityId: id,
+        metadata: {
+          poNumber: po.poNumber,
+          source: "vendor",
+          vendorId: vendor.id,
+          facilityId: po.facilityId,
+          fulfillmentStatusBefore: po.fulfillmentStatus,
+          fulfillmentStatusAfter: status,
+          lines: changed.map((li) => ({
+            lineId: li.id,
+            quantity: li.quantity,
+            quantityFulfilledBefore: li.before,
+            quantityFulfilledAfter: li.quantityFulfilled,
+          })),
+        },
+      },
+    })
+    return status
+  })
+
+  revalidatePath("/dashboard/purchase-orders")
+  revalidatePath(`/dashboard/purchase-orders/${id}`)
+  return serialize({ id, fulfillmentStatus })
 }

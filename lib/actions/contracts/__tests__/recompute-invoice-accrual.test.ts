@@ -55,7 +55,7 @@ describe("recomputeInvoiceAccrualForTerm", () => {
     expect(r.sumEarned).toBe(1_875)
   })
 
-  it("excludes cancelled invoices from the query", async () => {
+  it("excludes cancelled and void invoices from the query", async () => {
     findManyMock.mockResolvedValue([])
     await recomputeInvoiceAccrualForTerm({
       contractId: "c-1",
@@ -66,7 +66,7 @@ describe("recomputeInvoiceAccrualForTerm", () => {
       term: TERM,
     })
     const where = findManyMock.mock.calls[0][0].where
-    expect(where.NOT).toEqual({ status: "cancelled" })
+    expect(where.status).toEqual({ notIn: ["cancelled", "void"] })
   })
 
   it("idempotent: deletes prior auto-invoice rows for the term", async () => {

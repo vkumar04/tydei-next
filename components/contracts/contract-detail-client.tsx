@@ -112,7 +112,7 @@ const RenewalBriefDialog = dynamic(
 const CURRENT_SPEND_SOURCE_LABEL = {
   periods: "Recorded contract periods",
   contract: "On-contract purchases only",
-  vendor: "All vendor spend",
+  none: "No purchases matched yet",
 } as const
 
 const CURRENT_SPEND_SOURCE_HELP = {
@@ -120,8 +120,8 @@ const CURRENT_SPEND_SOURCE_HELP = {
     "Spend recorded on this contract's periods that ended in the trailing 12 calendar months.",
   contract:
     "Purchases matched to this contract over the trailing 12 calendar months. Off-contract purchases from the same vendor are not included.",
-  vendor:
-    "No purchases are matched to this contract yet, so this is all spend with the contract's vendor (within its categories) over the trailing 12 calendar months.",
+  none:
+    "No purchases are matched to this contract yet, so its spend is $0. Spend with the contract's vendor that is not matched to this contract is not counted.",
 } as const
 
 interface ContractDetailClientProps {
@@ -281,14 +281,14 @@ export function ContractDetailClient({
       ),
     )
 
-    const spendSource =
-      (contract as { currentSpendSource?: "periods" | "contract" | "vendor" })
-        .currentSpendSource ?? "contract"
+    const spendSource = contract.currentSpendSource
+    const vendorScopeSpend = Number(contract.vendorScopeSpend ?? 0)
 
     return {
       totalValue,
       totalSpend,
       spendSource,
+      vendorScopeSpend,
       commitmentPct,
       rebateEarned,
       rebateEarnedYTD,
@@ -566,6 +566,12 @@ export function ContractDetailClient({
                   {CURRENT_SPEND_SOURCE_LABEL[stats.spendSource]} ·{" "}
                   {stats.commitmentPct}% of commitment
                 </p>
+                {stats.spendSource === "none" && stats.vendorScopeSpend > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    {formatCurrency(stats.vendorScopeSpend)} spent with this vendor in the
+                    contract&apos;s categories (not counted toward this contract)
+                  </p>
+                ) : null}
               </div>
             </CardContent>
           </Card>

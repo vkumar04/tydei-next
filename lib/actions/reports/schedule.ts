@@ -22,7 +22,7 @@ const SPEC_FREQUENCIES = ["daily", "weekly", "monthly", "quarterly"] as const
 type SpecFrequency = (typeof SPEC_FREQUENCIES)[number]
 
 export interface CreateReportScheduleActionInput {
-  name: string
+  name?: string
   reportType: SpecReportType
   frequency: SpecFrequency
   recipients: string[]
@@ -47,7 +47,7 @@ export interface ReportSchedule {
 }
 
 const createSchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: z.string().optional(),
   reportType: z.enum(SPEC_REPORT_TYPES),
   frequency: z.enum(SPEC_FREQUENCIES),
   recipients: z

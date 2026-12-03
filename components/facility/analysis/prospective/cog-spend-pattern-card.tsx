@@ -16,10 +16,10 @@ import {
   TrendingUp,
 } from "lucide-react"
 import { useVendorCOGPatterns } from "./hooks"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatSignedPercent } from "@/lib/formatting"
 
 function formatPercent(value: number, digits = 1): string {
-  return `${value >= 0 ? "+" : ""}${value.toFixed(digits)}%`
+  return formatSignedPercent(value, digits)
 }
 
 export interface CogSpendPatternCardProps {

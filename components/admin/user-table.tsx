@@ -87,9 +87,14 @@ function unwrap<T>(result: SafeResult<T>): T {
 interface UserTableProps {
   facilityId?: string
   vendorId?: string
+  initialCreateOpen?: boolean
 }
 
-export function UserTable({ facilityId, vendorId }: UserTableProps = {}) {
+export function UserTable({
+  facilityId,
+  vendorId,
+  initialCreateOpen = false,
+}: UserTableProps = {}) {
   const qc = useQueryClient()
   const router = useRouter()
   const [roleFilter, setRoleFilter] = useState<string>("all")
@@ -102,7 +107,7 @@ export function UserTable({ facilityId, vendorId }: UserTableProps = {}) {
   const [deleting, setDeleting] = useState<AdminUserRow | null>(null)
   const [editForm, setEditForm] = useState<EditForm | null>(null)
 
-  const [addOpen, setAddOpen] = useState(false)
+  const [addOpen, setAddOpen] = useState(initialCreateOpen)
   const [addStep, setAddStep] = useState(1)
   const [accessSearch, setAccessSearch] = useState("")
   const [assignableOnly, setAssignableOnly] = useState(true)

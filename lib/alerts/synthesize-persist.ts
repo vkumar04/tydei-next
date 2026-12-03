@@ -23,6 +23,7 @@ import {
 } from "@/lib/contracts/open-period-tier-progress"
 import type { AccrualContract } from "@/lib/contracts/accrual-timeline/types"
 import { mapInBatchesSettled } from "@/lib/utils/map-in-batches"
+import { loadInvoiceFindings } from "@/lib/alerts/invoice-pricing-alerts"
 
 export interface SynthesizePersistResult {
   created: number
@@ -106,6 +107,7 @@ export async function runAlertSynthesisForFacility(
     existingRows,
     bundleRows,
     alertSettingsRows,
+    invoiceFindings,
   ] = await Promise.all([
     prisma.cOGRecord.findMany({
       where: { facilityId },
@@ -214,6 +216,7 @@ export async function runAlertSynthesisForFacility(
         renewalReminderDaysBefore: true,
       },
     }),
+    loadInvoiceFindings(facilityId),
   ])
 
   const cogRecords: SynthCogRecord[] = cogRows.map((r) => ({
@@ -301,13 +304,6 @@ export async function runAlertSynthesisForFacility(
     const result = deriveBundleShortfalls({
       bundleId: b.id,
       bundleLabel: b.primaryContract.name,
-      members: b.members.map((m) => ({
-        contractId: m.contractId,
-        vendorId: m.vendorId,
-        minimumSpend: m.minimumSpend == null ? null : Number(m.minimumSpend),
-        contractName: m.contract?.name ?? null,
-        vendorName: null,
-      })),
       status,
     })
     bundles.push({
@@ -335,6 +331,7 @@ export async function runAlertSynthesisForFacility(
     existingAlerts,
     expiringWindowDays: resolveExpiringWindowDays(alertSettingsRows),
     tierBasisUnavailableContractIds: failedContractIds,
+    invoiceFindings,
   })
 
   if (

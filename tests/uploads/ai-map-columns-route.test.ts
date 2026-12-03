@@ -16,6 +16,7 @@ vi.mock("@/lib/auth/active-session", async () => {
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }))
 
 import { POST } from "@/app/api/ai/map-columns/route"
+import { JEV_MODEL } from "@/lib/ai/jev-model"
 import { localMapColumns, mapColumns } from "@/lib/map-columns"
 
 const URL = "http://localhost/api/ai/map-columns"
@@ -117,7 +118,7 @@ describe("POST /api/ai/map-columns", () => {
   it("asks Jev one Choice per target field over the headers plus a no-match option", async () => {
     await POST(mapRequest(validBody))
     const body = jev.mock.calls[0]![0]
-    expect(body.model).toBe("jev-latest")
+    expect(body.model).toBe(JEV_MODEL)
     expect(body.state.headers).toEqual(SOURCE_HEADERS)
     expect(body.state.sample_rows[0]).toMatchObject({ Supplier: "Stryker", "Cat No": "SYK-1" })
     expect(Object.keys(body.questions)).toEqual(COG_FIELDS.map((f) => f.key))

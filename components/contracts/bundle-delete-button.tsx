@@ -32,12 +32,17 @@ export function BundleDeleteButton({
   async function handleDelete() {
     setDeleting(true)
     try {
-      await deleteBundle(bundleId)
+      const result = await deleteBundle(bundleId)
+      if (!result.ok) {
+        toast.error(`Couldn't delete the bundle: ${result.error}`)
+        setDeleting(false)
+        return
+      }
       toast.success("Bundle deleted")
       router.push("/dashboard/contracts/bundles")
       router.refresh()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to delete")
+    } catch {
+      toast.error("Couldn't delete the bundle. Please try again.")
       setDeleting(false)
     }
   }

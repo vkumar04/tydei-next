@@ -27,7 +27,14 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { formatCurrency, formatDate, formatCalendarDate } from "@/lib/formatting"
+import {
+  formatCalendarDate,
+  formatCurrency,
+  formatDateRange,
+  formatNumber,
+} from "@/lib/formatting"
+import { contractTypeLabel } from "@/lib/reports/labels"
+import { AUDIT_LINE_DISPLAY_CAP } from "@/lib/reports/audit-trail"
 import { getRebateCalculationAudit } from "@/lib/actions/reports/audit-trail"
 import { StatCard } from "@/components/shared/stats/stat-card"
 import { queryKeys } from "@/lib/query-keys"
@@ -107,7 +114,7 @@ function CalculationsForContract({
             <div>
               <CardTitle>{data.contract.name}</CardTitle>
               <CardDescription>
-                {data.contract.vendor} · {data.contract.type}
+                {data.contract.vendor} · {contractTypeLabel(data.contract.type)}
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
@@ -130,7 +137,7 @@ function CalculationsForContract({
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Badge variant="outline">Retroactive</Badge>
+                  <Badge variant="outline">How tiers work</Badge>
                 </TooltipTrigger>
                 <TooltipContent>{data.tierDefinition}</TooltipContent>
               </Tooltip>
@@ -172,7 +179,9 @@ function CalculationsForContract({
                           ? "—"
                           : formatCurrency(t.maxSpend)}
                       </td>
-                      <td className="px-4 py-3 text-right">{t.rebateRate}%</td>
+                      <td className="px-4 py-3 text-right">
+                        {formatRate(t.rebateRate, data.rateUnit)}
+                      </td>
                       <td className="px-4 py-3 text-center">
                         {t.name === data.currentTier ? (
                           <Check className="inline h-4 w-4 text-primary" />
@@ -190,24 +199,26 @@ function CalculationsForContract({
       <Card>
         <CardHeader>
           <CardTitle>Rebate Calculation</CardTitle>
+          <CardDescription>
+            {data.window
+              ? `Open evaluation period ${formatDateRange(data.window.start, data.window.end)}`
+              : "No evaluation period is open for this contract."}
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="grid gap-3 md:grid-cols-4">
             <Stat
-              label="Total Eligible Spend"
+              label="Qualifying spend this period"
               value={formatCurrency(data.calc.totalEligibleSpend)}
             />
+            <Stat label="Current tier" value={data.currentTier} />
             <Stat
-              label="Current Tier Rate"
-              value={`${data.calc.currentTierRate}%`}
-            />
-            <Stat
-              label="Gross Rebate"
+              label="Payable so far this period"
               value={formatCurrency(data.calc.grossRebate)}
             />
             <Stat
-              label="Net Rebate"
-              value={formatCurrency(data.calc.netRebate)}
+              label="Earned to date (ledger)"
+              value={formatCurrency(data.ledger.earnedToDate)}
               accent="text-green-600 dark:text-green-400"
             />
           </div>
@@ -254,21 +265,23 @@ function CalculationsForContract({
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
-            <CardTitle>Included Purchases</CardTitle>
-            <Badge variant="outline">{data.inclusions.length}</Badge>
+            <CardTitle>Matched Purchases</CardTitle>
+            <Badge variant="outline">
+              {formatNumber(data.lineCounts.included)}
+            </Badge>
           </div>
         </CardHeader>
         <CardContent>
           {data.inclusions.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No included purchases.
+              No matched purchases in this period.
             </p>
           ) : (
             <div className="overflow-x-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50">
                   <tr>
-                    <th className="px-4 py-3 text-left font-medium">PO</th>
+                    <th className="px-4 py-3 text-left font-medium">PO or item</th>
                     <th className="px-4 py-3 text-left font-medium">Date</th>
                     <th className="px-4 py-3 text-right font-medium">Amount</th>
                   </tr>
@@ -277,7 +290,7 @@ function CalculationsForContract({
                   {keyedBy(data.inclusions, (p) => p.poNumber).map(({ key, item: p }) => (
                     <tr key={key} className="border-t">
                       <td className="px-4 py-3">{p.poNumber}</td>
-                      <td className="px-4 py-3">{formatDate(p.date)}</td>
+                      <td className="px-4 py-3">{formatCalendarDate(p.date)}</td>
                       <td className="px-4 py-3 text-right">
                         {formatCurrency(p.amount)}
                       </td>
@@ -294,7 +307,9 @@ function CalculationsForContract({
         <CardHeader>
           <div className="flex items-center justify-between">
             <CardTitle>Excluded Purchases</CardTitle>
-            <Badge variant="outline">{data.excludedPOs.length}</Badge>
+            <Badge variant="outline">
+              {formatNumber(data.lineCounts.excluded)}
+            </Badge>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -313,8 +328,8 @@ function CalculationsForContract({
                 <tbody>
                   {data.calc.exclusions.map((ex) => (
                     <tr key={ex.category} className="border-t">
-                      <td className="px-4 py-3 capitalize">
-                        {ex.category.replace(/_/g, " ")}
+                      <td className="px-4 py-3">
+                        {EXCLUSION_LABEL[ex.category]}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {ex.description}
@@ -331,14 +346,14 @@ function CalculationsForContract({
 
           {data.excludedPOs.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No excluded purchases.
+              No excluded purchases in this period.
             </p>
           ) : (
             <div className="overflow-x-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50">
                   <tr>
-                    <th className="px-4 py-3 text-left font-medium">PO</th>
+                    <th className="px-4 py-3 text-left font-medium">PO or item</th>
                     <th className="px-4 py-3 text-left font-medium">Date</th>
                     <th className="px-4 py-3 text-right font-medium">Amount</th>
                     <th className="px-4 py-3 text-left font-medium">Reason</th>
@@ -348,7 +363,7 @@ function CalculationsForContract({
                   {keyedBy(data.excludedPOs, (p) => p.poNumber).map(({ key, item: p }) => (
                     <tr key={key} className="border-t">
                       <td className="px-4 py-3">{p.poNumber}</td>
-                      <td className="px-4 py-3">{formatDate(p.date)}</td>
+                      <td className="px-4 py-3">{formatCalendarDate(p.date)}</td>
                       <td className="px-4 py-3 text-right">
                         {formatCurrency(p.amount)}
                       </td>
@@ -363,7 +378,102 @@ function CalculationsForContract({
           )}
         </CardContent>
       </Card>
+
+      <LineCapNote counts={data.lineCounts} />
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <CardTitle>Rebate Ledger</CardTitle>
+            <Badge variant="outline">{data.ledger.rows.length}</Badge>
+          </div>
+          <CardDescription>
+            Earned {formatCurrency(data.ledger.earnedToDate)} · collected{" "}
+            {formatCurrency(data.ledger.collectedToDate)} · outstanding{" "}
+            {formatCurrency(data.ledger.outstanding)}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {data.ledger.rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No rebates recorded for this contract yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-medium">Period</th>
+                    <th className="px-4 py-3 text-left font-medium">Source</th>
+                    <th className="px-4 py-3 text-right font-medium">Earned</th>
+                    <th className="px-4 py-3 text-right font-medium">Collected</th>
+                    <th className="px-4 py-3 text-left font-medium">Collected on</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.ledger.rows.map((r) => (
+                    <tr key={r.id} className="border-t">
+                      <td className="px-4 py-3">
+                        {formatDateRange(r.periodStart, r.periodEnd)}
+                        {r.closed ? null : (
+                          <Badge variant="outline" className="ml-2 text-[10px]">
+                            Open period
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">{r.source}</td>
+                      <td className="px-4 py-3 text-right">
+                        {formatCurrency(r.earned)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {formatCurrency(r.collected)}
+                      </td>
+                      <td className="px-4 py-3">
+                        {r.collectionDate ? formatCalendarDate(r.collectionDate) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
+  )
+}
+
+const EXCLUSION_LABEL: Record<
+  "off_contract" | "out_of_scope" | "excluded_item" | "carve_out",
+  string
+> = {
+  off_contract: "Off contract",
+  out_of_scope: "Out of scope",
+  excluded_item: "Not matched yet",
+  carve_out: "Carve-out",
+}
+
+function formatRate(rate: number, unit: "percent" | "dollars"): string {
+  if (unit === "dollars") return formatCurrency(rate, true)
+  return `${Number(rate.toFixed(4))}%`
+}
+
+function LineCapNote({
+  counts,
+}: {
+  counts: { included: number; excluded: number }
+}) {
+  if (
+    counts.included <= AUDIT_LINE_DISPLAY_CAP &&
+    counts.excluded <= AUDIT_LINE_DISPLAY_CAP
+  ) {
+    return null
+  }
+  return (
+    <p className="text-xs text-muted-foreground">
+      Showing the {AUDIT_LINE_DISPLAY_CAP} most recent lines in each list.
+      Totals include every line.
+    </p>
   )
 }
 

@@ -3,11 +3,16 @@ import { normalizeScopedItemNumbers } from "@/lib/contracts/normalize-scoped-ite
 import { isPercentRebateType } from "@/lib/contracts/rebate-value-normalize"
 import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import {
+  DEFAULT_PENDING_CAPITAL_TERM_MONTHS,
+  readStoredCapitalItems,
+} from "@/lib/contracts/pending-capital-items"
+import {
   extractedTermScope,
   isPlaceholderTermName,
   mapExtractedTermType,
 } from "@/lib/ai/extracted-terms"
 import {
+  capitalItemsScheduleProblem,
   customScheduleProblem,
   normalizeCustomScheduleRows,
   type CustomScheduleRow,
@@ -31,6 +36,48 @@ export function extractPendingCustomSchedule(
   }
   const normalized = normalizeCustomScheduleRows(rows)
   return customScheduleProblem(normalized) === null ? normalized : []
+}
+
+export const STORED_SCHEDULE_PROBLEM_PREFIX =
+  "The per-period capital amounts stored on this submission cannot be used:"
+
+export const STORED_SCHEDULE_REMEDY =
+  "The amounts cannot be edited here. Keep Amortization on Symmetrical, or withdraw this submission and resubmit it with corrected amounts."
+
+export const EDITED_SCHEDULE_REMEDY =
+  "The per-period amounts cannot be edited here. Restore the capital values, set Amortization to Symmetrical, or withdraw this submission and resubmit it with corrected amounts."
+
+export function pendingCapitalScheduleProblem(pending: {
+  capitalLineItems?: unknown
+  amortizationShape?: string | null
+}): string | null {
+  if (pending.amortizationShape === "symmetrical") return null
+  const raw = pending.capitalLineItems
+  if (!Array.isArray(raw) || raw.length !== 1) return null
+  const item = raw[0]
+  if (item === null || typeof item !== "object" || Array.isArray(item)) return null
+  const record = item as Record<string, unknown>
+  if (!Array.isArray(record.customRows) || record.customRows.length === 0) return null
+  const customRows: CustomScheduleRow[] = record.customRows.map((r) => {
+    const row =
+      r !== null && typeof r === "object" && !Array.isArray(r) ? (r as Record<string, unknown>) : {}
+    return {
+      periodNumber: Number(row.periodNumber),
+      amortizationDue: Number(row.amortizationDue),
+    }
+  })
+  return capitalItemsScheduleProblem([
+    {
+      contractTotal: Number(record.contractTotal ?? 0),
+      initialSales: Number(record.initialSales ?? 0),
+      interestRate: Number(record.interestRate ?? 0),
+      paymentCadence: normalizeCadence(
+        typeof record.paymentCadence === "string" ? record.paymentCadence : null,
+      ),
+      paymentType: "variable",
+      customRows,
+    },
+  ])
 }
 
 type PendingPricingItem = {
@@ -113,67 +160,118 @@ export function extractPendingPricingItems(
   return rows
 }
 
-export function buildCapitalLineItemsFromPending(pending: {
+type PendingCapitalSource = {
   contractName: string
   capitalLineItems?: Prisma.JsonValue | null
-  capitalCost: Prisma.Decimal | null
-  downPayment: Prisma.Decimal | null
-  interestRate: Prisma.Decimal | null
+  capitalCost: Prisma.Decimal | number | string | null
+  downPayment: Prisma.Decimal | number | string | null
+  interestRate: Prisma.Decimal | number | string | null
   termMonths: number | null
   paymentCadence: string | null
   amortizationShape: string | null
-}): Array<{
+}
+
+export function pendingHasStoredCapitalItems(pending: {
+  capitalLineItems?: unknown
+}): boolean {
+  return Array.isArray(pending.capitalLineItems) && pending.capitalLineItems.length > 0
+}
+
+type ApprovalCapitalLine = {
   description: string
   itemNumber?: string | null
   serialNumber?: string | null
-  contractTotal: Prisma.Decimal | number
-  initialSales: Prisma.Decimal | number
-  interestRate: Prisma.Decimal | number
+  contractTotal: number
+  initialSales: number
+  interestRate: number
   termMonths: number
-  paymentType: string
-  paymentCadence: string
-}> {
-  const raw = pending.capitalLineItems
-  if (Array.isArray(raw) && raw.length > 0) {
-    const items: Array<Record<string, unknown>> = []
-    for (const r of raw) {
-      if (r === null || typeof r !== "object" || Array.isArray(r)) continue
-      items.push(r as Record<string, unknown>)
-    }
-    return items.map((r) => {
-      const cadence = r.paymentCadence as string | null | undefined
-      return {
-        description:
-          typeof r.description === "string" && r.description.trim().length > 0
-            ? r.description
-            : pending.contractName,
-        itemNumber:
-          typeof r.itemNumber === "string" ? r.itemNumber : null,
-        serialNumber:
-          typeof r.serialNumber === "string" ? r.serialNumber : null,
-        contractTotal: Number(r.contractTotal ?? 0),
-        initialSales: Number(r.initialSales ?? 0),
-        interestRate: Number(r.interestRate ?? 0),
-        termMonths: Number(r.termMonths ?? 60),
-        paymentType:
-          r.paymentType === "variable" ? "variable" : "fixed",
-        paymentCadence: normalizeCadence(cadence),
-      }
-    })
+  paymentType: "fixed" | "variable"
+  paymentCadence: "monthly" | "quarterly" | "semi_annual" | "annual"
+}
+
+function approvalCapitalBase(pending: PendingCapitalSource): Omit<ApprovalCapitalLine, "paymentType">[] {
+  if (pendingHasStoredCapitalItems(pending)) {
+    return readStoredCapitalItems(pending.capitalLineItems, pending.contractName).map((item) => ({
+      description: item.description,
+      itemNumber: item.itemNumber ?? null,
+      serialNumber: item.serialNumber ?? null,
+      contractTotal: item.contractTotal,
+      initialSales: item.initialSales,
+      interestRate: item.interestRate ?? 0,
+      termMonths: item.termMonths ?? DEFAULT_PENDING_CAPITAL_TERM_MONTHS,
+      paymentCadence: item.paymentCadence,
+    }))
   }
   if (pending.capitalCost == null) return []
   return [
     {
       description: pending.contractName,
-      contractTotal: pending.capitalCost,
-      initialSales: pending.downPayment ?? 0,
-      interestRate: pending.interestRate ?? 0,
-      termMonths: pending.termMonths ?? 60,
-      paymentType:
-        pending.amortizationShape === "custom" ? "variable" : "fixed",
+      contractTotal: Number(pending.capitalCost),
+      initialSales: Number(pending.downPayment ?? 0),
+      interestRate: Number(pending.interestRate ?? 0),
+      termMonths: pending.termMonths ?? DEFAULT_PENDING_CAPITAL_TERM_MONTHS,
       paymentCadence: normalizeCadence(pending.paymentCadence),
     },
   ]
+}
+
+export function pendingApprovalCustomRows(pending: PendingCapitalSource): CustomScheduleRow[] {
+  if (pending.amortizationShape === "symmetrical") return []
+  const first = approvalCapitalBase(pending)[0]
+  if (!first) return []
+  if (!(first.contractTotal - first.initialSales > 0)) return []
+  return extractPendingCustomSchedule(pending.capitalLineItems)
+}
+
+export function buildCapitalLineItemsFromPending(
+  pending: PendingCapitalSource,
+): ApprovalCapitalLine[] {
+  const paymentType = pendingApprovalCustomRows(pending).length > 0 ? "variable" : "fixed"
+  return approvalCapitalBase(pending).map((item) => ({ ...item, paymentType }))
+}
+
+export interface PendingApprovalCapitalItem {
+  key: string
+  description: string
+  itemNumber: string | null
+  contractTotal: number
+  initialSales: number
+  financed: number
+  interestRate: number
+  termMonths: number
+  paymentCadence: "monthly" | "quarterly" | "semi_annual" | "annual"
+}
+
+export interface PendingApprovalCapital {
+  source: "items" | "columns" | "none"
+  items: PendingApprovalCapitalItem[]
+  contractTotal: number
+  initialSales: number
+  financed: number
+  amortization: "symmetrical" | "custom"
+}
+
+export function pendingApprovalCapital(pending: PendingCapitalSource): PendingApprovalCapital {
+  const items = buildCapitalLineItemsFromPending(pending).map((item, index) => ({
+    key: `capital-item-${index}`,
+    description: item.description,
+    itemNumber: item.itemNumber ?? null,
+    contractTotal: item.contractTotal,
+    initialSales: item.initialSales,
+    financed: Math.max(0, item.contractTotal - item.initialSales),
+    interestRate: item.interestRate,
+    termMonths: item.termMonths,
+    paymentCadence: normalizeCadence(item.paymentCadence),
+  }))
+  return {
+    source:
+      items.length === 0 ? "none" : pendingHasStoredCapitalItems(pending) ? "items" : "columns",
+    items,
+    contractTotal: items.reduce((s, i) => s + i.contractTotal, 0),
+    initialSales: items.reduce((s, i) => s + i.initialSales, 0),
+    financed: items.reduce((s, i) => s + i.financed, 0),
+    amortization: pendingApprovalCustomRows(pending).length > 0 ? "custom" : "symmetrical",
+  }
 }
 
 export function pendingTermsWithUnknownType(

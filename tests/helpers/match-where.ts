@@ -1,10 +1,31 @@
+import { Prisma } from "@/lib/generated/prisma/client"
+
 type Row = Record<string, unknown>
 type Where = Record<string, unknown>
+
+function matchJsonPath(value: unknown, cond: Record<string, unknown>): boolean {
+  let current: unknown = value
+  for (const key of cond.path as string[]) {
+    current =
+      current !== null && typeof current === "object"
+        ? (current as Record<string, unknown>)[key]
+        : undefined
+  }
+  const isNullish = current === null || current === undefined
+  if ("equals" in cond) {
+    return cond.equals === Prisma.AnyNull ? isNullish : current === cond.equals
+  }
+  if ("not" in cond) {
+    return cond.not === Prisma.AnyNull ? !isNullish : !isNullish && current !== cond.not
+  }
+  return true
+}
 
 function matchField(value: unknown, cond: unknown): boolean {
   if (cond === null) return value === null || value === undefined
   if (typeof cond !== "object" || cond instanceof Date) return value === cond
   const c = cond as Record<string, unknown>
+  if (Array.isArray(c.path)) return matchJsonPath(value, c)
   for (const [op, arg] of Object.entries(c)) {
     switch (op) {
       case "in":
@@ -24,6 +45,20 @@ function matchField(value: unknown, cond: unknown): boolean {
         break
       case "hasSome":
         if (!Array.isArray(value) || !(arg as unknown[]).some((a) => value.includes(a))) return false
+        break
+      case "none":
+        if (
+          Array.isArray(value) &&
+          value.some((v) => matchesWhere(v as Row, arg as Where))
+        )
+          return false
+        break
+      case "some":
+        if (
+          !Array.isArray(value) ||
+          !value.some((v) => matchesWhere(v as Row, arg as Where))
+        )
+          return false
         break
       case "gt":
         if (!((value as number) > (arg as number))) return false

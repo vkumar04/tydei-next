@@ -7,7 +7,16 @@ export interface CSVExportInput<TRow extends Record<string, unknown>> {
   rows: TRow[]
 }
 
-function escapeCell(value: string): string {
+const PLAIN_NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/
+
+export function formatCsvNumber(value: number): string {
+  if (!Number.isFinite(value)) return ""
+  const rounded = Math.round(value * 1e6) / 1e6
+  return Object.is(rounded, -0) ? "0" : String(rounded)
+}
+
+export function escapeCell(value: string): string {
+  if (PLAIN_NUMBER.test(value)) return `"${value}"`
   const neutralized = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
   return `"${neutralized.replace(/"/g, '""')}"`
 }
@@ -15,9 +24,7 @@ function escapeCell(value: string): string {
 function defaultFormat(value: unknown): string {
   if (value === null || value === undefined) return ""
   if (value instanceof Date) return value.toISOString()
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? String(value) : ""
-  }
+  if (typeof value === "number") return formatCsvNumber(value)
   if (typeof value === "boolean") return value ? "true" : "false"
   return String(value)
 }

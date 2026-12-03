@@ -42,3 +42,29 @@ export function toStripeInvoiceRow(inv: Stripe.Invoice): StripeInvoiceRow {
     pdfUrl: inv.invoice_pdf ?? null,
   }
 }
+
+export interface VendorInvoiceRow {
+  id: string
+  number: string | null
+  date: string
+  period: string | null
+  status: string
+  amount: number
+  currency: string
+  hostedUrl: string | null
+  pdfUrl: string | null
+}
+
+export function toVendorInvoiceRow(inv: Stripe.Invoice): VendorInvoiceRow {
+  return {
+    id: inv.id,
+    number: inv.number ?? null,
+    date: new Date((inv.created ?? 0) * 1000).toISOString(),
+    period: invoicePeriodLabel(inv.period_start, inv.period_end),
+    status: inv.status ?? "unknown",
+    amount: (inv.amount_due ?? 0) / 100,
+    currency: (inv.currency ?? "usd").toUpperCase(),
+    hostedUrl: inv.hosted_invoice_url ?? null,
+    pdfUrl: inv.invoice_pdf ?? null,
+  }
+}

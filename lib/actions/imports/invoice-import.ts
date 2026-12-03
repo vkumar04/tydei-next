@@ -8,6 +8,8 @@ import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
 import { findOrCreateVendorByName, toSafeDate } from "./shared"
 import { recomputeAccrualsAfterInvoiceChange } from "@/lib/contracts/recompute/after-invoice-change"
+import { persistInvoiceValidation } from "@/lib/invoices/validation-store"
+import { syncPricingErrorAlertsSafely } from "@/lib/alerts/invoice-pricing-alerts"
 
 export type IngestInvoiceInput = {
   invoiceNumber: string | null
@@ -69,6 +71,13 @@ export async function ingestExtractedInvoices(
         },
       })
 
+      await persistInvoiceValidation(invoice.id, facilityId).catch((err: unknown) => {
+        console.error("[ingestExtractedInvoices] validation persist failed", err, {
+          facilityId,
+          invoiceId: invoice.id,
+        })
+      })
+
       touchedVendorIds.add(vendorId)
       results.push({
         ok: true,
@@ -85,6 +94,7 @@ export async function ingestExtractedInvoices(
     }
   }
 
+  await syncPricingErrorAlertsSafely("ingestExtractedInvoices", facilityId)
   await recomputeAccrualsAfterInvoiceChange(facilityId, touchedVendorIds)
 
   revalidatePath("/dashboard/invoice-validation")

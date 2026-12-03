@@ -9,6 +9,7 @@ import {
   contractsPrimaryOwnedByVendor,
   invoiceDivisionVisibleWhere,
   optionalContractVisibleWhere,
+  purchaseOrderLinesVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -85,6 +86,10 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
     "facilityId" in scope ? scope : contractsOwnedByVendor(scope.vendorId, vendorDivisionIds)
   const childContractScope =
     "facilityId" in scope ? {} : optionalContractVisibleWhere(scope.vendorId, vendorDivisionIds)
+  const poLinesScope: Prisma.PurchaseOrderWhereInput =
+    "facilityId" in scope
+      ? {}
+      : purchaseOrderLinesVisibleWhere(scope.vendorId, vendorDivisionIds)
   const alertScope: Prisma.AlertWhereInput[] =
     "facilityId" in scope ? [scope] : vendorAlertScope(scope.vendorId, vendorDivisionIds)
   const invoiceScope =
@@ -160,7 +165,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
         OR: [
           { poNumber: search },
         ],
-        AND: [childContractScope],
+        AND: [childContractScope, poLinesScope],
       },
       select: {
         id: true,

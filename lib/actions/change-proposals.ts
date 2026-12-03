@@ -12,6 +12,13 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { CreateChangeProposalInput, ReviewChangeProposalInput } from "@/lib/validators/change-proposals"
 import { createChangeProposalSchema, reviewChangeProposalSchema } from "@/lib/validators/change-proposals"
 import { serialize } from "@/lib/serialize"
+import { unstable_rethrow } from "next/navigation"
+import {
+  actionOk,
+  failAction,
+  UserFacingError,
+  type ActionResult,
+} from "@/lib/action-result"
 
 export async function getChangeProposal(id: string) {
   const session = await requireAuth()
@@ -86,41 +93,60 @@ export async function getVendorChangeProposals(_vendorId?: string) {
   })))
 }
 
-export async function createChangeProposal(input: CreateChangeProposalInput) {
-  const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
-  const data = createChangeProposalSchema.parse(input)
+export async function createChangeProposal(
+  input: CreateChangeProposalInput,
+): Promise<ActionResult<{ id: string }>> {
+  let vendorId: string | undefined
+  try {
+    const { vendor, divisionIds } = await requireVendorDivisionScope()
+    vendorId = vendor.id
+    await requireCanMutate()
+    const data = createChangeProposalSchema.parse(input)
 
-  const contract = await prisma.contract.findFirst({
-    where: primaryContractOwnershipWhereVendor(data.contractId, vendor.id, divisionIds),
-    select: { id: true, vendorId: true, facilityId: true, facility: { select: { name: true } } },
-  })
-  if (!contract) {
-    throw new Error("Contract not found or not owned by this vendor.")
+    const contract = await prisma.contract.findFirst({
+      where: primaryContractOwnershipWhereVendor(data.contractId, vendor.id, divisionIds),
+      select: { id: true, vendorId: true, facilityId: true, facility: { select: { name: true } } },
+    })
+    if (!contract) {
+      throw new UserFacingError("Contract not found or not owned by this vendor.")
+    }
+    if (!contract.facilityId) {
+      throw new UserFacingError(
+        "This contract has no facility to review a proposal. Contact the facility directly.",
+      )
+    }
+
+    const proposal = await prisma.contractChangeProposal.create({
+      data: {
+        contractId: data.contractId,
+        vendorId: vendor.id,
+        vendorName: vendor.name,
+        facilityId: contract.facilityId,
+        facilityName: contract.facility?.name ?? null,
+        proposalType: data.proposalType,
+        changes: JSON.parse(JSON.stringify(data.changes)),
+        proposedTerms: data.proposedTerms
+          ? JSON.parse(JSON.stringify(data.proposedTerms))
+          : undefined,
+        vendorMessage: data.vendorMessage,
+      },
+      select: { id: true },
+    })
+    return actionOk({ id: proposal.id })
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[createChangeProposal]", err, "Could not submit the change proposal.", {
+      vendorId,
+      contractId: input.contractId,
+    })
   }
-
-  const proposal = await prisma.contractChangeProposal.create({
-    data: {
-      contractId: data.contractId,
-      vendorId: vendor.id,
-      vendorName: vendor.name,
-      facilityId: contract.facilityId ?? data.facilityId,
-      facilityName: contract.facility?.name ?? data.facilityName,
-      proposalType: data.proposalType,
-      changes: JSON.parse(JSON.stringify(data.changes)),
-      proposedTerms: data.proposedTerms
-        ? JSON.parse(JSON.stringify(data.proposedTerms))
-        : undefined,
-      vendorMessage: data.vendorMessage,
-    },
-  })
-  return serialize(proposal)
 }
 
 export async function reviewChangeProposal(
   id: string,
   input: ReviewChangeProposalInput
 ) {
+  const { facility } = await requireFacility()
   const data = reviewChangeProposalSchema.parse(input)
 
   const {
@@ -145,8 +171,8 @@ export async function reviewChangeProposal(
       break
   }
 
-  const updated = await prisma.contractChangeProposal.findUniqueOrThrow({
-    where: { id },
+  const updated = await prisma.contractChangeProposal.findFirstOrThrow({
+    where: { id, contract: { facilityId: facility.id } },
   })
   return serialize(updated)
 }
