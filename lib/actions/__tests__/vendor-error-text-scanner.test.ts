@@ -20,6 +20,8 @@ const GATE_INFRASTRUCTURE = [
   "lib/divisions/caller-divisions.ts",
   "lib/auth/",
 ]
+const PERMISSION_GATES = new Set(["requireCan", "requireCanMutate"])
+const NON_VENDOR_GATES = new Set(["requireFacility", "requireAdmin"])
 const RAW_TEXT_HELPERS = new Set(["toSafeResult", "humanizeActionError", "clientErrorMessage"])
 const SAFE_TEXT_HELPERS = new Set([
   "userFacingMessage",
@@ -27,8 +29,11 @@ const SAFE_TEXT_HELPERS = new Set([
   "failAction",
   "unstable_rethrow",
   "isAccessDenied",
+  "isPrismaClientError",
 ])
-const RESULT_TEXT_FIELDS = new Set(["error", "message", "reason"])
+const RESULT_TEXT_FIELDS = new Set(["error", "message", "reason", "warning", "detail"])
+const ERROR_TEXT_PROPS = new Set(["message", "stack"])
+const SETTLED_ERROR_PROPS = new Set(["reason", "error", "message", "stack"])
 const USER_ERROR_CLASSES = /(^|\.)(UserFacingError|InvoiceActionError)$/
 
 type CallRef = { kind: "id"; name: string } | { kind: "ns"; ns: string; name: string }
@@ -38,6 +43,8 @@ interface FnFacts {
   name: string
   exported: boolean
   vendorGate: boolean
+  permissionGate: boolean
+  nonVendorGate: boolean
   rawText: number | null
   calls: CallRef[]
 }
@@ -90,55 +97,141 @@ function calleeText(call: ts.CallExpression): string | null {
   return null
 }
 
-function collectCatchVars(body: ts.Node): Set<string> {
-  const out = new Set<string>()
+function unwrap(n: ts.Expression): ts.Expression {
+  let cur = n
+  while (ts.isParenthesizedExpression(cur) || ts.isAsExpression(cur) || ts.isNonNullExpression(cur)) {
+    cur = cur.expression
+  }
+  return cur
+}
+
+function bindingNames(name: ts.BindingName, out: string[]): string[] {
+  if (ts.isIdentifier(name)) out.push(name.text)
+  else for (const el of name.elements) if (!ts.isOmittedExpression(el)) bindingNames(el.name, out)
+  return out
+}
+
+interface TaintState {
+  catchVars: Set<string>
+  tainted: Set<string>
+}
+
+function collectCatchVars(body: ts.Node, state: TaintState): void {
   const visit = (n: ts.Node): void => {
-    if (ts.isCatchClause(n) && n.variableDeclaration && ts.isIdentifier(n.variableDeclaration.name)) {
-      out.add(n.variableDeclaration.name.text)
+    if (ts.isCatchClause(n) && n.variableDeclaration) {
+      const decl = n.variableDeclaration.name
+      if (ts.isIdentifier(decl)) state.catchVars.add(decl.text)
+      else for (const name of bindingNames(decl, [])) state.tainted.add(name)
+    }
+    if (
+      ts.isCallExpression(n) &&
+      ts.isPropertyAccessExpression(n.expression) &&
+      (n.expression.name.text === "catch" || n.expression.name.text === "then")
+    ) {
+      const handler = n.expression.name.text === "catch" ? n.arguments[0] : n.arguments[1]
+      if (handler && (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))) {
+        const param = handler.parameters[0]
+        if (param) {
+          if (ts.isIdentifier(param.name)) state.catchVars.add(param.name.text)
+          else for (const name of bindingNames(param.name, [])) state.tainted.add(name)
+        }
+      }
     }
     ts.forEachChild(n, visit)
   }
   visit(body)
-  return out
 }
 
-function isErrorLike(n: ts.Expression, catchVars: Set<string>, tainted: Set<string>): boolean {
+function isErrorLike(n: ts.Expression, state: TaintState): boolean {
   let cur: ts.Expression = n
   while (ts.isParenthesizedExpression(cur) || ts.isAsExpression(cur) || ts.isNonNullExpression(cur)) {
     if (ts.isAsExpression(cur) && /Error\b/.test(cur.type.getText())) return true
     cur = cur.expression
   }
   if (ts.isIdentifier(cur)) {
-    return catchVars.has(cur.text) || tainted.has(cur.text) || /^(err|error|e|cause|exc)$/i.test(cur.text)
+    return (
+      state.catchVars.has(cur.text) ||
+      state.tainted.has(cur.text) ||
+      /^(err|error|e|cause|exc)$/i.test(cur.text)
+    )
   }
   if (/\bissues\b/.test(cur.getText())) return false
-  return ts.isPropertyAccessExpression(cur) && /^(error|cause|err)$/.test(cur.name.text)
+  return ts.isPropertyAccessExpression(cur) && /^(error|cause|err|reason)$/.test(cur.name.text)
 }
 
-function isRawExpr(expr: ts.Node, catchVars: Set<string>, tainted: Set<string>): boolean {
+function isErrRef(n: ts.Expression, state: TaintState, settled: boolean): boolean {
+  const cur = unwrap(n)
+  if (ts.isIdentifier(cur)) return state.catchVars.has(cur.text) || state.tainted.has(cur.text)
+  if (ts.isPropertyAccessExpression(cur)) {
+    if (ERROR_TEXT_PROPS.has(cur.name.text) && isErrorLike(cur.expression, state)) return true
+    if (settled && SETTLED_ERROR_PROPS.has(cur.name.text)) return true
+  }
+  return false
+}
+
+function handlerReturnsRaw(
+  fn: ts.ArrowFunction | ts.FunctionExpression,
+  state: TaintState,
+): boolean {
+  if (!ts.isBlock(fn.body)) return isRawExpr(fn.body, state)
   let raw = false
-  const isErrRef = (n: ts.Node): boolean =>
-    (ts.isIdentifier(n) && (catchVars.has(n.text) || tainted.has(n.text))) ||
-    (ts.isPropertyAccessExpression(n) &&
-      n.name.text === "message" &&
-      isErrorLike(n.expression, catchVars, tainted))
+  const visit = (n: ts.Node): void => {
+    if (raw) return
+    if (ts.isFunctionLike(n)) return
+    if (ts.isReturnStatement(n) && n.expression && isRawExpr(n.expression, state)) raw = true
+    ts.forEachChild(n, visit)
+  }
+  ts.forEachChild(fn.body, visit)
+  return raw
+}
+
+function isRawExpr(expr: ts.Node, state: TaintState): boolean {
+  let raw = false
   const visit = (n: ts.Node): void => {
     if (raw) return
     if (n !== expr && ts.isFunctionLike(n)) return
-    if (ts.isPropertyAccessExpression(n) && n.name.text === "message") {
-      if (isErrorLike(n.expression, catchVars, tainted)) raw = true
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword) return
+    if (ts.isPropertyAccessExpression(n)) {
+      if (ERROR_TEXT_PROPS.has(n.name.text) && isErrorLike(n.expression, state)) {
+        raw = true
+        return
+      }
+      const recv = unwrap(n.expression)
+      if (ts.isIdentifier(recv) && state.catchVars.has(recv.text)) return
+      ts.forEachChild(n, visit)
       return
     }
-    if (ts.isIdentifier(n) && tainted.has(n.text)) {
+    if (ts.isIdentifier(n) && (state.tainted.has(n.text) || state.catchVars.has(n.text))) {
       raw = true
       return
     }
+    if (ts.isTemplateExpression(n)) {
+      if (n.templateSpans.some((sp) => isErrRef(sp.expression, state, true))) {
+        raw = true
+        return
+      }
+    }
     if (ts.isCallExpression(n)) {
       const name = calleeText(n)
+      const isLogging =
+        ts.isPropertyAccessExpression(n.expression) &&
+        ts.isIdentifier(n.expression.expression) &&
+        n.expression.expression.text === "console"
+      if (isLogging) return
+      if (name && SAFE_TEXT_HELPERS.has(name)) return
+      if (name === "catch" || name === "then") {
+        const handler = name === "catch" ? n.arguments[0] : n.arguments[1]
+        if (handler && (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))) {
+          if (handlerReturnsRaw(handler, state)) {
+            raw = true
+            return
+          }
+        }
+      }
       if (
         name === "toString" &&
         ts.isPropertyAccessExpression(n.expression) &&
-        isErrRef(n.expression.expression)
+        (isErrRef(n.expression.expression, state, true) || isErrorLike(n.expression.expression, state))
       ) {
         raw = true
         return
@@ -147,12 +240,11 @@ function isRawExpr(expr: ts.Node, catchVars: Set<string>, tainted: Set<string>):
         raw = true
         return
       }
-      const isLogging =
-        ts.isPropertyAccessExpression(n.expression) &&
-        ts.isIdentifier(n.expression.expression) &&
-        n.expression.expression.text === "console"
-      if (isLogging) return
-      if (name && !SAFE_TEXT_HELPERS.has(name) && n.arguments.some((a) => isErrRef(a))) {
+      if (name === "String" && n.arguments.some((a) => isErrRef(a, state, true))) {
+        raw = true
+        return
+      }
+      if (name && n.arguments.some((a) => isErrRef(a, state, false))) {
         raw = true
         return
       }
@@ -175,50 +267,92 @@ function factsFor(
   name: string,
   exported: boolean,
 ): FnFacts {
-  const facts: FnFacts = { file, name, exported, vendorGate: false, rawText: null, calls: [] }
-  const catchVars = collectCatchVars(body)
-  const tainted = new Set<string>()
+  const facts: FnFacts = {
+    file,
+    name,
+    exported,
+    vendorGate: false,
+    permissionGate: false,
+    nonVendorGate: false,
+    rawText: null,
+    calls: [],
+  }
+  const state: TaintState = { catchVars: new Set(), tainted: new Set() }
+  collectCatchVars(body, state)
   const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1
   const flag = (n: ts.Node) => {
     if (facts.rawText === null && !guardedByApiError(n)) facts.rawText = lineOf(n)
   }
+  const isSinkTarget = (target: ts.Expression): boolean => {
+    const t = unwrap(target)
+    if (ts.isPropertyAccessExpression(t)) return RESULT_TEXT_FIELDS.has(t.name.text)
+    if (ts.isElementAccessExpression(t) && ts.isStringLiteral(t.argumentExpression)) {
+      return RESULT_TEXT_FIELDS.has(t.argumentExpression.text)
+    }
+    return false
+  }
+  const noteGate = (callee: string) => {
+    if (VENDOR_REACHABLE_GATES.has(callee)) facts.vendorGate = true
+    if (PERMISSION_GATES.has(callee)) facts.permissionGate = true
+    if (NON_VENDOR_GATES.has(callee)) facts.nonVendorGate = true
+  }
+  const checkSpecialCall = (callee: string, n: ts.CallExpression) => {
+    if (RAW_TEXT_HELPERS.has(callee)) flag(n)
+    if (callee === "actionFail" && n.arguments.some((a) => isRawExpr(a, state))) flag(n)
+    if (callee === "failAction" && n.arguments[2] && isRawExpr(n.arguments[2], state)) flag(n)
+  }
   const visit = (n: ts.Node): void => {
-    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) {
-      if (isRawExpr(n.initializer, catchVars, tainted)) tainted.add(n.name.text)
+    if (ts.isVariableDeclaration(n) && n.initializer) {
+      const init = n.initializer
+      if (ts.isIdentifier(n.name)) {
+        if (isRawExpr(init, state)) state.tainted.add(n.name.text)
+      } else {
+        const fromError =
+          isErrRef(init, state, true) || isErrorLike(init, state) || isRawExpr(init, state)
+        if (fromError) for (const nm of bindingNames(n.name, [])) state.tainted.add(nm)
+      }
+    }
+    if (
+      ts.isBinaryExpression(n) &&
+      (n.operatorToken.kind === ts.SyntaxKind.EqualsToken ||
+        n.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken) &&
+      isRawExpr(n.right, state)
+    ) {
+      const left = unwrap(n.left)
+      if (ts.isIdentifier(left)) state.tainted.add(left.text)
+      else if (isSinkTarget(left)) flag(n)
     }
     if (ts.isCallExpression(n)) {
       const c = n.expression
       if (ts.isIdentifier(c)) {
         facts.calls.push({ kind: "id", name: c.text })
-        if (VENDOR_REACHABLE_GATES.has(c.text)) facts.vendorGate = true
-        if (RAW_TEXT_HELPERS.has(c.text)) flag(n)
-        if (c.text === "actionFail" && n.arguments.some((a) => isRawExpr(a, catchVars, tainted))) flag(n)
+        noteGate(c.text)
+        checkSpecialCall(c.text, n)
       } else if (ts.isPropertyAccessExpression(c) && ts.isIdentifier(c.expression)) {
         facts.calls.push({ kind: "ns", ns: c.expression.text, name: c.name.text })
-        if (VENDOR_REACHABLE_GATES.has(c.name.text)) facts.vendorGate = true
-        if (RAW_TEXT_HELPERS.has(c.name.text)) flag(n)
-        if (c.name.text === "actionFail" && n.arguments.some((a) => isRawExpr(a, catchVars, tainted))) flag(n)
+        noteGate(c.name.text)
+        checkSpecialCall(c.name.text, n)
       }
     }
     if (
       ts.isNewExpression(n) &&
       USER_ERROR_CLASSES.test(n.expression.getText()) &&
-      (n.arguments ?? []).some((a) => isRawExpr(a, catchVars, tainted))
+      (n.arguments ?? []).some((a) => isRawExpr(a, state))
     ) {
       flag(n)
     }
     if (
       ts.isPropertyAssignment(n) &&
-      ts.isIdentifier(n.name) &&
+      (ts.isIdentifier(n.name) || ts.isStringLiteral(n.name)) &&
       RESULT_TEXT_FIELDS.has(n.name.text) &&
-      isRawExpr(n.initializer, catchVars, tainted)
+      isRawExpr(n.initializer, state)
     ) {
       flag(n)
     }
     if (
       ts.isShorthandPropertyAssignment(n) &&
       RESULT_TEXT_FIELDS.has(n.name.text) &&
-      (tainted.has(n.name.text) || catchVars.has(n.name.text))
+      (state.tainted.has(n.name.text) || state.catchVars.has(n.name.text))
     ) {
       flag(n)
     }
@@ -255,6 +389,20 @@ export function parseFile(file: string, src: string, known: Set<string>): FileFa
     named: new Map(),
     namespaces: new Map(),
   }
+  const localExports = new Set<string>()
+  for (const stmt of sf.statements) {
+    if (
+      ts.isExportDeclaration(stmt) &&
+      !stmt.moduleSpecifier &&
+      !stmt.isTypeOnly &&
+      stmt.exportClause &&
+      ts.isNamedExports(stmt.exportClause)
+    ) {
+      for (const el of stmt.exportClause.elements) {
+        if (!el.isTypeOnly) localExports.add((el.propertyName ?? el.name).text)
+      }
+    }
+  }
   for (const stmt of sf.statements) {
     if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
       const target = resolveModule(file, stmt.moduleSpecifier.text, known)
@@ -275,6 +423,10 @@ export function parseFile(file: string, src: string, known: Set<string>): FileFa
         }
       }
     }
+  }
+  for (const name of localExports) {
+    const f = out.fns.get(name)
+    if (f) f.exported = true
   }
   return out
 }
@@ -331,7 +483,8 @@ export function vendorErrorTextViolationsIn(files: Map<string, FileFacts>): Viol
   for (const ff of files.values()) {
     if (!ff.useServer) continue
     for (const f of ff.fns.values()) {
-      if (!f.exported || !reachable(f, new Set())) continue
+      const permissionOnly = f.permissionGate && !f.nonVendorGate
+      if (!f.exported || !(permissionOnly || reachable(f, new Set()))) continue
       const line = leakLine(f, new Set())
       if (line !== null) out.push({ file: f.file, fn: f.name, line })
     }
@@ -506,6 +659,169 @@ export async function a(asVendor: boolean) {
   } catch (err) { return { ok: false, error: (err as Error).message } }
 }`),
     ).toEqual(["a"])
+  })
+
+  it("self-test: taint on assignment, to a variable and to a result field", () => {
+    expect(
+      one(`
+export async function a() {
+  let msg = "Could not save."
+  try { await requireVendor() } catch (err) { msg = (err as Error).message }
+  return { ok: false, error: msg }
+}
+export async function b() {
+  const out: { ok: boolean; error?: string } = { ok: true }
+  try { await requireVendor() } catch (err) { out.error = (err as Error).message }
+  return out
+}`),
+    ).toEqual(["a", "b"])
+  })
+
+  it("self-test: the caught error used directly in a template, a concatenation or a field", () => {
+    expect(
+      one(`
+export async function a() {
+  try { await requireVendor() } catch (err) { return { ok: false, error: \`failed: \${err}\` } }
+}
+export async function b() {
+  try { await requireVendor() } catch (err) { return { ok: false, error: "failed: " + err } }
+}
+export async function c() {
+  try { await requireVendor() } catch (err) { return { ok: false, error: err } }
+}`),
+    ).toEqual(["a", "b", "c"])
+  })
+
+  it("self-test: instanceof checks, safe helpers and console arguments do not count as using the error", () => {
+    expect(
+      one(`
+export async function a() {
+  try { await requireVendor() } catch (err) {
+    console.error("[a]", err)
+    return { ok: false, error: err instanceof UserFacingError ? userFacingMessage(err, "x") : "Could not save." }
+  }
+}`),
+    ).toEqual([])
+  })
+
+  it("self-test: (err as Error).toString() and .stack", () => {
+    expect(
+      one(`
+export async function a() {
+  try { await requireVendor() } catch (err) { return { ok: false, error: (err as Error).toString() } }
+}
+export async function b() {
+  try { await requireVendor() } catch (err) { return { ok: false, error: (err as Error).stack } }
+}`),
+    ).toEqual(["a", "b"])
+  })
+
+  it("self-test: a .catch callback's parameter, inlined or assigned", () => {
+    expect(
+      one(`
+export async function a() {
+  await requireVendor()
+  const text = await work().then(() => "").catch((e) => String(e))
+  return { ok: false, error: text }
+}
+export async function b() {
+  await requireVendor()
+  return { ok: false, error: await work().catch((e: unknown) => \`\${e}\`) }
+}`),
+    ).toEqual(["a", "b"])
+  })
+
+  it("self-test: aliases and destructures of the caught error", () => {
+    expect(
+      one(`
+export async function a() {
+  try { await requireVendor() } catch (err) {
+    const f = err as Error
+    return { ok: false, error: f.message }
+  }
+}
+export async function b() {
+  try { await requireVendor() } catch (err) {
+    const { message } = err as Error
+    return { ok: false, error: message }
+  }
+}
+export async function c() {
+  try { await requireVendor() } catch ({ message }) { return { ok: false, error: message } }
+}`),
+    ).toEqual(["a", "b", "c"])
+  })
+
+  it("self-test: settled results stringified from allSettled and mapInBatchesSettled", () => {
+    expect(
+      one(`
+export async function a() {
+  await requireVendor()
+  const results = await Promise.allSettled(jobs())
+  return results.map((r) => (r.status === "rejected" ? { reason: String(r.reason) } : { reason: null }))
+}
+export async function b() {
+  await requireVendor()
+  const results = await mapInBatchesSettled(items(), 4, run)
+  return results.map((r) => (r.ok ? { error: null } : { error: String(r.error) }))
+}`),
+    ).toEqual(["a", "b"])
+  })
+
+  it("self-test: warning and detail fields", () => {
+    expect(
+      one(`
+export async function a() {
+  try { await requireVendor() } catch (err) { return { ok: true, warning: (err as Error).message } }
+}
+export async function b() {
+  try { await requireVendor() } catch (err) { return { ok: false, error: "x", detail: String(err) } }
+}`),
+    ).toEqual(["a", "b"])
+  })
+
+  it("self-test: failAction's fallback built from raw text", () => {
+    expect(
+      one(`
+export async function a() {
+  try { await requireVendor() } catch (err) { return failAction("[a]", err, (err as Error).message) }
+}`),
+    ).toEqual(["a"])
+  })
+
+  it("self-test: a local export clause counts as exported", () => {
+    expect(
+      one(`
+async function a() {
+  try { await requireVendor() } catch (err) { return { ok: false, error: (err as Error).message } }
+}
+export { a }`),
+    ).toEqual(["a"])
+  })
+
+  it("self-test: an action gated only by requireCan or requireCanMutate is reachable by a vendor", () => {
+    expect(
+      one(`
+export async function a() {
+  try { await requireCanMutate() } catch (err) { return { ok: false, error: (err as Error).message } }
+}
+export async function b() {
+  try { await requireCan("members.manage") } catch (err) { return { ok: false, error: String(err) } }
+}
+export async function c() {
+  try { await requireFacility(); await requireCanMutate() } catch (err) { return { ok: false, error: String(err) } }
+}`),
+    ).toEqual(["a", "b"])
+  })
+
+  it.each([
+    "a function value stored in a variable or object and called through it",
+    "an error re-thrown and caught, then returned, in another module",
+    "default imports and export-from re-exports",
+    "dynamic or computed property names on the result",
+    "text built from the error in a helper outside lib/ and app/",
+  ])("not statically detectable, needs review: %s", (gap) => {
+    expect(gap.length).toBeGreaterThan(0)
   })
 
   it("self-test: allows failAction, facility-only wrappers, zod issues and better-auth API errors", () => {
