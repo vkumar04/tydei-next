@@ -972,12 +972,46 @@ Every `"use server"` action calling the Anthropic API must:
    client see "An error occurred in the Server Components render."
 
 Model handles live in `lib/ai/config.ts` (Opus / Sonnet / Haiku 5.5;
-`claudeExtractionModel` for contract extraction). The 5.5 models reject forced
-tool use, so the SDK sends native structured output, which caps a schema at 24
-optional and 16 nullable/union fields. A schema over either limit
-(`extractedContractSchema` is) must go through
-`generateStructured({ outputMode: "plain" })`; smaller schemas keep the
-default. `temperature` is rejected on 5.5.
+`claudeExtractionModel` for contract extraction). `temperature` is rejected on
+5.5. How a schema reaches the API depends on the model and on the installed
+`@ai-sdk/anthropic` (4.0.x), not only on the schema:
+
+- **Forced tool use.** Opus 5.5 and Sonnet 5.5 reject `tool_choice` `any` /
+  `tool`; Haiku 5.5 accepts it
+  ([Forcing tool use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools)).
+- **When the SDK goes native** (`output_config.format`): only for a schema
+  with at most 10 optional properties and no open (`z.record`) or recursive
+  object. On Opus / Sonnet 5.5 it does so even when the call asks for
+  `structuredOutputMode: "jsonTool"`, as `generateStructured` does. On Haiku
+  5.5 `jsonTool` is honored and the `json` tool is forced.
+- **Otherwise the SDK sends a `json` tool**: forced on Haiku 5.5,
+  `tool_choice: auto` on Opus / Sonnet 5.5, where the model may answer in
+  prose instead of calling it.
+- **Anthropic's 24-optional / 16-union limits** apply only to native output
+  and `strict: true` tools, never to a non-strict `json` tool
+  ([Schema complexity limits](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)).
+  With the SDK's 10-optional rule the optional limit cannot be reached, so the
+  limit that bites is 16 parameters using `anyOf` or a type array — every
+  `.nullable()` and `z.union` counts.
+- **`outputMode: "plain"`** (`generateStructured`) is for a schema that cannot
+  go native — over 10 optionals or an open object — on Opus or Sonnet 5.5,
+  where the tool cannot be forced. `extractedContractSchema` (33 optionals, a
+  `z.record`) is one. The chunked path sends the same shape to Haiku 5.5
+  through a forced `json` tool, which has no such limits.
+
+Guarded by `lib/ai/__tests__/structured-output-native-limits.test.ts`: it
+builds the request for every registered schema with the installed SDK and
+fails when one that goes native breaks a native limit. A new
+`generateStructured` / `generateObject` / `Output.object` call site must be
+added to its registry, and its schema must be an exported constant.
+
+Chunked contract extraction (`lib/ai/contract-extract-chunked.ts`) gives each
+chunk `CHUNK_MAX_OUTPUT_TOKENS`. A chunk that stops on the output limit is
+re-read in halves, down to one page; a section that still cannot be read is
+counted. Both extract routes pass the result to `reportPartialExtraction`,
+which logs it and returns the "Incomplete extraction" review warning
+(`lib/ai/partial-extraction-warning.ts`); a partial extraction is never
+cached.
 
 Extracted terms go through `lib/ai/extracted-terms.ts` on every save path
 (new contract, mass upload, vendor submission, pending approval) and in both

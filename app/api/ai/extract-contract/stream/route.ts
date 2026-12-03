@@ -14,8 +14,10 @@ import {
   sanitizeExtractedContract,
 } from "@/lib/ai/sanitize-extracted-contract"
 import { extractPdfText } from "@/lib/ai/pdf-text-helper"
+import type { ContractWarning } from "@/lib/ai/cross-field-warnings"
 import {
   runChunkedExtraction,
+  reportPartialExtraction,
   MAX_PAGES_PER_CHUNK,
   FALLBACK_PAGES_PER_CHUNK,
 } from "@/lib/ai/contract-extract-chunked"
@@ -120,8 +122,11 @@ export async function POST(req: Request) {
   const fileData = new Uint8Array(await file.arrayBuffer())
   const userId = session.user.id
   const userName = session.user.name ?? session.user.email ?? "Unknown"
-  const persistExtraction = async (opts: Parameters<typeof cacheExtraction>[0]) => {
-    await cacheExtraction(opts)
+  const persistExtraction = async (
+    opts: Parameters<typeof cacheExtraction>[0],
+    partial: boolean,
+  ) => {
+    if (!partial) await cacheExtraction(opts)
     await recordContractExtractionUsage(
       userId,
       userName,
@@ -183,7 +188,7 @@ export async function POST(req: Request) {
 
   if (pdfText.pageCount > MAX_PAGES_PER_CHUNK || !pdfText.hasTextLayer) {
     try {
-      const { merged: rawMerged, chunkCount } = await runChunkedExtraction({
+      const chunked = await runChunkedExtraction({
         fileData,
         fileName: file.name,
         pageCount: pdfText.pageCount,
@@ -192,8 +197,14 @@ export async function POST(req: Request) {
         abortSignal: req.signal,
         logPrefix: "[extract-contract/stream]",
       })
-      const sanitizedMerged = sanitizeExtractedContract(rawMerged)
+      const { chunkCount } = chunked
+      const sanitizedMerged = sanitizeExtractedContract(chunked.merged)
       const merged = sanitizedMerged.extracted
+      const partialWarnings = reportPartialExtraction(chunked, "[extract-contract/stream]", {
+        userId,
+        file: file.name,
+        pageCount: pdfText.pageCount,
+      })
       const reviewWarnings = await checkContractExtractWithJev({
         extracted: merged,
         text: pdfText.hasTextLayer ? pdfText.text : null,
@@ -209,15 +220,20 @@ export async function POST(req: Request) {
         filename: file.name,
         extracted: merged as object,
         s3Key,
-      })
+      }, partialWarnings.length > 0)
 
       return buildExtractedResponse(
         {
           extracted: merged,
           confidence: 0.9,
           s3Key,
-          reviewWarnings: [...sanitizedMerged.warnings, ...reviewWarnings],
-          chunked: { chunks: chunkCount, pages: pdfText.pageCount },
+          reviewWarnings: [...partialWarnings, ...sanitizedMerged.warnings, ...reviewWarnings],
+          partial: partialWarnings.length > 0,
+          chunked: {
+            chunks: chunkCount,
+            failedChunks: chunked.failedCount,
+            pages: pdfText.pageCount,
+          },
           done: true,
         },
         s3Key,
@@ -250,6 +266,7 @@ export async function POST(req: Request) {
 
   try {
     let extracted: ExtractedContractData
+    let partialWarnings: ContractWarning[] = []
     try {
       extracted = (
         await extractContractSingle({
@@ -280,7 +297,7 @@ export async function POST(req: Request) {
         console.info(
           `[extract-contract/stream] single call returned no object for ${file.name} — falling back to chunked extraction`,
         )
-        const { merged } = await runChunkedExtraction({
+        const chunked = await runChunkedExtraction({
           fileData,
           fileName: file.name,
           pageCount: pdfText.pageCount,
@@ -289,7 +306,12 @@ export async function POST(req: Request) {
           abortSignal: req.signal,
           logPrefix: "[extract-contract/stream]",
         })
-        extracted = merged
+        extracted = chunked.merged
+        partialWarnings = reportPartialExtraction(chunked, "[extract-contract/stream]", {
+          userId,
+          file: file.name,
+          pageCount: pdfText.pageCount,
+        })
       } catch (fallbackErr) {
         console.error(
           "[extract-contract/stream] chunked fallback also failed:",
@@ -322,12 +344,13 @@ export async function POST(req: Request) {
       filename: file.name,
       extracted: extracted as object,
       s3Key,
-    })
+    }, partialWarnings.length > 0)
     return buildExtractedResponse(
       {
         extracted,
         s3Key,
-        reviewWarnings: [...sanitized.warnings, ...reviewWarnings],
+        reviewWarnings: [...partialWarnings, ...sanitized.warnings, ...reviewWarnings],
+        partial: partialWarnings.length > 0,
         done: true,
       },
       s3Key,

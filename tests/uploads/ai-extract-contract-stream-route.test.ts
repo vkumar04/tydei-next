@@ -200,7 +200,7 @@ describe("POST /api/ai/extract-contract/stream — single call", () => {
     const s3Key = res.headers.get("X-S3-Key")
     expect(s3Key).toMatch(new RegExp(`^contracts/${userId}/\\d+-[0-9a-f]{8}-OMX_Agreement\\.pdf$`))
     expect(uploadFile).toHaveBeenCalledWith(s3Key, expect.any(Uint8Array), "application/pdf")
-    expect(JSON.parse(text)).toEqual({ extracted: JSON.parse(JSON.stringify(extracted)), s3Key, reviewWarnings: [], done: true })
+    expect(JSON.parse(text)).toEqual({ extracted: JSON.parse(JSON.stringify(extracted)), s3Key, reviewWarnings: [], partial: false, done: true })
 
     expect(ai.generateText).toHaveBeenCalledTimes(1)
     expect(ai.generateObject).not.toHaveBeenCalled()
@@ -281,7 +281,8 @@ describe("POST /api/ai/extract-contract/stream — chunked path", () => {
     ai.generateObject.mockResolvedValue(fakeObjectResult(fakeChunk({ vendorName: CONTRACT_FIXTURE.vendor })))
     const { text } = await uploadPdf(twelvePagePdf, "twelve.pdf")
     expect(chunkRanges()).toEqual(["1-10", "11-12"])
-    expect(JSON.parse(text).chunked).toEqual({ chunks: 2, pages: 12 })
+    expect(JSON.parse(text).chunked).toEqual({ chunks: 2, failedChunks: 0, pages: 12 })
+    expect(JSON.parse(text).partial).toBe(false)
     expect(ai.streamObject).not.toHaveBeenCalled()
   })
 
@@ -319,6 +320,46 @@ describe("POST /api/ai/extract-contract/stream — chunked path", () => {
       expect.any(Error),
       expect.objectContaining({ userId, pageCount: 12, hasTextLayer: true }),
     )
+  })
+
+  it("warns, logs and skips the cache when one section of a chunked PDF cannot be read", async () => {
+    ai.generateObject.mockImplementation(async (call) => {
+      if (promptText(call).includes("This is chunk 11-12 of")) throw new Error("529 overloaded_error")
+      return fakeObjectResult(fakeChunk({ vendorName: CONTRACT_FIXTURE.vendor }))
+    })
+    const { status, text } = await uploadPdf(twelvePagePdf, "twelve.pdf")
+    const body = JSON.parse(text)
+    expect(status).toBe(200)
+    expect(body.partial).toBe(true)
+    expect(body.chunked).toEqual({ chunks: 2, failedChunks: 1, pages: 12 })
+    expect(body.reviewWarnings[0].message).toMatch(
+      /^Incomplete extraction: 1 of 2 sections of this document could not be read \(pages 11-12\)/,
+    )
+    expect(consoleError).toHaveBeenCalledWith(
+      "[extract-contract/stream] partial extraction: 1 of 2 sections could not be read",
+      expect.objectContaining({
+        userId,
+        file: "twelve.pdf",
+        pageCount: 12,
+        failedSections: [expect.objectContaining({ pageStart: 11, pageEnd: 12, kind: "error" })],
+      }),
+    )
+    expect(db.contractExtractionCache.upsert).not.toHaveBeenCalled()
+  })
+
+  it("re-reads a truncated section in halves instead of returning it cut off", async () => {
+    ai.generateObject.mockImplementation(async (call) => {
+      if (promptText(call).includes("This is chunk 1-10 of")) {
+        return { ...fakeObjectResult(fakeChunk()), finishReason: "length" as const }
+      }
+      return fakeObjectResult(fakeChunk({ vendorName: CONTRACT_FIXTURE.vendor }))
+    })
+    const { text } = await uploadPdf(twelvePagePdf, "twelve.pdf")
+    const body = JSON.parse(text)
+    expect(chunkRanges().toSorted()).toEqual(["1-10", "1-5", "11-12", "6-10"])
+    expect(body.partial).toBe(false)
+    expect(body.chunked).toEqual({ chunks: 3, failedChunks: 0, pages: 12 })
+    expect(db.contractExtractionCache.upsert).toHaveBeenCalledTimes(1)
   })
 
   it("tells the user a failed scan was read by OCR, with its page count", async () => {

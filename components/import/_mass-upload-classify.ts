@@ -4,6 +4,8 @@ import type {
   DocumentQuestion,
   QueuedDocument,
 } from "./_mass-upload-types"
+import { toast } from "sonner"
+import { findPartialExtractionMessage } from "@/lib/ai/partial-extraction-warning"
 import { calculateSimilarity } from "./_mass-upload-helpers"
 import { DOCUMENT_TYPE_INFO, normalizeApiType } from "./_mass-upload-doc-type-info"
 
@@ -171,5 +173,8 @@ export async function extractContract(
     body: form,
   })
   if (!res.ok) throw new Error("Extraction failed")
-  return await res.json()
+  const json = await res.json()
+  const partial = findPartialExtractionMessage(json?.reviewWarnings)
+  if (partial) toast.warning(`${doc.file.name}: ${partial}`, { duration: 20_000 })
+  return json
 }

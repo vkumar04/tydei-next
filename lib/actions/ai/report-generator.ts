@@ -1,7 +1,8 @@
 "use server"
 
 import { generateText, Output } from "ai"
-import { z } from "zod"
+import type { z } from "zod"
+import { buildGeneratedReportSchema } from "@/lib/ai/generated-report-schema"
 import { requireFacility } from "@/lib/actions/auth"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
@@ -33,17 +34,7 @@ export async function generateReportFromPrompt(input: {
   const reportType = classifyReportPrompt(input.prompt)
   const columns = REPORT_COLUMN_TEMPLATES[reportType]
 
-  const shape: Record<string, z.ZodTypeAny> = {}
-  for (const col of columns) {
-    shape[col] = z.union([z.string(), z.number()])
-  }
-  const rowSchema = z.object(shape)
-  const reportSchema = z.object({
-    title: z.string(),
-    description: z.string(),
-    data: z.array(rowSchema).max(200),
-    notes: z.string().nullable().optional(),
-  })
+  const reportSchema = buildGeneratedReportSchema(columns)
 
   const systemPrompt = `You are a healthcare contract analytics assistant. Given a user prompt describing a report they need, generate a structured report with these exact columns (do not add or drop columns):\n${columns.map((c) => `- ${c}`).join("\n")}\n\nReport type classification: ${reportType}\nReturn 5-20 realistic sample rows. Every column value should be a string or number. Include a short description and optional notes about assumptions.`
 

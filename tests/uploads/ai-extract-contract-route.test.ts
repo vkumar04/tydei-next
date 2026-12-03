@@ -75,6 +75,8 @@ type ExtractResponse = {
   s3Key?: string
   cached?: boolean
   pdfText?: string
+  partial?: boolean
+  reviewWarnings?: { path: string[]; severity: string; message: string }[]
   error?: string
   details?: string
 }
@@ -403,6 +405,37 @@ describe("POST /api/ai/extract-contract — chunked path", () => {
       expect.objectContaining({ userId, file: "twelve.pdf", pageCount: 12 }),
     )
     expect(recordClaudeUsage).not.toHaveBeenCalled()
+  })
+
+  it("warns, logs and skips the cache when one section of a chunked PDF cannot be read", async () => {
+    ai.generateObject.mockImplementation(async (call) => {
+      if (promptText(call).includes("This is chunk 1-10 of")) throw new Error("529 overloaded_error")
+      return fakeObjectResult(fakeChunk({ vendorName: CONTRACT_FIXTURE.vendor }))
+    })
+    const { status, body } = await uploadPdf(twelvePagePdf, "twelve.pdf")
+    expect(status).toBe(200)
+    expect(body.partial).toBe(true)
+    expect(body.reviewWarnings?.[0]?.message).toMatch(
+      /^Incomplete extraction: 1 of 2 sections of this document could not be read \(pages 1-10\)/,
+    )
+    expect(consoleError).toHaveBeenCalledWith(
+      "[extract-contract] partial extraction: 1 of 2 sections could not be read",
+      expect.objectContaining({
+        userId,
+        file: "twelve.pdf",
+        pageCount: 12,
+        failedSections: [expect.objectContaining({ pageStart: 1, pageEnd: 10, kind: "error" })],
+      }),
+    )
+    expect(db.contractExtractionCache.upsert).not.toHaveBeenCalled()
+  })
+
+  it("reports a complete chunked extraction as not partial and caches it", async () => {
+    ai.generateObject.mockResolvedValue(fakeObjectResult(fakeChunk({ vendorName: CONTRACT_FIXTURE.vendor })))
+    const { body } = await uploadPdf(twelvePagePdf, "twelve.pdf")
+    expect(body.partial).toBe(false)
+    expect(body.reviewWarnings ?? []).toEqual([])
+    expect(db.contractExtractionCache.upsert).toHaveBeenCalledTimes(1)
   })
 
   it("names the contract-extraction action in the client error when every chunk fails", async () => {

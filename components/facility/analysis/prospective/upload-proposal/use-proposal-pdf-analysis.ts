@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
+import { findPartialExtractionMessage } from "@/lib/ai/partial-extraction-warning"
 import type {
   AnalysisPhase,
   ClauseAnalysis,
@@ -170,8 +171,11 @@ export function useProposalPdfAnalysis({
         const json = (await res.json()) as {
           extracted: ExtractedContract
           pdfText?: string
+          reviewWarnings?: unknown
         }
         const extracted = json.extracted
+        const partial = findPartialExtractionMessage(json.reviewWarnings)
+        if (partial) toast.warning(partial, { duration: 20_000 })
 
         const extractedTiers: LookbackExtractedTier[] = (extracted.terms ?? [])
           .filter((t) => isSpendDollarTerm(t.termType))
