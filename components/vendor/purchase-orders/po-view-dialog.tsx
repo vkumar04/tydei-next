@@ -1,4 +1,8 @@
-import { useQuery } from "@tanstack/react-query"
+import { useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
+import { Input } from "@/components/ui/input"
+import { useCanMutate } from "@/components/shared/auth/access-context"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -18,7 +22,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { getVendorPurchaseOrder } from "@/lib/actions/vendor-purchase-orders"
+import {
+  acknowledgeVendorPurchaseOrder,
+  getVendorPurchaseOrder,
+  updateVendorPOFulfillment,
+} from "@/lib/actions/vendor-purchase-orders"
+import { PO_VENDOR_PROGRESS_LABEL } from "@/lib/purchase-orders/status-flow"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import { queryKeys } from "@/lib/query-keys"
 import { itemCountLabel, poContractLabel } from "@/lib/purchase-orders/labels"
@@ -47,6 +56,54 @@ export function POViewDialog({
   })
   const lines = detail?.lineItems ?? []
   const hasLotSerial = lines.some((li) => li.lotNumber || li.serialNumber)
+  const canMutate = useCanMutate()
+  const qc = useQueryClient()
+  const [shippedDraft, setShippedDraft] = useState<Record<string, number>>({})
+  const editingShipped = canMutate && detail?.canFulfil === true
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: queryKeys.vendorPurchaseOrders.detail(vendorId, poId) })
+    qc.invalidateQueries({ queryKey: queryKeys.vendorPurchaseOrders.listBase(vendorId) })
+  }
+  const acknowledge = useMutation({
+    mutationFn: () => acknowledgeVendorPurchaseOrder(poId),
+    onSuccess: () => {
+      toast.success("Purchase order acknowledged")
+      refresh()
+    },
+    onError: (err) =>
+      toast.error("Could not acknowledge", {
+        description: err instanceof Error ? err.message : "Unknown error",
+      }),
+  })
+  const fulfil = useMutation({
+    mutationFn: (markAllFulfilled: boolean) =>
+      updateVendorPOFulfillment(
+        markAllFulfilled
+          ? { id: poId, markAllFulfilled: true }
+          : {
+              id: poId,
+              lines: Object.entries(shippedDraft).map(([lineId, quantityFulfilled]) => ({
+                lineId,
+                quantityFulfilled,
+              })),
+            },
+      ),
+    onSuccess: (result) => {
+      setShippedDraft({})
+      toast.success(
+        result.fulfillmentStatus === "fulfilled"
+          ? "Purchase order fulfilled"
+          : "Shipped quantities saved",
+      )
+      refresh()
+    },
+    onError: (err) =>
+      toast.error("Could not save shipped quantities", {
+        description: err instanceof Error ? err.message : "Unknown error",
+      }),
+  })
+  const hasShippedChanges = Object.keys(shippedDraft).length > 0
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -69,6 +126,11 @@ export function POViewDialog({
                 >
                   {poStatusConfig[selectedPO.status]?.label ?? selectedPO.status}
                 </Badge>
+                {detail?.vendorProgress && (
+                  <Badge variant="outline" className="ml-2">
+                    {PO_VENDOR_PROGRESS_LABEL[detail.vendorProgress]}
+                  </Badge>
+                )}
               </div>
               <div className="text-right">
                 <p className="text-sm text-muted-foreground">Total Amount</p>
@@ -143,6 +205,7 @@ export function POViewDialog({
                         {hasLotSerial && <TableHead>Lot #</TableHead>}
                         {hasLotSerial && <TableHead>Serial #</TableHead>}
                         <TableHead className="text-right">Qty</TableHead>
+                        <TableHead className="text-right">Shipped</TableHead>
                         <TableHead>UOM</TableHead>
                         <TableHead className="text-right">Unit Price</TableHead>
                         <TableHead className="text-right">Extended</TableHead>
@@ -168,6 +231,27 @@ export function POViewDialog({
                           )}
                           <TableCell className="text-right tabular-nums">
                             {li.quantity}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {editingShipped ? (
+                              <Input
+                                type="number"
+                                min={0}
+                                max={li.quantity}
+                                className="ml-auto h-8 w-20 text-right"
+                                aria-label={`Shipped quantity for ${li.itemNumber ?? li.description}`}
+                                value={shippedDraft[li.id] ?? li.quantityFulfilled}
+                                onChange={(e) => {
+                                  const n = Math.max(
+                                    0,
+                                    Math.min(li.quantity, Math.trunc(Number(e.target.value) || 0)),
+                                  )
+                                  setShippedDraft((prev) => ({ ...prev, [li.id]: n }))
+                                }}
+                              />
+                            ) : (
+                              `${li.quantityFulfilled} / ${li.quantity}`
+                            )}
                           </TableCell>
                           <TableCell>{li.uom}</TableCell>
                           <TableCell className="text-right tabular-nums">
@@ -201,6 +285,31 @@ export function POViewDialog({
           </div>
         )}
         <DialogFooter>
+          {canMutate && detail?.canAcknowledge && (
+            <Button
+              onClick={() => acknowledge.mutate()}
+              disabled={acknowledge.isPending}
+            >
+              Acknowledge Order
+            </Button>
+          )}
+          {editingShipped && (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => fulfil.mutate(false)}
+                disabled={fulfil.isPending || !hasShippedChanges}
+              >
+                Save Shipped Quantities
+              </Button>
+              <Button
+                onClick={() => fulfil.mutate(true)}
+                disabled={fulfil.isPending || detail?.fulfillmentStatus === "fulfilled"}
+              >
+                Mark All Shipped
+              </Button>
+            </>
+          )}
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Close
           </Button>

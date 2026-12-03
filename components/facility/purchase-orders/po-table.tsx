@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
+import { VendorProgressBadge } from "@/components/shared/purchase-orders/vendor-progress-badge"
 import { poStatusConfig } from "@/lib/constants"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 
@@ -60,6 +61,8 @@ export interface POTableRow {
   orderDate: Date | string
   totalCost: unknown
   status: string
+  acknowledgedAt?: Date | string | null
+  fulfillmentStatus?: string | null
   _count: { lineItems: number }
 }
 
@@ -133,7 +136,14 @@ export function POTable({
               )}
             </TableCell>
             <TableCell>
-              <StatusBadge status={po.status} config={poStatusConfig} />
+              <div className="flex flex-wrap items-center gap-1">
+                <StatusBadge status={po.status} config={poStatusConfig} />
+                <VendorProgressBadge
+                  status={po.status}
+                  acknowledgedAt={po.acknowledgedAt ?? null}
+                  fulfillmentStatus={po.fulfillmentStatus ?? null}
+                />
+              </div>
             </TableCell>
             <TableCell>
               <div className="flex items-center gap-2">

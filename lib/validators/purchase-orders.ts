@@ -102,6 +102,27 @@ export const createVendorPOSchema = z.object({
 
 export type CreateVendorPOInput = z.input<typeof createVendorPOSchema>
 
+export const vendorPOFulfillmentSchema = z
+  .object({
+    id: z.string().min(1),
+    markAllFulfilled: z.boolean().optional(),
+    lines: z
+      .array(
+        z.object({
+          lineId: z.string().min(1),
+          quantityFulfilled: z.number().int().min(0),
+        }),
+      )
+      .max(500)
+      .optional(),
+  })
+  .refine(
+    (v) => v.markAllFulfilled === true || (v.lines?.length ?? 0) > 0,
+    "Give shipped quantities or mark the order fulfilled",
+  )
+
+export type VendorPOFulfillmentInput = z.input<typeof vendorPOFulfillmentSchema>
+
 export const poFiltersSchema = z.object({
   facilityId: z.string().min(1),
   vendorId: z.string().optional(),

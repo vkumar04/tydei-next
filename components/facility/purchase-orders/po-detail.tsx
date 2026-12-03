@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/table"
 import { poStatusConfig } from "@/lib/constants"
 import { StatusBadge } from "@/components/shared/badges/status-badge"
-import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
+import { formatCurrency, formatCalendarDate, formatDate } from "@/lib/formatting"
 import { useUpdatePOStatus } from "@/hooks/use-purchase-orders"
 import {
   PO_STATUS_ACTION_LABEL,
@@ -21,6 +21,7 @@ import {
 import { poLineItemNumber } from "@/lib/purchase-orders/resolve-line-contract"
 import { poContractLabel } from "@/lib/purchase-orders/labels"
 import { ContractPriceFlag } from "@/components/shared/purchase-orders/contract-price-flag"
+import { VendorProgressBadge } from "@/components/shared/purchase-orders/vendor-progress-badge"
 import { POCreateDialog } from "./po-create-form"
 import {
   POStatusConfirmDialog,
@@ -30,6 +31,8 @@ import {
 
 type PODetail = PurchaseOrder & {
   vendor: Pick<Vendor, "id" | "name">
+  acknowledgedBy?: { name: string } | null
+  fulfilledBy?: { name: string } | null
   contract: Pick<Contract, "id" | "name"> | null
   lineItems: (POLineItem & {
     contract: Pick<Contract, "id" | "name"> | null
@@ -82,6 +85,7 @@ export function PODetailView({ order }: PODetailViewProps) {
       { onSuccess: () => router.refresh() },
     )
 
+  const showShipped = order.acknowledgedAt !== null || order.fulfillmentStatus !== null
   const hasLotSerial = useMemo(
     () => order.lineItems.some((li) => li.lotNumber || li.serialNumber),
     [order.lineItems],
@@ -113,13 +117,26 @@ export function PODetailView({ order }: PODetailViewProps) {
         <CardHeader>
           <CardTitle className="flex items-center justify-between">
             <span>{order.poNumber}</span>
-            <StatusBadge status={order.status} config={poStatusConfig} />
+            <span className="flex items-center gap-1">
+              <StatusBadge status={order.status} config={poStatusConfig} />
+              <VendorProgressBadge
+                status={order.status}
+                acknowledgedAt={order.acknowledgedAt}
+                fulfillmentStatus={order.fulfillmentStatus}
+              />
+            </span>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           <div className="flex justify-between"><span className="text-muted-foreground">Vendor</span><span>{order.vendor.name}</span></div>
           <div className="flex justify-between"><span className="text-muted-foreground">Order Date</span><span>{formatCalendarDate(order.orderDate)}</span></div>
           <div className="flex justify-between"><span className="text-muted-foreground">Total Cost</span><span className="font-medium">{formatCurrency(Number(order.totalCost ?? 0), true)}</span></div>
+          {order.acknowledgedAt && (
+            <div className="flex justify-between"><span className="text-muted-foreground">Vendor acknowledged</span><span>{formatDate(order.acknowledgedAt)}{order.acknowledgedBy ? ` by ${order.acknowledgedBy.name}` : ""}</span></div>
+          )}
+          {order.fulfillmentStatus && order.fulfilledAt && (
+            <div className="flex justify-between"><span className="text-muted-foreground">{order.fulfillmentStatus === "fulfilled" ? "Vendor fulfilled" : "Vendor partially fulfilled"}</span><span>{formatDate(order.fulfilledAt)}{order.fulfilledBy ? ` by ${order.fulfilledBy.name}` : ""}</span></div>
+          )}
           <div className="flex justify-between"><span className="text-muted-foreground">Contract</span><span>
               {poContractLabel(
                 order,
@@ -258,6 +275,7 @@ export function PODetailView({ order }: PODetailViewProps) {
                 {hasLotSerial && <TableHead>Lot #</TableHead>}
                 {hasLotSerial && <TableHead>Serial #</TableHead>}
                 <TableHead>Qty</TableHead>
+                {showShipped && <TableHead>Shipped</TableHead>}
                 <TableHead>Unit Price</TableHead>
                 <TableHead>Extended</TableHead>
                 <TableHead>UOM</TableHead>
@@ -268,7 +286,7 @@ export function PODetailView({ order }: PODetailViewProps) {
               {order.lineItems.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={hasLotSerial ? 9 : 7}
+                    colSpan={(hasLotSerial ? 9 : 7) + (showShipped ? 1 : 0)}
                     className="h-24 text-center text-muted-foreground"
                   >
                     No line items on this PO.
@@ -292,6 +310,11 @@ export function PODetailView({ order }: PODetailViewProps) {
                       </TableCell>
                     )}
                     <TableCell>{li.quantity}</TableCell>
+                    {showShipped && (
+                      <TableCell className="tabular-nums">
+                        {li.quantityFulfilled} / {li.quantity}
+                      </TableCell>
+                    )}
                     <TableCell>
                       {formatCurrency(Number(li.unitPrice), true)}
                       <ContractPriceFlag

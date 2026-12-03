@@ -1,5 +1,6 @@
 "use server"
 
+import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
@@ -7,8 +8,17 @@ import { serialize } from "@/lib/serialize"
 import {
   createVendorPOSchema,
   poTypeLabel,
+  vendorPOFulfillmentSchema,
   type CreateVendorPOInput,
+  type VendorPOFulfillmentInput,
 } from "@/lib/validators/purchase-orders"
+import {
+  canVendorAcknowledge,
+  canVendorFulfil,
+  fulfillmentStatusFor,
+  poVendorProgress,
+  type POVendorProgress,
+} from "@/lib/purchase-orders/status-flow"
 import type { POStatus, Prisma } from "@/lib/generated/prisma/client"
 import {
   contractsOwnedByVendor,
@@ -38,7 +48,10 @@ import {
   type POProductResult,
 } from "@/lib/purchase-orders/product-search"
 
-export type { CreateVendorPOInput } from "@/lib/validators/purchase-orders"
+export type {
+  CreateVendorPOInput,
+  VendorPOFulfillmentInput,
+} from "@/lib/validators/purchase-orders"
 
 export interface VendorPORow {
   id: string
@@ -49,6 +62,7 @@ export interface VendorPORow {
   totalCost: number | null
   financialsRestricted: boolean
   status: string
+  vendorProgress: POVendorProgress | null
   poType: string
   isOffContract: boolean
   itemCount: number
@@ -139,9 +153,18 @@ export async function getVendorPurchaseOrders(input?: {
               purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds),
             ],
           },
-          select: { id: true, poType: true },
+          select: {
+            id: true,
+            poType: true,
+            status: true,
+            acknowledgedAt: true,
+            fulfillmentStatus: true,
+          },
         })
   const poTypeById = new Map(primaryRows.map((r) => [r.id, r.poType]))
+  const progressById = new Map(
+    primaryRows.map((r) => [r.id, poVendorProgress(r)]),
+  )
 
   return serialize({
     orders: pos.map((p) => ({
@@ -153,6 +176,7 @@ export async function getVendorPurchaseOrders(input?: {
       totalCost: poTypeById.has(p.id) ? Number(p.totalCost ?? 0) : null,
       financialsRestricted: !poTypeById.has(p.id),
       status: p.status,
+      vendorProgress: progressById.get(p.id) ?? null,
       poType: poTypeLabel(poTypeById.get(p.id)),
       isOffContract: p.isOffContract,
       itemCount: p._count.lineItems,
@@ -173,6 +197,7 @@ export interface VendorPOLineRow {
   unitPrice: number
   extendedPrice: number
   uom: string
+  quantityFulfilled: number
   isOffContract: boolean
   contractName: string | null
   contractPrice: number | null
@@ -190,6 +215,12 @@ export interface VendorPODetail {
   poType: string
   isOffContract: boolean
   contractName: string | null
+  acknowledgedAt: string | null
+  fulfillmentStatus: string | null
+  fulfilledAt: string | null
+  vendorProgress: POVendorProgress | null
+  canAcknowledge: boolean
+  canFulfil: boolean
   lineItems: VendorPOLineRow[]
 }
 
@@ -214,6 +245,9 @@ export async function getVendorPurchaseOrder(
       status: true,
       poType: true,
       isOffContract: true,
+      acknowledgedAt: true,
+      fulfillmentStatus: true,
+      fulfilledAt: true,
       facility: { select: { name: true } },
       contract: { select: { name: true } },
       lineItems: {
@@ -224,6 +258,7 @@ export async function getVendorPurchaseOrder(
           vendorItemNo: true,
           inventoryDescription: true,
           quantity: true,
+          quantityFulfilled: true,
           unitPrice: true,
           extendedPrice: true,
           uom: true,
@@ -258,6 +293,12 @@ export async function getVendorPurchaseOrder(
     poType: poTypeLabel(po.poType),
     isOffContract: po.isOffContract,
     contractName: po.contract?.name ?? null,
+    acknowledgedAt: po.acknowledgedAt?.toISOString() ?? null,
+    fulfillmentStatus: po.fulfillmentStatus,
+    fulfilledAt: po.fulfilledAt?.toISOString() ?? null,
+    vendorProgress: poVendorProgress(po),
+    canAcknowledge: canVendorAcknowledge(po),
+    canFulfil: canVendorFulfil(po),
     lineItems: po.lineItems.map((li, index) => ({
       id: li.id,
       contractPrice: contractPrices[index],
@@ -267,6 +308,7 @@ export async function getVendorPurchaseOrder(
       unitPrice: Number(li.unitPrice),
       extendedPrice: Number(li.extendedPrice),
       uom: li.uom,
+      quantityFulfilled: li.quantityFulfilled,
       isOffContract: li.isOffContract,
       contractName: li.contract?.name ?? null,
       lotNumber: li.lotNumber,
@@ -547,4 +589,186 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
     totalCost: Number(po.totalCost ?? 0),
     status: po.status,
   })
+}
+
+function vendorActionablePOWhere(
+  id: string,
+  vendorId: string,
+  divisionIds: string[] | undefined,
+): Prisma.PurchaseOrderWhereInput {
+  return {
+    AND: [
+      { id, vendorId },
+      purchaseOrderPrimaryVisibleWhere(vendorId, divisionIds),
+    ],
+  }
+}
+
+export async function acknowledgeVendorPurchaseOrder(
+  id: string,
+): Promise<{ id: string; acknowledgedAt: string }> {
+  const { vendor, divisionIds, user } = await requireVendorDivisionScope()
+  await requireCanMutate()
+  if (typeof id !== "string" || !id) throw new Error("Purchase order not found")
+
+  const acknowledgedAt = new Date()
+  await prisma.$transaction(async (tx) => {
+    const po = await tx.purchaseOrder.findFirst({
+      where: vendorActionablePOWhere(id, vendor.id, divisionIds),
+      select: {
+        id: true,
+        poNumber: true,
+        facilityId: true,
+        status: true,
+        acknowledgedAt: true,
+        fulfillmentStatus: true,
+      },
+    })
+    if (!po) throw new Error("Purchase order not found")
+    if (!canVendorAcknowledge(po)) {
+      throw new Error(
+        po.acknowledgedAt
+          ? "This purchase order is already acknowledged"
+          : "Only a purchase order sent to you can be acknowledged",
+      )
+    }
+    const claimed = await tx.purchaseOrder.updateMany({
+      where: { id, vendorId: vendor.id, status: "sent", acknowledgedAt: null },
+      data: { acknowledgedAt, acknowledgedById: user.id },
+    })
+    if (claimed.count !== 1) {
+      throw new Error("This purchase order changed; reload it and try again")
+    }
+    await tx.auditLog.create({
+      data: {
+        userId: user.id,
+        action: "purchaseOrder.acknowledged",
+        entityType: "purchaseOrder",
+        entityId: id,
+        metadata: {
+          poNumber: po.poNumber,
+          source: "vendor",
+          vendorId: vendor.id,
+          facilityId: po.facilityId,
+        },
+      },
+    })
+  })
+
+  revalidatePath("/dashboard/purchase-orders")
+  revalidatePath(`/dashboard/purchase-orders/${id}`)
+  return serialize({ id, acknowledgedAt: acknowledgedAt.toISOString() })
+}
+
+export async function updateVendorPOFulfillment(
+  rawInput: VendorPOFulfillmentInput,
+): Promise<{ id: string; fulfillmentStatus: "partial" | "fulfilled" | null }> {
+  const { vendor, divisionIds, user } = await requireVendorDivisionScope()
+  await requireCanMutate()
+  const input = vendorPOFulfillmentSchema.parse(rawInput)
+  const id = input.id
+
+  const now = new Date()
+  const fulfillmentStatus = await prisma.$transaction(async (tx) => {
+    const po = await tx.purchaseOrder.findFirst({
+      where: vendorActionablePOWhere(id, vendor.id, divisionIds),
+      select: {
+        id: true,
+        poNumber: true,
+        facilityId: true,
+        status: true,
+        acknowledgedAt: true,
+        fulfillmentStatus: true,
+        lineItems: {
+          select: { id: true, quantity: true, quantityFulfilled: true },
+        },
+      },
+    })
+    if (!po) throw new Error("Purchase order not found")
+    if (!canVendorFulfil(po)) {
+      throw new Error(
+        po.status === "sent"
+          ? "Acknowledge the purchase order before recording what shipped"
+          : "Only a purchase order sent to you can be fulfilled",
+      )
+    }
+
+    const requested = new Map(
+      (input.lines ?? []).map((l) => [l.lineId, l.quantityFulfilled]),
+    )
+    for (const lineId of requested.keys()) {
+      if (!po.lineItems.some((li) => li.id === lineId)) {
+        throw new Error("A line is not on this purchase order")
+      }
+    }
+    const next = po.lineItems.map((li) => {
+      const quantityFulfilled = input.markAllFulfilled
+        ? li.quantity
+        : (requested.get(li.id) ?? li.quantityFulfilled)
+      if (quantityFulfilled > li.quantity) {
+        throw new Error("Shipped quantity cannot exceed the ordered quantity")
+      }
+      return { ...li, before: li.quantityFulfilled, quantityFulfilled }
+    })
+
+    const changed = next.filter((li) => li.before !== li.quantityFulfilled)
+    for (const li of changed) {
+      const updated = await tx.pOLineItem.updateMany({
+        where: {
+          id: li.id,
+          purchaseOrderId: id,
+          purchaseOrder: { vendorId: vendor.id },
+        },
+        data: { quantityFulfilled: li.quantityFulfilled },
+      })
+      if (updated.count !== 1) {
+        throw new Error("This purchase order changed; reload it and try again")
+      }
+    }
+
+    const status = fulfillmentStatusFor(next)
+    const claimed = await tx.purchaseOrder.updateMany({
+      where: {
+        id,
+        vendorId: vendor.id,
+        status: "sent",
+        acknowledgedAt: { not: null },
+      },
+      data: {
+        fulfillmentStatus: status,
+        fulfilledAt: status ? now : null,
+        fulfilledById: status ? user.id : null,
+      },
+    })
+    if (claimed.count !== 1) {
+      throw new Error("This purchase order changed; reload it and try again")
+    }
+    await tx.auditLog.create({
+      data: {
+        userId: user.id,
+        action: "purchaseOrder.fulfillmentUpdated",
+        entityType: "purchaseOrder",
+        entityId: id,
+        metadata: {
+          poNumber: po.poNumber,
+          source: "vendor",
+          vendorId: vendor.id,
+          facilityId: po.facilityId,
+          fulfillmentStatusBefore: po.fulfillmentStatus,
+          fulfillmentStatusAfter: status,
+          lines: changed.map((li) => ({
+            lineId: li.id,
+            quantity: li.quantity,
+            quantityFulfilledBefore: li.before,
+            quantityFulfilledAfter: li.quantityFulfilled,
+          })),
+        },
+      },
+    })
+    return status
+  })
+
+  revalidatePath("/dashboard/purchase-orders")
+  revalidatePath(`/dashboard/purchase-orders/${id}`)
+  return serialize({ id, fulfillmentStatus })
 }

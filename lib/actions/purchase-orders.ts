@@ -192,6 +192,8 @@ export async function getPurchaseOrder(id: string) {
     include: {
       vendor: { select: { id: true, name: true } },
       contract: { select: { id: true, name: true } },
+      acknowledgedBy: { select: { name: true } },
+      fulfilledBy: { select: { name: true } },
       lineItems: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         include: { contract: { select: { id: true, name: true } } },

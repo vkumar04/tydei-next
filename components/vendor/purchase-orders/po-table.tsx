@@ -12,6 +12,7 @@ import { DataTable } from "@/components/shared/tables/data-table"
 import { formatCurrency, formatDate } from "@/lib/formatting"
 import { MoreHorizontal, Eye, Building2, Lock } from "lucide-react"
 import { itemCountLabel } from "@/lib/purchase-orders/labels"
+import { PO_VENDOR_PROGRESS_LABEL } from "@/lib/purchase-orders/status-flow"
 import { poStatusConfig } from "./types"
 import type { VendorPORow } from "./types"
 
@@ -61,7 +62,15 @@ export function POTable({ data, isLoading, onViewPO }: POTableProps) {
         cell: ({ row }) => {
           const s = row.original.status
           const config = poStatusConfig[s] ?? { label: s, color: "bg-muted text-muted-foreground" }
-          return <Badge className={config.color}>{config.label}</Badge>
+          const progress = row.original.vendorProgress
+          return (
+            <div className="flex flex-wrap items-center gap-1">
+              <Badge className={config.color}>{config.label}</Badge>
+              {progress && (
+                <Badge variant="outline">{PO_VENDOR_PROGRESS_LABEL[progress]}</Badge>
+              )}
+            </div>
+          )
         },
       },
       {

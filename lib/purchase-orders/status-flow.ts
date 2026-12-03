@@ -63,3 +63,49 @@ export const PO_STATUS_CONFIRMATION: Partial<
     destructive: false,
   },
 }
+
+export type POVendorProgress =
+  | "awaiting_acknowledgement"
+  | "acknowledged"
+  | "partially_fulfilled"
+  | "fulfilled"
+
+export interface POVendorState {
+  status: string
+  acknowledgedAt: Date | string | null
+  fulfillmentStatus: string | null
+}
+
+export const PO_VENDOR_ACTIONABLE_STATUS = "sent" satisfies POStatus
+
+export function poVendorProgress(po: POVendorState): POVendorProgress | null {
+  if (po.fulfillmentStatus === "fulfilled") return "fulfilled"
+  if (po.fulfillmentStatus === "partial") return "partially_fulfilled"
+  if (po.acknowledgedAt) return "acknowledged"
+  if (po.status === PO_VENDOR_ACTIONABLE_STATUS) return "awaiting_acknowledgement"
+  return null
+}
+
+export const PO_VENDOR_PROGRESS_LABEL: Record<POVendorProgress, string> = {
+  awaiting_acknowledgement: "Awaiting vendor",
+  acknowledged: "Acknowledged",
+  partially_fulfilled: "Partially fulfilled",
+  fulfilled: "Fulfilled",
+}
+
+export function canVendorAcknowledge(po: POVendorState): boolean {
+  return po.status === PO_VENDOR_ACTIONABLE_STATUS && !po.acknowledgedAt
+}
+
+export function canVendorFulfil(po: POVendorState): boolean {
+  return po.status === PO_VENDOR_ACTIONABLE_STATUS && !!po.acknowledgedAt
+}
+
+export function fulfillmentStatusFor(
+  lines: readonly { quantity: number; quantityFulfilled: number }[],
+): "partial" | "fulfilled" | null {
+  if (lines.length === 0) return null
+  const shippedAny = lines.some((l) => l.quantityFulfilled > 0)
+  if (!shippedAny) return null
+  return lines.every((l) => l.quantityFulfilled >= l.quantity) ? "fulfilled" : "partial"
+}
