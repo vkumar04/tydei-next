@@ -1,4 +1,6 @@
-export const CHUNK_GATE_MODEL = "jev-1.14.0"
+import { JEV_MODEL } from "@/lib/ai/jev-model"
+
+export const CHUNK_GATE_MODEL = JEV_MODEL
 
 export const CHUNK_GATE_QUESTIONS = {
   terms: {
