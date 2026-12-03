@@ -412,7 +412,7 @@ function VendorOrgSettings({
         </TabsContent>
 
         <TabsContent value="billing" className="space-y-6">
-          <BillingTab />
+          <BillingTab vendorId={vendorId} />
         </TabsContent>
 
         <TabsContent value="ai-credits" className="space-y-6">

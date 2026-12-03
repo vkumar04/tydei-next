@@ -27,7 +27,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { formatCurrency, formatDate, formatCalendarDate } from "@/lib/formatting"
+import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import { queryKeys } from "@/lib/query-keys"
 import { getVendorRebateCalculationAudit } from "@/lib/actions/vendor-reports/audit-trail"
 import { StatCard } from "@/components/shared/stats/stat-card"
@@ -276,7 +276,7 @@ function CalculationsForContract({
                   {keyedBy(data.inclusions, (p) => p.poNumber).map(({ key, item: p }) => (
                     <tr key={key} className="border-t">
                       <td className="px-4 py-3">{p.poNumber}</td>
-                      <td className="px-4 py-3">{formatDate(p.date)}</td>
+                      <td className="px-4 py-3">{formatCalendarDate(p.date)}</td>
                       <td className="px-4 py-3 text-right">
                         {formatCurrency(p.amount)}
                       </td>
@@ -347,7 +347,7 @@ function CalculationsForContract({
                   {keyedBy(data.excludedPOs, (p) => p.poNumber).map(({ key, item: p }) => (
                     <tr key={key} className="border-t">
                       <td className="px-4 py-3">{p.poNumber}</td>
-                      <td className="px-4 py-3">{formatDate(p.date)}</td>
+                      <td className="px-4 py-3">{formatCalendarDate(p.date)}</td>
                       <td className="px-4 py-3 text-right">
                         {formatCurrency(p.amount)}
                       </td>
