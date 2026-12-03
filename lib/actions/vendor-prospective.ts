@@ -316,13 +316,9 @@ export async function getFacilityActualsForVendor(
     }))
 
   let categorySpend: number | null = null
-  if (scopedRows.length > 0) {
+  if (vendorCategories.size > 0) {
     categorySpend = facilityCategoryGroups
-      .filter(
-        (g) =>
-          vendorCategories.size === 0 ||
-          vendorCategories.has(canonicalizeCategoryName(g.category ?? "")),
-      )
+      .filter((g) => vendorCategories.has(canonicalizeCategoryName(g.category ?? "")))
       .reduce((s, g) => s + Number(g._sum?.extendedPrice ?? 0), 0)
     if (!(categorySpend > 0)) categorySpend = null
   }

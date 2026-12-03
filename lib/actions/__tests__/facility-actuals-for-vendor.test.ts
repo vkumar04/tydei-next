@@ -209,6 +209,49 @@ describe("getFacilityActualsForVendor — two-way sync auto-pull (Wave-2 E)", ()
   })
 })
 
+describe("getFacilityActualsForVendor — category spend never falls back to the facility total", () => {
+  it("returns no category spend or share when every one of the vendor's rows has a blank category", async () => {
+    facilityFindFirstMock.mockResolvedValue({ id: "fac-1" })
+    connectionFindFirstMock.mockResolvedValue({ id: "conn-1" })
+    cogFindManyMock.mockResolvedValue([
+      { vendorItemNo: "A", extendedPrice: 1000, quantity: 2, category: null },
+      { vendorItemNo: "B", extendedPrice: 500, quantity: 1, category: "  " },
+    ])
+    cogGroupByMock.mockResolvedValue([
+      { category: "Spine", _sum: { extendedPrice: 9_000_000 } },
+      { category: null, _sum: { extendedPrice: 14_000_000 } },
+    ])
+
+    const res = await getFacilityActualsForVendor("fac-1", ["A"])
+
+    expect(res.mode).toBe("two_way")
+    if (res.mode !== "two_way") return
+    expect(res.categorySpend).toBeNull()
+    expect(res.currentSharePct).toBeNull()
+    expect(res.items).toEqual([{ sku: "a", avgUnitPrice: 500, annualQty: 2 }])
+  })
+
+  it("sums only the facility's spend in the vendor's own categories", async () => {
+    facilityFindFirstMock.mockResolvedValue({ id: "fac-1" })
+    connectionFindFirstMock.mockResolvedValue({ id: "conn-1" })
+    cogFindManyMock.mockResolvedValue([
+      { vendorItemNo: "A", extendedPrice: 1000, quantity: 2, category: "Spine" },
+      { vendorItemNo: "B", extendedPrice: 500, quantity: 1, category: null },
+    ])
+    cogGroupByMock.mockResolvedValue([
+      { category: "Spine", _sum: { extendedPrice: 6000 } },
+      { category: "Trauma", _sum: { extendedPrice: 9_000_000 } },
+      { category: null, _sum: { extendedPrice: 14_000_000 } },
+    ])
+
+    const res = await getFacilityActualsForVendor("fac-1", [])
+
+    if (res.mode !== "two_way") throw new Error("expected two_way")
+    expect(res.categorySpend).toBe(6000)
+    expect(res.currentSharePct).toBe(25)
+  })
+})
+
 describe("getFacilityCurrentStateForVendor — mode gate (Charles round-3)", () => {
   it("one-way: reads only the caller's own vendor COG, never facility data", async () => {
     facilityFindFirstMock.mockResolvedValue({

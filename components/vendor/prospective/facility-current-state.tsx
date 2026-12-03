@@ -28,6 +28,7 @@ import {
   FinancialAssumptionsCard,
   type RevenueMode,
 } from "@/components/facility/analysis/dashboard/current-state-and-assumptions"
+import { vendorSpendSource } from "./spend-source"
 
 interface FacilityOption {
   id: string
@@ -254,22 +255,14 @@ function FacilityCurrentStateModel({
   ])
 
   const twoWay = data.mode === "two_way"
-  const spendFromData = data.hasData
   const seededFromDeal = Boolean(seedSupplySpend && seedSupplySpend > 0)
-  const spendSublabel = spendFromData
-    ? twoWay
-      ? "The facility's purchases from you, last 12 months (two-way sync)"
-      : "Your sales to this facility, last 12 months (your COG data)"
-    : seededFromDeal
-      ? "Pre-filled from your deal estimate — editable"
-      : "Manual assumption — enter it under Financial Assumptions"
-  const spendSourceNote = spendFromData
-    ? twoWay
-      ? "· the facility's purchases from you (two-way sync)"
-      : "· your COG data for this facility (editable)"
-    : seededFromDeal
-      ? "· from your deal estimate (editable)"
-      : "· your estimate"
+  const spendSource = vendorSpendSource({
+    twoWay,
+    hasData: data.hasData,
+    seededFromDeal,
+  })
+  const spendSublabel = spendSource.sublabel
+  const spendSourceNote = spendSource.sourceNote
   const assumptionsDescription = twoWay
     ? "Your spend is the facility's purchases from you, and case volume comes from the facility's shared data (two-way connection); annual cases can be overridden. Set the few figures only you know — every number recalculates instantly."
     : "One-way connection — facility actuals are not shared with your organization. Enter your own assumptions; every number recalculates instantly."
@@ -287,7 +280,7 @@ function FacilityCurrentStateModel({
         description={assumptionsDescription}
         spendRowLabel="Your spend at this facility"
         spendSourceNote={spendSourceNote}
-        spendEditable={!twoWay || !spendFromData}
+        spendEditable={spendSource.editable}
         revenue={{
           mode: revenueMode,
           onModeChange: setRevenueMode,
