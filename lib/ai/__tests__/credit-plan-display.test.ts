@@ -13,10 +13,10 @@ describe("AI credit plan display", () => {
     expect(monthlyCreditAllowanceLabel({ tierId: "starter", monthlyCredits: 500 })).toBe("500/mo")
   })
 
-  it("calls only the unlimited tier or its allowance unlimited", () => {
+  it("calls only the unlimited tier unlimited, and prints any other allowance as stored", () => {
     expect(monthlyCreditAllowanceLabel({ tierId: "unlimited", monthlyCredits: 999999 })).toBe("Unlimited/mo")
-    expect(isUnlimitedCreditAllowance({ tierId: "enterprise", monthlyCredits: 999999 })).toBe(true)
-    expect(isUnlimitedCreditAllowance({ tierId: "enterprise", monthlyCredits: 5000 })).toBe(false)
+    expect(monthlyCreditAllowanceLabel({ tierId: "enterprise", monthlyCredits: 1_000_000 })).toBe("1,000,000/mo")
+    expect(isUnlimitedCreditAllowance({ tierId: "enterprise" })).toBe(false)
   })
 
   it("labels the plan from the tier id", () => {

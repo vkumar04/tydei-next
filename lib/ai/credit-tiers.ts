@@ -34,11 +34,8 @@ export function creditPlanLabel(tierId: string): string {
   return CREDIT_PLAN_LABELS[tierId] ?? tierId
 }
 
-export function isUnlimitedCreditAllowance(row: {
-  tierId: string
-  monthlyCredits: number
-}): boolean {
-  return row.tierId === "unlimited" || row.monthlyCredits >= CREDIT_TIER_LIMITS.unlimited
+export function isUnlimitedCreditAllowance(row: { tierId: string }): boolean {
+  return row.tierId === "unlimited"
 }
 
 export function monthlyCreditAllowanceLabel(row: {
