@@ -56,3 +56,13 @@ export function selectionForScope(
 ): ReadonlySet<string> {
   return selection.scope === scope ? selection.ids : EMPTY_SELECTION
 }
+
+export function withoutSelected(
+  selected: ReadonlySet<string>,
+  removed: readonly string[],
+): ReadonlySet<string> {
+  if (!removed.some((id) => selected.has(id))) return selected
+  const next = new Set(selected)
+  for (const id of removed) next.delete(id)
+  return next
+}

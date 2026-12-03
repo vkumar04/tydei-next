@@ -14,6 +14,7 @@ import {
   alertStatusFilterWhere,
   clampAlertPage,
   selectionForScope,
+  withoutSelected,
 } from "@/lib/alerts/alert-list-filters"
 import { alertTypeIconConfig } from "@/components/shared/alerts/alert-config"
 
@@ -178,5 +179,11 @@ describe("alert list filters", () => {
     expect([...selectionForScope(selection, "open|all|all||1")]).toEqual(["a", "b"])
     expect(selectionForScope(selection, "open|all|all||2").size).toBe(0)
     expect(selectionForScope(selection, "all|all|all||1").size).toBe(0)
+  })
+
+  it("drops a dismissed or resolved alert from the selection", () => {
+    const selected = new Set(["a", "b"])
+    expect([...withoutSelected(selected, ["a"])]).toEqual(["b"])
+    expect(withoutSelected(selected, ["z"])).toBe(selected)
   })
 })

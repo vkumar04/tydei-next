@@ -59,7 +59,7 @@ export async function getReportsOverview(input?: {
   const cogRows = await prisma.cOGRecord.findMany({
     where: {
       facilityId: facility.id,
-      ...(scope ? { vendorId: { in: scope.vendorIds } } : {}),
+      ...(scope ? scope.cogWhere : {}),
       ...(transactionDate ? { transactionDate } : {}),
     },
     select: { transactionDate: true, extendedPrice: true },

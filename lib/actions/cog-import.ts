@@ -58,7 +58,6 @@ async function runBulkImport(
   const importStartedAt = new Date()
   const overwrittenIds = new Set<string>()
   let imported = 0
-  let overwritten = 0
   let skipped = 0
   let errors = 0
 
@@ -226,7 +225,6 @@ async function runBulkImport(
               }),
             ),
           )
-          overwritten += toOverwrite.length
           for (const { id } of toOverwrite) overwrittenIds.add(id)
         } catch (err) {
           console.error("[bulkImportCOGRecords] batch update failed", {
@@ -268,11 +266,11 @@ async function runBulkImport(
     userId: session.user.id,
     action: "cog.imported",
     entityType: "cogRecord",
-    metadata: { imported, overwritten, skipped, errors, totalRecords: data.records.length },
+    metadata: { imported, overwritten: overwrittenIds.size, skipped, errors, totalRecords: data.records.length },
   })
 
   const recomputeFailures: { step: string; reason: string }[] = []
-  if (imported + overwritten > 0) {
+  if (imported + overwrittenIds.size > 0) {
     const vendorIds = new Set<string>()
     for (const record of data.records) {
       const vid = resolveVendorId(record)
@@ -510,7 +508,7 @@ async function runBulkImport(
 
   return serialize({
     imported,
-    overwritten,
+    overwritten: overwrittenIds.size,
     skipped,
     errors,
     matched: matchedCount,

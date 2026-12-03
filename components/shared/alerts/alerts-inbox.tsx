@@ -19,7 +19,11 @@ import {
 } from "./alerts-toolbar"
 import { AlertsListLoading } from "./alerts-list-states"
 import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
-import { selectionForScope, type ScopedSelection } from "@/lib/alerts/alert-list-filters"
+import {
+  selectionForScope,
+  withoutSelected,
+  type ScopedSelection,
+} from "@/lib/alerts/alert-list-filters"
 
 const SEVERITY_ORDER: Array<"high" | "medium" | "low"> = ["high", "medium", "low"]
 
@@ -267,7 +271,10 @@ export function AlertsInbox({
                         alert={a}
                         selected={selectedIds.has(a.id)}
                         onSelect={(checked) => handleSelect(a.id, checked)}
-                        onResolve={() => onResolve(a.id)}
+                        onResolve={() => {
+                          onResolve(a.id)
+                          setSelectedIds((prev) => withoutSelected(prev, [a.id]))
+                        }}
                         onDismiss={() => setPendingDismissIds([a.id])}
                         onNavigate={
                           onNavigate ? () => onNavigate(a.id) : undefined
@@ -334,11 +341,7 @@ export function AlertsInbox({
           } else if (ids.length > 1) {
             onBulkDismiss(ids)
           }
-          setSelectedIds((prev) => {
-            const next = new Set(prev)
-            for (const id of ids) next.delete(id)
-            return next
-          })
+          setSelectedIds((prev) => withoutSelected(prev, ids))
         }}
       />
     </Card>

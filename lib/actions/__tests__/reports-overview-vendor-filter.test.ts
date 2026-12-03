@@ -38,17 +38,19 @@ beforeEach(() => {
 })
 
 describe("reportVendorFilterScope", () => {
-  it("covers the primary vendor and every grouped vendor of its contracts", () => {
+  it("covers the selected vendor's own COG plus anything matched to its primary contracts", () => {
     expect(reportVendorFilterScope("v-stryker", [groupedContract])).toEqual({
       contractIds: ["c-flex"],
-      vendorIds: ["v-stryker", "v-stryker-spine", "v-stryker-endo"],
+      cogWhere: {
+        OR: [{ vendorId: "v-stryker" }, { contractId: { in: ["c-flex"] } }],
+      },
     })
   })
 
-  it("falls back to the selected vendor alone when it has no primary contracts", () => {
+  it("keeps the selected vendor's COG when it has no primary contracts", () => {
     expect(reportVendorFilterScope("v-x", [])).toEqual({
       contractIds: [],
-      vendorIds: ["v-x"],
+      cogWhere: { OR: [{ vendorId: "v-x" }, { contractId: { in: [] } }] },
     })
   })
 })
@@ -64,9 +66,11 @@ describe("getReportsOverview vendor filter", () => {
 
     const cogWhere = cogFindMany.mock.calls[0]?.[0]?.where
     expect(cogWhere.facilityId).toBe("fac-1")
-    expect(cogWhere.vendorId.in.sort()).toEqual(
-      ["v-stryker", "v-stryker-endo", "v-stryker-spine"].sort(),
-    )
+    expect(cogWhere.vendorId).toBeUndefined()
+    expect(cogWhere.OR).toEqual([
+      { vendorId: "v-stryker" },
+      { contractId: { in: ["c-flex"] } },
+    ])
 
     const rebateWhere = rebateFindMany.mock.calls[0]?.[0]?.where
     expect(rebateWhere).toMatchObject({
@@ -77,7 +81,7 @@ describe("getReportsOverview vendor filter", () => {
 
   it("applies no vendor scope for All", async () => {
     await getReportsOverview({ vendorId: "all" })
-    expect(cogFindMany.mock.calls[0]?.[0]?.where.vendorId).toBeUndefined()
+    expect(cogFindMany.mock.calls[0]?.[0]?.where.OR).toBeUndefined()
     expect(rebateFindMany.mock.calls[0]?.[0]?.where.contractId).toBeUndefined()
   })
 })

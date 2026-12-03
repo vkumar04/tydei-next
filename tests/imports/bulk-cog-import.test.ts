@@ -299,7 +299,7 @@ describe("bulkImportCOGRecords — batching", () => {
     const countMock = vi.mocked(prisma.cOGRecord.count)
     countMock.mockClear()
 
-    await bulkImportCOGRecords({
+    const result = await bulkImportCOGRecords({
       facilityId: "fac-test",
       records: [recordSeed(), recordSeed()],
       duplicateStrategy: "overwrite",
@@ -308,6 +308,7 @@ describe("bulkImportCOGRecords — batching", () => {
     const idScopes = countMock.mock.calls
       .map(([args]) => (args as { where: { id?: { in?: string[] } } }).where.id?.in)
       .filter((ids): ids is string[] => Array.isArray(ids))
+    expect(result.overwritten).toBe(1)
     expect(idScopes.length).toBeGreaterThan(0)
     for (const ids of idScopes) expect(ids).toEqual(["existing-1"])
   })

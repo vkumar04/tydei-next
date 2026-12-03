@@ -1,24 +1,19 @@
-import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import type { Prisma } from "@/lib/generated/prisma/client"
 
 export interface ReportVendorFilterScope {
   contractIds: string[]
-  vendorIds: string[]
+  cogWhere: Prisma.COGRecordWhereInput
 }
 
 export function reportVendorFilterScope(
   selectedVendorId: string,
-  primaryContracts: readonly {
-    id: string
-    vendorId: string | null
-    additionalVendorIds?: string[] | null
-  }[],
+  primaryContracts: readonly { id: string }[],
 ): ReportVendorFilterScope {
-  const vendorIds = new Set<string>([selectedVendorId])
-  for (const c of primaryContracts) {
-    for (const v of contractVendorIds(c)) vendorIds.add(v)
-  }
+  const contractIds = primaryContracts.map((c) => c.id)
   return {
-    contractIds: primaryContracts.map((c) => c.id),
-    vendorIds: [...vendorIds],
+    contractIds,
+    cogWhere: {
+      OR: [{ vendorId: selectedVendorId }, { contractId: { in: contractIds } }],
+    },
   }
 }
