@@ -839,6 +839,20 @@ never the test.
   with before and after snapshots (`lib/contracts/term-audit.ts`);
   `recomputeAccrualForContract` writes `contract.accruals_recomputed` when it
   changed rows. An audit failure never fails the write.
+- **Volume baselines go through one helper.** A volume term with
+  `growthOnly` and a `volumeBaseline` pays only on units above the baseline:
+  `volumeGrowthBaseline(term, coverage)` (`lib/contracts/recompute/volume-shared.ts`)
+  feeds `computeVolumeTierRebate` (COG, PO and timeline paths) and the CPT
+  writer's engine config (`NEGOTIATED_FIXED`), prorated on a stub window like
+  the thresholds. `rebateMethod` is chosen in the term form for the types in
+  `MARGINAL_METHOD_TERM_TYPES` (`lib/contracts/rebate-method-support.ts`);
+  the term validators reject `marginal` on any other type.
+- **Contract pricing imports are audited and say their mode.**
+  `importContractPricing` writes `pricing.contract_pricing_imported` with the
+  mode, the row counts before and after, and whether a carve-out term was
+  created or offered. `/api/import-contract-pricing` takes
+  `mode: "replace" | "merge"` (merge upserts by vendor item number and keeps
+  the rest); the Pricing tab shows which mode is active.
 - **Editing a contract never re-derives a stored total.** The edit form
   fills `totalValue` from COG only when the stored value is zero
   (`shouldDeriveTotalsOnEdit`).

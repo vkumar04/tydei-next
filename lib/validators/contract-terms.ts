@@ -7,6 +7,7 @@ import {
   RebateMethodSchema,
 } from "@/lib/validators"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
+import { supportsRebateMethodChoice } from "@/lib/contracts/rebate-method-support"
 import {
   PLACEHOLDER_TERM_NAME_MESSAGE,
   isPlaceholderTermName,
@@ -128,6 +129,20 @@ export function refineProductCategoryScope(
   }
 }
 
+export function refineRebateMethod(
+  value: { termType?: string; rebateMethod?: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.rebateMethod !== "marginal") return
+  if (supportsRebateMethodChoice(value.termType)) return
+  ctx.addIssue({
+    code: z.ZodIssueCode.custom,
+    path: ["rebateMethod"],
+    message:
+      "Marginal applies only to tiered spend, volume, per-use, PO and payment rebate terms. Use Cumulative for this term type.",
+  })
+}
+
 export function refineCategoryScopeChosen(
   value: {
     termName?: string
@@ -203,6 +218,7 @@ export const createTermSchemaWithTierCheck = _createTermSchemaBase.superRefine(
   (value, ctx) => {
     refineTierOrdering(value.tiers ?? [], ctx, value.termType)
     refineProductCategoryScope(value, ctx)
+    refineRebateMethod(value, ctx)
   },
 )
 
@@ -261,6 +277,7 @@ export const termFormSchemaWithTierCheck = termFormSchema.superRefine(
     refineTierOrdering(value.tiers ?? [], ctx, value.termType)
     refineProductCategoryScope(value, ctx)
     refineCategoryScopeChosen(value, ctx)
+    refineRebateMethod(value, ctx)
   },
 )
 

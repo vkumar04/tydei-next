@@ -515,6 +515,8 @@ async function recomputeAccrualOnce(
             appliesTo: term.appliesTo ?? null,
             volumeType: term.volumeType ?? null,
             rebateMethod: term.rebateMethod ?? null,
+            volumeBaseline: term.volumeBaseline ?? null,
+            growthOnly: term.growthOnly ?? false,
             evaluationPeriod: term.evaluationPeriod ?? null,
             effectiveStart: term.effectiveStart ?? null,
             effectiveEnd: term.effectiveEnd ?? null,

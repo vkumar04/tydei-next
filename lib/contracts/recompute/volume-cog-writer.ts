@@ -19,7 +19,7 @@ import {
   type AccrualCandidate,
 } from "@/lib/contracts/recompute/preserved-collected"
 import type { VolumeRebateTermLike } from "@/lib/contracts/recompute/volume-shared"
-import { termVendorIds } from "@/lib/contracts/recompute/volume-shared"
+import { termVendorIds, volumeGrowthBaseline } from "@/lib/contracts/recompute/volume-shared"
 import {
   computeVolumeTierRebate,
   normalizeVolumeTiers,
@@ -124,6 +124,7 @@ export async function computeVolumeFromCogRecords(input: {
       spendSum,
       term.rebateMethod,
       paid,
+      volumeGrowthBaseline(term, w.coverage),
     )
     const carvedUnits = quantity - paid.count
     return {

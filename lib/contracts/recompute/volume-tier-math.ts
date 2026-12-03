@@ -93,8 +93,15 @@ export function computeVolumeTierRebate(
   count: number,
   spendSum: number,
   method: string | null = "cumulative",
-  paid: PaidVolume = { count, spend: spendSum },
+  paidInput: PaidVolume = { count, spend: spendSum },
+  baseline: number = 0,
 ): { achieved: NormalizedVolumeTier | null; rebateEarned: number } {
+  let paid = paidInput
+  if (baseline > 0) {
+    const above = Math.max(0, count - baseline)
+    paid = { count: count > 0 ? paid.count * (above / count) : 0, spend: paid.spend }
+    count = above
+  }
   const achieved = selectAchievedVolumeTier(sortedTiers, count)
   if (!achieved) return { achieved: null, rebateEarned: 0 }
   if (method === "marginal") {

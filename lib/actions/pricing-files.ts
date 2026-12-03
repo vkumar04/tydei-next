@@ -413,7 +413,8 @@ export async function importContractPricing(input: {
 }) {
   const mode = input.mode ?? "replace"
   const skipPostProcessing = input.skipPostProcessing ?? false
-  const { facility } = await requireFacility()
+  const session = await requireFacility()
+  const { facility } = session
   await requireCanMutate()
   const contract = await prisma.contract.findUniqueOrThrow({
     where: contractOwnershipWhere(input.contractId, facility.id),
@@ -421,6 +422,40 @@ export async function importContractPricing(input: {
   })
 
   if (input.items.length === 0) return { imported: 0 }
+  const countPricingRows = async (): Promise<number | null> => {
+    try {
+      return await prisma.contractPricing.count({ where: { contractId: input.contractId } })
+    } catch (err) {
+      console.error("[importContractPricing] audit row count failed", err, {
+        contractId: input.contractId,
+      })
+      return null
+    }
+  }
+  const rowsBefore = await countPricingRows()
+  const auditImport = async (extra: {
+    imported: number
+    carveOutTermCreated: boolean
+    carveOutConfirmationOffered: boolean
+    postProcessed: boolean
+  }) => {
+    const userId = session.user?.id
+    if (!userId) return
+    const rowsAfter = await countPricingRows()
+    await logAudit({
+      userId,
+      action: "pricing.contract_pricing_imported",
+      entityType: "contract",
+      entityId: input.contractId,
+      metadata: {
+        mode: mode === "append" ? "merge" : "replace",
+        rowsSubmitted: input.items.length,
+        rowsBefore,
+        rowsAfter,
+        ...extra,
+      },
+    })
+  }
 
   const indexByItemNo = new Map<string, number>()
   const dedupedItems: ContractPricingItem[] = []
@@ -504,6 +539,12 @@ export async function importContractPricing(input: {
   )
 
   if (skipPostProcessing) {
+    await auditImport({
+      imported,
+      carveOutTermCreated: false,
+      carveOutConfirmationOffered: false,
+      postProcessed: false,
+    })
     return {
       imported,
       carveOutLinked: 0,
@@ -558,6 +599,13 @@ export async function importContractPricing(input: {
 
   const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, vendorIds, {
     includeContractIds: [input.contractId],
+  })
+
+  await auditImport({
+    imported,
+    carveOutTermCreated,
+    carveOutConfirmationOffered: carveOutNeedsConfirmation !== null,
+    postProcessed: true,
   })
 
   return {

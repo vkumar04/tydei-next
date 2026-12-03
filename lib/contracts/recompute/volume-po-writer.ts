@@ -1,3 +1,4 @@
+import { volumeGrowthBaseline } from "@/lib/contracts/recompute/volume-shared"
 import { prisma } from "@/lib/db"
 import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import {
@@ -145,7 +146,7 @@ export async function computeVolumeFromPurchaseOrders(input: {
       poCount > 0
         ? poRebateFor(
             prorateThresholds(sortedTiers, w.coverage),
-            poCount,
+            Math.max(0, poCount - volumeGrowthBaseline(term, w.coverage)),
             spendSum,
             term.rebateMethod,
           )
