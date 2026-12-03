@@ -207,7 +207,10 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
   counts once if any of its lines is on the contract; spend is the sum of
   those lines. Off-contract lines and other contracts' lines never count.
   Compliance reads the same attributed lines (`loadAttributedPOLines`) and
-  additionally counts off-contract lines against every contract.
+  additionally counts off-contract lines against every contract. A line
+  priced on several contracts with no link to one of them is ambiguous and
+  counts toward no contract, in compliance or rebates, until someone
+  chooses.
 - **Contract selection** uses `engineEligibleContractWhere()` (active,
   expiring, expired) plus the term's own date window — never
   `status: "active"`. Grouped contracts match on `vendorId` and

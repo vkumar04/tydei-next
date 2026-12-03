@@ -158,6 +158,39 @@ test.describe("facility purchase order — contract lines", () => {
     await expect(dialog.getByText("1 item added")).toBeVisible()
   })
 
+  test("scanning an item priced on several contracts asks which contract to use", async ({ page }) => {
+    await page.goto("/dashboard/purchase-orders")
+    await page.getByRole("button", { name: /New PO|Create PO/ }).first().click()
+    const dialog = page.getByRole("dialog", { name: "Create Bill Only PO" })
+    await dialog.getByRole("combobox", { name: "Vendor" }).click()
+    await page.getByRole("option", { name: "Stryker", exact: true }).click()
+
+    const sku = "STK-NTA-001"
+    const pricedOn = await withDb(async (c) => {
+      const { rows } = await c.query(
+        `select count(distinct cp."contractId")::int as n from contract_pricing cp
+           join contract k on k.id = cp."contractId"
+          where lower(cp."vendorItemNo") = lower($1)
+            and k."effectiveDate" <= now() and k."expirationDate" >= now()
+            and (k."facilityId" = $2 or exists (
+              select 1 from contract_facility cf where cf."contractId" = k.id and cf."facilityId" = $2))`,
+        [sku, await facilityIdByName(FACILITY)],
+      )
+      return (rows[0] as { n: number }).n
+    })
+    test.skip(pricedOn < 2, `${sku} is priced on ${pricedOn} contract(s) in this dataset`)
+
+    await dialog.getByRole("button", { name: "Scan Barcode" }).click()
+    await dialog.getByLabel("Scan or enter item number").fill(sku)
+    await dialog.getByRole("button", { name: "Lookup" }).click()
+
+    await expect(page.getByText("Choose a contract")).toBeVisible({ timeout: LOAD })
+    await expect(dialog.getByRole("row").filter({ hasText: sku })).toHaveCount(0)
+    const options = dialog.getByRole("button", { name: new RegExp(`^Select ${sku} `) })
+    await expect(options.first()).toBeVisible({ timeout: LOAD })
+    expect(await options.count()).toBeGreaterThanOrEqual(2)
+  })
+
   test("Edit Draft changes the lines, and the detail page shows the contract per line", async ({
     page,
   }) => {
@@ -374,6 +407,74 @@ test.describe("vendor purchase order — type, item number and contract", () => 
       await expect(facilityLine).toContainText(SKU)
       await expect(facilityLine).not.toContainText("Off-contract")
       await expect(main.getByRole("button", { name: "Approve" })).toBeVisible()
+    } finally {
+      await facilityContext.close()
+    }
+  })
+
+  test("the vendor acknowledges and fulfils a sent PO and the facility sees it", async ({
+    page,
+    browser,
+  }) => {
+    const [po] = await createdPOs()
+    expect(po, "the vendor PO from the previous test is missing").toBeTruthy()
+
+    const facilityContext = await browser.newContext({
+      storageState: "tests/e2e/.auth/facility.json",
+    })
+    try {
+      const facilityPage = await facilityContext.newPage()
+      await facilityPage.goto(`/dashboard/purchase-orders/${po.id}`)
+      const main = facilityPage.getByRole("main").last()
+      await main.getByRole("button", { name: "Approve" }).click()
+      await expect
+        .poll(() => scalar(`select status from purchase_order where id = $1`, [po.id]), {
+          timeout: LOAD,
+        })
+        .toBe("approved")
+      await main.getByRole("button", { name: "Send to Vendor" }).click()
+      await expect
+        .poll(() => scalar(`select status from purchase_order where id = $1`, [po.id]), {
+          timeout: LOAD,
+        })
+        .toBe("sent")
+      await facilityPage.reload()
+      await expect(main.getByText("Awaiting vendor")).toBeVisible({ timeout: LOAD })
+
+      await page.goto("/vendor/purchase-orders")
+      const row = page.getByRole("row").filter({ hasText: po.poNumber })
+      await expect(row).toContainText("Awaiting vendor", { timeout: LOAD })
+      await row.getByRole("button", { name: `Actions for ${po.poNumber}` }).click()
+      await page.getByRole("menuitem", { name: "View Details" }).click()
+      const view = page.getByRole("dialog", { name: "Purchase Order Details" })
+      await view.getByRole("button", { name: "Acknowledge Order" }).click()
+      await expect(view.getByText("Acknowledged", { exact: true })).toBeVisible({ timeout: LOAD })
+      await view.getByRole("button", { name: "Mark All Shipped" }).click()
+      await expect(view.getByText("Fulfilled", { exact: true })).toBeVisible({ timeout: LOAD })
+
+      const stored = await withDb(async (c) => {
+        const { rows } = await c.query(
+          `select po."acknowledgedAt" is not null as acked, po."fulfillmentStatus",
+                  bool_and(li."quantityFulfilled" = li.quantity) as all_shipped
+             from purchase_order po join po_line_item li on li."purchaseOrderId" = po.id
+            where po.id = $1 group by po.id`,
+          [po.id],
+        )
+        return rows[0] as { acked: boolean; fulfillmentStatus: string; all_shipped: boolean }
+      })
+      expect(stored).toEqual({ acked: true, fulfillmentStatus: "fulfilled", all_shipped: true })
+      expect(
+        await scalar<number>(
+          `select count(*)::int from audit_log where "entityId" = $1
+             and action in ('purchaseOrder.acknowledged', 'purchaseOrder.fulfillmentUpdated')`,
+          [po.id],
+        ),
+      ).toBe(2)
+
+      await facilityPage.reload()
+      await expect(main.getByText("Fulfilled", { exact: true })).toBeVisible({ timeout: LOAD })
+      await expect(main.getByText("Vendor fulfilled")).toBeVisible()
+      await expect(main.getByRole("button", { name: "Mark Completed" })).toBeVisible()
     } finally {
       await facilityContext.close()
     }

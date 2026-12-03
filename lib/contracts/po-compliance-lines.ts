@@ -72,7 +72,7 @@ export function poLineCountsForCompliance(
 ): boolean {
   if (attribution.kind === "off_contract") return true
   if (attribution.kind === "contract") return attribution.contractId === contractId
-  return attribution.contractIds.includes(contractId)
+  return false
 }
 
 export function poLineCountsForRebate(

@@ -235,7 +235,7 @@ describe("compliance line attribution", () => {
     expect(poLineBelongsToContract(skuOnly, "c-mako", candidates)).toBe(false)
   })
 
-  it("leaves an unlinked item priced on two contracts ambiguous: it counts for compliance on both and for no rebate", () => {
+  it("leaves an unlinked item priced on two contracts ambiguous: it counts toward neither contract's compliance nor rebate", () => {
     const atMako = line({ vendorItemNo: "BOTH-1", unitPrice: 4249.5 })
     expect(poLineAttribution(atMako, candidates)).toEqual({
       kind: "ambiguous",
@@ -243,10 +243,10 @@ describe("compliance line attribution", () => {
     })
     expect(
       poLinesForContract({ contractId: "c-mako", candidatesBySku: candidates, lines: [atMako] }),
-    ).toEqual([atMako])
+    ).toEqual([])
     expect(
       poLinesForContract({ contractId: "c-flex", candidatesBySku: candidates, lines: [atMako] }),
-    ).toEqual([atMako])
+    ).toEqual([])
     expect(poLineCountsForRebate(poLineAttribution(atMako, candidates), "c-mako")).toBe(false)
     expect(poLineCountsForRebate(poLineAttribution(atMako, candidates), "c-flex")).toBe(false)
   })
