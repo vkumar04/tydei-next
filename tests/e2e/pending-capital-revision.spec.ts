@@ -108,5 +108,28 @@ test.describe.serial("pending capital revision", () => {
       await expect(details).toContainText("Down payment$50,000")
       await expect(details).not.toContainText("9.00%")
     })
+
+    test("cannot decide on a version that changed after the dialog opened", async ({ page }) => {
+      await page.goto("/dashboard/contracts")
+      await page.getByRole("tab", { name: /Pending Approval/ }).click()
+      const card = page.locator('[data-slot="card"]', { hasText: CONTRACT_NAME })
+      await card.getByRole("button", { name: "Review" }).click()
+      await expect(page.getByTestId("pending-capital-details")).toBeVisible()
+
+      await withDb((c) =>
+        c.query(
+          `update pending_contract set "submittedAt" = "submittedAt" + interval '1 minute' where id = $1`,
+          [PENDING_ID],
+        ),
+      )
+
+      await page.getByRole("tab", { name: "Action" }).click()
+      await page.getByPlaceholder(/Review notes/).fill("e2e stale decision")
+      await page.getByRole("button", { name: "Request Revision" }).click()
+      await expect(
+        page.getByText("This submission changed since you opened it. Reload to review the latest version."),
+      ).toBeVisible()
+      expect((await storedCapital()).status).toBe("submitted")
+    })
   })
 })

@@ -854,14 +854,28 @@ never the test.
   `lib/contracts/pending-capital-items.ts`). The top-level `capitalCost`,
   `downPayment`, `interestRate`, `termMonths` and `paymentCadence` columns are
   a copy: `createPendingContract` and `updatePendingContract` write them from
-  `capitalColumnsFromItems` (sums, and a rate or term only when every item
-  shares it), and `updatePendingContract` refuses a top-level value that
-  disagrees with the items. Never display or edit those columns for a
-  submission that has items; they are the source only when it has none.
+  `capitalColumnsFromItems` (sums, and a rate, term or cadence only when
+  every item shares it, else null), and both refuse a top-level value that
+  disagrees with the items (`capitalColumnConflicts`). Never display or edit
+  those columns for a submission that has items; they are the source only
+  when it has none. The submission form hides its Phase-2 capital inputs once
+  a capital item exists and sends no top-level capital values with items. The
+  edit form sends `capitalLineItems` only when an item changed, which re-runs
+  the per-period balance check for that save. A save whose contract type is
+  not capital or tie-in clears the items and the capital columns, so the
+  dialog and approval both show none. A line is `variable` only when approval
+  stores per-period amounts.
+- **A review decision names the version it was made on.**
   `updatePendingContract` edits only a draft, rejected or revision-requested
-  submission, so nothing changes under a reviewer. The edit form sends
-  `capitalLineItems` only when an item changed, which re-runs the per-period
-  balance check for that save.
+  submission, so a submitted one cannot be edited in place. It can still be
+  sent back, edited and resubmitted while a reviewer's dialog stays open on
+  the old values. `approvePendingContract`, `rejectPendingContract` and
+  `requestRevision` therefore take the `submittedAt` the dialog was opened
+  with (a resubmit sets a new one) and refuse a mismatch, a missing value or
+  a submission that is no longer `submitted` with "This submission changed
+  since you opened it. Reload to review the latest version." The status
+  write repeats the check in its `where`, so a change between the read and
+  the write is refused too.
 - **Vendor COG is re-matched per division.** Every vendor COG re-match goes
   through `recomputeVendorCogPerDivision(vendorId, divisionIds)`
   (`lib/cog/vendor-cog-recompute.ts`): each division's rows are matched

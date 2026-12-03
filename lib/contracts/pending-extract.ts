@@ -177,7 +177,7 @@ export function pendingHasStoredCapitalItems(pending: {
   return Array.isArray(pending.capitalLineItems) && pending.capitalLineItems.length > 0
 }
 
-export function buildCapitalLineItemsFromPending(pending: PendingCapitalSource): Array<{
+type ApprovalCapitalLine = {
   description: string
   itemNumber?: string | null
   serialNumber?: string | null
@@ -185,9 +185,11 @@ export function buildCapitalLineItemsFromPending(pending: PendingCapitalSource):
   initialSales: number
   interestRate: number
   termMonths: number
-  paymentType: string
-  paymentCadence: string
-}> {
+  paymentType: "fixed" | "variable"
+  paymentCadence: "monthly" | "quarterly" | "semi_annual" | "annual"
+}
+
+function approvalCapitalBase(pending: PendingCapitalSource): Omit<ApprovalCapitalLine, "paymentType">[] {
   if (pendingHasStoredCapitalItems(pending)) {
     return readStoredCapitalItems(pending.capitalLineItems, pending.contractName).map((item) => ({
       description: item.description,
@@ -197,7 +199,6 @@ export function buildCapitalLineItemsFromPending(pending: PendingCapitalSource):
       initialSales: item.initialSales,
       interestRate: item.interestRate ?? 0,
       termMonths: item.termMonths ?? DEFAULT_PENDING_CAPITAL_TERM_MONTHS,
-      paymentType: item.paymentType,
       paymentCadence: item.paymentCadence,
     }))
   }
@@ -209,8 +210,6 @@ export function buildCapitalLineItemsFromPending(pending: PendingCapitalSource):
       initialSales: Number(pending.downPayment ?? 0),
       interestRate: Number(pending.interestRate ?? 0),
       termMonths: pending.termMonths ?? DEFAULT_PENDING_CAPITAL_TERM_MONTHS,
-      paymentType:
-        pending.amortizationShape === "custom" ? "variable" : "fixed",
       paymentCadence: normalizeCadence(pending.paymentCadence),
     },
   ]
@@ -218,10 +217,17 @@ export function buildCapitalLineItemsFromPending(pending: PendingCapitalSource):
 
 export function pendingApprovalCustomRows(pending: PendingCapitalSource): CustomScheduleRow[] {
   if (pending.amortizationShape === "symmetrical") return []
-  const first = buildCapitalLineItemsFromPending(pending)[0]
+  const first = approvalCapitalBase(pending)[0]
   if (!first) return []
   if (!(first.contractTotal - first.initialSales > 0)) return []
   return extractPendingCustomSchedule(pending.capitalLineItems)
+}
+
+export function buildCapitalLineItemsFromPending(
+  pending: PendingCapitalSource,
+): ApprovalCapitalLine[] {
+  const paymentType = pendingApprovalCustomRows(pending).length > 0 ? "variable" : "fixed"
+  return approvalCapitalBase(pending).map((item) => ({ ...item, paymentType }))
 }
 
 export interface PendingApprovalCapitalItem {

@@ -602,6 +602,16 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
             />
           </div>
 
+          {hasCapitalItems && contractType !== "capital" && contractType !== "tie_in" && (
+            <p
+              className="text-xs text-amber-700 dark:text-amber-400"
+              data-testid="capital-items-removed-note"
+            >
+              Saving with this contract type removes the capital items and capital values from
+              this submission. Choose Capital or Tie-In to keep them.
+            </p>
+          )}
+
           {(contractType === "capital" || contractType === "tie_in") && (
             <div className="space-y-3 rounded-md border bg-muted/30 p-3">
               <div>

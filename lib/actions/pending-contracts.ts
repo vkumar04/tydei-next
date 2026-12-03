@@ -3,7 +3,7 @@
 import { ZodError } from "zod"
 import { prisma } from "@/lib/db"
 import { invalidateContractAnalytics, invalidateFacilityAnalytics, invalidateVendorAnalytics } from "@/lib/actions/analytics/_cache"
-import type { Prisma, PendingContract } from "@/lib/generated/prisma/client"
+import { Prisma, type PendingContract } from "@/lib/generated/prisma/client"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { pendingContractDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
@@ -52,6 +52,7 @@ import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import {
   capitalColumnConflicts,
   capitalColumnsFromItems,
+  isCapitalContractType,
   readStoredCapitalItems,
 } from "@/lib/contracts/pending-capital-items"
 import {
@@ -65,6 +66,23 @@ import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
 
 const EDITABLE_PENDING_STATUSES = ["draft", "revision_requested", "rejected"] as const
+
+const PENDING_NOT_EDITABLE_MESSAGE =
+  "This submission can no longer be edited: it was not found, or it is no longer a draft, rejected or revision-requested submission. Reload the page."
+
+const STALE_REVIEW_MESSAGE =
+  "This submission changed since you opened it. Reload to review the latest version."
+
+function assertReviewedVersion(
+  pending: { status: string; submittedAt: Date },
+  expectedSubmittedAt: unknown,
+): void {
+  const expected =
+    typeof expectedSubmittedAt === "string" ? new Date(expectedSubmittedAt).getTime() : Number.NaN
+  if (expected !== pending.submittedAt.getTime() || pending.status !== "submitted") {
+    throw new Error(STALE_REVIEW_MESSAGE)
+  }
+}
 
 function pendingTermCategoryIds(terms: unknown): string[] {
   return extractPendingTerms(terms, null).flatMap((t) => t.scopedCategoryIds)
@@ -355,6 +373,7 @@ async function materializePending(
           id: pending.id,
           vendorId: pending.vendorId,
           status: "submitted",
+          submittedAt: pending.submittedAt,
         },
         data: {
           status: "approved",
@@ -559,6 +578,14 @@ export async function createPendingContract(input: CreatePendingContractInput) {
   }
 
   const itemColumns = capitalColumnsFromItems(data.capitalLineItems ?? [])
+  if (itemColumns) {
+    const conflicts = capitalColumnConflicts(itemColumns, data)
+    if (conflicts.length > 0) {
+      throw new Error(
+        `${conflicts.join(", ")} ${conflicts.length === 1 ? "does" : "do"} not match this submission's capital items. Capital values are entered on the capital items, and approval builds the contract from them. Reload the form and submit again.`,
+      )
+    }
+  }
 
   let contract: Awaited<ReturnType<typeof prisma.pendingContract.create>>
   try {
@@ -706,7 +733,14 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
     AND: [pendingContractDivisionVisibleWhere(divisionIds)],
   }
 
-  if (data.capitalLineItems !== undefined && data.amortizationShape !== undefined) {
+  const leavingCapital =
+    data.contractType !== undefined && !isCapitalContractType(data.contractType)
+
+  if (
+    !leavingCapital &&
+    data.capitalLineItems !== undefined &&
+    data.amortizationShape !== undefined
+  ) {
     const scheduleProblem = pendingCapitalScheduleProblem({
       capitalLineItems: data.capitalLineItems,
       amortizationShape: data.amortizationShape,
@@ -749,7 +783,22 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
       ...(data.downPayment !== undefined && { downPayment: data.downPayment }),
       ...(data.paymentCadence !== undefined && { paymentCadence: data.paymentCadence }),
     }
-    if (touchesCapital) {
+    if (leavingCapital) {
+      capitalWrite = {
+        capitalLineItems: Prisma.DbNull,
+        capitalCost: null,
+        downPayment: null,
+        interestRate: null,
+        termMonths: null,
+        paymentCadence: null,
+        amortizationShape: null,
+      }
+    } else if (touchesCapital) {
+      const owned = await tx.pendingContract.findFirst({
+        where: scopedWhere,
+        select: { id: true },
+      })
+      if (!owned) throw new Error(PENDING_NOT_EDITABLE_MESSAGE)
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pending-contract:${id}`}))`
       const stored = await tx.pendingContract.findFirst({
         where: scopedWhere,
@@ -836,10 +885,11 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
         ...(data.terminationNoticeDays !== undefined && {
           terminationNoticeDays: data.terminationNoticeDays,
         }),
+        ...(!leavingCapital &&
+          data.amortizationShape !== undefined && {
+            amortizationShape: data.amortizationShape,
+          }),
         ...capitalWrite,
-        ...(data.amortizationShape !== undefined && {
-          amortizationShape: data.amortizationShape,
-        }),
         ...(data.tieInContractId !== undefined && {
           tieInContractId: data.tieInContractId,
         }),
@@ -852,9 +902,7 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
     })
   }).catch((err: unknown) => {
     if (typeof err === "object" && err !== null && "code" in err && err.code === "P2025") {
-      throw new Error(
-        "This submission can no longer be edited: it was not found, or it is no longer a draft, rejected or revision-requested submission. Reload the page.",
-      )
+      throw new Error(PENDING_NOT_EDITABLE_MESSAGE)
     }
     throw err
   })
@@ -958,43 +1006,60 @@ export async function getFacilityPendingContracts(_facilityId?: string) {
   return serialize(contracts)
 }
 
-export async function approvePendingContract(id: string, _reviewedByIgnored?: string) {
+export async function approvePendingContract(
+  id: string,
+  _reviewedByIgnored: string | undefined,
+  expectedSubmittedAt: string,
+) {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
   const pending = await prisma.pendingContract.findUniqueOrThrow({
     where: { id, facilityId: facility.id },
   })
+  assertReviewedVersion(pending, expectedSubmittedAt)
 
   const contract = await materializePending(pending, facility.id, user.id)
 
   return serialize(contract)
 }
 
-export async function rejectPendingContract(id: string, _reviewedByIgnored: string, notes: string) {
+async function recordReviewDecision(
+  id: string,
+  expectedSubmittedAt: string,
+  decision: "rejected" | "revision_requested",
+  notes: string,
+) {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
   const pending = await prisma.pendingContract.findUniqueOrThrow({
     where: { id, facilityId: facility.id },
   })
+  assertReviewedVersion(pending, expectedSubmittedAt)
 
-  await prisma.pendingContract.update({
-    where: { id, facilityId: facility.id },
+  const decided = await prisma.pendingContract.updateMany({
+    where: {
+      id,
+      facilityId: facility.id,
+      status: "submitted",
+      submittedAt: pending.submittedAt,
+    },
     data: {
-      status: "rejected",
+      status: decision,
       reviewedAt: new Date(),
       reviewedBy: user.id,
       reviewNotes: notes,
     },
   })
+  if (decided.count !== 1) throw new Error(STALE_REVIEW_MESSAGE)
 
   void notifyVendorOfPendingDecision({
     contractName: pending.contractName,
     vendorName: pending.vendorName,
     facilityName: pending.facilityName,
     pendingId: pending.id,
-    decision: "rejected",
+    decision,
     reviewNotes: notes,
   })
 
@@ -1002,33 +1067,20 @@ export async function rejectPendingContract(id: string, _reviewedByIgnored: stri
   revalidatePath("/vendor/contracts")
 }
 
-export async function requestRevision(id: string, _reviewedByIgnored: string, notes: string) {
-  const { facility, user } = await requireFacility()
-  await requireCanMutate()
+export async function rejectPendingContract(
+  id: string,
+  _reviewedByIgnored: string,
+  notes: string,
+  expectedSubmittedAt: string,
+) {
+  await recordReviewDecision(id, expectedSubmittedAt, "rejected", notes)
+}
 
-  const pending = await prisma.pendingContract.findUniqueOrThrow({
-    where: { id, facilityId: facility.id },
-  })
-
-  await prisma.pendingContract.update({
-    where: { id, facilityId: facility.id },
-    data: {
-      status: "revision_requested",
-      reviewedAt: new Date(),
-      reviewedBy: user.id,
-      reviewNotes: notes,
-    },
-  })
-
-  void notifyVendorOfPendingDecision({
-    contractName: pending.contractName,
-    vendorName: pending.vendorName,
-    facilityName: pending.facilityName,
-    pendingId: pending.id,
-    decision: "revision_requested",
-    reviewNotes: notes,
-  })
-
-  revalidatePath("/dashboard/contracts")
-  revalidatePath("/vendor/contracts")
+export async function requestRevision(
+  id: string,
+  _reviewedByIgnored: string,
+  notes: string,
+  expectedSubmittedAt: string,
+) {
+  await recordReviewDecision(id, expectedSubmittedAt, "revision_requested", notes)
 }

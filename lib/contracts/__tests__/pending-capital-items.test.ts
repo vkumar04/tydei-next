@@ -38,8 +38,9 @@ describe("pending capital items", () => {
     })
     expect(approved).toHaveLength(2)
     for (const [i, a] of approved.entries()) {
-      expect(read[i]).toMatchObject(a)
+      expect(read[i]).toMatchObject({ ...a, paymentType: read[i]!.paymentType })
     }
+    expect(approved.map((a) => a.paymentType)).toEqual(["fixed", "fixed"])
     expect(read[1]).toMatchObject({
       description: "Fallback",
       contractTotal: 1200.5,
@@ -97,13 +98,19 @@ describe("pending capital items", () => {
       downPayment: 0,
       interestRate: null,
       termMonths: null,
-      paymentCadence: "annual",
+      paymentCadence: null,
     })
-    expect(capitalColumnConflicts(columns, { capitalCost: 784495.5, downPayment: 0, paymentCadence: "annual" })).toEqual([])
-    expect(capitalColumnConflicts(columns, { capitalCost: 1, interestRate: 0.0525, termMonths: 72 })).toEqual([
-      "Capital Cost",
-      "Interest Rate",
-      "Term",
-    ])
+    expect(capitalColumnConflicts(columns, { capitalCost: 784495.5, downPayment: 0 })).toEqual([])
+    expect(
+      capitalColumnConflicts(columns, {
+        capitalCost: 1,
+        interestRate: 0.0525,
+        termMonths: 72,
+        paymentCadence: "annual",
+      }),
+    ).toEqual(["Capital Cost", "Interest Rate", "Term", "Payment Cadence"])
+    const shared = capitalColumnsFromItems(readStoredCapitalItems([STORED[0], STORED[0]], "Fallback"))!
+    expect(shared).toMatchObject({ interestRate: 0.0525, termMonths: 72, paymentCadence: "annual" })
+    expect(capitalColumnConflicts(shared, { paymentCadence: "annual", interestRate: 0.0525 })).toEqual([])
   })
 })

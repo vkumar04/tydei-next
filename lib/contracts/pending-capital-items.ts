@@ -76,7 +76,11 @@ export interface PendingCapitalColumns {
   downPayment: number
   interestRate: number | null
   termMonths: number | null
-  paymentCadence: PendingCapitalCadence
+  paymentCadence: PendingCapitalCadence | null
+}
+
+export function isCapitalContractType(contractType: string | null | undefined): boolean {
+  return contractType === "capital" || contractType === "tie_in"
 }
 
 function roundCents(n: number): number {
@@ -104,7 +108,9 @@ export function capitalColumnsFromItems(
     )
       ? firstTerm
       : null,
-    paymentCadence: first.paymentCadence,
+    paymentCadence: items.every((i) => i.paymentCadence === first.paymentCadence)
+      ? first.paymentCadence
+      : null,
   }
 }
 
