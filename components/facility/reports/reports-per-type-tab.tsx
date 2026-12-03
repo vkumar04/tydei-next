@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatDateRange } from "@/lib/formatting"
 import { queryKeys } from "@/lib/query-keys"
 import { getReportData } from "@/lib/actions/reports"
 import { ReportContractHeader } from "./report-contract-header"
@@ -35,6 +35,7 @@ export interface ReportsPerTypeTabProps {
   facilityId: string
   dateRange: ReportsDateRange
   selectedContract: ReportsContract | null
+  vendorId?: string
 }
 
 const TAB_TO_SERVER_TYPE: Record<
@@ -109,6 +110,7 @@ export function ReportsPerTypeTab({
   facilityId,
   dateRange,
   selectedContract,
+  vendorId = "all",
 }: ReportsPerTypeTabProps) {
   const serverType = TAB_TO_SERVER_TYPE[tab]
 
@@ -127,9 +129,10 @@ export function ReportsPerTypeTab({
 
   const contracts = useMemo<ContractRow[]>(() => {
     const rows = (data?.contracts ?? []) as ContractRow[]
-    if (!selectedContract) return rows
-    return rows.filter((c) => c.id === selectedContract.id)
-  }, [data, selectedContract])
+    if (selectedContract) return rows.filter((c) => c.id === selectedContract.id)
+    if (vendorId === "all") return rows
+    return rows.filter((c) => c.vendorId === vendorId)
+  }, [data, selectedContract, vendorId])
 
   const drillDownContract = useMemo<ContractRow | null>(() => {
     if (!selectedContract) return null
@@ -176,7 +179,7 @@ export function ReportsPerTypeTab({
       <div>
         <ReportContractHeader
           facilityName={facilityName}
-          contractId={displayContractNumber(drillDownContract) ?? drillDownContract.name}
+          contractId={displayContractNumber(drillDownContract) ?? "—"}
           contractType={drillDownContract.contractType}
           effectiveDate={drillDownContract.effectiveDate}
           expirationDate={drillDownContract.expirationDate}
@@ -222,7 +225,7 @@ export function ReportsPerTypeTab({
           <div>
             <CardTitle>{TAB_TITLE[tab]}</CardTitle>
             <CardDescription>
-              {dateRange.from} — {dateRange.to}
+              {formatDateRange(dateRange.from, dateRange.to)}
             </CardDescription>
           </div>
           <Badge variant="outline">{aggregates.length} contracts</Badge>
@@ -261,11 +264,24 @@ function renderHeaders(tab: PerTypeTab) {
         <>
           <th className="px-4 py-3 text-right font-medium">Spend</th>
           <th className="px-4 py-3 text-right font-medium">Volume</th>
-          <th className="px-4 py-3 text-right font-medium">Rebate Earned</th>
-          <th className="px-4 py-3 text-right font-medium">
-            Rebate Collected
+          <th
+            className="px-4 py-3 text-right font-medium"
+            title="Rebates whose pay period ended within the selected range"
+          >
+            Earned in Range
           </th>
-          <th className="px-4 py-3 text-right font-medium">Uncollected</th>
+          <th
+            className="px-4 py-3 text-right font-medium"
+            title="Collected so far on the rebates earned in the selected range"
+          >
+            Collected on Those Rebates
+          </th>
+          <th
+            className="px-4 py-3 text-right font-medium"
+            title="Earned in range minus collected on those rebates"
+          >
+            Uncollected
+          </th>
         </>
       )
     case "capital":

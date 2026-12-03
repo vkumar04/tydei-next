@@ -333,7 +333,8 @@ export function ContractPerformanceCard({
                 Renewal risk
               </div>
               <Badge variant={riskBadgeVariant} className="text-xs">
-                {risk.riskLevel}
+                {risk.riskLevel.charAt(0).toUpperCase() + risk.riskLevel.slice(1)}{" "}
+                risk
               </Badge>
             </div>
             <div className="flex items-baseline gap-2">

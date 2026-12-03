@@ -1,6 +1,5 @@
 "use client"
 
-import { reportMonthsRange } from "@/lib/reports/date-presets"
 import { useMemo } from "react"
 import { CalendarClock, Filter } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -13,6 +12,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { DateRangePicker } from "@/components/shared/forms/date-range-picker"
+import { reportMonthsRange } from "@/lib/reports/date-presets"
+import { contractStatusLabel, contractTypeLabel } from "@/lib/reports/labels"
 import type { ReportsContract, ReportsDateRange } from "./reports-types"
 
 export interface ReportsControlBarProps {
@@ -99,7 +100,7 @@ export function ReportsControlBar({
                 <div className="flex items-center gap-2">
                   <span>{c.name}</span>
                   <Badge variant="outline" className="text-[10px] px-1 py-0">
-                    {c.contractType}
+                    {contractTypeLabel(c.contractType)}
                   </Badge>
                 </div>
               </SelectItem>
@@ -131,11 +132,11 @@ export function ReportsControlBar({
                 selectedContract.status === "active" ? "default" : "secondary"
               }
             >
-              {selectedContract.status}
+              {contractStatusLabel(selectedContract.status)}
             </Badge>
           </div>
           <Badge className="bg-primary/10 text-primary hover:bg-primary/10">
-            {selectedContract.contractType} Contract
+            {contractTypeLabel(selectedContract.contractType)} contract
           </Badge>
         </div>
       )}

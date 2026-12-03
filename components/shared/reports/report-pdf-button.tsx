@@ -13,6 +13,7 @@ interface ReportPdfButtonProps {
   dateRange: { from: string; to: string }
   facilityId?: string
   contractId?: string
+  vendorId?: string
 }
 
 export function ReportPdfButton({
@@ -21,6 +22,7 @@ export function ReportPdfButton({
   dateRange,
   facilityId,
   contractId,
+  vendorId,
 }: ReportPdfButtonProps) {
   const [loading, setLoading] = useState(false)
 
@@ -41,6 +43,10 @@ export function ReportPdfButton({
               ? facilityId
               : undefined,
           contractId: contractId && contractId !== "all" ? contractId : undefined,
+          vendorId:
+            scope === "facility" && vendorId && vendorId !== "all"
+              ? vendorId
+              : undefined,
         }),
       })
       if (!res.ok) {

@@ -1,4 +1,4 @@
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatSignedPercent } from "@/lib/formatting"
 import type { ProposalVerdict } from "@/lib/prospective-analysis/proposal-verdict"
 import type { PricingFileAnalysis } from "@/lib/prospective-analysis/pricing-file-analysis"
 import type { VendorLookbackComparison } from "@/lib/actions/prospective-analysis"
@@ -46,7 +46,7 @@ export function buildProposalNarrative(input: ProposalNarrativeInput): string {
     parts.push(
       `Against ${formatCurrency(s.totalCurrentAnnualSpend)} of current annual cost, the proposed ` +
         `pricing implies ${formatCurrency(s.potentialSavings)} of annual savings ` +
-        `(${s.avgVariancePercent.toFixed(1)}% average variance across ${s.itemsWithCOGMatch} of ` +
+        `(${formatSignedPercent(s.avgVariancePercent)} average variance across ${s.itemsWithCOGMatch} of ` +
         `${s.totalItems} matched lines).`,
     )
   }

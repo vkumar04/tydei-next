@@ -13,7 +13,7 @@ export const facilityNav: NavItem[] = [
   { label: "Reports", href: "/dashboard/reports", icon: "BarChart3" },
   { label: "Alerts", href: "/dashboard/alerts", icon: "AlertTriangle" },
   { label: "AI Agent", href: "/dashboard/ai-agent", icon: "Bot" },
-  { label: "Settings", href: "/dashboard/settings", icon: "Settings", permission: "settings.view" },
+  { label: "Settings", href: "/dashboard/settings", icon: "Settings" },
 ]
 
 export const vendorNav: NavItem[] = [

@@ -1,100 +1,96 @@
+import Link from "next/link"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Separator } from "@/components/ui/separator"
-import {
-  Crown,
-  TrendingUp,
-  Bot,
-} from "lucide-react"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Sparkles } from "lucide-react"
+import { formatCalendarDate } from "@/lib/formatting"
+import type { AICredit } from "@/lib/actions/ai-credits"
 
-export function BillingTab() {
+const PLAN_LABELS: Record<string, string> = {
+  starter: "Starter",
+  professional: "Professional",
+  enterprise: "Enterprise",
+  unlimited: "Unlimited",
+}
+
+export interface BillingTabProps {
+  creditsData: AICredit | null | undefined
+  creditsIsLoading: boolean
+  onViewCredits: () => void
+}
+
+function allowanceLabel(monthlyCredits: number): string {
+  return monthlyCredits >= 1_000_000
+    ? "Unlimited"
+    : `${monthlyCredits.toLocaleString()} credits / month`
+}
+
+export function BillingTab({ creditsData, creditsIsLoading, onViewCredits }: BillingTabProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Billing &amp; Membership</CardTitle>
-        <CardDescription>Manage your subscription and payment methods</CardDescription>
+        <CardTitle>Billing</CardTitle>
+        <CardDescription>
+          Your plan and current billing period. Subscription invoices and payment
+          methods are managed by the TYDEi team.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        <div className="p-6 rounded-lg border-2 border-primary/20 bg-primary/5">
-          <div className="flex items-start justify-between">
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <Crown className="h-5 w-5 text-primary" />
-                <h3 className="text-lg font-semibold">Enterprise Plan</h3>
+        {creditsIsLoading ? (
+          <Skeleton className="h-32 rounded-xl" />
+        ) : creditsData ? (
+          <div className="rounded-lg border p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-5 w-5 text-primary" />
+                  <h3 className="text-lg font-semibold">
+                    {PLAN_LABELS[creditsData.tierId] ?? creditsData.tierId} plan
+                  </h3>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  AI allowance: {allowanceLabel(creditsData.monthlyCredits)}
+                </p>
               </div>
-              <p className="text-sm text-muted-foreground mb-4">
-                Unlimited users, advanced analytics, and priority support
-              </p>
-              <div className="flex items-baseline gap-1">
-                <span className="text-3xl font-bold">$2,499</span>
-                <span className="text-muted-foreground">/month</span>
-              </div>
+              <Badge variant="secondary">Active</Badge>
             </div>
-            <Badge className="bg-primary/10 text-primary hover:bg-primary/10">Active</Badge>
-          </div>
-          <Separator className="my-4" />
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-muted-foreground">Next billing date: February 1, 2024</span>
-            <Button variant="outline" size="sm">Manage Plan</Button>
-          </div>
-        </div>
-
-        <div>
-          <h3 className="font-medium mb-4">Payment Method</h3>
-          <div className="flex items-center justify-between p-4 rounded-lg border">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-16 items-center justify-center rounded border bg-muted">
-                <span className="text-xs font-bold tracking-wide text-foreground">VISA</span>
+            <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-muted-foreground">Current billing period</dt>
+                <dd className="font-medium">
+                  {formatCalendarDate(creditsData.billingPeriodStart)} –{" "}
+                  {formatCalendarDate(creditsData.billingPeriodEnd)}
+                </dd>
               </div>
               <div>
-                <p className="font-medium">Visa ending in 4242</p>
-                <p className="text-sm text-muted-foreground">Expires 12/2025</p>
+                <dt className="text-muted-foreground">AI credits remaining</dt>
+                <dd className="font-medium">
+                  {creditsData.monthlyCredits >= 1_000_000
+                    ? "Unlimited"
+                    : creditsData.remaining.toLocaleString()}
+                </dd>
               </div>
-            </div>
-            <Button variant="ghost" size="sm">Update</Button>
-          </div>
-        </div>
-
-        <div>
-          <h3 className="font-medium mb-4">Available Add-ons</h3>
-          <div className="space-y-3">
-            <div className="flex items-center justify-between p-4 rounded-lg border">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <TrendingUp className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="font-medium">Predictive Forecasting</p>
-                  <p className="text-sm text-muted-foreground">
-                    AI-powered spend and rebate predictions on all charts and reports
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="text-right">
-                  <p className="font-semibold">+$200/mo</p>
-                </div>
-                <Button variant="outline" size="sm">Add</Button>
-              </div>
-            </div>
-            <div className="flex items-center justify-between p-4 rounded-lg border bg-green-50/50 dark:bg-green-950/20 border-green-200 dark:border-green-900">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <Bot className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="font-medium">AI Contract Analysis</p>
-                  <p className="text-sm text-muted-foreground">
-                    Automated PDF parsing and contract recommendations
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <Badge className="bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300">Included</Badge>
-              </div>
+            </dl>
+            <div className="mt-4">
+              <Button variant="outline" size="sm" onClick={onViewCredits}>
+                View AI credit usage
+              </Button>
             </div>
           </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No plan is set up for this facility yet.
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4">
+          <p className="text-sm text-muted-foreground">
+            To change your plan, update a payment method or get a copy of an invoice,
+            contact us.
+          </p>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/contact">Contact billing</Link>
+          </Button>
         </div>
       </CardContent>
     </Card>
