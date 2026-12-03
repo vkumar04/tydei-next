@@ -149,7 +149,16 @@ describe("pickPayableTierTarget", () => {
   it("skips tiers that pay less and reports the deepest one", () => {
     const picked = pickPayableTierTarget([c(2, 100, 40), c(3, 150, 20), c(4, 200, 90)], 50)
     expect(picked.target).toEqual(c(4, 200, 90))
-    expect(picked.dip).toEqual({ ...c(3, 150, 20), shortfall: 30 })
+    expect(picked.dip).toEqual({ ...c(3, 150, 20), bandEnd: 200, shortfall: 30 })
+  })
+
+  it("ends the dip's band at the next tier, not at the target, when later skipped tiers do not dip", () => {
+    const picked = pickPayableTierTarget(
+      [c(2, 100, 20), c(3, 150, 50), c(4, 200, 50), c(5, 300, 90)],
+      50,
+    )
+    expect(picked.target).toEqual(c(5, 300, 90))
+    expect(picked.dip).toEqual({ ...c(2, 100, 20), bandEnd: 150, shortfall: 30 })
   })
 
   it("falls back to the next tier, not payable, when nothing pays more", () => {

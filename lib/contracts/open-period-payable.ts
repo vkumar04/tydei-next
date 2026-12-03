@@ -74,6 +74,7 @@ export interface PayableTierCandidate<T> {
 export interface TierDip<T> {
   tier: T
   threshold: number
+  bandEnd: number
   payable: number
   shortfall: number
 }
@@ -91,10 +92,13 @@ export function pickPayableTierTarget<T>(
   const index = candidates.findIndex((c) => addsPayableRebate(c.payable - currentPayable))
   if (index < 0) return { target: candidates[0] ?? null, payableStep: false, dip: null }
   let dip: TierDip<T> | null = null
-  for (const skipped of candidates.slice(0, index)) {
+  for (let i = 0; i < index; i++) {
+    const skipped = candidates[i]!
     const shortfall = currentPayable - skipped.payable
     if (!addsPayableRebate(shortfall)) continue
-    if (dip === null || shortfall > dip.shortfall) dip = { ...skipped, shortfall }
+    if (dip === null || shortfall > dip.shortfall) {
+      dip = { ...skipped, bandEnd: candidates[i + 1]!.threshold, shortfall }
+    }
   }
   return { target: candidates[index]!, payableStep: true, dip }
 }
@@ -102,6 +106,7 @@ export function pickPayableTierTarget<T>(
 export interface OpenPeriodTierDip {
   tierNumber: number
   threshold: number
+  bandEnd: number
   payable: number
   shortfall: number
 }
@@ -163,6 +168,7 @@ export function openPeriodTierStep(
       ? {
           tierNumber: dip.tier.tierNumber,
           threshold: dip.threshold,
+          bandEnd: dip.bandEnd,
           payable: dip.payable,
           shortfall: dip.shortfall,
         }

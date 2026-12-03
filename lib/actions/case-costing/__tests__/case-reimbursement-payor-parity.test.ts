@@ -702,7 +702,7 @@ describe("contracted and estimated reimbursement agree on every surface", () => 
       const detail = await getCase(r.id)
       expect(
         [detail.totalReimbursement, detail.reimbursementBasis, detail.reimbursementContractName],
-        r.id,
+        `${r.id}`,
       ).toEqual([r.totalReimbursement, r.reimbursementBasis, r.reimbursementContractName])
     }
   })
@@ -791,7 +791,7 @@ describe("contracted and estimated reimbursement agree on every surface", () => 
       ],
     }
     for (const [name, got] of Object.entries(surfaces)) {
-      expect(got, name).toEqual([contracted, estimated, 3, priced])
+      expect(got, `${name}`).toEqual([contracted, estimated, 3, priced])
     }
     expect(report.totalReimbursement).toBe(contracted + estimated)
     expect(mix.totalReimbursement).toBe(contracted + estimated)
@@ -834,15 +834,15 @@ describe("contracted and estimated reimbursement agree on every surface", () => 
     for (const payorContractId of ["pc-anthem", "pc-aetna", "pc-ma"]) {
       const card = await getPayorContractMarginSummary(payorContractId)
       const calc = await calculatePayorMargins({ payorContractId })
-      expect(card?.basisCounts, payorContractId).toEqual(calc.basisCounts)
+      expect(card?.basisCounts, `${payorContractId}`).toEqual(calc.basisCounts)
       expect(
         [card?.contractedReimbursement, card?.estimatedReimbursement, card?.estimatedCases],
-        payorContractId,
+        `${payorContractId}`,
       ).toEqual([calc.contractedReimbursement, calc.estimatedReimbursement, calc.estimatedCases])
-      expect(card?.contractedMarginPct, payorContractId).toBe(calc.contractedMarginPercent)
+      expect(card?.contractedMarginPct, `${payorContractId}`).toBe(calc.contractedMarginPercent)
       expect(
         (card?.contractedReimbursement ?? 0) + (card?.estimatedReimbursement ?? 0),
-        payorContractId,
+        `${payorContractId}`,
       ).toBe(card?.estReimbursement)
       expect(calc.basisCounts).toEqual(
         reimbursementBasisCounts(

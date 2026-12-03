@@ -374,14 +374,30 @@ never the test.
       Two contracts' rates are never mixed. Which contract's amount the
       case gets depends on whether the allowed contracts are the same payor:
       - Contracts of the same payor (same `payorType` and `payorNameMatches`
-        on their names; `CptRateSchedule.payorGroups`) are a duplicate or a
-        renewal. The one whose rates for the case carry the most recent
-        effective date on or before the surgery date wins, even when it pays
-        less — a renewal with lower rates replaces the old contract, and a
-        dated schedule beats an undated copy. Only when dating cannot decide
-        (all undated, the same date, nothing yet in effect, no surgery date)
-        does the higher amount win. A contract with no rate for the case
-        never wins.
+        on their names; `CptRateSchedule.samePayor(idA, idB)`) are a
+        duplicate or a renewal. The more current one for the case replaces
+        the other, even when it pays less — a renewal with lower rates
+        replaces the old contract, and a dated schedule beats an undated
+        copy. Only when dating cannot decide (both undated, the same date,
+        nothing yet in effect, no surgery date) does the higher amount win.
+        A contract with no rate for the case never wins.
+        - **A rate's date** is its `effectiveDate`, or its contract's term
+          start when the rate has none, and never earlier than the term
+          start. An undated renewal is therefore dated by its term and is
+          not beaten by an older dated contract. A rate with no date on a
+          contract with no term start stays undated.
+        - **A contract's date for a case** is the oldest of the dates of
+          the rates it prices that case with (rates not yet in effect and
+          undated rates are left out). One code amended later does not
+          make an old contract current for a case that also uses its old
+          rates.
+        - **Same-payor matching is pairwise, never chained.** A generic
+          name ("Blue Cross Blue Shield") matches each state plan, but two
+          state plans do not become the same payor through it. Contracts
+          are taken newest first and one is dropped only when a contract
+          still standing matches it by name and is more current
+          (`standingContracts`); the highest amount among those left wins.
+          Do not bring back a union-find or any other grouping.
       - Across different payors pooled by class, the highest amount wins.
       - A rule set on only one of two same-payor contracts therefore applies
         exactly when that contract is the one in effect for the surgery
@@ -428,10 +444,71 @@ never the test.
       selects or aggregates `totalReimbursement` (through any client name
       or a nested `case` / `cases` relation), or loads a full case row and
       reads the field, must call the resolver itself or a helper in the
-      same file that does. Raw SQL reading the stored reimbursement or
-      margin off `case_record` fails too, and so does a `payorContract`
-      update or delete, or a case write that sets a link, in a function
-      that has not called `lockPayorContractRow` first.
+      same file that does. The same holds for a function that uses a
+      top-level select constant naming the column, destructures it off a
+      full-row load, filters, sorts, groups or counts on it (a `where` or
+      `orderBy`, on `case.count` too), or returns or spreads a full case
+      row to its caller without naming the field. Raw SQL reading the
+      stored reimbursement or margin off `case_record` fails too, and so
+      does a `payorContract` update or delete, or a case write that sets a
+      link, in a function that has not called `lockPayorContractRow`
+      first. The lock rule covers `case.create` / `createMany` as well as
+      the updates, and a write whose `data` is a variable or a spread is
+      checked against the whole function, so an import that starts setting
+      links must lock first. Each rule has a self-test in the scanner.
+    - **Every reimbursement figure says how it was priced.**
+      `resolveCaseReimbursement` returns `{ amount, basis, payorContractId }`
+      (`CaseReimbursement`), never a bare number. `basis`
+      (`ReimbursementBasis`, `lib/case-costing/reimbursement-basis.ts`) is
+      `stored` (the case's own stored reimbursement), `linked` (a valid
+      `payorContractId`), `name_matched` (a contract matched to the case's
+      payor by name), `pooled` (the class-pool fallback: no link and no
+      name-matched contract, so another payor's contract prices the case)
+      or `none` (unpriced; the amount is 0 and the contract id is null).
+      `payorContractId` is the contract whose amount won, null for `stored`
+      and `none`.
+      - The basis is the selection itself, not a second guess:
+        `payorContractSelectionForCase` (`payor-compatibility.ts`) returns
+        the allowed contracts together with how they were chosen,
+        `payorContractsForCase` is its contract list, and the schedule
+        exposes it as `contractSelection(c)` (`compatibleContractIds` is its
+        id set). Never derive a basis from `payorClass` or a name
+        comparison outside that function, and never write a basis literal
+        in an action or component.
+      - **Contracted** is `stored`, `linked` and `name_matched`;
+        **estimated** is `pooled`; **unpriced** is an amount of 0
+        (`reimbursementBasisKind`).
+      - **One reducer:** `reimbursementBasisSplit`
+        (`lib/case-costing/priced-margin.ts`) sums contracted, estimated and
+        unpriced amounts, spend and counts, and the contracted-only margin
+        %. `pricedCaseMargin` is built on it and carries it as `split`, so
+        `PricedMarginCase` requires `reimbursementBasis` and a surface
+        cannot total reimbursement without it. `reimbursementBasisCounts`
+        counts priced cases per basis for the single-contract surfaces.
+        Pass the resolver's result on with `pricedCaseFields(...)`; a call
+        that keeps `.amount` and drops the basis fails the scanner.
+      - **Display rule.** Wherever a reimbursement total or a margin is
+        shown and any case in it is estimated, the surface shows the split:
+        the headline is `reimbursementHeadline` ("$1.31M — $494K contracted
+        · $813K estimated"), a secondary line is `reimbursementSplitNote`,
+        a coverage label adds `estimatedCoverageSuffix` ("90 of 674 cases
+        priced · 57 estimated"), and a per-case row carries
+        `ReimbursementBasisBadge` ("estimated from <contract name>";
+        `components/facility/case-costing/reimbursement-basis.tsx`). Margin
+        % stays measured on all priced cases; `contractedMarginNote` prints
+        the contracted-only margin % beside it. With nothing estimated the
+        helpers return nothing and the surface reads as before. Format
+        through `lib/case-costing/reimbursement-display.ts`; do not rebuild
+        the strings or add contracted and estimated by hand.
+      - The single-contract card and calculator report `basisCounts`,
+        `contractedReimbursement`, `estimatedReimbursement` and the
+        contracted-only margin: a pooled case there is another payor's case
+        priced from this contract. Payor mix reports the estimate per
+        class (`estimatedReimbursementByPayor`).
+      - Pinned by `case-reimbursement-payor-parity.test.ts` (every surface
+        returns the same contracted and estimated totals and counts) and
+        `case-costing-priced-margin.test.ts` (every UI surface prints the
+        split through the helpers).
     - **Payor mix follows the link.** `casePayorMixClass(facilityContracts,
       { payorClass, payorContractId })` returns the linked contract's type
       mapped by `payorMixClassForContractType` (commercial → commercial,
@@ -591,7 +668,10 @@ never the test.
   "no additional rebate projected". When a skipped tier pays less than
   today (a rate dip under a cumulative ladder), the step carries `dip`
   and the tier list and the card print `tierDipNote`: spend that lands
-  between that tier's threshold and the target's earns less. Do not pick
+  in that tier's own band (its threshold up to the next tier's,
+  `dip.bandEnd`) earns less. When more tiers are skipped after it without
+  dipping, the note names that band alone and then the first tier that
+  pays more. Do not pick
   a next tier by hand (`rebate-optimizer-open-period.test.ts` compares
   the surfaces). Renewal risk does not read that
   period-to-date figure: its utilization input is the last closed
@@ -701,7 +781,10 @@ never the test.
   (`avgMarginPerPricedCase`): the Reports page's "Avg Margin / Priced Case"
   card (`getCaseCostingReportData`), its Surgeon Comparison column and its
   monthly "Margin · priced cases" column, and the single-contract payor
-  margin card and calculator, all print coverage beside it.
+  margin card and calculator, all print coverage beside it. Coverage also
+  says how many of the priced cases are estimated, and the contracted-only
+  margin % sits beside the priced one — see "Every reimbursement figure
+  says how it was priced" above.
 - **Category and SKU names are never compared with raw `===` or Prisma `in`** —
   both are case-sensitive and under-count. Canonicalize both sides
   (`canonicalizeCategoryName`, `normalizeSku`). Carve-out pricing lines are

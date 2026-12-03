@@ -194,6 +194,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           name,
           cases: list.length,
           pricedCases: priced.pricedCaseCount,
+          estimatedCases: priced.split.estimatedCaseCount,
           totalSpend: list.reduce((s, c) => s + c.totalSpend, 0),
           avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
           complianceRate: (compliant / list.length) * 100,
@@ -678,6 +679,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                           )}
                           <div className="text-xs text-muted-foreground">
                             {pricedCoverageLabel(m.pricedCases, m.cases)}
+                            {estimatedCoverageSuffix(m.estimatedCases)}
                           </div>
                         </TableCell>
                       </TableRow>
