@@ -47,6 +47,12 @@ vi.mock("@/lib/db", () => ({
         return [contractFixture]
       }),
     },
+    cOGRecord: {
+      findMany: vi.fn(async () => [
+        { transactionDate: new Date("2026-01-20T00:00:00Z"), extendedPrice: 42_000 },
+      ]),
+      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: 0 } })),
+    },
   },
 }))
 
@@ -136,16 +142,20 @@ describe("getVendorReportData", () => {
     expect(typeof row.expirationDate).toBe("string")
   })
 
-  it("maps persisted ContractPeriod rows into the ReportPeriodRow shape", async () => {
+  it("takes period spend from matched COG, not the stored ContractPeriod rollup", async () => {
     const result = await getVendorReportData({
       reportType: "usage",
       dateFrom: "2026-01-01",
       dateTo: "2026-12-31",
     })
-    const period = result.contracts[0].periods[0]
-    expect(Object.keys(period).sort()).toEqual(EXPECTED_PERIOD_KEYS)
-    expect(period.totalSpend).toBe(50_000)
-    expect(period.tierAchieved).toBe(1)
+    const periods = result.contracts[0].periods
+    expect(periods).toHaveLength(12)
+    const january = periods[0]
+    expect(Object.keys(january).sort()).toEqual(EXPECTED_PERIOD_KEYS)
+    expect(january.totalSpend).toBe(42_000)
+    expect(january.totalVolume).toBe(10)
+    expect(january.rebateEarned).toBe(1_000)
+    expect(january.rebateCollected).toBe(500)
   })
 
   it("scopes contracts to the primary vendor only", async () => {

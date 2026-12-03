@@ -87,6 +87,14 @@ export function syntheticPeriodRange(
   return end < start ? null : { start, end }
 }
 
+export function reportWindowRange(
+  window: SyntheticPeriodWindow,
+): { start: Date; end: Date } | null {
+  const start = startOfUtcDay(window.start)
+  const end = startOfUtcDay(window.end)
+  return end < start ? null : { start, end }
+}
+
 export interface MonthlySpendInput {
   transactionDate: Date | null
   extendedPrice: { toString(): string } | number | null
@@ -112,7 +120,9 @@ export async function computeSyntheticContractPeriods(
   callerFacilityId: string,
   window?: SyntheticPeriodWindow,
 ) {
-  const range = syntheticPeriodRange(contract, window)
+  const range = window
+    ? reportWindowRange(window)
+    : syntheticPeriodRange(contract, window)
   if (!range) return []
 
   const facilityScope = cogFacilityWhere(
@@ -144,7 +154,11 @@ export async function computeSyntheticContractPeriods(
       : Promise.resolve(null),
   ])
 
-  if (cogRows.length === 0 && Number(prior?._sum.extendedPrice ?? 0) === 0) {
+  if (
+    !window &&
+    cogRows.length === 0 &&
+    Number(prior?._sum.extendedPrice ?? 0) === 0
+  ) {
     return []
   }
 

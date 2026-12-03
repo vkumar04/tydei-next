@@ -75,14 +75,13 @@ export async function getRebateCalculationAudit(
     : contract.expirationDate
   const lines = await prisma.cOGRecord.findMany({
     where: {
-      ...cogFacilityWhere(facilityIds),
       transactionDate: {
         gte: windowStart,
         lt: new Date(windowEnd.getTime() + DAY_MS),
       },
       OR: [
-        { contractId: contract.id },
-        { vendorId: { in: contractVendorIds(contract) } },
+        { contractId: contract.id, ...cogFacilityWhere(facilityIds) },
+        { facilityId: facility.id, vendorId: { in: contractVendorIds(contract) } },
       ],
     },
     select: {

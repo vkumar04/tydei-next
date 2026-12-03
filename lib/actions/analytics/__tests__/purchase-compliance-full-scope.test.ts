@@ -57,6 +57,12 @@ vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
 
 import { evaluatePurchaseCompliance } from "@/lib/actions/analytics/purchase-compliance"
 
+async function okReport(input: Parameters<typeof evaluatePurchaseCompliance>[0]) {
+  const result = await evaluatePurchaseCompliance(input)
+  if (!result.ok) throw new Error(result.error)
+  return result
+}
+
 const WINDOW = { fromDate: "2026-01-01", toDate: "2026-12-31" }
 
 function offContractRows(n: number, prefix = "cog"): CogRow[] {
@@ -101,7 +107,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   it("counts every purchase in the window, not the audit sample", async () => {
     cogRows = offContractRows(1200)
 
-    const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 500 })
+    const report = await okReport({ ...WINDOW, limit: 500 })
 
     expect(report.totalPurchases).toBe(1200)
     expect(report.audits).toHaveLength(500)
@@ -113,7 +119,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   it("violation counters keep climbing past the audit-sample cap", async () => {
     cogRows = offContractRows(1200)
 
-    const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 500 })
+    const report = await okReport({ ...WINDOW, limit: 500 })
 
     expect(report.criticalCount).toBe(1200)
     expect(report.byType.OFF_CONTRACT_VENDOR).toBe(1200)
@@ -124,7 +130,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   it("the rate's denominator is the window, never the capped sample", async () => {
     cogRows = [...compliantRows(500), ...offContractRows(700)]
 
-    const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 500 })
+    const report = await okReport({ ...WINDOW, limit: 500 })
 
     expect(report.audits).toHaveLength(500)
     expect(report.audits.every((a) => a.isCompliant)).toBe(true)
@@ -136,7 +142,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   it("compliant + violating counts sum to the full window total", async () => {
     cogRows = [...compliantRows(900), ...offContractRows(300)]
 
-    const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 100 })
+    const report = await okReport({ ...WINDOW, limit: 100 })
 
     expect(report.compliantPurchases + report.criticalCount).toBe(
       report.totalPurchases,
@@ -164,7 +170,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   it("does not truncate when the window fits inside the sample", async () => {
     cogRows = compliantRows(12)
 
-    const report = await evaluatePurchaseCompliance({ ...WINDOW, limit: 500 })
+    const report = await okReport({ ...WINDOW, limit: 500 })
 
     expect(report.totalPurchases).toBe(12)
     expect(report.audits).toHaveLength(12)
@@ -173,7 +179,7 @@ describe("evaluatePurchaseCompliance — totals cover the whole window", () => {
   })
 
   it("empty window reports zero purchases and no rate", async () => {
-    const report = await evaluatePurchaseCompliance(WINDOW)
+    const report = await okReport(WINDOW)
 
     expect(report.totalPurchases).toBe(0)
     expect(report.audits).toEqual([])
@@ -225,7 +231,7 @@ describe("evaluatePurchaseCompliance — matching-engine statuses", () => {
       engineRow("e", "off_contract_item", { vendorId: "v-none" }),
     ] as unknown as CogRow[]
 
-    const report = await evaluatePurchaseCompliance(WINDOW)
+    const report = await okReport(WINDOW)
 
     expect(report.totalPurchases).toBe(5)
     expect(report.compliantPurchases).toBe(2)
@@ -249,14 +255,17 @@ describe("evaluatePurchaseCompliance — matching-engine statuses", () => {
         transactionDate: new Date("2026-06-02"),
       },
     ]
-    const report = await evaluatePurchaseCompliance(WINDOW)
+    const report = await okReport(WINDOW)
     expect(report.compliantPurchases).toBe(1)
   })
 
   it("refuses an inverted date range instead of reporting 100%", async () => {
-    await expect(
-      evaluatePurchaseCompliance({ fromDate: "2026-12-31", toDate: "2026-01-01" }),
-    ).rejects.toThrow(/start date must be on or before the end date/i)
+    const result = await evaluatePurchaseCompliance({
+      fromDate: "2026-12-31",
+      toDate: "2026-01-01",
+    })
+    expect(result.ok).toBe(false)
+    expect(result.ok ? "" : result.error).toMatch(/start date must be on or before the end date/i)
     expect(cogFindManyMock).not.toHaveBeenCalled()
   })
 })

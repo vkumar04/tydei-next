@@ -4,6 +4,7 @@ export interface BundleMemberDraft {
   contractId?: string | null
   vendorId?: string | null
   weightPercent?: number | null
+  minimumSpend?: number | null
   rebateContribution?: number | null
 }
 
@@ -49,6 +50,11 @@ export function validateBundleMembers(
   }
 
   if (mode === "proportional") {
+    for (const [i, m] of members.entries()) {
+      if (!(Number(m.minimumSpend ?? 0) > 0)) {
+        return `Member ${i + 1}: proportional members need a minimum spend above $0.`
+      }
+    }
     const total = bundleWeightTotal(members)
     if (Math.abs(total - BUNDLE_WEIGHT_TOTAL) > WEIGHT_TOLERANCE) {
       return `Proportional weights must add up to 100% (currently ${total}%).`

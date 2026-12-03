@@ -27,6 +27,7 @@ import {
   parseNotificationPrefs,
   parseUserNotificationPrefs,
   withUserNotificationPrefs,
+  withOrgNotificationPrefs,
 } from "@/lib/notifications/prefs"
 import { serialize } from "@/lib/serialize"
 import { rateLimit } from "@/lib/rate-limit"
@@ -317,19 +318,9 @@ export async function updateNotificationPreferences(
   const org = await sessionOrganization()
   if (!org) return
 
-  let parsed: Record<string, unknown> = {}
-  try {
-    parsed = JSON.parse(String(org.metadata ?? "{}"))
-  } catch {
-  }
-
-  parsed.notificationPrefs = parsedPrefs
-
-  // auth-scope-scanner-skip: org id comes from the session member row.
-  await prisma.organization.update({
-    where: { id: org.organizationId },
-    data: { metadata: JSON.stringify(parsed) },
-  })
+  await updateOrganizationMetadataLocked(org.organizationId, (metadata) =>
+    withOrgNotificationPrefs(metadata, parsedPrefs),
+  )
 }
 
 export async function getMyNotificationPreferences(): Promise<NotificationPreferences> {
@@ -372,6 +363,25 @@ async function writeMyNotificationPrefs(
     await tx.organization.update({
       where: { id: organizationId },
       data: { metadata: withUserNotificationPrefs(row?.metadata, userId, prefs) },
+    })
+  })
+}
+
+async function updateOrganizationMetadataLocked(
+  organizationId: string,
+  next: (metadata: string | null) => string,
+): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM organization WHERE id = ${organizationId} FOR UPDATE`
+    // auth-scope-scanner-skip: org id comes from the session member row.
+    const row = await tx.organization.findUnique({
+      where: { id: organizationId },
+      select: { metadata: true },
+    })
+    // auth-scope-scanner-skip: org id comes from the session member row.
+    await tx.organization.update({
+      where: { id: organizationId },
+      data: { metadata: next(row?.metadata ?? null) },
     })
   })
 }
@@ -511,7 +521,13 @@ export async function getPendingInvitations(
 async function callerPendingInvitation(
   userId: string,
   invitationId: string,
-): Promise<{ id: string; email: string; role: string | null; organizationId: string }> {
+): Promise<{
+  id: string
+  email: string
+  role: string | null
+  organizationId: string
+  expiresAt: Date
+}> {
   const callerMember = await prisma.member.findFirst({
     ...primaryMembershipOf(userId),
     select: { organizationId: true },
@@ -525,7 +541,7 @@ async function callerPendingInvitation(
       organizationId: callerMember.organizationId,
       status: "pending",
     },
-    select: { id: true, email: true, role: true, organizationId: true },
+    select: { id: true, email: true, role: true, organizationId: true, expiresAt: true },
   })
   if (!invitation) throw new Error("Invitation not found")
   await assertCallerCanManage(userId, invitation.organizationId)
@@ -548,11 +564,16 @@ export async function resendTeamInvitation(
     const role = inviteRoleSchema
       .catch("member")
       .parse(baseRoleSegment(invitation.role ?? "member"))
+    const expired = invitation.expiresAt.getTime() <= Date.now()
+    if (expired) {
+      const cancelled = await cancelInvitationViaAuth(invitation.id)
+      if (!cancelled.ok) return cancelled
+    }
     return await sendInvitation({
       email: invitation.email,
       role,
       organizationId: invitation.organizationId,
-      resend: true,
+      resend: !expired,
     })
   } catch (err) {
     unstable_rethrow(err)

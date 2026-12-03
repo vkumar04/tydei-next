@@ -417,6 +417,29 @@ describe("getRebateCalculationAudit", () => {
     expect(result.currentTier).toBe("Tier 1")
   })
 
+  it("reads a shared contract's matched lines contract-wide but vendor lines only at the caller's facility", async () => {
+    const { prisma } = await import("@/lib/db")
+    const cogMock = vi.mocked(prisma.cOGRecord.findMany)
+    cogMock.mockClear()
+    contractById = {
+      ...baseContract,
+      contractFacilities: [{ facilityId: "fac-test" }, { facilityId: "fac-sibling" }],
+    } as ContractRow
+    tierRows = twoTiers
+    openPeriodStub = openPeriod({})
+    await getRebateCalculationAudit("c-1")
+    const where = (cogMock.mock.calls.at(-1)?.[0] as { where: Record<string, unknown> }).where
+    expect(where.facilityId).toBeUndefined()
+    const branches = where.OR as Record<string, unknown>[]
+    expect(branches).toHaveLength(2)
+    expect(branches[0]).toMatchObject({ contractId: "c-1" })
+    expect((branches[0]!.facilityId as { in: string[] }).in.sort()).toEqual([
+      "fac-sibling",
+      "fac-test",
+    ])
+    expect(branches[1]).toMatchObject({ facilityId: "fac-test", vendorId: { in: ["v-1"] } })
+  })
+
   it("partitions COG lines into matched inclusions vs exclusions by match status", async () => {
     contractById = baseContract
     tierRows = [{ ...twoTiers[0], spendMax: null, rebateValue: 0.05 }]

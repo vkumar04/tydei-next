@@ -57,6 +57,9 @@ export interface BundleEvaluation {
   crossVendor?: CrossVendorResult
 }
 
+const SPEND_EPSILON = 0.005
+const COMPLIANCE_EPSILON = 1e-9
+
 function memberLabel(m: BundleMemberInput, index: number): string {
   return m.contractName ?? m.vendorName ?? `Member ${index + 1}`
 }
@@ -68,14 +71,15 @@ export function evaluateBundle(
 ): BundleEvaluation {
   const base = inputs.map((m, i) => {
     const shortfall = Math.max(0, m.minimumSpend - m.currentSpend)
+    const unsetProportionalMinimum = mode === "proportional" && !(m.minimumSpend > 0)
     return {
       ...m,
       label: memberLabel(m, i),
       shortfall,
-      compliant: shortfall === 0,
+      compliant: !unsetProportionalMinimum && shortfall <= SPEND_EPSILON,
     }
   })
-  const membersBelowMinimum = base.filter((m) => m.shortfall > 0).length
+  const membersBelowMinimum = base.filter((m) => m.shortfall > SPEND_EPSILON).length
   const compliantCount = base.length - membersBelowMinimum
 
   if (mode === "all_or_nothing") {
@@ -122,9 +126,9 @@ export function evaluateBundle(
       proportional: result,
       summary: {
         complianceStatus:
-          result.overallCompliance >= 1
+          result.overallCompliance >= 1 - COMPLIANCE_EPSILON
             ? "compliant"
-            : result.overallCompliance > 0
+            : result.overallCompliance > COMPLIANCE_EPSILON
               ? "partial"
               : "non_compliant",
         totalSpend: result.totalSpend,

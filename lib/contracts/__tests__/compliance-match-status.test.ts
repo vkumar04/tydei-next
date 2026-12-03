@@ -73,15 +73,24 @@ describe("complianceFromMatchStatus", () => {
     ).toBe(true)
   })
 
-  it("a unit-of-measure mismatch is not judged as an overcharge", () => {
+  it("a unit-of-measure mismatch needs review and is not compliant", () => {
     expect(
       complianceFromMatchStatus({
         ...base,
         matchStatus: "price_variance",
         variancePercent: 900,
         uomMismatch: true,
-      })?.compliant,
-    ).toBe(true)
+      }),
+    ).toEqual({ compliant: false, reasons: ["uom_review"] })
+  })
+
+  it("keeps discounts and overcharges of 5% or less compliant", () => {
+    for (const variancePercent of [-30, 0, 5]) {
+      expect(
+        complianceFromMatchStatus({ ...base, matchStatus: "price_variance", variancePercent })
+          ?.compliant,
+      ).toBe(true)
+    }
   })
 
   it("pending rows defer to the pure evaluator", () => {

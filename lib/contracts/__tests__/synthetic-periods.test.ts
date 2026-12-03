@@ -158,12 +158,18 @@ describe("computeSyntheticContractPeriods", () => {
     expect(rows[0].tierAchieved).toBe(2)
   })
 
-  it("returns nothing when the contract has no matched spend", async () => {
+  it("still returns a zero-spend row per month of the report window when nothing is matched", async () => {
     cogFindMany.mockResolvedValue([])
     const rows = await computeSyntheticContractPeriods(contract(), "fac-1", {
       start: d("2026-10-01"),
       end: d("2026-12-03"),
     })
-    expect(rows).toEqual([])
+    expect(rows).toHaveLength(3)
+    expect(rows.every((r) => r.totalSpend === 0)).toBe(true)
+  })
+
+  it("returns nothing without a report window when the contract has no matched spend", async () => {
+    cogFindMany.mockResolvedValue([])
+    expect(await computeSyntheticContractPeriods(contract(), "fac-1")).toEqual([])
   })
 })

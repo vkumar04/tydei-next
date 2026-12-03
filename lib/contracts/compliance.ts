@@ -5,6 +5,7 @@ export type ComplianceViolation =
   | "expired_contract"
   | "unapproved_item"
   | "price_variance"
+  | "uom_review"
 
 export interface CompliancePurchase {
   vendorId: string
@@ -79,6 +80,7 @@ function emptyViolationCounts(): Record<ComplianceViolation, number> {
     expired_contract: 0,
     unapproved_item: 0,
     price_variance: 0,
+    uom_review: 0,
   }
 }
 
@@ -154,8 +156,8 @@ export function complianceFromMatchStatus(
     case "on_contract":
       return { compliant: true, reasons: [] }
     case "price_variance": {
+      if (row.uomMismatch) return { compliant: false, reasons: ["uom_review"] }
       const overcharged =
-        !row.uomMismatch &&
         row.variancePercent !== null &&
         row.variancePercent / 100 > PRICE_VARIANCE_TOLERANCE
       return overcharged

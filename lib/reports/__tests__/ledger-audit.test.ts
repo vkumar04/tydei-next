@@ -133,8 +133,8 @@ describe("buildLedgerRebateCalcAudit", () => {
           payPeriodStart: d("2026-07-01"),
           payPeriodEnd: d("2026-09-30"),
           rebateEarned: 5_000,
-          rebateCollected: 0,
-          collectionDate: null,
+          rebateCollected: 400,
+          collectionDate: d("2026-08-15"),
           notes: "[auto-accrual]",
         },
       ],
@@ -144,6 +144,9 @@ describe("buildLedgerRebateCalcAudit", () => {
     expect(audit.ledger.earnedToDate).toBe(800)
     expect(audit.ledger.collectedToDate).toBe(1_000)
     expect(audit.ledger.outstanding).toBe(-200)
+    expect(audit.ledger.earnedToDate - audit.ledger.collectedToDate).toBe(
+      audit.ledger.outstanding,
+    )
     expect(audit.ledger.rows.map((r) => r.closed)).toEqual([false, true, true])
   })
 })

@@ -96,4 +96,24 @@ describe("deriveBundleShortfalls", () => {
     expect(r.members.map((m) => m.currentSpend)).toEqual([400, 30])
     expect(r.shortfallCount).toBe(1)
   })
+
+  it("shows a proportional member with no minimum as not met, matching the math that gives it no credit", () => {
+    const r = evaluateBundle("proportional", rates, [
+      member({ memberId: "a", contractId: "c1", minimumSpend: 100, currentSpend: 100, weightPercent: 50 }),
+      member({ memberId: "b", contractId: "c2", minimumSpend: 0, currentSpend: 500, weightPercent: 50 }),
+    ])
+    expect(r.proportional?.overallCompliance).toBeCloseTo(0.5)
+    expect(r.members.map((m) => m.compliant)).toEqual([true, false])
+    expect(r.summary.complianceStatus).toBe("partial")
+  })
+
+  it("treats sub-cent float noise as met", () => {
+    const r = evaluateBundle("proportional", rates, [
+      member({ memberId: "a", contractId: "c1", minimumSpend: 0.3, currentSpend: 0.1 + 0.2, weightPercent: 70 }),
+      member({ memberId: "b", contractId: "c2", minimumSpend: 100, currentSpend: 100 - 1e-10, weightPercent: 30 }),
+    ])
+    expect(r.members.every((m) => m.compliant)).toBe(true)
+    expect(r.summary.membersBelowMinimum).toBe(0)
+    expect(r.summary.complianceStatus).toBe("compliant")
+  })
 })

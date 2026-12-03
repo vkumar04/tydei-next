@@ -110,6 +110,7 @@ const VIOLATION_TYPE_LABEL: Record<string, string> = {
   OUT_OF_PERIOD: "Outside contract scope",
   UNAPPROVED_ITEM: "Item not on contract",
   PRICE_VARIANCE: "Paid above contract price",
+  UOM_REVIEW: "Needs review: unit of measure differs",
 }
 
 export function violationTypeLabel(type: string): string {
@@ -131,9 +132,9 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
   const [to, setTo] = useState<string>(TODAY_ISO())
 
   const range = parseComplianceWindow(from, to)
-  const windowError = range.ok ? null : range.error
+  const clientWindowError = range.ok ? null : range.error
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data: result, isLoading, isFetching } = useQuery({
     queryKey: queryKeys.analytics.purchaseCompliance(facilityId, { from, to }),
     enabled: range.ok,
     queryFn: () =>
@@ -145,6 +146,8 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
     staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,
   })
+  const data = result?.ok ? result : null
+  const windowError = clientWindowError ?? (result && !result.ok ? result.error : null)
 
   const sampleNotice = data
     ? buildAuditSampleNotice({

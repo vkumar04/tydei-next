@@ -65,6 +65,7 @@ import {
   resendTeamInvitation,
   cancelTeamInvitation,
   getMyNotificationPreferences,
+  updateNotificationPreferences,
   updateMyNotificationPreferences,
 } from "@/lib/actions/settings"
 
@@ -157,9 +158,11 @@ describe("resendTeamInvitation", () => {
       email: "a@example.com",
       role: "admin",
       organizationId: "org-1",
+      expiresAt: new Date(Date.now() + 86_400_000),
     })
     authCreateInvitationMock.mockResolvedValue({})
     await expect(resendTeamInvitation("inv-1")).resolves.toEqual({ ok: true, data: null })
+    expect(authCancelInvitationMock).not.toHaveBeenCalled()
     expect(authCreateInvitationMock).toHaveBeenCalledWith(
       expect.objectContaining({
         body: {
@@ -169,6 +172,31 @@ describe("resendTeamInvitation", () => {
           resend: true,
         },
       }),
+    )
+  })
+
+  it("cancels an expired invitation before sending a fresh one", async () => {
+    callerIn("org-1")
+    invitationFindFirstMock.mockResolvedValue({
+      id: "inv-old",
+      email: "a@example.com",
+      role: "member",
+      organizationId: "org-1",
+      expiresAt: new Date(Date.now() - 86_400_000),
+    })
+    authCancelInvitationMock.mockResolvedValue({})
+    authCreateInvitationMock.mockResolvedValue({})
+    await expect(resendTeamInvitation("inv-old")).resolves.toEqual({ ok: true, data: null })
+    expect(authCancelInvitationMock).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { invitationId: "inv-old" } }),
+    )
+    expect(authCreateInvitationMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { email: "a@example.com", role: "member", organizationId: "org-1", resend: false },
+      }),
+    )
+    expect(authCancelInvitationMock.mock.invocationCallOrder[0]).toBeLessThan(
+      authCreateInvitationMock.mock.invocationCallOrder[0]!,
     )
   })
 
@@ -265,6 +293,27 @@ describe("personal notification preferences", () => {
     expect(written.keep).toBe("me")
     expect(written.notificationPrefs).toEqual({ rebateDue: false })
     expect(written.userNotificationPrefs).toEqual({ "u-1": PREFS, "u-2": { compliance: false } })
+  })
+
+  it("org preferences merge into the freshly locked metadata instead of overwriting it", async () => {
+    memberFindFirstMock.mockResolvedValue({
+      organizationId: "org-1",
+      organization: { metadata: JSON.stringify({ stale: true }) },
+    })
+    organizationFindUniqueMock.mockResolvedValue({
+      metadata: JSON.stringify({
+        keep: "me",
+        userNotificationPrefs: { "u-2": { compliance: false } },
+      }),
+    })
+    organizationUpdateMock.mockResolvedValue({})
+    await updateNotificationPreferences("ignored", PREFS)
+    expect(queryRawMock).toHaveBeenCalledOnce()
+    const written = JSON.parse(organizationUpdateMock.mock.calls[0][0].data.metadata)
+    expect(written.stale).toBeUndefined()
+    expect(written.keep).toBe("me")
+    expect(written.userNotificationPrefs).toEqual({ "u-2": { compliance: false } })
+    expect(written.notificationPrefs).toEqual(PREFS)
   })
 
   it("rejects a malformed payload with a typed error and no write", async () => {

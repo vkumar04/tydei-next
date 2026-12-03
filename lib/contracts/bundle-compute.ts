@@ -4,6 +4,8 @@ import {
   cogFacilityWhere,
   contractAccrualFacilityIds,
 } from "@/lib/contracts/contract-facility-scope"
+import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
+import { contractsCoveringVendorsWhere } from "@/lib/contracts/contract-vendor-ids"
 import { endOfDayUTC } from "@/lib/contracts/recompute/accrual-windows"
 import {
   evaluateBundle,
@@ -34,6 +36,7 @@ export function bundleMemberSpendWhere(
   callerFacilityId: string,
   windowStart: Date | null,
   windowEnd: Date | null,
+  callerOwnedContractIds: readonly string[] = [],
 ): Prisma.COGRecordWhereInput | null {
   const dateWhere: Prisma.COGRecordWhereInput =
     windowStart || windowEnd
@@ -54,7 +57,7 @@ export function bundleMemberSpendWhere(
   if (member.vendorId) {
     return {
       vendorId: member.vendorId,
-      contractId: { not: null },
+      contractId: { in: [...callerOwnedContractIds] },
       matchStatus: { in: [...ACCRUAL_SPEND_MATCH_STATUSES] },
       ...cogFacilityWhere(contractAccrualFacilityIds(primaryContract, callerFacilityId)),
       ...dateWhere,
@@ -107,6 +110,20 @@ export async function computeBundleStatus(
         })
       : []
   const vendorNameById = new Map(vendors.map((v) => [v.id, v.name]))
+  const callerOwnedContractIds =
+    vendorOnlyIds.length > 0
+      ? (
+          await db.contract.findMany({
+            where: {
+              AND: [
+                contractsOwnedByFacility(facilityId),
+                contractsCoveringVendorsWhere(vendorOnlyIds),
+              ],
+            },
+            select: { id: true },
+          })
+        ).map((c) => c.id)
+      : []
 
   const inputs: BundleMemberInput[] = await Promise.all(
     bundle.members.map(async (m) => {
@@ -116,6 +133,7 @@ export async function computeBundleStatus(
         facilityId,
         windowStart,
         windowEnd,
+        callerOwnedContractIds,
       )
       const agg = where
         ? await db.cOGRecord.aggregate({ where, _sum: { extendedPrice: true } })

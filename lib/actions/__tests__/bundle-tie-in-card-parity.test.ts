@@ -65,7 +65,7 @@ function facilityFromOwnership(where: unknown): string {
 }
 
 type CogWhere = {
-  contractId?: string | { not: null }
+  contractId?: string | { not: null } | { in: string[] }
   vendorId?: string
   matchStatus?: { in: string[] }
   facilityId?: string | { in: string[] }
@@ -75,6 +75,13 @@ type CogWhere = {
 function matches(r: Cog, w: CogWhere): boolean {
   if (typeof w.contractId === "string" && r.contractId !== w.contractId) return false
   if (w.contractId && typeof w.contractId === "object" && r.contractId === null) return false
+  if (
+    w.contractId &&
+    typeof w.contractId === "object" &&
+    "in" in w.contractId &&
+    !w.contractId.in.includes(r.contractId ?? "")
+  )
+    return false
   if (w.vendorId && r.vendorId !== w.vendorId) return false
   if (w.matchStatus && !w.matchStatus.in.includes(r.matchStatus)) return false
   if (typeof w.facilityId === "string" && r.facilityId !== w.facilityId) return false
@@ -155,12 +162,21 @@ function makeDb() {
       ),
     },
     contract: {
-      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
-        const fac = facilityFromOwnership(where)
-        return contracts
-          .filter((c) => where.id.in.includes(c.id) && ownedBy(c, fac))
-          .map((c) => ({ id: c.id }))
-      }),
+      findMany: vi.fn(
+        async ({ where }: { where: { id?: { in: string[] }; AND?: unknown[] } }) => {
+          const fac = facilityFromOwnership(where)
+          const vendorIds = new Set<string>(
+            JSON.stringify(where.AND?.[1] ?? {}).match(/v-[a-z]+/g) ?? [],
+          )
+          return contracts
+            .filter(
+              (c) =>
+                ownedBy(c, fac) &&
+                (where.id ? where.id.in.includes(c.id) : vendorIds.has(c.vendorId)),
+            )
+            .map((c) => ({ id: c.id }))
+        },
+      ),
     },
     cOGRecord: {
       aggregate: vi.fn(async ({ where }: { where: CogWhere }) => {
@@ -259,6 +275,7 @@ beforeEach(() => {
     { facilityId: "fac-1", vendorId: "v-str", contractId: "c-mako", matchStatus: "on_contract", transactionDate: d("2026-05-01"), extendedPrice: 700 },
     { facilityId: "fac-1", vendorId: "v-str", contractId: "c-flex", matchStatus: "on_contract", transactionDate: d("2025-05-01"), extendedPrice: 5000 },
     { facilityId: "fac-1", vendorId: "v-art", contractId: "c-art", matchStatus: "on_contract", transactionDate: d("2026-05-01"), extendedPrice: 300 },
+    { facilityId: "fac-1", vendorId: "v-art", contractId: "c-foreign", matchStatus: "on_contract", transactionDate: d("2026-05-01"), extendedPrice: 999 },
     { facilityId: "fac-1", vendorId: "v-art", contractId: null, matchStatus: "off_contract", transactionDate: d("2026-05-01"), extendedPrice: 7000 },
   ]
 })
@@ -290,7 +307,7 @@ describe("contract Tie-In Bundle card vs bundle page", () => {
     })
   })
 
-  it("names cross-vendor members by vendor and counts only matched spend", async () => {
+  it("names cross-vendor members by vendor and counts only spend matched to the caller's own contracts", async () => {
     const card = await getContractTieInBundle("c-art")
     const members = card.bundle!.status.members
     expect(members.map((m) => m.label)).toEqual(["Stryker", "Arthrex"])
@@ -339,8 +356,8 @@ describe("bundle actions return typed results", () => {
     const r = await updateBundle({
       bundleId: "b-prop",
       members: [
-        { contractId: "c-mako", weightPercent: 70 },
-        { contractId: "c-art", weightPercent: 30 },
+        { contractId: "c-mako", weightPercent: 70, minimumSpend: 1000 },
+        { contractId: "c-art", weightPercent: 30, minimumSpend: 500 },
       ],
     })
     expect(r).toEqual({ ok: true, data: null })

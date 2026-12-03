@@ -60,7 +60,7 @@ describe("report data facility vs vendor parity", () => {
     expect(vendor.contracts).toEqual(facility.contracts)
     const [row] = facility.contracts
     expect(row.periods.map((p) => p.rebateEarned)).toEqual([1_200, 800])
-    expect(row.periods.map((p) => p.rebateCollected)).toEqual([0, 1_200])
+    expect(row.periods.map((p) => p.rebateCollected)).toEqual([1_200, 0])
     expect(row.periods.reduce((s, p) => s + p.rebateEarned, 0)).toBe(
       sumEarnedRebatesInWindow(REBATES, d("2026-01-01"), d("2026-02-28")),
     )
@@ -72,8 +72,8 @@ describe("report data facility vs vendor parity", () => {
     const csv = await exportReportCSV(INPUT)
     const lines = csv.split("\n")
     expect(lines).toHaveLength(4)
-    expect(lines[1]).toBe("Arthrex Usage,Arthrex,2026-01-01,2026-01-31,50000,10,1200,0,0,0,1")
-    expect(lines[2]).toBe("Arthrex Usage,Arthrex,2026-02-01,2026-02-28,60000,12,800,1200,0,0,1")
+    expect(lines[1]).toBe("Arthrex Usage,Arthrex,2026-01-01,2026-01-31,50000,10,1200,1200,0,0,1")
+    expect(lines[2]).toBe("Arthrex Usage,Arthrex,2026-02-01,2026-02-28,60000,12,800,0,0,0,1")
     expect(lines[3]).toBe("Arthrex Usage,Arthrex,Total (selected range),,110000,22,2000,1200,0,0,")
   })
 })

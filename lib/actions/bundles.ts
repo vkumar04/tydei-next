@@ -323,6 +323,7 @@ export async function updateBundle(
             vendorId: true,
             weightPercent: true,
             rebateContribution: true,
+            minimumSpend: true,
           },
         },
       },
@@ -344,6 +345,7 @@ export async function updateBundle(
           contractId: m.contractId,
           vendorId: m.vendorId,
           weightPercent: Number(m.weightPercent),
+          minimumSpend: m.minimumSpend != null ? Number(m.minimumSpend) : null,
           rebateContribution:
             m.rebateContribution != null ? Number(m.rebateContribution) : null,
         })),

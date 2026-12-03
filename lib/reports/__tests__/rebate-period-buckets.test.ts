@@ -137,7 +137,12 @@ describe("buildReportDataRows per-period earned/collected", () => {
       now: d("2026-12-01"),
     })
     expect(row.periods.map((p) => p.rebateEarned)).toEqual([1_000, 2_500.5, 3_125])
-    expect(row.periods.map((p) => p.rebateCollected)).toEqual([7_777, 900, 3_000])
+    const collectedSum = row.periods.reduce((s, p) => s + p.rebateCollected, 0)
+    expect(collectedSum).toBeCloseTo(row.rebateCollectedCanonical, 6)
+    expect(row.rebateEarnedCanonical - row.rebateCollectedCanonical).toBeCloseTo(
+      row.rebateOutstandingCanonical,
+      6,
+    )
     expect(row.periods.map((p) => p.totalSpend)).toEqual([10_000, 20_000, 30_000])
     const earnedSum = row.periods.reduce((s, p) => s + p.rebateEarned, 0)
     expect(earnedSum).toBe(sumEarnedRebatesInWindow(contractFixture().rebates, windowStart, windowEnd))
@@ -202,5 +207,51 @@ describe("buildReportDataRows per-period earned/collected", () => {
     expect(row.rebateEarnedCanonical).toBe(earnedRows)
     expect(row.rebateCollectedCanonical).toBe(collectedRows)
     expect(row.rebateOutstandingCanonical).toBeCloseTo(6_625.5 - 3_900, 6)
+  })
+
+  it("keeps header equal to the rows when rebates fall in months with no matched spend", async () => {
+    const [row] = await buildReportDataRows({
+      contracts: [contractFixture({ periods: [], expirationDate: d("2026-01-31") })],
+      windowStart,
+      windowEnd,
+      computeSynthetic: async () =>
+        monthly(2026, [1, 2, 3]).map((p) => ({ ...p, totalSpend: 0, rebateEarned: 0, tierAchieved: null })),
+      resolveCapital: noop,
+      now: d("2026-12-01"),
+    })
+    const earned = row.periods.reduce((s, p) => s + p.rebateEarned, 0)
+    const collected = row.periods.reduce((s, p) => s + p.rebateCollected, 0)
+    expect(earned).toBeCloseTo(row.rebateEarnedCanonical, 6)
+    expect(collected).toBeCloseTo(row.rebateCollectedCanonical, 6)
+    expect(row.rebateEarnedCanonical).toBeGreaterThan(0)
+  })
+
+  it("takes spend from matched synthetic rows and payments from stored periods", async () => {
+    const [row] = await buildReportDataRows({
+      contracts: [
+        contractFixture({
+          periods: monthly(2026, [2]).map((p) => ({
+            ...p,
+            totalSpend: 999_999,
+            totalVolume: 4,
+            rebateEarned: 0,
+            rebateCollected: 0,
+            paymentExpected: 50,
+            paymentActual: 40,
+            tierAchieved: 1,
+          })),
+        }),
+      ],
+      windowStart,
+      windowEnd,
+      computeSynthetic: async () =>
+        monthly(2026, [1, 2, 3]).map((p) => ({ ...p, totalSpend: 100, rebateEarned: 0, tierAchieved: 1 })),
+      resolveCapital: noop,
+      now: d("2026-12-01"),
+    })
+    expect(row.periods.map((p) => p.totalSpend)).toEqual([100, 100, 100])
+    expect(row.periods.map((p) => p.paymentActual)).toEqual([0, 40, 0])
+    expect(row.periods.map((p) => p.totalVolume)).toEqual([0, 4, 0])
+    expect(row.marginCanonical).toBeCloseTo(row.rebateEarnedCanonical - 40, 6)
   })
 })

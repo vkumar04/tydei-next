@@ -22,6 +22,7 @@ export interface ComplianceViolation {
     | "OUT_OF_PERIOD"
     | "UNAPPROVED_ITEM"
     | "PRICE_VARIANCE"
+    | "UOM_REVIEW"
   severity: "ACCEPTABLE" | "WARNING" | "CRITICAL"
   message: string
   details?: Record<string, unknown>
@@ -52,6 +53,10 @@ export interface ComplianceReport {
   scanTruncated: boolean
 }
 
+export type ComplianceReportResult =
+  | ({ ok: true } & ComplianceReport)
+  | { ok: false; error: string }
+
 const SCAN_CHUNK = 2_000
 
 const SCAN_ROW_CEILING = 200_000
@@ -63,23 +68,26 @@ export async function evaluatePurchaseCompliance(input: {
   fromDate: string
   toDate: string
   limit?: number
-}): Promise<ComplianceReport> {
-  return withTelemetry(
+}): Promise<ComplianceReportResult> {
+  const range = parseComplianceWindow(input.fromDate, input.toDate)
+  if (!range.ok) return { ok: false, error: range.error }
+  const report = await withTelemetry(
     "evaluatePurchaseCompliance",
     { fromDate: input.fromDate, toDate: input.toDate },
-    () => _evaluatePurchaseComplianceImpl(input),
+    () => _evaluatePurchaseComplianceImpl(input, range),
   )
+  return { ok: true, ...report }
 }
 
-async function _evaluatePurchaseComplianceImpl(input: {
-  fromDate: string
-  toDate: string
-  limit?: number
-}): Promise<ComplianceReport> {
+async function _evaluatePurchaseComplianceImpl(
+  input: {
+    fromDate: string
+    toDate: string
+    limit?: number
+  },
+  range: { from: Date; to: Date },
+): Promise<ComplianceReport> {
   const { facility } = await requireFacility()
-
-  const range = parseComplianceWindow(input.fromDate, input.toDate)
-  if (!range.ok) throw new Error(range.error)
   const { from, to } = range
 
   const contracts = await prisma.contract.findMany({
@@ -262,6 +270,17 @@ function violationFor(
         message: r.vendorItemNo
           ? `Item ${r.vendorItemNo} is not on the contract`
           : "Item has no SKU to match against the contract",
+      }
+    case "uom_review":
+      return {
+        type: "UOM_REVIEW",
+        severity: "WARNING",
+        message:
+          "Unit of measure differs from the contract price; needs review before it counts as compliant",
+        details: {
+          contractPrice: toNumberOrNull(r.contractPrice),
+          actualPrice: Number(r.unitCost),
+        },
       }
     case "price_variance": {
       const contractPrice = toNumberOrNull(r.contractPrice)

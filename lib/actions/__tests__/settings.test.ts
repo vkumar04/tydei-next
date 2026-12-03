@@ -54,7 +54,11 @@ vi.mock("@/lib/db", () => {
       update: vendorUpdateMock,
     },
     user: { findUnique: userFindUniqueMock },
-    organization: { update: organizationUpdateMock },
+    organization: {
+      update: organizationUpdateMock,
+      findUnique: async () => ({ metadata: JSON.stringify({ keep: "me" }) }),
+    },
+    $queryRaw: async () => [],
     facilityAssignment: { deleteMany: facilityAssignmentDeleteManyMock },
     divisionMember: { deleteMany: divisionMemberDeleteManyMock },
     $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(client),

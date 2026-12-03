@@ -185,7 +185,7 @@ export async function exportReportCSV(input: {
 
   const headers = [
     "Contract", "Vendor", "Period Start", "Period End",
-    "Spend", "Volume", "Rebate Earned", "Rebate Collected",
+    "Spend", "Volume", "Rebate Earned", "Collected on Rebates Earned in Period",
     "Payment Expected", "Payment Actual", "Tier",
   ]
 

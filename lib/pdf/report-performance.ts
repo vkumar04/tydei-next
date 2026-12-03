@@ -80,7 +80,7 @@ function periodColumnsFor(
         { header: "Spend", value: (p) => money(p.totalSpend), align: "right" },
         { header: "Volume", value: (p) => p.totalVolume.toLocaleString(), align: "right" },
         { header: "Rebate Earned", value: (p) => money(p.rebateEarned), align: "right" },
-        { header: "Rebate Collected", value: (p) => money(p.rebateCollected), align: "right" },
+        { header: "Collected on Earned", value: (p) => money(p.rebateCollected), align: "right" },
         { header: "Payment Actual", value: (p) => money(p.paymentActual), align: "right" },
       ]
     case "grouped":
@@ -94,7 +94,7 @@ function periodColumnsFor(
         { header: "Spend", value: (p) => money(p.totalSpend), align: "right" },
         { header: "Volume", value: (p) => p.totalVolume.toLocaleString(), align: "right" },
         { header: "Rebate Earned", value: (p) => money(p.rebateEarned), align: "right" },
-        { header: "Rebate Collected", value: (p) => money(p.rebateCollected), align: "right" },
+        { header: "Collected on Earned", value: (p) => money(p.rebateCollected), align: "right" },
       ]
   }
 }
@@ -120,7 +120,7 @@ function reportPeriodTotalsByHeader(
     Spend: fmtCurrency(t.totalSpend),
     Volume: t.totalVolume.toLocaleString(),
     "Rebate Earned": fmtCurrency(t.rebateEarned),
-    "Rebate Collected": fmtCurrency(t.rebateCollected),
+    "Collected on Earned": fmtCurrency(t.rebateCollected),
     "Payment Expected": fmtCurrency(t.paymentExpected),
     "Payment Actual": fmtCurrency(t.paymentActual),
     Variance: fmtCurrency(t.paymentActual - t.paymentExpected),

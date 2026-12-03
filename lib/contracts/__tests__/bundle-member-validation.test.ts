@@ -8,17 +8,26 @@ describe("validateBundleMembers", () => {
   it("requires proportional weights to add up to 100", () => {
     expect(
       validateBundleMembers("proportional", [
-        { contractId: "a", weightPercent: 60 },
-        { contractId: "b", weightPercent: 30 },
+        { contractId: "a", weightPercent: 60, minimumSpend: 100 },
+        { contractId: "b", weightPercent: 30, minimumSpend: 100 },
       ]),
     ).toMatch(/add up to 100% \(currently 90%\)/)
     expect(
       validateBundleMembers("proportional", [
-        { contractId: "a", weightPercent: 33.33 },
-        { contractId: "b", weightPercent: 33.33 },
-        { contractId: "c", weightPercent: 33.34 },
+        { contractId: "a", weightPercent: 33.33, minimumSpend: 100 },
+        { contractId: "b", weightPercent: 33.33, minimumSpend: 100 },
+        { contractId: "c", weightPercent: 33.34, minimumSpend: 100 },
       ]),
     ).toBeNull()
+  })
+
+  it("requires a minimum spend on every proportional member", () => {
+    expect(
+      validateBundleMembers("proportional", [
+        { contractId: "a", weightPercent: 50, minimumSpend: 100 },
+        { contractId: "b", weightPercent: 50, minimumSpend: 0 },
+      ]),
+    ).toMatch(/Member 2: proportional members need a minimum spend/)
   })
 
   it("refuses the same contract twice", () => {

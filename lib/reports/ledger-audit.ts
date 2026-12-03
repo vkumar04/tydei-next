@@ -8,7 +8,7 @@ import {
   isRebateEarnedInWindow,
   sumEarnedRebatesLifetime,
 } from "@/lib/contracts/rebate-earned-filter"
-import { sumOutstandingRebates } from "@/lib/contracts/rebate-outstanding"
+import { rebatePeriodEnded, sumOutstandingRebates } from "@/lib/contracts/rebate-outstanding"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { inferTypeFromNotes } from "@/lib/reports/infer-type"
 import { termTypeLabel } from "@/lib/reports/labels"
@@ -216,7 +216,9 @@ export function buildLedgerRebateCalcAudit(input: {
       }
     })
   const earnedToDate = sumEarnedRebatesLifetime(input.rebates, asOf)
-  const collectedToDate = sumCollectedRebates(input.rebates)
+  const collectedToDate = sumCollectedRebates(
+    input.rebates.filter((r) => rebatePeriodEnded(r, asOf)),
+  )
   const outstanding = sumOutstandingRebates(input.rebates, asOf)
 
   const money = (n: number) =>

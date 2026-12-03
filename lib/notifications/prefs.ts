@@ -69,3 +69,10 @@ export function withUserNotificationPrefs(
     userNotificationPrefs: { ...userPrefsMap(meta), [userId]: prefs },
   })
 }
+
+export function withOrgNotificationPrefs(
+  metadata: string | null | undefined,
+  prefs: NotificationPreferences,
+): string {
+  return JSON.stringify({ ...readMetadata(metadata), notificationPrefs: prefs })
+}
