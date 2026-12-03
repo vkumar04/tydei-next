@@ -20,6 +20,7 @@ import {
   cogFacilityWhere,
   contractAccrualFacilityIds,
 } from "@/lib/contracts/contract-facility-scope"
+import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
 
 export interface TieInCapitalPeriodInput {
   contractId: string
@@ -138,7 +139,7 @@ export async function getTieInCapitalForContractPeriod(
   const cog = await prisma.cOGRecord.findMany({
     where: {
       ...cogFacilityWhere(contractAccrualFacilityIds(contract, facility.id)),
-      vendorId: contract.vendorId,
+      ...accrualSpendWhere(contract.id),
       transactionDate: { gte: start, lte: end },
     },
     select: {

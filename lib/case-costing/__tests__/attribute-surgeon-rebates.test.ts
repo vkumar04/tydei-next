@@ -82,7 +82,6 @@ describe("attributeRebatesToSurgeons", () => {
       {
         surgeonName: "Dr. Smith",
         totalSpend: 5000,
-        complianceStatus: "compliant",
         supplies: [
           {
             isOnContract: true,
@@ -107,7 +106,6 @@ describe("attributeRebatesToSurgeons", () => {
       {
         surgeonName: "Dr. Smith",
         totalSpend: 500,
-        complianceStatus: "non_compliant",
         supplies: [
           {
             isOnContract: true,
@@ -127,7 +125,7 @@ describe("attributeRebatesToSurgeons", () => {
     expect(smith.cases).toBe(2)
     expect(smith.spend).toBeCloseTo(5500, 9)
     expect(smith.attributedRebate).toBeCloseTo(90, 9)
-    expect(smith.complianceRate).toBeCloseTo(50, 9)
+    expect(smith.complianceRate).toBeCloseTo((5500 / 5900) * 100, 9)
   })
 
   it("applies the ≤extendedCost clamp end-to-end through attribution", () => {
@@ -139,7 +137,6 @@ describe("attributeRebatesToSurgeons", () => {
       {
         surgeonName: "Dr. Clamp",
         totalSpend: 120,
-        complianceStatus: "compliant",
         supplies: [
           { isOnContract: true, contractId: "c", extendedCost: 120, quantity: 5 },
         ],
@@ -158,7 +155,6 @@ describe("attributeRebatesToSurgeons", () => {
       {
         surgeonName: "Dr. Jones",
         totalSpend: 300,
-        complianceStatus: "compliant",
         supplies: [
           { isOnContract: true, contractId: null, extendedCost: 100, quantity: 1 },
           { isOnContract: true, contractId: "contract-Z", extendedCost: 100, quantity: 1 },
@@ -180,13 +176,11 @@ describe("attributeRebatesToSurgeons", () => {
       {
         surgeonName: null,
         totalSpend: 10,
-        complianceStatus: "compliant",
         supplies: [{ isOnContract: true, contractId: "c", extendedCost: 10, quantity: 1 }],
       },
       {
         surgeonName: "Dr. Big",
         totalSpend: 100,
-        complianceStatus: "compliant",
         supplies: [{ isOnContract: true, contractId: "c", extendedCost: 100, quantity: 1 }],
       },
     ]
@@ -201,19 +195,17 @@ describe("attributeRebatesToSurgeons", () => {
     expect(attributeRebatesToSurgeons([], () => 0)).toEqual([])
   })
 
-  it("guards complianceRate at 0 for a surgeon (never NaN)", () => {
+  it("reports no compliance rate for a surgeon with no supply spend (never NaN)", () => {
     const cases: AttributionCase[] = [
       {
         surgeonName: "Dr. Zero",
         totalSpend: 0,
-        complianceStatus: "non_compliant",
         supplies: [],
       },
     ]
     const rows = attributeRebatesToSurgeons(cases, () => 0)
     expect(rows[0].attributedRebate).toBe(0)
-    expect(rows[0].complianceRate).toBe(0)
-    expect(Number.isNaN(rows[0].complianceRate)).toBe(false)
+    expect(rows[0].complianceRate).toBeNull()
   })
 
   it("does not leak a flat fallback when no rule is known (all rebates 0)", () => {
@@ -222,7 +214,6 @@ describe("attributeRebatesToSurgeons", () => {
       {
         surgeonName: "Dr. Smith",
         totalSpend: 1000,
-        complianceStatus: "compliant",
         supplies: [
           { isOnContract: true, contractId: "contract-A", extendedCost: 1000, quantity: 5 },
         ],

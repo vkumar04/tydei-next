@@ -4,6 +4,7 @@ import type { TableCellContext, ColumnDef } from "@/components/shared/tables/tab
 import {
   getVendorContractColumns,
   RESTRICTED_CONTRACT_TOOLTIP,
+  vendorContractHref,
   type ContractWithFacility,
 } from "@/components/vendor/contracts/vendor-contract-columns"
 import { DataTable } from "@/components/shared/tables/data-table"
@@ -75,7 +76,7 @@ describe("vendor contract list — rows managed by the primary vendor", () => {
         columns={getVendorContractColumns(vi.fn(), vi.fn())}
         data={[base, restricted]}
         onRowClick={vi.fn()}
-        isRowClickable={(row) => !row.financialsRestricted}
+        isRowClickable={(row) => vendorContractHref(row) !== null}
         pagination={false}
       />,
     )
@@ -84,5 +85,24 @@ describe("vendor contract list — rows managed by the primary vendor", () => {
     expect(bodyRows).toHaveLength(2)
     expect(bodyRows.filter((r) => r.includes("cursor-pointer"))).toHaveLength(1)
     expect(bodyRows.filter((r) => r.includes('aria-disabled="true"'))).toHaveLength(1)
+  })
+
+  it("links the name of a primary-owned contract to its detail page", () => {
+    const html = cellHtml(column("name"), base)
+    expect(html).toContain('href="/vendor/contracts/c-own"')
+    expect(html).toContain(">Recon Knees</a>")
+  })
+
+  it("links a submission to its edit page", () => {
+    const pending = { ...base, id: "p-1", pendingStatus: "submitted" }
+    expect(vendorContractHref(pending)).toBe("/vendor/contracts/pending/p-1/edit")
+    expect(cellHtml(column("name"), pending)).toContain(
+      'href="/vendor/contracts/pending/p-1/edit"',
+    )
+  })
+
+  it("keeps a grouped-secondary row unlinked", () => {
+    expect(vendorContractHref(restricted)).toBeNull()
+    expect(cellHtml(column("name"), restricted)).not.toContain("<a ")
   })
 })

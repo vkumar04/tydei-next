@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { DataTable } from "@/components/shared/tables/data-table"
 import {
   getVendorContractColumns,
+  vendorContractHref,
   type ContractWithFacility,
 } from "./vendor-contract-columns"
 import { VendorContractsHero } from "./vendor-contracts-hero"
@@ -152,19 +153,10 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
 
   const isLoading = contractsLoading || pendingLoading
 
-  const restrictedIds = useMemo(
-    () => new Set(rawContractRows.filter((c) => c.financialsRestricted).map((c) => c.id)),
-    [rawContractRows],
-  )
-
   const handleView = (id: string) => {
-    if (restrictedIds.has(id)) return
-    const isPending = mappedPending.some((pc) => pc.id === id)
-    if (isPending) {
-      router.push(`/vendor/contracts/pending/${id}/edit`)
-    } else {
-      router.push(`/vendor/contracts/${id}`)
-    }
+    const row = contracts.find((c) => c.id === id)
+    const href = row ? vendorContractHref(row) : null
+    if (href) router.push(href)
   }
 
   const columns = getVendorContractColumns(handleView, (row) =>
@@ -255,7 +247,7 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
             isLoading={isLoading}
             enableColumnFilters
             onRowClick={(row) => handleView(row.id)}
-            isRowClickable={(row) => !row.financialsRestricted}
+            isRowClickable={(row) => vendorContractHref(row) !== null}
           />
         </CardContent>
       </Card>

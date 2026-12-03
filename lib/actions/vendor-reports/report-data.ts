@@ -77,8 +77,10 @@ async function getVendorContractCapitalBalance(
     const siblingRebates = await prisma.rebate.findMany({
       where: {
         contract: {
-          tieInCapitalContractId: contract.id,
-          facilityId: contract.facilityId,
+          AND: [
+            { tieInCapitalContractId: contract.id, facilityId: contract.facilityId },
+            contractsPrimaryOwnedByVendor(vendorId, divisionIds),
+          ],
         },
       },
       select: { collectionDate: true, rebateCollected: true },

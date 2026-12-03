@@ -27,6 +27,7 @@ import {
 } from "@/lib/contracts/recompute/after-cog-change"
 import { recomputeCaseSupplyContractStatus } from "@/lib/case-costing/recompute-supply"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import { assertTieInCapitalLinkForFacility } from "@/lib/contracts/tie-in-capital-link"
 import { assertCategoryIdsAssignable } from "@/lib/categories/category-scope"
 import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
@@ -150,7 +151,31 @@ async function _updateContractImpl(
     ],
   )
 
+  const linkTouched =
+    data.tieInCapitalContractId !== undefined || data.vendorId !== undefined
+  if (linkTouched) {
+    const stored = await prisma.contract.findUniqueOrThrow({
+      where: contractOwnershipWhere(id, facility.id),
+      select: { vendorId: true, tieInCapitalContractId: true },
+    })
+    const nextLink =
+      data.tieInCapitalContractId !== undefined
+        ? data.tieInCapitalContractId
+        : stored.tieInCapitalContractId
+    if (nextLink) {
+      await assertTieInCapitalLinkForFacility(prisma, {
+        targetContractId: nextLink,
+        facilityId: facility.id,
+        vendorId: data.vendorId ?? stored.vendorId,
+        contractId: id,
+      })
+    }
+  }
+
   const updateData: Prisma.ContractUpdateInput = {}
+  if (data.tieInCapitalContractId !== undefined) {
+    updateData.tieInCapitalContractId = data.tieInCapitalContractId
+  }
 
   if (data.name !== undefined) updateData.name = data.name
   if (data.contractNumber !== undefined) {

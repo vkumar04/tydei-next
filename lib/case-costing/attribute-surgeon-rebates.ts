@@ -1,3 +1,9 @@
+import {
+  caseSupplyCompliance,
+  supplyCompliancePercent,
+  type CaseSupplyCompliance,
+} from "./compliance"
+
 export interface AttributionSupply {
   isOnContract: boolean
   contractId: string | null
@@ -8,7 +14,6 @@ export interface AttributionSupply {
 export interface AttributionCase {
   surgeonName: string | null
   totalSpend: number
-  complianceStatus: string
   supplies: readonly AttributionSupply[]
 }
 
@@ -17,7 +22,7 @@ export interface SurgeonRebateRow {
   cases: number
   spend: number
   attributedRebate: number
-  complianceRate: number
+  complianceRate: number | null
 }
 
 export type SupplyRebateRule =
@@ -54,7 +59,7 @@ export function attributeRebatesToSurgeons(
   interface Acc {
     cases: number
     spend: number
-    compliant: number
+    compliance: CaseSupplyCompliance[]
     attributedRebate: number
   }
 
@@ -64,11 +69,19 @@ export function attributeRebatesToSurgeons(
     const name = c.surgeonName ?? UNKNOWN_SURGEON
     const entry =
       bySurgeon.get(name) ??
-      ({ cases: 0, spend: 0, compliant: 0, attributedRebate: 0 } satisfies Acc)
+      ({ cases: 0, spend: 0, compliance: [], attributedRebate: 0 } satisfies Acc)
 
     entry.cases += 1
     entry.spend += c.totalSpend
-    if (c.complianceStatus === "compliant") entry.compliant += 1
+    entry.compliance.push(
+      caseSupplyCompliance(
+        c.supplies.map((s) => ({
+          vendorItemNo: null,
+          isOnContract: s.isOnContract,
+          extendedCost: s.extendedCost,
+        })),
+      ),
+    )
 
     for (const s of c.supplies) {
       if (!s.isOnContract || !s.contractId) continue
@@ -86,7 +99,7 @@ export function attributeRebatesToSurgeons(
       cases: d.cases,
       spend: d.spend,
       attributedRebate: d.attributedRebate,
-      complianceRate: d.cases > 0 ? (d.compliant / d.cases) * 100 : 0,
+      complianceRate: supplyCompliancePercent(d.compliance),
     }))
     .sort((a, b) => b.attributedRebate - a.attributedRebate)
 }

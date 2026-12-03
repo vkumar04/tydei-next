@@ -22,7 +22,10 @@ import {
   type ContractCapitalScheduleResult,
 } from "@/lib/actions/contracts/tie-in"
 import { Badge } from "@/components/ui/badge"
-import { computeMinAnnualShortfall } from "@/lib/contracts/min-annual-shortfall"
+import {
+  computeMinAnnualShortfall,
+  rolling12MatchedSpendLabel,
+} from "@/lib/contracts/min-annual-shortfall"
 import { computeCapitalRetirementNeeded } from "@/lib/contracts/capital-retirement-needed"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -400,8 +403,11 @@ function TieInMinPurchaseBlock({
         <p className="mt-1 text-xl font-semibold tabular-nums">
           {shortfall.floor == null ? "—" : formatCurrency(shortfall.floor)}
         </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          Rolling-12 spend: {formatCurrency(shortfall.spend)}
+        <p
+          className="mt-1 text-[11px] text-muted-foreground"
+          data-testid="rolling12-matched-spend"
+        >
+          {rolling12MatchedSpendLabel(shortfall.spend)}
         </p>
         {data.minAnnualPurchase != null && data.minAnnualPurchaseSource === "baseline" && (
           <p className="mt-1 text-[11px] text-muted-foreground">

@@ -1,9 +1,11 @@
 "use server"
 
-import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import {
+  contractsPrimaryOwnedByVendor,
+  primaryContractOwnershipWhereVendor,
+} from "@/lib/actions/contracts-vendor-auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { prisma } from "@/lib/db"
-import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { requireFacility } from "@/lib/actions/auth"
 import { computeRebateFromPrismaTiers } from "@/lib/rebates/calculate"
@@ -27,6 +29,7 @@ import {
   type ContractTypedRebate,
 } from "@/lib/contracts/rebate-capital-filter"
 import { selectMinAnnualPurchase } from "@/lib/contracts/min-annual-selection"
+import { loadRolling12MatchedSpend } from "@/lib/contracts/rolling12-matched-spend"
 import type { CollectedRebateLike } from "@/lib/contracts/rebate-collected-filter"
 import {
   normalizeCapitalLineItems,
@@ -303,41 +306,10 @@ export async function getContractCapitalSchedule(
     commitmentCount: minAnnualPurchaseCommitmentCount,
   } = selectMinAnnualPurchase(contract.terms)
 
-  const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow()
-  const rolling12FacilityWhere = cogFacilityWhere(
+  const rolling12Spend = await loadRolling12MatchedSpend(
+    contract.id,
     contractAccrualFacilityIds(contract, facility.id),
   )
-  const [cogAgg, cogVendorAgg, periodAgg] = await Promise.all([
-    prisma.cOGRecord.aggregate({
-      where: {
-        ...rolling12FacilityWhere,
-        contractId: contract.id,
-        transactionDate: { gte: windowStart, lte: windowEnd },
-      },
-      _sum: { extendedPrice: true },
-    }),
-    prisma.cOGRecord.aggregate({
-      where: {
-        ...rolling12FacilityWhere,
-        vendorId: contract.vendorId,
-        transactionDate: { gte: windowStart, lte: windowEnd },
-      },
-      _sum: { extendedPrice: true },
-    }),
-    prisma.contractPeriod.aggregate({
-      where: {
-        contractId: contract.id,
-        periodStart: { gte: windowStart },
-        periodEnd: { lte: windowEnd },
-      },
-      _sum: { totalSpend: true },
-    }),
-  ])
-  const cogSpend = Number(cogAgg._sum.extendedPrice ?? 0)
-  const cogVendorSpend = Number(cogVendorAgg._sum.extendedPrice ?? 0)
-  const periodSpend = Number(periodAgg._sum.totalSpend ?? 0)
-  const rolling12Spend =
-    periodSpend > 0 ? periodSpend : cogSpend > 0 ? cogSpend : cogVendorSpend
 
   const paceMonthlyRunRate = rolling12Spend / 12
   const minAnnualPace =
@@ -431,6 +403,7 @@ export async function getVendorContractCapitalSchedule(
       tieInCapitalContractId: true,
       vendorId: true,
       facilityId: true,
+      contractFacilities: { select: { facilityId: true } },
       effectiveDate: true,
       amortizationShape: true,
       amortizationRows: { orderBy: { periodNumber: "asc" } },
@@ -516,8 +489,10 @@ export async function getVendorContractCapitalSchedule(
     const siblingRebates = await prisma.rebate.findMany({
       where: {
         contract: {
-          tieInCapitalContractId: contract.id,
-          vendorId: vendor.id,
+          AND: [
+            { tieInCapitalContractId: contract.id },
+            contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
+          ],
         },
       },
       select: {
@@ -560,6 +535,10 @@ export async function getVendorContractCapitalSchedule(
 
   const paidToDate = rebateAppliedToCapital + paymentsAppliedToCapital
   const remainingBalance = Math.max(0, financedPrincipal - paidToDate)
+  const rolling12Spend = await loadRolling12MatchedSpend(
+    contract.id,
+    contractParticipatingFacilityIds(contract),
+  )
 
   return serialize({
     hasSchedule: true,
@@ -582,7 +561,7 @@ export async function getVendorContractCapitalSchedule(
     minAnnualPurchaseSource: null,
     minAnnualPurchaseCommitmentCount: 0,
     minAnnualPace: null,
-    rolling12Spend: 0,
+    rolling12Spend,
     currentTierPercent: 0,
     monthsRemaining: Math.max(
       0,
