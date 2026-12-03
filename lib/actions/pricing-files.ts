@@ -25,6 +25,7 @@ import { logAudit } from "@/lib/audit"
 import {
   ensureCarveOutTermFromPricing,
   populateCarveOutTermsForContract,
+  type CarveOutNeedsConfirmation,
 } from "@/lib/contracts/populate-carveout-terms"
 import { sanitizePricingRow } from "@/lib/contracts/pricing-row-sanitize"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
@@ -503,16 +504,24 @@ export async function importContractPricing(input: {
   )
 
   if (skipPostProcessing) {
-    return { imported, carveOutLinked: 0, carveOutTermCreated: false, recomputeFailures: [] }
+    return {
+      imported,
+      carveOutLinked: 0,
+      carveOutTermCreated: false,
+      carveOutNeedsConfirmation: null,
+      recomputeFailures: [],
+    }
   }
 
   await persistConfirmedCategoryRemap(facility.id, input.categoryRemap)
 
   let carveOutLinked = 0
   let carveOutTermCreated = false
+  let carveOutNeedsConfirmation: CarveOutNeedsConfirmation | null = null
   try {
     const ensured = await ensureCarveOutTermFromPricing(input.contractId)
     carveOutTermCreated = ensured.created
+    carveOutNeedsConfirmation = ensured.needsConfirmation ?? null
   } catch (err) {
     console.warn(
       "[importContractPricing] carve-out term auto-create failed:",
@@ -555,8 +564,86 @@ export async function importContractPricing(input: {
     imported,
     carveOutLinked,
     carveOutTermCreated,
+    carveOutNeedsConfirmation,
     recomputeFailures: accrualRecomputeWarnings(accrualReport),
   }
+}
+
+export async function resolvePricingCarveOut(input: {
+  contractId: string
+  decision: "create" | "discard"
+}): Promise<{
+  carveOutTermCreated: boolean
+  carveOutLinked: number
+  ratesCleared: number
+  recomputeFailures: { step: string; reason: string }[]
+}> {
+  const { facility, user } = await requireFacility()
+  await requireCanMutate()
+  const contract = await prisma.contract.findUniqueOrThrow({
+    where: contractOwnershipWhere(input.contractId, facility.id),
+    select: { id: true, vendorId: true, additionalVendorIds: true },
+  })
+
+  if (input.decision === "discard") {
+    const hasCarveOutTerm = await prisma.contractTerm.findFirst({
+      where: { contractId: contract.id, termType: "carve_out" },
+      select: { id: true },
+    })
+    if (hasCarveOutTerm) {
+      throw new Error(
+        "This contract already has a carve-out term. Remove the term before clearing the carve-out rates.",
+      )
+    }
+    const cleared = await prisma.contractPricing.updateMany({
+      where: { contractId: contract.id, carveOutPercent: { not: null } },
+      data: { carveOutPercent: null },
+    })
+    await logAudit({
+      userId: user.id,
+      action: "pricing.carve_out_discarded",
+      entityType: "contract",
+      entityId: contract.id,
+      metadata: { ratesCleared: cleared.count },
+    })
+    return {
+      carveOutTermCreated: false,
+      carveOutLinked: 0,
+      ratesCleared: cleared.count,
+      recomputeFailures: [],
+    }
+  }
+
+  const ensured = await ensureCarveOutTermFromPricing(contract.id, { confirmed: true })
+  const populated = await populateCarveOutTermsForContract(contract.id)
+  await logAudit({
+    userId: user.id,
+    action: "pricing.carve_out_confirmed",
+    entityType: "contract",
+    entityId: contract.id,
+    metadata: { termCreated: ensured.created, productsLinked: populated.productsLinked },
+  })
+  const vendorIds = contractVendorIds(contract)
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, vendorIds, {
+    includeContractIds: [contract.id],
+  })
+  return {
+    carveOutTermCreated: ensured.created,
+    carveOutLinked: populated.productsLinked,
+    ratesCleared: 0,
+    recomputeFailures: accrualRecomputeWarnings(accrualReport),
+  }
+}
+
+export async function resolvePricingCarveOutSafe(input: {
+  contractId: string
+  decision: "create" | "discard"
+}): Promise<SafeResult<Awaited<ReturnType<typeof resolvePricingCarveOut>>>> {
+  return toSafeResult(
+    "resolvePricingCarveOut",
+    { contractId: input.contractId, decision: input.decision },
+    () => resolvePricingCarveOut(input),
+  )
 }
 
 export async function importContractPricingSafe(input: {

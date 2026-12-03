@@ -8,6 +8,55 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractOwnershipWhere, contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
+import { logAudit } from "@/lib/audit"
+import {
+  normalizeCapitalLineItems,
+  sumFinancedPrincipal,
+} from "@/lib/contracts/capital-line-items"
+import {
+  buildCustomAmortizationEntries,
+  customScheduleProblem,
+  normalizeCustomScheduleRows,
+} from "@/lib/contracts/custom-capital-schedule"
+import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
+import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import {
+  accrualRecomputeWarnings,
+  recomputeAccrualsAfterCogChange,
+} from "@/lib/contracts/recompute/after-cog-change"
+import { invalidateContractAnalytics } from "@/lib/actions/analytics/_cache"
+
+const customScheduleSchema = z.object({
+  rows: z
+    .array(
+      z.object({
+        periodNumber: z.number().int().min(1).max(600),
+        amortizationDue: z.number().min(0),
+      }),
+    )
+    .max(600),
+})
+
+export interface CustomCapitalScheduleResult {
+  shape: "symmetrical" | "custom"
+  rows: { periodNumber: number; amortizationDue: number }[]
+  recomputeFailures: { step: string; reason: string }[]
+}
+
+const SCHEDULE_CONTRACT_SELECT = {
+  id: true,
+  name: true,
+  vendorId: true,
+  additionalVendorIds: true,
+  facilityId: true,
+  amortizationShape: true,
+  contractFacilities: { select: { facilityId: true } },
+  capitalLineItems: { orderBy: { createdAt: "asc" as const } },
+  amortizationRows: {
+    orderBy: { periodNumber: "asc" as const },
+    select: { periodNumber: true, amortizationDue: true },
+  },
+} as const
 
 const lineItemInputSchema = z.object({
   description: z.string().min(1, "Description required"),
@@ -141,4 +190,136 @@ export async function deleteCapitalLineItem(itemId: string) {
     select: { id: true },
   })
   await prisma.contractCapitalLineItem.delete({ where: { id: itemId } })
+}
+
+export async function getCustomCapitalSchedule(contractId: string): Promise<{
+  shape: "symmetrical" | "custom"
+  rows: { periodNumber: number; amortizationDue: number }[]
+}> {
+  const { facility } = await requireFacility()
+  const contract = await prisma.contract.findFirstOrThrow({
+    where: contractOwnershipWhere(contractId, facility.id),
+    select: {
+      amortizationShape: true,
+      amortizationRows: {
+        orderBy: { periodNumber: "asc" },
+        select: { periodNumber: true, amortizationDue: true },
+      },
+    },
+  })
+  return serialize({
+    shape: contract.amortizationShape,
+    rows: contract.amortizationRows.map((r) => ({
+      periodNumber: r.periodNumber,
+      amortizationDue: Number(r.amortizationDue),
+    })),
+  })
+}
+
+export async function saveCustomCapitalSchedule(
+  contractId: string,
+  input: { rows: { periodNumber: number; amortizationDue: number }[] },
+  options?: { skipRecompute?: boolean },
+): Promise<CustomCapitalScheduleResult> {
+  const { facility, user } = await requireFacility()
+  await requireCanMutate()
+  const parsed = customScheduleSchema.parse(input)
+  const rows = normalizeCustomScheduleRows(parsed.rows)
+
+  const contract = await prisma.contract.findFirstOrThrow({
+    where: contractOwnershipWhere(contractId, facility.id),
+    select: SCHEDULE_CONTRACT_SELECT,
+  })
+  const before = {
+    shape: contract.amortizationShape,
+    rows: contract.amortizationRows.map((r) => ({
+      periodNumber: r.periodNumber,
+      amortizationDue: Number(r.amortizationDue),
+    })),
+  }
+
+  if (rows.length === 0) {
+    await prisma.$transaction(async (tx) => {
+      await tx.contractAmortizationSchedule.deleteMany({ where: { contractId: contract.id } })
+      await tx.contract.update({
+        where: contractOwnershipWhere(contract.id, facility.id),
+        data: { amortizationShape: "symmetrical" },
+      })
+    })
+  } else {
+    const problem = customScheduleProblem(rows)
+    if (problem) throw new Error(`Capital schedule not saved: ${problem}`)
+    const lineItems = normalizeCapitalLineItems(contract)
+    const financedPrincipal = sumFinancedPrincipal(lineItems)
+    if (lineItems.length === 0 || financedPrincipal <= 0) {
+      throw new Error(
+        "Capital schedule not saved: add a capital item with a financed amount before entering per-period amounts.",
+      )
+    }
+    const entries = buildCustomAmortizationEntries({
+      financedPrincipal,
+      annualInterestRate: lineItems[0]!.interestRate,
+      cadence: lineItems[0]!.paymentCadence,
+      rows,
+    })
+    await prisma.$transaction(async (tx) => {
+      await tx.contractAmortizationSchedule.deleteMany({ where: { contractId: contract.id } })
+      await tx.contractAmortizationSchedule.createMany({
+        data: entries.map((e) => ({
+          contractId: contract.id,
+          periodNumber: e.periodNumber,
+          openingBalance: new Prisma.Decimal(e.openingBalance.toFixed(2)),
+          interestCharge: new Prisma.Decimal(e.interestCharge.toFixed(2)),
+          principalDue: new Prisma.Decimal(e.principalDue.toFixed(2)),
+          amortizationDue: new Prisma.Decimal(e.amortizationDue.toFixed(2)),
+          closingBalance: new Prisma.Decimal(e.closingBalance.toFixed(2)),
+        })),
+      })
+      await tx.contract.update({
+        where: contractOwnershipWhere(contract.id, facility.id),
+        data: { amortizationShape: "custom" },
+      })
+    })
+  }
+
+  const after = {
+    shape: rows.length === 0 ? ("symmetrical" as const) : ("custom" as const),
+    rows: rows.map((r) => ({
+      periodNumber: r.periodNumber,
+      amortizationDue: r.amortizationDue,
+    })),
+  }
+  await logAudit({
+    userId: user.id,
+    action: "contract.capital_schedule_updated",
+    entityType: "contract",
+    entityId: contract.id,
+    metadata: { before, after },
+  })
+
+  let recomputeFailures: { step: string; reason: string }[] = []
+  if (!options?.skipRecompute) {
+    const facilityIds = contractParticipatingFacilityIds(contract)
+    const report = await recomputeAccrualsAfterCogChange(
+      facilityIds.length > 0 ? facilityIds : [facility.id],
+      contractVendorIds(contract),
+      { includeContractIds: [contract.id] },
+    )
+    recomputeFailures = accrualRecomputeWarnings(report)
+  }
+  await invalidateContractAnalytics(contract.id)
+
+  return { ...after, recomputeFailures }
+}
+
+export async function saveCustomCapitalScheduleSafe(
+  contractId: string,
+  input: { rows: { periodNumber: number; amortizationDue: number }[] },
+  options?: { skipRecompute?: boolean },
+): Promise<SafeResult<CustomCapitalScheduleResult>> {
+  return toSafeResult(
+    "saveCustomCapitalSchedule",
+    { contractId, rowCount: input.rows.length },
+    () => saveCustomCapitalSchedule(contractId, input, options),
+  )
 }

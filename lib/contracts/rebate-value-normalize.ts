@@ -40,15 +40,33 @@ export function fromDisplayRebateValue(
   return displayValue / 100
 }
 
+export interface CheckedAIRebateValue {
+  value: number
+  rejected: number | null
+}
+
+export function normalizeAIRebateValueChecked(
+  rebateType: string,
+  rebateValue: number | null | undefined,
+): CheckedAIRebateValue {
+  const v = rebateValue ?? 0
+  if (!isPercentRebateType(rebateType)) return { value: v, rejected: null }
+  const fraction = v > 1 ? v / 100 : v
+  if (fraction > 1) return { value: 0, rejected: v }
+  return { value: fraction, rejected: null }
+}
+
 export function normalizeAIRebateValue(
   rebateType: string,
   rebateValue: number | null | undefined,
 ): number {
-  const v = rebateValue ?? 0
-  if (!isPercentRebateType(rebateType)) return v
-  let fraction = v > 1 ? v / 100 : v
-  if (fraction > 1) {
-    fraction = 0
-  }
-  return fraction
+  return normalizeAIRebateValueChecked(rebateType, rebateValue).value
+}
+
+export function rejectedRebateValueMessage(
+  termName: string,
+  tierNumber: number | null | undefined,
+  rejected: number,
+): string {
+  return `"${termName}" tier ${tierNumber ?? "?"}: the extracted rebate value ${rejected.toLocaleString("en-US")} is not a valid percentage, so the tier was left at 0%. Enter the right rate, or change the rebate type if it is a dollar amount.`
 }

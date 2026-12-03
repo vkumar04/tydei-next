@@ -18,6 +18,10 @@ import { createHash } from "node:crypto"
 import { extractContractSingle } from "@/lib/ai/contract-extract-single"
 import { checkContractExtractWithJev } from "@/lib/ai/jev-contract-check"
 import {
+  sanitizeCachedExtraction,
+  sanitizeExtractedContract,
+} from "@/lib/ai/sanitize-extracted-contract"
+import {
   runChunkedExtraction,
   MAX_PAGES_PER_CHUNK,
   FALLBACK_PAGES_PER_CHUNK,
@@ -132,6 +136,8 @@ ${text.trim()}`,
           { status: 422 }
         )
       }
+      const sanitizedText = sanitizeExtractedContract(extracted)
+      extracted = sanitizedText.extracted
       await recordContractExtractionUsage(session.user.id, session.user.name ?? session.user.email ?? "Unknown", `Extracted contract: ${extracted.contractName ?? "Untitled"}`, "[extract-contract]")
       const reviewWarnings = await checkContractExtractWithJev({
         extracted,
@@ -142,7 +148,7 @@ ${text.trim()}`,
       return Response.json({
         extracted,
         confidence: 0.9,
-        reviewWarnings,
+        reviewWarnings: [...sanitizedText.warnings, ...reviewWarnings],
       })
     }
 
@@ -218,7 +224,7 @@ ${text.trim()}`,
       )
       return Response.json({
         success: true,
-        extracted: cached.extracted,
+        extracted: sanitizeCachedExtraction(cached.extracted),
         confidence: cached.confidence ?? 0.9,
         s3Key: cached.s3Key,
         cached: true,
@@ -362,6 +368,9 @@ ${text.trim()}`,
       )
     }
 
+    const sanitized = sanitizeExtractedContract(extracted)
+    extracted = sanitized.extracted
+
     await recordContractExtractionUsage(
       session.user.id,
       session.user.name ?? session.user.email ?? "Unknown",
@@ -409,7 +418,7 @@ ${text.trim()}`,
       confidence: 0.9,
       s3Key,
       cached: false,
-      reviewWarnings,
+      reviewWarnings: [...sanitized.warnings, ...reviewWarnings],
       pdfText: pdfTextLayer,
     })
   } catch (error) {

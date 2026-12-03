@@ -7,9 +7,12 @@ import { calculateTieInCapital } from "@/lib/rebates/engine/tie-in-capital"
 import { buildRebateConfigFromPrisma } from "@/lib/rebates/prisma-engine-bridge"
 import {
   normalizeCapitalLineItems,
+  sumCapitalCost,
+  sumInitialSales,
   type NormalizedCapitalLineItem,
 } from "@/lib/contracts/capital-line-items"
 import type {
+  AmortizationEntry,
   PeriodData,
   PurchaseRecord,
   RebateResult,
@@ -79,6 +82,7 @@ export async function getTieInCapitalForContractPeriod(
         orderBy: { createdAt: "asc" },
       },
       capitalLineItems: { orderBy: { createdAt: "asc" } },
+      amortizationRows: { orderBy: { periodNumber: "asc" } },
       contractFacilities: { select: { facilityId: true } },
     },
   })
@@ -171,13 +175,38 @@ export async function getTieInCapitalForContractPeriod(
   const periodNumber = input.periodNumber ?? 1
   const carriedForwardShortfall = input.carriedForwardShortfall ?? 0
 
-  const perLine: TieInCapitalPerLineResult[] = lineItems.map((item) =>
+  const storedSchedule: AmortizationEntry[] =
+    contract.amortizationShape === "custom"
+      ? contract.amortizationRows.map((r) => ({
+          periodNumber: r.periodNumber,
+          openingBalance: Number(r.openingBalance),
+          interestCharge: Number(r.interestCharge),
+          principalDue: Number(r.principalDue),
+          amortizationDue: Number(r.amortizationDue),
+          closingBalance: Number(r.closingBalance),
+        }))
+      : []
+  const evaluatedItems: NormalizedCapitalLineItem[] =
+    storedSchedule.length > 0
+      ? [
+          {
+            ...lineItems[0]!,
+            description:
+              lineItems.length === 1 ? lineItems[0]!.description : "Capital schedule",
+            contractTotal: sumCapitalCost(lineItems),
+            initialSales: sumInitialSales(lineItems),
+          },
+        ]
+      : lineItems
+
+  const perLine: TieInCapitalPerLineResult[] = evaluatedItems.map((item) =>
     evaluateLine({
       item,
       nestedConfig,
       periodData,
       periodNumber,
       carriedForwardShortfall,
+      storedSchedule,
     }),
   )
 
@@ -225,6 +254,7 @@ function evaluateLine(args: {
   periodData: PeriodData
   periodNumber: number
   carriedForwardShortfall: number
+  storedSchedule: readonly AmortizationEntry[]
 }): TieInCapitalPerLineResult {
   const {
     item,
@@ -232,6 +262,7 @@ function evaluateLine(args: {
     periodData,
     periodNumber,
     carriedForwardShortfall,
+    storedSchedule,
   } = args
 
   const tieInConfig: TieInCapitalConfig = {
@@ -248,6 +279,7 @@ function evaluateLine(args: {
   const engineResult = calculateTieInCapital(tieInConfig, periodData, {
     periodNumber,
     carriedForwardShortfall,
+    storedSchedule,
   })
 
   return {

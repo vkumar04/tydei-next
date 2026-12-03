@@ -42,6 +42,15 @@ export const createPendingContractSchema = z.object({
         paymentCadence: z
           .enum(["monthly", "quarterly", "semi_annual", "annual"])
           .default("monthly"),
+        customRows: z
+          .array(
+            z.object({
+              periodNumber: z.number().int().min(1).max(600),
+              amortizationDue: z.number().min(0),
+            }),
+          )
+          .max(600)
+          .optional(),
       }),
     )
     .optional(),

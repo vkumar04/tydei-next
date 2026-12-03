@@ -10,9 +10,19 @@ import { ArrowLeft, Loader2, Save } from "lucide-react"
 import { useContractForm } from "@/hooks/use-contract-form"
 import { useCreateContract } from "@/hooks/use-contracts"
 import { createContractDocumentSafe } from "@/lib/actions/contracts/document-attach"
-import { importContractPricingSafe, type ContractPricingItem } from "@/lib/actions/pricing-files"
+import {
+  importContractPricingSafe,
+  resolvePricingCarveOutSafe,
+  type ContractPricingItem,
+} from "@/lib/actions/pricing-files"
 import { parsePricingFile, buildPricingItems } from "@/lib/utils/parse-pricing-file"
-import { createCategory, getCategories, getMappedCategoryUniverse, type CategoryOption } from "@/lib/actions/categories"
+import {
+  createCategory,
+  getCategories,
+  getMappedCategoryUniverse,
+  resolveExtractedScopeCategories,
+  type CategoryOption,
+} from "@/lib/actions/categories"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { computePricingVsCOG } from "@/lib/actions/cog-records"
 import { deriveContractTotalFromCOG } from "@/lib/actions/contracts/derive-from-cog"
@@ -23,7 +33,26 @@ import type {
   TermFormValues,
   TierInput,
 } from "@/lib/validators/contract-terms"
-import { normalizeAIRebateValue, toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
+import {
+  normalizeAIRebateValueChecked,
+  rejectedRebateValueMessage,
+  toDisplayRebateValue,
+} from "@/lib/contracts/rebate-value-normalize"
+import {
+  buildEquipmentContributionSchedule,
+  describeDroppedTerm,
+  describeUnknownTypeTerm,
+  extractedEvaluationPeriod,
+  extractedTermScope,
+  prepareExtractedTerms,
+} from "@/lib/ai/extracted-terms"
+import { findTermScopeWarnings } from "@/lib/ai/cross-field-warnings"
+import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
+import {
+  CarveOutConfirmDialog,
+  type CarveOutDecision,
+} from "@/components/pricing/carve-out-confirm-dialog"
+import type { CarveOutNeedsConfirmation } from "@/lib/contracts/populate-carveout-terms"
 import { computeContractYears } from "@/lib/contracts/term-years"
 import { selectScopeableCategories } from "@/lib/contracts/scopeable-categories"
 import { applyCategoryRemap } from "@/lib/categories/apply-category-remap"
@@ -37,10 +66,14 @@ import { EntryModeTabs } from "@/components/vendor/contracts/submission"
 import {
   CapitalLineItemsEditor,
   buildSeededCapitalLineItem,
+  customScheduleRowsToSave,
   resolveSeededFinancedTotal,
   type CapitalLineItemDraft,
 } from "@/components/contracts/capital-line-items-editor"
-import { createCapitalLineItemSafe } from "@/lib/actions/contracts/capital-line-items"
+import {
+  createCapitalLineItemSafe,
+  saveCustomCapitalScheduleSafe,
+} from "@/lib/actions/contracts/capital-line-items"
 import {
   matchOrCreateVendorId,
   deriveRebatePayPeriod,
@@ -118,6 +151,16 @@ export function NewContractClient({
     setTerms,
   } = useContractForm()
   const createMutation = useCreateContract()
+  const [extractionNotes, setExtractionNotes] = useState<string[]>([])
+  const [extractedScopes, setExtractedScopes] = useState<
+    { termName: string; appliesTo: string | null }[]
+  >([])
+  const [extractedCategoryNames, setExtractedCategoryNames] = useState<string[]>([])
+  const [carveOutPrompt, setCarveOutPrompt] = useState<{
+    contractId: string
+    info: CarveOutNeedsConfirmation
+  } | null>(null)
+  const carveOutResolverRef = useRef<(() => void) | null>(null)
   const [finalizing, setFinalizing] = useState(false)
   const [pricingPercent, setPricingPercent] = useState<number | null>(null)
   const [aiTermCount, setAiTermCount] = useState<number | null>(null)
@@ -344,20 +387,71 @@ export function NewContractClient({
     }
     if (data.description) form.setValue("description", data.description)
 
-    if (data.contractType === "tie_in" || data.contractType === "capital") {
+    const prepared = prepareExtractedTerms(data.terms)
+    const notes: string[] = [
+      ...prepared.dropped.map(describeDroppedTerm),
+      ...prepared.unknownTypeTerms.map(describeUnknownTypeTerm),
+    ]
+    const equipmentSchedule =
+      prepared.equipmentTerms.length > 0
+        ? buildEquipmentContributionSchedule({
+            term: prepared.equipmentTerms[0]!,
+            paymentCadence: data.paymentCadence,
+            termMonths: data.termMonths,
+            capitalCost: data.capitalCost,
+          })
+        : null
+    if (equipmentSchedule) {
+      notes.push(
+        `"${equipmentSchedule.termName}" is an equipment contribution schedule. Its ${equipmentSchedule.rows.length} scheduled amounts were put on the capital schedule below, not into rebate tiers.`,
+        ...equipmentSchedule.warnings,
+      )
+      if (data.contractType !== "tie_in" && data.contractType !== "capital") {
+        form.setValue("contractType", "tie_in")
+        notes.push(
+          "The contract type was set to Tie-In because the contract carries an equipment contribution schedule.",
+        )
+      }
+    } else if (prepared.equipmentTerms.length > 0) {
+      notes.push(
+        `"${prepared.equipmentTerms[0]!.termName ?? "Equipment schedule"}" looks like an equipment contribution schedule but carries no amounts. Enter the per-period amounts on the capital item.`,
+      )
+    }
+    for (const extra of prepared.equipmentTerms.slice(1)) {
+      notes.push(
+        `"${extra.termName ?? "Equipment schedule"}" is a second equipment schedule and was not added. Enter it on the capital item by hand.`,
+      )
+    }
+
+    if (
+      data.contractType === "tie_in" ||
+      data.contractType === "capital" ||
+      equipmentSchedule
+    ) {
+      const stepMonths =
+        equipmentSchedule?.cadence === "annual"
+          ? 12
+          : equipmentSchedule?.cadence === "semi_annual"
+            ? 6
+            : equipmentSchedule?.cadence === "quarterly"
+              ? 3
+              : 1
       setCapitalItems([
         buildSeededCapitalLineItem({
           financedTotal: resolveSeededFinancedTotal({
             capitalCost: data.capitalCost,
             totalValue: data.totalValue,
-            fallback: form.getValues("annualValue"),
+            fallback: equipmentSchedule?.total ?? form.getValues("annualValue"),
           }),
           description: data.description,
           contractName: data.contractName,
           downPayment: data.downPayment,
           interestRatePercent: data.interestRatePercent,
-          termMonths: data.termMonths,
-          paymentCadence: data.paymentCadence,
+          termMonths: equipmentSchedule
+            ? equipmentSchedule.rows.length * stepMonths
+            : data.termMonths,
+          paymentCadence: equipmentSchedule?.cadence ?? data.paymentCadence,
+          customRows: equipmentSchedule?.rows,
         }),
       ])
     }
@@ -380,41 +474,48 @@ export function NewContractClient({
       }
     }
 
-    const mapTermType = (t: string): TermFormValues["termType"] => {
-      const typeMap: Record<string, TermFormValues["termType"]> = {
-        spend_rebate: "spend_rebate",
-        volume_rebate: "volume_rebate",
-        price_reduction: "price_reduction",
-        market_share: "market_share",
-        market_share_price_reduction: "market_share_price_reduction",
-        capitated_price_reduction: "capitated_price_reduction",
-        capitated_pricing_rebate: "capitated_pricing_rebate",
-        growth_rebate: "spend_rebate",
-        compliance_rebate: "compliance_rebate",
-        fixed_fee: "fixed_fee",
-        locked_pricing: "locked_pricing",
-        rebate_per_use: "rebate_per_use",
-        po_rebate: "po_rebate",
-        carve_out: "carve_out",
-        payment_rebate: "payment_rebate",
-      }
-      const normalized = t.toLowerCase().replace(/[\s-]/g, "_")
-      return typeMap[normalized] ?? "spend_rebate"
-    }
-
     const mapBaselineType = (t: string): TermFormValues["baselineType"] => {
       if (t.toLowerCase().includes("volume") || t.toLowerCase().includes("unit")) return "volume_based"
       if (t.toLowerCase().includes("growth")) return "growth_based"
       return "spend_based"
     }
 
-    const extractedTerms = data.terms ?? []
+    const extractedTerms = prepared.rebateTerms
     setAiTermCount(extractedTerms.length)
+    const scopes = extractedTerms.map((t) => extractedTermScope(t.appliesTo))
+    setExtractedScopes(
+      extractedTerms.map((t) => ({ termName: t.termName, appliesTo: t.appliesTo ?? null })),
+    )
+    setExtractedCategoryNames(
+      [data.productCategory, ...(data.productCategories ?? [])].filter(
+        (c): c is string => !!c,
+      ),
+    )
+    const scopeLabels = scopes
+      .map((sc) => sc.scopeLabel)
+      .filter((l): l is string => !!l)
+    let resolvedScopes: Record<string, { id: string; name: string }[]> = {}
+    if (scopeLabels.length > 0) {
+      try {
+        resolvedScopes = await resolveExtractedScopeCategories(scopeLabels)
+      } catch (err) {
+        console.error("[new-contract] resolveExtractedScopeCategories failed", err)
+      }
+    }
     if (extractedTerms.length > 0) {
       setTerms(
-        extractedTerms.map((t) => {
-          const termType = mapTermType(t.termType)
+        extractedTerms.map((t, termIdx) => {
+          const termType: TermFormValues["termType"] = t.mappedTermType
           const baselineType = mapBaselineType(t.termType)
+          const scope = scopes[termIdx]!
+          const scopeMatches = scope.scopeLabel ? (resolvedScopes[scope.scopeLabel] ?? []) : []
+          if (scope.appliesTo === "specific_category") {
+            notes.push(
+              scopeMatches.length > 0
+                ? `"${t.termName}" is limited to ${scope.scopeLabel ? `"${scope.scopeLabel}"` : "a category"}: its scope was set to ${scopeMatches.map((m) => m.name).join(", ")}. Check it.`
+                : `"${t.termName}" is limited to ${scope.scopeLabel ? `"${scope.scopeLabel}"` : "a category"}, which matches none of your categories. Choose its category before saving.`,
+            )
+          }
           const sortedTiers = [...(t.tiers ?? [])].sort(
             (a, b) => (a.tierNumber ?? 0) - (b.tierNumber ?? 0),
           )
@@ -440,15 +541,16 @@ export function NewContractClient({
             const next = sortedTiers[idx + 1]
             const derivedSpendMax =
               next?.spendMin != null ? next.spendMin - 1 : undefined
+            const checked = normalizeAIRebateValueChecked(tierRebateType, tier.rebateValue)
+            if (checked.rejected !== null) {
+              notes.push(rejectedRebateValueMessage(t.termName, tier.tierNumber, checked.rejected))
+            }
             return {
               tierNumber: tier.tierNumber,
               spendMin: tier.spendMin ?? 0,
               spendMax: derivedSpendMax,
               rebateType: tierRebateType,
-              rebateValue: normalizeAIRebateValue(
-                tierRebateType,
-                tier.rebateValue,
-              ),
+              rebateValue: checked.value,
             }
           })
           const displayRebates = normalizedTiers.map((tr) =>
@@ -465,15 +567,25 @@ export function NewContractClient({
             termName: smartName,
             termType,
             baselineType,
-            evaluationPeriod: "annual" as const,
+            evaluationPeriod: extractedEvaluationPeriod(t) ?? "annual",
             paymentTiming: "quarterly" as const,
-            appliesTo: "all_products" as const,
+            appliesTo: scope.appliesTo,
+            ...(scope.appliesTo === "specific_category"
+              ? { scopedCategoryIds: scopeMatches.map((m) => m.id) }
+              : {}),
             rebateMethod: "cumulative" as const,
             effectiveStart: data.effectiveDate ?? "",
             effectiveEnd: data.expirationDate ?? "",
             tiers: normalizedTiers,
           }
         })
+      )
+    }
+    setExtractionNotes(Array.from(new Set(notes)))
+    if (notes.length > 0) {
+      toast.warning(
+        `${notes.length} extraction ${notes.length === 1 ? "note needs" : "notes need"} review. See "Extraction notes" on the form.`,
+        { duration: 10_000 },
       )
     }
 
@@ -484,6 +596,44 @@ export function NewContractClient({
     } else {
       toast.success("Contract data extracted — review the form below and submit")
     }
+  }
+
+  function termScopesAreChosen(): boolean {
+    const missing = missingCategoryScopeTerms(terms)
+    if (missing.length === 0) return true
+    toast.error(
+      `Choose a category for ${missing.map((n) => `"${n}"`).join(", ")}, or set the Product Scope to All Products, before saving.`,
+    )
+    return false
+  }
+
+  function closeCarveOutPrompt() {
+    setCarveOutPrompt(null)
+    carveOutResolverRef.current?.()
+    carveOutResolverRef.current = null
+  }
+
+  async function handleCarveOutDecision(decision: CarveOutDecision) {
+    if (!carveOutPrompt) return
+    const result = await resolvePricingCarveOutSafe({
+      contractId: carveOutPrompt.contractId,
+      decision,
+    })
+    if (!result.ok) {
+      toast.error(`Carve-out update failed: ${result.error}`)
+      return
+    }
+    if (decision === "create") {
+      toast.success(
+        `Carve-out term created with ${result.data.carveOutLinked.toLocaleString()} items`,
+      )
+      warnRecomputeFailures("Carve-out term", result.data)
+    } else {
+      toast.success(
+        `Cleared the carve-out rate on ${result.data.ratesCleared.toLocaleString()} items`,
+      )
+    }
+    closeCarveOutPrompt()
   }
 
   async function handleSubmit() {
@@ -504,6 +654,29 @@ export function NewContractClient({
         "Add at least one Capital / Leased Item before saving a tie-in or capital contract.",
       )
       return
+    }
+
+    if (!termScopesAreChosen()) return
+
+    if (extractionComplete) {
+      const scopeWarnings = findTermScopeWarnings({
+        terms: terms.map((t) => ({
+          termName: t.termName,
+          appliesTo: t.appliesTo,
+          extractedAppliesTo:
+            extractedScopes.find((e) => e.termName === t.termName)?.appliesTo ?? null,
+        })),
+        categories: [...extractedCategoryNames, ...liveCategories.map((c) => c.name)],
+      })
+      if (
+        scopeWarnings.length > 0 &&
+        typeof window !== "undefined" &&
+        !window.confirm(
+          `${scopeWarnings.map((w) => w.message).join("\n\n")}\n\nCreate the contract anyway?`,
+        )
+      ) {
+        return
+      }
     }
 
     if (aiTermCount !== null && terms.length < aiTermCount) {
@@ -554,6 +727,19 @@ export function NewContractClient({
         toast.error(`Contract saved, but a capital line item failed to persist: ${res.error}`)
       }
     }
+    const customSchedule = customScheduleRowsToSave(capitalItems)
+    if (customSchedule.unsupported) {
+      toast.warning(
+        "Per-period capital amounts are saved only when the contract has one capital item. The even-split schedule was kept.",
+      )
+    } else if (customSchedule.rows.length > 0) {
+      const res = await saveCustomCapitalScheduleSafe(contractId, { rows: customSchedule.rows })
+      if (!res.ok) {
+        toast.error(`Contract saved, but the capital schedule failed to persist: ${res.error}`)
+      } else {
+        warnRecomputeFailures("Capital schedule", res.data)
+      }
+    }
     if (pricingItems.length > 0) {
       const PRICING_CHUNK_SIZE = 2000
       const total = pricingItems.length
@@ -583,7 +769,18 @@ export function NewContractClient({
           )
           break
         }
-        if (isLast) warnRecomputeFailures("Pricing import", res.data)
+        if (isLast) {
+          warnRecomputeFailures("Pricing import", res.data)
+          const needsConfirmation =
+            "carveOutNeedsConfirmation" in res.data ? res.data.carveOutNeedsConfirmation : null
+          if (needsConfirmation) {
+            setPricingPercent(null)
+            await new Promise<void>((resolve) => {
+              carveOutResolverRef.current = resolve
+              setCarveOutPrompt({ contractId, info: needsConfirmation })
+            })
+          }
+        }
         const done = Math.min(total, (index + 1) * PRICING_CHUNK_SIZE)
         setPricingPercent(Math.round((done / total) * 100))
       }
@@ -622,6 +819,7 @@ export function NewContractClient({
       toast.error("Please enter a contract name")
       return
     }
+    if (!termScopesAreChosen()) return
 
     const contract = await createMutation.mutateAsync({
       ...values,
@@ -730,6 +928,33 @@ export function NewContractClient({
             setPricingFileName(null)
           }}
         />
+
+        <CarveOutConfirmDialog
+          info={carveOutPrompt?.info ?? null}
+          onDecide={handleCarveOutDecision}
+          onDismiss={closeCarveOutPrompt}
+        />
+
+        {extractionNotes.length > 0 && (
+          <Card
+            className="border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30"
+            data-testid="extraction-notes"
+          >
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Extraction notes</CardTitle>
+              <CardDescription>
+                Check these before saving. Nothing was changed silently.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                {extractionNotes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        )}
 
         <ContractFormBasicInfo
           form={form}

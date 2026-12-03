@@ -15,6 +15,7 @@ import { zeroResult } from "./types"
 export interface TieInCapitalOptions extends EngineOptions {
   periodNumber?: number
   carriedForwardShortfall?: number
+  storedSchedule?: readonly AmortizationEntry[]
 }
 
 function evaluateNestedEngine(
@@ -52,12 +53,15 @@ export function calculateTieInCapital(
     0,
     config.capitalCost - (config.downPayment ?? 0),
   )
-  const schedule = buildTieInAmortizationSchedule({
-    capitalCost: financedPrincipal,
-    interestRate: config.interestRate,
-    termMonths: config.termMonths,
-    period: config.period,
-  })
+  const schedule =
+    options?.storedSchedule && options.storedSchedule.length > 0
+      ? [...options.storedSchedule]
+      : buildTieInAmortizationSchedule({
+          capitalCost: financedPrincipal,
+          interestRate: config.interestRate,
+          termMonths: config.termMonths,
+          period: config.period,
+        })
 
   if (periodNumber < 1 || periodNumber > schedule.length) {
     const result = zeroResult("TIE_IN_CAPITAL", periodLabel)

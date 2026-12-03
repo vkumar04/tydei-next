@@ -9,7 +9,15 @@ import {
   getContractPricing,
   type ContractPricingItem,
 } from "@/lib/actions/pricing-files"
-import type { importContractPricingSafe } from "@/lib/actions/pricing-files"
+import {
+  resolvePricingCarveOutSafe,
+  type importContractPricingSafe,
+} from "@/lib/actions/pricing-files"
+import type { CarveOutNeedsConfirmation } from "@/lib/contracts/populate-carveout-terms"
+import {
+  CarveOutConfirmDialog,
+  type CarveOutDecision,
+} from "@/components/pricing/carve-out-confirm-dialog"
 import {
   parsePricingFile,
   buildPricingItems,
@@ -61,6 +69,7 @@ export function ContractPricingTab({
   const [remapOpen, setRemapOpen] = useState(false)
   const [pendingItems, setPendingItems] = useState<ContractPricingItem[]>([])
   const [detectedCategories, setDetectedCategories] = useState<string[]>([])
+  const [carveOutPrompt, setCarveOutPrompt] = useState<CarveOutNeedsConfirmation | null>(null)
 
   const pricingQueryKey = queryKeys.contracts.pricing(contractId)
   const { data: pricing, isLoading } = useQuery({
@@ -89,6 +98,30 @@ export function ContractPricingTab({
     toast.success(`Imported ${result.data.imported} pricing records`)
     warnRecomputeFailures("Pricing import", result.data)
     await queryClient.invalidateQueries({ queryKey: pricingQueryKey })
+    if ("carveOutNeedsConfirmation" in result.data && result.data.carveOutNeedsConfirmation) {
+      setCarveOutPrompt(result.data.carveOutNeedsConfirmation)
+    }
+  }
+
+  async function handleCarveOutDecision(decision: CarveOutDecision) {
+    const result = await resolvePricingCarveOutSafe({ contractId, decision })
+    if (!result.ok) {
+      toast.error(`Carve-out update failed: ${result.error}`)
+      return
+    }
+    setCarveOutPrompt(null)
+    if (decision === "create") {
+      toast.success(
+        `Carve-out term created with ${result.data.carveOutLinked.toLocaleString()} items`,
+      )
+      warnRecomputeFailures("Carve-out term", result.data)
+    } else {
+      toast.success(
+        `Cleared the carve-out rate on ${result.data.ratesCleared.toLocaleString()} items`,
+      )
+    }
+    await queryClient.invalidateQueries({ queryKey: pricingQueryKey })
+    await queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
   }
 
   async function importWithRemapStep(items: ContractPricingItem[]) {
@@ -354,6 +387,11 @@ export function ContractPricingTab({
           setCategoryMapOpen(o)
           if (!o) void queryClient.invalidateQueries({ queryKey: pricingQueryKey })
         }}
+      />
+      <CarveOutConfirmDialog
+        info={carveOutPrompt}
+        onDecide={handleCarveOutDecision}
+        onDismiss={() => setCarveOutPrompt(null)}
       />
       <PricingCategoryRemapDialog
         open={remapOpen}

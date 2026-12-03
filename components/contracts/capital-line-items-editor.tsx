@@ -35,6 +35,16 @@ export interface CapitalLineItemDraft {
   termMonths: number
   paymentType: "fixed" | "variable"
   paymentCadence: "monthly" | "quarterly" | "semi_annual" | "annual"
+  customRows?: { periodNumber: number; amortizationDue: number }[]
+}
+
+export function customScheduleRowsToSave(
+  items: readonly CapitalLineItemDraft[],
+): { rows: { periodNumber: number; amortizationDue: number }[]; unsupported: boolean } {
+  const variable = items.filter((i) => i.paymentType === "variable")
+  if (variable.length === 0) return { rows: [], unsupported: false }
+  if (items.length !== 1) return { rows: [], unsupported: true }
+  return { rows: variable[0]!.customRows ?? [], unsupported: false }
 }
 
 export function makeEmptyCapitalLineItem(): CapitalLineItemDraft {
@@ -60,6 +70,7 @@ export interface SeedCapitalLineItemInput {
   interestRatePercent?: number | null
   termMonths?: number | null
   paymentCadence?: CapitalLineItemDraft["paymentCadence"] | null
+  customRows?: { periodNumber: number; amortizationDue: number }[] | null
 }
 
 export function resolveSeededFinancedTotal(input: {
@@ -86,6 +97,9 @@ export function buildSeededCapitalLineItem(
     interestRatePercent: input.interestRatePercent ?? 0,
     termMonths: input.termMonths ?? 60,
     paymentCadence: input.paymentCadence ?? "monthly",
+    ...(input.customRows && input.customRows.length > 0
+      ? { paymentType: "variable" as const, customRows: input.customRows }
+      : {}),
   }
 }
 
@@ -384,7 +398,10 @@ export function CapitalLineItemsEditor({
                                 ? "custom"
                                 : "symmetrical"
                             }
-                            onCustomRowsChange={() => {}}
+                            customRows={item.customRows}
+                            onCustomRowsChange={(rows) =>
+                              update(item._uid, { customRows: rows })
+                            }
                           />
                         </div>
                       )}

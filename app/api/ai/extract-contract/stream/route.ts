@@ -9,6 +9,10 @@ import { uploadFile } from "@/lib/storage"
 import type { ExtractedContractData } from "@/lib/ai/schemas"
 import { extractContractSingle } from "@/lib/ai/contract-extract-single"
 import { checkContractExtractWithJev } from "@/lib/ai/jev-contract-check"
+import {
+  sanitizeCachedExtraction,
+  sanitizeExtractedContract,
+} from "@/lib/ai/sanitize-extracted-contract"
 import { extractPdfText } from "@/lib/ai/pdf-text-helper"
 import {
   runChunkedExtraction,
@@ -139,7 +143,7 @@ export async function POST(req: Request) {
     const body = new ReadableStream({
       start(controller) {
         const payload = {
-          extracted: cached.extracted,
+          extracted: sanitizeCachedExtraction(cached.extracted),
           confidence: cached.confidence ?? 0.9,
           s3Key: cached.s3Key,
           cached: true,
@@ -179,7 +183,7 @@ export async function POST(req: Request) {
 
   if (pdfText.pageCount > MAX_PAGES_PER_CHUNK || !pdfText.hasTextLayer) {
     try {
-      const { merged, chunkCount } = await runChunkedExtraction({
+      const { merged: rawMerged, chunkCount } = await runChunkedExtraction({
         fileData,
         fileName: file.name,
         pageCount: pdfText.pageCount,
@@ -188,6 +192,8 @@ export async function POST(req: Request) {
         abortSignal: req.signal,
         logPrefix: "[extract-contract/stream]",
       })
+      const sanitizedMerged = sanitizeExtractedContract(rawMerged)
+      const merged = sanitizedMerged.extracted
       const reviewWarnings = await checkContractExtractWithJev({
         extracted: merged,
         text: pdfText.hasTextLayer ? pdfText.text : null,
@@ -210,7 +216,7 @@ export async function POST(req: Request) {
           extracted: merged,
           confidence: 0.9,
           s3Key,
-          reviewWarnings,
+          reviewWarnings: [...sanitizedMerged.warnings, ...reviewWarnings],
           chunked: { chunks: chunkCount, pages: pdfText.pageCount },
           done: true,
         },
@@ -300,6 +306,8 @@ export async function POST(req: Request) {
       }
     }
 
+    const sanitized = sanitizeExtractedContract(extracted)
+    extracted = sanitized.extracted
     const reviewWarnings = await checkContractExtractWithJev({
       extracted,
       text: pdfText.text,
@@ -315,7 +323,15 @@ export async function POST(req: Request) {
       extracted: extracted as object,
       s3Key,
     })
-    return buildExtractedResponse({ extracted, s3Key, reviewWarnings, done: true }, s3Key)
+    return buildExtractedResponse(
+      {
+        extracted,
+        s3Key,
+        reviewWarnings: [...sanitized.warnings, ...reviewWarnings],
+        done: true,
+      },
+      s3Key,
+    )
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       return new Response(null, { status: 499 })

@@ -37,7 +37,10 @@ import {
   extractPendingPricingItems,
   extractPendingTerms,
   buildCapitalLineItemsFromPending,
+  extractPendingCustomSchedule,
 } from "@/lib/contracts/pending-extract"
+import { buildCustomAmortizationEntries } from "@/lib/contracts/custom-capital-schedule"
+import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import {
   notifyFacilityOfPendingContract,
   notifyVendorOfPendingDecision,
@@ -118,9 +121,36 @@ async function materializePending(
           }),
           ...(() => {
             const items = buildCapitalLineItemsFromPending(pending)
-            return items.length > 0
-              ? { capitalLineItems: { create: items } }
-              : {}
+            if (items.length === 0) return {}
+            const customRows = extractPendingCustomSchedule(pending.capitalLineItems)
+            const first = items[0]!
+            const financed = Math.max(
+              0,
+              Number(first.contractTotal) - Number(first.initialSales),
+            )
+            if (customRows.length === 0 || financed <= 0) {
+              return { capitalLineItems: { create: items } }
+            }
+            const entries = buildCustomAmortizationEntries({
+              financedPrincipal: financed,
+              annualInterestRate: Number(first.interestRate),
+              cadence: normalizeCadence(first.paymentCadence),
+              rows: customRows,
+            })
+            return {
+              capitalLineItems: { create: items },
+              amortizationShape: "custom" as const,
+              amortizationRows: {
+                create: entries.map((e) => ({
+                  periodNumber: e.periodNumber,
+                  openingBalance: e.openingBalance.toFixed(2),
+                  interestCharge: e.interestCharge.toFixed(2),
+                  principalDue: e.principalDue.toFixed(2),
+                  amortizationDue: e.amortizationDue.toFixed(2),
+                  closingBalance: e.closingBalance.toFixed(2),
+                })),
+              },
+            }
           })(),
           ...(pending.tieInContractId != null && {
             tieInCapitalContractId: pending.tieInContractId,
