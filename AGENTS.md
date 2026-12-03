@@ -863,7 +863,10 @@ never the test.
   edit form sends `capitalLineItems` only when an item changed, which re-runs
   the per-period balance check for that save. A save whose contract type is
   not capital or tie-in clears the items and the capital columns, so the
-  dialog and approval both show none. A line is `variable` only when approval
+  dialog and approval both show none. Capital items or values sent for such
+  a type are refused by `createPendingContract` and `updatePendingContract`
+  (`sendsCapitalValues`), including an update that omits the type while the
+  stored type is not capital or tie-in. A line is `variable` only when approval
   stores per-period amounts.
 - **A review decision names the version it was made on.**
   `updatePendingContract` edits only a draft, rejected or revision-requested
@@ -875,7 +878,11 @@ never the test.
   a submission that is no longer `submitted` with "This submission changed
   since you opened it. Reload to review the latest version." The status
   write repeats the check in its `where`, so a change between the read and
-  the write is refused too.
+  the write is refused too. The refusal is returned, not thrown
+  (`PendingReviewResult`, `lib/contracts/pending-review-result.ts`:
+  `{ ok: false, error, code: "stale_review" }`), because production redacts
+  a thrown server-action message; the hooks in `hooks/use-pending-contracts.ts`
+  show `error` and invalidate the pending list. Other failures still throw.
 - **Vendor COG is re-matched per division.** Every vendor COG re-match goes
   through `recomputeVendorCogPerDivision(vendorId, divisionIds)`
   (`lib/cog/vendor-cog-recompute.ts`): each division's rows are matched

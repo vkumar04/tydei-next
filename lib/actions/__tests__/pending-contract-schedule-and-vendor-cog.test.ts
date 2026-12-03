@@ -280,6 +280,7 @@ describe("updatePendingContract — capital schedule balance", () => {
 
   it("checks the stored amounts when only the shape is sent, scoped to the caller's vendor", async () => {
     mocks.pendingFindFirst.mockResolvedValue({
+      contractType: "capital",
       capitalLineItems: [capitalItem(SHORT_INSTALLMENTS)],
       amortizationShape: "symmetrical",
     })
@@ -291,17 +292,18 @@ describe("updatePendingContract — capital schedule balance", () => {
   })
 
   it("checks new amounts against the stored shape", async () => {
-    mocks.pendingFindFirst.mockResolvedValue({ capitalLineItems: null, amortizationShape: "custom" })
+    mocks.pendingFindFirst.mockResolvedValue({ contractType: "capital", capitalLineItems: null, amortizationShape: "custom" })
     await expect(
       updatePendingContract("pend-1", { capitalLineItems: [capitalItem(SHORT_INSTALLMENTS)] }),
     ).rejects.toThrow(/per-period capital amounts were not accepted/)
-    mocks.pendingFindFirst.mockResolvedValue({ capitalLineItems: null, amortizationShape: "symmetrical" })
+    mocks.pendingFindFirst.mockResolvedValue({ contractType: "capital", capitalLineItems: null, amortizationShape: "symmetrical" })
     await updatePendingContract("pend-1", { capitalLineItems: [capitalItem(SHORT_INSTALLMENTS)] })
     expect(mocks.pendingUpdate).toHaveBeenCalledOnce()
   })
 
   it("lets the vendor switch a bad stored schedule to an even split, and saves a balanced one", async () => {
     mocks.pendingFindFirst.mockResolvedValue({
+      contractType: "capital",
       capitalLineItems: [capitalItem(SHORT_INSTALLMENTS)],
       amortizationShape: "custom",
     })
@@ -315,6 +317,7 @@ describe("updatePendingContract — capital schedule balance", () => {
 
   it("does not block a notes or terms save on a stored schedule the form cannot edit", async () => {
     mocks.pendingFindFirst.mockResolvedValue({
+      contractType: "capital",
       capitalLineItems: [capitalItem(SHORT_INSTALLMENTS)],
       amortizationShape: "custom",
     })
@@ -367,6 +370,11 @@ function editItems(
   const drafts = capitalItemDraftsFromStored(store.row.capitalLineItems, String(store.row.contractName))
   edit(drafts)
   return applyCapitalItemDrafts(store.row.capitalLineItems, String(store.row.contractName), drafts)
+}
+
+function recomputeFailuresOf(result: Awaited<ReturnType<typeof approvePendingContract>>): unknown[] {
+  if (!result.ok) throw new Error(`approval was refused: ${result.error}`)
+  return result.data.recomputeFailures
 }
 
 function approvedCapitalItems(): Array<Record<string, unknown>> {
@@ -630,17 +638,85 @@ describe("pending capital values — one source for the edit form, the review an
     expect(mocks.contractCreate.mock.calls[0]![0].data).not.toHaveProperty("capitalLineItems")
   })
 
-  it("ignores capital values sent with a type that is not capital or tie-in", async () => {
+  it("refuses capital items or values on a type that is not capital or tie-in", async () => {
+    const REFUSED = /^Capital items and capital values can only be saved on a Capital or Tie-In contract/
     useStoredRow({ status: "draft", contractType: "capital", capitalLineItems: [fixedItem()] })
-    await updatePendingContract("pend-1", {
-      contractType: "service",
-      amortizationShape: "custom",
-      capitalCost: 1,
-      capitalLineItems: [fixedItem({ contractTotal: 1 })],
+    await expect(
+      updatePendingContract("pend-1", { contractType: "service", capitalLineItems: [fixedItem()] }),
+    ).rejects.toThrow(REFUSED)
+    await expect(updatePendingContract("pend-1", { contractType: "usage", capitalCost: 1 })).rejects.toThrow(
+      REFUSED,
+    )
+    await expect(
+      updatePendingContract("pend-1", { contractType: "usage", amortizationShape: "custom" }),
+    ).rejects.toThrow(REFUSED)
+    expect(mocks.order).toEqual([])
+    expect(mocks.pendingUpdate).not.toHaveBeenCalled()
+
+    await updatePendingContract("pend-1", { contractType: "usage", capitalLineItems: [] })
+    expect(mocks.pendingUpdate.mock.calls[0]![0].data.capitalLineItems).toBe(Prisma.DbNull)
+  })
+
+  it("refuses capital values when the type is omitted and the stored type is not capital", async () => {
+    const REFUSED = /^Capital items and capital values can only be saved on a Capital or Tie-In contract/
+    useStoredRow({ status: "draft", contractType: "usage" })
+    await expect(updatePendingContract("pend-1", { capitalCost: 500000 })).rejects.toThrow(REFUSED)
+    await expect(
+      updatePendingContract("pend-1", { capitalLineItems: [fixedItem()] }),
+    ).rejects.toThrow(REFUSED)
+    await expect(updatePendingContract("pend-1", { paymentCadence: "annual" })).rejects.toThrow(REFUSED)
+    expect(mocks.pendingUpdate).not.toHaveBeenCalled()
+
+    await updatePendingContract("pend-1", { notes: "still a usage contract" })
+    await updatePendingContract("pend-1", { contractType: "tie_in", capitalCost: 500000 })
+    expect(mocks.pendingUpdate).toHaveBeenCalledTimes(2)
+    expect(mocks.pendingUpdate.mock.calls[1]![0].data).toMatchObject({
+      contractType: "tie_in",
+      capitalCost: 500000,
     })
-    const written = mocks.pendingUpdate.mock.calls[0]![0].data
-    expect(written.capitalLineItems).toBe(Prisma.DbNull)
-    expect(written).toMatchObject({ capitalCost: null, amortizationShape: null })
+  })
+
+  it("refuses a new submission that carries capital on another type", async () => {
+    const REFUSED = /^Capital items and capital values can only be saved on a Capital or Tie-In contract/
+    await expect(
+      createPendingContract(
+        submission({ contractType: "usage", amortizationShape: undefined, capitalLineItems: [fixedItem()] }),
+      ),
+    ).rejects.toThrow(REFUSED)
+    await expect(
+      createPendingContract(
+        submission({
+          contractType: "service",
+          amortizationShape: undefined,
+          capitalLineItems: undefined,
+          capitalCost: 500000,
+        }),
+      ),
+    ).rejects.toThrow(REFUSED)
+    expect(mocks.pendingCreate).not.toHaveBeenCalled()
+
+    await createPendingContract(
+      submission({ contractType: "usage", amortizationShape: undefined, capitalLineItems: [] }),
+    )
+    await createPendingContract(submission({ contractType: "tie_in", capitalLineItems: [fixedItem()] , amortizationShape: "symmetrical" }))
+    expect(mocks.pendingCreate).toHaveBeenCalledTimes(2)
+  })
+
+  it("takes the lock, after the ownership read, when the type leaves capital", async () => {
+    useStoredRow({ status: "revision_requested", contractType: "capital", capitalLineItems: [fixedItem()] })
+    await updatePendingContract("pend-1", { contractType: "usage" })
+    expect(mocks.order).toEqual(["read", "lock", "commit"])
+    expect(mocks.pendingFindFirst.mock.calls[0]![0]).toMatchObject({
+      where: { id: "pend-1", vendorId: "ven-1" },
+      select: { id: true },
+    })
+
+    mocks.order.length = 0
+    mocks.pendingFindFirst.mockResolvedValue(null)
+    await expect(updatePendingContract("pend-9", { contractType: "usage" })).rejects.toThrow(
+      /can no longer be edited/,
+    )
+    expect(mocks.order).toEqual(["read"])
   })
 
   it("confirms the caller owns the submission before taking the lock", async () => {
@@ -692,7 +768,11 @@ describe("pending capital values — one source for the edit form, the review an
 })
 
 describe("review decisions — the version the reviewer opened", () => {
-  const STALE = "This submission changed since you opened it. Reload to review the latest version."
+  const STALE_RESULT = {
+    ok: false,
+    error: "This submission changed since you opened it. Reload to review the latest version.",
+    code: "stale_review",
+  }
 
   it("refuses to approve a submission that was resubmitted after the dialog opened", async () => {
     const store = useStoredRow({ capitalLineItems: [fixedItem()] })
@@ -702,7 +782,7 @@ describe("review decisions — the version the reviewer opened", () => {
       submittedAt: new Date("2026-11-02T09:30:00.000Z"),
       capitalLineItems: [fixedItem({ interestRate: 0.05 })],
     }
-    await expect(approvePendingContract("pend-1", undefined, opened)).rejects.toThrow(STALE)
+    expect(await approvePendingContract("pend-1", undefined, opened)).toEqual(STALE_RESULT)
     expect(mocks.contractCreate).not.toHaveBeenCalled()
 
     await approvePendingContract("pend-1", undefined, "2026-11-02T09:30:00.000Z")
@@ -716,33 +796,30 @@ describe("review decisions — the version the reviewer opened", () => {
 
   it("refuses an approval that carries no version or a submission no longer under review", async () => {
     const store = useStoredRow({})
-    await expect(
-      approvePendingContract("pend-1", "fac-user-1", undefined as unknown as string),
-    ).rejects.toThrow(STALE)
-    await expect(approvePendingContract("pend-1", undefined, "fac-user-1")).rejects.toThrow(STALE)
+    expect(await approvePendingContract("pend-1", "fac-user-1", undefined as unknown as string)).toEqual(STALE_RESULT)
+    expect(await approvePendingContract("pend-1", undefined, "fac-user-1")).toEqual(STALE_RESULT)
     store.row = { ...store.row, status: "revision_requested" }
-    await expect(approvePendingContract("pend-1", undefined, SUBMITTED_AT)).rejects.toThrow(STALE)
+    expect(await approvePendingContract("pend-1", undefined, SUBMITTED_AT)).toEqual(STALE_RESULT)
     expect(mocks.contractCreate).not.toHaveBeenCalled()
   })
 
   it("applies the same check to reject and request-revision", async () => {
     const store = useStoredRow({})
-    await expect(
-      rejectPendingContract("pend-1", "fac-user-1", "no", "2026-10-31T00:00:00.000Z"),
-    ).rejects.toThrow(STALE)
-    await expect(
-      requestRevision("pend-1", "fac-user-1", "fix", "2026-10-31T00:00:00.000Z"),
-    ).rejects.toThrow(STALE)
+    expect(await rejectPendingContract("pend-1", "fac-user-1", "no", "2026-10-31T00:00:00.000Z")).toEqual(STALE_RESULT)
+    expect(await requestRevision("pend-1", "fac-user-1", "fix", "2026-10-31T00:00:00.000Z")).toEqual(STALE_RESULT)
     expect(mocks.pendingUpdateMany).not.toHaveBeenCalled()
 
-    await requestRevision("pend-1", "fac-user-1", "fix the rate", SUBMITTED_AT)
+    expect(await requestRevision("pend-1", "fac-user-1", "fix the rate", SUBMITTED_AT)).toEqual({
+      ok: true,
+      data: null,
+    })
     expect(mocks.pendingUpdateMany.mock.calls[0]![0]).toMatchObject({
       where: { id: "pend-1", facilityId: "fac-1", status: "submitted", submittedAt: new Date(SUBMITTED_AT) },
       data: { status: "revision_requested", reviewNotes: "fix the rate" },
     })
 
     mocks.pendingUpdateMany.mockResolvedValue({ count: 0 })
-    await expect(rejectPendingContract("pend-1", "fac-user-1", "no", SUBMITTED_AT)).rejects.toThrow(STALE)
+    expect(await rejectPendingContract("pend-1", "fac-user-1", "no", SUBMITTED_AT)).toEqual(STALE_RESULT)
     expect(store.row.status).toBe("submitted")
   })
 })
@@ -759,14 +836,14 @@ describe("approvePendingContract — vendor COG re-match", () => {
       contractId: "contract-1",
     })
     expect(mocks.order).toEqual(["commit", "facility-cog", "vendor-cog", "accruals"])
-    expect((result as { recomputeFailures: unknown[] }).recomputeFailures).toEqual([])
+    expect(recomputeFailuresOf(result)).toEqual([])
   })
 
   it("returns a vendor COG failure with the accrual failures instead of swallowing it", async () => {
     mocks.vendorRematch.mockResolvedValue([{ step: "vendor-cog-rematch (vendor ven-1)", reason: "timeout" }])
     mocks.accruals.mockResolvedValue({ failures: [{ step: "accrual c-9", reason: "boom" }] })
     const result = await approvePendingContract("pend-1", undefined, SUBMITTED_AT)
-    expect((result as { recomputeFailures: unknown[] }).recomputeFailures).toEqual([
+    expect(recomputeFailuresOf(result)).toEqual([
       { step: "vendor-cog-rematch (vendor ven-1)", reason: "timeout" },
       { step: "accrual c-9", reason: "boom" },
     ])
@@ -778,7 +855,7 @@ describe("approvePendingContract — vendor COG re-match", () => {
     const result = await approvePendingContract("pend-1", undefined, SUBMITTED_AT)
     expect(mocks.vendorRematch).toHaveBeenCalledOnce()
     expect(mocks.accruals).toHaveBeenCalledOnce()
-    expect((result as { recomputeFailures: unknown[] }).recomputeFailures).toEqual([
+    expect(recomputeFailuresOf(result)).toEqual([
       { step: "facility-cog-rematch (vendor ven-1)", reason: "statement timeout" },
     ])
   })
@@ -787,14 +864,18 @@ describe("approvePendingContract — vendor COG re-match", () => {
     mocks.accruals.mockRejectedValue(new Error("pool exhausted"))
     vi.spyOn(console, "error").mockImplementation(() => {})
     const result = await approvePendingContract("pend-1", undefined, SUBMITTED_AT)
-    expect((result as { recomputeFailures: unknown[] }).recomputeFailures).toEqual([
+    expect(recomputeFailuresOf(result)).toEqual([
       { step: "accrual-recompute (contract-1)", reason: "pool exhausted" },
     ])
   })
 
   it("does not re-match when the approval transaction fails", async () => {
     mocks.txPendingUpdateMany.mockResolvedValue({ count: 0 })
-    await expect(approvePendingContract("pend-1", undefined, SUBMITTED_AT)).rejects.toThrow(/changed state/)
+    expect(await approvePendingContract("pend-1", undefined, SUBMITTED_AT)).toEqual({
+      ok: false,
+      error: expect.stringMatching(/changed state while it was being approved/),
+      code: "stale_review",
+    })
     expect(mocks.vendorRematch).not.toHaveBeenCalled()
   })
 

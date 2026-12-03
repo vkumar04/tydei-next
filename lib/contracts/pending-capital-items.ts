@@ -83,6 +83,29 @@ export function isCapitalContractType(contractType: string | null | undefined): 
   return contractType === "capital" || contractType === "tie_in"
 }
 
+export const CAPITAL_ON_OTHER_TYPE_MESSAGE =
+  "Capital items and capital values can only be saved on a Capital or Tie-In contract. Change the contract type, or remove the capital items and values."
+
+export function sendsCapitalValues(data: {
+  capitalLineItems?: readonly unknown[]
+  capitalCost?: number
+  downPayment?: number
+  interestRate?: number
+  termMonths?: number
+  paymentCadence?: string
+  amortizationShape?: string
+}): boolean {
+  return (
+    (data.capitalLineItems?.length ?? 0) > 0 ||
+    data.capitalCost !== undefined ||
+    data.downPayment !== undefined ||
+    data.interestRate !== undefined ||
+    data.termMonths !== undefined ||
+    data.paymentCadence !== undefined ||
+    data.amortizationShape !== undefined
+  )
+}
+
 function roundCents(n: number): number {
   return Math.round(n * 100) / 100
 }
