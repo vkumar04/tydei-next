@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db"
 import { serialize } from "@/lib/serialize"
 import { PageHeader } from "@/components/shared/page-header"
 import { InvoiceValidationDetail } from "@/components/facility/invoices/invoice-validation-detail"
+import { openInvoiceFindings } from "@/lib/invoices/findings"
 import {
   computeInvoiceValidation,
   InvoiceNotFoundError,
@@ -33,6 +34,8 @@ export default async function InvoiceDetailPage({ params }: Props) {
       disputeResolutionNote: true,
       totalInvoiceCost: true,
       validatedAt: true,
+      validationFlags: true,
+      lineItems: { select: { validationFlags: true } },
       vendor: { select: { name: true } },
     },
   })
@@ -70,6 +73,7 @@ export default async function InvoiceDetailPage({ params }: Props) {
           disputeResolutionNote: invoice.disputeResolutionNote ?? null,
           totalInvoiceCost: Number(invoice.totalInvoiceCost ?? 0),
           validatedAt: invoice.validatedAt ? invoice.validatedAt.toISOString() : null,
+          openFindings: openInvoiceFindings(invoice),
         }}
       />
     </div>

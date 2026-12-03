@@ -36,6 +36,7 @@ import {
   InvoiceDiscrepancyTable,
   type InvoiceRow,
 } from "./invoice-discrepancy-table"
+import { InvoiceReasonDialog, type InvoiceReasonRequest } from "./invoice-reason-dialog"
 import dynamic from "next/dynamic"
 
 const InvoiceImportDialog = dynamic(
@@ -127,6 +128,15 @@ export function InvoiceValidationClient({
   const approveInvoice = useApproveInvoice()
   const markPaid = useMarkInvoicePaid()
   const revalidateAll = useRevalidateAllInvoices()
+  const [reasonRequest, setReasonRequest] = useState<InvoiceReasonRequest | null>(null)
+  const decide = (action: "approve" | "pay", row: InvoiceRow) => {
+    if (row.flags.length > 0) {
+      setReasonRequest({ action, invoiceId: row.id, invoiceNumber: row.invoiceNumber, flags: row.flags })
+      return
+    }
+    if (action === "approve") approveInvoice.mutate({ invoiceId: row.id })
+    else markPaid.mutate({ invoiceId: row.id })
+  }
 
   const handleExport = () => {
     if (searchFiltered.length === 0) {
@@ -236,8 +246,8 @@ export function InvoiceValidationClient({
       rows={rows}
       loading={tableLoading}
       onDispute={setDisputeDialogInvoice}
-      onApprove={(id) => approveInvoice.mutate(id)}
-      onMarkPaid={(id) => markPaid.mutate(id)}
+      onApprove={(row) => decide("approve", row)}
+      onMarkPaid={(row) => decide("pay", row)}
       emptyMessage={emptyMessage}
     />
   )
@@ -345,6 +355,18 @@ export function InvoiceValidationClient({
           existingNote={disputeDialogInvoice.disputeNote ?? null}
         />
       )}
+
+      <InvoiceReasonDialog
+        request={reasonRequest}
+        pending={approveInvoice.isPending || markPaid.isPending}
+        onCancel={() => setReasonRequest(null)}
+        onConfirm={(request, reason) => {
+          setReasonRequest(null)
+          const input = { invoiceId: request.invoiceId, acknowledgement: { reason } }
+          if (request.action === "approve") approveInvoice.mutate(input)
+          else markPaid.mutate(input)
+        }}
+      />
 
       <InvoiceImportDialog
         facilityId={facilityId}

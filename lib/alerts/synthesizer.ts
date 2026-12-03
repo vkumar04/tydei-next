@@ -107,6 +107,7 @@ export interface SynthInvoiceFinding {
   overcharge: number
   undercharge: number
   overPoAmount: number
+  billedOver?: number
   offContractAmount: number
 }
 
@@ -561,6 +562,7 @@ const PRICING_FLAG_PHRASE: Record<string, string> = {
   duplicate_invoice: "duplicate invoice number",
   possible_duplicate: "possible duplicate (same total and date)",
   total_mismatch: "stated total differs from the line items",
+  ambiguous_contract: "item carried by several contracts with no PO link, so no contract price was assumed",
 }
 
 function dollars(amount: number): string {
@@ -589,7 +591,7 @@ function synthPricingError(input: SynthInput): {
       if (phrase) parts.push(phrase)
     }
 
-    const exposure = f.overcharge + f.overPoAmount + f.offContractAmount
+    const exposure = (f.billedOver ?? f.overcharge + f.overPoAmount) + f.offContractAmount
     const severity: SynthAlert["severity"] =
       f.flags.includes("duplicate_invoice") || exposure >= PRICING_ERROR_HIGH_EXPOSURE
         ? "high"

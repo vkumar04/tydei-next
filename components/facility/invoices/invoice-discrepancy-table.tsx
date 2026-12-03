@@ -63,14 +63,15 @@ const statusColors: Record<string, string> = {
     "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300",
   paid: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300",
   disputed: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
+  void: "bg-muted text-muted-foreground line-through",
 }
 
 export interface InvoiceDiscrepancyTableProps {
   rows: InvoiceRow[]
   loading: boolean
   onDispute: (invoice: InvoiceRow) => void
-  onApprove: (invoiceId: string) => void
-  onMarkPaid: (invoiceId: string) => void
+  onApprove: (invoice: InvoiceRow) => void
+  onMarkPaid: (invoice: InvoiceRow) => void
   emptyMessage?: string
 }
 
@@ -182,6 +183,7 @@ export function InvoiceDiscrepancyTable({
               const disputeOpen = isDisputeOpen(invoice.disputeStatus)
               const approvable =
                 isAwaitingReview(invoice.status) &&
+                invoice.validated &&
                 !disputeOpen &&
                 invoice.flaggedCount === 0
               return (
@@ -275,18 +277,18 @@ export function InvoiceDiscrepancyTable({
                           size="sm"
                           title="Approve invoice"
                           aria-label={`Approve invoice ${invoice.invoiceNumber}`}
-                          onClick={() => onApprove(invoice.id)}
+                          onClick={() => onApprove(invoice)}
                         >
                           <Check className="h-4 w-4" />
                         </Button>
                       )}
-                      {canMutate && isApprovedStatus(invoice.status) && !disputeOpen && (
+                      {canMutate && isApprovedStatus(invoice.status) && invoice.validated && !disputeOpen && (
                         <Button
                           variant="ghost"
                           size="sm"
                           title="Mark paid"
                           aria-label={`Mark invoice ${invoice.invoiceNumber} paid`}
-                          onClick={() => onMarkPaid(invoice.id)}
+                          onClick={() => onMarkPaid(invoice)}
                         >
                           <BadgeDollarSign className="h-4 w-4" />
                         </Button>

@@ -16,7 +16,9 @@ import {
   deleteInvoice,
   revalidateInvoice,
   revalidateAllInvoices,
+  voidInvoice,
 } from "@/lib/actions/invoices"
+import type { FindingAcknowledgement } from "@/lib/invoices/findings"
 import { getInvoicesForVendor } from "@/lib/actions/vendor-invoices"
 import {
   flagInvoiceAsDisputed,
@@ -92,9 +94,15 @@ export function useValidateInvoice(id: string) {
   })
 }
 
+export interface InvoiceDecisionInput {
+  invoiceId: string
+  acknowledgement?: FindingAcknowledgement
+}
+
 export function useApproveInvoice() {
   return useToastMutation(
-    async (invoiceId: string) => unwrapInvoiceResult(await approveInvoice(invoiceId)),
+    async ({ invoiceId, acknowledgement }: InvoiceDecisionInput) =>
+      unwrapInvoiceResult(await approveInvoice(invoiceId, acknowledgement)),
     {
       invalidate: [queryKeys.invoices.all],
       success: (result) => `Invoice ${result.invoiceNumber} approved`,
@@ -105,11 +113,24 @@ export function useApproveInvoice() {
 
 export function useMarkInvoicePaid() {
   return useToastMutation(
-    async (invoiceId: string) => unwrapInvoiceResult(await markInvoicePaid(invoiceId)),
+    async ({ invoiceId, acknowledgement }: InvoiceDecisionInput) =>
+      unwrapInvoiceResult(await markInvoicePaid(invoiceId, acknowledgement)),
     {
       invalidate: [queryKeys.invoices.all],
       success: (result) => `Invoice ${result.invoiceNumber} marked paid`,
       error: "Failed to mark invoice paid",
+    },
+  )
+}
+
+export function useVoidInvoice() {
+  return useToastMutation(
+    async (input: { invoiceId: string; reason: string }) =>
+      unwrapInvoiceResult(await voidInvoice(input)),
+    {
+      invalidate: [queryKeys.invoices.all],
+      success: (result) => `Invoice ${result.invoiceNumber} voided`,
+      error: "Failed to void invoice",
     },
   )
 }

@@ -386,9 +386,17 @@ test.describe("Invoice validation flags planted problems end to end", () => {
     await expect.poll(async () => (await pricingAlert(PLANTED))?.status, { timeout: 15_000 }).toBe("resolved")
 
     await page.getByRole("button", { name: "Approve" }).click()
+    const ackApprove = page.getByRole("dialog").filter({ hasText: "Approve with open findings" })
+    await expect(ackApprove.getByTestId("acknowledge-findings")).toContainText("Price variance")
+    await expect(ackApprove.getByRole("button", { name: "Acknowledge and approve" })).toBeDisabled()
+    await ackApprove.getByLabel(/Why is it right to approve/).fill("e2e credit memo agreed")
+    await ackApprove.getByRole("button", { name: "Acknowledge and approve" }).click()
     await expect(page.getByRole("button", { name: "Mark paid" })).toBeVisible({ timeout: 30_000 })
     expect(await scalar<string>(`select status from invoice where id = $1`, [id])).toBe("verified")
     await page.getByRole("button", { name: "Mark paid" }).click()
+    const ackPay = page.getByRole("dialog").filter({ hasText: "Mark paid with open findings" })
+    await ackPay.getByLabel(/Why is it right to pay/).fill("e2e paid net of credit")
+    await ackPay.getByRole("button", { name: "Acknowledge and mark paid" }).click()
     await expect.poll(() => scalar<string>(`select status from invoice where id = $1`, [id]), { timeout: 30_000 }).toBe("paid")
     expect(await auditActions(id)).toEqual(
       expect.arrayContaining(["invoice.flagged_disputed", "invoice.dispute_resolved", "invoice.approved", "invoice.marked_paid"]),
@@ -520,6 +528,10 @@ test.describe("Invoice validation flags planted problems end to end", () => {
     await expect(row).toContainText("Submitted")
     await expect(row).toContainText("Off-contract $120.00")
     await row.getByRole("button", { name: `Approve invoice ${VND}` }).click()
+    const ack = page.getByRole("dialog").filter({ hasText: "Approve with open findings" })
+    await expect(ack.getByTestId("acknowledge-findings")).toContainText("Off-contract")
+    await ack.getByLabel(/Why is it right to approve/).fill("e2e spot buy approved")
+    await ack.getByRole("button", { name: "Acknowledge and approve" }).click()
     await expect.poll(() => scalar<string>(`select status from invoice where "invoiceNumber" = $1`, [VND]), { timeout: 30_000 }).toBe("verified")
 
     const vendorAfter = await browser.newContext({ storageState: "tests/e2e/.auth/vendor.json", baseURL })

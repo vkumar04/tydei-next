@@ -35,9 +35,20 @@ import {
   summarizeInvoices,
   type StoredInvoiceForRow,
 } from "@/lib/invoices/list-row"
-import { isApprovedStatus, isAwaitingReview, isDisputeOpen } from "@/lib/invoices/status"
+import {
+  isApprovedStatus,
+  isAwaitingReview,
+  isDisputeOpen,
+  isPaidStatus,
+  isVoidStatus,
+  VOID_STATUS,
+} from "@/lib/invoices/status"
+import { openInvoiceFindings, type FindingAcknowledgement } from "@/lib/invoices/findings"
 import { syncPricingErrorAlertsSafely } from "@/lib/alerts/invoice-pricing-alerts"
 import { formatCalendarDate } from "@/lib/formatting"
+import { INVOICE_FLAG_LABEL, type InvoiceFlag } from "@/lib/invoices/validation"
+
+const REVALIDATE_AFTER_VOID_LIMIT = 100
 
 const ROW_LINE_SELECT = {
   id: true,
@@ -239,6 +250,7 @@ export async function importInvoice(
       where: {
         facilityId: facility.id,
         vendorId: data.vendorId,
+        status: { not: VOID_STATUS },
         invoiceNumber: insensitiveEquals(invoiceNumber),
       },
       select: { invoiceNumber: true, invoiceDate: true },
@@ -365,6 +377,7 @@ export async function revalidateAllInvoices(): Promise<SafeResult<InvoiceRevalid
     const invoices = await prisma.invoice.findMany({
       where: {
         facilityId: facility.id,
+        status: { not: VOID_STATUS },
         OR: [{ validatedAt: null }, { status: { in: ["pending", "submitted"] } }],
       },
       select: { id: true, invoiceNumber: true },
@@ -402,8 +415,35 @@ export async function revalidateAllInvoices(): Promise<SafeResult<InvoiceRevalid
   })
 }
 
+function requireFindingsAcknowledged(
+  invoice: {
+    invoiceNumber: string
+    validatedAt: Date | null
+    validationFlags: string[]
+    lineItems: { validationFlags: string[] }[]
+  },
+  acknowledgement: FindingAcknowledgement | undefined,
+  verb: string,
+): { flags: InvoiceFlag[]; reason: string | null } {
+  if (invoice.validatedAt === null) {
+    throw new InvoiceActionError(
+      `Invoice ${invoice.invoiceNumber} has not been validated. Re-validate it before ${verb}.`,
+    )
+  }
+  const flags = openInvoiceFindings(invoice)
+  if (flags.length === 0) return { flags, reason: null }
+  const reason = acknowledgement?.reason?.trim() ?? ""
+  if (reason.length === 0) {
+    throw new InvoiceActionError(
+      `Invoice ${invoice.invoiceNumber} has open findings (${flags.map((f) => INVOICE_FLAG_LABEL[f]).join(", ")}). Acknowledge them with a reason before ${verb}.`,
+    )
+  }
+  return { flags, reason: reason.slice(0, 1000) }
+}
+
 export async function approveInvoice(
   invoiceId: string,
+  acknowledgement?: FindingAcknowledgement,
 ): Promise<SafeResult<InvoiceWriteResult>> {
   const ctx: { facilityId: string | null; invoiceId: string } = { facilityId: null, invoiceId }
   return toSafeResult("approveInvoice", ctx, async () => {
@@ -418,6 +458,9 @@ export async function approveInvoice(
         invoiceNumber: true,
         status: true,
         disputeStatus: true,
+        validatedAt: true,
+        validationFlags: true,
+        lineItems: { select: { validationFlags: true } },
         _count: { select: { lineItems: { where: { isFlagged: true } } } },
       },
     })
@@ -436,6 +479,7 @@ export async function approveInvoice(
         `Invoice ${invoice.invoiceNumber} has ${flaggedLines} flagged line${flaggedLines === 1 ? "" : "s"}. Resolve the flagged lines before approving.`,
       )
     }
+    const findings = requireFindingsAcknowledged(invoice, acknowledgement, "approving")
 
     const updated = await prisma.invoice.updateMany({
       where: {
@@ -443,6 +487,7 @@ export async function approveInvoice(
         facilityId: facility.id,
         status: invoice.status,
         disputeStatus: { not: "disputed" },
+        validatedAt: invoice.validatedAt,
       },
       data: { status: "verified" },
     })
@@ -455,7 +500,12 @@ export async function approveInvoice(
       action: "invoice.approved",
       entityType: "invoice",
       entityId: invoice.id,
-      metadata: { invoiceNumber: invoice.invoiceNumber, previousStatus: invoice.status },
+      metadata: {
+        invoiceNumber: invoice.invoiceNumber,
+        previousStatus: invoice.status,
+        acknowledgedFindings: findings.flags,
+        acknowledgementReason: findings.reason,
+      },
     })
     await syncPricingErrorAlertsSafely("approveInvoice", facility.id)
 
@@ -469,6 +519,7 @@ export async function approveInvoice(
 
 export async function markInvoicePaid(
   invoiceId: string,
+  acknowledgement?: FindingAcknowledgement,
 ): Promise<SafeResult<InvoiceWriteResult>> {
   const ctx: { facilityId: string | null; invoiceId: string } = { facilityId: null, invoiceId }
   return toSafeResult("markInvoicePaid", ctx, async () => {
@@ -478,7 +529,15 @@ export async function markInvoicePaid(
 
     const invoice = await prisma.invoice.findFirst({
       where: { id: invoiceId, facilityId: facility.id },
-      select: { id: true, invoiceNumber: true, status: true, disputeStatus: true },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        status: true,
+        disputeStatus: true,
+        validatedAt: true,
+        validationFlags: true,
+        lineItems: { select: { validationFlags: true } },
+      },
     })
     if (!invoice) throw new InvoiceActionError("Invoice not found")
     if (!isApprovedStatus(invoice.status)) {
@@ -489,9 +548,15 @@ export async function markInvoicePaid(
         `Invoice ${invoice.invoiceNumber} has an open dispute. Resolve or reject the dispute before marking it paid.`,
       )
     }
+    const findings = requireFindingsAcknowledged(invoice, acknowledgement, "marking it paid")
 
     const updated = await prisma.invoice.updateMany({
-      where: { id: invoice.id, facilityId: facility.id, status: invoice.status },
+      where: {
+        id: invoice.id,
+        facilityId: facility.id,
+        status: invoice.status,
+        validatedAt: invoice.validatedAt,
+      },
       data: { status: "paid", paidAt: new Date() },
     })
     if (updated.count === 0) {
@@ -503,7 +568,11 @@ export async function markInvoicePaid(
       action: "invoice.marked_paid",
       entityType: "invoice",
       entityId: invoice.id,
-      metadata: { invoiceNumber: invoice.invoiceNumber },
+      metadata: {
+        invoiceNumber: invoice.invoiceNumber,
+        acknowledgedFindings: findings.flags,
+        acknowledgementReason: findings.reason,
+      },
     })
 
     revalidatePath("/dashboard/invoice-validation")
@@ -615,5 +684,92 @@ export async function deleteInvoice(id: string): Promise<SafeResult<{ id: string
     revalidatePath("/dashboard/invoice-validation")
 
     return { id }
+  })
+}
+
+export async function voidInvoice(input: {
+  invoiceId: string
+  reason: string
+}): Promise<SafeResult<InvoiceWriteResult>> {
+  const ctx: { facilityId: string | null; invoiceId: string } = {
+    facilityId: null,
+    invoiceId: input.invoiceId,
+  }
+  return toSafeResult("voidInvoice", ctx, async () => {
+    const { facility, user } = await requireFacility()
+    ctx.facilityId = facility.id
+    await requireCanMutate()
+
+    const reason = input.reason?.trim() ?? ""
+    if (reason.length === 0) throw new InvoiceActionError("A reason is required to void an invoice")
+
+    const invoice = await prisma.invoice.findFirst({
+      where: { id: input.invoiceId, facilityId: facility.id },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        status: true,
+        vendorId: true,
+        purchaseOrderId: true,
+        createdAt: true,
+      },
+    })
+    if (!invoice) throw new InvoiceActionError("Invoice not found")
+    if (isVoidStatus(invoice.status)) throw new InvoiceActionError("Invoice is already void")
+    if (isPaidStatus(invoice.status)) {
+      throw new InvoiceActionError("A paid invoice cannot be voided")
+    }
+
+    const updated = await prisma.invoice.updateMany({
+      where: { id: invoice.id, facilityId: facility.id, status: invoice.status },
+      data: { status: VOID_STATUS },
+    })
+    if (updated.count === 0) {
+      throw new InvoiceActionError("The invoice changed while it was being voided. Reload and try again.")
+    }
+
+    await logAudit({
+      userId: user.id,
+      action: "invoice.voided",
+      entityType: "invoice",
+      entityId: invoice.id,
+      metadata: {
+        invoiceNumber: invoice.invoiceNumber,
+        previousStatus: invoice.status,
+        reason: reason.slice(0, 1000),
+      },
+    })
+
+    const affected = await prisma.invoice.findMany({
+      where: {
+        facilityId: facility.id,
+        id: { not: invoice.id },
+        status: { not: VOID_STATUS },
+        createdAt: { gte: invoice.createdAt },
+        OR: [
+          { duplicateOfId: invoice.id },
+          ...(invoice.purchaseOrderId ? [{ purchaseOrderId: invoice.purchaseOrderId }] : []),
+        ],
+      },
+      select: { id: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: REVALIDATE_AFTER_VOID_LIMIT,
+    })
+    for (const other of affected) {
+      await persistInvoiceValidation(other.id, facility.id).catch((err: unknown) => {
+        console.error("[voidInvoice] re-validation of a later invoice failed", err, {
+          facilityId: facility.id,
+          invoiceId: other.id,
+        })
+      })
+    }
+
+    await syncPricingErrorAlertsSafely("voidInvoice", facility.id)
+    await recomputeAccrualsAfterInvoiceChange(facility.id, [invoice.vendorId])
+    revalidatePath("/dashboard/invoice-validation")
+    revalidatePath(`/dashboard/invoice-validation/${invoice.id}`)
+    revalidatePath("/vendor/invoices")
+
+    return { id: invoice.id, invoiceNumber: invoice.invoiceNumber, status: VOID_STATUS }
   })
 }

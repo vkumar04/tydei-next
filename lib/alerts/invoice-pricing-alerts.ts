@@ -64,6 +64,7 @@ export async function loadInvoiceFindings(facilityId: string): Promise<SynthInvo
       overcharge: totals.overcharge,
       undercharge: roundToCents(Math.max(0, totals.overcharge - totals.priceVariance)),
       overPoAmount: totals.overPoAmount,
+      billedOver: totals.billedOver,
       offContractAmount: totals.offContractAmount,
     }
   })

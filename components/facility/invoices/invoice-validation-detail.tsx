@@ -15,6 +15,7 @@ import type { VarianceSeverity } from "@/lib/contracts/price-variance"
 import {
   CONTRACT_SOURCE_LABEL,
   INVOICE_FLAG_LABEL,
+  type InvoiceFlag,
   type InvoiceLineFlag,
 } from "@/lib/invoices/validation"
 import type {
@@ -26,7 +27,10 @@ import {
   isApprovedStatus,
   isAwaitingReview,
   isDisputeOpen,
+  isPaidStatus,
+  isVoidStatus,
 } from "@/lib/invoices/status"
+import { InvoiceReasonDialog, type InvoiceReasonRequest } from "./invoice-reason-dialog"
 import { DisputeDialog } from "./dispute-dialog"
 import { InvoiceDisputeDialog } from "./invoice-dispute-dialog"
 import {
@@ -35,8 +39,9 @@ import {
   useMarkInvoicePaid,
   useResolveInvoiceLineItem,
   useRevalidateInvoice,
+  useVoidInvoice,
 } from "@/hooks/use-invoices"
-import { AlertTriangle, BadgeDollarSign, Check, Flag, RefreshCw } from "lucide-react"
+import { AlertTriangle, BadgeDollarSign, Ban, Check, Flag, RefreshCw } from "lucide-react"
 
 type DisputeStatus = "none" | "disputed" | "resolved" | "rejected"
 
@@ -53,6 +58,7 @@ interface InvoiceValidationDetailProps {
     disputeResolutionNote: string | null
     totalInvoiceCost: number
     validatedAt: string | Date | null
+    openFindings: InvoiceFlag[]
   }
 }
 
@@ -123,7 +129,10 @@ function flagDetail(li: ValidatedInvoiceLine, flag: InvoiceLineFlag): string {
     return `Unit of measure differs: ${perUnit}${units}. True price variance $0.00.`
   }
   if (flag === "quantity_over_po") {
-    return `Billed ${li.poExcessQuantity} more than the PO has left (ordered ${li.poQuantity ?? 0}, ${li.poRemainingQuantity ?? 0} remaining before this line): ${formatCurrency(li.poExcessAmount, true)}.`
+    return `Billed ${li.poExcessQuantity} more than the PO has left: ordered ${li.poQuantity ?? 0}, ${li.poRemainingQuantity ?? 0} left after invoices entered earlier and earlier lines on this invoice. ${formatCurrency(li.poExcessAmount, true)} over.`
+  }
+  if (flag === "ambiguous_contract") {
+    return `Carried by ${li.otherContractCount} in-force contracts and no PO line or PO contract picks one. No contract price assumed — link the PO or check the price by hand.`
   }
   const amount = li.varianceAmount ?? 0
   return `${amount >= 0 ? "Over" : "Under"} contract price by ${formatCurrency(Math.abs(amount), true)}.`
@@ -142,17 +151,35 @@ export function InvoiceValidationDetail({
   const approve = useApproveInvoice()
   const markPaid = useMarkInvoicePaid()
   const revalidate = useRevalidateInvoice()
+  const voidMutation = useVoidInvoice()
+  const [reasonRequest, setReasonRequest] = useState<InvoiceReasonRequest | null>(null)
 
   const refresh = { onSuccess: () => router.refresh() }
   const totals = validation.totals
   const disputeOpen = isDisputeOpen(invoice.disputeStatus)
   const flaggedLines = validation.lineItems.filter((li) => li.isFlagged).length
   const awaiting = isAwaitingReview(invoice.status)
-  const approveBlocker = disputeOpen
-    ? "Resolve the open dispute before approving"
-    : flaggedLines > 0
-      ? "Resolve the flagged lines before approving"
-      : null
+  const approveBlocker = invoice.validatedAt === null
+    ? "Re-validate the invoice before approving"
+    : disputeOpen
+      ? "Resolve the open dispute before approving"
+      : flaggedLines > 0
+        ? "Resolve the flagged lines before approving"
+        : null
+  const openFindings = invoice.openFindings
+  const decide = (action: "approve" | "pay") => {
+    if (openFindings.length > 0) {
+      setReasonRequest({
+        action,
+        invoiceId: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        flags: openFindings,
+      })
+      return
+    }
+    if (action === "approve") approve.mutate({ invoiceId: invoice.id }, refresh)
+    else markPaid.mutate({ invoiceId: invoice.id }, refresh)
+  }
 
   return (
     <div className="space-y-6">
@@ -188,7 +215,7 @@ export function InvoiceValidationDetail({
                 size="sm"
                 disabled={approveBlocker !== null || approve.isPending}
                 title={approveBlocker ?? "Approve invoice"}
-                onClick={() => approve.mutate(invoice.id, refresh)}
+                onClick={() => decide("approve")}
               >
                 <Check className="mr-2 h-4 w-4" />
                 Approve
@@ -198,11 +225,30 @@ export function InvoiceValidationDetail({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={markPaid.isPending}
-                onClick={() => markPaid.mutate(invoice.id, refresh)}
+                disabled={markPaid.isPending || invoice.validatedAt === null}
+                title={invoice.validatedAt === null ? "Re-validate the invoice before marking it paid" : "Mark paid"}
+                onClick={() => decide("pay")}
               >
                 <BadgeDollarSign className="mr-2 h-4 w-4" />
                 Mark paid
+              </Button>
+            )}
+            {!isVoidStatus(invoice.status) && !isPaidStatus(invoice.status) && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={voidMutation.isPending}
+                onClick={() =>
+                  setReasonRequest({
+                    action: "void",
+                    invoiceId: invoice.id,
+                    invoiceNumber: invoice.invoiceNumber,
+                    flags: [],
+                  })
+                }
+              >
+                <Ban className="mr-2 h-4 w-4" />
+                Void
               </Button>
             )}
             <Button
@@ -441,6 +487,10 @@ export function InvoiceValidationDetail({
                             </p>
                           )}
                         </div>
+                      ) : li.flags.includes("ambiguous_contract") ? (
+                        <span className="text-muted-foreground">
+                          Ambiguous ({li.otherContractCount} contracts)
+                        </span>
                       ) : (
                         <span className="text-muted-foreground">Off-contract</span>
                       )}
@@ -549,6 +599,22 @@ export function InvoiceValidationDetail({
           }}
         />
       )}
+
+      <InvoiceReasonDialog
+        request={reasonRequest}
+        pending={approve.isPending || markPaid.isPending || voidMutation.isPending}
+        onCancel={() => setReasonRequest(null)}
+        onConfirm={(request, reason) => {
+          setReasonRequest(null)
+          if (request.action === "void") {
+            voidMutation.mutate({ invoiceId: request.invoiceId, reason }, refresh)
+          } else if (request.action === "approve") {
+            approve.mutate({ invoiceId: request.invoiceId, acknowledgement: { reason } }, refresh)
+          } else {
+            markPaid.mutate({ invoiceId: request.invoiceId, acknowledgement: { reason } }, refresh)
+          }
+        }}
+      />
 
       <InvoiceDisputeDialog
         open={invoiceDisputeOpen}

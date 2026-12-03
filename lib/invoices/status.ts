@@ -7,6 +7,7 @@ export const INVOICE_STATUS_LABEL: Record<string, string> = {
   approved: "Approved",
   paid: "Paid",
   disputed: "Disputed",
+  void: "Void",
 }
 
 export function invoiceStatusLabel(status: string): string {
@@ -22,6 +23,12 @@ export function isAwaitingReview(status: string): boolean {
 
 export function isApprovedStatus(status: string): boolean {
   return (APPROVED_STATUSES as readonly string[]).includes(status)
+}
+
+export const VOID_STATUS = "void"
+
+export function isVoidStatus(status: string): boolean {
+  return status === VOID_STATUS
 }
 
 export function isPaidStatus(status: string): boolean {

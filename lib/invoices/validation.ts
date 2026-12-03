@@ -2,12 +2,14 @@ import { computeCogSavings } from "@/lib/cog/savings"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { severityFor, type VarianceSeverity } from "@/lib/contracts/price-variance"
 import { roundToCents } from "@/lib/money/round"
+import { resolveSkuContract, type SkuContractSource } from "@/lib/contracts/resolve-sku-contract"
 
 export const INVOICE_LINE_FLAGS = [
   "price_variance",
   "off_contract",
   "uom_mismatch",
   "quantity_over_po",
+  "ambiguous_contract",
 ] as const
 
 export type InvoiceLineFlag = (typeof INVOICE_LINE_FLAGS)[number]
@@ -27,6 +29,7 @@ export const INVOICE_FLAG_LABEL: Record<InvoiceFlag, string> = {
   off_contract: "Off-contract",
   uom_mismatch: "Unit mismatch",
   quantity_over_po: "Over PO quantity",
+  ambiguous_contract: "Ambiguous contract",
   duplicate_invoice: "Duplicate",
   possible_duplicate: "Possible duplicate",
   total_mismatch: "Total mismatch",
@@ -35,13 +38,12 @@ export const INVOICE_FLAG_LABEL: Record<InvoiceFlag, string> = {
 export const MAX_STORED_VARIANCE_PERCENT = 9_999_999.99
 export const TOTAL_MISMATCH_TOLERANCE = 0.01
 
-export type ContractSource = "po_line" | "po" | "only_contract" | "closest_price"
+export type ContractSource = SkuContractSource
 
 export const CONTRACT_SOURCE_LABEL: Record<ContractSource, string> = {
   po_line: "PO line's contract",
   po: "PO's contract",
   only_contract: "Only contract with this item",
-  closest_price: "Closest contract price",
 }
 
 export interface ValidationLineInput {
@@ -64,6 +66,7 @@ export interface PoLineRef {
   vendorItemNo: string | null
   quantity: number
   unitPrice: number
+  uom: string | null
   contractId: string | null
 }
 
@@ -76,6 +79,7 @@ export interface PoBilledLine {
   vendorItemNo: string | null
   invoiceQuantity: number
   invoicePrice: number
+  uom: string | null
 }
 
 export interface LineValidation {
@@ -111,9 +115,25 @@ interface UnitFactor {
   unitsPerInvoiceUnit: number
 }
 
-export function unitFactor(referencePrice: number | null, invoicePrice: number): UnitFactor {
+export interface PricedUnit {
+  price: number | null
+  uom: string | null
+}
+
+export function normalizeUom(uom: string | null | undefined): string | null {
+  const value = uom?.trim().toUpperCase()
+  return value ? value : null
+}
+
+export function unitFactor(reference: PricedUnit, invoice: PricedUnit): UnitFactor {
   const none: UnitFactor = { mismatch: false, multiple: null, unitsPerInvoiceUnit: 1 }
-  if (referencePrice === null || !(referencePrice > 0) || !(invoicePrice > 0)) return none
+  const referenceUom = normalizeUom(reference.uom)
+  const invoiceUom = normalizeUom(invoice.uom)
+  if (referenceUom !== null && referenceUom === invoiceUom) return none
+  const referencePrice = reference.price
+  const invoicePrice = invoice.price
+  if (referencePrice === null || invoicePrice === null) return none
+  if (!(referencePrice > 0) || !(invoicePrice > 0)) return none
   const cog = computeCogSavings({
     contractPrice: referencePrice,
     unitCost: invoicePrice,
@@ -135,37 +155,10 @@ export function clampVariancePercent(percent: number): number {
   return Math.max(-MAX_STORED_VARIANCE_PERCENT, Math.min(MAX_STORED_VARIANCE_PERCENT, rounded))
 }
 
-function effectiveTime(c: PricingCandidate): number {
-  return c.contractEffectiveDate ? c.contractEffectiveDate.getTime() : 0
-}
-
-export function choosePricingContract(
-  candidates: readonly PricingCandidate[],
-  invoicePrice: number,
-  poLineContractId: string | null,
-  poContractId: string | null,
-): { candidate: PricingCandidate; source: ContractSource } | null {
-  if (candidates.length === 0) return null
-  const byPoLine = poLineContractId
-    ? candidates.find((c) => c.contractId === poLineContractId)
-    : undefined
-  if (byPoLine) return { candidate: byPoLine, source: "po_line" }
-  const byPo = poContractId ? candidates.find((c) => c.contractId === poContractId) : undefined
-  if (byPo) return { candidate: byPo, source: "po" }
-  if (candidates.length === 1) return { candidate: candidates[0]!, source: "only_contract" }
-  const ranked = [...candidates].sort(
-    (a, b) =>
-      Math.abs(a.unitPrice - invoicePrice) - Math.abs(b.unitPrice - invoicePrice) ||
-      a.unitPrice - b.unitPrice ||
-      effectiveTime(b) - effectiveTime(a) ||
-      (a.contractId < b.contractId ? -1 : a.contractId > b.contractId ? 1 : 0),
-  )
-  return { candidate: ranked[0]!, source: "closest_price" }
-}
-
 interface PoSkuState {
   ordered: number
   unitPrice: number
+  uom: string | null
   contractId: string | null
   billed: number
 }
@@ -183,6 +176,7 @@ function buildPoState(po: PoRef, earlier: readonly PoBilledLine[]): Map<string, 
       state.set(sku, {
         ordered: line.quantity,
         unitPrice: line.unitPrice,
+        uom: line.uom,
         contractId: line.contractId,
         billed: 0,
       })
@@ -193,7 +187,11 @@ function buildPoState(po: PoRef, earlier: readonly PoBilledLine[]): Map<string, 
     const entry = sku ? state.get(sku) : undefined
     if (!entry) continue
     entry.billed +=
-      billed.invoiceQuantity * unitFactor(entry.unitPrice, billed.invoicePrice).unitsPerInvoiceUnit
+      billed.invoiceQuantity *
+      unitFactor(
+        { price: entry.unitPrice, uom: entry.uom },
+        { price: billed.invoicePrice, uom: billed.uom },
+      ).unitsPerInvoiceUnit
   }
   return state
 }
@@ -206,14 +204,13 @@ export function validateInvoiceLines(input: ValidateInvoiceLinesInput): LineVali
     const poEntry = sku && poState ? poState.get(sku) : undefined
     const flags: InvoiceLineFlag[] = []
 
-    const chosen = sku
-      ? choosePricingContract(
-          input.pricingBySku.get(sku) ?? [],
-          line.invoicePrice,
-          poEntry?.contractId ?? null,
-          input.po?.contractId ?? null,
-        )
-      : null
+    const resolution = sku
+      ? resolveSkuContract(input.pricingBySku.get(sku) ?? [], {
+          poLineContractId: poEntry?.contractId ?? null,
+          poContractId: input.po?.contractId ?? null,
+        })
+      : ({ kind: "none" } as const)
+    const chosen = resolution.kind === "resolved" ? resolution : null
 
     let contractPrice: number | null = null
     let variancePercent: number | null = null
@@ -221,11 +218,16 @@ export function validateInvoiceLines(input: ValidateInvoiceLinesInput): LineVali
     let severity: VarianceSeverity | null = null
     let uomMultiple: number | null = null
 
-    if (!chosen) {
+    if (resolution.kind === "ambiguous") {
+      flags.push("ambiguous_contract")
+    } else if (!chosen) {
       flags.push("off_contract")
     } else {
       contractPrice = chosen.candidate.unitPrice
-      const factor = unitFactor(contractPrice, line.invoicePrice)
+      const factor = unitFactor(
+        { price: contractPrice, uom: chosen.candidate.uom },
+        { price: line.invoicePrice, uom: line.uom },
+      )
       if (factor.mismatch) {
         flags.push("uom_mismatch")
         uomMultiple = factor.multiple
@@ -245,7 +247,10 @@ export function validateInvoiceLines(input: ValidateInvoiceLinesInput): LineVali
     let poExcessQuantity = 0
     let poExcessAmount = 0
     if (poEntry) {
-      const perInvoiceUnit = unitFactor(poEntry.unitPrice, line.invoicePrice).unitsPerInvoiceUnit
+      const perInvoiceUnit = unitFactor(
+        { price: poEntry.unitPrice, uom: poEntry.uom },
+        { price: line.invoicePrice, uom: line.uom },
+      ).unitsPerInvoiceUnit
       const billedUnits = line.invoiceQuantity * perInvoiceUnit
       const remaining = Math.max(0, poEntry.ordered - poEntry.billed)
       poQuantity = poEntry.ordered
@@ -267,7 +272,12 @@ export function validateInvoiceLines(input: ValidateInvoiceLinesInput): LineVali
       contractId: chosen?.candidate.contractId ?? null,
       contractName: chosen?.candidate.contractName ?? null,
       contractSource: chosen?.source ?? null,
-      otherContractCount: chosen ? (input.pricingBySku.get(sku)?.length ?? 1) - 1 : 0,
+      otherContractCount:
+        resolution.kind === "resolved"
+          ? resolution.otherContractCount
+          : resolution.kind === "ambiguous"
+            ? resolution.contractCount
+            : 0,
       contractPrice,
       contractUom: chosen?.candidate.uom ?? null,
       variancePercent,
@@ -302,13 +312,29 @@ export function normalizeInvoiceNumber(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, "")
 }
 
-function isEarlier(a: DuplicateCandidate, b: DuplicateCandidate): boolean {
+function isEarlier(
+  a: Pick<DuplicateCandidate, "id" | "createdAt">,
+  b: Pick<DuplicateCandidate, "id" | "createdAt">,
+): boolean {
   const diff = a.createdAt.getTime() - b.createdAt.getTime()
   return diff < 0 || (diff === 0 && a.id < b.id)
 }
 
 function sameDay(a: Date, b: Date): boolean {
   return a.toISOString().slice(0, 10) === b.toISOString().slice(0, 10)
+}
+
+export function hasEarlierSameNumber(
+  invoice: Pick<DuplicateCandidate, "id" | "invoiceNumber" | "createdAt">,
+  sameVendorInvoices: readonly Pick<DuplicateCandidate, "id" | "invoiceNumber" | "createdAt">[],
+): boolean {
+  const number = normalizeInvoiceNumber(invoice.invoiceNumber)
+  return sameVendorInvoices.some(
+    (other) =>
+      other.id !== invoice.id &&
+      isEarlier(other, invoice) &&
+      normalizeInvoiceNumber(other.invoiceNumber) === number,
+  )
 }
 
 export function findDuplicate(
@@ -360,7 +386,9 @@ export interface InvoiceValidationTotals {
   overcharge: number
   overchargeContractBase: number
   offContractAmount: number
+  ambiguousAmount: number
   overPoAmount: number
+  billedOver: number
   uomLineCount: number
   problemLineCount: number
   lineFlags: InvoiceLineFlag[]
@@ -374,6 +402,11 @@ export function isInvoiceLevelFlag(value: string): value is InvoiceLevelFlag {
   return (INVOICE_LEVEL_FLAGS as readonly string[]).includes(value)
 }
 
+function poExcessShare(line: StoredLineForTotals): number {
+  if (!(line.poExcessAmount > 0) || !(line.totalLineCost > 0)) return 0
+  return Math.min(1, line.poExcessAmount / line.totalLineCost)
+}
+
 export function invoiceValidationTotals(
   lines: readonly StoredLineForTotals[],
 ): InvoiceValidationTotals {
@@ -385,7 +418,9 @@ export function invoiceValidationTotals(
   let overcharge = 0
   let overchargeContractBase = 0
   let offContractAmount = 0
+  let ambiguousAmount = 0
   let overPoAmount = 0
+  let overchargeWithinPo = 0
   let uomLineCount = 0
   let problemLineCount = 0
   const seen = new Set<InvoiceLineFlag>()
@@ -396,6 +431,10 @@ export function invoiceValidationTotals(
     for (const f of flags) seen.add(f)
     if (flags.length > 0) problemLineCount++
     overPoAmount += line.poExcessAmount
+    if (flags.includes("ambiguous_contract")) {
+      ambiguousAmount += line.totalLineCost
+      continue
+    }
     if (flags.includes("off_contract") || line.contractPrice === null) {
       offContractAmount += line.totalLineCost
       continue
@@ -414,6 +453,7 @@ export function invoiceValidationTotals(
     if (variance > 0) {
       overcharge += variance
       overchargeContractBase += Math.abs(base)
+      overchargeWithinPo += variance * (1 - poExcessShare(line))
     }
   }
 
@@ -428,7 +468,9 @@ export function invoiceValidationTotals(
     overcharge: roundToCents(overcharge),
     overchargeContractBase: roundToCents(overchargeContractBase),
     offContractAmount: roundToCents(offContractAmount),
+    ambiguousAmount: roundToCents(ambiguousAmount),
     overPoAmount: roundToCents(overPoAmount),
+    billedOver: roundToCents(overchargeWithinPo + overPoAmount),
     uomLineCount,
     problemLineCount,
     lineFlags: INVOICE_LINE_FLAGS.filter((f) => seen.has(f)),

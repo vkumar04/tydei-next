@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
-  choosePricingContract,
   clampVariancePercent,
   findDuplicate,
+  hasEarlierSameNumber,
   invoiceValidationTotals,
   statedTotalMismatch,
   unitFactor,
@@ -58,17 +58,17 @@ const STRYKER = pricing({
 const PO_00001: PoRef = {
   contractId: null,
   lines: [
-    { vendorItemNo: "AR-8400CDS", quantity: 4, unitPrice: 225, contractId: null },
-    { vendorItemNo: "AR-2324BCCS", quantity: 2, unitPrice: 672, contractId: null },
-    { vendorItemNo: "AR-6421", quantity: 1, unitPrice: 540, contractId: null },
+    { vendorItemNo: "AR-8400CDS", quantity: 4, unitPrice: 225, uom: "EA", contractId: null },
+    { vendorItemNo: "AR-2324BCCS", quantity: 2, unitPrice: 672, uom: "EA", contractId: null },
+    { vendorItemNo: "AR-6421", quantity: 1, unitPrice: 540, uom: "EA", contractId: null },
   ],
 }
 
 const PO_00003: PoRef = {
   contractId: null,
   lines: [
-    { vendorItemNo: "0702-020-000", quantity: 12, unitPrice: 278.32, contractId: null },
-    { vendorItemNo: "0606-563-000", quantity: 2, unitPrice: 500.4, contractId: null },
+    { vendorItemNo: "0702-020-000", quantity: 12, unitPrice: 278.32, uom: "EA", contractId: null },
+    { vendorItemNo: "0606-563-000", quantity: 2, unitPrice: 500.4, uom: "EA", contractId: null },
   ],
 }
 
@@ -180,7 +180,7 @@ describe("PO quantity — earlier invoices count against the same PO", () => {
       lines: [line("a", "0606-563-000", 500.4, 2)],
       pricingBySku: STRYKER,
       po: PO_00003,
-      earlierPoBilling: [{ vendorItemNo: "0606-563-000", invoiceQuantity: 2, invoicePrice: 500.4 }],
+      earlierPoBilling: [{ vendorItemNo: "0606-563-000", invoiceQuantity: 2, invoicePrice: 500.4, uom: null }],
     })
     expect(result[0]!.poRemainingQuantity).toBe(0)
     expect(result[0]!.poExcessQuantity).toBe(2)
@@ -192,7 +192,7 @@ describe("PO quantity — earlier invoices count against the same PO", () => {
       lines: [line("a", "0702-020-000", 278.32, 6)],
       pricingBySku: STRYKER,
       po: PO_00003,
-      earlierPoBilling: [{ vendorItemNo: "0702-020-000", invoiceQuantity: 6, invoicePrice: 278.32 }],
+      earlierPoBilling: [{ vendorItemNo: "0702-020-000", invoiceQuantity: 6, invoicePrice: 278.32, uom: null }],
     })
     expect(result[0]!.flags).toEqual([])
     expect(result[0]!.poRemainingQuantity).toBe(6)
@@ -204,8 +204,8 @@ describe("PO quantity — earlier invoices count against the same PO", () => {
       pricingBySku: STRYKER,
       po: PO_00003,
       earlierPoBilling: [
-        { vendorItemNo: "0702-020-000", invoiceQuantity: 12, invoicePrice: 278.32 },
-        { vendorItemNo: "0702-020-000", invoiceQuantity: -3, invoicePrice: 278.32 },
+        { vendorItemNo: "0702-020-000", invoiceQuantity: 12, invoicePrice: 278.32, uom: null },
+        { vendorItemNo: "0702-020-000", invoiceQuantity: -3, invoicePrice: 278.32, uom: null },
       ],
     })
     expect(result[0]!.flags).toEqual([])
@@ -243,44 +243,25 @@ describe("PO quantity — earlier invoices count against the same PO", () => {
   })
 })
 
-describe("choosePricingContract — a SKU on two contracts", () => {
-  const both = STRYKER.get("5536-b-500")!
-
+describe("a SKU on two or more in-force contracts", () => {
   it("uses the PO line's contract first, then the PO's contract", () => {
-    expect(choosePricingContract(both, 1400, "mako", "flex")).toMatchObject({
-      source: "po_line",
-      candidate: { contractId: "mako" },
+    const po = (lineContract: string | null, poContract: string | null): PoRef => ({
+      contractId: poContract,
+      lines: [{ vendorItemNo: "5536-B-500", quantity: 5, unitPrice: 1400, uom: "EA", contractId: lineContract }],
     })
-    expect(choosePricingContract(both, 1400, null, "mako")).toMatchObject({
-      source: "po",
-      candidate: { contractId: "mako" },
-    })
-    expect(choosePricingContract(both, 1400, "not-a-candidate", "mako")).toMatchObject({
-      source: "po",
-    })
+    const run = (p: PoRef) =>
+      validateInvoiceLines({
+        lines: [line("a", "5536-B-500", 1400, 1)],
+        pricingBySku: STRYKER,
+        po: p,
+        earlierPoBilling: [],
+      })[0]!
+    expect(run(po("mako", "flex"))).toMatchObject({ contractId: "mako", contractSource: "po_line", otherContractCount: 1 })
+    expect(run(po(null, "mako"))).toMatchObject({ contractId: "mako", contractSource: "po", otherContractCount: 1 })
+    expect(run(po("not-a-candidate", "flex"))).toMatchObject({ contractId: "flex", contractSource: "po" })
   })
 
-  it("falls back to the contract whose price is closest to the invoice price", () => {
-    expect(choosePricingContract(both, 1400, null, null)).toMatchObject({
-      source: "closest_price",
-      candidate: { contractId: "flex" },
-    })
-    expect(choosePricingContract(both, 4300, null, null)).toMatchObject({
-      candidate: { contractId: "mako" },
-    })
-  })
-
-  it("breaks ties by lower price, then later effective date, then contract id", () => {
-    const tie = [candidate("b", 110), candidate("a", 90)]
-    expect(choosePricingContract(tie, 100, null, null)!.candidate.contractId).toBe("a")
-    const samePrice = [candidate("old", 100, "2020-01-01"), candidate("new", 100, "2025-01-01")]
-    expect(choosePricingContract(samePrice, 100, null, null)!.candidate.contractId).toBe("new")
-    const identical = [candidate("z", 100), candidate("c", 100)]
-    expect(choosePricingContract(identical, 100, null, null)!.candidate.contractId).toBe("c")
-    expect(choosePricingContract([...identical].reverse(), 100, null, null)!.candidate.contractId).toBe("c")
-  })
-
-  it("reports which contract was used and how many others carry the SKU", () => {
+  it("never picks by closest price: without a PO link the line is ambiguous and has no contract price", () => {
     const [r] = validateInvoiceLines({
       lines: [line("a", "5536-B-500", 1400, 1)],
       pricingBySku: STRYKER,
@@ -288,12 +269,139 @@ describe("choosePricingContract — a SKU on two contracts", () => {
       earlierPoBilling: [],
     })
     expect(r).toMatchObject({
-      contractId: "flex",
-      contractSource: "closest_price",
-      otherContractCount: 1,
-      varianceAmount: 0,
-      flags: [],
+      contractId: null,
+      contractPrice: null,
+      contractSource: null,
+      otherContractCount: 2,
+      varianceAmount: null,
+      variancePercent: null,
+      flags: ["ambiguous_contract"],
+      hasDiscrepancy: true,
     })
+  })
+
+  it("an ambiguous line hides a real overcharge no longer: it is a finding and is not counted as contract-priced or off-contract", () => {
+    const result = validateInvoiceLines({
+      lines: [line("a", "5536-B-500", 4249.5, 1), line("b", "0606-563-000", 500.4, 1)],
+      pricingBySku: STRYKER,
+      po: null,
+      earlierPoBilling: [],
+    })
+    const totals = invoiceValidationTotals(
+      result.map((r, i) => ({
+        totalLineCost: i === 0 ? 4249.5 : 500.4,
+        invoiceQuantity: 1,
+        contractPrice: r.contractPrice,
+        varianceAmount: r.varianceAmount,
+        poExcessAmount: r.poExcessAmount,
+        flags: r.flags,
+      })),
+    )
+    expect(totals.ambiguousAmount).toBe(4249.5)
+    expect(totals.offContractAmount).toBe(0)
+    expect(totals.contractTotal).toBe(500.4)
+    expect(totals.lineFlags).toEqual(["ambiguous_contract"])
+    expect(totals.problemLineCount).toBe(1)
+  })
+
+  it("a SKU on one in-force contract uses it and reports no others", () => {
+    const [r] = validateInvoiceLines({
+      lines: [line("a", "0606-563-000", 500.4, 1)],
+      pricingBySku: STRYKER,
+      po: null,
+      earlierPoBilling: [],
+    })
+    expect(r).toMatchObject({ contractId: "flex", contractSource: "only_contract", otherContractCount: 0 })
+  })
+})
+
+describe("unit of measure — a stated, matching unit is never inferred away", () => {
+  it("contract $50/EA billed at $100/EA is a +100% price variance, not a box of 2", () => {
+    const [r] = validateInvoiceLines({
+      lines: [line("a", "W-1", 100, 3, "EA")],
+      pricingBySku: pricing({ "w-1": [candidate("c", 50)] }),
+      po: null,
+      earlierPoBilling: [],
+    })
+    expect(r!.flags).toEqual(["price_variance"])
+    expect(r!.variancePercent).toBe(100)
+    expect(r!.varianceAmount).toBe(150)
+    expect(r!.uomMultiple).toBeNull()
+  })
+
+  it("PO 100 @ $10/EA billed 100 @ $20/EA is a price problem, not 50 over the PO", () => {
+    const [r] = validateInvoiceLines({
+      lines: [line("a", "W-2", 20, 100, "EA")],
+      pricingBySku: pricing({ "w-2": [candidate("c", 10)] }),
+      po: { contractId: null, lines: [{ vendorItemNo: "W-2", quantity: 100, unitPrice: 10, uom: "EA", contractId: null }] },
+      earlierPoBilling: [],
+    })
+    expect(r!.flags).toEqual(["price_variance"])
+    expect(r!.poExcessQuantity).toBe(0)
+    expect(r!.poExcessAmount).toBe(0)
+    expect(r!.poRemainingQuantity).toBe(100)
+  })
+
+  it("still detects a real box-vs-each line when the units differ or one is missing", () => {
+    const stated = validateInvoiceLines({
+      lines: [line("a", "0702-020-000", 3339.84, 1, "BX")],
+      pricingBySku: STRYKER,
+      po: PO_00003,
+      earlierPoBilling: [],
+    })[0]!
+    expect(stated.flags).toEqual(["uom_mismatch"])
+    expect(stated.uomMultiple).toBe(12)
+    expect(stated.poRemainingQuantity).toBe(12)
+    const missing = validateInvoiceLines({
+      lines: [line("a", "0702-020-000", 3339.84, 2)],
+      pricingBySku: STRYKER,
+      po: null,
+      earlierPoBilling: [],
+    })[0]!
+    expect(missing.flags).toEqual(["uom_mismatch"])
+  })
+
+  it("compares units case- and space-insensitively", () => {
+    expect(unitFactor({ price: 50, uom: " ea" }, { price: 100, uom: "EA " }).mismatch).toBe(false)
+    expect(unitFactor({ price: 50, uom: "EA" }, { price: 100, uom: "BX" }).mismatch).toBe(true)
+  })
+})
+
+describe("summary — an overpriced line over the PO counts the overcharge on the excess units once", () => {
+  it("10 billed at $12 against a $10 contract and 8 on the PO: $16 within PO + $24 over PO = $40, not $44", () => {
+    const [r] = validateInvoiceLines({
+      lines: [line("a", "W-3", 12, 10, "EA")],
+      pricingBySku: pricing({ "w-3": [candidate("c", 10)] }),
+      po: { contractId: null, lines: [{ vendorItemNo: "W-3", quantity: 8, unitPrice: 10, uom: "EA", contractId: null }] },
+      earlierPoBilling: [],
+    })
+    expect(r!.flags).toEqual(["price_variance", "quantity_over_po"])
+    expect(r!.varianceAmount).toBe(20)
+    expect(r!.poExcessAmount).toBe(24)
+    const totals = invoiceValidationTotals([
+      {
+        totalLineCost: 120,
+        invoiceQuantity: 10,
+        contractPrice: r!.contractPrice,
+        varianceAmount: r!.varianceAmount,
+        poExcessAmount: r!.poExcessAmount,
+        flags: r!.flags,
+      },
+    ])
+    expect(totals.overcharge).toBe(20)
+    expect(totals.overPoAmount).toBe(24)
+    expect(totals.billedOver).toBe(40)
+  })
+})
+
+describe("PO consumption skips earlier duplicates", () => {
+  it("an earlier invoice whose number was already entered before it is a duplicate", () => {
+    const a = { id: "a", invoiceNumber: "INV 7", createdAt: new Date("2026-12-01T10:00:00Z") }
+    const b = { id: "b", invoiceNumber: "inv7", createdAt: new Date("2026-12-01T11:00:00Z") }
+    const c = { id: "c", invoiceNumber: "INV-8", createdAt: new Date("2026-12-01T12:00:00Z") }
+    expect(hasEarlierSameNumber(a, [a, b, c])).toBe(false)
+    expect(hasEarlierSameNumber(b, [a, b, c])).toBe(true)
+    expect(hasEarlierSameNumber(c, [a, b, c])).toBe(false)
   })
 })
 
@@ -317,14 +425,15 @@ describe("variance bounds", () => {
   })
 
   it("uses the canonical near-integer-multiple rule in both directions", () => {
-    expect(unitFactor(278.32, 3339.84)).toEqual({ mismatch: true, multiple: 12, unitsPerInvoiceUnit: 12 })
-    expect(unitFactor(3339.84, 278.32)).toEqual({
+    const each = (price: number | null) => ({ price, uom: null })
+    expect(unitFactor(each(278.32), each(3339.84))).toEqual({ mismatch: true, multiple: 12, unitsPerInvoiceUnit: 12 })
+    expect(unitFactor(each(3339.84), each(278.32))).toEqual({
       mismatch: true,
       multiple: 12,
       unitsPerInvoiceUnit: 1 / 12,
     })
-    expect(unitFactor(90.48, 99.53).mismatch).toBe(false)
-    expect(unitFactor(null, 10).mismatch).toBe(false)
+    expect(unitFactor(each(90.48), each(99.53)).mismatch).toBe(false)
+    expect(unitFactor(each(null), each(10)).mismatch).toBe(false)
   })
 })
 
@@ -423,5 +532,10 @@ describe("list rows and summary read only persisted validation", () => {
     expect(stats.flaggedVariancePercent).toBeCloseTo((90.5 / 904.8) * 100, 6)
     expect(stats.recovered).toBe(90.5)
     expect(stats.approved).toBe(1)
+  })
+
+  it("summary: a voided invoice drops out of every count and amount", () => {
+    const withVoid = summarizeInvoices([invoice, { ...invoice, status: "void" }])
+    expect(withVoid).toEqual(summarizeInvoices([invoice]))
   })
 })

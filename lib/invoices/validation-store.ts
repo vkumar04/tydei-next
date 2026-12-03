@@ -3,8 +3,10 @@ import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { engineEligibleContractOnDateWhere } from "@/lib/contracts/lifecycle-status"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { roundToCents } from "@/lib/money/round"
+import { VOID_STATUS } from "@/lib/invoices/status"
 import {
   findDuplicate,
+  hasEarlierSameNumber,
   invoiceValidationTotals,
   statedTotalMismatch,
   validateInvoiceLines,
@@ -124,7 +126,13 @@ export async function computeInvoiceValidation(
           poNumber: true,
           contractId: true,
           lineItems: {
-            select: { vendorItemNo: true, quantity: true, unitPrice: true, contractId: true },
+            select: {
+              vendorItemNo: true,
+              quantity: true,
+              unitPrice: true,
+              uom: true,
+              contractId: true,
+            },
           },
         },
       },
@@ -158,18 +166,40 @@ export async function computeInvoiceValidation(
                   facilityId,
                   purchaseOrderId: invoice.purchaseOrderId,
                   id: { not: invoice.id },
-                  status: { not: "draft" },
+                  status: { notIn: ["draft", VOID_STATUS] },
                 },
                 earlierWhere,
               ],
             },
           },
-          select: { vendorItemNo: true, invoiceQuantity: true, invoicePrice: true },
+          select: {
+            vendorItemNo: true,
+            invoiceQuantity: true,
+            invoicePrice: true,
+            uom: true,
+            invoice: {
+              select: {
+                id: true,
+                invoiceNumber: true,
+                vendorId: true,
+                createdAt: true,
+                validationFlags: true,
+              },
+            },
+          },
         })
       : Promise.resolve([]),
     prisma.invoice.findMany({
       where: {
-        AND: [{ facilityId, vendorId: invoice.vendorId, id: { not: invoice.id } }, earlierWhere],
+        AND: [
+          {
+            facilityId,
+            vendorId: invoice.vendorId,
+            id: { not: invoice.id },
+            status: { not: VOID_STATUS },
+          },
+          earlierWhere,
+        ],
       },
       select: {
         id: true,
@@ -197,15 +227,23 @@ export async function computeInvoiceValidation(
             vendorItemNo: pl.vendorItemNo,
             quantity: pl.quantity,
             unitPrice: Number(pl.unitPrice),
+            uom: pl.uom,
             contractId: pl.contractId,
           })),
         }
       : null,
-    earlierPoBilling: earlierPoLines.map((l) => ({
-      vendorItemNo: l.vendorItemNo,
-      invoiceQuantity: l.invoiceQuantity,
-      invoicePrice: Number(l.invoicePrice),
-    })),
+    earlierPoBilling: earlierPoLines
+      .filter((l) =>
+        l.invoice.vendorId === invoice.vendorId
+          ? !hasEarlierSameNumber(l.invoice, sameVendorInvoices)
+          : !l.invoice.validationFlags.includes("duplicate_invoice"),
+      )
+      .map((l) => ({
+        vendorItemNo: l.vendorItemNo,
+        invoiceQuantity: l.invoiceQuantity,
+        invoicePrice: Number(l.invoicePrice),
+        uom: l.uom,
+      })),
   })
 
   const lineItems: ValidatedInvoiceLine[] = invoice.lineItems.map((li, i) => ({

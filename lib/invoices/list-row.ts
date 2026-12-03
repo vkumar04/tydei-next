@@ -5,7 +5,13 @@ import {
   type InvoiceLevelFlag,
   type InvoiceLineFlag,
 } from "@/lib/invoices/validation"
-import { isApprovedStatus, isAwaitingReview, isDisputeOpen, isReviewOpen } from "@/lib/invoices/status"
+import {
+  isApprovedStatus,
+  isAwaitingReview,
+  isDisputeOpen,
+  isReviewOpen,
+  isVoidStatus,
+} from "@/lib/invoices/status"
 import { roundToCents } from "@/lib/money/round"
 
 export interface StoredInvoiceForRow {
@@ -35,7 +41,9 @@ export interface InvoiceRowValidation {
   overcharge: number
   overchargeContractBase: number
   offContractAmount: number
+  ambiguousAmount: number
   overPoAmount: number
+  billedOver: number
   lineFlags: InvoiceLineFlag[]
   invoiceFlags: InvoiceLevelFlag[]
   flags: InvoiceFlag[]
@@ -59,7 +67,9 @@ export function invoiceRowValidation(invoice: StoredInvoiceForRow): InvoiceRowVa
       overcharge: 0,
       overchargeContractBase: 0,
       offContractAmount: 0,
+      ambiguousAmount: 0,
       overPoAmount: 0,
+      billedOver: 0,
       lineFlags: [],
       invoiceFlags: [],
       flags: [],
@@ -88,7 +98,9 @@ export function invoiceRowValidation(invoice: StoredInvoiceForRow): InvoiceRowVa
     overcharge: totals.overcharge,
     overchargeContractBase: totals.overchargeContractBase,
     offContractAmount: totals.offContractAmount,
+    ambiguousAmount: totals.ambiguousAmount,
     overPoAmount: totals.overPoAmount,
+    billedOver: totals.billedOver,
     lineFlags: totals.lineFlags,
     invoiceFlags,
     flags,
@@ -111,7 +123,8 @@ export interface InvoiceSummaryStats {
   recovered: number
 }
 
-export function summarizeInvoices(invoices: readonly StoredInvoiceForRow[]): InvoiceSummaryStats {
+export function summarizeInvoices(all: readonly StoredInvoiceForRow[]): InvoiceSummaryStats {
+  const invoices = all.filter((inv) => !isVoidStatus(inv.status))
   let totalInvoiced = 0
   let awaitingReview = 0
   let awaitingWithFindings = 0
@@ -134,7 +147,7 @@ export function summarizeInvoices(invoices: readonly StoredInvoiceForRow[]): Inv
     if (awaiting && row.hasFindings) awaitingWithFindings++
     if (isApprovedStatus(inv.status)) approved++
     if (isDisputeOpen(inv.disputeStatus) || inv.status === "disputed") disputed++
-    const billedOver = row.overcharge + row.overPoAmount
+    const billedOver = row.billedOver
     if (isReviewOpen(inv)) {
       flaggedVariance += billedOver
       overcharge += row.overcharge
