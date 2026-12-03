@@ -11,6 +11,7 @@ import { dealConstructSchema } from "@/lib/prospective/deal-construct-schema"
 import {
   callerVendorDivisionIds,
   divisionScopeWhere,
+  requireVendorDivisionScope,
 } from "@/lib/divisions/caller-divisions"
 import {
   divisionCategoryKeySet,
@@ -27,6 +28,7 @@ import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filt
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
+import { vendorCogScopedByDivisions } from "@/lib/contracts/vendor-cog-scope"
 import {
   dealAssumptionsSchema,
   fractionToWholePct,
@@ -112,7 +114,7 @@ export interface VendorFacilityCurrentState {
 export async function getFacilityCurrentStateForVendor(
   facilityId: string,
 ): Promise<VendorFacilityCurrentState> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const facility = await prisma.facility.findFirst({
     where: { id: facilityId, ...vendorRelatedFacilityWhere(vendor.id) },
@@ -147,10 +149,16 @@ export async function getFacilityCurrentStateForVendor(
   }
 
   const { start, end } = getTrailing12MonthWindow()
-  const [cogRows, cases, cptRateSchedule] = await Promise.all([
-    prisma.cOGRecord.findMany({
-      where: { facilityId, transactionDate: { gte: start, lte: end } },
-      select: { extendedPrice: true },
+  const [vendorSpend, cases, cptRateSchedule] = await Promise.all([
+    prisma.vendorCogRecord.aggregate({
+      where: {
+        AND: [
+          vendorCogScopedByDivisions(vendor.id, divisionIds),
+          { facilityId, transactionDate: { gte: start, lte: end } },
+        ],
+      },
+      _sum: { extendedPrice: true },
+      _count: { _all: true },
     }),
     prisma.case.findMany({
       where: { facilityId },
@@ -166,8 +174,7 @@ export async function getFacilityCurrentStateForVendor(
     loadPayorRateSchedule(facilityId),
   ])
 
-  let totalSpend = 0
-  for (const r of cogRows) totalSpend += Number(r.extendedPrice ?? 0)
+  const totalSpend = Number(vendorSpend._sum.extendedPrice ?? 0)
 
   let minSurgeryMs = Number.POSITIVE_INFINITY
   let maxSurgeryMs = Number.NEGATIVE_INFINITY
@@ -208,7 +215,7 @@ export async function getFacilityCurrentStateForVendor(
     annualCaseVolume: Math.round(cases.length / spanYears),
     measuredReimbursement: split.pricedReimbursement,
     reimbursementCoverage: { withRate: split.pricedCaseCount, totalCases: cases.length },
-    hasData: cogRows.length > 0,
+    hasData: vendorSpend._count._all > 0,
   })
 }
 

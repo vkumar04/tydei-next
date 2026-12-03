@@ -1,5 +1,6 @@
 "use server"
 
+import { unstable_rethrow } from "next/navigation"
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
@@ -15,7 +16,8 @@ import {
   type SubmitVendorInvoiceInput,
 } from "@/lib/validators/vendor-invoices"
 import { recomputeAccrualsAfterInvoiceChange } from "@/lib/contracts/recompute/after-invoice-change"
-import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
+import type { SafeResult } from "@/lib/actions/safe-result"
+import { failAction } from "@/lib/action-result"
 import { findInvoiceNumberCollision, lockInvoiceNumber } from "@/lib/invoices/invoice-number"
 import { InvoiceActionError, type InvoiceWriteResult } from "@/lib/invoices/action-types"
 import { persistInvoiceValidation } from "@/lib/invoices/validation-store"
@@ -62,7 +64,7 @@ export async function submitVendorInvoice(
     vendorId: null,
     facilityId: null,
   }
-  return toSafeResult("submitVendorInvoice", ctx, async () => {
+  try {
     const { vendor, user, divisionIds } = await requireVendorDivisionScope()
     ctx.vendorId = vendor.id
     await requireCanMutate()
@@ -184,9 +186,20 @@ export async function submitVendorInvoice(
     revalidatePath("/dashboard/invoice-validation")
 
     return {
-      id: invoice.id,
-      invoiceNumber: invoice.invoiceNumber,
-      status: invoice.status,
+      ok: true,
+      data: {
+        id: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        status: invoice.status,
+      },
     }
-  })
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction(
+      "[submitVendorInvoice]",
+      err,
+      "The invoice could not be submitted. Try again, or contact support if it keeps failing.",
+      ctx,
+    )
+  }
 }

@@ -1,89 +1,184 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 
-interface TermMock {
-  termName: string
-  minimumPurchaseCommitment: number
-  appliesTo: string | null
-  categories: string[]
-  tiers: Array<{ spendMin: number; rebateValue: number; rebateType: string }>
-}
-let contractMock: {
-  vendorId: string
-  facilityId: string
-  effectiveDate: Date
-  terms: TermMock[]
-}
-let aggregateWhere: { transactionDate?: { gte: Date; lte: Date } } = {}
-
-const aggregateMock = vi.fn(
-  async (args: { where: { transactionDate?: { gte: Date; lte: Date } } }) => {
-    aggregateWhere = args.where
-    return { _sum: { extendedPrice: 4_000_000 } }
-  },
-)
-
-vi.mock("@/lib/db", () => ({
-  prisma: {
-    contract: { findFirstOrThrow: vi.fn(async () => contractMock) },
-    cOGRecord: { aggregate: (args: unknown) => aggregateMock(args as never) },
-  },
-}))
-vi.mock("@/lib/actions/analytics/_scope", () => ({
-  requireContractScope: vi.fn(async () => ({
+const state = vi.hoisted(() => ({
+  scope: {
     kind: "facility",
     facilityId: "fac-1",
     cogScopeFacilityIds: ["fac-1"],
-  })),
+  } as Record<string, unknown>,
+  projection: {
+    projected: 0,
+    headline: null as number | null,
+    terms: [] as Array<Record<string, unknown>>,
+  },
+  projectionCalls: [] as unknown[][],
+  windows: {} as Record<string, Record<string, unknown>>,
+  windowCalls: [] as Array<Record<string, unknown>>,
+}))
+
+const { aggregateMock } = vi.hoisted(() => ({
+  aggregateMock: vi.fn(async () => ({ _sum: { extendedPrice: 4_000_000 } })),
+}))
+
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    contract: {
+      findFirstOrThrow: vi.fn(async () => ({
+        id: "c-1",
+        vendorId: "v-1",
+        facilityId: "fac-1",
+        terms: [
+          { id: "t-1", termName: "Primary Term", minimumPurchaseCommitment: 200_000, tiers: [] },
+          {
+            id: "t-2",
+            termName: "Equipment Contribution Schedule",
+            minimumPurchaseCommitment: 200_000,
+            tiers: [],
+          },
+          { id: "t-3", termName: "Carve-out", minimumPurchaseCommitment: null, tiers: [] },
+        ],
+      })),
+    },
+    cOGRecord: { aggregate: aggregateMock },
+  },
+}))
+vi.mock("@/lib/actions/analytics/_scope", () => ({
+  requireContractScope: vi.fn(async () => state.scope),
 }))
 vi.mock("@/lib/actions/analytics/_telemetry", () => ({
   withTelemetry: (_n: string, _m: unknown, fn: () => Promise<unknown>) => fn(),
 }))
+vi.mock("@/lib/contracts/open-period-projection", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/contracts/open-period-projection")>()
+  return {
+    ...actual,
+    loadContractOpenPeriodProjection: vi.fn(async (...args: unknown[]) => {
+      state.projectionCalls.push(args)
+      return state.projection
+    }),
+    loadTermOpenWindowSpend: vi.fn(async (input: { term: { id: string } } & Record<string, unknown>) => {
+      state.windowCalls.push(input)
+      return (
+        state.windows[input.term.id] ?? {
+          qualifying: 0,
+          paying: 0,
+          quantity: 0,
+          latestSpendDate: null,
+          periodStart: null,
+          periodEnd: null,
+          coverage: 0,
+          open: false,
+        }
+      )
+    }),
+  }
+})
 vi.mock("@/lib/contracts/cog-category-universe", () => ({
-  facilityCogCategoryUniverse: vi.fn(async () => ["Spine", "Joint Replacement"]),
+  facilityCogCategoryUniverse: vi.fn(async () => []),
+}))
+vi.mock("@/lib/contracts/accrual-spend-filter", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/contracts/accrual-spend-filter")>()),
+  loadCarveOutSpendExclusion: vi.fn(async () => null),
 }))
 
 import { getTieInCompliance } from "@/lib/actions/analytics/tie-in-compliance"
 
-describe("getTieInCompliance — BUG 9 window + compliance", () => {
+const open = (termId: string, qualifyingSpend: number) => ({
+  termId,
+  periodStart: "2026-07-05",
+  periodEnd: "2027-07-04",
+  qualifyingSpend,
+  payingSpend: qualifyingSpend,
+  tierSpend: qualifyingSpend,
+  share: 1,
+  tierAchieved: 1,
+  rebatePercent: 2,
+  projected: qualifyingSpend * 0.02,
+  latestSpendDate: null,
+})
+
+describe("getTieInCompliance on matched open-period spend", () => {
   beforeEach(() => {
-    aggregateWhere = {}
-    contractMock = {
-      vendorId: "v-1",
-      facilityId: "fac-1",
-      effectiveDate: new Date("2021-01-05"),
-      terms: [
-        {
-          termName: "Primary Term",
-          minimumPurchaseCommitment: 200_000,
-          appliesTo: "all_products",
-          categories: [],
-          tiers: [{ spendMin: 0, rebateValue: 0.1, rebateType: "percent_of_spend" }],
-        },
-        {
-          termName: "Equipment Contribution Schedule",
-          minimumPurchaseCommitment: 200_000,
-          appliesTo: "all_products",
-          categories: [],
-          tiers: [{ spendMin: 0, rebateValue: 0.1, rebateType: "percent_of_spend" }],
-        },
-      ],
+    state.projectionCalls = []
+    state.windows = {}
+    state.windowCalls = []
+    state.scope = { kind: "facility", facilityId: "fac-1", cogScopeFacilityIds: ["fac-1"] }
+    state.projection = {
+      projected: 6_000,
+      headline: 6_000,
+      terms: [open("t-1", 250_000), open("t-2", 50_000)],
     }
   })
 
-  it("aggregates a trailing-12-month window, not YTD", async () => {
+  it("never aggregates vendor-wide COG", async () => {
     await getTieInCompliance("c-1", "all_or_nothing")
-    const gte = aggregateWhere.transactionDate!.gte
-    const lte = aggregateWhere.transactionDate!.lte
-    const monthsBack =
-      (lte.getTime() - gte.getTime()) / (1000 * 60 * 60 * 24 * 30)
-    expect(monthsBack).toBeGreaterThan(11)
-    expect(monthsBack).toBeLessThan(13)
+    expect(aggregateMock).not.toHaveBeenCalled()
   })
 
-  it("reports compliant with a non-zero rate when trailing-12mo spend clears the minimums", async () => {
+  it("takes each member's spend from its own term's open period and the rebate from the projection", async () => {
     const r = await getTieInCompliance("c-1", "all_or_nothing")
-    expect(r.allOrNothing.compliant).toBe(true)
-    expect(r.allOrNothing.applicableRate).toBeGreaterThan(0)
-    expect(r.allOrNothing.rebateEarned).toBeGreaterThan(0)
+    expect(r.members.map((m) => m.currentSpend)).toEqual([250_000, 50_000, 0])
+    expect(r.members[0]!.metPct).toBe(100)
+    expect(r.members[1]!.metPct).toBe(25)
+    expect(r.members[2]!.metPct).toBe(100)
+    expect(r.members[2]!.periodStart).toBeNull()
+    expect(r.membersMet).toBe(2)
+    expect(r.compliant).toBe(false)
+    expect(r.overallCompliance).toBeCloseTo(0.75, 6)
+    expect(r.projectedRebate).toBe(6_000)
+  })
+
+  it("reads a term without a spend ladder from its own open window of matched spend", async () => {
+    state.windows["t-3"] = {
+      qualifying: 1234,
+      paying: 1234,
+      quantity: 0,
+      latestSpendDate: null,
+      periodStart: "2026-07-05T00:00:00.000Z",
+      periodEnd: "2027-01-04T00:00:00.000Z",
+      coverage: 1,
+      open: true,
+    }
+    const r = await getTieInCompliance("c-1", "all_or_nothing")
+    expect(state.windowCalls.map((c) => (c.term as { id: string }).id)).toEqual(["t-3"])
+    expect(state.windowCalls[0]!.facilityIds).toEqual(["fac-1"])
+    expect(r.members[2]).toMatchObject({
+      currentSpend: 1234,
+      periodStart: "2026-07-05T00:00:00.000Z",
+    })
+  })
+
+  it("reports compliant only when every member reaches its minimum", async () => {
+    state.projection = {
+      projected: 9_000,
+      headline: 9_000,
+      terms: [open("t-1", 200_000), open("t-2", 250_000)],
+    }
+    const r = await getTieInCompliance("c-1", "proportional")
+    expect(r.compliant).toBe(true)
+    expect(r.overallCompliance).toBe(1)
+  })
+
+  it("projects for a vendor without a caller facility", async () => {
+    state.scope = {
+      kind: "vendor",
+      vendorId: "v-1",
+      divisionIds: undefined,
+      cogScopeFacilityIds: ["fac-1"],
+    }
+    await getTieInCompliance("c-1", "all_or_nothing")
+    expect(state.projectionCalls[0]![1]).toBeNull()
+  })
+
+  it("does not read trailing-12-month or vendor-wide spend in source", () => {
+    const src = readFileSync(
+      join(import.meta.dirname, "..", "tie-in-compliance.ts"),
+      "utf8",
+    )
+    expect(src).not.toContain("getTrailing12MonthWindow")
+    expect(src).not.toContain("cOGRecord")
+    expect(src).toContain("loadContractOpenPeriodProjection")
   })
 })

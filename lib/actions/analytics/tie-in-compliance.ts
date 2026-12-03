@@ -7,28 +7,25 @@ import {
   facilityAnalyticsTag,
 } from "@/lib/actions/analytics/_cached"
 import { floorToHour } from "@/lib/dates/floor-to-hour"
-import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { serialize } from "@/lib/serialize"
-import {
-  tieInAllOrNothing,
-  tieInProportional,
-} from "@/lib/contracts/tie-in-bundle-math"
 import { requireContractScope } from "@/lib/actions/analytics/_scope"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
-import { selectBundleBaseRate } from "@/lib/contracts/bundle-base-rate"
-import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
+import {
+  loadContractOpenPeriodProjection,
+  loadTermOpenWindowSpend,
+  openPeriodTermState,
+} from "@/lib/contracts/open-period-projection"
+import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
+import { isThresholdTermType } from "@/lib/contracts/threshold-tier-payout"
+import {
+  tieInMemberCompliance,
+  type TieInComplianceSummary,
+} from "@/lib/contracts/tie-in-member-compliance"
 
-export interface TieInComplianceResult {
+export interface TieInComplianceResult extends TieInComplianceSummary {
   mode: "all_or_nothing" | "proportional"
-  members: Array<{
-    name: string
-    minimumSpend: number
-    currentSpend: number
-    metPct: number
-  }>
-  allOrNothing: ReturnType<typeof tieInAllOrNothing>
-  proportional: ReturnType<typeof tieInProportional>
+  projectedRebate: number
 }
 
 export async function getTieInCompliance(
@@ -56,6 +53,7 @@ async function _getTieInComplianceImpl(
   const scope = await requireContractScope(contractId)
   return computeTieInCompliance(
     contractId,
+    scope.kind === "facility" ? scope.facilityId : null,
     scope.cogScopeFacilityIds,
     mode,
     floorToHour(new Date()),
@@ -64,6 +62,7 @@ async function _getTieInComplianceImpl(
 
 async function computeTieInCompliance(
   contractId: string,
+  callerFacilityId: string | null,
   cogScopeFacilityIds: string[],
   mode: "all_or_nothing" | "proportional",
   now: Date,
@@ -77,100 +76,63 @@ async function computeTieInCompliance(
 
   const contract = await prisma.contract.findFirstOrThrow({
     where: { id: contractId },
-    select: {
-      vendorId: true,
-      facilityId: true,
-      effectiveDate: true,
-      terms: {
-        select: {
-          termName: true,
-          minimumPurchaseCommitment: true,
-          appliesTo: true,
-          categories: true,
-          tiers: {
-            select: { spendMin: true, rebateValue: true, rebateType: true },
-            orderBy: { tierNumber: "desc" },
-            take: 1,
-          },
-        },
-      },
+    include: {
+      terms: { include: { tiers: true }, orderBy: { createdAt: "asc" } },
+      productCategory: { select: { name: true } },
+      contractFacilities: { select: { facilityId: true } },
     },
   })
 
-  const { start: twelveMonthsAgo, end: today } = getTrailing12MonthWindow(now)
-  const cogCategoryUniverse = contract.facilityId
-    ? await facilityCogCategoryUniverse(contract.facilityId)
-    : []
-  const unionCategoryWhere = buildUnionCategoryWhereClause(
-    contract.terms.map((t) => ({
-      appliesTo: t.appliesTo,
-      categories: t.categories,
-    })),
-    cogCategoryUniverse,
-  )
-  const cog = await prisma.cOGRecord.aggregate({
-    where: {
-      facilityId: { in: cogScopeFacilityIds },
-      vendorId: contract.vendorId,
-      transactionDate: { gte: twelveMonthsAgo, lte: today },
-      ...unionCategoryWhere,
-    },
-    _sum: { extendedPrice: true },
-  })
-  const totalSpend = Number(cog._sum.extendedPrice ?? 0)
-
-  const terms = contract.terms
-  const totalMin = terms.reduce(
-    (acc, t) => acc + Number(t.minimumPurchaseCommitment ?? 0),
-    0,
-  )
-  const members = terms.map((t) => {
-    const min = Number(t.minimumPurchaseCommitment ?? 0)
-    const share =
-      totalMin > 0 ? min / totalMin : terms.length > 0 ? 1 / terms.length : 0
-    return {
-      name: t.termName,
-      minimumSpend: min,
-      currentSpend: totalSpend * share,
-    }
-  })
-
-  const { baseRate, clamped, rawValue, rawDisplay } = selectBundleBaseRate(terms)
-  if (clamped) {
-    console.warn("[getTieInCompliance] clamping out-of-range top-tier rebate", {
-      contractId,
-      rawValue,
-      asDisplay: rawDisplay,
-      clamped: baseRate,
-    })
-  }
-
-  const bundle = {
-    baseRate,
-    bonusRate: 1,
-    acceleratorMultiplier: 1.5,
-  }
-
-  const allOrNothing = tieInAllOrNothing(members, bundle)
-  const proportional = tieInProportional(
-    members.map((m) => ({ ...m, weight: 1 / members.length })),
-    baseRate,
+  const projection = await loadContractOpenPeriodProjection(
+    contract,
+    callerFacilityId,
+    now,
   )
 
-  const enrichedMembers = members.map((m) => ({
-    name: m.name,
-    minimumSpend: m.minimumSpend,
-    currentSpend: m.currentSpend,
-    metPct:
-      m.minimumSpend > 0
-        ? Math.min(100, (m.currentSpend / m.minimumSpend) * 100)
-        : 100,
-  }))
+  const [cogCategoryUniverse, carveOutExclusion] = await Promise.all([
+    facilityCogCategoryUniverse(cogScopeFacilityIds),
+    loadCarveOutSpendExclusion(contract.id, contract.terms),
+  ])
+  const members = await Promise.all(
+    contract.terms.map(async (t) => {
+      const state = openPeriodTermState(projection, t.id)
+      const window = state
+        ? {
+            open: true,
+            periodStart: state.periodStart,
+            periodEnd: state.periodEnd,
+            qualifying: state.qualifyingSpend,
+          }
+        : await loadTermOpenWindowSpend({
+            contract,
+            term: t,
+            facilityIds: cogScopeFacilityIds,
+            cogCategoryUniverse,
+            carveOutExclusion,
+            thresholdContractCategoryName: isThresholdTermType(t.termType)
+              ? (contract.productCategory?.name ?? null)
+              : undefined,
+            asOf: now,
+          })
+      return {
+        name: t.termName,
+        minimumSpend: Number(t.minimumPurchaseCommitment ?? 0),
+        open:
+          window.open && window.periodStart && window.periodEnd
+            ? {
+                periodStart: window.periodStart,
+                periodEnd: window.periodEnd,
+                qualifyingSpend: window.qualifying,
+              }
+            : null,
+      }
+    }),
+  )
+  const summary = tieInMemberCompliance(members)
 
   return serialize({
     mode,
-    members: enrichedMembers,
-    allOrNothing,
-    proportional,
+    ...summary,
+    projectedRebate: projection.projected,
   })
 }

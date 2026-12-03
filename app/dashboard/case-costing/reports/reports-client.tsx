@@ -520,7 +520,9 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
             <div className="text-2xl font-bold">
               {Math.round(report.complianceRate)}%
             </div>
-            <p className="text-xs text-muted-foreground">Across all surgeons</p>
+            <p className="text-xs text-muted-foreground">
+              On-contract share of case supply spend
+            </p>
           </CardContent>
         </Card>
       </div>

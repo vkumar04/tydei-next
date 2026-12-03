@@ -111,6 +111,9 @@ vi.mock("@/lib/db", () => ({
     },
     contract: { findMany: vi.fn(async () => []) },
     cOGRecord: { findMany: vi.fn(async () => []) },
+    vendorCogRecord: {
+      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: null }, _count: { _all: 0 } })),
+    },
     facility: { findFirst: vi.fn(async () => ({ id: "fac-1", name: "Facility One" })) },
     connection: { findFirst: vi.fn(async () => ({ id: "conn-1" })) },
   },
@@ -124,6 +127,15 @@ vi.mock("@/lib/actions/auth", () => ({
     vendor: { id: "vendor-1" },
     user: { id: "user-2" },
   })),
+}))
+vi.mock("@/lib/divisions/caller-divisions", () => ({
+  requireVendorDivisionScope: vi.fn(async () => ({
+    vendor: { id: "vendor-1" },
+    user: { id: "user-2" },
+    divisionIds: undefined,
+  })),
+  callerVendorDivisionIds: vi.fn(async () => undefined),
+  divisionScopeWhere: vi.fn(async () => ({})),
 }))
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn(async () => {}) }))
 vi.mock("@/lib/actions/case-costing/supply-rebate-rules", () => ({

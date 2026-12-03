@@ -1,14 +1,15 @@
 "use server"
 
-import { headers } from "next/headers"
 import { unstable_rethrow } from "next/navigation"
+import { headers } from "next/headers"
 import { z } from "zod"
 import { prisma } from "@/lib/db"
 import { primaryMembershipOf } from "@/lib/auth/membership"
 import { APIError } from "better-auth/api"
 import { auth } from "@/lib/auth-server"
 import { trackEmailDelivery } from "@/lib/emails/auth-delivery"
-import { humanizeActionError, type SafeResult } from "@/lib/actions/safe-result"
+import type { SafeResult } from "@/lib/actions/safe-result"
+import { failAction, UserFacingError } from "@/lib/action-result"
 import { clearTenantGrants } from "@/lib/auth/tenant-grants"
 import {
   requireAuth,
@@ -261,7 +262,7 @@ export async function updateVendorProfile(
     }
     const base = baseRoleSegment(member.role)
     if (base !== "owner" && base !== "admin") {
-      throw new Error("Not authorized: requires admin or owner role")
+      throw new UserFacingError("Not authorized: requires admin or owner role")
     }
     targetVendorId = sessionVendor.id
   }
@@ -341,8 +342,11 @@ export async function updateMyNotificationPreferences(
     return { ok: true, data: null }
   } catch (err) {
     unstable_rethrow(err)
-    console.error("[updateMyNotificationPreferences]", err)
-    return { ok: false, error: humanizeActionError(err, "Save notification preferences") }
+    return failAction(
+      "[updateMyNotificationPreferences]",
+      err,
+      "Could not save notification preferences. Try again.",
+    )
   }
 }
 
@@ -406,7 +410,7 @@ async function assertCallerIsMember(
     select: { role: true },
   })
   if (!callerMember) {
-    throw new Error("Not authorized: not a member of this organization")
+    throw new UserFacingError("Not authorized: not a member of this organization")
   }
   return callerMember
 }
@@ -417,7 +421,7 @@ async function assertCallerCanManage(
   const { role } = await assertCallerIsMember(userId, organizationId)
   const base = baseRoleSegment(role)
   if (base !== "owner" && base !== "admin") {
-    throw new Error("Not authorized: requires admin or owner role")
+    throw new UserFacingError("Not authorized: requires admin or owner role")
   }
   return { role }
 }
@@ -427,7 +431,7 @@ function assertOwnerProtected(targetRole: string, callerRole: string): void {
     baseRoleSegment(targetRole) === "owner" &&
     baseRoleSegment(callerRole) !== "owner"
   ) {
-    throw new Error("Not authorized: only the owner can modify the owner")
+    throw new UserFacingError("Not authorized: only the owner can modify the owner")
   }
 }
 
@@ -475,8 +479,9 @@ export async function inviteTeamMember(input: {
     })
   } catch (err) {
     unstable_rethrow(err)
-    console.error("[inviteTeamMember]", err, { organizationId: input.organizationId })
-    return { ok: false, error: humanizeActionError(err, "Invite team member") }
+    return failAction("[inviteTeamMember]", err, "Could not send the invitation. Try again.", {
+      organizationId: input.organizationId,
+    })
   }
 }
 
@@ -533,7 +538,7 @@ async function callerPendingInvitation(
     select: { organizationId: true },
   })
   if (!callerMember) {
-    throw new Error("Not authorized: not a member of this organization")
+    throw new UserFacingError("Not authorized: not a member of this organization")
   }
   const invitation = await prisma.invitation.findFirst({
     where: {
@@ -543,7 +548,7 @@ async function callerPendingInvitation(
     },
     select: { id: true, email: true, role: true, organizationId: true, expiresAt: true },
   })
-  if (!invitation) throw new Error("Invitation not found")
+  if (!invitation) throw new UserFacingError("Invitation not found")
   await assertCallerCanManage(userId, invitation.organizationId)
   return invitation
 }
@@ -577,8 +582,9 @@ export async function resendTeamInvitation(
     })
   } catch (err) {
     unstable_rethrow(err)
-    console.error("[resendTeamInvitation]", err, { invitationId })
-    return { ok: false, error: humanizeActionError(err, "Resend invitation") }
+    return failAction("[resendTeamInvitation]", err, "Could not resend the invitation. Try again.", {
+      invitationId,
+    })
   }
 }
 
@@ -593,8 +599,9 @@ export async function cancelTeamInvitation(
     return await cancelInvitationViaAuth(invitation.id)
   } catch (err) {
     unstable_rethrow(err)
-    console.error("[cancelTeamInvitation]", err, { invitationId })
-    return { ok: false, error: humanizeActionError(err, "Cancel invitation") }
+    return failAction("[cancelTeamInvitation]", err, "Could not cancel the invitation. Try again.", {
+      invitationId,
+    })
   }
 }
 

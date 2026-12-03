@@ -145,9 +145,9 @@ export function FacilityCurrentStatePanel({
               <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-300">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  One-way connection — the facility&apos;s actuals (supply
-                  spend, case volume, reimbursement) only flow to you on a
-                  two-way connection. The figures below are manual
+                  One-way connection — the facility&apos;s actuals (case
+                  volume, reimbursement) only flow to you on a two-way
+                  connection. The figures below are manual
                   assumptions; enter your own estimates.
                 </span>
               </div>
@@ -155,8 +155,9 @@ export function FacilityCurrentStatePanel({
               <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-300">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  No supply spend recorded for this facility in the last 12
-                  months — the figures below are zero until COG data loads.
+                  None of your sales to this facility are recorded in your
+                  COG data for the last 12 months — your spend figure is zero
+                  until you upload sales tagged with this facility.
                 </span>
               </div>
             ) : null}
@@ -255,31 +256,31 @@ function FacilityCurrentStateModel({
   const twoWay = data.mode === "two_way"
   const seededFromDeal = Boolean(seedSupplySpend && seedSupplySpend > 0)
   const spendSublabel = twoWay
-    ? "Facility total supply spend (two-way sync)"
+    ? "Your sales to this facility, last 12 months (your COG data)"
     : seededFromDeal
       ? "Pre-filled from your deal estimate — editable"
       : "Manual assumption — enter it under Financial Assumptions"
   const spendSourceNote = twoWay
-    ? "· facility data (two-way sync)"
+    ? "· your COG data for this facility"
     : seededFromDeal
       ? "· from your deal estimate (editable)"
       : "· your estimate (one-way connection)"
   const assumptionsDescription = twoWay
-    ? "Facility supply spend and case volume come from the facility's shared data (two-way connection); annual cases can be overridden. Set the few figures only you know — every number recalculates instantly."
+    ? "Your spend comes from your own COG data for this facility; case volume comes from the facility's shared data (two-way connection) and can be overridden. Set the few figures only you know — every number recalculates instantly."
     : "One-way connection — facility actuals are not shared with your organization. Enter your own assumptions; every number recalculates instantly."
 
   return (
     <div className="space-y-4">
       <CurrentStateCards
         current={model.current}
-        spendLabel="Facility Supply Spend"
+        spendLabel="Your Spend at Facility"
         spendSublabel={spendSublabel}
       />
       <FinancialAssumptionsCard
         assumptions={effectiveAssumptions}
         onChange={setAssumptions}
         description={assumptionsDescription}
-        spendRowLabel="Facility supply spend"
+        spendRowLabel="Your spend at this facility"
         spendSourceNote={spendSourceNote}
         spendEditable={!twoWay}
         revenue={{

@@ -212,7 +212,7 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
           email: "x@example.com",
           role: "member",
         }),
-      ).resolves.toEqual({ ok: false, error: "db down" })
+      ).resolves.toEqual({ ok: false, error: "Could not send the invitation. Try again." })
       expect(errorSpy).toHaveBeenCalledWith(
         "[inviteTeamMember]",
         expect.any(Error),

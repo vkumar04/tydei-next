@@ -62,4 +62,39 @@ describe("submitVendorInvoice", () => {
     expect(recompute).toHaveBeenCalledWith("fac-1", ["ven-1"])
     expect(invoiceCreate.mock.invocationCallOrder[0]).toBeLessThan(recompute.mock.invocationCallOrder[0])
   })
+
+  it("returns the refusal text for a business-rule refusal", async () => {
+    const { prisma } = await import("@/lib/db")
+    vi.mocked(prisma.contract.count).mockResolvedValueOnce(0)
+    const result = await submitVendorInvoice({
+      facilityId: "fac-2",
+      invoiceNumber: "INV-101",
+      totalAmount: 10,
+    } as Parameters<typeof submitVendorInvoice>[0])
+    expect(result).toEqual({
+      ok: false,
+      error:
+        "No relationship with this facility — invoices are only allowed at facilities you already serve.",
+    })
+  })
+
+  it("never returns raw database error text to the vendor", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    const dbError = Object.assign(
+      new Error('Invalid `prisma.invoice.create()` invocation: relation "invoice" column "secret_col"'),
+      { name: "PrismaClientKnownRequestError", code: "P2010" },
+    )
+    invoiceCreate.mockRejectedValueOnce(dbError)
+    const result = await submitVendorInvoice({
+      facilityId: "fac-1",
+      invoiceNumber: "INV-102",
+      totalAmount: 10,
+    } as Parameters<typeof submitVendorInvoice>[0])
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error).not.toMatch(/prisma|secret_col|P2010|database/i)
+    expect(result.error).toMatch(/could not be submitted/)
+    expect(errSpy).toHaveBeenCalled()
+    errSpy.mockRestore()
+  })
 })

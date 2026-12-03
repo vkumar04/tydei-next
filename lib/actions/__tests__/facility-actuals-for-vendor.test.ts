@@ -11,6 +11,7 @@ const {
   benchmarkFindManyMock,
   caseFindManyMock,
   payorContractFindManyMock,
+  vendorCogAggregateMock,
 } = vi.hoisted(() => ({
   facilityFindFirstMock: vi.fn(),
   connectionFindFirstMock: vi.fn(),
@@ -22,6 +23,7 @@ const {
   benchmarkFindManyMock: vi.fn(),
   caseFindManyMock: vi.fn(),
   payorContractFindManyMock: vi.fn(),
+  vendorCogAggregateMock: vi.fn(),
 }))
 
 const { requireVendorMock, requireCanMutateMock } = vi.hoisted(() => ({
@@ -38,6 +40,7 @@ vi.mock("@/lib/db", () => ({
       groupBy: cogGroupByMock,
       aggregate: cogAggregateMock,
     },
+    vendorCogRecord: { aggregate: vendorCogAggregateMock },
     pendingContract: {
       findFirst: pendingFindFirstMock,
       update: pendingUpdateMock,
@@ -56,11 +59,20 @@ vi.mock("@/lib/actions/auth-permissions", () => ({
   requireCanMutate: requireCanMutateMock,
 }))
 
+const { divisionState } = vi.hoisted(() => ({
+  divisionState: { divisionIds: undefined as string[] | undefined },
+}))
+
 vi.mock("@/lib/divisions/caller-divisions", () => ({
   callerVendorDivisionIds: vi.fn().mockResolvedValue(undefined),
   divisionScopeWhere: vi.fn().mockResolvedValue({}),
+  requireVendorDivisionScope: vi.fn(async () => ({
+    ...(await requireVendorMock()),
+    divisionIds: divisionState.divisionIds,
+  })),
 }))
 
+import { matchesWhere } from "@/tests/helpers/match-where"
 import {
   getFacilityActualsForVendor,
   getFacilityCurrentStateForVendor,
@@ -69,6 +81,7 @@ import {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  divisionState.divisionIds = undefined
   requireVendorMock.mockResolvedValue({
     vendor: { id: "vendor-1" },
     user: { id: "user-1" },
@@ -214,6 +227,7 @@ describe("getFacilityCurrentStateForVendor — mode gate (Charles round-3)", () 
       hasData: false,
     })
     expect(cogFindManyMock).not.toHaveBeenCalled()
+    expect(vendorCogAggregateMock).not.toHaveBeenCalled()
     expect(caseFindManyMock).not.toHaveBeenCalled()
     expect(payorContractFindManyMock).not.toHaveBeenCalled()
   })
@@ -232,16 +246,16 @@ describe("getFacilityCurrentStateForVendor — mode gate (Charles round-3)", () 
     })
   })
 
-  it("returns the facility actuals (mode two_way) over an accepted two_way connection — path unchanged", async () => {
+  it("returns the facility actuals (mode two_way) over an accepted two_way connection, with spend from the caller's own vendor COG", async () => {
     facilityFindFirstMock.mockResolvedValue({
       id: "fac-1",
       name: "Lighthouse Surgical Center",
     })
     connectionFindFirstMock.mockResolvedValue({ id: "conn-1" })
-    cogFindManyMock.mockResolvedValue([
-      { extendedPrice: 1000 },
-      { extendedPrice: 500 },
-    ])
+    vendorCogAggregateMock.mockResolvedValue({
+      _sum: { extendedPrice: 1500 },
+      _count: { _all: 2 },
+    })
     caseFindManyMock.mockResolvedValue([
       {
         totalReimbursement: 12_000,
@@ -266,6 +280,35 @@ describe("getFacilityCurrentStateForVendor — mode gate (Charles round-3)", () 
     expect(res.measuredReimbursement).toBe(12_000)
     expect(res.reimbursementCoverage).toEqual({ withRate: 1, totalCases: 2 })
     expect(res.hasData).toBe(true)
+    expect(cogFindManyMock).not.toHaveBeenCalled()
+    expect(cogAggregateMock).not.toHaveBeenCalled()
+  })
+
+  it("never totals the facility's spend with other vendors: only the caller's vendor COG at that facility, in its divisions", async () => {
+    divisionState.divisionIds = ["div-a"]
+    facilityFindFirstMock.mockResolvedValue({ id: "fac-1", name: "F" })
+    connectionFindFirstMock.mockResolvedValue({ id: "conn-1" })
+    vendorCogAggregateMock.mockResolvedValue({ _sum: { extendedPrice: null }, _count: { _all: 0 } })
+    caseFindManyMock.mockResolvedValue([])
+    payorContractFindManyMock.mockResolvedValue([])
+
+    const res = await getFacilityCurrentStateForVendor("fac-1")
+
+    expect(res.currentVendorSpend).toBe(0)
+    expect(res.hasData).toBe(false)
+    const where = vendorCogAggregateMock.mock.calls[0][0].where
+    const row = (over: Record<string, unknown>) => ({
+      vendorId: "vendor-1",
+      vendorDivisionId: "div-a",
+      facilityId: "fac-1",
+      transactionDate: new Date(Date.now() - 30 * 86_400_000),
+      ...over,
+    })
+    expect(matchesWhere(row({}), where)).toBe(true)
+    expect(matchesWhere(row({ vendorId: "vendor-2" }), where)).toBe(false)
+    expect(matchesWhere(row({ vendorDivisionId: "div-b" }), where)).toBe(false)
+    expect(matchesWhere(row({ facilityId: "fac-2" }), where)).toBe(false)
+    expect(cogFindManyMock).not.toHaveBeenCalled()
   })
 
   it("throws for an unrelated facility (IDOR) before the connection read", async () => {

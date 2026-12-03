@@ -199,4 +199,34 @@ describe("cash rebates vs capital paydown split", () => {
     const agg = readFileSync(join(ROOT, "lib/dashboard/rebate-agg.ts"), "utf8")
     expect(agg).toContain("splitEarnedRebatesLifetime")
   })
+
+  it("gives the contract header the canonical split, even after the financed principal is paid off", () => {
+    const financedPrincipal = 250_000
+    const flexRows = FIXTURE.filter((r) => r.contractId === "c-flex")
+    const header = splitCollectedRebates(flexRows)
+    expect(sumCollectedRebates(flexRows)).toBeGreaterThan(financedPrincipal)
+    expect(header).toEqual({ cash: 0, capitalPaydown: 323_013.51, total: 323_013.51 })
+    const portfolio = splitCollectedRebates(FIXTURE)
+    let headerCapital = 0
+    let headerCash = 0
+    for (const id of new Set(FIXTURE.map((r) => r.contractId))) {
+      const rows = FIXTURE.filter((r) => r.contractId === id)
+      if (!isCapitalAppliedContract(rows[0]!.contract)) continue
+      const s = splitCollectedRebates(rows)
+      headerCapital += s.capitalPaydown
+      headerCash += s.cash
+    }
+    expect(headerCash).toBe(0)
+    expect(headerCapital).toBeCloseTo(portfolio.capitalPaydown, 6)
+  })
+
+  it("has the contract header read the shared split instead of a principal-retirement rule", () => {
+    const header = readFileSync(join(ROOT, "components/contracts/tie-in-rebate-split.tsx"), "utf8")
+    expect(header).toContain("rebateCapitalSplit")
+    expect(header).not.toContain("financedPrincipal")
+    const action = readFileSync(join(ROOT, "lib/actions/contracts/tie-in.ts"), "utf8")
+    expect(action.match(/splitCollectedRebates\(/g)?.length ?? 0).toBeGreaterThanOrEqual(4)
+    expect(action).toContain("contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }")
+    expect(action).toContain("rebateAppliedToCapital = rebateCapitalSplit.capitalPaydown")
+  })
 })
