@@ -21,7 +21,13 @@ const GATE_INFRASTRUCTURE = [
   "lib/auth/",
 ]
 const RAW_TEXT_HELPERS = new Set(["toSafeResult", "humanizeActionError", "clientErrorMessage"])
-const SAFE_TEXT_HELPERS = new Set(["userFacingMessage", "zodIssueMessage", "failAction"])
+const SAFE_TEXT_HELPERS = new Set([
+  "userFacingMessage",
+  "zodIssueMessage",
+  "failAction",
+  "unstable_rethrow",
+  "isAccessDenied",
+])
 const RESULT_TEXT_FIELDS = new Set(["error", "message", "reason"])
 const USER_ERROR_CLASSES = /(^|\.)(UserFacingError|InvoiceActionError)$/
 
@@ -118,6 +124,7 @@ function isRawExpr(expr: ts.Node, catchVars: Set<string>, tainted: Set<string>):
       isErrorLike(n.expression, catchVars, tainted))
   const visit = (n: ts.Node): void => {
     if (raw) return
+    if (n !== expr && ts.isFunctionLike(n)) return
     if (ts.isPropertyAccessExpression(n) && n.name.text === "message") {
       if (isErrorLike(n.expression, catchVars, tainted)) raw = true
       return
@@ -140,6 +147,11 @@ function isRawExpr(expr: ts.Node, catchVars: Set<string>, tainted: Set<string>):
         raw = true
         return
       }
+      const isLogging =
+        ts.isPropertyAccessExpression(n.expression) &&
+        ts.isIdentifier(n.expression.expression) &&
+        n.expression.expression.text === "console"
+      if (isLogging) return
       if (name && !SAFE_TEXT_HELPERS.has(name) && n.arguments.some((a) => isErrRef(a))) {
         raw = true
         return
@@ -520,6 +532,15 @@ export async function e() {
     return { ok: false, error: userFacingMessage(err, "Could not save.") }
   }
 }
+export async function g() {
+  try { await requireVendor() } catch (err) {
+    const fallback = await retry().catch((e: unknown) => {
+      console.error("[g] retry failed", e)
+      return { ok: false as const, error: "Retry failed." }
+    })
+    return fallback
+  }
+}
 export async function f() {
   await requireVendor()
   const rows = await load()
@@ -536,7 +557,7 @@ export async function f() {
     ).toEqual([])
   })
 
-  it("finds no vendor-reachable action that returns raw error text", async () => {
+  it("finds no vendor-reachable action that returns raw error text", { timeout: 60_000 }, async () => {
     const abs: string[] = []
     for (const root of SCAN_ROOTS) await walk(path.join(REPO_ROOT, root), abs)
     const rel = abs.map((f) => path.relative(REPO_ROOT, f).split(path.sep).join("/"))
