@@ -7,7 +7,7 @@ export interface SkuContractLinks {
 
 export type SkuContractResolution<C extends { contractId: string }> =
   | { kind: "resolved"; candidate: C; source: SkuContractSource; otherContractCount: number }
-  | { kind: "ambiguous"; contractCount: number }
+  | { kind: "ambiguous"; contractCount: number; contractIds: string[] }
   | { kind: "none" }
 
 export function resolveSkuContract<C extends { contractId: string }>(
@@ -34,5 +34,9 @@ export function resolveSkuContract<C extends { contractId: string }>(
   if (distinct.length === 1) {
     return { kind: "resolved", candidate: distinct[0]!, source: "only_contract", otherContractCount: 0 }
   }
-  return { kind: "ambiguous", contractCount: distinct.length }
+  return {
+    kind: "ambiguous",
+    contractCount: distinct.length,
+    contractIds: distinct.map((c) => c.contractId).sort(),
+  }
 }

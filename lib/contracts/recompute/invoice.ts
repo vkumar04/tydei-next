@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { VOID_STATUS } from "@/lib/invoices/status"
 import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import {
   noAccrualWrite,
@@ -92,7 +93,7 @@ export async function computeInvoiceAccrualForTerm(input: {
       vendorId: { in: vendorIds },
       ...cogFacilityWhere(scopeFacilityIds),
       invoiceDate: { gte: start, lte: end },
-      NOT: { status: "cancelled" },
+      status: { notIn: ["cancelled", VOID_STATUS] },
     },
     select: { id: true, invoiceDate: true },
   })

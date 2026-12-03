@@ -749,24 +749,27 @@ export async function voidInvoice(input: {
       throw new InvoiceActionError("A paid invoice cannot be voided")
     }
 
-    const updated = await prisma.invoice.updateMany({
-      where: { id: invoice.id, facilityId: facility.id, status: invoice.status },
-      data: { status: VOID_STATUS },
-    })
-    if (updated.count === 0) {
-      throw new InvoiceActionError("The invoice changed while it was being voided. Reload and try again.")
-    }
-
-    await logAudit({
-      userId: user.id,
-      action: "invoice.voided",
-      entityType: "invoice",
-      entityId: invoice.id,
-      metadata: {
-        invoiceNumber: invoice.invoiceNumber,
-        previousStatus: invoice.status,
-        reason: reason.slice(0, 1000),
-      },
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.invoice.updateMany({
+        where: { id: invoice.id, facilityId: facility.id, status: invoice.status },
+        data: { status: VOID_STATUS },
+      })
+      if (updated.count === 0) {
+        throw new InvoiceActionError("The invoice changed while it was being voided. Reload and try again.")
+      }
+      await tx.auditLog.create({
+        data: {
+          userId: user.id,
+          action: "invoice.voided",
+          entityType: "invoice",
+          entityId: invoice.id,
+          metadata: {
+            invoiceNumber: invoice.invoiceNumber,
+            previousStatus: invoice.status,
+            reason: reason.slice(0, 1000),
+          },
+        },
+      })
     })
 
     const affected = await prisma.invoice.findMany({

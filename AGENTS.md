@@ -1013,7 +1013,14 @@ never the test.
     single candidate. Two or more candidates with no explicit link is
     `ambiguous_contract`: no contract price is assumed and it is a finding.
     Never pick by closest price. The line stores and shows the contract used
-    and how many other contracts carry the SKU.
+    and how many other contracts carry the SKU. Candidates come from the same
+    loader as PO lines (`facilityPOContractWhere`, `loadContractPricesBySku`,
+    which drops pricing rows outside their own dates through
+    `contractPriceInForceOn`), and `pickLineContract` delegates to
+    `resolveSkuContract`, so a PO line and its invoice line resolve the same
+    contract and price (`po-invoice-contract-parity.test.ts`). Void invoices
+    are left out of invoice-count rebates, renewal risk and contract
+    insights.
   - **Units:** when the line and the contract (or PO line) both state a unit
     and it is the same (case- and space-insensitive), any price difference is
     a price variance. Only when one side is missing or the units differ is a

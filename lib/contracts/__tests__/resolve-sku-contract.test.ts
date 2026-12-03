@@ -32,6 +32,7 @@ describe("resolveSkuContract", () => {
     expect(resolveSkuContract([a, b], { poLineContractId: null, poContractId: null })).toEqual({
       kind: "ambiguous",
       contractCount: 2,
+      contractIds: ["a", "b"],
     })
   })
 

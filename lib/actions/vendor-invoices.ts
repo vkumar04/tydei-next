@@ -6,7 +6,7 @@ import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
   contractsOwnedByVendor,
   invoiceDivisionVisibleWhere,
-  optionalPrimaryContractVisibleWhere,
+  purchaseOrderPrimaryVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
@@ -95,8 +95,8 @@ export async function submitVendorInvoice(
       const po = await prisma.purchaseOrder.findFirst({
         where: {
           AND: [
-            { vendorId: vendor.id, facilityId: data.facilityId, poNumber },
-            optionalPrimaryContractVisibleWhere(vendor.id, divisionIds),
+            { facilityId: data.facilityId, poNumber },
+            purchaseOrderPrimaryVisibleWhere(vendor.id, divisionIds),
           ],
         },
         select: { id: true },

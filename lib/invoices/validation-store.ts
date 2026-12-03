@@ -1,8 +1,9 @@
 import { prisma } from "@/lib/db"
-import { Prisma } from "@/lib/generated/prisma/client"
-import { skuKeySql } from "@/lib/divisions/visible-pricing-items"
-import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
-import { engineEligibleContractOnDateWhere } from "@/lib/contracts/lifecycle-status"
+import {
+  facilityPOContractWhere,
+  loadContractPricesBySku,
+  loadPOContracts,
+} from "@/lib/purchase-orders/line-contracts"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { roundToCents } from "@/lib/money/round"
 import { VOID_STATUS } from "@/lib/invoices/status"
@@ -70,57 +71,27 @@ export async function loadPricingBySku(input: {
 }): Promise<Map<string, PricingCandidate[]>> {
   const bySku = new Map<string, PricingCandidate[]>()
   if (input.skus.size === 0) return bySku
-  const contracts = await prisma.contract.findMany({
-    where: {
-      AND: [
-        contractsOwnedByFacility(input.facilityId),
-        {
-          OR: [
-            { vendorId: input.vendorId },
-            { additionalVendorIds: { has: input.vendorId } },
-          ],
-        },
-        engineEligibleContractOnDateWhere(input.invoiceDate),
-      ],
-    },
-    select: { id: true },
-  })
-  if (contracts.length === 0) return bySku
-  const skuKey = skuKeySql(Prisma.sql`cp."vendorItemNo"`)
-  const matched = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT cp.id
-    FROM contract_pricing cp
-    WHERE cp."contractId" IN (${Prisma.join(contracts.map((c) => c.id))})
-      AND ${skuKey} IN (${Prisma.join([...input.skus])})
-  `
-  if (matched.length === 0) return bySku
-  const rows = await prisma.contractPricing.findMany({
-    where: { id: { in: matched.map((m) => m.id) } },
-    select: {
-      contractId: true,
-      vendorItemNo: true,
-      unitPrice: true,
-      uom: true,
-      contract: { select: { name: true, effectiveDate: true } },
-    },
-    orderBy: [{ effectiveDate: { sort: "desc", nulls: "last" } }, { id: "asc" }],
-  })
-  const seen = new Set<string>()
-  for (const row of rows) {
-    const sku = normalizeSku(row.vendorItemNo)
-    if (!sku || !input.skus.has(sku)) continue
-    const key = `${row.contractId}::${sku}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    const list = bySku.get(sku) ?? []
-    list.push({
-      contractId: row.contractId,
-      contractName: row.contract.name,
-      unitPrice: Number(row.unitPrice),
-      uom: row.uom,
-      contractEffectiveDate: row.contract.effectiveDate,
-    })
-    bySku.set(sku, list)
+  const contracts = await loadPOContracts(
+    prisma,
+    facilityPOContractWhere(input.facilityId, input.vendorId, input.invoiceDate),
+  )
+  const prices = await loadContractPricesBySku(prisma, contracts, [...input.skus], input.invoiceDate)
+  for (const [sku, list] of prices) {
+    if (!input.skus.has(sku)) continue
+    const seen = new Set<string>()
+    const candidates: PricingCandidate[] = []
+    for (const price of list) {
+      if (seen.has(price.contractId)) continue
+      seen.add(price.contractId)
+      candidates.push({
+        contractId: price.contractId,
+        contractName: price.contractName,
+        unitPrice: price.unitPrice,
+        uom: price.uom,
+        contractEffectiveDate: price.contractEffectiveDate,
+      })
+    }
+    if (candidates.length > 0) bySku.set(sku, candidates)
   }
   return bySku
 }
@@ -319,10 +290,12 @@ export async function computeInvoiceValidation(
   const savedResultStale =
     invoice.validatedAt !== null &&
     (!sameSet(invoice.validationFlags, invoiceFlags) ||
+      invoice.duplicateOfId !== (duplicateOf?.invoiceId ?? null) ||
       invoice.lineItems.some((li, i) => {
         const computed = lineResults[i]!
         return (
           !sameSet(li.validationFlags, computed.flags) ||
+          li.pricingContractId !== computed.contractId ||
           !sameMoney(li.contractPrice, computed.contractPrice) ||
           !sameMoney(li.varianceAmount, computed.varianceAmount) ||
           !sameMoney(li.poExcessAmount, computed.poExcessAmount)

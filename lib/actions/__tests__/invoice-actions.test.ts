@@ -15,11 +15,13 @@ const h = vi.hoisted(() => ({
   logAudit: vi.fn(),
   executeRaw: vi.fn(),
   queryRaw: vi.fn(),
+  auditCreate: vi.fn(),
 }))
 
 vi.mock("@/lib/db", () => {
   const prisma = {
     $executeRaw: h.executeRaw,
+    auditLog: { create: h.auditCreate },
     $queryRaw: h.queryRaw,
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
     purchaseOrder: { findFirst: h.poFindFirst },
@@ -437,6 +439,14 @@ describe("voidInvoice", () => {
     createdAt: new Date("2026-12-01T10:00:00Z"),
   }
 
+  it("writes no audit row when the status update loses a race", async () => {
+    h.invoiceFindFirst.mockResolvedValue(target)
+    h.invoiceUpdateMany.mockResolvedValue({ count: 0 })
+    expect(await voidInvoice({ invoiceId: "inv-1", reason: "entered twice" })).toMatchObject({ ok: false })
+    expect(h.auditCreate).not.toHaveBeenCalled()
+    expect(h.persist).not.toHaveBeenCalled()
+  })
+
   it("requires a reason and refuses paid or already-void invoices", async () => {
     expect(await voidInvoice({ invoiceId: "inv-1", reason: " " })).toMatchObject({
       ok: false,
@@ -464,12 +474,14 @@ describe("voidInvoice", () => {
       where: { id: "inv-1", facilityId: "fac-1", status: "pending" },
       data: { status: "void" },
     })
-    expect(h.logAudit).toHaveBeenCalledWith(
-      expect.objectContaining({
+    expect(h.auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
         action: "invoice.voided",
+        entityId: "inv-1",
         metadata: expect.objectContaining({ reason: "entered twice", previousStatus: "pending" }),
       }),
-    )
+    })
+    expect(h.invoiceUpdateMany.mock.invocationCallOrder[0]).toBeLessThan(h.auditCreate.mock.invocationCallOrder[0]!)
     const where = h.invoiceFindMany.mock.calls[0]![0].where
     expect(where).toMatchObject({ facilityId: "fac-1", status: { not: "void" } })
     expect(where.OR).toEqual([{ duplicateOfId: "inv-1" }, { purchaseOrderId: "po-1" }])

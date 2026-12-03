@@ -56,10 +56,13 @@ describe("getContractInsights price variance", () => {
     const [strings, ...values] = m.queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
     const sql = strings.join("?")
     expect(sql).toContain('JOIN invoice i ON i.id = il."invoiceId"')
-    expect(JSON.stringify(values)).toContain("ar-8400cds")
+    expect(values).toContainEqual(["ar-8400cds"])
+    expect(sql).toContain("= ANY(?::text[])")
+    expect(sql).toContain("i.status <> ?")
+    expect(values).toContain("void")
     expect(m.lineFindMany.mock.calls[0][0].where).toEqual({
       id: { in: ["il-1", "il-2"] },
-      invoice: { facilityId: "fac-1", vendorId: { in: ["ven-1"] } },
+      invoice: { facilityId: "fac-1", vendorId: { in: ["ven-1"] }, status: { not: "void" } },
     })
   })
 })

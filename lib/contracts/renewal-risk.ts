@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { VOID_STATUS } from "@/lib/invoices/status"
 import {
   contractAccrualFacilityIds,
   contractParticipatingFacilityIds,
@@ -112,6 +113,7 @@ export async function loadContractRenewalRisk(
             invoice: {
               facilityId: { in: facilityIds },
               vendorId: { in: vendorIds },
+              status: { not: VOID_STATUS },
               ...(vendorScope
                 ? invoiceDivisionVisibleWhere(vendorScope.vendorId, vendorScope.divisionIds)
                 : {}),
