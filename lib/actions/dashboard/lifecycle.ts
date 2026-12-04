@@ -15,10 +15,15 @@ import {
   type MonthlyTrendPoint,
 } from "@/lib/reports/monthly-trend"
 import { serialize } from "@/lib/serialize"
+import {
+  completeMonthSpendTrend,
+  type CompleteMonthSpendTrend,
+} from "@/lib/cog/analytics"
 
 export interface DashboardChartsPayload {
   lifecycle: LifecycleDistribution
   monthlyTrend: MonthlyTrendPoint[]
+  spendTrend: CompleteMonthSpendTrend
 }
 
 export async function getDashboardCharts(options?: {
@@ -100,5 +105,7 @@ async function computeDashboardCharts(
     { months, referenceDate },
   )
 
-  return serialize({ lifecycle, monthlyTrend })
+  const spendTrend = completeMonthSpendTrend(monthlyTrend, referenceDate)
+
+  return serialize({ lifecycle, monthlyTrend, spendTrend })
 }

@@ -285,7 +285,7 @@ export function getContractColumns(
           label="Spend (Last 12 Months)"
           column={column}
           align="right"
-          tooltip="Trailing 12 months of recorded activity. Sourced from ContractPeriod rollups, then COG records tagged to this contract, then COG records for this vendor (fuzzy — contracts sharing a vendor may share the same vendor-window figure)."
+          tooltip="Trailing 12 months of the contract's own spend: ContractPeriod rollups when present, otherwise COG lines matched to this contract at every participating facility. The same figure as the contract header. A contract with no matched spend shows $0, never its vendor's spend."
           tooltipAriaLabel="Spend (Last 12 Months) help"
         />
       ),

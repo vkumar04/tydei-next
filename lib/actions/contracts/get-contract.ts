@@ -10,10 +10,11 @@ import {
   sumEarnedRebatesYTD,
 } from "@/lib/contracts/rebate-earned-filter"
 import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
+import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
 import {
-  accrualSpendWhere,
-  loadCarveOutSpendExclusion,
-} from "@/lib/contracts/accrual-spend-filter"
+  loadContractsCurrentSpend,
+  type CurrentSpendSource,
+} from "@/lib/contracts/contract-current-spend"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import {
   loadContractOpenPeriodProjection,
@@ -88,7 +89,7 @@ export async function getContract(
   const rebateEarnedYTD = sumEarnedRebatesYTD(contract.rebates, today)
   const rebateCollected = sumCollectedRebates(contract.rebates)
 
-  const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow()
+  const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow(today)
   const detailVendorIds = contractVendorIds(contract)
   const spendFacilityIds = contractAccrualFacilityIds(contract, facility.id)
   const detailCogUniverse = await facilityCogCategoryUniverse(spendFacilityIds)
@@ -99,15 +100,7 @@ export async function getContract(
     })),
     detailCogUniverse,
   )
-  const [cogAgg, cogVendorAgg, periodAgg] = await Promise.all([
-    prisma.cOGRecord.aggregate({
-      where: {
-        ...cogFacilityWhere(spendFacilityIds),
-        ...accrualSpendWhere(contract.id),
-        transactionDate: { gte: windowStart, lte: windowEnd },
-      },
-      _sum: { extendedPrice: true },
-    }),
+  const [cogVendorAgg, spendByContract] = await Promise.all([
     prisma.cOGRecord.aggregate({
       where: {
         ...cogFacilityWhere(spendFacilityIds),
@@ -117,27 +110,12 @@ export async function getContract(
       },
       _sum: { extendedPrice: true },
     }),
-    prisma.contractPeriod.aggregate({
-      where: {
-        contractId: contract.id,
-        ...(period
-          ? {
-              periodStart: { gte: period.periodStart },
-              periodEnd: { lte: period.periodEnd },
-            }
-          : {
-              periodEnd: { gte: windowStart, lte: windowEnd },
-            }),
-      },
-      _sum: { totalSpend: true },
-    }),
+    loadContractsCurrentSpend([contract], facility.id, { asOf: today, period }),
   ])
-  const cogSpend = Number(cogAgg._sum.extendedPrice ?? 0)
   const cogVendorSpend = Number(cogVendorAgg._sum.extendedPrice ?? 0)
-  const periodSpend = Number(periodAgg._sum.totalSpend ?? 0)
-  const currentSpendSource: "periods" | "contract" | "none" =
-    periodSpend > 0 ? "periods" : cogSpend > 0 ? "contract" : "none"
-  const currentSpend = periodSpend > 0 ? periodSpend : cogSpend
+  const resolvedSpend = spendByContract.get(contract.id)
+  const currentSpendSource: CurrentSpendSource = resolvedSpend?.source ?? "none"
+  const currentSpend = resolvedSpend?.currentSpend ?? 0
   const vendorScopeSpend = cogVendorSpend
 
   const termScopedSpend: Record<string, number> = {}

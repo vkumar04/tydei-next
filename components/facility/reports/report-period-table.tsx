@@ -66,16 +66,19 @@ export function ReportPeriodTable({
             {isService && (
               <>
                 <th className="px-4 py-3 text-right font-medium">Payment (Expected)</th>
-                <th className="px-4 py-3 text-right font-medium">Balance (Expected)</th>
+                <th
+                  className="px-4 py-3 text-right font-medium"
+                  title="Collected so far on the rebates earned in this period"
+                >
+                  Rebate (Collected on Earned)
+                </th>
                 <th className="px-4 py-3 text-right font-medium">Payments (Actual)</th>
-                <th className="px-4 py-3 text-right font-medium">Balance (Actual)</th>
+                <th className="px-4 py-3 text-right font-medium">Rebate (Earned)</th>
               </>
             )}
             {isTieIn && (
               <>
-                <th className="px-3 py-3 text-right font-medium">Spend Target</th>
                 <th className="px-3 py-3 text-right font-medium">Spend Actual</th>
-                <th className="px-3 py-3 text-right font-medium">Vol. Target</th>
                 <th className="px-3 py-3 text-right font-medium">Vol. Actual</th>
                 <th className="px-3 py-3 text-right font-medium">Rebate Earned</th>
                 <th
@@ -128,8 +131,6 @@ export function ReportPeriodTable({
               {isTieIn && (
                 <>
                   <td className="px-3 py-3 text-right">{formatCurrency(row.totalSpend)}</td>
-                  <td className="px-3 py-3 text-right">{formatCurrency(row.totalSpend)}</td>
-                  <td className="px-3 py-3 text-right">{row.totalVolume}</td>
                   <td className="px-3 py-3 text-right">{row.totalVolume}</td>
                   <td className="px-3 py-3 text-right">{formatCurrency(row.rebateEarned)}</td>
                   <td className="px-3 py-3 text-right">{formatCurrency(row.rebateCollected)}</td>
@@ -173,8 +174,6 @@ export function ReportPeriodTable({
             {isTieIn && (
               <>
                 <td className="px-3 py-3 text-right font-medium">{formatCurrency(totalSpend)}</td>
-                <td className="px-3 py-3 text-right font-medium">{formatCurrency(totalSpend)}</td>
-                <td className="px-3 py-3 text-right font-medium">-</td>
                 <td className="px-3 py-3 text-right font-medium">{totalVolume.toLocaleString()}</td>
                 <td className="px-3 py-3 text-right font-medium">{formatCurrency(totalRebateEarned)}</td>
                 <td className="px-3 py-3 text-right font-medium">{formatCurrency(totalRebateCollected)}</td>

@@ -131,7 +131,7 @@ export function DashboardClient({
         <TabsContent value="overview" className="mt-4 space-y-6">
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="lg:col-span-2">
-              <DashboardSpendTrendChart data={charts.monthlyTrend} />
+              <DashboardSpendTrendChart data={charts.monthlyTrend} trend={charts.spendTrend} />
             </div>
             <DashboardLifecyclePie lifecycle={charts.lifecycle} />
           </div>
@@ -140,7 +140,7 @@ export function DashboardClient({
         <TabsContent value="spend" className="mt-4 space-y-6">
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="lg:col-span-2">
-              <DashboardSpendTrendChart data={charts.monthlyTrend} />
+              <DashboardSpendTrendChart data={charts.monthlyTrend} trend={charts.spendTrend} />
             </div>
             <DashboardSpendProjection projection={kpi.spendProjection} />
           </div>

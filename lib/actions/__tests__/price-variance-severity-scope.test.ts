@@ -13,6 +13,7 @@ type Where = {
   savingsAmount?: NumericFilter | null
   variancePercent?: NumericFilter | null
   OR?: { variancePercent: NumericFilter }[]
+  NOT?: unknown
 }
 
 type CountArgs = { where: Where }
@@ -80,6 +81,7 @@ vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
 
 import { getPriceVarianceSeverityBreakdown } from "@/lib/actions/reports"
 import { PRICE_VARIANCE_THRESHOLD } from "@/lib/contracts/match"
+import { PRICE_DISCREPANCY_SUPPRESSED_WHERE } from "@/lib/cog/savings"
 
 function seedProductionSnapshot() {
   counts = [44_812, 0, 2_435, 3_346]
@@ -232,6 +234,14 @@ describe("getPriceVarianceSeverityBreakdown — band predicates", () => {
       gt: -PRICE_VARIANCE_THRESHOLD,
       lt: PRICE_VARIANCE_THRESHOLD,
     })
+  })
+
+  it("keeps unit-mismatch and exceeds-spend lines out of every band", async () => {
+    const wheres = await bandWheres()
+    expect(wheres).toHaveLength(3)
+    for (const where of wheres) {
+      expect(where.NOT).toEqual(PRICE_DISCREPANCY_SUPPRESSED_WHERE)
+    }
   })
 
   it("matches the thresholds the cards are labelled with", async () => {

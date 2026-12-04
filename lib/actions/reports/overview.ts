@@ -3,10 +3,12 @@
 import { CAPITAL_SPLIT_CONTRACT_SELECT, loadTieInCapitalTargets } from "@/lib/contracts/rebate-capital-filter"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
-import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import { buildReportOverview } from "@/lib/reports/overview-core"
 import { reportVendorFilterScope } from "@/lib/reports/vendor-filter-scope"
+import { reportContractWhere } from "@/lib/reports/report-contract-scope"
+import { reportEarnedWindow } from "@/lib/reports/report-data-core"
+import type { Prisma } from "@/lib/generated/prisma/client"
 
 export type { ReportsOverviewPayload } from "@/lib/reports/overview-core"
 
@@ -16,13 +18,18 @@ export async function getReportsOverview(input?: {
   vendorId?: string
 }) {
   const { facility } = await requireFacility()
-  const referenceDate = input?.dateTo ?? new Date()
+  const earnedWindow =
+    input?.dateFrom || input?.dateTo
+      ? reportEarnedWindow(input?.dateFrom ?? new Date(0), input?.dateTo ?? new Date())
+      : null
+  const referenceDate = earnedWindow?.asOf ?? new Date()
+  const contractScope = reportContractWhere(facility.id)
   const vendorId =
     input?.vendorId && input.vendorId !== "all" ? input.vendorId : null
 
   const vendorContracts = vendorId
     ? await prisma.contract.findMany({
-        where: { AND: [contractsOwnedByFacility(facility.id), { vendorId }] },
+        where: { AND: [contractScope, { vendorId }] },
         select: {
           id: true,
           vendorId: true,
@@ -40,7 +47,7 @@ export async function getReportsOverview(input?: {
   const contractRows =
     vendorContracts ??
     (await prisma.contract.findMany({
-      where: contractsOwnedByFacility(facility.id),
+      where: contractScope,
       select: {
         status: true,
         expirationDate: true,
@@ -65,14 +72,13 @@ export async function getReportsOverview(input?: {
     select: { transactionDate: true, extendedPrice: true },
   })
 
-  const rebateWhere: {
-    facilityId: string
-    contractId?: { in: string[] }
-    payPeriodEnd?: { gte?: Date; lte?: Date }
-  } = scope
-    ? { facilityId: facility.id, contractId: { in: scope.contractIds } }
-    : { facilityId: facility.id }
-  if (transactionDate) rebateWhere.payPeriodEnd = transactionDate
+  const rebateWhere: Prisma.RebateWhereInput = {
+    contract: contractScope,
+    ...(scope ? { contractId: { in: scope.contractIds } } : {}),
+    ...(earnedWindow
+      ? { payPeriodEnd: { gte: earnedWindow.rangeStart, lte: earnedWindow.asOf } }
+      : {}),
+  }
 
   const rebateRows = await prisma.rebate.findMany({
     where: rebateWhere,
