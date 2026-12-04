@@ -22,17 +22,10 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { getAICreditTierForAdmin, updateAICreditTier } from "@/lib/actions/admin/billing"
-import { CREDIT_TIER_LIMITS } from "@/lib/ai/credit-tiers"
+import { CREDIT_TIER_LIMITS, creditPlanLabel } from "@/lib/ai/credit-tiers"
 import { aiCreditTierFormState } from "@/components/admin/ai-credit-tier-state"
 import type { CreditTierId } from "@/lib/generated/prisma/enums"
 import { queryKeys } from "@/lib/query-keys"
-
-const TIER_LABELS: Record<CreditTierId, string> = {
-  starter: "Starter",
-  professional: "Professional",
-  enterprise: "Enterprise",
-  unlimited: "Unlimited",
-}
 
 const TIER_ORDER: CreditTierId[] = ["starter", "professional", "enterprise", "unlimited"]
 
@@ -89,7 +82,7 @@ function AICreditTierForm({
     onSuccess: (data) => {
       void qc.invalidateQueries({ queryKey: key })
       toast.success(
-        `${target.name}: ${TIER_LABELS[data.tierId]}, ${credits(data.monthlyCredits)} credits per month`,
+        `${target.name}: ${creditPlanLabel(data.tierId)}, ${credits(data.monthlyCredits)} credits per month`,
       )
       onDone()
     },
@@ -128,13 +121,13 @@ function AICreditTierForm({
         ) : notice === "current" && current ? (
           <div className="space-y-1 text-sm">
             <p>
-              Current: {TIER_LABELS[current.tierId]}, {credits(current.monthlyCredits)} credits per
+              Current: {creditPlanLabel(current.tierId)}, {credits(current.monthlyCredits)} credits per
               month ({credits(current.usedCredits)} used, period {current.billingPeriodStart} to{" "}
               {current.billingPeriodEnd})
             </p>
             {current.overLimit && (
               <p className="text-destructive">
-                The stored allowance is above the {TIER_LABELS[current.tierId]} limit of{" "}
+                The stored allowance is above the {creditPlanLabel(current.tierId)} limit of{" "}
                 {credits(current.tierLimit)}. Save to bring it back to the limit.
               </p>
             )}
@@ -157,7 +150,7 @@ function AICreditTierForm({
             <SelectContent>
               {TIER_ORDER.map((t) => (
                 <SelectItem key={t} value={t}>
-                  {TIER_LABELS[t]}: {credits(CREDIT_TIER_LIMITS[t])} credits per month
+                  {creditPlanLabel(t)}: {credits(CREDIT_TIER_LIMITS[t])} credits per month
                 </SelectItem>
               ))}
             </SelectContent>

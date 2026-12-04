@@ -14,6 +14,7 @@ import { resolveSubmissionDivision } from "@/lib/divisions/submission-division"
 import { UserFacingError } from "@/lib/action-result"
 import {
   assertTieInCapitalLinkForFacility,
+  recheckTieInCapitalLinkInTransaction,
   resolveVendorTieInCapitalReference,
   TIE_IN_LINK_NO_FACILITY_MESSAGE,
   TieInLinkError,
@@ -416,6 +417,14 @@ async function materializePending(
         )
       }
 
+      if (tieInCapitalContractId != null && facilityId) {
+        await recheckTieInCapitalLinkInTransaction(tx, {
+          targetContractId: tieInCapitalContractId,
+          facilityId,
+          vendorId: pending.vendorId,
+        })
+      }
+
       return contract
     },
     { timeout: 120_000, maxWait: 10_000 },
@@ -732,6 +741,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       throw new Error(
         `Contract was saved but could not be activated automatically — ${
           err instanceof StaleReviewError ||
+          err instanceof UserFacingError ||
           (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype)
             ? err.message
             : "unknown error"

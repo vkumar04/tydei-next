@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/table"
 import { Bot, FileText, Sparkles, TrendingUp } from "lucide-react"
 import { AI_CREDIT_COSTS } from "@/lib/ai/config"
+import { creditPlanLabel, monthlyCreditAllowanceLabel } from "@/lib/ai/credit-tiers"
 import type { AICredit, AIUsageRecord } from "@/lib/actions/ai-credits"
 
 const AI_ACTION_LABELS: Record<string, string> = {
@@ -69,7 +70,7 @@ export function AICreditsTab({ creditsData, usageData }: AICreditsTabProps) {
           <CardHeader className="pb-2">
             <CardDescription>Remaining Credits</CardDescription>
             <CardTitle className="text-3xl text-primary">
-              {creditsData ? creditsData.remaining.toLocaleString() : "Unlimited"}
+              {creditsData ? creditsData.remaining.toLocaleString() : "—"}
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -84,8 +85,10 @@ export function AICreditsTab({ creditsData, usageData }: AICreditsTabProps) {
           <CardHeader className="pb-2">
             <CardDescription>Current Plan</CardDescription>
             <CardTitle className="flex items-center gap-2 text-xl">
-              Enterprise
-              <Badge variant="secondary">Unlimited/mo</Badge>
+              {creditsData ? creditPlanLabel(creditsData.tierId) : "—"}
+              <Badge variant="secondary">
+                {creditsData ? monthlyCreditAllowanceLabel(creditsData) : "No plan"}
+              </Badge>
             </CardTitle>
           </CardHeader>
           <CardContent>

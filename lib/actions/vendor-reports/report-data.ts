@@ -35,6 +35,7 @@ async function getVendorContractCapitalBalance(
       id: true,
       name: true,
       contractType: true,
+      vendorId: true,
       facilityId: true,
       totalValue: true,
       capitalLineItems: { orderBy: { createdAt: "asc" } },

@@ -35,6 +35,8 @@ vi.mock("@/lib/db", () => {
       update: updateMock,
       delete: deleteMock,
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      updateManyAndReturn: vi.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
       findUniqueOrThrow: findUniqueOrThrowMock,
       findUnique: findUniqueMock,
       findFirst: findFirstMock,
@@ -51,6 +53,7 @@ vi.mock("@/lib/db", () => {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       createMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
+    $executeRaw: vi.fn().mockResolvedValue(1),
   }
   prisma.$transaction = async (fn: unknown) =>
     typeof fn === "function"

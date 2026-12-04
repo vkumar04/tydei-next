@@ -303,6 +303,34 @@ describe("createPendingContract — one_way auto-activation", () => {
     expect((result as { status: string }).status).toBe("approved")
   })
 
+  it("names a user-facing activation failure, such as a tie-in link refusal, and hides an internal one", async () => {
+    const { TieInLinkError, TIE_IN_LINK_OTHER_VENDOR_MESSAGE } = await import(
+      "@/lib/contracts/tie-in-capital-link"
+    )
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
+    pendingCreateMock.mockResolvedValue(
+      pendingRow({ facilityId: "fac-1", facilityName: "Lighthouse Surgical Center" }),
+    )
+    resolveOperatingModeMock.mockResolvedValue({
+      mode: "one_way",
+      source: "connection",
+      hasConnectionForFacility: true,
+      connectionStatus: "accepted",
+    })
+    canAutoActivateMock.mockReturnValue(true)
+    class InternalDbError extends Error {}
+    contractCreateMock
+      .mockRejectedValueOnce(new TieInLinkError(TIE_IN_LINK_OTHER_VENDOR_MESSAGE))
+      .mockRejectedValueOnce(new InternalDbError("connection terminated at 10.0.0.3"))
+
+    await expect(createPendingContract(payload({ facilityId: "fac-1" }))).rejects.toThrow(
+      `could not be activated automatically — ${TIE_IN_LINK_OTHER_VENDOR_MESSAGE}.`,
+    )
+    const internal = createPendingContract(payload({ facilityId: "fac-1" }))
+    await expect(internal).rejects.toThrow("could not be activated automatically — unknown error.")
+    await expect(internal).rejects.not.toThrow("10.0.0.3")
+  })
+
   it("does NOT auto-activate when canAutoActivate is false — the submit-for-review path is unchanged", async () => {
     pendingCreateMock.mockResolvedValue(
       pendingRow({ facilityId: "fac-victim", facilityName: "Someone Else" }),

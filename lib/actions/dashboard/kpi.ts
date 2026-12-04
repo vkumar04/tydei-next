@@ -1,6 +1,6 @@
 "use server"
 
-import { CAPITAL_SPLIT_CONTRACT_SELECT } from "@/lib/contracts/rebate-capital-filter"
+import { CAPITAL_SPLIT_CONTRACT_SELECT, loadTieInCapitalTargets } from "@/lib/contracts/rebate-capital-filter"
 import { prisma } from "@/lib/db"
 import { cacheLife, cacheTag } from "next/cache"
 import { facilityAnalyticsTag } from "@/lib/actions/analytics/_cached"
@@ -175,7 +175,7 @@ async function computeDashboardKPISummary(
         rebateCollected: true,
         contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
       },
-    }),
+    }).then((rows) => loadTieInCapitalTargets(prisma, rows)),
     prisma.alert.findMany({
       where: { facilityId, portalType: "facility", AND: excludeNonInboxAlerts() },
       select: {

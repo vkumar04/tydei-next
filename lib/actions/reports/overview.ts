@@ -1,6 +1,6 @@
 "use server"
 
-import { CAPITAL_SPLIT_CONTRACT_SELECT } from "@/lib/contracts/rebate-capital-filter"
+import { CAPITAL_SPLIT_CONTRACT_SELECT, loadTieInCapitalTargets } from "@/lib/contracts/rebate-capital-filter"
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
@@ -81,7 +81,7 @@ export async function getReportsOverview(input?: {
       rebateEarned: true,
       contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
     },
-  })
+  }).then((rows) => loadTieInCapitalTargets(prisma, rows))
 
   return serialize(
     buildReportOverview({ contractRows, cogRows, rebateRows, referenceDate }),

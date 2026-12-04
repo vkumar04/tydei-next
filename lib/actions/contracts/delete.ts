@@ -18,6 +18,7 @@ import {
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { rematchVendorCogForVendors } from "@/lib/cog/vendor-cog-recompute"
+import { unlinkIncomingTieInLinks } from "@/lib/contracts/tie-in-capital-link"
 
 export async function deleteContract(id: string) {
   const session = await requireFacility()
@@ -35,13 +36,10 @@ export async function deleteContract(id: string) {
     },
   })
 
-  const unlinked = await prisma.$transaction(async (tx) => {
-    const cleared = await tx.contract.updateMany({
-      where: { tieInCapitalContractId: id },
-      data: { tieInCapitalContractId: null },
-    })
+  const unlinkedIds = await prisma.$transaction(async (tx) => {
+    const cleared = await unlinkIncomingTieInLinks(tx, id)
     await tx.contract.delete({ where: { id } })
-    return cleared.count
+    return cleared
   })
 
   await logAudit({
@@ -49,7 +47,12 @@ export async function deleteContract(id: string) {
     action: "contract.deleted",
     entityType: "contract",
     entityId: id,
-    ...(unlinked > 0 && { metadata: { tieInLinksCleared: unlinked } }),
+    ...(unlinkedIds.length > 0 && {
+      metadata: {
+        tieInLinksCleared: unlinkedIds.length,
+        tieInLinksClearedContractIds: unlinkedIds,
+      },
+    }),
   })
 
   const facilityIds = new Set<string>()
@@ -71,6 +74,10 @@ export async function deleteContract(id: string) {
   revalidatePath("/dashboard/contracts")
   revalidatePath("/dashboard")
   await invalidateContractAnalytics(id)
+  for (const unlinkedId of unlinkedIds) {
+    revalidatePath(`/dashboard/contracts/${unlinkedId}`)
+    await invalidateContractAnalytics(unlinkedId)
+  }
   for (const vendorId of vendorIds) await invalidateVendorAnalytics(vendorId)
   await invalidateFacilitiesAnalytics(facilityIds)
   return {

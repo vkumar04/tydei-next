@@ -17,6 +17,7 @@ import {
   FileText,
 } from "lucide-react"
 import { AI_CREDIT_COSTS } from "@/lib/ai/config"
+import { creditPlanLabel, monthlyCreditAllowanceLabel } from "@/lib/ai/credit-tiers"
 import type {
   AICredit,
   AIUsageRecord,
@@ -43,13 +44,6 @@ export interface AICreditsTabProps {
   breakdownData?: AIUsageBreakdown[] | undefined
 }
 
-const PLAN_LABELS: Record<string, string> = {
-  starter: "Starter",
-  professional: "Professional",
-  enterprise: "Enterprise",
-  unlimited: "Unlimited",
-}
-
 export function AICreditsTab({
   creditsData,
   usageData,
@@ -69,15 +63,8 @@ export function AICreditsTab({
     }
   }
 
-  const monthlyCredits = creditsData?.monthlyCredits ?? 0
-  const planLabel = creditsData?.tierId
-    ? (PLAN_LABELS[creditsData.tierId] ?? creditsData.tierId)
-    : "—"
-  const allowanceLabel = creditsData
-    ? monthlyCredits >= 1_000_000
-      ? "Unlimited/mo"
-      : `${monthlyCredits.toLocaleString()}/mo`
-    : "No plan"
+  const planLabel = creditsData?.tierId ? creditPlanLabel(creditsData.tierId) : "—"
+  const allowanceLabel = creditsData ? monthlyCreditAllowanceLabel(creditsData) : "No plan"
 
   return (
     <>

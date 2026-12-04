@@ -4,11 +4,13 @@ const {
   findUniqueOrThrowMock,
   deleteMock,
   updateManyMock,
+  lockMock,
   facilityRematchMock,
   vendorRematchMock,
   accrualMock,
   order,
 } = vi.hoisted(() => ({
+  lockMock: vi.fn(),
   findUniqueOrThrowMock: vi.fn(),
   deleteMock: vi.fn(),
   updateManyMock: vi.fn(),
@@ -23,8 +25,13 @@ vi.mock("@/lib/db", () => {
     contract: {
       findUniqueOrThrow: findUniqueOrThrowMock,
       delete: deleteMock,
-      updateMany: updateManyMock,
+      updateManyAndReturn: updateManyMock,
+      findMany: vi.fn(async () => {
+        order.push("find-linked")
+        return [{ id: "tie-2" }, { id: "tie-1" }]
+      }),
     },
+    $executeRaw: lockMock,
   }
   prisma.$transaction = async (fn: (tx: typeof prisma) => Promise<unknown>) => {
     order.push("tx-begin")
@@ -77,7 +84,7 @@ vi.mock("@/lib/contracts/recompute/after-cog-change", () => ({
 vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 
 import { deleteContract } from "@/lib/actions/contracts/delete"
-import { invalidateVendorAnalytics } from "@/lib/actions/analytics/_cache"
+import { invalidateContractAnalytics, invalidateVendorAnalytics } from "@/lib/actions/analytics/_cache"
 import { logAudit } from "@/lib/audit"
 
 beforeEach(() => {
@@ -90,9 +97,13 @@ beforeEach(() => {
     facilityId: "fac-A",
     contractFacilities: [{ facilityId: "fac-B" }],
   })
+  lockMock.mockImplementation(async () => {
+    order.push("lock")
+    return 1
+  })
   updateManyMock.mockImplementation(async () => {
     order.push("unlink")
-    return { count: 2 }
+    return [{ id: "tie-1" }, { id: "tie-2" }]
   })
   deleteMock.mockImplementation(async () => {
     order.push("delete")
@@ -174,11 +185,38 @@ describe("deleteContract clears tie-in links to the deleted contract", () => {
     expect(updateManyMock).toHaveBeenCalledWith({
       where: { tieInCapitalContractId: "c-1" },
       data: { tieInCapitalContractId: null },
+      select: { id: true },
     })
-    expect(order.slice(0, 4)).toEqual(["tx-begin", "unlink", "delete", "tx-commit"])
+    expect(order.slice(0, 8)).toEqual([
+      "tx-begin",
+      "find-linked",
+      "lock",
+      "lock",
+      "lock",
+      "unlink",
+      "delete",
+      "tx-commit",
+    ])
+    for (const call of lockMock.mock.calls) {
+      expect((call[0] as TemplateStringsArray).join("?")).toMatch(/FOR UPDATE/)
+    }
+    expect(lockMock.mock.calls.map((c) => c[1])).toEqual(["c-1", "tie-1", "tie-2"])
     expect(vi.mocked(logAudit).mock.calls[0]![0]).toMatchObject({
       action: "contract.deleted",
-      metadata: { tieInLinksCleared: 2 },
+      metadata: { tieInLinksCleared: 2, tieInLinksClearedContractIds: ["tie-1", "tie-2"] },
     })
+  })
+
+  it("invalidates the analytics of every contract it unlinked", async () => {
+    await deleteContract("c-1")
+    const invalidated = vi.mocked(invalidateContractAnalytics).mock.calls.map((c) => c[0])
+    expect(invalidated).toEqual(expect.arrayContaining(["c-1", "tie-1", "tie-2"]))
+  })
+
+  it("writes no tie-in metadata when nothing was linked", async () => {
+    updateManyMock.mockResolvedValueOnce([])
+    await deleteContract("c-1")
+    expect(vi.mocked(logAudit).mock.calls[0]![0]).not.toHaveProperty("metadata")
+    expect(vi.mocked(invalidateContractAnalytics).mock.calls.map((c) => c[0])).toEqual(["c-1"])
   })
 })
