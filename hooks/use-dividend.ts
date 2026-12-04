@@ -7,6 +7,8 @@ import {
   saveDividendProposal,
   deleteDividendProposal,
 } from "@/lib/actions/dividend-proposals"
+import { deletePayorVolumeDataset } from "@/lib/actions/payor-volume"
+import { deleteProformaStatement } from "@/lib/actions/proforma-statements"
 import { vendorProspectiveQueries } from "@/hooks/vendor-prospective-queries"
 import {
   linkDcfProposalToContract,
@@ -47,6 +49,22 @@ export function useDeleteDividendProposal() {
     invalidate: [queryKeys.prospective.all],
     success: "Proposal deleted",
     error: "Failed to delete the proposal",
+  })
+}
+
+export function useDeletePayorVolumeDataset() {
+  return useToastMutation(deletePayorVolumeDataset, {
+    invalidate: [queryKeys.prospective.all],
+    success: "Payor volume dataset deleted",
+    error: "Failed to delete the payor volume dataset",
+  })
+}
+
+export function useDeleteProformaStatement() {
+  return useToastMutation(deleteProformaStatement, {
+    invalidate: [queryKeys.prospective.all],
+    success: "P&L statement deleted",
+    error: "Failed to delete the P&L statement",
   })
 }
 

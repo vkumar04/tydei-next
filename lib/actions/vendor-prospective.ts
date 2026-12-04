@@ -374,12 +374,13 @@ async function backfillFacilityVendorSpend(input: {
   categories: string[]
 }): Promise<number | null> {
   if (input.divisionCategoryKeys !== null && input.divisionCategoryKeys.size === 0) return null
-  const { start } = getTrailing12MonthWindow()
+  const { start, end } = getTrailing12MonthWindow()
   const rows = await loadFacilityCogForCallerVendor({
     facilityId: input.facilityId,
     vendorId: input.vendorId,
     divisionIds: input.divisionIds,
     start,
+    end,
   })
   return sumFacilityVendorSpend(filterRowsToCategories(rows, input.categories))
 }

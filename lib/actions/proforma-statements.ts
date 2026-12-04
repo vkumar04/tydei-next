@@ -11,6 +11,7 @@ import {
   lockVendorArtifactKey,
   pickVisibleArtifactPerFacilityKey,
   resolveArtifactWriteDivision,
+  vendorArtifactDivisionLabel,
   vendorArtifactDivisionWhere,
   vendorArtifactVisibleWhere,
 } from "@/lib/divisions/vendor-artifact-scope"
@@ -29,6 +30,7 @@ const MAX_MATRIX_ROWS = 5_000
 export interface ProformaStatementView {
   id: string
   vendorDivisionId: string | null
+  divisionLabel: string
   facilityKey: string
   facilityLabel: string
   connected: boolean
@@ -42,6 +44,7 @@ export async function listProformaStatements(): Promise<ProformaStatementView[]>
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   const rows = await prisma.proformaStatement.findMany({
     where: vendorArtifactVisibleWhere(vendor.id, divisionIds),
+    include: { vendorDivision: { select: { name: true } } },
     orderBy: { facilityLabel: "asc" },
   })
   return serialize(
@@ -58,6 +61,7 @@ export async function listProformaStatements(): Promise<ProformaStatementView[]>
         {
           id: row.id,
           vendorDivisionId: row.vendorDivisionId,
+          divisionLabel: vendorArtifactDivisionLabel(row.vendorDivision),
           facilityKey: row.facilityKey,
           facilityLabel: row.facilityLabel,
           connected: row.facilityId !== null,

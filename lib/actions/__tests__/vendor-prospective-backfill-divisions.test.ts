@@ -98,7 +98,21 @@ describe("getVendorProspectiveAnalysis — penetration backfill follows the call
     const where = cogFindManyMock.mock.calls[0]?.[0]?.where as Record<string, unknown>
     expect(where.facilityId).toBe("fac-1")
     expect(where.vendorId).toBe("vendor-stryker")
-    expect(where.transactionDate).not.toHaveProperty("lte")
+  })
+
+  it("bounds the backfill to the trailing 12 months ending today, like the Current State card", async () => {
+    const before = Date.now()
+    await getVendorProspectiveAnalysis(BASE_INPUT)
+    const after = Date.now()
+    const where = cogFindManyMock.mock.calls[0]?.[0]?.where as {
+      transactionDate: { gte: Date; lte: Date }
+    }
+    expect(where.transactionDate.lte).toBeInstanceOf(Date)
+    expect(where.transactionDate.lte.getTime()).toBeGreaterThanOrEqual(before)
+    expect(where.transactionDate.lte.getTime()).toBeLessThanOrEqual(after)
+    const expectedStart = new Date(where.transactionDate.lte)
+    expectedStart.setMonth(expectedStart.getMonth() - 12)
+    expect(where.transactionDate.gte.getTime()).toBe(expectedStart.getTime())
   })
 
   it("a restricted caller in a [Joint Replacement] division sums only those categories, canonicalized", async () => {

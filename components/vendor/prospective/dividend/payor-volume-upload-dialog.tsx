@@ -29,7 +29,7 @@ interface PayorVolumeUploadDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   facilities: { id: string; name: string }[]
-  onSaved?: (facilityKey: string) => void
+  onSaved?: (facilityKey: string, vendorDivisionId: string | null) => void
 }
 
 type Target = "connected" | "unconnected"
@@ -96,6 +96,7 @@ export function PayorVolumeUploadDialog({
       const body = (await res.json()) as {
         error?: string
         facilityKey?: string
+        vendorDivisionId?: string | null
         facilityLabel?: string
         groupCount?: number
         totalAnnualizedVolume?: number
@@ -110,7 +111,7 @@ export function PayorVolumeUploadDialog({
       toast.success(
         `Loaded ${body.groupCount} procedure groups for ${body.facilityLabel} (${(body.totalAnnualizedVolume ?? 0).toLocaleString()} cases/yr)`,
       )
-      onSaved?.(body.facilityKey)
+      onSaved?.(body.facilityKey, body.vendorDivisionId ?? null)
       onOpenChange(false)
       reset()
     } catch {

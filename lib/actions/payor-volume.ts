@@ -11,6 +11,7 @@ import {
   lockVendorArtifactKey,
   pickVisibleArtifactPerFacilityKey,
   resolveArtifactWriteDivision,
+  vendorArtifactDivisionLabel,
   vendorArtifactDivisionWhere,
   vendorArtifactVisibleWhere,
 } from "@/lib/divisions/vendor-artifact-scope"
@@ -41,10 +42,12 @@ function toView(row: {
   groups: unknown
   totalAnnualizedVolume: number
   updatedAt: Date
+  vendorDivision?: { name: string } | null
 }): PayorVolumeDatasetView {
   return {
     id: row.id,
     vendorDivisionId: row.vendorDivisionId,
+    divisionLabel: vendorArtifactDivisionLabel(row.vendorDivision),
     facilityKey: row.facilityKey,
     facilityLabel: row.facilityLabel,
     connected: row.facilityId !== null,
@@ -60,6 +63,7 @@ export async function listPayorVolumeDatasets(): Promise<PayorVolumeDatasetView[
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   const rows = await prisma.payorVolumeDataset.findMany({
     where: vendorArtifactVisibleWhere(vendor.id, divisionIds),
+    include: { vendorDivision: { select: { name: true } } },
     orderBy: { facilityLabel: "asc" },
   })
   return serialize(

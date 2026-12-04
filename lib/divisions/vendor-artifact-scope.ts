@@ -61,12 +61,31 @@ export function datasetUsableInDivision(
   return datasetDivisionId === null || datasetDivisionId === targetDivisionId
 }
 
+export const ALL_DIVISIONS_LABEL = "All divisions"
+
+export function vendorArtifactDivisionLabel(division: { name: string } | null | undefined): string {
+  return division?.name ?? ALL_DIVISIONS_LABEL
+}
+
 export function pickVisibleArtifactPerFacilityKey<
   T extends { facilityKey: string; vendorDivisionId: string | null; updatedAt: Date },
 >(rows: readonly T[], divisionIds: string[] | undefined): T[] {
+  if (divisionIds === undefined) {
+    const keyOrder = new Map<string, number>()
+    rows.forEach((row, index) => {
+      if (!keyOrder.has(row.facilityKey)) keyOrder.set(row.facilityKey, index)
+    })
+    const sharedFirst = (row: T): number => (row.vendorDivisionId === null ? 0 : 1)
+    return [...rows].sort(
+      (a, b) =>
+        (keyOrder.get(a.facilityKey) ?? 0) - (keyOrder.get(b.facilityKey) ?? 0) ||
+        sharedFirst(a) - sharedFirst(b) ||
+        b.updatedAt.getTime() - a.updatedAt.getTime(),
+    )
+  }
   const rank = (row: T): number => {
     if (row.vendorDivisionId === null) return 1
-    if (divisionIds !== undefined && divisionIds.includes(row.vendorDivisionId)) return 0
+    if (divisionIds.includes(row.vendorDivisionId)) return 0
     return 2
   }
   const best = new Map<string, T>()

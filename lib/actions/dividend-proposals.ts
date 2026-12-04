@@ -8,6 +8,7 @@ import {
   assertVendorArtifactEditable,
   datasetUsableInDivision,
   resolveArtifactWriteDivision,
+  vendorArtifactDivisionLabel,
   vendorArtifactDivisionWhere,
   vendorArtifactVisibleWhere,
 } from "@/lib/divisions/vendor-artifact-scope"
@@ -24,6 +25,7 @@ import { resolveDividendProposalSummary } from "@/lib/financial-analysis/dividen
 export interface DividendProposalListItem {
   id: string
   vendorDivisionId: string | null
+  divisionLabel: string
   name: string
   facilityKey: string | null
   facilityLabel: string
@@ -41,9 +43,12 @@ export interface SavedDividendProposal extends DividendProposalListItem {
   payload: DividendProposalPayload
 }
 
+const DIVISION_NAME = { select: { name: true } } as const
+
 const LIST_SELECT = {
   id: true,
   vendorDivisionId: true,
+  vendorDivision: DIVISION_NAME,
   name: true,
   facilityKey: true,
   facilityLabel: true,
@@ -55,6 +60,7 @@ const LIST_SELECT = {
 type ListRow = {
   id: string
   vendorDivisionId: string | null
+  vendorDivision?: { name: string } | null
   name: string
   facilityKey: string | null
   facilityLabel: string
@@ -68,6 +74,7 @@ function toListItem(row: ListRow): DividendProposalListItem {
   return {
     id: row.id,
     vendorDivisionId: row.vendorDivisionId,
+    divisionLabel: vendorArtifactDivisionLabel(row.vendorDivision),
     name: row.name,
     facilityKey: row.facilityKey,
     facilityLabel: row.facilityLabel,
@@ -98,6 +105,7 @@ export async function getDividendProposal(
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   const row = await prisma.dividendProposal.findFirst({
     where: { id, vendorId: vendor.id, ...vendorArtifactDivisionWhere(divisionIds) },
+    include: { vendorDivision: DIVISION_NAME },
   })
   if (!row) return null
   const payload = dividendProposalPayloadSchema.safeParse(row.payload)
@@ -113,6 +121,10 @@ export async function getDividendProposal(
 
 const SOURCE_UNAVAILABLE =
   "A facility dataset this proposal was built from is no longer available. Reload the page and try again."
+const COPY_SOURCE_UNAVAILABLE =
+  "The proposal you are copying is no longer available. Reload the page and try again."
+const COPY_STAYS_IN_DIVISION =
+  "A copy of a division's proposal stays in that division. Save it in the same division as the proposal you opened."
 const SOURCE_OTHER_DIVISION =
   "This proposal uses a facility dataset that belongs to a different division, so it can't be saved here. Save it in the dataset's division instead."
 
@@ -185,11 +197,29 @@ export async function saveDividendProposal(
     }
 
     const inferred = sources.find((src) => src.vendorDivisionId !== null)?.vendorDivisionId ?? null
+    let requested = parsed.vendorDivisionId !== undefined ? parsed.vendorDivisionId : inferred
+    if (parsed.copiedFromProposalId) {
+      const origin = await prisma.dividendProposal.findFirst({
+        where: {
+          id: parsed.copiedFromProposalId,
+          vendorId: vendor.id,
+          ...vendorArtifactDivisionWhere(divisionIds),
+        },
+        select: { vendorDivisionId: true },
+      })
+      if (!origin) throw new UserFacingError(COPY_SOURCE_UNAVAILABLE)
+      if (origin.vendorDivisionId !== null) {
+        if (parsed.vendorDivisionId !== undefined && parsed.vendorDivisionId !== origin.vendorDivisionId) {
+          throw new UserFacingError(COPY_STAYS_IN_DIVISION)
+        }
+        requested = origin.vendorDivisionId
+      }
+    }
     const vendorDivisionId = await resolveArtifactWriteDivision(
       prisma,
       vendor.id,
       divisionIds,
-      parsed.vendorDivisionId !== undefined ? parsed.vendorDivisionId : inferred,
+      requested,
     )
     if (sources.some((src) => !datasetUsableInDivision(src.vendorDivisionId, vendorDivisionId))) {
       throw new UserFacingError(SOURCE_OTHER_DIVISION)

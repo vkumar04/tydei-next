@@ -20,6 +20,7 @@ export interface ParsedPayorVolume {
 export interface PayorVolumeDatasetView {
   id: string
   vendorDivisionId?: string | null
+  divisionLabel?: string
   facilityKey: string
   facilityLabel: string
   connected: boolean

@@ -12,6 +12,8 @@ import {
   pickArtifactWriteDivision,
   pickVisibleArtifactPerFacilityKey,
   resolveArtifactWriteDivision,
+  ALL_DIVISIONS_LABEL,
+  vendorArtifactDivisionLabel,
   vendorArtifactLockKey,
   vendorArtifactVisibleWhere,
 } from "@/lib/divisions/vendor-artifact-scope"
@@ -87,12 +89,20 @@ describe("pickVisibleArtifactPerFacilityKey", () => {
     expect(pickVisibleArtifactPerFacilityKey(rows, ["d-c"]).map((r) => r.id)).toEqual(["shared", "only-shared"])
   })
 
-  it("unrestricted callers get the vendor-wide row first, then the newest division row", () => {
+  it("unrestricted callers get every row, the vendor-wide row first within each facility, then newest", () => {
     expect(pickVisibleArtifactPerFacilityKey(rows, undefined).map((r) => r.id)).toEqual([
       "shared",
+      "other-b",
+      "own-a",
       "only-b",
       "only-shared",
     ])
+  })
+
+  it("unrestricted callers never lose a division row to a competing row on the same key", () => {
+    const picked = pickVisibleArtifactPerFacilityKey(rows, undefined)
+    expect(picked).toHaveLength(rows.length)
+    expect(new Set(picked.map((r) => r.id))).toEqual(new Set(rows.map((r) => r.id)))
   })
 })
 
@@ -136,5 +146,13 @@ describe("vendorArtifactLockKey", () => {
     expect(vendorArtifactLockKey("proforma_statement", "v-1", "d-a", "facility:f1")).not.toBe(
       vendorArtifactLockKey("payor_volume_dataset", "v-1", "d-a", "facility:f1"),
     )
+  })
+})
+
+describe("vendorArtifactDivisionLabel", () => {
+  it("labels a division row with its division and a vendor-wide row as All divisions", () => {
+    expect(vendorArtifactDivisionLabel({ name: "Joint Replacement" })).toBe("Joint Replacement")
+    expect(vendorArtifactDivisionLabel(null)).toBe(ALL_DIVISIONS_LABEL)
+    expect(ALL_DIVISIONS_LABEL).toBe("All divisions")
   })
 })

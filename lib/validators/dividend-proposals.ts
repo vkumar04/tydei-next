@@ -81,6 +81,7 @@ export const saveDividendProposalSchema = z.object({
   vendorDivisionId: z.string().max(64).nullable().optional(),
   proformaStatementId: z.string().max(64).nullable().optional(),
   payorVolumeDatasetId: z.string().max(64).nullable().optional(),
+  copiedFromProposalId: z.string().max(64).nullable().optional(),
   name: z.string().min(1, "Give the proposal a name").max(200),
   facilityKey: z.string().max(300).nullable(),
   facilityLabel: z.string().min(1).max(300),

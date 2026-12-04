@@ -217,6 +217,25 @@ d("prospective artifacts are scoped by vendor division (real Postgres)", () => {
       )
       await expect(deleteGuard.assertDivisionsDeletable(prisma, ids.vendor, [ids.divA])).resolves.toBeUndefined()
     })
+
+    it("points at places that exist: the Prospective page, never a reassign action", async () => {
+      await prisma.proformaStatement.create({
+        data: {
+          vendorId: ids.vendor,
+          vendorDivisionId: ids.divB,
+          facilityKey: "adhoc:guard",
+          facilityLabel: "Guard",
+          fileName: "g.csv",
+          lineItems: LINE_ITEMS_JSON,
+        },
+      })
+      const err = await deleteGuard.assertDivisionsDeletable(prisma, ids.vendor, [ids.divB]).catch((e: Error) => e)
+      expect(err).toBeInstanceOf(Error)
+      const message = (err as Error).message
+      expect(message).toMatch(/on the Prospective page \(Dividend \/ DCF tab\)/)
+      expect(message).not.toMatch(/Reassign/)
+      expect(message).not.toMatch(/contract page/)
+    })
   })
 
   describe("P&L statements", () => {
@@ -244,6 +263,37 @@ d("prospective artifacts are scoped by vendor division (real Postgres)", () => {
       expect((await proforma.listProformaStatements()).map((s) => s.id)).toEqual([b.id])
       as([ids.divA])
       expect((await proforma.listProformaStatements()).map((s) => s.id)).toEqual([a.id])
+    })
+
+    it("super sees every competing row on one facility key, labelled; each division sees its own", async () => {
+      const shared = await prisma.proformaStatement.create({
+        data: {
+          vendorId: ids.vendor,
+          facilityKey: `facility:${ids.facility}`,
+          facilityId: ids.facility,
+          facilityLabel: "Lighthouse Surgical Center",
+          fileName: "shared.csv",
+          lineItems: LINE_ITEMS_JSON,
+        },
+      })
+      as([ids.divA])
+      const a = await proforma.ingestProformaMatrix(STATEMENT, { fileName: "a.csv", facilityId: ids.facility })
+      as([ids.divB])
+      const b = await proforma.ingestProformaMatrix(STATEMENT, { fileName: "b.csv", facilityId: ids.facility })
+
+      as(undefined)
+      const all = await proforma.listProformaStatements()
+      expect(all.map((s) => s.id)).toEqual([shared.id, b.id, a.id])
+      expect(all.map((s) => s.divisionLabel)).toEqual(["All divisions", "Spine", "Recon"])
+      expect(await proforma.deleteProformaStatement(a.id)).toBeUndefined()
+      expect(await prisma.proformaStatement.count({ where: { id: a.id } })).toBe(0)
+
+      as([ids.divA])
+      expect((await proforma.listProformaStatements()).map((s) => s.id)).toEqual([shared.id])
+      as([ids.divB])
+      const own = await proforma.listProformaStatements()
+      expect(own.map((s) => s.id)).toEqual([b.id])
+      expect(own[0]?.divisionLabel).toBe("Spine")
     })
 
     it("a re-upload by the same division updates in place", async () => {
@@ -333,6 +383,19 @@ d("prospective artifacts are scoped by vendor division (real Postgres)", () => {
       as(undefined)
       expect(await payor.listPayorVolumeDatasets()).toHaveLength(1)
     })
+
+    it("super sees a vendor-wide and a division dataset for the same facility, labelled", async () => {
+      as(undefined)
+      const shared = await payor.ingestPayorVolumeRows(VOLUME_ROWS, { fileName: "s.csv", facilityId: ids.facility })
+      as([ids.divA])
+      const a = await payor.ingestPayorVolumeRows(VOLUME_ROWS, { fileName: "a.csv", facilityId: ids.facility })
+      as(undefined)
+      const all = await payor.listPayorVolumeDatasets()
+      expect(all.map((r) => [r.vendorDivisionId, r.divisionLabel])).toEqual([
+        [shared.vendorDivisionId, "All divisions"],
+        [a.vendorDivisionId, "Recon"],
+      ])
+    })
   })
 
   describe("dividend proposals", () => {
@@ -414,6 +477,86 @@ d("prospective artifacts are scoped by vendor division (real Postgres)", () => {
       const dataset = await prisma.payorVolumeDataset.findFirstOrThrow({ where: { facilityKey: ds.facilityKey } })
       const res = await proposalAs(undefined, { id: saved.id, payorVolumeDatasetId: dataset.id })
       expect(isFailure(res) && res.error).toMatch(/belongs to a different division/)
+    })
+  })
+
+  describe("dividend proposal copies (Save as new)", () => {
+    async function save(divisionIds: string[] | undefined, extra: Record<string, unknown> = {}) {
+      as(divisionIds)
+      return proposals.saveDividendProposal({
+        name: "Robot",
+        facilityKey: null,
+        facilityLabel: "Lighthouse Surgical Center",
+        payload: PAYLOAD,
+        summary: SUMMARY,
+        ...extra,
+      })
+    }
+
+    async function divisionProposal(divisionId: string) {
+      return prisma.dividendProposal.create({
+        data: {
+          vendorId: ids.vendor,
+          vendorDivisionId: divisionId,
+          name: "Division original",
+          facilityLabel: "L",
+          payload: PAYLOAD_JSON,
+        },
+      })
+    }
+
+    it("a copy with no source datasets inherits the original's division (super)", async () => {
+      const original = await divisionProposal(ids.divA)
+      const copy = await save(undefined, { name: "Copy", copiedFromProposalId: original.id })
+      if (isFailure(copy)) throw new Error(copy.error)
+      expect(copy.vendorDivisionId).toBe(ids.divA)
+      expect(copy.id).not.toBe(original.id)
+    })
+
+    it("a copy can neither become vendor-wide nor move to another division", async () => {
+      const original = await divisionProposal(ids.divA)
+      const wide = await save(undefined, { copiedFromProposalId: original.id, vendorDivisionId: null })
+      expect(isFailure(wide) && wide.error).toMatch(/copy of a division's proposal stays in that division/)
+      const moved = await save(undefined, { copiedFromProposalId: original.id, vendorDivisionId: ids.divB })
+      expect(isFailure(moved) && moved.error).toMatch(/copy of a division's proposal stays in that division/)
+      const multi = await save([ids.divA, ids.divB], { copiedFromProposalId: original.id, vendorDivisionId: ids.divB })
+      expect(isFailure(multi) && multi.error).toMatch(/copy of a division's proposal stays in that division/)
+      expect(await prisma.dividendProposal.count()).toBe(1)
+    })
+
+    it("a multi-division user's copy needs no choice: it takes the original's division", async () => {
+      const original = await divisionProposal(ids.divB)
+      const copy = await save([ids.divA, ids.divB], { copiedFromProposalId: original.id })
+      if (isFailure(copy)) throw new Error(copy.error)
+      expect(copy.vendorDivisionId).toBe(ids.divB)
+    })
+
+    it("a copy of a proposal the caller cannot see is refused", async () => {
+      const original = await divisionProposal(ids.divB)
+      const res = await save([ids.divA], { copiedFromProposalId: original.id })
+      expect(isFailure(res) && res.error).toMatch(/proposal you are copying is no longer available/)
+      expect(await prisma.dividendProposal.count()).toBe(1)
+    })
+
+    it("a restricted user may copy a vendor-wide proposal into their own division", async () => {
+      const original = await prisma.dividendProposal.create({
+        data: { vendorId: ids.vendor, name: "Shared", facilityLabel: "L", payload: PAYLOAD_JSON },
+      })
+      const copy = await save([ids.divA], { copiedFromProposalId: original.id })
+      if (isFailure(copy)) throw new Error(copy.error)
+      expect(copy.vendorDivisionId).toBe(ids.divA)
+    })
+
+    it("updating a division-A proposal accepts vendor-wide and division-A sources", async () => {
+      const original = await divisionProposal(ids.divA)
+      as(undefined)
+      const wide = await proforma.ingestProformaMatrix(STATEMENT, { fileName: "w.csv", adhocName: "Wide ASC" })
+      as([ids.divA])
+      const own = await proforma.ingestProformaMatrix(STATEMENT, { fileName: "a.csv", adhocName: "A ASC" })
+      const withWide = await save([ids.divA], { id: original.id, proformaStatementId: wide.id })
+      expect(isFailure(withWide)).toBe(false)
+      const withOwn = await save([ids.divA], { id: original.id, proformaStatementId: own.id })
+      expect(isFailure(withOwn)).toBe(false)
     })
   })
 

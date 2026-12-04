@@ -40,7 +40,23 @@ export async function assertDivisionsDeletable(
     .filter((r) => r.parts.length > 0)
   if (blocked.length === 0) return
   const detail = blocked.map((r) => `"${r.name}" (${r.parts.join(", ")})`).join("; ")
+  const hasContracts = rows.some((r) => r._count.contracts > 0)
+  const hasSubmissions = rows.some((r) => r._count.pendingContracts > 0)
+  const hasProspective = rows.some(
+    (r) =>
+      r._count.dividendProposals > 0 ||
+      r._count.payorVolumeDatasets > 0 ||
+      r._count.proformaStatements > 0,
+  )
+  const steps: string[] = []
+  if (hasContracts) steps.push("move its contracts to another division from the contract page")
+  if (hasSubmissions) steps.push("withdraw or delete its pending submissions")
+  if (hasProspective) {
+    steps.push("delete its dividend proposals, payor volume datasets and P&L statements on the Prospective page (Dividend / DCF tab)")
+  }
+  const next =
+    steps.length <= 1 ? steps.join("") : `${steps.slice(0, -1).join(", ")}, and ${steps[steps.length - 1]}`
   throw new UserFacingError(
-    `Cannot delete a division that still has contracts or prospective data assigned: ${detail}. Reassign or delete them first.`,
+    `Cannot delete a division that still has contracts or prospective data assigned: ${detail}. First ${next}.`,
   )
 }

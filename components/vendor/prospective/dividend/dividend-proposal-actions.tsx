@@ -57,7 +57,9 @@ import {
 export interface DividendProposalSnapshot {
   proformaStatementId: string | null
   payorVolumeDatasetId: string | null
+  copiedFromProposalId: string | null
   sourceDivisionId: string | null
+  lockedDivisionId: string | null
   facilityKey: string | null
   facilityLabel: string
   payload: DividendProposalPayload
@@ -98,7 +100,12 @@ export function DividendProposalActions({
   const saveMutation = useSaveDividendProposal()
   const deleteMutation = useDeleteDividendProposal()
   const canMutate = useCanMutate()
-  const division = useDivisionChoice(saveOpen, snapshot.sourceDivisionId)
+  const showDivisions = proposals.some((p) => p.vendorDivisionId !== null)
+  const division = useDivisionChoice(
+    saveOpen,
+    snapshot.sourceDivisionId,
+    snapshot.lockedDivisionId,
+  )
 
   const openSaveDialog = () => {
     setName(currentName ?? report.purchase.productName ?? "New proposal")
@@ -111,7 +118,12 @@ export function DividendProposalActions({
       toast.error("Give the proposal a name")
       return
     }
-    const { sourceDivisionId: _source, ...input } = snapshot
+    const {
+      sourceDivisionId: _source,
+      lockedDivisionId: _locked,
+      copiedFromProposalId,
+      ...input
+    } = snapshot
     const creating = asNew || !currentId
     saveMutation.mutate(
       {
@@ -119,6 +131,7 @@ export function DividendProposalActions({
         name: trimmed,
         id: asNew ? undefined : (currentId ?? undefined),
         ...(creating && division.value ? { vendorDivisionId: division.value } : {}),
+        ...(asNew && copiedFromProposalId ? { copiedFromProposalId } : {}),
       },
       {
         onSuccess: (saved) => {
@@ -312,6 +325,11 @@ export function DividendProposalActions({
                         <span className="truncate text-sm font-medium">
                           {p.name}
                         </span>
+                        {showDivisions ? (
+                          <Badge variant="secondary" className="shrink-0">
+                            {p.divisionLabel}
+                          </Badge>
+                        ) : null}
                         {p.verdict ? (
                           <Badge
                             variant="outline"

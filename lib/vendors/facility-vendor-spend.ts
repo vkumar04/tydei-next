@@ -17,14 +17,14 @@ export async function loadFacilityCogForCallerVendor(input: {
   vendorId: string
   divisionIds: string[] | undefined
   start: Date
-  end?: Date
+  end: Date
 }): Promise<FacilityVendorCogRow[]> {
   const [rows, divisionCategoryKeys] = await Promise.all([
     prisma.cOGRecord.findMany({
       where: {
         facilityId: input.facilityId,
         vendorId: input.vendorId,
-        transactionDate: { gte: input.start, ...(input.end ? { lte: input.end } : {}) },
+        transactionDate: { gte: input.start, lte: input.end },
       },
       select: {
         vendorItemNo: true,
