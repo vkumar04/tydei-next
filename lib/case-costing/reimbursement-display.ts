@@ -8,7 +8,7 @@ export function compactReimbursement(amount: number): string {
 const BASIS_COUNT_LABELS: ReadonlyArray<[keyof ReimbursementBasisCounts, string]> = [
   ["stored", "actual"],
   ["linked", "linked"],
-  ["name_matched", "name-matched"],
+  ["pooled", "contract rate"],
 ]
 
 export function basisCountsLabel(counts: ReimbursementBasisCounts): string | null {

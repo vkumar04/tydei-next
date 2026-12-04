@@ -291,7 +291,7 @@ describe("getTrueMarginReport — Revenue backfill", () => {
     expect(report.summary.standardMargin).toBe(11000)
   })
 
-  it("does not price a Medicare case from a commercial contract", async () => {
+  it("prices a Medicare case from the facility's pooled contract rates, whatever the contract's payor", async () => {
     contractRows = []
     caseRows = [
       {
@@ -318,7 +318,7 @@ describe("getTrueMarginReport — Revenue backfill", () => {
       periodEnd: "2026-02-28",
     })
 
-    expect(report.summary.totalRevenue).toBe(0)
+    expect(report.summary.totalRevenue).toBe(12000)
   })
 
   it("keeps the stored reimbursement when it is already set (> 0)", async () => {

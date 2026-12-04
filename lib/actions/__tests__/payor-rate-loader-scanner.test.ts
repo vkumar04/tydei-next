@@ -458,17 +458,16 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
     const resolver = readFileSync(join(ROOT, "lib/case-costing/cpt-rate-map.ts"), "utf8")
     expect(resolver).toMatch(/payorContractSelectionForCase\(contracts, c\)/)
     expect(resolver).toMatch(/basis: selection\.basis/)
-    expect(resolver).not.toMatch(/payorNameMatches\([^)]*payorClass/)
     const offenders: string[] = []
     for (const root of SCAN_ROOTS) {
       for (const path of files(join(ROOT, root))) {
         const rel = relative(ROOT, path)
         if (rel.startsWith("lib/case-costing/")) continue
         const src = readFileSync(path, "utf8")
-        if (/reimbursementBasis:\s*"(stored|linked|name_matched|none)"/.test(src)) {
+        if (/reimbursementBasis:\s*"(stored|linked|pooled|none)"/.test(src)) {
           offenders.push(rel)
         }
-        if (/\bbasis:\s*"(stored|linked|name_matched)"/.test(src)) offenders.push(rel)
+        if (/\bbasis:\s*"(stored|linked|pooled)"/.test(src)) offenders.push(rel)
       }
     }
     expect(offenders).toEqual([])

@@ -54,24 +54,24 @@ const CASES: Array<{
   expected: number
   link?: string
 }> = [
-  { payorClass: "Anthem BCBS", stored: 0, expected: 10000 },
+  { payorClass: "Anthem BCBS", stored: 0, expected: 12000 },
   { payorClass: "Aetna PPO", stored: 0, expected: 12000 },
-  { payorClass: "Cigna", stored: 0, expected: 0 },
-  { payorClass: "Aetna Medicare", stored: 0, expected: 7000 },
-  { payorClass: "Medicare", stored: 0, expected: 0 },
-  { payorClass: "Medicaid", stored: 0, expected: 0 },
-  { payorClass: "Self-Pay", stored: 0, expected: 0 },
+  { payorClass: "Cigna", stored: 0, expected: 12000 },
+  { payorClass: "Aetna Medicare", stored: 0, expected: 12000 },
+  { payorClass: "Medicare", stored: 0, expected: 12000 },
+  { payorClass: "Medicaid", stored: 0, expected: 12000 },
+  { payorClass: "Self-Pay", stored: 0, expected: 12000 },
   { payorClass: "Self-Pay", stored: 3000, expected: 3000 },
-  { payorClass: "Workers Comp", stored: 0, expected: 0 },
-  { payorClass: "Tricare", stored: 0, expected: 0 },
-  { payorClass: null, stored: 0, expected: 0 },
+  { payorClass: "Workers Comp", stored: 0, expected: 12000 },
+  { payorClass: "Tricare", stored: 0, expected: 12000 },
+  { payorClass: null, stored: 0, expected: 12000 },
   { payorClass: "Anthem BCBS", stored: 0, expected: 12000, link: "pc-aetna" },
   { payorClass: "Commercial", stored: 0, expected: 10000, link: "pc-anthem" },
   { payorClass: null, stored: 0, expected: 10000, link: "pc-anthem" },
   { payorClass: "Self-Pay", stored: 0, expected: 12000, link: "pc-aetna" },
   { payorClass: "Medicare", stored: 0, expected: 7000, link: "pc-ma" },
   { payorClass: "Aetna PPO", stored: 0, expected: 12000, link: "pc-other-facility" },
-  { payorClass: "Medicare", stored: 0, expected: 0, link: "pc-other-facility" },
+  { payorClass: "Medicare", stored: 0, expected: 12000, link: "pc-other-facility" },
   { payorClass: "Self-Pay", stored: 3000, expected: 3000, link: "pc-aetna" },
 ]
 
@@ -167,13 +167,13 @@ async function analysisTotals() {
 
 const expectedTotal = CASES.reduce((s, c) => s + c.expected, 0)
 
-describe("case reimbursement is payor-filtered the same way on every surface", () => {
+describe("case reimbursement is pooled across the facility's contracts the same way on every surface", () => {
   beforeEach(() => {
     state.contracts = PAYOR_CONTRACTS
     state.cases = caseRows
   })
 
-  it("the case list prices each mixed-payor case by its payor", async () => {
+  it("the case list prices every unlinked case from the pool, whatever its payor", async () => {
     const rows = await getCasesForFacility()
     expect(rows.map((r) => r.totalReimbursement)).toEqual(CASES.map((c) => c.expected))
   })
@@ -212,12 +212,12 @@ describe("case reimbursement is payor-filtered the same way on every surface", (
     const mix = await getFacilityPayorMix()
     expect(mix.totalReimbursement).toBe(expectedTotal)
     expect(mix.reimbursementByPayor).toMatchObject({
-      commercial: 10000 + 12000 + 12000 + 10000 + 10000 + 12000 + 12000 + 3000,
-      medicare: 7000 + 7000,
-      medicaid: 0,
-      private: 3000,
-      workers_comp: 0,
-      other: 0,
+      commercial: 12000 + 12000 + 12000 + 12000 + 10000 + 10000 + 12000 + 12000 + 3000,
+      medicare: 12000 + 12000 + 7000 + 12000,
+      medicaid: 12000,
+      private: 12000 + 3000,
+      workers_comp: 12000,
+      other: 12000,
     })
   })
 
@@ -250,7 +250,7 @@ describe("a case linked to a payor contract belongs to that contract on every su
   it("facility-wide pricing uses the linked contract's rate", async () => {
     const rows = await getCasesForFacility()
     expect(rows.map((r) => [r.id, r.totalReimbursement])).toEqual([
-      ["anthem-unlinked", 10000],
+      ["anthem-unlinked", 12000],
       ["anthem-linked-aetna", 12000],
       ["blank-linked-anthem", 10000],
       ["generic-linked-ma", 7000],
@@ -258,30 +258,26 @@ describe("a case linked to a payor contract belongs to that contract on every su
     ])
   })
 
-  it("each single-contract summary counts only its own linked cases", async () => {
+  it("each single-contract summary counts its own linked cases and every unlinked case, never a case linked elsewhere", async () => {
     const anthem = await getPayorContractMarginSummary("pc-anthem")
-    expect(anthem).toMatchObject({ totalCases: 2, pricedCases: 2, estReimbursement: 20000 })
+    expect(anthem).toMatchObject({ totalCases: 3, pricedCases: 3, estReimbursement: 30000 })
     const aetna = await getPayorContractMarginSummary("pc-aetna")
-    expect(aetna).toMatchObject({ totalCases: 2, pricedCases: 2, estReimbursement: 24000 })
+    expect(aetna).toMatchObject({ totalCases: 3, pricedCases: 3, estReimbursement: 36000 })
     const ma = await getPayorContractMarginSummary("pc-ma")
-    expect(ma).toMatchObject({ totalCases: 1, pricedCases: 1, estReimbursement: 7000 })
+    expect(ma).toMatchObject({ totalCases: 3, pricedCases: 3, estReimbursement: 21000 })
   })
 
-  it("the payor margin calculator agrees with the summaries and the facility total", async () => {
+  it("the payor margin calculator agrees with the summaries", async () => {
     const totals = await Promise.all(
       ["pc-anthem", "pc-aetna", "pc-ma"].map((payorContractId) =>
         calculatePayorMargins({ payorContractId }),
       ),
     )
     expect(totals.map((t) => [t.totalCases, t.totalEstimatedReimbursement])).toEqual([
-      [2, 20000],
-      [2, 24000],
-      [1, 7000],
+      [3, 30000],
+      [3, 36000],
+      [3, 21000],
     ])
-    const facilityWide = await getCasesForFacility()
-    expect(totals.reduce((s, t) => s + t.totalEstimatedReimbursement, 0)).toBe(
-      facilityWide.reduce((s, r) => s + r.totalReimbursement, 0),
-    )
   })
 })
 
@@ -324,8 +320,9 @@ describe("the two single-contract surfaces price a contract's cases the same way
     { ...caseRows[0]!, id: "linked-out", payorClass: "Aetna PPO", payorContractId: "pc-anthem" },
     { ...caseRows[0]!, id: "self-pay-stored", payorClass: "Self-Pay", totalReimbursement: 3000 },
   ]
-  const aetnaExpected = 12000 + 12000 + 12000 + 5000 + 2500 + 12000
-  const anthemExpected = 10000
+  const aetnaCard = 12000 + 12000 + 12000 + 5000 + 2500 + 12000 + 3000
+  const anthemCard = 10000 + 10000 + 10000 + 5000 + 2500 + 10000 + 3000
+  const maCard = 7000 + 7000 + 7000 + 5000 + 2500 + 3000
   const storedOutOfTerm = 800
 
   beforeEach(() => {
@@ -335,27 +332,30 @@ describe("the two single-contract surfaces price a contract's cases the same way
 
   it("the margin card and the margin calculator report the same priced count, totals and margin", async () => {
     for (const [payorContractId, cases, priced, total] of [
-      ["pc-aetna", 7, 6, aetnaExpected],
-      ["pc-anthem", 1, 1, anthemExpected],
-      ["pc-ma", 0, 0, 0],
+      ["pc-aetna", 8, 7, aetnaCard],
+      ["pc-anthem", 8, 7, anthemCard],
+      ["pc-ma", 7, 6, maCard],
     ] as const) {
       const card = await getPayorContractMarginSummary(payorContractId)
       const calc = await calculatePayorMargins({ payorContractId })
-      expect(
-        [card?.totalCases, card?.pricedCases, card?.estReimbursement],
-        `${payorContractId} card`,
-      ).toEqual([cases, priced, total])
-      expect(
-        [calc.totalCases, calc.pricedCases, calc.totalEstimatedReimbursement],
-        `${payorContractId} calculator`,
-      ).toEqual([cases, priced, total])
-      expect(
-        [calc.totalSpend, calc.pricedSpend, calc.totalMargin, calc.avgMarginPercent],
-        `${payorContractId} margin parity`,
-      ).toEqual([card?.totalSpend, card?.pricedSpend, card?.totalMargin, card?.marginPct])
-      expect(calc.totalMargin, `${payorContractId} priced margin`).toBe(total - priced * 1000)
-      expect(calc.avgMarginPercent, `${payorContractId} margin %`).toBe(
-        priced === 0 ? null : ((total - priced * 1000) / total) * 100,
+      expect
+        .soft([card?.totalCases, card?.pricedCases, card?.estReimbursement], `${payorContractId} card`)
+        .toEqual([cases, priced, total])
+      expect
+        .soft(
+          [calc.totalCases, calc.pricedCases, calc.totalEstimatedReimbursement],
+          `${payorContractId} calculator`,
+        )
+        .toEqual([cases, priced, total])
+      expect
+        .soft(
+          [calc.totalSpend, calc.pricedSpend, calc.totalMargin, calc.avgMarginPercent],
+          `${payorContractId} margin parity`,
+        )
+        .toEqual([card?.totalSpend, card?.pricedSpend, card?.totalMargin, card?.marginPct])
+      expect.soft(calc.totalMargin, `${payorContractId} priced margin`).toBe(total - priced * 1000)
+      expect.soft(calc.avgMarginPercent, `${payorContractId} margin %`).toBe(
+        ((total - priced * 1000) / total) * 100,
       )
     }
   })
@@ -388,7 +388,9 @@ describe("the two single-contract surfaces price a contract's cases the same way
       storedOutOfTerm,
     )
     const facilityTotal = facilityWide.reduce((s, r) => s + r.totalReimbursement, 0)
-    expect(facilityTotal).toBe(aetnaExpected + anthemExpected + 3000 + storedOutOfTerm)
+    expect(facilityTotal).toBe(
+      12000 + 12000 + 12000 + 5000 + 2500 + storedOutOfTerm + 12000 + 10000 + 3000,
+    )
     const report = await getTrueMarginReport({
       facilityId: "fac-1",
       periodStart: "2026-01-01",
@@ -398,7 +400,7 @@ describe("the two single-contract surfaces price a contract's cases the same way
   })
 })
 
-describe("a contract with no CPT rates still claims its payor's cases", () => {
+describe("a contract with no CPT rates leaves its payor's cases to the pool", () => {
   const anthem: ContractFixture = {
     id: "pc-anthem",
     payorName: "Anthem",
@@ -423,19 +425,19 @@ describe("a contract with no CPT rates still claims its payor's cases", () => {
     ]
   })
 
-  it("facility-wide pricing gives the Aetna case $0 instead of pooling Anthem's rate", async () => {
+  it("facility-wide pricing gives the Aetna case Anthem's pooled rate", async () => {
     const rows = await getCasesForFacility()
-    expect(rows.map((r) => [r.id, r.totalReimbursement])).toEqual([
-      ["aetna-case", 0],
-      ["anthem-case", 10000],
+    expect(rows.map((r) => [r.id, r.totalReimbursement, r.reimbursementBasis])).toEqual([
+      ["aetna-case", 10000, "pooled"],
+      ["anthem-case", 10000, "pooled"],
     ])
   })
 
-  it("Anthem's single-contract margin agrees: only the Anthem case counts", async () => {
+  it("Anthem's card prices both cases, and the rateless Aetna card prices none", async () => {
     const summary = await getPayorContractMarginSummary("pc-anthem")
-    expect(summary).toMatchObject({ totalCases: 1, pricedCases: 1, estReimbursement: 10000 })
+    expect(summary).toMatchObject({ totalCases: 2, pricedCases: 2, estReimbursement: 20000 })
     const aetna = await getPayorContractMarginSummary("pc-aetna")
-    expect(aetna).toMatchObject({ totalCases: 1, pricedCases: 0, estReimbursement: 0 })
+    expect(aetna).toMatchObject({ totalCases: 2, pricedCases: 0, estReimbursement: 0 })
   })
 })
 
@@ -481,7 +483,7 @@ describe("a multi-CPT case is paid its single highest CPT on every surface, what
     { id: "ma-legacy-two", payorClass: "Aetna Medicare", primary: "29881", codes: ["29881", "27447", "29826"], expected: 10000, contract: "pc-ma" },
     { id: "linked-to-rule", payorClass: "Anthem BCBS", link: "pc-aetna", primary: "29881", codes: ["29881", "27447"], expected: 10000, contract: "pc-aetna" },
     { id: "linked-to-no-rule", payorClass: "Aetna PPO", link: "pc-anthem", primary: "29881", codes: ["29881", "27447"], expected: 10000, contract: "pc-anthem" },
-    { id: "self-pay", payorClass: "Self-Pay", primary: "29881", codes: ["29881", "27447"], expected: 0, contract: null },
+    { id: "self-pay", payorClass: "Self-Pay", primary: "29881", codes: ["29881", "27447"], expected: 10000, contract: null },
   ]
   const rows = fixtures.map((f) => ({
     ...caseRows[0]!,
@@ -494,8 +496,9 @@ describe("a multi-CPT case is paid its single highest CPT on every surface, what
     procedures: procedures(...f.codes),
   }))
   const total = fixtures.reduce((s, f) => s + f.expected, 0)
-  const totalFor = (contract: string) =>
-    fixtures.filter((f) => f.contract === contract).reduce((s, f) => s + f.expected, 0)
+  const onCard = (contract: string) =>
+    fixtures.filter((f) => f.link === undefined || f.link === contract)
+  const totalFor = (contract: string) => onCard(contract).reduce((s, f) => s + f.expected, 0)
 
   beforeEach(() => {
     state.contracts = [anthemNoRule, aetnaRule, maLegacyRule]
@@ -533,22 +536,20 @@ describe("a multi-CPT case is paid its single highest CPT on every surface, what
     expect(extra.analysisPriced).toBe(priced)
   })
 
-  it("the single-contract surfaces agree with each other and add up to the facility total", async () => {
-    let sum = 0
+  it("the single-contract surfaces agree with each other and price each case as facility-wide does", async () => {
     for (const payorContractId of ["pc-anthem", "pc-aetna", "pc-ma"]) {
       const card = await getPayorContractMarginSummary(payorContractId)
       const calc = await calculatePayorMargins({ payorContractId })
-      expect(card?.estReimbursement, `${payorContractId} card`).toBe(totalFor(payorContractId))
-      expect(calc.totalEstimatedReimbursement, `${payorContractId} calculator`).toBe(
-        totalFor(payorContractId),
-      )
+      expect.soft(card?.estReimbursement, `${payorContractId} card`).toBe(totalFor(payorContractId))
+      expect
+        .soft(calc.totalEstimatedReimbursement, `${payorContractId} calculator`)
+        .toBe(totalFor(payorContractId))
       const byId = new Map(calc.caseMargins.map((c) => [c.caseId, c.estimatedReimbursement]))
-      for (const f of fixtures.filter((x) => x.contract === payorContractId)) {
-        expect(byId.get(f.id), `${f.id}`).toBe(f.expected)
+      expect.soft([...byId.keys()].sort(), payorContractId).toEqual(onCard(payorContractId).map((f) => f.id).sort())
+      for (const f of onCard(payorContractId)) {
+        expect.soft(byId.get(f.id), `${f.id}`).toBe(f.expected)
       }
-      sum += calc.totalEstimatedReimbursement
     }
-    expect(sum).toBe(total)
   })
 
   it("clearing the stored rule changes no amount on any surface", async () => {
@@ -563,7 +564,7 @@ describe("a multi-CPT case is paid its single highest CPT on every surface, what
   })
 })
 
-describe("a case prices only from contracts its payor name matches, on every facility-wide surface", () => {
+describe("a case prices from every contract's rates, whatever its payor, on every facility-wide surface", () => {
   const rates = [
     { cptCode: "27447", rate: 10000 },
     { cptCode: "29881", rate: 4000 },
@@ -611,68 +612,71 @@ describe("a case prices only from contracts its payor name matches, on every fac
     }
   }
 
-  it("different payors: a payor with no contract of its own is unpriced, and each card claims only its own cases", async () => {
+  it("different payors: a payor with no contract of its own is priced from the pool, and every card counts every case", async () => {
     state.contracts = [anthem, aetna]
     state.cases = nameRows
     const wide = await facilityWide()
-    expect(wide.byId).toEqual({ "cigna-no-contract": 0, "anthem-own": 10000, "aetna-own": 10000 })
+    expect(wide.byId).toEqual({ "cigna-no-contract": 10000, "anthem-own": 10000, "aetna-own": 10000 })
     expect(wide.basis).toEqual({
-      "cigna-no-contract": "none",
-      "anthem-own": "name_matched",
-      "aetna-own": "name_matched",
+      "cigna-no-contract": "pooled",
+      "anthem-own": "pooled",
+      "aetna-own": "pooled",
     })
-    expect(wide.totals).toEqual([20000, 20000, 20000, 20000, 20000])
+    expect(wide.totals).toEqual([30000, 30000, 30000, 30000, 30000])
     const anthemCard = await getPayorContractMarginSummary("pc-anthem")
     const aetnaCard = await getPayorContractMarginSummary("pc-aetna")
-    expect([anthemCard?.totalCases, anthemCard?.estReimbursement]).toEqual([1, 10000])
-    expect([aetnaCard?.totalCases, aetnaCard?.estReimbursement]).toEqual([1, 10000])
-    expect((await calculatePayorMargins({ payorContractId: "pc-anthem" })).totalEstimatedReimbursement).toBe(10000)
-    expect((await calculatePayorMargins({ payorContractId: "pc-aetna" })).totalEstimatedReimbursement).toBe(10000)
+    expect([anthemCard?.totalCases, anthemCard?.estReimbursement]).toEqual([3, 30000])
+    expect([aetnaCard?.totalCases, aetnaCard?.estReimbursement]).toEqual([3, 30000])
+    expect((await calculatePayorMargins({ payorContractId: "pc-anthem" })).totalEstimatedReimbursement).toBe(30000)
+    expect((await calculatePayorMargins({ payorContractId: "pc-aetna" })).totalEstimatedReimbursement).toBe(30000)
   })
 
-  it("same payor: the two contracts' rates are pooled and the dated renewal rate in effect wins everywhere", async () => {
+  it("a dated renewal rate in effect beats the undated predecessor everywhere, whatever the case's payor", async () => {
     state.contracts = [aetna, aetnaRenewal]
     state.cases = nameRows
     const wide = await facilityWide()
-    expect(wide.byId).toEqual({ "cigna-no-contract": 0, "anthem-own": 0, "aetna-own": 9000 })
-    expect(wide.totals).toEqual([9000, 9000, 9000, 9000, 9000])
+    expect(wide.byId).toEqual({ "cigna-no-contract": 9000, "anthem-own": 9000, "aetna-own": 9000 })
+    expect(wide.totals).toEqual([27000, 27000, 27000, 27000, 27000])
     const older = await getPayorContractMarginSummary("pc-aetna")
     const renewal = await getPayorContractMarginSummary("pc-aetna-renewal")
-    expect([older?.totalCases, older?.estReimbursement]).toEqual([1, 10000])
-    expect([renewal?.totalCases, renewal?.estReimbursement]).toEqual([1, 9000])
+    expect([older?.totalCases, older?.estReimbursement]).toEqual([3, 30000])
+    expect([renewal?.totalCases, renewal?.estReimbursement]).toEqual([3, 27000])
   })
 })
 
 describe("every surface agrees on how each case was priced", () => {
-  const noContractExtras = [
+  const extras = [
     { ...caseRows[0]!, id: "uhc-no-contract", caseNumber: "uhc-no-contract", payorClass: "UnitedHealthcare" },
     { ...caseRows[0]!, id: "generic-no-contract", caseNumber: "generic-no-contract", payorClass: "Commercial" },
+    { ...caseRows[0]!, id: "unrated-cpt", caseNumber: "unrated-cpt", payorClass: "Aetna PPO", primaryCptCode: "99999", procedures: [] },
   ]
-  const rows = [...caseRows, ...noContractExtras]
+  const rows = [...caseRows, ...extras]
   const expectedBasis: ReimbursementBasis[] = [
-    "name_matched",
-    "name_matched",
-    "none",
-    "name_matched",
-    "none",
-    "none",
-    "none",
+    "pooled",
+    "pooled",
+    "pooled",
+    "pooled",
+    "pooled",
+    "pooled",
+    "pooled",
     "stored",
-    "none",
-    "none",
-    "none",
+    "pooled",
+    "pooled",
+    "pooled",
     "linked",
     "linked",
     "linked",
     "linked",
     "linked",
-    "name_matched",
-    "none",
+    "pooled",
+    "pooled",
     "stored",
-    "none",
+    "pooled",
+    "pooled",
     "none",
   ]
-  const priced = CASES.filter((c) => c.expected > 0).length
+  const rowsTotal = expectedTotal + 12000 + 12000
+  const priced = CASES.filter((c) => c.expected > 0).length + 2
   const window = { facilityId: "fac-1", periodStart: "2026-01-01", periodEnd: "2026-12-31" }
 
   beforeEach(() => {
@@ -680,9 +684,9 @@ describe("every surface agrees on how each case was priced", () => {
     state.cases = rows
   })
 
-  it("the fixture has stored, linked, name-matched and unpriced cases", () => {
+  it("the fixture has stored, linked, pooled and unpriced cases", () => {
     expect(expectedBasis).toHaveLength(rows.length)
-    expect(new Set(expectedBasis)).toEqual(new Set(["stored", "linked", "name_matched", "none"]))
+    expect(new Set(expectedBasis)).toEqual(new Set(["stored", "linked", "pooled", "none"]))
   })
 
   it("every case list marks each case with the basis the resolver used, and names the contract", async () => {
@@ -694,11 +698,13 @@ describe("every surface agrees on how each case was priced", () => {
       list.map((r) => r.reimbursementContractName),
     )
     const byId = new Map(list.map((r) => [r.id, r]))
-    expect(byId.get("uhc-no-contract")?.reimbursementContractName).toBeNull()
-    expect(byId.get("uhc-no-contract")?.totalReimbursement).toBe(0)
-    expect(byId.get("case-0")?.reimbursementContractName).toBe(PAYOR_CONTRACTS[0]!.payorName)
+    expect(byId.get("uhc-no-contract")?.reimbursementContractName).toBe(PAYOR_CONTRACTS[1]!.payorName)
+    expect(byId.get("uhc-no-contract")?.totalReimbursement).toBe(12000)
+    expect(byId.get("case-0")?.reimbursementContractName).toBe(PAYOR_CONTRACTS[1]!.payorName)
+    expect(byId.get("case-12")?.reimbursementContractName).toBe(PAYOR_CONTRACTS[0]!.payorName)
     expect(byId.get("case-7")?.reimbursementContractName).toBeNull()
-    expect(byId.get("case-4")?.reimbursementContractName).toBeNull()
+    expect(byId.get("unrated-cpt")?.reimbursementContractName).toBeNull()
+    expect(byId.get("unrated-cpt")?.totalReimbursement).toBe(0)
     for (const r of list) {
       const detail = await getCase(r.id)
       expect(
@@ -743,18 +749,18 @@ describe("every surface agrees on how each case was priced", () => {
       "facility analysis": [Math.round(extra.analysis), extra.analysisPriced],
     }
     for (const [name, got] of Object.entries(surfaces)) {
-      expect(got, `${name}`).toEqual([expectedTotal, priced])
+      expect.soft(got, `${name}`).toEqual([rowsTotal, priced])
     }
   })
 
-  it("the margin card and the calculator mark the same cases stored, linked and name-matched", async () => {
+  it("the margin card and the calculator mark the same cases stored, linked and pooled", async () => {
     const list = await getCasesForFacility()
     const facilityBasis = new Map(list.map((r) => [r.id, r.reimbursementBasis]))
     for (const payorContractId of ["pc-anthem", "pc-aetna", "pc-ma"]) {
       const card = await getPayorContractMarginSummary(payorContractId)
       const calc = await calculatePayorMargins({ payorContractId })
-      expect(card?.basisCounts, `${payorContractId}`).toEqual(calc.basisCounts)
-      expect(card?.estReimbursement, `${payorContractId}`).toBe(calc.totalEstimatedReimbursement)
+      expect.soft(card?.basisCounts, `${payorContractId}`).toEqual(calc.basisCounts)
+      expect.soft(card?.estReimbursement, `${payorContractId}`).toBe(calc.totalEstimatedReimbursement)
       expect(calc.basisCounts).toEqual(
         reimbursementBasisCounts(
           calc.caseMargins.map((c) => ({
@@ -764,16 +770,16 @@ describe("every surface agrees on how each case was priced", () => {
         ),
       )
       for (const c of calc.caseMargins.filter((x) => x.matched)) {
-        expect(c.reimbursementBasis, `${payorContractId} ${c.caseId}`).toBe(
+        expect.soft(c.reimbursementBasis, `${payorContractId} ${c.caseId}`).toBe(
           facilityBasis.get(c.caseId),
         )
       }
     }
     const aetna = await getPayorContractMarginSummary("pc-aetna")
-    expect(aetna?.basisCounts).toEqual({ stored: 1, linked: 2, name_matched: 2, none: 0 })
-    expect(aetna?.estReimbursement).toBe(12000 * 4 + 3000)
+    expect(aetna?.basisCounts).toEqual({ stored: 2, linked: 2, pooled: 14, none: 1 })
+    expect(aetna?.estReimbursement).toBe(12000 * 16 + 3000 * 2)
     const anthem = await getPayorContractMarginSummary("pc-anthem")
-    expect(anthem?.basisCounts).toEqual({ stored: 0, linked: 2, name_matched: 1, none: 0 })
-    expect(anthem?.estReimbursement).toBe(30000)
+    expect(anthem?.basisCounts).toEqual({ stored: 1, linked: 2, pooled: 14, none: 1 })
+    expect(anthem?.estReimbursement).toBe(10000 * 16 + 3000)
   })
 })

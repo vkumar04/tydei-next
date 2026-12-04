@@ -29,7 +29,7 @@ export function reimbursementBasisCounts(
   const counts: ReimbursementBasisCounts = {
     stored: 0,
     linked: 0,
-    name_matched: 0,
+    pooled: 0,
     none: 0,
   }
   for (const c of cases) {

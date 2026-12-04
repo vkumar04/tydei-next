@@ -178,7 +178,7 @@ describe("rate selection honors the payor contract term", () => {
     expect(bucket!.termEnd?.toISOString().slice(0, 10)).toBe("2024-12-31")
   })
 
-  it("term and payor filters compose: an in-term contract of the wrong class never prices the case", () => {
+  it("the term filter applies to the pool: only contracts in term on the surgery date price the case, whatever its payor", () => {
     const maInTerm = {
       id: "ma",
       payorName: "Aetna Medicare Advantage",
@@ -190,11 +190,11 @@ describe("rate selection honors the payor contract term", () => {
     const commercialExpired = { ...contract2024, id: "com", payorName: "Aetna" }
     const contracts = [commercialExpired, maInTerm]
     const caseDate = new Date("2025-06-01")
-    expect(price(contracts, caseDate, 0, TODAY, "Aetna PPO")).toBe(0)
-    expect(price(contracts, caseDate, 0, TODAY, "Aetna Medicare Advantage")).toBe(800)
-    expect(price(contracts, caseDate, 0, TODAY, "Medicare Advantage")).toBe(0)
-    expect(price(contracts, new Date("2024-06-01"), 0, TODAY, "Aetna PPO")).toBe(1000)
-    expect(price(contracts, new Date("2024-06-01"), 0, TODAY, "Aetna Medicare Advantage")).toBe(0)
+    for (const payorClass of ["Aetna PPO", "Aetna Medicare Advantage", "Medicare Advantage", "Cigna"]) {
+      expect.soft(price(contracts, caseDate, 0, TODAY, payorClass), payorClass).toBe(800)
+      expect.soft(price(contracts, new Date("2024-06-01"), 0, TODAY, payorClass), payorClass).toBe(1000)
+    }
+    expect(price(contracts, new Date("2026-06-01"), 0, TODAY, "Aetna PPO")).toBe(0)
   })
 })
 

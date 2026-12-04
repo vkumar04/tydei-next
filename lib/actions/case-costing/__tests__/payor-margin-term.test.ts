@@ -201,8 +201,8 @@ describe("getPayorContractMarginSummary — only the contract's own CPTs match",
   })
 })
 
-describe("getPayorContractMarginSummary — only cases compatible with the contract count", () => {
-  it("drops Medicare, self-pay, blank and other-payor cases, and a payor with no contract of its own, before counting", async () => {
+describe("getPayorContractMarginSummary — every unlinked in-term case counts, whatever its payor", () => {
+  it("counts every payor's in-term case and leaves off only a case linked to another contract", async () => {
     m.contractFindMany.mockResolvedValue(FACILITY_CONTRACTS)
     m.contractFindFirst.mockResolvedValue({
       id: "pc-1",
@@ -223,6 +223,8 @@ describe("getPayorContractMarginSummary — only cases compatible with the contr
       { id: "ma", payorClass: "Medicare Advantage", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
       { id: "self", payorClass: "Self-Pay", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
       { id: "blank", payorClass: null, primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "linked-elsewhere", payorClass: "Aetna PPO", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: "pc-2", procedures: [] },
+      { id: "linked-here", payorClass: "Self-Pay", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: "pc-1", procedures: [] },
     ])
     const summary = await getPayorContractMarginSummary("pc-1")
     expect(m.contractFindMany.mock.calls[0]![0].where).toEqual({
@@ -230,10 +232,10 @@ describe("getPayorContractMarginSummary — only cases compatible with the contr
       status: { in: ["active", "expired"] },
     })
     expect(summary).toMatchObject({
-      totalCases: 1,
-      pricedCases: 1,
-      estReimbursement: 1000,
-      totalSpend: 100,
+      totalCases: 8,
+      pricedCases: 8,
+      estReimbursement: 8000,
+      totalSpend: 800,
     })
   })
 })

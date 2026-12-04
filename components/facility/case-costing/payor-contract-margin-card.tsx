@@ -48,8 +48,8 @@ export function PayorContractMarginCard() {
         <CardTitle>Payor Contract Margin</CardTitle>
         <CardDescription>
           Pick a payor contract to estimate reimbursement, priced-case
-          coverage and margin across this facility&apos;s cases for that
-          contract&apos;s payor with a surgery date inside its term.
+          coverage and margin across this facility&apos;s cases with a
+          surgery date inside its term.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

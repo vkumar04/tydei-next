@@ -355,20 +355,16 @@ never the test.
   `/graphify query "canonical helper for <metric>"`, or look for a
   `*-filter.ts` in `lib/contracts/`. Most are pinned by a parity test.
   - **Case ↔ payor-contract compatibility** is owned by
-    `lib/case-costing/payor-compatibility.ts` (`casePayorProfile`,
-    `compatiblePayorContracts`, `casesCompatibleWithPayorContract`). A case
-    with no stored reimbursement is priced only from contracts its
-    `payorClass` is compatible with, and only by name: blank/unknown and
-    self-pay get none; a commercial case prices only from commercial
-    contracts whose payor name matches its payor, workers' comp only from
-    matching workers' comp contracts, Medicare only from matching Medicare
-    Advantage contracts, Medicaid only from matching managed-Medicaid
-    contracts, and anything else from a matching contract of any type. A
-    case whose payor matches no contract of its own is unpriced; there is
-    no class pool and no "estimated" pricing from another payor's contract
-    (reverted to the pre-Dec-1 rule on 2026-12-04). `resolveCaseReimbursement` and the
-    single-contract margin surfaces both go through it, and every
-    `resolveCaseReimbursement` call passes `payorClass` and `payorContractId`
+    `lib/case-costing/payor-compatibility.ts` (`payorContractSelectionForCase`,
+    `casesCompatibleWithPayorContract`). It is the pre-Dec-1 rule, restored
+    on 2026-12-04: a case with no stored reimbursement and no valid link is
+    priced from the pooled rates of every rate-eligible payor contract at
+    its facility, whatever its `payorClass`, payor name or the contracts'
+    payor types. Blank, unknown and self-pay cases are priced the same way.
+    The payor class decides payor mix only, never which contracts price a
+    case. `resolveCaseReimbursement` and the single-contract margin
+    surfaces both go through it, and every `resolveCaseReimbursement` call
+    passes `payorClass` and `payorContractId`
     (`payor-rate-loader-scanner.test.ts`).
     - **Explicit link.** `Case.payorContractId` (nullable, `onDelete:
       SetNull`) names the case's payor contract; `Case.payorLinkSource`
@@ -380,14 +376,17 @@ never the test.
       1. a stored reimbursement above zero wins over everything;
       2. a link to a contract in the facility's rate-eligible list prices the
          case from that contract only — no rate for the CPT, or a surgery
-         date outside the contract's term, is $0, never a fall back to a
-         name match — and the case counts toward that contract alone on the
+         date outside the contract's term, is $0, never a fall back to the
+         pool — and the case counts toward that contract alone on the
          single-contract surfaces, whatever its `payorClass` says (and only
          while its surgery date is inside the term, like every case there);
       3. a link that is not in that list (another facility's contract, a
          deleted one, a status that is not rate-eligible) is ignored and the
-         `payorClass` heuristic below applies;
-      4. a null link is the `payorClass` heuristic, unchanged.
+         case prices from the pool;
+      4. a null link prices from the pool.
+
+      Links did not exist before Dec 1; a valid link restricting pricing to
+      its contract is the one addition kept on top of the pre-Dec-1 rule.
 
       Validity is decided against the list the schedule was built with
       (`linkedPayorContract`), never by a query at pricing time. Select
@@ -454,13 +453,14 @@ never the test.
       rate), and the margin and margin % are `pricedCaseMargin` over the
       same list, so one contract shows the same priced count, total and
       margin on both, and each case is priced the same on every surface.
-      Per-contract totals do not sum to the facility total: a case whose
-      name matches two contracts counts on both, and a case outside every
-      compatible contract's term counts on none. Never call `rateAsOf` from
+      Each card counts every in-term case that is not linked to another
+      contract, so per-contract totals overlap and do not sum to the
+      facility total, and a case outside every contract's term counts on
+      none. Never call `rateAsOf` from
       an action.
     - **Rate selection (pre-Dec-1 rule, restored 2026-12-04).**
       `resolveCaseReimbursement` pools the rates of every allowed contract
-      (the linked one, or the name-matched ones) per CPT, keeps only the
+      (the linked one, or every rate-eligible contract) per CPT, keeps only the
       rates of contracts whose term contains the surgery date (today when
       the case has no date; `payorContractTermContains`), and takes the
       rate effective on the surgery date: when no rate for the CPT is dated
@@ -523,17 +523,17 @@ never the test.
       (`CaseReimbursement`), never a bare number. `basis`
       (`ReimbursementBasis`, `lib/case-costing/reimbursement-basis.ts`) is
       `stored` (the case's own stored reimbursement), `linked` (a valid
-      `payorContractId`), `name_matched` (contracts matched to the case's
-      payor by name, one payor or several) or `none` (unpriced; the amount
-      is 0 and the contract id is null). `payorContractId` is the contract
+      `payorContractId`), `pooled` (the highest rate across the facility's
+      pooled contracts; labelled "Contract rate") or `none` (unpriced; the
+      amount is 0 and the contract id is null). `payorContractId` is the contract
       whose rate won, null for `stored` and `none`.
       - The basis is the selection itself, not a second guess:
         `payorContractSelectionForCase` (`payor-compatibility.ts`) returns
         the allowed contracts together with how they were chosen,
         `payorContractsForCase` is its contract list, and the schedule
         exposes it as `contractSelection(c)` (`compatibleContractIds` is its
-        id set). Never derive a basis from `payorClass` or a name
-        comparison outside that function, and never write a basis literal
+        id set). Never derive a basis from `payorClass` outside that
+        function, and never write a basis literal
         in an action or component.
       - **One reducer:** `pricedCaseMargin`
         (`lib/case-costing/priced-margin.ts`) sums priced and unpriced
@@ -541,11 +541,11 @@ never the test.
         `reimbursementBasis`; `reimbursementBasisCounts` counts priced cases
         per basis for the single-contract surfaces (`basisCountsLabel`), and
         a per-case row carries `ReimbursementBasisBadge` (Actual / Linked /
-        Name-matched; `components/facility/case-costing/reimbursement-basis.tsx`).
+        Contract rate; `components/facility/case-costing/reimbursement-basis.tsx`).
         Pass the resolver's result on with `pricedCaseFields(...)`; a call
         that keeps `.amount` and drops the basis fails the scanner.
-      - Every priced amount is contracted, so no surface splits
-        reimbursement into contracted and estimated parts.
+      - No surface splits reimbursement into contracted and estimated
+        parts or labels a pooled amount "estimated".
       - Pinned by `case-reimbursement-payor-parity.test.ts` (every surface
         returns the same totals and counts).
     - **Payor mix follows the link.** `casePayorMixClass(facilityContracts,
@@ -577,15 +577,12 @@ never the test.
       commercial (`isMedicareAdvantageShorthand`). MAPD is always Medicare.
     - Managed-Medicaid brands (Aetna Better Health, UnitedHealthcare/UHC
       Community Plan, UHCCP, Molina, Amerigroup, CareSource, HealthKeepers,
-      Healthy Blue) classify `medicaid`, so they price only from a
-      name-matched managed-Medicaid contract.
+      Healthy Blue) classify `medicaid` for payor mix.
     - Changing a classification moves the surgeon scorecard's payor-mix
-      share (`computePayorMix`) and the payor-mix card as well as which
-      contract types a case can name-match: these brands leave the commercial share for Medicaid, and
+      share (`computePayorMix`) and the payor-mix card, never case
+      pricing: these brands leave the commercial share for Medicaid, and
       MCR/MA spellings leave it for Medicare. Pin any new spelling in
       `classify-payor-class.test.ts`.
-    - `payorNameMatches` needs a token-subset match; a lone token must be a
-      known brand (`isPayorBrandToken`) or sit in a shared contiguous phrase.
 - **Rebate units are per-`rebateType`, not a blanket scale.**
   `ContractTier.rebateValue` is a fraction only for `percent_of_spend`; every
   other type stores dollars. Route all Prisma→engine scaling through

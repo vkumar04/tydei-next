@@ -107,12 +107,10 @@ export function buildCptRateSchedule(
     payorType: pc.payorType,
     payorName: pc.payorName,
   }))
-  const selectionByClass = new Map<string, ScheduleContractSelection>()
-  const selectionByLink = new Map<string, ScheduleContractSelection>()
+  const cache = new Map<string, ScheduleContractSelection>()
   const contractSelection = (c: CasePayorLink): ScheduleContractSelection => {
     const linked = linkedPayorContract(contracts, c.payorContractId)
-    const cache = linked ? selectionByLink : selectionByClass
-    const key = linked ? linked.id : (c.payorClass ?? "")
+    const key = linked ? linked.id : ""
     const cached = cache.get(key)
     if (cached) return cached
     const selected = payorContractSelectionForCase(contracts, c)

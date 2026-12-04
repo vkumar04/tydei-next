@@ -74,9 +74,9 @@ describe("unpriced cases and basis counts", () => {
   const cases = [
     c(100, 1_000, "stored"),
     c(200, 2_000, "linked"),
-    c(300, 3_000, "name_matched"),
+    c(300, 3_000, "pooled"),
     c(600, 0, "none"),
-    c(700, 0, "name_matched"),
+    c(700, 0, "pooled"),
   ]
 
   it("carries the unpriced count and spend beside the priced totals", () => {
@@ -95,14 +95,14 @@ describe("unpriced cases and basis counts", () => {
     expect(reimbursementBasisCounts(cases)).toEqual({
       stored: 1,
       linked: 1,
-      name_matched: 1,
+      pooled: 1,
       none: 2,
     })
   })
 
   it("prints the basis counts without an estimated bucket", () => {
     expect(basisCountsLabel(reimbursementBasisCounts(cases))).toBe(
-      "1 actual · 1 linked · 1 name-matched",
+      "1 actual · 1 linked · 1 contract rate",
     )
     expect(basisCountsLabel(reimbursementBasisCounts([c(1, 0, "none")]))).toBeNull()
   })
@@ -123,7 +123,7 @@ describe("unpriced cases and basis counts", () => {
     expect(Object.keys(basis.REIMBURSEMENT_BASIS_LABELS as object)).toEqual([
       "stored",
       "linked",
-      "name_matched",
+      "pooled",
       "none",
     ])
   })
