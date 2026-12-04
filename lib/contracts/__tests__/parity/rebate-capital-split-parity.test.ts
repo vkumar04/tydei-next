@@ -275,7 +275,7 @@ describe("cash rebates vs capital paydown split", () => {
 
   it("has every surface load the contract type and call the shared split", () => {
     const surfaces: Array<{ file: string; helper: string }> = [
-      { file: "lib/actions/dashboard/kpi.ts", helper: "buildDashboardRebateSplit" },
+      { file: "lib/dashboard/kpi-summary.ts", helper: "buildDashboardRebateSplit" },
       { file: "lib/actions/vendor-dashboard.ts", helper: "splitEarnedRebatesLifetime" },
       { file: "lib/actions/reports/overview.ts", helper: "buildReportOverview" },
       { file: "lib/actions/vendor-reports/overview.ts", helper: "buildReportOverview" },

@@ -63,14 +63,14 @@ export default function WeeklyDigest({
             <tr>
               <StatTile label="Expiring soon" value={expiringContracts} />
               <td width={8} style={spacerCell}>&nbsp;</td>
-              <StatTile label="Rebates earned" value={fmt(rebatesEarned)} />
+              <StatTile label="Rebates earned YTD (cash + capital)" value={fmt(rebatesEarned)} />
             </tr>
             {spacerRow}
             <tr>
-              <StatTile label="Total spend" value={fmt(totalSpend)} />
+              <StatTile label="Total spend YTD" value={fmt(totalSpend)} />
               <td width={8} style={spacerCell}>&nbsp;</td>
               <StatTile
-                label="Off-contract spend"
+                label="Off-contract spend YTD"
                 value={fmt(offContractSpend)}
                 tone="danger"
               />

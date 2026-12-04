@@ -6,6 +6,7 @@ const facilityFindMany = vi.hoisted(() => vi.fn())
 const vendorFindMany = vi.hoisted(() => vi.fn())
 const runAlertSynthesisForVendor = vi.hoisted(() => vi.fn())
 const callOrder = vi.hoisted((): string[] => [])
+const runScheduledEmails = vi.hoisted(() => vi.fn())
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => undefined) }))
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }))
@@ -15,6 +16,10 @@ vi.mock("@/lib/actions/analytics/_cached", () => ({
 vi.mock("@/lib/contracts/expire-contracts", () => ({ expireContracts }))
 vi.mock("@/lib/alerts/synthesize-persist", () => ({ runAlertSynthesisForFacility }))
 vi.mock("@/lib/alerts/vendor-synthesize-persist", () => ({ runAlertSynthesisForVendor }))
+vi.mock("@/lib/emails/scheduled/run", () => ({
+  runScheduledEmails,
+  scheduledEmailsEnabled: () => process.env.SCHEDULED_EMAILS === "on",
+}))
 vi.mock("@/lib/db", () => ({
   prisma: {
     facility: { findMany: facilityFindMany },
@@ -26,6 +31,7 @@ import { GET } from "@/app/api/cron/synthesize-alerts/route"
 
 const SECRET = "test-cron-secret"
 const ORIGINAL_SECRET = process.env.CRON_SECRET
+const ORIGINAL_SCHEDULED = process.env.SCHEDULED_EMAILS
 
 function request(authorization?: string): Request {
   const headers = new Headers()
@@ -37,6 +43,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   callOrder.length = 0
   process.env.CRON_SECRET = SECRET
+  delete process.env.SCHEDULED_EMAILS
+  runScheduledEmails.mockImplementation(async () => {
+    callOrder.push("emails")
+    return { enabled: true, alerts: 2, renewals: 1, digests: 0, failures: 0, rateLimited: false }
+  })
   expireContracts.mockImplementation(async () => {
     callOrder.push("expire")
     return { expiring: 2, expired: 5 }
@@ -56,6 +67,8 @@ beforeEach(() => {
 afterAll(() => {
   if (ORIGINAL_SECRET === undefined) delete process.env.CRON_SECRET
   else process.env.CRON_SECRET = ORIGINAL_SECRET
+  if (ORIGINAL_SCHEDULED === undefined) delete process.env.SCHEDULED_EMAILS
+  else process.env.SCHEDULED_EMAILS = ORIGINAL_SCHEDULED
 })
 
 describe("GET /api/cron/synthesize-alerts", () => {
@@ -80,6 +93,7 @@ describe("GET /api/cron/synthesize-alerts", () => {
     expect(callOrder).toEqual(["expire", "synthesize", "synthesize-vendor"])
     expect(runAlertSynthesisForVendor).toHaveBeenCalledWith("ven-1", undefined)
     expect(await res.json()).toEqual({
+      emails: null,
       vendors: 1,
       vendorAlerts: { created: 3, updated: 0, resolved: 1 },
       vendorFailures: [],
@@ -103,6 +117,35 @@ describe("GET /api/cron/synthesize-alerts", () => {
     expect(consoleError).toHaveBeenCalledWith("[expire-contracts]", failure)
     expect(runAlertSynthesisForFacility).toHaveBeenCalledWith("fac-1")
     expect(await res.json()).toMatchObject({ facilities: 1, created: 1, lifecycle: null })
+    consoleError.mockRestore()
+  })
+
+  it("sends no scheduled email while SCHEDULED_EMAILS is unset or not \"on\"", async () => {
+    await GET(request(`Bearer ${SECRET}`))
+    process.env.SCHEDULED_EMAILS = "true"
+    const res = await GET(request(`Bearer ${SECRET}`))
+    expect(runScheduledEmails).not.toHaveBeenCalled()
+    expect(await res.json()).toMatchObject({ emails: null })
+  })
+
+  it("runs scheduled emails after facility and vendor synthesis when on", async () => {
+    process.env.SCHEDULED_EMAILS = "on"
+    const res = await GET(request(`Bearer ${SECRET}`))
+    expect(callOrder).toEqual(["expire", "synthesize", "synthesize-vendor", "emails"])
+    const [{ now, runStart }] = runScheduledEmails.mock.calls[0] as [{ now: Date; runStart: Date }]
+    expect(runStart.getTime()).toBeLessThanOrEqual(now.getTime())
+    expect(await res.json()).toMatchObject({
+      emails: { alerts: 2, renewals: 1, digests: 0, failures: 0 },
+    })
+  })
+
+  it("still answers when the email run throws", async () => {
+    process.env.SCHEDULED_EMAILS = "on"
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    runScheduledEmails.mockRejectedValueOnce(new Error("resend down"))
+    const res = await GET(request(`Bearer ${SECRET}`))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ emails: null, created: 1 })
     consoleError.mockRestore()
   })
 })

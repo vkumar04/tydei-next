@@ -20,6 +20,7 @@ export interface AlertNotificationProps {
   actionLink: string | null
   contractName?: string | null
   vendorName?: string | null
+  facilityName?: string | null
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -48,6 +49,7 @@ export default function AlertNotification({
   actionLink = null,
   contractName,
   vendorName,
+  facilityName,
 }: AlertNotificationProps) {
   return (
     <Layout title={`Alert: ${title}`} preview={`${typeLabel(alertType)}: ${title}`}>
@@ -61,6 +63,7 @@ export default function AlertNotification({
       {description ? <Text style={paragraph}>{description}</Text> : null}
       {contractName ? <MetaRow label="Contract" value={contractName} /> : null}
       {vendorName ? <MetaRow label="Vendor" value={vendorName} /> : null}
+      {facilityName ? <MetaRow label="Facility" value={facilityName} /> : null}
 
       {actionLink ? (
         <Button href={`${appUrl}${actionLink}`} style={{ ...button, marginTop: "12px" }}>

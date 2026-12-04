@@ -6,6 +6,11 @@ import { prisma } from "@/lib/db"
 import { runAlertSynthesisForFacility } from "@/lib/alerts/synthesize-persist"
 import { runAlertSynthesisForVendor } from "@/lib/alerts/vendor-synthesize-persist"
 import { expireContracts, type ExpireContractsResult } from "@/lib/contracts/expire-contracts"
+import {
+  runScheduledEmails,
+  scheduledEmailsEnabled,
+  type ScheduledEmailCounts,
+} from "@/lib/emails/scheduled/run"
 
 function authorized(request: Request, secret: string): boolean {
   const provided = Buffer.from(request.headers.get("authorization") ?? "")
@@ -23,6 +28,7 @@ export async function GET(request: Request) {
     return new Response("Unauthorized", { status: 401 })
   }
 
+  const runStart = new Date()
   let lifecycle: ExpireContractsResult | null = null
   try {
     lifecycle = await expireContracts()
@@ -79,7 +85,17 @@ export async function GET(request: Request) {
     }
   }
 
+  let emails: ScheduledEmailCounts | null = null
+  if (scheduledEmailsEnabled()) {
+    try {
+      emails = await runScheduledEmails({ now: new Date(), runStart })
+    } catch (err) {
+      console.error("[scheduled-emails:run]", err)
+    }
+  }
+
   return Response.json({
+    emails,
     vendors: vendors.length,
     vendorAlerts: vendorTotals,
     vendorFailures,
