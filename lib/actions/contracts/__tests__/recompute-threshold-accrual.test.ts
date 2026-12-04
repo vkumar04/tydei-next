@@ -184,11 +184,12 @@ describe("recomputeThresholdAccrualForTerm", () => {
     expect(r).toEqual({ inserted: 0, sumEarned: 0 })
   })
 
-  it("a per-period market-share $0-floor fixed tier pays only in windows with contract spend", async () => {
-    cogFindManyMock.mockImplementation(async ({ where }: { where: { contractId?: string } }) =>
-      where.contractId
-        ? [{ transactionDate: new Date(Date.UTC(2024, 2, 15)), extendedPrice: 40_000, quantity: 4, vendorItemNo: "SKU-1" }]
-        : [],
+  it("a per-period market-share $0-floor fixed tier pays only in windows with spend on the accrual basis", async () => {
+    cogFindManyMock.mockImplementation(
+      async ({ where }: { where: { OR?: { contractId: string | null }[] } }) =>
+        where.OR?.some((branch) => branch.contractId === "c-1")
+          ? [{ transactionDate: new Date(Date.UTC(2024, 2, 15)), extendedPrice: 40_000, quantity: 4, vendorItemNo: "SKU-1" }]
+          : [],
     )
     const r = await recomputeThresholdAccrualForTerm({
       contractId: "c-1",

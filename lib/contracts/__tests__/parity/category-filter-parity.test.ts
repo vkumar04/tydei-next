@@ -57,7 +57,7 @@ describe("parity: cross-surface category-filter wiring catalog", () => {
       "lib/contracts/accrual-timeline/build-timeline.ts",
       "lib/contracts/accrual-timeline/overlay-only-path.ts",
       "lib/contracts/accrual-timeline/volume-series.ts",
-      "lib/actions/contracts/get-contract.ts",
+      "lib/contracts/contract-accrual-spend.ts",
     ] as const
 
     for (const relative of readSites) {
@@ -70,5 +70,14 @@ describe("parity: cross-surface category-filter wiring catalog", () => {
         `${relative} should import the cog-category-filter helper — see AGENTS.md "COG in-term-scope" row`,
       ).toBe(true)
     }
+
+    const getContract = readFileSync(join(repoRoot, "lib/actions/contracts/get-contract.ts"), "utf8")
+    const currentSpend = readFileSync(
+      join(repoRoot, "lib/contracts/contract-current-spend.ts"),
+      "utf8",
+    )
+    expect(getContract).toContain("loadContractsCurrentSpend(")
+    expect(currentSpend).toContain('from "@/lib/contracts/contract-accrual-spend"')
+    expect(currentSpend).toContain("loadContractsAccrualSpend(")
   })
 })

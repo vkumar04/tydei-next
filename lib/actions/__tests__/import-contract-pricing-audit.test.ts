@@ -5,7 +5,7 @@ import { join } from "node:path"
 const state = vi.hoisted(() => ({
   rows: new Map<string, number>(),
   audit: [] as { action: string; entityId: string; metadata: Record<string, unknown> }[],
-  ensure: { created: false, needsConfirmation: null as unknown },
+  ensure: { created: false, termId: null as string | null, carveOutSkuCount: 0 },
 }))
 
 vi.mock("@/lib/db", () => ({
@@ -83,7 +83,7 @@ beforeEach(() => {
     ["C", 3],
   ])
   state.audit = []
-  state.ensure = { created: false, needsConfirmation: null }
+  state.ensure = { created: false, termId: null, carveOutSkuCount: 0 }
 })
 
 describe("importContractPricing audit", () => {
@@ -103,7 +103,6 @@ describe("importContractPricing audit", () => {
           rowsAfter: 2,
           imported: 2,
           carveOutTermCreated: false,
-          carveOutConfirmationOffered: false,
           postProcessed: true,
         },
         ipAddress: null,
@@ -127,28 +126,16 @@ describe("importContractPricing audit", () => {
     })
   })
 
-  it("records whether a carve-out term was created or only offered", async () => {
-    state.ensure = { created: true, needsConfirmation: null }
-    await importContractPricing({ contractId: "c1", items: [item("X")] })
-    state.ensure = {
-      created: false,
-      needsConfirmation: {
-        reasons: ["uniform_rate"],
-        rate: 0.1,
-        carveOutSkuCount: 1,
-        pricedSkuCount: 1,
-        matchingTier: null,
-      },
-    }
-    const result = await importContractPricing({ contractId: "c1", items: [item("X")] })
-    expect(state.audit.map((a) => a.metadata)).toMatchObject([
-      { carveOutTermCreated: true, carveOutConfirmationOffered: false },
-      { carveOutTermCreated: false, carveOutConfirmationOffered: true },
-    ])
-    expect(result).toMatchObject({
-      carveOutTermCreated: false,
-      carveOutNeedsConfirmation: { reasons: ["uniform_rate"], rate: 0.1 },
-    })
+  it("records whether the import auto-created a carve-out term and never asks for confirmation", async () => {
+    state.ensure = { created: true, termId: "t-co", carveOutSkuCount: 1 }
+    const created = await importContractPricing({ contractId: "c1", items: [item("X")] })
+    state.ensure = { created: false, termId: "t-co", carveOutSkuCount: 1 }
+    const existing = await importContractPricing({ contractId: "c1", items: [item("X")] })
+    expect(state.audit.map((a) => a.metadata.carveOutTermCreated)).toEqual([true, false])
+    for (const a of state.audit) expect(a.metadata).not.toHaveProperty("carveOutConfirmationOffered")
+    expect(created).toMatchObject({ carveOutTermCreated: true })
+    expect(existing).toMatchObject({ carveOutTermCreated: false })
+    expect(created).not.toHaveProperty("carveOutNeedsConfirmation")
   })
 
   it("audits a skipped-post-processing chunk as not post-processed", async () => {

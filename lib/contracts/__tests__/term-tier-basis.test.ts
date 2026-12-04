@@ -29,19 +29,19 @@ describe("termTierBasis", () => {
 })
 
 describe("utilizationPaidShareNote", () => {
-  it("says nothing when all matched spend pays on the ladder", () => {
+  it("says nothing when all spend in scope pays on the ladder", () => {
     expect(utilizationPaidShareNote(1)).toBeNull()
     expect(utilizationPaidShareNote(Number.NaN)).toBeNull()
   })
 
-  it("explains a ladder that pays $0 because every matched line is carved out", () => {
+  it("explains a ladder that pays $0 because every line in scope is carved out", () => {
     const note = utilizationPaidShareNote(0)
     expect(note).toContain("carve-out term")
     expect(note).toContain("pays $0")
   })
 
   it("gives the paying share on a partly carved period", () => {
-    expect(utilizationPaidShareNote(0.625)).toContain("62.5% of matched spend")
+    expect(utilizationPaidShareNote(0.625)).toContain("62.5% of spend in scope")
   })
 
   it("is rendered by the Overview utilization card, which hides the percent when nothing can be earned", () => {

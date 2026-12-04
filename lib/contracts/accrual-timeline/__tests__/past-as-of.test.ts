@@ -143,7 +143,7 @@ beforeEach(() => {
 
 describe("an explicit past asOf is honored end to end", () => {
   it("bounds the timeline's COG reads and the open period at asOf", async () => {
-    const timeline = await buildAccrualTimelineForContract(contract, "fac-1", { asOf: AS_OF })
+    const timeline = await buildAccrualTimelineForContract(contract, "fac-1", { asOf: AS_OF, spendBasis: "accrual" })
 
     const upperBounds = (cogFindManyMock.mock.calls as Array<[{ where: CogWhere }]>)
       .map(([arg]) => arg.where.transactionDate?.lte)

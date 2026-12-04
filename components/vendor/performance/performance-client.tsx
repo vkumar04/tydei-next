@@ -67,6 +67,7 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
         rebateRate: c.rebateRate,
         rebateEarned: c.rebateEarned,
         rateBasisSpend: c.rateBasisSpend,
+        rateBasisEarned: c.rateBasisEarned,
         compliance: c.compliance,
         status: c.status,
         rebateTiers: tiersForContract.map((t) => ({

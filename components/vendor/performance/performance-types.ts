@@ -19,6 +19,7 @@ export interface ContractPerf {
   rebateRate: number | null
   rebateEarned: number
   rateBasisSpend: number
+  rateBasisEarned: number
   compliance: number
   status: ContractPerfStatus
   rebateTiers: ContractPerfTier[]

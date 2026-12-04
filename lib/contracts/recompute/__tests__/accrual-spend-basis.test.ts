@@ -6,11 +6,20 @@ const h = vi.hoisted(() => {
   const state = {
     contracts: new Map<string, Row>(),
     cog: [] as Row[],
+    pricing: [] as Row[],
     created: [] as Row[],
   }
   const matches = (row: Row, where: Row | undefined): boolean => {
     if (!where) return true
     for (const [key, cond] of Object.entries(where)) {
+      if (key === "OR") {
+        if (!(cond as Row[]).some((branch) => matches(row, branch))) return false
+        continue
+      }
+      if (key === "AND") {
+        if (!(cond as Row[]).every((branch) => matches(row, branch))) return false
+        continue
+      }
       const value = row[key]
       if (cond === undefined) continue
       if (cond !== null && typeof cond === "object" && !(cond instanceof Date)) {
@@ -45,7 +54,10 @@ const h = vi.hoisted(() => {
         state.contracts.get(where.id) ?? null,
       findMany: async () => [],
     },
-    contractPricing: { count: async () => 0, findMany: async () => [] },
+    contractPricing: {
+      count: async () => state.pricing.length,
+      findMany: async () => state.pricing,
+    },
     cOGRecord: {
       findMany: async ({ where }: { where: Row }) =>
         state.cog.filter((r) => matches(r, where)),
@@ -127,10 +139,11 @@ const cog = (
 beforeEach(() => {
   h.state.contracts.clear()
   h.state.cog = []
+  h.state.pricing = []
   h.state.created = []
 })
 
-describe("E7 — each contract accrues only on COG rows matched to it", () => {
+describe("A1 + A2 — a contract accrues on its vendors' spend in scope, unmatched or matched to it", () => {
   beforeEach(() => {
     h.state.contracts.set("c-a", spendContract("c-a", 0.03))
     h.state.contracts.set("c-b", spendContract("c-b", 0.05))
@@ -139,26 +152,37 @@ describe("E7 — each contract accrues only on COG rows matched to it", () => {
       cog(20_000, "c-a", "price_variance"),
       cog(40_000, "c-b", "on_contract"),
       cog(60_000, null, "off_contract_item"),
+      cog(70_000, null, "on_contract", { vendorId: "v-9" }),
     ]
   })
 
-  it("contract A earns 3% × ($100,000 on_contract + $20,000 price_variance) = $3,600, not 3% × $220,000 vendor-wide", async () => {
+  it("contract A earns 3% × ($120,000 matched to it + $60,000 unmatched) = $5,400 and leaves out B's rows and other vendors", async () => {
     const r = await recomputeAccrualForContractWithFacility("c-a", "f-1")
     expect(h.state.created).toHaveLength(1)
-    expect(Number(h.state.created[0].rebateEarned)).toBeCloseTo(3_600, 6)
+    expect(Number(h.state.created[0].rebateEarned)).toBeCloseTo(5_400, 6)
     expect(h.state.created[0].termId).toBe("c-a-term")
-    expect(h.state.created[0].notes).toContain("on $120000.00")
-    expect(r.sumEarned).toBeCloseTo(3_600, 6)
+    expect(h.state.created[0].notes).toContain("on $180000.00")
+    expect(r.sumEarned).toBeCloseTo(5_400, 6)
   })
 
-  it("contract B on the same vendor earns 5% × $40,000 = $2,000 from its own matched rows only", async () => {
+  it("an unmatched row pays on every contract of the same vendor: B earns 5% × ($40,000 + $60,000) = $5,000", async () => {
     await recomputeAccrualForContractWithFacility("c-b", "f-1")
     expect(h.state.created).toHaveLength(1)
-    expect(Number(h.state.created[0].rebateEarned)).toBeCloseTo(2_000, 6)
-    expect(h.state.created[0].notes).toContain("on $40000.00")
+    expect(Number(h.state.created[0].rebateEarned)).toBeCloseTo(5_000, 6)
+    expect(h.state.created[0].notes).toContain("on $100000.00")
   })
 
-  it("a grouped contract counts partner-vendor rows that were matched to it", async () => {
+  it("counts unmatched rows whatever their match status", async () => {
+    h.state.cog = [
+      cog(10_000, null, "pending"),
+      cog(10_000, null, "unknown_vendor"),
+      cog(10_000, null, "out_of_scope"),
+    ]
+    await recomputeAccrualForContractWithFacility("c-a", "f-1")
+    expect(Number(h.state.created[0].rebateEarned)).toBeCloseTo(900, 6)
+  })
+
+  it("a grouped contract counts every vendor in its group, matched to it or unmatched, never another contract's rows", async () => {
     h.state.contracts.set("c-g", {
       ...spendContract("c-g", 0.03),
       contractType: "grouped",
@@ -167,13 +191,93 @@ describe("E7 — each contract accrues only on COG rows matched to it", () => {
     h.state.cog = [
       cog(20_000, "c-g", "on_contract", { vendorId: "v-2" }),
       cog(5_000, null, "off_contract_item", { vendorId: "v-2" }),
+      cog(9_000, "c-other", "on_contract", { vendorId: "v-2" }),
     ]
     await recomputeAccrualForContractWithFacility("c-g", "f-1")
-    expect(Number(h.state.created[0].rebateEarned)).toBeCloseTo(600, 6)
+    expect(Number(h.state.created[0].rebateEarned)).toBeCloseTo(750, 6)
+  })
+
+  it("keeps a category-scoped term to its categories", async () => {
+    const scoped = spendContract("c-s", 0.1)
+    const terms = scoped.terms as Row[]
+    terms[0] = { ...terms[0], appliesTo: "specific_category", categories: ["Knees"] }
+    h.state.contracts.set("c-s", scoped)
+    h.state.cog = [
+      cog(10_000, null, "pending", { category: "Knees" }),
+      cog(50_000, null, "pending", { category: "Hips" }),
+    ]
+    await recomputeAccrualForContractWithFacility("c-s", "f-1")
+    expect(Number(h.state.created[0].rebateEarned)).toBeCloseTo(1_000, 6)
   })
 })
 
-describe("E6 + E7 — market-share stub keeps percent thresholds and pays on matched spend", () => {
+describe("F5 — an unmatched carved SKU counts toward the tier, is not paid by the ladder, and is not paid by the carve-out term", () => {
+  const carvedContract = (): Row => {
+    const c = spendContract("c-c", 0.01)
+    const terms = c.terms as Row[]
+    terms[0] = {
+      ...terms[0],
+      tiers: [
+        { tierNumber: 1, tierName: null, spendMin: 0, spendMax: null, rebateValue: 0.01, rebateType: "percent_of_spend" },
+        { tierNumber: 2, tierName: null, spendMin: 100_000, spendMax: null, rebateValue: 0.05, rebateType: "percent_of_spend" },
+      ],
+    }
+    terms.push({
+      id: "c-c-carve",
+      termName: "Carve-Out",
+      termType: "carve_out",
+      appliesTo: "specific_items",
+      categories: [],
+      cptCodes: [],
+      rebateMethod: "cumulative",
+      evaluationPeriod: "annual",
+      effectiveStart: null,
+      effectiveEnd: null,
+      spendBaseline: null,
+      baselineType: null,
+      growthOnly: false,
+      tiers: [],
+    })
+    return c
+  }
+  const rows = (withUnmatchedCarved: boolean): Row[] => [
+    cog(80_000, "c-c", "on_contract", { vendorItemNo: "SKU-A" }),
+    cog(10_000, "c-c", "on_contract", { vendorItemNo: "SKU-C", unitCost: 1_000, quantity: 10 }),
+    ...(withUnmatchedCarved
+      ? [cog(30_000, null, "pending", { vendorItemNo: "SKU-C", unitCost: 1_000, quantity: 30 })]
+      : []),
+  ]
+  const run = async (withUnmatchedCarved: boolean) => {
+    h.state.created = []
+    h.state.contracts.set("c-c", carvedContract())
+    h.state.pricing = [
+      { id: "p-1", vendorItemNo: "SKU-C", carveOutPercent: 0.1, createdAt: new Date("2025-01-01T00:00:00Z") },
+    ]
+    h.state.cog = rows(withUnmatchedCarved)
+    await recomputeAccrualForContractWithFacility("c-c", "f-1")
+    const isCarve = (r: Row) => r.termId === "c-c-carve"
+    return {
+      spend: h.state.created.filter((r) => !isCarve(r)),
+      carve: h.state.created.filter(isCarve),
+    }
+  }
+  const sum = (list: Row[]) => list.reduce((s, r) => s + Number(r.rebateEarned), 0)
+
+  it("qualifies on $120,000 (tier 2) but pays 5% on the $80,000 that is not carved", async () => {
+    const { spend } = await run(true)
+    expect(spend).toHaveLength(1)
+    expect(Number(spend[0].rebateEarned)).toBeCloseTo(4_000, 6)
+  })
+
+  it("the carve-out term pays the matched carved row only", async () => {
+    const withRow = await run(true)
+    const without = await run(false)
+    expect(sum(withRow.carve)).toBeGreaterThan(0)
+    expect(sum(withRow.carve)).toBeCloseTo(sum(without.carve), 6)
+  })
+})
+
+describe("E6 + A1 — market-share stub keeps percent thresholds and pays on the vendor's spend in scope", () => {
   const SHARE = "Share Cat"
   const TERM = {
     id: "term-ms",
@@ -192,7 +296,7 @@ describe("E6 + E7 — market-share stub keeps percent thresholds and pays on mat
     ],
   }
 
-  it("a 2025-01-01 → 2025-06-30 stub at 54.5% share stays tier 1: 1% × $50,000 matched = $500", async () => {
+  it("a 2025-01-01 → 2025-06-30 stub at 54.5% share stays tier 1: 1% × ($50,000 matched + $10,000 unmatched) = $600", async () => {
     h.state.cog = [
       cog(50_000, "c-ms", "on_contract", { category: SHARE }),
       cog(10_000, null, "off_contract_item", { category: SHARE }),
@@ -217,9 +321,9 @@ describe("E6 + E7 — market-share stub keeps percent thresholds and pays on mat
     expect((row.payPeriodStart as Date).toISOString().slice(0, 10)).toBe("2025-01-01")
     expect((row.payPeriodEnd as Date).toISOString().slice(0, 10)).toBe("2025-06-30")
     expect(row.notes).toContain("currentMarketShare=54.5% (period) · tier 1")
-    expect(row.notes).toContain("spend=$50000.00")
+    expect(row.notes).toContain("spend=$60000.00")
     expect(row.notes).toContain("stub to 2025-06-30")
-    expect(Number(row.rebateEarned)).toBeCloseTo(500, 6)
+    expect(Number(row.rebateEarned)).toBeCloseTo(600, 6)
     expect(row.termId).toBe("term-ms")
   })
 })

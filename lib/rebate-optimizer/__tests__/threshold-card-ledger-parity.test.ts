@@ -13,7 +13,8 @@ type CogRow = {
 }
 type CogWhere = {
   facilityId?: string | { in: string[] }
-  contractId?: string
+  contractId?: string | null
+  OR?: CogWhere[]
   matchStatus?: { in: string[] }
   vendorId?: { in: string[] }
   category?: { in: string[] }
@@ -34,7 +35,8 @@ function matches(r: CogRow, where: CogWhere): boolean {
   const f = where.facilityId
   if (typeof f === "string" && r.facilityId !== f) return false
   if (f && typeof f === "object" && !f.in.includes(r.facilityId)) return false
-  if (where.contractId && r.contractId !== where.contractId) return false
+  if (where.contractId !== undefined && r.contractId !== where.contractId) return false
+  if (where.OR && !where.OR.some((branch) => matches(r, branch))) return false
   if (where.matchStatus && !where.matchStatus.in.includes(r.matchStatus)) return false
   if (where.vendorId && !where.vendorId.in.includes(r.vendorId)) return false
   if (where.category && !where.category.in.includes(r.category)) return false
@@ -79,9 +81,9 @@ import {
   type ThresholdOptimizerContract,
 } from "@/lib/rebate-optimizer/threshold-opportunity-loader"
 
-const qualifying = 40_000 + 10_000
-const paid = 40_000
-const paidUnits = 10
+const qualifying = 40_000 + 10_000 + 10_000
+const paid = 40_000 + 10_000
+const paidUnits = 10 + 2
 const carveOutTerm = {
   id: "t-co",
   termName: "Carve-out",

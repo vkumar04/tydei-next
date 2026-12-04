@@ -48,7 +48,7 @@ export interface FacilityAiOptimizationSuggestions {
 }
 
 const BASIS =
-  "From the rebate optimizer: each in-force contract term with a dollar spend tier ladder, in its open evaluation period, using matched spend so far. The target tier is the first higher tier that adds payable rebate; steps that add no payable rebate are left out. Projections, not earned rebates."
+  "From the rebate optimizer: each in-force contract term with a dollar spend tier ladder, in its open evaluation period, using spend in the term's scope so far. The target tier is the first higher tier that adds payable rebate; steps that add no payable rebate are left out. Projections, not earned rebates."
 
 const OTHER_TERMS_NOTE =
   "Tiered terms that are not a dollar spend rebate ladder, such as market share (percent), compliance (percent) or unit-volume terms. Each threshold is in the term's unit; no gap or rebate is projected for them here. See the Rebate Optimizer for detail."

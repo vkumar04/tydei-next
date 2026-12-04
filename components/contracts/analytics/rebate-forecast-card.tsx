@@ -159,7 +159,7 @@ export function RebateForecastCard({
                 <Area
                   type="monotone"
                   dataKey="actual"
-                  name="Estimated rebate (matched spend × tier rate)"
+                  name="Estimated rebate (spend × tier rate)"
                   stroke="#3b82f6"
                   strokeWidth={2}
                   fill="#3b82f6"

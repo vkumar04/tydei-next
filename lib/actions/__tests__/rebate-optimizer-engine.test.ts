@@ -708,7 +708,7 @@ describe("missed-tier alerts project from days elapsed in the open period", () =
     const accrual = contract as unknown as AccrualContract
     return openPeriodTierProgress(
       accrual,
-      await loadContractOpenPeriodProjection(accrual, "fac-1", asOf),
+      await loadContractOpenPeriodProjection(accrual, "fac-1", asOf, "accrual"),
       asOf,
       feed,
     )!
@@ -766,7 +766,7 @@ describe("missed-tier alerts project from days elapsed in the open period", () =
     expect(await missedKinds(asOf.toISOString())).toEqual([])
     const progress = await tabProgress(contract, asOf, new Date(feedDate))
     expect(progress.reachUnjudgeableReason).toBe("data_stale")
-    const html = renderToStaticMarkup(createElement(TierProgressProjectionCard, { progress }))
+    const html = renderToStaticMarkup(createElement(TierProgressProjectionCard, { progress, spendBasis: "accrual" }))
     expect(html).toContain("Waiting for recent purchase data to project Tier")
     expect(html).toContain("the newest purchase data on file is from")
 

@@ -68,7 +68,7 @@ export function RebateOptimizerHero({
         <HeroStat
           label="Projected this period"
           value={formatCurrency(totalProjected)}
-          sublabel="open period on matched spend so far · not yet earned"
+          sublabel="open period on spend in scope so far · not yet earned"
         />
         <HeroStat
           label="Potential Additional"

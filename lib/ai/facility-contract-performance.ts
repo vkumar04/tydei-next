@@ -52,7 +52,7 @@ export interface FacilityAiContractPerformance {
 }
 
 const PROJECTION_LABEL =
-  "Projected rebate for the open evaluation period, from matched spend so far; not earned until the period closes."
+  "Projected rebate for the open evaluation period, from spend in the contract's scope so far; not earned until the period closes."
 
 export async function loadFacilityAiContractPerformance(
   contractId: string,
@@ -83,7 +83,7 @@ export async function loadFacilityAiContractPerformance(
 
   const inForce = isContractInForce(contract, asOf)
   const projection = inForce
-    ? await loadContractOpenPeriodProjection(contract, facilityId, asOf)
+    ? await loadContractOpenPeriodProjection(contract, facilityId, asOf, "accrual")
     : null
 
   const openPeriods: FacilityAiOpenPeriodTerm[] = []

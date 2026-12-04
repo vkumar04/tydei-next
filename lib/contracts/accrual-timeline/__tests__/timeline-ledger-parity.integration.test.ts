@@ -191,7 +191,7 @@ d("accrual timeline ↔ engine-written ledger parity (real DB)", () => {
           productCategory: { select: { name: true } },
         },
       })
-      const timeline = await buildAccrualTimelineForContract(contract, facilityId)
+      const timeline = await buildAccrualTimelineForContract(contract, facilityId, { spendBasis: "accrual" })
       const ledger = await prisma.rebate.findMany({
         where: { contractId },
         select: { rebateEarned: true, payPeriodEnd: true },

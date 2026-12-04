@@ -38,7 +38,7 @@ export function normalizeCapitalLineItems(
 }
 
 export function sumFinancedPrincipal(
-  items: ReadonlyArray<NormalizedCapitalLineItem>,
+  items: ReadonlyArray<Pick<NormalizedCapitalLineItem, "contractTotal" | "initialSales">>,
 ): number {
   return items.reduce(
     (acc, i) => acc + Math.max(0, i.contractTotal - i.initialSales),

@@ -86,6 +86,8 @@ export async function loadContractThresholdOpportunities(input: {
       carveOutExclusion: isMarketShare ? carveOutExclusion : null,
       thresholdContractCategoryName: c.productCategory?.name ?? null,
       asOf,
+      callerFacilityId: input.callerFacilityId,
+      spendBasis: "accrual",
     })
     const windowShare =
       isMarketShare && openWindow.open

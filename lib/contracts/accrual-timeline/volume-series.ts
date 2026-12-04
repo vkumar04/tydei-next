@@ -1,3 +1,4 @@
+import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { volumeGrowthBaseline } from "@/lib/contracts/recompute/volume-shared"
 import { prisma } from "@/lib/db"
 import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
@@ -6,7 +7,8 @@ import {
   buildUnionCategoryWhereClause,
 } from "@/lib/contracts/cog-category-filter"
 import {
-  accrualSpendWhere,
+  spendBasisWhere,
+  type SpendBasis,
   isCarvedOutSpendRow,
   type CarveOutSpendExclusion,
 } from "@/lib/contracts/accrual-spend-filter"
@@ -34,6 +36,7 @@ export async function buildVolumeSeriesState(ctx: {
   overlayRebateRows: OverlayRebateRow[]
   carveOutExclusion?: CarveOutSpendExclusion | null
   asOf?: Date
+  spendBasis: SpendBasis
 }): Promise<{
   volumeByMonth: Map<string, number>
   volumeUnitsByTermMonth: Map<string, Map<string, number>>
@@ -121,7 +124,7 @@ export async function buildVolumeSeriesState(ctx: {
       const cogVolRows = await prisma.cOGRecord.findMany({
         where: {
           ...cogFacilityWhere(facilityIds),
-          ...accrualSpendWhere(contract.id),
+          ...spendBasisWhere(ctx.spendBasis, { id: contract.id, vendorIds: contractVendorIds(contract) }),
           transactionDate: { gte: contract.effectiveDate, lte: end },
           ...unionWhereForVolume,
         },

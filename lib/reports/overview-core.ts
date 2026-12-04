@@ -12,6 +12,7 @@ import {
 import {
   splitEarnedRebatesLifetime,
   type CapitalApplicationContract,
+  type CapitalShare,
   type RebateCapitalSplit,
 } from "@/lib/contracts/rebate-capital-filter"
 
@@ -41,6 +42,7 @@ export interface OverviewRebateRow {
   payPeriodEnd: Date
   rebateEarned: { toString(): string } | number | string | null | undefined
   contract?: CapitalApplicationContract | null
+  capitalShare?: CapitalShare
 }
 
 export function buildReportOverview(input: {
@@ -85,6 +87,7 @@ export function buildReportOverview(input: {
       payPeriodEnd: r.payPeriodEnd,
       rebateEarned: r.rebateEarned,
       contract: r.contract ?? null,
+      capitalShare: r.capitalShare,
     })),
     referenceDate,
   )

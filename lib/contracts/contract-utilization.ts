@@ -8,6 +8,7 @@ import {
   isPercentRebateType,
 } from "@/lib/contracts/rebate-value-normalize"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
+import { spendBasisForCaller } from "@/lib/contracts/accrual-spend-filter"
 import {
   loadContractOpenPeriodProjection,
   openPeriodTermState,
@@ -90,7 +91,12 @@ export async function computeContractUtilization(
     spendTerms[0]
   if (!effectiveTerm) return { utilization: null, actualSpend: 0, lastClosedUtilizationPct: null }
 
-  const projection = await loadContractOpenPeriodProjection(contract, facilityId, today)
+  const projection = await loadContractOpenPeriodProjection(
+    contract,
+    facilityId,
+    today,
+    spendBasisForCaller(facilityId),
+  )
   const openState = openPeriodTermState(projection, effectiveTerm.id)
   const lastClosed =
     projection.lastClosed?.find((p) => p.termId === effectiveTerm.id) ?? null

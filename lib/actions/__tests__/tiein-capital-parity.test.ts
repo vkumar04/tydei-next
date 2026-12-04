@@ -67,6 +67,7 @@ let contractRow: {
     paymentCadence: string
   }>
   rebates: Array<{
+    id: string
     collectionDate: Date | null
     rebateCollected: number
   }>
@@ -87,15 +88,48 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
       findFirst: vi.fn(async () => contractRow),
+      findMany: vi.fn(async () =>
+        contractRow
+          ? [
+              {
+                id: contractRow.id,
+                vendorId: contractRow.vendorId,
+                facilityId: "fac-test",
+                contractType: contractRow.contractType,
+                totalValue: FIXTURE_CAPITAL,
+                capitalLineItems: contractRow.capitalLineItems,
+                payments: [],
+                creditEntries: [],
+              },
+            ]
+          : [],
+      ),
     },
     cOGRecord: {
       aggregate: vi.fn(async () => ({ _sum: { extendedPrice: 0 } })),
+      groupBy: vi.fn(async () => []),
     },
     contractPeriod: {
       aggregate: vi.fn(async () => ({ _sum: { totalSpend: 0 } })),
+      groupBy: vi.fn(async () => []),
     },
     rebate: {
-      findMany: vi.fn(async () => []),
+      findMany: vi.fn(async (args: { where: { contract?: { OR?: unknown } } }) =>
+        contractRow && args.where.contract?.OR
+          ? contractRow.rebates.map((r) => ({
+              ...r,
+              rebateEarned: r.rebateCollected,
+              payPeriodEnd: r.collectionDate,
+              contract: {
+                id: contractRow!.id,
+                contractType: contractRow!.contractType,
+                tieInCapitalContractId: null,
+                vendorId: contractRow!.vendorId,
+                facilityId: "fac-test",
+              },
+            }))
+          : [],
+      ),
     },
   },
 }))
@@ -153,6 +187,7 @@ describe("tie-in capital-applied parity (W1.Y-C)", () => {
         },
       ],
       rebates: FIXTURE_REBATES.map((r) => ({
+        id: r.id,
         collectionDate: r.collectionDate,
         rebateCollected: r.rebateCollected,
       })),
@@ -198,6 +233,7 @@ describe("tie-in capital-applied parity (W1.Y-C)", () => {
         },
       ],
       rebates: FIXTURE_REBATES.map((r) => ({
+        id: r.id,
         collectionDate: r.collectionDate,
         rebateCollected: r.rebateCollected,
       })),

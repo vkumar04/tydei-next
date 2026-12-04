@@ -150,8 +150,8 @@ export function ContractPerformanceCard({
             )}
             <p className="text-xs text-muted-foreground">
               {util.basis.evaluationPeriod === "lifetime"
-                ? `Basis: lifetime matched spend, period to date (${formatDateRange(util.basis.periodStart, util.basis.periodEnd)}), against the lifetime tier thresholds.`
-                : `Basis: matched spend period to date in the current ${util.basis.evaluationPeriod.replace(/_/g, " ")} evaluation period (${formatDateRange(util.basis.periodStart, util.basis.periodEnd)}) against the per-period tier thresholds.`}
+                ? `Basis: lifetime spend in the term's scope, period to date (${formatDateRange(util.basis.periodStart, util.basis.periodEnd)}), against the lifetime tier thresholds.`
+                : `Basis: spend in the term's scope, period to date, in the current ${util.basis.evaluationPeriod.replace(/_/g, " ")} evaluation period (${formatDateRange(util.basis.periodStart, util.basis.periodEnd)}) against the per-period tier thresholds.`}
             </p>
             {paidShareNote && (
               <p className="text-xs text-muted-foreground">{paidShareNote}</p>
