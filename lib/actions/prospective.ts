@@ -17,7 +17,6 @@ import {
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { blendConstructsToScenarios } from "@/lib/prospective-analysis/blend-constructs"
 import { recommendationForDealScore } from "@/lib/prospective-analysis/deal-score"
-import type { OpportunityFitBand } from "@/lib/prospective-analysis/opportunity-engine"
 import {
   callerVendorDivisionIds,
   divisionScopeWhere,
@@ -152,7 +151,7 @@ export interface ProposalOpportunityScenario {
   priceChangePct: number
   targetShare: number
   expectedVolumeGrowthPct: number
-  fitBand?: OpportunityFitBand
+  fitBand?: "low" | "medium" | "high"
   winProbability?: number
   incrementalRevenue: number
   currentRevenue: number

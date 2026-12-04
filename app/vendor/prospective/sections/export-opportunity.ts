@@ -7,15 +7,8 @@ import {
   buildFacilityProposalNarrative,
   facilityProposedPrice,
 } from "@/lib/prospective-analysis/opportunity-narrative"
-import {
-  OPPORTUNITY_FIT_CAPTION,
-  OPPORTUNITY_FIT_LABEL,
-  type OpportunityEngineResult,
-} from "@/lib/prospective-analysis/opportunity-engine"
-import {
-  OPPORTUNITY_SCORE_CAPTION,
-  type VendorOpportunityScore,
-} from "@/lib/prospective-analysis/vendor-opportunity-score"
+import type { OpportunityEngineResult } from "@/lib/prospective-analysis/opportunity-engine"
+import type { VendorOpportunityScore } from "@/lib/prospective-analysis/vendor-opportunity-score"
 
 export interface OpportunityScenarioMeta {
   division: string
@@ -163,18 +156,16 @@ export function opportunityOutcomeRows(
   score: VendorOpportunityScore,
 ): [string, string | number][] {
   return [
-    [OPPORTUNITY_FIT_CAPTION, OPPORTUNITY_FIT_LABEL[engine.fitBand]],
+    ["Win probability", pct(engine.winProbability)],
     ["Incremental revenue", engine.incrementalRevenue],
     ["Current revenue", engine.currentRevenue],
     ["Target revenue", engine.targetRevenue],
     ["Net unit impact", Math.round(engine.netUnitImpact)],
     ["Territory recurring revenue", engine.territoryRecurringRevenue],
     ["Capital / robotic revenue", engine.capitalRoboticRevenue],
-    [
-      `Opportunity score (${OPPORTUNITY_SCORE_CAPTION.toLowerCase()})`,
-      `${score.overall} / 100`,
-    ],
-    ["Recommended action", score.fit.recommendedAction],
+    ["Opportunity score", `${score.overall} / 100`],
+    ["Risk level", score.winProbability.riskLevel],
+    ["Recommended action", score.winProbability.recommendedAction],
   ]
 }
 
@@ -219,20 +210,20 @@ export function buildOpportunityCsv(
     columns: [
       { key: "group", label: "Group" },
       { key: "label", label: "Dimension" },
-      { key: "share", label: "Share of score %" },
+      { key: "weight", label: "Weight" },
       { key: "scoreVal", label: "Score" },
     ],
     rows: [
       ...score.financial.map((d) => ({
         group: "Financial",
         label: d.label,
-        share: d.shareRounded,
+        weight: d.weight,
         scoreVal: Math.round(d.score),
       })),
       ...score.strategic.map((d) => ({
         group: "Strategic",
         label: d.label,
-        share: d.shareRounded,
+        weight: d.weight,
         scoreVal: Math.round(d.score),
       })),
     ],
@@ -267,10 +258,10 @@ export function buildOpportunityCsv(
     "Opportunity Engine — Deal Scenario",
     outputs,
     "",
-    `Vendor Opportunity Score (${OPPORTUNITY_SCORE_CAPTION.toLowerCase()})`,
+    "Vendor Opportunity Score",
     dims,
     "",
-    "Recommended Offer",
+    `Recommended Offer (target ${score.recommendedOffer.targetConversionPct}% conversion)`,
     score.recommendedOffer.items
       .map((i) => `,${i.replace(/,/g, ";")}`)
       .join("\n"),
@@ -300,7 +291,7 @@ function pdfEngine(
   engine: OpportunityEngineResult,
 ): OpportunityReportPayload["engine"] {
   return {
-    fitBand: engine.fitBand,
+    winProbability: engine.winProbability,
     incrementalRevenue: engine.incrementalRevenue,
     currentRevenue: engine.currentRevenue,
     targetRevenue: engine.targetRevenue,
@@ -315,11 +306,15 @@ function pdfScore(
 ): OpportunityReportPayload["score"] {
   return {
     overall: score.overall,
-    fit: {
-      band: score.fit.band,
-      recommendedAction: score.fit.recommendedAction,
+    winProbability: {
+      probability: score.winProbability.probability,
+      riskLevel: score.winProbability.riskLevel,
+      recommendedAction: score.winProbability.recommendedAction,
     },
-    recommendedOffer: { items: [...score.recommendedOffer.items] },
+    recommendedOffer: {
+      targetConversionPct: score.recommendedOffer.targetConversionPct,
+      items: [...score.recommendedOffer.items],
+    },
   }
 }
 
