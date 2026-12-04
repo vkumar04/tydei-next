@@ -82,4 +82,12 @@ describe("priceDiscrepancyCsv", () => {
     expect(held["Variance $ (line)"]).toBe("")
     expect(held.Severity).toBe("")
   })
+
+  it("leaves the line variance blank for a zero or negative quantity, as computeCogSavings does", () => {
+    const [zero, negative] = parse(
+      priceDiscrepancyCsv([row({ id: "z", quantity: 0 }), row({ id: "n", quantity: -3 })]),
+    )
+    expect(zero["Variance $ (line)"]).toBe("")
+    expect(negative["Variance $ (line)"]).toBe("")
+  })
 })

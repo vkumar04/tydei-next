@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
-import { effectiveContractStatus } from "@/lib/contracts/lifecycle-status"
+import { effectiveContractStatus, isContractInForce } from "@/lib/contracts/lifecycle-status"
 import {
   sumEarnedRebatesLifetime,
   sumEarnedRebatesYTD,
@@ -76,11 +76,14 @@ export async function loadFacilityAiContractPerformance(
   })
   if (!contract) return null
 
-  const projection = await loadContractOpenPeriodProjection(contract, facilityId, asOf)
+  const inForce = isContractInForce(contract, asOf)
+  const projection = inForce
+    ? await loadContractOpenPeriodProjection(contract, facilityId, asOf)
+    : null
 
   const openPeriods: FacilityAiOpenPeriodTerm[] = []
-  for (const term of contract.terms) {
-    const state = openPeriodTermState(projection, term.id)
+  for (const term of projection ? contract.terms : []) {
+    const state = projection ? openPeriodTermState(projection, term.id) : null
     if (!state) continue
     const step = hasSpendDollarTierLadder(term) ? openPeriodStepForTerm(term, state) : null
     openPeriods.push({
@@ -111,7 +114,7 @@ export async function loadFacilityAiContractPerformance(
     rebateEarnedYTD: sumEarnedRebatesYTD(contract.rebates, asOf),
     rebateCollected: sumCollectedRebates(contract.rebates),
     rebateOutstanding: sumOutstandingRebates(contract.rebates, asOf),
-    projectedOpenPeriodRebate: projection.headline,
+    projectedOpenPeriodRebate: projection?.headline ?? null,
     projectionLabel: PROJECTION_LABEL,
     openPeriods,
   }

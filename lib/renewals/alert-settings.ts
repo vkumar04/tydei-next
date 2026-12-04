@@ -14,6 +14,11 @@ export function offeredReminderDays(days: readonly number[]): RenewalReminderDay
   return [...new Set(days.filter(isRenewalReminderDays))].sort((a, b) => b - a)
 }
 
+export function effectiveReminderDays(stored: readonly number[]): RenewalReminderDays[] {
+  const offered = offeredReminderDays(stored)
+  return offered.length > 0 ? offered : [...DEFAULT_RENEWAL_REMINDER_DAYS]
+}
+
 export interface RenewalAlertSettingsInput {
   renewalReminderDaysBefore: number[]
   includeUnderperformingContracts: boolean

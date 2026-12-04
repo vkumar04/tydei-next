@@ -7,7 +7,7 @@ import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
 import {
   DEFAULT_RENEWAL_REMINDER_DAYS,
-  offeredReminderDays,
+  effectiveReminderDays,
   validateRenewalAlertSettings,
   type RenewalAlertSettingsInput,
 } from "@/lib/renewals/alert-settings"
@@ -96,12 +96,11 @@ async function toRenewalAlertSettings(row: {
   createdAt: Date
   updatedAt: Date
 }): Promise<RenewalAlertSettings> {
-  const offered = offeredReminderDays(row.renewalReminderDaysBefore)
   return serialize({
     id: row.id,
     userId: row.userId,
     renewalReminderDaysBefore:
-      offered.length > 0 ? offered : [...DEFAULT_RENEWAL_REMINDER_DAYS],
+      effectiveReminderDays(row.renewalReminderDaysBefore),
     includeUnderperformingContracts: row.includeUnderperformingContracts,
     includeOverperformingContracts: row.includeOverperformingContracts,
     notifyChannels: row.notifyChannels,

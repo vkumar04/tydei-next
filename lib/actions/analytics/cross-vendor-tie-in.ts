@@ -5,7 +5,12 @@ import { requireFacility } from "@/lib/actions/auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { serialize } from "@/lib/serialize"
 import type { CrossVendorResult } from "@/lib/contracts/tie-in-compliance"
-import { computeCrossVendorTieInStatus } from "@/lib/contracts/bundle-compute"
+import {
+  bundleMemberSpendWhere,
+  computeCrossVendorTieInStatus,
+} from "@/lib/contracts/bundle-compute"
+import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
+import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
 import {
   vendorTieInSelfPosition,
@@ -136,23 +141,33 @@ async function _getVendorCrossVendorTieInMembershipsImpl(): Promise<
   })
   if (memberships.length === 0) return []
 
-  const today = new Date()
-  const startOfYear = new Date(today.getFullYear(), 0, 1)
-  const facilityIds = Array.from(new Set(memberships.map((m) => m.crossVendorTieIn.facilityId)))
-  const cog = await prisma.cOGRecord.groupBy({
-    by: ["facilityId"],
-    where: {
-      facilityId: { in: facilityIds },
-      vendorId: vendor.id,
-      transactionDate: { gte: startOfYear, lte: today },
-    },
-    _sum: { extendedPrice: true },
-  })
-  const spendByFacility = new Map<string, number>()
-  for (const r of cog) {
-    if (!r.facilityId) continue
-    spendByFacility.set(r.facilityId, Number(r._sum.extendedPrice ?? 0))
-  }
+  const spendByTieIn = new Map<string, number>()
+  await Promise.all(
+    memberships.map(async (m) => {
+      const t = m.crossVendorTieIn
+      const ownContracts = await prisma.contract.findMany({
+        where: {
+          AND: [
+            contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
+            contractsOwnedByFacility(t.facilityId),
+          ],
+        },
+        select: { id: true },
+      })
+      const where = bundleMemberSpendWhere(
+        { contractId: null, vendorId: vendor.id, contract: null },
+        { facilityId: t.facilityId, contractFacilities: [] },
+        t.facilityId,
+        t.effectiveDate,
+        t.expirationDate,
+        ownContracts.map((c) => c.id),
+      )
+      const agg = where
+        ? await prisma.cOGRecord.aggregate({ where, _sum: { extendedPrice: true } })
+        : null
+      spendByTieIn.set(t.id, Number(agg?._sum.extendedPrice ?? 0))
+    }),
+  )
 
   const rows: VendorTieInMembershipRow[] = memberships
     .map((m) => {
@@ -174,7 +189,7 @@ async function _getVendorCrossVendorTieInMembershipsImpl(): Promise<
           vendorName: vendor.name,
           minimumSpend: Number(m.minimumSpend),
           rebateContribution: Number(m.rebateContribution),
-          currentSpend: spendByFacility.get(t.facilityId) ?? 0,
+          currentSpend: spendByTieIn.get(t.id) ?? 0,
         }),
       }
     })

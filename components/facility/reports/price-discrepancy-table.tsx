@@ -90,6 +90,7 @@ export function classifyDiscrepancy(d: PriceDiscrepancy): DiscrepancyType {
 
 export function lineVarianceDollar(d: PriceDiscrepancy): number | null {
   if (d.contractPrice == null || d.priceDiscrepancyReason) return null
+  if (!(d.quantity > 0)) return null
   return (d.invoicePrice - d.contractPrice) * d.quantity
 }
 

@@ -40,7 +40,6 @@ let contractRows: Array<Record<string, unknown>> = []
 let rebateRows: Array<Record<string, unknown>> = []
 let termSpend = 0
 let renewalAlertSettingsRows: Array<{
-  expirationAlertDays: number
   renewalReminderDaysBefore: number[]
 }> = []
 
@@ -529,7 +528,7 @@ describe("synthesizeAndPersistAlerts", () => {
     expect(result.created).toBe(0)
 
     renewalAlertSettingsRows = [
-      { expirationAlertDays: 60, renewalReminderDaysBefore: [180, 90, 30] },
+      { renewalReminderDaysBefore: [180, 90, 30] },
     ]
     result = await synthesizeAndPersistAlerts()
     expect(result.created).toBe(0)

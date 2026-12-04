@@ -2,18 +2,20 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-const { state, memberFindManyMock, tieInFindManyMock, cogGroupByMock } = vi.hoisted(() => ({
+const { state, memberFindManyMock, tieInFindManyMock, cogAggregateMock, contractFindManyMock } = vi.hoisted(() => ({
   state: { divisionIds: undefined as string[] | undefined },
   memberFindManyMock: vi.fn(),
   tieInFindManyMock: vi.fn(),
-  cogGroupByMock: vi.fn(),
+  cogAggregateMock: vi.fn(),
+  contractFindManyMock: vi.fn(),
 }))
 
 vi.mock("@/lib/db", () => ({
   prisma: {
     crossVendorTieInMember: { findMany: memberFindManyMock },
     crossVendorTieIn: { findMany: tieInFindManyMock },
-    cOGRecord: { groupBy: cogGroupByMock },
+    cOGRecord: { aggregate: cogAggregateMock },
+    contract: { findMany: contractFindManyMock },
   },
 }))
 vi.mock("@/lib/actions/auth", () => ({ requireFacility: vi.fn() }))
@@ -29,6 +31,7 @@ vi.mock("@/lib/actions/analytics/_telemetry", () => ({
 }))
 
 import { getVendorCrossVendorTieInMemberships } from "@/lib/actions/analytics/cross-vendor-tie-in"
+import { ACCRUAL_SPEND_MATCH_STATUSES } from "@/lib/contracts/accrual-spend-filter"
 
 const OTHER_VENDOR_ID = "vendor-medtronic"
 const OTHER_VENDOR_NAME = "Medtronic"
@@ -54,7 +57,8 @@ beforeEach(() => {
       },
     },
   ])
-  cogGroupByMock.mockResolvedValue([{ facilityId: "fac-1", _sum: { extendedPrice: 80_000 } }])
+  contractFindManyMock.mockResolvedValue([{ id: "c-stryker-1" }])
+  cogAggregateMock.mockResolvedValue({ _sum: { extendedPrice: 80_000 } })
 })
 
 describe("getVendorCrossVendorTieInMemberships — caller's own position only", () => {
@@ -106,18 +110,38 @@ describe("getVendorCrossVendorTieInMemberships — caller's own position only", 
     expect(args.select.crossVendorTieIn.select._count).toEqual({ select: { members: true } })
   })
 
-  it("reads COG for the caller's vendor id only", async () => {
+  it("reads the caller's matched spend on its own primary contracts at the facility, inside the tie-in window", async () => {
     await getVendorCrossVendorTieInMemberships()
-    const args = cogGroupByMock.mock.calls[0]?.[0] as { where: { vendorId: unknown; facilityId: unknown } }
+    const contractWhere = contractFindManyMock.mock.calls[0]?.[0]?.where
+    expect(contractWhere).toEqual({
+      AND: [
+        { vendorId: "vendor-stryker" },
+        { OR: [{ facilityId: "fac-1" }, { contractFacilities: { some: { facilityId: "fac-1" } } }] },
+      ],
+    })
+    const args = cogAggregateMock.mock.calls[0]?.[0] as {
+      where: {
+        vendorId: unknown
+        facilityId: unknown
+        contractId: unknown
+        matchStatus: unknown
+        transactionDate: { gte: Date; lte: Date }
+      }
+    }
     expect(args.where.vendorId).toBe("vendor-stryker")
-    expect(args.where.facilityId).toEqual({ in: ["fac-1"] })
+    expect(args.where.facilityId).toBe("fac-1")
+    expect(args.where.contractId).toEqual({ in: ["c-stryker-1"] })
+    expect(args.where.matchStatus).toEqual({ in: [...ACCRUAL_SPEND_MATCH_STATUSES] })
+    expect(args.where.transactionDate.gte).toEqual(new Date("2026-01-01T00:00:00Z"))
+    expect(args.where.transactionDate.lte.getTime()).toBeGreaterThanOrEqual(
+      new Date("2027-12-31T00:00:00Z").getTime(),
+    )
   })
 
   it("own compliance is computed by vendor id: meeting the minimum is compliant", async () => {
-    cogGroupByMock.mockResolvedValue([{ facilityId: "fac-1", _sum: { extendedPrice: 100_000 } }])
+    cogAggregateMock.mockResolvedValue({ _sum: { extendedPrice: 99_999.996 } })
     const [row] = await getVendorCrossVendorTieInMemberships()
     expect(row.self.compliant).toBe(true)
-    expect(row.self.metPct).toBe(100)
   })
 
   it("a division-restricted caller gets [] without any query", async () => {
@@ -126,7 +150,7 @@ describe("getVendorCrossVendorTieInMemberships — caller's own position only", 
     state.divisionIds = []
     expect(await getVendorCrossVendorTieInMemberships()).toEqual([])
     expect(memberFindManyMock).not.toHaveBeenCalled()
-    expect(cogGroupByMock).not.toHaveBeenCalled()
+    expect(cogAggregateMock).not.toHaveBeenCalled()
   })
 })
 

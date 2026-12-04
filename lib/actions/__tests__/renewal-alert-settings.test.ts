@@ -98,6 +98,7 @@ import {
   getRenewalAlertSettings,
   saveRenewalAlertSettings,
 } from "@/lib/actions/renewals/alert-settings"
+import { renewalThresholds } from "@/lib/emails/scheduled/renewals"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -154,6 +155,24 @@ describe("getRenewalAlertSettings — retired reminder windows", () => {
     const result = await getRenewalAlertSettings()
     expect(result.renewalReminderDaysBefore).toEqual([90, 30])
     expect(result).not.toHaveProperty("expirationAlertDays")
+  })
+
+  it("a row holding only [180] shows the defaults the email planner will send", async () => {
+    byUserId["user-1"] = {
+      id: "s-180",
+      userId: "user-1",
+      renewalReminderDaysBefore: [180],
+      includeUnderperformingContracts: true,
+      includeOverperformingContracts: false,
+      notifyChannels: ["email"],
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      updatedAt: new Date("2026-02-01T00:00:00Z"),
+    }
+    const result = await getRenewalAlertSettings()
+    expect(result.renewalReminderDaysBefore).toEqual([90, 30])
+    expect(
+      renewalThresholds({ days: [180], channels: ["email"] }).slice().sort((a, b) => b - a),
+    ).toEqual(result.renewalReminderDaysBefore)
   })
 })
 

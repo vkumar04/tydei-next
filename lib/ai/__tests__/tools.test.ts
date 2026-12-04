@@ -369,6 +369,38 @@ describe("buildFacilityChatTools — cross-tenant scope", () => {
     expect(projectionMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }), "lighthouse-surgical", expect.any(Date))
   })
 
+  it("a contract that is not in force reports no open-period figures, never a null headline beside live term numbers", async () => {
+    pr.contract.findFirst.mockResolvedValue({
+      id: "c3",
+      name: "Old Stryker",
+      status: "expired",
+      contractType: "usage",
+      effectiveDate: new Date("2020-01-01T00:00:00Z"),
+      expirationDate: new Date("2023-01-01T00:00:00Z"),
+      facilityId: "lighthouse-surgical",
+      vendor: { name: "Stryker" },
+      productCategory: null,
+      contractFacilities: [],
+      terms: [{ id: "t1", termName: "Spend", termType: "spend_rebate", tiers: [] }],
+      rebates: [
+        { rebateEarned: 500, rebateCollected: 500, payPeriodEnd: new Date("2022-06-30T00:00:00Z"), collectionDate: new Date("2022-08-01T00:00:00Z") },
+      ],
+    })
+    projectionMock.mockResolvedValue({
+      projected: 10,
+      headline: null,
+      terms: [{ termId: "t1", periodStart: "2026-01-01T00:00:00.000Z", periodEnd: "2026-12-31T00:00:00.000Z", qualifyingSpend: 1, payingSpend: 1, tierSpend: 1, share: 1, tierAchieved: 1, rebatePercent: 1, projected: 10, latestSpendDate: null }],
+    })
+    const perf = (await callTool(tools.getContractPerformance, { contractId: "c3" })) as Record<string, unknown>
+    expect(perf.openPeriods).toEqual([])
+    expect(perf.projectedOpenPeriodRebate).toBeNull()
+    expect(perf.rebateEarned).toBe(500)
+    const proj = (await callTool(tools.getRebateProjection, { contractId: "c3" })) as Record<string, unknown>
+    expect(proj.error).toBe("No open evaluation period for this contract")
+    expect(proj).not.toHaveProperty("currentSpend")
+    expect(projectionMock).not.toHaveBeenCalled()
+  })
+
   it("getRebateProjection still reports a carve-out-only projection when no tiered term has an open period", async () => {
     pr.contract.findFirst.mockResolvedValue({
       id: "c2",

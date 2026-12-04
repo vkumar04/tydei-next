@@ -12,6 +12,9 @@ import { PRICE_VARIANCE_SEVERITY_BAND_WHERE } from "@/lib/reports/price-variance
 import { cogVarianceTone } from "@/components/facility/cog/cog-columns"
 import { V0_BAND_LABEL } from "@/components/facility/reports/price-discrepancy-table"
 import { matchesWhere } from "@/tests/helpers/match-where"
+import { SEVERITY_META } from "@/components/facility/reports/price-variance-dashboard"
+import { readFileSync } from "node:fs"
+import path from "node:path"
 
 const LADDER = [
   { pct: 0, severity: "acceptable" },
@@ -129,5 +132,21 @@ describe("one price-variance ladder: ≤2% ok, 2–5% review, >5% violation", ()
     expect(V0_BAND_LABEL.significant_overcharge).toContain("5%")
     expect(V0_BAND_LABEL.significant_overcharge).toMatch(/Violation/)
     expect(V0_BAND_LABEL.minor_overcharge).toMatch(/Review/)
+  })
+
+  it("the dashboard's absolute-variance bands never call a discount a violation", () => {
+    expect(SEVERITY_META.major.label).toBe("Over 5% (either direction)")
+    expect(SEVERITY_META.moderate.label).toBe("2–5% (either direction)")
+    expect(SEVERITY_META.minor.label).toBe("Within ±2%")
+    for (const meta of Object.values(SEVERITY_META)) expect(meta.label).not.toMatch(/violation/i)
+  })
+
+  it("vendor purchase leakage flags a price variance strictly over the violation constant", () => {
+    const src = readFileSync(
+      path.resolve(__dirname, "../../actions/analytics/vendor-purchase-leakage.ts"),
+      "utf8",
+    )
+    expect(src).not.toMatch(/>=\s*0\.05|variance_pct\s*[<>]=?\s*-?5\b/)
+    expect(src.match(/> \$\{PRICE_VARIANCE_VIOLATION_PCT \/ 100\}/g)).toHaveLength(2)
   })
 })

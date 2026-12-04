@@ -111,6 +111,8 @@ describe("renewal reminder planning", () => {
   it("defaults to the 90- and 30-day reminders and ignores a stored 180-day reminder", () => {
     expect(DEFAULTS).toEqual([30, 90])
     expect(renewalThresholds({ days: [180, 90, 30], channels: ["email"] })).toEqual([30, 90])
+    expect(renewalThresholds({ days: [180], channels: ["email"] })).toEqual([30, 90])
+    expect(renewalThresholds({ days: [], channels: ["email"] })).toEqual([30, 90])
   })
 
   it("sends one 30-day email for a contract first seen at 25 days and records 90", () => {
