@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { FileUploadDialog } from "./file-upload-dialog"
+import { DivisionChoiceSelect, useDivisionChoice } from "./division-choice"
 import type { IngestProformaResult } from "@/lib/actions/proforma-statements"
 
 export function ProformaUploadDialog({
@@ -29,6 +30,10 @@ export function ProformaUploadDialog({
   )
   const [connectedId, setConnectedId] = useState(facilities[0]?.id ?? "")
   const [adhocName, setAdhocName] = useState("")
+  const division = useDivisionChoice()
+  const divisionField: Record<string, string> = division.value
+    ? { vendorDivisionId: division.value }
+    : {}
 
   return (
     <FileUploadDialog<IngestProformaResult>
@@ -39,10 +44,10 @@ export function ProformaUploadDialog({
       endpoint="/api/import-proforma"
       buildFields={(): Record<string, string> | null => {
         if (target === "connected") {
-          return connectedId ? { facilityId: connectedId } : null
+          return connectedId ? { facilityId: connectedId, ...divisionField } : null
         }
         const trimmed = adhocName.trim()
-        return trimmed ? { adhocName: trimmed } : null
+        return trimmed ? { adhocName: trimmed, ...divisionField } : null
       }}
       missingFieldsMessage={
         target === "connected"
@@ -110,6 +115,7 @@ export function ProformaUploadDialog({
             placeholder="e.g. Coastal Surgery Center"
           />
         )}
+        <DivisionChoiceSelect choice={division} />
       </div>
     </FileUploadDialog>
   )

@@ -1,13 +1,18 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireFacility, requireVendor } from "@/lib/actions/auth"
+import { requireFacility } from "@/lib/actions/auth"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { serialize } from "@/lib/serialize"
 import {
   crossVendorTieIn,
   type CrossVendorResult,
 } from "@/lib/contracts/tie-in-bundle-math"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
+import {
+  vendorTieInSelfPosition,
+  type VendorTieInSelfPosition,
+} from "@/lib/contracts/vendor-tie-in-position"
 
 export interface CrossVendorTieInRow {
   id: string
@@ -118,24 +123,8 @@ export interface VendorTieInMembershipRow {
   facilityName: string
   facilityBonusRate: number
   facilityBonusRequirement: "all_compliant" | "none"
-  bundleCompliant: boolean
-  membersCompliant: number
   membersTotal: number
-  self: {
-    vendorId: string
-    vendorName: string
-    minimumSpend: number
-    rebateContribution: number
-    currentSpend: number
-    metPct: number
-    compliant: boolean
-  }
-  coMembers: Array<{
-    vendorId: string
-    vendorName: string
-    rebateContribution: number
-    compliant: boolean
-  }>
+  self: VendorTieInSelfPosition
 }
 
 export async function getVendorCrossVendorTieInMemberships(): Promise<
@@ -149,123 +138,75 @@ export async function getVendorCrossVendorTieInMemberships(): Promise<
 async function _getVendorCrossVendorTieInMembershipsImpl(): Promise<
   VendorTieInMembershipRow[]
 > {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  if (divisionIds !== undefined) return []
 
-  const tieIns = await prisma.crossVendorTieIn.findMany({
-    where: {
-      status: "active",
-      members: { some: { vendorId: vendor.id } },
-    },
-    orderBy: { name: "asc" },
-    include: {
-      facility: { select: { id: true, name: true } },
-      members: { include: { vendor: { select: { id: true, name: true } } } },
+  const memberships = await prisma.crossVendorTieInMember.findMany({
+    where: { vendorId: vendor.id, crossVendorTieIn: { status: "active" } },
+    select: {
+      minimumSpend: true,
+      rebateContribution: true,
+      crossVendorTieIn: {
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          effectiveDate: true,
+          expirationDate: true,
+          facilityId: true,
+          facilityBonusRate: true,
+          facilityBonusRequirement: true,
+          facility: { select: { name: true } },
+          _count: { select: { members: true } },
+        },
+      },
     },
   })
-  if (tieIns.length === 0) return []
+  if (memberships.length === 0) return []
 
   const today = new Date()
   const startOfYear = new Date(today.getFullYear(), 0, 1)
-  const facilityIds = Array.from(new Set(tieIns.map((t) => t.facilityId)))
-  const allVendorIds = Array.from(
-    new Set(tieIns.flatMap((t) => t.members.map((m) => m.vendorId))),
-  )
+  const facilityIds = Array.from(new Set(memberships.map((m) => m.crossVendorTieIn.facilityId)))
   const cog = await prisma.cOGRecord.groupBy({
-    by: ["facilityId", "vendorId"],
+    by: ["facilityId"],
     where: {
       facilityId: { in: facilityIds },
-      vendorId: { in: allVendorIds },
+      vendorId: vendor.id,
       transactionDate: { gte: startOfYear, lte: today },
     },
     _sum: { extendedPrice: true },
   })
-  const spendByPair = new Map<string, number>()
+  const spendByFacility = new Map<string, number>()
   for (const r of cog) {
-    if (!r.facilityId || !r.vendorId) continue
-    spendByPair.set(
-      `${r.facilityId}:${r.vendorId}`,
-      Number(r._sum.extendedPrice ?? 0),
-    )
+    if (!r.facilityId) continue
+    spendByFacility.set(r.facilityId, Number(r._sum.extendedPrice ?? 0))
   }
 
-  const rows: VendorTieInMembershipRow[] = tieIns.map((t) => {
-    const memberInputs = t.members.map((m) => ({
-      vendorId: m.vendorId,
-      vendorName: m.vendor.name,
-      minimumSpend: Number(m.minimumSpend),
-      rebateContribution: Number(m.rebateContribution),
-      currentSpend: spendByPair.get(`${t.facilityId}:${m.vendorId}`) ?? 0,
-    }))
-
-    const result = crossVendorTieIn(memberInputs, {
-      rate: Number(t.facilityBonusRate),
-      requirement:
-        t.facilityBonusRequirement === "all_compliant"
+  const rows: VendorTieInMembershipRow[] = memberships
+    .map((m) => {
+      const t = m.crossVendorTieIn
+      return {
+        id: t.id,
+        name: t.name,
+        status: t.status,
+        effectiveDate: t.effectiveDate.toISOString(),
+        expirationDate: t.expirationDate.toISOString(),
+        facilityName: t.facility.name,
+        facilityBonusRate: Number(t.facilityBonusRate),
+        facilityBonusRequirement: (t.facilityBonusRequirement === "all_compliant"
           ? "all_compliant"
-          : "none",
-    })
-
-    const selfInput = memberInputs.find((m) => m.vendorId === vendor.id)
-    const selfResult = result.vendorRebates.find(
-      (r) => r.vendor === selfInput?.vendorName,
-    )
-    const self = selfInput
-      ? {
-          vendorId: selfInput.vendorId,
-          vendorName: selfInput.vendorName,
-          minimumSpend: selfInput.minimumSpend,
-          rebateContribution: selfInput.rebateContribution,
-          currentSpend: selfInput.currentSpend,
-          metPct:
-            selfInput.minimumSpend > 0
-              ? Math.min(100, (selfInput.currentSpend / selfInput.minimumSpend) * 100)
-              : 100,
-          compliant: selfResult?.compliant ?? false,
-        }
-      : {
+          : "none") as "all_compliant" | "none",
+        membersTotal: t._count.members,
+        self: vendorTieInSelfPosition({
           vendorId: vendor.id,
-          vendorName: "",
-          minimumSpend: 0,
-          rebateContribution: 0,
-          currentSpend: 0,
-          metPct: 0,
-          compliant: false,
-        }
-
-    const coMembers = memberInputs
-      .filter((m) => m.vendorId !== vendor.id)
-      .map((m) => {
-        const r = result.vendorRebates.find((vr) => vr.vendor === m.vendorName)
-        return {
-          vendorId: m.vendorId,
-          vendorName: m.vendorName,
-          rebateContribution: m.rebateContribution,
-          compliant: r?.compliant ?? false,
-        }
-      })
-
-    const membersCompliant = result.vendorRebates.filter(
-      (vr) => vr.compliant,
-    ).length
-
-    return {
-      id: t.id,
-      name: t.name,
-      status: t.status,
-      effectiveDate: t.effectiveDate.toISOString(),
-      expirationDate: t.expirationDate.toISOString(),
-      facilityName: t.facility.name,
-      facilityBonusRate: Number(t.facilityBonusRate),
-      facilityBonusRequirement: (t.facilityBonusRequirement === "all_compliant"
-        ? "all_compliant"
-        : "none") as "all_compliant" | "none",
-      bundleCompliant: result.allCompliant,
-      membersCompliant,
-      membersTotal: memberInputs.length,
-      self,
-      coMembers,
-    }
-  })
+          vendorName: vendor.name,
+          minimumSpend: Number(m.minimumSpend),
+          rebateContribution: Number(m.rebateContribution),
+          currentSpend: spendByFacility.get(t.facilityId) ?? 0,
+        }),
+      }
+    })
+    .sort((a, b) => a.name.localeCompare(b.name))
 
   return serialize(rows)
 }

@@ -131,6 +131,10 @@ export function DividendImpactSection({
   const [ratesUploadOpen, setRatesUploadOpen] = useState(false)
   const [rateSetId, setRateSetId] = useState<string>("")
   const [proformaSource, setProformaSource] = useState<string | null>(null)
+  const [proformaRef, setProformaRef] = useState<{
+    id: string
+    vendorDivisionId: string | null
+  } | null>(null)
   const [currentProposalId, setCurrentProposalId] = useState<string | null>(null)
   const [currentProposalName, setCurrentProposalName] = useState<string | null>(
     null,
@@ -286,12 +290,15 @@ export function DividendImpactSection({
   }
 
   const applyProforma = (statement: {
+    id: string
+    vendorDivisionId: string | null
     facilityKey: string
     lineItems: ProformaLineItems
     facilityLabel: string
   }) => {
     setLineItems(statement.lineItems)
     setProformaSource(statement.facilityLabel)
+    setProformaRef({ id: statement.id, vendorDivisionId: statement.vendorDivisionId })
   }
 
   const applyFacility = (key: string) => {
@@ -303,6 +310,7 @@ export function DividendImpactSection({
     } else if (proformaSource !== null) {
       setLineItems(DEFAULT_PROFORMA_LINE_ITEMS)
       setProformaSource(null)
+      setProformaRef(null)
       toast.info(
         "No P&L on file for this facility — reset to the example statement. Upload the facility's P&L or enter it below.",
       )
@@ -355,6 +363,7 @@ export function DividendImpactSection({
 
     setLineItems(p.payload.lineItems)
     setProformaSource(null)
+    setProformaRef(null)
     setPurchase(p.payload.purchase)
     setFacilityKeySel(dataset?.facilityKey ?? "")
     setPayorGroupNames(kept)
@@ -391,7 +400,12 @@ export function DividendImpactSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openProposalId, readyToLoad])
 
+  const payorDatasetUsed = payorGroupNames.length > 0 ? activeDataset : undefined
   const snapshot: DividendProposalSnapshot = {
+    proformaStatementId: proformaRef?.id ?? null,
+    payorVolumeDatasetId: payorDatasetUsed?.id ?? null,
+    sourceDivisionId:
+      proformaRef?.vendorDivisionId ?? payorDatasetUsed?.vendorDivisionId ?? null,
     facilityKey: activeDataset?.facilityKey ?? null,
     facilityLabel: activeDataset?.facilityLabel ?? "Unspecified facility",
     payload: {
@@ -1196,6 +1210,7 @@ export function DividendImpactSection({
               onClick={() => {
                 setLineItems(DEFAULT_PROFORMA_LINE_ITEMS)
                 setProformaSource(null)
+                setProformaRef(null)
               }}
             >
               Reset to example

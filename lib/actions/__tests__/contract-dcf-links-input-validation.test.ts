@@ -6,7 +6,7 @@ interface LinkRow {
   proposalId: string
 }
 
-type WhereValue = string | { not?: string; in?: string[] }
+type WhereValue = string | { not?: string; in?: string[]; vendorId?: string }
 interface DeleteManyArgs {
   where: Record<string, WhereValue>
 }
@@ -24,6 +24,7 @@ const {
 
   const matches = (row: LinkRow, where: Record<string, WhereValue>): boolean =>
     Object.entries(where).every(([key, cond]) => {
+      if (key === "proposal") return typeof cond === "object" && cond.vendorId === row.vendorId
       const actual = row[key as keyof LinkRow]
       if (typeof cond === "string") return actual === cond
       if (cond.not !== undefined) return actual !== cond.not
@@ -118,7 +119,7 @@ describe("unlinkDcfProposalFromContract — crafted filter-object ids", () => {
   it("REGRESSION: rejects {not:\"\"} ids before Prisma is touched", async () => {
     await expect(
       unlinkDcfProposalFromContract(craftedIds()),
-    ).rejects.toThrowError()
+    ).resolves.toMatchObject({ ok: false })
 
     expect(linkDeleteManyMock).not.toHaveBeenCalled()
     expect(linkStore).toHaveLength(4)
@@ -139,13 +140,13 @@ describe("unlinkDcfProposalFromContract — crafted filter-object ids", () => {
   it("rejects before the ownership lookup too (no contract read)", async () => {
     await expect(
       unlinkDcfProposalFromContract(craftedIds()),
-    ).rejects.toThrowError()
+    ).resolves.toMatchObject({ ok: false })
     expect(contractFindFirstMock).not.toHaveBeenCalled()
   })
 })
 
 describe("unlinkDcfProposalFromContract — well-formed payload", () => {
-  it("builds a where deep-equal to { vendorId, contractId, proposalId }", async () => {
+  it("builds a where deep-equal to { vendorId, contractId, proposalId, proposal scope }", async () => {
     await unlinkDcfProposalFromContract({
       contractId: "c-1",
       proposalId: "p-1",
@@ -157,6 +158,7 @@ describe("unlinkDcfProposalFromContract — well-formed payload", () => {
       vendorId: VENDOR_ID,
       contractId: "c-1",
       proposalId: "p-1",
+      proposal: { vendorId: VENDOR_ID },
     })
     expect(typeof args.where.contractId).toBe("string")
     expect(typeof args.where.proposalId).toBe("string")
@@ -204,7 +206,7 @@ describe("unlinkDcfProposalFromContract — ownership + permission gates", () =>
         contractId: "c-other",
         proposalId: "p-1",
       }),
-    ).rejects.toThrow(/Contract not found/)
+    ).resolves.toEqual({ ok: false, error: "Contract not found" })
 
     expect(contractFindFirstMock).toHaveBeenCalledTimes(1)
     expect(linkDeleteManyMock).not.toHaveBeenCalled()
@@ -240,7 +242,7 @@ describe("unlinkDcfProposalFromContract — ownership + permission gates", () =>
 
 describe("linkDcfProposalToContract", () => {
   it("rejects a filter-object id with ZERO Prisma writes", async () => {
-    await expect(linkDcfProposalToContract(craftedIds())).rejects.toThrowError()
+    await expect(linkDcfProposalToContract(craftedIds())).resolves.toMatchObject({ ok: false })
 
     expect(linkUpsertMock).not.toHaveBeenCalled()
     expect(contractFindFirstMock).not.toHaveBeenCalled()
@@ -271,7 +273,7 @@ describe("linkDcfProposalToContract", () => {
 
     await expect(
       linkDcfProposalToContract({ contractId: "c-other", proposalId: "p-1" }),
-    ).rejects.toThrow(/Contract not found/)
+    ).resolves.toEqual({ ok: false, error: "Contract not found" })
     expect(linkUpsertMock).not.toHaveBeenCalled()
   })
 
@@ -280,7 +282,7 @@ describe("linkDcfProposalToContract", () => {
 
     await expect(
       linkDcfProposalToContract({ contractId: "c-1", proposalId: "p-other" }),
-    ).rejects.toThrow(/Proposal not found/)
+    ).resolves.toEqual({ ok: false, error: "Proposal not found" })
     expect(linkUpsertMock).not.toHaveBeenCalled()
   })
 

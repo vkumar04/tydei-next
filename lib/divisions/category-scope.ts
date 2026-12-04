@@ -16,7 +16,7 @@ export async function divisionCategoryKeySet(
       .map(canonicalizeCategoryName)
       .filter((k) => k !== ""),
   )
-  return keys.size > 0 ? keys : null
+  return keys
 }
 
 export function categoryInDivisionScope(

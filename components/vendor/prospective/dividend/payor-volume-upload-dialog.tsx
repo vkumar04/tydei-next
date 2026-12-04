@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select"
 import { Loader2, Upload, FileSpreadsheet, AlertCircle, X } from "lucide-react"
 import { queryKeys } from "@/lib/query-keys"
+import { DivisionChoiceSelect, useDivisionChoice } from "./division-choice"
 
 interface PayorVolumeUploadDialogProps {
   open: boolean
@@ -49,6 +50,7 @@ export function PayorVolumeUploadDialog({
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
+  const division = useDivisionChoice()
 
   const canSave = useMemo(
     () =>
@@ -85,6 +87,7 @@ export function PayorVolumeUploadDialog({
       formData.append("file", file)
       if (target === "connected") formData.append("facilityId", connectedId)
       else formData.append("adhocName", adhocName.trim())
+      if (division.value) formData.append("vendorDivisionId", division.value)
 
       const res = await fetch("/api/import-payor-volume", {
         method: "POST",
@@ -195,6 +198,8 @@ export function PayorVolumeUploadDialog({
               />
             )}
           </div>
+
+          <DivisionChoiceSelect choice={division} />
 
           {!file ? (
             <div

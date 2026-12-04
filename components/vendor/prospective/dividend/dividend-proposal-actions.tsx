@@ -45,6 +45,7 @@ import {
   useDeleteDividendProposal,
 } from "@/hooks/use-dividend"
 import { GOOD_TONE, BAD_TONE } from "./primitives"
+import { DivisionChoiceSelect, useDivisionChoice } from "./division-choice"
 import { useCanMutate } from "@/components/shared/auth/access-context"
 import { ReadOnlyGuard } from "@/components/shared/auth/can"
 import {
@@ -54,6 +55,9 @@ import {
 } from "./report-export"
 
 export interface DividendProposalSnapshot {
+  proformaStatementId: string | null
+  payorVolumeDatasetId: string | null
+  sourceDivisionId: string | null
   facilityKey: string | null
   facilityLabel: string
   payload: DividendProposalPayload
@@ -94,6 +98,7 @@ export function DividendProposalActions({
   const saveMutation = useSaveDividendProposal()
   const deleteMutation = useDeleteDividendProposal()
   const canMutate = useCanMutate()
+  const division = useDivisionChoice(snapshot.sourceDivisionId)
 
   const openSaveDialog = () => {
     setName(currentName ?? report.purchase.productName ?? "New proposal")
@@ -106,11 +111,14 @@ export function DividendProposalActions({
       toast.error("Give the proposal a name")
       return
     }
+    const { sourceDivisionId: _source, ...input } = snapshot
+    const creating = asNew || !currentId
     saveMutation.mutate(
       {
-        ...snapshot,
+        ...input,
         name: trimmed,
         id: asNew ? undefined : (currentId ?? undefined),
+        ...(creating && division.value ? { vendorDivisionId: division.value } : {}),
       },
       {
         onSuccess: (saved) => {
@@ -241,6 +249,10 @@ export function DividendProposalActions({
             <span className="text-[11px] text-muted-foreground">
               Facility: {report.facilityLabel}
             </span>
+            <DivisionChoiceSelect
+              choice={division}
+              label={currentId ? "Division (used by Save as new)" : "Division"}
+            />
           </div>
           <DialogFooter className="gap-2 sm:justify-between">
             {currentId ? (

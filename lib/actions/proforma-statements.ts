@@ -3,8 +3,17 @@
 import { prisma } from "@/lib/db"
 import { ImportValidationError } from "@/lib/imports/import-validation-error"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { requireVendor } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { failAction, type ActionFailure } from "@/lib/action-result"
+import {
+  assertVendorArtifactEditable,
+  lockVendorArtifactKey,
+  pickVisibleArtifactPerFacilityKey,
+  resolveArtifactWriteDivision,
+  vendorArtifactDivisionWhere,
+  vendorArtifactVisibleWhere,
+} from "@/lib/divisions/vendor-artifact-scope"
 import { serialize } from "@/lib/serialize"
 import { vendorRelatedFacilityWhere } from "@/lib/vendors/related-facilities"
 import { parseProformaMatrix } from "@/lib/proforma/parse-proforma-rows"
@@ -19,6 +28,7 @@ const MAX_MATRIX_ROWS = 5_000
 
 export interface ProformaStatementView {
   id: string
+  vendorDivisionId: string | null
   facilityKey: string
   facilityLabel: string
   connected: boolean
@@ -29,13 +39,13 @@ export interface ProformaStatementView {
 }
 
 export async function listProformaStatements(): Promise<ProformaStatementView[]> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const rows = await prisma.proformaStatement.findMany({
-    where: { vendorId: vendor.id },
+    where: vendorArtifactVisibleWhere(vendor.id, divisionIds),
     orderBy: { facilityLabel: "asc" },
   })
   return serialize(
-    rows.flatMap((row) => {
+    pickVisibleArtifactPerFacilityKey(rows, divisionIds).flatMap((row) => {
       const parsed = proformaLineItemsSchema.safeParse(row.lineItems)
       if (!parsed.success) {
         console.error("[listProformaStatements] stale lineItems shape", {
@@ -47,6 +57,7 @@ export async function listProformaStatements(): Promise<ProformaStatementView[]>
       return [
         {
           id: row.id,
+          vendorDivisionId: row.vendorDivisionId,
           facilityKey: row.facilityKey,
           facilityLabel: row.facilityLabel,
           connected: row.facilityId !== null,
@@ -61,6 +72,8 @@ export async function listProformaStatements(): Promise<ProformaStatementView[]>
 }
 
 export interface IngestProformaResult {
+  id: string
+  vendorDivisionId: string | null
   facilityKey: string
   facilityLabel: string
   matchedCount: number
@@ -72,9 +85,15 @@ export async function ingestProformaMatrix(
   matrix: string[][],
   meta: IngestProformaMeta,
 ): Promise<IngestProformaResult> {
-  const { vendor, user } = await requireVendor()
+  const { vendor, user, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   const parsedMeta = ingestProformaMetaSchema.parse(meta)
+  const vendorDivisionId = await resolveArtifactWriteDivision(
+    prisma,
+    vendor.id,
+    divisionIds,
+    parsedMeta.vendorDivisionId,
+  )
 
   if (!Array.isArray(matrix) || matrix.length === 0) {
     throw new ImportValidationError("The file contains no rows")
@@ -130,28 +149,34 @@ export async function ingestProformaMatrix(
   }
 
   try {
-    const saved = await prisma.proformaStatement.upsert({
-      where: { vendorId_facilityKey: { vendorId: vendor.id, facilityKey } },
-      create: {
-        vendorId: vendor.id,
-        facilityKey,
+    const lineItemsJson = validLineItems.data as unknown as Prisma.InputJsonValue
+    const saved = await prisma.$transaction(async (tx) => {
+      await lockVendorArtifactKey(tx, "proforma_statement", vendor.id, vendorDivisionId, facilityKey)
+      const existing = await tx.proformaStatement.findFirst({
+        where: { vendorId: vendor.id, vendorDivisionId, facilityKey },
+        select: { id: true },
+      })
+      const data = {
         facilityId,
         facilityLabel,
         fileName: parsedMeta.fileName,
-        lineItems: validLineItems.data as unknown as Prisma.InputJsonValue,
+        lineItems: lineItemsJson,
         matchedFields: parsed.matchedFields,
         uploadedBy: user.id,
-      },
-      update: {
-        facilityId,
-        facilityLabel,
-        fileName: parsedMeta.fileName,
-        lineItems: validLineItems.data as unknown as Prisma.InputJsonValue,
-        matchedFields: parsed.matchedFields,
-        uploadedBy: user.id,
-      },
+      }
+      if (existing) {
+        return tx.proformaStatement.update({
+          where: { id: existing.id, vendorId: vendor.id, vendorDivisionId },
+          data,
+        })
+      }
+      return tx.proformaStatement.create({
+        data: { ...data, vendorId: vendor.id, vendorDivisionId, facilityKey },
+      })
     })
     return {
+      id: saved.id,
+      vendorDivisionId: saved.vendorDivisionId,
       facilityKey: saved.facilityKey,
       facilityLabel: saved.facilityLabel,
       matchedCount: parsed.matchedFields.length,
@@ -164,19 +189,24 @@ export async function ingestProformaMatrix(
   }
 }
 
-export async function deleteProformaStatement(id: string): Promise<void> {
-  const { vendor } = await requireVendor()
+export async function deleteProformaStatement(
+  id: string,
+): Promise<void | ActionFailure> {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   try {
     const existing = await prisma.proformaStatement.findFirst({
-      where: { id, vendorId: vendor.id },
-      select: { id: true },
+      where: { id, vendorId: vendor.id, ...vendorArtifactDivisionWhere(divisionIds) },
+      select: { id: true, vendorDivisionId: true },
     })
     if (!existing) return
-    // auth-scope-scanner-skip: row authorized via the vendor-scoped findFirst above
-    await prisma.proformaStatement.delete({ where: { id: existing.id } })
+    assertVendorArtifactEditable(divisionIds, existing.vendorDivisionId)
+    await prisma.proformaStatement.delete({
+      where: { id: existing.id, vendorId: vendor.id },
+    })
   } catch (err) {
-    console.error("[deleteProformaStatement]", err, { vendorId: vendor.id })
-    throw new Error("Failed to delete the P&L statement")
+    return failAction("[deleteProformaStatement]", err, "Failed to delete the P&L statement", {
+      vendorId: vendor.id,
+    })
   }
 }

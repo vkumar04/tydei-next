@@ -3,8 +3,17 @@
 import { prisma } from "@/lib/db"
 import { ImportValidationError } from "@/lib/imports/import-validation-error"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { requireVendor } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { failAction, type ActionFailure } from "@/lib/action-result"
+import {
+  assertVendorArtifactEditable,
+  lockVendorArtifactKey,
+  pickVisibleArtifactPerFacilityKey,
+  resolveArtifactWriteDivision,
+  vendorArtifactDivisionWhere,
+  vendorArtifactVisibleWhere,
+} from "@/lib/divisions/vendor-artifact-scope"
 import { serialize } from "@/lib/serialize"
 import { vendorRelatedFacilityWhere } from "@/lib/vendors/related-facilities"
 import {
@@ -23,6 +32,7 @@ const MAX_GROUPS = 500
 
 function toView(row: {
   id: string
+  vendorDivisionId: string | null
   facilityKey: string
   facilityId: string | null
   facilityLabel: string
@@ -34,6 +44,7 @@ function toView(row: {
 }): PayorVolumeDatasetView {
   return {
     id: row.id,
+    vendorDivisionId: row.vendorDivisionId,
     facilityKey: row.facilityKey,
     facilityLabel: row.facilityLabel,
     connected: row.facilityId !== null,
@@ -46,15 +57,18 @@ function toView(row: {
 }
 
 export async function listPayorVolumeDatasets(): Promise<PayorVolumeDatasetView[]> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const rows = await prisma.payorVolumeDataset.findMany({
-    where: { vendorId: vendor.id },
+    where: vendorArtifactVisibleWhere(vendor.id, divisionIds),
     orderBy: { facilityLabel: "asc" },
   })
-  return serialize(rows.map(toView)) as PayorVolumeDatasetView[]
+  return serialize(
+    pickVisibleArtifactPerFacilityKey(rows, divisionIds).map(toView),
+  ) as PayorVolumeDatasetView[]
 }
 
 export interface IngestPayorVolumeResult {
+  vendorDivisionId: string | null
   facilityKey: string
   facilityLabel: string
   groupCount: number
@@ -65,9 +79,15 @@ export async function ingestPayorVolumeRows(
   rows: Record<string, string>[],
   meta: IngestPayorVolumeMeta,
 ): Promise<IngestPayorVolumeResult> {
-  const { vendor, user } = await requireVendor()
+  const { vendor, user, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   const parsedMeta = ingestPayorVolumeMetaSchema.parse(meta)
+  const vendorDivisionId = await resolveArtifactWriteDivision(
+    prisma,
+    vendor.id,
+    divisionIds,
+    parsedMeta.vendorDivisionId,
+  )
 
   if (!Array.isArray(rows) || rows.length === 0) {
     throw new ImportValidationError("The file contains no data rows")
@@ -121,13 +141,13 @@ export async function ingestPayorVolumeRows(
 
   try {
     const groupsJson = validGroups.data as unknown as Prisma.InputJsonValue
-    const saved = await prisma.payorVolumeDataset.upsert({
-      where: {
-        vendorId_facilityKey: { vendorId: vendor.id, facilityKey },
-      },
-      create: {
-        vendorId: vendor.id,
-        facilityKey,
+    const saved = await prisma.$transaction(async (tx) => {
+      await lockVendorArtifactKey(tx, "payor_volume_dataset", vendor.id, vendorDivisionId, facilityKey)
+      const existing = await tx.payorVolumeDataset.findFirst({
+        where: { vendorId: vendor.id, vendorDivisionId, facilityKey },
+        select: { id: true },
+      })
+      const data = {
         facilityId,
         facilityLabel,
         fileName: parsedMeta.fileName,
@@ -135,18 +155,19 @@ export async function ingestPayorVolumeRows(
         groups: groupsJson,
         totalAnnualizedVolume: parsed.totalAnnualizedVolume,
         uploadedBy: user.id,
-      },
-      update: {
-        facilityId,
-        facilityLabel,
-        fileName: parsedMeta.fileName,
-        periods: parsed.periods,
-        groups: groupsJson,
-        totalAnnualizedVolume: parsed.totalAnnualizedVolume,
-        uploadedBy: user.id,
-      },
+      }
+      if (existing) {
+        return tx.payorVolumeDataset.update({
+          where: { id: existing.id, vendorId: vendor.id, vendorDivisionId },
+          data,
+        })
+      }
+      return tx.payorVolumeDataset.create({
+        data: { ...data, vendorId: vendor.id, vendorDivisionId, facilityKey },
+      })
     })
     return {
+      vendorDivisionId: saved.vendorDivisionId,
       facilityKey: saved.facilityKey,
       facilityLabel: saved.facilityLabel,
       groupCount: parsed.groups.length,
@@ -158,21 +179,24 @@ export async function ingestPayorVolumeRows(
   }
 }
 
-export async function deletePayorVolumeDataset(id: string): Promise<void> {
-  const { vendor } = await requireVendor()
+export async function deletePayorVolumeDataset(
+  id: string,
+): Promise<void | ActionFailure> {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   try {
     const existing = await prisma.payorVolumeDataset.findFirst({
-      where: { id, vendorId: vendor.id },
-      select: { id: true },
+      where: { id, vendorId: vendor.id, ...vendorArtifactDivisionWhere(divisionIds) },
+      select: { id: true, vendorDivisionId: true },
     })
     if (!existing) return
-    // auth-scope-scanner-skip: row authorized via the vendor-scoped findFirst above
+    assertVendorArtifactEditable(divisionIds, existing.vendorDivisionId)
     await prisma.payorVolumeDataset.delete({
-      where: { id: existing.id },
+      where: { id: existing.id, vendorId: vendor.id },
     })
   } catch (err) {
-    console.error("[deletePayorVolumeDataset]", err, { vendorId: vendor.id })
-    throw new Error("Failed to delete the payor volume dataset")
+    return failAction("[deletePayorVolumeDataset]", err, "Failed to delete the payor volume dataset", {
+      vendorId: vendor.id,
+    })
   }
 }

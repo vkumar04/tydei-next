@@ -1,8 +1,16 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireVendor } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
+import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { failAction, UserFacingError, type ActionFailure } from "@/lib/action-result"
+import {
+  assertVendorArtifactEditable,
+  datasetUsableInDivision,
+  resolveArtifactWriteDivision,
+  vendorArtifactDivisionWhere,
+  vendorArtifactVisibleWhere,
+} from "@/lib/divisions/vendor-artifact-scope"
 import { serialize } from "@/lib/serialize"
 import {
   saveDividendProposalSchema,
@@ -15,6 +23,7 @@ import { resolveDividendProposalSummary } from "@/lib/financial-analysis/dividen
 
 export interface DividendProposalListItem {
   id: string
+  vendorDivisionId: string | null
   name: string
   facilityKey: string | null
   facilityLabel: string
@@ -34,6 +43,7 @@ export interface SavedDividendProposal extends DividendProposalListItem {
 
 const LIST_SELECT = {
   id: true,
+  vendorDivisionId: true,
   name: true,
   facilityKey: true,
   facilityLabel: true,
@@ -44,6 +54,7 @@ const LIST_SELECT = {
 
 type ListRow = {
   id: string
+  vendorDivisionId: string | null
   name: string
   facilityKey: string | null
   facilityLabel: string
@@ -56,6 +67,7 @@ function toListItem(row: ListRow): DividendProposalListItem {
   const summary = resolveDividendProposalSummary(row.payload)
   return {
     id: row.id,
+    vendorDivisionId: row.vendorDivisionId,
     name: row.name,
     facilityKey: row.facilityKey,
     facilityLabel: row.facilityLabel,
@@ -71,9 +83,9 @@ function toListItem(row: ListRow): DividendProposalListItem {
 }
 
 export async function listDividendProposals(): Promise<DividendProposalListItem[]> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const rows = await prisma.dividendProposal.findMany({
-    where: { vendorId: vendor.id },
+    where: vendorArtifactVisibleWhere(vendor.id, divisionIds),
     select: LIST_SELECT,
     orderBy: { updatedAt: "desc" },
   })
@@ -83,9 +95,9 @@ export async function listDividendProposals(): Promise<DividendProposalListItem[
 export async function getDividendProposal(
   id: string,
 ): Promise<SavedDividendProposal | null> {
-  const { vendor } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   const row = await prisma.dividendProposal.findFirst({
-    where: { id, vendorId: vendor.id },
+    where: { id, vendorId: vendor.id, ...vendorArtifactDivisionWhere(divisionIds) },
   })
   if (!row) return null
   const payload = dividendProposalPayloadSchema.safeParse(row.payload)
@@ -99,16 +111,48 @@ export async function getDividendProposal(
   return serialize({ ...toListItem(row), payload: payload.data })
 }
 
+const SOURCE_UNAVAILABLE =
+  "A facility dataset this proposal was built from is no longer available. Reload the page and try again."
+const SOURCE_OTHER_DIVISION =
+  "This proposal uses a facility dataset that belongs to a different division, so it can't be saved here. Save it in the dataset's division instead."
+
+async function loadProposalSources(
+  vendorId: string,
+  divisionIds: string[] | undefined,
+  input: { proformaStatementId?: string | null; payorVolumeDatasetId?: string | null },
+): Promise<{ vendorDivisionId: string | null }[]> {
+  const sources: { vendorDivisionId: string | null }[] = []
+  if (input.proformaStatementId) {
+    const statement = await prisma.proformaStatement.findFirst({
+      where: { id: input.proformaStatementId, vendorId, ...vendorArtifactDivisionWhere(divisionIds) },
+      select: { vendorDivisionId: true },
+    })
+    if (!statement) throw new UserFacingError(SOURCE_UNAVAILABLE)
+    sources.push(statement)
+  }
+  if (input.payorVolumeDatasetId) {
+    const dataset = await prisma.payorVolumeDataset.findFirst({
+      where: { id: input.payorVolumeDatasetId, vendorId, ...vendorArtifactDivisionWhere(divisionIds) },
+      select: { vendorDivisionId: true },
+    })
+    if (!dataset) throw new UserFacingError(SOURCE_UNAVAILABLE)
+    sources.push(dataset)
+  }
+  return sources
+}
+
 export async function saveDividendProposal(
   input: SaveDividendProposalInput,
-): Promise<DividendProposalListItem> {
-  const { vendor } = await requireVendor()
+): Promise<DividendProposalListItem | ActionFailure> {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
-  const parsed = saveDividendProposalSchema.parse(input)
 
   try {
+    const parsed = saveDividendProposalSchema.parse(input)
     const summary = resolveDividendProposalSummary(parsed.payload)
-    if (!summary) throw new Error("Invalid proposal payload")
+    if (!summary) throw new UserFacingError("Invalid proposal payload")
+
+    const sources = await loadProposalSources(vendor.id, divisionIds, parsed)
 
     const data = {
       name: parsed.name,
@@ -124,51 +168,61 @@ export async function saveDividendProposal(
 
     if (parsed.id) {
       const existing = await prisma.dividendProposal.findFirst({
-        where: { id: parsed.id, vendorId: vendor.id },
-        select: { id: true },
+        where: { id: parsed.id, vendorId: vendor.id, ...vendorArtifactDivisionWhere(divisionIds) },
+        select: { id: true, vendorDivisionId: true },
       })
-      if (!existing) throw new Error("Proposal not found")
-      // auth-scope-scanner-skip: row authorized via the vendor-scoped findFirst above
+      if (!existing) throw new UserFacingError("Proposal not found")
+      assertVendorArtifactEditable(divisionIds, existing.vendorDivisionId)
+      if (sources.some((src) => !datasetUsableInDivision(src.vendorDivisionId, existing.vendorDivisionId))) {
+        throw new UserFacingError(SOURCE_OTHER_DIVISION)
+      }
       const updated = await prisma.dividendProposal.update({
-        where: { id: existing.id },
+        where: { id: existing.id, vendorId: vendor.id },
         data,
         select: LIST_SELECT,
       })
       return serialize(toListItem(updated))
     }
 
+    const inferred = sources.find((src) => src.vendorDivisionId !== null)?.vendorDivisionId ?? null
+    const vendorDivisionId = await resolveArtifactWriteDivision(
+      prisma,
+      vendor.id,
+      divisionIds,
+      parsed.vendorDivisionId !== undefined ? parsed.vendorDivisionId : inferred,
+    )
+    if (sources.some((src) => !datasetUsableInDivision(src.vendorDivisionId, vendorDivisionId))) {
+      throw new UserFacingError(SOURCE_OTHER_DIVISION)
+    }
+
     const created = await prisma.dividendProposal.create({
-      data: { ...data, vendorId: vendor.id },
+      data: { ...data, vendorId: vendor.id, vendorDivisionId },
       select: LIST_SELECT,
     })
     return serialize(toListItem(created))
   } catch (err) {
-    console.error("[saveDividendProposal]", err, { vendorId: vendor.id })
-    throw new Error(
-      err instanceof Error &&
-      (err.message === "Proposal not found" ||
-        err.message === "Invalid proposal payload")
-        ? err.message
-        : "Failed to save the dividend proposal",
-    )
+    return failAction("[saveDividendProposal]", err, "Failed to save the dividend proposal", {
+      vendorId: vendor.id,
+    })
   }
 }
 
-export async function deleteDividendProposal(id: string): Promise<void> {
-  const { vendor } = await requireVendor()
+export async function deleteDividendProposal(id: string): Promise<void | ActionFailure> {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
   try {
     const existing = await prisma.dividendProposal.findFirst({
-      where: { id, vendorId: vendor.id },
-      select: { id: true },
+      where: { id, vendorId: vendor.id, ...vendorArtifactDivisionWhere(divisionIds) },
+      select: { id: true, vendorDivisionId: true },
     })
     if (!existing) return
-    // auth-scope-scanner-skip: row authorized via the vendor-scoped findFirst above
+    assertVendorArtifactEditable(divisionIds, existing.vendorDivisionId)
     await prisma.dividendProposal.delete({
-      where: { id: existing.id },
+      where: { id: existing.id, vendorId: vendor.id },
     })
   } catch (err) {
-    console.error("[deleteDividendProposal]", err, { vendorId: vendor.id })
-    throw new Error("Failed to delete the dividend proposal")
+    return failAction("[deleteDividendProposal]", err, "Failed to delete the dividend proposal", {
+      vendorId: vendor.id,
+    })
   }
 }

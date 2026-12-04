@@ -3,22 +3,45 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { AccessDeniedError } from "@/lib/auth/access-error"
 import { vendorRelatedFacilityWhere } from "@/lib/vendors/related-facilities"
 
-const { requireVendor, facilityFindFirst, payorUpsert, medicareUpsert, proformaUpsert } = vi.hoisted(() => ({
+const {
+  requireVendor,
+  facilityFindFirst,
+  payorUpsert,
+  payorFindFirst,
+  payorUpdate,
+  medicareUpsert,
+  proformaUpsert,
+  proformaFindFirst,
+  proformaUpdate,
+  advisoryLock,
+} = vi.hoisted(() => ({
   requireVendor: vi.fn(),
   facilityFindFirst: vi.fn(),
   payorUpsert: vi.fn(),
+  payorFindFirst: vi.fn(),
+  payorUpdate: vi.fn(),
   medicareUpsert: vi.fn(),
   proformaUpsert: vi.fn(),
+  proformaFindFirst: vi.fn(),
+  proformaUpdate: vi.fn(),
+  advisoryLock: vi.fn(),
 }))
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const client = {
     facility: { findFirst: facilityFindFirst },
-    payorVolumeDataset: { upsert: payorUpsert },
+    payorVolumeDataset: { create: payorUpsert, findFirst: payorFindFirst, update: payorUpdate },
     medicareRateSet: { upsert: medicareUpsert },
-    proformaStatement: { upsert: proformaUpsert },
-  },
-}))
+    proformaStatement: { create: proformaUpsert, findFirst: proformaFindFirst, update: proformaUpdate },
+    $executeRaw: advisoryLock,
+  }
+  return {
+    prisma: {
+      ...client,
+      $transaction: async (fn: (tx: typeof client) => Promise<unknown>) => fn(client),
+    },
+  }
+})
 vi.mock("@/lib/actions/auth", () => ({ requireVendor }))
 
 import { ingestPayorVolumeRows } from "@/lib/actions/payor-volume"
@@ -34,16 +57,20 @@ beforeEach(() => {
   requireVendor.mockResolvedValue({ user: { id: USER_ID }, vendor: { id: VENDOR_ID } })
   vi.mocked(requireCanMutate).mockResolvedValue({ tier: "super", side: "vendor" })
   facilityFindFirst.mockResolvedValue({ id: "fac-1", name: "Lighthouse Surgical Center" })
-  payorUpsert.mockImplementation(async (args: { create: { facilityKey: string; facilityLabel: string } }) => ({
+  payorFindFirst.mockResolvedValue(null)
+  proformaFindFirst.mockResolvedValue(null)
+  payorUpsert.mockImplementation(async (args: { data: { facilityKey: string; facilityLabel: string; vendorDivisionId: string | null } }) => ({
     id: "pv-1",
-    facilityKey: args.create.facilityKey,
-    facilityLabel: args.create.facilityLabel,
+    vendorDivisionId: args.data.vendorDivisionId,
+    facilityKey: args.data.facilityKey,
+    facilityLabel: args.data.facilityLabel,
   }))
   medicareUpsert.mockImplementation(async (args: { create: { name: string } }) => ({ id: "rs-1", name: args.create.name }))
-  proformaUpsert.mockImplementation(async (args: { create: { facilityKey: string; facilityLabel: string } }) => ({
+  proformaUpsert.mockImplementation(async (args: { data: { facilityKey: string; facilityLabel: string; vendorDivisionId: string | null } }) => ({
     id: "pf-1",
-    facilityKey: args.create.facilityKey,
-    facilityLabel: args.create.facilityLabel,
+    vendorDivisionId: args.data.vendorDivisionId,
+    facilityKey: args.data.facilityKey,
+    facilityLabel: args.data.facilityLabel,
   }))
 })
 
@@ -106,12 +133,16 @@ describe("ingestPayorVolumeRows", () => {
       totalAnnualizedVolume: 125,
       uploadedBy: USER_ID,
     }
+    expect(advisoryLock).toHaveBeenCalledTimes(1)
+    expect(payorFindFirst).toHaveBeenCalledWith({
+      where: { vendorId: VENDOR_ID, vendorDivisionId: null, facilityKey: "facility:fac-1" },
+      select: { id: true },
+    })
     expect(payorUpsert).toHaveBeenCalledWith({
-      where: { vendorId_facilityKey: { vendorId: VENDOR_ID, facilityKey: "facility:fac-1" } },
-      create: { vendorId: VENDOR_ID, facilityKey: "facility:fac-1", ...data },
-      update: data,
+      data: { vendorId: VENDOR_ID, vendorDivisionId: null, facilityKey: "facility:fac-1", ...data },
     })
     expect(result).toEqual({
+      vendorDivisionId: null,
       facilityKey: "facility:fac-1",
       facilityLabel: "Lighthouse Surgical Center",
       groupCount: 2,
@@ -122,14 +153,8 @@ describe("ingestPayorVolumeRows", () => {
   it("upserts an ad-hoc prospect under a lower-cased adhoc key with no facility lookup", async () => {
     const result = await ingestPayorVolumeRows(VOLUME_ROWS, { fileName: "v.csv", adhocName: "  Northside ASC " })
     expect(facilityFindFirst).not.toHaveBeenCalled()
-    const call = payorUpsert.mock.calls[0]![0] as {
-      where: unknown
-      create: Record<string, unknown>
-      update: Record<string, unknown>
-    }
-    expect(call.where).toEqual({ vendorId_facilityKey: { vendorId: VENDOR_ID, facilityKey: "adhoc:northside asc" } })
-    expect(call.create).toMatchObject({ vendorId: VENDOR_ID, facilityId: null, facilityLabel: "Northside ASC", facilityKey: "adhoc:northside asc" })
-    expect(call.update).toMatchObject({ facilityId: null, facilityLabel: "Northside ASC" })
+    const call = payorUpsert.mock.calls[0]![0] as { data: Record<string, unknown> }
+    expect(call.data).toMatchObject({ vendorId: VENDOR_ID, vendorDivisionId: null, facilityId: null, facilityLabel: "Northside ASC", facilityKey: "adhoc:northside asc" })
     expect(result.facilityKey).toBe("adhoc:northside asc")
   })
 
@@ -322,12 +347,13 @@ describe("ingestProformaMatrix", () => {
       matchedFields: EXPECTED_MATCHED,
       uploadedBy: USER_ID,
     }
+    expect(advisoryLock).toHaveBeenCalledTimes(1)
     expect(proformaUpsert).toHaveBeenCalledWith({
-      where: { vendorId_facilityKey: { vendorId: VENDOR_ID, facilityKey: "facility:fac-1" } },
-      create: { vendorId: VENDOR_ID, facilityKey: "facility:fac-1", ...data },
-      update: data,
+      data: { vendorId: VENDOR_ID, vendorDivisionId: null, facilityKey: "facility:fac-1", ...data },
     })
     expect(result).toEqual({
+      id: "pf-1",
+      vendorDivisionId: null,
       facilityKey: "facility:fac-1",
       facilityLabel: "Lighthouse Surgical Center",
       matchedCount: 6,
@@ -339,9 +365,8 @@ describe("ingestProformaMatrix", () => {
   it("upserts an ad-hoc prospect statement without a facility lookup", async () => {
     await ingestProformaMatrix(STATEMENT, { fileName: "pl.csv", adhocName: "Northside ASC" })
     expect(facilityFindFirst).not.toHaveBeenCalled()
-    const call = proformaUpsert.mock.calls[0]![0] as { where: unknown; create: Record<string, unknown> }
-    expect(call.where).toEqual({ vendorId_facilityKey: { vendorId: VENDOR_ID, facilityKey: "adhoc:northside asc" } })
-    expect(call.create).toMatchObject({ facilityId: null, facilityLabel: "Northside ASC" })
+    const call = proformaUpsert.mock.calls[0]![0] as { data: Record<string, unknown> }
+    expect(call.data).toMatchObject({ facilityId: null, facilityLabel: "Northside ASC", facilityKey: "adhoc:northside asc" })
   })
 
   it("refuses a facility outside the vendor's relationships", async () => {
