@@ -2111,6 +2111,20 @@ model AIUsageRecord {
   @@map("ai_usage_record")
 }
 
+model EmailSend {
+  id        String    @id @default(cuid())
+  kind      String
+  key       String
+  recipient String
+  sentAt    DateTime?
+  skipped   Boolean   @default(false)
+  createdAt DateTime  @default(now())
+
+  @@unique([key, recipient])
+  @@index([createdAt])
+  @@map("email_send")
+}
+
 model AuditLog {
   id         String   @id @default(cuid())
   userId     String

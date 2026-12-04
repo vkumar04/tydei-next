@@ -22,6 +22,7 @@ import { DashboardSpendConcentrationCard } from "./dashboard-spend-concentration
 import { DashboardCategorySpendCard } from "./dashboard-category-spend-card"
 import { DashboardSpendProjection } from "./dashboard-spend-projection"
 import { formatCurrency } from "@/lib/formatting"
+import { offContractSpendYTD } from "@/lib/dashboard/off-contract-spend"
 
 export interface DashboardInitialData {
   kpiSummary: DashboardKPISummary
@@ -167,7 +168,7 @@ function DashboardSpendSummaryStrip({
 }) {
   const total = kpi.totalSpendYTD ?? 0
   const onContract = kpi.onContractSpendYTD ?? 0
-  const offContract = Math.max(0, total - onContract)
+  const offContract = offContractSpendYTD(kpi)
   const onContractPct = total > 0 ? (onContract / total) * 100 : 0
   const earned = kpi.totalRebatesEarnedYTD ?? 0
   const rebateYield = onContract > 0 ? (earned / onContract) * 100 : 0
