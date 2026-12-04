@@ -245,7 +245,7 @@ describe("getPriceVarianceSeverityBreakdown — band predicates", () => {
     expect(PRICE_DISCREPANCY_SUPPRESSED_WHERE).toEqual({
       savingsAmount: null,
       OR: [
-        { savingsSuppressedReason: { in: ["uom_mismatch", "exceeds_spend"] } },
+        { savingsSuppressedReason: { not: null } },
         { uomMismatch: true },
       ],
     })
