@@ -115,7 +115,7 @@ describe("surgeon margin % needs 5 priced cases (x-surgeon-min-priced-cases)", (
     )
   })
 
-  it("prints '—' in a single-surgeon PDF summary below 5 priced cases", () => {
+  it("prints '—' and the withheld note in a single-surgeon PDF summary below 5 priced cases", () => {
     const fantryCases = cases("Fantry", 3, 32)
     const report: SurgeonScorecardReportData = {
       surgeonName: "Fantry",
@@ -127,7 +127,9 @@ describe("surgeon margin % needs 5 priced cases (x-surgeon-min-priced-cases)", (
       surgeons: deriveSurgeons({ cases: fantryCases }),
     }
     const summary = surgeonScorecardSummaryRows(report)
-    expect(summary.find((r) => r[0] === "Margin % (priced cases)")![1]).toBe("—")
+    expect(summary.find((r) => r[0] === "Margin % (priced cases)")![1]).toBe(
+      "— (3 priced cases · margin % shown from 5)",
+    )
   })
 
   it("the scorecard and Compare surfaces print the withheld note", () => {

@@ -2,16 +2,14 @@ import "server-only"
 import { prisma } from "@/lib/db"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { loadContractsEarnedRateInWindow } from "@/lib/contracts/contract-current-spend"
-import {
-  combineEarnedRateBases,
-  type EarnedRateBasis,
-} from "@/lib/contracts/contract-matched-spend"
+import { combineEarnedRateBases } from "@/lib/contracts/contract-matched-spend"
+import type { FacilityRebateYield } from "@/lib/dashboard/rebate-yield-display"
 
 export async function loadFacilityRebateYield(
   facilityId: string,
   windowStart: Date,
   asOf: Date,
-): Promise<EarnedRateBasis> {
+): Promise<FacilityRebateYield> {
   const rebateWhere = {
     facilityId,
     payPeriodEnd: { gte: windowStart, lte: asOf },
@@ -31,5 +29,6 @@ export async function loadFacilityRebateYield(
     },
   })
   const bases = await loadContractsEarnedRateInWindow(contracts, facilityId, windowStart, asOf)
-  return combineEarnedRateBases(bases.values())
+  const earning = [...bases.values()].filter((b) => b.rebateEarned !== 0)
+  return { ...combineEarnedRateBases(bases.values()), contractCount: earning.length }
 }

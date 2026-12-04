@@ -18,7 +18,7 @@ import {
   reimbursementSplitNote,
 } from "@/lib/case-costing/reimbursement-display"
 import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
-import type { ScoreColor } from "@/lib/case-costing/score-calc"
+import { surgeonScoreInputsNote, type ScoreColor } from "@/lib/case-costing/score-calc"
 import { UNKNOWN_PAYOR_LABEL } from "@/lib/case-costing/payor-mix"
 
 const COLOR_CLASSES: Record<ScoreColor, string> = {
@@ -168,6 +168,7 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
             COLOR_CLASSES[s.color],
           )}
           aria-label={`Overall score ${s.overallScore}, color ${s.color}`}
+          title={surgeonScoreInputsNote(s.payorMixScore !== null)}
         >
           {s.overallScore}
         </span>

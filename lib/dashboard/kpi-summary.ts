@@ -35,11 +35,11 @@ import {
 } from "@/lib/alerts/priority-ranker"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { loadFacilityRebateYield } from "@/lib/dashboard/rebate-yield"
-import type { EarnedRateBasis } from "@/lib/contracts/contract-matched-spend"
+import type { FacilityRebateYield } from "@/lib/dashboard/rebate-yield-display"
 
 export interface DashboardKPISummary extends DashboardKPIs {
   rebateSplit: DashboardRebateSplit
-  rebateYieldYTD: EarnedRateBasis
+  rebateYieldYTD: FacilityRebateYield
   spendProjection: SpendProjection
   alertSummary: AlertSummary
   topAlerts: RankedAlert[]

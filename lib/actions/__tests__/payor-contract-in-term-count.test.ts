@@ -46,6 +46,7 @@ describe("payor contract 'Active Contracts' tile (s3-rule-term-dates)", () => {
       row("aetna", "active", "2026-01-01", "2027-12-31"),
       row("future", "active", "2027-01-01", "2028-12-31"),
       row("last-day", "active", "2025-01-01", "2026-12-04"),
+      row("draft-in-term", "draft", "2026-01-01", "2027-12-31"),
     ])
     const rows = await getFacilityPayorContracts()
     const inTerm = rows.filter((c) => c.inTermToday).map((c) => c.id)
@@ -60,5 +61,6 @@ describe("payor contract 'Active Contracts' tile (s3-rule-term-dates)", () => {
     )
     expect(src).toContain("contracts?.filter((c) => c.inTermToday)")
     expect(src).not.toContain('filter((c) => c.status === "active")')
+    expect(src).toContain("active and in term today")
   })
 })

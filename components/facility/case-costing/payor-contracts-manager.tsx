@@ -326,7 +326,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
             <p className="text-2xl font-bold text-green-600 dark:text-green-400">
               {activeContracts.length}
             </p>
-            <p className="text-xs text-muted-foreground">in term today</p>
+            <p className="text-xs text-muted-foreground">active and in term today</p>
           </CardContent>
         </Card>
         <Card>

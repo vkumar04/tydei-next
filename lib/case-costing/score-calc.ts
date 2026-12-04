@@ -21,6 +21,17 @@ export interface SurgeonScoreResult {
   color: ScoreColor
 }
 
+export const SURGEON_SCORE_PAYOR_MIX_MEANING =
+  "payor mix is the share of the payor classes seen on the surgeon's cases that are commercial or private, not a share of cases or dollars"
+
+export function surgeonScoreInputsNote(hasPayorMix: boolean): string {
+  const used = hasPayorMix
+    ? "the average of spend per case (100 − average spend ÷ $500) and payor mix"
+    : "spend per case only (100 − average spend ÷ $500); no payor data"
+  const meaning = hasPayorMix ? `; ${SURGEON_SCORE_PAYOR_MIX_MEANING}` : ""
+  return `Score is ${used}${meaning}. BMI, age and OR time are left out: there is no data for them.`
+}
+
 function present(value: number | null | undefined): value is number {
   return value !== null && value !== undefined && Number.isFinite(value)
 }

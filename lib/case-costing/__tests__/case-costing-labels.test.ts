@@ -8,6 +8,7 @@ import {
 } from "@/lib/case-costing/case-costing-labels"
 import {
   caseSupplyCompliance,
+  complianceBand,
   complianceBadgeVariant,
   LOW_COMPLIANCE_THRESHOLD,
 } from "@/lib/case-costing/compliance"
@@ -75,15 +76,28 @@ describe("case-costing labels say what the number is (x-case-costing-labels)", (
     expect(complianceBadgeVariant(79.9)).toBe("secondary")
     expect(complianceBadgeVariant(50)).toBe("secondary")
     expect(complianceBadgeVariant(49)).toBe("destructive")
+    expect(complianceBand(80)).toBe("good")
+    expect(complianceBand(50)).toBe("fair")
+    expect(complianceBand(49.9)).toBe("poor")
     for (const file of [
       "app/dashboard/case-costing/compare/compare-client.tsx",
       "components/facility/case-costing/case-list-columns.tsx",
       "components/facility/case-costing/compliance-columns.tsx",
       "components/facility/case-costing/report-surgeon-comparison-columns.tsx",
+      "components/facility/case-costing/report-rebate-contribution-columns.tsx",
+      "components/facility/case-costing/surgeon-vendor-spend-report.tsx",
     ]) {
       const text = src(file)
       expect(text).toContain("complianceBadgeVariant(")
-      expect(text).not.toMatch(/>= 90\b/)
+      expect(text).not.toMatch(/>= ?(90|80|50)\b/)
+    }
+    for (const file of [
+      "components/facility/case-costing/case-costing-hero.tsx",
+      "components/facility/case-costing/compliance-tab.tsx",
+    ]) {
+      const text = src(file)
+      expect(text).toContain("complianceBand(")
+      expect(text).not.toMatch(/>= ?(80|50)\b/)
     }
   })
 })

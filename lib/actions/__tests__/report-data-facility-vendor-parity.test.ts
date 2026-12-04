@@ -47,7 +47,8 @@ vi.mock("@/lib/actions/contracts/tie-in", () => ({
   getContractCapitalSchedule: vi.fn(),
 }))
 
-import { getReportData, exportReportCSV } from "@/lib/actions/reports"
+import * as reportsActions from "@/lib/actions/reports"
+import { getReportData } from "@/lib/actions/reports"
 import { getVendorReportData } from "@/lib/actions/vendor-reports/report-data"
 
 const INPUT = { reportType: "usage" as const, dateFrom: "2026-01-01", dateTo: "2026-02-28" }
@@ -68,12 +69,7 @@ describe("report data facility vs vendor parity", () => {
     expect(row.rebateCollectedCanonical).toBe(1_200)
   })
 
-  it("CSV period rows use the bucketed values and end with a totals row that sums the period rows", async () => {
-    const csv = await exportReportCSV(INPUT)
-    const lines = csv.split("\n")
-    expect(lines).toHaveLength(4)
-    expect(lines[1]).toBe("Arthrex Usage,Arthrex,2026-01-01,2026-01-31,50000,10,1200,1200,0,0,1")
-    expect(lines[2]).toBe("Arthrex Usage,Arthrex,2026-02-01,2026-02-28,60000,12,800,0,0,0,1")
-    expect(lines[3]).toBe("Arthrex Usage,Arthrex,Total (selected range),,110000,22,2000,1200,0,0,")
+  it("has no report CSV export left to print the dead Volume and Payment columns", () => {
+    expect("exportReportCSV" in reportsActions).toBe(false)
   })
 })

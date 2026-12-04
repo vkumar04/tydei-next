@@ -13,6 +13,7 @@ import {
   pricedCoverageLabel,
   surgeonMarginPct,
   surgeonMarginShown,
+  surgeonMarginWithheldNote,
 } from "@/lib/case-costing/priced-margin"
 
 function pdfMarginPct(marginPct: number | null): string {
@@ -22,6 +23,12 @@ function pdfMarginPct(marginPct: number | null): string {
 function pdfSurgeonMarginPct(marginPct: number | null, pricedCaseCount: number): string {
   if (pricedCaseCount > 0 && !surgeonMarginShown(pricedCaseCount)) return "—"
   return pdfMarginPct(surgeonMarginPct(marginPct, pricedCaseCount))
+}
+
+function pdfSurgeonSummaryMarginPct(marginPct: number | null, pricedCaseCount: number): string {
+  const value = pdfSurgeonMarginPct(marginPct, pricedCaseCount)
+  const note = surgeonMarginWithheldNote(pricedCaseCount)
+  return note ? `${value} (${note})` : value
 }
 
 export function surgeonScorecardSummaryRows(report: SurgeonScorecardReportData): string[][] {
@@ -49,7 +56,7 @@ export function surgeonScorecardSummaryRows(report: SurgeonScorecardReportData):
     [
       "Margin % (priced cases)",
       report.surgeonName
-        ? pdfSurgeonMarginPct(report.margin.marginPct, report.margin.pricedCaseCount)
+        ? pdfSurgeonSummaryMarginPct(report.margin.marginPct, report.margin.pricedCaseCount)
         : pdfMarginPct(report.margin.marginPct),
     ],
     ...(hasEstimate
@@ -57,7 +64,7 @@ export function surgeonScorecardSummaryRows(report: SurgeonScorecardReportData):
           [
             "Margin % (contracted only)",
             report.surgeonName
-              ? pdfSurgeonMarginPct(
+              ? pdfSurgeonSummaryMarginPct(
                   report.margin.split.contractedMarginPct,
                   report.margin.pricedCaseCount,
                 )

@@ -22,7 +22,7 @@ beforeEach(() => {
 
 describe("renewals empty state (s1-renewals-list)", () => {
   it("names the next contract to expire and its date", () => {
-    expect(renewalsEmptyTitle(365)).toBe("No contracts expiring in the next 365 days")
+    expect(renewalsEmptyTitle(365)).toBe("No upcoming renewals in the next 365 days")
     expect(
       renewalsEmptyDescription({
         name: "Arthrex Sports Medicine",
@@ -34,6 +34,19 @@ describe("renewals empty state (s1-renewals-list)", () => {
 
   it("says so when no contract in force has an end date", () => {
     expect(renewalsEmptyDescription(null)).toBe("No contract in force has an expiration date.")
+  })
+
+  it("shows nothing while the next-expiring lookup has not answered", () => {
+    expect(renewalsEmptyDescription(undefined)).toBe("")
+  })
+
+  it("refuses a window that is not a positive whole number of days up to ten years", async () => {
+    for (const windowDays of [0, -1, 1.5, 3651, Number.NaN]) {
+      await expect(getNextExpiringContract({ windowDays })).rejects.toThrow()
+    }
+    expect(findFirst).not.toHaveBeenCalled()
+    findFirst.mockResolvedValue(null)
+    await expect(getNextExpiringContract({ windowDays: 3650 })).resolves.toBeNull()
   })
 
   it("looks past the window among the caller's in-force contracts, soonest first", async () => {

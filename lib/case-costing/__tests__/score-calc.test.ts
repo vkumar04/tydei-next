@@ -157,3 +157,33 @@ describe("calculateMargin", () => {
     expect(r.trend).toBe("DOWN")
   })
 })
+
+describe("the score names the inputs it used (s3-surgeon-score)", () => {
+  it("names spend per case and payor mix, and says what payor mix means", async () => {
+    const { surgeonScoreInputsNote } = await import("@/lib/case-costing/score-calc")
+    const both = surgeonScoreInputsNote(true)
+    expect(both).toContain("spend per case")
+    expect(both).toContain("payor mix")
+    expect(both).toContain("share of the payor classes seen")
+    expect(both).toContain("not a share of cases or dollars")
+    expect(both).toContain("BMI, age and OR time are left out")
+    const spendOnly = surgeonScoreInputsNote(false)
+    expect(spendOnly).toContain("spend per case only")
+    expect(spendOnly).toContain("no payor data")
+  })
+
+  it("the scorecard prints the note above the table and on each score", async () => {
+    const { readFileSync } = await import("node:fs")
+    const { join } = await import("node:path")
+    const tab = readFileSync(
+      join(process.cwd(), "components/facility/case-costing/surgeons-tab.tsx"),
+      "utf8",
+    )
+    expect(tab).toContain("surgeonScoreInputsNote(true)")
+    const cols = readFileSync(
+      join(process.cwd(), "components/facility/case-costing/surgeon-scorecard-columns.tsx"),
+      "utf8",
+    )
+    expect(cols).toContain("surgeonScoreInputsNote(s.payorMixScore !== null)")
+  })
+})

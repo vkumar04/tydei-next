@@ -16,6 +16,7 @@ import {
   inForceContractWhere,
 } from "@/lib/contracts/lifecycle-status"
 import { addDays } from "date-fns"
+import { z } from "zod"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import {
@@ -118,12 +119,17 @@ export interface NextExpiringContract {
   expirationDate: string
 }
 
+const nextExpiringInputSchema = z.object({
+  windowDays: z.number().int().positive().max(3650),
+})
+
 export async function getNextExpiringContract(input: {
   windowDays: number
 }): Promise<NextExpiringContract | null> {
   const { facility } = await requireFacility()
+  const { windowDays } = nextExpiringInputSchema.parse(input)
   const now = new Date()
-  const windowEnd = addDays(now, input.windowDays)
+  const windowEnd = addDays(now, windowDays)
   const next = await prisma.contract.findFirst({
     where: {
       AND: [

@@ -3,6 +3,13 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 vi.mock("server-only", () => ({}))
+vi.mock("@/lib/divisions/caller-divisions", () => ({
+  requireVendorDivisionScope: vi.fn(async () => ({
+    vendor: { id: "v-1" },
+    divisionIds: undefined,
+  })),
+}))
+vi.mock("@/lib/serialize", () => ({ serialize: <T,>(x: T) => x }))
 
 type CogRow = {
   facilityId: string
@@ -44,8 +51,13 @@ function cogMatches(r: CogRow, w: CogWhere): boolean {
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    contract: { findMany: vi.fn(async () => contracts) },
+    contract: {
+      findMany: vi.fn(async () => contracts),
+      count: vi.fn(async () => contracts.length),
+      groupBy: vi.fn(async () => []),
+    },
     cOGRecord: {
+      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: 0 } })),
       groupBy: vi.fn(async ({ where }: { where: CogWhere }) => {
         const groups = new Map<string, { contractId: string; transactionDate: Date; sum: number }>()
         for (const r of cogRows.filter((x) => cogMatches(x, where))) {
@@ -70,7 +82,13 @@ import {
   earnedRebateRate,
   type DailySpend,
 } from "@/lib/contracts/contract-matched-spend"
-import { formatRebateYield, REBATE_YIELD_BASIS_NOTE } from "@/lib/dashboard/rebate-yield-display"
+import {
+  formatRebateYield,
+  rebateYieldCoverage,
+  REBATE_YIELD_BASIS_NOTE,
+} from "@/lib/dashboard/rebate-yield-display"
+import { getVendorPerformance } from "@/lib/actions/vendor-analytics"
+import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 
 const ASOF = new Date("2026-12-04T12:00:00Z")
 const YTD = new Date("2026-01-01T00:00:00Z")
@@ -128,6 +146,10 @@ describe("dashboard rebate yield (s1-dash-rebate-yield)", () => {
     expect(basis.rebateEarned).toBe(80_000)
     expect(basis.periodSpend).toBe(1_500_000)
     expect(basis.ratePct).toBeCloseTo((80_000 / 1_500_000) * 100, 10)
+    expect(basis.contractCount).toBe(2)
+    expect(rebateYieldCoverage(basis)).toBe("2 contracts")
+    expect(rebateYieldCoverage({ contractCount: 1 })).toBe("1 contract")
+    expect(rebateYieldCoverage({ contractCount: 0 })).toBeNull()
   })
 
   it("matches the vendor performance basis (earnedRebateRate per contract, summed)", async () => {
@@ -139,7 +161,7 @@ describe("dashboard rebate yield (s1-dash-rebate-yield)", () => {
     const vendorBasis = combineEarnedRateBases(
       contracts.map((c) => earnedRebateRate(c.rebates, daily(c.id), YTD, ASOF)),
     )
-    expect(dashboard).toEqual(vendorBasis)
+    expect(dashboard).toMatchObject(vendorBasis)
   })
 
   it("is '—' when nothing was earned this year", async () => {
@@ -150,15 +172,27 @@ describe("dashboard rebate yield (s1-dash-rebate-yield)", () => {
     expect(formatRebateYield({ ratePct: 5.333 })).toBe("5.33%")
   })
 
-  it("the vendor performance summary and the dashboard share the reducer", () => {
-    const vendor = readFileSync(join(process.cwd(), "lib/actions/vendor-analytics.ts"), "utf8")
-    expect(vendor).toContain("combineEarnedRateBases(")
+  it("the vendor performance rate equals the dashboard yield over the same window and data", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(ASOF)
+    try {
+      const { start } = getTrailing12MonthWindow(ASOF)
+      const dashboard = await loadFacilityRebateYield("fac-1", start, ASOF)
+      const vendor = await getVendorPerformance()
+      expect(dashboard.ratePct).not.toBeNull()
+      expect(vendor.avgRebateRate).toBe(Math.round(dashboard.ratePct! * 100) / 100)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("the dashboard tile prints the yield, its basis and its coverage", () => {
     const client = readFileSync(
       join(process.cwd(), "components/facility/dashboard/dashboard-client.tsx"),
       "utf8",
     )
     expect(client).toContain("formatRebateYield(kpi.rebateYieldYTD)")
-    expect(client).not.toMatch(/earned\s*\/\s*onContract/)
+    expect(client).toContain("rebateYieldCoverage(kpi.rebateYieldYTD)")
     expect(REBATE_YIELD_BASIS_NOTE).toContain("pay periods")
   })
 })

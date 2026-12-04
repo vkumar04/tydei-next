@@ -23,7 +23,11 @@ import { DashboardCategorySpendCard } from "./dashboard-category-spend-card"
 import { DashboardSpendProjection } from "./dashboard-spend-projection"
 import { formatCurrency } from "@/lib/formatting"
 import { offContractSpendYTD } from "@/lib/dashboard/off-contract-spend"
-import { REBATE_YIELD_BASIS_NOTE, formatRebateYield } from "@/lib/dashboard/rebate-yield-display"
+import {
+  REBATE_YIELD_BASIS_NOTE,
+  formatRebateYield,
+  rebateYieldCoverage,
+} from "@/lib/dashboard/rebate-yield-display"
 
 export interface DashboardInitialData {
   kpiSummary: DashboardKPISummary
@@ -200,6 +204,9 @@ function DashboardSpendSummaryStrip({
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
           {REBATE_YIELD_BASIS_NOTE}
+          {rebateYieldCoverage(kpi.rebateYieldYTD)
+            ? ` · ${rebateYieldCoverage(kpi.rebateYieldYTD)}`
+            : ""}
         </p>
       </div>
     </div>
