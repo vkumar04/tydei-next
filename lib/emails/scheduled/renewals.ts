@@ -1,3 +1,4 @@
+import "server-only"
 import { prisma } from "@/lib/db"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
@@ -11,6 +12,7 @@ import {
   type EmailRecipient,
 } from "@/lib/emails/scheduled/recipients"
 import { claimId, type ClaimStore, type ScheduledEmailJob } from "@/lib/emails/scheduled/types"
+import type { NotificationPreferences } from "@/lib/validators/settings"
 
 export const DEFAULT_RENEWAL_REMINDER_DAYS: readonly number[] = [180, 90, 30]
 export const DEFAULT_RENEWAL_CHANNELS: readonly string[] = ["email"]
@@ -53,6 +55,23 @@ export function renewalThresholds(settings: RenewalSettings): number[] {
   )
 }
 
+export function wantsRenewalEmail(prefs: NotificationPreferences): boolean {
+  return prefs.emailEnabled && prefs.expiringContracts
+}
+
+export function withinLargestThreshold<T extends { expirationDate: Date }>(
+  contracts: readonly T[],
+  thresholds: Iterable<number>,
+  now: Date,
+): T[] {
+  const largest = Math.max(0, ...thresholds)
+  return contracts.filter((c) => daysUntilExpiration(c.expirationDate, now) <= largest)
+}
+
+function expiresWithin(now: Date, thresholds: Iterable<number>): Date {
+  return new Date(now.getTime() + Math.max(0, ...thresholds) * DAY_MS)
+}
+
 export function planRenewal(
   contract: RenewalContract,
   thresholds: readonly number[],
@@ -62,10 +81,13 @@ export function planRenewal(
   if (isEvergreen(contract.expirationDate)) return null
   const daysLeft = daysUntilExpiration(contract.expirationDate, now)
   if (daysLeft <= 0) return null
-  const crossed = thresholds
-    .filter((t) => daysLeft <= t)
-    .map((t) => ({ t, key: renewalKey(contract.id, contract.expirationDate, t) }))
-    .filter(({ key }) => !isRecorded(key))
+  const keyed = thresholds.map((t) => ({
+    t,
+    key: renewalKey(contract.id, contract.expirationDate, t),
+  }))
+  const recorded = keyed.filter(({ key }) => isRecorded(key)).map(({ t }) => t)
+  const ceiling = recorded.length > 0 ? Math.min(...recorded) : Number.POSITIVE_INFINITY
+  const crossed = keyed.filter(({ t, key }) => daysLeft <= t && t < ceiling && !isRecorded(key))
   if (crossed.length === 0) return null
   const [first, ...rest] = crossed
   return {
@@ -152,7 +174,7 @@ function recipientJobs(
   now: Date,
   portal: "facility" | "vendor",
 ): ScheduledEmailJob[] {
-  if (!recipient.prefs.emailEnabled) return []
+  if (!wantsRenewalEmail(recipient.prefs)) return []
   const thresholds = renewalThresholds(settingsFor(settings, recipient.userId))
   return planRenewalsForRecipient(contracts, thresholds, now, (key) =>
     claimed.has(claimId(key, recipient.userId)),
@@ -170,27 +192,40 @@ export async function planFacilityRenewalEmails(
   now: Date,
   claims: ClaimStore,
 ): Promise<ScheduledEmailJob[]> {
-  const audiences = (await loadFacilityAudiences()).filter((a) => a.recipients.length > 0)
+  const audiences = await loadFacilityAudiences()
   const jobs: ScheduledEmailJob[] = []
   for (const audience of audiences) {
+    const recipients = audience.recipients.filter((r) => wantsRenewalEmail(r.prefs))
+    if (recipients.length === 0) continue
+    const settings = await loadRenewalSettings(recipients.map((r) => r.userId))
+    const universe = thresholdUniverse(recipients, settings)
+    if (universe.size === 0) continue
     const rows = await prisma.contract.findMany({
-      where: { AND: [contractsOwnedByFacility(audience.facilityId), inForceContractWhere(now)] },
+      where: {
+        AND: [
+          contractsOwnedByFacility(audience.facilityId),
+          inForceContractWhere(now),
+          { expirationDate: { lte: expiresWithin(now, universe) } },
+        ],
+      },
       select: { id: true, name: true, expirationDate: true, vendor: { select: { name: true } } },
     })
-    const contracts: RenewalContract[] = rows.map((c) => ({
-      id: c.id,
-      name: c.name,
-      expirationDate: c.expirationDate,
-      counterpartyName: c.vendor?.name ?? null,
-    }))
-    if (contracts.length === 0) continue
-    const settings = await loadRenewalSettings(audience.recipients.map((r) => r.userId))
-    const claimed = await claims.liveClaims(
-      allKeys(contracts, thresholdUniverse(audience.recipients, settings)),
-      audience.recipients.map((r) => r.userId),
+    const contracts: RenewalContract[] = withinLargestThreshold(
+      rows.map((c) => ({
+        id: c.id,
+        name: c.name,
+        expirationDate: c.expirationDate,
+        counterpartyName: c.vendor?.name ?? null,
+      })),
+      universe,
       now,
     )
-    for (const recipient of audience.recipients) {
+    if (contracts.length === 0) continue
+    const claimed = await claims.liveClaims(
+      allKeys(contracts, universe),
+      recipients.map((r) => r.userId),
+    )
+    for (const recipient of recipients) {
       jobs.push(...recipientJobs(recipient, contracts, settings, claimed, now, "facility"))
     }
   }
@@ -201,32 +236,37 @@ export async function planVendorRenewalEmails(
   now: Date,
   claims: ClaimStore,
 ): Promise<ScheduledEmailJob[]> {
-  const audiences = (await loadVendorAudiences()).filter((a) => a.recipients.length > 0)
+  const audiences = await loadVendorAudiences()
   const jobs: ScheduledEmailJob[] = []
   for (const audience of audiences) {
-    const settings = await loadRenewalSettings(audience.recipients.map((r) => r.userId))
-    for (const recipient of audience.recipients) {
+    const recipients = audience.recipients.filter((r) => wantsRenewalEmail(r.prefs))
+    if (recipients.length === 0) continue
+    const settings = await loadRenewalSettings(recipients.map((r) => r.userId))
+    for (const recipient of recipients) {
+      const thresholds = renewalThresholds(settingsFor(settings, recipient.userId))
+      if (thresholds.length === 0) continue
       const rows = await prisma.contract.findMany({
         where: {
           AND: [
             contractsPrimaryOwnedByVendor(audience.vendorId, recipient.divisionIds),
             inForceContractWhere(now),
+            { expirationDate: { lte: expiresWithin(now, thresholds) } },
           ],
         },
         select: { id: true, name: true, expirationDate: true, facility: { select: { name: true } } },
       })
-      const contracts: RenewalContract[] = rows.map((c) => ({
-        id: c.id,
-        name: c.name,
-        expirationDate: c.expirationDate,
-        counterpartyName: c.facility?.name ?? null,
-      }))
-      if (contracts.length === 0) continue
-      const claimed = await claims.liveClaims(
-        allKeys(contracts, renewalThresholds(settingsFor(settings, recipient.userId))),
-        [recipient.userId],
+      const contracts: RenewalContract[] = withinLargestThreshold(
+        rows.map((c) => ({
+          id: c.id,
+          name: c.name,
+          expirationDate: c.expirationDate,
+          counterpartyName: c.facility?.name ?? null,
+        })),
+        thresholds,
         now,
       )
+      if (contracts.length === 0) continue
+      const claimed = await claims.liveClaims(allKeys(contracts, thresholds), [recipient.userId])
       jobs.push(...recipientJobs(recipient, contracts, settings, claimed, now, "vendor"))
     }
   }

@@ -4,6 +4,7 @@ import { DEFAULT_NOTIFICATION_PREFS } from "@/lib/notifications/prefs"
 import {
   alertEmailKey,
   pickAlertsForRecipient,
+  splitAlertsForRecipient,
   wantsAlertEmail,
   type AlertCandidate,
 } from "@/lib/emails/scheduled/alerts"
@@ -14,6 +15,8 @@ import {
   planRenewalsForRecipient,
   renewalKey,
   renewalThresholds,
+  wantsRenewalEmail,
+  withinLargestThreshold,
   type RenewalContract,
 } from "@/lib/emails/scheduled/renewals"
 import { digestDue, digestKey, isoWeekKey } from "@/lib/emails/scheduled/digest"
@@ -60,6 +63,17 @@ describe("alert email selection", () => {
     ]
     const picked = pickAlertsForRecipient(alerts, (a) => alertEmailKey("facility", "f1", a), () => false)
     expect(picked.map((a) => a.id)).toEqual(["a6", "a3", "a4", "a2", "a7"])
+  })
+
+  it("returns the alerts over the cap so they can be recorded as handled", () => {
+    const alerts = Array.from({ length: 8 }, (_, i) => alert(i, i < 2 ? "high" : "low", i))
+    const { picked, overCap } = splitAlertsForRecipient(
+      alerts,
+      (a) => alertEmailKey("facility", "f1", a),
+      () => false,
+    )
+    expect(picked).toHaveLength(5)
+    expect(overCap.map((a) => a.id)).toEqual(["a5", "a6", "a7"])
   })
 
   it("skips keys another run already claimed before applying the cap", () => {
@@ -121,6 +135,30 @@ describe("renewal reminder planning", () => {
       planRenewal({ ...contract(1), expirationDate: EVERGREEN_DATE }, DEFAULTS, NOW, () => false),
     ).toBeNull()
     expect(planRenewal(contract(200), DEFAULTS, NOW, () => false)).toBeNull()
+  })
+
+  it("never sends a larger threshold once a smaller one is recorded for the same term", () => {
+    const c = contract(60)
+    const recorded = new Set([renewalKey(c.id, c.expirationDate, 90)])
+    expect(planRenewal(c, DEFAULTS, NOW, (k) => recorded.has(k))).toBeNull()
+    const later = contract(25)
+    const r = new Set([renewalKey(later.id, later.expirationDate, 90)])
+    expect(planRenewal(later, DEFAULTS, NOW, (k) => r.has(k))).toMatchObject({
+      threshold: 30,
+      alsoRecord: [],
+    })
+  })
+
+  it("needs the expiring-contracts toggle as well as email", () => {
+    expect(wantsRenewalEmail(DEFAULT_NOTIFICATION_PREFS)).toBe(true)
+    expect(wantsRenewalEmail({ ...DEFAULT_NOTIFICATION_PREFS, expiringContracts: false })).toBe(false)
+    expect(wantsRenewalEmail({ ...DEFAULT_NOTIFICATION_PREFS, emailEnabled: false })).toBe(false)
+  })
+
+  it("only considers contracts within the largest threshold", () => {
+    const kept = withinLargestThreshold([contract(180, "a"), contract(181, "b"), contract(5, "c")], [30, 180], NOW)
+    expect(kept.map((c) => c.id)).toEqual(["a", "c"])
+    expect(withinLargestThreshold([contract(5)], [], NOW)).toEqual([])
   })
 
   it("caps a recipient at 5 reminders per run, soonest expiration first", () => {

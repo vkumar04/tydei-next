@@ -45,7 +45,11 @@ export async function sendEmail({
     idempotencyKey ? { idempotencyKey } : undefined,
   )
   if (error) {
-    console.error("[sendEmail]", error, { subject })
+    console.error("[sendEmail]", "send failed", {
+      code: error.name,
+      statusCode: error.statusCode,
+      kind: tags?.find((t) => t.name === "kind")?.value ?? null,
+    })
     throw new EmailSendError(error.message, error.name, error.statusCode)
   }
   return data

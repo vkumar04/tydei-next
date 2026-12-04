@@ -2117,6 +2117,7 @@ model EmailSend {
   key       String
   recipient String
   sentAt    DateTime?
+  skipped   Boolean   @default(false)
   createdAt DateTime  @default(now())
 
   @@unique([key, recipient])

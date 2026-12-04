@@ -1,11 +1,5 @@
-import { createHash } from "node:crypto"
-import type {
-  ScheduledEmailDeps,
-  ScheduledEmailJob,
-  ScheduledEmailKind,
-} from "@/lib/emails/scheduled/types"
-
-export const RESEND_IDEMPOTENCY_KEY_MAX = 256
+import "server-only"
+import type { ScheduledEmailDeps, ScheduledEmailJob, ScheduledEmailKind } from "@/lib/emails/scheduled/types"
 
 const RATE_LIMIT_CODES = new Set([
   "rate_limit_exceeded",
@@ -13,16 +7,12 @@ const RATE_LIMIT_CODES = new Set([
   "monthly_quota_exceeded",
 ])
 
-export type DeliveryOutcome = "sent" | "skipped" | "failed" | "rate_limited"
+export type DeliveryOutcome = "sent" | "skipped" | "failed" | "stopped"
 
-export function idempotencyKeyFor(
-  kind: ScheduledEmailKind,
-  key: string,
-  recipient: string,
-): string {
-  const raw = `${kind}:${key}:${recipient}`
-  if (raw.length <= RESEND_IDEMPOTENCY_KEY_MAX) return raw
-  return `${kind}:${createHash("sha256").update(raw).digest("hex")}`
+export type StopReason = "rate_limited" | "budget"
+
+export function idempotencyKeyFor(kind: ScheduledEmailKind, claimToken: string): string {
+  return `${kind}:${claimToken}`
 }
 
 interface ProviderError {
@@ -65,30 +55,45 @@ function logFailure(job: ScheduledEmailJob, err: unknown): void {
 export interface ScheduledSender {
   deliver(job: ScheduledEmailJob): Promise<DeliveryOutcome>
   readonly stopped: boolean
+  readonly stopReason: StopReason | null
 }
 
-export function createScheduledSender(
-  deps: ScheduledEmailDeps,
-  now: Date,
-): ScheduledSender {
-  let stopped = false
+export function createScheduledSender(deps: ScheduledEmailDeps): ScheduledSender {
+  const startedAt = deps.clock()
+  let stopReason: StopReason | null = null
+  let attempts = 0
   let lastSendAt = Number.NEGATIVE_INFINITY
 
+  function budgetSpent(): boolean {
+    return attempts >= deps.maxSends || deps.clock() - startedAt >= deps.budgetMs
+  }
+
   async function finish(job: ScheduledEmailJob): Promise<void> {
-    await deps.claims.markSent(job.key, job.recipientId, now)
+    await deps.claims.markSent(job.key, job.recipientId)
     if (job.alsoRecord && job.alsoRecord.length > 0) {
-      await deps.claims.record(job.kind, job.alsoRecord, job.recipientId, now)
+      await deps.claims.record(job.kind, job.alsoRecord, job.recipientId)
     }
   }
 
   return {
     get stopped() {
-      return stopped
+      return stopReason !== null
+    },
+    get stopReason() {
+      return stopReason
     },
     async deliver(job) {
-      if (stopped) return "rate_limited"
-      const claimed = await deps.claims.claim(job.kind, job.key, job.recipientId, now)
-      if (!claimed) return "skipped"
+      if (stopReason === null && budgetSpent()) {
+        stopReason = "budget"
+        console.info(`[scheduled-emails:${job.kind}]`, "send budget spent; the rest waits for the next run", {
+          attempts,
+          elapsedMs: deps.clock() - startedAt,
+        })
+      }
+      if (stopReason !== null) return "stopped"
+      const token = await deps.claims.claim(job.kind, job.key, job.recipientId)
+      if (token === null) return "skipped"
+      attempts += 1
       try {
         const email = await job.render()
         const wait = lastSendAt + deps.minIntervalMs - deps.clock()
@@ -99,7 +104,7 @@ export function createScheduledSender(
           subject: email.subject,
           html: email.html,
           text: email.text,
-          idempotencyKey: idempotencyKeyFor(job.kind, job.key, job.recipientId),
+          idempotencyKey: idempotencyKeyFor(job.kind, token),
           tags: [{ name: "kind", value: job.kind }],
         })
       } catch (err) {
@@ -109,12 +114,12 @@ export function createScheduledSender(
         }
         await deps.claims.release(job.key, job.recipientId)
         if (isRateLimitError(err)) {
-          stopped = true
+          stopReason = "rate_limited"
           console.error(`[scheduled-emails:${job.kind}]`, "rate limited; stopping this run", {
             key: job.key,
             recipientId: job.recipientId,
           })
-          return "rate_limited"
+          return "stopped"
         }
         logFailure(job, err)
         return "failed"

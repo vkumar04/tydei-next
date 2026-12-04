@@ -132,8 +132,8 @@ describe("GET /api/cron/synthesize-alerts", () => {
     process.env.SCHEDULED_EMAILS = "on"
     const res = await GET(request(`Bearer ${SECRET}`))
     expect(callOrder).toEqual(["expire", "synthesize", "synthesize-vendor", "emails"])
-    const [{ now, runStart }] = runScheduledEmails.mock.calls[0] as [{ now: Date; runStart: Date }]
-    expect(runStart.getTime()).toBeLessThanOrEqual(now.getTime())
+    const [{ now }] = runScheduledEmails.mock.calls[0] as [{ now: Date }]
+    expect(now).toBeInstanceOf(Date)
     expect(await res.json()).toMatchObject({
       emails: { alerts: 2, renewals: 1, digests: 0, failures: 0 },
     })

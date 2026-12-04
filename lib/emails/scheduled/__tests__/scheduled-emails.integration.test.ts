@@ -43,7 +43,7 @@ const MONDAY = new Date("2026-12-14T14:00:00Z")
 let ctx: Awaited<ReturnType<typeof setupTestDb>>
 let prisma: PrismaClient
 let runScheduledEmails: (
-  args: { now: Date; runStart: Date },
+  args: { now: Date },
   overrides?: Partial<ScheduledEmailDeps>,
 ) => Promise<ScheduledEmailCounts>
 let EmailSendErrorCtor: new (detail: string, code?: string | null, statusCode?: number | null) => Error
@@ -73,10 +73,14 @@ function recorder(fail?: (input: SendEmailInput) => Error | null) {
   return { sent, send }
 }
 
-async function run(now: Date, runStart: Date, send: ScheduledEmailDeps["send"]) {
+async function run(
+  now: Date,
+  send: ScheduledEmailDeps["send"],
+  overrides: Partial<ScheduledEmailDeps> = {},
+) {
   return runScheduledEmails(
-    { now, runStart },
-    { send, sleep: async () => undefined, minIntervalMs: 0 },
+    { now },
+    { send, sleep: async () => undefined, minIntervalMs: 0, ...overrides },
   )
 }
 
@@ -145,7 +149,7 @@ async function alert(data: {
   facilityId?: string
   vendorId?: string
   contractId?: string
-  alertType?: "off_contract" | "rebate_due" | "tier_threshold" | "expiring_contract"
+  alertType?: "off_contract" | "rebate_due" | "tier_threshold" | "expiring_contract" | "compliance" | "pricing_error"
   severity?: "high" | "medium" | "low"
   createdAt: Date
   metadata?: Record<string, unknown>
@@ -222,6 +226,7 @@ d("scheduled emails (real Postgres)", () => {
     await user("fa2", orgA.id, { tier: "user" })
     await user("fa3", orgA.id, { verified: false })
     await user("fa4", orgA.id, { deactivated: true })
+    await user("fa5", orgA.id)
     await user("fb1", orgB.id)
     await user("fx1", orgX.id)
     await user("vsuper", orgV.id, { tier: "super" })
@@ -243,6 +248,17 @@ d("scheduled emails (real Postgres)", () => {
               rebateDue: true,
               paymentDue: true,
               offContract: false,
+              pricingErrors: true,
+              compliance: true,
+              emailEnabled: true,
+              inAppEnabled: true,
+            },
+            [ids.fa5]: {
+              expiringContracts: false,
+              tierThresholds: true,
+              rebateDue: true,
+              paymentDue: true,
+              offContract: true,
               pricingErrors: true,
               compliance: true,
               emailEnabled: true,
@@ -313,7 +329,7 @@ d("scheduled emails (real Postgres)", () => {
     try {
       await alert({ portal: "facility", facilityId: ids.facA, createdAt: TUESDAY })
       const { sent, send } = recorder()
-      const counts = await run(TUESDAY, new Date(TUESDAY.getTime() - 1000), send)
+      const counts = await run(TUESDAY, send)
       expect(counts.enabled).toBe(false)
       expect(send).not.toHaveBeenCalled()
       expect(sent).toHaveLength(0)
@@ -324,8 +340,7 @@ d("scheduled emails (real Postgres)", () => {
     }
   })
 
-  it("2/10. emails a new facility alert to opted-in, verified, active members of the facility's own org only", async () => {
-    const runStart = new Date(TUESDAY.getTime() - 1000)
+  it("2/10. emails new facility alerts from the last 24h, cron-made or not, to opted-in, verified, active home-org members only", async () => {
     await alert({ portal: "facility", facilityId: ids.facA, alertType: "off_contract", createdAt: TUESDAY })
     await alert({ portal: "facility", facilityId: ids.facA, alertType: "expiring_contract", createdAt: TUESDAY })
     await alert({ portal: "facility", facilityId: ids.facX, alertType: "off_contract", createdAt: TUESDAY })
@@ -333,15 +348,33 @@ d("scheduled emails (real Postgres)", () => {
       portal: "facility",
       facilityId: ids.facA,
       alertType: "off_contract",
-      createdAt: new Date(runStart.getTime() - 60_000),
+      createdAt: new Date(TUESDAY.getTime() - 2 * 3_600_000),
+    })
+    await alert({
+      portal: "facility",
+      facilityId: ids.facA,
+      alertType: "off_contract",
+      createdAt: new Date(TUESDAY.getTime() - 25 * 3_600_000),
     })
     const { sent, send } = recorder()
-    const counts = await run(TUESDAY, runStart, send)
+    const counts = await run(TUESDAY, send)
     const alertMails = sent.filter((s) => s.kind === "alert")
-    expect(alertMails.map((s) => s.to)).toEqual(["fa1@example.com"])
-    expect(counts.alerts).toBe(1)
+    expect(alertMails.map((s) => s.to).sort()).toEqual([
+      "fa1@example.com",
+      "fa1@example.com",
+      "fa5@example.com",
+      "fa5@example.com",
+    ])
+    expect(counts.alerts).toBe(4)
     expect(sent.some((s) => s.to.startsWith("fa3") || s.to.startsWith("fa4") || s.to.startsWith("fx1"))).toBe(false)
     expect(to(sent, "alert", "fb1@example.com")).toHaveLength(0)
+    expect(to(sent, "renewal", "fa5@example.com")).toHaveLength(0)
+
+    const rows = await prisma.emailSend.findMany({ select: { createdAt: true, sentAt: true } })
+    for (const r of rows) {
+      expect(Math.abs(r.createdAt.getTime() - Date.now())).toBeLessThan(10 * 60_000)
+      expect(Math.abs((r.sentAt ?? r.createdAt).getTime() - Date.now())).toBeLessThan(10 * 60_000)
+    }
 
     const renewals = to(sent, "renewal", "fa1@example.com").map((s) => s.subject).sort()
     expect(renewals).toEqual([
@@ -355,7 +388,7 @@ d("scheduled emails (real Postgres)", () => {
 
   it("6/7. sends renewal reminders: facility owners, vendor primary by division, never the grouped secondary vendor", async () => {
     const { sent, send } = recorder()
-    await run(TUESDAY, TUESDAY, send)
+    await run(TUESDAY, send)
     expect(sent.filter((s) => s.kind === "renewal")).toHaveLength(0)
 
     const fa1 = await prisma.emailSend.findMany({
@@ -371,7 +404,7 @@ d("scheduled emails (real Postgres)", () => {
 
   it("5. a second run sends nothing again", async () => {
     const { sent, send } = recorder()
-    await run(new Date(TUESDAY.getTime() + 3_600_000), new Date(TUESDAY.getTime() - 1000), send)
+    await run(new Date(TUESDAY.getTime() + 3_600_000), send)
     expect(sent).toHaveLength(0)
   })
 
@@ -381,7 +414,7 @@ d("scheduled emails (real Postgres)", () => {
       data: { expirationDate: new Date(Date.UTC(2026, 11, 8) + 85 * DAY) },
     })
     const { sent, send } = recorder()
-    await run(TUESDAY, TUESDAY, send)
+    await run(TUESDAY, send)
     const fa1 = to(sent, "renewal", "fa1@example.com")
     expect(fa1).toHaveLength(1)
     expect(fa1[0].subject).toContain("Mail cU")
@@ -390,18 +423,18 @@ d("scheduled emails (real Postgres)", () => {
 
   it("8/12. sends the weekly digest once on Monday from 13:00 UTC, per facility, with only that facility's figures", async () => {
     const tuesday = recorder()
-    await run(new Date("2026-12-15T14:00:00Z"), new Date("2026-12-15T14:00:00Z"), tuesday.send)
+    await run(new Date("2026-12-15T14:00:00Z"), tuesday.send)
     expect(tuesday.sent.filter((s) => s.kind === "digest")).toHaveLength(0)
 
     const early = recorder()
-    await run(new Date("2026-12-14T12:00:00Z"), new Date("2026-12-14T12:00:00Z"), early.send)
+    await run(new Date("2026-12-14T12:00:00Z"), early.send)
     expect(early.sent.filter((s) => s.kind === "digest")).toHaveLength(0)
 
     const first = recorder()
-    await run(MONDAY, MONDAY, first.send)
+    await run(MONDAY, first.send)
     const digests = first.sent.filter((s) => s.kind === "digest")
     expect(digests.map((s) => s.to).sort()).toEqual(
-      ["fa1@example.com", "fa2@example.com", "fb1@example.com"],
+      ["fa1@example.com", "fa2@example.com", "fa5@example.com", "fb1@example.com"],
     )
     const facA = digests.find((s) => s.to === "fa1@example.com")!
     expect(facA.subject).toBe("[TYDEi] Weekly Summary for Mail Facility A")
@@ -410,7 +443,7 @@ d("scheduled emails (real Postgres)", () => {
     expect(facA.html).toContain("Rebates earned YTD (cash + capital)")
 
     const again = recorder()
-    await run(new Date("2026-12-14T15:00:00Z"), new Date("2026-12-14T15:00:00Z"), again.send)
+    await run(new Date("2026-12-14T15:00:00Z"), again.send)
     expect(again.sent.filter((s) => s.kind === "digest")).toHaveLength(0)
   })
 
@@ -451,7 +484,7 @@ d("scheduled emails (real Postgres)", () => {
       metadata: { facility_name: "Mail Facility A", contract_name: "Mail cA" },
     })
     const { sent, send } = recorder()
-    await run(runStart, runStart, send)
+    await run(runStart, send)
     const alertMails = sent.filter((s) => s.kind === "alert")
     expect(alertMails.map((s) => s.to).sort()).toEqual(["vA@example.com", "vsuper@example.com"])
     expect(alertMails[0].html).toContain("Mail Facility A")
@@ -483,7 +516,7 @@ d("scheduled emails (real Postgres)", () => {
       })
     }
     const { sent, send } = recorder()
-    await run(runStart, runStart, send)
+    await run(runStart, send)
     const mails = to(sent, "alert", "fb1@example.com")
     expect(mails).toHaveLength(5)
     const titles = mails.map((m) => m.subject)
@@ -491,6 +524,15 @@ d("scheduled emails (real Postgres)", () => {
       (await prisma.alert.findFirstOrThrow({ where: { title: subject.split(": ").slice(1).join(": ") } })).severity
     expect(await Promise.all(titles.slice(0, 2).map(sevOf))).toEqual(["high", "high"])
     expect(await Promise.all(titles.slice(2).map(sevOf))).toEqual(["medium", "medium", "medium"])
+
+    const skipped = await prisma.emailSend.findMany({
+      where: { recipient: ids.fb1, kind: "alert", skipped: true },
+    })
+    expect(skipped).toHaveLength(3)
+    expect(skipped.every((r) => r.sentAt !== null)).toBe(true)
+    const later = recorder()
+    await run(new Date(runStart.getTime() + 3_600_000), later.send)
+    expect(to(later.sent, "alert", "fb1@example.com")).toHaveLength(0)
   })
 
   it("9. a Resend failure is logged without the address, writes no claim, the others still go, and the next run retries", async () => {
@@ -506,7 +548,7 @@ d("scheduled emails (real Postgres)", () => {
     const failing = recorder((input) =>
       input.to === "vA@example.com" ? new EmailSendErrorCtor("mailbox unavailable", "application_error", 500) : null,
     )
-    const counts = await run(runStart, runStart, failing.send)
+    const counts = await run(runStart, failing.send)
     expect(failing.sent.filter((s) => s.kind === "alert").map((s) => s.to).sort()).toEqual([
       "vB@example.com",
       "vsuper@example.com",
@@ -518,7 +560,7 @@ d("scheduled emails (real Postgres)", () => {
     consoleError.mockRestore()
 
     const retry = recorder()
-    await run(new Date(runStart.getTime() + 3_600_000), runStart, retry.send)
+    await run(new Date(runStart.getTime() + 3_600_000), retry.send)
     expect(retry.sent.filter((s) => s.kind === "alert").map((s) => s.to)).toEqual(["vA@example.com"])
   })
 
@@ -528,9 +570,115 @@ d("scheduled emails (real Postgres)", () => {
     await alert({ portal: "facility", facilityId: ids.facA, alertType: "rebate_due", createdAt: runStart })
     const first = recorder()
     const second = recorder()
-    await Promise.all([run(runStart, runStart, first.send), run(runStart, runStart, second.send)])
+    await Promise.all([run(runStart, first.send), run(runStart, second.send)])
     const all = [...first.sent, ...second.sent].filter((s) => s.kind === "alert")
-    expect(all.map((s) => s.to).sort()).toEqual(["fa1@example.com", "fa2@example.com", "fb1@example.com"])
+    expect(all.map((s) => s.to).sort()).toEqual([
+      "fa1@example.com",
+      "fa2@example.com",
+      "fa5@example.com",
+      "fb1@example.com",
+    ])
     expect(new Set(all.map((s) => s.idempotencyKey)).size).toBe(all.length)
+  })
+
+  it("1. a sent alert key lapses after 30 days, so the same dedupe key in a later period emails again", async () => {
+    const now = new Date(TUESDAY.getTime() + 6 * 3_600_000)
+    const first = await alert({
+      portal: "facility",
+      facilityId: ids.facB,
+      alertType: "rebate_due",
+      createdAt: now,
+      metadata: { dedupeKey: "rebate_due:lapse-contract" },
+    })
+    const r1 = recorder()
+    await run(now, r1.send)
+    expect(to(r1.sent, "alert", "fb1@example.com")).toHaveLength(1)
+    await prisma.alert.update({ where: { id: first.id }, data: { status: "resolved" } })
+
+    const key = `alert:facility:${ids.facB}:rebate_due:lapse-contract`
+    await prisma.emailSend.updateMany({
+      where: { key, recipient: ids.fb1 },
+      data: { sentAt: new Date(Date.now() - 29 * DAY) },
+    })
+    const later = new Date(now.getTime() + 3_600_000)
+    await alert({
+      portal: "facility",
+      facilityId: ids.facB,
+      alertType: "rebate_due",
+      createdAt: later,
+      metadata: { dedupeKey: "rebate_due:lapse-contract" },
+    })
+    const r2 = recorder()
+    await run(later, r2.send)
+    expect(to(r2.sent, "alert", "fb1@example.com")).toHaveLength(0)
+
+    await prisma.emailSend.updateMany({
+      where: { key, recipient: ids.fb1 },
+      data: { sentAt: new Date(Date.now() - 31 * DAY) },
+    })
+    const r3 = recorder()
+    await run(new Date(later.getTime() + 60_000), r3.send)
+    expect(to(r3.sent, "alert", "fb1@example.com")).toHaveLength(1)
+  })
+
+  it("5. a claim takes the real clock, so a run whose now is hours ahead cannot reclaim a fresh in-flight claim", async () => {
+    const now = new Date(TUESDAY.getTime() + 8 * 3_600_000)
+    const a = await alert({
+      portal: "facility",
+      facilityId: ids.facB,
+      alertType: "off_contract",
+      createdAt: now,
+    })
+    const key = `alert:facility:${ids.facB}:${(a.metadata as { dedupeKey: string }).dedupeKey}`
+    await prisma.emailSend.create({ data: { kind: "alert", key, recipient: ids.fb1 } })
+    const r = recorder()
+    await run(new Date(now.getTime() + 3 * 3_600_000), r.send)
+    expect(to(r.sent, "alert", "fb1@example.com")).toHaveLength(0)
+    await prisma.emailSend.updateMany({
+      where: { key, recipient: ids.fb1 },
+      data: { createdAt: new Date(Date.now() - 2 * 3_600_000) },
+    })
+    const retry = recorder()
+    await run(new Date(now.getTime() + 3 * 3_600_000), retry.send)
+    expect(to(retry.sent, "alert", "fb1@example.com")).toHaveLength(1)
+  })
+
+  it("4. stops at the per-run send cap and leaves the rest for the next run", async () => {
+    const now = new Date(TUESDAY.getTime() + 12 * 3_600_000)
+    await alert({ portal: "facility", facilityId: ids.facB, alertType: "compliance", createdAt: now })
+    await alert({ portal: "facility", facilityId: ids.facB, alertType: "pricing_error", createdAt: now })
+    const vi1 = vi.spyOn(console, "info").mockImplementation(() => undefined)
+    const capped = recorder()
+    const counts = await run(now, capped.send, { maxSends: 1 })
+    expect(capped.sent.filter((s) => s.kind === "alert")).toHaveLength(1)
+    expect(counts.budgetExhausted).toBe(true)
+    vi1.mockRestore()
+    const rest = recorder()
+    const next = await run(new Date(now.getTime() + 3_600_000), rest.send)
+    expect(rest.sent.filter((s) => s.kind === "alert")).toHaveLength(1)
+    expect(next.budgetExhausted).toBe(false)
+  })
+
+  it("9. prunes sent rows older than 120 days, keeping renewal keys whose term has not ended", async () => {
+    const old = new Date(Date.now() - 121 * DAY)
+    const recent = new Date(Date.now() - 10 * DAY)
+    const future = new Date(Date.now() + 200 * DAY).toISOString()
+    const past = new Date(Date.now() - 5 * DAY).toISOString()
+    await prisma.emailSend.createMany({
+      data: [
+        { kind: "alert", key: "prune:alert-old", recipient: "u", sentAt: old, createdAt: old },
+        { kind: "alert", key: "prune:alert-recent", recipient: "u", sentAt: recent, createdAt: recent },
+        { kind: "digest", key: "prune:digest-old", recipient: "u", sentAt: old, createdAt: old },
+        { kind: "renewal", key: `renewal:prune-ended:${past}:180`, recipient: "u", sentAt: old, createdAt: old },
+        { kind: "renewal", key: `renewal:prune-live:${future}:180`, recipient: "u", sentAt: old, createdAt: old },
+        { kind: "alert", key: "prune:unsent-old", recipient: "u", sentAt: null, createdAt: old },
+      ],
+    })
+    const counts = await run(new Date(TUESDAY.getTime() + 20 * 3_600_000), recorder().send)
+    expect(counts.pruned).toBe(4)
+    const left = await prisma.emailSend.findMany({ where: { recipient: "u" }, select: { key: true } })
+    expect(left.map((r) => r.key).sort()).toEqual(
+      ["prune:alert-recent", `renewal:prune-live:${future}:180`].sort(),
+    )
   })
 })

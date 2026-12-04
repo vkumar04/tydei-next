@@ -1,3 +1,4 @@
+import "server-only"
 import { prisma } from "@/lib/db"
 import type { AlertType, Prisma } from "@/lib/generated/prisma/client"
 import { excludeNonInboxAlerts, OPEN_ALERT_STATUSES } from "@/lib/alerts/alert-scope"
@@ -54,12 +55,12 @@ export function alertEmailKey(
   return `alert:${portal}:${tenantId}:${metadataString(alert.metadata, "dedupeKey") ?? alert.id}`
 }
 
-export function pickAlertsForRecipient<T extends AlertCandidate>(
+export function splitAlertsForRecipient<T extends AlertCandidate>(
   alerts: readonly T[],
   keyOf: (a: T) => string,
   isClaimed: (key: string) => boolean,
   cap: number = ALERT_EMAILS_PER_RECIPIENT,
-): T[] {
+): { picked: T[]; overCap: T[] } {
   const seen = new Set<string>()
   const ordered = [...alerts].sort(
     (a, b) =>
@@ -67,15 +68,25 @@ export function pickAlertsForRecipient<T extends AlertCandidate>(
       b.createdAt.getTime() - a.createdAt.getTime() ||
       a.id.localeCompare(b.id),
   )
-  const out: T[] = []
+  const picked: T[] = []
+  const overCap: T[] = []
   for (const a of ordered) {
     const key = keyOf(a)
     if (seen.has(key) || isClaimed(key)) continue
     seen.add(key)
-    out.push(a)
-    if (out.length >= cap) break
+    if (picked.length < cap) picked.push(a)
+    else overCap.push(a)
   }
-  return out
+  return { picked, overCap }
+}
+
+export function pickAlertsForRecipient<T extends AlertCandidate>(
+  alerts: readonly T[],
+  keyOf: (a: T) => string,
+  isClaimed: (key: string) => boolean,
+  cap: number = ALERT_EMAILS_PER_RECIPIENT,
+): T[] {
+  return splitAlertsForRecipient(alerts, keyOf, isClaimed, cap).picked
 }
 
 const NEW_ALERT_SELECT = {
@@ -95,9 +106,11 @@ const NEW_ALERT_SELECT = {
 
 type NewAlertRow = Prisma.AlertGetPayload<{ select: typeof NEW_ALERT_SELECT }>
 
-function newAlertWhere(runStart: Date): Prisma.AlertWhereInput {
+export const ALERT_LOOKBACK_MS = 24 * 60 * 60 * 1000
+
+function newAlertWhere(now: Date): Prisma.AlertWhereInput {
   return {
-    createdAt: { gte: runStart },
+    createdAt: { gte: new Date(now.getTime() - ALERT_LOOKBACK_MS) },
     status: { in: [...OPEN_ALERT_STATUSES] },
     alertType: { in: EMAILABLE_ALERT_TYPES },
   }
@@ -127,17 +140,21 @@ function vendorAlertProps(a: NewAlertRow): AlertNotificationProps {
   }
 }
 
-function jobsFor(
+async function jobsFor(
   recipient: EmailRecipient,
   alerts: readonly NewAlertRow[],
   keyOf: (a: NewAlertRow) => string,
   claimed: Set<string>,
+  claims: ClaimStore,
   toProps: (a: NewAlertRow) => AlertNotificationProps,
-): ScheduledEmailJob[] {
+): Promise<ScheduledEmailJob[]> {
   const wanted = alerts.filter((a) => wantsAlertEmail(recipient.prefs, a.alertType))
-  const picked = pickAlertsForRecipient(wanted, keyOf, (key) =>
+  const { picked, overCap } = splitAlertsForRecipient(wanted, keyOf, (key) =>
     claimed.has(claimId(key, recipient.userId)),
   )
+  if (overCap.length > 0) {
+    await claims.recordSkipped("alert", overCap.map(keyOf), recipient.userId)
+  }
   return picked.map((a) => ({
     kind: "alert",
     key: keyOf(a),
@@ -148,13 +165,12 @@ function jobsFor(
 }
 
 export async function planFacilityAlertEmails(
-  runStart: Date,
   now: Date,
   claims: ClaimStore,
 ): Promise<ScheduledEmailJob[]> {
   const rows = await prisma.alert.findMany({
     where: {
-      ...newAlertWhere(runStart),
+      ...newAlertWhere(now),
       portalType: "facility",
       facilityId: { not: null },
       AND: excludeNonInboxAlerts(),
@@ -175,22 +191,20 @@ export async function planFacilityAlertEmails(
     const claimed = await claims.liveClaims(
       alerts.map(keyOf),
       audience.recipients.map((r) => r.userId),
-      now,
     )
     for (const recipient of audience.recipients) {
-      jobs.push(...jobsFor(recipient, alerts, keyOf, claimed, facilityAlertProps))
+      jobs.push(...(await jobsFor(recipient, alerts, keyOf, claimed, claims, facilityAlertProps)))
     }
   }
   return jobs
 }
 
 export async function planVendorAlertEmails(
-  runStart: Date,
   now: Date,
   claims: ClaimStore,
 ): Promise<ScheduledEmailJob[]> {
   const vendorRows = await prisma.alert.findMany({
-    where: { ...newAlertWhere(runStart), portalType: "vendor", vendorId: { not: null } },
+    where: { ...newAlertWhere(now), portalType: "vendor", vendorId: { not: null } },
     select: { vendorId: true },
     distinct: ["vendorId"],
   })
@@ -204,7 +218,7 @@ export async function planVendorAlertEmails(
     for (const recipient of audience.recipients) {
       const visible = await prisma.alert.findMany({
         where: {
-          ...newAlertWhere(runStart),
+          ...newAlertWhere(now),
           AND: vendorAlertScope(audience.vendorId, recipient.divisionIds),
         },
         select: NEW_ALERT_SELECT,
@@ -215,11 +229,10 @@ export async function planVendorAlertEmails(
     const claimed = await claims.liveClaims(
       allKeys,
       audience.recipients.map((r) => r.userId),
-      now,
     )
     for (const recipient of audience.recipients) {
       const visible = visibleByRecipient.get(recipient.userId) ?? []
-      jobs.push(...jobsFor(recipient, visible, keyOf, claimed, vendorAlertProps))
+      jobs.push(...(await jobsFor(recipient, visible, keyOf, claimed, claims, vendorAlertProps)))
     }
   }
   return jobs

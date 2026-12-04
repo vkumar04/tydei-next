@@ -28,7 +28,6 @@ export async function GET(request: Request) {
     return new Response("Unauthorized", { status: 401 })
   }
 
-  const runStart = new Date()
   let lifecycle: ExpireContractsResult | null = null
   try {
     lifecycle = await expireContracts()
@@ -88,7 +87,7 @@ export async function GET(request: Request) {
   let emails: ScheduledEmailCounts | null = null
   if (scheduledEmailsEnabled()) {
     try {
-      emails = await runScheduledEmails({ now: new Date(), runStart })
+      emails = await runScheduledEmails({ now: new Date() })
     } catch (err) {
       console.error("[scheduled-emails:run]", err)
     }

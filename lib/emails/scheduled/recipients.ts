@@ -1,3 +1,4 @@
+import "server-only"
 import { prisma } from "@/lib/db"
 import { parseUserNotificationPrefs } from "@/lib/notifications/prefs"
 import { vendorDivisionIdsForTier } from "@/lib/divisions/division-ids-for-tier"

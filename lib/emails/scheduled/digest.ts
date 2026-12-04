@@ -1,3 +1,4 @@
+import "server-only"
 import { prisma } from "@/lib/db"
 import { floorToHour } from "@/lib/dates/floor-to-hour"
 import { dashboardInboxAlertWhere, loadDashboardKPISummary } from "@/lib/dashboard/kpi-summary"
@@ -66,7 +67,7 @@ export async function planDigestEmails(
     const recipients = audience.recipients.filter((r) => r.prefs.emailEnabled)
     if (recipients.length === 0) continue
     const key = digestKey(audience.facilityId, now)
-    const claimed = await claims.liveClaims([key], recipients.map((r) => r.userId), now)
+    const claimed = await claims.liveClaims([key], recipients.map((r) => r.userId))
     const pending = recipients.filter((r) => !claimed.has(claimId(key, r.userId)))
     if (pending.length === 0) continue
     let props: Promise<WeeklyDigestProps> | null = null

@@ -1,41 +1,49 @@
+import "server-only"
 import { prisma } from "@/lib/db"
-import { claimId, STALE_CLAIM_MS, type ClaimStore } from "@/lib/emails/scheduled/types"
-
-function staleBefore(now: Date): Date {
-  return new Date(now.getTime() - STALE_CLAIM_MS)
-}
+import {
+  claimId,
+  claimIsLive,
+  EMAIL_SEND_RETENTION_MS,
+  SENT_CLAIM_LAPSE_MS,
+  type ClaimStore,
+} from "@/lib/emails/scheduled/types"
 
 export const prismaClaimStore: ClaimStore = {
-  async liveClaims(keys, recipients, now) {
+  async liveClaims(keys, recipients) {
     if (keys.length === 0 || recipients.length === 0) return new Set()
     const rows = await prisma.emailSend.findMany({
-      where: {
-        key: { in: [...new Set(keys)] },
-        recipient: { in: [...new Set(recipients)] },
-        OR: [{ sentAt: { not: null } }, { createdAt: { gte: staleBefore(now) } }],
-      },
-      select: { key: true, recipient: true },
+      where: { key: { in: [...new Set(keys)] }, recipient: { in: [...new Set(recipients)] } },
+      select: { key: true, recipient: true, kind: true, sentAt: true, createdAt: true },
     })
-    return new Set(rows.map((r) => claimId(r.key, r.recipient)))
+    const nowMs = Date.now()
+    return new Set(
+      rows.filter((r) => claimIsLive(r, nowMs)).map((r) => claimId(r.key, r.recipient)),
+    )
   },
 
-  async claim(kind, key, recipient, now) {
-    const created = await prisma.emailSend.createMany({
-      data: [{ kind, key, recipient, createdAt: now }],
+  async claim(kind, key, recipient) {
+    const [created] = await prisma.emailSend.createManyAndReturn({
+      data: [{ kind, key, recipient, createdAt: new Date() }],
       skipDuplicates: true,
+      select: { id: true },
     })
-    if (created.count === 1) return true
+    if (created) return created.id
+    const existing = await prisma.emailSend.findUnique({
+      where: { key_recipient: { key, recipient } },
+      select: { id: true, kind: true, sentAt: true, createdAt: true },
+    })
+    if (!existing || claimIsLive(existing, Date.now())) return null
     const reclaimed = await prisma.emailSend.updateMany({
-      where: { key, recipient, sentAt: null, createdAt: { lt: staleBefore(now) } },
-      data: { kind, createdAt: now },
+      where: { id: existing.id, sentAt: existing.sentAt, createdAt: existing.createdAt },
+      data: { kind, sentAt: null, skipped: false, createdAt: new Date() },
     })
-    return reclaimed.count === 1
+    return reclaimed.count === 1 ? existing.id : null
   },
 
-  async markSent(key, recipient, now) {
+  async markSent(key, recipient) {
     await prisma.emailSend.updateMany({
       where: { key, recipient },
-      data: { sentAt: now },
+      data: { sentAt: new Date(), skipped: false },
     })
   },
 
@@ -43,8 +51,9 @@ export const prismaClaimStore: ClaimStore = {
     await prisma.emailSend.deleteMany({ where: { key, recipient, sentAt: null } })
   },
 
-  async record(kind, keys, recipient, now) {
+  async record(kind, keys, recipient) {
     if (keys.length === 0) return
+    const now = new Date()
     await prisma.emailSend.createMany({
       data: keys.map((key) => ({ kind, key, recipient, sentAt: now, createdAt: now })),
       skipDuplicates: true,
@@ -53,5 +62,45 @@ export const prismaClaimStore: ClaimStore = {
       where: { key: { in: keys }, recipient, sentAt: null },
       data: { sentAt: now },
     })
+  },
+
+  async recordSkipped(kind, keys, recipient) {
+    if (keys.length === 0) return
+    const now = new Date()
+    await prisma.emailSend.createMany({
+      data: keys.map((key) => ({ kind, key, recipient, sentAt: now, skipped: true, createdAt: now })),
+      skipDuplicates: true,
+    })
+    const lapse = SENT_CLAIM_LAPSE_MS[kind]
+    if (lapse === undefined) return
+    await prisma.emailSend.updateMany({
+      where: {
+        key: { in: keys },
+        recipient,
+        kind,
+        sentAt: { lt: new Date(now.getTime() - lapse) },
+      },
+      data: { sentAt: now, skipped: true },
+    })
+  },
+
+  async prune() {
+    const now = new Date()
+    const cutoff = new Date(now.getTime() - EMAIL_SEND_RETENTION_MS)
+    const dropped = await prisma.emailSend.deleteMany({
+      where: {
+        OR: [
+          { kind: { in: ["alert", "digest"] }, sentAt: { lt: cutoff } },
+          { sentAt: null, createdAt: { lt: cutoff } },
+        ],
+      },
+    })
+    const renewals = await prisma.$executeRaw`
+      DELETE FROM "email_send"
+      WHERE "kind" = 'renewal'
+        AND "sentAt" < ${cutoff}
+        AND substring("key" from '^renewal:[^:]+:(.+):[0-9]+$')::timestamptz < ${now}
+    `
+    return dropped.count + renewals
   },
 }

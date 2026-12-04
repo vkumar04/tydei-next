@@ -1,3 +1,4 @@
+import "server-only"
 import { prismaClaimStore } from "@/lib/emails/scheduled/claims"
 import { planFacilityAlertEmails, planVendorAlertEmails } from "@/lib/emails/scheduled/alerts"
 import { planFacilityRenewalEmails, planVendorRenewalEmails } from "@/lib/emails/scheduled/renewals"
@@ -6,6 +7,8 @@ import { createScheduledSender } from "@/lib/emails/scheduled/sender"
 import type { ScheduledEmailDeps, ScheduledEmailJob } from "@/lib/emails/scheduled/types"
 
 export const RESEND_MIN_INTERVAL_MS = 250
+export const SCHEDULED_EMAIL_BUDGET_MS = 150_000
+export const SCHEDULED_EMAIL_MAX_SENDS = 500
 
 export function scheduledEmailsEnabled(
   env: Record<string, string | undefined> = process.env,
@@ -20,6 +23,8 @@ export interface ScheduledEmailCounts {
   digests: number
   failures: number
   rateLimited: boolean
+  budgetExhausted: boolean
+  pruned: number
 }
 
 type Part = "alerts" | "renewals" | "digests"
@@ -30,10 +35,12 @@ const defaultDeps: ScheduledEmailDeps = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   clock: () => Date.now(),
   minIntervalMs: RESEND_MIN_INTERVAL_MS,
+  budgetMs: SCHEDULED_EMAIL_BUDGET_MS,
+  maxSends: SCHEDULED_EMAIL_MAX_SENDS,
 }
 
 export async function runScheduledEmails(
-  { now, runStart }: { now: Date; runStart: Date },
+  { now }: { now: Date },
   overrides: Partial<ScheduledEmailDeps> = {},
 ): Promise<ScheduledEmailCounts> {
   const counts: ScheduledEmailCounts = {
@@ -43,18 +50,21 @@ export async function runScheduledEmails(
     digests: 0,
     failures: 0,
     rateLimited: false,
+    budgetExhausted: false,
+    pruned: 0,
   }
   if (!counts.enabled) return counts
 
   const deps: ScheduledEmailDeps = { ...defaultDeps, ...overrides }
-  const sender = createScheduledSender(deps, now)
+  const startedAt = deps.clock()
+  const sender = createScheduledSender(deps)
 
   const parts: Array<[Part, Array<() => Promise<ScheduledEmailJob[]>>]> = [
     [
       "alerts",
       [
-        () => planFacilityAlertEmails(runStart, now, deps.claims),
-        () => planVendorAlertEmails(runStart, now, deps.claims),
+        () => planFacilityAlertEmails(now, deps.claims),
+        () => planVendorAlertEmails(now, deps.claims),
       ],
     ],
     [
@@ -69,14 +79,14 @@ export async function runScheduledEmails(
 
   for (const [part, planners] of parts) {
     for (const plan of planners) {
-      if (sender.stopped) break
+      if (sender.stopped || deps.clock() - startedAt >= deps.budgetMs) break
       try {
         const jobs = await plan()
         for (const job of jobs) {
           const outcome = await sender.deliver(job)
           if (outcome === "sent") counts[part] += 1
           else if (outcome === "failed") counts.failures += 1
-          else if (outcome === "rate_limited") break
+          else if (outcome === "stopped") break
         }
       } catch (err) {
         counts.failures += 1
@@ -84,6 +94,14 @@ export async function runScheduledEmails(
       }
     }
   }
-  counts.rateLimited = sender.stopped
+  counts.rateLimited = sender.stopReason === "rate_limited"
+  counts.budgetExhausted =
+    sender.stopReason === "budget" || deps.clock() - startedAt >= deps.budgetMs
+
+  try {
+    counts.pruned = await deps.claims.prune()
+  } catch (err) {
+    console.error("[scheduled-emails:retention]", err)
+  }
   return counts
 }

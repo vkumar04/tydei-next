@@ -1,3 +1,4 @@
+import "server-only"
 import { CAPITAL_SPLIT_CONTRACT_SELECT, loadTieInCapitalTargets } from "@/lib/contracts/rebate-capital-filter"
 import { prisma } from "@/lib/db"
 import { excludeNonInboxAlerts } from "@/lib/alerts/alert-scope"

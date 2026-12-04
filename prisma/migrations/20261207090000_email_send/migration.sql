@@ -5,6 +5,7 @@ CREATE TABLE "email_send" (
     "key" TEXT NOT NULL,
     "recipient" TEXT NOT NULL,
     "sentAt" TIMESTAMP(3),
+    "skipped" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "email_send_pkey" PRIMARY KEY ("id")

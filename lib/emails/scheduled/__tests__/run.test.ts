@@ -40,9 +40,11 @@ describe("SCHEDULED_EMAILS kill switch", () => {
       markSent: vi.fn(),
       release: vi.fn(),
       record: vi.fn(),
+      recordSkipped: vi.fn(),
+      prune: vi.fn(),
     }
     const now = new Date("2026-12-07T14:00:00Z")
-    const counts = await runScheduledEmails({ now, runStart: now }, { send, claims })
+    const counts = await runScheduledEmails({ now }, { send, claims })
     expect(counts).toEqual({
       enabled: false,
       alerts: 0,
@@ -50,10 +52,14 @@ describe("SCHEDULED_EMAILS kill switch", () => {
       digests: 0,
       failures: 0,
       rateLimited: false,
+      budgetExhausted: false,
+      pruned: 0,
     })
     expect(send).not.toHaveBeenCalled()
     expect(claims.claim).not.toHaveBeenCalled()
     expect(claims.record).not.toHaveBeenCalled()
+    expect(claims.recordSkipped).not.toHaveBeenCalled()
+    expect(claims.prune).not.toHaveBeenCalled()
     expect(prismaAccess).not.toHaveBeenCalled()
   })
 })
