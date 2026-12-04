@@ -1,5 +1,5 @@
 import { canonicalizePayorWords } from "./payor-name"
-import { reimbursementBasisSplit } from "./priced-margin"
+import { pricedCaseMargin } from "./priced-margin"
 import type { ReimbursementBasis } from "./reimbursement-basis"
 
 export type PayorType =
@@ -19,13 +19,8 @@ export interface CaseWithPayor {
 export interface PayorMixSummary {
   shares: Record<PayorType, number>
   reimbursementByPayor: Record<PayorType, number>
-  estimatedReimbursementByPayor: Record<PayorType, number>
-  estimatedCasesByPayor: Record<PayorType, number>
   totalCases: number
   totalReimbursement: number
-  contractedReimbursement: number
-  estimatedReimbursement: number
-  estimatedCaseCount: number
   casesWithoutPayor: number
 }
 
@@ -111,10 +106,6 @@ function matchesMedicaidManagedBrand(text: string): boolean {
   )
 }
 
-export function hasCommercialPayorBrand(text: string): boolean {
-  return matchesAny(COMMERCIAL_BRAND_PATTERNS, text)
-}
-
 const MA_BEFORE_PLAN_TOKEN = /\bma (hmo|ppo|pffs|snp)\b/
 
 const MA_STATE_SUFFIX_PATTERNS = [
@@ -132,12 +123,6 @@ export function isMedicareAdvantageShorthand(text: string): boolean {
   if (matchesMedicaidManagedBrand(text)) return false
   if (matchesAny(MA_STATE_SUFFIX_PATTERNS, text)) return false
   return MA_BEFORE_PLAN_TOKEN.test(text) || MA_SHORTHAND_BRANDS.test(text)
-}
-
-export function isMedicaidManagedBrand(
-  payorClass: string | null | undefined,
-): boolean {
-  return matchesMedicaidManagedBrand(canonicalizePayorWords(payorClass))
 }
 
 export const UNKNOWN_PAYOR_LABEL = "Unknown"
@@ -217,8 +202,6 @@ function emptyPayorRecord(): Record<PayorType, number> {
 export function computePayorMix(cases: CaseWithPayor[]): PayorMixSummary {
   const shares = emptyPayorRecord()
   const reimbursementByPayor = emptyPayorRecord()
-  const estimatedReimbursementByPayor = emptyPayorRecord()
-  const estimatedCasesByPayor = emptyPayorRecord()
   const countByPayor = emptyPayorRecord()
 
   const pricedInput = (c: CaseWithPayor) => ({
@@ -226,7 +209,7 @@ export function computePayorMix(cases: CaseWithPayor[]): PayorMixSummary {
     totalReimbursement: c.totalReimbursement,
     reimbursementBasis: c.reimbursementBasis,
   })
-  const total = reimbursementBasisSplit(cases.map(pricedInput))
+  const total = pricedCaseMargin(cases.map(pricedInput))
 
   let totalClassifiedCases = 0
   let casesWithoutPayor = 0
@@ -240,25 +223,17 @@ export function computePayorMix(cases: CaseWithPayor[]): PayorMixSummary {
   }
 
   for (const p of PAYOR_TYPES) {
-    const split = reimbursementBasisSplit(
+    reimbursementByPayor[p] = pricedCaseMargin(
       cases.filter((c) => c.payorType === p).map(pricedInput),
-    )
-    reimbursementByPayor[p] = split.pricedReimbursement
-    estimatedReimbursementByPayor[p] = split.estimatedReimbursement
-    estimatedCasesByPayor[p] = split.estimatedCaseCount
+    ).pricedReimbursement
     if (totalClassifiedCases > 0) shares[p] = countByPayor[p] / totalClassifiedCases
   }
 
   return {
     shares,
     reimbursementByPayor,
-    estimatedReimbursementByPayor,
-    estimatedCasesByPayor,
     totalCases: cases.length,
     totalReimbursement: total.pricedReimbursement,
-    contractedReimbursement: total.contractedReimbursement,
-    estimatedReimbursement: total.estimatedReimbursement,
-    estimatedCaseCount: total.estimatedCaseCount,
     casesWithoutPayor,
   }
 }

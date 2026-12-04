@@ -185,7 +185,7 @@ describe("getPayorContractMarginSummary — only the contract's own CPTs match",
   it("an in-term case whose CPT the contract does not price is unpriced and adds nothing", async () => {
     m.caseFindMany.mockResolvedValue([
       { id: "c1", payorClass: "Aetna PPO", primaryCptCode: "27447", dateOfSurgery: new Date("2024-05-01"), totalSpend: 800, totalReimbursement: 0, payorContractId: null, procedures: [] },
-      { id: "c2", payorClass: "Commercial", primaryCptCode: null, dateOfSurgery: new Date("2024-05-01"), totalSpend: 50, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "c2", payorClass: "Aetna Choice POS", primaryCptCode: null, dateOfSurgery: new Date("2024-05-01"), totalSpend: 50, totalReimbursement: 0, payorContractId: null, procedures: [] },
       { id: "c3", payorClass: "Aetna", primaryCptCode: "29881", dateOfSurgery: new Date("2025-05-01"), totalSpend: 400, totalReimbursement: 0, payorContractId: null, procedures: [] },
     ])
     const summary = await getPayorContractMarginSummary("pc-1")
@@ -201,8 +201,8 @@ describe("getPayorContractMarginSummary — only the contract's own CPTs match",
   })
 })
 
-describe("getPayorContractMarginSummary — only cases compatible with the contract count", () => {
-  it("drops Medicare, self-pay, blank and other-payor cases before counting", async () => {
+describe("getPayorContractMarginSummary — every unlinked in-term case counts, whatever its payor", () => {
+  it("counts every payor's in-term case and leaves off only a case linked to another contract", async () => {
     m.contractFindMany.mockResolvedValue(FACILITY_CONTRACTS)
     m.contractFindFirst.mockResolvedValue({
       id: "pc-1",
@@ -217,12 +217,14 @@ describe("getPayorContractMarginSummary — only cases compatible with the contr
     const at = new Date("2024-05-01")
     m.caseFindMany.mockResolvedValue([
       { id: "aetna", payorClass: "Aetna PPO", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
-      { id: "pooled", payorClass: "Cigna", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "cigna", payorClass: "Cigna", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
       { id: "anthem", payorClass: "Anthem BCBS", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
       { id: "medicare", payorClass: "Medicare", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
       { id: "ma", payorClass: "Medicare Advantage", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
       { id: "self", payorClass: "Self-Pay", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
       { id: "blank", payorClass: null, primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: null, procedures: [] },
+      { id: "linked-elsewhere", payorClass: "Aetna PPO", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: "pc-2", procedures: [] },
+      { id: "linked-here", payorClass: "Self-Pay", primaryCptCode: "29881", dateOfSurgery: at, totalSpend: 100, totalReimbursement: 0, payorContractId: "pc-1", procedures: [] },
     ])
     const summary = await getPayorContractMarginSummary("pc-1")
     expect(m.contractFindMany.mock.calls[0]![0].where).toEqual({
@@ -230,10 +232,10 @@ describe("getPayorContractMarginSummary — only cases compatible with the contr
       status: { in: ["active", "expired"] },
     })
     expect(summary).toMatchObject({
-      totalCases: 2,
-      pricedCases: 2,
-      estReimbursement: 2000,
-      totalSpend: 200,
+      totalCases: 8,
+      pricedCases: 8,
+      estReimbursement: 8000,
+      totalSpend: 800,
     })
   })
 })

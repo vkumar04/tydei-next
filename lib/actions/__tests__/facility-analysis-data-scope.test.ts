@@ -172,7 +172,7 @@ describe("getFacilityAnalysisData — scope", () => {
     expect(d.netRevenue).toBeGreaterThan(d.annualizedVendorSpend)
     expect(d.measuredReimbursement).toBeCloseTo(300 * (12 / d.windowMonths), 4)
     expect(d.annualCaseVolume).toBe(Math.round(1 * (12 / d.windowMonths)))
-    expect(d.reimbursementCoverage).toEqual({ withRate: 1, estimated: 0, totalCases: 1 })
+    expect(d.reimbursementCoverage).toEqual({ withRate: 1, totalCases: 1 })
     expect(d.avgCoveredCaseReimbursement).toBe(300)
   })
 
@@ -206,39 +206,29 @@ describe("getFacilityAnalysisData — facility margin", () => {
     }
   }
 
-  it("measures margin on priced cases only, through pricedCaseMargin", async () => {
+  it("is the priced-case margin when measured revenue covers supply spend", async () => {
     caseFindManyMock.mockResolvedValue([
-      caseRow(300, 1000),
+      caseRow(300, 2000),
       caseRow(200, 0),
-      caseRow(100, 500),
+      caseRow(100, 1000),
     ])
     const d = await getFacilityAnalysisData()
-    expect(d.avgMarginPct).toBeCloseTo((1500 - 400) / 1500, 10)
-    expect(d.contractedMarginPct).toBeCloseTo((1500 - 400) / 1500, 10)
-    expect(d.reimbursementCoverage).toEqual({ withRate: 2, estimated: 0, totalCases: 3 })
+    expect(d.revenueIsImplied).toBe(false)
+    expect(d.avgMarginPct).toBeCloseTo((3000 - 400) / 3000, 10)
+    expect(d.reimbursementCoverage).toEqual({ withRate: 2, totalCases: 3 })
+    for (const c of d.categories) expect(c.marginPct).toBeCloseTo(d.avgMarginPct, 10)
   })
 
-  it("keeps a priced margin even when revenue is implied", async () => {
+  it("is the flat 70% assumption when revenue is implied", async () => {
     caseFindManyMock.mockResolvedValue([caseRow(500, 300)])
     const d = await getFacilityAnalysisData()
     expect(d.revenueIsImplied).toBe(true)
-    expect(d.avgMarginPct).toBeCloseTo(-200 / 300, 10)
+    expect(d.avgMarginPct).toBe(0.7)
+    for (const c of d.categories) expect(c.marginPct).toBe(0.7)
   })
 
-  it("is null, never a flat 70%, when nothing is priced", async () => {
-    caseFindManyMock.mockResolvedValue([caseRow(300, 0)])
+  it("is the flat 70% assumption with no cases at all", async () => {
     const d = await getFacilityAnalysisData()
-    expect(d.avgMarginPct).toBeNull()
-    expect(d.contractedMarginPct).toBeNull()
-  })
-
-  it("is null with no cases at all", async () => {
-    const d = await getFacilityAnalysisData()
-    expect(d.avgMarginPct).toBeNull()
-  })
-
-  it("category rows carry no margin of their own", async () => {
-    const d = await getFacilityAnalysisData()
-    for (const c of d.categories) expect(c).not.toHaveProperty("marginPct")
+    expect(d.avgMarginPct).toBe(0.7)
   })
 })

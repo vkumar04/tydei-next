@@ -40,10 +40,6 @@ export interface PayorContractMarginSummary {
   unpricedCases: number
   unpricedSpend: number
   linkedOutOfTermCases: number
-  contractedReimbursement: number
-  estimatedReimbursement: number
-  estimatedCases: number
-  contractedMarginPct: number | null
   basisCounts: ReimbursementBasisCounts
 }
 
@@ -145,10 +141,6 @@ export async function getPayorContractMarginSummary(
     unpricedCases: margin.caseCount - margin.pricedCaseCount,
     unpricedSpend: totalSpend - margin.pricedSpend,
     linkedOutOfTermCases,
-    contractedReimbursement: margin.split.contractedReimbursement,
-    estimatedReimbursement: margin.split.estimatedReimbursement,
-    estimatedCases: margin.split.estimatedCaseCount,
-    contractedMarginPct: margin.split.contractedMarginPct,
     basisCounts: reimbursementBasisCounts(basisCases),
   }
 }

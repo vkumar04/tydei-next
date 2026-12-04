@@ -1,6 +1,6 @@
 import { prisma } from "../lib/db"
 import { pricedCaseFields, resolveCaseReimbursement } from "../lib/case-costing/cpt-rate-map"
-import { reimbursementBasisSplit } from "../lib/case-costing/priced-margin"
+import { pricedCaseMargin } from "../lib/case-costing/priced-margin"
 import { loadPayorRateSchedule } from "../lib/case-costing/payor-rate-schedule"
 import { ContractType, RebateMethod } from "../lib/generated/prisma/enums"
 
@@ -317,7 +317,7 @@ const invariants: Invariant[] = [
         where: { facilityId: facility.id },
         include: { procedures: { select: { cptCode: true } } },
       })
-      const priced = reimbursementBasisSplit(
+      const priced = pricedCaseMargin(
         cases.map((c) => ({
           totalSpend: Number(c.totalSpend),
           ...pricedCaseFields(

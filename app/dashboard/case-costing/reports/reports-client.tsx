@@ -50,15 +50,9 @@ import { chartTooltipStyle } from "@/lib/chart-config"
 import { useMountTime } from "@/hooks/use-mount-time"
 import {
   avgMarginPerPricedCase,
-  estimatedCoverageSuffix,
   pricedCaseMargin,
   pricedCoverageLabel,
 } from "@/lib/case-costing/priced-margin"
-import {
-  compactReimbursement,
-  contractedMarginNote,
-  reimbursementHeadline,
-} from "@/lib/case-costing/reimbursement-display"
 import {
   formatCompliancePercent,
   supplyCompliancePercent,
@@ -196,7 +190,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           name,
           cases: list.length,
           pricedCases: priced.pricedCaseCount,
-          estimatedCases: priced.split.estimatedCaseCount,
           totalSpend: list.reduce((s, c) => s + c.totalSpend, 0),
           avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
           complianceRate: supplyCompliancePercent(
@@ -253,8 +246,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           pricedCases: priced.pricedCaseCount,
           spend: list.reduce((s, c) => s + c.totalSpend, 0),
           reimbursement: priced.pricedReimbursement,
-          estimatedReimbursement: priced.split.estimatedReimbursement,
-          estimatedCases: priced.split.estimatedCaseCount,
           pricedMargin: priced.pricedCaseCount > 0 ? priced.pricedMargin : null,
         }
       })
@@ -503,16 +494,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
             </div>
             <p className="text-xs text-muted-foreground">
               {pricedCoverageLabel(report.pricedCaseCount, report.totalCases)}
-              {estimatedCoverageSuffix(report.estimatedCaseCount)}
             </p>
-            {report.estimatedCaseCount > 0 && (
-              <p
-                className="text-xs text-muted-foreground"
-                data-testid="report-reimbursement-split"
-              >
-                Reimbursement {reimbursementHeadline(report)}
-              </p>
-            )}
           </CardContent>
         </Card>
         <Card>
@@ -662,12 +644,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                         </TableCell>
                         <TableCell className="text-right">
                           ${Math.round(m.reimbursement).toLocaleString()}
-                          {m.estimatedCases > 0 && (
-                            <div className="text-xs text-muted-foreground">
-                              {compactReimbursement(m.estimatedReimbursement)} estimated ·{" "}
-                              {m.estimatedCases} case{m.estimatedCases === 1 ? "" : "s"}
-                            </div>
-                          )}
                         </TableCell>
                         <TableCell className="text-right">
                           {m.pricedMargin === null ? (
@@ -685,7 +661,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                           )}
                           <div className="text-xs text-muted-foreground">
                             {pricedCoverageLabel(m.pricedCases, m.cases)}
-                            {estimatedCoverageSuffix(m.estimatedCases)}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -819,18 +794,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                     Margins above cover the{" "}
                     {trueMargin.summary.pricedCaseCount} of{" "}
                     {trueMargin.summary.caseCount} cases with a reimbursement
-                    rate{estimatedCoverageSuffix(trueMargin.summary.estimatedCaseCount)}.
-                    {trueMargin.summary.estimatedCaseCount > 0
-                      ? ` Revenue ${reimbursementHeadline({
-                          contractedReimbursement: trueMargin.summary.contractedRevenue,
-                          estimatedReimbursement: trueMargin.summary.estimatedRevenue,
-                          estimatedCaseCount: trueMargin.summary.estimatedCaseCount,
-                        })}; standard margin ${contractedMarginNote({
-                          contractedMarginPct:
-                            trueMargin.summary.contractedStandardMarginPercent,
-                          estimatedCaseCount: trueMargin.summary.estimatedCaseCount,
-                        })}.`
-                      : ""} Counting every case, with
+                    rate. Counting every case, with
                     unpriced cases as cost and no revenue, standard margin is $
                     {Math.round(
                       trueMargin.summary.standardMargin,

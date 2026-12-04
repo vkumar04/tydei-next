@@ -16,10 +16,8 @@ function emptyData(over: Partial<FacilityAnalysisData> = {}): FacilityAnalysisDa
     netRevenue: 0,
     annualCaseVolume: 0,
     measuredReimbursement: 0,
-    measuredContractedReimbursement: 0,
-    measuredEstimatedReimbursement: 0,
     revenueIsImplied: false,
-    reimbursementCoverage: { withRate: 0, estimated: 0, totalCases: 0 },
+    reimbursementCoverage: { withRate: 0, totalCases: 0 },
     categories: [],
     vendors: [],
     topVendorConcentrationPct: 0,
@@ -87,7 +85,7 @@ describe("seedRevenue — implied revenue must not revert to the rejected figure
       netRevenue: PROXY,
       measuredReimbursement: MEASURED,
       annualCaseVolume: CASES,
-      reimbursementCoverage: { withRate: CASES, estimated: 0, totalCases: CASES },
+      reimbursementCoverage: { withRate: CASES, totalCases: CASES },
       revenueIsImplied: true,
       hasData: true,
     })
@@ -97,20 +95,16 @@ describe("seedRevenue — implied revenue must not revert to the rejected figure
     expect(seedRevenue(impliedData()).mode).toBe("manual")
   })
 
-  it("seeds the PROXY per case uncapped, not the measured or priced-case figure", () => {
-    const { avgReimbursementPerCase, implied } = seedRevenue(impliedData())
-    expect(PROXY / CASES).toBeGreaterThan(AVG_REIMBURSEMENT_SLIDER_MAX)
-    expect(avgReimbursementPerCase).toBeCloseTo(PROXY / CASES, 6)
-    expect(avgReimbursementPerCase * CASES).toBeCloseTo(PROXY, 4)
-    expect(implied).toBe(true)
-    expect(Math.round(avgReimbursementPerCase * CASES)).not.toBe(MEASURED)
+  it("reproduces the PROXY, not the measured figure the loader rejected", () => {
+    const { avgReimbursementPerCase } = seedRevenue(impliedData())
+    const manualNetRevenue = avgReimbursementPerCase * CASES
+    expect(Math.round(manualNetRevenue)).toBe(Math.round(PROXY))
+    expect(Math.round(manualNetRevenue)).not.toBe(MEASURED)
   })
 
-  it("ignores a priced-case average while revenue is implied", () => {
-    const { avgReimbursementPerCase } = seedRevenue({
-      ...impliedData(),
-      avgCoveredCaseReimbursement: 9_000,
-    })
+  it("seeds the per-case proxy uncapped", () => {
+    const { avgReimbursementPerCase } = seedRevenue(impliedData())
+    expect(PROXY / CASES).toBeGreaterThan(AVG_REIMBURSEMENT_SLIDER_MAX)
     expect(avgReimbursementPerCase).toBeCloseTo(PROXY / CASES, 6)
   })
 
@@ -119,19 +113,6 @@ describe("seedRevenue — implied revenue must not revert to the rejected figure
     expect(avgReimbursementSliderMax(avgReimbursementPerCase)).toBe(avgReimbursementPerCase)
     expect(avgReimbursementSliderMax(25_000)).toBe(AVG_REIMBURSEMENT_SLIDER_MAX)
     expect(avgReimbursementSliderMax(150_000, 180_000)).toBe(180_000)
-  })
-
-  it("keeps an implied per-case seed below the cap as is", () => {
-    const small = emptyData({
-      currentVendorSpend: 300_000,
-      netRevenue: 1_000_000,
-      annualCaseVolume: 40,
-      revenueIsImplied: true,
-      hasData: true,
-    })
-    const { avgReimbursementPerCase, implied } = seedRevenue(small)
-    expect(avgReimbursementPerCase).toBe(25_000)
-    expect(implied).toBe(true)
   })
 
   it("never renders net revenue below the facility's own supply spend", () => {
@@ -145,14 +126,13 @@ describe("seedRevenue — implied revenue must not revert to the rejected figure
       netRevenue: 5_000_000,
       measuredReimbursement: 5_000_000,
       annualCaseVolume: 100,
-      reimbursementCoverage: { withRate: 50, estimated: 0, totalCases: 100 },
+      reimbursementCoverage: { withRate: 50, totalCases: 100 },
       revenueIsImplied: false,
       hasData: true,
     })
-    const { mode, avgReimbursementPerCase, implied } = seedRevenue(coherent)
+    const { mode, avgReimbursementPerCase } = seedRevenue(coherent)
     expect(mode).toBe("actuals")
     expect(avgReimbursementPerCase).toBe(5_000_000 / 50)
-    expect(implied).toBe(false)
   })
 })
 
@@ -166,7 +146,7 @@ describe("no case data — spend must still produce coherent revenue", () => {
       netRevenue: PROXY,
       annualCaseVolume: 0,
       measuredReimbursement: 0,
-      reimbursementCoverage: { withRate: 0, estimated: 0, totalCases: 0 },
+      reimbursementCoverage: { withRate: 0, totalCases: 0 },
       revenueIsImplied: true,
       hasData: true,
     })

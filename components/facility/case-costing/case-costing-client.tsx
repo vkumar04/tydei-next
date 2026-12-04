@@ -81,10 +81,6 @@ export function CaseCostingClient({
       avgMarginPct: averages?.avgMarginPct ?? null,
       pricedCaseCount: averages?.pricedCaseCount ?? 0,
       marginCaseCount: averages?.caseCount ?? 0,
-      contractedReimbursement: averages?.contractedReimbursement ?? 0,
-      estimatedReimbursement: averages?.estimatedReimbursement ?? 0,
-      estimatedCaseCount: averages?.estimatedCaseCount ?? 0,
-      contractedMarginPct: averages?.contractedMarginPct ?? null,
       onContractPct: summary?.compliancePercent ?? 0,
       lowComplianceCases: summary?.casesWithLowCompliance ?? 0,
     }
@@ -100,10 +96,6 @@ export function CaseCostingClient({
         avgMarginPct={heroStats.avgMarginPct}
         pricedCaseCount={heroStats.pricedCaseCount}
         marginCaseCount={heroStats.marginCaseCount}
-        contractedReimbursement={heroStats.contractedReimbursement}
-        estimatedReimbursement={heroStats.estimatedReimbursement}
-        estimatedCaseCount={heroStats.estimatedCaseCount}
-        contractedMarginPct={heroStats.contractedMarginPct}
         onContractPct={heroStats.onContractPct}
         lowComplianceCases={heroStats.lowComplianceCases}
         scopeLabel={facilityName}

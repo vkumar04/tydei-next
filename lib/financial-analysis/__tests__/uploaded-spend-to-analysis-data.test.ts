@@ -59,12 +59,3 @@ describe("aggregateUploadedSpend", () => {
     expect(d.vendors).toHaveLength(1)
   })
 })
-
-describe("aggregateUploadedSpend — margin", () => {
-  it("has no measured margin, so the dashboard falls back to the labelled assumption", () => {
-    const d = aggregateUploadedSpend([{ category: "Spine", vendor: "Alpha", spend: 1_000 }])
-    expect(d.avgMarginPct).toBeNull()
-    expect(d.contractedMarginPct).toBeNull()
-    for (const c of d.categories) expect(c).not.toHaveProperty("marginPct")
-  })
-})

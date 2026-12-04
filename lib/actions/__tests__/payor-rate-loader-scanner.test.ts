@@ -439,37 +439,35 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
       "lib/actions/case-costing/true-margin.ts": /pricedCaseMargin\(/,
       "lib/actions/case-costing/payor-margin.ts": /pricedCaseMargin\(/,
       "lib/actions/payor-contracts.ts": /pricedCaseMargin\(/,
-      "lib/actions/facility-analysis-data.ts": /reimbursementBasisSplit\(/,
-      "lib/actions/vendor-prospective.ts": /reimbursementBasisSplit\(/,
-      "lib/case-costing/payor-mix.ts": /reimbursementBasisSplit\(/,
+      "lib/actions/facility-analysis-data.ts": /pricedCaseMargin\(/,
+      "lib/case-costing/payor-mix.ts": /pricedCaseMargin\(/,
       "lib/case-costing/surgeon-derivation.ts": /pricedCaseMargin\(/,
       "lib/case-costing/facility-averages.ts": /pricedCaseMargin\(/,
       "lib/case-costing/surgeon-comparison.ts": /pricedCaseMargin\(/,
       "lib/pdf/surgeon-scorecard-data.ts": /pricedCaseMargin\(/,
-      "scripts/qa-sanity.ts": /reimbursementBasisSplit\(/,
+      "scripts/qa-sanity.ts": /pricedCaseMargin\(/,
     }
     for (const [rel, reducer] of Object.entries(reducers)) {
       expect(readFileSync(join(ROOT, rel), "utf8"), `${rel}`).toMatch(reducer)
     }
     const owner = readFileSync(join(ROOT, "lib/case-costing/priced-margin.ts"), "utf8")
-    expect(owner).toMatch(/const split = reimbursementBasisSplit\(cases\)/)
+    expect(owner).toMatch(/export function pricedCaseMargin\(/)
   })
 
   it("the basis comes from the contract selection, not a second heuristic", () => {
     const resolver = readFileSync(join(ROOT, "lib/case-costing/cpt-rate-map.ts"), "utf8")
     expect(resolver).toMatch(/payorContractSelectionForCase\(contracts, c\)/)
     expect(resolver).toMatch(/basis: selection\.basis/)
-    expect(resolver).not.toMatch(/payorNameMatches\([^)]*payorClass/)
     const offenders: string[] = []
     for (const root of SCAN_ROOTS) {
       for (const path of files(join(ROOT, root))) {
         const rel = relative(ROOT, path)
         if (rel.startsWith("lib/case-costing/")) continue
         const src = readFileSync(path, "utf8")
-        if (/reimbursementBasis:\s*"(stored|linked|name_matched|pooled|none)"/.test(src)) {
+        if (/reimbursementBasis:\s*"(stored|linked|pooled|none)"/.test(src)) {
           offenders.push(rel)
         }
-        if (/\bbasis:\s*"(stored|linked|name_matched|pooled)"/.test(src)) offenders.push(rel)
+        if (/\bbasis:\s*"(stored|linked|pooled)"/.test(src)) offenders.push(rel)
       }
     }
     expect(offenders).toEqual([])
@@ -677,7 +675,6 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
       "lib/actions/case-costing/surgeons.ts",
       "lib/pdf/surgeon-scorecard-data.ts",
       "lib/actions/facility-analysis-data.ts",
-      "lib/actions/vendor-prospective.ts",
       "lib/actions/case-costing/payor-mix.ts",
       "scripts/qa-sanity.ts",
     ]

@@ -11,7 +11,7 @@ describe("computeFacilityAverages", () => {
     expect(r.avgMarginPct).toBeNull()
     expect(r.caseCount).toBe(0)
     expect(r.pricedCaseCount).toBe(0)
-    expect(r).not.toHaveProperty("avgTimeInOrMinutes")
+    expect(r.avgTimeInOrMinutes).toBeNull()
   })
 
   it("single case → averages equal the single case values", () => {

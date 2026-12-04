@@ -1,4 +1,3 @@
-import { surgeonMarginPct } from "../priced-margin"
 import { describe, it, expect } from "vitest"
 import {
   aggregateSurgeonComparison,
@@ -44,7 +43,7 @@ describe("aggregateSurgeonComparison", () => {
     expect(row("A").totalCases).toBe(2)
     expect(row("A").pricedCases).toBe(1)
     expect(row("A").avgSpendPerCase).toBe(2_000)
-    expect(row("A").marginPercent).toBeNull()
+    expect(row("A").marginPercent).toBe(75)
     expect(row("A").avgMarginPerPricedCase).toBe(3_000)
   })
 
@@ -59,9 +58,7 @@ describe("aggregateSurgeonComparison", () => {
       const expected = pricedCaseMargin(
         cases.filter((x) => x.surgeonName === r.surgeonName && x.primaryCptCode === "27447"),
       )
-      expect(r.marginPercent).toBe(
-        surgeonMarginPct(expected.marginPct, expected.pricedCaseCount),
-      )
+      expect(r.marginPercent).toBe(expected.marginPct)
       expect(r.pricedCases).toBe(expected.pricedCaseCount)
     }
   })

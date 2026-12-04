@@ -7,71 +7,26 @@ import {
   type SurgeonScorecardReportData,
 } from "./surgeon-scorecard-data"
 import {
-  estimatedCoverageSuffix,
   formatPricedMarginPct,
-  hasEstimatedReimbursement,
   pricedCoverageLabel,
-  surgeonMarginPct,
-  surgeonMarginShown,
-  surgeonMarginWithheldNote,
 } from "@/lib/case-costing/priced-margin"
 
 function pdfMarginPct(marginPct: number | null): string {
   return marginPct === null ? "N/A" : formatPricedMarginPct(marginPct)
 }
 
-function pdfSurgeonMarginPct(marginPct: number | null, pricedCaseCount: number): string {
-  if (pricedCaseCount > 0 && !surgeonMarginShown(pricedCaseCount)) return "—"
-  return pdfMarginPct(surgeonMarginPct(marginPct, pricedCaseCount))
-}
-
-function pdfSurgeonSummaryMarginPct(marginPct: number | null, pricedCaseCount: number): string {
-  const value = pdfSurgeonMarginPct(marginPct, pricedCaseCount)
-  const note = surgeonMarginWithheldNote(pricedCaseCount)
-  return note ? `${value} (${note})` : value
-}
-
 export function surgeonScorecardSummaryRows(report: SurgeonScorecardReportData): string[][] {
-  const split = report.margin.split
-  const hasEstimate = hasEstimatedReimbursement(split)
   return [
     ["Total Cases", String(report.totalCases)],
     ["Total Spend", fmtCurrency(report.totalSpend)],
     ["Total Reimbursement", fmtCurrency(report.totalReimbursement)],
-    ...(hasEstimate
-      ? [
-          ["  Contracted", fmtCurrency(split.contractedReimbursement)],
-          [
-            "  Estimated (other payors' rates)",
-            `${fmtCurrency(report.margin.split.estimatedReimbursement)} · ${split.estimatedCaseCount} case${split.estimatedCaseCount === 1 ? "" : "s"}`,
-          ],
-        ]
-      : []),
     ["Average Case Cost", fmtCurrency(report.avgCaseCost)],
     [
       "Priced Cases",
-      `${pricedCoverageLabel(report.margin.pricedCaseCount, report.margin.caseCount)}${estimatedCoverageSuffix(report.margin.split.estimatedCaseCount)}`,
+      pricedCoverageLabel(report.margin.pricedCaseCount, report.margin.caseCount),
     ],
     ["Margin (priced cases)", fmtCurrency(report.margin.pricedMargin)],
-    [
-      "Margin % (priced cases)",
-      report.surgeonName
-        ? pdfSurgeonSummaryMarginPct(report.margin.marginPct, report.margin.pricedCaseCount)
-        : pdfMarginPct(report.margin.marginPct),
-    ],
-    ...(hasEstimate
-      ? [
-          [
-            "Margin % (contracted only)",
-            report.surgeonName
-              ? pdfSurgeonSummaryMarginPct(
-                  report.margin.split.contractedMarginPct,
-                  report.margin.pricedCaseCount,
-                )
-              : pdfMarginPct(report.margin.split.contractedMarginPct),
-          ],
-        ]
-      : []),
+    ["Margin % (priced cases)", pdfMarginPct(report.margin.marginPct)],
     ["Surgeons", String(report.surgeons.length)],
   ]
 }
@@ -80,31 +35,18 @@ export function surgeonScorecardTable(report: SurgeonScorecardReportData): {
   head: string[][]
   body: string[][]
 } {
-  const hasEstimate = hasEstimatedReimbursement(report.margin.split)
   return {
     head: [
-      [
-        "Surgeon",
-        "Cases",
-        "Priced",
-        ...(hasEstimate ? ["Est."] : []),
-        "Spend",
-        "Reimbursement",
-        ...(hasEstimate ? ["Of which est."] : []),
-        "Margin (priced)",
-        "Margin %",
-      ],
+      ["Surgeon", "Cases", "Priced", "Spend", "Reimbursement", "Margin (priced)", "Margin %"],
     ],
     body: report.surgeons.map((r) => [
       r.name,
       String(r.caseCount),
       String(r.pricedCaseCount),
-      ...(hasEstimate ? [String(r.estimatedCaseCount)] : []),
       fmtCurrency(r.totalSpend),
       fmtCurrency(r.totalReimbursement),
-      ...(hasEstimate ? [fmtCurrency(r.estimatedReimbursement)] : []),
       r.pricedCaseCount > 0 ? fmtCurrency(r.pricedMargin) : "N/A",
-      pdfSurgeonMarginPct(r.avgMarginPct, r.pricedCaseCount),
+      pdfMarginPct(r.avgMarginPct),
     ]),
   }
 }

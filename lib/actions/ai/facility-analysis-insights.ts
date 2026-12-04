@@ -25,7 +25,6 @@ Your job: produce a CFO-grade read of the opportunity —
 (d) a plain-language read on the enterprise-value impact.
 
 Rules:
-- If opportunityScoreOverall is null, the score is hidden because revenue is implied or does not cover supply spend; say so instead of scoring.
 - Do NOT invent numbers. Every figure you cite must be derivable from the input. The deterministic model is the source of truth — explain and contextualize it, do not recompute it.
 - Be specific and concrete. Reference the real category and vendor names from the input.
 - Format: strict JSON matching the provided schema. No prose outside the JSON.`
@@ -61,10 +60,10 @@ ${JSON.stringify(
     vendors: data.vendors,
     caseMargin: {
       marginPct: data.avgMarginPct,
-      contractedOnlyMarginPct: data.contractedMarginPct,
-      basis: "supply margin on priced cases only (reimbursement minus case supply spend, over reimbursement); null when no case is priced",
+      basis: data.revenueIsImplied
+        ? "assumed 70% margin, because measured reimbursement does not cover supply spend and revenue is implied"
+        : "supply margin on priced cases only (reimbursement minus case supply spend, over reimbursement)",
       pricedCases: data.reimbursementCoverage.withRate,
-      estimatedCases: data.reimbursementCoverage.estimated,
       totalCases: data.reimbursementCoverage.totalCases,
     },
     topVendorConcentrationPct: data.topVendorConcentrationPct,
