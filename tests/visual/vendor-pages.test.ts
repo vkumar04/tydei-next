@@ -47,7 +47,7 @@ test("vendor dashboard has stat cards", async ({ page }) => {
   await expectHeroStats(page, [
     "Active Contracts",
     "Active Facilities",
-    "All Sales (Trailing 12 Mo)",
+    "Sales (Trailing 12 Mo)",
     "Rebates Earned (cash + capital)",
   ])
   await expect(page.getByTestId("rebate-capital-breakdown")).toContainText("Capital paydown", {
@@ -154,7 +154,7 @@ test("vendor renewals page loads", async ({ page }) => {
     "Expiring in 30 Days",
     "Expiring in 60 Days",
     "Expiring in 90 Days",
-    "Expiring within 90 days",
+    "At-Risk",
   ])
 })
 

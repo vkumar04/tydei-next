@@ -84,5 +84,5 @@ function CalculationsForContract({
     return <Skeleton className="h-[600px] rounded-xl" />
   }
 
-  return <LedgerCalculationAudit data={data} onClear={onClear} />
+  return <LedgerCalculationAudit data={data} onClear={onClear} spendBasis="accrual" />
 }

@@ -75,6 +75,7 @@ export async function getContracts(input: ContractFilters) {
           },
         },
         contractFacilities: { select: { facilityId: true } },
+        terms: { select: { appliesTo: true, categories: true, termType: true } },
       },
       orderBy: { updatedAt: "desc" },
       skip: ((filters.page ?? 1) - 1) * (filters.pageSize ?? 20),
@@ -97,9 +98,10 @@ export async function getContracts(input: ContractFilters) {
     const currentSpend = spendByContract.get(c.id)?.currentSpend ?? 0
     const earnedRate = earnedRateByContract.get(c.id) ?? null
 
-    const { rebates: _r, contractFacilities: _cf, ...scalar } = c
+    const { rebates: _r, contractFacilities: _cf, terms: _t, ...scalar } = c
     void _r
     void _cf
+    void _t
     return {
       ...scalar,
       rebateEarned,

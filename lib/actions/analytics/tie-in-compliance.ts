@@ -13,9 +13,11 @@ import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
 import {
   loadContractOpenPeriodProjection,
   loadTermOpenWindowSpend,
-  openPeriodTermState,
 } from "@/lib/contracts/open-period-projection"
-import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
+import {
+  loadCarveOutSpendExclusion,
+  spendBasisForCaller,
+} from "@/lib/contracts/accrual-spend-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { isThresholdTermType } from "@/lib/contracts/threshold-tier-payout"
 import {
@@ -91,6 +93,7 @@ async function computeTieInCompliance(
     contract,
     callerFacilityId,
     now,
+    spendBasisForCaller(callerFacilityId),
   )
 
   const spendFacilityIds = callerFacilityId
@@ -102,25 +105,19 @@ async function computeTieInCompliance(
   ])
   const members = await Promise.all(
     contract.terms.map(async (t) => {
-      const state = openPeriodTermState(projection, t.id)
-      const window = state
-        ? {
-            open: true,
-            periodStart: state.periodStart,
-            periodEnd: state.periodEnd,
-            qualifying: state.qualifyingSpend,
-          }
-        : await loadTermOpenWindowSpend({
-            contract,
-            term: t,
-            facilityIds: spendFacilityIds,
-            cogCategoryUniverse,
-            carveOutExclusion,
-            thresholdContractCategoryName: isThresholdTermType(t.termType)
-              ? (contract.productCategory?.name ?? null)
-              : undefined,
-            asOf: now,
-          })
+      const window = await loadTermOpenWindowSpend({
+        contract,
+        term: t,
+        facilityIds: spendFacilityIds,
+        cogCategoryUniverse,
+        carveOutExclusion,
+        thresholdContractCategoryName: isThresholdTermType(t.termType)
+          ? (contract.productCategory?.name ?? null)
+          : undefined,
+        asOf: now,
+        callerFacilityId,
+        spendBasis: "contract",
+      })
       return {
         name: t.termName,
         minimumSpend: Number(t.minimumPurchaseCommitment ?? 0),

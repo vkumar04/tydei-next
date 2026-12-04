@@ -320,7 +320,7 @@ describe("getAccrualTimeline — volume_rebate column data (Bug 3)", () => {
     })
   })
 
-  it("F1: scopes the volume-series COG query to rows matched to the contract", async () => {
+  it("F1: scopes the volume-series COG query to the vendor set, leaving out rows matched to another contract", async () => {
     contractFindUniqueMock.mockResolvedValue({
       ...baseContract,
       additionalVendorIds: ["v-2"],
@@ -360,9 +360,10 @@ describe("getAccrualTimeline — volume_rebate column data (Bug 3)", () => {
       (c) => c[0]?.select?.quantity === true,
     )
     expect(volumeCall).toBeDefined()
-    expect(volumeCall?.[0]?.where?.vendorId).toBeUndefined()
-    expect(volumeCall?.[0]?.where?.contractId).toBe("c-1")
-    expect(volumeCall?.[0]?.where?.matchStatus).toEqual({ in: ["on_contract", "price_variance"] })
+    expect(volumeCall?.[0]?.where?.vendorId).toEqual({ in: ["v-1", "v-2"] })
+    expect(volumeCall?.[0]?.where?.OR).toEqual([{ contractId: null }, { contractId: "c-1" }])
+    expect(volumeCall?.[0]?.where?.contractId).toBeUndefined()
+    expect(volumeCall?.[0]?.where?.matchStatus).toBeUndefined()
   })
 })
 

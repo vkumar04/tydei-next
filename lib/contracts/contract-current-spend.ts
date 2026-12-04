@@ -4,7 +4,12 @@ import {
   type ContractFacilityLinks,
 } from "@/lib/contracts/contract-facility-scope"
 import {
-  loadContractsMatchedDailySpend,
+  loadContractsAccrualSpend,
+  loadContractsRebateBasisDailySpend,
+  type AccrualSpendContract,
+  type EarnedRateSpendContract,
+} from "@/lib/contracts/contract-accrual-spend"
+import {
   loadContractsMatchedSpend,
   earnedRebateRate,
   type EarnedPeriodRow,
@@ -14,11 +19,11 @@ import {
 import { isRebateEarnedInWindow } from "@/lib/contracts/rebate-earned-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 
-export interface CurrentSpendContract extends ContractFacilityLinks {
+export interface CurrentSpendContract extends ContractFacilityLinks, AccrualSpendContract {
   id: string
 }
 
-export type CurrentSpendSource = "periods" | "contract" | "none"
+export type CurrentSpendSource = "periods" | "contract" | "vendor" | "none"
 
 export interface ContractCurrentSpend {
   currentSpend: number
@@ -44,9 +49,14 @@ function accrualScoped(
   })
 }
 
-export function pickCurrentSpend(periodSpend: number, matchedSpend: number): ContractCurrentSpend {
+export function pickCurrentSpend(
+  periodSpend: number,
+  matchedSpend: number,
+  vendorSpend = 0,
+): ContractCurrentSpend {
   if (periodSpend > 0) return { currentSpend: periodSpend, source: "periods" }
   if (matchedSpend > 0) return { currentSpend: matchedSpend, source: "contract" }
+  if (vendorSpend > 0) return { currentSpend: vendorSpend, source: "vendor" }
   return { currentSpend: 0, source: "none" }
 }
 
@@ -82,15 +92,28 @@ export async function loadContractsCurrentSpend(
   for (const row of periodRows) {
     periodSpend.set(row.contractId, Number(row._sum?.totalSpend ?? 0))
   }
+  const needVendor = contracts.filter(
+    (c) => (periodSpend.get(c.id) ?? 0) <= 0 && (matched.get(c.id) ?? 0) <= 0,
+  )
+  const window = period ? { from: period.periodStart, to: period.periodEnd } : { from: start, to: end }
+  const vendorSpend = await loadContractsAccrualSpend(needVendor, callerFacilityId, window)
   for (const c of contracts) {
-    out.set(c.id, pickCurrentSpend(periodSpend.get(c.id) ?? 0, matched.get(c.id) ?? 0))
+    out.set(
+      c.id,
+      pickCurrentSpend(
+        periodSpend.get(c.id) ?? 0,
+        matched.get(c.id) ?? 0,
+        vendorSpend.get(c.id) ?? 0,
+      ),
+    )
   }
   return out
 }
 
-export interface EarnedRateContract extends CurrentSpendContract {
-  rebates?: readonly EarnedPeriodRow[] | null
-}
+export type EarnedRateContract = CurrentSpendContract &
+  EarnedRateSpendContract & {
+    rebates?: readonly EarnedPeriodRow[] | null
+  }
 
 export async function loadContractsTrailingEarnedRate(
   contracts: readonly EarnedRateContract[],
@@ -121,7 +144,7 @@ export async function loadContractsEarnedRateInWindow(
     }
   }
   const daily = earliest
-    ? await loadContractsMatchedDailySpend(accrualScoped(earning, callerFacilityId), {
+    ? await loadContractsRebateBasisDailySpend(earning, callerFacilityId, {
         from: earliest,
         to: asOf,
       })

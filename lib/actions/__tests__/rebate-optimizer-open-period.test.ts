@@ -236,7 +236,7 @@ describe("a flat next tier: every surface targets the same later tier that pays 
       effectiveDate: new Date("2024-01-01T00:00:00.000Z"),
     } as unknown as Parameters<typeof openPeriodTierProgress>[0] &
       Parameters<typeof loadContractOpenPeriodProjection>[0]
-    const projection = await loadContractOpenPeriodProjection(accrualContract, "fac-1", NOW)
+    const projection = await loadContractOpenPeriodProjection(accrualContract, "fac-1", NOW, "accrual")
     const card = openPeriodTierProgress(accrualContract, projection, NOW, NOW)!
     const { loadOpenPeriodTierBasis } = await import("@/lib/alerts/synthesize-persist")
     const { synthesizeAlertsForFacility } = await import("@/lib/alerts/synthesizer")

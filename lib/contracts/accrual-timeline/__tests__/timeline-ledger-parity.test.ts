@@ -181,6 +181,7 @@ describe("accrual timeline — every SKU carved, spend term qualifies but pays $
     const result = await buildAccrualTimelineForContract(
       contractWith([spendTerm, carveTerm], "2025-12-31"),
       "fac-1",
+      { spendBasis: "accrual" },
     )
 
     expect(result.totals.earned).toBeCloseTo(ledgerTotal, 2)
@@ -229,6 +230,7 @@ describe("accrual timeline ↔ persisted ledger parity", () => {
     const result = await buildAccrualTimelineForContract(
       contractWith([spendTerm, carveTerm], "2025-12-31"),
       "fac-1",
+      { spendBasis: "accrual" },
     )
 
     expect(result.totals.earned).toBeCloseTo(ledgerTotal, 2)
@@ -251,6 +253,7 @@ describe("accrual timeline ↔ persisted ledger parity", () => {
     const result = await buildAccrualTimelineForContract(
       contractWith([carveTerm], "2025-12-31"),
       "fac-1",
+      { spendBasis: "accrual" },
     )
 
     expect(result.totals.earned).toBeCloseTo(10_000, 2)
@@ -282,6 +285,7 @@ describe("accrual timeline ↔ persisted ledger parity", () => {
     const result = await buildAccrualTimelineForContract(
       contractWith([openSpendTerm], "2026-12-31"),
       "fac-1",
+      { spendBasis: "accrual" },
     )
 
     expect(result.totals.earned).toBeCloseTo(30_000, 2)
@@ -323,6 +327,7 @@ describe("accrual timeline ↔ persisted ledger parity", () => {
     const result = await buildAccrualTimelineForContract(
       contractWith([carveOpen], "2026-12-31"),
       "fac-1",
+      { spendBasis: "accrual" },
     )
 
     expect(result.totals.earned).toBeCloseTo(4_000, 2)

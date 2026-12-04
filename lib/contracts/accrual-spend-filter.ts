@@ -8,14 +8,36 @@ export const ACCRUAL_SPEND_MATCH_STATUSES: readonly COGMatchStatus[] = [
   "price_variance",
 ] as const
 
-export function accrualSpendWhere(contractId: string): Prisma.COGRecordWhereInput {
+export type SpendBasis = "accrual" | "contract"
+
+export interface AccrualSpendScope {
+  id: string
+  vendorIds: readonly string[]
+}
+
+export function accrualSpendWhere(scope: AccrualSpendScope): Prisma.COGRecordWhereInput {
+  return {
+    vendorId: { in: [...scope.vendorIds] },
+    OR: [{ contractId: null }, { contractId: scope.id }],
+  }
+}
+
+export function isAccrualSpendRow(
+  row: { contractId: string | null; vendorId?: string | null },
+  scope: AccrualSpendScope,
+): boolean {
+  if (row.contractId !== null && row.contractId !== scope.id) return false
+  return row.vendorId != null && scope.vendorIds.includes(row.vendorId)
+}
+
+export function contractTaggedSpendWhere(contractId: string): Prisma.COGRecordWhereInput {
   return {
     contractId,
     matchStatus: { in: [...ACCRUAL_SPEND_MATCH_STATUSES] },
   }
 }
 
-export function isAccrualSpendRow(
+export function isContractTaggedSpendRow(
   row: { contractId: string | null; matchStatus: COGMatchStatus | string },
   contractId: string,
 ): boolean {
@@ -23,6 +45,24 @@ export function isAccrualSpendRow(
     row.contractId === contractId &&
     (ACCRUAL_SPEND_MATCH_STATUSES as readonly string[]).includes(row.matchStatus)
   )
+}
+
+export function spendBasisWhere(
+  basis: SpendBasis,
+  scope: AccrualSpendScope,
+): Prisma.COGRecordWhereInput {
+  return basis === "accrual" ? accrualSpendWhere(scope) : contractTaggedSpendWhere(scope.id)
+}
+
+export function effectiveSpendBasis(
+  requested: SpendBasis,
+  callerFacilityId: string | null,
+): SpendBasis {
+  return callerFacilityId === null ? "contract" : requested
+}
+
+export function spendBasisForCaller(callerFacilityId: string | null): SpendBasis {
+  return effectiveSpendBasis("accrual", callerFacilityId)
 }
 
 export function carveOutBasisWhere(

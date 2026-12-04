@@ -58,7 +58,7 @@ beforeEach(() => {
 })
 
 describe("computeVolumeFromPurchaseOrders", () => {
-  it("counts committed POs with a line on this contract and sums only those lines' spend", async () => {
+  it("counts pending and committed POs with a line on this contract and sums only those lines' spend", async () => {
     m.lineFindMany.mockResolvedValue([
       line("po-1", "c-1", 1000),
       line("po-1", "c-other", 5000),
@@ -76,7 +76,7 @@ describe("computeVolumeFromPurchaseOrders", () => {
     expect(write.sumEarned).toBeCloseTo(150)
     expect(write.rows[0].notes).toContain("· 2 POs ·")
     const po = m.lineFindMany.mock.calls[0][0].where.purchaseOrder
-    expect(po.status).toEqual({ in: ["approved", "sent", "completed"] })
+    expect(po.status).toEqual({ in: ["pending", "approved", "sent", "completed"] })
     expect(po.vendorId).toEqual({ in: ["v-1"] })
   })
 })

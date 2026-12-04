@@ -8,9 +8,43 @@ const { findFirstMock, cogAggMock, periodAggMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    contract: { findFirst: findFirstMock },
-    cOGRecord: { aggregate: cogAggMock },
-    contractPeriod: { aggregate: periodAggMock },
+    contract: {
+      findFirst: findFirstMock,
+      findMany: vi.fn(async () => {
+        const row = (await findFirstMock.mock.results.at(-1)?.value) as
+          | Record<string, unknown>
+          | undefined
+        return row
+          ? [{ ...row, facilityId: "fac-1", totalValue: 0, payments: [], creditEntries: [] }]
+          : []
+      }),
+    },
+    rebate: {
+      findMany: vi.fn(async () => {
+        const row = (await findFirstMock.mock.results.at(-1)?.value) as
+          | {
+              id: string
+              contractType: string
+              vendorId: string
+              rebates: Array<{ id: string; collectionDate: Date | null; rebateCollected: number }>
+            }
+          | undefined
+        return (row?.rebates ?? []).map((r) => ({
+          ...r,
+          rebateEarned: r.rebateCollected,
+          payPeriodEnd: r.collectionDate,
+          contract: {
+            id: row!.id,
+            contractType: row!.contractType,
+            tieInCapitalContractId: null,
+            vendorId: row!.vendorId,
+            facilityId: "fac-1",
+          },
+        }))
+      }),
+    },
+    cOGRecord: { aggregate: cogAggMock, groupBy: vi.fn(async () => []) },
+    contractPeriod: { aggregate: periodAggMock, groupBy: vi.fn(async () => []) },
   },
 }))
 
@@ -88,14 +122,17 @@ describe("getContractCapitalSchedule (Wave A)", () => {
       ],
       rebates: [
         {
+          id: "r-0",
           collectionDate: new Date("2025-01-15"),
           rebateCollected: 1000,
         },
         {
+          id: "r-1",
           collectionDate: new Date("2025-02-15"),
           rebateCollected: 1000,
         },
         {
+          id: "r-2",
           collectionDate: new Date("2025-03-15"),
           rebateCollected: 1000,
         },
@@ -167,6 +204,7 @@ describe("getContractCapitalSchedule (Wave A)", () => {
       ],
       rebates: [
         {
+          id: "r-0",
           collectionDate: new Date("2025-01-15"),
           rebateCollected: 500,
         },

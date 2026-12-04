@@ -20,7 +20,7 @@ import {
   type CogEnrichmentWrite,
 } from "@/lib/cog/enrichment-write"
 import { computeCogSavings, type SavingsSuppressedReason } from "@/lib/cog/savings"
-import { isEngineEligibleStatus } from "@/lib/contracts/lifecycle-status"
+import { isCogMatchContract } from "@/lib/contracts/lifecycle-status"
 import { RECOMPUTE_FAILURE_REASON } from "@/lib/contracts/recompute/failure-reason"
 
 export interface VendorCogMatchSummary {
@@ -153,7 +153,7 @@ export async function recomputeMatchStatusesForVendorCog(
   const priceBySkuContract = new Map<string, number>()
   for (const c of contracts) {
     if (c.expirationDate === null) continue
-    if (!isEngineEligibleStatus(c.status)) continue
+    if (!isCogMatchContract(c)) continue
     const candidate: ContractCandidate = {
       id: c.id,
       effectiveDate: c.effectiveDate,

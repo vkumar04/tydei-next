@@ -94,7 +94,7 @@ beforeEach(() => {
 describe("buildRebateForecastForContract", () => {
   it("passes its clock to the timeline as asOf", async () => {
     await buildRebateForecastForContract("c-1", "fac-1", 6, now)
-    expect(timelineMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c-1" }), "fac-1", { asOf: now })
+    expect(timelineMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c-1" }), "fac-1", { asOf: now, spendBasis: "accrual" })
   })
 
   it("rates history like the forecast: monthly matched spend × open-period term rate × paid share", async () => {

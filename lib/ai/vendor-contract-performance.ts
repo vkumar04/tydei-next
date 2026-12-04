@@ -49,7 +49,7 @@ export interface VendorAiContractPerformance {
 }
 
 const PROJECTION_LABEL =
-  "Projected rebate for the open evaluation period, from matched spend so far and paced on today's date; not earned until the period closes. These are the figures on the contract's Calculations tab."
+  "Projected rebate for the open evaluation period, from contract-tagged purchases so far and paced on today's date; not earned until the period closes. These are the figures on the contract's Calculations tab."
 
 export async function loadVendorAiContractPerformance(
   contractId: string,
@@ -80,7 +80,7 @@ export async function loadVendorAiContractPerformance(
   if (!contract) return null
 
   const projection = isContractInForce(contract, asOf)
-    ? await loadContractOpenPeriodProjection(contract, null, asOf)
+    ? await loadContractOpenPeriodProjection(contract, null, asOf, "contract")
     : null
   const progress = projection ? openPeriodTierProgress(contract, projection, asOf, asOf) : null
   const hasNext = progress?.nextTierNumber != null && progress.stepKind === "payable_step"

@@ -4,7 +4,6 @@ import { contractLifecycleBoundaries } from "@/lib/contracts/lifecycle-status"
 export interface ExpireContractsResult {
   expiring: number
   expired: number
-  reactivated: number
 }
 
 export async function expireContracts(now: Date = new Date()): Promise<ExpireContractsResult> {
@@ -24,17 +23,6 @@ export async function expireContracts(now: Date = new Date()): Promise<ExpireCon
       },
       data: { status: "expiring" },
     })
-    const reactivated = await tx.contract.updateMany({
-      where: {
-        status: "expiring",
-        expirationDate: { gt: windowEnd },
-      },
-      data: { status: "active" },
-    })
-    return {
-      expiring: expiring.count,
-      expired: expired.count,
-      reactivated: reactivated.count,
-    }
+    return { expiring: expiring.count, expired: expired.count }
   })
 }

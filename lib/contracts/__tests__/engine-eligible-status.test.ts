@@ -5,6 +5,9 @@ import {
   type ContractForMatch,
 } from "../match"
 import {
+  COG_MATCH_STATUSES,
+  cogMatchContractWhere,
+  isCogMatchContract,
   ENGINE_ELIGIBLE_STATUSES,
   engineEligibleContractOnDateWhere,
   engineEligibleContractWhere,
@@ -57,11 +60,11 @@ const cogSet: CogRecordForMatch[] = [
 const matchAll = (status: ContractForMatch["status"]) =>
   cogSet.map((r) => matchCOGRecordToContract(r, [contract(status)]))
 
-describe("engine-eligible contract statuses", () => {
-  it("matches the same COG set identically whether the contract is stored active or expired", () => {
+describe("contract statuses the engines read", () => {
+  it("a contract the cron expired after its end date keeps its in-term matches; out-of-term purchases still do not match", () => {
     const active = matchAll("active")
-    expect(matchAll("expired")).toEqual(active)
     expect(matchAll("expiring")).toEqual(active)
+    expect(matchAll("expired")).toEqual(active)
     expect(active.map((m) => m.status)).toEqual([
       "on_contract",
       "price_variance",
@@ -78,6 +81,29 @@ describe("engine-eligible contract statuses", () => {
     ])
   })
 
+  it("a contract stored as expired before its end date matches nothing", () => {
+    const manual: ContractForMatch = {
+      ...contract("expired"),
+      effectiveDate: new Date("2024-01-01"),
+      expirationDate: new Date("2099-12-31"),
+    }
+    const inTerm = record({ transactionDate: new Date("2024-06-15") })
+    expect(matchCOGRecordToContract(inTerm, [manual]).status).toBe("off_contract_item")
+    expect(
+      matchCOGRecordToContract(inTerm, [{ ...manual, status: "active" }]).status,
+    ).toBe("on_contract")
+  })
+
+  it("a purchase dated after the term does not match, whatever the stored status", () => {
+    const late = record({ transactionDate: new Date("2025-01-02") })
+    for (const status of ["active", "expiring", "expired"] as const) {
+      expect(matchCOGRecordToContract(late, [contract(status)])).toEqual({
+        status: "out_of_scope",
+        reason: "no contract covers this date",
+      })
+    }
+  })
+
   it("never matches draft or pending contracts", () => {
     for (const status of ["draft", "pending"] as const) {
       for (const m of matchAll(status)) {
@@ -85,6 +111,27 @@ describe("engine-eligible contract statuses", () => {
         expect(m.status).not.toBe("price_variance")
       }
     }
+  })
+
+  it("exposes the COG matcher's set as a where clause and a predicate", () => {
+    const asOf = new Date("2026-06-01")
+    expect(COG_MATCH_STATUSES).toEqual(["active", "expiring"])
+    expect(cogMatchContractWhere(asOf)).toEqual({
+      OR: [
+        { status: { in: ["active", "expiring"] } },
+        { status: "expired", expirationDate: { lt: asOf } },
+      ],
+    })
+    const past = new Date("2026-05-31")
+    const future = new Date("2026-06-02")
+    expect(
+      (["active", "expiring", "expired", "draft", "pending"] as const).map((status) =>
+        isCogMatchContract({ status, expirationDate: past }, asOf),
+      ),
+    ).toEqual([true, true, true, false, false])
+    expect(isCogMatchContract({ status: "expired", expirationDate: future }, asOf)).toBe(false)
+    expect(isCogMatchContract({ status: "expired", expirationDate: null }, asOf)).toBe(false)
+    expect(isCogMatchContract({ status: "active", expirationDate: future }, asOf)).toBe(true)
   })
 
   it("exposes the eligible set as a where clause and a predicate", () => {

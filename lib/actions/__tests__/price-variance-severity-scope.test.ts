@@ -219,20 +219,20 @@ describe("getPriceVarianceSeverityBreakdown — band predicates", () => {
     return countMock.mock.calls.slice(1).map(([args]) => args.where)
   }
 
-  it("bands on ABSOLUTE variance, so a −6% discount is as major as +6%", async () => {
+  it("bands on ABSOLUTE variance, so a −12% discount is as major as +12%", async () => {
     const [, , major] = await bandWheres()
     expect(major.OR).toEqual([
-      { variancePercent: { gt: 5 } },
-      { variancePercent: { lt: -5 } },
+      { variancePercent: { gte: 10 } },
+      { variancePercent: { lte: -10 } },
     ])
   })
 
-  it("puts the minor edge exactly where the matcher puts on-contract", async () => {
+  it("starts the moderate band at the matcher's 2% threshold", async () => {
     const [minor] = await bandWheres()
     expect(PRICE_VARIANCE_THRESHOLD).toBe(2)
     expect(minor.variancePercent).toEqual({
-      gte: -PRICE_VARIANCE_THRESHOLD,
-      lte: PRICE_VARIANCE_THRESHOLD,
+      gt: -PRICE_VARIANCE_THRESHOLD,
+      lt: PRICE_VARIANCE_THRESHOLD,
     })
   })
 
@@ -244,14 +244,14 @@ describe("getPriceVarianceSeverityBreakdown — band predicates", () => {
     }
   })
 
-  it("matches the ≤2% / 2–5% / >5% ladder the cards are labelled with", async () => {
+  it("matches the <2% / 2–10% / ≥10% bands the cards are labelled with", async () => {
     const [minor, moderate, major] = await bandWheres()
-    expect(minor.variancePercent).toEqual({ gte: -2, lte: 2 })
+    expect(minor.variancePercent).toEqual({ gt: -2, lt: 2 })
     expect(moderate.OR).toEqual([
-      { variancePercent: { gt: 2, lte: 5 } },
-      { variancePercent: { gte: -5, lt: -2 } },
+      { variancePercent: { gte: 2, lt: 10 } },
+      { variancePercent: { gt: -10, lte: -2 } },
     ])
-    expect(major.OR?.[0]).toEqual({ variancePercent: { gt: 5 } })
+    expect(major.OR?.[0]).toEqual({ variancePercent: { gte: 10 } })
   })
 })
 

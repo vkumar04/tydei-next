@@ -1,5 +1,6 @@
 import {
   isAccrualSpendRow,
+  isContractTaggedSpendRow,
   isCarvedOutSpendRow,
   type CarveOutSpendExclusion,
 } from "@/lib/contracts/accrual-spend-filter"
@@ -33,6 +34,13 @@ export interface AuditCogLine {
   extendedPrice: NumericLike
   contractId: string | null
   matchStatus: string
+  vendorId?: string | null
+  category?: string | null
+}
+
+export interface AuditAccrualScope {
+  vendorIds: readonly string[]
+  categories: ReadonlySet<string> | null
 }
 
 export interface AuditLedgerRebate {
@@ -88,13 +96,18 @@ export function classifyAuditCogLine(
   line: AuditCogLine,
   contractId: string,
   carveOut: CarveOutSpendExclusion | null,
+  accrualScope: AuditAccrualScope | null = null,
 ): AuditPurchase {
   const base = {
     poNumber: line.poNumber?.trim() || line.vendorItemNo?.trim() || "—",
     date: line.transactionDate,
     amount: Number(line.extendedPrice ?? 0),
   }
-  if (isAccrualSpendRow(line, contractId)) {
+  const counted = accrualScope
+    ? isAccrualSpendRow(line, { id: contractId, vendorIds: accrualScope.vendorIds }) &&
+      (accrualScope.categories === null || accrualScope.categories.has(line.category ?? ""))
+    : isContractTaggedSpendRow(line, contractId)
+  if (counted) {
     if (isCarvedOutSpendRow(line, carveOut)) {
       return {
         ...base,
@@ -145,6 +158,7 @@ export function buildLedgerRebateCalcAudit(input: {
   carveOut: CarveOutSpendExclusion | null
   rebates: readonly AuditLedgerRebate[]
   asOf: Date
+  accrualScope?: AuditAccrualScope | null
 }): LedgerRebateCalcAudit {
   const { contract, ladderTiers, openPeriod, carveOut, asOf } = input
   const sortedTiers = [...ladderTiers].sort((a, b) => a.tierNumber - b.tierNumber)
@@ -176,7 +190,7 @@ export function buildLedgerRebateCalcAudit(input: {
     : 0
 
   const purchases = input.lines
-    .map((line) => classifyAuditCogLine(line, contract.id, carveOut))
+    .map((line) => classifyAuditCogLine(line, contract.id, carveOut, input.accrualScope ?? null))
     .sort((a, b) => b.date.getTime() - a.date.getTime())
   const included = purchases.filter((p) => !p.exclusionReason)
   const excluded = purchases.filter((p) => p.exclusionReason)
@@ -226,7 +240,7 @@ export function buildLedgerRebateCalcAudit(input: {
   const rateText =
     rateUnit === "percent" ? `${currentTierRate}%` : `${money(currentTierRate)} per unit`
   const formula =
-    "Open-period payable = qualifying matched spend at the tier reached this period"
+    "Open-period payable = qualifying spend at the tier reached this period"
   const detailedFormula = openPeriod
     ? `${money(totalEligibleSpend)} qualifying spend → ${currentTierName} (${rateText}) → ${money(grossRebate)} payable so far`
     : "No evaluation period is open for this contract."
@@ -236,7 +250,7 @@ export function buildLedgerRebateCalcAudit(input: {
     tiers,
     currentTier: currentTierName,
     tierDefinition:
-      "The tier is set by qualifying matched spend in the open evaluation period.",
+      "The tier is set by qualifying spend in the open evaluation period.",
     calc: {
       totalEligibleSpend,
       currentTierRate,

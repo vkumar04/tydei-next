@@ -1,25 +1,41 @@
 import type { Prisma } from "@/lib/generated/prisma/client"
-import {
-  PRICE_VARIANCE_REVIEW_PCT,
-  PRICE_VARIANCE_VIOLATION_PCT,
-} from "@/lib/contracts/price-variance"
+
+export const REPORT_SEVERITY_MODERATE_PCT = 2
+
+export const REPORT_SEVERITY_MAJOR_PCT = 10
 
 export const PRICE_VARIANCE_SEVERITY_BAND_WHERE = {
   minor: {
-    variancePercent: { gte: -PRICE_VARIANCE_REVIEW_PCT, lte: PRICE_VARIANCE_REVIEW_PCT },
+    variancePercent: { gt: -REPORT_SEVERITY_MODERATE_PCT, lt: REPORT_SEVERITY_MODERATE_PCT },
   },
   moderate: {
     OR: [
-      { variancePercent: { gt: PRICE_VARIANCE_REVIEW_PCT, lte: PRICE_VARIANCE_VIOLATION_PCT } },
-      { variancePercent: { gte: -PRICE_VARIANCE_VIOLATION_PCT, lt: -PRICE_VARIANCE_REVIEW_PCT } },
+      {
+        variancePercent: {
+          gte: REPORT_SEVERITY_MODERATE_PCT,
+          lt: REPORT_SEVERITY_MAJOR_PCT,
+        },
+      },
+      {
+        variancePercent: {
+          gt: -REPORT_SEVERITY_MAJOR_PCT,
+          lte: -REPORT_SEVERITY_MODERATE_PCT,
+        },
+      },
     ],
   },
   major: {
     OR: [
-      { variancePercent: { gt: PRICE_VARIANCE_VIOLATION_PCT } },
-      { variancePercent: { lt: -PRICE_VARIANCE_VIOLATION_PCT } },
+      { variancePercent: { gte: REPORT_SEVERITY_MAJOR_PCT } },
+      { variancePercent: { lte: -REPORT_SEVERITY_MAJOR_PCT } },
     ],
   },
 } satisfies Record<string, Prisma.COGRecordWhereInput>
 
 export type PriceVarianceSeverityBand = keyof typeof PRICE_VARIANCE_SEVERITY_BAND_WHERE
+
+export function reportSeverityBandFor(absVariancePercent: number): PriceVarianceSeverityBand {
+  if (absVariancePercent < REPORT_SEVERITY_MODERATE_PCT) return "minor"
+  if (absVariancePercent < REPORT_SEVERITY_MAJOR_PCT) return "moderate"
+  return "major"
+}

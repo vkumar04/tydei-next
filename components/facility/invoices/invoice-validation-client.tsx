@@ -37,6 +37,7 @@ import {
   type InvoiceRow,
 } from "./invoice-discrepancy-table"
 import { InvoiceReasonDialog, type InvoiceReasonRequest } from "./invoice-reason-dialog"
+import { findingsNeedingAcknowledgement } from "@/lib/invoices/findings"
 import dynamic from "next/dynamic"
 
 const InvoiceImportDialog = dynamic(
@@ -130,8 +131,9 @@ export function InvoiceValidationClient({
   const revalidateAll = useRevalidateAllInvoices()
   const [reasonRequest, setReasonRequest] = useState<InvoiceReasonRequest | null>(null)
   const decide = (action: "approve" | "pay", row: InvoiceRow) => {
-    if (row.flags.length > 0) {
-      setReasonRequest({ action, invoiceId: row.id, invoiceNumber: row.invoiceNumber, flags: row.flags })
+    const flags = findingsNeedingAcknowledgement(row.flags)
+    if (flags.length > 0) {
+      setReasonRequest({ action, invoiceId: row.id, invoiceNumber: row.invoiceNumber, flags })
       return
     }
     if (action === "approve") approveInvoice.mutate({ invoiceId: row.id })

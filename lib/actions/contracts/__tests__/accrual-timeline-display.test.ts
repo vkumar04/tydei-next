@@ -776,7 +776,7 @@ describe("getAccrualTimeline — market-share-only contracts (bugs.rtfd 2026-06-
     expect(jan?.tierAchieved).toBe(0)
   })
 
-  it("scopes the COG fetch through the canonical helpers — contract-matched spend basis + category IN filter", async () => {
+  it("scopes the COG fetch through the canonical helpers — accrual spend basis + category IN filter", async () => {
     contractFindUniqueMock.mockResolvedValue({
       ...baseContract,
       terms: [marketShareOnlyTerm],
@@ -797,9 +797,10 @@ describe("getAccrualTimeline — market-share-only contracts (bugs.rtfd 2026-06-
     )
     expect(unionCalls).toHaveLength(1)
     const where = unionCalls[0][0]?.where
-    expect(where?.vendorId).toBeUndefined()
-    expect(where?.contractId).toBe("c-1")
-    expect(where?.matchStatus).toEqual({ in: ["on_contract", "price_variance"] })
+    expect(where?.vendorId).toEqual({ in: ["v-1"] })
+    expect(where?.OR).toEqual([{ contractId: null }, { contractId: "c-1" }])
+    expect(where?.contractId).toBeUndefined()
+    expect(where?.matchStatus).toBeUndefined()
     expect(where?.category).toEqual({ in: ["Joint Replacement"] })
     expect(where?.facilityId).toBe("fac-1")
   })

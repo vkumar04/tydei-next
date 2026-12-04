@@ -191,7 +191,7 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
     expect(result.openPeriod.spendToNextTier).toBe(tab.spendGap)
     expect(result.openPeriod.nextTierNumber).toBe(tab.nextTierNumber)
     expect(result.openPeriod.additionalRebateAtNextTier).toBe(tab.additional)
-    expect(projectionMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c-ladder" }), null, NOW)
+    expect(projectionMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c-ladder" }), null, NOW, "contract")
     expect(pr.contractPeriod.findFirst).not.toHaveBeenCalled()
     expect(pr.contractPeriod.findMany).not.toHaveBeenCalled()
   })
@@ -297,7 +297,7 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
     expect(result.additionalRebateAtNextTier).toBe(tab.additional)
     expect(result.monthsToNextTier).toBe(tab.monthsToNextTier)
     expect(result).not.toHaveProperty("latestFeedDate")
-    expect(projectionMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c-ladder" }), null, NOW)
+    expect(projectionMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c-ladder" }), null, NOW, "contract")
   })
 
   it("getRebateProjection: a period that opened on day 4 with $0 spend reports reach as not judgeable", async () => {
@@ -540,7 +540,7 @@ describe("buildFacilityChatTools — cross-tenant scope", () => {
     expect(proj.nextTierNumber).toBe(2)
     expect(proj.spendToNextTier).toBe(100_000)
     expect(proj.rebateEarned).toBe(1_250)
-    expect(projectionMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }), "lighthouse-surgical", expect.any(Date))
+    expect(projectionMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }), "lighthouse-surgical", expect.any(Date), "accrual")
   })
 
   it("a contract that is not in force reports no open-period figures, never a null headline beside live term numbers", async () => {
@@ -809,7 +809,7 @@ describe("buildFacilityChatTools — cross-tenant scope", () => {
     expect(s.spendToTargetTier).toBe(progress.spendGap)
     expect(s.spendToTargetTier).toBeCloseTo(3_302_149.46, 2)
     expect(s.additionalRebateAtTargetTier).toBe(progress.additional)
-    expect(projectionMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c-ladder" }), "lighthouse-surgical", NOW)
+    expect(projectionMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c-ladder" }), "lighthouse-surgical", NOW, "accrual")
   })
 
   it("getOptimizationSuggestions: skips a step that adds no payable rebate and names contracts it could not project", async () => {

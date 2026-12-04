@@ -15,7 +15,7 @@ const scenario: OpportunityNarrativeInput["scenario"] = {
 }
 
 const engine: OpportunityNarrativeInput["engine"] = {
-  fitBand: "high",
+  winProbability: 0.62,
   currentRevenue: 3_000_000,
   targetRevenue: 4_200_000,
   incrementalRevenue: 1_200_000,
@@ -25,12 +25,14 @@ const engine: OpportunityNarrativeInput["engine"] = {
 
 const score: OpportunityNarrativeInput["score"] = {
   overall: 71,
-  fit: {
-    band: "high",
+  winProbability: {
+    probability: 0.62,
+    riskLevel: "Low",
     recommendedAction: "Add SPD financing",
   },
   recommendedOffer: {
-    items: ["50% category commitment (your target share)", "Growth-tied rebate ladder"],
+    targetConversionPct: 90,
+    items: ["70% TJA commitment", "60% Sports commitment", "SPD financing"],
   },
 }
 
@@ -61,11 +63,11 @@ describe("buildOpportunityNarrative", () => {
     })
     const text = paragraphs.join(" ")
 
-    it("tells the story in order: who/where → deal → fit → offer", () => {
+    it("tells the story in order: who/where → deal → win probability → offer", () => {
       expect(paragraphs).toHaveLength(4)
       expect(paragraphs[0]).toMatch(/Ortho is pitching Lighthouse Surgical Center/)
       expect(paragraphs[1]).toMatch(/proposed deal covers 2 products/)
-      expect(paragraphs[2]).toMatch(/opportunity fit High/)
+      expect(paragraphs[2]).toMatch(/win probability at 62\.0%/)
       expect(paragraphs[3]).toMatch(/scores 71\/100/)
     })
 
@@ -85,23 +87,22 @@ describe("buildOpportunityNarrative", () => {
       expect(paragraphs[1]).toContain("2.7% blended rebate")
     })
 
-    it("states fit as a band, never a probability, and includes the capital sentence", () => {
-      expect(paragraphs[2]).toContain("model estimate, not a probability")
-      expect(paragraphs[2]).not.toMatch(/win probability/i)
-      expect(paragraphs[2]).not.toMatch(/\d+\.\d%/)
+    it("states the deterministic win probability and includes the capital sentence", () => {
+      expect(paragraphs[2]).toContain(
+        "The deterministic model puts win probability at 62.0%.",
+      )
       expect(paragraphs[2]).toContain("$3.0M to $4.2M (+$1.2M)")
       expect(paragraphs[2]).toContain(
         "$750.0K of capital / robotic revenue, which does not hit the territory number",
       )
     })
 
-    it("closes with the score as a model estimate, the action and the offer, with no conversion percent", () => {
-      expect(paragraphs[3]).toContain("(model estimate)")
+    it("closes with the score, risk, action and the offer with its conversion target", () => {
+      expect(paragraphs[3]).toContain("scores 71/100 on the opportunity model (low risk)")
       expect(paragraphs[3]).toContain("Recommended action: Add SPD financing.")
       expect(paragraphs[3]).toContain(
-        "The recommended offer includes 50% category commitment (your target share), Growth-tied rebate ladder.",
+        "To reach 90% conversion, the recommended offer includes 70% TJA commitment, 60% Sports commitment, SPD financing.",
       )
-      expect(paragraphs[3]).not.toMatch(/conversion/)
       expect(text).not.toContain("undefined")
       expect(text).not.toContain("NaN")
     })
@@ -114,7 +115,7 @@ describe("buildOpportunityNarrative", () => {
       score,
       constructs,
     })
-    expect(paragraphs[2]).toContain("opportunity fit")
+    expect(paragraphs[2]).toContain("win probability")
     expect(paragraphs[2]).not.toMatch(/capital \/ robotic/)
   })
 

@@ -27,7 +27,6 @@ export async function recomputeAccrualsAfterCogChange(
   options: {
     includeContractIds?: readonly string[]
     excludeContractIds?: readonly string[]
-    onlyContractIds?: readonly string[]
     refreshMetrics?: boolean
   } = {},
 ): Promise<AccrualRecomputeReport> {
@@ -37,7 +36,6 @@ export async function recomputeAccrualsAfterCogChange(
   const ids = [...new Set([...vendorIds].filter((v): v is string => !!v))]
   const includeIds = [...new Set(options.includeContractIds ?? [])]
   const excludeIds = new Set(options.excludeContractIds ?? [])
-  const onlyIdSet = options.onlyContractIds ? new Set(options.onlyContractIds) : null
   const report: AccrualRecomputeReport = {
     recomputedContractIds: [],
     affectedFacilityIds: [],
@@ -61,7 +59,6 @@ export async function recomputeAccrualsAfterCogChange(
               shortfallLedger: false,
               skipContractIds: refreshedContractIds,
             })
-            for (const id of refresh.changedContractIds) onlyIdSet?.add(id)
             for (const f of refresh.failures) {
               report.failures.push({
                 step: `${f.step} (vendor ${vendorId})`,
@@ -89,7 +86,6 @@ export async function recomputeAccrualsAfterCogChange(
     }
   }
 
-  const onlyIds = onlyIdSet ? [...onlyIdSet] : null
   let contracts: {
     id: string
     contractType: string
@@ -98,7 +94,7 @@ export async function recomputeAccrualsAfterCogChange(
   }[] = []
   try {
     const branches: Prisma.ContractWhereInput[] = []
-    if (ids.length > 0 && (onlyIds === null || onlyIds.length > 0)) {
+    if (ids.length > 0) {
       branches.push({
         ...engineEligibleContractWhere(),
         AND: [
@@ -107,7 +103,6 @@ export async function recomputeAccrualsAfterCogChange(
             : contractsOwnedByFacilities(facilityIds),
           { OR: [{ vendorId: { in: ids } }, { additionalVendorIds: { hasSome: ids } }] },
         ],
-        ...(onlyIds ? { id: { in: onlyIds } } : {}),
       })
     }
     if (includeIds.length > 0) {

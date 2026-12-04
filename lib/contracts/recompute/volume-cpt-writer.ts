@@ -150,7 +150,7 @@ export async function computeVolumeAccrualForTerm(input: {
       await prisma.cOGRecord.findMany({
         where: {
           ...cogFacilityWhere(scopeFacilityIds),
-          ...accrualSpendWhere(contractId),
+          ...accrualSpendWhere({ id: contractId, vendorIds: termVendorIds(term) }),
           transactionDate: { gte: start, lte: end },
           ...categoryFilter,
         },

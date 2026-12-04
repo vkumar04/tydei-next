@@ -178,7 +178,11 @@ never the test.
     its own contract at the contract's participating facilities, including
     lines bought from the grouped secondary vendors: they drive its rebate.
     Lines not matched to that contract are never shown, and the query is
-    capped (most recent 5,000).
+    capped (most recent 5,000). The vendor audit, the vendor Calculations
+    tab's tier progress and vendor tier alerts are on contract-tagged
+    purchases (`spendBasis: "contract"`) and say so ("contract-tagged
+    purchases"), so they can read lower than the facility's figures for the
+    same contract, which are on the accrual basis (below).
   - **Other shapes:** `vendorAlertScope(vendorId, divisionIds)`
     (`lib/alerts/vendor-alert-scope.ts`) for alerts — spread it into `AND`; it
     keeps vendor-portal alerts whose contract, if any, is primary-visible and
@@ -308,12 +312,40 @@ never the test.
   - matching and accrual engines use `engineEligibleContractWhere()` (active,
     expiring, expired) and keep their own per-row date scope, so an expired
     contract keeps its historical matches and accruals;
-    `engineEligibleContractOnDateWhere(date)` for a point-in-time lookup.
+    `engineEligibleContractOnDateWhere(date)` for a point-in-time lookup;
+  - the COG matcher (facility and vendor COG re-match, its pricing-file and
+    vendor+date cascade, and the vendor sets the Match Pricing / Re-run match
+    buttons, the COG page and the purchase-compliance report read) uses
+    `cogMatchContractWhere()` / `isCogMatchContract`: stored active or
+    expiring, plus stored expired only when its `expirationDate` has passed.
+    This gives the pre-Dec-1 result now that `expireContracts()` advances the
+    stored status: a contract the cron expired keeps its in-term matches (the
+    matcher's per-row date check still requires each purchase inside the
+    term), while a contract set to expired by hand before its end date
+    matches nothing. Compose it under `AND`; it is an `OR`.
 
   Stored status is advanced by `expireContracts()`
   (`lib/contracts/expire-contracts.ts`), which runs at the start of
-  `/api/cron/synthesize-alerts`. Guarded by
+  `/api/cron/synthesize-alerts`. It only moves forward (active → expiring →
+  expired) and never sets a stored `expiring` contract back to `active`;
+  in memory and in `effectiveStatusWhere("expiring")` a stored `expiring`
+  contract stays expiring until it lapses, whatever its days left. Guarded by
   `contract-stored-status-scanner.test.ts`.
+  - **Expiring windows are per surface** (all in `lifecycle-status.ts`, no
+    bare literals: `expiring-window-literal-scanner.test.ts`): the lifecycle
+    buckets and the dashboard use `CONTRACT_EXPIRING_WINDOW_DAYS` (90); the
+    facility contracts hero's "expiring soon" uses
+    `CONTRACTS_HERO_EXPIRING_WINDOW_DAYS` (30); the Compare tab's badge is
+    `isCompareExpiringSoon` (0 < days < 180,
+    `COMPARE_EXPIRING_SOON_WINDOW_DAYS`); the facility `expiring_contract`
+    alert window follows the facility members' saved settings
+    (`resolveExpiringWindowDays`, `lib/alerts/expiring-window.ts`: the
+    largest of their positive `expirationAlertDays` and reminder days, capped at
+    365; 90 when no member has settings).
+    Renewal reminders offer 180, 90 and 30 days (default all three), and the
+    facility settings keep the urgent `expirationAlertDays` field. Reading the
+    settings never writes: a user with no row gets the defaults in memory, and
+    the row is created only by a save, which gates on `requireCanMutate()`.
 - **Canonical reducers.** Every business metric — rebates earned/collected,
   COG in-term-scope spend, vendor compliance, market share, per-supply rebate
   attribution, CPT reimbursement backfill — has exactly ONE helper that owns
@@ -571,17 +603,23 @@ never the test.
   (`lib/contracts/accrual-timeline/`) follows this: `totals.earned` is
   `sumEarnedRebatesLifetime` over the contract's `Rebate` rows, and
   `totals.projected` is the open-period estimate, shown under its own
-  "Projected" label: spend terms on matched, non-carved spend so far, plus
-  each carve-out term's open window (`computeCarveOutOpenPeriodProjection`).
-  The contract header's projection reads this same number through
-  `headlineProjection` (`lib/contracts/headline-projection.ts`), which hides
-  it on a contract that is not in force. Every other surface that projects
-  the open period — the rebate optimizer, the Performance-tab forecast card,
+  "Projected" label: spend terms on accrual-basis, non-carved spend so far,
+  plus each carve-out term's open window
+  (`computeCarveOutOpenPeriodProjection`). The contract header's projection
+  is a different, run-rate figure: `projectedRunRateRebate`
+  (`lib/contracts/projected-rebate.ts`) applies the first tiered term's
+  ladder (`computeRebateFromPrismaTiers`) to the header's Current Spend
+  (Last 12 Months), labelled "projected at period end if current pace
+  holds", and it shows on every contract, in force or not. It is the one
+  surface that projects from trailing-12-month spend.
+  `headlineProjection` (`lib/contracts/headline-projection.ts`) is still the
+  open-period headline for the AI tools and the forecast. Every surface that
+  projects the open period — the rebate optimizer, the Performance-tab forecast card,
   the tier card's tier progress (its `tierSpend` / `tierAchieved`, so a
   growth baseline is subtracted before the tier is picked) — reads the same
   timeline through
   `lib/contracts/open-period-projection.ts`
-  (`loadContractOpenPeriodProjection`, per-term `openPeriods` with matched
+  (`loadContractOpenPeriodProjection`, per-term `openPeriods` with
   qualifying spend, paid share, tier and payable amount;
   `loadTermOpenWindowSpend` for tiered terms without a spend ladder). Payout
   math at a given spend is `payableRebateAtSpend` / `openPeriodTierStep`
@@ -633,7 +671,8 @@ never the test.
   division's purchases reaches a vendor. Missed-tier alerts are computed live by the optimizer and are
   not persisted, so the alerts cron has nothing to auto-resolve for them.
   The missed-tier alert also still needs the window to end within 90 days.
-  Never project from vendor-wide or trailing-12-month spend. The Overview tab's rebate-utilization card
+  Open-period surfaces never project from trailing-12-month spend (the
+  header's run-rate line above is the exception). The Overview tab's rebate-utilization card
   (`getContractPerformance`, `lib/contracts/contract-utilization.ts`) reads
   the same open-period state as the tier card for every evaluation period:
   a monthly, quarterly, semi-annual or annual term compares the open
@@ -673,19 +712,18 @@ never the test.
   pays more. Do not pick
   a next tier by hand (`rebate-optimizer-open-period.test.ts` compares
   the surfaces). Renewal risk does not read that
-  period-to-date figure: its utilization input is the last closed
-  evaluation period's (`lastClosed` on the projection, which carries that
-  period's paid `share`), measured payable over payable ceiling
-  (`closedPeriodUtilization`), and it is omitted (the other weights
-  renormalized) when no period has closed or that period had nothing
-  payable — no ladder ceiling, or matched spend that was all carve-out.
+  period-to-date figure: its utilization input is lifetime earned rebates
+  (`sumEarnedRebatesLifetime`) over annual value × the top tier's rate of
+  the first spend-dollar ladder (`lifetimeRebateUtilizationPct`), capped at
+  100, and 50 when that ceiling is unknown or the top tier is not
+  `percent_of_spend`.
   Renewal risk has one reducer and one loader,
   `calculateRenewalRisk` / `loadContractRenewalRisk`
   (`lib/contracts/renewal-risk.ts`), used by the contract detail page, the
   facility analytics action and the vendor renewal batch, so a contract
   scores the same everywhere (`renewal-risk-surface-parity.test.ts`). Its
-  other inputs: days to expiration, the stored compliance rate (omitted
-  when null), the mean absolute variance of the latest 50 invoice lines from
+  other inputs: days to expiration, the stored compliance rate (50 when
+  null), the mean absolute variance of the latest 50 invoice lines from
   the contract's vendors at its participating facilities, and the count of
   unread facility-portal alerts on the contract at those facilities.
   On the vendor surfaces (the renewal batch and the vendor side of
@@ -694,14 +732,12 @@ never the test.
   on a grouped contract the vendor score may differ from the facility
   score, which reads every vendor on the contract. The vendor batch takes at
   most 200 contract ids (`vendorRenewalRiskBatchInputSchema`). Compliance
-  and utilization are clamped to 0..100. Responsiveness has no data source
-  and was retired; the remaining weights (days 0.2, compliance 0.25,
-  variance 0.2, utilization 0.1, issues 0.1) are renormalized over the
-  inputs present. The level cutoffs are the legacy 30 / 60 rescaled for the
-  retired input, which used to contribute a fixed 8-hour score (33.3 × 0.15
-  = 5 points): medium from (30 − 5) ÷ 0.85 ≈ 29.4, high from (60 − 5) ÷ 0.85
-  ≈ 64.7 (`RENEWAL_RISK_MEDIUM_AT`, `RENEWAL_RISK_HIGH_AT`). A contract with
-  every input present lands at the level the old formula gave it.
+  and utilization are clamped to 0..100. The score is the fixed six-factor
+  weighted sum (days 0.2, compliance 0.25, variance 0.2, responsiveness
+  0.15, utilization 0.1, issues 0.1), with no renormalization.
+  Responsiveness has no data source and uses a fixed 8-hour response time
+  (33.3 × 0.15 = 5 points). Levels: medium from 30, high from 60
+  (`RENEWAL_RISK_MEDIUM_AT`, `RENEWAL_RISK_HIGH_AT`).
 - **Outstanding is earned minus collected.** Every outstanding / uncollected
   number goes through `lib/contracts/rebate-outstanding.ts`
   (`sumOutstandingRebates`, `rebateOutstanding`; for ledger rows
@@ -718,10 +754,17 @@ never the test.
   (`isPeriodSubtotal`) with the month rows, so read `totals` — never sum
   `rows`.
 - **A collection rate is collected ÷ earned on the same rebate rows.** The
-  dashboard's `rebateCollectionRateYTD` divides
+  dashboard's rebates card shows lifetime figures: earned is
+  `sumEarnedRebatesLifetime`, and `rebateCollectionRateLifetime` divides the
+  collections against those same ended rows
+  (`totalRebatesCollectedOnEarnedLifetime`) by it, so the rate never exceeds
+  100%. `rebateCollectionRateYTD` (digest emails, AI tools) divides
   `sumCollectedOnRebatesEarnedInWindow` (`lib/contracts/rebate-collected-filter.ts`:
   collections against rows whose pay period ended in the window) by
-  `sumEarnedRebatesInWindow`; both use `isRebateEarnedInWindow`. Cash received
+  `sumEarnedRebatesInWindow`; both use `isRebateEarnedInWindow`. The
+  dashboard's rebate yield is rebates earned YTD over on-contract spend YTD
+  (`facilityRebateYield`, `lib/dashboard/rebate-yield.ts`), both on the
+  Jan 1 – today window. Cash received
   in the window (`sumCollectedRebatesInWindow`, `totalRebatesCollectedYTD`) is
   a separate figure — a prior-year rebate paid this year belongs to it and
   never to the rate. Components display the server rate; they do not divide
@@ -743,78 +786,126 @@ never the test.
     is primary (`reportVendorFilterScope`, `lib/reports/vendor-filter-scope.ts`)
     and scopes contracts and rebates to those contracts, and COG to that
     vendor's rows plus rows on those contracts (`cogWhere`).
-    - **One contract scope for report rebates.** The per-type tabs, the
-      Overview's rebate total and the By Rebate Type tab
-      (`getRebateBreakdownByType`, bucketed by
-      `bucketRebatesByTypeInWindow` on the same window from
-      `reportEarnedWindow`) read rebates of `reportContractWhere(facilityId)`
-      (`lib/reports/report-contract-scope.ts`): contracts the facility owns
-      (`contract.facilityId`), engine-eligible status, and a report contract
-      type (`REPORT_CONTRACT_TYPES`; `pricing_only` contracts are on no
-      report). A contract the facility only joins through
-      `contractFacilities` is reported by its owner, a draft contract's
-      rebates are on no report, and `rebate.facilityId` is never the
-      filter. The Overview's contract count, contract value and lifecycle
-      pie read the same contracts, so the pie sums to the count and every
-      rebate in the total comes from a counted contract. Every surface
-      clamps the range with `reportEarnedWindow`, the Overview included
-      (its rebate filter and its reference date), so a range that ends in
-      the future counts nothing past today. So for one range, By Rebate
-      Type's earned and collected equal the sum of the per-type tabs, and
-      the Overview's rebate total equals their earned
-      (`report-rebate-scope-parity.integration.test.ts`, with a shared
-      contract, a draft contract and a future-ending range). Two surfaces
-      outside Reports use a wider scope on purpose and do not match it:
-      the dashboard's rebate KPIs (`lib/dashboard/kpi-summary.ts`: owned or
-      participant contracts, `contractsOwnedByFacility`, and
-      `rebate.facilityId` equal to the session facility) and the
-      dashboard's contract lifecycle (`lib/actions/dashboard/lifecycle.ts`:
-      every owned or participant contract, any status, so drafts and
-      pending contracts appear there and not on the Reports Overview). The
-      vendor By Rebate Type tab (`lib/actions/vendor-reports/by-rebate-type.ts`)
-      is still lifetime and is not on this basis yet.
+    - **Report rebate scope is per surface.** The per-type tabs read
+      contracts the facility owns (`reportContractWhere(facilityId, type)`,
+      `lib/reports/report-contract-scope.ts`, engine-eligible status). The
+      Overview counts and values every contract the facility owns or
+      participates in (`contractsOwnedByFacility`, any status) and totals the
+      session facility's rebate rows (`rebate.facilityId`) on engine-eligible
+      contracts in the range, clamped with `reportEarnedWindow`. The By
+      Rebate Type tab (`getRebateBreakdownByType`) is lifetime and ignores
+      the range: every rebate of `reportRebateContractWhere(facilityId)`
+      (owned or participant, engine-eligible); earned, collected
+      (`sumCollectedRebates`) and entries count the same rows, open periods
+      included (`earnedBasis: "every_row"`), so collected never exceeds
+      earned for a type. Their totals differ by
+      design. On every surface a draft or pending contract's rebates count
+      nowhere (`report-rebate-scope-per-surface.integration.test.ts`).
+      Reports open on the last 3 months (`REPORTS_DEFAULT_RANGE_MONTHS`);
+      the rebate PDF defaults to the current quarter.
 - **Engine accrual rows are locked.** A `Rebate` row whose `notes` starts with
   one of `AUTO_ACCRUAL_PREFIXES` belongs to the accrual engine: test with
   `isEngineAccrualNotes`, refuse delete and earned-amount edits, and keep the
   prefix on a notes edit with `preserveEngineAccrualPrefix`
   (`lib/contracts/recompute/auto-accrual-prefixes.ts`). Details in
   `lib/contracts/recompute/AGENTS.md`.
-- **Accrual spend is matched-only and contract-wide.** A COG row counts toward
-  a contract's rebates only when it is matched to that contract
-  (`accrualSpendWhere`, `lib/contracts/accrual-spend-filter.ts`), and a
-  contract shared across facilities reads every participating facility
-  (`contractAccrualFacilityIds` + `cogFacilityWhere`,
-  `lib/contracts/contract-facility-scope.ts`) — on the engine and on every
-  surface that shows the contract's spend. Don't filter a contract's spend by
-  vendor alone or by the session facility. A contract's "Spend (Last 12
-  Months)" on the list, the header, the Compare tab and the contracts CSV is
-  one function, `loadContractsCurrentSpend`
-  (`lib/contracts/contract-current-spend.ts`): `ContractPeriod` rollups, else
-  matched contract-wide spend, and never a vendor or category fallback. The
+- **Accrual spend is the vendor's spend in scope, contract-wide.** A COG row
+  counts toward a contract's rebates and tiers when its vendor is in the
+  contract's vendor set (`contractVendorIds`: primary plus
+  `additionalVendorIds`) and it is unmatched or matched to that contract, at
+  any match status, inside the term's category scope
+  (`accrualSpendWhere({ id, vendorIds })`,
+  `lib/contracts/accrual-spend-filter.ts`, plus
+  `buildUnionCategoryWhereClause` / `buildCategoryWhereClause` over the
+  facility's COG category universe). A row matched to another contract never
+  counts, so one division's purchases never enter another division's
+  contract. An unmatched row still counts on every contract of the same
+  vendor whose scope covers it. A contract shared across facilities reads
+  every participating facility (`contractAccrualFacilityIds` +
+  `cogFacilityWhere`, `lib/contracts/contract-facility-scope.ts`), never the
+  session facility alone. This is the engine's basis and the basis of every
+  facility surface that shows or projects what the engine pays (timeline,
+  tier card, utilization, optimizer, alerts, forecast, facility audit,
+  the Compare earned rate).
+  - **Two bases.** `contractTaggedSpendWhere(contractId)` (contract id set,
+    status `on_contract` / `price_variance`) is the other basis: vendor
+    surfaces, bundle compliance, tie-in member compliance, synthetic report
+    periods and `contract-matched-spend.ts`. The timeline, the open-period
+    projection and `loadTermOpenWindowSpend` take `spendBasis` as a required
+    argument with no default: facility callers pass `"accrual"`, vendor and
+    null-facility callers `"contract"`, and a function both portals reach
+    passes `spendBasisForCaller(callerFacilityId)`. `effectiveSpendBasis`
+    forces `"contract"` whenever `callerFacilityId` is null, so no vendor
+    path can read the accrual basis (`vendor-spend-basis-guard.test.ts`).
+  - **Carved SKUs.** A carved row (a `carve_out` term and a pricing row with
+    `carveOutPercent`) counts toward the spend tier but is left out of the
+    spend payout. The carve-out writer pays only rows with an `on_contract`
+    / `price_variance` status (`carveOutBasisWhere`), so an unmatched carved
+    row earns nothing.
+  - **Spend (Last 12 Months).** A contract's figure on the list, the header,
+    the Compare tab, the facility capital card and the contracts CSV is one
+    function, `loadContractsCurrentSpend`
+    (`lib/contracts/contract-current-spend.ts`): `ContractPeriod` rollups,
+    else contract-tagged matched spend, else the vendor's accrual-basis
+    spend in the contract's categories (`source: "vendor"`,
+    `loadContractsAccrualSpend`, `lib/contracts/contract-accrual-spend.ts`).
+    The vendor tier is facility-only (`callerFacilityId: string`). The
   header's `period` option (`getContract(id, { periodId })`) swaps the
   trailing 12-month window for that period's dates, so the list equals the
   header only without it (`contracts-list-header-spend-parity.integration.test.ts`
   compares them with no period). The
   Compare tab's "Earned rate (12 mo)" is `loadContractsTrailingEarnedRate`
-  (same file, on `earnedRebateRate`). The vendor portal reads the same
-  basis: performance spend and rebate rate through `loadContractsMatchedSpend`
-  / `earnedRebateRate` (`lib/contracts/contract-matched-spend.ts`), market
+  (same file, `earnedRebateRate` over `loadContractsRebateBasisDailySpend`):
+  earned ÷ the spend the rebates were paid on, inside the earned pay
+  periods. That is accrual-basis spend, except for a contract whose only
+  terms are carve-outs (`isCarveOutOnlyContract`), which divides by its
+  carve-out basis (`carveOutBasisWhere`: matched-status rows only). The dashboard
+  rebate yield is not on this basis: it is rebates earned YTD ÷ YTD
+  on-contract spend (`facilityRebateYield`, `lib/dashboard/rebate-yield.ts`). The vendor
+  portal stays on contract-tagged spend: performance spend and rebate rate
+  through `loadContractsMatchedSpend` / `earnedRebateRate`
+  (`lib/contracts/contract-matched-spend.ts`); the contract header's
+  effective rate is lifetime earned ÷ contract-tagged lifetime spend, with
+  no `ContractPeriod` read. A vendor rate above the contract's top percent
+  tier rate, or above 100%, is never shown (`vendorEffectiveRate`,
+  `lib/vendor/contract-header-labels.ts`). `topTierRatePct` skips a
+  `carve_out` term's tiers and adds the contract's highest pricing
+  `carveOutPercent` (`loadCarveOutMaxFractions`) to the ceiling; with no
+  priced carve rate it falls back to the percent-tier ceiling, and to 100%
+  only when there is no percent tier either. The header prints
+  `EFFECTIVE_RATE_HIDDEN_NOTE` and the portfolio rate leaves that contract
+  out. Market
   share through `loadVendorMarketShare` (`lib/vendor/market-share.ts`, on
   `computeCategoryMarketShare`), with the prior window and per-facility share
-  in the same window.
-- **Recompute failures are returned, not swallowed.** An action that changes
-  matched spend or accrual-relevant contract fields re-matches, calls
-  `recomputeAccrualsAfterCogChange`, and returns
+  in the same window. The one exception is the Reports performance summary's
+  "Market Share" column (`getVendorPerformanceSummary`): it is the mean of the
+  stored `Contract.currentMarketShare` over the facility's primary-owned
+  contracts (`averageStoredMarketShare`, `lib/vendor/performance-summary.ts`),
+  the pre-Dec-1 basis restored on purpose, so it does not equal the
+  market-share page.
+- **Recompute failures are returned, not swallowed.** An action that writes
+  COG rows (import, edit, delete, re-match, backfill, vendor mapping) or
+  accrual-relevant contract fields re-matches, calls
+  `recomputeAccrualsAfterCogChange` with every vendor it touched, and returns
   `recomputeFailures: accrualRecomputeWarnings(report)`
   (`lib/contracts/recompute/after-cog-change.ts`). The client calls
   `warnRecomputeFailures("<action label>", result)`
   (`hooks/recompute-failures-toast.ts`) on success, which shows a warning
-  toast when the list is non-empty. A new caller must do both halves. A
+  toast when the list is non-empty. A new caller must do both halves.
+  `recomputeAccrualsAfterCogChange` recomputes every engine-eligible
+  contract that covers a passed vendor at the facility. It has no
+  contract-id narrowing: an unmatched row, or a row moving from unmatched to
+  contract B, changes the spend of every sibling contract of that vendor. A
   vendor caller never gets the list — its steps name contracts across the
   facility and other divisions: log it and return only a flag, as
   `createPendingContract` does on auto-activation (`refreshIncomplete`).
-- **COG savings have one formula:** `computeCogSavings` (`lib/cog/savings.ts`).
-  It returns `uomMismatch: true` and no savings when contract price and unit
+- **COG savings have two formulas, one per match status.** An `on_contract`
+  row's savings are list minus contract price times quantity
+  (`onContractListSavings`, `lib/cog/savings.ts`), 0 when the pricing row has
+  no list price; its `isOnContract` is true. A `price_variance` row's savings
+  are contract minus paid (`computeCogSavings`) and its `isOnContract` is
+  false (it is matched to a contract but not on it cleanly).
+  `computeCogSavings` returns `uomMismatch: true` and no savings when contract price and unit
   cost differ by a near-integer multiple (each vs. box), and no savings when
   the result would exceed the line's spend. COG re-match writes (facility and
   vendor COG) go through `writeCogEnrichment` (`lib/cog/enrichment-write.ts`):
@@ -849,8 +940,14 @@ never the test.
   is compliant; `price_variance` is a violation only for an overcharge above
   `PRICE_VARIANCE_TOLERANCE` (5%), never for a discount; a `price_variance`
   row with `uomMismatch` is `uom_review` ("needs review"), not compliant and not a
-  price violation; only `pending` rows fall back to
-  `evaluatePurchaseCompliance`.
+  price violation. Compliance does not inherit the matcher's fallbacks or its
+  category and facility gates: `pending` and `out_of_scope` rows, and
+  `on_contract` / `price_variance` rows whose SKU is not priced on any of the
+  vendor's contracts (pricing-file or vendor+date matches, `skuOnContract`),
+  are judged by `evaluatePurchaseCompliance` against the facility's
+  contracts in the matcher's set (`cogMatchContractWhere`), each by its own
+  term, so a purchase made in term on a contract that has since expired stays
+  compliant.
 - **A tie-in bundle has one evaluator.** The bundle page and the contract's
   tie-in card both call `computeBundleStatus` (`lib/contracts/bundle-compute.ts`)
   and render `evaluateBundle` (`lib/contracts/bundle-evaluate.ts`). Member
@@ -871,9 +968,35 @@ never the test.
   rebate query selects `contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }` and passes the rows through `loadTieInCapitalTargets`. The
   contract header's "applied to capital · cash rebate" line uses the same rule:
   the capital schedule returns `rebateCapitalSplit` (`splitCollectedRebates`) and
-  `TieInRebateSplit` prints it, so a tie-in rebate stays capital paydown even
-  after the financed principal is paid off. Pinned by
-  `rebate-capital-split-parity.test.ts`.
+  `TieInRebateSplit` prints it.
+  - **Overflow to cash.** A capital group is a `tie_in` / `capital`
+    contract plus the contracts linked to it. Its capacity is the financed
+    principal (`sumFinancedPrincipal`; `totalValue` for a capital contract
+    with no items) minus payments and credits; a group with no capital line
+    items and no such principal is all capital. Collected rebates (ordered
+    by `collectionDate`) and earned rebates (by `payPeriodEnd`) fill the
+    capacity first; every dollar past it is cash, and the row that crosses
+    it is split pro rata (`capitalSharesForGroup`). The loader
+    (`loadTieInCapitalTargets` → `loadCapitalShares`) reads each group's
+    whole ledger, so a windowed list still splits in lifetime order. It
+    takes a required `ledgerScope`: facility surfaces pass `null`, every
+    vendor surface passes `contractsPrimaryOwnedByVendor(vendorId,
+    divisionIds)`, so a vendor's split reads only rebates on contracts it can
+    see and its boundary is computed from those rows alone (a visible
+    capital-applied row whose capital contract it cannot see is all
+    capital). The vendor surfaces print `VENDOR_CAPITAL_SPLIT_NOTE`
+    (`lib/vendor/contract-header-labels.ts`) to say the facility's split can
+    differ (`capital-ledger-division-scope.test.ts`). Every capital
+    balance read — the schedule, the capital projection and the vendor
+    report balance — takes its rebate paydown from the same allocation
+    (`splitWithCapitalShares` / `loadCollectedCapitalPaydown`), never from
+    the uncapped `sumRebateAppliedToCapital`. Rows
+    need `id` in their select, and a capital-applied row without its
+    `capitalShare` throws (`CAPITAL_ALLOCATION_NOT_LOADED`). The capital
+    schedule's remaining balance is principal minus capital payments, so
+    cash dollars never push it below zero. Pinned by
+    `rebate-capital-split-parity.test.ts` and
+    `capital-overflow-parity.test.ts`.
 - **A tie-in links only to a capital contract its facility owns.**
   `lib/contracts/tie-in-capital-link.ts` owns the rule on both sides. Writes
   (`createContract`, `updateContract`, submission approval) call
@@ -927,11 +1050,13 @@ never the test.
   `carveOutPercent`, but nothing is carved until the contract has a
   `carve_out` term: every reader goes through `carveOutSpendExclusionFrom` /
   `isCarvedOutSpendRow` (`lib/contracts/accrual-spend-filter.ts`), the
-  forecast included (`forecastCarveOutRate`). A price-file import never
-  creates that term from one uniform rate or from a rate equal to another
-  term's tier: `ensureCarveOutTermFromPricing` returns `needsConfirmation`,
-  the import returns `carveOutNeedsConfirmation`, and the UI asks
-  (`CarveOutConfirmDialog` → `resolvePricingCarveOut`).
+  forecast included (`forecastCarveOutRate`). A price-file import creates
+  the term itself: when at least one pricing row has `carveOutPercent > 0`
+  and the contract has no `carve_out` term, `ensureCarveOutTermFromPricing`
+  adds "Carve-Out (from pricing file)" over the contract's dates, and the
+  Pricing tab says so. Re-importing a price file with carve-out rates
+  therefore brings back a carve-out term that was deleted by hand: clear the
+  rates in the file, or delete the term again after the import.
 - **Per-period capital amounts are stored.** A capital item with payment type
   "variable" saves its amounts through `saveCustomCapitalSchedule`
   (`lib/actions/contracts/capital-line-items.ts`), which sets
@@ -1035,7 +1160,7 @@ never the test.
 - **Contract pricing imports are audited and say their mode.**
   `importContractPricing` writes `pricing.contract_pricing_imported` with the
   mode, the row counts before and after, and whether a carve-out term was
-  created or offered. `/api/import-contract-pricing` takes
+  created. `/api/import-contract-pricing` takes
   `mode: "replace" | "merge"` (merge upserts by `normalizeSku` of the vendor
   item number and keeps the rest); the Pricing tab shows which mode is active.
 - **Editing a contract never re-derives a stored total or metric.** The edit
@@ -1082,12 +1207,14 @@ never the test.
   pricing row whose own dates cover that date (`loadContractPricesBySku`,
   `contractPriceInForceOn`, `lib/purchase-orders/line-contracts.ts`). It picks
   the explicit link — the PO line's contract, then the PO's — when that
-  contract is a candidate, else the single candidate; two or more with no
-  link is ambiguous. Never pick by closest price or by id. PO lines
-  (`pickLineContract` delegates to it), invoice lines, PO compliance and the
-  PO rebate writers all go through it, so a PO line and its invoice line get
-  the same contract and price (`po-invoice-contract-parity.test.ts`), and an
-  ambiguous line counts toward no contract until someone chooses. Details:
+  contract is a candidate, else the first candidate: first match wins, as
+  invoice pricing did before Dec 1 (`source: "first_match"`). Candidates are
+  ordered by `compareFirstMatch`: the pricing row's effective date, latest
+  first and undated last, then the pricing row id. Never pick by closest
+  price. PO lines (`pickLineContract` delegates to it), invoice lines, PO
+  compliance and the PO rebate writers all go through it, so a PO line and
+  its invoice line get the same contract and price
+  (`po-invoice-contract-parity.test.ts`). Details:
   `lib/purchase-orders/AGENTS.md`, `lib/invoices/AGENTS.md`.
 - **A void invoice counts nowhere.** `voidInvoice` sets `status: "void"`
   (`VOID_STATUS`, `lib/invoices/status.ts`); void invoices are left out of PO

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 type ContractShape = {
   id: string
   vendorId: string
+  additionalVendorIds: string[]
   totalValue: number
   rebates: Array<{
     rebateEarned: number
@@ -25,21 +26,22 @@ type GroupByCogContract = Array<{
   contractId: string | null
   _sum: { extendedPrice: number | null }
 }>
-type GroupByCogVendor = Array<{
-  vendorId: string | null
-  _sum: { extendedPrice: number | null }
-}>
-type GroupByCogVendorCategory = Array<{
-  vendorId: string | null
-  category: string | null
-  _sum: { extendedPrice: number | null }
-}>
+type VendorCogRow = {
+  vendorId: string
+  contractId: string | null
+  category: string
+  extendedPrice: number
+}
+type VendorTierWhere = {
+  vendorId?: { in: string[] }
+  OR?: Array<{ contractId: string | null }>
+  category?: { in: string[] }
+}
 
 let contractRows: ContractShape[] = []
 let periodGroupBy: GroupByPeriod = []
 let cogByContract: GroupByCogContract = []
-let cogByVendor: GroupByCogVendor = []
-let cogByVendorCategory: GroupByCogVendorCategory = []
+let vendorRows: VendorCogRow[] = []
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -52,13 +54,24 @@ vi.mock("@/lib/db", () => ({
     },
     cOGRecord: {
       groupBy: vi.fn(async ({ by }: { by: string[] }) => {
-        if (by.includes("vendorId") && by.includes("category")) {
-          return cogByVendorCategory
+        if (by.join() === "category") {
+          return [...new Set(vendorRows.map((r) => r.category))].map((category) => ({
+            category,
+            _count: 1,
+          }))
         }
         if (by.includes("contractId")) return cogByContract
-        if (by.includes("vendorId")) return cogByVendor
         return []
       }),
+      aggregate: vi.fn(async ({ where }: { where: VendorTierWhere }) => ({
+        _sum: {
+          extendedPrice: vendorRows
+            .filter((r) => !where.vendorId || where.vendorId.in.includes(r.vendorId))
+            .filter((r) => !where.OR || where.OR.some((b) => b.contractId === r.contractId))
+            .filter((r) => !where.category || where.category.in.includes(r.category))
+            .reduce((sum, r) => sum + r.extendedPrice, 0),
+        },
+      })),
     },
   },
 }))
@@ -83,6 +96,7 @@ function makeContract(
   return {
     id: "c-1",
     vendorId: "v-1",
+    additionalVendorIds: [],
     totalValue: 100000,
     rebates: [],
     terms,
@@ -95,35 +109,33 @@ beforeEach(() => {
   contractRows = []
   periodGroupBy = []
   cogByContract = []
-  cogByVendor = []
-  cogByVendorCategory = []
+  vendorRows = [
+    { vendorId: "v-1", contractId: null, category: "Cat A", extendedPrice: 10000 },
+    { vendorId: "v-1", contractId: null, category: "cat a ", extendedPrice: 500 },
+    { vendorId: "v-1", contractId: null, category: "Cat B", extendedPrice: 20000 },
+    { vendorId: "v-1", contractId: "c-other", category: "Cat A", extendedPrice: 40000 },
+    { vendorId: "v-2", contractId: null, category: "Cat A", extendedPrice: 80000 },
+  ]
 })
 
-describe("getContracts — no category or vendor fallback for a contract without matched spend", () => {
-  for (const term of [
-    { appliesTo: "specific_category", categories: ["Cat A"], tiers: [{ id: "t-1" }] },
-    { appliesTo: "all_products", categories: [], tiers: [{ id: "t-1" }] },
-  ]) {
-    it(`${term.appliesTo} term: currentSpend is $0, not the vendor's or category's spend`, async () => {
-      contractRows = [makeContract([term])]
-      cogByVendor = [{ vendorId: "v-1", _sum: { extendedPrice: 30000 } }]
-      cogByVendorCategory = [
-        { vendorId: "v-1", category: "Cat A", _sum: { extendedPrice: 10000 } },
-      ]
+describe("getContracts — the vendor tier follows the contract's term scope", () => {
+  for (const [term, expected] of [
+    [{ appliesTo: "specific_category", categories: ["Cat A"], tiers: [{ id: "t-1" }] }, 10500],
+    [{ appliesTo: "all_products", categories: [], tiers: [{ id: "t-1" }] }, 30500],
+  ] as const) {
+    it(`${term.appliesTo} term with no matched spend: currentSpend is the vendor's unmatched spend in scope (${expected})`, async () => {
+      contractRows = [makeContract([{ ...term, categories: [...term.categories], tiers: [...term.tiers] }])]
 
       const { contracts } = (await getContracts({})) as {
         contracts: Array<{ currentSpend: number }>
       }
-      expect(contracts[0].currentSpend).toBe(0)
+      expect(contracts[0].currentSpend).toBe(expected)
 
       const { prisma } = (await import("@/lib/db")) as unknown as {
         prisma: { cOGRecord: { groupBy: ReturnType<typeof vi.fn> } }
       }
-      const calls = prisma.cOGRecord.groupBy.mock.calls as Array<
-        [{ by: string[]; where: { category?: unknown } }]
-      >
+      const calls = prisma.cOGRecord.groupBy.mock.calls as Array<[{ by: string[] }]>
       expect(calls.some(([arg]) => arg.by.includes("vendorId"))).toBe(false)
-      expect(calls.some(([arg]) => arg.where.category !== undefined)).toBe(false)
     })
   }
 
@@ -134,9 +146,6 @@ describe("getContracts — no category or vendor fallback for a contract without
       ]),
     ]
     cogByContract = [{ contractId: "c-1", _sum: { extendedPrice: 7000 } }]
-    cogByVendorCategory = [
-      { vendorId: "v-1", category: "Cat A", _sum: { extendedPrice: 10000 } },
-    ]
 
     const { contracts } = (await getContracts({})) as {
       contracts: Array<{ currentSpend: number }>

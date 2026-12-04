@@ -10,6 +10,7 @@ export interface RebateCapitalBreakdownColumn {
 export interface RebateCapitalBreakdownProps {
   columns: readonly RebateCapitalBreakdownColumn[]
   className?: string
+  note?: string
 }
 
 const ROWS: ReadonlyArray<{
@@ -37,6 +38,7 @@ const ROWS: ReadonlyArray<{
 export function RebateCapitalBreakdown({
   columns,
   className,
+  note,
 }: RebateCapitalBreakdownProps) {
   return (
     <div
@@ -77,6 +79,11 @@ export function RebateCapitalBreakdown({
           ))}
         </tbody>
       </table>
+      {note ? (
+        <p className="mt-2 text-[11px] text-muted-foreground" data-testid="rebate-capital-breakdown-note">
+          {note}
+        </p>
+      ) : null}
     </div>
   )
 }

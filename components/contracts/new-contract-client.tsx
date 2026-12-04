@@ -12,7 +12,6 @@ import { useCreateContract } from "@/hooks/use-contracts"
 import { createContractDocumentSafe } from "@/lib/actions/contracts/document-attach"
 import {
   importContractPricingSafe,
-  resolvePricingCarveOutSafe,
   type ContractPricingItem,
 } from "@/lib/actions/pricing-files"
 import { parsePricingFile, buildPricingItems } from "@/lib/utils/parse-pricing-file"
@@ -48,11 +47,6 @@ import {
 } from "@/lib/ai/extracted-terms"
 import { findTermScopeWarnings } from "@/lib/ai/cross-field-warnings"
 import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
-import {
-  CarveOutConfirmDialog,
-  type CarveOutDecision,
-} from "@/components/pricing/carve-out-confirm-dialog"
-import type { CarveOutNeedsConfirmation } from "@/lib/contracts/populate-carveout-terms"
 import { computeContractYears } from "@/lib/contracts/term-years"
 import { selectScopeableCategories } from "@/lib/contracts/scopeable-categories"
 import { applyCategoryRemap } from "@/lib/categories/apply-category-remap"
@@ -157,11 +151,6 @@ export function NewContractClient({
     { termName: string; appliesTo: string | null }[]
   >([])
   const [extractedCategoryNames, setExtractedCategoryNames] = useState<string[]>([])
-  const [carveOutPrompt, setCarveOutPrompt] = useState<{
-    contractId: string
-    info: CarveOutNeedsConfirmation
-  } | null>(null)
-  const carveOutResolverRef = useRef<(() => void) | null>(null)
   const [finalizing, setFinalizing] = useState(false)
   const [pricingPercent, setPricingPercent] = useState<number | null>(null)
   const [aiTermCount, setAiTermCount] = useState<number | null>(null)
@@ -601,35 +590,6 @@ export function NewContractClient({
     return false
   }
 
-  function closeCarveOutPrompt() {
-    setCarveOutPrompt(null)
-    carveOutResolverRef.current?.()
-    carveOutResolverRef.current = null
-  }
-
-  async function handleCarveOutDecision(decision: CarveOutDecision) {
-    if (!carveOutPrompt) return
-    const result = await resolvePricingCarveOutSafe({
-      contractId: carveOutPrompt.contractId,
-      decision,
-    })
-    if (!result.ok) {
-      toast.error(`Carve-out update failed: ${result.error}`)
-      return
-    }
-    if (decision === "create") {
-      toast.success(
-        `Carve-out term created with ${result.data.carveOutLinked.toLocaleString()} items`,
-      )
-      warnRecomputeFailures("Carve-out term", result.data)
-    } else {
-      toast.success(
-        `Cleared the carve-out rate on ${result.data.ratesCleared.toLocaleString()} items`,
-      )
-    }
-    closeCarveOutPrompt()
-  }
-
   async function handleSubmit() {
     if (createMutation.isPending || finalizing) return
 
@@ -778,15 +738,6 @@ export function NewContractClient({
         }
         if (isLast) {
           warnRecomputeFailures("Pricing import", res.data)
-          const needsConfirmation =
-            "carveOutNeedsConfirmation" in res.data ? res.data.carveOutNeedsConfirmation : null
-          if (needsConfirmation) {
-            setPricingPercent(null)
-            await new Promise<void>((resolve) => {
-              carveOutResolverRef.current = resolve
-              setCarveOutPrompt({ contractId, info: needsConfirmation })
-            })
-          }
         }
         const done = Math.min(total, (index + 1) * PRICING_CHUNK_SIZE)
         setPricingPercent(Math.round((done / total) * 100))
@@ -934,12 +885,6 @@ export function NewContractClient({
             setPricingItems([])
             setPricingFileName(null)
           }}
-        />
-
-        <CarveOutConfirmDialog
-          info={carveOutPrompt?.info ?? null}
-          onDecide={handleCarveOutDecision}
-          onDismiss={closeCarveOutPrompt}
         />
 
         {extractionNotes.length > 0 && (

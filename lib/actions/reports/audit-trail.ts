@@ -16,6 +16,8 @@ import {
 } from "@/lib/contracts/contract-facility-scope"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
+import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
+import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
   openPeriodLadderTerm,
   openPeriodTierProgress,
@@ -47,7 +49,7 @@ export async function getRebateCalculationAudit(
   const asOf = new Date()
   const facilityIds = contractAccrualFacilityIds(contract, facility.id)
   const [projection, latestFeedDate, carveOut, rebates] = await Promise.all([
-    loadContractOpenPeriodProjection(contract, facility.id, asOf),
+    loadContractOpenPeriodProjection(contract, facility.id, asOf, "accrual"),
     loadLatestFeedDate(facilityIds, asOf),
     loadCarveOutSpendExclusion(contract.id, contract.terms),
     prisma.rebate.findMany({
@@ -73,16 +75,15 @@ export async function getRebateCalculationAudit(
   const windowEnd = openPeriod
     ? new Date(openPeriod.periodEnd)
     : contract.expirationDate
+  const vendorIds = contractVendorIds(contract)
   const lines = await prisma.cOGRecord.findMany({
     where: {
       transactionDate: {
         gte: windowStart,
         lt: new Date(windowEnd.getTime() + DAY_MS),
       },
-      OR: [
-        { contractId: contract.id, ...cogFacilityWhere(facilityIds) },
-        { facilityId: facility.id, vendorId: { in: contractVendorIds(contract) } },
-      ],
+      ...cogFacilityWhere(facilityIds),
+      OR: [{ contractId: contract.id }, { vendorId: { in: vendorIds } }],
     },
     select: {
       id: true,
@@ -93,8 +94,14 @@ export async function getRebateCalculationAudit(
       extendedPrice: true,
       contractId: true,
       matchStatus: true,
+      vendorId: true,
+      category: true,
     },
   })
+  const categoryWhere = buildUnionCategoryWhereClause(
+    contract.terms.map((t) => ({ appliesTo: t.appliesTo, categories: t.categories })),
+    await facilityCogCategoryUniverse(facilityIds),
+  )
 
   const audit = buildLedgerRebateCalcAudit({
     contract: {
@@ -111,6 +118,10 @@ export async function getRebateCalculationAudit(
     carveOut,
     rebates,
     asOf,
+    accrualScope: {
+      vendorIds,
+      categories: categoryWhere.category ? new Set(categoryWhere.category.in) : null,
+    },
   })
 
   return serialize({ ...audit, openPeriod })

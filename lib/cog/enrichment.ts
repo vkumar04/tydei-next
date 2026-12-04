@@ -1,6 +1,10 @@
 import type { COGMatchStatus, Prisma } from "@/lib/generated/prisma/client"
 import type { MatchResult } from "@/lib/contracts/match"
-import { computeCogSavings, type SavingsSuppressedReason } from "@/lib/cog/savings"
+import {
+  computeCogSavings,
+  onContractListSavings,
+  type SavingsSuppressedReason,
+} from "@/lib/cog/savings"
 
 export type EnrichmentColumns = {
   matchStatus: COGMatchStatus
@@ -39,23 +43,21 @@ export function enrichCOGRecord(
         savingsSuppressedReason: null,
       }
 
-    case "on_contract": {
-      const { savingsAmount, uomMismatch, suppressedReason } = computeCogSavings({
-        contractPrice: result.contractPrice,
-        unitCost: record.unitCost,
-        quantity: record.quantity,
-      })
+    case "on_contract":
       return {
         matchStatus: "on_contract",
         contractId: result.contractId,
         contractPrice: result.contractPrice,
         isOnContract: true,
-        savingsAmount,
+        savingsAmount: onContractListSavings({
+          listPrice: result.listPrice,
+          contractPrice: result.contractPrice,
+          quantity: record.quantity,
+        }),
         variancePercent: 0,
-        uomMismatch,
-        savingsSuppressedReason: suppressedReason,
+        uomMismatch: false,
+        savingsSuppressedReason: null,
       }
-    }
 
     case "price_variance": {
       const { savingsAmount, uomMismatch, suppressedReason } = computeCogSavings({
@@ -67,7 +69,7 @@ export function enrichCOGRecord(
         matchStatus: "price_variance",
         contractId: result.contractId,
         contractPrice: result.contractPrice,
-        isOnContract: true,
+        isOnContract: false,
         savingsAmount,
         variancePercent: Math.max(
           -VARIANCE_CLAMP,

@@ -2,7 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import type { ContractOpenPeriodProjection } from "@/lib/contracts/open-period-projection"
 
 type AlertRow = { contractId: string; facilityId: string; portalType: string; status: string }
-type LineRow = { facilityId: string; vendorId: string; variancePercent: number | null; createdAt: Date }
+type LineRow = {
+  facilityId: string
+  vendorId: string
+  variancePercent: number | null
+  createdAt: Date
+  invoiceStatus?: string
+}
 type InWhere = { in: string[] }
 
 const NOW = new Date("2026-12-01T12:00:00Z")
@@ -29,7 +35,8 @@ const contractRow = {
   status: "active",
   effectiveDate: new Date("2024-01-01T00:00:00Z"),
   expirationDate: new Date("2027-02-15T00:00:00Z"),
-  complianceRate: 72,
+  complianceRate: 72 as number | null,
+  annualValue: 1_000_000 as number | null,
   productCategory: null,
   contractFacilities: [{ facilityId: "fac-2" }],
   terms: [
@@ -68,6 +75,8 @@ const lines: LineRow[] = [
   { facilityId: "fac-1", vendorId: "v-2", variancePercent: 50, createdAt: new Date("2026-11-05") },
 ]
 
+const rebateRows: Array<{ contractId: string; rebateEarned: number; payPeriodEnd: Date }> = []
+
 const has = (where: InWhere | undefined, v: string) => !where || where.in.includes(v)
 
 vi.mock("@/lib/db", () => ({
@@ -94,15 +103,29 @@ vi.mock("@/lib/db", () => ({
           ).length,
       ),
     },
+    rebate: {
+      findMany: vi.fn(async ({ where }: { where: { contractId: string } }) =>
+        rebateRows
+          .filter((r) => r.contractId === where.contractId)
+          .map((r) => ({ rebateEarned: r.rebateEarned, payPeriodEnd: r.payPeriodEnd })),
+      ),
+    },
     invoiceLineItem: {
       findMany: vi.fn(
-        async ({ where, take }: { where: { invoice: { facilityId: InWhere; vendorId: InWhere } }; take: number }) =>
+        async ({
+          where,
+          take,
+        }: {
+          where: { invoice: { facilityId: InWhere; vendorId: InWhere; status?: { not: string } } }
+          take: number
+        }) =>
           lines
             .filter(
               (l) =>
                 l.variancePercent !== null &&
                 has(where.invoice.facilityId, l.facilityId) &&
-                has(where.invoice.vendorId, l.vendorId),
+                has(where.invoice.vendorId, l.vendorId) &&
+                (where.invoice.status === undefined || l.invoiceStatus !== where.invoice.status.not),
             )
             .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
             .slice(0, take)
@@ -182,13 +205,23 @@ beforeEach(() => {
   projectionCalls.length = 0
   closedShare.value = 1
   contractRow.additionalVendorIds = []
+  contractRow.complianceRate = 72
+  contractRow.annualValue = 1_000_000
+  rebateRows.length = 0
+  rebateRows.push(
+    { contractId: "c-risk", rebateEarned: 10_000, payPeriodEnd: new Date("2025-12-31T00:00:00Z") },
+    { contractId: "c-risk", rebateEarned: 999_999, payPeriodEnd: new Date("2026-12-31T00:00:00Z") },
+    { contractId: "c-elsewhere", rebateEarned: 500_000, payPeriodEnd: new Date("2025-12-31T00:00:00Z") },
+  )
 })
+
+const RESPONSIVENESS_POINTS = (8 / 24) * 100 * 0.15
 
 afterEach(() => {
   vi.useRealTimers()
 })
 
-describe("renewal risk is one number on every surface", () => {
+describe("renewal risk is one number on every surface (v0 six-factor formula)", () => {
   it("the contract detail page, facility analytics and the vendor batch score a single-vendor contract identically", async () => {
     const detail = (await getContractPerformance("c-risk")).renewalRisk
     const analytics = await getRenewalRisk("c-risk")
@@ -199,40 +232,56 @@ describe("renewal risk is one number on every surface", () => {
     const complianceScore = 100 - 72
     const varianceScore = ((4 + 6) / 2) * 10
     const issuesScore = 2 * 10
-    const utilizationScore = 100 - ((750_000 * 0.02) / (750_000 * 0.04)) * 100
+    const utilizationScore = 100 - (10_000 / (1_000_000 * 0.04)) * 100
     const expected =
-      (daysScore * 0.2 + complianceScore * 0.25 + varianceScore * 0.2 + issuesScore * 0.1 + utilizationScore * 0.1) /
-      (0.2 + 0.25 + 0.2 + 0.1 + 0.1)
+      daysScore * 0.2 +
+      complianceScore * 0.25 +
+      varianceScore * 0.2 +
+      RESPONSIVENESS_POINTS +
+      utilizationScore * 0.1 +
+      issuesScore * 0.1
 
-    expect(expected).toBeCloseTo(40, 9)
+    expect(expected).toBeCloseTo(41.5, 9)
     expect(detail!.riskScore).toBeCloseTo(expected, 9)
     expect(analytics.riskScore).toBe(detail!.riskScore)
     expect(batch!.riskScore).toBe(detail!.riskScore)
     expect(new Set([detail!.riskLevel, analytics.riskLevel, batch!.riskLevel])).toEqual(new Set(["medium"]))
   })
 
-  it("a partly carved closed period scores the same: the paid share scales earned and ceiling alike", async () => {
-    const full = (await getContractPerformance("c-risk")).renewalRisk!
-    closedShare.value = 0.4
-    const partial = (await getContractPerformance("c-risk")).renewalRisk!
-    const analytics = await getRenewalRisk("c-risk")
-    expect(partial.riskScore).toBeCloseTo(full.riskScore, 9)
-    expect(analytics.riskScore).toBe(partial.riskScore)
-  })
-
-  it("a closed period with nothing payable drops the utilization input on every surface", async () => {
-    closedShare.value = 0
+  it("uses 50 for a missing compliance rate and for an unknown utilization ceiling", async () => {
+    contractRow.complianceRate = null
+    contractRow.annualValue = null
     const detail = (await getContractPerformance("c-risk")).renewalRisk!
     const analytics = await getRenewalRisk("c-risk")
-    actor.side = "vendor"
-    const batch = (await getVendorRenewalRiskBatch(["c-risk"]))["c-risk"]!
-
-    const expected =
-      (50 * 0.2 + (100 - 72) * 0.25 + ((4 + 6) / 2) * 10 * 0.2 + 2 * 10 * 0.1) /
-      (0.2 + 0.25 + 0.2 + 0.1)
+    const expected = 50 * 0.2 + 50 * 0.25 + 50 * 0.2 + RESPONSIVENESS_POINTS + 50 * 0.1 + 20 * 0.1
     expect(detail.riskScore).toBeCloseTo(expected, 9)
     expect(analytics.riskScore).toBe(detail.riskScore)
+    actor.side = "vendor"
+    const batch = (await getVendorRenewalRiskBatch(["c-risk"]))["c-risk"]!
     expect(batch.riskScore).toBe(detail.riskScore)
+    expect(batch.riskLevel).toBe(detail.riskLevel)
+  })
+
+  it("leaves void invoices out of the variance input on every surface", async () => {
+    const before = (await getContractPerformance("c-risk")).renewalRisk!
+    lines.push({
+      facilityId: "fac-1",
+      vendorId: "v-1",
+      variancePercent: 95,
+      createdAt: new Date("2026-11-20"),
+      invoiceStatus: "void",
+    })
+    try {
+      const detail = (await getContractPerformance("c-risk")).renewalRisk!
+      const analytics = await getRenewalRisk("c-risk")
+      actor.side = "vendor"
+      const batch = (await getVendorRenewalRiskBatch(["c-risk"]))["c-risk"]!
+      expect(detail.riskScore).toBeCloseTo(before.riskScore, 9)
+      expect(analytics.riskScore).toBe(detail.riskScore)
+      expect(batch.riskScore).toBe(detail.riskScore)
+    } finally {
+      lines.pop()
+    }
   })
 
   it("the vendor batch reads only the contract's vendor invoices at its facilities and the facilities' own open alerts", async () => {
@@ -258,13 +307,12 @@ describe("renewal risk is one number on every surface", () => {
     const batch = (await getVendorRenewalRiskBatch(["c-risk"]))["c-risk"]!
     const vendorAnalytics = await getRenewalRisk("c-risk")
 
-    const weights = 0.2 + 0.25 + 0.2 + 0.1 + 0.1
-    const others = 50 * 0.2 + (100 - 72) * 0.25 + 2 * 10 * 0.1 + 50 * 0.1
+    const others = 50 * 0.2 + (100 - 72) * 0.25 + RESPONSIVENESS_POINTS + 75 * 0.1 + 2 * 10 * 0.1
     const facilityVariance = Math.min(((50 + 4 + 6) / 3) * 10, 100)
     const vendorVariance = ((4 + 6) / 2) * 10
-    expect(detail.riskScore).toBeCloseTo((others + facilityVariance * 0.2) / weights, 9)
+    expect(detail.riskScore).toBeCloseTo(others + facilityVariance * 0.2, 9)
     expect(analytics.riskScore).toBe(detail.riskScore)
-    expect(batch.riskScore).toBeCloseTo((others + vendorVariance * 0.2) / weights, 9)
+    expect(batch.riskScore).toBeCloseTo(others + vendorVariance * 0.2, 9)
     expect(vendorAnalytics.riskScore).toBe(batch.riskScore)
     expect(batch.riskScore).toBeLessThan(detail.riskScore)
   })
@@ -294,8 +342,14 @@ describe("renewal risk is one number on every surface", () => {
     await expect(getVendorRenewalRiskBatch([42 as unknown as string])).rejects.toThrow(/at most 200/)
   })
 
-  it("uses the last closed period's utilization, not lifetime earned against annual value", async () => {
+  it("utilization is lifetime earned (ended pay periods) against annual value at the top tier rate, not the last closed period", async () => {
+    const { prisma } = await import("@/lib/db")
     await getRenewalRisk("c-risk")
-    expect(projectionCalls).toEqual(["fac-1"])
+    expect(projectionCalls).toEqual([])
+    expect(vi.mocked(prisma.rebate.findMany).mock.calls.at(-1)![0]!.where).toEqual({ contractId: "c-risk" })
+    rebateRows.push({ contractId: "c-risk", rebateEarned: 30_000, payPeriodEnd: new Date("2026-06-30T00:00:00Z") })
+    const full = await getRenewalRisk("c-risk")
+    const base = 50 * 0.2 + (100 - 72) * 0.25 + 50 * 0.2 + RESPONSIVENESS_POINTS + 2 * 10 * 0.1
+    expect(full.riskScore).toBeCloseTo(base, 9)
   })
 })

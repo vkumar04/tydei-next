@@ -1,10 +1,13 @@
 import { prisma } from "@/lib/db"
 import { buildAccrualTimelineForContract } from "@/lib/contracts/accrual-timeline/build-timeline"
 import {
-  accrualSpendWhere,
+  effectiveSpendBasis,
   excludeCarvedOutSpend,
+  spendBasisWhere,
   type CarveOutSpendExclusion,
+  type SpendBasis,
 } from "@/lib/contracts/accrual-spend-filter"
+import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import {
   buildCategoryWhereClause,
@@ -32,9 +35,13 @@ export interface ContractOpenPeriodProjection {
 export async function loadContractOpenPeriodProjection(
   contract: AccrualContract,
   callerFacilityId: string | null,
-  asOf: Date = new Date(),
+  asOf: Date,
+  spendBasis: SpendBasis,
 ): Promise<ContractOpenPeriodProjection> {
-  const timeline = await buildAccrualTimelineForContract(contract, callerFacilityId, { asOf })
+  const timeline = await buildAccrualTimelineForContract(contract, callerFacilityId, {
+    asOf,
+    spendBasis: effectiveSpendBasis(spendBasis, callerFacilityId),
+  })
   return {
     projected: timeline.totals.projected,
     headline: headlineProjection(contract, timeline.totals.projected, asOf),
@@ -90,7 +97,10 @@ const CLOSED_TERM_WINDOW: TermOpenWindowSpend = {
 }
 
 export async function loadTermOpenWindowSpend(input: {
-  contract: Pick<AccrualContract, "id" | "effectiveDate" | "expirationDate">
+  contract: Pick<
+    AccrualContract,
+    "id" | "effectiveDate" | "expirationDate" | "vendorId" | "additionalVendorIds"
+  >
   term: Pick<
     AccrualContract["terms"][number],
     "effectiveStart" | "effectiveEnd" | "evaluationPeriod" | "appliesTo" | "categories"
@@ -100,7 +110,10 @@ export async function loadTermOpenWindowSpend(input: {
   carveOutExclusion: CarveOutSpendExclusion | null
   thresholdContractCategoryName?: string | null
   asOf?: Date
+  callerFacilityId: string | null
+  spendBasis: SpendBasis
 }): Promise<TermOpenWindowSpend> {
+  const spendBasis = effectiveSpendBasis(input.spendBasis, input.callerFacilityId)
   const asOf = input.asOf ?? new Date()
   const grid = buildAccrualWindows({
     contractEffectiveDate: input.contract.effectiveDate,
@@ -124,7 +137,10 @@ export async function loadTermOpenWindowSpend(input: {
   }
   const where = {
     ...cogFacilityWhere(input.facilityIds),
-    ...accrualSpendWhere(input.contract.id),
+    ...spendBasisWhere(spendBasis, {
+      id: input.contract.id,
+      vendorIds: contractVendorIds(input.contract),
+    }),
     transactionDate: {
       gte: start,
       lte: new Date(Math.min(window.periodEnd.getTime(), asOf.getTime())),

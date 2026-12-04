@@ -1,6 +1,6 @@
 import {
   V0_BAND_LABEL,
-  lineVarianceDollar,
+  unitVarianceDollar,
   type PriceDiscrepancy,
 } from "@/components/facility/reports/price-discrepancy-table"
 import type { CogVarianceBand } from "@/lib/contracts/cog-variance-band"
@@ -37,8 +37,8 @@ export function priceDiscrepancyCsv(rows: readonly PriceDiscrepancy[]): string {
         format: (v) => (v == null ? "" : formatExportPercent(v as number)),
       },
       {
-        key: "lineVarianceDollar",
-        label: "Variance $ (line)",
+        key: "unitVarianceDollar",
+        label: "Variance $",
         format: (v) => (v == null ? "" : formatExportDollars(v as number)),
       },
       {
@@ -70,7 +70,7 @@ export function priceDiscrepancyCsv(rows: readonly PriceDiscrepancy[]): string {
         format: (v) => (v ? "Yes" : "No"),
       },
     ],
-    rows: rows.map((r) => ({ ...r, lineVarianceDollar: lineVarianceDollar(r) })) as unknown as Record<
+    rows: rows.map((r) => ({ ...r, unitVarianceDollar: unitVarianceDollar(r) })) as unknown as Record<
       string,
       unknown
     >[],

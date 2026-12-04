@@ -80,9 +80,9 @@ const CONTRACTS: Row[] = [
 ]
 
 const REBATES = [
-  { contractId: "tie-a-own", rebateCollected: 1_000, collectionDate: new Date("2026-03-01T00:00:00Z") },
-  { contractId: "tie-a-div2", rebateCollected: 4_000, collectionDate: new Date("2026-03-01T00:00:00Z") },
-  { contractId: "tie-b", rebateCollected: 20_000, collectionDate: new Date("2026-03-01T00:00:00Z") },
+  { id: "r-tie-a-own", contractId: "tie-a-own", rebateCollected: 1_000, collectionDate: new Date("2026-03-01T00:00:00Z") },
+  { id: "r-tie-a-div2", contractId: "tie-a-div2", rebateCollected: 4_000, collectionDate: new Date("2026-03-01T00:00:00Z") },
+  { id: "r-tie-b", contractId: "tie-b", rebateCollected: 20_000, collectionDate: new Date("2026-03-01T00:00:00Z") },
 ]
 
 vi.mock("@/lib/divisions/caller-divisions", () => ({
@@ -109,8 +109,11 @@ vi.mock("@/lib/db", () => ({
           const contract = CONTRACTS.find((c) => c.id === r.contractId)
           return contract !== undefined && matches(contract, where.contract)
         }).map((r) => ({
+          id: r.id,
           collectionDate: r.collectionDate,
           rebateCollected: r.rebateCollected,
+          rebateEarned: r.rebateCollected,
+          payPeriodEnd: r.collectionDate,
           contract: CONTRACTS.find((c) => c.id === r.contractId),
         })),
       ),

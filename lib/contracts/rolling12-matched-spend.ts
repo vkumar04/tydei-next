@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
-import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import { contractTaggedSpendWhere } from "@/lib/contracts/accrual-spend-filter"
 import { cogFacilityWhere } from "@/lib/contracts/contract-facility-scope"
 import type { Prisma } from "@/lib/generated/prisma/client"
 
@@ -11,7 +11,7 @@ export function rolling12MatchedSpendWhere(
 ): Prisma.COGRecordWhereInput {
   const { start, end } = getTrailing12MonthWindow(asOf)
   return {
-    ...accrualSpendWhere(contractId),
+    ...contractTaggedSpendWhere(contractId),
     ...cogFacilityWhere(facilityIds),
     transactionDate: { gte: start, lte: end },
   }

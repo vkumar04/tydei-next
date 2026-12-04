@@ -209,13 +209,15 @@ describe("tier-progress surfaces read the open-period projection", () => {
   })
 
   it.each([
-    "components/vendor/reports/hub/vendor-reports-calculations-tab.tsx",
-    "components/facility/reports/reports-calculations-tab.tsx",
-  ])("%s renders the shared ledger audit", (p) => {
+    ["components/vendor/reports/hub/vendor-reports-calculations-tab.tsx", "contract"],
+    ["components/facility/reports/reports-calculations-tab.tsx", "accrual"],
+  ])("%s renders the shared ledger audit on the %s spend basis", (p, basis) => {
     const tab = src(p)
     expect(tab).not.toContain("computeTierProgressProjection")
     expect(tab).not.toContain("recentSpend / 3")
-    expect(tab).toContain("<LedgerCalculationAudit data={data} onClear={onClear} />")
+    expect(tab).toContain(
+      `<LedgerCalculationAudit data={data} onClear={onClear} spendBasis="${basis}" />`,
+    )
   })
 
   it("the shared ledger audit projects from the open period, not trailing PO spend", () => {
@@ -224,7 +226,9 @@ describe("tier-progress surfaces read the open-period projection", () => {
     expect(view).not.toContain("totalEligibleSpend,")
     expect(view).not.toContain("recentSpend / 3")
     expect(view).toContain("const progress = data.openPeriod")
-    expect(view).toContain("<TierProgressProjectionCard progress={progress} />")
+    expect(view).toContain(
+      "<TierProgressProjectionCard progress={progress} spendBasis={spendBasis} />",
+    )
     expect(view).toContain("data.ledger.earnedToDate")
   })
 

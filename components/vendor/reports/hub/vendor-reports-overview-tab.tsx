@@ -21,6 +21,7 @@ import { formatCurrency } from "@/lib/formatting"
 import { vendorReportsQueries } from "../vendor-reports-queries"
 import { StatCard } from "@/components/shared/stats/stat-card"
 import { RebateCapitalBreakdown } from "@/components/shared/stats/rebate-capital-breakdown"
+import { VENDOR_CAPITAL_SPLIT_NOTE } from "@/lib/vendor/contract-header-labels"
 import type { ReportsDateRange } from "./vendor-reports-types"
 
 export interface VendorReportsOverviewTabProps {
@@ -79,6 +80,7 @@ export function VendorReportsOverviewTab({
 
       <RebateCapitalBreakdown
         columns={[{ key: "earned", label: "Earned", split: data.stats.rebateSplit }]}
+        note={VENDOR_CAPITAL_SPLIT_NOTE}
       />
 
       <div className="grid gap-6 md:grid-cols-2">

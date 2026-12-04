@@ -8,6 +8,8 @@ import {
 } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { isRebateEarnedInWindow } from "@/lib/contracts/rebate-earned-filter"
+import { topTierRatePct, vendorEffectiveRate } from "@/lib/vendor/contract-header-labels"
+import { loadCarveOutMaxFractions } from "@/lib/vendor/carve-out-max-rate"
 import {
   combineEarnedRateBases,
   earnedRebateRate,
@@ -114,6 +116,7 @@ export interface VendorPerformanceContractRow {
   rebateRate: number | null
   rebateEarned: number
   rateBasisSpend: number
+  rateBasisEarned: number
   compliance: number
   status: "on-track" | "exceeding" | "at-risk"
 }
@@ -269,6 +272,12 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
             where: { payPeriodEnd: { gte: trailing12MoStart, lte: now } },
             select: { payPeriodStart: true, payPeriodEnd: true, rebateEarned: true },
           },
+          terms: {
+            select: {
+              termType: true,
+              tiers: { select: { rebateType: true, rebateValue: true } },
+            },
+          },
         },
       }),
       prisma.contract.findMany({
@@ -287,17 +296,31 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
       (min, r) => (r.payPeriodStart && (!min || r.payPeriodStart < min) ? r.payPeriodStart : min),
       null,
     )
-  const dailySpend = earliestEarnedStart
-    ? await loadContractsMatchedDailySpend(earningContracts, {
-        from: earliestEarnedStart,
-        to: now,
-      })
-    : new Map<string, DailySpend[]>()
+  const [dailySpend, carveOutMax] = await Promise.all([
+    earliestEarnedStart
+      ? loadContractsMatchedDailySpend(earningContracts, {
+          from: earliestEarnedStart,
+          to: now,
+        })
+      : Promise.resolve(new Map<string, DailySpend[]>()),
+    loadCarveOutMaxFractions(earningContracts.map((c) => c.id)),
+  ])
   const avgRebateRate =
     combineEarnedRateBases(
-      earningContracts.map((c) =>
-        earnedRebateRate(c.rebates, dailySpend.get(c.id) ?? [], trailing12MoStart, now),
-      ),
+      earningContracts
+        .map((c) => ({
+          c,
+          basis: earnedRebateRate(c.rebates, dailySpend.get(c.id) ?? [], trailing12MoStart, now),
+        }))
+        .filter(
+          ({ c, basis }) =>
+            !vendorEffectiveRate(
+              basis.rebateEarned,
+              basis.periodSpend,
+              topTierRatePct(c.terms, carveOutMax.get(c.id) ?? null),
+            ).hidden,
+        )
+        .map(({ basis }) => basis),
     ).ratePct ?? 0
 
   const compliance = computeVendorCompliance({
@@ -519,6 +542,12 @@ export async function getVendorPerformanceContracts(
           rebateEarned: true,
         },
       },
+      terms: {
+            select: {
+              termType: true,
+              tiers: { select: { rebateType: true, rebateValue: true } },
+            },
+          },
     },
   })
   if (contracts.length === 0) return []
@@ -531,12 +560,13 @@ export async function getVendorPerformanceContracts(
       null,
     )
 
-  const [spend12MoMap, spendRangeMap, dailySpend] = await Promise.all([
+  const [spend12MoMap, spendRangeMap, dailySpend, carveOutMax] = await Promise.all([
     loadContractsMatchedSpend(contracts, { from: trailing12MoStart, to: now }),
     loadContractsMatchedSpend(contracts, { from: rangeStart, to: now }),
     earliestEarnedStart
       ? loadContractsMatchedDailySpend(contracts, { from: earliestEarnedStart, to: now })
       : Promise.resolve(new Map<string, DailySpend[]>()),
+    loadCarveOutMaxFractions(contracts.map((c) => c.id)),
   ])
 
   const rows: VendorPerformanceContractRow[] = contracts.map((c) => {
@@ -550,15 +580,21 @@ export async function getVendorPerformanceContracts(
     const status: "on-track" | "exceeding" | "at-risk" =
       compliance >= 100 ? "exceeding" : compliance >= 90 ? "on-track" : "at-risk"
     const basis = earnedRebateRate(c.rebates, dailySpend.get(c.id) ?? [], rangeStart, now)
+    const shown = vendorEffectiveRate(
+      basis.rebateEarned,
+      basis.periodSpend,
+      topTierRatePct(c.terms, carveOutMax.get(c.id) ?? null),
+    )
     return {
       id: c.id,
       name: c.name,
       facility: c.facility?.name ?? "—",
       targetSpend,
       actualSpend,
-      rebateRate: basis.ratePct === null ? null : Math.round(basis.ratePct * 100) / 100,
+      rebateRate: shown.ratePct === null ? null : Math.round(shown.ratePct * 100) / 100,
       rebateEarned: basis.rebateEarned,
-      rateBasisSpend: basis.periodSpend,
+      rateBasisSpend: shown.ratePct === null ? 0 : basis.periodSpend,
+      rateBasisEarned: shown.ratePct === null ? 0 : basis.rebateEarned,
       compliance,
       status,
     }

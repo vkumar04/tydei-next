@@ -48,6 +48,7 @@ const {
   aggregateMock,
   rebateAggregateMock,
   cogGroupByMock,
+  cogAggregateMock,
   periodGroupByMock,
   callerFacilityIdsMock,
 } = vi.hoisted(() => ({
@@ -59,6 +60,7 @@ const {
     .mockResolvedValue({ _sum: { totalValue: 0, annualValue: 0 } }),
   rebateAggregateMock: vi.fn().mockResolvedValue({ _sum: { rebateEarned: 0 } }),
   cogGroupByMock: vi.fn().mockResolvedValue([]),
+  cogAggregateMock: vi.fn().mockResolvedValue({ _sum: { extendedPrice: 0 } }),
   periodGroupByMock: vi.fn().mockResolvedValue([]),
   callerFacilityIdsMock: vi.fn(),
 }))
@@ -72,7 +74,7 @@ vi.mock("@/lib/db", () => ({
       aggregate: aggregateMock,
     },
     rebate: { aggregate: rebateAggregateMock },
-    cOGRecord: { groupBy: cogGroupByMock },
+    cOGRecord: { groupBy: cogGroupByMock, aggregate: cogAggregateMock },
     contractPeriod: { groupBy: periodGroupByMock },
   },
 }))
@@ -114,6 +116,7 @@ beforeEach(() => {
   aggregateMock.mockResolvedValue({ _sum: { totalValue: 0, annualValue: 0 } })
   rebateAggregateMock.mockResolvedValue({ _sum: { rebateEarned: 0 } })
   cogGroupByMock.mockResolvedValue([])
+  cogAggregateMock.mockResolvedValue({ _sum: { extendedPrice: 0 } })
   periodGroupByMock.mockResolvedValue([])
   callerFacilityIdsMock.mockResolvedValue(HS_UNIVERSE)
 })
@@ -249,10 +252,15 @@ type CogGroupByArgs = { by: string[]; where: { facilityId: unknown } }
 const cogCalls = (): CogGroupByArgs[] =>
   cogGroupByMock.mock.calls.map((c) => c[0] as CogGroupByArgs)
 
-const spendCalls = (): CogGroupByArgs[] =>
-  cogCalls().filter(
-    (c) => c.by.includes("contractId") || c.by.includes("vendorId"),
+const vendorTierCalls = (): Array<{ where: { facilityId: unknown; vendorId?: unknown } }> =>
+  cogAggregateMock.mock.calls.map(
+    (c) => c[0] as { where: { facilityId: unknown; vendorId?: unknown } },
   )
+
+const spendCalls = (): Array<{ where: { facilityId: unknown } }> => [
+  ...cogCalls().filter((c) => c.by.includes("contractId") || c.by.includes("vendorId")),
+  ...vendorTierCalls(),
+]
 
 const universeCalls = (): CogGroupByArgs[] =>
   cogCalls().filter((c) => c.by.length === 1 && c.by[0] === "category")
@@ -282,6 +290,7 @@ describe("getContracts — the SPEND column reads each contract's participating 
       findManyMock.mockResolvedValue([SHARED_ROW])
       countMock.mockResolvedValue(1)
       cogGroupByMock.mockResolvedValue([])
+      cogAggregateMock.mockResolvedValue({ _sum: { extendedPrice: 0 } })
       periodGroupByMock.mockResolvedValue([])
       await getContracts({ facilityScope })
       const calls = spendCalls()
@@ -313,7 +322,7 @@ describe("getContracts — the SPEND column reads each contract's participating 
     expect(contracts[0].currentSpend).toBe(504200)
   })
 
-  it("reads no category universe and no vendor-wide spend for the list column", async () => {
+  it("reads the vendor tier and its category universe only at each contract's participating facilities", async () => {
     findManyMock.mockResolvedValue([
       SIBLING_ROW,
       { ...SIBLING_ROW, id: "ctr-second" },
@@ -321,7 +330,42 @@ describe("getContracts — the SPEND column reads each contract's participating 
     ])
     await getContracts({ facilityScope: "all" })
 
-    expect(universeCalls()).toEqual([])
     expect(cogCalls().some((c) => c.by.includes("vendorId"))).toBe(false)
+    expect(universeCalls().map((c) => c.where.facilityId)).toEqual([
+      "fac-sibling",
+      { in: ["fac-sibling", "fac-home"] },
+    ])
+    const tiers = vendorTierCalls()
+    expect(tiers).toHaveLength(3)
+    for (const call of tiers) {
+      expect(call.where.vendorId).toEqual({ in: ["ven-stryker"] })
+      expect(JSON.stringify(call.where.facilityId)).not.toContain("fac-third")
+    }
+  })
+
+  it("reads no category universe and no vendor tier when every contract has matched spend", async () => {
+    findManyMock.mockResolvedValue([SIBLING_ROW, SHARED_ROW])
+    cogGroupByMock.mockImplementation(async (args: CogGroupByArgs) =>
+      args.by.includes("contractId")
+        ? [
+            { contractId: "ctr-sibling", _sum: { extendedPrice: 100 } },
+            { contractId: "ctr-shared", _sum: { extendedPrice: 200 } },
+          ]
+        : [],
+    )
+    await getContracts({ facilityScope: "all" })
+
+    expect(universeCalls()).toEqual([])
+    expect(cogAggregateMock).not.toHaveBeenCalled()
+  })
+
+  it("shows the sibling's vendor spend in scope when it has no matched spend, never the home facility's", async () => {
+    findManyMock.mockResolvedValue([SIBLING_ROW])
+    cogAggregateMock.mockImplementation(async (args: { where: { facilityId: unknown } }) => ({
+      _sum: { extendedPrice: args.where.facilityId === "fac-sibling" ? 31_000 : 2_148_700 },
+    }))
+
+    const { contracts } = await getContracts({ facilityScope: "all" })
+    expect(contracts[0].currentSpend).toBe(31_000)
   })
 })

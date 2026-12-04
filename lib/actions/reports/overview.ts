@@ -6,7 +6,8 @@ import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
 import { buildReportOverview } from "@/lib/reports/overview-core"
 import { reportVendorFilterScope } from "@/lib/reports/vendor-filter-scope"
-import { reportContractWhere } from "@/lib/reports/report-contract-scope"
+import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { reportEarnedWindow } from "@/lib/reports/report-data-core"
 import type { Prisma } from "@/lib/generated/prisma/client"
 
@@ -23,7 +24,7 @@ export async function getReportsOverview(input?: {
       ? reportEarnedWindow(input?.dateFrom ?? new Date(0), input?.dateTo ?? new Date())
       : null
   const referenceDate = earnedWindow?.asOf ?? new Date()
-  const contractScope = reportContractWhere(facility.id)
+  const contractScope = contractsOwnedByFacility(facility.id)
   const vendorId =
     input?.vendorId && input.vendorId !== "all" ? input.vendorId : null
 
@@ -73,7 +74,8 @@ export async function getReportsOverview(input?: {
   })
 
   const rebateWhere: Prisma.RebateWhereInput = {
-    contract: contractScope,
+    facilityId: facility.id,
+    contract: engineEligibleContractWhere(),
     ...(scope ? { contractId: { in: scope.contractIds } } : {}),
     ...(earnedWindow
       ? { payPeriodEnd: { gte: earnedWindow.rangeStart, lte: earnedWindow.asOf } }
@@ -83,11 +85,12 @@ export async function getReportsOverview(input?: {
   const rebateRows = await prisma.rebate.findMany({
     where: rebateWhere,
     select: {
+      id: true,
       payPeriodEnd: true,
       rebateEarned: true,
       contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
     },
-  }).then((rows) => loadTieInCapitalTargets(prisma, rows))
+  }).then((rows) => loadTieInCapitalTargets(prisma, rows, null))
 
   return serialize(
     buildReportOverview({ contractRows, cogRows, rebateRows, referenceDate }),

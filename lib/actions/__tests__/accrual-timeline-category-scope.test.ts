@@ -112,12 +112,14 @@ describe("getAccrualTimeline — category-scoped term (Charles W1.U-A read path)
         contractId?: string
         matchStatus?: { in: string[] }
         facilityId?: string
+        OR?: unknown
       }
     }
     expect(findArgs.where.category).toEqual({ in: ["Cat A"] })
-    expect(findArgs.where.vendorId).toBeUndefined()
-    expect(findArgs.where.contractId).toBe("c-1")
-    expect(findArgs.where.matchStatus).toEqual({ in: ["on_contract", "price_variance"] })
+    expect(findArgs.where.vendorId).toEqual({ in: ["v-1"] })
+    expect(findArgs.where.OR).toEqual([{ contractId: null }, { contractId: "c-1" }])
+    expect(findArgs.where.contractId).toBeUndefined()
+    expect(findArgs.where.matchStatus).toBeUndefined()
 
     const may = result.rows.find((r) => r.month === "2025-05")
     expect(may, "expected a 2025-05 timeline row").toBeTruthy()

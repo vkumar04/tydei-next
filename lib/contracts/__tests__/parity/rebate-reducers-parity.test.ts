@@ -82,6 +82,7 @@ let contractRow: {
   facilityId: string
   rebates: Row[]
   periods: Array<{ id: string }>
+  terms: never[]
 } | null = null
 
 function withinPayPeriod(
@@ -218,6 +219,7 @@ describe("parity: Earned YTD across surfaces", () => {
       facilityId: "fac-test",
       rebates: FIXTURE,
       periods: [],
+      terms: [],
     }
     const result = (await getContract(FIXTURE_CONTRACT_ID)) as {
       rebateEarnedYTD: number
@@ -268,6 +270,7 @@ describe("parity: Collected across surfaces", () => {
       facilityId: "fac-test",
       rebates: FIXTURE,
       periods: [],
+      terms: [],
     }
     const result = (await getContract(FIXTURE_CONTRACT_ID)) as {
       rebateCollected: number
@@ -339,6 +342,7 @@ describe("parity: Earned Lifetime across surfaces", () => {
       facilityId: "fac-test",
       rebates: FIXTURE,
       periods: [],
+      terms: [],
     }
     const result = (await getContract(FIXTURE_CONTRACT_ID)) as {
       rebateEarned: number

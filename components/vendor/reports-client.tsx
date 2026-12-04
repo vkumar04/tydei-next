@@ -22,7 +22,7 @@ import {
 } from "@/lib/actions/vendor-reports"
 import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
 import { presentOutstanding } from "@/lib/contracts/rebate-outstanding"
-import { VENDOR_CATEGORY_SHARE_LABEL } from "@/lib/vendor/market-share-labels"
+import { PERFORMANCE_SUMMARY_SHARE_LABEL } from "@/lib/vendor/performance-summary"
 import {
   formatExportDate,
   formatExportDollars,
@@ -180,7 +180,7 @@ export function VendorReportsClient({
             },
             {
               key: "marketSharePercent",
-              label: `${VENDOR_CATEGORY_SHARE_LABEL} %`,
+              label: `${PERFORMANCE_SUMMARY_SHARE_LABEL} %`,
               format: (v) => formatExportPercent(v as number),
             },
           ],

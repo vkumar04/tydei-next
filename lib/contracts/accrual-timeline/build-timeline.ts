@@ -14,8 +14,10 @@ import {
 } from "@/lib/contracts/cog-category-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
-  accrualSpendWhere,
+  effectiveSpendBasis,
   excludeCarvedOutSpend,
+  spendBasisWhere,
+  type SpendBasis,
   latestSpendDateWithin,
   loadCarveOutSpendExclusion,
   spendWithin,
@@ -76,13 +78,14 @@ async function carveOutProjectionRows(
 export async function buildAccrualTimelineForContract(
   contract: AccrualContract,
   callerFacilityId: string | null,
-  options: { asOf?: Date } = {},
+  options: { asOf?: Date; spendBasis: SpendBasis },
 ) {
   const asOf = options.asOf ?? new Date()
+  const spendBasis = effectiveSpendBasis(options.spendBasis, callerFacilityId)
   const facilityIds = callerFacilityId
     ? contractAccrualFacilityIds(contract, callerFacilityId)
     : contractParticipatingFacilityIds(contract)
-  const result = await buildAccrualTimelineRows(contract, facilityIds, asOf)
+  const result = await buildAccrualTimelineRows(contract, facilityIds, asOf, spendBasis)
   if (facilityIds.length === 0 || !contractTypeEarnsRebates(contract.contractType)) {
     return withTimelineTotals(result, [], asOf)
   }
@@ -97,7 +100,9 @@ async function buildAccrualTimelineRows(
   contract: AccrualContract,
   facilityIds: readonly string[],
   asOf: Date,
+  spendBasis: SpendBasis,
 ) {
+  const spendScope = { id: contract.id, vendorIds: contractVendorIds(contract) }
   const isVolumeRebate = contract.terms.some(
     (t) => t.termType === "volume_rebate",
   )
@@ -202,6 +207,7 @@ async function buildAccrualTimelineRows(
       marketShareDisplay,
       carveOutExclusion,
       asOf,
+      spendBasis,
     })
     return {
       ...overlayOnly,
@@ -228,7 +234,7 @@ async function buildAccrualTimelineRows(
   const cogRecords = await prisma.cOGRecord.findMany({
     where: {
       ...cogFacilityWhere(facilityIds),
-      ...accrualSpendWhere(contract.id),
+      ...spendBasisWhere(spendBasis, spendScope),
       transactionDate: {
         gte: contract.effectiveDate,
         lte: end,
@@ -310,6 +316,7 @@ async function buildAccrualTimelineRows(
     overlayRebateRows,
     carveOutExclusion,
     asOf,
+    spendBasis,
   })
 
   const openPeriods = perTermResults.flatMap((r) =>

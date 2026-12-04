@@ -35,7 +35,7 @@ type ContractRow = {
     paymentType: string
     paymentCadence: string
   }>
-  rebates: Array<{ collectionDate: Date | null; rebateCollected: number }>
+  rebates: Array<{ id: string; collectionDate: Date | null; rebateCollected: number }>
   terms: TermRow[]
 }
 
@@ -48,16 +48,50 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
       findFirst: vi.fn(async () => contractRow),
+      findMany: vi.fn(async () =>
+        contractRow
+          ? [
+              {
+                ...contractRow,
+                facilityId: "fac-test",
+                totalValue: 0,
+                payments: [],
+                creditEntries: [],
+              },
+            ]
+          : [],
+      ),
+    },
+    rebate: {
+      findMany: vi.fn(async () =>
+        (contractRow?.rebates ?? []).map((r) => ({
+          ...r,
+          rebateEarned: r.rebateCollected,
+          payPeriodEnd: r.collectionDate,
+          contract: {
+            id: contractRow!.id,
+            contractType: contractRow!.contractType,
+            tieInCapitalContractId: null,
+            vendorId: contractRow!.vendorId,
+            facilityId: "fac-test",
+          },
+        })),
+      ),
     },
     cOGRecord: {
-      aggregate: vi.fn(async (args: { where: { contractId?: string } }) => ({
-        _sum: {
-          extendedPrice: args.where.contractId ? cogAggValue : cogVendorAggValue,
-        },
-      })),
+      groupBy: vi.fn(async (args: { by: string[] }) =>
+        args.by.includes("contractId") && contractRow && cogAggValue > 0
+          ? [{ contractId: contractRow.id, _sum: { extendedPrice: cogAggValue } }]
+          : [],
+      ),
+      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: cogVendorAggValue } })),
     },
     contractPeriod: {
-      aggregate: vi.fn(async () => ({ _sum: { totalSpend: periodAggValue } })),
+      groupBy: vi.fn(async () =>
+        contractRow && periodAggValue > 0
+          ? [{ contractId: contractRow.id, _sum: { totalSpend: periodAggValue } }]
+          : [],
+      ),
     },
   },
 }))
@@ -124,6 +158,7 @@ describe("tie-in min-annual + retirement integration", () => {
       ],
       rebates: [
         {
+          id: "r-1",
           rebateCollected: COLLECTED_REBATE,
           collectionDate: new Date("2025-01-15"),
         },
@@ -177,8 +212,8 @@ describe("tie-in min-annual + retirement integration", () => {
     expect(retirement.annualSpendNeeded).toBeGreaterThan(0)
   })
 
-  it("reads matched contract-wide spend only, with no vendor-wide or period fallback", async () => {
-    contractRow = {
+  it("reads rolling-12 spend through the header cascade: periods, contract-tagged, then vendor spend in scope", async () => {
+    const base = (): ContractRow => ({
       id: "c-tiein-unmatched",
       contractType: "tie_in",
       vendorId: "v-test",
@@ -212,28 +247,33 @@ describe("tie-in min-annual + retirement integration", () => {
           tiers: [],
         },
       ],
-    }
-    cogAggValue = 0
-    cogVendorAggValue = 500_000
-    periodAggValue = 200_000
-
+    })
     const { prisma } = await import("@/lib/db")
     const { getContractCapitalSchedule } = await import(
       "@/lib/actions/contracts/tie-in"
     )
-    const result = await getContractCapitalSchedule("c-tiein-unmatched")
 
-    expect(result.rolling12Spend).toBe(0)
-    expect(computeMinAnnualShortfall(result.rolling12Spend, result.minAnnualPurchase).gap).toBe(
-      250_000,
+    contractRow = base()
+    periodAggValue = 200_000
+    cogAggValue = 50_000
+    cogVendorAggValue = 500_000
+    expect((await getContractCapitalSchedule("c-tiein-unmatched")).rolling12Spend).toBe(200_000)
+
+    periodAggValue = 0
+    expect((await getContractCapitalSchedule("c-tiein-unmatched")).rolling12Spend).toBe(50_000)
+    expect(vi.mocked(prisma.cOGRecord.aggregate)).not.toHaveBeenCalled()
+
+    cogAggValue = 0
+    const result = await getContractCapitalSchedule("c-tiein-unmatched")
+    expect(result.rolling12Spend).toBe(500_000)
+    expect(computeMinAnnualShortfall(result.rolling12Spend, result.minAnnualPurchase).met).toBe(
+      true,
     )
     const calls = vi.mocked(prisma.cOGRecord.aggregate).mock.calls
     expect(calls).toHaveLength(1)
     const where = calls[0]![0].where as Record<string, unknown>
-    expect(where.contractId).toBe("c-tiein-unmatched")
-    expect(where.matchStatus).toEqual({ in: ["on_contract", "price_variance"] })
+    expect(where.vendorId).toEqual({ in: ["v-test"] })
+    expect(where.OR).toEqual([{ contractId: null }, { contractId: "c-tiein-unmatched" }])
     expect(where.facilityId).toBe("fac-test")
-    expect(where).not.toHaveProperty("vendorId")
-    expect(vi.mocked(prisma.contractPeriod.aggregate)).not.toHaveBeenCalled()
   })
 })

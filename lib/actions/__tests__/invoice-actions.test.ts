@@ -233,11 +233,19 @@ describe("approveInvoice", () => {
     expect(h.invoiceUpdateMany).not.toHaveBeenCalled()
   })
 
-  it("blocks approval while lines are still flagged", async () => {
+  it("does not block approval on manually flagged lines", async () => {
     h.invoiceFindFirst.mockResolvedValue(invoice({ _count: { lineItems: 2 } }))
     const result = await approveInvoice("inv-1")
-    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/2 flagged lines/) })
-    expect(h.invoiceUpdateMany).not.toHaveBeenCalled()
+    expect(result.ok).toBe(true)
+    expect(h.invoiceUpdateMany).toHaveBeenCalled()
+  })
+
+  it("shows a price-variance discrepancy without requiring an acknowledgement to approve", async () => {
+    h.invoiceFindFirst.mockResolvedValue(
+      invoice({ lineItems: [{ validationFlags: ["price_variance"] }] }),
+    )
+    const result = await approveInvoice("inv-1")
+    expect(result.ok).toBe(true)
   })
 
   it("approves a vendor-submitted invoice and one whose dispute was closed", async () => {
@@ -288,7 +296,7 @@ describe("approveInvoice", () => {
     const refused = await approveInvoice("inv-1")
     expect(refused).toMatchObject({
       ok: false,
-      error: expect.stringMatching(/open findings \(Duplicate, Price variance, Over PO quantity\)/),
+      error: expect.stringMatching(/open findings \(Duplicate, Over PO quantity\)/),
     })
     expect(await approveInvoice("inv-1", { reason: "   " })).toMatchObject({ ok: false })
     expect(h.invoiceUpdateMany).not.toHaveBeenCalled()
@@ -299,7 +307,7 @@ describe("approveInvoice", () => {
       expect.objectContaining({
         action: "invoice.approved",
         metadata: expect.objectContaining({
-          acknowledgedFindings: ["duplicate_invoice", "price_variance", "quantity_over_po"],
+          acknowledgedFindings: ["duplicate_invoice", "quantity_over_po"],
           acknowledgementReason: "Credit memo CM-12 covers it",
         }),
       }),
