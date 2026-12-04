@@ -17,6 +17,8 @@ import {
 } from "@/lib/contracts/capital-line-items"
 import { sumRebateAppliedToCapital } from "@/lib/contracts/rebate-capital-filter"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { contractAnchorFacilityId } from "@/lib/contracts/contract-facility-scope"
+import { tieInSiblingContractWhere } from "@/lib/contracts/tie-in-capital-link"
 
 async function getVendorContractCapitalBalance(
   contractId: string,
@@ -33,6 +35,7 @@ async function getVendorContractCapitalBalance(
       id: true,
       name: true,
       contractType: true,
+      vendorId: true,
       facilityId: true,
       totalValue: true,
       capitalLineItems: { orderBy: { createdAt: "asc" } },
@@ -76,8 +79,10 @@ async function getVendorContractCapitalBalance(
     const siblingRebates = await prisma.rebate.findMany({
       where: {
         contract: {
-          tieInCapitalContractId: contract.id,
-          facilityId: contract.facilityId,
+          AND: [
+            tieInSiblingContractWhere(contract),
+            contractsPrimaryOwnedByVendor(vendorId, divisionIds),
+          ],
         },
       },
       select: { collectionDate: true, rebateCollected: true },
@@ -155,13 +160,15 @@ export async function getVendorReportData(input: {
     contracts,
     windowStart,
     windowEnd,
-    computeSynthetic: (c) =>
-      c.facilityId
-        ? computeSyntheticContractPeriods(c, c.facilityId, {
+    computeSynthetic: (c) => {
+      const anchorFacilityId = contractAnchorFacilityId(c)
+      return anchorFacilityId
+        ? computeSyntheticContractPeriods(c, anchorFacilityId, {
             start: windowStart,
             end: windowEnd,
           })
-        : Promise.resolve(null),
+        : Promise.resolve(null)
+    },
     resolveCapital: (c) => getVendorContractCapitalBalance(c.id, vendor.id, divisionIds),
   })
 

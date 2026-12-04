@@ -34,17 +34,13 @@ export function TieInRebateSplit({
 
   if (!data || !data.hasSchedule) return null
 
-  const appliedToCapital = data.rebateAppliedToCapital
-  const cashRebate = Math.max(
-    0,
-    appliedToCapital - data.financedPrincipal,
-  )
+  const { capitalPaydown, cash } = data.rebateCapitalSplit
 
   return (
     <p className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
       <span>
-        {formatCurrency(appliedToCapital)} applied to capital ·{" "}
-        {formatCurrency(cashRebate)} cash rebate
+        {formatCurrency(capitalPaydown)} applied to capital ·{" "}
+        {formatCurrency(cash)} cash rebate
       </span>
       <TooltipProvider delayDuration={200}>
         <Tooltip>
@@ -59,10 +55,10 @@ export function TieInRebateSplit({
           </TooltipTrigger>
           <TooltipContent className="max-w-xs">
             <p className="text-xs">
-              Tie-in deals retire the capital balance first: 100% of
-              collected rebate is applied to capital until the balance is
-              fully paid down. Anything earned above that flows through to
-              the facility as a cash rebate.
+              Every rebate collected on a tie-in or capital contract, or on a
+              contract linked to one, pays down the equipment balance and
+              counts as capital paydown, not cash. This is the same split the
+              dashboard and reports use.
             </p>
           </TooltipContent>
         </Tooltip>

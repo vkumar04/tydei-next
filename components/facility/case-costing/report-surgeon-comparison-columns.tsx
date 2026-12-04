@@ -2,6 +2,7 @@
 
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
+import { formatCompliancePercent } from "@/lib/case-costing/compliance"
 import { TrendingUp, TrendingDown, Minus } from "lucide-react"
 import {
   estimatedCoverageSuffix,
@@ -15,7 +16,7 @@ export interface SurgeonComparisonRow {
   estimatedCases: number
   totalSpend: number
   avgMarginPerPricedCase: number | null
-  complianceRate: number
+  complianceRate: number | null
   totalReimbursement: number
 }
 
@@ -84,19 +85,26 @@ export const surgeonComparisonColumns: ColumnDef<SurgeonComparisonRow>[] = [
     header: "Compliance %",
     accessorFn: (row) => row.complianceRate,
     meta: { filterVariant: "range", filterLabel: "Compliance %" },
-    cell: ({ row }) => (
-      <Badge
-        variant={
-          row.original.complianceRate >= 80
-            ? "default"
-            : row.original.complianceRate >= 50
-              ? "secondary"
-              : "destructive"
-        }
-      >
-        {Math.round(row.original.complianceRate)}%
-      </Badge>
-    ),
+    cell: ({ row }) => {
+      const rate = row.original.complianceRate
+      if (rate === null) {
+        return (
+          <span
+            className="text-muted-foreground"
+            title="No case supply spend to measure"
+          >
+            {formatCompliancePercent(rate)}
+          </span>
+        )
+      }
+      return (
+        <Badge
+          variant={rate >= 80 ? "default" : rate >= 50 ? "secondary" : "destructive"}
+        >
+          {formatCompliancePercent(rate)}
+        </Badge>
+      )
+    },
   },
   {
     id: "trend",

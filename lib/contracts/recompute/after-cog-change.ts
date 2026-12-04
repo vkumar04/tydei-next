@@ -6,6 +6,7 @@ import {
 } from "@/lib/actions/contracts-auth"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { contractParticipatingFacilityIds } from "@/lib/contracts/contract-facility-scope"
+import { RECOMPUTE_FAILURE_REASON } from "@/lib/contracts/recompute/failure-reason"
 
 export interface AccrualRecomputeFailure {
   step: string
@@ -19,9 +20,6 @@ export interface AccrualRecomputeReport {
   failures: AccrualRecomputeFailure[]
 }
 
-function reasonOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
 
 export async function recomputeAccrualsAfterCogChange(
   facilityIdOrIds: string | readonly string[],
@@ -78,7 +76,7 @@ export async function recomputeAccrualsAfterCogChange(
             })
             report.failures.push({
               step: `refresh-metrics (vendor ${vendorId})`,
-              reason: reasonOf(err),
+              reason: RECOMPUTE_FAILURE_REASON,
             })
           }
         }
@@ -87,7 +85,7 @@ export async function recomputeAccrualsAfterCogChange(
       console.error("[recomputeAccrualsAfterCogChange] refresh-metrics load failed", err, {
         facilityIds,
       })
-      report.failures.push({ step: "refresh-metrics", reason: reasonOf(err) })
+      report.failures.push({ step: "refresh-metrics", reason: RECOMPUTE_FAILURE_REASON })
     }
   }
 
@@ -136,7 +134,7 @@ export async function recomputeAccrualsAfterCogChange(
     console.error("[recomputeAccrualsAfterCogChange] contract lookup failed", err, {
       facilityIds,
     })
-    report.failures.push({ step: "accrual-recompute (contract lookup)", reason: reasonOf(err) })
+    report.failures.push({ step: "accrual-recompute (contract lookup)", reason: RECOMPUTE_FAILURE_REASON })
   }
   if (contracts.length === 0) return report
   report.affectedFacilityIds = [
@@ -164,7 +162,7 @@ export async function recomputeAccrualsAfterCogChange(
       })
       report.failures.push({
         step: "accrual-recompute",
-        reason: reasonOf(err),
+        reason: RECOMPUTE_FAILURE_REASON,
         contractId: contract.id,
       })
     }
@@ -190,7 +188,7 @@ export async function recomputeAccrualsAfterCogChange(
     console.error("[recomputeAccrualsAfterCogChange] shortfall ledger failed", err, {
       facilityIds,
     })
-    report.failures.push({ step: "shortfall-ledger", reason: reasonOf(err) })
+    report.failures.push({ step: "shortfall-ledger", reason: RECOMPUTE_FAILURE_REASON })
   }
   try {
     const { invalidateFacilitiesAnalytics } = await import("@/lib/actions/analytics/_cache")

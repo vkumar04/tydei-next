@@ -3,11 +3,12 @@ import {
   pricedCaseMargin,
   type PricedMarginCase,
 } from "./priced-margin"
+import { supplyCompliancePercent, type CaseSupplyCompliance } from "./compliance"
 
 export interface SurgeonComparisonCase extends PricedMarginCase {
   surgeonName: string | null
   primaryCptCode: string | null
-  complianceStatus: string | null
+  supplyCompliance: CaseSupplyCompliance
 }
 
 export interface SurgeonComparisonRow {
@@ -20,7 +21,7 @@ export interface SurgeonComparisonRow {
   avgMarginPerPricedCase: number | null
   marginPercent: number | null
   contractedMarginPercent: number | null
-  contractComplianceRate: number
+  contractComplianceRate: number | null
 }
 
 export const UNKNOWN_SURGEON_LABEL = "Unknown Surgeon"
@@ -41,7 +42,6 @@ export function aggregateSurgeonComparison(
   return Array.from(bySurgeon.entries()).map(([name, list]) => {
     const priced = pricedCaseMargin(list)
     const totalSpend = list.reduce((s, c) => s + c.totalSpend, 0)
-    const compliant = list.filter((c) => c.complianceStatus === "compliant").length
     return {
       surgeonId: name,
       surgeonName: name,
@@ -52,7 +52,9 @@ export function aggregateSurgeonComparison(
       avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
       marginPercent: priced.marginPct,
       contractedMarginPercent: priced.split.contractedMarginPct,
-      contractComplianceRate: (compliant / list.length) * 100,
+      contractComplianceRate: supplyCompliancePercent(
+        list.map((c) => c.supplyCompliance),
+      ),
     }
   })
 }

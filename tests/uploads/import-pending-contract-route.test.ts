@@ -136,6 +136,20 @@ describe("POST /api/import-pending-contract", () => {
     ])
   })
 
+  it("passes a UserFacingError message through", async () => {
+    const { TieInLinkError, TIE_IN_REFERENCE_NOT_FOUND_MESSAGE } = await import(
+      "@/lib/contracts/tie-in-capital-link"
+    )
+    createPendingContract.mockRejectedValueOnce(
+      new TieInLinkError(TIE_IN_REFERENCE_NOT_FOUND_MESSAGE),
+    )
+    const res = await postJson(submission(1, ["fac-a"]))
+    const body = (await res.json()) as { results: { status: string; reason?: string }[] }
+    expect(body.results).toEqual([
+      { status: "rejected", reason: TIE_IN_REFERENCE_NOT_FOUND_MESSAGE },
+    ])
+  })
+
   it("answers a repeated facility with a duplicate result in its own slot", async () => {
     const res = await postJson(submission(1, ["fac-a", "fac-a", "fac-b"]))
     const body = (await res.json()) as { results: { status: string; reason?: string }[] }

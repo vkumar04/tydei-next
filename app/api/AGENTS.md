@@ -23,7 +23,9 @@ limits.
 
 A route under an excluded prefix gets no session check from the proxy and must
 authenticate itself. Every other route still has to authorize (the proxy only
-checks that a cookie exists).
+checks that a cookie exists). The proxy's vendor contract-URL 404 applies to
+page navigations only, never to `/api/*` (root `AGENTS.md` → vendor
+divisions, "Contract URLs").
 
 ## Guard order for a writing upload/import route
 

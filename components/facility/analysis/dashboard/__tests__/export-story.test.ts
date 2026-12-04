@@ -126,7 +126,7 @@ describe("facilityCurrentStateRows (Opportunity Engine export)", () => {
 
   it("includes the facility name + the four headline figures", () => {
     expect(flat).toMatch(/Facility: Lighthouse Surgical Center/)
-    expect(flat).toMatch(/Facility supply spend/)
+    expect(flat).toMatch(/Your spend at this facility/)
     expect(flat).toMatch(/Net revenue/)
     expect(flat).toMatch(/EBITDA/)
     expect(flat).toMatch(/DCF enterprise value/)

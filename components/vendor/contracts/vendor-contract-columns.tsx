@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import type { Contract, Facility, ProductCategory } from "@/lib/generated/prisma/client"
 import { Eye, FileText, Building2, Trash2, Lock } from "lucide-react"
@@ -30,6 +31,16 @@ export type ContractWithFacility = Pick<
   financialsRestricted?: boolean
 }
 
+export function vendorContractHref(
+  row: Pick<ContractWithFacility, "id" | "pendingStatus" | "financialsRestricted">,
+): string | null {
+  if (row.financialsRestricted) return null
+  if (row.pendingStatus !== undefined) {
+    return `/vendor/contracts/pending/${row.id}/edit`
+  }
+  return `/vendor/contracts/${row.id}`
+}
+
 export function getVendorContractColumns(
   onView: (id: string) => void,
   onDelete: (row: { id: string; name: string }) => void
@@ -40,10 +51,21 @@ export function getVendorContractColumns(
       header: "Contract Name",
       meta: { filterVariant: "text", filterLabel: "Name" },
       cell: ({ row }) => {
+        const href = vendorContractHref(row.original)
         const body = (
           <div>
             <p className="flex items-center gap-1.5 font-medium">
-              {row.original.name}
+              {href ? (
+                <Link
+                  href={href}
+                  className="hover:underline"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {row.original.name}
+                </Link>
+              ) : (
+                row.original.name
+              )}
               {row.original.financialsRestricted && (
                 <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
               )}

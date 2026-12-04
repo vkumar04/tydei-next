@@ -1,6 +1,7 @@
 import type { InvoiceFlag } from "@/lib/invoices/validation"
+import { UserFacingError } from "@/lib/action-result"
 
-export class InvoiceActionError extends Error {
+export class InvoiceActionError extends UserFacingError {
   constructor(message: string) {
     super(message)
     this.name = "InvoiceActionError"
@@ -11,6 +12,7 @@ export interface InvoiceWriteResult {
   id: string
   invoiceNumber: string
   status: string
+  warning?: string
 }
 
 export interface InvoiceDisputeResult {

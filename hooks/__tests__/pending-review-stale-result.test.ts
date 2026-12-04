@@ -75,3 +75,13 @@ describe("review decision hooks", () => {
     })
   }
 })
+
+describe("approval refused over the tie-in capital link", () => {
+  it("shows the returned message instead of a generic error", async () => {
+    const hook = useApprovePendingContract() as unknown as Captured
+    const message = "The linked capital contract belongs to a different vendor."
+    await hook.onSuccess({ ok: false, error: message, code: "tie_in_link" })
+    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith(message, { duration: 12_000 })
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+  })
+})

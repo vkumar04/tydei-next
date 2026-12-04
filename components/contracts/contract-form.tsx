@@ -60,6 +60,7 @@ interface VendorOption {
 interface CategoryOption {
   id: string
   name: string
+  mapsTo?: string
 }
 
 const NO_CATEGORY_IDS: string[] = []

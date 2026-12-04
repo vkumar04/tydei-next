@@ -6,8 +6,19 @@ import { invalidateContractAnalytics, invalidateFacilityAnalytics, invalidateVen
 import { Prisma, type PendingContract } from "@/lib/generated/prisma/client"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
-import { pendingContractDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
+import {
+  pendingContractDivisionVisibleWhere,
+  primaryContractOwnershipWhereVendor,
+} from "@/lib/actions/contracts-vendor-auth"
 import { resolveSubmissionDivision } from "@/lib/divisions/submission-division"
+import { UserFacingError } from "@/lib/action-result"
+import {
+  assertTieInCapitalLinkForFacility,
+  recheckTieInCapitalLinkInTransaction,
+  resolveVendorTieInCapitalReference,
+  TIE_IN_LINK_NO_FACILITY_MESSAGE,
+  TieInLinkError,
+} from "@/lib/contracts/tie-in-capital-link"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import {
   resolveOperatingMode,
@@ -60,6 +71,7 @@ import {
 import {
   StaleReviewError,
   staleReviewResult,
+  tieInLinkRefusal,
   type PendingReviewResult,
 } from "@/lib/contracts/pending-review-result"
 import {
@@ -71,6 +83,7 @@ import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
+import { RECOMPUTE_FAILURE_REASON } from "@/lib/contracts/recompute/failure-reason"
 
 const EDITABLE_PENDING_STATUSES = ["draft", "revision_requested", "rejected"] as const
 
@@ -105,6 +118,18 @@ async function materializePending(
           : " Ask the vendor to (re)submit it."),
     )
   }
+
+  if (pending.tieInContractId != null && !facilityId) {
+    throw new TieInLinkError(TIE_IN_LINK_NO_FACILITY_MESSAGE)
+  }
+  const tieInCapitalContractId =
+    pending.tieInContractId != null && facilityId
+      ? await assertTieInCapitalLinkForFacility(prisma, {
+          targetContractId: pending.tieInContractId,
+          facilityId,
+          vendorId: pending.vendorId,
+        })
+      : null
 
   const pricingItems = extractPendingPricingItems(pending.pricingData)
 
@@ -218,8 +243,8 @@ async function materializePending(
               },
             }
           })(),
-          ...(pending.tieInContractId != null && {
-            tieInCapitalContractId: pending.tieInContractId,
+          ...(tieInCapitalContractId != null && {
+            tieInCapitalContractId,
           }),
           ...(pending.division != null && { division: pending.division }),
           ...(pending.vendorDivisionId != null && {
@@ -392,6 +417,14 @@ async function materializePending(
         )
       }
 
+      if (tieInCapitalContractId != null && facilityId) {
+        await recheckTieInCapitalLinkInTransaction(tx, {
+          targetContractId: tieInCapitalContractId,
+          facilityId,
+          vendorId: pending.vendorId,
+        })
+      }
+
       return contract
     },
     { timeout: 120_000, maxWait: 10_000 },
@@ -426,7 +459,7 @@ async function materializePending(
       })
       recomputeFailures.push({
         step: `facility-cog-rematch (vendor ${pending.vendorId})`,
-        reason: err instanceof Error ? err.message : String(err),
+        reason: RECOMPUTE_FAILURE_REASON,
       })
     }
   }
@@ -449,7 +482,7 @@ async function materializePending(
       })
       recomputeFailures.push({
         step: `accrual-recompute (${contract.id})`,
-        reason: err instanceof Error ? err.message : String(err),
+        reason: RECOMPUTE_FAILURE_REASON,
       })
     }
     revalidatePath("/dashboard/cog-data")
@@ -515,7 +548,16 @@ export async function getVendorPendingContract(id: string) {
     where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
     include: { facility: { select: { id: true, name: true } } },
   })
-  return serialize(contract)
+  const linked = contract.tieInContractId
+    ? await prisma.contract.findFirst({
+        where: primaryContractOwnershipWhereVendor(contract.tieInContractId, vendor.id, divisionIds),
+        select: { contractNumber: true },
+      })
+    : null
+  const tieInContractReference = contract.tieInContractId
+    ? (linked?.contractNumber?.trim() || contract.tieInContractId)
+    : ""
+  return serialize({ ...contract, tieInContractReference })
 }
 
 function assertDocumentKeysOwned(
@@ -575,6 +617,15 @@ export async function createPendingContract(input: CreatePendingContractInput) {
     divisionIds,
     data.vendorDivisionId,
   )
+
+  const tieInContractId = data.tieInContractId
+    ? await resolveVendorTieInCapitalReference(prisma, {
+        reference: data.tieInContractId,
+        vendorId: vendor.id,
+        divisionIds,
+        facilityId: data.facilityId,
+      })
+    : undefined
 
   let resolvedFacilityName: string | null | undefined = data.facilityName
   if (data.facilityId) {
@@ -644,9 +695,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       ...(data.capitalLineItems !== undefined && {
         capitalLineItems: data.capitalLineItems as Prisma.InputJsonValue,
       }),
-      ...(data.tieInContractId !== undefined && {
-        tieInContractId: data.tieInContractId,
-      }),
+      ...(tieInContractId !== undefined && { tieInContractId }),
       ...(data.division !== undefined && { division: data.division }),
       terms: data.terms ?? [],
       documents: data.documents ?? [],
@@ -692,6 +741,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
       throw new Error(
         `Contract was saved but could not be activated automatically — ${
           err instanceof StaleReviewError ||
+          err instanceof UserFacingError ||
           (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype)
             ? err.message
             : "unknown error"
@@ -776,6 +826,23 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
       }
     }
     assertDocumentKeysOwned(data.documents, [vendor.id, user.id], carryOver)
+  }
+
+  let tieInContractId: string | null | undefined
+  if (data.tieInContractId === null || data.tieInContractId?.trim() === "") {
+    tieInContractId = null
+  } else if (data.tieInContractId) {
+    const stored = await prisma.pendingContract.findFirst({
+      where: scopedWhere,
+      select: { facilityId: true },
+    })
+    if (!stored) throw new UserFacingError(PENDING_NOT_EDITABLE_MESSAGE)
+    tieInContractId = await resolveVendorTieInCapitalReference(prisma, {
+      reference: data.tieInContractId,
+      vendorId: vendor.id,
+      divisionIds,
+      facilityId: stored.facilityId,
+    })
   }
 
   const touchesCapital =
@@ -916,9 +983,7 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
             amortizationShape: data.amortizationShape,
           }),
         ...capitalWrite,
-        ...(data.tieInContractId !== undefined && {
-          tieInContractId: data.tieInContractId,
-        }),
+        ...(tieInContractId !== undefined && { tieInContractId }),
         ...(data.division !== undefined && { division: data.division }),
         ...(data.terms !== undefined && { terms: data.terms }),
         ...(data.documents !== undefined && { documents: data.documents }),
@@ -1050,6 +1115,7 @@ export async function approvePendingContract(
     return { ok: true, data: serialize(contract) }
   } catch (err) {
     if (err instanceof StaleReviewError) return staleReviewResult(err)
+    if (err instanceof TieInLinkError) return tieInLinkRefusal(err.message)
     throw err
   }
 }

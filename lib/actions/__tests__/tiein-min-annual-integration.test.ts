@@ -176,4 +176,64 @@ describe("tie-in min-annual + retirement integration", () => {
     expect(retirement.annualSpendNeeded).not.toBeNull()
     expect(retirement.annualSpendNeeded).toBeGreaterThan(0)
   })
+
+  it("reads matched contract-wide spend only, with no vendor-wide or period fallback", async () => {
+    contractRow = {
+      id: "c-tiein-unmatched",
+      contractType: "tie_in",
+      vendorId: "v-test",
+      effectiveDate: (() => {
+        const d = new Date()
+        d.setMonth(d.getMonth() - 6)
+        return d
+      })(),
+      amortizationShape: "symmetrical",
+      amortizationRows: [],
+      capitalLineItems: [
+        {
+          id: "li-1",
+          contractId: "c-tiein-unmatched",
+          description: "Equipment",
+          itemNumber: null,
+          serialNumber: null,
+          contractTotal: 100_000,
+          initialSales: 0,
+          interestRate: 0,
+          termMonths: 36,
+          paymentType: "fixed",
+          paymentCadence: "monthly",
+        },
+      ],
+      rebates: [],
+      terms: [
+        {
+          minimumPurchaseCommitment: 250_000,
+          rebateMethod: "cumulative",
+          tiers: [],
+        },
+      ],
+    }
+    cogAggValue = 0
+    cogVendorAggValue = 500_000
+    periodAggValue = 200_000
+
+    const { prisma } = await import("@/lib/db")
+    const { getContractCapitalSchedule } = await import(
+      "@/lib/actions/contracts/tie-in"
+    )
+    const result = await getContractCapitalSchedule("c-tiein-unmatched")
+
+    expect(result.rolling12Spend).toBe(0)
+    expect(computeMinAnnualShortfall(result.rolling12Spend, result.minAnnualPurchase).gap).toBe(
+      250_000,
+    )
+    const calls = vi.mocked(prisma.cOGRecord.aggregate).mock.calls
+    expect(calls).toHaveLength(1)
+    const where = calls[0]![0].where as Record<string, unknown>
+    expect(where.contractId).toBe("c-tiein-unmatched")
+    expect(where.matchStatus).toEqual({ in: ["on_contract", "price_variance"] })
+    expect(where.facilityId).toBe("fac-test")
+    expect(where).not.toHaveProperty("vendorId")
+    expect(vi.mocked(prisma.contractPeriod.aggregate)).not.toHaveBeenCalled()
+  })
 })

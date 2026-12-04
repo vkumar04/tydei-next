@@ -62,6 +62,7 @@ import {
   procedureAvgMarginPerPricedCase,
   vendorSwitchScenario,
 } from "@/lib/case-costing/surgeon-comparison"
+import { formatCompliancePercent } from "@/lib/case-costing/compliance"
 
 const COLORS = [
   "#3b82f6",
@@ -386,15 +387,24 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                           )}
                         </TableCell>
                         <TableCell className="text-right">
-                          <Badge
-                            variant={
-                              surgeon.contractComplianceRate >= 90
-                                ? "default"
-                                : "secondary"
-                            }
-                          >
-                            {surgeon.contractComplianceRate.toFixed(0)}%
-                          </Badge>
+                          {surgeon.contractComplianceRate === null ? (
+                            <span
+                              className="text-muted-foreground"
+                              title="No case supply spend to measure"
+                            >
+                              {formatCompliancePercent(null)}
+                            </span>
+                          ) : (
+                            <Badge
+                              variant={
+                                surgeon.contractComplianceRate >= 90
+                                  ? "default"
+                                  : "secondary"
+                              }
+                            >
+                              {formatCompliancePercent(surgeon.contractComplianceRate)}
+                            </Badge>
+                          )}
                         </TableCell>
                         <TableCell>
                           {aboveBenchmark && (

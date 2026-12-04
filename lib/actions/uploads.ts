@@ -1,5 +1,6 @@
 "use server"
 
+import { unstable_rethrow } from "next/navigation"
 import { requireAuth } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { prisma } from "@/lib/db"
@@ -11,7 +12,8 @@ import {
 } from "@/lib/actions/contracts-vendor-auth"
 import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 import { uploadRequestSchema, type UploadRequest } from "@/lib/validators/uploads"
-import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
+import type { SafeResult } from "@/lib/actions/safe-result"
+import { failAction, UserFacingError } from "@/lib/action-result"
 import { generatePresignedUploadUrl, generatePresignedDownloadUrl, deleteObject } from "@/lib/s3"
 
 async function resolveCallerTenant(
@@ -66,7 +68,7 @@ async function assertKeyVisibleToUser(key: string): Promise<void> {
     }
   }
 
-  throw new Error("File not found or not accessible")
+  throw new UserFacingError("File not found or not accessible")
 }
 
 const ALLOWED_CONTENT_TYPES = [
@@ -112,9 +114,14 @@ export async function getDownloadUrlSafe(
   key: string,
   downloadName?: string,
 ): Promise<SafeResult<string>> {
-  return toSafeResult("getDownloadUrl", { key }, () =>
-    getDownloadUrl(key, downloadName),
-  )
+  try {
+    return { ok: true, data: await getDownloadUrl(key, downloadName) }
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[getDownloadUrl]", err, "The file could not be downloaded. Try again.", {
+      key,
+    })
+  }
 }
 
 export async function deleteFile(key: string) {

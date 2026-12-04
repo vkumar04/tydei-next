@@ -37,29 +37,92 @@ export const EMPTY_REBATE_CAPITAL_SPLIT: RebateCapitalSplit = {
   total: 0,
 }
 
+export interface TieInCapitalTarget {
+  id: string
+  vendorId: string
+  facilityId: string | null
+}
+
 export interface CapitalApplicationContract {
   contractType: string | null | undefined
   tieInCapitalContractId?: string | null
+  vendorId?: string
+  facilityId?: string | null
+  tieInCapitalTarget?: TieInCapitalTarget | null
 }
 
 export interface ContractTypedRebate {
   contract: CapitalApplicationContract | null | undefined
 }
 
+export const TIE_IN_CAPITAL_TARGET_NOT_LOADED =
+  "A linked contract's capital target was not loaded. Pass the rows through loadTieInCapitalTargets or attachTieInCapitalTargets first."
+
+export function tieInCapitalLinkCounts(contract: CapitalApplicationContract): boolean {
+  const link = contract.tieInCapitalContractId ?? null
+  if (link === null) return false
+  const target = contract.tieInCapitalTarget
+  if (target === undefined) throw new Error(TIE_IN_CAPITAL_TARGET_NOT_LOADED)
+  if (target === null || target.id !== link || target.facilityId === null) return false
+  return target.vendorId === contract.vendorId && target.facilityId === contract.facilityId
+}
+
 export function isCapitalAppliedContract(
   contract: CapitalApplicationContract | null | undefined,
 ): boolean {
   if (!contract) return false
-  return (
-    isCapitalAppliedContractType(contract.contractType) ||
-    (contract.tieInCapitalContractId ?? null) !== null
-  )
+  return isCapitalAppliedContractType(contract.contractType) || tieInCapitalLinkCounts(contract)
 }
 
 export const CAPITAL_SPLIT_CONTRACT_SELECT = {
   contractType: true,
   tieInCapitalContractId: true,
+  vendorId: true,
+  facilityId: true,
 } as const
+
+export function attachTieInCapitalTargets<T extends ContractTypedRebate>(
+  rows: readonly T[],
+  targets: readonly TieInCapitalTarget[],
+) {
+  const byId = new Map(targets.map((t) => [t.id, t]))
+  return rows.map((r) => {
+    const link = r.contract?.tieInCapitalContractId ?? null
+    if (!r.contract || link === null) return r
+    return { ...r, contract: { ...r.contract, tieInCapitalTarget: byId.get(link) ?? null } }
+  })
+}
+
+type TieInCapitalTargetReader = {
+  contract: {
+    findMany(args: {
+      where: { id: { in: string[] } }
+      select: { id: true; vendorId: true; facilityId: true }
+    }): Promise<TieInCapitalTarget[]>
+  }
+}
+
+export async function loadTieInCapitalTargets<T extends ContractTypedRebate>(
+  db: TieInCapitalTargetReader,
+  rows: readonly T[],
+) {
+  const ids = [
+    ...new Set(
+      rows
+        .filter((r) => r.contract && !isCapitalAppliedContractType(r.contract.contractType))
+        .map((r) => r.contract?.tieInCapitalContractId ?? null)
+        .filter((id): id is string => id !== null),
+    ),
+  ]
+  const targets =
+    ids.length === 0
+      ? []
+      : await db.contract.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, vendorId: true, facilityId: true },
+        })
+  return attachTieInCapitalTargets(rows, targets)
+}
 
 export function splitRebatesByCapital<T extends ContractTypedRebate>(
   rebates: readonly T[],

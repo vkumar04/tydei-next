@@ -28,6 +28,7 @@ import {
   FinancialAssumptionsCard,
   type RevenueMode,
 } from "@/components/facility/analysis/dashboard/current-state-and-assumptions"
+import { vendorAssumptionsDescription, vendorSpendSource } from "./spend-source"
 
 interface FacilityOption {
   id: string
@@ -145,18 +146,19 @@ export function FacilityCurrentStatePanel({
               <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-300">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  One-way connection — the facility&apos;s actuals (supply
-                  spend, case volume, reimbursement) only flow to you on a
-                  two-way connection. The figures below are manual
-                  assumptions; enter your own estimates.
+                  One-way connection — the facility&apos;s actuals (case
+                  volume, reimbursement) only flow to you on a two-way
+                  connection. Your spend comes from your own COG data for
+                  this facility; enter your own estimates for the rest.
                 </span>
               </div>
             ) : !data.hasData ? (
               <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-300">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  No supply spend recorded for this facility in the last 12
-                  months — the figures below are zero until COG data loads.
+                  The facility&apos;s purchase data shows no purchases from you
+                  in the last 12 months. Enter your spend estimate under
+                  Financial Assumptions.
                 </span>
               </div>
             ) : null}
@@ -254,34 +256,29 @@ function FacilityCurrentStateModel({
 
   const twoWay = data.mode === "two_way"
   const seededFromDeal = Boolean(seedSupplySpend && seedSupplySpend > 0)
-  const spendSublabel = twoWay
-    ? "Facility total supply spend (two-way sync)"
-    : seededFromDeal
-      ? "Pre-filled from your deal estimate — editable"
-      : "Manual assumption — enter it under Financial Assumptions"
-  const spendSourceNote = twoWay
-    ? "· facility data (two-way sync)"
-    : seededFromDeal
-      ? "· from your deal estimate (editable)"
-      : "· your estimate (one-way connection)"
-  const assumptionsDescription = twoWay
-    ? "Facility supply spend and case volume come from the facility's shared data (two-way connection); annual cases can be overridden. Set the few figures only you know — every number recalculates instantly."
-    : "One-way connection — facility actuals are not shared with your organization. Enter your own assumptions; every number recalculates instantly."
+  const spendSource = vendorSpendSource({
+    twoWay,
+    hasData: data.hasData,
+    seededFromDeal,
+  })
+  const spendSublabel = spendSource.sublabel
+  const spendSourceNote = spendSource.sourceNote
+  const assumptionsDescription = vendorAssumptionsDescription(spendSource, twoWay)
 
   return (
     <div className="space-y-4">
       <CurrentStateCards
         current={model.current}
-        spendLabel="Facility Supply Spend"
+        spendLabel="Your Spend at Facility"
         spendSublabel={spendSublabel}
       />
       <FinancialAssumptionsCard
         assumptions={effectiveAssumptions}
         onChange={setAssumptions}
         description={assumptionsDescription}
-        spendRowLabel="Facility supply spend"
+        spendRowLabel="Your spend at this facility"
         spendSourceNote={spendSourceNote}
-        spendEditable={!twoWay}
+        spendEditable={spendSource.editable}
         revenue={{
           mode: revenueMode,
           onModeChange: setRevenueMode,

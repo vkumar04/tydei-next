@@ -10,9 +10,13 @@ export class StaleReviewError extends Error {
   }
 }
 
-export type PendingReviewResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: string; code: typeof STALE_REVIEW_CODE }
+export const TIE_IN_LINK_CODE = "tie_in_link"
+
+export type PendingReviewRefusalCode = typeof STALE_REVIEW_CODE | typeof TIE_IN_LINK_CODE
+
+export type PendingReviewRefusal = { ok: false; error: string; code: PendingReviewRefusalCode }
+
+export type PendingReviewResult<T> = { ok: true; data: T } | PendingReviewRefusal
 
 export function staleReviewResult(err: StaleReviewError): {
   ok: false
@@ -20,4 +24,8 @@ export function staleReviewResult(err: StaleReviewError): {
   code: typeof STALE_REVIEW_CODE
 } {
   return { ok: false, error: err.message, code: STALE_REVIEW_CODE }
+}
+
+export function tieInLinkRefusal(message: string): PendingReviewRefusal {
+  return { ok: false, error: message, code: TIE_IN_LINK_CODE }
 }

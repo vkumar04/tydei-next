@@ -6,13 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Sparkles } from "lucide-react"
 import { formatCalendarDate } from "@/lib/formatting"
 import type { AICredit } from "@/lib/actions/ai-credits"
-
-const PLAN_LABELS: Record<string, string> = {
-  starter: "Starter",
-  professional: "Professional",
-  enterprise: "Enterprise",
-  unlimited: "Unlimited",
-}
+import { creditPlanLabel, isUnlimitedCreditAllowance } from "@/lib/ai/credit-tiers"
 
 export interface BillingTabProps {
   creditsData: AICredit | null | undefined
@@ -20,10 +14,10 @@ export interface BillingTabProps {
   onViewCredits: () => void
 }
 
-function allowanceLabel(monthlyCredits: number): string {
-  return monthlyCredits >= 1_000_000
+function allowanceLabel(row: AICredit): string {
+  return isUnlimitedCreditAllowance(row)
     ? "Unlimited"
-    : `${monthlyCredits.toLocaleString()} credits / month`
+    : `${row.monthlyCredits.toLocaleString()} credits / month`
 }
 
 export function BillingTab({ creditsData, creditsIsLoading, onViewCredits }: BillingTabProps) {
@@ -46,11 +40,11 @@ export function BillingTab({ creditsData, creditsIsLoading, onViewCredits }: Bil
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-5 w-5 text-primary" />
                   <h3 className="text-lg font-semibold">
-                    {PLAN_LABELS[creditsData.tierId] ?? creditsData.tierId} plan
+                    {creditPlanLabel(creditsData.tierId)} plan
                   </h3>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  AI allowance: {allowanceLabel(creditsData.monthlyCredits)}
+                  AI allowance: {allowanceLabel(creditsData)}
                 </p>
               </div>
               <Badge variant="secondary">Active</Badge>
@@ -66,7 +60,7 @@ export function BillingTab({ creditsData, creditsIsLoading, onViewCredits }: Bil
               <div>
                 <dt className="text-muted-foreground">AI credits remaining</dt>
                 <dd className="font-medium">
-                  {creditsData.monthlyCredits >= 1_000_000
+                  {isUnlimitedCreditAllowance(creditsData)
                     ? "Unlimited"
                     : creditsData.remaining.toLocaleString()}
                 </dd>

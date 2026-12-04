@@ -1,5 +1,6 @@
 "use server"
 
+import { unstable_rethrow } from "next/navigation"
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
@@ -15,7 +16,8 @@ import {
   type SubmitVendorInvoiceInput,
 } from "@/lib/validators/vendor-invoices"
 import { recomputeAccrualsAfterInvoiceChange } from "@/lib/contracts/recompute/after-invoice-change"
-import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
+import type { SafeResult } from "@/lib/actions/safe-result"
+import { failAction } from "@/lib/action-result"
 import { findInvoiceNumberCollision, lockInvoiceNumber } from "@/lib/invoices/invoice-number"
 import { InvoiceActionError, type InvoiceWriteResult } from "@/lib/invoices/action-types"
 import { persistInvoiceValidation } from "@/lib/invoices/validation-store"
@@ -55,6 +57,9 @@ export async function getInvoicesForVendor(input?: Partial<InvoiceFilters>) {
   return serialize({ invoices: rows, total })
 }
 
+const SUBMITTED_RECOMPUTE_WARNING =
+  "The invoice was submitted, but the facility's rebate figures could not be refreshed yet. They update on the next recompute; you do not need to resubmit."
+
 export async function submitVendorInvoice(
   input: SubmitVendorInvoiceInput,
 ): Promise<SafeResult<InvoiceWriteResult>> {
@@ -62,7 +67,7 @@ export async function submitVendorInvoice(
     vendorId: null,
     facilityId: null,
   }
-  return toSafeResult("submitVendorInvoice", ctx, async () => {
+  try {
     const { vendor, user, divisionIds } = await requireVendorDivisionScope()
     ctx.vendorId = vendor.id
     await requireCanMutate()
@@ -179,14 +184,36 @@ export async function submitVendorInvoice(
     }
 
     await syncPricingErrorAlertsSafely("submitVendorInvoice", data.facilityId)
-    await recomputeAccrualsAfterInvoiceChange(data.facilityId, [vendor.id])
+    let warning: string | undefined
+    try {
+      await recomputeAccrualsAfterInvoiceChange(data.facilityId, [vendor.id])
+    } catch (err) {
+      console.error("[submitVendorInvoice] accrual recompute failed after submit", err, {
+        vendorId: vendor.id,
+        facilityId: data.facilityId,
+        invoiceId: invoice.id,
+      })
+      warning = SUBMITTED_RECOMPUTE_WARNING
+    }
     revalidatePath("/vendor/invoices")
     revalidatePath("/dashboard/invoice-validation")
 
     return {
-      id: invoice.id,
-      invoiceNumber: invoice.invoiceNumber,
-      status: invoice.status,
+      ok: true,
+      data: {
+        id: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        status: invoice.status,
+        ...(warning ? { warning } : {}),
+      },
     }
-  })
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction(
+      "[submitVendorInvoice]",
+      err,
+      "The invoice could not be submitted. Try again, or contact support if it keeps failing.",
+      ctx,
+    )
+  }
 }

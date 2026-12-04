@@ -2,6 +2,7 @@
 
 import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { contractAnchorFacilityId } from "@/lib/contracts/contract-facility-scope"
 import type {
   Credit,
   Payment,
@@ -28,6 +29,7 @@ import {
   isEngineAccrualNotes,
   preserveEngineAccrualPrefix,
 } from "@/lib/contracts/recompute/auto-accrual-prefixes"
+import { tieInSiblingContractWhere } from "@/lib/contracts/tie-in-capital-link"
 import {
   findOverlappingAutoAccruals,
   toRebateOverlapResult,
@@ -44,7 +46,7 @@ async function revalidateCapitalRoutes(contractId: string): Promise<void> {
   try {
     const c = await prisma.contract.findUnique({
       where: { id: contractId },
-      select: { tieInCapitalContractId: true, facilityId: true },
+      select: { tieInCapitalContractId: true, facilityId: true, vendorId: true },
     })
     revalidatePath(`/dashboard/contracts/${contractId}`)
     await invalidateContractAnalytics(contractId)
@@ -54,7 +56,9 @@ async function revalidateCapitalRoutes(contractId: string): Promise<void> {
       await invalidateContractAnalytics(c.tieInCapitalContractId)
     }
     const siblings = await prisma.contract.findMany({
-      where: { tieInCapitalContractId: contractId },
+      where: c
+        ? tieInSiblingContractWhere({ id: contractId, facilityId: c.facilityId, vendorId: c.vendorId })
+        : { id: { in: [] } },
       select: { id: true },
     })
     for (const s of siblings) {
@@ -81,8 +85,9 @@ export async function getVendorContractPeriods(contractId: string) {
     where: primaryContractOwnershipWhereVendor(contractId, vendor.id, divisionIds),
     select: PERIODS_CONTRACT_SELECT,
   })
-  if (!contract.facilityId) return serialize([])
-  return _buildContractPeriods(contract, contract.facilityId)
+  const anchorFacilityId = contractAnchorFacilityId(contract)
+  if (!anchorFacilityId) return serialize([])
+  return _buildContractPeriods(contract, anchorFacilityId)
 }
 
 async function _buildContractPeriods(

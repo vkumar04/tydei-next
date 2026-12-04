@@ -33,6 +33,10 @@ import { resolveCategoryIdsToNames } from "@/lib/contracts/resolve-category-name
 import { assertCategoryIdsAssignable } from "@/lib/categories/category-scope"
 import { normalizeScopedItemNumbers } from "@/lib/contracts/normalize-scoped-item-numbers"
 import { humanizeCreateContractError } from "@/lib/contracts/humanize-create-contract-error"
+import {
+  assertTieInCapitalLinkForFacility,
+  recheckTieInCapitalLinkInTransaction,
+} from "@/lib/contracts/tie-in-capital-link"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
 
 export async function createContract(
@@ -131,6 +135,14 @@ async function _createContractImpl(
     session.facility.id,
   )
 
+  const tieInCapitalContractId = data.tieInCapitalContractId
+    ? await assertTieInCapitalLinkForFacility(prisma, {
+        targetContractId: data.tieInCapitalContractId,
+        facilityId: session.facility.id,
+        vendorId: data.vendorId,
+      })
+    : null
+
   const resolvedCategoryNamesByTerm = new Map<number, string[]>()
   for (let i = 0; i < dataTerms.length; i++) {
     const ids = dataTerms[i].scopedCategoryIds
@@ -143,6 +155,13 @@ async function _createContractImpl(
   }
 
   const contract = await prisma.$transaction(async (tx) => {
+    if (tieInCapitalContractId) {
+      await recheckTieInCapitalLinkInTransaction(tx, {
+        targetContractId: tieInCapitalContractId,
+        facilityId: session.facility.id,
+        vendorId: data.vendorId,
+      })
+    }
     const created = await tx.contract.create({
     data: {
       name: data.name,
@@ -168,7 +187,7 @@ async function _createContractImpl(
       isMultiFacility: data.isMultiFacility,
       isGrouped: data.isGrouped ?? false,
       additionalVendorIds: data.additionalVendorIds ?? [],
-      tieInCapitalContractId: data.tieInCapitalContractId,
+      tieInCapitalContractId,
       ...(data.amortizationShape != null && {
         amortizationShape: data.amortizationShape,
       }),

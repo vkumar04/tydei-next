@@ -3,7 +3,6 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Info } from "lucide-react"
@@ -23,17 +22,11 @@ import {
 import { getTieInCompliance } from "@/lib/actions/analytics/tie-in-compliance"
 import { queryKeys } from "@/lib/query-keys"
 import { toneSublabelClass } from "@/lib/ui/tone-colors"
+import { formatDateRange } from "@/lib/formatting"
+import { keyedBy } from "@/lib/utils/keyed-list"
 
 const fmtUsd = (n: number) =>
   `$${Math.round(n).toLocaleString("en-US")}`
-
-function bonusBadge(level: "none" | "base" | "bonus" | "accelerator") {
-  if (level === "none") return <Badge variant="destructive">No rebate</Badge>
-  if (level === "accelerator")
-    return <Badge variant="default">Accelerator (1.5×)</Badge>
-  if (level === "bonus") return <Badge variant="default">Bonus tier</Badge>
-  return <Badge variant="secondary">Base rate</Badge>
-}
 
 export function TieInComplianceCard({
   contractId,
@@ -106,46 +99,47 @@ export function TieInComplianceCard({
           <Skeleton className="h-48 w-full" />
         ) : (
           <div className="space-y-6">
-            {mode === "all_or_nothing" ? (
-              <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-3">
+              {mode === "all_or_nothing" ? (
                 <Stat
                   label="Status"
                   value={
-                    data.allOrNothing.compliant ? "Compliant" : "Not compliant"
+                    data.members.length === 0
+                      ? "No members"
+                      : data.compliant
+                        ? "Compliant"
+                        : "Not compliant"
                   }
-                  tone={data.allOrNothing.compliant ? "positive" : "negative"}
-                  badge={bonusBadge(data.allOrNothing.bonusLevel)}
+                  tone={
+                    data.members.length === 0
+                      ? undefined
+                      : data.compliant
+                        ? "positive"
+                        : "negative"
+                  }
                 />
-                <Stat
-                  label="Effective rate"
-                  value={`${data.allOrNothing.applicableRate.toFixed(2)}%`}
-                />
-                <Stat
-                  label="Projected rebate (YTD pace)"
-                  value={fmtUsd(data.allOrNothing.rebateEarned)}
-                />
-              </div>
-            ) : (
-              <div className="grid gap-4 sm:grid-cols-3">
+              ) : (
                 <Stat
                   label="Overall compliance"
-                  value={`${(data.proportional.overallCompliance * 100).toFixed(1)}%`}
+                  value={`${(data.overallCompliance * 100).toFixed(1)}%`}
                 />
-                <Stat
-                  label="Effective rate"
-                  value={`${data.proportional.effectiveRate.toFixed(2)}%`}
-                />
-                <Stat
-                  label="Projected rebate (YTD pace)"
-                  value={fmtUsd(data.proportional.rebateEarned)}
-                />
-              </div>
-            )}
+              )}
+              <Stat
+                label="Members at commitment"
+                value={`${data.membersMet} of ${data.members.length}`}
+              />
+              <Stat
+                label="Projected rebate (open period)"
+                value={fmtUsd(data.projectedRebate)}
+              />
+            </div>
             <p className="text-[11px] text-muted-foreground">
-              Projected rebate = bundle rate × YTD spend at the current
-              compliance level — a projection, not the earned ledger. Earned
-              to date lives in the contract header (&ldquo;Rebates
-              Earned&rdquo;).
+              Member spend is matched spend in each term&apos;s open
+              evaluation period, measured against the annual minimum prorated
+              to that period&apos;s length. Projected rebate is the open-period payable
+              from that matched spend, the same figure as the contract
+              header&apos;s projection; it is not the earned ledger. Earned to
+              date lives in the contract header (&ldquo;Rebates Earned&rdquo;).
             </p>
 
             <div className="space-y-3">
@@ -157,13 +151,14 @@ export function TieInComplianceCard({
                   No bundle members configured.
                 </p>
               ) : (
-                data.members.map((m) => (
-                  <div key={m.name}>
+                keyedBy(data.members, (m) => m.name).map(({ key, item: m }) => (
+                  <div key={key}>
                     <div className="mb-1 flex items-center justify-between text-xs">
                       <span className="font-medium">{m.name}</span>
                       <span className="font-mono text-muted-foreground">
-                        {fmtUsd(m.currentSpend)} / {fmtUsd(m.minimumSpend)} (
-                        {m.metPct.toFixed(0)}%)
+                        {m.periodStart && m.periodEnd
+                          ? `${fmtUsd(m.currentSpend)} of ${fmtUsd(m.proratedMinimum)} prorated · ${fmtUsd(m.minimumSpend)} annual (${m.metPct.toFixed(0)}%) · ${formatDateRange(m.periodStart, m.periodEnd)}`
+                          : `No open evaluation period · ${fmtUsd(m.minimumSpend)} annual minimum`}
                       </span>
                     </div>
                     <Progress value={m.metPct} />
@@ -174,8 +169,8 @@ export function TieInComplianceCard({
 
             <p className="text-xs text-muted-foreground">
               {mode === "all_or_nothing"
-                ? "All members must hit their minimum to earn the bundle rebate. 120%+ unlocks the bonus tier; 150%+ applies the accelerator multiplier."
-                : "Each member's compliance ratio is weighted equally; effective rate = base × overall compliance."}
+                ? "All-or-nothing: the bundle is compliant only when every member reaches its minimum."
+                : "Proportional: each member's share of its minimum, capped at 100%, weighted equally."}
             </p>
           </div>
         )}
@@ -188,19 +183,16 @@ function Stat({
   label,
   value,
   tone,
-  badge,
 }: {
   label: string
   value: string
   tone?: "positive" | "negative"
-  badge?: React.ReactNode
 }) {
   const valClass = tone ? toneSublabelClass(tone) : ""
   return (
     <div className="space-y-1">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className={`text-2xl font-semibold ${valClass}`}>{value}</p>
-      {badge}
     </div>
   )
 }

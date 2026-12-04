@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   pendingUpdateMany: vi.fn(),
   contractCreate: vi.fn(),
   contractFindUnique: vi.fn(),
+  contractFindFirst: vi.fn(),
+  contractFindMany: vi.fn(),
   txPendingUpdateMany: vi.fn(),
   requireVendor: vi.fn(),
   requireFacility: vi.fn(),
@@ -35,14 +37,19 @@ vi.mock("@/lib/db", () => ({
       updateMany: mocks.pendingUpdateMany,
     },
     facility: { findUnique: vi.fn(async () => ({ name: "Lighthouse Surgical Center" })) },
-    contract: { findUnique: mocks.contractFindUnique },
+    contract: {
+      findUnique: mocks.contractFindUnique,
+      findFirst: mocks.contractFindFirst,
+      findMany: mocks.contractFindMany,
+    },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       const result = await fn({
         $executeRaw: async (strings: TemplateStringsArray) => {
           if (strings.join("?").includes("pg_advisory_xact_lock")) mocks.order.push("lock")
+          if (strings.join("?").includes("FOR SHARE")) mocks.order.push("share-lock")
           return 0
         },
-        contract: { create: mocks.contractCreate },
+        contract: { create: mocks.contractCreate, findFirst: mocks.contractFindFirst },
         contractDocument: { createMany: vi.fn() },
         productCategory: { findMany: vi.fn().mockResolvedValue([]) },
         contractProductCategory: { createMany: vi.fn() },
@@ -105,6 +112,7 @@ import {
   capitalItemDraftsFromStored,
 } from "@/lib/contracts/pending-capital-items"
 import { pendingApprovalCapital } from "@/lib/contracts/pending-extract"
+import { TIE_IN_LINK_NOT_FOUND_MESSAGE } from "@/lib/contracts/tie-in-capital-link"
 
 const SUBMITTED_AT = "2026-11-01T00:00:00.000Z"
 const MAKO_INSTALLMENTS = [80029, 100000, 120000, 140000, 160000, 183266]
@@ -856,7 +864,7 @@ describe("approvePendingContract — vendor COG re-match", () => {
     expect(mocks.vendorRematch).toHaveBeenCalledOnce()
     expect(mocks.accruals).toHaveBeenCalledOnce()
     expect(recomputeFailuresOf(result)).toEqual([
-      { step: "facility-cog-rematch (vendor ven-1)", reason: "statement timeout" },
+      { step: "facility-cog-rematch (vendor ven-1)", reason: "Failed. Details are in the server log." },
     ])
   })
 
@@ -865,7 +873,7 @@ describe("approvePendingContract — vendor COG re-match", () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     const result = await approvePendingContract("pend-1", undefined, SUBMITTED_AT)
     expect(recomputeFailuresOf(result)).toEqual([
-      { step: "accrual-recompute (contract-1)", reason: "pool exhausted" },
+      { step: "accrual-recompute (contract-1)", reason: "Failed. Details are in the server log." },
     ])
   })
 
@@ -917,5 +925,73 @@ describe("approvePendingContract — vendor COG re-match", () => {
       action: "materializePending",
       contractId: "contract-1",
     })
+  })
+})
+
+describe("tie-in capital link on a submission", () => {
+  it("returns a stranded link as a refusal the review dialog can show, and creates nothing", async () => {
+    useStoredRow({ contractType: "tie_in", tieInContractId: "cap-gone" })
+    mocks.contractFindFirst.mockResolvedValue(null)
+    expect(await approvePendingContract("pend-1", undefined, SUBMITTED_AT)).toEqual({
+      ok: false,
+      error: TIE_IN_LINK_NOT_FOUND_MESSAGE,
+      code: "tie_in_link",
+    })
+    expect(mocks.contractCreate).not.toHaveBeenCalled()
+  })
+
+  it("re-checks the link under a share lock as the approval transaction's last statement", async () => {
+    useStoredRow({ contractType: "tie_in", tieInContractId: "cap-a" })
+    mocks.contractFindFirst.mockResolvedValue({ id: "cap-a", vendorId: "ven-1", contractType: "capital" })
+    mocks.order.length = 0
+    await approvePendingContract("pend-1", undefined, SUBMITTED_AT)
+    const commit = mocks.order.indexOf("commit")
+    expect(mocks.order.indexOf("share-lock")).toBe(commit - 1)
+    expect(mocks.contractCreate.mock.calls[0]![0].data.tieInCapitalContractId).toBe("cap-a")
+  })
+
+  it("refuses the approval when the capital contract was retyped before the write", async () => {
+    useStoredRow({ contractType: "tie_in", tieInContractId: "cap-a" })
+    mocks.contractFindFirst
+      .mockResolvedValueOnce({ id: "cap-a", vendorId: "ven-1", contractType: "capital" })
+      .mockResolvedValueOnce({ id: "cap-a", vendorId: "ven-1", contractType: "usage" })
+    mocks.order.length = 0
+    expect(await approvePendingContract("pend-1", undefined, SUBMITTED_AT)).toMatchObject({
+      ok: false,
+      code: "tie_in_link",
+    })
+    expect(mocks.order).toContain("share-lock")
+    expect(mocks.order).not.toContain("commit")
+  })
+
+  it("returns a link to another vendor's capital contract as a refusal", async () => {
+    useStoredRow({ contractType: "tie_in", tieInContractId: "cap-b" })
+    mocks.contractFindFirst.mockResolvedValue({ id: "cap-b", vendorId: "ven-2", contractType: "capital" })
+    expect(await approvePendingContract("pend-1", undefined, SUBMITTED_AT)).toMatchObject({
+      ok: false,
+      code: "tie_in_link",
+    })
+  })
+
+  it.each([null, "", "   "])("lets the vendor clear the reference with %j", async (cleared) => {
+    const store = useStoredRow({ status: "revision_requested", contractType: "tie_in", tieInContractId: "cap-gone" })
+    await updatePendingContract("pend-1", { tieInContractId: cleared })
+    expect(mocks.contractFindMany).not.toHaveBeenCalled()
+    expect(store.row.tieInContractId).toBeNull()
+  })
+
+  it("leaves the stored reference alone when the save does not send one", async () => {
+    const store = useStoredRow({ status: "revision_requested", contractType: "tie_in", tieInContractId: "cap-a" })
+    await updatePendingContract("pend-1", { notes: "updated" })
+    expect(store.row.tieInContractId).toBe("cap-a")
+  })
+
+  it("resolves a new reference case-insensitively against the vendor's capital contracts", async () => {
+    const store = useStoredRow({ status: "revision_requested", contractType: "tie_in", tieInContractId: null })
+    mocks.contractFindMany.mockResolvedValue([
+      { id: "cap-a", contractType: "capital", contractNumber: "CAP-1" },
+    ])
+    await updatePendingContract("pend-1", { tieInContractId: " cap-1 " })
+    expect(store.row.tieInContractId).toBe("cap-a")
   })
 })

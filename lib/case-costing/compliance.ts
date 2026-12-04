@@ -19,6 +19,11 @@ export interface CaseComplianceResult {
   suppliesOnContract: number
 }
 
+export type CaseSupplyCompliance = Pick<
+  CaseComplianceResult,
+  "totalSupplySpend" | "onContractSpend" | "offContractSpend" | "compliancePercent"
+>
+
 export interface FacilityComplianceSummary {
   totalSupplySpend: number
   onContractSpend: number
@@ -62,8 +67,20 @@ export function computeCaseCompliance(
   })
 }
 
+export function caseSupplyCompliance(
+  supplies: CaseForCompliance["supplies"],
+): CaseSupplyCompliance {
+  const [result] = computeCaseCompliance([{ caseId: "", supplies }])
+  return {
+    totalSupplySpend: result!.totalSupplySpend,
+    onContractSpend: result!.onContractSpend,
+    offContractSpend: result!.offContractSpend,
+    compliancePercent: result!.compliancePercent,
+  }
+}
+
 export function summarizeFacilityCompliance(
-  cases: CaseComplianceResult[],
+  cases: readonly CaseSupplyCompliance[],
 ): FacilityComplianceSummary {
   let totalSupplySpend = 0
   let onContractSpend = 0
@@ -89,4 +106,15 @@ export function summarizeFacilityCompliance(
     compliancePercent,
     casesWithLowCompliance,
   }
+}
+
+export function supplyCompliancePercent(
+  cases: readonly CaseSupplyCompliance[],
+): number | null {
+  const summary = summarizeFacilityCompliance(cases)
+  return summary.totalSupplySpend > 0 ? summary.compliancePercent : null
+}
+
+export function formatCompliancePercent(percent: number | null): string {
+  return percent === null ? "—" : `${Math.round(percent)}%`
 }

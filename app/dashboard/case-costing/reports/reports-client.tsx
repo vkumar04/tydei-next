@@ -61,6 +61,10 @@ import {
   reimbursementHeadline,
 } from "@/lib/case-costing/reimbursement-display"
 import {
+  formatCompliancePercent,
+  supplyCompliancePercent,
+} from "@/lib/case-costing/compliance"
+import {
   ArrowLeft,
   TrendingUp,
   Download,
@@ -189,7 +193,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
     return Array.from(map.entries())
       .map(([name, list]) => {
         const priced = pricedCaseMargin(list)
-        const compliant = list.filter((c) => c.complianceStatus === "compliant").length
         return {
           name,
           cases: list.length,
@@ -197,7 +200,9 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           estimatedCases: priced.split.estimatedCaseCount,
           totalSpend: list.reduce((s, c) => s + c.totalSpend, 0),
           avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
-          complianceRate: (compliant / list.length) * 100,
+          complianceRate: supplyCompliancePercent(
+            list.map((c) => c.supplyCompliance),
+          ),
           totalReimbursement: priced.pricedReimbursement,
         }
       })
@@ -257,25 +262,22 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
   }, [filteredCases])
 
   const rebateStats = useMemo(() => {
-    const map = new Map<
-      string,
-      { cases: number; spend: number; compliant: number }
-    >()
+    const map = new Map<string, typeof filteredCases>()
     for (const c of filteredCases) {
       const name = c.surgeonName ?? "Unknown"
-      const entry = map.get(name) ?? { cases: 0, spend: 0, compliant: 0 }
-      entry.cases++
-      entry.spend += c.totalSpend
-      if (c.complianceStatus === "compliant") entry.compliant++
-      map.set(name, entry)
+      const list = map.get(name)
+      if (list) list.push(c)
+      else map.set(name, [c])
     }
     return Array.from(map.entries())
-      .map(([name, d]) => ({
+      .map(([name, list]) => ({
         name,
-        cases: d.cases,
-        spend: d.spend,
+        cases: list.length,
+        spend: list.reduce((s, c) => s + c.totalSpend, 0),
         estRebate: rebateMap.get(name) ?? 0,
-        complianceRate: d.cases > 0 ? (d.compliant / d.cases) * 100 : 0,
+        complianceRate: supplyCompliancePercent(
+          list.map((c) => c.supplyCompliance),
+        ),
       }))
       .sort((a, b) => b.estRebate - a.estRebate)
   }, [filteredCases, rebateMap])
@@ -291,6 +293,11 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
     for (const c of cases) if (c.primaryCptCode) set.add(c.primaryCptCode)
     return Array.from(set)
   }, [cases])
+
+  const filteredCompliance = useMemo(
+    () => supplyCompliancePercent(filteredCases.map((c) => c.supplyCompliance)),
+    [filteredCases]
+  )
 
   const totalRebates = useMemo(
     () => rebateStats.reduce((s, r) => s + r.estRebate, 0),
@@ -520,7 +527,9 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
             <div className="text-2xl font-bold">
               {Math.round(report.complianceRate)}%
             </div>
-            <p className="text-xs text-muted-foreground">Across all surgeons</p>
+            <p className="text-xs text-muted-foreground">
+              On-contract share of case supply spend
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -721,14 +730,8 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
                     <div className="ml-auto text-right">
                       <p className="text-sm text-muted-foreground">Across {rebateStats.length} surgeons</p>
                       <p className="text-sm text-muted-foreground">
-                        Avg compliance:{" "}
-                        {rebateStats.length > 0
-                          ? Math.round(
-                              rebateStats.reduce((s, r) => s + r.complianceRate, 0) /
-                                rebateStats.length
-                            )
-                          : 0}
-                        %
+                        Compliance:{" "}
+                        {formatCompliancePercent(filteredCompliance)}
                       </p>
                     </div>
                   </div>

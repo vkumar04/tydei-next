@@ -21,6 +21,7 @@ import {
 } from "@/lib/cog/enrichment-write"
 import { computeCogSavings, type SavingsSuppressedReason } from "@/lib/cog/savings"
 import { isEngineEligibleStatus } from "@/lib/contracts/lifecycle-status"
+import { RECOMPUTE_FAILURE_REASON } from "@/lib/contracts/recompute/failure-reason"
 
 export interface VendorCogMatchSummary {
   total: number
@@ -307,7 +308,7 @@ export async function rematchVendorCogForVendors(
       })
       failures.push({
         step: `vendor-cog-rematch (vendor ${vendorId})`,
-        reason: err instanceof Error ? err.message : String(err),
+        reason: RECOMPUTE_FAILURE_REASON,
       })
     }
   }

@@ -1,3 +1,5 @@
+import { formatCurrency } from "@/lib/formatting"
+
 export interface MinAnnualShortfallResult {
   floor: number | null
   spend: number
@@ -19,4 +21,11 @@ export function computeMinAnnualShortfall(
     gap,
     met: gap === 0,
   }
+}
+
+export function rolling12MatchedSpendLabel(spend: number): string {
+  if (spend > 0) {
+    return `Matched spend, last 12 months: ${formatCurrency(spend)}`
+  }
+  return "Matched spend, last 12 months: $0 — no purchases matched to this contract"
 }

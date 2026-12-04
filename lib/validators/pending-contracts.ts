@@ -140,6 +140,7 @@ export type CreatePendingContractInput = z.infer<typeof createPendingContractSch
 export const updatePendingContractSchema = createPendingContractSchema
   .omit({ vendorDivisionId: true })
   .partial()
+  .extend({ tieInContractId: z.string().nullable().optional() })
 
 export type UpdatePendingContractInput = z.infer<typeof updatePendingContractSchema>
 

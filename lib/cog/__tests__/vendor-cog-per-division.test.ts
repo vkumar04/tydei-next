@@ -256,7 +256,7 @@ describe("rematchVendorCogForVendors", () => {
     })
 
     expect(failures).toEqual([
-      { step: "vendor-cog-rematch (vendor v-bad)", reason: "statement timeout" },
+      { step: "vendor-cog-rematch (vendor v-bad)", reason: "Failed. Details are in the server log." },
     ])
     expect(state.contractScopes).toEqual([undefined])
     expect(errorSpy).toHaveBeenCalledTimes(1)

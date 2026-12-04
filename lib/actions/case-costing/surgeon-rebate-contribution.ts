@@ -60,7 +60,6 @@ export async function getSurgeonRebateContribution(
     select: {
       surgeonName: true,
       totalSpend: true,
-      complianceStatus: true,
       supplies: {
         select: {
           isOnContract: true,
@@ -75,7 +74,6 @@ export async function getSurgeonRebateContribution(
   const attributionCases: AttributionCase[] = cases.map((c) => ({
     surgeonName: c.surgeonName,
     totalSpend: Number(c.totalSpend),
-    complianceStatus: c.complianceStatus,
     supplies: c.supplies.map((s) => ({
       isOnContract: s.isOnContract,
       contractId: s.contractId,

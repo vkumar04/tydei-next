@@ -73,7 +73,7 @@ function invalidateAllContractDownstream(qc: ReturnType<typeof useQueryClient>) 
   ])
 }
 
-export async function refuseStaleReview(
+export async function showReviewRefusal(
   qc: Pick<ReturnType<typeof useQueryClient>, "invalidateQueries">,
   message: string,
 ): Promise<void> {
@@ -95,7 +95,7 @@ export function useApprovePendingContract() {
     }) => approvePendingContract(id, reviewedBy, submittedAt),
     onSuccess: async (result) => {
       if (!result.ok) {
-        await refuseStaleReview(qc, result.error)
+        await showReviewRefusal(qc, result.error)
         return
       }
       await invalidateAllContractDownstream(qc)
@@ -122,7 +122,7 @@ export function useRejectPendingContract() {
     }) => rejectPendingContract(id, reviewedBy, notes, submittedAt),
     onSuccess: async (result) => {
       if (!result.ok) {
-        await refuseStaleReview(qc, result.error)
+        await showReviewRefusal(qc, result.error)
         return
       }
       await qc.invalidateQueries({ queryKey: queryKeys.pendingContracts.all })
@@ -148,7 +148,7 @@ export function useRequestRevision() {
     }) => requestRevision(id, reviewedBy, notes, submittedAt),
     onSuccess: async (result) => {
       if (!result.ok) {
-        await refuseStaleReview(qc, result.error)
+        await showReviewRefusal(qc, result.error)
         return
       }
       await qc.invalidateQueries({ queryKey: queryKeys.pendingContracts.all })

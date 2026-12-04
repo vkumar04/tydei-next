@@ -477,6 +477,8 @@ export const queryKeys = {
         : (["admin", "vendors", filters] as const),
     facilityOptions: () => ["admin", "facilities", "options"] as const,
     vendorOptions: () => ["admin", "vendors", "options"] as const,
+    aiCreditTier: (entityType: "facility" | "vendor", entityId: string) =>
+      ["admin", "aiCreditTier", entityType, entityId] as const,
     usersBase: ["admin", "users"] as const,
     users: (filters?: Record<string, unknown>) =>
       filters === undefined

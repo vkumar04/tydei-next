@@ -185,13 +185,14 @@ export async function getContract(
     console.warn(`[getContract] loadConfirmedCategoryMap failed:`, err)
     return new Map<string, string>()
   })
-  const mapName = <T extends { name: string } | null>(pc: T): T =>
+  const mapName = <T extends { name: string }>(pc: T | null): (T & { ownName: string }) | null =>
     pc
       ? {
           ...pc,
           name: applyConfirmedCategoryMapToNames([pc.name], confirmedCategoryMap)[0],
+          ownName: pc.name,
         }
-      : pc
+      : null
   const mappedTerms = (contract.terms ?? []).map((t) => ({
     ...t,
     categories: applyConfirmedCategoryMapToNames(
