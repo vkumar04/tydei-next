@@ -3,6 +3,7 @@ import { DEFAULT_FACILITY_ASSUMPTIONS } from "@/lib/financial-analysis/prospecti
 import {
   buildDashboardModel,
   netRevenueBasisLabel,
+  resolveRevenueBasis,
 } from "@/components/facility/analysis/dashboard/model"
 import type { FacilityAnalysisData } from "@/lib/actions/facility-analysis-data"
 import { UNCATEGORIZED_CATEGORY } from "@/lib/contracts/category-canonical"
@@ -192,5 +193,72 @@ describe("buildDashboardModel — conversion targets", () => {
     for (const t of model.conversionTargets.targets) {
       expect(t).not.toHaveProperty("aboveBenchmarkAsp")
     }
+  })
+})
+
+describe("resolveRevenueBasis — which revenue the score may trust", () => {
+  const impliedSeed = { avgReimbursementPerCase: 176_895, implied: true }
+  const measuredSeed = { avgReimbursementPerCase: 12_000, implied: false }
+
+  it("Actuals with implied revenue is measured_partial, and the score stays hidden", () => {
+    const basis = resolveRevenueBasis({
+      mode: "actuals",
+      avgReimbursementPerCase: 176_895,
+      seed: impliedSeed,
+      revenueIsImplied: true,
+    })
+    expect(basis).toBe("measured_partial")
+    const m = buildDashboardModel(ASSUMPTIONS, 50_000, facilityData({ revenueIsImplied: true }), {
+      revenueBasis: basis,
+    })
+    expect(m.opportunityScore).toBeNull()
+    expect(netRevenueBasisLabel(basis)).toBe("measured on priced cases only, below supply spend")
+  })
+
+  it("Actuals with coherent revenue is measured", () => {
+    expect(
+      resolveRevenueBasis({
+        mode: "actuals",
+        avgReimbursementPerCase: 12_000,
+        seed: measuredSeed,
+        revenueIsImplied: false,
+      }),
+    ).toBe("measured")
+  })
+
+  it("an untouched non-implied seed in Manual is measured, not entered", () => {
+    expect(
+      resolveRevenueBasis({
+        mode: "manual",
+        avgReimbursementPerCase: 12_000,
+        seed: measuredSeed,
+        revenueIsImplied: false,
+      }),
+    ).toBe("measured")
+  })
+
+  it("an untouched implied seed in Manual is implied", () => {
+    expect(
+      resolveRevenueBasis({
+        mode: "manual",
+        avgReimbursementPerCase: 176_895,
+        seed: impliedSeed,
+        revenueIsImplied: true,
+      }),
+    ).toBe("implied")
+  })
+
+  it("a value the user changed is entered, and the score is shown", () => {
+    const basis = resolveRevenueBasis({
+      mode: "manual",
+      avgReimbursementPerCase: 25_000,
+      seed: impliedSeed,
+      revenueIsImplied: true,
+    })
+    expect(basis).toBe("entered")
+    const m = buildDashboardModel(ASSUMPTIONS, 50_000, facilityData({ revenueIsImplied: true }), {
+      revenueBasis: basis,
+    })
+    expect(m.opportunityScore).not.toBeNull()
   })
 })

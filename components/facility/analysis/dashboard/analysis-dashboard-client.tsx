@@ -18,8 +18,8 @@ import {
   buildDashboardModel,
   ebitdaBasisLabel,
   netRevenueBasisLabel,
+  resolveRevenueBasis,
   type DashboardModel,
-  type RevenueBasis,
 } from "./model"
 import {
   avgReimbursementSliderMax,
@@ -334,24 +334,19 @@ export function AnalysisDashboardClient({
     revenueMode === "manual" &&
     revenueSeed.implied &&
     avgReimbursementPerCase === revenueSeed.avgReimbursementPerCase
-  const revenueBasis: RevenueBasis =
-    revenueMode === "actuals"
-      ? "measured"
-      : avgReimbursementPerCase > 0
-        ? revenueIsImpliedSeed
-          ? "implied"
-          : "entered"
-        : effectiveData.revenueIsImplied
-          ? "implied"
-          : "measured"
+  const revenueBasis = resolveRevenueBasis({
+    mode: revenueMode,
+    avgReimbursementPerCase,
+    seed: {
+      avgReimbursementPerCase: revenueSeed.avgReimbursementPerCase,
+      implied: revenueSeed.implied,
+    },
+    revenueIsImplied: effectiveData.revenueIsImplied,
+  })
 
-  const model = useMemo(
-    () =>
-      buildDashboardModel(effectiveAssumptions, savings, dataForModel, {
-        revenueBasis,
-      }),
-    [effectiveAssumptions, savings, dataForModel, revenueBasis],
-  )
+  const model = buildDashboardModel(effectiveAssumptions, savings, dataForModel, {
+    revenueBasis,
+  })
 
   const usingDefaultScope = scopeData === null || override !== null
   const windowIsAnnual = Math.abs(effectiveData.windowMonths - 12) < 0.2
@@ -562,7 +557,7 @@ export function AnalysisDashboardClient({
         error={insights.error}
         onGenerate={() =>
           insights.mutate({
-            snapshot: buildSnapshot(model, effectiveData.revenueIsImplied),
+            snapshot: buildSnapshot(model, model.revenueBasis === "implied"),
             scope: appliedScopeRef.current.input,
           })
         }

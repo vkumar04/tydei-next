@@ -53,11 +53,38 @@ export const CONVERSION_TARGETS_LABEL =
   "Savings allocated by spend share (estimate)"
 
 export const OPPORTUNITY_SCORE_NEEDS_MEASURED_REVENUE =
-  "The opportunity score needs measured revenue. While net revenue is implied from supply spend, its EBITDA and margin inputs come only from the default assumptions."
+  "The opportunity score needs measured revenue, or revenue you enter, that covers supply spend. Without it, its EBITDA and margin inputs come only from the default assumptions."
 
-export type RevenueBasis = "measured" | "entered" | "implied"
+export type RevenueBasis = "measured" | "measured_partial" | "entered" | "implied"
+
+export function revenueBasisSupportsScore(basis: RevenueBasis): boolean {
+  return basis === "measured" || basis === "entered"
+}
+
+export interface RevenueBasisInput {
+  mode: "actuals" | "manual"
+  avgReimbursementPerCase: number
+  seed: { avgReimbursementPerCase: number; implied: boolean }
+  revenueIsImplied: boolean
+}
+
+export function resolveRevenueBasis(input: RevenueBasisInput): RevenueBasis {
+  if (input.mode === "actuals") {
+    return input.revenueIsImplied ? "measured_partial" : "measured"
+  }
+  if (input.avgReimbursementPerCase <= 0) {
+    return input.revenueIsImplied ? "implied" : "measured"
+  }
+  if (input.avgReimbursementPerCase === input.seed.avgReimbursementPerCase) {
+    return input.seed.implied ? "implied" : "measured"
+  }
+  return "entered"
+}
 
 export function netRevenueBasisLabel(basis: RevenueBasis): string {
+  if (basis === "measured_partial") {
+    return "measured on priced cases only, below supply spend"
+  }
   if (basis === "implied") {
     return `implied: supply spend ÷ ${Math.round(IMPLIED_SUPPLY_COST_PCT * 100)}% assumed supply cost`
   }
@@ -182,7 +209,7 @@ export function buildDashboardModel(
   })
 
   const opportunityScore =
-    revenueBasis === "implied"
+    !revenueBasisSupportsScore(revenueBasis)
       ? null
       : computeFacilityOpportunityScore({
           model: prospective,

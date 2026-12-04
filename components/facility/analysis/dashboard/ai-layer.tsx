@@ -36,8 +36,8 @@ export function OpportunityScoreCard({
         </CardHeader>
         <CardContent>
           <p className="text-sm text-muted-foreground">
-            {OPPORTUNITY_SCORE_NEEDS_MEASURED_REVENUE} Switch revenue to
-            Actuals or enter your average reimbursement per case above.
+            {OPPORTUNITY_SCORE_NEEDS_MEASURED_REVENUE} Enter the average
+            reimbursement per case your CFO knows above.
           </p>
         </CardContent>
       </Card>
