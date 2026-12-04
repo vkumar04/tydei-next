@@ -128,7 +128,7 @@ function tierAlerts(input: VendorSynthInput): VendorSynthAlert[] {
       portalType: "vendor",
       alertType: "tier_threshold",
       title: `Within ${money(t.spendGap)} of Tier ${t.nextTierNumber} on "${c.name}"`,
-      description: `${money(t.spendGap)} more matched spend${atFacility(c.facilityName)} this period reaches Tier ${t.nextTierNumber}.`,
+      description: `${money(t.spendGap)} more in contract-tagged purchases${atFacility(c.facilityName)} this period reaches Tier ${t.nextTierNumber}.`,
       severity: "medium",
       vendorId: input.vendorId,
       contractId: c.id,

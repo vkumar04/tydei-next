@@ -21,6 +21,8 @@ type CogRow = {
   inventoryDescription?: string | null
   contractId?: string | null
   matchStatus?: string
+  vendorId?: string | null
+  category?: string | null
 }
 
 type OpenPeriodStub = {
@@ -94,6 +96,7 @@ let scheduleRows: ScheduleRow[] = []
 let contractById: ContractRow | null = null
 let openPeriodStub: OpenPeriodStub | null = null
 let contractVendorName = "Vendor Co"
+let termScope: { appliesTo?: string; categories?: string[] } = {}
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -116,6 +119,7 @@ vi.mock("@/lib/db", () => ({
                   id: "term-1",
                   effectiveStart: new Date("2026-01-01"),
                   tiers: tierRows,
+                  ...termScope,
                 },
               ]
             : [],
@@ -233,6 +237,7 @@ import {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  termScope = {}
   contractRows = []
   cogRows = []
   rebateRows = []
@@ -417,7 +422,7 @@ describe("getRebateCalculationAudit", () => {
     expect(result.currentTier).toBe("Tier 1")
   })
 
-  it("reads a shared contract's matched lines contract-wide but vendor lines only at the caller's facility", async () => {
+  it("reads a shared contract's lines and its vendors' lines at every participating facility", async () => {
     const { prisma } = await import("@/lib/db")
     const cogMock = vi.mocked(prisma.cOGRecord.findMany)
     cogMock.mockClear()
@@ -429,21 +434,14 @@ describe("getRebateCalculationAudit", () => {
     openPeriodStub = openPeriod({})
     await getRebateCalculationAudit("c-1")
     const where = (cogMock.mock.calls.at(-1)?.[0] as { where: Record<string, unknown> }).where
-    expect(where.facilityId).toBeUndefined()
-    const branches = where.OR as Record<string, unknown>[]
-    expect(branches).toHaveLength(2)
-    expect(branches[0]).toMatchObject({ contractId: "c-1" })
-    expect((branches[0]!.facilityId as { in: string[] }).in.sort()).toEqual([
-      "fac-sibling",
-      "fac-test",
-    ])
-    expect(branches[1]).toMatchObject({ facilityId: "fac-test", vendorId: { in: ["v-1"] } })
+    expect((where.facilityId as { in: string[] }).in.sort()).toEqual(["fac-sibling", "fac-test"])
+    expect(where.OR).toEqual([{ contractId: "c-1" }, { vendorId: { in: ["v-1"] } }])
   })
 
-  it("partitions COG lines into matched inclusions vs exclusions by match status", async () => {
+  it("includes the contract's lines and its vendors' unmatched lines, never another contract's", async () => {
     contractById = baseContract
     tierRows = [{ ...twoTiers[0], spendMax: null, rebateValue: 0.05 }]
-    openPeriodStub = openPeriod({ tierSpend: 100_000, currentPayable: 5_000 })
+    openPeriodStub = openPeriod({ tierSpend: 150_000, currentPayable: 7_500 })
     cogRows = [
       {
         id: "cog-1",
@@ -453,6 +451,8 @@ describe("getRebateCalculationAudit", () => {
         extendedPrice: 100_000,
         contractId: "c-1",
         matchStatus: "on_contract",
+        vendorId: "v-1",
+        category: "Arthroscopy",
       },
       {
         id: "cog-2",
@@ -462,6 +462,8 @@ describe("getRebateCalculationAudit", () => {
         extendedPrice: 50_000,
         contractId: null,
         matchStatus: "off_contract_item",
+        vendorId: "v-1",
+        category: "Arthroscopy",
       },
       {
         id: "cog-3",
@@ -471,14 +473,60 @@ describe("getRebateCalculationAudit", () => {
         extendedPrice: 25_000,
         contractId: "c-other",
         matchStatus: "on_contract",
+        vendorId: "v-1",
+        category: "Arthroscopy",
+      },
+      {
+        id: "cog-4",
+        poNumber: "PO-4",
+        vendorItemNo: "SKU-ELSEWHERE",
+        transactionDate: new Date("2026-06-04"),
+        extendedPrice: 9_000,
+        contractId: null,
+        matchStatus: "off_contract_item",
+        vendorId: "v-other",
+        category: "Arthroscopy",
       },
     ]
     const result = await getRebateCalculationAudit("c-1")
-    expect(result.inclusions.map((p) => p.poNumber)).toEqual(["PO-1"])
-    expect(result.excludedPOs.map((p) => p.poNumber).sort()).toEqual(["PO-2", "PO-3"])
-    expect(result.calc.totalEligibleSpend).toBe(100_000)
-    expect(result.calc.grossRebate).toBe(5_000)
-    expect(result.lineCounts).toEqual({ included: 1, excluded: 2 })
+    expect(result.inclusions.map((p) => p.poNumber).sort()).toEqual(["PO-1", "PO-2"])
+    expect(result.excludedPOs.map((p) => p.poNumber).sort()).toEqual(["PO-3", "PO-4"])
+    expect(result.calc.totalEligibleSpend).toBe(150_000)
+    expect(result.calc.grossRebate).toBe(7_500)
+    expect(result.lineCounts).toEqual({ included: 2, excluded: 2 })
+  })
+
+  it("includes a vendor's unmatched line only in a category-scoped term's categories", async () => {
+    contractById = baseContract
+    termScope = { appliesTo: "specific_category", categories: ["Arthroscopy"] }
+    tierRows = [{ ...twoTiers[0], spendMax: null, rebateValue: 0.05 }]
+    openPeriodStub = openPeriod({ tierSpend: 50_000, currentPayable: 2_500 })
+    cogRows = [
+      {
+        id: "cog-1",
+        poNumber: "PO-IN",
+        transactionDate: new Date("2026-06-01"),
+        extendedPrice: 50_000,
+        contractId: null,
+        matchStatus: "off_contract_item",
+        vendorId: "v-1",
+        category: "Arthroscopy",
+      },
+      {
+        id: "cog-2",
+        poNumber: "PO-OUT",
+        transactionDate: new Date("2026-06-02"),
+        extendedPrice: 70_000,
+        contractId: null,
+        matchStatus: "off_contract_item",
+        vendorId: "v-1",
+        category: "Spine",
+      },
+    ]
+    const result = await getRebateCalculationAudit("c-1")
+    expect(result.inclusions.map((p) => p.poNumber)).toEqual(["PO-IN"])
+    expect(result.excludedPOs.map((p) => p.poNumber)).toEqual(["PO-OUT"])
+    expect(result.calc.totalEligibleSpend).toBe(50_000)
   })
 
   it("returns empty tiers + zero rebate when contract has no terms", async () => {

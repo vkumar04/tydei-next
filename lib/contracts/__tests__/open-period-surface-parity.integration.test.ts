@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import { prisma } from "@/lib/db"
 import { buildAccrualTimelineForContract } from "@/lib/contracts/accrual-timeline/build-timeline"
-import { headlineProjection } from "@/lib/contracts/headline-projection"
 import { buildFacilityRebateOpportunities } from "@/lib/rebate-optimizer/facility-opportunities"
 import { buildRebateForecastForContract } from "@/lib/contracts/rebate-forecast-data"
 import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
@@ -27,7 +26,7 @@ type Fixture = {
   carvedSkus: string[]
   withCarveTerm: boolean
   cog: Array<{ date: string; sku: string; amount: number }>
-  expected: { header: number; spendTerm: number; tier: number; share: number }
+  expected: { projected: number; spendTerm: number; tier: number; share: number }
 }
 
 const fixtures: Fixture[] = [
@@ -36,7 +35,7 @@ const fixtures: Fixture[] = [
     carvedSkus: ["SKU-A"],
     withCarveTerm: true,
     cog: [{ date: inYear("02-10"), sku: "SKU-A", amount: 80_000 }],
-    expected: { header: 8_000, spendTerm: 0, tier: 1, share: 0 },
+    expected: { projected: 8_000, spendTerm: 0, tier: 1, share: 0 },
   },
   {
     name: "partial carve: qualifies on all matched spend, pays on the non-carved share",
@@ -46,7 +45,7 @@ const fixtures: Fixture[] = [
       { date: inYear("02-10"), sku: "SKU-A", amount: 60_000 },
       { date: inYear("03-10"), sku: "SKU-C", amount: 100_000 },
     ],
-    expected: { header: 15_000 + 6_000, spendTerm: 15_000, tier: 2, share: 0.625 },
+    expected: { projected: 15_000 + 6_000, spendTerm: 15_000, tier: 2, share: 0.625 },
   },
   {
     name: "spend only",
@@ -56,7 +55,7 @@ const fixtures: Fixture[] = [
       { date: inYear("02-10"), sku: "SKU-C", amount: 40_000 },
       { date: inYear("05-10"), sku: "SKU-C", amount: 60_000 },
     ],
-    expected: { header: 10_000, spendTerm: 10_000, tier: 1, share: 1 },
+    expected: { projected: 10_000, spendTerm: 10_000, tier: 1, share: 1 },
   },
 ]
 
@@ -175,7 +174,7 @@ d("open-period projection surfaces agree (real DB)", () => {
   })
 
   for (const f of fixtures) {
-    it(`${f.name}: header, optimizer, forecast, tier progress and the AI tools agree`, async () => {
+    it(`${f.name}: timeline, optimizer, forecast, tier progress and the AI tools agree`, async () => {
       const contractId = await createFixture(f)
       const contract = await prisma.contract.findUniqueOrThrow({
         where: { id: contractId },
@@ -190,8 +189,8 @@ d("open-period projection surfaces agree (real DB)", () => {
       })
       const now = new Date()
       const timeline = await buildAccrualTimelineForContract(contract, facilityId)
-      const header = headlineProjection(contract, timeline.totals.projected, now)
-      expect(header).toBeCloseTo(f.expected.header, 2)
+      const projected = Number(timeline.totals.projected)
+      expect(projected).toBeCloseTo(f.expected.projected, 2)
 
       const spendTerm = contract.terms.find((t) => t.termType === "spend_rebate")!
       const state = timeline.openPeriods.find((p) => p.termId === spendTerm.id)!
@@ -213,6 +212,7 @@ d("open-period projection surfaces agree (real DB)", () => {
           cogCategoryUniverse: await facilityCogCategoryUniverse([facilityId]),
           carveOutExclusion,
           asOf: now,
+          callerFacilityId: facilityId,
         })
         expect(window.qualifying).toBeCloseTo(state.qualifyingSpend, 2)
         expect(window.paying).toBeCloseTo(carveOutExclusion ? state.payingSpend : state.qualifyingSpend, 2)
@@ -224,16 +224,16 @@ d("open-period projection surfaces agree (real DB)", () => {
         (o) => o.contractId === contractId,
       )
       expect(opportunities).toHaveLength(1)
-      expect(opportunities[0]!.contractProjected).toBeCloseTo(header ?? 0, 2)
+      expect(opportunities[0]!.contractProjected).toBeCloseTo(projected, 2)
       expect(opportunities[0]!.currentRebate).toBeCloseTo(f.expected.spendTerm, 2)
       expect(opportunities[0]!.currentTier).toBe(f.expected.tier)
 
       const forecast = await buildRebateForecastForContract(contractId, facilityId, 12, now)
-      expect(forecast.openPeriodProjected).toBeCloseTo(header ?? 0, 2)
+      expect(forecast.openPeriodProjected).toBeCloseTo(projected, 2)
 
       const ai = await loadFacilityAiContractPerformance(contractId, facilityId, now)
       expect(ai).not.toBeNull()
-      expect(ai!.projectedOpenPeriodRebate ?? 0).toBeCloseTo(header ?? 0, 2)
+      expect(ai!.projectedOpenPeriodRebate ?? 0).toBeCloseTo(projected, 2)
       const aiSpendTerm = ai!.openPeriods.find((t) => t.termId === spendTerm.id)!
       expect(aiSpendTerm.projectedRebate).toBeCloseTo(state.projected, 2)
       expect(aiSpendTerm.currentTier).toBe(state.tierAchieved)

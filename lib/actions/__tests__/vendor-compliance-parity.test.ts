@@ -12,6 +12,7 @@ const contractRow = () => ({
   annualValue,
   totalValue: 30000,
   currentMarketShare: null,
+  terms: [] as Array<{ termType: string; tiers: Array<{ rebateType: string; rebateValue: number }> }>,
   periods: [] as Array<{ totalSpend: number }>,
   rebates: [] as Array<{
     rebateEarned: number
@@ -41,6 +42,9 @@ vi.mock("@/lib/db", () => ({
     },
     rebate: {
       findMany: vi.fn(async () => []),
+    },
+    contractPricing: {
+      groupBy: vi.fn(async () => []),
     },
     categoryMapping: {
       findMany: vi.fn(async () => []),

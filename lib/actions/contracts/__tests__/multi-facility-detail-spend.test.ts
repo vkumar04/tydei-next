@@ -158,12 +158,17 @@ describe("a shared contract's detail page reads spend from every participating f
     expect(fromSecondary.termScopedSpend).toEqual(fromPrimary.termScopedSpend)
   })
 
-  it("never shows unmatched vendor spend as the contract's own, and scopes it to the participating facilities", async () => {
-    h.state.cog = h.state.cog.map((r) => ({ ...r, contractId: null }))
+  it("labels unmatched vendor spend as the vendor tier, scoped to the participating facilities and never another contract's lines", async () => {
+    h.state.cog = [
+      ...h.state.cog.map((r) => ({ ...r, contractId: null, matchStatus: "off_contract_item" })),
+      cog("f-1", 55_000, { contractId: "c-other" }),
+      cog("f-2", 7_000, { vendorId: "v-other", contractId: null, matchStatus: "off_contract_item" }),
+    ]
     const detail = await getContract("c-1")
-    expect(detail.currentSpendSource).toBe("none")
-    expect(detail.currentSpend).toBe(0)
-    expect(detail.vendorScopeSpend).toBe(140_000)
+    expect(detail.currentSpendSource).toBe("vendor")
+    expect(detail.currentSpend).toBe(140_000)
+    expect(detail.termScopedSpend["t-1"]).toBe(140_000)
+    expect("vendorScopeSpend" in detail).toBe(false)
   })
 
   it("the on/off-contract card counts the contract's spend at every participating facility", async () => {

@@ -29,14 +29,24 @@ import { AUDIT_LINE_DISPLAY_CAP } from "@/lib/reports/audit-trail"
 import type { LedgerRebateCalcAudit } from "@/lib/reports/ledger-audit"
 import type { OpenPeriodTierProgress } from "@/lib/contracts/open-period-tier-progress"
 import { StatCard } from "@/components/shared/stats/stat-card"
-import { TierProgressProjectionCard } from "@/components/shared/reports/tier-progress-projection-card"
+import {
+  TierProgressProjectionCard,
+  type TierProgressSpendBasis,
+} from "@/components/shared/reports/tier-progress-projection-card"
+
+const PURCHASES_TITLE: Record<TierProgressSpendBasis, string> = {
+  accrual: "Counted Purchases",
+  contract: "Contract-tagged Purchases",
+}
 
 export function LedgerCalculationAudit({
   data,
   onClear,
+  spendBasis,
 }: {
   data: LedgerRebateCalcAudit & { openPeriod: OpenPeriodTierProgress | null }
   onClear: () => void
+  spendBasis: TierProgressSpendBasis
 }) {
   const progress = data.openPeriod
 
@@ -194,12 +204,12 @@ export function LedgerCalculationAudit({
         </CardContent>
       </Card>
 
-      {progress ? <TierProgressProjectionCard progress={progress} /> : null}
+      {progress ? <TierProgressProjectionCard progress={progress} spendBasis={spendBasis} /> : null}
 
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
-            <CardTitle>Matched Purchases</CardTitle>
+            <CardTitle>{PURCHASES_TITLE[spendBasis]}</CardTitle>
             <Badge variant="outline">
               {formatNumber(data.lineCounts.included)}
             </Badge>
@@ -208,7 +218,7 @@ export function LedgerCalculationAudit({
         <CardContent>
           {data.inclusions.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No matched purchases in this period.
+              No {PURCHASES_TITLE[spendBasis].toLowerCase()} in this period.
             </p>
           ) : (
             <div className="overflow-x-auto rounded-lg border">

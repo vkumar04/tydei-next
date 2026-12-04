@@ -6,6 +6,7 @@ export interface PerformanceSummaryRow {
   actualSpend: number
   rebateEarned: number
   rateBasisSpend: number
+  rateBasisEarned: number
 }
 
 export interface PerformanceSummary {
@@ -23,12 +24,14 @@ export function summarizeVendorPerformance(
   let totalActualSpend = 0
   let totalRebatesEarned = 0
   let totalRateBasisSpend = 0
+  let totalRateBasisEarned = 0
   let topContract: PerformanceSummaryRow | null = null
   for (const row of rows) {
     totalTargetSpend += row.targetSpend
     totalActualSpend += row.actualSpend
     totalRebatesEarned += row.rebateEarned
     totalRateBasisSpend += row.rateBasisSpend
+    totalRateBasisEarned += row.rateBasisEarned
     if (topContract === null || row.rebateEarned > topContract.rebateEarned) {
       topContract = row
     }
@@ -38,7 +41,9 @@ export function summarizeVendorPerformance(
     totalActualSpend,
     totalRebatesEarned,
     effectiveRatePct:
-      totalRateBasisSpend > 0 ? (totalRebatesEarned / totalRateBasisSpend) * 100 : 0,
+      totalRateBasisSpend > 0
+        ? Math.min(100, (totalRateBasisEarned / totalRateBasisSpend) * 100)
+        : 0,
     topContract,
   }
 }

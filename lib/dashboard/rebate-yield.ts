@@ -21,7 +21,10 @@ export async function loadFacilityRebateYield(
     select: {
       id: true,
       facilityId: true,
+      vendorId: true,
+      additionalVendorIds: true,
       contractFacilities: { select: { facilityId: true } },
+      terms: { select: { appliesTo: true, categories: true } },
       rebates: {
         where: rebateWhere,
         select: { payPeriodStart: true, payPeriodEnd: true, rebateEarned: true },

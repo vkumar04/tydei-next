@@ -191,6 +191,7 @@ vi.mock("@/lib/db", () => ({
       findFirst: vi.fn(async () => null),
     },
     alert: { findMany: vi.fn(async () => []) },
+    contractPricing: { groupBy: vi.fn(async () => []) },
     contractTerm: { findMany: vi.fn(async () => []) },
     pOLineItem: { findMany: vi.fn(async () => []) },
   },

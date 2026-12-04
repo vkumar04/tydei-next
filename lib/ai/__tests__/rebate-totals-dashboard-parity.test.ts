@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 type RebateRow = {
+  id: string
   contractId: string
   payPeriodEnd: Date | null
   rebateEarned: number
   collectionDate: Date | null
   rebateCollected: number
   contract: {
+    id: string
     contractType: string
     tieInCapitalContractId: string | null
     vendorId: string
@@ -14,7 +16,13 @@ type RebateRow = {
   }
 }
 
-const state = vi.hoisted(() => ({ rebates: [] as unknown[] }))
+const { state, isLedgerQuery } = vi.hoisted(() => ({
+  state: { rebates: [] as unknown[] },
+  isLedgerQuery: (where: unknown): boolean => {
+    const or = (where as { contract?: { OR?: unknown[] } } | undefined)?.contract?.OR
+    return Array.isArray(or) && or.some((o) => typeof o === "object" && o !== null && "tieInCapitalContractId" in o)
+  },
+}))
 
 const CONTRACT_NAMES: Record<string, { name: string; vendor: string }> = {
   "c-usage": { name: "Smith & Nephew Rebate Agreement", vendor: "SMITH & NEPHEW INC" },
@@ -27,6 +35,19 @@ vi.mock("@/lib/db", () => ({
     contract: {
       findMany: vi.fn(async (args?: { select?: Record<string, unknown>; where?: { AND?: unknown[] } }) => {
         if (args?.select?.rebates) return []
+        if (args?.select?.capitalLineItems) {
+          const ids = (args.where as unknown as { id: { in: string[] } }).id.in
+          return ids.map((id) => ({
+            id,
+            vendorId: "v-stryker",
+            facilityId: "fac-1",
+            contractType: "tie_in",
+            totalValue: 0,
+            capitalLineItems: [],
+            payments: [],
+            creditEntries: [],
+          }))
+        }
         if (args?.select?.name) {
           const ids = ((args.where?.AND ?? [])[1] as { id: { in: string[] } }).id.in
           return ids.map((id) => ({ id, name: CONTRACT_NAMES[id]!.name, vendor: { name: CONTRACT_NAMES[id]!.vendor } }))
@@ -40,7 +61,11 @@ vi.mock("@/lib/db", () => ({
       findMany: vi.fn(async () => []),
     },
     rebate: {
-      findMany: vi.fn(async () => state.rebates),
+      findMany: vi.fn(async (args?: { where?: unknown }) => {
+        if (!isLedgerQuery(args?.where)) return state.rebates
+        const ids = (args!.where as { contract: { OR: Array<{ id?: { in: string[] } }> } }).contract.OR[0]?.id?.in ?? []
+        return (state.rebates as Array<{ contractId: string }>).filter((r) => ids.includes(r.contractId))
+      }),
     },
     alert: {
       findMany: vi.fn(async () => []),
@@ -54,19 +79,19 @@ import { buildFacilityChatTools } from "@/lib/ai/tools"
 import type { FacilityAiRebateTotals } from "@/lib/ai/facility-rebate-totals"
 
 const REF = new Date("2026-12-04T12:00:00.000Z")
-const usage = { contractType: "usage", tieInCapitalContractId: null, vendorId: "v-sn", facilityId: "fac-1" }
-const tieIn = { contractType: "tie_in", tieInCapitalContractId: null, vendorId: "v-stryker", facilityId: "fac-1" }
-const arthrex = { contractType: "usage", tieInCapitalContractId: null, vendorId: "v-arthrex", facilityId: "fac-1" }
+const usage = { id: "c-usage", contractType: "usage", tieInCapitalContractId: null, vendorId: "v-sn", facilityId: "fac-1" }
+const tieIn = { id: "c-tie-in", contractType: "tie_in", tieInCapitalContractId: null, vendorId: "v-stryker", facilityId: "fac-1" }
+const arthrex = { id: "c-arthrex", contractType: "usage", tieInCapitalContractId: null, vendorId: "v-arthrex", facilityId: "fac-1" }
 
 function rows(): RebateRow[] {
   return [
-    { contractId: "c-usage", payPeriodEnd: new Date("2026-05-31T00:00:00Z"), rebateEarned: 498_878.39, collectionDate: null, rebateCollected: 0, contract: usage },
-    { contractId: "c-usage", payPeriodEnd: new Date("2025-05-31T00:00:00Z"), rebateEarned: 420_612.97, collectionDate: null, rebateCollected: 0, contract: usage },
-    { contractId: "c-tie-in", payPeriodEnd: new Date("2026-03-31T00:00:00Z"), rebateEarned: 14_501.53, collectionDate: new Date("2026-04-15T00:00:00Z"), rebateCollected: 14_501.53, contract: tieIn },
-    { contractId: "c-tie-in", payPeriodEnd: new Date("2024-12-31T00:00:00Z"), rebateEarned: 564_359.14, collectionDate: new Date("2025-02-01T00:00:00Z"), rebateCollected: 564_359.14, contract: tieIn },
-    { contractId: "c-arthrex", payPeriodEnd: new Date("2025-12-31T00:00:00Z"), rebateEarned: 287_408, collectionDate: new Date("2026-02-01T00:00:00Z"), rebateCollected: 287_408, contract: arthrex },
-    { contractId: "c-arthrex", payPeriodEnd: new Date("2025-12-31T00:00:00Z"), rebateEarned: -9_438.37, collectionDate: null, rebateCollected: 0, contract: arthrex },
-    { contractId: "c-arthrex", payPeriodEnd: new Date("2026-12-31T00:00:00Z"), rebateEarned: 40_000, collectionDate: new Date("2026-11-01T00:00:00Z"), rebateCollected: 5_000, contract: arthrex },
+    { id: "r-0", contractId: "c-usage", payPeriodEnd: new Date("2026-05-31T00:00:00Z"), rebateEarned: 498_878.39, collectionDate: null, rebateCollected: 0, contract: usage },
+    { id: "r-1", contractId: "c-usage", payPeriodEnd: new Date("2025-05-31T00:00:00Z"), rebateEarned: 420_612.97, collectionDate: null, rebateCollected: 0, contract: usage },
+    { id: "r-2", contractId: "c-tie-in", payPeriodEnd: new Date("2026-03-31T00:00:00Z"), rebateEarned: 14_501.53, collectionDate: new Date("2026-04-15T00:00:00Z"), rebateCollected: 14_501.53, contract: tieIn },
+    { id: "r-3", contractId: "c-tie-in", payPeriodEnd: new Date("2024-12-31T00:00:00Z"), rebateEarned: 564_359.14, collectionDate: new Date("2025-02-01T00:00:00Z"), rebateCollected: 564_359.14, contract: tieIn },
+    { id: "r-4", contractId: "c-arthrex", payPeriodEnd: new Date("2025-12-31T00:00:00Z"), rebateEarned: 287_408, collectionDate: new Date("2026-02-01T00:00:00Z"), rebateCollected: 287_408, contract: arthrex },
+    { id: "r-5", contractId: "c-arthrex", payPeriodEnd: new Date("2025-12-31T00:00:00Z"), rebateEarned: -9_438.37, collectionDate: null, rebateCollected: 0, contract: arthrex },
+    { id: "r-6", contractId: "c-arthrex", payPeriodEnd: new Date("2026-12-31T00:00:00Z"), rebateEarned: 40_000, collectionDate: new Date("2026-11-01T00:00:00Z"), rebateCollected: 5_000, contract: arthrex },
   ]
 }
 
@@ -109,9 +134,16 @@ describe("getRebateTotals equals the dashboard KPI", () => {
   it("reads the same rebate rows as the dashboard", async () => {
     await loadDashboardKPISummary("fac-1", REF)
     await totals()
-    const calls = rebateFindMany.mock.calls.map((c) => c[0])
+    const all = rebateFindMany.mock.calls.map((c) => c[0] as { where?: unknown })
+    const calls = all.filter((c) => !isLedgerQuery(c?.where))
+    const ledger = all.filter((c) => isLedgerQuery(c?.where))
     expect(calls).toHaveLength(2)
     expect(calls[1]).toEqual(calls[0])
+    expect(ledger).toHaveLength(2)
+    expect(ledger[1]).toEqual(ledger[0])
+    expect(ledger[0]).toMatchObject({
+      where: { contract: { OR: [{ id: { in: ["c-tie-in"] } }, { tieInCapitalContractId: { in: ["c-tie-in"] } }] } },
+    })
   })
 
   it("sums earned rows whose pay period ended, nets the true-up, and leaves the open period out", async () => {

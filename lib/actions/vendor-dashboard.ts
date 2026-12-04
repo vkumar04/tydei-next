@@ -57,6 +57,7 @@ async function computeVendorDashboardStats(
     prisma.rebate.findMany({
       where: { contract: primary },
       select: {
+        id: true,
         rebateEarned: true,
         payPeriodEnd: true,
         contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },

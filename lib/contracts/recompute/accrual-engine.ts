@@ -317,7 +317,7 @@ async function recomputeAccrualOnce(
     ? await prisma.cOGRecord.findMany({
         where: {
           ...cogFacilityWhere(facilityIds),
-          ...accrualSpendWhere(contractId),
+          ...accrualSpendWhere({ id: contractId, vendorIds }),
           transactionDate: { gte: contract.effectiveDate, lte: end },
           ...unionCategoryWhere,
         },

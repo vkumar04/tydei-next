@@ -169,19 +169,29 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
 
 ### Spend basis
 
-- **Matched-only.** A COG row counts toward a contract only when it is matched
-  to it: `accrualSpendWhere(contractId)` = `contractId` equals the contract and
-  `matchStatus` is `on_contract` or `price_variance`
-  (`ACCRUAL_SPEND_MATCH_STATUSES`). The spend writer, the COG-backed volume
-  paths, market-share percent-of-spend and the accrual timeline all use it;
-  in memory, `isAccrualSpendRow`. Never filter accrual spend by vendor alone.
-  The carve-out writer uses `carveOutBasisWhere`, which also takes the
-  contract's vendors' rows that carry a matched status but no contract.
-  Because the basis depends on matching, re-match before recomputing.
-- **Carve-outs: qualify on all matched spend, pay on non-carved spend.**
+- **Vendor spend in scope.** A COG row counts toward a contract when its
+  vendor is in the contract's vendor set (`contractVendorIds`) and it is
+  unmatched or matched to that contract, at any `matchStatus`:
+  `accrualSpendWhere({ id, vendorIds })`, plus the term's category scope and
+  `cogFacilityWhere`. A row matched to another contract never counts; an
+  unmatched row counts on every same-vendor contract whose scope covers it.
+  The spend writer, the threshold writer (market-share percent-of-spend
+  included), the COG-backed volume paths and the accrual timeline all use
+  it; in memory, `isAccrualSpendRow`. Vendor surfaces read the other basis,
+  `contractTaggedSpendWhere(contractId)` (contract id set, status
+  `on_contract` / `price_variance`); `effectiveSpendBasis` forces it when
+  there is no caller facility.
+- **Carve-out writer pays matched rows only.** It uses `carveOutBasisWhere`:
+  rows on the contract, or the contract's vendors' rows with no contract,
+  and in both cases a status of `on_contract` / `price_variance`. An
+  unmatched carved row counts toward the spend tier, is left out of the
+  spend payout (it is carved), and earns no carve-out either.
+  Because the carve-out basis and the contract-tagged basis depend on
+  matching, re-match before recomputing.
+- **Carve-outs: qualify on all spend in scope, pay on non-carved spend.**
   `loadCarveOutSpendExclusion` returns the contract's carved SKUs (pricing
   rows with a `carveOutPercent`, compared through `normalizeSku`) and the
-  carve-out terms' date windows. A tier is selected on all matched spend or
+  carve-out terms' date windows. A tier is selected on all spend in scope or
   units in the window, then the payout is scaled to the non-carved share
   (`paidShare`, `payableTierRebate`; `computeVolumeTierRebate`'s `paid`
   argument) — the carved SKUs are paid by the carve-out term and nowhere
@@ -270,16 +280,18 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
 ### Triggers
 
 - **`recomputeAccrualsAfterCogChange(facilityIdOrIds, vendorIds, options)`**
-  is the fan-out after anything that changes matched spend. Callers re-match
+  is the fan-out after any COG write (import, edit, delete, re-match,
+  backfill, vendor mapping). Callers re-match
   first (`recomputeMatchStatusesForVendor`), then call it. It:
   1. refreshes stored metrics for each facility × vendor
      (`refreshContractMetricsForVendor`; each contract once), unless
      `refreshMetrics: false`;
-  2. recomputes the engine-eligible contracts of those facilities that cover
-     those vendors. `onlyContractIds` narrows that set to the contracts whose
-     matches changed (`changedContractIds` from the re-match), plus any whose
-     metrics changed in step 1. `includeContractIds` adds contracts
-     regardless of vendor or status; `excludeContractIds` removes them;
+  2. recomputes every engine-eligible contract of those facilities that
+     covers those vendors. There is no narrowing to the contracts whose
+     matches changed: an unmatched row, or one moving from unmatched to
+     contract B, changes the spend of every sibling contract of the vendor.
+     `includeContractIds` adds contracts regardless of vendor or status;
+     `excludeContractIds` removes them;
   3. recomputes tie-in / capital shortfall ledgers and calls
      `invalidateFacilitiesAnalytics` for every facility participating in a
      selected contract.
@@ -307,8 +319,9 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
    `AUTO_ACCRUAL_PREFIXES`.
 2. Write `compute<X>AccrualForTerm(input): Promise<AccrualWrite>`, reads only.
    Take `facilityIds` and scope every query with `cogFacilityWhere`; COG spend
-   goes through `accrualSpendWhere`, and through the `carveOutExclusion` the
-   engine passes if the term pays on spend or units.
+   goes through `accrualSpendWhere({ id, vendorIds })` with the term's
+   category scope, and through the `carveOutExclusion` the engine passes if
+   the term pays on spend or units.
 3. Build the grid with `buildAccrualWindows` and return `noAccrualWrite()`
    when it is null. For each of `grid.windows`, prorate thresholds by
    `w.coverage` and produce an `AccrualCandidate` with `termId`, the window

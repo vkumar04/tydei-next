@@ -23,6 +23,7 @@ type CogWhere = {
   vendorId?: { in: string[] }
   transactionDate?: DateRange
   category?: { in: string[] }
+  OR?: Array<{ contractId: string | null }>
 }
 
 const NOW = new Date("2026-12-01T12:00:00Z")
@@ -34,12 +35,18 @@ function contractIdMatches(filter: CogWhere["contractId"], value: string | null)
   return value !== null && filter.in.includes(value)
 }
 
+function orMatches(where: CogWhere, value: string | null): boolean {
+  if (!where.OR) return true
+  return where.OR.some((branch) => branch.contractId === value)
+}
+
 function rowsWhere(where: CogWhere): CogRow[] {
   return cogRows.filter((r) => {
     const fac = where.facilityId
     if (typeof fac === "string" && r.facilityId !== fac) return false
     if (fac && typeof fac !== "string" && !fac.in.includes(r.facilityId)) return false
     if (!contractIdMatches(where.contractId, r.contractId)) return false
+    if (!orMatches(where, r.contractId)) return false
     if (where.matchStatus && !where.matchStatus.in.includes(r.matchStatus)) return false
     if (where.vendorId && !where.vendorId.in.includes(r.vendorId)) return false
     if (where.category && !where.category.in.includes(r.category)) return false
@@ -57,6 +64,7 @@ function sumWhere(where: CogWhere): number {
       if (typeof fac === "string" && r.facilityId !== fac) return false
       if (fac && typeof fac !== "string" && !fac.in.includes(r.facilityId)) return false
       if (!contractIdMatches(where.contractId, r.contractId)) return false
+    if (!orMatches(where, r.contractId)) return false
       if (where.vendorId && !where.vendorId.in.includes(r.vendorId)) return false
       if (where.category && !where.category.in.includes(r.category)) return false
       const d = where.transactionDate
@@ -216,7 +224,7 @@ afterEach(() => {
 })
 
 describe("contract detail spend basis — header, Rebates & Tiers, Overview utilization", () => {
-  it("measures the Rebates & Tiers projection and the utilization panel on matched spend only", async () => {
+  it("measures the Rebates & Tiers projection and the utilization panel on the vendor's spend in scope, matched or not", async () => {
     const detail = (await getContract("c-1")) as unknown as {
       currentSpend: number
       currentSpendSource: string
@@ -225,31 +233,31 @@ describe("contract detail spend basis — header, Rebates & Tiers, Overview util
     const perf = await getContractPerformance("c-1")
 
     const termSpend = detail.termScopedSpend["term-spend"]
-    expect(termSpend).toBe(243_972)
+    expect(termSpend).toBe(243_972 + 1_556_028)
 
     expect(perf.utilization).not.toBeNull()
     const utilization = perf.utilization!
-    const tier1Rate = 0.1
-    expect(utilization.actualRebate).toBeCloseTo(tier1Rate * termSpend, 2)
+    const tier2Rate = 0.15
+    expect(utilization.actualRebate).toBeCloseTo(tier2Rate * termSpend, 2)
     expect(utilization.maxPossibleRebate).toBeCloseTo(0.2 * termSpend, 2)
 
     const projection = formatTierDollarAnnotation(
       {
-        tierNumber: 1,
-        spendMin: 0,
+        tierNumber: 2,
+        spendMin: 1_500_000,
         spendMax: null,
         rebateType: "percent_of_spend",
-        rebateValue: tier1Rate,
+        rebateValue: tier2Rate,
       },
       termSpend,
-      1,
+      2,
       false,
       "cumulative",
     )
     expect(projection).toContain(formatCurrency(utilization.actualRebate))
   })
 
-  it("keeps the header card on on-contract spend and reports that as its source", async () => {
+  it("keeps the header card on contract-tagged spend when the contract has matched purchases", async () => {
     const detail = (await getContract("c-1")) as unknown as {
       currentSpend: number
       currentSpendSource: string
@@ -258,7 +266,7 @@ describe("contract detail spend basis — header, Rebates & Tiers, Overview util
     expect(detail.currentSpendSource).toBe("contract")
   })
 
-  it("scopes a category term to its categories on both surfaces", async () => {
+  it("scopes a category term to its categories, counting the vendor's unmatched rows in them", async () => {
     cogRows.push(
       row({
         contractId: "c-1",
@@ -271,8 +279,8 @@ describe("contract detail spend basis — header, Rebates & Tiers, Overview util
     const detail = (await getContract("c-1")) as unknown as {
       termScopedSpend: Record<string, number>
     }
-    expect(detail.termScopedSpend["term-carve"]).toBe(806_162)
-    expect(detail.termScopedSpend["term-spend"]).toBe(243_972 + 806_162)
+    expect(detail.termScopedSpend["term-carve"]).toBe(806_162 + 50_000)
+    expect(detail.termScopedSpend["term-spend"]).toBe(1_800_000 + 806_162 + 50_000)
   })
 })
 
@@ -285,7 +293,7 @@ describe("tier card and utilization read the open evaluation period", () => {
 
   it("shows the engine's tier after a growth baseline instead of the tier qualifying spend alone reaches", async () => {
     contractRow.terms = [
-      { ...spendTerm, growthOnly: true, spendBaseline: 600_000 } as typeof spendTerm,
+      { ...spendTerm, growthOnly: true, spendBaseline: 2_000_000 } as typeof spendTerm,
       carveOutTerm,
     ]
     cogRows.push(
@@ -295,10 +303,10 @@ describe("tier card and utilization read the open evaluation period", () => {
       termScopedSpend: Record<string, number>
       termTierState: Record<string, TermTierState>
     }
-    const qualifying = 243_972 + 1_900_000
+    const qualifying = 1_800_000 + 1_900_000
     expect(detail.termScopedSpend["term-spend"]).toBe(qualifying)
     expect(detail.termTierState["term-spend"]).toEqual({
-      tierSpend: qualifying - 600_000,
+      tierSpend: qualifying - 2_000_000,
       tierAchieved: 2,
     })
 
@@ -308,9 +316,9 @@ describe("tier card and utilization read the open evaluation period", () => {
       tierState: detail.termTierState["term-spend"],
     })
     expect(card).toEqual({
-      tierSpend: qualifying - 600_000,
+      tierSpend: qualifying - 2_000_000,
       currentTierNumber: 2,
-      growthBaselineApplied: 600_000,
+      growthBaselineApplied: 2_000_000,
     })
     const withoutState = termTierBasis({ term: contractRow.terms[0]!, effectiveSpend: qualifying })
     expect(withoutState.currentTierNumber).toBe(3)
@@ -363,12 +371,13 @@ describe("tier card and utilization read the open evaluation period", () => {
       periodStart: "2026-01-01T00:00:00.000Z",
       periodEnd: expect.stringMatching(/^2026-12-31T23:59:59/),
     })
-    expect(u.actualRebate).toBeCloseTo(0.1 * 243_972, 2)
-    expect(u.maxPossibleRebate).toBeCloseTo(0.2 * 243_972, 2)
-    expect(u.additionalSpendForMaxTier).toBeCloseTo(2_000_000 - 243_972, 2)
+    const openYearSpend = 243_972 + 1_556_028
+    expect(u.actualRebate).toBeCloseTo(0.15 * openYearSpend, 2)
+    expect(u.maxPossibleRebate).toBeCloseTo(0.2 * openYearSpend, 2)
+    expect(u.additionalSpendForMaxTier).toBeCloseTo(2_000_000 - openYearSpend, 2)
   })
 
-  it("compares a lifetime term's matched spend to date with the lifetime thresholds", async () => {
+  it("compares a lifetime term's spend in scope to date with the lifetime thresholds", async () => {
     contractRow.terms = [{ ...spendTerm, evaluationPeriod: "lifetime" }]
     cogRows.push(
       row({ contractId: "c-1", extendedPrice: 500_000, transactionDate: new Date("2025-12-15") }),
@@ -382,10 +391,10 @@ describe("tier card and utilization read the open evaluation period", () => {
       periodStart: "2022-01-01T00:00:00.000Z",
       periodEnd: expect.stringMatching(/^2027-12-31T23:59:59/),
     })
-    const lifetimeSpend = 243_972 + 500_000 + 1_000_000
-    expect(u.actualRebate).toBeCloseTo(0.15 * lifetimeSpend, 2)
+    const lifetimeSpend = 243_972 + 1_556_028 + 3_910_000 + 2_140_000 + 500_000 + 1_000_000
+    expect(u.actualRebate).toBeCloseTo(0.2 * lifetimeSpend, 2)
     expect(u.maxPossibleRebate).toBeCloseTo(0.2 * lifetimeSpend, 2)
-    expect(u.additionalSpendForMaxTier).toBeCloseTo(2_000_000 - lifetimeSpend, 2)
+    expect(u.additionalSpendForMaxTier).toBe(0)
   })
 })
 
@@ -507,7 +516,7 @@ describe("renewal risk reads the last closed period's rebate utilization", () =>
       row({ contractId: "c-1", extendedPrice: 2_500_000, transactionDate: new Date("2025-06-15") }),
     )
     const perf = await getContractPerformance("c-1")
-    expect(perf.utilization!.utilizationPct).toBeCloseTo(50, 6)
+    expect(perf.utilization!.utilizationPct).toBeCloseTo(75, 6)
     expect(perf.renewalRisk).toEqual(riskWith(100))
   })
 

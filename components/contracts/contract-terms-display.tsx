@@ -517,7 +517,7 @@ export function ContractTermsDisplay({ terms, currentSpend, termScopedSpend, ter
                         />
                         {usingScopedSpend && (
                           <p className="text-[11px] italic text-muted-foreground">
-                            Matched on-contract spend in the current{" "}
+                            Spend from the contract&apos;s vendors in the current{" "}
                             {term.evaluationPeriod.replace(/_/g, " ")} evaluation
                             period{term.appliesTo !== "all_products" ? ", scoped to this term's categories" : ""}
                             {growthBaselineApplied > 0

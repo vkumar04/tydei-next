@@ -145,7 +145,7 @@ export async function computePerPeriodMarketShare(input: {
       ? prisma.cOGRecord.findMany({
           where: {
             ...cogFacilityWhere(facilityId),
-            ...accrualSpendWhere(input.contractId),
+            ...accrualSpendWhere({ id: input.contractId, vendorIds }),
             transactionDate: { gte: queryStart, lte: queryEnd },
             ...categoryFilter,
           },
@@ -358,6 +358,7 @@ export async function computeThresholdAccrualForTerm(input: {
   }))
 
   const scopedCategoryNames = thresholdTermCategoryNames(term, term.categoryName)
+  const termScopeVendorIds = term.vendorIds ?? (term.vendorId ? [term.vendorId] : [])
 
   const perBucketShare = new Map<
     number,
@@ -418,7 +419,7 @@ export async function computeThresholdAccrualForTerm(input: {
     const cogRows = await prisma.cOGRecord.findMany({
       where: {
         ...cogFacilityWhere(scopeFacilityIds),
-        ...accrualSpendWhere(contractId),
+        ...accrualSpendWhere({ id: contractId, vendorIds: termScopeVendorIds }),
         transactionDate: { gte: start, lte: end },
         ...categoryFilter,
       },
@@ -447,7 +448,7 @@ export async function computeThresholdAccrualForTerm(input: {
     const cogRows = await prisma.cOGRecord.findMany({
       where: {
         ...cogFacilityWhere(scopeFacilityIds),
-        ...accrualSpendWhere(contractId),
+        ...accrualSpendWhere({ id: contractId, vendorIds: termScopeVendorIds }),
         transactionDate: { gte: start, lte: end },
         ...categoryFilter,
       },

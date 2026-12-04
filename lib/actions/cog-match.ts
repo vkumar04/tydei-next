@@ -87,17 +87,10 @@ export async function matchCOGToContracts(): Promise<{
     }
   }
 
-  const changedVendorIds = new Set<string>()
-  const changedContractIds = new Set<string>()
   for (const vendorId of contractedVendorIds) {
-    const summary = await recomputeMatchStatusesForVendor(vendorId, facility.id)
-    if (summary.changedContractIds.length === 0) continue
-    changedVendorIds.add(vendorId)
-    for (const id of summary.changedContractIds) changedContractIds.add(id)
+    await recomputeMatchStatusesForVendor(vendorId, facility.id)
   }
-  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, changedVendorIds, {
-    onlyContractIds: [...changedContractIds],
-  })
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, contractedVendorIds)
 
   const onContractAfter = await prisma.cOGRecord.count({
     where: {

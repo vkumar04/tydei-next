@@ -9,7 +9,6 @@ import {
   sumEarnedRebatesLifetime,
   sumEarnedRebatesYTD,
 } from "@/lib/contracts/rebate-earned-filter"
-import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filter"
 import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
 import {
   loadContractsCurrentSpend,
@@ -27,12 +26,7 @@ import {
   applyConfirmedCategoryMapToNames,
   loadConfirmedCategoryMap,
 } from "@/lib/categories/resolve"
-import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
-import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
-import {
-  cogFacilityWhere,
-  contractAccrualFacilityIds,
-} from "@/lib/contracts/contract-facility-scope"
+import { contractAccrualFacilityIds } from "@/lib/contracts/contract-facility-scope"
 import { isThresholdTermType } from "@/lib/contracts/threshold-tier-payout"
 
 export async function getContract(
@@ -89,34 +83,15 @@ export async function getContract(
   const rebateEarnedYTD = sumEarnedRebatesYTD(contract.rebates, today)
   const rebateCollected = sumCollectedRebates(contract.rebates)
 
-  const { start: windowStart, end: windowEnd } = getTrailing12MonthWindow(today)
-  const detailVendorIds = contractVendorIds(contract)
   const spendFacilityIds = contractAccrualFacilityIds(contract, facility.id)
   const detailCogUniverse = await facilityCogCategoryUniverse(spendFacilityIds)
-  const detailUnionCategoryWhere = buildUnionCategoryWhereClause(
-    (contract.terms ?? []).map((t) => ({
-      appliesTo: t.appliesTo,
-      categories: t.categories,
-    })),
-    detailCogUniverse,
-  )
-  const [cogVendorAgg, spendByContract] = await Promise.all([
-    prisma.cOGRecord.aggregate({
-      where: {
-        ...cogFacilityWhere(spendFacilityIds),
-        vendorId: { in: detailVendorIds },
-        transactionDate: { gte: windowStart, lte: windowEnd },
-        ...detailUnionCategoryWhere,
-      },
-      _sum: { extendedPrice: true },
-    }),
-    loadContractsCurrentSpend([contract], facility.id, { asOf: today, period }),
-  ])
-  const cogVendorSpend = Number(cogVendorAgg._sum.extendedPrice ?? 0)
+  const spendByContract = await loadContractsCurrentSpend([contract], facility.id, {
+    asOf: today,
+    period,
+  })
   const resolvedSpend = spendByContract.get(contract.id)
   const currentSpendSource: CurrentSpendSource = resolvedSpend?.source ?? "none"
   const currentSpend = resolvedSpend?.currentSpend ?? 0
-  const vendorScopeSpend = cogVendorSpend
 
   const termScopedSpend: Record<string, number> = {}
   const termPaidShare: Record<string, number> = {}
@@ -144,6 +119,7 @@ export async function getContract(
               ? (contract.productCategory?.name ?? null)
               : undefined,
             asOf: today,
+            callerFacilityId: facility.id,
           })
       termScopedSpend[t.id] = spend.qualifying
       if (state) termTierState[t.id] = { tierSpend: state.tierSpend, tierAchieved: state.tierAchieved }
@@ -196,7 +172,6 @@ export async function getContract(
     rebateCollected,
     currentSpend,
     currentSpendSource,
-    vendorScopeSpend,
     termScopedSpend,
     termPaidShare,
     termTierState,

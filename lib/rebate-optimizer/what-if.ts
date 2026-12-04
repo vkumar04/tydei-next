@@ -77,7 +77,7 @@ export function opportunityStepKind(opportunity: {
 
 export function noPayableStepReasonForShare(paidShare: number | null): string {
   if (paidShare !== null && clampShare(paidShare) <= 0) {
-    return "Matched spend so far is on carve-out items, which earn under the carve-out term, so this tier ladder pays $0 on it."
+    return "Spend in scope so far is on carve-out items, which earn under the carve-out term, so this tier ladder pays $0 on it."
   }
   return "No higher tier pays more than the current one on this spend."
 }

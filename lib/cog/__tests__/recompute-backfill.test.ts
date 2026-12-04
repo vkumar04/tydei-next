@@ -18,11 +18,17 @@ vi.mock("@/lib/cog/recompute", () => ({
   recomputeMatchStatusesForVendor: (...args: unknown[]) => recomputeMock(...args),
 }))
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn() }))
+const accrualMock = vi.fn()
+vi.mock("@/lib/contracts/recompute/after-cog-change", () => ({
+  recomputeAccrualsAfterCogChange: (...args: unknown[]) => accrualMock(...args),
+  accrualRecomputeWarnings: (report: { failures: unknown[] }) => report.failures,
+}))
 
 import { prisma } from "@/lib/db"
 
 beforeEach(() => {
   vi.clearAllMocks()
+  accrualMock.mockResolvedValue({ failures: [] })
 })
 
 describe("backfillCOGEnrichment", () => {
@@ -48,6 +54,8 @@ describe("backfillCOGEnrichment", () => {
     expect(recomputeMock).toHaveBeenCalledTimes(2)
     expect(recomputeMock).toHaveBeenCalledWith("v1", "fac-1")
     expect(recomputeMock).toHaveBeenCalledWith("v2", "fac-1")
+    expect(accrualMock).toHaveBeenCalledTimes(1)
+    expect(accrualMock.mock.calls[0]).toEqual(["fac-1", ["v1", "v2"]])
     expect(result).toEqual({
       vendorsProcessed: 2,
       pendingBefore: 571,

@@ -134,12 +134,13 @@ export function TieInComplianceCard({
               />
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Member spend is matched spend in each term&apos;s open
-              evaluation period, measured against the annual minimum prorated
-              to that period&apos;s length. Projected rebate is the open-period payable
-              from that matched spend, the same figure as the contract
-              header&apos;s projection; it is not the earned ledger. Earned to
-              date lives in the contract header (&ldquo;Rebates Earned&rdquo;).
+              Member spend is the contract-tagged purchases in each term&apos;s
+              open evaluation period, measured against the annual minimum
+              prorated to that period&apos;s length. Projected rebate is the
+              open-period payable on all spend in the terms&apos; scope, the
+              same figure as the rebate optimizer; it is not the earned
+              ledger. Earned to date lives in the contract header
+              (&ldquo;Rebates Earned&rdquo;).
             </p>
 
             <div className="space-y-3">

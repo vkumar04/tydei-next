@@ -30,8 +30,6 @@ export async function recomputeAllCOGEnrichments(): Promise<{
 
   let vendorsProcessed = 0
   let totalRecordsUpdated = 0
-  const changedVendorIds = new Set<string>()
-  const changedContractIds = new Set<string>()
   for (const vendorId of vendorIds) {
     try {
       const summary = await recomputeMatchStatusesForVendor(prisma, {
@@ -40,10 +38,6 @@ export async function recomputeAllCOGEnrichments(): Promise<{
       })
       vendorsProcessed++
       totalRecordsUpdated += summary.updated
-      if (summary.changedContractIds.length > 0) {
-        changedVendorIds.add(vendorId)
-        for (const id of summary.changedContractIds) changedContractIds.add(id)
-      }
     } catch (err) {
       console.warn(
         `[cog-enrich-batch] recompute failed for vendor ${vendorId}`,
@@ -52,9 +46,7 @@ export async function recomputeAllCOGEnrichments(): Promise<{
     }
   }
 
-  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, changedVendorIds, {
-    onlyContractIds: [...changedContractIds],
-  })
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, vendorIds)
 
   await logAudit({
     userId: user.id,

@@ -21,7 +21,7 @@ vi.mock("@/lib/divisions/caller-divisions", async () => {
 })
 vi.mock("@/lib/db", () => ({
   prisma: {
-    contract: { findFirst: mocks.findFirstMock },
+    contract: { findFirst: mocks.findFirstMock, findMany: vi.fn(async () => []) },
     rebate: { findMany: mocks.findManyRebateMock },
     cOGRecord: { aggregate: mocks.cogAggregateMock },
     contractPeriod: {

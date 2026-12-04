@@ -47,6 +47,7 @@ export async function loadFacilityDashboardRebateRows(facilityId: string) {
       facilityId,
     },
     select: {
+      id: true,
       contractId: true,
       payPeriodEnd: true,
       rebateEarned: true,

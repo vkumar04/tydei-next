@@ -63,6 +63,7 @@ export async function getVendorReportsOverview(input?: {
   const rebateRows = await prisma.rebate.findMany({
     where: rebateWhere,
     select: {
+      id: true,
       payPeriodEnd: true,
       rebateEarned: true,
       contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },

@@ -55,10 +55,11 @@ export function TieInRebateSplit({
           </TooltipTrigger>
           <TooltipContent className="max-w-xs">
             <p className="text-xs">
-              Every rebate collected on a tie-in or capital contract, or on a
-              contract linked to one, pays down the equipment balance and
-              counts as capital paydown, not cash. This is the same split the
-              dashboard and reports use.
+              Tie-in deals retire the capital balance first: 100% of collected
+              rebate is applied to capital until the financed balance, less
+              payments and credits, is fully paid down. Anything earned above
+              that flows through to the facility as a cash rebate. This is the
+              same split the dashboard and reports use.
             </p>
           </TooltipContent>
         </Tooltip>

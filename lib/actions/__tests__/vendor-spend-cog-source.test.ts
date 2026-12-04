@@ -29,6 +29,7 @@ let rebateFindMany: Array<{
   collectionDate: Date | null
 }> = []
 let contractRow: Record<string, unknown> | null = null
+let carveOutMax: Record<string, number> = {}
 
 let findManyCallCount = 0
 
@@ -72,6 +73,13 @@ vi.mock("@/lib/db", () => ({
     categoryMapping: {
       findMany: vi.fn(async () => []),
     },
+    contractPricing: {
+      groupBy: vi.fn(async (args: { where: { contractId: { in: string[] } } }) =>
+        args.where.contractId.in
+          .filter((id) => carveOutMax[id] !== undefined)
+          .map((id) => ({ contractId: id, _max: { carveOutPercent: carveOutMax[id] } })),
+      ),
+    },
   },
 }))
 
@@ -96,6 +104,7 @@ beforeEach(() => {
   periodAgg = { _sum: { totalSpend: 0 } }
   rebateFindMany = []
   contractRow = null
+  carveOutMax = {}
 })
 
 describe("getVendorSpendTrend — spend bucketed from cOGRecord (Bug 2)", () => {
@@ -178,7 +187,7 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
     expect(result.lifetimeTotals.spend).toBe(1_700_000)
   })
 
-  it("prefers ContractPeriod when populated (persisted rollup wins)", async () => {
+  it("reads matched COG spend and never the ContractPeriod rollup", async () => {
     contractRow = {
       id: "c-1",
       vendorId: "v-stryker",
@@ -199,7 +208,11 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
     const result = (await getVendorContractDetail("c-1")) as {
       lifetimeTotals: { spend: number }
     }
-    expect(result.lifetimeTotals.spend).toBe(1_033_798)
+    expect(result.lifetimeTotals.spend).toBe(690_620)
+    const { prisma } = (await import("@/lib/db")) as unknown as {
+      prisma: { contractPeriod: { aggregate: ReturnType<typeof vi.fn> } }
+    }
+    expect(prisma.contractPeriod.aggregate).not.toHaveBeenCalled()
   })
 
   it("reads the contract's matched spend at its participating facilities, never filtered by vendor", async () => {
@@ -309,7 +322,7 @@ describe("getVendorMarketShareByCategory — rich empty-state shape (Bug 5)", ()
   })
 })
 
-describe("getVendorContractDetail — effective rate on the canonical helper", () => {
+describe("getVendorContractDetail — vendor effective rate", () => {
   const baseContract = {
     id: "c-1",
     vendorId: "v-stryker",
@@ -319,79 +332,111 @@ describe("getVendorContractDetail — effective rate on the canonical helper", (
     vendor: { id: "v-stryker", name: "Stryker", logoUrl: null },
     facility: { id: "f-1", name: "Lighthouse" },
     productCategory: null,
-    terms: [],
+    terms: [] as Array<{ termType: string; tiers: Array<{ rebateType: string; rebateValue: number }> }>,
     documents: [],
     periods: [],
     changeProposals: [],
   }
 
-  async function groupByMock() {
-    const { prisma } = (await import("@/lib/db")) as unknown as {
-      prisma: { cOGRecord: { groupBy: ReturnType<typeof vi.fn> } }
-    }
-    return prisma.cOGRecord.groupBy
+  type Totals = {
+    spend: number
+    rebateEarned: number
+    effectiveRatePct: number | null
+    effectiveRateHidden: boolean
   }
 
-  it("divides earned by matched spend inside the earned rows' own pay periods", async () => {
-    contractRow = baseContract
-    periodAgg = { _sum: { totalSpend: 0 } }
+  async function detail(
+    earned: number,
+    terms: typeof baseContract.terms,
+  ): Promise<Totals> {
+    contractRow = { ...baseContract, terms }
     rebateFindMany = [
       {
-        rebateEarned: 3_000,
+        rebateEarned: earned,
         rebateCollected: 0,
-        payPeriodStart: new Date("2026-01-01T00:00:00Z"),
         payPeriodEnd: new Date("2026-03-31T00:00:00Z"),
         collectionDate: null,
-      } as (typeof rebateFindMany)[number],
+      },
     ]
-    const groupBy = await groupByMock()
-    groupBy.mockImplementation(async (args: { by: string[] }) =>
-      args.by.includes("transactionDate")
-        ? [
-            {
-              contractId: "c-1",
-              transactionDate: new Date("2026-02-10T00:00:00Z"),
-              _sum: { extendedPrice: 100_000 },
-            },
-            {
-              contractId: "c-1",
-              transactionDate: new Date("2026-05-10T00:00:00Z"),
-              _sum: { extendedPrice: 400_000 },
-            },
-          ]
-        : [{ contractId: "c-1", _sum: { extendedPrice: 500_000 } }],
-    )
-
+    cogGroupBy = [{ contractId: "c-1", _sum: { extendedPrice: 500_000 } }]
     const { getVendorContractDetail } = await import(
       "@/lib/actions/vendor-contracts"
     )
-    const result = (await getVendorContractDetail("c-1")) as {
-      lifetimeTotals: {
-        spend: number
-        rebateEarned: number
-        effectiveRatePct: number | null
-        effectiveRateBasisSpend: number
-      }
-    }
-    expect(result.lifetimeTotals.spend).toBe(500_000)
-    expect(result.lifetimeTotals.rebateEarned).toBe(3_000)
-    expect(result.lifetimeTotals.effectiveRateBasisSpend).toBe(100_000)
-    expect(result.lifetimeTotals.effectiveRatePct).toBeCloseTo(3, 6)
+    const result = (await getVendorContractDetail("c-1")) as { lifetimeTotals: Totals }
+    return result.lifetimeTotals
+  }
+
+  const percentTerm = (fraction: number) => ({
+    termType: "spend_rebate",
+    tiers: [{ rebateType: "percent_of_spend", rebateValue: fraction }],
+  })
+
+  it("divides lifetime earned by lifetime contract-tagged spend", async () => {
+    const t = await detail(3_000, [])
+    expect(t.spend).toBe(500_000)
+    expect(t.rebateEarned).toBe(3_000)
+    expect(t.effectiveRatePct).toBeCloseTo(0.6, 6)
+    expect(t.effectiveRateHidden).toBe(false)
+  })
+
+  it("shows a rate at the top tier rate", async () => {
+    const t = await detail(25_000, [percentTerm(0.05)])
+    expect(t.effectiveRatePct).toBeCloseTo(5, 6)
+    expect(t.effectiveRateHidden).toBe(false)
+  })
+
+  it("hides a rate above the top tier rate (S&N: 26.81% over a 20% top tier)", async () => {
+    const t = await detail(134_050, [percentTerm(0.2)])
+    expect(t.effectiveRatePct).toBeNull()
+    expect(t.effectiveRateHidden).toBe(true)
+  })
+
+  it("shows a carve-out contract's rate under its highest pricing carve-out rate (Flex: 17.51% under 18.85%)", async () => {
+    carveOutMax = { "c-1": 0.1885 }
+    const t = await detail(87_550, [
+      { termType: "carve_out", tiers: [{ rebateType: "percent_of_spend", rebateValue: 0 }] },
+    ])
+    expect(t.effectiveRatePct).toBeCloseTo(17.51, 6)
+    expect(t.effectiveRateHidden).toBe(false)
+  })
+
+  it("caps a carve-out contract with no pricing carve-out rate at 100%, never at its 0% tiers", async () => {
+    const shown = await detail(87_550, [
+      { termType: "carve_out", tiers: [{ rebateType: "percent_of_spend", rebateValue: 0 }] },
+    ])
+    expect(shown.effectiveRatePct).toBeCloseTo(17.51, 6)
+    expect(shown.effectiveRateHidden).toBe(false)
+    const hidden = await detail(600_000, [
+      { termType: "carve_out", tiers: [{ rebateType: "percent_of_spend", rebateValue: 0 }] },
+    ])
+    expect(hidden.effectiveRatePct).toBeNull()
+    expect(hidden.effectiveRateHidden).toBe(true)
+  })
+
+  it("hides a carve-out contract's rate above its highest pricing carve-out rate", async () => {
+    carveOutMax = { "c-1": 0.1 }
+    const t = await detail(87_550, [
+      { termType: "carve_out", tiers: [{ rebateType: "percent_of_spend", rebateValue: 0 }] },
+    ])
+    expect(t.effectiveRatePct).toBeNull()
+    expect(t.effectiveRateHidden).toBe(true)
   })
 
   it("has no effective rate when nothing has been earned", async () => {
-    contractRow = baseContract
+    const t = await detail(0, [])
+    expect(t.effectiveRatePct).toBe(0)
+    expect(t.effectiveRateHidden).toBe(false)
+  })
+
+  it("has no effective rate when there is no contract-tagged spend", async () => {
+    contractRow = { ...baseContract }
     rebateFindMany = []
-    const groupBy = await groupByMock()
-    groupBy.mockImplementation(async () => [
-      { contractId: "c-1", _sum: { extendedPrice: 500_000 } },
-    ])
+    cogGroupBy = []
     const { getVendorContractDetail } = await import(
       "@/lib/actions/vendor-contracts"
     )
-    const result = (await getVendorContractDetail("c-1")) as {
-      lifetimeTotals: { effectiveRatePct: number | null }
-    }
+    const result = (await getVendorContractDetail("c-1")) as { lifetimeTotals: Totals }
     expect(result.lifetimeTotals.effectiveRatePct).toBeNull()
+    expect(result.lifetimeTotals.effectiveRateHidden).toBe(false)
   })
 })

@@ -282,6 +282,7 @@ export async function rebateOpportunitiesFromProjections(
           ? (contract.productCategory?.name ?? null)
           : undefined,
         asOf: now,
+        callerFacilityId: facilityId,
       })
       if (!spend.open) continue
       const windowShare =

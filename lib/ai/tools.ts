@@ -52,7 +52,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
   return {
     getContractPerformance: tool({
       description:
-        "Get a contract's earned, collected and outstanding rebates (from the rebate ledger) and its open evaluation period: matched spend so far, current tier, spend to the next payable tier and the projected rebate. Must be your vendor's contract.",
+        "Get a contract's earned, collected and outstanding rebates (from the rebate ledger) and its open evaluation period: contract-tagged purchases so far, current tier, spend to the next payable tier and the projected rebate. Must be your vendor's contract.",
       inputSchema: z.object({
         contractId: z.string().describe("The contract ID to analyze"),
       }),
@@ -394,7 +394,7 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
 
     getOptimizationSuggestions: tool({
       description:
-        "Get rebate optimization suggestions for your facility from the rebate optimizer: for each in-force contract term, the open period's matched spend so far, the spend to the next tier that adds payable rebate and the additional rebate it would add, with contract IDs",
+        "Get rebate optimization suggestions for your facility from the rebate optimizer: for each in-force contract term, the open period's spend in scope so far, the spend to the next tier that adds payable rebate and the additional rebate it would add, with contract IDs",
       inputSchema: z.object({}),
       execute: guardToolExecute("getOptimizationSuggestions", facilityScope, async () => loadFacilityAiOptimizationSuggestions(ctx.facilityId)),
     }),

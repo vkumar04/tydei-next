@@ -189,7 +189,7 @@ function CompareSection({
 export const EARNED_RATE_LABEL = "Earned rate (12 mo)"
 
 export const EARNED_RATE_BASIS =
-  "Rebates earned in the last 12 months divided by the contract's matched spend inside those rebates' own pay periods — the vendor portal's basis. It does not equal Rebates Earned (lifetime) over Total Spend above."
+  "Rebates earned in the last 12 months divided by the spend the rebate engine counted inside those rebates' own pay periods: the vendor's purchases in the contract's categories, less purchases matched to another contract. It does not equal Rebates Earned (lifetime) over Total Spend above."
 
 export function earnedRateDisplay(ratePct: number | null | undefined): {
   text: string
@@ -419,7 +419,7 @@ function CompareFinancialCard({ contracts }: { contracts: ContractRow[] }) {
   return (
     <CompareSection
       title="Financial Performance"
-      description="Trailing 12-month matched spend, rebates, and the earned rate"
+      description="Trailing 12-month spend, rebates, and the earned rate"
     >
       <div
         className="grid border-b pb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"

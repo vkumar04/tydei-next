@@ -32,8 +32,7 @@ import type { getContract } from "@/lib/actions/contracts/get-contract"
 import { getContractPeriods } from "@/lib/actions/contract-periods"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import { calculateTierProgress } from "@/lib/contracts/tier-progress"
-import { headlineProjection } from "@/lib/contracts/headline-projection"
-import { getAccrualTimeline } from "@/lib/actions/contracts/accrual"
+import { projectedRunRateRebate } from "@/lib/contracts/projected-rebate"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import type { TierLike, RebateMethodName } from "@/lib/rebates/calculate"
 import { ContractTermsDisplay } from "@/components/contracts/contract-terms-display"
@@ -112,7 +111,8 @@ const RenewalBriefDialog = dynamic(
 const CURRENT_SPEND_SOURCE_LABEL = {
   periods: "Recorded contract periods",
   contract: "On-contract purchases only",
-  none: "No purchases matched yet",
+  vendor: "Vendor spend in the contract's categories",
+  none: "No purchases yet",
 } as const
 
 const CURRENT_SPEND_SOURCE_HELP = {
@@ -120,8 +120,10 @@ const CURRENT_SPEND_SOURCE_HELP = {
     "Spend recorded on this contract's periods that ended in the trailing 12 calendar months.",
   contract:
     "Purchases matched to this contract over the trailing 12 calendar months. Off-contract purchases from the same vendor are not included.",
+  vendor:
+    "No purchases are matched to this contract yet, so this is the vendor's spend in the contract's categories over the trailing 12 calendar months, at the contract's facilities. Purchases matched to another contract are not included.",
   none:
-    "No purchases are matched to this contract yet, so its spend is $0. Spend with the contract's vendor that is not matched to this contract is not counted.",
+    "No purchases from the contract's vendor in its categories over the trailing 12 calendar months.",
 } as const
 
 interface ContractDetailClientProps {
@@ -150,11 +152,6 @@ export function ContractDetailClient({
   const { data: periods } = useQuery({
     queryKey: queryKeys.contracts.periods(contractId),
     queryFn: () => getContractPeriods(contractId),
-    enabled: !!contractId,
-  })
-  const { data: accrualTimeline } = useQuery({
-    queryKey: queryKeys.contracts.accrualTimeline(contractId),
-    queryFn: () => getAccrualTimeline(contractId),
     enabled: !!contractId,
   })
   const deleteMutation = useDeleteContract()
@@ -282,13 +279,11 @@ export function ContractDetailClient({
     )
 
     const spendSource = contract.currentSpendSource
-    const vendorScopeSpend = Number(contract.vendorScopeSpend ?? 0)
 
     return {
       totalValue,
       totalSpend,
       spendSource,
-      vendorScopeSpend,
       commitmentPct,
       rebateEarned,
       rebateEarnedYTD,
@@ -299,13 +294,9 @@ export function ContractDetailClient({
       currentTierSourceTier,
       atTopTier,
       hasTiers: !!tierProgress,
-      projectedOpenPeriod: headlineProjection(
-        contract,
-        accrualTimeline?.totals.projected,
-        now,
-      ),
+      projectedYearEnd: projectedRunRateRebate(contract.terms, totalSpend),
     }
-  }, [contract, mountTime, accrualTimeline])
+  }, [contract, mountTime])
 
   const productCategories = useMemo<Array<{ id: string; name: string }>>(() => {
     if (!contract) return []
@@ -565,12 +556,6 @@ export function ContractDetailClient({
                   {CURRENT_SPEND_SOURCE_LABEL[stats.spendSource]} ·{" "}
                   {stats.commitmentPct}% of commitment
                 </p>
-                {stats.spendSource === "none" && stats.vendorScopeSpend > 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    {formatCurrency(stats.vendorScopeSpend)} spent with this vendor in the
-                    contract&apos;s categories (not counted toward this contract)
-                  </p>
-                ) : null}
               </div>
             </CardContent>
           </Card>
@@ -611,13 +596,13 @@ export function ContractDetailClient({
                 <p className="text-xs text-muted-foreground">
                   {formatCurrency(stats.rebateEarnedYTD)} YTD · {formatCurrency(stats.rebateCollected)} collected
                 </p>
-                {stats.projectedOpenPeriod != null && (
+                {stats.projectedYearEnd != null && (
                     <p className="mt-1 inline-flex items-start gap-1 text-xs text-muted-foreground">
                       <span>
                         <span className="font-medium text-foreground">
-                          {formatCurrency(stats.projectedOpenPeriod)}
+                          {formatCurrency(stats.projectedYearEnd)}
                         </span>{" "}
-                        projected for the open period
+                        projected at period end if current pace holds
                       </span>
                       <TooltipProvider>
                         <Tooltip>
@@ -634,14 +619,13 @@ export function ContractDetailClient({
                               <span className="font-semibold">
                                 Projection, not earned:
                               </span>{" "}
-                              what the open rebate period pays on the
-                              contract&apos;s matched spend so far, plus the
-                              carve-out rebate accrued so far. Carved-out
-                              items count toward the tier but are paid only by
-                              the carve-out term. This is the same figure as
-                              &quot;Projected&quot; on the Accrual Timeline;
-                              it becomes earned only when the period closes.
-                              Expired contracts show no projection.
+                              this is what the rebate would be <em>if</em>{" "}
+                              the trailing-12-month spend pace continues
+                              and <em>if</em> all end-of-period thresholds
+                              are met at period close. It is the first tiered
+                              term&apos;s ladder applied to Current Spend (Last
+                              12 Months). Rebates are only earned when a
+                              period closes.
                             </p>
                           </TooltipContent>
                         </Tooltip>

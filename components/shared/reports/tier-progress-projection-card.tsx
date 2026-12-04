@@ -10,10 +10,19 @@ import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import type { OpenPeriodTierProgress } from "@/lib/contracts/open-period-tier-progress"
 import { tierDipNote } from "@/lib/rebate-optimizer/what-if"
 
+export type TierProgressSpendBasis = "accrual" | "contract"
+
+export const TIER_PROGRESS_SPEND_LABEL: Record<TierProgressSpendBasis, string> = {
+  accrual: "spend in the term's scope so far",
+  contract: "contract-tagged purchases so far",
+}
+
 export function TierProgressProjectionCard({
   progress,
+  spendBasis,
 }: {
   progress: OpenPeriodTierProgress
+  spendBasis: TierProgressSpendBasis
 }) {
   if (progress.nextTierNumber === null) return null
   const noPayableStep = progress.stepKind === "no_payable_step"
@@ -23,7 +32,7 @@ export function TierProgressProjectionCard({
         <CardTitle>Tier Progress Projection</CardTitle>
         <CardDescription>
           Open period {formatCalendarDate(progress.periodStart)} –{" "}
-          {formatCalendarDate(progress.periodEnd)} · matched spend so far ·
+          {formatCalendarDate(progress.periodEnd)} · {TIER_PROGRESS_SPEND_LABEL[spendBasis]} ·
           projected, not yet earned
         </CardDescription>
       </CardHeader>
