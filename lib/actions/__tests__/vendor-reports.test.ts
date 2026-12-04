@@ -127,7 +127,7 @@ describe("getVendorRebateStatement", () => {
 })
 
 describe("getVendorPerformanceSummary", () => {
-  it("rolls multiple contracts up by facility with canonical compliance + share in your categories", async () => {
+  it("rolls multiple contracts up by facility with canonical compliance + the mean stored market share", async () => {
     contractFindMany = [
       {
         id: "c-1",
@@ -171,10 +171,7 @@ describe("getVendorPerformanceSummary", () => {
     )
     const rows = await getVendorPerformanceSummary("2026-01-01", "2026-03-31")
 
-    expect(loadVendorMarketShare).toHaveBeenCalledWith("v-1", {
-      from: expect.any(Date),
-      to: expect.any(Date),
-    })
+    expect(loadVendorMarketShare).not.toHaveBeenCalled()
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
       facilityId: "f-1",
@@ -183,7 +180,7 @@ describe("getVendorPerformanceSummary", () => {
       earned: 25,
       collected: 25,
       compliancePercent: 75,
-      marketSharePercent: 30,
+      marketSharePercent: 50,
     })
   })
 

@@ -96,26 +96,28 @@ beforeEach(() => {
 })
 
 describe("vendor invoices hero — server-side over every visible invoice", () => {
-  it("counts all 218 non-void, non-draft invoices although the list loads 200", async () => {
+  it("counts all 227 non-void invoices, drafts included, although the list loads 200", async () => {
     const res = await getInvoicesForVendor({ pageSize: 200 })
     expect(res.invoices).toHaveLength(200)
     expect(res.total).toBe(232)
-    expect(res.summary.totalCount).toBe(218)
+    expect(res.summary.totalCount).toBe(227)
   })
 
   it("void invoices are left out of every money total and status count but stay in the list", async () => {
     const res = await getInvoicesForVendor({ pageSize: 200, status: "void" })
     expect(res.invoices.filter((i) => i.status === "void")).toHaveLength(5)
-    expect(res.summary.totalInvoiced).toBe(150 * 10 + 40 * 100 + 20 * 5 + 6 * 1 + 2 * 7)
+    expect(res.summary.totalInvoiced).toBe(
+      150 * 10 + 40 * 100 + 20 * 5 + 6 * 1 + 2 * 7 + 9 * 1_000,
+    )
     expect(res.summary.disputedCount).toBe(8)
-    expect(res.summary.totalCount).toBe(218)
+    expect(res.summary.totalCount).toBe(227)
   })
 
-  it("drafts are on their own line and never in Total Invoiced or Outstanding (x-vendor-invoice-drafts)", async () => {
+  it("drafts count in Total Invoiced and Outstanding, as before Dec 1", async () => {
     const res = await getInvoicesForVendor({ pageSize: 200 })
     expect(res.summary.drafts).toEqual({ count: 9, amount: 9_000 })
     expect(res.summary.paidAmount).toBe(4_000)
-    expect(res.summary.outstandingAmount).toBe(150 * 10 + 20 * 5)
+    expect(res.summary.outstandingAmount).toBe(150 * 10 + 20 * 5 + 9 * 1_000)
     expect(res.summary.tabCounts).toEqual({
       all: 232,
       draft: 9,
@@ -157,7 +159,7 @@ describe("vendor invoices hero — server-side over every visible invoice", () =
 
   it("ignores the page's status filter", async () => {
     const res = await getInvoicesForVendor({ pageSize: 20, status: "paid" })
-    expect(res.summary.totalCount).toBe(218)
+    expect(res.summary.totalCount).toBe(227)
     expect(JSON.stringify(state.groupByWhere[0])).not.toContain('"status":"paid"')
   })
 })

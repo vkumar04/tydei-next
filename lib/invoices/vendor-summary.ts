@@ -67,7 +67,6 @@ export function summarizeVendorInvoiceGroups(
     if (g.status === DRAFT_STATUS) {
       draftCount += g.count
       draftAmount += g.amount
-      continue
     }
     totalCount += g.count
     totalInvoiced += g.amount
@@ -78,7 +77,7 @@ export function summarizeVendorInvoiceGroups(
     if (tab !== "other") tabCounts[tab] += g.count
   }
   tabCounts.draft = draftCount
-  tabCounts.all = totalCount + draftCount + voidCount
+  tabCounts.all = totalCount + voidCount
   tabCounts.disputed = disputedCount
   return {
     totalCount,

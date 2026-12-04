@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  INDUSTRY_AVERAGE_SHARE_PCT,
   NO_PURCHASE_DATA_LABEL,
   VENDOR_CATEGORY_SHARE_LABEL,
   vendorDashboardSalesStat,
@@ -16,16 +17,16 @@ describe("vendor market share labels", () => {
     expect(VENDOR_CATEGORY_SHARE_LABEL).toBe("Share in your categories")
   })
 
-  it("labels dashboard sales as all sales and the share as category share", () => {
+  it("puts lifetime sales and the category share in the dashboard sales sublabel", () => {
     const text = vendorDashboardSalesSublabel(12_500_000, 23.456)
-    expect(text).toMatch(/^all sales, lifetime /)
+    expect(text).toMatch(/^lifetime /)
     expect(text).toContain("23.5% share in your categories (all time)")
     expect(text).not.toMatch(/market share/)
   })
 })
 
 describe("vendorDashboardSalesStat", () => {
-  it("shows all sales when the vendor has purchase rows", () => {
+  it("restores the pre-Dec-1 'Sales (Trailing 12 Mo)' label when the vendor has purchase rows", () => {
     expect(
       vendorDashboardSalesStat({
         basis: "purchases",
@@ -33,7 +34,7 @@ describe("vendorDashboardSalesStat", () => {
         lifetime: 2_000,
         categorySharePct: 12,
       }),
-    ).toMatchObject({ label: "All Sales (Trailing 12 Mo)", value: 900 })
+    ).toMatchObject({ label: "Sales (Trailing 12 Mo)", value: 900 })
   })
 
   it("never presents contract value as sales when there are no purchase rows", () => {
@@ -47,6 +48,12 @@ describe("vendorDashboardSalesStat", () => {
     expect(stat.label).not.toMatch(/sales/i)
     expect(stat.value).toBe(5_000)
     expect(stat.sublabel).toContain(NO_PURCHASE_DATA_LABEL)
+  })
+})
+
+describe("market share page industry average", () => {
+  it("compares against the pre-Dec-1 25% industry average", () => {
+    expect(INDUSTRY_AVERAGE_SHARE_PCT).toBe(25)
   })
 })
 

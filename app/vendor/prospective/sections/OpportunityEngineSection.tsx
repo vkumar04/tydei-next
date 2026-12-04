@@ -43,7 +43,7 @@ import {
   downloadOpportunityPdf,
   type OpportunityReportAudience,
 } from "./export-opportunity"
-import { toast } from "sonner"
+import { formatPercent } from "@/lib/formatting"
 import { cn } from "@/lib/utils"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import { queryKeys } from "@/lib/query-keys"
@@ -52,22 +52,18 @@ import { useVendorProposalDetail } from "@/hooks/use-prospective"
 import {
   computeOpportunityEngine,
   DEFAULT_OPPORTUNITY_SCENARIO,
-  OPPORTUNITY_FIT_CAPTION,
-  OPPORTUNITY_FIT_LABEL,
+  insightFitForWinProbability,
+  WIN_PROBABILITY_BAND_LABEL,
   type OpportunityScenarioInput,
 } from "@/lib/prospective-analysis/opportunity-engine"
 import {
-  defaultSeededInputs,
   explainOpportunityEngine,
-  OPPORTUNITY_DATA_SEED_LABEL,
   type OpportunityExplainSources,
   type OpportunityLeverSource,
   type OpportunityOutputExplanation,
 } from "@/lib/prospective-analysis/opportunity-explain"
 import {
   computeVendorOpportunityScore,
-  dimensionShareLabel,
-  OPPORTUNITY_SCORE_CAPTION,
   type ScoreDimension,
 } from "@/lib/prospective-analysis/vendor-opportunity-score"
 import {
@@ -395,31 +391,26 @@ export const OpportunityEngineSection = forwardRef<
   const explainFor = (key: OpportunityOutputExplanation["key"]) =>
     explains.filter((e) => e.key === key)
 
-  const missingSeeds = defaultSeededInputs({
-    addressableSpend: seeds.addressableSpend.source,
-    currentShare: seeds.currentShare.source,
-    currentAsp: seeds.currentAsp.source,
-  })
-  const modelReady = missingSeeds.length === 0
-
   const score = useMemo(
     () =>
       computeVendorOpportunityScore({
         engine,
-        targetShare,
-        rebateCostPct: dbData?.hasData ? dbData.rebateCostPct : null,
-        shareOfWalletGainPct: Math.max(0, targetShare - scenario.currentShare),
-        competitiveDisplacementScore:
-          dbData?.hasData && dbData.topCompetitorSharePct != null
-            ? Math.round(dbData.topCompetitorSharePct * 100)
-            : null,
-        multiBuPenetrationScore: dbData?.hasData
-          ? Math.round((dbData.contractTypeCount / 6) * 100)
-          : null,
-        competitiveThreat: dbData?.competitiveThreat ?? null,
+        rebateCostPct: dbData?.rebateCostPct ?? 0.1,
+        shareOfWalletGainPct: Math.max(
+          0,
+          targetShare - (dbData?.currentShare ?? 0),
+        ),
+        competitiveDisplacementScore: Math.round(
+          (dbData?.topCompetitorSharePct ?? 0) * 100,
+        ),
+        multiBuPenetrationScore: Math.round(
+          ((dbData?.contractTypeCount ?? 0) / 6) * 100,
+        ),
+        technologyAdoptionScore: dbData?.hasCapitalContract ? 80 : 40,
+        competitiveThreat: dbData?.competitiveThreat ?? "Incumbent supplier",
         hasCapital: engine.capitalRoboticRevenue > 0,
       }),
-    [engine, dbData, targetShare, scenario.currentShare],
+    [engine, dbData, targetShare],
   )
 
   const aiSnapshot: VendorInsightSnapshot = {
@@ -435,13 +426,10 @@ export const OpportunityEngineSection = forwardRef<
     netUnitImpact: engine.netUnitImpact,
     territoryRecurringRevenue: engine.territoryRecurringRevenue,
     capitalRoboticRevenue: engine.capitalRoboticRevenue,
-    opportunityFit: engine.fitBand,
+    opportunityFit: insightFitForWinProbability(engine.winProbabilityBand),
     opportunityScoreOverall: score.overall,
-    competitiveThreat: score.fit.competitiveThreat,
+    competitiveThreat: dbData?.competitiveThreat ?? null,
   }
-  const notReadyMessage = `Not enough data to model this opportunity yet: ${missingSeeds
-    .map((k) => OPPORTUNITY_DATA_SEED_LABEL[k])
-    .join(", ")} would come from built-in defaults.`
 
   const scenarioMeta = {
     division: effectiveDivision,
@@ -451,37 +439,23 @@ export const OpportunityEngineSection = forwardRef<
     expectedVolumeGrowthPct,
   }
   useImperativeHandle(ref, () => ({
-    exportPdf: async (audience: OpportunityReportAudience) => {
-      if (audience === "internal" && !modelReady) {
-        toast.error(notReadyMessage)
-        return
-      }
-      await downloadOpportunityPdf(
+    exportPdf: (audience: OpportunityReportAudience) =>
+      downloadOpportunityPdf(
         engine,
         score,
         scenarioMeta,
         dealConstructs,
         audience,
-      )
-    },
-    exportCsv: (audience: OpportunityReportAudience) => {
-      if (audience === "internal" && !modelReady) {
-        toast.error(notReadyMessage)
-        return
-      }
+      ),
+    exportCsv: (audience: OpportunityReportAudience) =>
       downloadOpportunityCsv(
         engine,
         score,
         scenarioMeta,
         dealConstructs,
         audience,
-      )
-    },
+      ),
     saveToProposal: () => {
-      if (!modelReady) {
-        toast.error(notReadyMessage)
-        return true
-      }
       if (!savedProposalId || saveOpportunity.isPending) return false
       saveOpportunity.mutate({
         proposalId: savedProposalId,
@@ -491,7 +465,7 @@ export const OpportunityEngineSection = forwardRef<
           priceChangePct,
           targetShare,
           expectedVolumeGrowthPct,
-          fitBand: engine.fitBand,
+          winProbability: engine.winProbability,
           incrementalRevenue: engine.incrementalRevenue,
           currentRevenue: engine.currentRevenue,
           targetRevenue: engine.targetRevenue,
@@ -504,12 +478,10 @@ export const OpportunityEngineSection = forwardRef<
   }))
 
   const ai = aiInsights.data
-  const fitColor =
-    engine.fitBand === "high"
+  const winColor =
+    engine.winProbabilityBand === "likely"
       ? "text-emerald-600"
-      : engine.fitBand === "medium"
-        ? "text-amber-600"
-        : "text-muted-foreground"
+      : "text-amber-600"
 
   return (
     <div className="space-y-4">
@@ -622,214 +594,209 @@ export const OpportunityEngineSection = forwardRef<
         priceChangePct={priceChangePct}
       />
 
-      {!modelReady ? (
-        <Card data-testid="opportunity-empty-state">
-          <CardContent className="flex items-start gap-3 py-6 text-sm">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-            <div className="space-y-1">
-              <p className="font-medium">{notReadyMessage}</p>
-              <p className="text-muted-foreground">
-                The opportunity figures, score and internal export stay hidden
-                until they can be computed from your sales data or a deal
-                handoff. Pick a facility you sell to, or analyze a proposal in
-                the Deal Scorer and send it here.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      ) : (
-        <>
-          <p className="text-xs text-muted-foreground">
-            {scopedFacilityId
-              ? `Modeled for this facility (${facility.trim()})`
-              : "Modeled across your book of business"}
-          </p>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <StatCard
-              icon={Target}
-              label="Opportunity fit"
-              value={OPPORTUNITY_FIT_LABEL[engine.fitBand]}
-              valueClassName={fitColor}
-              sublabel="Model estimate, not a probability"
-              explains={explainFor("fit")}
-            />
-            <StatCard
-              icon={TrendingUp}
-              label="Incremental Revenue"
-              value={`${engine.incrementalRevenue > 0 ? "+" : ""}${usd(engine.incrementalRevenue)}`}
-              valueClassName="text-emerald-600"
-              sublabel={`${usd(engine.currentRevenue)} → ${usd(engine.targetRevenue)}`}
-              explains={[
-                ...explainFor("incrementalRevenue"),
-                ...explainFor("currentRevenue"),
-              ]}
-            />
-            <StatCard
-              icon={Boxes}
-              label="Net Unit Impact"
-              value={`${engine.netUnitImpact > 0 ? "+" : ""}${Math.round(engine.netUnitImpact)}`}
-              valueClassName="text-emerald-600"
-              sublabel="units vs current run-rate"
-              explains={explainFor("netUnitImpact")}
-            />
-            <StatCard
-              icon={MapPin}
-              label="Territory Recurring Revenue"
-              value={usd(engine.territoryRecurringRevenue)}
-              valueClassName="text-emerald-600"
-              sublabel="Counts toward the rep's territory number"
-            />
-            {engine.capitalRoboticRevenue > 0 && (
-              <StatCard
-                icon={Cpu}
-                label="Capital / Robotic Revenue"
-                value={usd(engine.capitalRoboticRevenue)}
-                sublabel="Does not hit territory number"
-              />
+      {dbData && !dbData.hasData && (
+        <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            No sales or contract history found for your organization yet — the
+            figures below are modeled from default assumptions, not your data.
+            Tune the levers to explore a scenario.
+          </span>
+        </div>
+      )}
+
+      <p className="text-xs text-muted-foreground">
+        {scopedFacilityId
+          ? `Modeled for this facility (${facility.trim()})`
+          : "Modeled across your book of business"}
+      </p>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard
+          icon={Target}
+          label="Win Probability (model)"
+          value={formatPercent(engine.winProbability * 100)}
+          valueClassName={winColor}
+          sublabel={`${WIN_PROBABILITY_BAND_LABEL[engine.winProbabilityBand]} — deterministic model`}
+          explains={explainFor("winProbability")}
+        />
+        <StatCard
+          icon={TrendingUp}
+          label="Incremental Revenue"
+          value={`${engine.incrementalRevenue > 0 ? "+" : ""}${usd(engine.incrementalRevenue)}`}
+          valueClassName="text-emerald-600"
+          sublabel={`${usd(engine.currentRevenue)} → ${usd(engine.targetRevenue)}`}
+          explains={[
+            ...explainFor("incrementalRevenue"),
+            ...explainFor("currentRevenue"),
+          ]}
+        />
+        <StatCard
+          icon={Boxes}
+          label="Net Unit Impact"
+          value={`${engine.netUnitImpact > 0 ? "+" : ""}${Math.round(engine.netUnitImpact)}`}
+          valueClassName="text-emerald-600"
+          sublabel="units vs current run-rate"
+          explains={explainFor("netUnitImpact")}
+        />
+        <StatCard
+          icon={MapPin}
+          label="Territory Recurring Revenue"
+          value={usd(engine.territoryRecurringRevenue)}
+          valueClassName="text-emerald-600"
+          sublabel="Counts toward the rep's territory number"
+        />
+        {engine.capitalRoboticRevenue > 0 && (
+          <StatCard
+            icon={Cpu}
+            label="Capital / Robotic Revenue"
+            value={usd(engine.capitalRoboticRevenue)}
+            sublabel="Does not hit territory number"
+          />
+        )}
+      </div>
+
+      <Card className="border-primary/30">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Target className="h-4 w-4 text-primary" />
+              Win Probability &amp; Recommended Offer
+            </CardTitle>
+            <CardDescription>
+              Deterministic estimate from the scenario above. AI commentary
+              appears beside it and never replaces it.
+            </CardDescription>
+          </div>
+          <Button
+            onClick={() => aiInsights.mutate(aiSnapshot)}
+            disabled={aiInsights.isPending}
+            className="shrink-0"
+          >
+            {aiInsights.isPending ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Generating…
+              </>
+            ) : ai ? (
+              "Regenerate AI commentary"
+            ) : (
+              "Generate AI commentary"
             )}
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <MiniStat
+              label="Win Probability"
+              value={formatPercent(score.winProbability.probability * 100)}
+            />
+            <MiniStat
+              label="Risk Level"
+              value={score.winProbability.riskLevel}
+            />
+            <MiniStat
+              label="Competitive Threat"
+              value={dbData?.competitiveThreat ?? "—"}
+            />
+            <MiniStat
+              label="Recommended Action"
+              value={score.winProbability.recommendedAction}
+            />
           </div>
 
-          <Card className="border-primary/30">
-            <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Target className="h-4 w-4 text-primary" />
-                  Opportunity Fit &amp; Recommended Offer
-                </CardTitle>
-                <CardDescription>
-                  {OPPORTUNITY_FIT_CAPTION}. Computed from the scenario above;
-                  AI commentary appears beside it and never replaces it.
-                </CardDescription>
-              </div>
-              <Button
-                onClick={() => aiInsights.mutate(aiSnapshot)}
-                disabled={aiInsights.isPending}
-                className="shrink-0"
-              >
-                {aiInsights.isPending ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Generating…
-                  </>
-                ) : ai ? (
-                  "Regenerate AI commentary"
-                ) : (
-                  "Generate AI commentary"
-                )}
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <div className="grid gap-4 sm:grid-cols-3">
-                <MiniStat
-                  label="Opportunity fit"
-                  value={OPPORTUNITY_FIT_LABEL[score.fit.band]}
-                />
-                <MiniStat
-                  label="Competitive Threat"
-                  value={score.fit.competitiveThreat ?? "—"}
-                />
-                <MiniStat
-                  label="Recommended Action"
-                  value={score.fit.recommendedAction}
-                />
-              </div>
+          <div className="rounded-md border bg-muted/20 p-4">
+            <p className="text-sm font-medium">Recommended Offer Structure</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              To achieve {score.recommendedOffer.targetConversionPct}%
+              likelihood of conversion, recommend:
+            </p>
+            <ul className="mt-3 space-y-1.5 text-sm">
+              {keyedStrings(score.recommendedOffer.items).map(
+                ({ key, item }) => (
+                  <li key={key} className="flex items-start gap-2">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                    <span>{item}</span>
+                  </li>
+                ),
+              )}
+            </ul>
+          </div>
 
-              <div className="rounded-md border bg-muted/20 p-4">
-                <p className="text-sm font-medium">Recommended Offer Structure</p>
-                <ul className="mt-3 space-y-1.5 text-sm">
-                  {keyedStrings(score.recommendedOffer.items).map(
-                    ({ key, item }) => (
-                      <li key={key} className="flex items-start gap-2">
-                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-                        <span>{item}</span>
-                      </li>
-                    ),
-                  )}
+          {aiInsights.error && (
+            <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{aiInsights.error.message}</span>
+            </div>
+          )}
+
+          {ai && (
+            <div
+              className="space-y-3 rounded-md border border-dashed p-4 text-sm"
+              data-testid="opportunity-ai-commentary"
+            >
+              <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <Sparkles className="h-3.5 w-3.5" />
+                {AI_COMMENTARY_LABEL}
+              </p>
+              {ai.fitRead && <p>{ai.fitRead}</p>}
+              {ai.competitiveThreat && (
+                <p>
+                  <span className="text-muted-foreground">
+                    Competitive threat:{" "}
+                  </span>
+                  {ai.competitiveThreat}
+                </p>
+              )}
+              {ai.recommendedAction && (
+                <p>
+                  <span className="text-muted-foreground">
+                    Suggested action:{" "}
+                  </span>
+                  {ai.recommendedAction}
+                </p>
+              )}
+              {ai.offerIdeas.length > 0 && (
+                <ul className="space-y-1">
+                  {keyedStrings(ai.offerIdeas).map(({ key, item }) => (
+                    <li key={key} className="flex items-start gap-2">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
                 </ul>
-              </div>
-
-              {aiInsights.error && (
-                <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{aiInsights.error.message}</span>
-                </div>
               )}
-
-              {ai && (
-                <div
-                  className="space-y-3 rounded-md border border-dashed p-4 text-sm"
-                  data-testid="opportunity-ai-commentary"
-                >
-                  <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {AI_COMMENTARY_LABEL}
-                  </p>
-                  {ai.fitRead && <p>{ai.fitRead}</p>}
-                  {ai.competitiveThreat && (
-                    <p>
-                      <span className="text-muted-foreground">
-                        Competitive threat:{" "}
-                      </span>
-                      {ai.competitiveThreat}
-                    </p>
-                  )}
-                  {ai.recommendedAction && (
-                    <p>
-                      <span className="text-muted-foreground">
-                        Suggested action:{" "}
-                      </span>
-                      {ai.recommendedAction}
-                    </p>
-                  )}
-                  {ai.offerIdeas.length > 0 && (
-                    <ul className="space-y-1">
-                      {keyedStrings(ai.offerIdeas).map(({ key, item }) => (
-                        <li key={key} className="flex items-start gap-2">
-                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground" />
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {ai.offerRationale && (
-                    <p className="text-muted-foreground">{ai.offerRationale}</p>
-                  )}
-                  {ai.opportunityScoreRead && (
-                    <p className="text-muted-foreground">
-                      {ai.opportunityScoreRead}
-                    </p>
-                  )}
-                </div>
+              {ai.offerRationale && (
+                <p className="text-muted-foreground">{ai.offerRationale}</p>
               )}
-            </CardContent>
-          </Card>
+              {ai.opportunityScoreRead && (
+                <p className="text-muted-foreground">
+                  {ai.opportunityScoreRead}
+                </p>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Vendor Opportunity Score</CardTitle>
-              <CardDescription>
-                {OPPORTUNITY_SCORE_CAPTION}: weighted over the dimensions
-                computed from your data and the scenario. A dimension with no
-                data is left out and the weights are rescaled.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="flex items-baseline gap-2">
-                <span className="text-4xl font-bold">{score.overall}</span>
-                <span className="text-lg text-muted-foreground">/ 100</span>
-                <span className="text-xs text-muted-foreground">
-                  {OPPORTUNITY_SCORE_CAPTION.toLowerCase()}
-                </span>
-              </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Vendor Opportunity Score</CardTitle>
+          <CardDescription>
+            Weighted across financial and strategic dimensions.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="flex items-baseline gap-2">
+            <span className="text-4xl font-bold">{score.overall}</span>
+            <span className="text-lg text-muted-foreground">/ 100</span>
+          </div>
 
-              <div className="grid gap-6 md:grid-cols-2">
-                <DimensionColumn title="Financial" dimensions={score.financial} />
-                <DimensionColumn title="Strategic" dimensions={score.strategic} />
-              </div>
-            </CardContent>
-          </Card>
-        </>
-      )}
+          <div className="grid gap-6 md:grid-cols-2">
+            <DimensionColumn title="Financial" dimensions={score.financial} />
+            <DimensionColumn title="Strategic" dimensions={score.strategic} />
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 })
@@ -1008,7 +975,7 @@ function DimensionColumn({
             <div className="flex items-center justify-between text-sm">
               <span>{d.label}</span>
               <span className="text-xs text-muted-foreground">
-                {dimensionShareLabel(d.shareRounded)}
+                weight {d.weight}
               </span>
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">

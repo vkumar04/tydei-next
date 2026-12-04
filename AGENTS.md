@@ -917,7 +917,12 @@ never the test.
   / `earnedRebateRate` (`lib/contracts/contract-matched-spend.ts`), market
   share through `loadVendorMarketShare` (`lib/vendor/market-share.ts`, on
   `computeCategoryMarketShare`), with the prior window and per-facility share
-  in the same window.
+  in the same window. The one exception is the Reports performance summary's
+  "Market Share" column (`getVendorPerformanceSummary`): it is the mean of the
+  stored `Contract.currentMarketShare` over the facility's primary-owned
+  contracts (`averageStoredMarketShare`, `lib/vendor/performance-summary.ts`),
+  the pre-Dec-1 basis restored on purpose, so it does not equal the
+  market-share page.
 - **Recompute failures are returned, not swallowed.** An action that changes
   matched spend or accrual-relevant contract fields re-matches, calls
   `recomputeAccrualsAfterCogChange`, and returns

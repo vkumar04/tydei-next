@@ -104,7 +104,7 @@ describe("resolveMedicareAscRate — uploaded set shadows the built-in", () => {
 
   it("falls back to the built-in for a group the upload omits", () => {
     expect(resolveMedicareAscRate("Total Hip Replacement", { uploaded })?.medicareRate).toBe(
-      9641,
+      9614.11,
     )
   })
 
@@ -115,8 +115,8 @@ describe("resolveMedicareAscRate — uploaded set shadows the built-in", () => {
   })
 
   it("uses the built-in table when no set is supplied", () => {
-    expect(resolveMedicareAscRate("Total Knee Replacement", {})?.medicareRate).toBe(9450)
-    expect(resolveMedicareAscRate("Total Knee Replacement", { uploaded: [] })?.medicareRate).toBe(9450)
+    expect(resolveMedicareAscRate("Total Knee Replacement", {})?.medicareRate).toBe(9393.16)
+    expect(resolveMedicareAscRate("Total Knee Replacement", { uploaded: [] })?.medicareRate).toBe(9393.16)
   })
 
   it("returns undefined for a group in neither", () => {
@@ -155,7 +155,7 @@ describe("parseMedicareRateRows — audit regressions", () => {
   })
 })
 
-describe("resolveMedicareAscRate — authoritative > uploaded > estimate", () => {
+describe("resolveMedicareAscRate — authoritative > uploaded > built-in", () => {
   const uploaded = parseMedicareRateRows([
     row("Total Knee Replacement", "CPT 27447", "9750"),
     row("Total Hip Replacement", "CPT 27130", "9941"),
@@ -182,10 +182,10 @@ describe("resolveMedicareAscRate — authoritative > uploaded > estimate", () =>
     expect(r?.source).toBe("uploaded")
   })
 
-  it("the built-in estimate applies where neither covers the group", () => {
+  it("the built-in CMS rate applies where neither covers the group", () => {
     const r = resolveMedicareAscRate("Knee Meniscus Repair", { overrides, uploaded })
-    expect(r?.medicareRate).toBe(3_450)
-    expect(r?.source).toBe("estimate")
+    expect(r?.medicareRate).toBe(1_644.87)
+    expect(r?.source).toBe("builtin")
   })
 
   it("matches case- and whitespace-insensitively at every tier", () => {
@@ -262,9 +262,9 @@ describe("resolveMedicareAscRate — presentation-only overrides", () => {
         },
       ],
     })
-    expect(r?.source).toBe("estimate")
+    expect(r?.source).toBe("builtin")
     expect(r?.label).toBe("TKA — primary")
-    expect(r?.medicareRate).toBe(9_450)
+    expect(r?.medicareRate).toBe(9_393.16)
   })
 
   it("a presentation-only override over an UPLOADED row stays 'uploaded'", () => {

@@ -127,7 +127,7 @@ describe("getVendorContracts — portfolio rollup is not the page", () => {
   it("expiring-soon is counted server-side over the whole portfolio", async () => {
     const res = await getVendorContracts({})
     expect(res.portfolio.expiringSoonCount).toBe(4)
-    expect(res.portfolio.expiringSoonWindowDays).toBe(90)
+    expect(res.portfolio.expiringSoonWindowDays).toBe(30)
     expect(
       JSON.stringify(lifecycleFindManyMock.mock.calls[0][0].where),
     ).toContain("ven-1")
@@ -144,7 +144,7 @@ describe("getVendorContracts — portfolio rollup is not the page", () => {
       lifecycleRow("expired", 10),
     ])
     const res = await getVendorContracts({})
-    expect(res.portfolio.expiringSoonCount).toBe(3)
+    expect(res.portfolio.expiringSoonCount).toBe(2)
   })
 
   it("_sum null (vendor with no contracts) coalesces to 0", async () => {
@@ -330,8 +330,7 @@ describe("vendor-contract-list.tsx reads the rollup, not the page", () => {
 
   it("hero money and counts are read from `portfolio`", async () => {
     const src = await fs.readFile(componentPath, "utf8")
-    expect(src).toContain("portfolio?.totalValue")
-    expect(src).toContain("portfolio?.contractCount")
+    expect(src).toContain("vendorContractHeroTotals(portfolio, mappedPending)")
     expect(src).toContain("portfolio?.activeCount")
     expect(src).toContain("portfolio?.expiringSoonCount")
     expect(src).not.toContain("allContracts")

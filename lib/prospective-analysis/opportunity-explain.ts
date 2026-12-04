@@ -1,9 +1,7 @@
 import { clamp01 } from "@/lib/math/clamp"
 import { formatCompactCurrency, formatPercent } from "@/lib/formatting"
 import {
-  fitBandForScore,
-  opportunityFitScore,
-  OPPORTUNITY_FIT_LABEL,
+  computeWinProbability,
   type OpportunityScenarioInput,
 } from "@/lib/prospective-analysis/opportunity-engine"
 
@@ -22,7 +20,7 @@ export interface OpportunityLeverRow {
 }
 
 export type OpportunityExplainKey =
-  | "fit"
+  | "winProbability"
   | "currentRevenue"
   | "incrementalRevenue"
   | "netUnitImpact"
@@ -44,26 +42,6 @@ export interface OpportunityExplainSources {
   incumbentStrength: OpportunityLeverSource
   addressableSpend: OpportunityLeverSource
   currentAsp: OpportunityLeverSource
-}
-
-export const OPPORTUNITY_DATA_SEEDS = [
-  "addressableSpend",
-  "currentShare",
-  "currentAsp",
-] as const
-
-export type OpportunityDataSeed = (typeof OPPORTUNITY_DATA_SEEDS)[number]
-
-export const OPPORTUNITY_DATA_SEED_LABEL: Record<OpportunityDataSeed, string> = {
-  addressableSpend: "addressable spend",
-  currentShare: "current share",
-  currentAsp: "current ASP",
-}
-
-export function defaultSeededInputs(
-  sources: Pick<OpportunityExplainSources, OpportunityDataSeed>,
-): OpportunityDataSeed[] {
-  return OPPORTUNITY_DATA_SEEDS.filter((k) => sources[k] === "default")
 }
 
 const DEFAULT_INCUMBENT_STRENGTH = 0.5
@@ -98,18 +76,17 @@ export function explainOpportunityEngine(
   const shareLever = -shareGap * 2.2
   const growthLever = growth * 2
   const incumbentLever = -(incumbent - 0.5) * 1.6
-  const fitScore = opportunityFitScore({
+  const winProbability = computeWinProbability({
     priceChangePct: scenario.priceChangePct,
     shareGap: targetShare - currentShare,
     expectedVolumeGrowthPct: growth,
     incumbent,
   })
 
-  const fitExplanation: OpportunityOutputExplanation = {
-    key: "fit",
-    title: `Opportunity fit: ${OPPORTUNITY_FIT_LABEL[fitBandForScore(fitScore)]}`,
-    formula:
-      "logistic(0.1 + price + share ask + growth + incumbent): High at 0.60 and above, Medium from 0.35, else Low",
+  const winExplanation: OpportunityOutputExplanation = {
+    key: "winProbability",
+    title: "Win Probability",
+    formula: "logistic(0.1 + price + share ask + growth + incumbent)",
     levers: [
       {
         label: "Model baseline",
@@ -146,8 +123,8 @@ export function explainOpportunityEngine(
         source: sources.incumbentStrength,
       },
     ],
-    value: fitScore,
-    note: "Hand-set weights, never calibrated against won or lost deals, so it is a band and not a probability. A price cut raises it; a bigger share ask and a stronger incumbent lower it.",
+    value: winProbability,
+    note: "A price cut raises it; a bigger share ask and a stronger incumbent lower it.",
   }
 
   const currentRevenue = scenario.addressableSpend * currentShare
@@ -203,7 +180,7 @@ export function explainOpportunityEngine(
       },
     ],
     value: incrementalRevenue,
-    note: "Price change deliberately does not move revenue — market share is a share of category dollars (dollar-share model). Price moves units and the fit band instead.",
+    note: "Price change deliberately does not move revenue — market share is a share of category dollars (dollar-share model). Price moves units and win probability instead.",
   }
 
   const currentUnits =
@@ -245,7 +222,7 @@ export function explainOpportunityEngine(
   }
 
   return [
-    fitExplanation,
+    winExplanation,
     currentRevenueExplanation,
     incrementalExplanation,
     netUnitExplanation,

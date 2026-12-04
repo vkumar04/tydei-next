@@ -16,10 +16,10 @@ export const VENDOR_RENEWAL_STAGES: readonly {
   value: VendorRenewalStage
   label: string
 }[] = [
+  { value: "due_180", label: "Upcoming" },
+  { value: "due_90", label: "In Progress" },
+  { value: "beyond_180", label: "Healthy" },
   { value: "expired", label: "Expired" },
-  { value: "due_90", label: `Due within ${NEAR_WINDOW_DAYS} days` },
-  { value: "due_180", label: `Due in ${NEAR_WINDOW_DAYS + 1}-${FAR_WINDOW_DAYS} days` },
-  { value: "beyond_180", label: `More than ${FAR_WINDOW_DAYS} days out` },
 ]
 
 export const VENDOR_RENEWAL_STAGE_LABEL: Record<VendorRenewalStage, string> =
@@ -27,9 +27,9 @@ export const VENDOR_RENEWAL_STAGE_LABEL: Record<VendorRenewalStage, string> =
     VENDOR_RENEWAL_STAGES.map((s) => [s.value, s.label]),
   ) as Record<VendorRenewalStage, string>
 
-export const DEFAULT_VENDOR_RENEWAL_STAGE: VendorRenewalStage = "due_90"
+export const DEFAULT_VENDOR_RENEWAL_STAGE: VendorRenewalStage = "due_180"
 
-export const EXPIRING_WITHIN_90_DAYS_LABEL = `Expiring within ${NEAR_WINDOW_DAYS} days`
+export const VENDOR_RENEWAL_AT_RISK_LABEL = "At-Risk"
 
 export function vendorRenewalStage(c: {
   daysUntilExpiry: number
