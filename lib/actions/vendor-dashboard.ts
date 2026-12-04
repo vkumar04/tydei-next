@@ -12,6 +12,7 @@ import {
 import { loadVendorContractTotals } from "@/lib/vendor/contract-totals"
 import { serialize } from "@/lib/serialize"
 import { loadVendorMarketShare } from "@/lib/vendor/market-share"
+import type { VendorSalesBasis } from "@/lib/vendor/market-share-labels"
 import {
   CAPITAL_SPLIT_CONTRACT_SELECT,
   loadTieInCapitalTargets,
@@ -74,6 +75,7 @@ async function computeVendorDashboardStats(
     prisma.cOGRecord.aggregate({
       where: { vendorId },
       _sum: { extendedPrice: true },
+      _count: { _all: true },
     }),
     prisma.cOGRecord.aggregate({
       where: {
@@ -89,12 +91,12 @@ async function computeVendorDashboardStats(
   const vendorCogSpend12Mo = Number(vendorSpend12MoAgg._sum.extendedPrice ?? 0)
   const marketSharePercent = marketShare.summary.sharePct
 
+  const salesBasis: VendorSalesBasis =
+    vendorSpendAgg._count._all > 0 ? "purchases" : "contract_value"
   const lifetimeSales =
-    vendorCogSpend > 0
-      ? vendorCogSpend
-      : contractTotals.totalValue
+    salesBasis === "purchases" ? vendorCogSpend : contractTotals.totalValue
   const salesTrailing12Mo =
-    vendorCogSpend > 0 ? vendorCogSpend12Mo : lifetimeSales
+    salesBasis === "purchases" ? vendorCogSpend12Mo : lifetimeSales
 
   const totalRebatesSplit = splitEarnedRebatesLifetime(rebateRows)
 
@@ -102,6 +104,7 @@ async function computeVendorDashboardStats(
     activeContracts,
     totalContracts: contractTotals.contractCount,
     submittedForReview: contractTotals.submittedForReview,
+    salesBasis,
     salesTrailing12Mo,
     totalSpend: lifetimeSales,
     totalRebates: totalRebatesSplit.total,

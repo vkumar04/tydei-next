@@ -181,7 +181,7 @@ vi.mock("@/lib/db", () => ({
       aggregate: vi.fn(async () => ({ _count: { _all: 0 }, _sum: { totalValue: null } })),
     },
     cOGRecord: {
-      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: null } })),
+      aggregate: vi.fn(async () => ({ _count: { _all: 0 }, _sum: { extendedPrice: null } })),
       groupBy: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
       findMany: vi.fn(async () => []),
@@ -316,6 +316,7 @@ describe("vendor division isolation", () => {
     expect(stats.activeContracts).toBe(3)
     expect(stats.totalRebates).toBe(10)
     expect(stats.totalSpend).toBe(110)
+    expect(stats.salesBasis).toBe("contract_value")
 
     state.divisionIds = undefined
     const all = await getVendorDashboardStats()

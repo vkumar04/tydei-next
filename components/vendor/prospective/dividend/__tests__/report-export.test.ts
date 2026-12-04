@@ -305,3 +305,48 @@ describe("buildDividendReportCsv — capital columns", () => {
     )
   })
 })
+
+describe("illustrative Medicare rates", () => {
+  it("labels the report when built-in illustrative rates feed it", () => {
+    const ctx = { ...makeContext(), medicareRatesIllustrative: true }
+    const html = buildDividendReportHtml(ctx)
+    expect(html).toContain("data-medicare-illustrative")
+    expect(html).toContain("not CMS published figures")
+    expect(html).toContain("Medicare rate / case (illustrative)")
+    expect(html).toContain("Facility reimbursement / case (illustrative)")
+    expect(csvMap(buildDividendReportCsv(ctx))["Medicare rate source"]).toMatch(
+      /^Illustrative default rates/,
+    )
+  })
+
+  it("prints no illustrative label when the rates were uploaded or entered", () => {
+    const ctx = makeContext()
+    const html = buildDividendReportHtml(ctx)
+    expect(html).not.toContain("data-medicare-illustrative")
+    expect(html).not.toContain("(illustrative)")
+    expect(csvMap(buildDividendReportCsv(ctx))["Medicare rate source"]).toBe(
+      "Uploaded or entered rates",
+    )
+  })
+})
+
+describe("Medicare rate coverage", () => {
+  it("carries 'rate blend covers N of M' into the HTML and the CSV", () => {
+    const ctx = {
+      ...makeContext(),
+      rateCoverageNote: "Rate blend covers 3,246 of 5,339 selected cases",
+    }
+    const html = buildDividendReportHtml(ctx)
+    expect(html).toContain("data-medicare-rate-coverage")
+    expect(html).toContain("Rate blend covers 3,246 of 5,339 selected cases")
+    expect(csvMap(buildDividendReportCsv(ctx))["Medicare rate coverage"]).toBe(
+      "Rate blend covers 3,246 of 5,339 selected cases",
+    )
+  })
+
+  it("prints no coverage row when every selected case is rated", () => {
+    const ctx = makeContext()
+    expect(buildDividendReportHtml(ctx)).not.toContain("data-medicare-rate-coverage")
+    expect(csvMap(buildDividendReportCsv(ctx))["Medicare rate coverage"]).toBe("")
+  })
+})

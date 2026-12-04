@@ -17,6 +17,7 @@ import {
   type RebateInsightsInput,
   type RebateInsightsResponse,
 } from "@/lib/ai/rebate-optimizer-schemas"
+import { sanitizeRebateInsights } from "@/lib/ai/rebate-optimizer-commentary"
 
 const MODEL_ID = claudeModel.modelId
 const CACHE_TTL_MS = 15 * 60 * 1000
@@ -32,7 +33,8 @@ You will receive:
 Your job: produce 3-6 actionable recommendations ranked by ROI x confidence.
 Rules:
 - Every recommendation MUST cite at least one contractId from the input opportunities list.
-- Every dollar figure you state must be derivable from the input data — do not invent numbers. If uncertain, say so and drop confidence to "low".
+- Your output is commentary beside figures the page already computes. Do not compute, estimate or round any dollar amount, percentage, probability or rate. You may repeat a dollar figure only exactly as it appears in the input; otherwise describe the move in words. Sentences that introduce any other figure are removed before the user sees them. Set impactDollars to null.
+- If uncertain, say so and drop confidence to "low".
 - Prefer recommendations that combine portfolio signals (e.g., redirect spend from an over-performing contract to an under-performing one).
 - Keep the title under 80 characters. The summary is 1-2 sentences. The rationale is 3-6 sentences.
 - Choose actionType from: redirect_spend, accelerate_purchase, negotiate_tier, log_collection, review_compliance.
@@ -125,7 +127,7 @@ export async function getRebateOptimizerInsights(
     })
     if (cached) {
       const parsed = rebateInsightsResponseSchema.safeParse(cached.response)
-      if (parsed.success) return serialize(parsed.data)
+      if (parsed.success) return serialize(sanitizeRebateInsights(parsed.data, input))
     }
   }
 
@@ -176,7 +178,7 @@ Produce the JSON response exactly matching the schema. Include observations only
       `AI Smart Recommendations generation failed (AI returned an invalid payload: ${issues.join("; ")})`,
     )
   }
-  response = parsed.data
+  response = sanitizeRebateInsights(parsed.data, input)
 
   try {
     await recordClaudeUsage({

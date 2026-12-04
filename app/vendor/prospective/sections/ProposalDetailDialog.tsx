@@ -19,6 +19,8 @@ import { DataTable } from "@/components/shared/tables/data-table"
 import { formatCurrency, formatDate, formatCalendarDate } from "@/lib/formatting"
 import { StatusBadge, RecommendationBadge, scoreColor } from "./shared"
 import { useVendorProposalDetail } from "@/hooks/use-prospective"
+import { savedOpportunityFitLabel } from "@/lib/prospective-analysis/opportunity-engine"
+import { savedOpportunityScoreLabel } from "@/lib/prospective-analysis/vendor-opportunity-score"
 import type {
   VendorProposal,
   ProposedPricingItem,
@@ -142,7 +144,7 @@ function OverviewTab({ proposal }: { proposal: VendorProposal }) {
       ? [{ label: "Projected Volume", node: proposal.projectedVolume.toLocaleString() }]
       : []),
     ...(proposal.marketShareCommitment != null
-      ? [{ label: "Market Share", node: `${proposal.marketShareCommitment}%` }]
+      ? [{ label: "Market Share Commitment", node: `${proposal.marketShareCommitment}%` }]
       : []),
     ...(proposal.gpoFee != null
       ? [{ label: "GPO Admin Fee", node: `${proposal.gpoFee}%` }]
@@ -514,12 +516,14 @@ function OpportunityTab({
               ["Price change", pctF(o.priceChangePct)],
               ["Target share", pctF(o.targetShare)],
               ["Volume growth", pctF(o.expectedVolumeGrowthPct)],
-              ["Win probability", pctF(o.winProbability)],
+              ["Opportunity fit (model estimate)", savedOpportunityFitLabel(o)],
               ["Incremental revenue", formatCurrency(o.incrementalRevenue)],
               ["Current revenue", formatCurrency(o.currentRevenue)],
               ["Target revenue", formatCurrency(o.targetRevenue)],
-              ["Blended market share", pctF(o.blendedMarketShare)],
-              ["Opportunity score", `${Math.round(o.opportunityScore)}/100`],
+              [
+                savedOpportunityScoreLabel(o),
+                `${Math.round(o.opportunityScore)}/100`,
+              ],
             ].map(([label, value]) => (
               <div key={label}>
                 <p className="text-xs text-muted-foreground">{label}</p>

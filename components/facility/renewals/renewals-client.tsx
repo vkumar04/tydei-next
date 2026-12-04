@@ -103,6 +103,7 @@ export function RenewalsClient({
     () => ({
       ...bucketRenewalWindows(rows.map((r) => r.daysUntilExpiry)),
       atRisk: summary.atRisk,
+      withCommitmentData: summary.totalContracts - summary.noCommitmentData,
       totalContracts: portfolioStats?.totalContracts ?? rows.length,
     }),
     [rows, summary, portfolioStats?.totalContracts],

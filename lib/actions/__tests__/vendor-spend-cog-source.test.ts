@@ -308,3 +308,90 @@ describe("getVendorMarketShareByCategory — rich empty-state shape (Bug 5)", ()
     })
   })
 })
+
+describe("getVendorContractDetail — effective rate on the canonical helper", () => {
+  const baseContract = {
+    id: "c-1",
+    vendorId: "v-stryker",
+    facilityId: "f-1",
+    contractFacilities: [],
+    totalValue: 0,
+    vendor: { id: "v-stryker", name: "Stryker", logoUrl: null },
+    facility: { id: "f-1", name: "Lighthouse" },
+    productCategory: null,
+    terms: [],
+    documents: [],
+    periods: [],
+    changeProposals: [],
+  }
+
+  async function groupByMock() {
+    const { prisma } = (await import("@/lib/db")) as unknown as {
+      prisma: { cOGRecord: { groupBy: ReturnType<typeof vi.fn> } }
+    }
+    return prisma.cOGRecord.groupBy
+  }
+
+  it("divides earned by matched spend inside the earned rows' own pay periods", async () => {
+    contractRow = baseContract
+    periodAgg = { _sum: { totalSpend: 0 } }
+    rebateFindMany = [
+      {
+        rebateEarned: 3_000,
+        rebateCollected: 0,
+        payPeriodStart: new Date("2026-01-01T00:00:00Z"),
+        payPeriodEnd: new Date("2026-03-31T00:00:00Z"),
+        collectionDate: null,
+      } as (typeof rebateFindMany)[number],
+    ]
+    const groupBy = await groupByMock()
+    groupBy.mockImplementation(async (args: { by: string[] }) =>
+      args.by.includes("transactionDate")
+        ? [
+            {
+              contractId: "c-1",
+              transactionDate: new Date("2026-02-10T00:00:00Z"),
+              _sum: { extendedPrice: 100_000 },
+            },
+            {
+              contractId: "c-1",
+              transactionDate: new Date("2026-05-10T00:00:00Z"),
+              _sum: { extendedPrice: 400_000 },
+            },
+          ]
+        : [{ contractId: "c-1", _sum: { extendedPrice: 500_000 } }],
+    )
+
+    const { getVendorContractDetail } = await import(
+      "@/lib/actions/vendor-contracts"
+    )
+    const result = (await getVendorContractDetail("c-1")) as {
+      lifetimeTotals: {
+        spend: number
+        rebateEarned: number
+        effectiveRatePct: number | null
+        effectiveRateBasisSpend: number
+      }
+    }
+    expect(result.lifetimeTotals.spend).toBe(500_000)
+    expect(result.lifetimeTotals.rebateEarned).toBe(3_000)
+    expect(result.lifetimeTotals.effectiveRateBasisSpend).toBe(100_000)
+    expect(result.lifetimeTotals.effectiveRatePct).toBeCloseTo(3, 6)
+  })
+
+  it("has no effective rate when nothing has been earned", async () => {
+    contractRow = baseContract
+    rebateFindMany = []
+    const groupBy = await groupByMock()
+    groupBy.mockImplementation(async () => [
+      { contractId: "c-1", _sum: { extendedPrice: 500_000 } },
+    ])
+    const { getVendorContractDetail } = await import(
+      "@/lib/actions/vendor-contracts"
+    )
+    const result = (await getVendorContractDetail("c-1")) as {
+      lifetimeTotals: { effectiveRatePct: number | null }
+    }
+    expect(result.lifetimeTotals.effectiveRatePct).toBeNull()
+  })
+})

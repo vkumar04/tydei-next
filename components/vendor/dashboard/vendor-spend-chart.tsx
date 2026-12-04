@@ -32,7 +32,7 @@ export function VendorSpendChart({ data }: VendorSpendChartProps) {
       <CardHeader>
         <CardTitle>Aggregate Sales Trend</CardTitle>
         <CardDescription>
-          Total on-contract sales across all facilities
+          All sales across all facilities, on and off contract
         </CardDescription>
       </CardHeader>
       <CardContent>

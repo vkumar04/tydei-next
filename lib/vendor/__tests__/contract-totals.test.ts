@@ -3,6 +3,8 @@ import { matchesWhere } from "@/tests/helpers/match-where"
 
 const state = vi.hoisted(() => ({
   divisionIds: undefined as string[] | undefined,
+  cogRows: 0,
+  cogSum: null as number | null,
 }))
 
 type Row = Record<string, unknown>
@@ -96,7 +98,10 @@ vi.mock("@/lib/db", () => ({
     },
     rebate: { findMany: vi.fn(async () => []) },
     cOGRecord: {
-      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: null } })),
+      aggregate: vi.fn(async () => ({
+        _count: { _all: state.cogRows },
+        _sum: { extendedPrice: state.cogSum },
+      })),
       groupBy: vi.fn(async () => []),
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
@@ -131,6 +136,8 @@ const NOW = new Date("2026-12-04T12:00:00Z")
 
 beforeEach(() => {
   state.divisionIds = undefined
+  state.cogRows = 0
+  state.cogSum = null
 })
 
 describe("loadVendorContractTotals — one owner of the vendor contract totals", () => {
@@ -188,6 +195,15 @@ describe("the contracts hero and the dashboard agree", () => {
     const stats = await getVendorDashboardStats()
     expect(stats.totalContracts).toBe(list.portfolio.contractCount)
     expect(stats.submittedForReview).toEqual(list.portfolio.submittedForReview)
+  })
+
+  it("sales basis follows the purchase row count, not the sum", async () => {
+    expect((await getVendorDashboardStats()).salesBasis).toBe("contract_value")
+    state.cogRows = 3
+    state.cogSum = 0
+    const netted = await getVendorDashboardStats()
+    expect(netted.salesBasis).toBe("purchases")
+    expect(netted.totalSpend).toBe(0)
   })
 
   it("the hero's Total Value excludes every submission, including a $12.4M draft", async () => {

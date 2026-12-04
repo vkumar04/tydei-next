@@ -279,14 +279,14 @@ test("the rate editor filters, and filtering preserves unsaved edits", async ({
     page.getByRole("heading", { name: /authoritative medicare rates/i }),
   ).toBeVisible()
 
-  await expect(page.getByText(/^30 rows$/)).toBeVisible()
+  await expect(page.getByText(/^25 rows$/)).toBeVisible()
 
   const knee = page.getByLabel("Rate per case for Total Knee Replacement")
   await knee.fill("10200")
-  await expect(page.getByText(/30 rows · 1 edited/)).toBeVisible()
+  await expect(page.getByText(/25 rows · 1 edited/)).toBeVisible()
 
   await page.getByLabel("Filter Medicare rates").fill("hip")
-  await expect(page.getByText(/of 30 rows/)).toBeVisible()
+  await expect(page.getByText(/of 25 rows/)).toBeVisible()
   await expect(knee).toHaveCount(0)
   await expect(page.getByText(/· 1 edited/)).toBeVisible()
 

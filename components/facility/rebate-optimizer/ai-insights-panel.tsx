@@ -20,6 +20,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { RebateInsightCard } from "./rebate-insight-card"
 import type { RebateInsight } from "@/lib/ai/rebate-optimizer-schemas"
+import { AI_COMMENTARY_LABEL } from "@/lib/ai/commentary-figures"
 
 export interface RebateInsightFlag {
   id: string
@@ -82,7 +83,7 @@ export function AiInsightsPanel({
                 <Sparkles className="h-5 w-5 text-primary" />
                 <div>
                   <CardTitle className="text-base">
-                    Smart Recommendations (AI)
+                    Smart Recommendations ({AI_COMMENTARY_LABEL})
                     {flags.length > 0 && (
                       <Badge variant="secondary" className="ml-2">
                         {flags.length} flagged
@@ -90,8 +91,8 @@ export function AiInsightsPanel({
                     )}
                   </CardTitle>
                   <CardDescription className="mt-0.5">
-                    Automated portfolio analysis surfaces cross-contract
-                    opportunities — roughly 10 seconds to generate.
+                    AI commentary on the computed opportunities. It cites only
+                    figures the optimizer computes — roughly 10 seconds to generate.
                   </CardDescription>
                 </div>
                 <ChevronDown

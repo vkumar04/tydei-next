@@ -37,6 +37,7 @@ import {
 import { formatCurrency } from "@/lib/formatting"
 import {
   listEffectiveMedicareRates,
+  NO_DEFAULT_MEDICARE_RATE_LABEL,
   type MedicareAscRate,
   type MedicareRateOverrideInput,
   type ResolvedMedicareRate,
@@ -145,9 +146,13 @@ const RateRow = memo(function RateRow({
           <Badge variant="secondary" className="text-[10px]">
             Uploaded
           </Badge>
+        ) : r.source === "none" ? (
+          <Badge variant="outline" className="text-[10px]">
+            {NO_DEFAULT_MEDICARE_RATE_LABEL}
+          </Badge>
         ) : (
           <Badge variant="outline" className="text-[10px]">
-            Estimate
+            Illustrative
           </Badge>
         )}
         {r.medicareRate !== r.baseRate ? (
@@ -316,10 +321,10 @@ export function MedicareRateManager({
             <DialogDescription>
               Enter the authoritative CMS ASC allowable per case for each
               procedure group, and rename any rate&apos;s display name, code, or
-              note. Saved values override the built-in national estimates
+              note. Saved values override the built-in illustrative defaults
               everywhere in the analysis. Rows marked
-              <span className="mx-1 font-medium text-foreground">Estimate</span>
-              still use the built-in placeholder until you enter an
+              <span className="mx-1 font-medium text-foreground">Illustrative</span>
+              still use the built-in illustrative default (not a CMS published figure) until you enter an
               authoritative figure.
             </DialogDescription>
           </DialogHeader>
