@@ -87,7 +87,7 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
   const summary = data?.summary ?? EMPTY_VENDOR_INVOICE_SUMMARY
   const tabCounts: Record<string, number> = summary.tabCounts
   const loadedCount = allInvoices.length
-  const listedTotal = data?.total ?? 0
+  const listedTotal = summary.tabCounts.all
 
   const columns: ColumnDef<InvoiceRow>[] = [
     {

@@ -50,6 +50,7 @@ export function summarizeVendorInvoiceGroups(
   let disputedCount = 0
   let draftCount = 0
   let draftAmount = 0
+  let voidCount = 0
   const tabCounts: VendorInvoiceTabCounts = {
     all: 0,
     draft: 0,
@@ -59,7 +60,10 @@ export function summarizeVendorInvoiceGroups(
     disputed: 0,
   }
   for (const g of groups) {
-    if (g.status === VOID_STATUS) continue
+    if (g.status === VOID_STATUS) {
+      voidCount += g.count
+      continue
+    }
     if (g.status === DRAFT_STATUS) {
       draftCount += g.count
       draftAmount += g.amount
@@ -74,7 +78,7 @@ export function summarizeVendorInvoiceGroups(
     if (tab !== "other") tabCounts[tab] += g.count
   }
   tabCounts.draft = draftCount
-  tabCounts.all = totalCount + draftCount
+  tabCounts.all = totalCount + draftCount + voidCount
   tabCounts.disputed = disputedCount
   return {
     totalCount,

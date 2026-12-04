@@ -738,6 +738,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
         mode: resolvedMode.mode,
         modeSource: resolvedMode.source,
       })
+      await invalidateVendorAnalytics(vendor.id)
       throw new Error(
         `Contract was saved but could not be activated automatically — ${
           err instanceof StaleReviewError ||

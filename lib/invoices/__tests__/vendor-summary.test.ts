@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { matchesWhere } from "@/tests/helpers/match-where"
 
 const state = vi.hoisted(() => ({
@@ -101,12 +103,12 @@ describe("vendor invoices hero — server-side over every visible invoice", () =
     expect(res.summary.totalCount).toBe(218)
   })
 
-  it("void invoices are left out of every total and count but stay in the list", async () => {
+  it("void invoices are left out of every money total and status count but stay in the list", async () => {
     const res = await getInvoicesForVendor({ pageSize: 200, status: "void" })
     expect(res.invoices.filter((i) => i.status === "void")).toHaveLength(5)
     expect(res.summary.totalInvoiced).toBe(150 * 10 + 40 * 100 + 20 * 5 + 6 * 1 + 2 * 7)
     expect(res.summary.disputedCount).toBe(8)
-    expect(JSON.stringify(state.groupByWhere[0])).toContain('"not":"void"')
+    expect(res.summary.totalCount).toBe(218)
   })
 
   it("drafts are on their own line and never in Total Invoiced or Outstanding (x-vendor-invoice-drafts)", async () => {
@@ -115,7 +117,7 @@ describe("vendor invoices hero — server-side over every visible invoice", () =
     expect(res.summary.paidAmount).toBe(4_000)
     expect(res.summary.outstandingAmount).toBe(150 * 10 + 20 * 5)
     expect(res.summary.tabCounts).toEqual({
-      all: 227,
+      all: 232,
       draft: 9,
       submitted: 156,
       approved: 20,
@@ -131,6 +133,26 @@ describe("vendor invoices hero — server-side over every visible invoice", () =
     expect(where).toContain('"vendorId":"v1"')
     expect(where).toContain('"purchaseOrderId":null')
     expect(res.summary.totalInvoiced).not.toBeGreaterThan(99_999)
+  })
+
+  it("the All count equals the rows the All tab lists, voids included", async () => {
+    const res = await getInvoicesForVendor({ pageSize: 200 })
+    expect(res.summary.tabCounts.all).toBe(res.total)
+    expect(res.summary.tabCounts.all).toBe(
+      state.invoices.filter((i) => i.vendorId === "v1").length,
+    )
+    const { draft, submitted, approved, paid } = res.summary.tabCounts
+    const voids = state.invoices.filter((i) => i.vendorId === "v1" && i.status === "void").length
+    expect(draft + submitted + approved + paid + 2 + voids).toBe(res.summary.tabCounts.all)
+  })
+
+  it("the list's cap note uses the same All count", () => {
+    const src = readFileSync(
+      join(__dirname, "../../../components/vendor/invoices/vendor-invoice-list.tsx"),
+      "utf8",
+    )
+    expect(src).toContain("const listedTotal = summary.tabCounts.all")
+    expect(src).not.toContain("data?.total")
   })
 
   it("ignores the page's status filter", async () => {

@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   pendingFindUniqueOrThrow: vi.fn(),
   pendingUpdateMany: vi.fn(),
   invalidateVendorAnalytics: vi.fn(async (_vendorId: string) => {}),
+  canAutoActivate: vi.fn(() => false),
+  transaction: vi.fn(),
 }))
 
 vi.mock("@/lib/divisions/caller-divisions", () => ({
@@ -31,6 +33,7 @@ vi.mock("@/lib/db", () => ({
     },
     facility: { findUnique: vi.fn(async () => ({ name: "Lighthouse Surgical Center" })) },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+      (await mocks.transaction()) ??
       fn({
         $executeRaw: async () => 0,
         pendingContract: { update: mocks.pendingUpdate, findFirst: mocks.pendingFindFirst },
@@ -44,7 +47,7 @@ vi.mock("@/lib/actions/auth", () => ({
 vi.mock("@/lib/actions/auth-permissions", () => ({ requireCanMutate: vi.fn(async () => {}) }))
 vi.mock("@/lib/connections/operating-mode", () => ({
   resolveOperatingMode: vi.fn(async () => ({ mode: "one_way", source: "default" })),
-  canAutoActivate: vi.fn(() => false),
+  canAutoActivate: mocks.canAutoActivate,
 }))
 vi.mock("@/lib/actions/notifications", () => ({
   notifyFacilityOfPendingContract: vi.fn(async () => ({ sent: 0 })),
@@ -92,6 +95,8 @@ function row(over: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.canAutoActivate.mockReturnValue(false)
+  mocks.transaction.mockResolvedValue(undefined)
   mocks.pendingCreate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
     ...row(),
     ...data,
@@ -117,6 +122,22 @@ describe("submission writes refresh the cached vendor dashboard totals", () => {
       contractType: "usage",
       facilityId: "fac-1",
     })
+    expect(mocks.pendingCreate).toHaveBeenCalledOnce()
+    expect(invalidatedFor()).toEqual(["ven-1"])
+  })
+
+  it("create whose auto-activation fails still refreshes the dashboard before throwing", async () => {
+    mocks.canAutoActivate.mockReturnValue(true)
+    mocks.transaction.mockRejectedValue(new Error("activation exploded"))
+    await expect(
+      createPendingContract({
+        vendorId: "ven-1",
+        vendorName: "Stryker",
+        contractName: "Ortho Rebate FY27",
+        contractType: "usage",
+        facilityId: "fac-1",
+      }),
+    ).rejects.toThrow(/could not be activated automatically/)
     expect(mocks.pendingCreate).toHaveBeenCalledOnce()
     expect(invalidatedFor()).toEqual(["ven-1"])
   })

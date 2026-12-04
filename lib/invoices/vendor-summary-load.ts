@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/db"
 import { invoiceDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
-import { VOID_STATUS } from "@/lib/invoices/status"
 import {
   summarizeVendorInvoiceGroups,
   type VendorInvoiceSummary,
@@ -13,11 +12,7 @@ export async function loadVendorInvoiceSummary(
   const groups = await prisma.invoice.groupBy({
     by: ["status", "disputeStatus"],
     where: {
-      AND: [
-        { vendorId },
-        invoiceDivisionVisibleWhere(vendorId, divisionIds),
-        { status: { not: VOID_STATUS } },
-      ],
+      AND: [{ vendorId }, invoiceDivisionVisibleWhere(vendorId, divisionIds)],
     },
     _count: { _all: true },
     _sum: { totalInvoiceCost: true },
