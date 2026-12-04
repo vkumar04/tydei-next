@@ -50,20 +50,21 @@ import {
   type ProformaLineItems,
   type PurchaseScenario,
 } from "@/lib/financial-analysis/proforma-pnl"
-import { FileSpreadsheet, AlertTriangle } from "lucide-react"
+import { FileSpreadsheet } from "lucide-react"
 import {
   BUILT_IN_MEDICARE_TABLE_NAME,
   createMedicareRateResolver,
   effectiveReimbursementPerCase,
   DEFAULT_PERCENT_OF_MEDICARE,
-  ILLUSTRATIVE_MEDICARE_RATES_LABEL,
+  BUILT_IN_MEDICARE_RATES_SHORT_LABEL,
+  BUILT_IN_MEDICARE_RATES_SOURCE_LABEL,
   MEDICARE_RATE_NEEDED_DETAIL,
   MEDICARE_RATE_NEEDED_TITLE,
   medicarePricedCaseInputs,
   medicareRateCoverageLabel,
   medicareRateMissing,
   splitMedicareVolume,
-  usesIllustrativeMedicareRates,
+  usesBuiltInMedicareRates,
 } from "@/lib/financial-analysis/medicare-asc-rates"
 import {
   annualize,
@@ -250,7 +251,7 @@ export function DividendImpactSection({
   )
   const medicareRate = medicareSplit.blendedRate
   const rateCoverageNote = medicareRateCoverageLabel(medicareSplit)
-  const medicareRatesIllustrative = usesIllustrativeMedicareRates(
+  const medicareRatesBuiltIn = usesBuiltInMedicareRates(
     medicareBreakdown.map((m) => m.rate),
     medicareRateOverride,
   )
@@ -404,7 +405,7 @@ export function DividendImpactSection({
     const savedRateSetId = p.payload.medicareRateSetId ?? null
     if (savedRateSetId && !rateSets.some((s) => s.id === savedRateSetId)) {
       toast.warning(
-        "The Medicare rate table this proposal was saved with is no longer available — the built-in illustrative default rates were used instead. Upload your CMS ASC rate table.",
+        `The Medicare rate table this proposal was saved with is no longer available — the built-in ${BUILT_IN_MEDICARE_RATES_SOURCE_LABEL} were used instead.`,
       )
       setRateSetId("")
     } else {
@@ -562,7 +563,7 @@ export function DividendImpactSection({
             payorGroupNames,
             percentOfMedicare,
             medicareRate,
-            medicareRatesIllustrative,
+            medicareRatesBuiltIn,
             facilityReimbursement,
             totalSelectedVolume,
             rateCoverageNote,
@@ -983,8 +984,8 @@ export function DividendImpactSection({
                 </Select>
                 <span className="text-[11px] text-muted-foreground">
                   {activeRateSet
-                    ? `From ${activeRateSet.fileName}. Groups missing from the file fall back to the built-in illustrative defaults.`
-                    : ILLUSTRATIVE_MEDICARE_RATES_LABEL}
+                    ? `From ${activeRateSet.fileName}. Groups missing from the file fall back to the built-in ${BUILT_IN_MEDICARE_RATES_SOURCE_LABEL}.`
+                    : BUILT_IN_MEDICARE_RATES_SOURCE_LABEL}
                 </span>
               </div>
               <ReadOnlyGuard title="Read-only access can't upload data">
@@ -999,7 +1000,7 @@ export function DividendImpactSection({
                 </Button>
               </ReadOnlyGuard>
             </div>
-            {medicareRatesIllustrative ? <IllustrativeMedicareNotice /> : null}
+            {medicareRatesBuiltIn ? <BuiltInMedicareSourceNote /> : null}
             <Separator />
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <div className="flex flex-col gap-1.5">
@@ -1045,7 +1046,7 @@ export function DividendImpactSection({
               <div className="flex flex-col justify-center rounded-md border border-border px-3 py-2">
                 <span className="text-[11px] text-muted-foreground">
                   Medicare allowable
-                  {medicareRatesIllustrative ? " · illustrative" : ""}
+                  {medicareRatesBuiltIn ? ` · ${BUILT_IN_MEDICARE_RATES_SHORT_LABEL}` : ""}
                 </span>
                 <span className="text-lg font-semibold tabular-nums">
                   {needsMedicareRate ? "—" : formatCurrency(medicareRate)}
@@ -1054,7 +1055,7 @@ export function DividendImpactSection({
               <div className="flex flex-col justify-center rounded-md border border-emerald-600/40 bg-emerald-600/10 px-3 py-2">
                 <span className="text-[11px] text-muted-foreground">
                   Facility reimbursement/case
-                  {medicareRatesIllustrative ? " · illustrative" : ""}
+                  {medicareRatesBuiltIn ? ` · ${BUILT_IN_MEDICARE_RATES_SHORT_LABEL}` : ""}
                 </span>
                 <span
                   className={`text-lg font-semibold tabular-nums ${GOOD_TONE}`}
@@ -1096,8 +1097,8 @@ export function DividendImpactSection({
                     <span className="text-muted-foreground">
                       {m.group}
                       {m.rate ? ` · ${m.rate.code}` : " · no public rate"}
-                      {m.rate?.source === "estimate" && m.rate.medicareRate > 0
-                        ? " · illustrative"
+                      {m.rate?.source === "builtin" && m.rate.medicareRate > 0
+                        ? ` · ${BUILT_IN_MEDICARE_RATES_SHORT_LABEL}`
                         : ""}
                     </span>
                     <span className="tabular-nums">
@@ -1114,8 +1115,8 @@ export function DividendImpactSection({
 
       {needsMedicareRate ? null : (
         <>
-          {groupsSelected && medicareRatesIllustrative ? (
-            <IllustrativeMedicareNotice />
+          {groupsSelected && medicareRatesBuiltIn ? (
+            <BuiltInMedicareSourceNote />
           ) : null}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <DeltaTile
@@ -1448,14 +1449,16 @@ export function DividendImpactSection({
   )
 }
 
-function IllustrativeMedicareNotice() {
+function BuiltInMedicareSourceNote() {
   return (
-    <div
+    <p
       role="note"
-      className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-200"
+      data-testid="medicare-rate-source"
+      className="text-xs text-muted-foreground"
     >
-      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-      <span>{ILLUSTRATIVE_MEDICARE_RATES_LABEL}</span>
-    </div>
+      Medicare rates: {BUILT_IN_MEDICARE_RATES_SOURCE_LABEL}. Not wage-adjusted
+      for the facility&apos;s area; upload or enter your own rates to replace
+      them.
+    </p>
   )
 }

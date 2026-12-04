@@ -177,7 +177,7 @@ test("uploaded Medicare rates shadow the built-in table", async ({ page }) => {
     .getByRole("button", { name: "Total Knee Replacement", exact: true })
     .click()
 
-  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9450")
+  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9393")
 
   const setName = `E2E CY2026 ${Date.now()}`
   await page.getByRole("button", { name: /upload rates/i }).click()
@@ -194,7 +194,7 @@ test("uploaded Medicare rates shadow the built-in table", async ({ page }) => {
 
   await page.getByRole("combobox").filter({ hasText: setName }).click()
   await page.getByRole("option", { name: /built-in/i }).click()
-  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9450")
+  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9393")
 })
 
 test("an Excel-exported P&L with a title row imports the ANNUAL column", async ({
@@ -240,14 +240,14 @@ test("editing an authoritative Medicare rate overrides the built-in estimate", a
     .getByRole("button", { name: "Total Knee Replacement", exact: true })
     .click()
 
-  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9450")
+  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9393")
 
   await page.getByRole("button", { name: /^medicare rates/i }).click()
   await expect(
     page.getByRole("heading", { name: /authoritative medicare rates/i }),
   ).toBeVisible()
   const kneeRate = page.getByLabel("Rate per case for Total Knee Replacement")
-  await expect(kneeRate).toHaveValue("9450")
+  await expect(kneeRate).toHaveValue("9393.16")
   await kneeRate.fill("10200")
   await expect(page.getByText("1 unsaved")).toBeVisible()
   await page.getByRole("button", { name: /save changes/i }).click()
@@ -267,7 +267,7 @@ test("editing an authoritative Medicare rate overrides the built-in estimate", a
     timeout: 15_000,
   })
   await page.keyboard.press("Escape")
-  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9450")
+  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9393")
 })
 
 test("the rate editor filters, and filtering preserves unsaved edits", async ({
@@ -279,14 +279,14 @@ test("the rate editor filters, and filtering preserves unsaved edits", async ({
     page.getByRole("heading", { name: /authoritative medicare rates/i }),
   ).toBeVisible()
 
-  await expect(page.getByText(/^25 rows$/)).toBeVisible()
+  await expect(page.getByText(/^23 rows$/)).toBeVisible()
 
   const knee = page.getByLabel("Rate per case for Total Knee Replacement")
   await knee.fill("10200")
-  await expect(page.getByText(/25 rows · 1 edited/)).toBeVisible()
+  await expect(page.getByText(/23 rows · 1 edited/)).toBeVisible()
 
   await page.getByLabel("Filter Medicare rates").fill("hip")
-  await expect(page.getByText(/of 25 rows/)).toBeVisible()
+  await expect(page.getByText(/of 23 rows/)).toBeVisible()
   await expect(knee).toHaveCount(0)
   await expect(page.getByText(/· 1 edited/)).toBeVisible()
 
