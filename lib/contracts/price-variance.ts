@@ -31,9 +31,13 @@ export interface VarianceAnalysis {
   lines: AnalyzedLine[]
 }
 
+export const PRICE_VARIANCE_REVIEW_PCT = 2
+
+export const PRICE_VARIANCE_VIOLATION_PCT = 5
+
 export function severityFor(absVariancePercent: number): VarianceSeverity {
-  if (absVariancePercent <= 2) return "acceptable"
-  if (absVariancePercent <= 5) return "warning"
+  if (absVariancePercent <= PRICE_VARIANCE_REVIEW_PCT) return "acceptable"
+  if (absVariancePercent <= PRICE_VARIANCE_VIOLATION_PCT) return "warning"
   return "critical"
 }
 
@@ -67,28 +71,6 @@ export function calculatePriceVariance(
     severity: severityFor(abs),
     dollarImpact,
   }
-}
-
-export type CogPriceVarianceBand =
-  | "significant_discount"
-  | "minor_discount"
-  | "at_contract"
-  | "minor_overcharge"
-  | "significant_overcharge"
-
-export function classifyCogPriceVariance(
-  unitPrice: number,
-  contractPrice: number,
-): { variancePct: number; band: CogPriceVarianceBand } {
-  if (contractPrice <= 0) return { variancePct: 0, band: "at_contract" }
-  const variancePct = ((unitPrice - contractPrice) / contractPrice) * 100
-  let band: CogPriceVarianceBand
-  if (Math.abs(variancePct) < 0.5) band = "at_contract"
-  else if (variancePct <= -5) band = "significant_discount"
-  else if (variancePct < 0) band = "minor_discount"
-  else if (variancePct <= 5) band = "minor_overcharge"
-  else band = "significant_overcharge"
-  return { variancePct, band }
 }
 
 export function analyzePriceDiscrepancies(

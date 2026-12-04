@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatDate } from "@/lib/formatting"
 import { rebateOptimizerQueries } from "@/hooks/rebate-optimizer-queries"
 import { toneValueClass } from "@/lib/ui/tone-colors"
 
@@ -46,6 +46,11 @@ export function CrossVendorTieInsCard({ facilityId }: { facilityId: string }) {
               <div>
                 <h4 className="font-semibold">{tieIn.name}</h4>
                 <p className="text-xs text-muted-foreground">
+                  Matched spend {formatDate(tieIn.effectiveDate)} –{" "}
+                  {formatDate(tieIn.expirationDate)}. Rebates are projected from
+                  spend so far, not earned.
+                </p>
+                <p className="text-xs text-muted-foreground">
                   Bonus {tieIn.facilityBonusRate}% on total spend when{" "}
                   {tieIn.facilityBonusRequirement === "all_compliant"
                     ? "all members hit minimum"
@@ -65,16 +70,16 @@ export function CrossVendorTieInsCard({ facilityId }: { facilityId: string }) {
 
             <div className="grid gap-4 sm:grid-cols-3">
               <Stat
-                label="Vendor rebates"
+                label="Projected vendor rebates"
                 value={formatCurrency(tieIn.result.vendorRebateTotal)}
               />
               <Stat
-                label="Facility bonus"
+                label="Projected facility bonus"
                 value={formatCurrency(tieIn.result.facilityBonus)}
                 tone={tieIn.result.facilityBonus > 0 ? "positive" : "muted"}
               />
               <Stat
-                label="Total rebate"
+                label="Projected total rebate"
                 value={formatCurrency(tieIn.result.totalRebate)}
                 tone="positive"
               />
@@ -99,7 +104,7 @@ export function CrossVendorTieInsCard({ facilityId }: { facilityId: string }) {
                   <Progress
                     value={m.metPct}
                     className={
-                      m.metPct >= 100
+                      m.compliant
                         ? "[&>div]:bg-emerald-500"
                         : m.metPct >= 75
                           ? "[&>div]:bg-yellow-500"

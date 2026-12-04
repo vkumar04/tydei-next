@@ -1,5 +1,8 @@
-const NEAR_WINDOW_DAYS = 90
-const FAR_WINDOW_DAYS = 180
+import { CONTRACT_EXPIRING_WINDOW_DAYS } from "@/lib/contracts/lifecycle-status"
+
+const NEAR_WINDOW_DAYS = CONTRACT_EXPIRING_WINDOW_DAYS
+export const VENDOR_RENEWAL_FAR_WINDOW_DAYS = 180
+const FAR_WINDOW_DAYS = VENDOR_RENEWAL_FAR_WINDOW_DAYS
 
 export type VendorRenewalStage =
   | "expired"
@@ -14,9 +17,9 @@ export const VENDOR_RENEWAL_STAGES: readonly {
   label: string
 }[] = [
   { value: "expired", label: "Expired" },
-  { value: "due_90", label: "Due within 90 days" },
-  { value: "due_180", label: "Due in 91-180 days" },
-  { value: "beyond_180", label: "More than 180 days out" },
+  { value: "due_90", label: `Due within ${NEAR_WINDOW_DAYS} days` },
+  { value: "due_180", label: `Due in ${NEAR_WINDOW_DAYS + 1}-${FAR_WINDOW_DAYS} days` },
+  { value: "beyond_180", label: `More than ${FAR_WINDOW_DAYS} days out` },
 ]
 
 export const VENDOR_RENEWAL_STAGE_LABEL: Record<VendorRenewalStage, string> =
@@ -26,7 +29,7 @@ export const VENDOR_RENEWAL_STAGE_LABEL: Record<VendorRenewalStage, string> =
 
 export const DEFAULT_VENDOR_RENEWAL_STAGE: VendorRenewalStage = "due_90"
 
-export const EXPIRING_WITHIN_90_DAYS_LABEL = "Expiring within 90 days"
+export const EXPIRING_WITHIN_90_DAYS_LABEL = `Expiring within ${NEAR_WINDOW_DAYS} days`
 
 export function vendorRenewalStage(c: {
   daysUntilExpiry: number

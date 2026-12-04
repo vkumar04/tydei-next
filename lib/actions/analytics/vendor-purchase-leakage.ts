@@ -7,6 +7,7 @@ import { contractDivisionVisibleSql } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import { type CogVarianceBand } from "@/lib/contracts/cog-variance-band"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
+import { PRICE_VARIANCE_VIOLATION_PCT } from "@/lib/contracts/price-variance"
 
 export type LeakageReason =
   | "OFF_CONTRACT"
@@ -100,7 +101,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
           WHEN any_active.has_any IS NULL THEN 'OFF_CONTRACT'::text
           WHEN any_in_period.has_any IS NULL THEN 'OUT_OF_PERIOD'::text
           WHEN match.unit_price IS NOT NULL
-               AND ABS((cog.unit_cost - match.unit_price) / NULLIF(match.unit_price, 0)) >= 0.05
+               AND ABS((cog.unit_cost - match.unit_price) / NULLIF(match.unit_price, 0)) > ${PRICE_VARIANCE_VIOLATION_PCT / 100}
             THEN 'PRICE_VARIANCE'::text
           ELSE NULL
         END AS reason,
@@ -161,8 +162,8 @@ async function _getVendorPurchaseLeakageImpl(input: {
       extended_price,
       reason::text AS reason,
       CASE
-        WHEN reason = 'PRICE_VARIANCE' AND variance_pct >= 5  THEN 'significant_overcharge'
-        WHEN reason = 'PRICE_VARIANCE' AND variance_pct <= -5 THEN 'significant_discount'
+        WHEN reason = 'PRICE_VARIANCE' AND variance_pct > 0 THEN 'significant_overcharge'
+        WHEN reason = 'PRICE_VARIANCE' AND variance_pct < 0 THEN 'significant_discount'
         ELSE NULL
       END AS band,
       contract_price,
@@ -191,7 +192,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
           WHEN any_active.has_any IS NULL THEN 'OFF_CONTRACT'
           WHEN any_in_period.has_any IS NULL THEN 'OUT_OF_PERIOD'
           WHEN match.unit_price IS NOT NULL
-               AND ABS((cog."unitCost" - match.unit_price) / NULLIF(match.unit_price, 0)) >= 0.05
+               AND ABS((cog."unitCost" - match.unit_price) / NULLIF(match.unit_price, 0)) > ${PRICE_VARIANCE_VIOLATION_PCT / 100}
             THEN 'PRICE_VARIANCE'
           ELSE NULL
         END AS reason

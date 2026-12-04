@@ -60,4 +60,34 @@ describe("priceDiscrepancyCsv", () => {
     expect(uom["Held for Review"]).toBe("Unit mismatch")
     expect(uom["Unit of Measure Mismatch"]).toBe("Yes")
   })
+
+  it("exports the per-line variance dollars and the 2% / 5% severity label, and none for a held row", () => {
+    const [priced, review, held] = parse(
+      priceDiscrepancyCsv([
+        row({ id: "p" }),
+        row({ id: "r", invoicePrice: 104, variancePercent: 4, quantity: 10, varianceBand: "minor_overcharge" }),
+        row({
+          id: "u",
+          variancePercent: null,
+          varianceBand: null,
+          uomMismatch: true,
+          priceDiscrepancyReason: "uom_mismatch",
+        }),
+      ]),
+    )
+    expect(priced["Variance $ (line)"]).toBe("40.00")
+    expect(priced.Severity).toBe("Violation (over 5%)")
+    expect(review["Variance $ (line)"]).toBe("40.00")
+    expect(review.Severity).toBe("Review (over 2–5%)")
+    expect(held["Variance $ (line)"]).toBe("")
+    expect(held.Severity).toBe("")
+  })
+
+  it("leaves the line variance blank for a zero or negative quantity, as computeCogSavings does", () => {
+    const [zero, negative] = parse(
+      priceDiscrepancyCsv([row({ id: "z", quantity: 0 }), row({ id: "n", quantity: -3 })]),
+    )
+    expect(zero["Variance $ (line)"]).toBe("")
+    expect(negative["Variance $ (line)"]).toBe("")
+  })
 })

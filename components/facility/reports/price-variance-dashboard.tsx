@@ -34,30 +34,34 @@ import {
   formatPercent,
 } from "@/lib/formatting"
 import { AlertTriangle, DollarSign, FileWarning, TrendingUp } from "lucide-react"
+import {
+  PRICE_VARIANCE_REVIEW_PCT,
+  PRICE_VARIANCE_VIOLATION_PCT,
+} from "@/lib/contracts/price-variance"
 
 export type Severity = "minor" | "moderate" | "major"
 
 export const SEVERITY_ORDER = ["major", "moderate", "minor"] as const satisfies
   readonly Severity[]
 
-const SEVERITY_META: Record<
+export const SEVERITY_META: Record<
   Severity,
   { label: string; className: string; dot: string }
 > = {
   minor: {
-    label: "Minor (<2%)",
+    label: `Within ±${PRICE_VARIANCE_REVIEW_PCT}%`,
     className:
       "bg-green-100 text-green-700 border-0 dark:bg-green-900 dark:text-green-300",
     dot: "bg-green-500",
   },
   moderate: {
-    label: "Moderate (2–10%)",
+    label: `${PRICE_VARIANCE_REVIEW_PCT}–${PRICE_VARIANCE_VIOLATION_PCT}% (either direction)`,
     className:
       "bg-amber-100 text-amber-700 border-0 dark:bg-amber-900 dark:text-amber-300",
     dot: "bg-amber-500",
   },
   major: {
-    label: "Major (≥10%)",
+    label: `Over ${PRICE_VARIANCE_VIOLATION_PCT}% (either direction)`,
     className:
       "bg-red-100 text-red-700 border-0 dark:bg-red-900 dark:text-red-300",
     dot: "bg-red-500",
@@ -100,7 +104,7 @@ export function buildSeverityCardScopeLine(input: {
     )
   }
   if (input.severity === "minor" && input.lines === 0) {
-    parts.push("within ±2% counts as on-contract, not a discrepancy")
+    parts.push(`within ±${PRICE_VARIANCE_REVIEW_PCT}% counts as on-contract, not a discrepancy`)
   }
   return parts.join(" · ")
 }
@@ -186,7 +190,7 @@ export function buildMajorLineNotice(input: {
   if (input.total <= input.shown) return null
   return (
     `Top ${formatNumber(input.shown)} of ${formatNumber(input.total)} ` +
-    `major-severity lines, ranked by absolute dollar impact — the largest ` +
+    `lines over ${PRICE_VARIANCE_VIOLATION_PCT}% in either direction, ranked by absolute dollar impact — the largest ` +
     `overcharges and the largest discounts both qualify. Band totals above ` +
     `cover all ${formatNumber(input.total)}.`
   )
@@ -195,9 +199,10 @@ export function buildMajorLineNotice(input: {
 export function buildMajorLineEmptyMessage(input: {
   majorLines: number
 }): string {
-  if (input.majorLines <= 0) return "No major-severity lines detected. Good news!"
+  if (input.majorLines <= 0)
+    return `No lines over ${PRICE_VARIANCE_VIOLATION_PCT}% in either direction. Good news!`
   return (
-    `All ${formatNumber(input.majorLines)} major-severity lines carry no ` +
+    `All ${formatNumber(input.majorLines)} lines over ${PRICE_VARIANCE_VIOLATION_PCT}% carry no ` +
     `dollar figure — their savings amount was suppressed as untrustworthy ` +
     `(a kit matched against a component) or is exactly $0 — so there is ` +
     `nothing to rank by dollar impact. The band totals above still count ` +
@@ -420,7 +425,7 @@ export function PriceVarianceDashboard({
                     <TableHead className="text-right">Over contract</TableHead>
                     <TableHead className="text-right">Under contract</TableHead>
                     <TableHead className="text-right">Lines</TableHead>
-                    <TableHead className="text-right">Major</TableHead>
+                    <TableHead className="text-right">Over {PRICE_VARIANCE_VIOLATION_PCT}%</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -483,7 +488,7 @@ export function PriceVarianceDashboard({
 
       <Card>
         <CardHeader>
-          <CardTitle>Top major-severity lines</CardTitle>
+          <CardTitle>Top lines over {PRICE_VARIANCE_VIOLATION_PCT}% (either direction)</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           {majorNotice && (

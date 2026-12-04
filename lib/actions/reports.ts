@@ -11,6 +11,9 @@ import { buildReportDataRows } from "@/lib/reports/report-data-core"
 import { reportAsOf, withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { cogPriceVarianceBand } from "@/lib/contracts/cog-variance-band"
+import {
+  PRICE_VARIANCE_SEVERITY_BAND_WHERE as SEVERITY_BAND_WHERE,
+} from "@/lib/reports/price-variance-bands"
 import { reportContractWhere } from "@/lib/reports/report-contract-scope"
 import {
   PRICE_DISCREPANCY_SUPPRESSED_WHERE,
@@ -286,19 +289,6 @@ export async function getPriceDiscrepancies(_facilityId?: string) {
     }),
   )
 }
-
-const SEVERITY_BAND_WHERE = {
-  minor: { variancePercent: { gt: -2, lt: 2 } },
-  moderate: {
-    OR: [
-      { variancePercent: { gte: 2, lt: 10 } },
-      { variancePercent: { gt: -10, lte: -2 } },
-    ],
-  },
-  major: {
-    OR: [{ variancePercent: { gte: 10 } }, { variancePercent: { lte: -10 } }],
-  },
-} satisfies Record<string, Prisma.COGRecordWhereInput>
 
 type PriceVarianceSeverity = keyof typeof SEVERITY_BAND_WHERE
 

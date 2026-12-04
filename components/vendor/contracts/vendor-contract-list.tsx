@@ -190,6 +190,7 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
         totalValue={totalValue}
         submittedForReview={submittedForReview}
         expiringSoon={expiringSoon}
+        expiringSoonWindowDays={portfolio?.expiringSoonWindowDays}
         isLoading={isLoading}
       />
 

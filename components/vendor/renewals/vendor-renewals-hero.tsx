@@ -5,6 +5,7 @@ import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { renewalsHeadline } from "@/lib/renewals/hero-summary"
 import { EXPIRING_WITHIN_90_DAYS_LABEL } from "@/lib/renewals/vendor-stages"
+import { CONTRACT_EXPIRING_WINDOW_DAYS } from "@/lib/contracts/lifecycle-status"
 
 export interface VendorRenewalsHeroStats {
   overdue: number
@@ -104,7 +105,9 @@ export function VendorRenewalsHero({ stats }: VendorRenewalsHeroProps) {
           label={EXPIRING_WITHIN_90_DAYS_LABEL}
           value={expiringWithin90.toString()}
           sublabel={
-            expiringWithin90 > 0 ? "in the next 90 days" : "none in window"
+            expiringWithin90 > 0
+              ? `in the next ${CONTRACT_EXPIRING_WINDOW_DAYS} days`
+              : "none in window"
           }
           tone={expiringWithin90 > 0 ? "negative" : "muted"}
         />

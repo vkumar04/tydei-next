@@ -90,17 +90,20 @@ describe("getContractStats — hero numbers are scope-wide", () => {
     expect(stats.expiringSoon).toBe(0)
   })
 
-  it("counts expiring-soon inside the reported window only", async () => {
+  it("counts expiring-soon inside the 90-day window only", async () => {
     findManyMock.mockResolvedValueOnce([
       row("active", 10),
       row("expiring", 25),
       row("active", 45),
+      row("active", 89),
+      row("active", 91),
+      row("expiring", 150),
       row("active", -3),
       row("expired", 10),
     ])
     const stats = await getContractStats({})
-    expect(stats.expiringSoonWindowDays).toBe(30)
-    expect(stats.expiringSoon).toBe(2)
+    expect(stats.expiringSoonWindowDays).toBe(90)
+    expect(stats.expiringSoon).toBe(4)
   })
 
   it("applies the requested facilityScope to every hero number", async () => {

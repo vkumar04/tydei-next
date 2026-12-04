@@ -1,3 +1,5 @@
+import { severityFor, type VarianceSeverity } from "@/lib/contracts/price-variance"
+
 export interface POLineInput {
   id: string
   vendorItemNo: string | null
@@ -10,7 +12,7 @@ export interface ContractPriceLookupEntry {
   unitPrice: number
 }
 
-export type EnrichmentSeverity = "acceptable" | "warning" | "critical"
+export type EnrichmentSeverity = VarianceSeverity
 
 export interface EnrichedPOLine {
   id: string
@@ -22,12 +24,6 @@ export interface EnrichedPOLine {
   variance: number | null
   variancePercent: number | null
   severity: EnrichmentSeverity | null
-}
-
-function severityFor(absPercent: number): EnrichmentSeverity {
-  if (absPercent <= 2) return "acceptable"
-  if (absPercent <= 5) return "warning"
-  return "critical"
 }
 
 export function enrichPOLines(input: {

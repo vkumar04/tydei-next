@@ -1,3 +1,4 @@
+import { PRICE_VARIANCE_VIOLATION_PCT } from "@/lib/contracts/price-variance"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 
 export type ComplianceViolation =
@@ -35,7 +36,7 @@ export interface ComplianceRateResult {
   violationCounts: Record<ComplianceViolation, number>
 }
 
-export const PRICE_VARIANCE_TOLERANCE = 0.05
+export const PRICE_VARIANCE_TOLERANCE = PRICE_VARIANCE_VIOLATION_PCT / 100
 
 const normalizedSetCache = new WeakMap<Set<string>, Set<string>>()
 const normalizedMapCache = new WeakMap<Map<string, number>, Map<string, number>>()

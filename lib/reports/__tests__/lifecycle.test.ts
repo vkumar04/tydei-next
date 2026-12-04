@@ -35,11 +35,14 @@ describe("computeContractLifecycleDistribution", () => {
     expect(d.active).toBe(0)
   })
 
-  it("treats explicit status=expiring as expiring", () => {
+  it("follows the dates for a stored status=expiring: inside 90 days it is expiring, beyond it is active", () => {
     const contracts: ContractForLifecycle[] = [
+      { status: "expiring", expirationDate: daysFromRef(60) },
       { status: "expiring", expirationDate: daysFromRef(200) },
     ]
-    expect(computeContractLifecycleDistribution(contracts, ref).expiring).toBe(1)
+    const d = computeContractLifecycleDistribution(contracts, ref)
+    expect(d.expiring).toBe(1)
+    expect(d.active).toBe(1)
   })
 
   it("treats status=expired as expired regardless of date", () => {

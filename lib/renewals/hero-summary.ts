@@ -82,5 +82,5 @@ export function renewalsHeadline(input: RenewalsHeadlineInput): string {
 export function renewalsScopeNote(input: RenewalsScopeNoteInput): string | null {
   const { listed, totalContracts, windowDays } = input
   if (totalContracts === null || listed >= totalContracts) return null
-  return `Showing ${listed} of ${contracts(totalContracts)}: those already expired or expiring within ${windowDays} days. Drafts, pending, evergreen, and later-expiring contracts are not listed.`
+  return `Showing ${listed} of ${contracts(totalContracts)}: those already expired or up for renewal within ${windowDays} days. Drafts, pending, evergreen, and later-expiring contracts are not listed.`
 }

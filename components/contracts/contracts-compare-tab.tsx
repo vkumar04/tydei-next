@@ -5,7 +5,11 @@ import { useMemo } from "react"
 import { ArrowLeftRight, Check } from "lucide-react"
 import type { useContracts } from "@/hooks/use-contracts"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
-import { effectiveContractStatus } from "@/lib/contracts/lifecycle-status"
+import {
+  classifyExpirationSeverity,
+  effectiveContractStatus,
+  isWithinExpiringWindow,
+} from "@/lib/contracts/lifecycle-status"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -582,11 +586,11 @@ function CompareContractTermsCard({ contracts }: { contracts: ContractRow[] }) {
           const cls =
             days < 0
               ? "text-red-600 dark:text-red-400"
-              : days < 30
-                ? "text-amber-600 dark:text-amber-400"
-                : days < 180
+              : !isWithinExpiringWindow(days)
+                ? "text-foreground"
+                : classifyExpirationSeverity(days) === "low"
                   ? "text-yellow-600 dark:text-yellow-400"
-                  : "text-foreground"
+                  : "text-amber-600 dark:text-amber-400"
           return (
             <span className={`font-medium ${cls}`}>
               {Number.isFinite(days) ? `${days} days` : "—"}
@@ -600,7 +604,7 @@ function CompareContractTermsCard({ contracts }: { contracts: ContractRow[] }) {
         contracts={contracts}
         cell={(c) => {
           const days = daysUntil(c.expirationDate)
-          if (days > 0 && days < 180) {
+          if (isWithinExpiringWindow(days)) {
             return (
               <Badge
                 variant="secondary"

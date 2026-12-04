@@ -15,7 +15,10 @@ import { formatDateRange, formatCurrency, formatPercent } from "@/lib/formatting
 import { Activity, AlertTriangle, PieChart, Target } from "lucide-react"
 import { getContractPerformance } from "@/lib/actions/contracts/performance-read"
 import { getCategoryMarketShareForVendor } from "@/lib/actions/cog/category-market-share"
-import { getCarveOutRebate } from "@/lib/actions/contracts/carve-out"
+import {
+  getCarveOutRebateSummary,
+  type CarveOutRebateSummary,
+} from "@/lib/actions/contracts/carve-out"
 import { queryKeys } from "@/lib/query-keys"
 import { utilizationPaidShareNote } from "@/lib/contracts/term-tier-basis"
 import { renewalRiskWeightsNote } from "@/lib/contracts/renewal-risk-display"
@@ -50,13 +53,15 @@ export function ContractPerformanceCard({
 
   const { data: carveOut } = useQuery({
     queryKey: queryKeys.contracts.performanceCarveout(contractId),
-    queryFn: () => getCarveOutRebate(contractId),
+    queryFn: () => getCarveOutRebateSummary(contractId),
   })
 
   if (isLoading || !data) return null
-  const carveOutLineCount = carveOut?.carveOutLines?.length ?? 0
+  const carveOutLineCount = carveOut?.carvedOutSkuCount ?? 0
   const hasCarveOut =
-    !!carveOut && (carveOut.rebateEarned > 0 || carveOutLineCount > 0)
+    !!carveOut &&
+    carveOut.hasCarveOutTerm &&
+    (carveOut.earned !== 0 || (carveOut.projected ?? 0) > 0 || carveOutLineCount > 0)
   const util = showProjections ? data.utilization : null
   const paidShareNote = util ? utilizationPaidShareNote(util.paidShare) : null
   if (!util && !data.renewalRisk && !vendorId && !hasCarveOut)
@@ -184,35 +189,7 @@ export function ContractPerformanceCard({
           </div>
         )}
         {hasCarveOut && carveOut && (
-          <div className="space-y-2 rounded-md border bg-card p-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-medium">
-                <Scissors className="h-3.5 w-3.5" />
-                Carve-out rebate
-              </div>
-              <span className="text-lg font-semibold tabular-nums">
-                {formatCurrency(carveOut.rebateEarned)}
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {carveOutLineCount} carved-out SKU
-              {carveOutLineCount === 1 ? "" : "s"} ·{" "}
-              {formatCurrency(carveOut.eligibleSpend)} eligible spend
-            </p>
-            {carveOut.eligibleSpend > 0 && (
-              <p className="text-xs text-muted-foreground">
-                Effective carve-out rate:{" "}
-                <span className="font-medium tabular-nums text-foreground">
-                  {(
-                    (carveOut.rebateEarned / carveOut.eligibleSpend) *
-                    100
-                  ).toFixed(1)}
-                  %
-                </span>{" "}
-                of eligible spend
-              </p>
-            )}
-          </div>
+          <CarveOutRebateSection summary={carveOut} />
         )}
         {vendorId && (
           <div className="space-y-2">
@@ -351,5 +328,45 @@ export function ContractPerformanceCard({
         )}
       </CardContent>
     </Card>
+  )
+}
+
+export function CarveOutRebateSection({
+  summary,
+}: {
+  summary: CarveOutRebateSummary
+}) {
+  return (
+    <div className="space-y-2 rounded-md border bg-card p-3">
+      <div className="flex items-center gap-2 text-sm font-medium">
+        <Scissors className="h-3.5 w-3.5" />
+        Carve-out rebate
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <p className="text-xs text-muted-foreground">Earned (closed periods)</p>
+          <p className="text-lg font-semibold tabular-nums">
+            {formatCurrency(summary.earned)}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-muted-foreground">Projected (open period)</p>
+          <p className="text-lg font-semibold tabular-nums">
+            {summary.projected != null ? formatCurrency(summary.projected) : "—"}
+          </p>
+          {summary.projectedPeriodStart && summary.projectedPeriodEnd && (
+            <p className="text-xs text-muted-foreground">
+              {formatDateRange(summary.projectedPeriodStart, summary.projectedPeriodEnd)}
+            </p>
+          )}
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {summary.carvedOutSkuCount} carved-out SKU
+        {summary.carvedOutSkuCount === 1 ? "" : "s"} · earned is the rebate
+        ledger; projected is spend so far in the open period and is not earned
+        until it closes.
+      </p>
+    </div>
   )
 }

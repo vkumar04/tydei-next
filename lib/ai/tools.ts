@@ -15,6 +15,7 @@ import {
   withBucketedRebates,
 } from "@/lib/reports/rebate-period-buckets"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
+import { loadFacilityAiContractPerformance } from "@/lib/ai/facility-contract-performance"
 
 export type VendorChatToolContext = {
   vendorId: string
@@ -239,48 +240,14 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
   return {
     getContractPerformance: tool({
       description:
-        "Get contract spend, tier progress, and rebate data for a specific contract at your facility",
+        "Get a contract's earned, collected and outstanding rebates (from the rebate ledger) and the projected rebate for its open evaluation period, for a contract at your facility",
       inputSchema: z.object({
         contractId: z.string().describe("The contract ID to analyze"),
       }),
       execute: async ({ contractId }) => {
-        const contract = await prisma.contract.findFirst({
-          where: { id: contractId, facilityId: ctx.facilityId },
-          include: {
-            vendor: { select: { name: true } },
-            terms: { include: { tiers: true } },
-            periods: { orderBy: { periodStart: "desc" }, take: 4 },
-            rebates: {
-              select: {
-                payPeriodEnd: true,
-                rebateEarned: true,
-                collectionDate: true,
-                rebateCollected: true,
-              },
-            },
-          },
-        })
-        if (!contract) return { error: "Contract not found" }
-
-        return {
-          name: contract.name,
-          vendor: contract.vendor.name,
-          status: contract.status,
-          type: contract.contractType,
-          effectiveDate: contract.effectiveDate.toISOString().slice(0, 10),
-          expirationDate: contract.expirationDate.toISOString().slice(0, 10),
-          termsCount: contract.terms.length,
-          recentPeriods: withBucketedRebates(
-            contract.periods,
-            contract.rebates,
-          ).map((p) => ({
-            start: p.periodStart.toISOString().slice(0, 10),
-            end: p.periodEnd.toISOString().slice(0, 10),
-            spend: Number(p.totalSpend),
-            rebateEarned: p.rebateEarned,
-            currentTier: p.tierAchieved,
-          })),
-        }
+        const performance = await loadFacilityAiContractPerformance(contractId, ctx.facilityId)
+        if (!performance) return { error: "Contract not found" }
+        return performance
       },
     }),
 
@@ -327,67 +294,44 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
 
     getRebateProjection: tool({
       description:
-        "Get projected rebate for a contract's current period (must be a contract at your facility)",
+        "Get the projected rebate for a contract's open evaluation period, its current tier and the spend to the next tier (must be a contract at your facility)",
       inputSchema: z.object({
         contractId: z.string().describe("The contract ID"),
       }),
       execute: async ({ contractId }) => {
-        const latestPeriod = await prisma.contractPeriod.findFirst({
-          where: {
-            contractId,
-            contract: { facilityId: ctx.facilityId },
-          },
-          orderBy: { periodStart: "desc" },
-          include: {
-            contract: {
-              include: {
-                terms: {
-                  include: { tiers: { orderBy: { tierNumber: "asc" } } },
-                },
-                rebates: {
-                  select: {
-                    payPeriodEnd: true,
-                    rebateEarned: true,
-                    collectionDate: true,
-                    rebateCollected: true,
-                  },
-                },
-              },
-            },
-          },
-        })
-
-        if (!latestPeriod) return { error: "No performance period found" }
-
-        const currentSpend = Number(latestPeriod.totalSpend)
-        const term = latestPeriod.contract.terms[0]
-        const tiers = term?.tiers ?? []
-        const currentTier = resolveTierBy(
-          currentSpend,
-          tiers,
-          (t) => Number(t.spendMin ?? 0),
-          "EXCLUSIVE",
-        )
-        const nextTier = tiers.find(
-          (t) => Number(t.spendMin ?? 0) > currentSpend
-        )
-
+        const performance = await loadFacilityAiContractPerformance(contractId, ctx.facilityId)
+        if (!performance) return { error: "Contract not found" }
+        const lead =
+          performance.openPeriods.find((t) => t.nextTierNumber != null) ??
+          performance.openPeriods[0] ??
+          null
+        if (!lead) {
+          if (performance.projectedOpenPeriodRebate == null) {
+            return {
+              error: "No open evaluation period for this contract",
+              rebateEarned: performance.rebateEarned,
+            }
+          }
+          return {
+            projectedRebate: performance.projectedOpenPeriodRebate,
+            projectionLabel: performance.projectionLabel,
+            rebateEarned: performance.rebateEarned,
+            terms: [],
+          }
+        }
         return {
-          currentSpend,
-          currentTierNumber: currentTier?.tierNumber ?? 0,
-          currentRebateValue: currentTier
-            ? toDisplayRebateValue(
-                String(currentTier.rebateType ?? "percent_of_spend"),
-                Number(currentTier.rebateValue),
-              )
-            : 0,
-          rebateEarned: bucketRebatesByPeriod(latestPeriod.contract.rebates, [
-            latestPeriod,
-          ])[0].rebateEarned,
-          nextTierSpendMin: nextTier ? Number(nextTier.spendMin) : null,
-          spendToNextTier: nextTier
-            ? Number(nextTier.spendMin ?? 0) - currentSpend
-            : null,
+          projectedRebate: performance.projectedOpenPeriodRebate,
+          projectionLabel: performance.projectionLabel,
+          periodStart: lead.periodStart,
+          periodEnd: lead.periodEnd,
+          currentSpend: lead.tierSpend,
+          currentTierNumber: lead.currentTier,
+          nextTierNumber: lead.nextTierNumber,
+          nextTierSpendMin: lead.nextTierSpendMin,
+          spendToNextTier: lead.spendToNextTier,
+          additionalRebateAtNextTier: lead.additionalRebateAtNextTier,
+          rebateEarned: performance.rebateEarned,
+          terms: performance.openPeriods,
         }
       },
     }),
