@@ -1,6 +1,7 @@
 import {
   avgMarginPerPricedCase,
   pricedCaseMargin,
+  surgeonMarginPct,
   type PricedMarginCase,
 } from "./priced-margin"
 import { supplyCompliancePercent, type CaseSupplyCompliance } from "./compliance"
@@ -50,8 +51,11 @@ export function aggregateSurgeonComparison(
       estimatedCases: priced.split.estimatedCaseCount,
       avgSpendPerCase: totalSpend / list.length,
       avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
-      marginPercent: priced.marginPct,
-      contractedMarginPercent: priced.split.contractedMarginPct,
+      marginPercent: surgeonMarginPct(priced.marginPct, priced.pricedCaseCount),
+      contractedMarginPercent: surgeonMarginPct(
+        priced.split.contractedMarginPct,
+        priced.pricedCaseCount,
+      ),
       contractComplianceRate: supplyCompliancePercent(
         list.map((c) => c.supplyCompliance),
       ),
@@ -70,7 +74,7 @@ export function procedureAvgMarginPerPricedCase(
 
 export interface VendorSwitchScenario {
   spendDiff: number
-  annualSavings: number
+  savingsOverCases: number
   marginImprovement: number | null
 }
 
@@ -81,7 +85,7 @@ export function vendorSwitchScenario(
   const spendDiff = from.avgSpendPerCase - to.avgSpendPerCase
   return {
     spendDiff,
-    annualSavings: spendDiff * from.totalCases,
+    savingsOverCases: spendDiff * from.totalCases,
     marginImprovement:
       from.marginPercent === null || to.marginPercent === null
         ? null

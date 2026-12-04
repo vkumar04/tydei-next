@@ -293,7 +293,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
     resetForm()
   }
 
-  const activeContracts = contracts?.filter((c) => c.status === "active") ?? []
+  const activeContracts = contracts?.filter((c) => c.inTermToday) ?? []
   const totalCptRates = contracts?.reduce((sum, c) => sum + c.cptRates.length, 0) ?? 0
 
   return (
@@ -326,6 +326,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
             <p className="text-2xl font-bold text-green-600 dark:text-green-400">
               {activeContracts.length}
             </p>
+            <p className="text-xs text-muted-foreground">active and in term today</p>
           </CardContent>
         </Card>
         <Card>

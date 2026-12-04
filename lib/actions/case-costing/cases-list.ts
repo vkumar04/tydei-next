@@ -8,6 +8,7 @@ import {
   scheduleContractName,
 } from "@/lib/case-costing/cpt-rate-map"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
+import type { Prisma } from "@/lib/generated/prisma/client"
 
 export interface GetCasesForFacilityFilters {
   dateFrom?: string | Date | null
@@ -22,26 +23,11 @@ export async function getCasesForFacility(
 ) {
   const { facility } = await requireFacility()
 
-  const dateFrom = toDate(filters.dateFrom)
-  const dateTo = toDate(filters.dateTo)
-  const limit = filters.limit ?? 500
+  const limit = filters.limit ?? CASE_LIST_LIMIT
 
   const [cases, cptRateSchedule] = await Promise.all([
     prisma.case.findMany({
-      where: {
-        facilityId: facility.id,
-        ...(dateFrom && { dateOfSurgery: { gte: dateFrom } }),
-        ...(dateTo && !dateFrom && { dateOfSurgery: { lte: dateTo } }),
-        ...(dateFrom && dateTo && { dateOfSurgery: { gte: dateFrom, lte: dateTo } }),
-        ...(filters.surgeons &&
-          filters.surgeons.length > 0 && {
-            surgeonName: { in: filters.surgeons },
-          }),
-        ...(filters.cptCodes &&
-          filters.cptCodes.length > 0 && {
-            primaryCptCode: { in: filters.cptCodes },
-          }),
-      },
+      where: caseListWhere(facility.id, filters),
       take: limit,
       orderBy: { dateOfSurgery: "desc" },
       include: {
@@ -91,6 +77,37 @@ export async function getCasesForFacility(
   })
 
   return serialize(withReimbursement)
+}
+
+const CASE_LIST_LIMIT = 500
+
+function caseListWhere(
+  facilityId: string,
+  filters: GetCasesForFacilityFilters,
+): Prisma.CaseWhereInput {
+  const dateFrom = toDate(filters.dateFrom)
+  const dateTo = toDate(filters.dateTo)
+  return {
+    facilityId,
+    ...(dateFrom && { dateOfSurgery: { gte: dateFrom } }),
+    ...(dateTo && !dateFrom && { dateOfSurgery: { lte: dateTo } }),
+    ...(dateFrom && dateTo && { dateOfSurgery: { gte: dateFrom, lte: dateTo } }),
+    ...(filters.surgeons &&
+      filters.surgeons.length > 0 && {
+        surgeonName: { in: filters.surgeons },
+      }),
+    ...(filters.cptCodes &&
+      filters.cptCodes.length > 0 && {
+        primaryCptCode: { in: filters.cptCodes },
+      }),
+  }
+}
+
+export async function countCasesForFacility(
+  filters: GetCasesForFacilityFilters = {},
+): Promise<number> {
+  const { facility } = await requireFacility()
+  return prisma.case.count({ where: caseListWhere(facility.id, filters) })
 }
 
 function toDate(v: string | Date | null | undefined): Date | null {

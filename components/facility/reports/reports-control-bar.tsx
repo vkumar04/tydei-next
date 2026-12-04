@@ -12,7 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { DateRangePicker } from "@/components/shared/forms/date-range-picker"
-import { reportMonthsRange } from "@/lib/reports/date-presets"
+import { reportMonthsRange, reportYearToDateRange } from "@/lib/reports/date-presets"
 import { contractStatusLabel, contractTypeLabel } from "@/lib/reports/labels"
 import type { ReportsContract, ReportsDateRange } from "./reports-types"
 
@@ -56,10 +56,13 @@ export function ReportsControlBar({
     [contracts, selectedContractId],
   )
 
-  const presets = DATE_PRESETS.map((p) => ({
-    label: p.label,
-    range: reportMonthsRange(p.months),
-  }))
+  const presets = [
+    { label: "YTD", range: reportYearToDateRange() },
+    ...DATE_PRESETS.map((p) => ({
+      label: p.label,
+      range: reportMonthsRange(p.months),
+    })),
+  ]
 
   return (
     <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-5">

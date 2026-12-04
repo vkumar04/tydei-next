@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
 import { ReportPeriodTable } from "@/components/facility/reports/report-period-table"
 import type { ContractPeriodRow } from "@/components/facility/reports/report-columns"
@@ -14,51 +16,41 @@ const PERIOD: ContractPeriodRow = {
   paymentExpected: 5_000,
   paymentActual: 4_800,
   tierAchieved: 1,
-} as ContractPeriodRow
-
-function headers(reportType: string): string[] {
-  const html = renderToStaticMarkup(
-    <ReportPeriodTable periods={[PERIOD]} reportType={reportType} />,
-  )
-  return [...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1].trim())
 }
 
-function cells(reportType: string): string[] {
-  const html = renderToStaticMarkup(
-    <ReportPeriodTable periods={[PERIOD]} reportType={reportType} />,
-  )
+function render(): string {
+  return renderToStaticMarkup(<ReportPeriodTable periods={[PERIOD]} />)
+}
+
+function headers(): string[] {
+  return [...render().matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1].trim())
+}
+
+function cells(): string[] {
+  const html = render()
   const body = html.slice(html.indexOf("<tbody>"), html.indexOf("</tbody>"))
   return [...body.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1].trim())
 }
 
-describe("report period tables carry no false labels", () => {
-  it.each(["capital", "service"])("%s: rebate columns are named as rebates, not balances", (type) => {
-    const h = headers(type)
-    expect(h).not.toContain("Balance (Expected)")
-    expect(h).not.toContain("Balance (Actual)")
-    expect(h).toEqual([
-      "#",
-      "Period",
-      "Payment (Expected)",
-      "Rebate (Collected on Earned)",
-      "Payments (Actual)",
-      "Rebate (Earned)",
-    ])
-    expect(cells(type).slice(2)).toEqual(["$5,000", "$400", "$4,800", "$900"])
+describe("report period tables print only columns with real data (x-report-dead-columns)", () => {
+  it("has no Volume, Payment or Balance columns, for every contract type", () => {
+    const h = headers()
+    expect(h).toEqual(["#", "Period", "Spend", "Rebate Earned", "Rebate Collected (on Earned)"])
+    for (const dead of ["Volume", "Vol. Actual", "Payment", "Balance"]) {
+      expect(h.some((x) => x.includes(dead))).toBe(false)
+    }
+    expect(cells().slice(2)).toEqual(["$12,345", "$900", "$400"])
   })
 
-  it("tie-in: no target columns that only repeat the actuals", () => {
-    const h = headers("tie_in")
-    expect(h).not.toContain("Spend Target")
-    expect(h).not.toContain("Vol. Target")
-    expect(h.slice(2)).toEqual([
-      "Spend Actual",
-      "Vol. Actual",
-      "Rebate Earned",
-      "Rebate (Collected on Earned)",
-      "Payment Actual",
-      "Balance",
-    ])
-    expect(cells("tie_in").slice(2, 4)).toEqual(["$12,345", "17"])
+  it("the per-type summary drops Volume, payment, variance and running balance", () => {
+    const src = readFileSync(
+      join(process.cwd(), "components/facility/reports/reports-per-type-tab.tsx"),
+      "utf8",
+    )
+    for (const dead of ["Volume", "Payment Expected", "Payment Actual", "Variance", "Balance</th>"]) {
+      expect(src).not.toContain(dead)
+    }
+    expect(src).toContain("Earned in Range")
+    expect(src).toContain("Collected on Those Rebates")
   })
 })

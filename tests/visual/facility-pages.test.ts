@@ -259,7 +259,8 @@ test("ai agent page loads with its chat tabs", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "AI Assistant" }).first(),
   ).toBeVisible({ timeout: 15_000 })
-  await expectTabs(page, ["Chat", "Documents", "Reports"])
+  await expectTabs(page, ["Chat", "Documents"])
+  await expect(page.getByRole("tab", { name: "Reports" })).toHaveCount(0)
 })
 
 test("rebate optimizer page loads with its analysis tabs", async ({ page }) => {

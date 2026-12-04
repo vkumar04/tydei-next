@@ -24,6 +24,7 @@ import {
   type PendingPOStatusChange,
 } from "./po-status-confirm-dialog"
 import { poContractLabel } from "@/lib/purchase-orders/labels"
+import type { POContractScope } from "@/lib/purchase-orders/list-where"
 import { toast } from "sonner"
 import type { POStatus } from "@/lib/generated/prisma/client"
 import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
@@ -38,6 +39,13 @@ interface POListProps {
 
 type TabValue = "all" | "on-contract" | "off-contract" | "pending"
 
+const TAB_CONTRACT_SCOPE: Record<TabValue, POContractScope | undefined> = {
+  all: undefined,
+  "on-contract": "on",
+  "off-contract": "off",
+  pending: undefined,
+}
+
 export function POList({ facilityId }: POListProps) {
   const [tab, setTab] = useState<TabValue>("all")
   const [status, setStatus] = useState<POStatus | "all">("all")
@@ -50,8 +58,9 @@ export function POList({ facilityId }: POListProps) {
     useState<PendingPOStatusChange | null>(null)
 
   const { data, isLoading } = usePurchaseOrders(facilityId, {
-    status: status === "all" ? undefined : status,
+    status: tab === "pending" ? "pending" : status === "all" ? undefined : status,
     vendorId: vendorId === "all" ? undefined : vendorId,
+    contractScope: TAB_CONTRACT_SCOPE[tab],
     page,
     pageSize: PO_LIST_PAGE_SIZE,
   })
@@ -75,11 +84,11 @@ export function POList({ facilityId }: POListProps) {
     setPage(1)
   }
 
-  const tabCounts = {
-    all: stats?.allCount ?? 0,
-    onContract: stats?.listOnContractCount ?? 0,
-    offContract: stats?.listOffContractCount ?? 0,
-    pending: stats?.statusCounts?.pending ?? 0,
+  const tabCounts = stats?.tabCounts ?? { all: 0, onContract: 0, offContract: 0, pending: 0 }
+
+  const handleTabChange = (next: TabValue) => {
+    setTab(next)
+    setPage(1)
   }
 
   const requestStatusChange = (po: POTableRow, next: POStatus) => {
@@ -93,9 +102,6 @@ export function POList({ facilityId }: POListProps) {
   const visibleOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return orders.filter((po) => {
-      if (tab === "on-contract" && po.isOffContract) return false
-      if (tab === "off-contract" && !po.isOffContract) return false
-      if (tab === "pending" && po.status !== "pending") return false
       if (q) {
         if (
           !po.poNumber.toLowerCase().includes(q) &&
@@ -106,7 +112,7 @@ export function POList({ facilityId }: POListProps) {
       }
       return true
     })
-  }, [orders, tab, searchQuery])
+  }, [orders, searchQuery])
 
   const isEmpty =
     !statsLoading &&
@@ -221,7 +227,7 @@ export function POList({ facilityId }: POListProps) {
             onNewPO={() => setNewPOOpen(true)}
           />
 
-          <Tabs value={tab} onValueChange={(v) => setTab(v as TabValue)}>
+          <Tabs value={tab} onValueChange={(v) => handleTabChange(v as TabValue)}>
             <TabsList>
               <TabsTrigger value="all">
                 All ({tabCounts.all})

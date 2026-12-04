@@ -2,7 +2,7 @@
 
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
-import { formatCompliancePercent } from "@/lib/case-costing/compliance"
+import { complianceBadgeVariant, formatCompliancePercent } from "@/lib/case-costing/compliance"
 
 export interface RebateContributionRow {
   name: string
@@ -71,7 +71,7 @@ export const rebateContributionColumns: ColumnDef<RebateContributionRow>[] = [
       }
       return (
         <Badge
-          variant={rate >= 80 ? "default" : rate >= 50 ? "secondary" : "destructive"}
+          variant={complianceBadgeVariant(rate)}
         >
           {formatCompliancePercent(rate)}
         </Badge>

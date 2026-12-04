@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query"
 import {
+  countCasesForFacility,
   getCasesForFacility,
   type GetCasesForFacilityFilters,
 } from "@/lib/actions/case-costing/cases-list"
@@ -17,6 +18,11 @@ export const caseCostingQueries = {
     queryOptions({
       queryKey: queryKeys.cases.costingCases(facilityId, filters),
       queryFn: () => getCasesForFacility(filters),
+    }),
+  casesCount: (facilityId: string, filters: GetCasesForFacilityFilters) =>
+    queryOptions({
+      queryKey: [...queryKeys.cases.costingCases(facilityId, filters), "count"],
+      queryFn: () => countCasesForFacility(filters),
     }),
   surgeonScorecards: (facilityId: string) =>
     queryOptions({

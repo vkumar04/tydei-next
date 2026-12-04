@@ -1,5 +1,6 @@
 "use client"
 
+import { listPriceSumHint, sumListPrices } from "@/lib/contracts/list-price-sum"
 import { newRowKey } from "@/hooks/use-row-keys"
 import { useState, useCallback, useTransition } from "react"
 import { useRouter } from "next/navigation"
@@ -200,15 +201,12 @@ export function VendorContractSubmission({
       const cats = Array.from(
         new Set(items.map((i) => i.category).filter((c): c is string => !!c)),
       )
-      const total = items.reduce((sum, i) => sum + i.unitPrice, 0)
+      const total = sumListPrices(items)
       setPricingItems(items)
       setPricingFileData({ total, categories: cats, itemCount: items.length })
-      if (total > 0 && !contractTotal) {
-        setContractTotal(total.toFixed(2))
-      }
       toast.success(`Loaded ${items.length} pricing items from ${fileName}`)
     },
-    [contractTotal],
+    [],
   )
 
   const stageVendorPricingItems = useCallback(
@@ -918,6 +916,7 @@ export function VendorContractSubmission({
             <FinancialDetailsCard
               contractTotal={contractTotal}
               onContractTotalChange={setContractTotal}
+              listPriceHint={listPriceSumHint(sumListPrices(pricingItems))}
             />
 
             <VendorPhase2FieldsCard

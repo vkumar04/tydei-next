@@ -6,6 +6,7 @@ import {
   reimbursementHeadline,
 } from "@/lib/case-costing/reimbursement-display"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { surgeonScoreInputsNote } from "@/lib/case-costing/score-calc"
 import { DataTable } from "@/components/shared/tables/data-table"
 import { EmptyState } from "@/components/shared/empty-state"
 import { User } from "lucide-react"
@@ -32,6 +33,9 @@ export function SurgeonsTab({
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Surgeon scorecards</CardTitle>
+          <p className="text-xs text-muted-foreground" data-testid="surgeon-score-inputs">
+            {surgeonScoreInputsNote(true)}
+          </p>
         </CardHeader>
         <CardContent>
           {!isLoading && scorecards.length === 0 ? (

@@ -1,3 +1,4 @@
+import { reportYearToDateRange } from "@/lib/reports/date-presets"
 import { NextResponse, type NextRequest } from "next/server"
 import { headers } from "next/headers"
 import { getActiveSession } from "@/lib/auth/active-session"
@@ -383,7 +384,7 @@ export async function POST(request: NextRequest) {
         if (facilityId !== userFacilityId) {
           return NextResponse.json({ error: "Forbidden" }, { status: 403 })
         }
-        const range = dateRange ?? getDefaultDateRange()
+        const range = dateRange ?? reportYearToDateRange()
         pdfBytes = await generateRebateReport(facilityId, range)
         filename = `rebate-report-${facilityId}.pdf`
         break
@@ -425,16 +426,5 @@ export async function POST(request: NextRequest) {
       { error: "Failed to generate PDF report" },
       { status: 500 }
     )
-  }
-}
-
-function getDefaultDateRange() {
-  const now = new Date()
-  const q = Math.floor(now.getMonth() / 3)
-  const from = new Date(now.getFullYear(), q * 3, 1)
-  const to = new Date(now.getFullYear(), q * 3 + 3, 0)
-  return {
-    from: from.toISOString().split("T")[0],
-    to: to.toISOString().split("T")[0],
   }
 }

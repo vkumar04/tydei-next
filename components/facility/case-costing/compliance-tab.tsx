@@ -1,5 +1,6 @@
 "use client"
 
+import { complianceBand } from "@/lib/case-costing/compliance"
 import { useMemo } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { DataTable } from "@/components/shared/tables/data-table"
@@ -73,11 +74,9 @@ export function ComplianceTab({ data, isLoading }: ComplianceTabProps) {
               label="Overall compliance"
               value={formatPercent(summary.compliancePercent, 1)}
               tone={
-                summary.compliancePercent >= 80
-                  ? "positive"
-                  : summary.compliancePercent >= 50
-                    ? "warn"
-                    : "negative"
+                ({ good: "positive", fair: "warn", poor: "negative" } as const)[
+                  complianceBand(summary.compliancePercent)
+                ]
               }
             />
           </div>

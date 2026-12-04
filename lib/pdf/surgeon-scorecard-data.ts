@@ -15,6 +15,7 @@ import { pricedCaseMargin, type PricedCaseMargin } from "@/lib/case-costing/pric
 export const UNKNOWN_SURGEON_REPORT_LABEL = "Unknown"
 
 export interface SurgeonScorecardReportData {
+  surgeonName: string | null
   totalCases: number
   totalSpend: number
   totalReimbursement: number
@@ -71,6 +72,7 @@ export async function loadSurgeonScorecardReportData(
   const totalReimbursement = input.reduce((s, c) => s + c.totalReimbursement, 0)
 
   return {
+    surgeonName: surgeonName ?? null,
     totalCases: input.length,
     totalSpend,
     totalReimbursement,

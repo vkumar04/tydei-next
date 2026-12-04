@@ -169,3 +169,17 @@ export function earnedRebateRate(
     ratePct: periodSpend > 0 ? (rebateEarned / periodSpend) * 100 : null,
   }
 }
+
+export function combineEarnedRateBases(bases: Iterable<EarnedRateBasis>): EarnedRateBasis {
+  let rebateEarned = 0
+  let periodSpend = 0
+  for (const b of bases) {
+    rebateEarned += b.rebateEarned
+    periodSpend += b.periodSpend
+  }
+  return {
+    rebateEarned,
+    periodSpend,
+    ratePct: periodSpend > 0 ? (rebateEarned / periodSpend) * 100 : null,
+  }
+}

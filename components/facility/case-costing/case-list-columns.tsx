@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils"
 import { formatCurrency, formatDate, formatPercent } from "@/lib/formatting"
 import type { ReimbursementBasis } from "@/lib/case-costing/reimbursement-basis"
 import { ReimbursementBasisBadge } from "./reimbursement-basis"
+import { complianceBadgeVariant } from "@/lib/case-costing/compliance"
 
 export interface CaseListRow {
   id: string
@@ -123,13 +124,7 @@ export const caseListColumns: ColumnDef<CaseListRow>[] = [
       return (
         <div className="flex items-center gap-2">
           <Badge
-            variant={
-              r.compliancePct >= 80
-                ? "default"
-                : r.compliancePct >= 50
-                  ? "secondary"
-                  : "destructive"
-            }
+            variant={complianceBadgeVariant(r.compliancePct)}
           >
             {formatPercent(r.compliancePct, 0)}
           </Badge>

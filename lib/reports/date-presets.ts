@@ -19,6 +19,10 @@ export function reportMonthsRange(
   return { from: isoLocalDate(from), to: isoLocalDate(now) }
 }
 
+export function reportYearToDateRange(now: Date = new Date()): ReportDateRange {
+  return { from: isoLocalDate(new Date(now.getFullYear(), 0, 1)), to: isoLocalDate(now) }
+}
+
 export function vendorsFromContracts(
   contracts: readonly { vendorId: string; vendorName: string }[],
 ): { id: string; name: string }[] {
