@@ -4,59 +4,63 @@ import {
   buildDiscrepancyTotalSubtitle,
 } from "@/components/facility/reports/price-discrepancy-table"
 
+const lsc = {
+  pricedLoaded: 1500,
+  pricedTotal: 42576,
+  pricedCap: 1500,
+  heldLoaded: 500,
+  heldTotal: 1416,
+  heldCap: 500,
+}
+
 describe("buildDiscrepancySampleNotice", () => {
-  it("names both numbers when the row list is a sample", () => {
-    const notice = buildDiscrepancySampleNotice({
-      loaded: 1500,
-      total: 4182,
-      cap: 1500,
-    })
-    expect(notice).toContain("1,500 of 4,182")
-    expect(notice).toContain("cover all 4,182")
-    expect(notice).toContain("capped at 1,500 rows")
+  it("states both caps and both totals", () => {
+    const notice = buildDiscrepancySampleNotice(lsc)
+    expect(notice).toContain("1,500 of 42,576 priced discrepancies")
+    expect(notice).toContain("500 of 1,416 lines held for review")
+    expect(notice).toContain("cover all 43,992")
+    expect(notice).toContain("capped at 1,500 priced rows and 500 held rows")
   })
 
-  it("says the sample is biased, not just short", () => {
-    const notice = buildDiscrepancySampleNotice({
-      loaded: 1500,
-      total: 4182,
-      cap: 1500,
-    })
+  it("says the priced sample is biased, not just short", () => {
+    const notice = buildDiscrepancySampleNotice(lsc)
     expect(notice).toContain("variance % descending")
     expect(notice).toContain("largest overcharges first")
     expect(notice).toContain("biased sample")
   })
 
+  it("names a held-only truncation when every priced row is loaded", () => {
+    const notice = buildDiscrepancySampleNotice({
+      ...lsc,
+      pricedLoaded: 900,
+      pricedTotal: 900,
+    })
+    expect(notice).toContain("Showing all 900 priced discrepancies")
+    expect(notice).toContain("500 of 1,416 lines held for review")
+    expect(notice).not.toContain("biased sample")
+  })
+
   it("stays silent when the table already shows everything", () => {
     expect(
-      buildDiscrepancySampleNotice({ loaded: 1135, total: 1135, cap: 1500 }),
-    ).toBeNull()
-    expect(
-      buildDiscrepancySampleNotice({ loaded: 12, total: 3, cap: 1500 }),
-    ).toBeNull()
-  })
-
-  it("stays silent while the facility-wide total is still unknown", () => {
-    expect(
       buildDiscrepancySampleNotice({
-        loaded: 1500,
-        total: undefined,
-        cap: undefined,
+        ...lsc,
+        pricedLoaded: 1135,
+        pricedTotal: 1135,
+        heldLoaded: 20,
+        heldTotal: 20,
       }),
     ).toBeNull()
-    expect(
-      buildDiscrepancySampleNotice({ loaded: 1500, total: null, cap: 1500 }),
-    ).toBeNull()
   })
 
-  it("still labels the truncation when the cap is unknown", () => {
-    const notice = buildDiscrepancySampleNotice({
-      loaded: 900,
-      total: 2400,
-      cap: null,
-    })
-    expect(notice).toContain("900 of 2,400")
-    expect(notice).toContain("capped")
+  it("stays silent while a facility-wide total is still unknown", () => {
+    expect(buildDiscrepancySampleNotice({ ...lsc, pricedTotal: undefined })).toBeNull()
+    expect(buildDiscrepancySampleNotice({ ...lsc, heldTotal: null })).toBeNull()
+  })
+
+  it("still labels the truncation when a cap is unknown", () => {
+    const notice = buildDiscrepancySampleNotice({ ...lsc, heldCap: null })
+    expect(notice).toContain("1,500 of 42,576")
+    expect(notice).toContain("capped.")
   })
 })
 

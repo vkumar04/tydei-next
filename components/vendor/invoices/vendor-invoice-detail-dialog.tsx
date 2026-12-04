@@ -24,12 +24,8 @@ import {
 } from "@/components/ui/dialog"
 import { Separator } from "@/components/ui/separator"
 import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
-import {
-  isDisputedInvoice,
-  statusEntry,
-  type InvoiceRow,
-} from "./vendor-invoice-shared"
-import { isApprovedStatus, isAwaitingReview } from "@/lib/invoices/status"
+import { statusEntry, type InvoiceRow } from "./vendor-invoice-shared"
+import { isApprovedStatus, isAwaitingReview, isDisputedInvoice } from "@/lib/invoices/status"
 import { INVOICE_FLAG_LABEL } from "@/lib/invoices/validation"
 
 export interface VendorInvoiceDetailDialogProps {

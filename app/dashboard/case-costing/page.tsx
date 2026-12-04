@@ -10,6 +10,7 @@ export default async function CaseCostingPage() {
   const queryClient = getQueryClient()
   await Promise.all([
     queryClient.prefetchQuery(caseCostingQueries.cases(facility.id, {})),
+    queryClient.prefetchQuery(caseCostingQueries.casesCount(facility.id, {})),
     queryClient.prefetchQuery(caseCostingQueries.surgeonScorecards(facility.id)),
     queryClient.prefetchQuery(caseCostingQueries.facilityAverages(facility.id)),
     queryClient.prefetchQuery(caseCostingQueries.compliance(facility.id)),

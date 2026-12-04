@@ -82,20 +82,12 @@ const WIDE_SITE_ALLOWLIST: Record<string, string> = {
     "contract count only",
   "lib/actions/vendor-analytics.ts#getVendorPerformance#contract.groupBy{by(\"facilityId\")}:where.AND=owned":
     "distinct facility count only",
-  "lib/actions/vendor-contracts.ts#getVendorContracts#contract.count{}:where=portfolioWhere":
-    "portfolio contract count",
   "lib/actions/vendor-contracts.ts#getVendorContracts#contract.count{}:where=where":
     "filtered row total for the pager",
   "lib/actions/vendor-contracts.ts#getVendorContracts#contract.findMany{orderBy;select(contractNumber,contractType,createdAt,effectiveDate,expirationDate,facility,facilityId,id,name,productCategory,productCategoryId,status,totalValue,updatedAt,vendorDivisionId,vendorId);skip;take}:where=where":
     "list rows; non-primary rows drop money and free text",
-  "lib/actions/vendor-contracts.ts#getVendorContracts#contract.findMany{select(effectiveDate,expirationDate,status)}:where=portfolioWhere":
-    "status and lifecycle counts",
-  "lib/actions/vendor-contracts.ts#getVendorContracts#facility.findMany{orderBy;select(id,name)}:where.contracts.some=portfolioWhere":
-    "facility filter options",
   "lib/actions/vendor-dashboard.ts#computeVendorDashboardStats#contract.count{}:where.AND=owned":
     "active contract count",
-  "lib/actions/vendor-dashboard.ts#computeVendorDashboardStats#contract.count{}:where=owned":
-    "total contract count",
   "lib/actions/vendor-dashboard.ts#computeVendorDashboardStats#contract.groupBy{by(\"facilityId\")}:where.AND=owned":
     "distinct facility count",
   "lib/actions/vendor-dashboard.ts#getVendorContractStatusBreakdown#contract.count{}:where.AND=owned":
@@ -120,6 +112,12 @@ const WIDE_SITE_ALLOWLIST: Record<string, string> = {
     "report contract picker; maps to name, type, status and facility",
   "lib/ai/tools.ts#getMarketShareAnalysis#contract.count{}:where.AND=contractsOwnedByVendor":
     "relationship count before the primary-scoped spend read",
+  "lib/vendor/contract-totals.ts#loadVendorContractTotals#contract.count{}:where=portfolioWhere":
+    "portfolio contract count shared by the contracts hero and the dashboard (moved from getVendorContracts)",
+  "lib/vendor/contract-totals.ts#loadVendorContractTotals#contract.findMany{select(effectiveDate,expirationDate,status)}:where=portfolioWhere":
+    "status and lifecycle counts (moved from getVendorContracts)",
+  "lib/vendor/contract-totals.ts#loadVendorContractTotals#facility.findMany{orderBy;select(id,name)}:where.contracts.some=portfolioWhere":
+    "facilities served and facility filter options (moved from getVendorContracts)",
   "lib/cog/vendor-cog-recompute.ts#recomputeMatchStatusesForVendorCog#contract.findMany{select(additionalVendorIds,effectiveDate,expirationDate,id,pricingItems,status,vendorId)}:where=contractsOwnedByVendor":
     "matches the vendor's own COG lines against contract SKUs it sells under",
 }
@@ -1289,10 +1287,9 @@ export async function getVendorContractValue(id: string) {
         fixture(RECENT_CONTRACTS.replace("status: true,", "status: true, totalValue: true,")),
       )
       const viaVariable = scanSource(
-        "lib/actions/vendor-contracts.ts",
-        fixture(`export async function getVendorContracts() {
-  const { vendor, divisionIds } = await requireVendorDivisionScope()
-  const portfolioWhere = contractsOwnedByVendor(vendor.id, divisionIds)
+        "lib/vendor/contract-totals.ts",
+        fixture(`export async function loadVendorContractTotals(vendorId: string, divisionIds: string[] | undefined) {
+  const portfolioWhere = contractsOwnedByVendor(vendorId, divisionIds)
   const count = await prisma.contract.count({ where: portfolioWhere })
   const money = await prisma.contract.findMany({
     where: portfolioWhere,
@@ -1310,7 +1307,7 @@ export async function getVendorContractValue(id: string) {
         "lib/actions/vendor-dashboard.ts#getVendorRecentContracts#contract.findMany{orderBy;select(facility,id,name,status,totalValue);take}:where=contractsOwnedByVendor",
       ])
       expect(flagged(viaVariable)).toEqual([
-        "lib/actions/vendor-contracts.ts#getVendorContracts#contract.findMany{select(annualValue,effectiveDate,expirationDate,status)}:where=portfolioWhere",
+        "lib/vendor/contract-totals.ts#loadVendorContractTotals#contract.findMany{select(annualValue,effectiveDate,expirationDate,status)}:where=portfolioWhere",
       ])
     })
 

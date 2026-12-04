@@ -7,21 +7,24 @@ import { serialize } from "@/lib/serialize"
 import { claudeModel } from "@/lib/ai/config"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import {
+  sanitizeVendorOpportunityInsights,
   vendorOpportunityInsightsSchema,
   type VendorOpportunityInsights,
   type VendorInsightSnapshot,
 } from "@/lib/ai/analysis-insight-schemas"
 
-const SYSTEM_PROMPT = `You are a medical-device commercial strategist advising a vendor's sales leadership on a prospective facility conversion. You will receive a deterministic deal-scenario model (price change vs current ASP, target market share, expected volume growth) and its computed outputs (win probability, incremental revenue, net unit impact, blended market share, territory recurring revenue, separated capital/robotic revenue).
+const SYSTEM_PROMPT = `You are a medical-device commercial strategist advising a vendor's sales leadership on a prospective facility conversion. You will receive a deterministic deal-scenario model (price change vs current ASP, target market share, expected volume growth) and its computed outputs (opportunity-fit band, incremental revenue, net unit impact, territory recurring revenue, separated capital/robotic revenue, opportunity score).
 
-Your job:
+Your job is commentary that sits beside the computed figures, never in place of them:
 (a) a short read on the Vendor Opportunity Score drivers,
-(b) an AI win-probability estimate (0-100) with risk level (Low/Medium/High), the most likely competitive threat, the single highest-leverage recommended action, and a rationale,
-(c) a recommended offer structure: the concrete levers (commitment %, financing, growth rebate, technology inclusion) to reach a target conversion likelihood, with a rationale.
+(b) why the deal sits in its opportunity-fit band (Low / Medium / High) and what would move it,
+(c) the most likely competitive threat and the single highest-leverage next action,
+(d) offer ideas in words, with a rationale.
 
 Rules:
-- Ground every claim in the input. The deterministic model is the source of truth for the scenario economics; do not recompute its dollar figures.
-- Your win-probability estimate may differ from the deterministic one, but justify the delta in the rationale.
+- The deterministic model is the source of truth. Never give a probability, a conversion rate, a risk percentage or any dollar or percent figure that is not in the input. Sentences that introduce one are removed before the user sees them.
+- The opportunity-fit band is a model estimate from hand-set weights, not a probability.
+- Do not name a specific vendor's products or programs in the offer ideas unless they appear in the input.
 - Capital/robotic revenue does NOT carry recurring service that hits the rep's territory number — keep that distinction.
 - Format: strict JSON matching the provided schema. No prose outside the JSON.`
 
@@ -44,7 +47,7 @@ export async function generateVendorOpportunityInsights(
 DETERMINISTIC DEAL-SCENARIO SNAPSHOT (JSON — source of truth):
 ${JSON.stringify(snapshot, null, 2)}
 
-Produce the JSON response exactly matching the schema. Explain the numbers; do not invent new dollar figures.`
+Produce the JSON response exactly matching the schema. Explain the numbers; do not introduce any dollar or percent figure that is not in the snapshot.`
 
   let rawOutput: unknown
   try {
@@ -98,5 +101,5 @@ Produce the JSON response exactly matching the schema. Explain the numbers; do n
     })
   }
 
-  return serialize(parsed.data)
+  return serialize(sanitizeVendorOpportunityInsights(parsed.data, snapshot))
 }

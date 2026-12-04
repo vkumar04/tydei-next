@@ -7,11 +7,21 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency, formatNumber } from "@/lib/formatting"
 import { RebateCapitalBreakdown } from "@/components/shared/stats/rebate-capital-breakdown"
 import type { RebateCapitalSplit } from "@/lib/contracts/rebate-capital-filter"
+import {
+  submittedForReviewLabel,
+  type VendorSubmittedForReview,
+} from "@/lib/vendor/submitted-for-review-label"
+import {
+  vendorDashboardSalesStat,
+  type VendorSalesBasis,
+} from "@/lib/vendor/market-share-labels"
 
 export interface VendorDashboardHeroProps {
   vendorName: string
   activeContracts: number
   totalContracts: number
+  submittedForReview?: VendorSubmittedForReview
+  salesBasis: VendorSalesBasis
   salesTrailing12Mo: number
   totalSpend: number
   totalRebates: number
@@ -21,10 +31,21 @@ export interface VendorDashboardHeroProps {
   isLoading?: boolean
 }
 
+function activeContractsSublabel(
+  totalContracts: number,
+  submittedForReview: VendorSubmittedForReview | undefined,
+): string {
+  const total = `of ${formatNumber(totalContracts)} total`
+  const submitted = submittedForReview ? submittedForReviewLabel(submittedForReview) : null
+  return submitted ? `${total} · ${submitted}` : total
+}
+
 export function VendorDashboardHero({
   vendorName,
   activeContracts,
   totalContracts,
+  submittedForReview,
+  salesBasis,
   salesTrailing12Mo,
   totalSpend,
   totalRebates,
@@ -33,6 +54,12 @@ export function VendorDashboardHero({
   marketSharePercent,
   isLoading,
 }: VendorDashboardHeroProps) {
+  const salesStat = vendorDashboardSalesStat({
+    basis: salesBasis,
+    salesTrailing12Mo,
+    lifetime: totalSpend,
+    categorySharePct: marketSharePercent,
+  })
   return (
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -71,7 +98,7 @@ export function VendorDashboardHero({
         <HeroStat
           label="Active Contracts"
           value={isLoading ? null : formatNumber(activeContracts)}
-          sublabel={`of ${formatNumber(totalContracts)} total`}
+          sublabel={activeContractsSublabel(totalContracts, submittedForReview)}
           tone="positive"
           skeleton={<Skeleton className="h-9 w-28" />}
         />
@@ -82,10 +109,14 @@ export function VendorDashboardHero({
           skeleton={<Skeleton className="h-9 w-28" />}
         />
         <HeroStat
-          label="Sales (Trailing 12 Mo)"
-          value={isLoading ? null : formatCurrency(salesTrailing12Mo)}
-          sublabel={`lifetime ${formatCurrency(totalSpend)} · ${marketSharePercent.toFixed(1)}% market share (all time)`}
-          tone={marketSharePercent >= 10 ? "positive" : "muted"}
+          label={salesStat.label}
+          value={isLoading ? null : formatCurrency(salesStat.value)}
+          sublabel={salesStat.sublabel}
+          tone={
+            salesBasis === "purchases" && marketSharePercent >= 10
+              ? "positive"
+              : "muted"
+          }
           skeleton={<Skeleton className="h-9 w-28" />}
         />
         <HeroStat

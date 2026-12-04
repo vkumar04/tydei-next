@@ -47,7 +47,7 @@ test("vendor dashboard has stat cards", async ({ page }) => {
   await expectHeroStats(page, [
     "Active Contracts",
     "Active Facilities",
-    "Sales (Trailing 12 Mo)",
+    "All Sales (Trailing 12 Mo)",
     "Rebates Earned (cash + capital)",
   ])
   await expect(page.getByTestId("rebate-capital-breakdown")).toContainText("Capital paydown", {
@@ -106,7 +106,7 @@ test("vendor market share has charts + breakdown", async ({ page }) => {
 test("vendor performance page loads", async ({ page }) => {
   await page.goto("/vendor/performance")
   await expectHeroStats(page, [
-    "Total Spend",
+    "On-Contract Spend",
     "Rebates Earned",
     "Avg Compliance",
     "Active Contracts",
@@ -154,7 +154,7 @@ test("vendor renewals page loads", async ({ page }) => {
     "Expiring in 30 Days",
     "Expiring in 60 Days",
     "Expiring in 90 Days",
-    "At-Risk",
+    "Expiring within 90 days",
   ])
 })
 
@@ -226,11 +226,9 @@ test("vendor ai agent page loads", async ({ page }) => {
 
 test("vendor reports page loads", async ({ page }) => {
   await page.goto("/vendor/reports")
-  await expectHeroStats(page, [
-    "Generated (MTD)",
-    "Scheduled",
-    "Last Sent",
-    "Facilities Reached",
-  ])
+  await expectHeroStats(page, ["Report types"])
+  for (const removed of ["Generated (MTD)", "Scheduled", "Last Sent", "Facilities Reached"]) {
+    await expect(page.getByText(removed, { exact: true })).toHaveCount(0)
+  }
   await expectTabs(page, ["Overview", "Usage", "Capital", "Service", "Tie-In"])
 })

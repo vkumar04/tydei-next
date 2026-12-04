@@ -6,8 +6,13 @@ import type {
   RebateDueMeta,
   TierThresholdMeta,
 } from "./metadata"
-import { isContractInForce } from "@/lib/contracts/lifecycle-status"
+import {
+  classifyExpirationSeverity,
+  isContractInForce,
+  isWithinExpiringWindow,
+} from "@/lib/contracts/lifecycle-status"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import { meetsBundleMinimum } from "@/lib/contracts/tie-in-compliance"
 
 export interface SynthCogRecord {
   id: string
@@ -120,7 +125,6 @@ export interface SynthInput {
   paymentSchedules?: SynthPaymentSchedule[]
   bundles?: SynthBundle[]
   existingAlerts: SynthExistingAlert[]
-  expiringWindowDays?: number
   tierBasisUnavailableContractIds?: ReadonlySet<string>
   invoiceFindings?: SynthInvoiceFinding[]
 }
@@ -165,7 +169,6 @@ export interface SynthResult {
 export const OFF_CONTRACT_DOLLAR_THRESHOLD = 1000
 export const OFF_CONTRACT_MAX_METADATA_ITEMS = 20
 export const OFF_CONTRACT_COUNT_THRESHOLD = 3
-export const EXPIRING_CONTRACT_WINDOW_DAYS = 90
 export const TIER_THRESHOLD_PERCENT = 0.2
 export const PAYMENT_DUE_LEAD_DAYS = 14
 
@@ -316,14 +319,6 @@ function synthOffContract(input: SynthInput, now: Date): {
   return { create, keepKeys }
 }
 
-export function classifyExpirationSeverity(
-  daysRemaining: number,
-): SynthAlert["severity"] {
-  if (daysRemaining <= 14) return "high"
-  if (daysRemaining <= 30) return "medium"
-  return "low"
-}
-
 function synthExpiringContract(input: SynthInput, now: Date): {
   create: SynthAlert[]
   keepKeys: Set<string>
@@ -331,12 +326,10 @@ function synthExpiringContract(input: SynthInput, now: Date): {
   const create: SynthAlert[] = []
   const keepKeys = new Set<string>()
 
-  const windowDays = input.expiringWindowDays ?? EXPIRING_CONTRACT_WINDOW_DAYS
-
   for (const c of input.contracts) {
     if (!isContractInForce(c, now)) continue
     const days = daysBetween(c.expirationDate, now)
-    if (days < 0 || days > windowDays) continue
+    if (!isWithinExpiringWindow(days)) continue
 
     const dedupeKey = dedupeKeyFor("expiring_contract", c.id)
     keepKeys.add(dedupeKey)
@@ -739,7 +732,7 @@ function synthTieInAtRisk(input: SynthInput): {
 
   for (const b of input.bundles ?? []) {
     const belowMin = b.members.filter(
-      (m) => m.minimumSpend > 0 && m.currentSpend < m.minimumSpend,
+      (m) => m.minimumSpend > 0 && !meetsBundleMinimum(m.currentSpend, m.minimumSpend),
     )
     if (belowMin.length === 0) continue
 

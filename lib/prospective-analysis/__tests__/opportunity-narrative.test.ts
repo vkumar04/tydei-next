@@ -15,36 +15,23 @@ const scenario: OpportunityNarrativeInput["scenario"] = {
 }
 
 const engine: OpportunityNarrativeInput["engine"] = {
-  winProbability: 0.62,
+  fitBand: "high",
   currentRevenue: 3_000_000,
   targetRevenue: 4_200_000,
   incrementalRevenue: 1_200_000,
-  blendedMarketShare: 0.41,
   territoryRecurringRevenue: 4_200_000,
   capitalRoboticRevenue: 750_000,
 }
 
 const score: OpportunityNarrativeInput["score"] = {
   overall: 71,
-  winProbability: {
-    probability: 0.58,
-    riskLevel: "Medium",
+  fit: {
+    band: "high",
     recommendedAction: "Add SPD financing",
   },
   recommendedOffer: {
-    targetConversionPct: 90,
-    items: ["80% TJA commitment", "10% growth rebate"],
+    items: ["50% category commitment (your target share)", "Growth-tied rebate ladder"],
   },
-}
-
-const facility: OpportunityNarrativeInput["facility"] = {
-  facilityName: "Lighthouse Surgical Center",
-  currentVendorSpend: 23_700_000,
-  netRevenue: 9_900_000,
-  ebitda: 2_970_000,
-  ebitdaMarginPct: 0.3,
-  dcf: 34_000_000,
-  revenueMode: "actuals",
 }
 
 const constructs: OpportunityNarrativeInput["constructs"] = [
@@ -65,23 +52,25 @@ const constructs: OpportunityNarrativeInput["constructs"] = [
 ]
 
 describe("buildOpportunityNarrative", () => {
-  describe("full-data deal (facility + constructs + capital)", () => {
+  describe("full-data deal (constructs + capital)", () => {
     const paragraphs = buildOpportunityNarrative({
       scenario,
       engine,
       score,
-      facility,
       constructs,
     })
     const text = paragraphs.join(" ")
 
-    it("tells the story in order: who/where → facility → deal → win → offer", () => {
-      expect(paragraphs).toHaveLength(5)
+    it("tells the story in order: who/where → deal → fit → offer", () => {
+      expect(paragraphs).toHaveLength(4)
       expect(paragraphs[0]).toMatch(/Ortho is pitching Lighthouse Surgical Center/)
-      expect(paragraphs[1]).toMatch(/runs .* of net revenue/)
-      expect(paragraphs[2]).toMatch(/proposed deal covers 2 products/)
-      expect(paragraphs[3]).toMatch(/win probability/i)
-      expect(paragraphs[4]).toMatch(/scores 71\/100/)
+      expect(paragraphs[1]).toMatch(/proposed deal covers 2 products/)
+      expect(paragraphs[2]).toMatch(/opportunity fit High/)
+      expect(paragraphs[3]).toMatch(/scores 71\/100/)
+    })
+
+    it("has no facility financial snapshot paragraph", () => {
+      expect(text).not.toMatch(/net revenue|EBITDA|DCF/)
     })
 
     it("states the scenario levers with repo formatting", () => {
@@ -90,36 +79,29 @@ describe("buildOpportunityNarrative", () => {
       expect(paragraphs[0]).toContain("10.0% expected volume growth")
     })
 
-    it("walks the facility's financial chain with the revenue basis", () => {
-      expect(paragraphs[1]).toContain("$9.9M of net revenue")
-      expect(paragraphs[1]).toContain("from case-costing actuals")
-      expect(paragraphs[1]).toContain("$23.7M of current vendor spend")
-      expect(paragraphs[1]).toContain("$3.0M of EBITDA at a 30.0% margin")
-      expect(paragraphs[1]).toContain("$34.0M DCF enterprise value")
-    })
-
     it("summarizes the constructs: count, volume, target-vs-current, blended rebate", () => {
-      expect(paragraphs[2]).toContain("200 units/yr")
-      expect(paragraphs[2]).toContain("7.0% below current pricing")
-      expect(paragraphs[2]).toContain("2.7% blended rebate")
+      expect(paragraphs[1]).toContain("200 units/yr")
+      expect(paragraphs[1]).toContain("7.0% below current pricing")
+      expect(paragraphs[1]).toContain("2.7% blended rebate")
     })
 
-    it("attributes win probability to the deterministic model and includes the capital sentence", () => {
-      expect(paragraphs[3]).toContain("deterministic model")
-      expect(paragraphs[3]).toContain("62.0%")
-      expect(paragraphs[3]).toContain("$3.0M to $4.2M (+$1.2M)")
-      expect(paragraphs[3]).toContain("41.0%")
-      expect(paragraphs[3]).toContain(
+    it("states fit as a band, never a probability, and includes the capital sentence", () => {
+      expect(paragraphs[2]).toContain("model estimate, not a probability")
+      expect(paragraphs[2]).not.toMatch(/win probability/i)
+      expect(paragraphs[2]).not.toMatch(/\d+\.\d%/)
+      expect(paragraphs[2]).toContain("$3.0M to $4.2M (+$1.2M)")
+      expect(paragraphs[2]).toContain(
         "$750.0K of capital / robotic revenue, which does not hit the territory number",
       )
     })
 
-    it("closes with score, risk, action, and the recommended offer", () => {
-      expect(paragraphs[4]).toContain("(medium risk)")
-      expect(paragraphs[4]).toContain("Recommended action: Add SPD financing.")
-      expect(paragraphs[4]).toContain(
-        "reach 90% conversion, the recommended offer includes 80% TJA commitment, 10% growth rebate",
+    it("closes with the score as a model estimate, the action and the offer, with no conversion percent", () => {
+      expect(paragraphs[3]).toContain("(model estimate)")
+      expect(paragraphs[3]).toContain("Recommended action: Add SPD financing.")
+      expect(paragraphs[3]).toContain(
+        "The recommended offer includes 50% category commitment (your target share), Growth-tied rebate ladder.",
       )
+      expect(paragraphs[3]).not.toMatch(/conversion/)
       expect(text).not.toContain("undefined")
       expect(text).not.toContain("NaN")
     })
@@ -130,12 +112,10 @@ describe("buildOpportunityNarrative", () => {
       scenario,
       engine: { ...engine, capitalRoboticRevenue: 0 },
       score,
-      facility,
       constructs,
     })
-    const winParagraph = paragraphs[3]
-    expect(winParagraph).toContain("win probability")
-    expect(winParagraph).not.toMatch(/capital \/ robotic/)
+    expect(paragraphs[2]).toContain("opportunity fit")
+    expect(paragraphs[2]).not.toMatch(/capital \/ robotic/)
   })
 
   it("omits the deal paragraph when there are no constructs", () => {
@@ -145,27 +125,14 @@ describe("buildOpportunityNarrative", () => {
         scenario,
         engine,
         score,
-        facility,
         constructs: empty,
       })
-      expect(paragraphs).toHaveLength(4)
+      expect(paragraphs).toHaveLength(3)
       expect(paragraphs.join(" ")).not.toMatch(/proposed deal covers/)
     }
   })
 
-  it("says the figures are modeled from defaults when no facility snapshot was loaded", () => {
-    const paragraphs = buildOpportunityNarrative({
-      scenario,
-      engine,
-      score,
-      facility: null,
-      constructs,
-    })
-    expect(paragraphs[1]).toMatch(/modeled from default assumptions/)
-    expect(paragraphs[1]).not.toMatch(/net revenue/)
-  })
-
-  it("handles a price increase, a manual revenue basis, and a revenue decline honestly", () => {
+  it("handles a price increase and a revenue decline honestly", () => {
     const paragraphs = buildOpportunityNarrative({
       scenario: { ...scenario, priceChangePct: 0.03 },
       engine: {
@@ -175,12 +142,10 @@ describe("buildOpportunityNarrative", () => {
         capitalRoboticRevenue: 0,
       },
       score,
-      facility: { ...facility, revenueMode: "manual" },
     })
     expect(paragraphs[0]).toContain("3.0% price increase")
-    expect(paragraphs[1]).toContain("a manual assumption")
-    expect(paragraphs[2]).toContain("(-$500.0K)")
-    expect(paragraphs[2]).not.toContain("+-")
+    expect(paragraphs[1]).toContain("(-$500.0K)")
+    expect(paragraphs[1]).not.toContain("+-")
   })
 })
 

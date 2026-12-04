@@ -1,5 +1,14 @@
 export const RENEWALS_CRITICAL_UNSTARTED_DAYS = 14
 
+export function commitmentAtRiskSublabel(
+  atRisk: number,
+  withCommitmentData: number,
+): string {
+  if (atRisk > 0) return "under 80% commitment"
+  if (withCommitmentData <= 0) return "no commitment data"
+  return `none of ${withCommitmentData} with commitment data under 80%`
+}
+
 export interface RenewalWindowCounts {
   overdue: number
   expiring30: number
@@ -73,5 +82,5 @@ export function renewalsHeadline(input: RenewalsHeadlineInput): string {
 export function renewalsScopeNote(input: RenewalsScopeNoteInput): string | null {
   const { listed, totalContracts, windowDays } = input
   if (totalContracts === null || listed >= totalContracts) return null
-  return `Showing ${listed} of ${contracts(totalContracts)}: those already expired or expiring within ${windowDays} days. Drafts, pending, evergreen, and later-expiring contracts are not listed.`
+  return `Showing ${listed} of ${contracts(totalContracts)}: those already expired or up for renewal within ${windowDays} days. Drafts, pending, evergreen, and later-expiring contracts are not listed.`
 }

@@ -59,11 +59,11 @@ export function AiInsightsPanel({
         <CardContent className="space-y-5">
           <Section title="Executive summary">{insights.executiveSummary}</Section>
 
-          <Section title="Contract Opportunity Score">
+          <Section title="Opportunity Score">
             {insights.opportunityScoreRead}
           </Section>
 
-          <Section title="Recommended Conversion Targets">
+          <Section title="Conversion Targets">
             {insights.conversionTargets.narrative}
             {insights.conversionTargets.recommendations.length > 0 && (
               <ul className="mt-2 list-disc space-y-1 pl-5">
@@ -72,17 +72,6 @@ export function AiInsightsPanel({
                 ))}
               </ul>
             )}
-          </Section>
-
-          <Section title="Managed Care Negotiation Predictor">
-            <div className="mb-1 text-lg font-semibold tabular-nums">
-              {insights.managedCare.recommendedReimbursementLowPct}%–
-              {insights.managedCare.recommendedReimbursementHighPct}%
-              <span className="ml-2 text-xs font-normal text-muted-foreground">
-                Medicare equivalent
-              </span>
-            </div>
-            {insights.managedCare.narrative}
           </Section>
 
           <Section title="Enterprise Value Impact">

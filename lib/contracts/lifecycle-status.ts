@@ -26,6 +26,22 @@ export interface ContractLifecycleCounts {
 
 export const CONTRACT_EXPIRING_WINDOW_DAYS = 90
 
+export const EXPIRING_SEVERITY_HIGH_DAYS = 14
+
+export const EXPIRING_SEVERITY_MEDIUM_DAYS = 30
+
+export type ExpirationSeverity = "high" | "medium" | "low"
+
+export function classifyExpirationSeverity(daysRemaining: number): ExpirationSeverity {
+  if (daysRemaining <= EXPIRING_SEVERITY_HIGH_DAYS) return "high"
+  if (daysRemaining <= EXPIRING_SEVERITY_MEDIUM_DAYS) return "medium"
+  return "low"
+}
+
+export function isWithinExpiringWindow(daysRemaining: number): boolean {
+  return daysRemaining >= 0 && daysRemaining <= CONTRACT_EXPIRING_WINDOW_DAYS
+}
+
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 function toMs(value: Date | string | null | undefined): number | null {
@@ -63,9 +79,7 @@ function inForceStatus(
   c: ContractLifecycleInput,
   referenceDate: Date,
 ): "active" | "expiring" | "expired" {
-  const live = classifyLive(daysLeft(c, referenceDate))
-  if (c.status === "expiring" && live === "active") return "expiring"
-  return live
+  return classifyLive(daysLeft(c, referenceDate))
 }
 
 export function effectiveContractStatus(
@@ -159,14 +173,14 @@ export function effectiveStatusWhere(
       }
     case "expiring":
       return {
-        expirationDate: { gt: expiredOnOrBefore },
-        OR: [
-          { status: "expiring" },
-          { status: "active", expirationDate: { lte: windowEnd } },
-        ],
+        status: { in: ["active", "expiring"] },
+        expirationDate: { gt: expiredOnOrBefore, lte: windowEnd },
       }
     case "active":
-      return { status: "active", expirationDate: { gt: windowEnd } }
+      return {
+        status: { in: ["active", "expiring"] },
+        expirationDate: { gt: windowEnd },
+      }
   }
 }
 

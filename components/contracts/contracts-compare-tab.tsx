@@ -5,7 +5,11 @@ import { useMemo } from "react"
 import { ArrowLeftRight, Check } from "lucide-react"
 import type { useContracts } from "@/hooks/use-contracts"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
-import { effectiveContractStatus } from "@/lib/contracts/lifecycle-status"
+import {
+  classifyExpirationSeverity,
+  effectiveContractStatus,
+  isWithinExpiringWindow,
+} from "@/lib/contracts/lifecycle-status"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -182,13 +186,36 @@ function CompareSection({
   )
 }
 
+export const EARNED_RATE_LABEL = "Earned rate (12 mo)"
+
+export const EARNED_RATE_BASIS =
+  "Rebates earned in the last 12 months divided by the contract's matched spend inside those rebates' own pay periods — the vendor portal's basis. It does not equal Rebates Earned (lifetime) over Total Spend above."
+
+export function earnedRateDisplay(ratePct: number | null | undefined): {
+  text: string
+  className: string
+} {
+  if (ratePct == null || !Number.isFinite(ratePct)) {
+    return { text: "—", className: "text-muted-foreground" }
+  }
+  const className =
+    ratePct >= 5
+      ? "text-green-600 dark:text-green-400"
+      : ratePct >= 2
+        ? "text-blue-600 dark:text-blue-400"
+        : "text-muted-foreground"
+  return { text: `${ratePct.toFixed(2)}%`, className }
+}
+
 function CompareRow({
   label,
+  labelTitle,
   contracts,
   cell,
   style,
 }: {
   label: string
+  labelTitle?: string
   contracts: ContractRow[]
   cell: (contract: ContractRow) => React.ReactNode
   style: React.CSSProperties
@@ -198,7 +225,16 @@ function CompareRow({
       className="border-b py-3 text-sm last:border-b-0"
       style={style}
     >
-      <div className="font-medium text-muted-foreground">{label}</div>
+      {labelTitle ? (
+        <div
+          className="font-medium text-muted-foreground underline decoration-dotted underline-offset-4 cursor-help"
+          title={labelTitle}
+        >
+          {label}
+        </div>
+      ) : (
+        <div className="font-medium text-muted-foreground">{label}</div>
+      )}
       {contracts.map((c) => (
         <div key={c.id} className="pr-4">
           {cell(c)}
@@ -383,7 +419,7 @@ function CompareFinancialCard({ contracts }: { contracts: ContractRow[] }) {
   return (
     <CompareSection
       title="Financial Performance"
-      description="Spend, rebates, and effective rates"
+      description="Trailing 12-month matched spend, rebates, and the earned rate"
     >
       <div
         className="grid border-b pb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
@@ -438,22 +474,15 @@ function CompareFinancialCard({ contracts }: { contracts: ContractRow[] }) {
         )}
       />
       <CompareRow
-        label="Effective Rate"
+        label={EARNED_RATE_LABEL}
+        labelTitle={EARNED_RATE_BASIS}
         style={style}
         contracts={contracts}
         cell={(c) => {
-          const spend = getCurrentSpend(c) ?? 0
-          const earned = getRebateEarned(c)
-          const rate = spend > 0 ? (earned / spend) * 100 : 0
-          const cls =
-            rate >= 5
-              ? "text-green-600 dark:text-green-400"
-              : rate >= 2
-                ? "text-blue-600 dark:text-blue-400"
-                : "text-muted-foreground"
+          const display = earnedRateDisplay(c.earnedRatePct12mo)
           return (
-            <span className={`font-medium ${cls}`}>
-              {spend > 0 ? `${rate.toFixed(2)}%` : "—"}
+            <span className={`font-medium ${display.className}`}>
+              {display.text}
             </span>
           )
         }}
@@ -557,11 +586,11 @@ function CompareContractTermsCard({ contracts }: { contracts: ContractRow[] }) {
           const cls =
             days < 0
               ? "text-red-600 dark:text-red-400"
-              : days < 30
-                ? "text-amber-600 dark:text-amber-400"
-                : days < 180
+              : !isWithinExpiringWindow(days)
+                ? "text-foreground"
+                : classifyExpirationSeverity(days) === "low"
                   ? "text-yellow-600 dark:text-yellow-400"
-                  : "text-foreground"
+                  : "text-amber-600 dark:text-amber-400"
           return (
             <span className={`font-medium ${cls}`}>
               {Number.isFinite(days) ? `${days} days` : "—"}
@@ -575,7 +604,7 @@ function CompareContractTermsCard({ contracts }: { contracts: ContractRow[] }) {
         contracts={contracts}
         cell={(c) => {
           const days = daysUntil(c.expirationDate)
-          if (days > 0 && days < 180) {
+          if (isWithinExpiringWindow(days)) {
             return (
               <Badge
                 variant="secondary"

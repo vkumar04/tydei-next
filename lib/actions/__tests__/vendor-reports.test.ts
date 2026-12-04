@@ -52,6 +52,21 @@ vi.mock("@/lib/actions/auth", () => ({
   })),
 }))
 
+let shareByFacility: Array<{
+  facilityId: string
+  vendorSpend: number
+  marketSpend: number
+  sharePct: number
+}> = []
+const loadVendorMarketShare = vi.fn(async () => ({
+  byFacility: shareByFacility,
+}))
+
+vi.mock("@/lib/vendor/market-share", () => ({
+  loadVendorMarketShare: (...args: unknown[]) =>
+    (loadVendorMarketShare as (...a: unknown[]) => unknown)(...args),
+}))
+
 vi.mock("@/lib/serialize", () => ({
   serialize: <T,>(x: T) => x,
 }))
@@ -61,6 +76,7 @@ beforeEach(() => {
   contractFindMany = []
   cogGroupBy = []
   cogGroupByFacility = []
+  shareByFacility = []
 })
 
 describe("getVendorRebateStatement", () => {
@@ -111,7 +127,7 @@ describe("getVendorRebateStatement", () => {
 })
 
 describe("getVendorPerformanceSummary", () => {
-  it("rolls multiple contracts up by facility with canonical compliance + averaged share", async () => {
+  it("rolls multiple contracts up by facility with canonical compliance + share in your categories", async () => {
     contractFindMany = [
       {
         id: "c-1",
@@ -145,12 +161,20 @@ describe("getVendorPerformanceSummary", () => {
     cogGroupByFacility = [
       { facilityId: "f-1", _sum: { extendedPrice: 7500 } },
     ]
+    shareByFacility = [
+      { facilityId: "f-1", vendorSpend: 300, marketSpend: 1000, sharePct: 30 },
+      { facilityId: "f-9", vendorSpend: 1, marketSpend: 2, sharePct: 50 },
+    ]
 
     const { getVendorPerformanceSummary } = await import(
       "@/lib/actions/vendor-reports"
     )
     const rows = await getVendorPerformanceSummary("2026-01-01", "2026-03-31")
 
+    expect(loadVendorMarketShare).toHaveBeenCalledWith("v-1", {
+      from: expect.any(Date),
+      to: expect.any(Date),
+    })
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
       facilityId: "f-1",
@@ -159,7 +183,7 @@ describe("getVendorPerformanceSummary", () => {
       earned: 25,
       collected: 25,
       compliancePercent: 75,
-      marketSharePercent: 50,
+      marketSharePercent: 30,
     })
   })
 

@@ -283,9 +283,10 @@ describe("getPOStats", () => {
       totalItems: 10,
       onContractCount: 4,
       offContractCount: 3,
-      listOnContractCount: 4,
-      listOffContractCount: 7,
+      tabCounts: { all: 7, onContract: 4, offContract: 3, pending: 1 },
     })
+    expect(stats).not.toHaveProperty("listOnContractCount")
+    expect(stats).not.toHaveProperty("listOffContractCount")
     expect(stats.statusCounts.cancelled).toBe(4)
   })
 })

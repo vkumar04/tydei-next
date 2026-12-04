@@ -313,7 +313,7 @@ describe("getContracts — the SPEND column reads each contract's participating 
     expect(contracts[0].currentSpend).toBe(504200)
   })
 
-  it("resolves the drifted-category universe once per participating facility, not per row", async () => {
+  it("reads no category universe and no vendor-wide spend for the list column", async () => {
     findManyMock.mockResolvedValue([
       SIBLING_ROW,
       { ...SIBLING_ROW, id: "ctr-second" },
@@ -321,15 +321,7 @@ describe("getContracts — the SPEND column reads each contract's participating 
     ])
     await getContracts({ facilityScope: "all" })
 
-    expect(universeCalls().map((c) => c.where.facilityId).sort()).toEqual([
-      "fac-home",
-      "fac-sibling",
-    ])
-  })
-
-  it("reads only the contract's own facility universe for a single-facility contract", async () => {
-    findManyMock.mockResolvedValue([{ ...SIBLING_ROW, facilityId: "fac-home" }])
-    await getContracts({})
-    expect(universeCalls().map((c) => c.where.facilityId)).toEqual(["fac-home"])
+    expect(universeCalls()).toEqual([])
+    expect(cogCalls().some((c) => c.by.includes("vendorId"))).toBe(false)
   })
 })

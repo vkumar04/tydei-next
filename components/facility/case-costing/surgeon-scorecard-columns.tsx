@@ -8,14 +8,17 @@ import {
   estimatedCoverageSuffix,
   formatPricedMarginPct,
   pricedCoverageLabel,
+  surgeonMarginShown,
+  surgeonMarginWithheldNote,
 } from "@/lib/case-costing/priced-margin"
+import { payorClassesSeenLabel } from "@/lib/case-costing/case-costing-labels"
 import {
   compactReimbursement,
   contractedMarginNote,
   reimbursementSplitNote,
 } from "@/lib/case-costing/reimbursement-display"
 import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
-import type { ScoreColor } from "@/lib/case-costing/score-calc"
+import { surgeonScoreInputsNote, type ScoreColor } from "@/lib/case-costing/score-calc"
 import { UNKNOWN_PAYOR_LABEL } from "@/lib/case-costing/payor-mix"
 
 const COLOR_CLASSES: Record<ScoreColor, string> = {
@@ -124,7 +127,12 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
             {pricedCoverageLabel(s.pricedCaseCount, s.caseCount)}
             {estimatedCoverageSuffix(s.estimatedCaseCount)}
           </span>
-          {contractedMarginNote(s) && (
+          {surgeonMarginWithheldNote(s.pricedCaseCount) && (
+            <span className="text-xs text-muted-foreground">
+              {surgeonMarginWithheldNote(s.pricedCaseCount)}
+            </span>
+          )}
+          {surgeonMarginShown(s.pricedCaseCount) && contractedMarginNote(s) && (
             <span className="text-xs text-muted-foreground">{contractedMarginNote(s)}</span>
           )}
         </div>
@@ -139,7 +147,7 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
       const s = row.original
       return s.totalPayors > 0 ? (
         <span className="text-xs text-muted-foreground">
-          {s.commercialOrPrivatePayors}/{s.totalPayors} commercial
+          {payorClassesSeenLabel(s.commercialOrPrivatePayors, s.totalPayors)}
         </span>
       ) : (
         <span className="text-xs text-muted-foreground">{UNKNOWN_PAYOR_LABEL} payor</span>
@@ -160,6 +168,7 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
             COLOR_CLASSES[s.color],
           )}
           aria-label={`Overall score ${s.overallScore}, color ${s.color}`}
+          title={surgeonScoreInputsNote(s.payorMixScore !== null)}
         >
           {s.overallScore}
         </span>

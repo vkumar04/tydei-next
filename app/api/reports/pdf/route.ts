@@ -1,3 +1,4 @@
+import { reportYearToDateRange } from "@/lib/reports/date-presets"
 import { NextResponse, type NextRequest } from "next/server"
 import { headers } from "next/headers"
 import { getActiveSession } from "@/lib/auth/active-session"
@@ -32,6 +33,7 @@ import {
 import { outstandingClause, presentOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import { displayContractStatus, isContractInForce } from "@/lib/contracts/lifecycle-status"
+import { VENDOR_CATEGORY_SHARE_LABEL } from "@/lib/vendor/market-share-labels"
 
 const REPORT_PERF_TYPES: ReportPerfType[] = [
   "usage",
@@ -221,7 +223,7 @@ export async function POST(request: NextRequest) {
         }
         const data = await getVendorPerformanceSummary(from, to)
         title = "Vendor Performance Summary"
-        head = ["Facility", "Spend", "Rebate Earned", "Rebate Collected", "Compliance %", "Market Share %"]
+        head = ["Facility", "Spend", "Rebate Earned", "Rebate Collected", "Compliance %", `${VENDOR_CATEGORY_SHARE_LABEL} %`]
         rows = data.map((r) => [
           r.facilityName,
           formatExportDollars(r.spend),
@@ -238,7 +240,7 @@ export async function POST(request: NextRequest) {
           `${formatExportDollars(sum(data, (r) => r.spend))} of spend with ` +
           `${formatExportDollars(sum(data, (r) => r.earned))} earned / ` +
           `${formatExportDollars(sum(data, (r) => r.collected))} collected — averaging ` +
-          `${formatExportPercent(avgComp)} compliance and ${formatExportPercent(avgShare)} market share for ${from} → ${to}.`
+          `${formatExportPercent(avgComp)} compliance and ${formatExportPercent(avgShare)} ${VENDOR_CATEGORY_SHARE_LABEL.toLowerCase()} for ${from} → ${to}.`
       } else if (vendorReport === "roster") {
         const data = await getVendorContractRoster()
         title = "Vendor Contract Roster"
@@ -383,7 +385,7 @@ export async function POST(request: NextRequest) {
         if (facilityId !== userFacilityId) {
           return NextResponse.json({ error: "Forbidden" }, { status: 403 })
         }
-        const range = dateRange ?? getDefaultDateRange()
+        const range = dateRange ?? reportYearToDateRange()
         pdfBytes = await generateRebateReport(facilityId, range)
         filename = `rebate-report-${facilityId}.pdf`
         break
@@ -425,16 +427,5 @@ export async function POST(request: NextRequest) {
       { error: "Failed to generate PDF report" },
       { status: 500 }
     )
-  }
-}
-
-function getDefaultDateRange() {
-  const now = new Date()
-  const q = Math.floor(now.getMonth() / 3)
-  const from = new Date(now.getFullYear(), q * 3, 1)
-  const to = new Date(now.getFullYear(), q * 3 + 3, 0)
-  return {
-    from: from.toISOString().split("T")[0],
-    to: to.toISOString().split("T")[0],
   }
 }

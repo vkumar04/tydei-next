@@ -8,13 +8,17 @@ export interface MedicareAscRate {
 
 export const DEFAULT_PERCENT_OF_MEDICARE = 120
 
+export const ILLUSTRATIVE_MEDICARE_RATES_LABEL =
+  "Illustrative default rates - not CMS published figures. Upload your CMS ASC rate table."
+
+export const BUILT_IN_MEDICARE_TABLE_NAME = "Built-in illustrative defaults"
+
 const RATES: MedicareAscRate[] = [
   { group: "Total Knee Replacement", code: "CPT 27447", medicareRate: 9450 },
   { group: "Total Hip Replacement", code: "CPT 27130", medicareRate: 9641 },
   { group: "Partial Knee Replacement", code: "CPT 27446", medicareRate: 8450 },
   { group: "Knee Revision", code: "CPT 27487", medicareRate: 11200 },
   { group: "ROTATOR CUFF REPAIR", code: "CPT 29827", medicareRate: 5650 },
-  { group: "Shoulder", code: "CPT 29826", medicareRate: 3950 },
   { group: "Shoulder Replacement", code: "CPT 23472", medicareRate: 11800 },
   {
     group: "Total/Reverse Shoulder Replacement",
@@ -53,12 +57,6 @@ const RATES: MedicareAscRate[] = [
     medicareRate: 7850,
   },
   {
-    group: "Mini Frag",
-    code: "Small-fragment fixation",
-    medicareRate: 3200,
-    note: "Small-fragment internal-fixation set — modeled as adjunct fixation.",
-  },
-  {
     group: "Computer Assisted Nav",
     code: "CPT 20985",
     medicareRate: 0,
@@ -69,24 +67,6 @@ const RATES: MedicareAscRate[] = [
     code: "CPT 76497",
     medicareRate: 250,
     note: "Pre-operative planning imaging — modest separate allowable.",
-  },
-  {
-    group: "Orthovisc (DePuy)",
-    code: "HCPCS J7324",
-    medicareRate: 900,
-    note: "Viscosupplementation drug — ASP-based (ASP + 6%), per course.",
-  },
-  {
-    group: "Synvisc/ Synvisc One (Sanofi)",
-    code: "HCPCS J7325",
-    medicareRate: 950,
-    note: "Viscosupplementation drug — ASP-based (ASP + 6%), per course.",
-  },
-  {
-    group: "Series RT",
-    code: "Viscosupplementation series",
-    medicareRate: 850,
-    note: "Injection-series therapy — ASP-based per course.",
   },
   { group: "Other Sports Med", code: "CPT 29999", medicareRate: 3500 },
 ]
@@ -105,7 +85,9 @@ export function getAllMedicareAscRates(): MedicareAscRate[] {
   return RATES
 }
 
-export type MedicareRateSource = "authoritative" | "uploaded" | "estimate"
+export type MedicareRateSource = "authoritative" | "uploaded" | "estimate" | "none"
+
+export const NO_DEFAULT_MEDICARE_RATE_LABEL = "No default rate"
 
 export interface ResolvedMedicareRate extends MedicareAscRate {
   source: MedicareRateSource
@@ -148,7 +130,16 @@ export function createMedicareRateResolver(
         return { ...override, source: "authoritative" }
       }
       const underlying = uploaded ?? builtIn
-      if (!underlying) return undefined
+      if (!underlying) {
+        return {
+          group: override.group,
+          label: override.label,
+          code: override.code,
+          note: override.note,
+          medicareRate: 0,
+          source: "none",
+        }
+      }
       return {
         ...underlying,
         label: override.label,
@@ -192,6 +183,87 @@ export function listEffectiveMedicareRates(
   return rows.sort((a, b) =>
     (a.label || a.group).localeCompare(b.label || b.group),
   )
+}
+
+export function usesIllustrativeMedicareRates(
+  rates: readonly (ResolvedMedicareRate | undefined)[],
+  manualRate: number | null = null,
+): boolean {
+  if (manualRate != null) return false
+  return rates.some((r) => r?.source === "estimate" && r.medicareRate > 0)
+}
+
+export interface MedicareVolumeLine {
+  group: string
+  volume: number
+  rate: ResolvedMedicareRate | undefined
+}
+
+export interface MedicareVolumeSplit {
+  blendedRate: number
+  totalVolume: number
+  ratedVolume: number
+  unratedVolume: number
+  unratedGroups: string[]
+}
+
+export const MEDICARE_RATE_NEEDED_TITLE = "No verdict: enter a Medicare rate"
+export const MEDICARE_RATE_NEEDED_DETAIL =
+  "None of the selected procedure groups has a Medicare rate, so the incremental cases cannot be priced. Enter a Medicare rate ($/case) or add a rate for a selected group to see the NOI and dividend impact."
+
+export function splitMedicareVolume(
+  lines: readonly MedicareVolumeLine[],
+  manualRate: number | null = null,
+): MedicareVolumeSplit {
+  const totalVolume = lines.reduce((s, l) => s + l.volume, 0)
+  if (manualRate != null) {
+    return {
+      blendedRate: manualRate,
+      totalVolume,
+      ratedVolume: totalVolume,
+      unratedVolume: 0,
+      unratedGroups: [],
+    }
+  }
+  const isRated = (l: MedicareVolumeLine) => (l.rate?.medicareRate ?? 0) > 0
+  const rated = lines.filter(isRated)
+  const unrated = lines.filter((l) => !isRated(l))
+  const ratedVolume = rated.reduce((s, l) => s + l.volume, 0)
+  return {
+    blendedRate:
+      ratedVolume > 0
+        ? rated.reduce((s, l) => s + (l.rate?.medicareRate ?? 0) * l.volume, 0) /
+          ratedVolume
+        : 0,
+    totalVolume,
+    ratedVolume,
+    unratedVolume: unrated.reduce((s, l) => s + l.volume, 0),
+    unratedGroups: unrated.filter((l) => l.volume > 0).map((l) => l.group),
+  }
+}
+
+export function medicareRateMissing(split: MedicareVolumeSplit): boolean {
+  return split.totalVolume > 0 && !(split.ratedVolume > 0 && split.blendedRate > 0)
+}
+
+export function medicarePricedCaseInputs(
+  split: MedicareVolumeSplit,
+  facilityReimbursementPerCase: number,
+): { affectedCases: number; caseReimbursement: number | undefined } {
+  return {
+    affectedCases: split.totalVolume,
+    caseReimbursement: medicareRateMissing(split)
+      ? undefined
+      : facilityReimbursementPerCase,
+  }
+}
+
+export function medicareRateCoverageLabel(
+  split: MedicareVolumeSplit,
+): string | null {
+  if (!(split.unratedVolume > 0) || !(split.ratedVolume > 0)) return null
+  const n = (v: number) => Math.round(v).toLocaleString("en-US")
+  return `Rate blend covers ${n(split.ratedVolume)} of ${n(split.totalVolume)} selected cases`
 }
 
 export function effectiveReimbursementPerCase(

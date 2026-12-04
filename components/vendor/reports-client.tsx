@@ -1,6 +1,5 @@
 "use client"
 
-import { useMountTime } from "@/hooks/use-mount-time"
 import { useMemo, useState } from "react"
 import {
   AlertTriangle,
@@ -23,6 +22,7 @@ import {
 } from "@/lib/actions/vendor-reports"
 import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
 import { presentOutstanding } from "@/lib/contracts/rebate-outstanding"
+import { VENDOR_CATEGORY_SHARE_LABEL } from "@/lib/vendor/market-share-labels"
 import {
   formatExportDate,
   formatExportDollars,
@@ -180,7 +180,7 @@ export function VendorReportsClient({
             },
             {
               key: "marketSharePercent",
-              label: "Market Share %",
+              label: `${VENDOR_CATEGORY_SHARE_LABEL} %`,
               format: (v) => formatExportPercent(v as number),
             },
           ],
@@ -330,26 +330,6 @@ export function VendorReportsClient({
     })
   }
 
-  const mountTime = useMountTime()
-  const heroStats = useMemo(() => {
-    const now = mountTime
-    const year = now.getFullYear()
-    const month = now.getMonth()
-    const generatedThisMonth = generatedReports.filter((r) => {
-      const d = new Date(r.date)
-      return d.getFullYear() === year && d.getMonth() === month
-    }).length
-    const sorted = [...generatedReports].sort(
-      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
-    )
-    return {
-      generatedThisMonth,
-      scheduledCount: reportTypes.length,
-      lastSentAt: sorted[0]?.date ?? null,
-      facilitiesReached: 0,
-    }
-  }, [generatedReports, mountTime])
-
   const filteredReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return generatedReports.filter((r) => {
@@ -369,12 +349,7 @@ export function VendorReportsClient({
 
   return (
     <div className="flex flex-col gap-6">
-      <VendorReportsHero
-        generatedThisMonth={heroStats.generatedThisMonth}
-        scheduledCount={heroStats.scheduledCount}
-        lastSentAt={heroStats.lastSentAt}
-        facilitiesReached={heroStats.facilitiesReached}
-      />
+      <VendorReportsHero reportTypeCount={reportTypes.length} />
 
       <VendorReportsControlBar
         facilities={facilities}

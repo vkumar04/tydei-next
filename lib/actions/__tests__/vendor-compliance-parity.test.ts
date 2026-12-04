@@ -29,6 +29,7 @@ vi.mock("@/lib/db", () => ({
       findMany: vi.fn(async () => [contractRow()]),
     },
     cOGRecord: {
+      findMany: vi.fn(async () => []),
       aggregate: vi.fn(async () => ({
         _sum: { extendedPrice: cogSpend12Mo },
       })),

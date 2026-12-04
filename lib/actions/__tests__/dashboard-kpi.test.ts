@@ -26,6 +26,7 @@ let contractRows: ContractRow[] = []
 let cogRows: CogRow[] = []
 let alertRows: AlertRow[] = []
 type RebateRow = {
+  payPeriodStart?: Date
   payPeriodEnd: Date | null
   rebateEarned: number
   collectionDate: Date | null
@@ -34,12 +35,31 @@ type RebateRow = {
 
 let rebateRows: RebateRow[] = []
 
+function yieldContracts(args: unknown) {
+  const where = (
+    args as { select: { rebates: { where: { payPeriodEnd: { gte: Date; lte: Date } } } } }
+  ).select.rebates.where.payPeriodEnd
+  const rebates = rebateRows
+    .filter((r) => r.payPeriodEnd && r.payPeriodEnd >= where.gte && r.payPeriodEnd <= where.lte)
+    .map((r) => ({
+      payPeriodStart: r.payPeriodStart ?? r.payPeriodEnd,
+      payPeriodEnd: r.payPeriodEnd,
+      rebateEarned: r.rebateEarned,
+    }))
+  return rebates.length > 0
+    ? [{ id: "c-1", facilityId: "fac-1", contractFacilities: [], rebates }]
+    : []
+}
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
-      findMany: vi.fn(async () => contractRows),
+      findMany: vi.fn(async (args?: { where?: { AND?: unknown } }) =>
+        args?.where?.AND ? yieldContracts(args) : contractRows,
+      ),
     },
     cOGRecord: {
+      groupBy: vi.fn(async () => []),
       aggregate: vi.fn(
         async ({
           where,
@@ -128,6 +148,8 @@ describe("getDashboardKPISummary", () => {
     expect(result).toHaveProperty("totalRebatesEarnedYTD")
     expect(result).toHaveProperty("totalRebatesCollectedYTD")
     expect(result).toHaveProperty("rebateCollectionRateYTD")
+    expect(result).toHaveProperty("rebateCollectionRateLifetime")
+    expect(result).toHaveProperty("rebateYieldYTD")
     expect(result).toHaveProperty("totalRebatesEarnedLifetime")
     expect(result).toHaveProperty("totalRebatesCollectedLifetime")
     expect(result).toHaveProperty("activeContractsCount")
@@ -200,6 +222,7 @@ describe("getDashboardKPISummary", () => {
       ]
       const result = await getDashboardKPISummary()
       expect(result.totalRebatesEarnedYTD).toBe(71_603.49)
+      expect(result.rebateYieldYTD.rebateEarned).toBe(result.totalRebatesEarnedYTD)
       expect(result.totalRebatesCollectedYTD).toBe(51_198)
       expect(result.rebateCollectionRateYTD).toBeCloseTo(51_198 / 71_603.49, 4)
       expect(result.totalRebatesEarnedLifetime).toBe(271_603.49)
@@ -259,6 +282,8 @@ describe("getDashboardKPISummary", () => {
       const result = await getDashboardKPISummary()
       expect(result.totalRebatesEarnedYTD).toBe(33_652.03)
       expect(result.totalRebatesCollectedYTD).toBeCloseTo(310_421.51, 2)
+      expect(result.rebateYieldYTD.rebateEarned).toBe(result.totalRebatesEarnedYTD)
+      expect(result.rebateYieldYTD.contractCount).toBe(1)
       expect(result.rebateCollectionRateYTD).toBeCloseTo(23_013.26 / 33_652.03, 9)
       expect(result.rebateCollectionRateYTD).toBeLessThan(1)
     } finally {

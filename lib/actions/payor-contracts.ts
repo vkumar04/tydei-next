@@ -11,6 +11,7 @@ import {
 } from "@/lib/case-costing/payor-rate-schedule"
 import {
   effectivePayorContractStatus,
+  isPayorContractInForce,
   payorContractTermContains,
 } from "@/lib/case-costing/payor-contract-term"
 import {
@@ -32,6 +33,7 @@ export interface FacilityPayorContract {
   effectiveDate: string
   expirationDate: string
   status: string
+  inTermToday: boolean
   cptRates: { cptCode: string; description?: string; rate: number }[]
   multiProcedureRule: MultiProcedureRule | null
   implantPassthrough: boolean
@@ -69,6 +71,7 @@ export async function getFacilityPayorContracts(): Promise<FacilityPayorContract
       effectiveDate: c.effectiveDate.toISOString(),
       expirationDate: c.expirationDate.toISOString(),
       status: effectivePayorContractStatus(c, today),
+      inTermToday: isPayorContractInForce(c, today),
       cptRates: (c.cptRates as { cptCode: string; description?: string; rate: number }[]) ?? [],
       multiProcedureRule: parseMultiProcedureRule(c.multiProcedureRule),
       implantPassthrough: c.implantPassthrough,

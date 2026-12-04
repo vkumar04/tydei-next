@@ -8,10 +8,11 @@ import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
   contractsOwnedByVendor,
   contractsPrimaryOwnedByVendor,
-  pendingContractDivisionVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
+import { loadVendorContractTotals } from "@/lib/vendor/contract-totals"
 import { serialize } from "@/lib/serialize"
 import { loadVendorMarketShare } from "@/lib/vendor/market-share"
+import type { VendorSalesBasis } from "@/lib/vendor/market-share-labels"
 import {
   CAPITAL_SPLIT_CONTRACT_SELECT,
   loadTieInCapitalTargets,
@@ -44,8 +45,7 @@ async function computeVendorDashboardStats(
 
   const [
     activeContracts,
-    totalContracts,
-    contractAgg,
+    contractTotals,
     rebateRows,
     activeFacilities,
     vendorSpendAgg,
@@ -53,11 +53,7 @@ async function computeVendorDashboardStats(
     marketShare,
   ] = await Promise.all([
     prisma.contract.count({ where: { AND: [owned, effectiveStatusWhere("active", now)] } }),
-    prisma.contract.count({ where: owned }),
-    prisma.contract.aggregate({
-      where: primary,
-      _sum: { totalValue: true },
-    }),
+    loadVendorContractTotals(vendorId, divisionIds, now),
     prisma.rebate.findMany({
       where: { contract: primary },
       select: {
@@ -79,6 +75,7 @@ async function computeVendorDashboardStats(
     prisma.cOGRecord.aggregate({
       where: { vendorId },
       _sum: { extendedPrice: true },
+      _count: { _all: true },
     }),
     prisma.cOGRecord.aggregate({
       where: {
@@ -94,27 +91,20 @@ async function computeVendorDashboardStats(
   const vendorCogSpend12Mo = Number(vendorSpend12MoAgg._sum.extendedPrice ?? 0)
   const marketSharePercent = marketShare.summary.sharePct
 
-  const pendingCount = await prisma.pendingContract.count({
-    where: {
-      AND: [
-        { vendorId, status: "submitted" },
-        pendingContractDivisionVisibleWhere(divisionIds),
-      ],
-    },
-  }).catch(() => 0)
-
+  const salesBasis: VendorSalesBasis =
+    vendorSpendAgg._count._all > 0 ? "purchases" : "contract_value"
   const lifetimeSales =
-    vendorCogSpend > 0
-      ? vendorCogSpend
-      : Number(contractAgg._sum.totalValue ?? 0)
+    salesBasis === "purchases" ? vendorCogSpend : contractTotals.totalValue
   const salesTrailing12Mo =
-    vendorCogSpend > 0 ? vendorCogSpend12Mo : lifetimeSales
+    salesBasis === "purchases" ? vendorCogSpend12Mo : lifetimeSales
 
   const totalRebatesSplit = splitEarnedRebatesLifetime(rebateRows)
 
   return serialize({
     activeContracts,
-    totalContracts: totalContracts + pendingCount,
+    totalContracts: contractTotals.contractCount,
+    submittedForReview: contractTotals.submittedForReview,
+    salesBasis,
     salesTrailing12Mo,
     totalSpend: lifetimeSales,
     totalRebates: totalRebatesSplit.total,

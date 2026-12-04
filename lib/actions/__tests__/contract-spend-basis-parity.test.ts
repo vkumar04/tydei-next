@@ -18,7 +18,7 @@ type CogRow = {
 type DateRange = { gte?: Date; lte?: Date }
 type CogWhere = {
   facilityId?: string | { in: string[] }
-  contractId?: string
+  contractId?: string | { in: string[] }
   matchStatus?: { in: string[] }
   vendorId?: { in: string[] }
   transactionDate?: DateRange
@@ -28,12 +28,18 @@ type CogWhere = {
 const NOW = new Date("2026-12-01T12:00:00Z")
 let cogRows: CogRow[] = []
 
+function contractIdMatches(filter: CogWhere["contractId"], value: string | null): boolean {
+  if (!filter) return true
+  if (typeof filter === "string") return value === filter
+  return value !== null && filter.in.includes(value)
+}
+
 function rowsWhere(where: CogWhere): CogRow[] {
   return cogRows.filter((r) => {
     const fac = where.facilityId
     if (typeof fac === "string" && r.facilityId !== fac) return false
     if (fac && typeof fac !== "string" && !fac.in.includes(r.facilityId)) return false
-    if (where.contractId && r.contractId !== where.contractId) return false
+    if (!contractIdMatches(where.contractId, r.contractId)) return false
     if (where.matchStatus && !where.matchStatus.in.includes(r.matchStatus)) return false
     if (where.vendorId && !where.vendorId.in.includes(r.vendorId)) return false
     if (where.category && !where.category.in.includes(r.category)) return false
@@ -50,7 +56,7 @@ function sumWhere(where: CogWhere): number {
       const fac = where.facilityId
       if (typeof fac === "string" && r.facilityId !== fac) return false
       if (fac && typeof fac !== "string" && !fac.in.includes(r.facilityId)) return false
-      if (where.contractId && r.contractId !== where.contractId) return false
+      if (!contractIdMatches(where.contractId, r.contractId)) return false
       if (where.vendorId && !where.vendorId.in.includes(r.vendorId)) return false
       if (where.category && !where.category.in.includes(r.category)) return false
       const d = where.transactionDate
@@ -128,6 +134,7 @@ vi.mock("@/lib/db", () => ({
     contractPeriod: {
       findFirst: vi.fn(async () => null),
       aggregate: vi.fn(async () => ({ _sum: { totalSpend: null } })),
+      groupBy: vi.fn(async () => []),
     },
     cOGRecord: {
       findMany: vi.fn(async ({ where }: { where: CogWhere }) => rowsWhere(where)),
@@ -135,10 +142,21 @@ vi.mock("@/lib/db", () => ({
         _sum: { extendedPrice: sumWhere(where), quantity: null },
         _max: { transactionDate: null },
       })),
-      groupBy: vi.fn(async () => [
-        { category: "Joint Replacement" },
-        { category: "Biologics" },
-      ]),
+      groupBy: vi.fn(async ({ by, where }: { by: string[]; where: CogWhere }) => {
+        if (by.join() !== "contractId") {
+          return [{ category: "Joint Replacement" }, { category: "Biologics" }]
+        }
+        const ids = where.contractId && typeof where.contractId !== "string" ? where.contractId.in : []
+        return ids.map((contractId) => ({
+          contractId,
+          _sum: {
+            extendedPrice: rowsWhere({ ...where, contractId }).reduce(
+              (sum, r) => sum + r.extendedPrice,
+              0,
+            ),
+          },
+        }))
+      }),
     },
     vendor: { findMany: vi.fn(async () => []) },
     contractPricing: { findMany: vi.fn(async () => []) },

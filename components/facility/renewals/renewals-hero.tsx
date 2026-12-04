@@ -3,7 +3,10 @@
 import { CalendarRange } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
-import { renewalsHeadline } from "@/lib/renewals/hero-summary"
+import {
+  commitmentAtRiskSublabel,
+  renewalsHeadline,
+} from "@/lib/renewals/hero-summary"
 
 export interface RenewalsHeroStats {
   overdue: number
@@ -11,6 +14,7 @@ export interface RenewalsHeroStats {
   expiring60: number
   expiring90: number
   atRisk: number
+  withCommitmentData: number
   totalContracts: number
   criticalUnstarted: number
 }
@@ -26,6 +30,7 @@ export function RenewalsHero({ stats }: RenewalsHeroProps) {
     expiring60,
     expiring90,
     atRisk,
+    withCommitmentData,
     totalContracts,
     criticalUnstarted,
   } = stats
@@ -102,12 +107,10 @@ export function RenewalsHero({ stats }: RenewalsHeroProps) {
         <HeroStat
           label="At-Risk"
           value={atRisk.toString()}
-          sublabel={
-            atRisk > 0
-              ? "under 80% commitment"
-              : "all contracts on pace"
+          sublabel={commitmentAtRiskSublabel(atRisk, withCommitmentData)}
+          tone={
+            atRisk > 0 ? "negative" : withCommitmentData > 0 ? "positive" : "muted"
           }
-          tone={atRisk > 0 ? "negative" : "positive"}
         />
       </div>
     </section>

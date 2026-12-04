@@ -25,6 +25,15 @@ import {
 } from "@/lib/contracts/cog-variance-band"
 import { cn } from "@/lib/utils"
 import {
+  PRICE_VARIANCE_REVIEW_PCT,
+  PRICE_VARIANCE_VIOLATION_PCT,
+} from "@/lib/contracts/price-variance"
+import {
+  SAVINGS_SUPPRESSED_DETAIL,
+  SAVINGS_SUPPRESSED_SHORT,
+  type SavingsSuppressedReason,
+} from "@/lib/cog/savings"
+import {
   Search,
   AlertTriangle,
   TrendingDown,
@@ -50,6 +59,7 @@ export interface PriceDiscrepancy {
   totalLineCost: number
   varianceBand: CogVarianceBand | null
   uomMismatch: boolean
+  priceDiscrepancyReason?: SavingsSuppressedReason | null
 }
 
 export type DiscrepancyType =
@@ -57,6 +67,7 @@ export type DiscrepancyType =
   | "overcharge"
   | "undercharge"
   | "no_contract"
+  | "needs_review"
 
 export type DiscrepancyTypeFilter = DiscrepancyType | "all"
 
@@ -65,32 +76,35 @@ export const DISCREPANCY_TYPE_LABEL: Record<DiscrepancyType, string> = {
   undercharge: "Undercharge",
   no_contract: "No Contract",
   match: "Match",
+  needs_review: "Needs Review",
 }
 
 export function classifyDiscrepancy(d: PriceDiscrepancy): DiscrepancyType {
   if (d.contractPrice == null) return "no_contract"
+  if (d.priceDiscrepancyReason) return "needs_review"
   const variance = d.invoicePrice - d.contractPrice
   if (variance > 0) return "overcharge"
   if (variance < 0) return "undercharge"
   return "match"
 }
 
-function getVarianceDollar(d: PriceDiscrepancy): number | null {
-  if (d.contractPrice == null) return null
-  return d.invoicePrice - d.contractPrice
+export function lineVarianceDollar(d: PriceDiscrepancy): number | null {
+  if (d.contractPrice == null || d.priceDiscrepancyReason) return null
+  if (!(d.quantity > 0)) return null
+  return (d.invoicePrice - d.contractPrice) * d.quantity
 }
 
 function getVarianceBand(d: PriceDiscrepancy): CogVarianceBand | null {
-  if (d.contractPrice == null) return null
+  if (d.contractPrice == null || d.priceDiscrepancyReason) return null
   return cogPriceVarianceBand(d.invoicePrice, d.contractPrice).band
 }
 
 export const V0_BAND_LABEL: Record<CogVarianceBand, string> = {
-  significant_overcharge: "Significant overcharge",
-  minor_overcharge: "Minor overcharge",
-  at_contract: "At contract",
-  minor_discount: "Minor discount",
-  significant_discount: "Significant discount",
+  significant_overcharge: `Violation (over ${PRICE_VARIANCE_VIOLATION_PCT}%)`,
+  minor_overcharge: `Review (over ${PRICE_VARIANCE_REVIEW_PCT}–${PRICE_VARIANCE_VIOLATION_PCT}%)`,
+  at_contract: `Within tolerance (±${PRICE_VARIANCE_REVIEW_PCT}%)`,
+  minor_discount: `Discount ${PRICE_VARIANCE_REVIEW_PCT}–${PRICE_VARIANCE_VIOLATION_PCT}%`,
+  significant_discount: `Discount over ${PRICE_VARIANCE_VIOLATION_PCT}%`,
 }
 
 const V0_BAND_BADGE_CLASS: Record<CogVarianceBand, string | null> = {
@@ -122,6 +136,7 @@ const DISCREPANCY_TYPE_BADGE_CLASS: Record<DiscrepancyType, string | null> = {
   no_contract:
     "bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300 border-0",
   match: null,
+  needs_review: null,
 }
 
 export function getTypeBadge(type: DiscrepancyType) {
@@ -150,7 +165,7 @@ export const DISCREPANCY_TYPE_OPTIONS: {
   label: string
 }[] = [
   { value: "all", label: "All Types" },
-  ...(["overcharge", "undercharge", "no_contract"] as const).map((value) => ({
+  ...(["overcharge", "undercharge", "no_contract", "needs_review"] as const).map((value) => ({
     value,
     label: DISCREPANCY_TYPE_LABEL[value],
   })),
@@ -161,22 +176,41 @@ type DiscrepancySummary = Awaited<
 >
 
 export function buildDiscrepancySampleNotice(input: {
-  loaded: number
-  total: number | null | undefined
-  cap: number | null | undefined
+  pricedLoaded: number
+  pricedTotal: number | null | undefined
+  pricedCap: number | null | undefined
+  heldLoaded: number
+  heldTotal: number | null | undefined
+  heldCap: number | null | undefined
 }): string | null {
-  const total = input.total ?? null
-  if (total == null || total <= input.loaded) return null
+  const pricedTotal = input.pricedTotal ?? null
+  const heldTotal = input.heldTotal ?? null
+  if (pricedTotal == null || heldTotal == null) return null
+  const pricedCut = pricedTotal > input.pricedLoaded
+  const heldCut = heldTotal > input.heldLoaded
+  if (!pricedCut && !heldCut) return null
+  const pricedNote = pricedCut
+    ? `Showing ${formatNumber(input.pricedLoaded)} of ${formatNumber(pricedTotal)} priced discrepancies, ` +
+      `ordered by variance % descending — the largest overcharges first, with ` +
+      `undercharges and off-contract rows dropped first, so these rows are a ` +
+      `biased sample rather than a representative one.`
+    : `Showing all ${formatNumber(pricedTotal)} priced discrepancies.`
+  const heldNote =
+    heldTotal === 0
+      ? ""
+      : heldCut
+        ? ` Showing ${formatNumber(input.heldLoaded)} of ${formatNumber(heldTotal)} lines held for review ` +
+          `(unit mismatch or exceeds spend), largest line cost first.`
+        : ` Showing all ${formatNumber(heldTotal)} lines held for review (unit mismatch or exceeds spend).`
   const capNote =
-    input.cap != null
-      ? ` This table and the CSV export are capped at ${formatNumber(input.cap)} rows.`
+    input.pricedCap != null && input.heldCap != null
+      ? ` This table and the CSV export are capped at ${formatNumber(input.pricedCap)} priced rows ` +
+        `and ${formatNumber(input.heldCap)} held rows.`
       : " This table and the CSV export are capped."
   return (
-    `Showing ${formatNumber(input.loaded)} of ${formatNumber(total)} discrepancies, ` +
-    `ordered by variance % descending — the largest overcharges first, with ` +
-    `undercharges and off-contract rows dropped first, so these rows are a ` +
-    `biased sample rather than a representative one. ` +
-    `The totals above cover all ${formatNumber(total)}.` +
+    pricedNote +
+    heldNote +
+    ` The totals above cover all ${formatNumber(pricedTotal + heldTotal)}.` +
     capNote
   )
 }
@@ -350,7 +384,7 @@ function buildColumns(): ColumnDef<
     },
     {
       accessorKey: "_varianceDollar",
-      header: "Variance $",
+      header: "Variance $ (line)",
       meta: { filterVariant: "range", filterLabel: "Variance $" },
       accessorFn: (row) =>
         row._varianceDollar == null ? NaN : Number(row._varianceDollar),
@@ -378,8 +412,20 @@ function buildColumns(): ColumnDef<
       header: "Variance %",
       meta: { filterVariant: "range", filterLabel: "Variance %" },
       accessorFn: (row) =>
-        row.variancePercent == null ? NaN : Number(row.variancePercent),
+        row.variancePercent == null ? undefined : Number(row.variancePercent),
+      sortUndefined: "last",
       cell: ({ row }) => {
+        const reason = row.original.priceDiscrepancyReason
+        if (reason) {
+          return (
+            <span
+              className="text-xs font-medium text-muted-foreground"
+              title={SAVINGS_SUPPRESSED_DETAIL[reason]}
+            >
+              {SAVINGS_SUPPRESSED_SHORT[reason]}
+            </span>
+          )
+        }
         const v = row.original.variancePercent
         if (v == null) return <span className="text-muted-foreground">--</span>
         const isPositive = v > 0
@@ -458,16 +504,20 @@ export function PriceDiscrepancyTable({
       discrepancies.map((d) => ({
         ...d,
         _type: classifyDiscrepancy(d),
-        _varianceDollar: getVarianceDollar(d),
+        _varianceDollar: lineVarianceDollar(d),
         _band: getVarianceBand(d),
       })),
     [discrepancies]
   )
 
+  const heldLoaded = enriched.filter((d) => d.priceDiscrepancyReason != null).length
   const sampleNotice = buildDiscrepancySampleNotice({
-    loaded: enriched.length,
-    total: summary?.totalDiscrepancies,
-    cap: summary?.rowCap,
+    pricedLoaded: enriched.length - heldLoaded,
+    pricedTotal: summary?.pricedDiscrepancies,
+    pricedCap: summary?.rowCap,
+    heldLoaded,
+    heldTotal: summary?.heldForReview,
+    heldCap: summary?.heldRowCap,
   })
 
   const filtered = useMemo(() => {

@@ -106,7 +106,6 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
   const sortedOpportunities = useMemo(() => rankOpportunities(filtered), [filtered])
 
   const bestOpp = sortedOpportunities[0] ?? null
-  const aiHeadline = ai.data?.insights?.[0]?.title ?? null
 
   const scenarioIdSeed = useId()
   const { data: engineData, isLoading: isEngineLoading } =
@@ -210,7 +209,6 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         <RebateOptimizerHero
           stats={stats}
           bestOpportunity={bestOpp}
-          aiHeadline={aiHeadline}
         />
       )}
 

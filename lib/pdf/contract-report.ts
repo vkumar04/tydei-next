@@ -152,19 +152,17 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
     doc.text("Spend History", 14, y)
     y += 6
 
-    const periodHeaders = [["Period", "Total Spend", "Volume", "Rebate Earned", "Rebate Collected", "Tier"]]
+    const periodHeaders = [["Period", "Total Spend", "Rebate Earned", "Rebate Collected", "Tier"]]
     const periods = withBucketedRebates(contract.periods, contract.rebates)
     const periodRows = periods.map((p) => [
       `${fmtDate(p.periodStart)} - ${fmtDate(p.periodEnd)}`,
       fmtCurrency(Number(p.totalSpend)),
-      p.totalVolume.toLocaleString(),
       fmtCurrency(p.rebateEarned),
       fmtCurrency(p.rebateCollected),
       p.tierAchieved ? String(p.tierAchieved) : "-",
     ])
 
     const totalSpend = periods.reduce((s, p) => s + Number(p.totalSpend), 0)
-    const totalVolume = periods.reduce((s, p) => s + p.totalVolume, 0)
     const totalRebateEarned = periods.reduce((s, p) => s + p.rebateEarned, 0)
     const totalRebateCollected = periods.reduce(
       (s, p) => s + p.rebateCollected,
@@ -174,7 +172,6 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
     periodRows.push([
       "TOTAL",
       fmtCurrency(totalSpend),
-      totalVolume.toLocaleString(),
       fmtCurrency(totalRebateEarned),
       fmtCurrency(totalRebateCollected),
       "",

@@ -6,6 +6,11 @@ import {
   displayContractStatus,
   effectiveContractStatus,
   effectiveStatusWhere,
+  CONTRACT_EXPIRING_WINDOW_DAYS,
+  EXPIRING_SEVERITY_HIGH_DAYS,
+  EXPIRING_SEVERITY_MEDIUM_DAYS,
+  classifyExpirationSeverity,
+  isWithinExpiringWindow,
   inForceContractWhere,
   isContractInForce,
   statusAfterExpirationChange,
@@ -27,6 +32,27 @@ const c = (
   expirationDate: Date | null,
   effectiveDate: Date | null = utcDay("2024-01-01"),
 ): ContractLifecycleInput => ({ status, expirationDate, effectiveDate })
+
+describe("the expiring window and its severity ladder", () => {
+  it("is 90 days, inclusive, from today", () => {
+    expect(CONTRACT_EXPIRING_WINDOW_DAYS).toBe(90)
+    expect(isWithinExpiringWindow(0)).toBe(true)
+    expect(isWithinExpiringWindow(90)).toBe(true)
+    expect(isWithinExpiringWindow(91)).toBe(false)
+    expect(isWithinExpiringWindow(-1)).toBe(false)
+  })
+
+  it("rates 14 days or less high, 30 or less medium, the rest of the window low", () => {
+    expect(EXPIRING_SEVERITY_HIGH_DAYS).toBe(14)
+    expect(EXPIRING_SEVERITY_MEDIUM_DAYS).toBe(30)
+    expect(classifyExpirationSeverity(0)).toBe("high")
+    expect(classifyExpirationSeverity(14)).toBe("high")
+    expect(classifyExpirationSeverity(15)).toBe("medium")
+    expect(classifyExpirationSeverity(30)).toBe("medium")
+    expect(classifyExpirationSeverity(31)).toBe("low")
+    expect(classifyExpirationSeverity(90)).toBe("low")
+  })
+})
 
 describe("daysUntilExpiration", () => {
   it("matches the renewals table for the MAKO contract", () => {
@@ -61,10 +87,10 @@ describe("effectiveContractStatus", () => {
     expect(effectiveContractStatus(c("active", inDays(91)), ref)).toBe("active")
   })
 
-  it("keeps a stored expiring contract expiring until it lapses", () => {
-    expect(effectiveContractStatus(c("expiring", inDays(200)), ref)).toBe(
-      "expiring",
-    )
+  it("follows the dates for a stored expiring contract: active again past the window, expired once lapsed", () => {
+    expect(effectiveContractStatus(c("expiring", inDays(200)), ref)).toBe("active")
+    expect(effectiveContractStatus(c("expiring", inDays(91)), ref)).toBe("active")
+    expect(effectiveContractStatus(c("expiring", inDays(90)), ref)).toBe("expiring")
     expect(effectiveContractStatus(c("expiring", inDays(-2)), ref)).toBe("expired")
   })
 
@@ -148,7 +174,7 @@ describe("effectiveStatusWhere agrees with effectiveContractStatus", () => {
   }
 
   const statuses = ["active", "expiring", "expired", "draft", "pending"]
-  const offsets = [-400, -49, -2, -1, 0, 1, 30, 89, 90, 91, 400]
+  const offsets = [-400, -49, -2, -1, 0, 1, 30, 89, 90, 91, 200, 400]
   const rows: Row[] = statuses.flatMap((status) =>
     offsets.map((d) => ({
       status,
@@ -207,6 +233,7 @@ describe("prod regression: MAKO expired 2026-10-13, seen 2026-12-01", () => {
         collectedOfEarnedYTD: 0,
         earnedLifetime: 0,
         collectedLifetime: 0,
+        collectedOfEarnedLifetime: 0,
       },
       pendingAlerts: 0,
       referenceDate: ref,

@@ -14,6 +14,7 @@ import { computeVendorCompliance } from "@/lib/contracts/vendor-compliance"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import { isContractInForce } from "@/lib/contracts/lifecycle-status"
+import { loadVendorMarketShare } from "@/lib/vendor/market-share"
 
 function coerceDate(value: Date | string | null | undefined): Date | null {
   if (value == null) return null
@@ -214,7 +215,6 @@ export async function getVendorPerformanceSummary(
       expirationDate: true,
       annualValue: true,
       totalValue: true,
-      currentMarketShare: true,
       periods: {
         where: {
           AND: [
@@ -236,10 +236,13 @@ export async function getVendorPerformanceSummary(
   })
 
   const contractIds = contracts.map((c) => c.id)
-  const cogSpendByContract = await sumCogSpendByContract(contractIds, {
-    start,
-    end,
-  })
+  const [cogSpendByContract, marketShare] = await Promise.all([
+    sumCogSpendByContract(contractIds, { start, end }),
+    loadVendorMarketShare(vendor.id, { from: start, to: end }),
+  ])
+  const shareByFacility = new Map(
+    marketShare.byFacility.map((f) => [f.facilityId, f.sharePct]),
+  )
 
   const today = new Date()
 
@@ -266,7 +269,6 @@ export async function getVendorPerformanceSummary(
     earned: number
     collected: number
     annualTargets: number[]
-    marketShareSamples: number[]
   }
   const byFacility = new Map<string, Acc>()
   for (const c of contracts) {
@@ -295,7 +297,6 @@ export async function getVendorPerformanceSummary(
       earned: 0,
       collected: 0,
       annualTargets: [],
-      marketShareSamples: [],
     }
     acc.spend += spendForContract
     acc.earned += earnedForContract
@@ -303,8 +304,6 @@ export async function getVendorPerformanceSummary(
     if (isContractInForce(c)) {
       acc.annualTargets.push(Number(c.annualValue || c.totalValue || 0))
     }
-    if (c.currentMarketShare != null)
-      acc.marketShareSamples.push(Number(c.currentMarketShare))
     byFacility.set(fid, acc)
   }
 
@@ -319,10 +318,7 @@ export async function getVendorPerformanceSummary(
         spend12Mo: spend12ByFacility.get(a.facilityId) ?? 0,
         annualTargets: a.annualTargets,
       }) ?? 0,
-    marketSharePercent: a.marketShareSamples.length
-      ? a.marketShareSamples.reduce((s, n) => s + n, 0) /
-        a.marketShareSamples.length
-      : 0,
+    marketSharePercent: shareByFacility.get(a.facilityId) ?? 0,
   }))
 
   rows.sort((a, b) => a.facilityName.localeCompare(b.facilityName))

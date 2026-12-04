@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useMemo, useCallback } from "react"
+import { useState, useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PageHeader } from "@/components/shared/page-header"
@@ -14,10 +14,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { MarketShareCharts } from "./market-share-charts"
 import { MarketShareHero } from "./market-share-hero"
-import {
-  getVendorMarketShare,
-  type MarketShareEntry,
-} from "@/lib/actions/vendor-analytics"
+import { getVendorMarketShare } from "@/lib/actions/vendor-analytics"
 import {
   MARKET_SHARE_RANGES,
   MARKET_SHARE_RANGE_LABELS,
@@ -26,18 +23,16 @@ import {
   type MarketShareRange,
 } from "@/lib/vendor/market-share-window"
 import { queryKeys } from "@/lib/query-keys"
-import { levenshteinSimilarity } from "@/lib/utils/levenshtein"
+import { marketShareCategoryRows } from "@/lib/vendor/market-share-rows"
 
 import { CategoryTableSection } from "./sections/category-table-section"
 import { CategoryBreakdownSection } from "./sections/category-breakdown-section"
 import { GrowthOpportunitiesSection } from "./sections/growth-opportunities-section"
-import { SimilarCategoriesAlert } from "./sections/similar-categories-alert"
 import { FacilityTableSection } from "./sections/facility-table-section"
 import { CompetitorsSection } from "./sections/competitors-section"
 import type {
   CategoryRow,
   FacilityRow,
-  SimilarPair,
   MarketShareStats,
 } from "./sections/types"
 
@@ -47,9 +42,6 @@ interface MarketShareClientProps {
 
 export function MarketShareClient({ vendorId }: MarketShareClientProps) {
   const [timeRange, setTimeRange] = useState<MarketShareRange>("ytd")
-  const [mergedCategories, setMergedCategories] = useState<Map<string, string>>(
-    new Map(),
-  )
 
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.vendorAnalytics.marketShare(vendorId, { timeRange }),
@@ -75,57 +67,10 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
     }
   }, [data])
 
-  const categoryRows = useMemo<CategoryRow[]>(() => {
-    if (!data) return []
-    const consolidated = new Map<
-      string,
-      { vendorShare: number; totalMarket: number; parts: MarketShareEntry[] }
-    >()
-    for (const c of data.byCategory) {
-      const target = mergedCategories.get(c.category) ?? c.category
-      const existing = consolidated.get(target) ?? { vendorShare: 0, totalMarket: 0, parts: [] }
-      consolidated.set(target, {
-        vendorShare: existing.vendorShare + c.vendorShare,
-        totalMarket: existing.totalMarket + c.totalMarket,
-        parts: [...existing.parts, c],
-      })
-    }
-    return Array.from(consolidated.entries())
-      .map(([category, vals]) => {
-        const sharePct =
-          vals.totalMarket > 0
-            ? Math.round((vals.vendorShare / vals.totalMarket) * 1000) / 10
-            : 0
-        const trend =
-          vals.parts.length === 1 ? vals.parts[0].trend : null
-        return {
-          category,
-          yourSpend: vals.vendorShare,
-          totalMarket: vals.totalMarket,
-          sharePct,
-          trend,
-        }
-      })
-      .sort((a, b) => b.sharePct - a.sharePct)
-  }, [data, mergedCategories])
-
-  const similarPairs = useMemo<SimilarPair[]>(() => {
-    if (!data || data.byCategory.length < 2) return []
-    const categories = data.byCategory.map((c) => c.category)
-    const alreadyMerged = new Set(mergedCategories.keys())
-    const pairs: SimilarPair[] = []
-    for (let i = 0; i < categories.length; i++) {
-      if (alreadyMerged.has(categories[i])) continue
-      for (let j = i + 1; j < categories.length; j++) {
-        if (alreadyMerged.has(categories[j])) continue
-        const sim = levenshteinSimilarity(categories[i], categories[j])
-        if (sim >= 0.7 && sim < 1) {
-          pairs.push({ a: categories[i], b: categories[j], similarity: sim })
-        }
-      }
-    }
-    return pairs.sort((x, y) => y.similarity - x.similarity)
-  }, [data, mergedCategories])
+  const categoryRows = useMemo<CategoryRow[]>(
+    () => (data ? marketShareCategoryRows(data.byCategory) : []),
+    [data],
+  )
 
   const facilityRows = useMemo<FacilityRow[]>(() => {
     if (!data) return []
@@ -139,19 +84,11 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
       .sort((a, b) => b.sharePct - a.sharePct)
   }, [data])
 
-  const handleMerge = useCallback((source: string, target: string) => {
-    setMergedCategories((prev) => {
-      const next = new Map(prev)
-      next.set(source, target)
-      return next
-    })
-  }, [])
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Market Share Analysis"
-        description="Your market share across categories and facilities"
+        description="Your share in your categories, across categories and facilities"
         action={
           <Select
             value={timeRange}
@@ -200,12 +137,7 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
             </TabsContent>
 
             <TabsContent value="categories" className="space-y-6 mt-6">
-              <SimilarCategoriesAlert pairs={similarPairs} onMerge={handleMerge} />
-              <CategoryTableSection
-                categoryRows={categoryRows}
-                stats={stats}
-                mergedCount={mergedCategories.size}
-              />
+              <CategoryTableSection categoryRows={categoryRows} stats={stats} />
               <CategoryBreakdownSection categoryRows={categoryRows} />
             </TabsContent>
 

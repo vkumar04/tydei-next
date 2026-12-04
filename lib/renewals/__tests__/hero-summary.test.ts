@@ -83,7 +83,7 @@ describe("renewalsScopeNote", () => {
     expect(
       renewalsScopeNote({ listed: 2, totalContracts: 5, windowDays: 365 }),
     ).toBe(
-      "Showing 2 of 5 contracts: those already expired or expiring within 365 days. Drafts, pending, evergreen, and later-expiring contracts are not listed.",
+      "Showing 2 of 5 contracts: those already expired or up for renewal within 365 days. Drafts, pending, evergreen, and later-expiring contracts are not listed.",
     )
   })
 

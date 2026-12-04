@@ -4,7 +4,6 @@ import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -13,6 +12,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Info, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import {
+  RENEWAL_REMINDER_DAY_OPTIONS,
+  type RenewalReminderDays,
+} from "@/lib/renewals/alert-settings"
+import {
   getRenewalAlertSettings,
   saveRenewalAlertSettings,
   type RenewalAlertSettings,
@@ -20,12 +23,11 @@ import {
 
 type Channel = "email" | "in_app" | "slack"
 
-const REMINDER_BUCKETS = [180, 90, 30] as const
-type ReminderBucket = (typeof REMINDER_BUCKETS)[number]
+const REMINDER_BUCKETS = RENEWAL_REMINDER_DAY_OPTIONS
+type ReminderBucket = RenewalReminderDays
 
 interface FormState {
   reminderBuckets: Record<ReminderBucket, boolean>
-  expirationAlertDays: number
   includeUnderperformingContracts: boolean
   includeOverperformingContracts: boolean
   channels: Record<Channel, boolean>
@@ -39,12 +41,9 @@ function toFormState(settings: RenewalAlertSettings): FormState {
     ),
   )
   return {
-    reminderBuckets: {
-      180: remindersSet.has(180),
-      90: remindersSet.has(90),
-      30: remindersSet.has(30),
-    },
-    expirationAlertDays: settings.expirationAlertDays,
+    reminderBuckets: Object.fromEntries(
+      REMINDER_BUCKETS.map((b) => [b, remindersSet.has(b)]),
+    ) as Record<ReminderBucket, boolean>,
     includeUnderperformingContracts: settings.includeUnderperformingContracts,
     includeOverperformingContracts: settings.includeOverperformingContracts,
     channels: {
@@ -72,7 +71,6 @@ export function RenewalAlertSettingsForm() {
   const saveMutation = useMutation({
     mutationFn: (input: {
       renewalReminderDaysBefore: number[]
-      expirationAlertDays: number
       includeUnderperformingContracts: boolean
       includeOverperformingContracts: boolean
       notifyChannels: Channel[]
@@ -106,8 +104,6 @@ export function RenewalAlertSettingsForm() {
     form !== null &&
     remindersArray.length > 0 &&
     channelsArray.length > 0 &&
-    form.expirationAlertDays > 0 &&
-    form.expirationAlertDays <= 365 &&
     !saveMutation.isPending
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -115,7 +111,6 @@ export function RenewalAlertSettingsForm() {
     if (!form || !canSubmit) return
     saveMutation.mutate({
       renewalReminderDaysBefore: remindersArray,
-      expirationAlertDays: form.expirationAlertDays,
       includeUnderperformingContracts: form.includeUnderperformingContracts,
       includeOverperformingContracts: form.includeOverperformingContracts,
       notifyChannels: channelsArray,
@@ -192,33 +187,6 @@ export function RenewalAlertSettingsForm() {
         ) : null}
       </section>
 
-      <section className="space-y-2">
-        <Label htmlFor="expiration-alert-days">
-          Urgent expiration alert (days)
-        </Label>
-        <Input
-          id="expiration-alert-days"
-          type="number"
-          min={1}
-          max={365}
-          value={form.expirationAlertDays}
-          onChange={(e) => {
-            const parsed = Number.parseInt(e.target.value, 10)
-            setForm((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    expirationAlertDays: Number.isFinite(parsed) ? parsed : 0,
-                  }
-                : prev,
-            )
-          }}
-          className="max-w-[160px]"
-        />
-        <p className="text-xs text-muted-foreground">
-          Threshold for the urgent-expiration alert (1–365 days).
-        </p>
-      </section>
 
       <section className="space-y-3">
         <h4 className="text-sm font-medium">Performance filters</h4>

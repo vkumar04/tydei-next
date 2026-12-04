@@ -57,6 +57,9 @@ vi.mock("@/lib/db", () => ({
       aggregate: aggregateMock,
     },
     facility: { findMany: facilityFindManyMock },
+    pendingContract: {
+      aggregate: vi.fn().mockResolvedValue({ _count: { _all: 0 }, _sum: { totalValue: null } }),
+    },
   },
 }))
 vi.mock("@/lib/actions/auth", () => ({
@@ -124,7 +127,7 @@ describe("getVendorContracts — portfolio rollup is not the page", () => {
   it("expiring-soon is counted server-side over the whole portfolio", async () => {
     const res = await getVendorContracts({})
     expect(res.portfolio.expiringSoonCount).toBe(4)
-    expect(res.portfolio.expiringSoonWindowDays).toBe(30)
+    expect(res.portfolio.expiringSoonWindowDays).toBe(90)
     expect(
       JSON.stringify(lifecycleFindManyMock.mock.calls[0][0].where),
     ).toContain("ven-1")
@@ -135,11 +138,13 @@ describe("getVendorContracts — portfolio rollup is not the page", () => {
       lifecycleRow("expiring", 10),
       lifecycleRow("active", 25),
       lifecycleRow("active", 45),
+      lifecycleRow("active", 91),
+      lifecycleRow("expiring", 150),
       lifecycleRow("active", -5),
       lifecycleRow("expired", 10),
     ])
     const res = await getVendorContracts({})
-    expect(res.portfolio.expiringSoonCount).toBe(2)
+    expect(res.portfolio.expiringSoonCount).toBe(3)
   })
 
   it("_sum null (vendor with no contracts) coalesces to 0", async () => {

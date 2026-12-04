@@ -36,6 +36,7 @@ export interface BundleRates {
   bonusRate: number | null
   acceleratorMultiplier: number | null
   facilityBonusRate: number | null
+  facilityBonusRequirement?: "all_compliant" | "none"
 }
 
 export interface BundleStatusSummary {
@@ -155,7 +156,9 @@ export function evaluateBundle(
     })),
     {
       rate: rates.facilityBonusRate ?? 0,
-      requirement: rates.facilityBonusRate != null ? "all_compliant" : "none",
+      requirement:
+        rates.facilityBonusRequirement ??
+        (rates.facilityBonusRate != null ? "all_compliant" : "none"),
     },
   )
   return {

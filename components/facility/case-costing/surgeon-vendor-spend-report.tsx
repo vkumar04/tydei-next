@@ -1,5 +1,6 @@
 "use client"
 
+import { complianceBadgeVariant } from "@/lib/case-costing/compliance"
 import { useMemo } from "react"
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
@@ -79,13 +80,7 @@ const surgeonVendorSpendColumns: ColumnDef<SurgeonVendorSpendRow>[] = [
     meta: { filterVariant: "range", filterLabel: "Compliance" },
     cell: ({ row }) => (
       <Badge
-        variant={
-          row.original.compliancePercent >= 80
-            ? "default"
-            : row.original.compliancePercent >= 50
-              ? "secondary"
-              : "destructive"
-        }
+        variant={complianceBadgeVariant(row.original.compliancePercent)}
       >
         {Math.round(row.original.compliancePercent)}%
       </Badge>

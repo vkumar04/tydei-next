@@ -1,40 +1,32 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { loadContractsMatchedSpend } from "@/lib/contracts/contract-matched-spend"
+import {
+  earnedRebateRate,
+  loadContractsMatchedDailySpend,
+  loadContractsMatchedSpend,
+} from "@/lib/contracts/contract-matched-spend"
 import { rebateNotesForDisplay } from "@/lib/contracts/ledger-notes-display"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { Prisma } from "@/lib/generated/prisma/client"
 import type { ContractStatus } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
-import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
+import {
+  isRebateEarnedInWindow,
+  sumEarnedRebatesLifetime,
+} from "@/lib/contracts/rebate-earned-filter"
 import {
   primaryContractOwnershipWhereVendor,
   contractsOwnedByVendor,
-  contractsPrimaryOwnedByVendor,
   scopeContractWhereToFacility,
 } from "@/lib/actions/contracts-vendor-auth"
-import {
-  countContractLifecycle,
-  isExpiringWithin,
-  effectiveContractStatus,
-  effectiveStatusWhere,
-} from "@/lib/contracts/lifecycle-status"
+import { effectiveStatusWhere } from "@/lib/contracts/lifecycle-status"
+import { loadVendorContractTotals } from "@/lib/vendor/contract-totals"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 const DEFAULT_PAGE_SIZE = 20
 const MAX_PAGE_SIZE = 500
-const EXPIRING_SOON_WINDOW_DAYS = 30
-
-const ZERO_STATUS_COUNTS: Record<ContractStatus, number> = {
-  active: 0,
-  expired: 0,
-  expiring: 0,
-  draft: 0,
-  pending: 0,
-}
-
 const VENDOR_CONTRACT_LIST_SELECT = {
   id: true,
   name: true,
@@ -108,7 +100,6 @@ export async function getVendorContracts(input: {
   const skip = (Math.max(1, page) - 1) * pageSize
 
   const portfolioWhere = contractsOwnedByVendor(vendor.id, divisionIds)
-  const primaryPortfolioWhere = contractsPrimaryOwnedByVendor(vendor.id, divisionIds)
 
   const conditions: Prisma.ContractWhereInput[] = [
     scopeContractWhereToFacility(portfolioWhere, facilityId),
@@ -130,14 +121,7 @@ export async function getVendorContracts(input: {
 
   const where: Prisma.ContractWhereInput = { AND: conditions }
 
-  const [
-    contracts,
-    total,
-    portfolioCount,
-    portfolioValueAgg,
-    lifecycleRows,
-    portfolioFacilities,
-  ] = await Promise.all([
+  const [contracts, total, portfolio] = await Promise.all([
     prisma.contract.findMany({
       where,
       select: VENDOR_CONTRACT_LIST_SELECT,
@@ -146,42 +130,8 @@ export async function getVendorContracts(input: {
       take: pageSize,
     }),
     prisma.contract.count({ where }),
-    prisma.contract.count({ where: portfolioWhere }),
-    prisma.contract.aggregate({
-      where: primaryPortfolioWhere,
-      _sum: { totalValue: true },
-    }),
-    prisma.contract.findMany({
-      where: portfolioWhere,
-      select: { status: true, effectiveDate: true, expirationDate: true },
-    }),
-    prisma.facility.findMany({
-      where: { contracts: { some: portfolioWhere } },
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    }),
+    loadVendorContractTotals(vendor.id, divisionIds, now),
   ])
-
-  const portfolioRows = lifecycleRows ?? []
-  const statusCounts: Record<ContractStatus, number> = { ...ZERO_STATUS_COUNTS }
-  for (const row of portfolioRows) {
-    statusCounts[effectiveContractStatus(row, now)] += 1
-  }
-  const lifecycle = countContractLifecycle(portfolioRows, now)
-  const expiringSoonCount = portfolioRows.filter((row) =>
-    isExpiringWithin(row, EXPIRING_SOON_WINDOW_DAYS, now),
-  ).length
-
-  const portfolio = {
-    contractCount: portfolioCount,
-    totalValue: Number(portfolioValueAgg._sum.totalValue ?? 0),
-    activeCount: lifecycle.active,
-    statusCounts,
-    facilities: portfolioFacilities,
-    facilitiesServed: portfolioFacilities.length,
-    expiringSoonCount,
-    expiringSoonWindowDays: EXPIRING_SOON_WINDOW_DAYS,
-  }
 
   if (contracts.length === 0) {
     console.info("[getVendorContracts] empty result", {
@@ -247,10 +197,27 @@ export async function getVendorContractDetail(id: string, _vendorId?: string) {
   ])
   const periodSpend = Number(spendAgg._sum.totalSpend ?? 0)
   const cogSpend = cogAgg.get(contract.id) ?? 0
+  const now = new Date()
+  const earliestEarnedStart = rebateRows
+    .filter((r) => isRebateEarnedInWindow(r, null, now))
+    .reduce<Date | null>(
+      (min, r) =>
+        r.payPeriodStart && (!min || r.payPeriodStart < min) ? r.payPeriodStart : min,
+      null,
+    )
+  const dailySpend = earliestEarnedStart
+    ? ((await loadContractsMatchedDailySpend([contract], {
+        from: earliestEarnedStart,
+        to: now,
+      })).get(contract.id) ?? [])
+    : []
+  const effectiveRate = earnedRebateRate(rebateRows, dailySpend, null, now)
   const lifetimeTotals = {
     spend: periodSpend > 0 ? periodSpend : cogSpend,
     rebateEarned: sumEarnedRebatesLifetime(rebateRows),
     rebateCollected: sumCollectedRebates(rebateRows),
+    effectiveRatePct: effectiveRate.ratePct,
+    effectiveRateBasisSpend: effectiveRate.periodSpend,
   }
 
   return serialize({

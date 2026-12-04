@@ -12,30 +12,21 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
-
-export type VendorRenewalStage =
-  | "all"
-  | "upcoming"
-  | "in_progress"
-  | "renewed"
-  | "expired"
+import {
+  VENDOR_RENEWAL_STAGES,
+  type VendorRenewalStageFilter,
+} from "@/lib/renewals/vendor-stages"
 
 export interface VendorRenewalsControlBarProps {
-  stage: VendorRenewalStage
-  onStageChange: (next: VendorRenewalStage) => void
+  stage: VendorRenewalStageFilter
+  onStageChange: (next: VendorRenewalStageFilter) => void
   facilities: string[]
   facilityFilter: string
   onFacilityFilterChange: (next: string) => void
   search: string
   onSearchChange: (next: string) => void
   onExportCalendar: () => void
-  counts: {
-    all: number
-    upcoming: number
-    in_progress: number
-    renewed: number
-    expired: number
-  }
+  counts: Record<VendorRenewalStageFilter, number>
 }
 
 export function VendorRenewalsControlBar({
@@ -60,7 +51,7 @@ export function VendorRenewalsControlBar({
         </Label>
         <Select
           value={stage}
-          onValueChange={(v) => onStageChange(v as VendorRenewalStage)}
+          onValueChange={(v) => onStageChange(v as VendorRenewalStageFilter)}
         >
           <SelectTrigger
             id="vendor-renewal-stage"
@@ -70,18 +61,11 @@ export function VendorRenewalsControlBar({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All ({counts.all})</SelectItem>
-            <SelectItem value="upcoming">
-              Upcoming ({counts.upcoming})
-            </SelectItem>
-            <SelectItem value="in_progress">
-              In Progress ({counts.in_progress})
-            </SelectItem>
-            <SelectItem value="renewed">
-              Healthy ({counts.renewed})
-            </SelectItem>
-            <SelectItem value="expired">
-              Expired ({counts.expired})
-            </SelectItem>
+            {VENDOR_RENEWAL_STAGES.map((s) => (
+              <SelectItem key={s.value} value={s.value}>
+                {s.label} ({counts[s.value]})
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>

@@ -1,5 +1,9 @@
 import { formatCompactCurrency, formatPercent } from "@/lib/formatting"
-import type { OpportunityEngineResult } from "./opportunity-engine"
+import {
+  OPPORTUNITY_FIT_LABEL,
+  type OpportunityEngineResult,
+  type OpportunityFitBand,
+} from "./opportunity-engine"
 
 const pct = (fraction: number) => formatPercent(fraction * 100)
 const usd = (n: number) => formatCompactCurrency(n, { kDecimals: 1 })
@@ -14,22 +18,11 @@ export interface NarrativeScenario {
 
 export interface NarrativeScore {
   overall: number
-  winProbability: {
-    probability: number
-    riskLevel: string
+  fit: {
+    band: OpportunityFitBand
     recommendedAction: string
   }
-  recommendedOffer: { targetConversionPct: number; items: string[] }
-}
-
-export interface NarrativeFacilitySnapshot {
-  facilityName: string
-  currentVendorSpend: number
-  netRevenue: number
-  ebitda: number
-  ebitdaMarginPct: number
-  dcf: number
-  revenueMode: "actuals" | "manual"
+  recommendedOffer: { items: string[] }
 }
 
 export interface NarrativeConstruct {
@@ -44,23 +37,21 @@ export interface OpportunityNarrativeInput {
   scenario: NarrativeScenario
   engine: Pick<
     OpportunityEngineResult,
-    | "winProbability"
+    | "fitBand"
     | "currentRevenue"
     | "targetRevenue"
     | "incrementalRevenue"
-    | "blendedMarketShare"
     | "territoryRecurringRevenue"
     | "capitalRoboticRevenue"
   >
   score: NarrativeScore
-  facility?: NarrativeFacilitySnapshot | null
   constructs?: NarrativeConstruct[] | null
 }
 
 export function buildOpportunityNarrative(
   input: OpportunityNarrativeInput,
 ): string[] {
-  const { scenario, engine, score, facility, constructs } = input
+  const { scenario, engine, score, constructs } = input
   const paragraphs: string[] = []
 
   const priceMove =
@@ -74,25 +65,6 @@ export function buildOpportunityNarrative(
       `targeting ${pct(scenario.targetShare)} market share on ` +
       `${pct(scenario.expectedVolumeGrowthPct)} expected volume growth.`,
   )
-
-  if (facility) {
-    const revenueBasis =
-      facility.revenueMode === "actuals"
-        ? "from case-costing actuals"
-        : "a manual assumption"
-    paragraphs.push(
-      `${facility.facilityName} runs ${usd(facility.netRevenue)} of net revenue (${revenueBasis}) ` +
-        `against ${usd(facility.currentVendorSpend)} of current vendor spend, producing ` +
-        `${usd(facility.ebitda)} of EBITDA at a ${pct(facility.ebitdaMarginPct)} margin and a ` +
-        `${usd(facility.dcf)} DCF enterprise value.`,
-    )
-  } else {
-    paragraphs.push(
-      "No facility financial snapshot was loaded for this scenario — the " +
-        "current-state figures are modeled from default assumptions, not " +
-        "facility data.",
-    )
-  }
 
   if (constructs && constructs.length > 0) {
     const totalVolume = constructs.reduce((s, c) => s + c.annualVolume, 0)
@@ -136,10 +108,10 @@ export function buildOpportunityNarrative(
       ? `+${usd(engine.incrementalRevenue)}`
       : usd(engine.incrementalRevenue)
   let winParagraph =
-    `The deterministic model puts win probability at ${pct(engine.winProbability)}. ` +
+    `The model rates opportunity fit ${OPPORTUNITY_FIT_LABEL[engine.fitBand]} ` +
+    `(model estimate, not a probability). ` +
     `Winning moves vendor revenue from ${usd(engine.currentRevenue)} to ` +
-    `${usd(engine.targetRevenue)} (${incremental}) and blended market share to ` +
-    `${pct(engine.blendedMarketShare)}, with ${usd(engine.territoryRecurringRevenue)} ` +
+    `${usd(engine.targetRevenue)} (${incremental}), with ${usd(engine.territoryRecurringRevenue)} ` +
     `counting as territory recurring revenue.`
   if (engine.capitalRoboticRevenue > 0) {
     winParagraph +=
@@ -149,13 +121,11 @@ export function buildOpportunityNarrative(
   paragraphs.push(winParagraph)
 
   let offerParagraph =
-    `It scores ${score.overall}/100 on the opportunity model ` +
-    `(${score.winProbability.riskLevel.toLowerCase()} risk). ` +
-    `Recommended action: ${score.winProbability.recommendedAction}.`
+    `It scores ${score.overall}/100 on the opportunity model (model estimate). ` +
+    `Recommended action: ${score.fit.recommendedAction}.`
   if (score.recommendedOffer.items.length > 0) {
     offerParagraph +=
-      ` To reach ${score.recommendedOffer.targetConversionPct}% conversion, the ` +
-      `recommended offer includes ${score.recommendedOffer.items.join(", ")}.`
+      ` The recommended offer includes ${score.recommendedOffer.items.join(", ")}.`
   }
   paragraphs.push(offerParagraph)
 

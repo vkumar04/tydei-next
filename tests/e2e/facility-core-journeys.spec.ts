@@ -174,7 +174,7 @@ test.describe("renewals", () => {
 
     const table = page.getByRole("table")
     const noContracts = content(page)
-      .getByText(/No contracts expiring/i)
+      .getByText(/No upcoming renewals/i)
       .first()
     await expect(table.first().or(noContracts).first()).toBeVisible({
       timeout: LOAD,

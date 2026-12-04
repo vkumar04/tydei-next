@@ -109,6 +109,23 @@ export function mergeStoredPeriodPayments(
   }
 }
 
+export function reportEarnedWindow(
+  windowStart: Date,
+  windowEnd: Date,
+  now?: Date,
+): { rangeStart: Date; asOf: Date } {
+  return {
+    rangeStart: new Date(
+      Date.UTC(
+        windowStart.getUTCFullYear(),
+        windowStart.getUTCMonth(),
+        windowStart.getUTCDate(),
+      ),
+    ),
+    asOf: reportAsOf(windowEnd, now),
+  }
+}
+
 export async function buildReportDataRows<T extends ReportDataContract>(input: {
   contracts: T[]
   windowStart: Date
@@ -119,14 +136,7 @@ export async function buildReportDataRows<T extends ReportDataContract>(input: {
 }): Promise<ReportDataRow[]> {
   const { contracts, windowStart, windowEnd, computeSynthetic, resolveCapital } =
     input
-  const asOf = reportAsOf(windowEnd, input.now)
-  const rangeStart = new Date(
-    Date.UTC(
-      windowStart.getUTCFullYear(),
-      windowStart.getUTCMonth(),
-      windowStart.getUTCDate(),
-    ),
-  )
+  const { rangeStart, asOf } = reportEarnedWindow(windowStart, windowEnd, input.now)
 
   return Promise.all(
     contracts.map(async (c) => {

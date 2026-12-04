@@ -13,8 +13,12 @@ import {
 } from "@/lib/emails/scheduled/recipients"
 import { claimId, type ClaimStore, type ScheduledEmailJob } from "@/lib/emails/scheduled/types"
 import type { NotificationPreferences } from "@/lib/validators/settings"
+import {
+  DEFAULT_RENEWAL_REMINDER_DAYS,
+  effectiveReminderDays,
+} from "@/lib/renewals/alert-settings"
 
-export const DEFAULT_RENEWAL_REMINDER_DAYS: readonly number[] = [180, 90, 30]
+export { DEFAULT_RENEWAL_REMINDER_DAYS }
 export const DEFAULT_RENEWAL_CHANNELS: readonly string[] = ["email"]
 export const RENEWAL_EMAILS_PER_RECIPIENT = 5
 
@@ -50,9 +54,7 @@ export function renewalKey(contractId: string, expirationDate: Date, threshold: 
 
 export function renewalThresholds(settings: RenewalSettings): number[] {
   if (!settings.channels.includes("email")) return []
-  return [...new Set(settings.days.filter((d) => Number.isInteger(d) && d > 0))].sort(
-    (a, b) => a - b,
-  )
+  return effectiveReminderDays(settings.days).sort((a, b) => a - b)
 }
 
 export function wantsRenewalEmail(prefs: NotificationPreferences): boolean {

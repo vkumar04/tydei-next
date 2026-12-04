@@ -1,5 +1,7 @@
 import {
   computeFacilityProspectiveModel,
+  IMPLIED_SUPPLY_COST_PCT,
+  type EnterpriseValueByMultiple,
   type FacilityModelAssumptions,
   type FacilityProspectiveModel,
 } from "@/lib/financial-analysis/prospective-impact-model"
@@ -8,21 +10,9 @@ import {
   type FacilityOpportunityScore,
 } from "@/lib/financial-analysis/facility-opportunity-score"
 import {
-  computeEbitdaEvWaterfall,
-  type EbitdaEvWaterfall,
-} from "@/lib/financial-analysis/ebitda-ev-waterfall"
-import {
   computeConversionTargets,
   type ConversionTargetsResult,
 } from "@/lib/financial-analysis/conversion-targets"
-import {
-  computePaybackAnalysis,
-  type PaybackAnalysisResult,
-} from "@/lib/financial-analysis/payback-analysis"
-import {
-  computeManagedCarePrediction,
-  type ManagedCarePrediction,
-} from "@/lib/financial-analysis/managed-care-predictor"
 import type { FacilityAnalysisData } from "@/lib/actions/facility-analysis-data"
 
 interface CategorySeed {
@@ -30,7 +20,6 @@ interface CategorySeed {
   spendShare: number
   asp: number
   volumeShare: number
-  marginPct: number
 }
 
 interface VendorSeed {
@@ -39,13 +28,13 @@ interface VendorSeed {
 }
 
 export const CATEGORY_SEED: CategorySeed[] = [
-  { category: "Joint Reconstruction", spendShare: 0.4622, asp: 3119, volumeShare: 0.35, marginPct: 0.7 },
-  { category: "Spine", spendShare: 0.1763, asp: 4112, volumeShare: 0.18, marginPct: 0.7 },
-  { category: "Surgical Navigation", spendShare: 0.1755, asp: 6538, volumeShare: 0.08, marginPct: 0.7 },
-  { category: "Trauma", spendShare: 0.0763, asp: 723, volumeShare: 0.12, marginPct: 0.7 },
-  { category: "Sports Medicine", spendShare: 0.0751, asp: 525, volumeShare: 0.18, marginPct: 0.7 },
-  { category: "Wound Care", spendShare: 0.0177, asp: 650, volumeShare: 0.06, marginPct: 0.7 },
-  { category: "Orthopedic Implants", spendShare: 0.0122, asp: 444, volumeShare: 0.03, marginPct: 0.7 },
+  { category: "Joint Reconstruction", spendShare: 0.4622, asp: 3119, volumeShare: 0.35 },
+  { category: "Spine", spendShare: 0.1763, asp: 4112, volumeShare: 0.18 },
+  { category: "Surgical Navigation", spendShare: 0.1755, asp: 6538, volumeShare: 0.08 },
+  { category: "Trauma", spendShare: 0.0763, asp: 723, volumeShare: 0.12 },
+  { category: "Sports Medicine", spendShare: 0.0751, asp: 525, volumeShare: 0.18 },
+  { category: "Wound Care", spendShare: 0.0177, asp: 650, volumeShare: 0.06 },
+  { category: "Orthopedic Implants", spendShare: 0.0122, asp: 444, volumeShare: 0.03 },
 ]
 
 export const VENDOR_SEED: VendorSeed[] = [
@@ -56,6 +45,56 @@ export const VENDOR_SEED: VendorSeed[] = [
   { vendor: "Smith & Nephew", spendShare: 0.0818 },
   { vendor: "Arthrex", spendShare: 0.0641 },
 ]
+
+export const EV_MODELED_LABEL =
+  "Modeled estimate at 12x EBITDA, from the assumptions above"
+
+export const CONVERSION_TARGETS_LABEL =
+  "Savings allocated by spend share (estimate)"
+
+export const OPPORTUNITY_SCORE_NEEDS_MEASURED_REVENUE =
+  "The opportunity score needs measured revenue, or revenue you enter, that covers supply spend. Without it, its EBITDA and margin inputs come only from the default assumptions."
+
+export type RevenueBasis = "measured" | "measured_partial" | "entered" | "implied"
+
+export function revenueBasisSupportsScore(basis: RevenueBasis): boolean {
+  return basis === "measured" || basis === "entered"
+}
+
+export interface RevenueBasisInput {
+  mode: "actuals" | "manual"
+  avgReimbursementPerCase: number
+  seed: { avgReimbursementPerCase: number; implied: boolean }
+  revenueIsImplied: boolean
+}
+
+export function resolveRevenueBasis(input: RevenueBasisInput): RevenueBasis {
+  if (input.mode === "actuals") {
+    return input.revenueIsImplied ? "measured_partial" : "measured"
+  }
+  if (input.avgReimbursementPerCase <= 0) {
+    return input.revenueIsImplied ? "implied" : "measured"
+  }
+  if (input.avgReimbursementPerCase === input.seed.avgReimbursementPerCase) {
+    return input.seed.implied ? "implied" : "measured"
+  }
+  return "entered"
+}
+
+export function netRevenueBasisLabel(basis: RevenueBasis): string {
+  if (basis === "measured_partial") {
+    return "measured on priced cases only, below supply spend"
+  }
+  if (basis === "implied") {
+    return `implied: supply spend ÷ ${Math.round(IMPLIED_SUPPLY_COST_PCT * 100)}% assumed supply cost`
+  }
+  if (basis === "entered") return "entered: avg reimbursement / case × annual cases"
+  return "measured: case-costing reimbursement"
+}
+
+export function ebitdaBasisLabel(ebitdaMarginPct: number): string {
+  return `assumed ${Math.round(ebitdaMarginPct * 100)}% EBITDA margin`
+}
 
 export interface CategoryAspRow {
   category: string
@@ -70,90 +109,75 @@ export interface VendorShareRow {
   share: number
 }
 
-export interface ContributionMarginRow {
-  procedure: string
-  cases: number
-  supplyPerCase: number
-  contributionMargin: number
-  marginPct: number
+export interface SupplySpendRow {
+  category: string
+  spend: number
+  share: number
 }
 
 export interface CategoryImpactRow {
   category: string
-  cases: number
   annualImpact: number
-  impactPerCase: number
-  marginPct: number
-  newMarginPct: number
+  marginLiftPoints: number
 }
 
-export interface DashboardAiInputs {
-  vendorConcentrationPct: number
-  cashFlowTimingScore: number
-  growthAlignmentScore: number
-  technologyEnablementScore: number
-  implantSavings: number
-  rebateValue: number
-  growthImpact: number
-  laborSavings: number
-  throughputImpact: number
-  evMultiple: number
-  investmentCost: number
-  expectedAnnualBenefit: number
-  caseMixAcuity: number
-  outcomesScore: number
-  marketStrength: number
+export interface DashboardMargin {
+  measuredPct: number | null
+  contractedPct: number | null
+  pricedCaseCount: number
+  estimatedCaseCount: number
+  caseCount: number
+}
+
+export interface DashboardModelOptions {
+  revenueBasis?: RevenueBasis
 }
 
 export interface DashboardModel {
   assumptions: FacilityModelAssumptions
+  revenueBasis: RevenueBasis
   prospective: FacilityProspectiveModel
+  enterpriseValue: EnterpriseValueByMultiple
   categoryAsp: CategoryAspRow[]
   vendorShare: VendorShareRow[]
-  contributionMargin: ContributionMarginRow[]
+  supplySpend: SupplySpendRow[]
   categoryImpact: CategoryImpactRow[]
-  opportunityScore: FacilityOpportunityScore
-  waterfall: EbitdaEvWaterfall
+  margin: DashboardMargin
+  opportunityScore: FacilityOpportunityScore | null
   conversionTargets: ConversionTargetsResult
-  payback: PaybackAnalysisResult
-  managedCare: ManagedCarePrediction
-}
-
-export const DEFAULT_AI_INPUTS: DashboardAiInputs = {
-  vendorConcentrationPct: 0.356,
-  cashFlowTimingScore: 70,
-  growthAlignmentScore: 75,
-  technologyEnablementScore: 60,
-  implantSavings: 450_000,
-  rebateValue: 175_000,
-  growthImpact: 120_000,
-  laborSavings: 90_000,
-  throughputImpact: 110_000,
-  evMultiple: 12,
-  investmentCost: 1_800_000,
-  expectedAnnualBenefit: 650_000,
-  caseMixAcuity: 0.7,
-  outcomesScore: 0.75,
-  marketStrength: 0.65,
 }
 
 export function buildDashboardModel(
   assumptions: FacilityModelAssumptions,
   annualSupplySavings: number,
-  ai: DashboardAiInputs,
   data?: FacilityAnalysisData,
+  options: DashboardModelOptions = {},
 ): DashboardModel {
   const prospective = computeFacilityProspectiveModel(
     assumptions,
     annualSupplySavings,
   )
+  const enterpriseValue =
+    prospective.impact.enterpriseValue.find((e) => e.scenario === "expected") ??
+    prospective.impact.enterpriseValue[0]!
 
   const totalSpend = assumptions.currentVendorSpend
   const netRevenue = assumptions.netRevenue
-  const totalVolume = assumptions.annualCaseVolume
 
   const categorySource = data?.hasData ? data.categories : CATEGORY_SEED
   const vendorSource = data?.hasData ? data.vendors : VENDOR_SEED
+
+  const revenueBasis: RevenueBasis =
+    options.revenueBasis ??
+    (data?.hasData && !data.revenueIsImplied ? "measured" : "implied")
+
+  const margin: DashboardMargin = {
+    measuredPct: data?.hasData ? data.avgMarginPct : null,
+    contractedPct: data?.hasData ? data.contractedMarginPct : null,
+    pricedCaseCount: data?.hasData ? data.reimbursementCoverage.withRate : 0,
+    estimatedCaseCount: data?.hasData ? data.reimbursementCoverage.estimated : 0,
+    caseCount: data?.hasData ? data.reimbursementCoverage.totalCases : 0,
+  }
 
   const categoryAsp: CategoryAspRow[] = categorySource.map((c) => ({
     category: c.category,
@@ -168,88 +192,49 @@ export function buildDashboardModel(
     share: v.spendShare,
   }))
 
-  const contributionMargin: ContributionMarginRow[] = categorySource.map((c) => {
-    const categoryRevenue = netRevenue * c.volumeShare
-    const cases = Math.round(totalVolume * c.volumeShare)
-    return {
-      procedure: c.category,
-      cases,
-      supplyPerCase: cases > 0 ? (totalSpend * c.spendShare) / cases : 0,
-      contributionMargin: categoryRevenue * c.marginPct,
-      marginPct: c.marginPct,
-    }
-  })
+  const supplySpend: SupplySpendRow[] = categorySource.map((c) => ({
+    category: c.category,
+    spend: totalSpend * c.spendShare,
+    share: c.spendShare,
+  }))
 
   const savings = prospective.impact.annualSupplySavings
   const categoryImpact: CategoryImpactRow[] = categorySource.map((c) => {
     const annualImpact = savings * c.spendShare
-    const cases = Math.round(totalVolume * c.volumeShare)
-    const categoryRevenue = netRevenue * c.volumeShare
-    const marginLift =
-      categoryRevenue > 0 ? annualImpact / categoryRevenue : 0
     return {
       category: c.category,
-      cases,
       annualImpact,
-      impactPerCase: cases > 0 ? annualImpact / cases : 0,
-      marginPct: c.marginPct,
-      newMarginPct: c.marginPct + marginLift,
+      marginLiftPoints: netRevenue > 0 ? (annualImpact / netRevenue) * 100 : 0,
     }
   })
 
-  const opportunityScore = computeFacilityOpportunityScore({
-    model: prospective,
-    vendorConcentrationPct:
-      data?.hasData ? data.topVendorConcentrationPct : ai.vendorConcentrationPct,
-    cashFlowTimingScore: ai.cashFlowTimingScore,
-    growthAlignmentScore: ai.growthAlignmentScore,
-    technologyEnablementScore: ai.technologyEnablementScore,
-  })
-
-  const waterfall = computeEbitdaEvWaterfall(
-    {
-      currentEbitda: prospective.current.ebitda,
-      implantSavings: ai.implantSavings,
-      rebateValue: ai.rebateValue,
-      growthImpact: ai.growthImpact,
-      laborSavings: ai.laborSavings,
-      throughputImpact: ai.throughputImpact,
-    },
-    ai.evMultiple,
-  )
+  const opportunityScore =
+    !revenueBasisSupportsScore(revenueBasis)
+      ? null
+      : computeFacilityOpportunityScore({
+          model: prospective,
+          vendorConcentrationPct: vendorSource[0]?.spendShare ?? null,
+        })
 
   const conversionTargets = computeConversionTargets(
     categorySource.map((c) => ({
       category: c.category,
       savingsOpportunity: savings * c.spendShare,
       volumeSharePct: c.volumeShare,
-      aboveBenchmarkAsp: c.asp > 2000,
     })),
   )
 
-  const payback = computePaybackAnalysis({
-    investmentCost: ai.investmentCost,
-    expectedAnnualBenefit: ai.expectedAnnualBenefit,
-  })
-
-  const managedCare = computeManagedCarePrediction({
-    caseMixAcuity: ai.caseMixAcuity,
-    outcomesScore: ai.outcomesScore,
-    annualCaseVolume: assumptions.annualCaseVolume,
-    marketStrength: ai.marketStrength,
-  })
-
   return {
     assumptions,
+    revenueBasis,
     prospective,
+    enterpriseValue,
     categoryAsp,
     vendorShare,
-    contributionMargin,
+    supplySpend,
     categoryImpact,
+    margin,
     opportunityScore,
-    waterfall,
     conversionTargets,
-    payback,
-    managedCare,
   }
 }

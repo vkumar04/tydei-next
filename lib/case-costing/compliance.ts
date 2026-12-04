@@ -1,4 +1,25 @@
-const LOW_COMPLIANCE_THRESHOLD = 80
+export const LOW_COMPLIANCE_THRESHOLD = 80
+export const FAIR_COMPLIANCE_THRESHOLD = 50
+
+export type ComplianceBadgeVariant = "default" | "secondary" | "destructive"
+
+export type ComplianceBand = "good" | "fair" | "poor"
+
+export function complianceBand(percent: number): ComplianceBand {
+  if (percent >= LOW_COMPLIANCE_THRESHOLD) return "good"
+  if (percent >= FAIR_COMPLIANCE_THRESHOLD) return "fair"
+  return "poor"
+}
+
+const BADGE_BY_BAND: Record<ComplianceBand, ComplianceBadgeVariant> = {
+  good: "default",
+  fair: "secondary",
+  poor: "destructive",
+}
+
+export function complianceBadgeVariant(percent: number): ComplianceBadgeVariant {
+  return BADGE_BY_BAND[complianceBand(percent)]
+}
 
 export interface CaseForCompliance {
   caseId: string

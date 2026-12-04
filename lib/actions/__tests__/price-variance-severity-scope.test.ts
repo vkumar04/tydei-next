@@ -13,6 +13,7 @@ type Where = {
   savingsAmount?: NumericFilter | null
   variancePercent?: NumericFilter | null
   OR?: { variancePercent: NumericFilter }[]
+  NOT?: unknown
 }
 
 type CountArgs = { where: Where }
@@ -80,6 +81,7 @@ vi.mock("@/lib/serialize", () => ({ serialize: <T,>(v: T) => v }))
 
 import { getPriceVarianceSeverityBreakdown } from "@/lib/actions/reports"
 import { PRICE_VARIANCE_THRESHOLD } from "@/lib/contracts/match"
+import { PRICE_DISCREPANCY_SUPPRESSED_WHERE } from "@/lib/cog/savings"
 
 function seedProductionSnapshot() {
   counts = [44_812, 0, 2_435, 3_346]
@@ -217,11 +219,11 @@ describe("getPriceVarianceSeverityBreakdown — band predicates", () => {
     return countMock.mock.calls.slice(1).map(([args]) => args.where)
   }
 
-  it("bands on ABSOLUTE variance, so a −12% discount is as major as +12%", async () => {
+  it("bands on ABSOLUTE variance, so a −6% discount is as major as +6%", async () => {
     const [, , major] = await bandWheres()
     expect(major.OR).toEqual([
-      { variancePercent: { gte: 10 } },
-      { variancePercent: { lte: -10 } },
+      { variancePercent: { gt: 5 } },
+      { variancePercent: { lt: -5 } },
     ])
   })
 
@@ -229,19 +231,27 @@ describe("getPriceVarianceSeverityBreakdown — band predicates", () => {
     const [minor] = await bandWheres()
     expect(PRICE_VARIANCE_THRESHOLD).toBe(2)
     expect(minor.variancePercent).toEqual({
-      gt: -PRICE_VARIANCE_THRESHOLD,
-      lt: PRICE_VARIANCE_THRESHOLD,
+      gte: -PRICE_VARIANCE_THRESHOLD,
+      lte: PRICE_VARIANCE_THRESHOLD,
     })
   })
 
-  it("matches the thresholds the cards are labelled with", async () => {
+  it("keeps unit-mismatch and exceeds-spend lines out of every band", async () => {
+    const wheres = await bandWheres()
+    expect(wheres).toHaveLength(3)
+    for (const where of wheres) {
+      expect(where.NOT).toEqual(PRICE_DISCREPANCY_SUPPRESSED_WHERE)
+    }
+  })
+
+  it("matches the ≤2% / 2–5% / >5% ladder the cards are labelled with", async () => {
     const [minor, moderate, major] = await bandWheres()
-    expect(minor.variancePercent).toEqual({ gt: -2, lt: 2 })
+    expect(minor.variancePercent).toEqual({ gte: -2, lte: 2 })
     expect(moderate.OR).toEqual([
-      { variancePercent: { gte: 2, lt: 10 } },
-      { variancePercent: { gt: -10, lte: -2 } },
+      { variancePercent: { gt: 2, lte: 5 } },
+      { variancePercent: { gte: -5, lt: -2 } },
     ])
-    expect(major.OR?.[0]).toEqual({ variancePercent: { gte: 10 } })
+    expect(major.OR?.[0]).toEqual({ variancePercent: { gt: 5 } })
   })
 })
 

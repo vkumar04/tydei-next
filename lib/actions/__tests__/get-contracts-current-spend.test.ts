@@ -105,7 +105,7 @@ describe("getContracts — currentSpend trailing-12mo cascade", () => {
     expect(contracts[0].currentSpend).toBe(25000)
   })
 
-  it("falls back to COG-by-vendorId (tier 3) when tiers 1+2 are zero", async () => {
+  it("never falls back to vendor-wide spend when the contract has no matched spend", async () => {
     contractRows = [makeContract()]
     periodGroupBy = []
     cogByContract = []
@@ -114,7 +114,24 @@ describe("getContracts — currentSpend trailing-12mo cascade", () => {
     const { contracts } = (await getContracts({})) as {
       contracts: Array<{ currentSpend: number }>
     }
-    expect(contracts[0].currentSpend).toBe(12500)
+    expect(contracts[0].currentSpend).toBe(0)
+  })
+
+  it("reads only matched COG lines for the contract", async () => {
+    contractRows = [makeContract()]
+
+    await getContracts({})
+
+    const { prisma } = (await import("@/lib/db")) as unknown as {
+      prisma: { cOGRecord: { groupBy: ReturnType<typeof vi.fn> } }
+    }
+    const calls = prisma.cOGRecord.groupBy.mock.calls as Array<
+      [{ by: string[]; where: Record<string, unknown> }]
+    >
+    expect(calls.some(([a]) => a.by.includes("vendorId"))).toBe(false)
+    const matched = calls.find(([a]) => a.by.join() === "contractId")
+    expect(matched?.[0].where.matchStatus).toEqual({ in: ["on_contract", "price_variance"] })
+    expect(matched?.[0].where.category).toBeUndefined()
   })
 
   it("returns 0 when every tier is empty", async () => {
@@ -126,7 +143,7 @@ describe("getContracts — currentSpend trailing-12mo cascade", () => {
     expect(contracts[0].currentSpend).toBe(0)
   })
 
-  it("resolves spend per-contract in a batch (no cross-contamination except vendor-window)", async () => {
+  it("resolves spend per-contract in a batch with no vendor-window cross-contamination", async () => {
     contractRows = [
       makeContract({ id: "c-1", vendorId: "v-1" }),
       makeContract({ id: "c-2", vendorId: "v-2" }),
@@ -142,7 +159,7 @@ describe("getContracts — currentSpend trailing-12mo cascade", () => {
     const byId = Object.fromEntries(contracts.map((c) => [c.id, c.currentSpend]))
     expect(byId["c-1"]).toBe(50000)
     expect(byId["c-2"]).toBe(20000)
-    expect(byId["c-3"]).toBe(7500)
+    expect(byId["c-3"]).toBe(0)
   })
 
   it("uses a 12-month window on the ContractPeriod + COG aggregations", async () => {
@@ -170,9 +187,7 @@ describe("getContracts — currentSpend trailing-12mo cascade", () => {
     const cogCalls = prisma.cOGRecord.groupBy.mock.calls as Array<
       [{ by: string[]; where: { transactionDate?: { gte?: Date; lte?: Date } } }]
     >
-    const aggCalls = cogCalls.filter(
-      ([arg]) => arg.by.includes("contractId") || arg.by.includes("vendorId"),
-    )
+    const aggCalls = cogCalls.filter(([arg]) => arg.by.join() === "contractId")
     expect(aggCalls.length).toBeGreaterThanOrEqual(1)
     for (const [arg] of aggCalls) {
       expect(arg.where.transactionDate?.gte).toBeInstanceOf(Date)

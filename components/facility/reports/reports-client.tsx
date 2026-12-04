@@ -19,7 +19,7 @@ import {
   ReportPdfButton,
   tabToPdfReportType,
 } from "@/components/shared/reports/report-pdf-button"
-import { reportMonthsRange, vendorsFromContracts } from "@/lib/reports/date-presets"
+import { reportYearToDateRange, vendorsFromContracts } from "@/lib/reports/date-presets"
 import type {
   ReportsContract,
   ReportsDateRange,
@@ -40,7 +40,7 @@ const TYPE_TO_TAB: Record<string, ReportTabKey> = {
 }
 
 function defaultRange(): ReportsDateRange {
-  return reportMonthsRange(3)
+  return reportYearToDateRange()
 }
 
 export function ReportsClient({ facilityId }: ReportsClientProps) {
@@ -174,7 +174,7 @@ export function ReportsClient({ facilityId }: ReportsClientProps) {
           ))}
 
           <TabsContent value="by_rebate_type" className="mt-4">
-            <ReportsByRebateTypeTab vendorId={selectedVendorId} />
+            <ReportsByRebateTypeTab vendorId={selectedVendorId} dateRange={dateRange} />
           </TabsContent>
 
           <TabsContent value="calculations" className="mt-4">

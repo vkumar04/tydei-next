@@ -11,7 +11,14 @@ import { buildReportDataRows } from "@/lib/reports/report-data-core"
 import { reportAsOf, withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { cogPriceVarianceBand } from "@/lib/contracts/cog-variance-band"
-import { formatCsvNumber } from "@/lib/reports/csv-export"
+import {
+  PRICE_VARIANCE_SEVERITY_BAND_WHERE as SEVERITY_BAND_WHERE,
+} from "@/lib/reports/price-variance-bands"
+import { reportContractWhere } from "@/lib/reports/report-contract-scope"
+import {
+  PRICE_DISCREPANCY_SUPPRESSED_WHERE,
+  cogRowPriceDiscrepancyReason,
+} from "@/lib/cog/savings"
 
 export async function getContracts(_facilityId?: string) {
   const { facility } = await requireFacility()
@@ -50,11 +57,7 @@ export async function getReportData(input: {
   const { reportType, dateFrom, dateTo } = input
 
   const contracts = await prisma.contract.findMany({
-    where: {
-      facilityId,
-      contractType: reportType === "grouped" ? "grouped" : reportType,
-      ...engineEligibleContractWhere(),
-    },
+    where: reportContractWhere(facilityId, reportType),
     include: {
       vendor: { select: { id: true, name: true } },
       contractFacilities: { select: { facilityId: true } },
@@ -171,52 +174,8 @@ export async function getContractPeriodData(input: {
   )
 }
 
-export async function exportReportCSV(input: {
-  facilityId?: string
-  reportType: string
-  dateFrom: string
-  dateTo: string
-}) {
-  const report = await getReportData({
-    reportType: input.reportType as "usage" | "service" | "tie_in" | "capital" | "grouped",
-    dateFrom: input.dateFrom,
-    dateTo: input.dateTo,
-  })
-
-  const headers = [
-    "Contract", "Vendor", "Period Start", "Period End",
-    "Spend", "Volume", "Rebate Earned", "Collected on Rebates Earned in Period",
-    "Payment Expected", "Payment Actual", "Tier",
-  ]
-
-  const rows = report.contracts.flatMap((c) => {
-    const sum = (pick: (p: (typeof c.periods)[number]) => number) =>
-      c.periods.reduce((s, p) => s + pick(p), 0)
-    const periodLines = c.periods.map((p) =>
-      [
-        c.name, c.vendor, p.periodStart.split("T")[0], p.periodEnd.split("T")[0],
-        p.totalSpend, p.totalVolume, p.rebateEarned, p.rebateCollected,
-        p.paymentExpected, p.paymentActual, p.tierAchieved ?? "",
-      ].map(csvCell).join(",")
-    )
-    const totalLine = [
-      c.name, c.vendor, "Total (selected range)", "",
-      sum((p) => p.totalSpend), sum((p) => p.totalVolume),
-      sum((p) => p.rebateEarned), sum((p) => p.rebateCollected),
-      sum((p) => p.paymentExpected), sum((p) => p.paymentActual), "",
-    ].map(csvCell).join(",")
-    return [...periodLines, totalLine]
-  })
-
-  return [headers.join(","), ...rows].join("\n")
-}
-
-function csvCell(value: string | number): string {
-  const text = typeof value === "number" ? formatCsvNumber(value) : value
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
 const PRICE_DISCREPANCY_ROW_CAP = 1500
+const PRICE_DISCREPANCY_HELD_ROW_CAP = 500
 
 const priceDiscrepancyWhere = (facilityId: string) =>
   ({
@@ -228,8 +187,9 @@ export async function getPriceDiscrepancySummary(_facilityId?: string) {
   const { facility } = await requireFacility()
   const where = priceDiscrepancyWhere(facility.id)
 
-  const [totalDiscrepancies, overcharge, undercharge] = await Promise.all([
+  const [totalDiscrepancies, heldForReview, overcharge, undercharge] = await Promise.all([
     prisma.cOGRecord.count({ where }),
+    prisma.cOGRecord.count({ where: { ...where, ...PRICE_DISCREPANCY_SUPPRESSED_WHERE } }),
     prisma.cOGRecord.aggregate({
       where: { ...where, savingsAmount: { lt: 0 } },
       _sum: { savingsAmount: true },
@@ -260,29 +220,48 @@ export async function getPriceDiscrepancySummary(_facilityId?: string) {
       0,
       totalDiscrepancies - overcharge._count._all - undercharge._count._all,
     ),
+    pricedDiscrepancies: Math.max(0, totalDiscrepancies - heldForReview),
+    heldForReview,
     rowCap: PRICE_DISCREPANCY_ROW_CAP,
+    heldRowCap: PRICE_DISCREPANCY_HELD_ROW_CAP,
   })
 }
 
 export async function getPriceDiscrepancies(_facilityId?: string) {
   const { facility } = await requireFacility()
 
-  const rows = await prisma.cOGRecord.findMany({
-    where: priceDiscrepancyWhere(facility.id),
-    include: { vendor: { select: { id: true, name: true } } },
-    orderBy: [
-      { variancePercent: { sort: "desc", nulls: "last" } },
-      { extendedPrice: { sort: "desc", nulls: "last" } },
-    ],
-    take: PRICE_DISCREPANCY_ROW_CAP,
-  })
+  const where = priceDiscrepancyWhere(facility.id)
+  const include = { vendor: { select: { id: true, name: true } } } as const
+  const [priced, suppressed] = await Promise.all([
+    prisma.cOGRecord.findMany({
+      where: { ...where, NOT: PRICE_DISCREPANCY_SUPPRESSED_WHERE },
+      include,
+      orderBy: [
+        { variancePercent: { sort: "desc", nulls: "last" } },
+        { extendedPrice: { sort: "desc", nulls: "last" } },
+        { id: "asc" },
+      ],
+      take: PRICE_DISCREPANCY_ROW_CAP,
+    }),
+    prisma.cOGRecord.findMany({
+      where: { ...where, ...PRICE_DISCREPANCY_SUPPRESSED_WHERE },
+      include,
+      orderBy: [
+        { extendedPrice: { sort: "desc", nulls: "last" } },
+        { id: "asc" },
+      ],
+      take: PRICE_DISCREPANCY_HELD_ROW_CAP,
+    }),
+  ])
+  const rows = [...priced, ...suppressed]
 
   return serialize(
     rows.map((r) => {
       const unitCost = Number(r.unitCost)
       const contractPrice = r.contractPrice != null ? Number(r.contractPrice) : null
+      const priceDiscrepancyReason = cogRowPriceDiscrepancyReason(r)
       const variance =
-        contractPrice != null && contractPrice > 0
+        priceDiscrepancyReason == null && contractPrice != null && contractPrice > 0
           ? cogPriceVarianceBand(unitCost, contractPrice)
           : null
       return {
@@ -297,11 +276,12 @@ export async function getPriceDiscrepancies(_facilityId?: string) {
         contractPrice,
         variancePercent: variance
           ? Math.round(variance.variancePct * 100) / 100
-          : r.variancePercent != null
+          : priceDiscrepancyReason == null && r.variancePercent != null
             ? Number(r.variancePercent)
             : null,
         varianceBand: variance?.band ?? null,
         uomMismatch: r.uomMismatch,
+        priceDiscrepancyReason,
         quantity: r.quantity,
         totalLineCost:
           r.extendedPrice != null ? Number(r.extendedPrice) : unitCost * r.quantity,
@@ -309,19 +289,6 @@ export async function getPriceDiscrepancies(_facilityId?: string) {
     }),
   )
 }
-
-const SEVERITY_BAND_WHERE = {
-  minor: { variancePercent: { gt: -2, lt: 2 } },
-  moderate: {
-    OR: [
-      { variancePercent: { gte: 2, lt: 10 } },
-      { variancePercent: { gt: -10, lte: -2 } },
-    ],
-  },
-  major: {
-    OR: [{ variancePercent: { gte: 10 } }, { variancePercent: { lte: -10 } }],
-  },
-} satisfies Record<string, Prisma.COGRecordWhereInput>
 
 type PriceVarianceSeverity = keyof typeof SEVERITY_BAND_WHERE
 
@@ -370,6 +337,7 @@ export async function getPriceVarianceSeverityBreakdown(_facilityId?: string) {
   const band = (severity: PriceVarianceSeverity): Prisma.COGRecordWhereInput => ({
     ...where,
     ...SEVERITY_BAND_WHERE[severity],
+    NOT: PRICE_DISCREPANCY_SUPPRESSED_WHERE,
   })
   const signedTotal = (
     scope: Prisma.COGRecordWhereInput,

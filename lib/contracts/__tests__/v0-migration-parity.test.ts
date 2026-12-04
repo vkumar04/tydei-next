@@ -4,7 +4,8 @@ import {
   tieInProportional,
   crossVendorTieIn,
 } from "../tie-in-bundle-math"
-import { cogPriceVarianceBand, spendTrend } from "../cog-variance-band"
+import { cogPriceVarianceBand } from "../cog-variance-band"
+import { classifySpendTrend } from "@/lib/cog/analytics"
 import { spendConcentration } from "../performance-metrics"
 import {
   calculateRenewalRisk as renewalRisk,
@@ -18,7 +19,12 @@ describe("cogPriceVarianceBand — golden", () => {
     [0, 100, -100, "significant_discount"],
     [1, 100, -99, "significant_discount"],
     [100, 100, 0, "at_contract"],
-    [95, 100, -5, "significant_discount"],
+    [101.5, 100, 1.5000000000000002, "at_contract"],
+    [102, 100, 2, "at_contract"],
+    [98, 100, -2, "at_contract"],
+    [104, 100, 4, "minor_overcharge"],
+    [96, 100, -4, "minor_discount"],
+    [95, 100, -5, "minor_discount"],
     [94.9, 100, -5.100000000000009, "significant_discount"],
     [105, 100, 4.999999999999993, "minor_overcharge"],
     [105.1, 100, 5.099999999999994, "significant_overcharge"],
@@ -36,7 +42,7 @@ describe("cogPriceVarianceBand — golden", () => {
   })
 })
 
-describe("spendTrend — golden", () => {
+describe("classifySpendTrend — golden", () => {
   it.each([
     [[1, 1, 1, 1, 1, 1], 0, "stable"],
     [[1, 1, 1, 2, 2, 2], 100, "up"],
@@ -44,7 +50,7 @@ describe("spendTrend — golden", () => {
     [[0, 0, 0, 1, 1, 1], 0, "stable"],
     [[1, 2, 3, 4, 5], 0, "stable"],
   ])("%j -> %s%% %s", (series, pct, trend) => {
-    const r = spendTrend(series as number[])
+    const r = classifySpendTrend(series as number[])
     expect(r.changePct).toBeCloseTo(pct as number, 10)
     expect(r.trend).toBe(trend)
   })

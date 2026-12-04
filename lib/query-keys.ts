@@ -171,8 +171,10 @@ export const queryKeys = {
     ) => ["reports", "overview", facilityId, dateFrom, dateTo, vendorId] as const,
     audit: (contractId: string) =>
       ["reports", "audit", contractId] as const,
-    byRebateType: (vendorId: string = "all") =>
-      ["reports", "by-rebate-type", vendorId] as const,
+    byRebateType: (
+      vendorId: string,
+      range: { from: string; to: string },
+    ) => ["reports", "by-rebate-type", vendorId, range.from, range.to] as const,
   },
   vendorReports: {
     contracts: (vendorId: string) =>
@@ -206,6 +208,7 @@ export const queryKeys = {
     detail: (id: string) => ["pendingContracts", "detail", id] as const,
   },
   vendorDashboard: {
+    all: ["vendorDashboard"] as const,
     stats: (vendorId: string) => ["vendorDashboard", "stats", vendorId] as const,
     spendTrend: (vendorId: string, dateRange?: DateRange) =>
       ["vendorDashboard", "spendTrend", vendorId, dateRange] as const,
@@ -325,6 +328,8 @@ export const queryKeys = {
     all: ["renewals"] as const,
     expiring: (entityId: string, windowDays: number) =>
       ["renewals", "expiring", entityId, windowDays] as const,
+    nextExpiring: (facilityId: string, windowDays: number) =>
+      ["renewals", "nextExpiring", facilityId, windowDays] as const,
     summary: (contractId: string) => ["renewals", "summary", contractId] as const,
     performanceHistory: (contractId: string) =>
       ["renewals", "performanceHistory", contractId] as const,

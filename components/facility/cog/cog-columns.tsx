@@ -1,5 +1,6 @@
 "use client"
 
+import { severityFor, type VarianceSeverity } from "@/lib/contracts/price-variance"
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import type { COGRecord, COGMatchStatus } from "@/lib/generated/prisma/client"
 import { Badge } from "@/components/ui/badge"
@@ -76,12 +77,26 @@ const MATCH_STATUS_ORDER: COGMatchStatus[] = [
   "pending",
 ]
 
-const varianceClass = (variance: number | null): string => {
-  if (variance === null) return "text-muted-foreground"
-  const abs = Math.abs(variance)
-  if (abs < 2) return "text-muted-foreground"
-  if (abs < 10) return "text-amber-600 dark:text-amber-400"
-  return "text-red-600 dark:text-red-400"
+const VARIANCE_TONE_CLASS: Record<VarianceSeverity, string> = {
+  acceptable: "text-muted-foreground",
+  warning: "text-amber-600 dark:text-amber-400",
+  critical: "text-red-600 dark:text-red-400",
+}
+
+export function cogVarianceTone(variance: number | null): string {
+  if (variance === null) return VARIANCE_TONE_CLASS.acceptable
+  return VARIANCE_TONE_CLASS[severityFor(Math.abs(variance))]
+}
+
+export function cogVarianceSortValue(row: {
+  variancePercent: unknown
+  savingsAmount: unknown
+  savingsSuppressedReason: string | null | undefined
+  uomMismatch: boolean | null | undefined
+}): number | undefined {
+  if (cogRowPriceDiscrepancyReason(row)) return undefined
+  if (row.variancePercent === null || row.variancePercent === undefined) return undefined
+  return Number(row.variancePercent)
 }
 
 interface COGColumnOptions {
@@ -279,12 +294,21 @@ export function getCOGColumns({
     {
       id: "variance",
       header: "Variance",
-      accessorFn: (row) =>
-        row.variancePercent === null || row.variancePercent === undefined
-          ? 0
-          : Number(row.variancePercent),
+      accessorFn: cogVarianceSortValue,
+      sortUndefined: "last",
       meta: { filterVariant: "range", filterLabel: "Variance" },
       cell: ({ row }) => {
+        const reason = cogRowPriceDiscrepancyReason(row.original)
+        if (reason) {
+          return (
+            <span
+              className="text-xs font-medium text-muted-foreground"
+              title={SAVINGS_SUPPRESSED_DETAIL[reason]}
+            >
+              {SAVINGS_SUPPRESSED_SHORT[reason]}
+            </span>
+          )
+        }
         const raw = row.original.variancePercent
         if (raw === null || raw === undefined) {
           return <span className="text-muted-foreground">—</span>
@@ -292,7 +316,7 @@ export function getCOGColumns({
         const pct = Number(raw)
         return (
           <span
-            className={`text-right font-medium tabular-nums ${varianceClass(
+            className={`text-right font-medium tabular-nums ${cogVarianceTone(
               pct
             )}`}
           >

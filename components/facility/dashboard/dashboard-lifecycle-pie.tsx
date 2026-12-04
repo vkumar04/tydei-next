@@ -18,6 +18,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { chartTooltipStyle } from "@/lib/chart-config"
+import { CONTRACT_EXPIRING_WINDOW_DAYS } from "@/lib/contracts/lifecycle-status"
 import type { LifecycleDistribution } from "@/lib/reports/lifecycle"
 
 interface DashboardLifecyclePieProps {
@@ -39,7 +40,7 @@ export function DashboardLifecyclePie({
       { key: "active", name: "Active", value: lifecycle.active, color: "#10b981" },
       {
         key: "expiring",
-        name: "Expiring ≤90d",
+        name: `Expiring ≤${CONTRACT_EXPIRING_WINDOW_DAYS}d`,
         value: lifecycle.expiring,
         color: "#f59e0b",
       },

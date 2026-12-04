@@ -112,9 +112,11 @@ vi.mock("@/lib/db", () => ({
     contractPeriod: {
       findFirst: vi.fn(async () => null),
       aggregate: vi.fn(async () => ({ _sum: { totalSpend: 0 } })),
+      groupBy: vi.fn(async () => []),
     },
     cOGRecord: {
       aggregate: vi.fn(async () => ({ _sum: { extendedPrice: 0 } })),
+      groupBy: vi.fn(async () => []),
       findMany: vi.fn(async () => []),
     },
     rebate: {

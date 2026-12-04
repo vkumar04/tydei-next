@@ -138,6 +138,7 @@ describe("cash rebates vs capital paydown split", () => {
       collectedOfEarnedYTD: sumCollectedOnRebatesEarnedInWindow(FIXTURE, ytdStart, TODAY),
       earnedLifetime: sumEarnedRebatesLifetime(FIXTURE, TODAY),
       collectedLifetime: sumCollectedRebates(FIXTURE),
+      collectedOfEarnedLifetime: sumCollectedOnRebatesEarnedInWindow(FIXTURE, null, TODAY),
     })
     for (const figure of Object.values(split)) {
       expect(figure.cash + figure.capitalPaydown).toBeCloseTo(figure.total, 6)

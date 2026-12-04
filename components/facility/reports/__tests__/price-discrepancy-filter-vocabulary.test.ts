@@ -19,6 +19,7 @@ function badgeText(element: { props: unknown }): unknown {
 function discrepancy(
   invoicePrice: number,
   contractPrice: number | null,
+  priceDiscrepancyReason: PriceDiscrepancy["priceDiscrepancyReason"] = null,
 ): PriceDiscrepancy {
   return {
     id: "r-1",
@@ -34,7 +35,8 @@ function discrepancy(
     quantity: 1,
     totalLineCost: invoicePrice,
     varianceBand: null,
-    uomMismatch: false,
+    uomMismatch: priceDiscrepancyReason === "uom_mismatch",
+    priceDiscrepancyReason,
   }
 }
 
@@ -93,6 +95,13 @@ describe("classifyDiscrepancy", () => {
     expect(badgeText(getTypeBadge(type))).toBe("Match")
   })
 
+  it("never counts a unit-mismatch or exceeds-spend row as an over- or undercharge", () => {
+    expect(classifyDiscrepancy(discrepancy(1200, 100, "uom_mismatch"))).toBe("needs_review")
+    expect(classifyDiscrepancy(discrepancy(10, 100, "uom_mismatch"))).toBe("needs_review")
+    expect(classifyDiscrepancy(discrepancy(130, 100, "exceeds_spend"))).toBe("needs_review")
+    expect(badgeText(getTypeBadge("needs_review"))).toBe("Needs Review")
+  })
+
   it("classifies the three real directions", () => {
     expect(classifyDiscrepancy(discrepancy(120, 100))).toBe("overcharge")
     expect(classifyDiscrepancy(discrepancy(80, 100))).toBe("undercharge")
@@ -106,6 +115,7 @@ describe("classifyDiscrepancy", () => {
         discrepancy(80, 100),
         discrepancy(100, 100),
         discrepancy(80, null),
+        discrepancy(1200, 100, "uom_mismatch"),
       ].map(classifyDiscrepancy),
     )
     expect(reachable.size).toBe(ALL_TYPES.length)

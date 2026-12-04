@@ -1,10 +1,13 @@
 import {
-  classifyExpirationSeverity,
-  EXPIRING_CONTRACT_WINDOW_DAYS,
   TIER_THRESHOLD_PERCENT,
   type SynthExistingAlert,
 } from "@/lib/alerts/synthesizer"
-import { isContractInForce, type ContractLifecycleInput } from "@/lib/contracts/lifecycle-status"
+import {
+  classifyExpirationSeverity,
+  isContractInForce,
+  isWithinExpiringWindow,
+  type ContractLifecycleInput,
+} from "@/lib/contracts/lifecycle-status"
 
 export const SUBMISSION_DECISION_ALERT_DAYS = 30
 
@@ -86,7 +89,7 @@ function expiringAlerts(input: VendorSynthInput): VendorSynthAlert[] {
   for (const c of input.contracts) {
     if (!isContractInForce(c, input.now)) continue
     const days = Math.ceil((c.expirationDate.getTime() - input.now.getTime()) / DAY_MS)
-    if (days < 0 || days > EXPIRING_CONTRACT_WINDOW_DAYS) continue
+    if (!isWithinExpiringWindow(days)) continue
     const dedupeKey = `vendor:expiring_contract:${c.id}`
     const expiration = c.expirationDate.toISOString().slice(0, 10)
     out.push({

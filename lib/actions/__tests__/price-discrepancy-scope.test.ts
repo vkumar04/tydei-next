@@ -45,6 +45,7 @@ import {
   getPriceDiscrepancies,
   getPriceDiscrepancySummary,
 } from "@/lib/actions/reports"
+import { PRICE_DISCREPANCY_SUPPRESSED_WHERE } from "@/lib/cog/savings"
 
 function cogRow(id: string) {
   return {
@@ -65,6 +66,10 @@ function cogRow(id: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  countMock.mockImplementation(async () => totalCount)
+  findManyMock.mockImplementation(async (args: { where: Where; take: number }) =>
+    rowFixtures.slice(0, args.take),
+  )
   totalCount = 0
   overchargeAgg = { sum: null, count: 0 }
   underchargeAgg = { sum: null, count: 0 }
@@ -76,13 +81,41 @@ describe("getPriceDiscrepancySummary — full-scope totals", () => {
     totalCount = 4182
     rowFixtures = Array.from({ length: 4182 }, (_, i) => cogRow(`r-${i}`))
 
+    findManyMock.mockImplementation(async (args: { where: Where & { NOT?: unknown }; take: number }) =>
+      args.where.NOT ? rowFixtures.slice(0, args.take) : [],
+    )
+
     const rows = await getPriceDiscrepancies("current")
     const summary = await getPriceDiscrepancySummary("current")
 
     expect(rows).toHaveLength(1500)
     expect(summary.totalDiscrepancies).toBe(4182)
     expect(summary.rowCap).toBe(1500)
+    expect(summary.heldRowCap).toBe(500)
     expect(findManyMock.mock.calls[0][0].take).toBe(summary.rowCap)
+    expect(findManyMock.mock.calls[1][0].take).toBe(summary.heldRowCap)
+  })
+
+  it("breaks ties by id so the priced cut is deterministic", async () => {
+    await getPriceDiscrepancies("current")
+    const [priced, held] = findManyMock.mock.calls.map(
+      ([a]) => a as unknown as { orderBy: unknown[] },
+    )
+    expect(priced.orderBy.at(-1)).toEqual({ id: "asc" })
+    expect(held.orderBy.at(-1)).toEqual({ id: "asc" })
+  })
+
+  it("splits the total into priced and held-for-review counts", async () => {
+    countMock.mockImplementation(async (args: { where: Where & { savingsAmount?: unknown } }) =>
+      "OR" in args.where && args.where.savingsAmount === null ? 1416 : 43992,
+    )
+
+    const summary = await getPriceDiscrepancySummary("current")
+
+    expect(summary.totalDiscrepancies).toBe(43992)
+    expect(summary.heldForReview).toBe(1416)
+    expect(summary.pricedDiscrepancies).toBe(42576)
+    expect(countMock.mock.calls[1][0].where).toMatchObject(PRICE_DISCREPANCY_SUPPRESSED_WHERE)
   })
 
   it("splits overcharge/undercharge by sign and never nets them", async () => {
@@ -114,7 +147,7 @@ describe("getPriceDiscrepancySummary — full-scope totals", () => {
   it("aggregates in one parallel round trip, not N counts", async () => {
     await getPriceDiscrepancySummary()
 
-    expect(countMock).toHaveBeenCalledTimes(1)
+    expect(countMock).toHaveBeenCalledTimes(2)
     expect(aggregateMock).toHaveBeenCalledTimes(2)
   })
 
@@ -176,5 +209,57 @@ describe("price-discrepancy reads — tenant + filter scope parity", () => {
       expect(args.where.savingsAmount).toBeDefined()
     }
     expect(countWhere.savingsAmount).toBeUndefined()
+  })
+})
+
+describe("getPriceDiscrepancies — unit-mismatch and exceeds-spend rows", () => {
+  it("lists them after the priced rows with no variance %, band or overcharge", async () => {
+    const priced = { ...cogRow("r-priced"), savingsAmount: -40 }
+    const uom = {
+      ...cogRow("r-uom"),
+      unitCost: 1200,
+      variancePercent: 1100,
+      savingsAmount: null,
+      savingsSuppressedReason: "uom_mismatch",
+      uomMismatch: true,
+    }
+    findManyMock.mockImplementation(async (args: { where: Where & { NOT?: unknown }; take: number }) =>
+      args.where.NOT ? [priced] : [uom],
+    )
+
+    const rows = await getPriceDiscrepancies("current")
+
+    expect(rows.map((r) => r.id)).toEqual(["r-priced", "r-uom"])
+    const [first, second] = findManyMock.mock.calls.map(
+      ([a]) => a as unknown as { where: Record<string, unknown>; take: number },
+    )
+    expect(first.where.NOT).toEqual(PRICE_DISCREPANCY_SUPPRESSED_WHERE)
+    expect(second.where.savingsAmount).toBeNull()
+    expect(second.take).toBe(500)
+    expect(rows[1]).toMatchObject({
+      variancePercent: null,
+      varianceBand: null,
+      priceDiscrepancyReason: "uom_mismatch",
+    })
+    expect(rows[0].priceDiscrepancyReason).toBeNull()
+    expect(rows[0].variancePercent).toBe(20)
+  })
+
+  it("loads held rows under their own cap even when priced rows fill theirs", async () => {
+    const priced = Array.from({ length: 1500 }, (_, i) => ({ ...cogRow(`p-${i}`), savingsAmount: -1 }))
+    const held = Array.from({ length: 500 }, (_, i) => ({
+      ...cogRow(`h-${i}`),
+      savingsAmount: null,
+      savingsSuppressedReason: "exceeds_spend",
+      uomMismatch: false,
+    }))
+    findManyMock.mockImplementation(async (args: { where: Where & { NOT?: unknown }; take: number }) =>
+      (args.where.NOT ? priced : held).slice(0, args.take),
+    )
+
+    const rows = await getPriceDiscrepancies("current")
+
+    expect(rows).toHaveLength(2000)
+    expect(rows.filter((r) => r.priceDiscrepancyReason === "exceeds_spend")).toHaveLength(500)
   })
 })

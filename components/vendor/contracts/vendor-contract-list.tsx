@@ -163,39 +163,12 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
     setDeleteTarget(row),
   )
 
-  const inFlightPending = useMemo(
-    () =>
-      mappedPending.filter(
-        (pc) =>
-          pc.pendingStatus === "draft" ||
-          pc.pendingStatus === "submitted" ||
-          pc.pendingStatus === "revision_requested",
-      ),
-    [mappedPending],
-  )
-
-  const pendingReviewCount = mappedPending.filter(
-    (pc) =>
-      pc.pendingStatus === "submitted" ||
-      pc.pendingStatus === "revision_requested",
-  ).length
-
-  const totalContracts = (portfolio?.contractCount ?? 0) + inFlightPending.length
-  const totalValue =
-    (portfolio?.totalValue ?? 0) +
-    inFlightPending.reduce((sum, pc) => sum + Number(pc.totalValue ?? 0), 0)
+  const totalContracts = portfolio?.contractCount ?? 0
+  const totalValue = portfolio?.totalValue ?? 0
   const activeCount = portfolio?.activeCount ?? 0
   const expiringSoon = portfolio?.expiringSoonCount ?? 0
-
-  const facilitiesServed = useMemo(() => {
-    const ids = new Set<string>(
-      (portfolio?.facilities ?? []).map((f) => f.id),
-    )
-    for (const pc of inFlightPending) {
-      if (pc.facility?.id) ids.add(pc.facility.id)
-    }
-    return ids.size
-  }, [portfolio, inFlightPending])
+  const facilitiesServed = portfolio?.facilitiesServed ?? 0
+  const submittedForReview = portfolio?.submittedForReview ?? { count: 0, totalValue: 0 }
 
   const facilityOptions = useMemo(() => {
     const map = new Map<string, string>()
@@ -215,8 +188,9 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
         activeCount={activeCount}
         facilitiesServed={facilitiesServed}
         totalValue={totalValue}
-        pendingReview={pendingReviewCount}
+        submittedForReview={submittedForReview}
         expiringSoon={expiringSoon}
+        expiringSoonWindowDays={portfolio?.expiringSoonWindowDays}
         isLoading={isLoading}
       />
 

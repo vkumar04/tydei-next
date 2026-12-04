@@ -1,6 +1,10 @@
 import { Button, Section, Text } from "@react-email/components"
 
 import { appUrl } from "@/lib/site-url"
+import {
+  classifyExpirationSeverity,
+  type ExpirationSeverity,
+} from "@/lib/contracts/lifecycle-status"
 
 import {
   Layout,
@@ -21,8 +25,8 @@ export interface RenewalReminderProps {
   daysLeft: number
 }
 
-export function urgencyFor(daysLeft: number): "high" | "medium" | "low" {
-  return daysLeft <= 30 ? "high" : daysLeft <= 60 ? "medium" : "low"
+export function urgencyFor(daysLeft: number): ExpirationSeverity {
+  return classifyExpirationSeverity(daysLeft)
 }
 
 export function subject({ contractName, daysLeft }: RenewalReminderProps): string {

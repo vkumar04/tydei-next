@@ -32,21 +32,19 @@ import {
   VendorRenewalsHero,
   type VendorRenewalsHeroStats,
 } from "./vendor-renewals-hero"
+import { VendorRenewalsControlBar } from "./vendor-renewals-control-bar"
 import {
-  VendorRenewalsControlBar,
-  type VendorRenewalStage,
-} from "./vendor-renewals-control-bar"
+  countVendorRenewalStages,
+  DEFAULT_VENDOR_RENEWAL_STAGE,
+  expiringWithin90Days,
+  VENDOR_RENEWAL_STAGES,
+  vendorRenewalStage,
+  type VendorRenewalStageFilter,
+} from "@/lib/renewals/vendor-stages"
 
 interface VendorRenewalsClientProps {
   vendorId: string
 }
-
-const STAGE_TABS: { value: VendorRenewalStage; label: string }[] = [
-  { value: "upcoming", label: "Upcoming" },
-  { value: "in_progress", label: "In Progress" },
-  { value: "renewed", label: "Healthy" },
-  { value: "expired", label: "Expired" },
-]
 
 function exportRenewalsCalendar() {
   try {
@@ -59,13 +57,6 @@ function exportRenewalsCalendar() {
       description: "Could not generate calendar file",
     })
   }
-}
-
-function getStage(c: ExpiringContract): Exclude<VendorRenewalStage, "all"> {
-  if (c.daysUntilExpiry < 0 || c.status === "expired") return "expired"
-  if (c.daysUntilExpiry <= 90) return "in_progress"
-  if (c.daysUntilExpiry <= 180) return "upcoming"
-  return "renewed"
 }
 
 export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
@@ -105,7 +96,9 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
   )
   const contracts: ExpiringContract[] = useMemo(() => data ?? [], [data])
 
-  const [stage, setStage] = useState<VendorRenewalStage>("upcoming")
+  const [stage, setStage] = useState<VendorRenewalStageFilter>(
+    DEFAULT_VENDOR_RENEWAL_STAGE,
+  )
   const [facilityFilter, setFacilityFilter] = useState<string>("all")
   const [search, setSearch] = useState("")
 
@@ -120,31 +113,18 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
   )
 
   const contractStages = useMemo(
-    () => contracts.map((c) => ({ c, stage: getStage(c) })),
+    () => contracts.map((c) => ({ c, stage: vendorRenewalStage(c) })),
     [contracts],
   )
 
-  const counts = useMemo(() => {
-    const base = {
-      all: contracts.length,
-      upcoming: 0,
-      in_progress: 0,
-      renewed: 0,
-      expired: 0,
-    }
-    for (const { stage: s } of contractStages) base[s] += 1
-    return base
-  }, [contracts, contractStages])
+  const counts = useMemo(() => countVendorRenewalStages(contracts), [contracts])
 
   const portfolioContractCount = portfolioData?.portfolio?.contractCount
   const heroStats = useMemo<VendorRenewalsHeroStats>(() => {
     const windows = bucketRenewalWindows(contracts.map((c) => c.daysUntilExpiry))
-    const atRisk = contracts.filter(
-      (c) => c.daysUntilExpiry >= 0 && c.daysUntilExpiry <= 90,
-    ).length
     return {
       ...windows,
-      atRisk,
+      expiringWithin90: expiringWithin90Days(contracts),
       totalContracts:
         portfolioContractCount === undefined
           ? null
@@ -166,7 +146,7 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
     })
   }, [contractStages, facilityFilter, search])
 
-  const contractsForStage = (s: VendorRenewalStage): ExpiringContract[] => {
+  const contractsForStage = (s: VendorRenewalStageFilter): ExpiringContract[] => {
     if (s === "all") return filteredByChrome.map((x) => x.c)
     return filteredByChrome.filter((x) => x.stage === s).map((x) => x.c)
   }
@@ -182,7 +162,7 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
             <FileText className="h-12 w-12 text-muted-foreground/50 mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No Expiring Contracts</h3>
+            <h3 className="text-lg font-semibold mb-2">No Upcoming Renewals</h3>
             <p className="text-muted-foreground text-center max-w-md mb-4">
               No contracts expire in the {windowLabel}. Choose a longer window
               above, or check back later.
@@ -230,23 +210,23 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
         <Skeleton className="h-[400px] rounded-xl" />
       ) : (
         <Tabs
-          value={stage === "all" ? "upcoming" : stage}
-          onValueChange={(v) => setStage(v as VendorRenewalStage)}
+          value={stage === "all" ? DEFAULT_VENDOR_RENEWAL_STAGE : stage}
+          onValueChange={(v) => setStage(v as VendorRenewalStageFilter)}
           className="w-full"
         >
           <TabsList>
-            {STAGE_TABS.map((t) => (
+            {VENDOR_RENEWAL_STAGES.map((t) => (
               <TabsTrigger key={t.value} value={t.value}>
                 {t.label} ({counts[t.value]})
               </TabsTrigger>
             ))}
           </TabsList>
-          {STAGE_TABS.map((t) => (
+          {VENDOR_RENEWAL_STAGES.map((t) => (
             <TabsContent key={t.value} value={t.value} className="mt-4">
               <VendorRenewalPipeline
                 vendorId={vendorId}
                 contracts={contractsForStage(t.value)}
-                emptyMessage={`No contracts in the ${t.label.toLowerCase()} stage`}
+                emptyMessage={`No contracts ${t.value === "expired" ? "expired" : t.label.toLowerCase()}`}
               />
             </TabsContent>
           ))}

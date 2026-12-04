@@ -24,7 +24,6 @@ import {
   Sparkles,
   Calculator,
 } from "lucide-react"
-import { formatCurrency } from "@/lib/formatting"
 import { useCanMutate } from "@/components/shared/auth/access-context"
 import type { RebateInsight } from "@/lib/ai/rebate-optimizer-schemas"
 
@@ -79,14 +78,6 @@ export function RebateInsightCard({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {insight.impactDollars !== null && (
-              <div className="text-right">
-                <p className="text-xs text-muted-foreground">Impact</p>
-                <p className="text-lg font-semibold text-green-600 dark:text-green-400">
-                  {formatCurrency(insight.impactDollars)}
-                </p>
-              </div>
-            )}
             <Badge
               variant="outline"
               className={CONFIDENCE_BADGE[insight.confidence]}
