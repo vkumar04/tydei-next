@@ -14,9 +14,9 @@ import {
 } from "@/app/vendor/prospective/sections/export-opportunity"
 import {
   buildDashboardModel,
-  DEFAULT_AI_INPUTS,
   type DashboardModel,
 } from "@/components/facility/analysis/dashboard/model"
+import { generateAnalysisReportPDF } from "@/lib/pdf/analysis-report"
 import type { FacilityCurrentStateSnapshot } from "@/components/vendor/prospective/facility-current-state"
 
 describe("buildNarrative (Analysis export story)", () => {
@@ -59,7 +59,6 @@ describe("buildAnalysisCsv (export completeness)", () => {
   const model = buildDashboardModel(
     DEFAULT_FACILITY_ASSUMPTIONS,
     625_879,
-    DEFAULT_AI_INPUTS,
   )
   const csv = buildAnalysisCsv(model, DEFAULT_FACILITY_ASSUMPTIONS)
 
@@ -69,8 +68,8 @@ describe("buildAnalysisCsv (export completeness)", () => {
       "Summary",
       "Financial Assumptions",
       "Category Spend & ASP",
-      "Vendor Market Share",
-      "Contribution Margin by Procedure",
+      "Vendor share of facility spend",
+      "Supply spend by category",
       "Individual Impact by Category",
       "Enterprise Value Impact",
     ]) {
@@ -78,27 +77,43 @@ describe("buildAnalysisCsv (export completeness)", () => {
     }
   })
 
-  it("includes the AI Prospective Impact Engine layer", () => {
-    for (const header of [
-      "AI Prospective Impact Engine",
-      "Contract Opportunity Score",
+  it("drops the constant-driven sections", () => {
+    for (const gone of [
       "EBITDA to EV Waterfall",
-      "Managed Care Reimbursement",
-      "Payback Analysis",
+      "Managed Care",
+      "% of Medicare",
+      "Payback",
+      "Contribution Margin",
+      "Vendor Market Share",
+      "Above Benchmark ASP",
+      "historical",
     ]) {
-      expect(csv).toContain(header)
+      expect(csv).not.toContain(gone)
     }
-    expect(csv).toMatch(/EBITDA Impact/)
-    expect(csv).toMatch(/Future EBITDA/)
-    expect(csv).toMatch(/conservative/)
-    expect(csv).toMatch(/% of Medicare/)
+    expect(csv).not.toMatch(/top \d+%/i)
   })
 
-  it("includes the Conversion Targets card (headline + per-target rows)", () => {
-    expect(csv).toContain("Conversion Targets")
-    expect(csv).toContain("Above Benchmark ASP")
-    expect(csv).toMatch(/Converting \d+% of .+ volume yields/)
+  it("keeps one EV row, labelled as a 12x modeled estimate", () => {
+    expect(csv).toContain("Modeled estimate at 12x EBITDA, from the assumptions above")
+    expect(csv).not.toMatch(/conservative|aggressive/i)
+  })
+
+  it("labels the opportunity score as a modeled score", () => {
+    expect(csv).toContain("Modeled score")
+    expect(csv).toMatch(/EBITDA Impact/)
+    for (const judgment of ["Cash Flow Timing", "Growth Alignment", "Technology Enablement"]) {
+      expect(csv).not.toContain(judgment)
+    }
+  })
+
+  it("labels conversion targets as an estimate by spend share", () => {
+    expect(csv).toContain("Savings allocated by spend share (estimate)")
     expect(csv).toMatch(/Behavior Change/)
+  })
+
+  it("prints the margin basis, and '—' when nothing is priced", () => {
+    expect(csv).toContain("Facility case margin")
+    expect(csv).toContain("Assumed margin (default 70%, not from your data)")
   })
 })
 
@@ -143,7 +158,6 @@ describe("buildAnalysisPdfPayload (server-side PDF payload)", () => {
   const model = buildDashboardModel(
     DEFAULT_FACILITY_ASSUMPTIONS,
     625_879,
-    DEFAULT_AI_INPUTS,
   )
   const payload = buildAnalysisPdfPayload(
     model,
@@ -160,20 +174,53 @@ describe("buildAnalysisPdfPayload (server-side PDF payload)", () => {
     )
     expect(payload.categoryAsp.length).toBe(model.categoryAsp.length)
     expect(payload.vendorShare.length).toBe(model.vendorShare.length)
-    expect(payload.contributionMargin.length).toBe(model.contributionMargin.length)
+    expect(payload.supplySpend.length).toBe(model.supplySpend.length)
     expect(payload.categoryImpact.length).toBe(model.categoryImpact.length)
-    expect(payload.enterpriseValue.length).toBe(
-      model.prospective.impact.enterpriseValue.length,
-    )
+    expect(payload.enterpriseValue).toEqual(model.enterpriseValue)
   })
 
-  it("carries the AI layer + conversion targets", () => {
+  it("carries the modeled score + conversion targets and nothing constant-driven", () => {
     expect(payload.ai.opportunityOverall).toBe(model.opportunityScore.overall)
-    expect(payload.ai.waterfallFutureEbitda).toBe(model.waterfall.futureEbitda)
-    expect(payload.ai.paybackYears.length).toBe(model.payback.scenarios.length)
+    expect(payload.ai).not.toHaveProperty("opportunityTopPercentile")
+    expect(payload.ai).not.toHaveProperty("waterfallFutureEbitda")
+    expect(payload.ai).not.toHaveProperty("waterfallIncrementalEv")
+    expect(payload.ai).not.toHaveProperty("managedCareLowPct")
+    expect(payload.ai).not.toHaveProperty("paybackYears")
     expect(payload.conversionTargets.targets.length).toBe(
       model.conversionTargets.targets.length,
     )
+    for (const t of payload.conversionTargets.targets) {
+      expect(t).not.toHaveProperty("aboveBenchmarkAsp")
+    }
+  })
+
+  it("carries the margin basis", () => {
+    expect(payload.margin.usedPct).toBe(model.margin.usedPct)
+    expect(payload.margin.measuredPct).toBe(model.margin.measuredPct)
+    expect(payload.margin.isAssumed).toBe(model.margin.isAssumed)
+  })
+
+  it("renders a PDF whose text drops the removed figures", () => {
+    const bytes = generateAnalysisReportPDF(payload)
+    const text = Buffer.from(bytes).toString("latin1")
+    expect(text).toContain("Supply spend by category")
+    expect(text).toContain("Vendor share of facility spend")
+    expect(text).toContain("Modeled score")
+    expect(text).toContain("Savings allocated by spend share")
+    expect(text).toContain("Modeled estimate at 12x EBITDA")
+    for (const gone of [
+      "Waterfall",
+      "waterfall",
+      "Managed care",
+      "Medicare",
+      "Payback",
+      "Contribution Margin",
+      "Above Benchmark",
+      "Conservative",
+      "Aggressive",
+    ]) {
+      expect(text).not.toContain(gone)
+    }
   })
 
   it("resolves the terminal-growth default so the server never guesses", () => {

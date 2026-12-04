@@ -3,13 +3,13 @@ import {
   computeConversionTargets,
   type ConversionCategoryInput,
 } from "../conversion-targets"
+import { UNCATEGORIZED_CATEGORY } from "@/lib/contracts/category-canonical"
 
 const CATEGORIES: ConversionCategoryInput[] = [
   {
     category: "Sports Medicine",
     savingsOpportunity: 680_000,
     volumeSharePct: 0.35,
-    aboveBenchmarkAsp: true,
   },
   { category: "Total Joints", savingsOpportunity: 220_000, volumeSharePct: 0.4 },
   { category: "Trauma", savingsOpportunity: 100_000, volumeSharePct: 0.25 },
@@ -76,5 +76,46 @@ describe("computeConversionTargets — ranking + shares", () => {
     ])
     expect(r2.targets.map((t) => t.category)).toEqual(["A"])
     expect(r2.totalBenefit).toBeCloseTo(500, 5)
+  })
+})
+
+describe("computeConversionTargets — estimate only", () => {
+  const r = computeConversionTargets(CATEGORIES)
+
+  it("carries no benchmark-ASP flag", () => {
+    for (const t of r.targets) expect(t).not.toHaveProperty("aboveBenchmarkAsp")
+  })
+})
+
+describe("computeConversionTargets — the uncategorized bucket", () => {
+  const r = computeConversionTargets([
+    { category: UNCATEGORIZED_CATEGORY, savingsOpportunity: 810_000, volumeSharePct: 0.88 },
+    { category: "Sports Medicine", savingsOpportunity: 120_000, volumeSharePct: 0.05 },
+    { category: "Joint", savingsOpportunity: 70_000, volumeSharePct: 0.04 },
+  ])
+
+  it("is never recommended", () => {
+    expect(r.targets.map((t) => t.category)).toEqual(["Sports Medicine", "Joint"])
+    expect(r.headline ?? "").not.toContain(UNCATEGORIZED_CATEGORY)
+  })
+
+  it("stays in the allocation base and is reported as unallocated", () => {
+    expect(r.totalBenefit).toBeCloseTo(1_000_000, 2)
+    expect(r.unallocatedBenefit).toBeCloseTo(810_000, 2)
+    expect(r.targets[0]!.pctOfTotalBenefit).toBeCloseTo(0.12, 6)
+    expect(r.targets[1]!.cumulativeBenefitPct).toBeCloseTo(0.19, 6)
+  })
+
+  it("headline names a real category", () => {
+    expect(r.headline).toMatch(/Sports Medicine|Joint/)
+  })
+
+  it("no headline and no targets when every saving is uncategorized", () => {
+    const only = computeConversionTargets([
+      { category: UNCATEGORIZED_CATEGORY, savingsOpportunity: 500, volumeSharePct: 1 },
+    ])
+    expect(only.targets).toEqual([])
+    expect(only.headline).toBeNull()
+    expect(only.unallocatedBenefit).toBeCloseTo(500, 6)
   })
 })

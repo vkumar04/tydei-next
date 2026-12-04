@@ -27,18 +27,17 @@ describe("computeFacilityOpportunityScore — structure", () => {
     technologyEnablementScore: 60,
   })
 
-  it("components array has 7 entries", () => {
+  it("components array has 7 entries when every input is supplied", () => {
     expect(result.components).toHaveLength(7)
   })
 
   it("weights are 30/20/15/10/10/10/5 in order", () => {
-    expect(result.components.map((c) => c.weight)).toEqual([
-      30, 20, 15, 10, 10, 10, 5,
-    ])
+    const expected = [30, 20, 15, 10, 10, 10, 5]
+    result.components.forEach((c, i) => expect(c.weight).toBeCloseTo(expected[i]!, 9))
   })
 
   it("weights sum to 100", () => {
-    expect(result.components.reduce((s, c) => s + c.weight, 0)).toBe(100)
+    expect(result.components.reduce((s, c) => s + c.weight, 0)).toBeCloseTo(100, 9)
   })
 
   it("overall is 0–100", () => {
@@ -46,15 +45,9 @@ describe("computeFacilityOpportunityScore — structure", () => {
     expect(result.overall).toBeLessThanOrEqual(100)
   })
 
-  it("topPercentile is 1–99", () => {
-    expect(result.topPercentile).toBeGreaterThanOrEqual(1)
-    expect(result.topPercentile).toBeLessThanOrEqual(99)
-  })
-
-  it("headline is a non-empty string mentioning the overall", () => {
-    expect(typeof result.headline).toBe("string")
-    expect(result.headline.length).toBeGreaterThan(0)
-    expect(result.headline).toContain(String(result.overall))
+  it("claims no rank against historical contracts", () => {
+    expect(result).not.toHaveProperty("topPercentile")
+    expect(result).not.toHaveProperty("headline")
   })
 
   it("each component sub-score is 0–100", () => {
@@ -62,6 +55,48 @@ describe("computeFacilityOpportunityScore — structure", () => {
       expect(c.score).toBeGreaterThanOrEqual(0)
       expect(c.score).toBeLessThanOrEqual(100)
     }
+  })
+})
+
+describe("computeFacilityOpportunityScore — data-only components", () => {
+  const model = computeFacilityProspectiveModel(SCREENSHOT, 625_879)
+  const result = computeFacilityOpportunityScore({
+    model,
+    vendorConcentrationPct: 0.4,
+  })
+
+  it("omits the judgment components that were not supplied", () => {
+    expect(result.components.map((c) => c.key)).toEqual([
+      "ebitdaImpact",
+      "marginImpact",
+      "dcfImpact",
+      "vendorConcentration",
+    ])
+  })
+
+  it("renormalizes the remaining weights to 100", () => {
+    const expected = [40, 80 / 3, 20, 40 / 3]
+    result.components.forEach((c, i) => expect(c.weight).toBeCloseTo(expected[i]!, 9))
+    expect(result.components.reduce((s, c) => s + c.weight, 0)).toBeCloseTo(100, 6)
+  })
+
+  it("overall is the renormalized weighted mean of the supplied components", () => {
+    const [e, m, d, v] = result.components.map((c) => c.score) as [number, number, number, number]
+    expect(result.overall).toBe(Math.round((e * 30 + m * 20 + d * 15 + v * 10) / 75))
+    expect(result.components.reduce((s, c) => s + c.weightedContribution, 0)).toBeCloseTo(
+      (e * 30 + m * 20 + d * 15 + v * 10) / 75,
+      6,
+    )
+  })
+
+  it("omits vendor concentration when there is no vendor data", () => {
+    const r = computeFacilityOpportunityScore({ model, vendorConcentrationPct: null })
+    expect(r.components.map((c) => c.key)).toEqual([
+      "ebitdaImpact",
+      "marginImpact",
+      "dcfImpact",
+    ])
+    expect(r.components.reduce((s, c) => s + c.weight, 0)).toBeCloseTo(100, 6)
   })
 })
 
@@ -73,17 +108,10 @@ describe("computeFacilityOpportunityScore — full marks → ~100", () => {
     targetEbitdaImpactPct: 0.0001,
     targetMarginPoints: 0.0001,
     vendorConcentrationPct: 0,
-    cashFlowTimingScore: 100,
-    growthAlignmentScore: 100,
-    technologyEnablementScore: 100,
   })
 
   it("overall is ~100", () => {
     expect(result.overall).toBe(100)
-  })
-
-  it("topPercentile clamps to its floor of 1 at a perfect score", () => {
-    expect(result.topPercentile).toBe(1)
   })
 })
 

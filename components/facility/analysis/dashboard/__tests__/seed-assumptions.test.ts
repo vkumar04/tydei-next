@@ -4,6 +4,7 @@ import {
   seedRevenue,
 } from "@/components/facility/analysis/dashboard/analysis-dashboard-client"
 import { DEFAULT_FACILITY_ASSUMPTIONS } from "@/lib/financial-analysis/prospective-impact-model"
+import { AVG_REIMBURSEMENT_SLIDER_MAX } from "@/components/facility/analysis/dashboard/current-state-and-assumptions"
 import type { FacilityAnalysisData } from "@/lib/actions/facility-analysis-data"
 
 function emptyData(over: Partial<FacilityAnalysisData> = {}): FacilityAnalysisData {
@@ -93,11 +94,25 @@ describe("seedRevenue — implied revenue must not revert to the rejected figure
     expect(seedRevenue(impliedData()).mode).toBe("manual")
   })
 
-  it("reproduces the PROXY, not the measured figure the loader rejected", () => {
-    const { avgReimbursementPerCase } = seedRevenue(impliedData())
-    const manualNetRevenue = avgReimbursementPerCase * CASES
-    expect(Math.round(manualNetRevenue)).toBe(Math.round(PROXY))
-    expect(Math.round(manualNetRevenue)).not.toBe(MEASURED)
+  it("seeds the PROXY per case, capped to the slider range, not the measured figure", () => {
+    const { avgReimbursementPerCase, implied } = seedRevenue(impliedData())
+    expect(PROXY / CASES).toBeGreaterThan(AVG_REIMBURSEMENT_SLIDER_MAX)
+    expect(avgReimbursementPerCase).toBe(AVG_REIMBURSEMENT_SLIDER_MAX)
+    expect(implied).toBe(true)
+    expect(Math.round(avgReimbursementPerCase * CASES)).not.toBe(MEASURED)
+  })
+
+  it("keeps an implied per-case seed below the cap as is", () => {
+    const small = emptyData({
+      currentVendorSpend: 300_000,
+      netRevenue: 1_000_000,
+      annualCaseVolume: 40,
+      revenueIsImplied: true,
+      hasData: true,
+    })
+    const { avgReimbursementPerCase, implied } = seedRevenue(small)
+    expect(avgReimbursementPerCase).toBe(25_000)
+    expect(implied).toBe(true)
   })
 
   it("never renders net revenue below the facility's own supply spend", () => {
@@ -115,9 +130,10 @@ describe("seedRevenue — implied revenue must not revert to the rejected figure
       revenueIsImplied: false,
       hasData: true,
     })
-    const { mode, avgReimbursementPerCase } = seedRevenue(coherent)
+    const { mode, avgReimbursementPerCase, implied } = seedRevenue(coherent)
     expect(mode).toBe("actuals")
     expect(avgReimbursementPerCase).toBe(5_000_000 / 50)
+    expect(implied).toBe(false)
   })
 })
 

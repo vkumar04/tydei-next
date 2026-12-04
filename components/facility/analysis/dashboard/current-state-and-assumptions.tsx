@@ -15,8 +15,17 @@ import type {
 } from "@/lib/financial-analysis/prospective-impact-model"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
+import {
+  estimatedCoverageSuffix,
+  formatPricedMarginPct,
+  pricedCoverageLabel,
+} from "@/lib/case-costing/priced-margin"
+import { contractedMarginNote } from "@/lib/case-costing/reimbursement-display"
 import { usdCompact } from "./format"
 import { SliderField } from "./slider-field"
+import { ASSUMED_MARGIN_LABEL } from "./model"
+
+export const AVG_REIMBURSEMENT_SLIDER_MAX = 100_000
 
 function StatCard({
   icon: Icon,
@@ -100,6 +109,54 @@ export interface RevenueControl {
   }
   annualCaseVolume: number
   netRevenue: number
+  implied?: boolean
+}
+
+export interface MarginControl {
+  measuredPct: number | null
+  contractedPct: number | null
+  pricedCaseCount: number
+  estimatedCaseCount: number
+  caseCount: number
+  assumedPct: number
+  onAssumedChange: (value: number) => void
+}
+
+function MarginField({ margin }: { margin: MarginControl }) {
+  const note = contractedMarginNote({
+    contractedMarginPct:
+      margin.contractedPct === null ? null : margin.contractedPct * 100,
+    estimatedCaseCount: margin.estimatedCaseCount,
+  })
+  return (
+    <div className="space-y-2">
+      <div>
+        <span className="text-sm font-medium">Facility case margin</span>
+        <div className="text-lg font-bold tabular-nums">
+          {formatPricedMarginPct(
+            margin.measuredPct === null ? null : margin.measuredPct * 100,
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {pricedCoverageLabel(margin.pricedCaseCount, margin.caseCount)}
+          {estimatedCoverageSuffix(margin.estimatedCaseCount)}
+          {note ? ` · ${note}` : ""}
+        </p>
+      </div>
+      {margin.measuredPct === null ? (
+        <SliderField
+          label={ASSUMED_MARGIN_LABEL}
+          value={margin.assumedPct}
+          min={0}
+          max={1}
+          step={0.01}
+          format={(v) => `${Math.round(v * 100)}%`}
+          onChange={margin.onAssumedChange}
+          hint="No case has a resolved reimbursement, so the case margin cannot be measured. This assumed margin feeds the Individual Impact table until cases are priced."
+        />
+      ) : null}
+    </div>
+  )
 }
 
 function ModeToggle({
@@ -159,14 +216,22 @@ function RevenueField({ revenue }: { revenue: RevenueControl }) {
       ) : (
         <div className="space-y-2">
           <SliderField
-            label="Avg reimbursement / case"
+            label={
+              revenue.implied
+                ? "Avg reimbursement / case (implied)"
+                : "Avg reimbursement / case"
+            }
             value={revenue.avgReimbursementPerCase}
             min={0}
-            max={100_000}
+            max={AVG_REIMBURSEMENT_SLIDER_MAX}
             step={500}
             format={(v) => usdCompact(v)}
             onChange={revenue.onAvgReimbursementChange}
-            hint="Average revenue collected per surgical case. Net revenue = this × annual cases. Set the figure your CFO knows."
+            hint={
+              revenue.implied
+                ? `Implied from supply spend, not measured: supply is assumed to be 30% of revenue, capped at ${usdCompact(AVG_REIMBURSEMENT_SLIDER_MAX)} per case. Set the figure your CFO knows.`
+                : "Average revenue collected per surgical case. Net revenue = this × annual cases. Set the figure your CFO knows."
+            }
           />
           <p className="text-xs text-muted-foreground tabular-nums">
             × {revenue.annualCaseVolume.toLocaleString("en-US")} cases ={" "}
@@ -185,6 +250,7 @@ export function FinancialAssumptionsCard({
   assumptions,
   onChange,
   revenue,
+  margin,
   description = "Vendor spend comes from your tracked data; annual cases default from your case-costing data but can be overridden. Set the few figures only you know — every number on this page recalculates instantly.",
   spendRowLabel = "Vendor spend",
   spendSourceNote = "· from your data",
@@ -193,6 +259,7 @@ export function FinancialAssumptionsCard({
   assumptions: FacilityModelAssumptions
   onChange: (next: FacilityModelAssumptions) => void
   revenue: RevenueControl
+  margin?: MarginControl
   description?: string
   spendRowLabel?: string
   spendSourceNote?: string
@@ -288,6 +355,7 @@ export function FinancialAssumptionsCard({
             onChange={(v) => set("dcfPctOfEbitda", v)}
             hint="Share of EBITDA that converts to distributable cash flow each year (after tax, capex, working capital). Drives the DCF base."
           />
+          {margin ? <MarginField margin={margin} /> : null}
         </div>
 
         <div>

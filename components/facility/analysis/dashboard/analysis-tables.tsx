@@ -23,7 +23,7 @@ import { formatCurrency, formatNumber } from "@/lib/formatting"
 import type {
   CategoryAspRow,
   VendorShareRow,
-  ContributionMarginRow,
+  SupplySpendRow,
   CategoryImpactRow,
 } from "@/components/facility/analysis/dashboard/model"
 
@@ -74,13 +74,13 @@ export function CategoryAspTable({ rows }: { rows: CategoryAspRow[] }) {
   )
 }
 
-export function VendorMarketShareTable({ rows }: { rows: VendorShareRow[] }) {
+export function VendorSpendShareTable({ rows }: { rows: VendorShareRow[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Vendor Market Share</CardTitle>
+        <CardTitle>Vendor share of facility spend</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Spend concentration across suppliers.
+          Each vendor&apos;s share of this facility&apos;s supply spend.
         </p>
       </CardHeader>
       <CardContent>
@@ -90,7 +90,7 @@ export function VendorMarketShareTable({ rows }: { rows: VendorShareRow[] }) {
             <TableRow>
               <TableHead>Vendor</TableHead>
               <TableHead className="text-right">Spend</TableHead>
-              <TableHead className="text-right">Share</TableHead>
+              <TableHead className="text-right">Share of Facility Spend</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -111,53 +111,32 @@ export function VendorMarketShareTable({ rows }: { rows: VendorShareRow[] }) {
   )
 }
 
-export function ContributionMarginTable({
-  rows,
-}: {
-  rows: ContributionMarginRow[]
-}) {
+export function SupplySpendTable({ rows }: { rows: SupplySpendRow[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Contribution Margin by Procedure</CardTitle>
+        <CardTitle>Supply spend by category</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Modeled revenue less supply cost per procedure category.
+          Annual supply spend from your COG data, by category. Per-procedure
+          margin is on the Reports True Margin tab.
         </p>
       </CardHeader>
       <CardContent>
-        {rows.length > 0 && rows.every((r) => r.cases === 0) && (
-          <p className="mb-3 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
-            No case volume on file — per-case columns are unavailable. Import
-            case-costing data, or set{" "}
-            <span className="font-medium">Annual cases</span> in Financial
-            Assumptions above.
-          </p>
-        )}
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Procedure</TableHead>
-              <TableHead className="text-right">Cases</TableHead>
-              <TableHead className="text-right">Supply / Case</TableHead>
-              <TableHead className="text-right">Contribution Margin</TableHead>
-              <TableHead className="text-right">Margin %</TableHead>
+              <TableHead>Category</TableHead>
+              <TableHead className="text-right">Supply Spend</TableHead>
+              <TableHead className="text-right">Share of Spend</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <TableRow key={row.procedure}>
-                <TableCell className="font-medium">{row.procedure}</TableCell>
+              <TableRow key={row.category}>
+                <TableCell className="font-medium">{row.category}</TableCell>
+                <TableCell className={NUM}>{usdCompact(row.spend)}</TableCell>
                 <TableCell className={NUM}>
-                  {row.cases > 0 ? formatNumber(row.cases) : EMPTY_CELL}
-                </TableCell>
-                <TableCell className={NUM}>
-                  {row.cases > 0 ? formatCurrency(row.supplyPerCase) : EMPTY_CELL}
-                </TableCell>
-                <TableCell className={NUM}>
-                  {usdCompact(row.contributionMargin)}
-                </TableCell>
-                <TableCell className={NUM}>
-                  {pctFromFraction(row.marginPct, 0)}
+                  {pctFromFraction(row.share)}
                 </TableCell>
               </TableRow>
             ))}
@@ -170,8 +149,10 @@ export function ContributionMarginTable({
 
 export function IndividualImpactTable({
   rows,
+  marginIsAssumed,
 }: {
   rows: CategoryImpactRow[]
+  marginIsAssumed: boolean
 }) {
   return (
     <Card>
@@ -190,7 +171,9 @@ export function IndividualImpactTable({
               <TableHead className="text-right">Cases</TableHead>
               <TableHead className="text-right">Annual Impact</TableHead>
               <TableHead className="text-right">$ / Case</TableHead>
-              <TableHead className="text-right">Margin %</TableHead>
+              <TableHead className="text-right">
+                {marginIsAssumed ? "Assumed Margin %" : "Case Margin %"}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
