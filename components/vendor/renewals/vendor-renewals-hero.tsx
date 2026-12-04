@@ -4,7 +4,7 @@ import { CalendarRange } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { renewalsHeadline } from "@/lib/renewals/hero-summary"
-import { EXPIRING_WITHIN_90_DAYS_LABEL } from "@/lib/renewals/vendor-stages"
+import { VENDOR_RENEWAL_AT_RISK_LABEL } from "@/lib/renewals/vendor-stages"
 import { CONTRACT_EXPIRING_WINDOW_DAYS } from "@/lib/contracts/lifecycle-status"
 
 export interface VendorRenewalsHeroStats {
@@ -102,11 +102,11 @@ export function VendorRenewalsHero({ stats }: VendorRenewalsHeroProps) {
           sublabel={expiring90 > 0 ? "early planning" : "none in window"}
         />
         <HeroStat
-          label={EXPIRING_WITHIN_90_DAYS_LABEL}
+          label={VENDOR_RENEWAL_AT_RISK_LABEL}
           value={expiringWithin90.toString()}
           sublabel={
             expiringWithin90 > 0
-              ? `in the next ${CONTRACT_EXPIRING_WINDOW_DAYS} days`
+              ? `within ${CONTRACT_EXPIRING_WINDOW_DAYS}-day window`
               : "none in window"
           }
           tone={expiringWithin90 > 0 ? "negative" : "muted"}
