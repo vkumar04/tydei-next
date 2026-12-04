@@ -33,7 +33,7 @@ import {
 import { outstandingClause, presentOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import { displayContractStatus, isContractInForce } from "@/lib/contracts/lifecycle-status"
-import { VENDOR_CATEGORY_SHARE_LABEL } from "@/lib/vendor/market-share-labels"
+import { PERFORMANCE_SUMMARY_SHARE_LABEL } from "@/lib/vendor/performance-summary"
 
 const REPORT_PERF_TYPES: ReportPerfType[] = [
   "usage",
@@ -223,7 +223,7 @@ export async function POST(request: NextRequest) {
         }
         const data = await getVendorPerformanceSummary(from, to)
         title = "Vendor Performance Summary"
-        head = ["Facility", "Spend", "Rebate Earned", "Rebate Collected", "Compliance %", `${VENDOR_CATEGORY_SHARE_LABEL} %`]
+        head = ["Facility", "Spend", "Rebate Earned", "Rebate Collected", "Compliance %", `${PERFORMANCE_SUMMARY_SHARE_LABEL} %`]
         rows = data.map((r) => [
           r.facilityName,
           formatExportDollars(r.spend),
@@ -240,7 +240,7 @@ export async function POST(request: NextRequest) {
           `${formatExportDollars(sum(data, (r) => r.spend))} of spend with ` +
           `${formatExportDollars(sum(data, (r) => r.earned))} earned / ` +
           `${formatExportDollars(sum(data, (r) => r.collected))} collected — averaging ` +
-          `${formatExportPercent(avgComp)} compliance and ${formatExportPercent(avgShare)} ${VENDOR_CATEGORY_SHARE_LABEL.toLowerCase()} for ${from} → ${to}.`
+          `${formatExportPercent(avgComp)} compliance and ${formatExportPercent(avgShare)} ${PERFORMANCE_SUMMARY_SHARE_LABEL.toLowerCase()} for ${from} → ${to}.`
       } else if (vendorReport === "roster") {
         const data = await getVendorContractRoster()
         title = "Vendor Contract Roster"
