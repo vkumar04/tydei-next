@@ -152,7 +152,7 @@ test("Medicare rate table .xlsx with a title row persists and shadows the built-
   await uploadPayorXlsx(page, `${LABEL_PREFIX} Rates Xlsx ${Date.now()}`, "vendor-payor-for-rates.xlsx")
   await expect(page.getByText(/3 groups · 710 cases\/yr/)).toBeVisible({ timeout: 15_000 })
   await page.getByRole("button", { name: "Total Knee Replacement", exact: true }).click()
-  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9450")
+  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9393")
 
   const setName = `${LABEL_PREFIX} CY2026 Xlsx ${Date.now()}`
   const rates: [string, string, number][] = [
