@@ -195,12 +195,12 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
   result does not depend on which facility triggered the recompute. Rows are
   written with `facilityId` set to the first id. Do not filter a contract's
   spend with the session facility's id.
-- **PO writers count this contract's committed lines only.** `po.ts`
+- **PO writers count this contract's pending and committed lines only.** `po.ts`
   (`po_rebate`) and `volume-po-writer.ts` (`volumeType: "purchase_order"`)
   read through `loadContractPurchaseOrders`
-  (`lib/contracts/po-contract-lines.ts`): POs that are approved, sent or
-  completed (`PO_COMMITTED_STATUSES`, the same set as PO stats and
-  compliance), in the window, at any participating facility, from the
+  (`lib/contracts/po-contract-lines.ts`): POs that are pending, approved,
+  sent or completed (`PO_REBATE_STATUSES`, as before Dec 1; compliance uses
+  `PO_COMMITTED_STATUSES`), in the window, at any participating facility, from the
   term's vendors, and only the lines attributed to this contract — the
   line's own `contractId`, else the contract `resolveSkuContract` picks
   among those pricing its item on the order date (the PO's header contract
@@ -209,9 +209,8 @@ Recompute Earned Rebates button is the primary manual trigger and does both.
   those lines. Off-contract lines and other contracts' lines never count.
   Compliance reads the same attributed lines (`loadAttributedPOLines`) and
   additionally counts off-contract lines against every contract. A line
-  priced on several contracts with no link to one of them is ambiguous and
-  counts toward no contract, in compliance or rebates, until someone
-  chooses.
+  priced on several contracts with no link to one of them counts toward the
+  first match (`resolveSkuContract`).
 - **The invoice writer** (`invoice.ts`, `payment_rebate`) counts the term's
   vendors' invoices in the window at any participating facility, except
   `cancelled` and void ones (`VOID_STATUS`).

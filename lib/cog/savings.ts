@@ -84,6 +84,15 @@ export function isLikelyUomMismatch(
   )
 }
 
+export function onContractListSavings(input: {
+  listPrice: number | null | undefined
+  contractPrice: number
+  quantity: number
+}): number {
+  if (input.listPrice === null || input.listPrice === undefined) return 0
+  return roundToCents((input.listPrice - input.contractPrice) * input.quantity) + 0
+}
+
 export function computeCogSavings(input: CogSavingsInput): CogSavings {
   const { contractPrice, unitCost, quantity } = input
   if (contractPrice === null || !(contractPrice > 0)) {

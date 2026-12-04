@@ -259,6 +259,31 @@ export function isEngineEligibleStatus(status: string): status is EngineEligible
   return ENGINE_ELIGIBLE_STATUS_SET.has(status)
 }
 
+export const COG_MATCH_STATUSES = ["active", "expiring"] as const
+
+const COG_MATCH_STATUS_SET: ReadonlySet<string> = new Set(COG_MATCH_STATUSES)
+
+export function cogMatchContractWhere(asOf: Date = new Date()): Prisma.ContractWhereInput {
+  return {
+    OR: [
+      { status: { in: [...COG_MATCH_STATUSES] } },
+      { status: "expired", expirationDate: { lt: asOf } },
+    ],
+  }
+}
+
+export function isCogMatchContract(
+  c: { status: string; expirationDate: Date | null },
+  asOf: Date = new Date(),
+): boolean {
+  if (COG_MATCH_STATUS_SET.has(c.status)) return true
+  return (
+    c.status === "expired" &&
+    c.expirationDate !== null &&
+    c.expirationDate.getTime() < asOf.getTime()
+  )
+}
+
 export function engineEligibleContractOnDateWhere(date: Date): Prisma.ContractWhereInput {
   return {
     ...engineEligibleContractWhere(),

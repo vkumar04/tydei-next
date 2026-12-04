@@ -308,7 +308,17 @@ never the test.
   - matching and accrual engines use `engineEligibleContractWhere()` (active,
     expiring, expired) and keep their own per-row date scope, so an expired
     contract keeps its historical matches and accruals;
-    `engineEligibleContractOnDateWhere(date)` for a point-in-time lookup.
+    `engineEligibleContractOnDateWhere(date)` for a point-in-time lookup;
+  - the COG matcher (facility and vendor COG re-match, its pricing-file and
+    vendor+date cascade, and the vendor sets the Match Pricing / Re-run match
+    buttons, the COG page and the purchase-compliance report read) uses
+    `cogMatchContractWhere()` / `isCogMatchContract`: stored active or
+    expiring, plus stored expired only when its `expirationDate` has passed.
+    This gives the pre-Dec-1 result now that `expireContracts()` advances the
+    stored status: a contract the cron expired keeps its in-term matches (the
+    matcher's per-row date check still requires each purchase inside the
+    term), while a contract set to expired by hand before its end date
+    matches nothing. Compose it under `AND`; it is an `OR`.
 
   Stored status is advanced by `expireContracts()`
   (`lib/contracts/expire-contracts.ts`), which runs at the start of
@@ -934,8 +944,13 @@ never the test.
   vendor caller never gets the list — its steps name contracts across the
   facility and other divisions: log it and return only a flag, as
   `createPendingContract` does on auto-activation (`refreshIncomplete`).
-- **COG savings have one formula:** `computeCogSavings` (`lib/cog/savings.ts`).
-  It returns `uomMismatch: true` and no savings when contract price and unit
+- **COG savings have two formulas, one per match status.** An `on_contract`
+  row's savings are list minus contract price times quantity
+  (`onContractListSavings`, `lib/cog/savings.ts`), 0 when the pricing row has
+  no list price; its `isOnContract` is true. A `price_variance` row's savings
+  are contract minus paid (`computeCogSavings`) and its `isOnContract` is
+  false (it is matched to a contract but not on it cleanly).
+  `computeCogSavings` returns `uomMismatch: true` and no savings when contract price and unit
   cost differ by a near-integer multiple (each vs. box), and no savings when
   the result would exceed the line's spend. COG re-match writes (facility and
   vendor COG) go through `writeCogEnrichment` (`lib/cog/enrichment-write.ts`):
@@ -970,8 +985,14 @@ never the test.
   is compliant; `price_variance` is a violation only for an overcharge above
   `PRICE_VARIANCE_TOLERANCE` (5%), never for a discount; a `price_variance`
   row with `uomMismatch` is `uom_review` ("needs review"), not compliant and not a
-  price violation; only `pending` rows fall back to
-  `evaluatePurchaseCompliance`.
+  price violation. Compliance does not inherit the matcher's fallbacks or its
+  category and facility gates: `pending` and `out_of_scope` rows, and
+  `on_contract` / `price_variance` rows whose SKU is not priced on any of the
+  vendor's contracts (pricing-file or vendor+date matches, `skuOnContract`),
+  are judged by `evaluatePurchaseCompliance` against the facility's
+  contracts in the matcher's set (`cogMatchContractWhere`), each by its own
+  term, so a purchase made in term on a contract that has since expired stays
+  compliant.
 - **A tie-in bundle has one evaluator.** The bundle page and the contract's
   tie-in card both call `computeBundleStatus` (`lib/contracts/bundle-compute.ts`)
   and render `evaluateBundle` (`lib/contracts/bundle-evaluate.ts`). Member
@@ -1195,12 +1216,14 @@ never the test.
   pricing row whose own dates cover that date (`loadContractPricesBySku`,
   `contractPriceInForceOn`, `lib/purchase-orders/line-contracts.ts`). It picks
   the explicit link — the PO line's contract, then the PO's — when that
-  contract is a candidate, else the single candidate; two or more with no
-  link is ambiguous. Never pick by closest price or by id. PO lines
-  (`pickLineContract` delegates to it), invoice lines, PO compliance and the
-  PO rebate writers all go through it, so a PO line and its invoice line get
-  the same contract and price (`po-invoice-contract-parity.test.ts`), and an
-  ambiguous line counts toward no contract until someone chooses. Details:
+  contract is a candidate, else the first candidate: first match wins, as
+  invoice pricing did before Dec 1 (`source: "first_match"`). Candidates are
+  ordered by `compareFirstMatch`: the pricing row's effective date, latest
+  first and undated last, then the pricing row id. Never pick by closest
+  price. PO lines (`pickLineContract` delegates to it), invoice lines, PO
+  compliance and the PO rebate writers all go through it, so a PO line and
+  its invoice line get the same contract and price
+  (`po-invoice-contract-parity.test.ts`). Details:
   `lib/purchase-orders/AGENTS.md`, `lib/invoices/AGENTS.md`.
 - **A void invoice counts nowhere.** `voidInvoice` sets `status: "void"`
   (`VOID_STATUS`, `lib/invoices/status.ts`); void invoices are left out of PO

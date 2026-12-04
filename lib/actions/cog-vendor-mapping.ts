@@ -9,7 +9,7 @@ import {
   recomputeAccrualsAfterCogChange,
 } from "@/lib/contracts/recompute/after-cog-change"
 import { revalidatePath } from "next/cache"
-import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { cogMatchContractWhere } from "@/lib/contracts/lifecycle-status"
 import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 export interface CogVendorMapping {
@@ -45,7 +45,7 @@ export async function getCOGVendorMappings(): Promise<CogVendorMapping[]> {
           contracts: {
             where: {
               facilityId: facility.id,
-              ...engineEligibleContractWhere(),
+              AND: [cogMatchContractWhere()],
             },
             select: { id: true },
             take: 1,
@@ -98,7 +98,7 @@ export async function listVendorsForRemap(): Promise<VendorOption[]> {
       contracts: {
         where: {
           facilityId: facility.id,
-          ...engineEligibleContractWhere(),
+          AND: [cogMatchContractWhere()],
         },
         select: { id: true },
         take: 1,

@@ -1,4 +1,4 @@
-export type SkuContractSource = "po_line" | "po" | "only_contract"
+export type SkuContractSource = "po_line" | "po" | "only_contract" | "first_match"
 
 export interface SkuContractLinks {
   poLineContractId: string | null
@@ -34,9 +34,5 @@ export function resolveSkuContract<C extends { contractId: string }>(
   if (distinct.length === 1) {
     return { kind: "resolved", candidate: distinct[0]!, source: "only_contract", otherContractCount: 0 }
   }
-  return {
-    kind: "ambiguous",
-    contractCount: distinct.length,
-    contractIds: distinct.map((c) => c.contractId).sort(),
-  }
+  return { kind: "resolved", candidate: distinct[0]!, source: "first_match", otherContractCount: others }
 }

@@ -14,7 +14,11 @@ import {
   loadContractPricesBySku,
   loadPOContracts,
 } from "@/lib/purchase-orders/line-contracts"
-import { PO_COMMITTED_STATUSES } from "@/lib/purchase-orders/status-flow"
+import type { POStatus } from "@/lib/generated/prisma/client"
+import {
+  PO_COMMITTED_STATUSES,
+  PO_REBATE_STATUSES,
+} from "@/lib/purchase-orders/status-flow"
 
 export interface POLineContractScope {
   contract: {
@@ -27,6 +31,7 @@ export interface POLineContractScope {
   facilityIds: readonly string[]
   orderDateFrom?: Date
   orderDateTo?: Date
+  statuses?: readonly POStatus[]
 }
 
 export interface AttributedPOLine extends POComplianceLine {
@@ -54,7 +59,7 @@ export async function loadAttributedPOLines(
       purchaseOrder: {
         ...cogFacilityWhere(facilityIds),
         vendorId: { in: [...vendorIds] },
-        status: { in: [...PO_COMMITTED_STATUSES] },
+        status: { in: [...(scope.statuses ?? PO_COMMITTED_STATUSES)] },
         ...(orderDate ? { orderDate } : {}),
       },
     },
@@ -121,7 +126,10 @@ export interface ContractPurchaseOrder {
 export async function loadContractPurchaseOrders(
   scope: POLineContractScope,
 ): Promise<ContractPurchaseOrder[]> {
-  const lines = await loadAttributedPOLines(scope)
+  const lines = await loadAttributedPOLines({
+    ...scope,
+    statuses: PO_REBATE_STATUSES,
+  })
   const byPO = new Map<string, ContractPurchaseOrder>()
   for (const line of lines) {
     if (!poLineCountsForRebate(line.attribution, scope.contract.id)) continue

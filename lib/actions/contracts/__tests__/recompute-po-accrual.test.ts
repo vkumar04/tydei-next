@@ -129,7 +129,7 @@ describe("recomputePoAccrualForTerm", () => {
     expect(r.sumEarned).toBe(50)
   })
 
-  it("queries committed POs only (approved, sent, completed) within the window", async () => {
+  it("queries pending and committed POs (pending, approved, sent, completed) within the window", async () => {
     findManyMock.mockResolvedValue([])
     await recomputePoAccrualForTerm({
       contractId: "c-1",
@@ -142,7 +142,7 @@ describe("recomputePoAccrualForTerm", () => {
     const po = findManyMock.mock.calls[0][0].where.purchaseOrder
     expect(po.vendorId).toEqual({ in: ["v-1"] })
     expect(po.facilityId).toBe("f-1")
-    expect(po.status.in).toEqual(["approved", "sent", "completed"])
+    expect(po.status.in).toEqual(["pending", "approved", "sent", "completed"])
     expect(po.orderDate.gte).toBeInstanceOf(Date)
     expect(po.orderDate.lte).toBeInstanceOf(Date)
   })

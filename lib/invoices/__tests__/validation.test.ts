@@ -263,7 +263,7 @@ describe("a SKU on two or more in-force contracts", () => {
     expect(run(po("not-a-candidate", "flex"))).toMatchObject({ contractId: "flex", contractSource: "po" })
   })
 
-  it("never picks by closest price: without a PO link the line is ambiguous and has no contract price", () => {
+  it("without a PO link the first contract in load order prices the line", () => {
     const [r] = validateInvoiceLines({
       lines: [line("a", "5536-B-500", 1400, 1)],
       pricingBySku: STRYKER,
@@ -271,18 +271,17 @@ describe("a SKU on two or more in-force contracts", () => {
       earlierPoBilling: [],
     })
     expect(r).toMatchObject({
-      contractId: null,
-      contractPrice: null,
-      contractSource: null,
-      otherContractCount: 2,
-      varianceAmount: null,
-      variancePercent: null,
-      flags: ["ambiguous_contract"],
+      contractId: "mako",
+      contractPrice: 4249.5,
+      contractSource: "first_match",
+      otherContractCount: 1,
+      varianceAmount: 0,
+      flags: ["uom_mismatch"],
       hasDiscrepancy: true,
     })
   })
 
-  it("an ambiguous line hides a real overcharge no longer: it is a finding and is not counted as contract-priced or off-contract", () => {
+  it("a first-match line is contract-priced, never ambiguous", () => {
     const result = validateInvoiceLines({
       lines: [line("a", "5536-B-500", 4249.5, 1), line("b", "0606-563-000", 500.4, 1)],
       pricingBySku: STRYKER,
@@ -299,11 +298,11 @@ describe("a SKU on two or more in-force contracts", () => {
         flags: r.flags,
       })),
     )
-    expect(totals.ambiguousAmount).toBe(4249.5)
+    expect(totals.ambiguousAmount).toBe(0)
     expect(totals.offContractAmount).toBe(0)
-    expect(totals.contractTotal).toBe(500.4)
-    expect(totals.lineFlags).toEqual(["ambiguous_contract"])
-    expect(totals.problemLineCount).toBe(1)
+    expect(totals.contractTotal).toBe(4749.9)
+    expect(totals.lineFlags).toEqual([])
+    expect(totals.problemLineCount).toBe(0)
   })
 
   it("a SKU on one in-force contract uses it and reports no others", () => {
@@ -314,6 +313,19 @@ describe("a SKU on two or more in-force contracts", () => {
       earlierPoBilling: [],
     })
     expect(r).toMatchObject({ contractId: "flex", contractSource: "only_contract", otherContractCount: 0 })
+  })
+})
+
+describe("price-variance discrepancy threshold", () => {
+  it("shows a discrepancy only above 5%; a 2–5% line keeps its warning severity without a finding", () => {
+    const [warn, over] = validateInvoiceLines({
+      lines: [line("a", "W-1", 104, 1, "EA"), line("b", "W-1", 105.5, 1, "EA")],
+      pricingBySku: pricing({ "w-1": [candidate("c", 100)] }),
+      po: null,
+      earlierPoBilling: [],
+    })
+    expect(warn).toMatchObject({ severity: "warning", flags: [], hasDiscrepancy: false })
+    expect(over).toMatchObject({ severity: "critical", flags: ["price_variance"], hasDiscrepancy: true })
   })
 })
 

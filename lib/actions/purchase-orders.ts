@@ -15,7 +15,7 @@ import {
   type UpdateDraftPOInput,
 } from "@/lib/validators/purchase-orders"
 import {
-  PO_COMMITTED_STATUSES,
+  PO_STATS_STATUSES,
   canTransitionPOStatus,
 } from "@/lib/purchase-orders/status-flow"
 import type { POStatus, Prisma } from "@/lib/generated/prisma/client"
@@ -98,15 +98,15 @@ export async function getPOStats(_facilityId?: string) {
   const { facility } = await requireFacility()
 
   const facilityWhere: Prisma.PurchaseOrderWhereInput = { facilityId: facility.id }
-  const committedWhere: Prisma.PurchaseOrderWhereInput = {
+  const statsWhere: Prisma.PurchaseOrderWhereInput = {
     facilityId: facility.id,
-    status: { in: [...PO_COMMITTED_STATUSES] },
+    status: { in: [...PO_STATS_STATUSES] },
   }
 
   const [lineGroups, orderGroups] = await Promise.all([
     prisma.pOLineItem.groupBy({
       by: ["isOffContract"],
-      where: { purchaseOrder: committedWhere },
+      where: { purchaseOrder: statsWhere },
       _sum: { extendedPrice: true, quantity: true },
     }),
     prisma.purchaseOrder.groupBy({

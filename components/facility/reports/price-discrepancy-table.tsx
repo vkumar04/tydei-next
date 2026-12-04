@@ -25,10 +25,6 @@ import {
 } from "@/lib/contracts/cog-variance-band"
 import { cn } from "@/lib/utils"
 import {
-  PRICE_VARIANCE_REVIEW_PCT,
-  PRICE_VARIANCE_VIOLATION_PCT,
-} from "@/lib/contracts/price-variance"
-import {
   SAVINGS_SUPPRESSED_DETAIL,
   SAVINGS_SUPPRESSED_SHORT,
   type SavingsSuppressedReason,
@@ -88,10 +84,9 @@ export function classifyDiscrepancy(d: PriceDiscrepancy): DiscrepancyType {
   return "match"
 }
 
-export function lineVarianceDollar(d: PriceDiscrepancy): number | null {
+export function unitVarianceDollar(d: PriceDiscrepancy): number | null {
   if (d.contractPrice == null || d.priceDiscrepancyReason) return null
-  if (!(d.quantity > 0)) return null
-  return (d.invoicePrice - d.contractPrice) * d.quantity
+  return d.invoicePrice - d.contractPrice
 }
 
 function getVarianceBand(d: PriceDiscrepancy): CogVarianceBand | null {
@@ -100,11 +95,11 @@ function getVarianceBand(d: PriceDiscrepancy): CogVarianceBand | null {
 }
 
 export const V0_BAND_LABEL: Record<CogVarianceBand, string> = {
-  significant_overcharge: `Violation (over ${PRICE_VARIANCE_VIOLATION_PCT}%)`,
-  minor_overcharge: `Review (over ${PRICE_VARIANCE_REVIEW_PCT}–${PRICE_VARIANCE_VIOLATION_PCT}%)`,
-  at_contract: `Within tolerance (±${PRICE_VARIANCE_REVIEW_PCT}%)`,
-  minor_discount: `Discount ${PRICE_VARIANCE_REVIEW_PCT}–${PRICE_VARIANCE_VIOLATION_PCT}%`,
-  significant_discount: `Discount over ${PRICE_VARIANCE_VIOLATION_PCT}%`,
+  significant_overcharge: "Significant overcharge",
+  minor_overcharge: "Minor overcharge",
+  at_contract: "At contract",
+  minor_discount: "Minor discount",
+  significant_discount: "Significant discount",
 }
 
 const V0_BAND_BADGE_CLASS: Record<CogVarianceBand, string | null> = {
@@ -384,7 +379,7 @@ function buildColumns(): ColumnDef<
     },
     {
       accessorKey: "_varianceDollar",
-      header: "Variance $ (line)",
+      header: "Variance $",
       meta: { filterVariant: "range", filterLabel: "Variance $" },
       accessorFn: (row) =>
         row._varianceDollar == null ? NaN : Number(row._varianceDollar),
@@ -504,7 +499,7 @@ export function PriceDiscrepancyTable({
       discrepancies.map((d) => ({
         ...d,
         _type: classifyDiscrepancy(d),
-        _varianceDollar: lineVarianceDollar(d),
+        _varianceDollar: unitVarianceDollar(d),
         _band: getVarianceBand(d),
       })),
     [discrepancies]
