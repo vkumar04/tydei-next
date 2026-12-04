@@ -1,4 +1,6 @@
-export const VENDOR_EXPIRING_SOON_WINDOW_DAYS = 30
+import { EXPIRING_SEVERITY_MEDIUM_DAYS } from "@/lib/contracts/lifecycle-status"
+
+export const VENDOR_EXPIRING_SOON_WINDOW_DAYS = EXPIRING_SEVERITY_MEDIUM_DAYS
 
 export const IN_FLIGHT_SUBMISSION_STATUSES = [
   "draft",
