@@ -8,8 +8,8 @@ import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
   contractsOwnedByVendor,
   contractsPrimaryOwnedByVendor,
-  pendingContractDivisionVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
+import { loadVendorContractTotals } from "@/lib/vendor/contract-totals"
 import { serialize } from "@/lib/serialize"
 import { loadVendorMarketShare } from "@/lib/vendor/market-share"
 import {
@@ -44,8 +44,7 @@ async function computeVendorDashboardStats(
 
   const [
     activeContracts,
-    totalContracts,
-    contractAgg,
+    contractTotals,
     rebateRows,
     activeFacilities,
     vendorSpendAgg,
@@ -53,11 +52,7 @@ async function computeVendorDashboardStats(
     marketShare,
   ] = await Promise.all([
     prisma.contract.count({ where: { AND: [owned, effectiveStatusWhere("active", now)] } }),
-    prisma.contract.count({ where: owned }),
-    prisma.contract.aggregate({
-      where: primary,
-      _sum: { totalValue: true },
-    }),
+    loadVendorContractTotals(vendorId, divisionIds, now),
     prisma.rebate.findMany({
       where: { contract: primary },
       select: {
@@ -94,19 +89,10 @@ async function computeVendorDashboardStats(
   const vendorCogSpend12Mo = Number(vendorSpend12MoAgg._sum.extendedPrice ?? 0)
   const marketSharePercent = marketShare.summary.sharePct
 
-  const pendingCount = await prisma.pendingContract.count({
-    where: {
-      AND: [
-        { vendorId, status: "submitted" },
-        pendingContractDivisionVisibleWhere(divisionIds),
-      ],
-    },
-  }).catch(() => 0)
-
   const lifetimeSales =
     vendorCogSpend > 0
       ? vendorCogSpend
-      : Number(contractAgg._sum.totalValue ?? 0)
+      : contractTotals.totalValue
   const salesTrailing12Mo =
     vendorCogSpend > 0 ? vendorCogSpend12Mo : lifetimeSales
 
@@ -114,7 +100,8 @@ async function computeVendorDashboardStats(
 
   return serialize({
     activeContracts,
-    totalContracts: totalContracts + pendingCount,
+    totalContracts: contractTotals.contractCount,
+    submittedForReview: contractTotals.submittedForReview,
     salesTrailing12Mo,
     totalSpend: lifetimeSales,
     totalRebates: totalRebatesSplit.total,

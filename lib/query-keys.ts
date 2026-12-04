@@ -206,6 +206,7 @@ export const queryKeys = {
     detail: (id: string) => ["pendingContracts", "detail", id] as const,
   },
   vendorDashboard: {
+    all: ["vendorDashboard"] as const,
     stats: (vendorId: string) => ["vendorDashboard", "stats", vendorId] as const,
     spendTrend: (vendorId: string, dateRange?: DateRange) =>
       ["vendorDashboard", "spendTrend", vendorId, dateRange] as const,

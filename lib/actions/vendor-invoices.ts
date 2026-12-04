@@ -27,6 +27,7 @@ import { invoiceFiltersSchema, type InvoiceFilters } from "@/lib/validators/invo
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import { gateVendorInvoicePricing, VENDOR_INVOICE_SELECT } from "@/lib/invoices/vendor-rows"
+import { loadVendorInvoiceSummary } from "@/lib/invoices/vendor-summary-load"
 
 export async function getInvoicesForVendor(input?: Partial<InvoiceFilters>) {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
@@ -42,7 +43,7 @@ export async function getInvoicesForVendor(input?: Partial<InvoiceFilters>) {
   const page = filters.page ?? 1
   const pageSize = filters.pageSize ?? 20
 
-  const [invoices, total] = await Promise.all([
+  const [invoices, total, summary] = await Promise.all([
     prisma.invoice.findMany({
       where,
       select: VENDOR_INVOICE_SELECT,
@@ -51,10 +52,11 @@ export async function getInvoicesForVendor(input?: Partial<InvoiceFilters>) {
       take: pageSize,
     }),
     prisma.invoice.count({ where }),
+    loadVendorInvoiceSummary(vendor.id, divisionIds),
   ])
 
   const rows = await gateVendorInvoicePricing(invoices, vendor.id, divisionIds)
-  return serialize({ invoices: rows, total })
+  return serialize({ invoices: rows, total, summary })
 }
 
 const SUBMITTED_RECOMPUTE_WARNING =

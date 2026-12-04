@@ -766,6 +766,7 @@ export async function createPendingContract(input: CreatePendingContractInput) {
     return { ...serialize(activated), refreshIncomplete: recomputeFailures.length > 0 }
   }
 
+  await invalidateVendorAnalytics(vendor.id)
   if (data.facilityId) {
     void notifyFacilityOfPendingContract({
       facilityId: data.facilityId,
@@ -997,6 +998,7 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
     }
     throw err
   })
+  await invalidateVendorAnalytics(vendor.id)
   return serialize(contract)
 }
 
@@ -1008,6 +1010,7 @@ export async function withdrawPendingContract(id: string) {
     where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
     data: { status: "withdrawn" },
   })
+  await invalidateVendorAnalytics(vendor.id)
 }
 
 export async function deletePendingContract(id: string) {
@@ -1042,6 +1045,7 @@ export async function deletePendingContract(id: string) {
     },
   })
 
+  await invalidateVendorAnalytics(session.vendor.id)
   revalidatePath("/vendor/contracts")
 }
 
@@ -1073,6 +1077,7 @@ export async function resubmitPendingContract(id: string) {
     where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
     data: { status: "submitted", submittedAt: new Date() },
   })
+  await invalidateVendorAnalytics(vendor.id)
 
   if (existing.facilityId) {
     void notifyFacilityOfPendingContract({
@@ -1154,6 +1159,7 @@ async function recordReviewDecision(
     },
   })
   if (decided.count !== 1) return staleReviewResult(new StaleReviewError())
+  await invalidateVendorAnalytics(pending.vendorId)
 
   void notifyVendorOfPendingDecision({
     contractName: pending.contractName,
