@@ -20,6 +20,12 @@ vi.mock("@/lib/db", () => ({
   },
 }))
 
+const projectionMock = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/contracts/open-period-projection", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/contracts/open-period-projection")>()),
+  loadContractOpenPeriodProjection: projectionMock,
+}))
+
 vi.mock("@/lib/alerts/vendor-proposal-filter", () => ({
   excludeVendorProposalAlerts: () => ({}),
 }))
@@ -277,14 +283,111 @@ describe("buildFacilityChatTools — cross-tenant scope", () => {
     })
 
     expect(result).toEqual({ error: "Contract not found" })
-    expect(pr.contract.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: "some-contract",
-          facilityId: "lighthouse-surgical",
-        }),
-      }),
-    )
+    const where = pr.contract.findFirst.mock.calls[0][0].where
+    expect(where.id).toBe("some-contract")
+    expect(matchesWhere({ id: "some-contract", facilityId: "lighthouse-surgical", contractFacilities: [] }, where)).toBe(true)
+    expect(matchesWhere({ id: "some-contract", facilityId: "other-facility", contractFacilities: [] }, where)).toBe(false)
+    expect(projectionMock).not.toHaveBeenCalled()
+  })
+
+  it("getContractPerformance and getRebateProjection read the rebate ledger and the open-period projection, never ContractPeriod", async () => {
+    const asOfYear = new Date().getUTCFullYear()
+    pr.contract.findFirst.mockResolvedValue({
+      id: "c1",
+      name: "Stryker Flex",
+      status: "active",
+      contractType: "usage",
+      effectiveDate: new Date(Date.UTC(asOfYear - 1, 0, 1)),
+      expirationDate: new Date(Date.UTC(asOfYear + 2, 0, 1)),
+      facilityId: "lighthouse-surgical",
+      vendor: { name: "Stryker" },
+      productCategory: null,
+      contractFacilities: [],
+      terms: [
+        {
+          id: "t1",
+          termName: "Spend rebate",
+          termType: "spend_rebate",
+          rebateMethod: "cumulative",
+          tiers: [
+            { tierNumber: 1, spendMin: 0, rebateValue: 0.02, rebateType: "percent_of_spend" },
+            { tierNumber: 2, spendMin: 500_000, rebateValue: 0.03, rebateType: "percent_of_spend" },
+          ],
+        },
+      ],
+      rebates: [
+        {
+          rebateEarned: 1_000,
+          rebateCollected: 400,
+          payPeriodEnd: new Date(Date.UTC(asOfYear - 1, 5, 30)),
+          collectionDate: new Date(Date.UTC(asOfYear - 1, 8, 1)),
+        },
+        {
+          rebateEarned: 250,
+          rebateCollected: 0,
+          payPeriodEnd: new Date(Date.UTC(asOfYear, 0, 31)),
+          collectionDate: null,
+        },
+      ],
+    })
+    projectionMock.mockResolvedValue({
+      projected: 8_000,
+      headline: 8_000,
+      terms: [
+        {
+          termId: "t1",
+          periodStart: `${asOfYear}-01-01T00:00:00.000Z`,
+          periodEnd: `${asOfYear}-12-31T00:00:00.000Z`,
+          qualifyingSpend: 400_000,
+          payingSpend: 400_000,
+          tierSpend: 400_000,
+          share: 1,
+          tierAchieved: 1,
+          rebatePercent: 2,
+          projected: 8_000,
+          latestSpendDate: null,
+        },
+      ],
+    })
+
+    const perf = (await callTool(tools.getContractPerformance, { contractId: "c1" })) as Record<string, unknown>
+    expect(pr.contractPeriod.findFirst).not.toHaveBeenCalled()
+    expect(pr.contractPeriod.findMany).not.toHaveBeenCalled()
+    expect(perf.rebateEarned).toBe(1_250)
+    expect(perf.rebateCollected).toBe(400)
+    expect(perf.rebateOutstanding).toBe(850)
+    expect(perf.projectedOpenPeriodRebate).toBe(8_000)
+    expect(perf).not.toHaveProperty("recentPeriods")
+
+    const proj = (await callTool(tools.getRebateProjection, { contractId: "c1" })) as Record<string, unknown>
+    expect(proj.projectedRebate).toBe(8_000)
+    expect(proj.currentSpend).toBe(400_000)
+    expect(proj.currentTierNumber).toBe(1)
+    expect(proj.nextTierNumber).toBe(2)
+    expect(proj.spendToNextTier).toBe(100_000)
+    expect(proj.rebateEarned).toBe(1_250)
+    expect(projectionMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }), "lighthouse-surgical", expect.any(Date))
+  })
+
+  it("getRebateProjection still reports a carve-out-only projection when no tiered term has an open period", async () => {
+    pr.contract.findFirst.mockResolvedValue({
+      id: "c2",
+      name: "Stryker Flex",
+      status: "active",
+      contractType: "usage",
+      effectiveDate: new Date("2020-01-01T00:00:00Z"),
+      expirationDate: new Date("2099-01-01T00:00:00Z"),
+      facilityId: "lighthouse-surgical",
+      vendor: { name: "Stryker" },
+      productCategory: null,
+      contractFacilities: [],
+      terms: [{ id: "t-carve", termName: "Carve-out", termType: "carve_out", tiers: [] }],
+      rebates: [],
+    })
+    projectionMock.mockResolvedValue({ projected: 990.22, headline: 990.22, terms: [] })
+    const proj = (await callTool(tools.getRebateProjection, { contractId: "c2" })) as Record<string, unknown>
+    expect(proj).not.toHaveProperty("error")
+    expect(proj.projectedRebate).toBe(990.22)
   })
 
   it("getSpendAnalysis: input schema has no facilityId; scope comes from ctx", async () => {

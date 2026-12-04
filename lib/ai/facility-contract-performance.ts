@@ -1,0 +1,118 @@
+import { prisma } from "@/lib/db"
+import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import { effectiveContractStatus } from "@/lib/contracts/lifecycle-status"
+import {
+  sumEarnedRebatesLifetime,
+  sumEarnedRebatesYTD,
+} from "@/lib/contracts/rebate-earned-filter"
+import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
+import { sumOutstandingRebates } from "@/lib/contracts/rebate-outstanding"
+import {
+  loadContractOpenPeriodProjection,
+  openPeriodStepForTerm,
+  openPeriodTermState,
+} from "@/lib/contracts/open-period-projection"
+import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
+
+export interface FacilityAiOpenPeriodTerm {
+  termId: string
+  termName: string
+  periodStart: string
+  periodEnd: string
+  qualifyingSpend: number
+  tierSpend: number
+  currentTier: number
+  projectedRebate: number
+  nextTierNumber: number | null
+  nextTierSpendMin: number | null
+  spendToNextTier: number | null
+  additionalRebateAtNextTier: number | null
+}
+
+export interface FacilityAiContractPerformance {
+  name: string
+  vendor: string
+  status: string
+  type: string
+  effectiveDate: string
+  expirationDate: string
+  termsCount: number
+  rebateEarned: number
+  rebateEarnedYTD: number
+  rebateCollected: number
+  rebateOutstanding: number
+  projectedOpenPeriodRebate: number | null
+  projectionLabel: string
+  openPeriods: FacilityAiOpenPeriodTerm[]
+}
+
+const PROJECTION_LABEL =
+  "Projected rebate for the open evaluation period, from matched spend so far; not earned until the period closes."
+
+export async function loadFacilityAiContractPerformance(
+  contractId: string,
+  facilityId: string,
+  asOf: Date = new Date(),
+): Promise<FacilityAiContractPerformance | null> {
+  const contract = await prisma.contract.findFirst({
+    where: contractOwnershipWhere(contractId, facilityId),
+    include: {
+      vendor: { select: { name: true } },
+      productCategory: { select: { name: true } },
+      contractFacilities: { select: { facilityId: true } },
+      terms: {
+        include: { tiers: { orderBy: { tierNumber: "asc" } } },
+        orderBy: { createdAt: "asc" },
+      },
+      rebates: {
+        select: {
+          rebateEarned: true,
+          rebateCollected: true,
+          payPeriodEnd: true,
+          collectionDate: true,
+        },
+      },
+    },
+  })
+  if (!contract) return null
+
+  const projection = await loadContractOpenPeriodProjection(contract, facilityId, asOf)
+
+  const openPeriods: FacilityAiOpenPeriodTerm[] = []
+  for (const term of contract.terms) {
+    const state = openPeriodTermState(projection, term.id)
+    if (!state) continue
+    const step = hasSpendDollarTierLadder(term) ? openPeriodStepForTerm(term, state) : null
+    openPeriods.push({
+      termId: term.id,
+      termName: term.termName,
+      periodStart: state.periodStart.slice(0, 10),
+      periodEnd: state.periodEnd.slice(0, 10),
+      qualifyingSpend: state.qualifyingSpend,
+      tierSpend: state.tierSpend,
+      currentTier: state.tierAchieved,
+      projectedRebate: state.projected,
+      nextTierNumber: step?.nextTier?.tierNumber ?? null,
+      nextTierSpendMin: step?.nextTier ? Number(step.nextTier.spendMin) : null,
+      spendToNextTier: step?.nextTier ? step.spendGap : null,
+      additionalRebateAtNextTier: step?.nextTier ? step.additional : null,
+    })
+  }
+
+  return {
+    name: contract.name,
+    vendor: contract.vendor.name,
+    status: effectiveContractStatus(contract, asOf),
+    type: contract.contractType,
+    effectiveDate: contract.effectiveDate.toISOString().slice(0, 10),
+    expirationDate: contract.expirationDate.toISOString().slice(0, 10),
+    termsCount: contract.terms.length,
+    rebateEarned: sumEarnedRebatesLifetime(contract.rebates, asOf),
+    rebateEarnedYTD: sumEarnedRebatesYTD(contract.rebates, asOf),
+    rebateCollected: sumCollectedRebates(contract.rebates),
+    rebateOutstanding: sumOutstandingRebates(contract.rebates, asOf),
+    projectedOpenPeriodRebate: projection.headline,
+    projectionLabel: PROJECTION_LABEL,
+    openPeriods,
+  }
+}

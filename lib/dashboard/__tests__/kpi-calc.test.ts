@@ -152,7 +152,7 @@ describe("computeDashboardKPIs", () => {
     expect(k.pendingAlerts).toBe(7)
   })
 
-  it("mixes active, expiring, expired, and draft across the portfolio", () => {
+  it("mixes active, expiring, expired, and draft across the portfolio; a stored 'expiring' 120 days out is active under the 90-day rule", () => {
     const contracts: KPIInputContract[] = [
       { status: "active", totalValue: 1000, expirationDate: daysFromRef(365) },
       { status: "active", totalValue: 500, expirationDate: daysFromRef(30) },
@@ -168,8 +168,8 @@ describe("computeDashboardKPIs", () => {
         pendingAlerts: 3,
       }),
     )
-    expect(k.activeContractsCount).toBe(1)
-    expect(k.expiringContractsCount).toBe(2)
+    expect(k.activeContractsCount).toBe(2)
+    expect(k.expiringContractsCount).toBe(1)
     expect(k.totalContractValue).toBe(3199)
     expect(k.spendProgress).toBeCloseTo(600 / 3199)
     expect(k.rebateCollectionRateYTD).toBeCloseTo(0.5)

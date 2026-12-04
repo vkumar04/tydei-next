@@ -4,7 +4,6 @@ interface SettingsRow {
   id: string
   userId: string
   renewalReminderDaysBefore: number[]
-  expirationAlertDays: number
   includeUnderperformingContracts: boolean
   includeOverperformingContracts: boolean
   notifyChannels: string[]
@@ -29,7 +28,6 @@ vi.mock("@/lib/db", () => ({
           id: "s-new",
           userId: data.userId as string,
           renewalReminderDaysBefore: data.renewalReminderDaysBefore as number[],
-          expirationAlertDays: data.expirationAlertDays as number,
           includeUnderperformingContracts:
             data.includeUnderperformingContracts as boolean,
           includeOverperformingContracts:
@@ -67,7 +65,6 @@ vi.mock("@/lib/db", () => ({
             userId: where.userId,
             renewalReminderDaysBefore:
               create.renewalReminderDaysBefore as number[],
-            expirationAlertDays: create.expirationAlertDays as number,
             includeUnderperformingContracts:
               create.includeUnderperformingContracts as boolean,
             includeOverperformingContracts:
@@ -115,7 +112,6 @@ describe("getRenewalAlertSettings", () => {
       id: "s-1",
       userId: "user-1",
       renewalReminderDaysBefore: [90, 30],
-      expirationAlertDays: 45,
       includeUnderperformingContracts: false,
       includeOverperformingContracts: true,
       notifyChannels: ["email", "in_app"],
@@ -134,8 +130,8 @@ describe("getRenewalAlertSettings", () => {
     const result = await getRenewalAlertSettings()
 
     expect(lastCreate?.userId).toBe("user-1")
-    expect(lastCreate?.renewalReminderDaysBefore).toEqual([180, 90, 30])
-    expect(lastCreate?.expirationAlertDays).toBe(60)
+    expect(lastCreate?.renewalReminderDaysBefore).toEqual([90, 30])
+    expect(lastCreate).not.toHaveProperty("expirationAlertDays")
     expect(lastCreate?.includeUnderperformingContracts).toBe(true)
     expect(lastCreate?.includeOverperformingContracts).toBe(false)
     expect(lastCreate?.notifyChannels).toEqual(["email"])
@@ -143,11 +139,28 @@ describe("getRenewalAlertSettings", () => {
   })
 })
 
+describe("getRenewalAlertSettings — retired reminder windows", () => {
+  it("returns only the offered 30 / 60 / 90 reminders from a stored 180-day row", async () => {
+    byUserId["user-1"] = {
+      id: "s-old",
+      userId: "user-1",
+      renewalReminderDaysBefore: [180, 90, 30],
+      includeUnderperformingContracts: true,
+      includeOverperformingContracts: false,
+      notifyChannels: ["email"],
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      updatedAt: new Date("2026-02-01T00:00:00Z"),
+    }
+    const result = await getRenewalAlertSettings()
+    expect(result.renewalReminderDaysBefore).toEqual([90, 30])
+    expect(result).not.toHaveProperty("expirationAlertDays")
+  })
+})
+
 describe("saveRenewalAlertSettings", () => {
   it("upserts with normalized (descending-sorted) reminders and logs audit", async () => {
     await saveRenewalAlertSettings({
-      renewalReminderDaysBefore: [30, 90, 180],
-      expirationAlertDays: 30,
+      renewalReminderDaysBefore: [30, 90, 60],
       includeUnderperformingContracts: true,
       includeOverperformingContracts: false,
       notifyChannels: ["email"],
@@ -159,8 +172,10 @@ describe("saveRenewalAlertSettings", () => {
       update: Record<string, unknown>
     }
     expect(upsert.where.userId).toBe("user-1")
-    expect(upsert.create.renewalReminderDaysBefore).toEqual([180, 90, 30])
-    expect(upsert.update.renewalReminderDaysBefore).toEqual([180, 90, 30])
+    expect(upsert.create.renewalReminderDaysBefore).toEqual([90, 60, 30])
+    expect(upsert.update.renewalReminderDaysBefore).toEqual([90, 60, 30])
+    expect(upsert.create).not.toHaveProperty("expirationAlertDays")
+    expect(upsert.update).not.toHaveProperty("expirationAlertDays")
 
     expect(logAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({ action: "renewal.alert_settings_saved" }),
@@ -171,7 +186,6 @@ describe("saveRenewalAlertSettings", () => {
     await expect(
       saveRenewalAlertSettings({
         renewalReminderDaysBefore: [],
-        expirationAlertDays: 30,
         includeUnderperformingContracts: true,
         includeOverperformingContracts: false,
         notifyChannels: ["email"],
@@ -186,7 +200,6 @@ describe("saveRenewalAlertSettings", () => {
     await expect(
       saveRenewalAlertSettings({
         renewalReminderDaysBefore: [30],
-        expirationAlertDays: 30,
         includeUnderperformingContracts: true,
         includeOverperformingContracts: false,
         // @ts-expect-error — intentional bad input for test
@@ -198,7 +211,6 @@ describe("saveRenewalAlertSettings", () => {
   it("dedupes channel entries (first-wins)", async () => {
     await saveRenewalAlertSettings({
       renewalReminderDaysBefore: [30],
-      expirationAlertDays: 30,
       includeUnderperformingContracts: true,
       includeOverperformingContracts: false,
       notifyChannels: ["email", "in_app", "email"],
@@ -215,7 +227,6 @@ describe("saveRenewalAlertSettings", () => {
       id: "s-1",
       userId: "user-1",
       renewalReminderDaysBefore: [60],
-      expirationAlertDays: 30,
       includeUnderperformingContracts: false,
       includeOverperformingContracts: false,
       notifyChannels: ["email"],
@@ -224,15 +235,14 @@ describe("saveRenewalAlertSettings", () => {
     }
 
     await saveRenewalAlertSettings({
-      renewalReminderDaysBefore: [120, 60],
-      expirationAlertDays: 45,
+      renewalReminderDaysBefore: [90, 60],
       includeUnderperformingContracts: true,
       includeOverperformingContracts: true,
       notifyChannels: ["in_app"],
     })
 
     expect(byUserId["user-1"]?.id).toBe("s-1")
-    expect(byUserId["user-1"]?.renewalReminderDaysBefore).toEqual([120, 60])
+    expect(byUserId["user-1"]?.renewalReminderDaysBefore).toEqual([90, 60])
     expect(byUserId["user-1"]?.notifyChannels).toEqual(["in_app"])
   })
 })

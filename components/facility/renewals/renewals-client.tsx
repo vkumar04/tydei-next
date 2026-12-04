@@ -167,7 +167,7 @@ export function RenewalsClient({
       ) : rows.length === 0 ? (
         <EmptyState
           icon={CalendarRange}
-          title="No contracts expiring in the next 365 days"
+          title="No upcoming renewals in the next 365 days"
           description="Contracts appear here as they approach their expiration date."
         />
       ) : (

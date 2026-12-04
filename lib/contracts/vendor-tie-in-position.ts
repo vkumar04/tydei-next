@@ -1,3 +1,5 @@
+import { meetsBundleMinimum } from "@/lib/contracts/tie-in-compliance"
+
 export interface VendorTieInSelfPosition {
   vendorId: string
   vendorName: string
@@ -21,6 +23,6 @@ export function vendorTieInSelfPosition(input: {
       input.minimumSpend > 0
         ? Math.min(100, (input.currentSpend / input.minimumSpend) * 100)
         : 100,
-    compliant: input.currentSpend >= input.minimumSpend,
+    compliant: meetsBundleMinimum(input.currentSpend, input.minimumSpend),
   }
 }

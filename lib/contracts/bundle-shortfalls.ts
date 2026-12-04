@@ -1,4 +1,5 @@
 import type { BundleComputeResult } from "@/lib/contracts/bundle-compute"
+import { meetsBundleMinimum } from "@/lib/contracts/tie-in-compliance"
 
 export interface BundleMemberShortfall {
   entityId: string
@@ -38,7 +39,9 @@ export function deriveBundleShortfalls(
     shortfall: m.shortfall,
   }))
 
-  const below = members.filter((m) => m.minimumSpend > 0 && m.shortfall > 0)
+  const below = members.filter(
+    (m) => m.minimumSpend > 0 && !meetsBundleMinimum(m.currentSpend, m.minimumSpend),
+  )
   const largestShortfall = below.reduce(
     (max, m) => Math.max(max, m.shortfall),
     0,

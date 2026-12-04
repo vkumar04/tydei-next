@@ -108,13 +108,16 @@ const DEFAULTS = renewalThresholds({
 })
 
 describe("renewal reminder planning", () => {
-  it("sends one 30-day email for a contract first seen at 25 days and records 90 and 180", () => {
+  it("defaults to the 90- and 30-day reminders and ignores a stored 180-day reminder", () => {
+    expect(DEFAULTS).toEqual([30, 90])
+    expect(renewalThresholds({ days: [180, 90, 30], channels: ["email"] })).toEqual([30, 90])
+  })
+
+  it("sends one 30-day email for a contract first seen at 25 days and records 90", () => {
     const c = contract(25)
     const plan = planRenewal(c, DEFAULTS, NOW, () => false)
     expect(plan).toMatchObject({ threshold: 30, daysLeft: 25, key: renewalKey(c.id, c.expirationDate, 30) })
-    expect(plan?.alsoRecord.sort()).toEqual(
-      [renewalKey(c.id, c.expirationDate, 90), renewalKey(c.id, c.expirationDate, 180)].sort(),
-    )
+    expect(plan?.alsoRecord.sort()).toEqual([renewalKey(c.id, c.expirationDate, 90)])
     const recorded = new Set([plan!.key, ...plan!.alsoRecord])
     expect(planRenewal(c, DEFAULTS, new Date(NOW.getTime() + DAY), (k) => recorded.has(k))).toBeNull()
   })

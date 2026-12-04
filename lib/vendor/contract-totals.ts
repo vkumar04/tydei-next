@@ -6,14 +6,13 @@ import {
   pendingContractDivisionVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import {
+  CONTRACT_EXPIRING_WINDOW_DAYS,
   countContractLifecycle,
   effectiveContractStatus,
   isExpiringWithin,
 } from "@/lib/contracts/lifecycle-status"
 import { excludeProspectiveProposalRows } from "@/lib/prospective/proposal-rows"
 import type { VendorSubmittedForReview } from "@/lib/vendor/submitted-for-review-label"
-
-export const EXPIRING_SOON_WINDOW_DAYS = 30
 
 export const SUBMITTED_FOR_REVIEW_STATUS = "submitted" as const
 
@@ -81,7 +80,7 @@ export async function loadVendorContractTotals(
   }
   const lifecycle = countContractLifecycle(rows, now)
   const expiringSoonCount = rows.filter((row) =>
-    isExpiringWithin(row, EXPIRING_SOON_WINDOW_DAYS, now),
+    isExpiringWithin(row, CONTRACT_EXPIRING_WINDOW_DAYS, now),
   ).length
 
   return {
@@ -92,7 +91,7 @@ export async function loadVendorContractTotals(
     facilities: portfolioFacilities,
     facilitiesServed: portfolioFacilities.length,
     expiringSoonCount,
-    expiringSoonWindowDays: EXPIRING_SOON_WINDOW_DAYS,
+    expiringSoonWindowDays: CONTRACT_EXPIRING_WINDOW_DAYS,
     submittedForReview: {
       count: submittedAgg._count._all,
       totalValue: Number(submittedAgg._sum.totalValue ?? 0),

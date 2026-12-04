@@ -18,6 +18,9 @@ import type {
 } from "@/lib/rebates/engine/types"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { serialize } from "@/lib/serialize"
+import { sumEarnedCarveOutRebates } from "@/lib/contracts/carve-out-ledger"
+import { computeCarveOutOpenPeriodProjection } from "@/lib/contracts/recompute/carve-out"
+import { isContractInForce } from "@/lib/contracts/lifecycle-status"
 import {
   cogFacilityWhere,
   contractAccrualFacilityIds,
@@ -52,6 +55,87 @@ export async function getCarveOutRebate(
     contract,
     contractAccrualFacilityIds(contract, facility.id),
   )
+}
+
+export interface CarveOutRebateSummary {
+  hasCarveOutTerm: boolean
+  carvedOutSkuCount: number
+  earned: number
+  projected: number | null
+  projectedPeriodStart: string | null
+  projectedPeriodEnd: string | null
+}
+
+export async function getCarveOutRebateSummary(
+  contractId: string,
+): Promise<CarveOutRebateSummary> {
+  const { facility } = await requireFacility()
+  const contract = await prisma.contract.findFirstOrThrow({
+    where: contractOwnershipWhere(contractId, facility.id),
+    select: {
+      id: true,
+      status: true,
+      vendorId: true,
+      additionalVendorIds: true,
+      facilityId: true,
+      effectiveDate: true,
+      expirationDate: true,
+      contractFacilities: { select: { facilityId: true } },
+      terms: {
+        where: { termType: "carve_out" },
+        select: {
+          id: true,
+          evaluationPeriod: true,
+          effectiveStart: true,
+          effectiveEnd: true,
+        },
+      },
+      rebates: {
+        select: { rebateEarned: true, payPeriodEnd: true, notes: true },
+      },
+    },
+  })
+  const today = new Date()
+  const termIds = new Set(contract.terms.map((t) => t.id))
+  const pricingLines = termIds.size
+    ? await prisma.contractPricing.findMany({
+        where: { contractId: contract.id, carveOutPercent: { not: null } },
+        select: { id: true, vendorItemNo: true, carveOutPercent: true, createdAt: true },
+      })
+    : []
+  const earned = sumEarnedCarveOutRebates(contract.rebates, termIds, today)
+
+  const facilityIds = contractAccrualFacilityIds(contract, facility.id)
+  const projections = isContractInForce(contract, today)
+    ? (
+        await Promise.all(
+          contract.terms.map((term) =>
+            computeCarveOutOpenPeriodProjection({
+              contractId: contract.id,
+              vendorIds: contractVendorIds(contract),
+              facilityIds,
+              contractEffectiveDate: contract.effectiveDate,
+              contractExpirationDate: contract.expirationDate,
+              term,
+              asOf: today,
+            }),
+          ),
+        )
+      ).filter((p) => p !== null)
+    : []
+  const projected = projections.length
+    ? projections.reduce((sum, p) => sum + p.amount, 0)
+    : null
+  const first = projections[0] ?? null
+
+  return serialize({
+    hasCarveOutTerm: termIds.size > 0,
+    carvedOutSkuCount: buildCarveOutLines(pricingLines).length,
+    earned,
+    projected,
+    projectedPeriodStart: first ? first.periodStart.toISOString() : null,
+    projectedPeriodEnd: first ? first.periodEnd.toISOString() : null,
+  })
 }
 
 const CARVE_OUT_TERM_SELECT = {

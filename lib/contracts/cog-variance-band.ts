@@ -1,3 +1,5 @@
+import { severityFor } from "@/lib/contracts/price-variance"
+
 export type CogVarianceBand =
   | "significant_discount"
   | "minor_discount"
@@ -12,10 +14,9 @@ export function cogPriceVarianceBand(
   if (contractPrice <= 0) return { variancePct: 0, band: "at_contract" }
   const variancePct = ((unitPrice - contractPrice) / contractPrice) * 100
   let band: CogVarianceBand
-  if (Math.abs(variancePct) < 0.5) band = "at_contract"
-  else if (variancePct <= -5) band = "significant_discount"
-  else if (variancePct < 0) band = "minor_discount"
-  else if (variancePct <= 5) band = "minor_overcharge"
-  else band = "significant_overcharge"
+  const severity = severityFor(Math.abs(variancePct))
+  if (severity === "acceptable") band = "at_contract"
+  else if (variancePct < 0) band = severity === "critical" ? "significant_discount" : "minor_discount"
+  else band = severity === "critical" ? "significant_overcharge" : "minor_overcharge"
   return { variancePct, band }
 }

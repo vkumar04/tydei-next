@@ -1,3 +1,7 @@
+import {
+  classifyExpirationSeverity,
+  isWithinExpiringWindow,
+} from "@/lib/contracts/lifecycle-status"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 
 export interface ContractForCompare {
@@ -229,9 +233,8 @@ export interface ContractTermsCard {
 
 function daysRemainingColor(days: number): "green" | "amber" | "red" {
   if (days < 0) return "red"
-  if (days < 30) return "red"
-  if (days < 90) return "amber"
-  return "green"
+  if (!isWithinExpiringWindow(days)) return "green"
+  return classifyExpirationSeverity(days) === "low" ? "amber" : "red"
 }
 
 function facilityScope(count: number): ContractTermsCard["scope"] {
@@ -256,7 +259,7 @@ export function buildContractTermsCard(
   const remainingMs = contract.expirationDate.getTime() - reference.getTime()
   const daysRemaining = Math.round(remainingMs / MS_PER_DAY)
 
-  const expiringSoon = daysRemaining > 0 && daysRemaining < 180
+  const expiringSoon = isWithinExpiringWindow(daysRemaining)
   const scope = facilityScope(contract.facilities.length)
 
   return {

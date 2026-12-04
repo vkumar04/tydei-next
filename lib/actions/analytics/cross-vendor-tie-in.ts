@@ -4,10 +4,8 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { serialize } from "@/lib/serialize"
-import {
-  crossVendorTieIn,
-  type CrossVendorResult,
-} from "@/lib/contracts/tie-in-bundle-math"
+import type { CrossVendorResult } from "@/lib/contracts/tie-in-compliance"
+import { computeCrossVendorTieInStatus } from "@/lib/contracts/bundle-compute"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
 import {
   vendorTieInSelfPosition,
@@ -29,6 +27,7 @@ export interface CrossVendorTieInRow {
     minimumSpend: number
     rebateContribution: number
     currentSpend: number
+    compliant: boolean
     metPct: number
   }>
 }
@@ -46,70 +45,43 @@ async function _getCrossVendorTieInsImpl(): Promise<CrossVendorTieInRow[]> {
     where: { facilityId: facility.id, status: "active" },
     orderBy: { name: "asc" },
     include: {
-      members: { include: { vendor: { select: { id: true, name: true } } } },
+      members: {
+        orderBy: { createdAt: "asc" },
+        include: { vendor: { select: { id: true, name: true } } },
+      },
     },
   })
   if (tieIns.length === 0) return []
 
-  const today = new Date()
-  const startOfYear = new Date(today.getFullYear(), 0, 1)
-  const allVendorIds = Array.from(
-    new Set(tieIns.flatMap((t) => t.members.map((m) => m.vendorId))),
+  const rows: CrossVendorTieInRow[] = await Promise.all(
+    tieIns.map(async (t) => {
+      const status = await computeCrossVendorTieInStatus(prisma, t)
+      const result = status.crossVendor as CrossVendorResult
+      return {
+        id: t.id,
+        name: t.name,
+        status: t.status,
+        effectiveDate: t.effectiveDate.toISOString(),
+        expirationDate: t.expirationDate.toISOString(),
+        facilityBonusRate: Number(t.facilityBonusRate),
+        facilityBonusRequirement:
+          t.facilityBonusRequirement === "all_compliant" ? "all_compliant" : "none",
+        result,
+        members: status.members.map((m) => ({
+          vendorId: m.vendorId ?? m.memberId,
+          vendorName: m.label,
+          minimumSpend: m.minimumSpend,
+          rebateContribution: m.rebateContribution ?? 0,
+          currentSpend: m.currentSpend,
+          compliant: m.compliant,
+          metPct:
+            m.minimumSpend > 0
+              ? Math.min(100, (m.currentSpend / m.minimumSpend) * 100)
+              : 100,
+        })),
+      }
+    }),
   )
-  const cog = await prisma.cOGRecord.groupBy({
-    by: ["vendorId"],
-    where: {
-      facilityId: facility.id,
-      vendorId: { in: allVendorIds },
-      transactionDate: { gte: startOfYear, lte: today },
-    },
-    _sum: { extendedPrice: true },
-  })
-  const spendByVendor = new Map<string, number>()
-  for (const r of cog) {
-    if (r.vendorId) {
-      spendByVendor.set(r.vendorId, Number(r._sum.extendedPrice ?? 0))
-    }
-  }
-
-  const rows: CrossVendorTieInRow[] = tieIns.map((t) => {
-    const members = t.members.map((m) => ({
-      vendorId: m.vendorId,
-      vendorName: m.vendor.name,
-      minimumSpend: Number(m.minimumSpend),
-      rebateContribution: Number(m.rebateContribution),
-      currentSpend: spendByVendor.get(m.vendorId) ?? 0,
-    }))
-
-    const result = crossVendorTieIn(members, {
-      rate: Number(t.facilityBonusRate),
-      requirement:
-        t.facilityBonusRequirement === "all_compliant"
-          ? "all_compliant"
-          : "none",
-    })
-
-    return {
-      id: t.id,
-      name: t.name,
-      status: t.status,
-      effectiveDate: t.effectiveDate.toISOString(),
-      expirationDate: t.expirationDate.toISOString(),
-      facilityBonusRate: Number(t.facilityBonusRate),
-      facilityBonusRequirement:
-        t.facilityBonusRequirement === "all_compliant"
-          ? "all_compliant"
-          : "none",
-      result,
-      members: members.map((m) => ({
-        ...m,
-        metPct:
-          m.minimumSpend > 0
-            ? Math.min(100, (m.currentSpend / m.minimumSpend) * 100)
-            : 100,
-      })),
-    }
-  })
 
   return serialize(rows)
 }

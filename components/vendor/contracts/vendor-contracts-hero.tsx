@@ -17,6 +17,7 @@ export interface VendorContractsHeroProps {
   totalValue: number
   submittedForReview: VendorSubmittedForReview
   expiringSoon: number
+  expiringSoonWindowDays?: number
   isLoading?: boolean
 }
 
@@ -27,6 +28,7 @@ export function VendorContractsHero({
   totalValue,
   submittedForReview,
   expiringSoon,
+  expiringSoonWindowDays,
   isLoading,
 }: VendorContractsHeroProps) {
   return (
@@ -64,13 +66,13 @@ export function VendorContractsHero({
               {submittedForReviewLabel(submittedForReview)}
             </Badge>
           )}
-          {expiringSoon > 0 && (
+          {!isLoading && expiringSoon > 0 && expiringSoonWindowDays !== undefined && (
             <Badge
               variant="secondary"
               className="gap-1.5 bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
             >
               <AlertTriangle className="h-3.5 w-3.5" />
-              {expiringSoon} expiring in 30 days
+              {expiringSoon} expiring in {expiringSoonWindowDays} days
             </Badge>
           )}
         </div>

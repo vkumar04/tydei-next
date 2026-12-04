@@ -6,6 +6,7 @@ import { buildFacilityRebateOpportunities } from "@/lib/rebate-optimizer/facilit
 import { buildRebateForecastForContract } from "@/lib/contracts/rebate-forecast-data"
 import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import { loadTermOpenWindowSpend } from "@/lib/contracts/open-period-projection"
+import { loadFacilityAiContractPerformance } from "@/lib/ai/facility-contract-performance"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
 
@@ -174,7 +175,7 @@ d("open-period projection surfaces agree (real DB)", () => {
   })
 
   for (const f of fixtures) {
-    it(`${f.name}: header, optimizer, forecast and tier progress agree`, async () => {
+    it(`${f.name}: header, optimizer, forecast, tier progress and the AI tools agree`, async () => {
       const contractId = await createFixture(f)
       const contract = await prisma.contract.findUniqueOrThrow({
         where: { id: contractId },
@@ -229,6 +230,14 @@ d("open-period projection surfaces agree (real DB)", () => {
 
       const forecast = await buildRebateForecastForContract(contractId, facilityId, 12, now)
       expect(forecast.openPeriodProjected).toBeCloseTo(header ?? 0, 2)
+
+      const ai = await loadFacilityAiContractPerformance(contractId, facilityId, now)
+      expect(ai).not.toBeNull()
+      expect(ai!.projectedOpenPeriodRebate ?? 0).toBeCloseTo(header ?? 0, 2)
+      const aiSpendTerm = ai!.openPeriods.find((t) => t.termId === spendTerm.id)!
+      expect(aiSpendTerm.projectedRebate).toBeCloseTo(state.projected, 2)
+      expect(aiSpendTerm.currentTier).toBe(state.tierAchieved)
+      expect(aiSpendTerm.tierSpend).toBeCloseTo(state.tierSpend, 2)
     })
   }
 })

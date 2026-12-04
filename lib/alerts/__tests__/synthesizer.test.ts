@@ -299,24 +299,61 @@ describe("synthesizer: expiring_contract", () => {
     expect(toCreate).toEqual([])
   })
 
-  it("honors a wider expiringWindowDays from facility settings", () => {
-    const input = baseInput({
-      contracts: [contract({ expirationDate: new Date("2026-12-31") })],
-      expiringWindowDays: 365,
-    })
-    const { toCreate } = synthesizeAlertsForFacility(input)
-    expect(toCreate).toHaveLength(1)
-    expect(toCreate[0].alertType).toBe("expiring_contract")
+  it("uses the fixed 90-day expiring window: day 90 alerts, day 91 does not", () => {
+    const day = 24 * 60 * 60 * 1000
+    const at = (n: number) => new Date(NOW.getTime() + n * day)
+    const { toCreate } = synthesizeAlertsForFacility(
+      baseInput({
+        contracts: [
+          contract({ id: "c-90", expirationDate: at(90) }),
+          contract({ id: "c-91", expirationDate: at(91) }),
+          contract({ id: "c-180", expirationDate: at(180) }),
+        ],
+      }),
+    )
+    expect(toCreate.map((a) => a.contractId)).toEqual(["c-90"])
     expect(toCreate[0].severity).toBe("low")
   })
 
-  it("honors a narrower expiringWindowDays from facility settings", () => {
-    const input = baseInput({
-      contracts: [contract()],
-      expiringWindowDays: 30,
+  it("rates severity on the shared 14 / 30 day ladder", () => {
+    const day = 24 * 60 * 60 * 1000
+    const at = (n: number) => new Date(NOW.getTime() + n * day)
+    const { toCreate } = synthesizeAlertsForFacility(
+      baseInput({
+        contracts: [
+          contract({ id: "c-14", expirationDate: at(14) }),
+          contract({ id: "c-15", expirationDate: at(15) }),
+          contract({ id: "c-30", expirationDate: at(30) }),
+          contract({ id: "c-31", expirationDate: at(31) }),
+        ],
+      }),
+    )
+    expect(Object.fromEntries(toCreate.map((a) => [a.contractId, a.severity]))).toEqual({
+      "c-14": "high",
+      "c-15": "medium",
+      "c-30": "medium",
+      "c-31": "low",
     })
-    const { toCreate } = synthesizeAlertsForFacility(input)
-    expect(toCreate).toEqual([])
+  })
+
+  it("resolves an open alert for a contract now outside the 90-day window", () => {
+    const day = 24 * 60 * 60 * 1000
+    const { toResolve } = synthesizeAlertsForFacility(
+      baseInput({
+        contracts: [contract({ expirationDate: new Date(NOW.getTime() + 150 * day) })],
+        existingAlerts: [
+          {
+            id: "exp-150",
+            alertType: "expiring_contract",
+            contractId: "c-1",
+            vendorId: "vend-1",
+            metadata: { dedupeKey: "expiring_contract:c-1" },
+            status: "new_alert",
+          },
+        ],
+      }),
+    )
+    expect(toResolve).toContain("exp-150")
   })
 
   it("resolves when the contract is no longer expiring soon", () => {

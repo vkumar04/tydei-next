@@ -508,7 +508,7 @@ describe("synthesizeAndPersistAlerts", () => {
     expect(logAuditMock).toHaveBeenCalled()
   })
 
-  it("widens the expiring window from facility members' RenewalAlertSettings", async () => {
+  it("keeps the 90-day expiring window whatever the facility members' reminder settings say", async () => {
     const expDate = new Date()
     expDate.setDate(expDate.getDate() + 120)
     contractRows = [
@@ -532,9 +532,8 @@ describe("synthesizeAndPersistAlerts", () => {
       { expirationAlertDays: 60, renewalReminderDaysBefore: [180, 90, 30] },
     ]
     result = await synthesizeAndPersistAlerts()
-    expect(result.created).toBe(1)
-    const created = alertRows.find((r) => r.alertType === "expiring_contract")
-    expect(created?.contractId).toBe("c-far")
+    expect(result.created).toBe(0)
+    expect(alertRows.find((r) => r.alertType === "expiring_contract")).toBeUndefined()
   })
 
   it("raises one rebate_due alert from uncollected closed-period Rebate rows", async () => {

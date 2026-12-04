@@ -182,7 +182,7 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
             <FileText className="h-12 w-12 text-muted-foreground/50 mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No Expiring Contracts</h3>
+            <h3 className="text-lg font-semibold mb-2">No Upcoming Renewals</h3>
             <p className="text-muted-foreground text-center max-w-md mb-4">
               No contracts expire in the {windowLabel}. Choose a longer window
               above, or check back later.

@@ -37,7 +37,7 @@ test.describe("vendor portal surfaces render their own content", () => {
       loaded: (page) =>
         page
           .getByRole("tab")
-          .or(page.getByRole("heading", { name: "No Expiring Contracts" }))
+          .or(page.getByRole("heading", { name: "No Upcoming Renewals" }))
           .first(),
     },
     {

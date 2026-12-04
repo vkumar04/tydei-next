@@ -2,8 +2,9 @@
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { isEngineEligibleStatus } from "@/lib/contracts/lifecycle-status"
+import { PRICE_VARIANCE_REVIEW_PCT } from "@/lib/contracts/price-variance"
 
-export const PRICE_VARIANCE_THRESHOLD = 2
+export const PRICE_VARIANCE_THRESHOLD = PRICE_VARIANCE_REVIEW_PCT
 
 export type CogRecordForMatch = {
   facilityId: string
