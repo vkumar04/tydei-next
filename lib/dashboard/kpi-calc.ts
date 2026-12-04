@@ -12,6 +12,7 @@ export interface DashboardKPIs {
   rebateCollectionRateLifetime: number
   totalRebatesEarnedLifetime: number
   totalRebatesCollectedLifetime: number
+  totalRebatesCollectedOnEarnedLifetime: number
   activeContractsCount: number
   expiringContractsCount: number
   pendingAlerts: number
@@ -90,6 +91,7 @@ export function computeDashboardKPIs(input: KPIInput): DashboardKPIs {
     rebateCollectionRateLifetime,
     totalRebatesEarnedLifetime: rebateAgg.earnedLifetime,
     totalRebatesCollectedLifetime: rebateAgg.collectedLifetime,
+    totalRebatesCollectedOnEarnedLifetime: rebateAgg.collectedOfEarnedLifetime,
     activeContractsCount,
     expiringContractsCount,
     pendingAlerts,

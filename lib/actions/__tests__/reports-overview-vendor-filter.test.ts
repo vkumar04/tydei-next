@@ -18,7 +18,8 @@ vi.mock("@/lib/actions/auth", () => ({
 
 import { getReportsOverview } from "@/lib/actions/reports/overview"
 import { reportVendorFilterScope } from "@/lib/reports/vendor-filter-scope"
-import { reportContractWhere } from "@/lib/reports/report-contract-scope"
+import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 
 const groupedContract = {
   id: "c-flex",
@@ -62,8 +63,7 @@ describe("getReportsOverview vendor filter", () => {
 
     expect(contractFindMany).toHaveBeenCalledTimes(1)
     const contractWhere = contractFindMany.mock.calls[0]?.[0]?.where
-    expect(contractWhere.AND).toHaveLength(2)
-    expect(contractWhere.AND[1]).toEqual({ vendorId: "v-stryker" })
+    expect(contractWhere.AND).toEqual([contractsOwnedByFacility("fac-1"), { vendorId: "v-stryker" }])
 
     const cogWhere = cogFindMany.mock.calls[0]?.[0]?.where
     expect(cogWhere.facilityId).toBe("fac-1")
@@ -75,15 +75,16 @@ describe("getReportsOverview vendor filter", () => {
 
     const rebateWhere = rebateFindMany.mock.calls[0]?.[0]?.where
     expect(rebateWhere).toEqual({
-      contract: reportContractWhere("fac-1"),
+      facilityId: "fac-1",
+      contract: engineEligibleContractWhere(),
       contractId: { in: ["c-flex"] },
     })
-    expect(rebateWhere.facilityId).toBeUndefined()
   })
 
   it("applies no vendor scope for All", async () => {
     await getReportsOverview({ vendorId: "all" })
     expect(cogFindMany.mock.calls[0]?.[0]?.where.OR).toBeUndefined()
     expect(rebateFindMany.mock.calls[0]?.[0]?.where.contractId).toBeUndefined()
+    expect(contractFindMany.mock.calls[0]?.[0]?.where).toEqual(contractsOwnedByFacility("fac-1"))
   })
 })

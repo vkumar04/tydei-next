@@ -283,9 +283,11 @@ describe("getDashboardKPISummary", () => {
       expect(result.totalRebatesEarnedYTD).toBe(33_652.03)
       expect(result.totalRebatesCollectedYTD).toBeCloseTo(310_421.51, 2)
       expect(result.rebateYieldYTD.rebateEarned).toBe(result.totalRebatesEarnedYTD)
-      expect(result.rebateYieldYTD.contractCount).toBe(1)
       expect(result.rebateCollectionRateYTD).toBeCloseTo(23_013.26 / 33_652.03, 9)
       expect(result.rebateCollectionRateYTD).toBeLessThan(1)
+      expect(result.totalRebatesCollectedOnEarnedLifetime).toBeCloseTo(310_421.51, 2)
+      expect(result.rebateCollectionRateLifetime).toBeCloseTo(310_421.51 / 321_060.28, 9)
+      expect(result.rebateCollectionRateLifetime).toBeLessThan(1)
     } finally {
       vi.useRealTimers()
     }

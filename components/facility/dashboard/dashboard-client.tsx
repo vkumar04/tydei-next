@@ -26,7 +26,6 @@ import { offContractSpendYTD } from "@/lib/dashboard/off-contract-spend"
 import {
   REBATE_YIELD_BASIS_NOTE,
   formatRebateYield,
-  rebateYieldCoverage,
 } from "@/lib/dashboard/rebate-yield-display"
 
 export interface DashboardInitialData {
@@ -118,11 +117,9 @@ export function DashboardClient({
         totalContractValue={kpi.totalContractValue}
         totalSpendYTD={kpi.totalSpendYTD}
         onContractSpendYTD={kpi.onContractSpendYTD}
-        totalRebatesEarnedYTD={kpi.totalRebatesEarnedYTD}
-        totalRebatesCollectedYTD={kpi.totalRebatesCollectedYTD}
-        rebateCollectionRateYTD={kpi.rebateCollectionRateYTD}
-        rebateCollectionRateLifetime={kpi.rebateCollectionRateLifetime}
         totalRebatesEarnedLifetime={kpi.totalRebatesEarnedLifetime}
+        totalRebatesCollectedOnEarnedLifetime={kpi.totalRebatesCollectedOnEarnedLifetime}
+        rebateCollectionRateLifetime={kpi.rebateCollectionRateLifetime}
         rebateSplit={kpi.rebateSplit}
         pendingAlerts={kpi.pendingAlerts}
       />
@@ -204,9 +201,6 @@ function DashboardSpendSummaryStrip({
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
           {REBATE_YIELD_BASIS_NOTE}
-          {rebateYieldCoverage(kpi.rebateYieldYTD)
-            ? ` · ${rebateYieldCoverage(kpi.rebateYieldYTD)}`
-            : ""}
         </p>
       </div>
     </div>

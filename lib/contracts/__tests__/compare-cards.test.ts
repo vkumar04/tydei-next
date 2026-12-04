@@ -253,13 +253,13 @@ describe("buildContractTermsCard", () => {
     expect(card.expiringSoon).toBe(true)
   })
 
-  it("uses the 90-day expiring window, not 180: 120 days left is not expiring soon", () => {
+  it("uses the 180-day compare window: 120 days left is expiring soon and green", () => {
     const card = buildContractTermsCard(baseContract(), {
       referenceDate: new Date("2024-09-01T00:00:00Z"),
     })
     expect(card.daysRemaining).toBeGreaterThan(90)
     expect(card.daysRemaining).toBeLessThan(180)
-    expect(card.expiringSoon).toBe(false)
+    expect(card.expiringSoon).toBe(true)
     expect(card.daysRemainingColor).toBe("green")
   })
 
