@@ -50,11 +50,20 @@ import {
   type ProformaLineItems,
   type PurchaseScenario,
 } from "@/lib/financial-analysis/proforma-pnl"
-import { FileSpreadsheet } from "lucide-react"
+import { FileSpreadsheet, AlertTriangle } from "lucide-react"
 import {
+  BUILT_IN_MEDICARE_TABLE_NAME,
   createMedicareRateResolver,
   effectiveReimbursementPerCase,
   DEFAULT_PERCENT_OF_MEDICARE,
+  ILLUSTRATIVE_MEDICARE_RATES_LABEL,
+  MEDICARE_RATE_NEEDED_DETAIL,
+  MEDICARE_RATE_NEEDED_TITLE,
+  medicarePricedCaseInputs,
+  medicareRateCoverageLabel,
+  medicareRateMissing,
+  splitMedicareVolume,
+  usesIllustrativeMedicareRates,
 } from "@/lib/financial-analysis/medicare-asc-rates"
 import {
   annualize,
@@ -235,17 +244,16 @@ export function DividendImpactSection({
       })),
     [effectiveSelectedPayors, resolveRate],
   )
-  const blendedMedicareRate = useMemo(() => {
-    const withRate = medicareBreakdown.filter(
-      (m) => m.rate && m.rate.medicareRate > 0,
-    )
-    const totVol = withRate.reduce((s, m) => s + m.volume, 0)
-    if (totVol <= 0) return 0
-    return (
-      withRate.reduce((s, m) => s + m.rate!.medicareRate * m.volume, 0) / totVol
-    )
-  }, [medicareBreakdown])
-  const medicareRate = medicareRateOverride ?? blendedMedicareRate
+  const medicareSplit = useMemo(
+    () => splitMedicareVolume(medicareBreakdown, medicareRateOverride),
+    [medicareBreakdown, medicareRateOverride],
+  )
+  const medicareRate = medicareSplit.blendedRate
+  const rateCoverageNote = medicareRateCoverageLabel(medicareSplit)
+  const medicareRatesIllustrative = usesIllustrativeMedicareRates(
+    medicareBreakdown.map((m) => m.rate),
+    medicareRateOverride,
+  )
   const facilityReimbursement = effectiveReimbursementPerCase(
     medicareRate,
     percentOfMedicare,
@@ -255,12 +263,15 @@ export function DividendImpactSection({
   const effectivePurchase = useMemo<PurchaseScenario>(
     () => ({
       ...purchase,
-      affectedCases: groupsSelected ? totalSelectedVolume : purchase.affectedCases,
-      caseReimbursement: groupsSelected ? facilityReimbursement : undefined,
+      ...(groupsSelected
+        ? medicarePricedCaseInputs(medicareSplit, facilityReimbursement)
+        : { affectedCases: purchase.affectedCases, caseReimbursement: undefined }),
     }),
-    [purchase, groupsSelected, totalSelectedVolume, facilityReimbursement],
+    [purchase, groupsSelected, medicareSplit, facilityReimbursement],
   )
 
+  const needsMedicareRate =
+    groupsSelected && medicareRateMissing(medicareSplit)
   const impact = useMemo(
     () =>
       computePurchaseDividendImpact(
@@ -393,7 +404,7 @@ export function DividendImpactSection({
     const savedRateSetId = p.payload.medicareRateSetId ?? null
     if (savedRateSetId && !rateSets.some((s) => s.id === savedRateSetId)) {
       toast.warning(
-        "The Medicare rate table this proposal was saved with is no longer available — the built-in CY2025 rates were used instead.",
+        "The Medicare rate table this proposal was saved with is no longer available — the built-in illustrative default rates were used instead. Upload your CMS ASC rate table.",
       )
       setRateSetId("")
     } else {
@@ -543,6 +554,7 @@ export function DividendImpactSection({
             }
           }}
           snapshot={snapshot}
+          blockedReason={needsMedicareRate ? MEDICARE_RATE_NEEDED_TITLE : null}
           report={{
             facilityLabel: activeDataset?.facilityLabel ?? "Unspecified facility",
             lineItems,
@@ -550,8 +562,10 @@ export function DividendImpactSection({
             payorGroupNames,
             percentOfMedicare,
             medicareRate,
+            medicareRatesIllustrative,
             facilityReimbursement,
             totalSelectedVolume,
+            rateCoverageNote,
             impact,
             }}
           />
@@ -768,33 +782,44 @@ export function DividendImpactSection({
         </CardContent>
       </Card>
 
-      <div
-        className={`flex flex-col gap-3 rounded-lg border p-5 sm:flex-row sm:items-center sm:justify-between ${verdictTone}`}
-      >
-        <div className="flex items-center gap-3">
-          <VerdictIcon
-            className={`h-8 w-8 ${neutral ? "text-muted-foreground" : accretive ? GOOD_TONE : BAD_TONE}`}
-          />
-          <div>
-            <div className="text-base font-semibold">{verdictText}</div>
-            <div className="text-sm text-muted-foreground">
-              {purchase.productName || "Proposed purchase"} · steady-state
-              impact
+      {needsMedicareRate ? (
+        <div
+          aria-live="polite"
+          data-testid="dividend-needs-medicare-rate"
+          className="rounded-lg border border-amber-600/40 bg-amber-600/10 p-5 text-sm"
+        >
+          <div className="font-semibold">{MEDICARE_RATE_NEEDED_TITLE}</div>
+          <div className="text-muted-foreground">{MEDICARE_RATE_NEEDED_DETAIL}</div>
+        </div>
+      ) : (
+        <div
+          className={`flex flex-col gap-3 rounded-lg border p-5 sm:flex-row sm:items-center sm:justify-between ${verdictTone}`}
+        >
+          <div className="flex items-center gap-3">
+            <VerdictIcon
+              className={`h-8 w-8 ${neutral ? "text-muted-foreground" : accretive ? GOOD_TONE : BAD_TONE}`}
+            />
+            <div>
+              <div className="text-base font-semibold">{verdictText}</div>
+              <div className="text-sm text-muted-foreground">
+                {purchase.productName || "Proposed purchase"} · steady-state
+                impact
+              </div>
+            </div>
+          </div>
+          <div className="text-left sm:text-right">
+            <div className="text-xs text-muted-foreground">
+              Annual dividend change
+            </div>
+            <div
+              className={`text-3xl font-bold tabular-nums ${neutral ? "text-foreground" : accretive ? GOOD_TONE : BAD_TONE}`}
+            >
+              {impact.annualDividendImpact > 0 ? "+" : ""}
+              {formatCurrency(impact.annualDividendImpact)}
             </div>
           </div>
         </div>
-        <div className="text-left sm:text-right">
-          <div className="text-xs text-muted-foreground">
-            Annual dividend change
-          </div>
-          <div
-            className={`text-3xl font-bold tabular-nums ${neutral ? "text-foreground" : accretive ? GOOD_TONE : BAD_TONE}`}
-          >
-            {impact.annualDividendImpact > 0 ? "+" : ""}
-            {formatCurrency(impact.annualDividendImpact)}
-          </div>
-        </div>
-      </div>
+      )}
 
       {effectiveSelectedPayors.length > 0 ? (
         <Card>
@@ -947,7 +972,7 @@ export function DividendImpactSection({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="builtin">
-                      Built-in — CMS CY2025 national average
+                      {BUILT_IN_MEDICARE_TABLE_NAME}
                     </SelectItem>
                     {rateSets.map((s) => (
                       <SelectItem key={s.id} value={s.id}>
@@ -958,8 +983,8 @@ export function DividendImpactSection({
                 </Select>
                 <span className="text-[11px] text-muted-foreground">
                   {activeRateSet
-                    ? `From ${activeRateSet.fileName}. Groups missing from the file fall back to the built-in rates.`
-                    : "Public CMS ASC national payment rates. Upload your own for a newer publication year or a locality-adjusted table."}
+                    ? `From ${activeRateSet.fileName}. Groups missing from the file fall back to the built-in illustrative defaults.`
+                    : ILLUSTRATIVE_MEDICARE_RATES_LABEL}
                 </span>
               </div>
               <ReadOnlyGuard title="Read-only access can't upload data">
@@ -974,6 +999,7 @@ export function DividendImpactSection({
                 </Button>
               </ReadOnlyGuard>
             </div>
+            {medicareRatesIllustrative ? <IllustrativeMedicareNotice /> : null}
             <Separator />
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <div className="flex flex-col gap-1.5">
@@ -1019,22 +1045,44 @@ export function DividendImpactSection({
               <div className="flex flex-col justify-center rounded-md border border-border px-3 py-2">
                 <span className="text-[11px] text-muted-foreground">
                   Medicare allowable
+                  {medicareRatesIllustrative ? " · illustrative" : ""}
                 </span>
                 <span className="text-lg font-semibold tabular-nums">
-                  {formatCurrency(medicareRate)}
+                  {needsMedicareRate ? "—" : formatCurrency(medicareRate)}
                 </span>
               </div>
               <div className="flex flex-col justify-center rounded-md border border-emerald-600/40 bg-emerald-600/10 px-3 py-2">
                 <span className="text-[11px] text-muted-foreground">
                   Facility reimbursement/case
+                  {medicareRatesIllustrative ? " · illustrative" : ""}
                 </span>
                 <span
                   className={`text-lg font-semibold tabular-nums ${GOOD_TONE}`}
                 >
-                  {formatCurrency(facilityReimbursement)}
+                  {needsMedicareRate ? "—" : formatCurrency(facilityReimbursement)}
                 </span>
+                {needsMedicareRate ? (
+                  <span className="text-[11px] text-muted-foreground">
+                    needs a Medicare rate
+                  </span>
+                ) : null}
               </div>
             </div>
+            {rateCoverageNote ? (
+              <p
+                role="note"
+                data-testid="medicare-rate-coverage"
+                className="text-xs text-muted-foreground"
+              >
+                {rateCoverageNote}.{" "}
+                {medicareSplit.unratedGroups.join(", ")}{" "}
+                {medicareSplit.unratedGroups.length === 1 ? "has" : "have"} no
+                Medicare rate. Every selected case still carries the supply and
+                revenue change per case; only the incremental cases are priced,
+                at the blend of the rated groups. Enter a rate to price them
+                with their own.
+              </p>
+            ) : null}
             {selectedPayors.length > 1 ? (
               <div className="flex flex-col gap-1.5 rounded-md border border-border p-3">
                 <span className="text-[11px] font-medium text-muted-foreground">
@@ -1048,6 +1096,9 @@ export function DividendImpactSection({
                     <span className="text-muted-foreground">
                       {m.group}
                       {m.rate ? ` · ${m.rate.code}` : " · no public rate"}
+                      {m.rate?.source === "estimate" && m.rate.medicareRate > 0
+                        ? " · illustrative"
+                        : ""}
                     </span>
                     <span className="tabular-nums">
                       {m.rate ? formatCurrency(m.rate.medicareRate) : "—"} ·{" "}
@@ -1061,208 +1112,215 @@ export function DividendImpactSection({
         </Card>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <DeltaTile
-          label="Net Operating Income"
-          value={`${impact.noiImpact > 0 ? "+" : ""}${formatCompactCurrency(impact.noiImpact, { kDecimals: 1 })}`}
-          sub={`${formatCompactCurrency(impact.before.netOperatingIncome, { kDecimals: 1 })} → ${formatCompactCurrency(impact.after.netOperatingIncome, { kDecimals: 1 })}`}
-          icon={DollarSign}
-          positive={impact.noiImpact === 0 ? null : impact.noiImpact > 0}
-        />
-        <DeltaTile
-          label="Annual Dividend (net of capital)"
-          value={`${impact.annualDividendImpact > 0 ? "+" : ""}${formatCompactCurrency(impact.annualDividendImpact, { kDecimals: 1 })}`}
-          sub={
-            impact.annualCapitalCharge > 0
-              ? `${formatCompactCurrency(impact.operatingDividendImpact, { kDecimals: 1 })} operating − ${formatCompactCurrency(impact.annualCapitalCharge, { kDecimals: 1 })} capital/yr`
-              : `${formatCompactCurrency(impact.annualDividendBefore, { kDecimals: 1 })} → ${formatCompactCurrency(impact.annualDividendAfter, { kDecimals: 1 })}`
-          }
-          icon={Landmark}
-          positive={
-            impact.annualDividendImpact === 0
-              ? null
-              : impact.annualDividendImpact > 0
-          }
-        />
-        <DeltaTile
-          label="5-Yr NPV (net of capital)"
-          value={`${impact.netPresentValue > 0 ? "+" : ""}${formatCompactCurrency(impact.netPresentValue, { kDecimals: 1 })}`}
-          sub={
-            impact.capitalOutlay > 0
-              ? `after ${formatCompactCurrency(impact.capitalOutlay, { kDecimals: 1 })} outlay`
-              : "discounted dividend stream"
-          }
-          icon={TrendingUp}
-          positive={
-            impact.netPresentValue === 0 ? null : impact.netPresentValue > 0
-          }
-        />
-        <DeltaTile
-          label="Capital Payback"
-          value={
-            impact.capitalOutlay <= 0
-              ? "n/a"
-              : impact.paybackYears === null
-                ? "Never"
-                : `${impact.paybackYears.toFixed(1)} yrs`
-          }
-          sub={
-            impact.capitalOutlay > 0
-              ? `on ${formatCompactCurrency(impact.capitalOutlay, { kDecimals: 1 })}`
-              : "no capital outlay"
-          }
-          icon={Timer}
-          positive={
-            impact.capitalOutlay <= 0
-              ? null
-              : impact.paybackYears !== null &&
-                impact.paybackYears <= impact.assumptions.dcfProjectionYears
-          }
-        />
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Building2 className="h-4 w-4 text-muted-foreground" />
-            Steady-State P&amp;L — Before vs. After
-          </CardTitle>
-          <CardDescription>
-            How the purchase moves each operating line. Expense increases show
-            in red; dividend and income gains show in green.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableBody>
-                <TableRow className="text-xs uppercase text-muted-foreground">
-                  <TableCell>Line</TableCell>
-                  <TableCell className="text-right">Before</TableCell>
-                  <TableCell className="text-right">After</TableCell>
-                  <TableCell className="text-right">Change</TableCell>
-                </TableRow>
-                <PnlRow
-                  label="Total Revenue"
-                  before={impact.before.totalRevenue}
-                  after={impact.after.totalRevenue}
-                  bold
-                />
-                <PnlRow
-                  label="Medical Supplies"
-                  before={impact.before.medicalSupplyExpense}
-                  after={impact.after.medicalSupplyExpense}
-                  indent
-                  invertGood
-                />
-                <PnlRow
-                  label="Other Variable Expenses"
-                  before={impact.before.otherVariableExpense}
-                  after={impact.after.otherVariableExpense}
-                  indent
-                  invertGood
-                />
-                <PnlRow
-                  label="Total Variable Expenses"
-                  before={impact.before.totalVariableExpense}
-                  after={impact.after.totalVariableExpense}
-                  invertGood
-                />
-                <PnlRow
-                  label="Fixed Expenses"
-                  before={impact.before.fixedExpenses}
-                  after={impact.after.fixedExpenses}
-                  invertGood
-                />
-                <PnlRow
-                  label="Net Operating Income"
-                  before={impact.before.netOperatingIncome}
-                  after={impact.after.netOperatingIncome}
-                  bold
-                />
-                {impact.annualCapitalCharge > 0 ? (
-                  <TableRow>
-                    <TableCell className="pl-8 text-muted-foreground">
-                      Annual capital charge
-                      <span className="ml-1 text-[11px]">
-                        ({formatCurrency(impact.capitalOutlay)} ÷{" "}
-                        {resolveCapitalUsefulLifeYears(
-                          effectivePurchase,
-                          impact.assumptions,
-                        )}{" "}
-                        yrs)
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">—</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatCurrency(impact.annualCapitalCharge)}
-                    </TableCell>
-                    <TableCell className={`text-right tabular-nums ${BAD_TONE}`}>
-                      −{formatCurrency(impact.annualCapitalCharge)}
-                    </TableCell>
-                  </TableRow>
-                ) : null}
-                <PnlRow
-                  label="Annual Dividend (Distributable CF)"
-                  before={impact.annualDividendBefore}
-                  after={impact.annualDividendAfter}
-                  bold
-                />
-                <TableRow>
-                  <TableCell className="text-muted-foreground">
-                    Case Volume
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {impact.before.caseVolume.toLocaleString()}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {impact.after.caseVolume.toLocaleString()}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums text-muted-foreground">
-                    {impact.after.caseVolume - impact.before.caseVolume >= 0
-                      ? "+"
-                      : ""}
-                    {(
-                      impact.after.caseVolume - impact.before.caseVolume
-                    ).toLocaleString()}
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            </Table>
+      {needsMedicareRate ? null : (
+        <>
+          {groupsSelected && medicareRatesIllustrative ? (
+            <IllustrativeMedicareNotice />
+          ) : null}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <DeltaTile
+              label="Net Operating Income"
+              value={`${impact.noiImpact > 0 ? "+" : ""}${formatCompactCurrency(impact.noiImpact, { kDecimals: 1 })}`}
+              sub={`${formatCompactCurrency(impact.before.netOperatingIncome, { kDecimals: 1 })} → ${formatCompactCurrency(impact.after.netOperatingIncome, { kDecimals: 1 })}`}
+              icon={DollarSign}
+              positive={impact.noiImpact === 0 ? null : impact.noiImpact > 0}
+            />
+            <DeltaTile
+              label="Annual Dividend (net of capital)"
+              value={`${impact.annualDividendImpact > 0 ? "+" : ""}${formatCompactCurrency(impact.annualDividendImpact, { kDecimals: 1 })}`}
+              sub={
+                impact.annualCapitalCharge > 0
+                  ? `${formatCompactCurrency(impact.operatingDividendImpact, { kDecimals: 1 })} operating − ${formatCompactCurrency(impact.annualCapitalCharge, { kDecimals: 1 })} capital/yr`
+                  : `${formatCompactCurrency(impact.annualDividendBefore, { kDecimals: 1 })} → ${formatCompactCurrency(impact.annualDividendAfter, { kDecimals: 1 })}`
+              }
+              icon={Landmark}
+              positive={
+                impact.annualDividendImpact === 0
+                  ? null
+                  : impact.annualDividendImpact > 0
+              }
+            />
+            <DeltaTile
+              label="5-Yr NPV (net of capital)"
+              value={`${impact.netPresentValue > 0 ? "+" : ""}${formatCompactCurrency(impact.netPresentValue, { kDecimals: 1 })}`}
+              sub={
+                impact.capitalOutlay > 0
+                  ? `after ${formatCompactCurrency(impact.capitalOutlay, { kDecimals: 1 })} outlay`
+                  : "discounted dividend stream"
+              }
+              icon={TrendingUp}
+              positive={
+                impact.netPresentValue === 0 ? null : impact.netPresentValue > 0
+              }
+            />
+            <DeltaTile
+              label="Capital Payback"
+              value={
+                impact.capitalOutlay <= 0
+                  ? "n/a"
+                  : impact.paybackYears === null
+                    ? "Never"
+                    : `${impact.paybackYears.toFixed(1)} yrs`
+              }
+              sub={
+                impact.capitalOutlay > 0
+                  ? `on ${formatCompactCurrency(impact.capitalOutlay, { kDecimals: 1 })}`
+                  : "no capital outlay"
+              }
+              icon={Timer}
+              positive={
+                impact.capitalOutlay <= 0
+                  ? null
+                  : impact.paybackYears !== null &&
+                    impact.paybackYears <= impact.assumptions.dcfProjectionYears
+              }
+            />
           </div>
-        </CardContent>
-      </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Enterprise Value Impact</CardTitle>
-          <CardDescription>
-            Change in enterprise value at each EBITDA multiple, net of any
-            capital outlay.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {impact.evScenarios.map((s) => {
-            const v = s.incrementalEvNetOfCapital
-            return (
-              <div
-                key={s.multiple}
-                className="flex flex-col gap-1 rounded-lg border border-border p-4"
-              >
-                <div className="text-xs text-muted-foreground">
-                  {s.multiple}× EBITDA
-                </div>
-                <div
-                  className={`text-xl font-semibold tabular-nums ${v > 0 ? GOOD_TONE : v < 0 ? BAD_TONE : "text-foreground"}`}
-                >
-                  {v > 0 ? "+" : ""}
-                  {formatCompactCurrency(v, { kDecimals: 1 })}
-                </div>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Building2 className="h-4 w-4 text-muted-foreground" />
+                Steady-State P&amp;L — Before vs. After
+              </CardTitle>
+              <CardDescription>
+                How the purchase moves each operating line. Expense increases show
+                in red; dividend and income gains show in green.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableBody>
+                    <TableRow className="text-xs uppercase text-muted-foreground">
+                      <TableCell>Line</TableCell>
+                      <TableCell className="text-right">Before</TableCell>
+                      <TableCell className="text-right">After</TableCell>
+                      <TableCell className="text-right">Change</TableCell>
+                    </TableRow>
+                    <PnlRow
+                      label="Total Revenue"
+                      before={impact.before.totalRevenue}
+                      after={impact.after.totalRevenue}
+                      bold
+                    />
+                    <PnlRow
+                      label="Medical Supplies"
+                      before={impact.before.medicalSupplyExpense}
+                      after={impact.after.medicalSupplyExpense}
+                      indent
+                      invertGood
+                    />
+                    <PnlRow
+                      label="Other Variable Expenses"
+                      before={impact.before.otherVariableExpense}
+                      after={impact.after.otherVariableExpense}
+                      indent
+                      invertGood
+                    />
+                    <PnlRow
+                      label="Total Variable Expenses"
+                      before={impact.before.totalVariableExpense}
+                      after={impact.after.totalVariableExpense}
+                      invertGood
+                    />
+                    <PnlRow
+                      label="Fixed Expenses"
+                      before={impact.before.fixedExpenses}
+                      after={impact.after.fixedExpenses}
+                      invertGood
+                    />
+                    <PnlRow
+                      label="Net Operating Income"
+                      before={impact.before.netOperatingIncome}
+                      after={impact.after.netOperatingIncome}
+                      bold
+                    />
+                    {impact.annualCapitalCharge > 0 ? (
+                      <TableRow>
+                        <TableCell className="pl-8 text-muted-foreground">
+                          Annual capital charge
+                          <span className="ml-1 text-[11px]">
+                            ({formatCurrency(impact.capitalOutlay)} ÷{" "}
+                            {resolveCapitalUsefulLifeYears(
+                              effectivePurchase,
+                              impact.assumptions,
+                            )}{" "}
+                            yrs)
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">—</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatCurrency(impact.annualCapitalCharge)}
+                        </TableCell>
+                        <TableCell className={`text-right tabular-nums ${BAD_TONE}`}>
+                          −{formatCurrency(impact.annualCapitalCharge)}
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                    <PnlRow
+                      label="Annual Dividend (Distributable CF)"
+                      before={impact.annualDividendBefore}
+                      after={impact.annualDividendAfter}
+                      bold
+                    />
+                    <TableRow>
+                      <TableCell className="text-muted-foreground">
+                        Case Volume
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {impact.before.caseVolume.toLocaleString()}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {impact.after.caseVolume.toLocaleString()}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-muted-foreground">
+                        {impact.after.caseVolume - impact.before.caseVolume >= 0
+                          ? "+"
+                          : ""}
+                        {(
+                          impact.after.caseVolume - impact.before.caseVolume
+                        ).toLocaleString()}
+                      </TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
               </div>
-            )
-          })}
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Enterprise Value Impact</CardTitle>
+              <CardDescription>
+                Change in enterprise value at each EBITDA multiple, net of any
+                capital outlay.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              {impact.evScenarios.map((s) => {
+                const v = s.incrementalEvNetOfCapital
+                return (
+                  <div
+                    key={s.multiple}
+                    className="flex flex-col gap-1 rounded-lg border border-border p-4"
+                  >
+                    <div className="text-xs text-muted-foreground">
+                      {s.multiple}× EBITDA
+                    </div>
+                    <div
+                      className={`text-xl font-semibold tabular-nums ${v > 0 ? GOOD_TONE : v < 0 ? BAD_TONE : "text-foreground"}`}
+                    >
+                      {v > 0 ? "+" : ""}
+                      {formatCompactCurrency(v, { kDecimals: 1 })}
+                    </div>
+                  </div>
+                )
+              })}
+            </CardContent>
+          </Card>
+        </>
+      )}
 
       <div className="flex flex-col gap-2 rounded-lg border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-2">
@@ -1386,6 +1444,18 @@ export function DividendImpactSection({
           setMedicareRateOverride(null)
         }}
       />
+    </div>
+  )
+}
+
+function IllustrativeMedicareNotice() {
+  return (
+    <div
+      role="note"
+      className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-200"
+    >
+      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span>{ILLUSTRATIVE_MEDICARE_RATES_LABEL}</span>
     </div>
   )
 }

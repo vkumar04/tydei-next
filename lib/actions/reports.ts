@@ -14,7 +14,6 @@ import { cogPriceVarianceBand } from "@/lib/contracts/cog-variance-band"
 import {
   PRICE_VARIANCE_SEVERITY_BAND_WHERE as SEVERITY_BAND_WHERE,
 } from "@/lib/reports/price-variance-bands"
-import { formatCsvNumber } from "@/lib/reports/csv-export"
 import { reportContractWhere } from "@/lib/reports/report-contract-scope"
 import {
   PRICE_DISCREPANCY_SUPPRESSED_WHERE,
@@ -173,51 +172,6 @@ export async function getContractPeriodData(input: {
       reportAsOf(dateTo ? new Date(dateTo) : null),
     ),
   )
-}
-
-export async function exportReportCSV(input: {
-  facilityId?: string
-  reportType: string
-  dateFrom: string
-  dateTo: string
-}) {
-  const report = await getReportData({
-    reportType: input.reportType as "usage" | "service" | "tie_in" | "capital" | "grouped",
-    dateFrom: input.dateFrom,
-    dateTo: input.dateTo,
-  })
-
-  const headers = [
-    "Contract", "Vendor", "Period Start", "Period End",
-    "Spend", "Volume", "Rebate Earned", "Collected on Rebates Earned in Period",
-    "Payment Expected", "Payment Actual", "Tier",
-  ]
-
-  const rows = report.contracts.flatMap((c) => {
-    const sum = (pick: (p: (typeof c.periods)[number]) => number) =>
-      c.periods.reduce((s, p) => s + pick(p), 0)
-    const periodLines = c.periods.map((p) =>
-      [
-        c.name, c.vendor, p.periodStart.split("T")[0], p.periodEnd.split("T")[0],
-        p.totalSpend, p.totalVolume, p.rebateEarned, p.rebateCollected,
-        p.paymentExpected, p.paymentActual, p.tierAchieved ?? "",
-      ].map(csvCell).join(",")
-    )
-    const totalLine = [
-      c.name, c.vendor, "Total (selected range)", "",
-      sum((p) => p.totalSpend), sum((p) => p.totalVolume),
-      sum((p) => p.rebateEarned), sum((p) => p.rebateCollected),
-      sum((p) => p.paymentExpected), sum((p) => p.paymentActual), "",
-    ].map(csvCell).join(",")
-    return [...periodLines, totalLine]
-  })
-
-  return [headers.join(","), ...rows].join("\n")
-}
-
-function csvCell(value: string | number): string {
-  const text = typeof value === "number" ? formatCsvNumber(value) : value
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
 const PRICE_DISCREPANCY_ROW_CAP = 1500

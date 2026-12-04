@@ -21,6 +21,7 @@ import {
 } from "@/lib/actions/contracts/carve-out"
 import { queryKeys } from "@/lib/query-keys"
 import { utilizationPaidShareNote } from "@/lib/contracts/term-tier-basis"
+import { renewalRiskWeightsNote } from "@/lib/contracts/renewal-risk-display"
 import { Scissors } from "lucide-react"
 
 export function ContractPerformanceCard({
@@ -321,9 +322,7 @@ export function ContractPerformanceCard({
               <span className="text-xs text-muted-foreground">/ 100</span>
             </div>
             <p className="text-xs text-muted-foreground">
-              Weighted composite — days-to-expiration 20% · compliance 25% ·
-              price variance 20% · rebate utilization
-              10% · open issues 10%.
+              {renewalRiskWeightsNote(risk.inputs)}
             </p>
           </div>
         )}

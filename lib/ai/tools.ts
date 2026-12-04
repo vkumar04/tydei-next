@@ -75,7 +75,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
 
     getMarketShareAnalysis: tool({
       description:
-        "Get market share breakdown for your vendor at a specific facility you have a relationship with",
+        "Get your in-force contracts' latest-period spend by category at a facility you have a relationship with. This is contract spend, not market share: market share on the vendor portal means share in your categories (your sales over all vendors' spend in the categories you sell, at the facilities you sell to), shown on the Market Share page.",
       inputSchema: z.object({
         facilityId: z
           .string()
@@ -111,6 +111,8 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
         )
 
         return {
+          basis:
+            "Latest-period contract spend by category. Not market share; for share in your categories see the Market Share page.",
           contractCount: contracts.length,
           totalSpend,
           categories: contracts.map((c) => ({

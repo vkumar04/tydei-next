@@ -41,6 +41,10 @@ import {
 } from "lucide-react"
 import type { getVendorContractDetail } from "@/lib/actions/vendor-contracts"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import {
+  contractValueShareLabel,
+  effectiveRateLabel,
+} from "@/lib/vendor/contract-header-labels"
 
 type ContractDetail = Awaited<ReturnType<typeof getVendorContractDetail>>
 
@@ -83,16 +87,24 @@ export function VendorContractOverview({
       spend: 0,
       rebateEarned: 0,
       rebateCollected: 0,
+      effectiveRatePct: null,
     }
     const spendToDate = lifetime.spend
     const rebateEarned = lifetime.rebateEarned
     const rebateCollected = lifetime.rebateCollected
+    const effectiveRatePct = lifetime.effectiveRatePct ?? null
 
     const now = mountTime
     const expiration = new Date(contract.expirationDate)
     const daysRemaining = Math.max(0, Math.ceil((expiration.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)))
 
-    return { spendToDate, rebateEarned, rebateCollected, daysRemaining }
+    return {
+      spendToDate,
+      rebateEarned,
+      rebateCollected,
+      effectiveRatePct,
+      daysRemaining,
+    }
   }, [contract, mountTime])
 
   return (
@@ -162,7 +174,7 @@ export function VendorContractOverview({
             <div className="text-2xl font-bold mt-1">{formatCurrency(summary.spendToDate)}</div>
             {Number(contract.totalValue) > 0 && (
               <p className="text-xs text-muted-foreground mt-0.5">
-                {((summary.spendToDate / Number(contract.totalValue)) * 100).toFixed(1)}% of total
+                {contractValueShareLabel(summary.spendToDate, Number(contract.totalValue))}
               </p>
             )}
           </CardContent>
@@ -176,10 +188,10 @@ export function VendorContractOverview({
             <div className="text-2xl font-bold mt-1">{formatCurrency(summary.rebateEarned)}</div>
             <p className="text-xs text-muted-foreground mt-0.5">
               {formatCurrency(summary.rebateCollected)} collected
-              {summary.spendToDate > 0 && (
+              {summary.effectiveRatePct != null && (
                 <>
                   {" · "}
-                  {((summary.rebateEarned / summary.spendToDate) * 100).toFixed(2)}% effective rate
+                  {effectiveRateLabel(summary.effectiveRatePct)}
                 </>
               )}
             </p>

@@ -10,10 +10,9 @@ import type { CategoryRow, MarketShareStats } from "./types"
 interface Props {
   categoryRows: CategoryRow[]
   stats: MarketShareStats
-  mergedCount: number
 }
 
-export function CategoryTableSection({ categoryRows, stats, mergedCount }: Props) {
+export function CategoryTableSection({ categoryRows, stats }: Props) {
   const pieData = categoryRows.map((r) => ({ name: r.category, value: r.yourSpend }))
 
   return (
@@ -61,11 +60,6 @@ export function CategoryTableSection({ categoryRows, stats, mergedCount }: Props
           <CardTitle>Market Share by Product Category</CardTitle>
           <CardDescription>
             Your sales vs total market across product categories
-            {mergedCount > 0 && (
-              <Badge variant="secondary" className="ml-2">
-                {mergedCount} merged
-              </Badge>
-            )}
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -42,7 +42,7 @@ test.describe("vendor portal surfaces render their own content", () => {
     },
     {
       path: "/vendor/reports",
-      shell: (page) => page.getByText("Generated (MTD)"),
+      shell: (page) => page.getByText("Report types"),
       loaded: (page) =>
         page.getByRole("heading", { name: "Contract Performance Details" }),
     },

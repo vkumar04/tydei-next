@@ -17,7 +17,9 @@ import { useContractStats } from "@/hooks/use-contracts"
 import {
   useContractPerformanceHistory,
   useExpiringContracts,
+  useNextExpiringContract,
 } from "@/hooks/use-renewals"
+import { renewalsEmptyDescription, renewalsEmptyTitle } from "@/lib/renewals/empty-state"
 import type { ExpiringContract } from "@/lib/actions/renewals"
 import { computeRenewalSummary } from "@/lib/renewals/summary-stats"
 import {
@@ -74,6 +76,11 @@ export function RenewalsClient({
   const { data, isLoading } = useExpiringContracts(facilityId, RENEWALS_WINDOW_DAYS, "facility")
   const { data: portfolioStats } = useContractStats(facilityId, "this")
   const contracts: ExpiringContract[] = useMemo(() => data ?? [], [data])
+  const { data: nextExpiring } = useNextExpiringContract(
+    facilityId,
+    RENEWALS_WINDOW_DAYS,
+    !isLoading && contracts.length === 0,
+  )
   const rows = useMemo(() => contracts.map(toRow), [contracts])
 
   const vendors = useMemo(
@@ -96,6 +103,7 @@ export function RenewalsClient({
     () => ({
       ...bucketRenewalWindows(rows.map((r) => r.daysUntilExpiry)),
       atRisk: summary.atRisk,
+      withCommitmentData: summary.totalContracts - summary.noCommitmentData,
       totalContracts: portfolioStats?.totalContracts ?? rows.length,
     }),
     [rows, summary, portfolioStats?.totalContracts],
@@ -167,8 +175,8 @@ export function RenewalsClient({
       ) : rows.length === 0 ? (
         <EmptyState
           icon={CalendarRange}
-          title="No upcoming renewals in the next 365 days"
-          description="Contracts appear here as they approach their expiration date."
+          title={renewalsEmptyTitle(RENEWALS_WINDOW_DAYS)}
+          description={renewalsEmptyDescription(nextExpiring)}
         />
       ) : (
         <Tabs

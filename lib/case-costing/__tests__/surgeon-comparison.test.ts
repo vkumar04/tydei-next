@@ -1,3 +1,4 @@
+import { surgeonMarginPct } from "../priced-margin"
 import { describe, it, expect } from "vitest"
 import {
   aggregateSurgeonComparison,
@@ -43,7 +44,7 @@ describe("aggregateSurgeonComparison", () => {
     expect(row("A").totalCases).toBe(2)
     expect(row("A").pricedCases).toBe(1)
     expect(row("A").avgSpendPerCase).toBe(2_000)
-    expect(row("A").marginPercent).toBeCloseTo(75, 9)
+    expect(row("A").marginPercent).toBeNull()
     expect(row("A").avgMarginPerPricedCase).toBe(3_000)
   })
 
@@ -58,7 +59,9 @@ describe("aggregateSurgeonComparison", () => {
       const expected = pricedCaseMargin(
         cases.filter((x) => x.surgeonName === r.surgeonName && x.primaryCptCode === "27447"),
       )
-      expect(r.marginPercent).toBe(expected.marginPct)
+      expect(r.marginPercent).toBe(
+        surgeonMarginPct(expected.marginPct, expected.pricedCaseCount),
+      )
       expect(r.pricedCases).toBe(expected.pricedCaseCount)
     }
   })
@@ -84,13 +87,13 @@ describe("vendorSwitchScenario", () => {
     const fromUnpriced = vendorSwitchScenario(row("B"), row("C"))
     expect(fromUnpriced.marginImprovement).toBeNull()
     expect(fromUnpriced.spendDiff).toBe(2_250 - 500)
-    expect(fromUnpriced.annualSavings).toBe((2_250 - 500) * 2)
+    expect(fromUnpriced.savingsOverCases).toBe((2_250 - 500) * 2)
   })
 
   it("is the difference in margin points when both sides are priced", () => {
     const s = vendorSwitchScenario(row("A"), row("C"))
     expect(s.marginImprovement).toBeCloseTo(0, 9)
     expect(s.spendDiff).toBe(1_500)
-    expect(s.annualSavings).toBe(3_000)
+    expect(s.savingsOverCases).toBe(3_000)
   })
 })

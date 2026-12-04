@@ -55,6 +55,8 @@ import {
   estimatedCoverageSuffix,
   formatPricedMarginPct,
   pricedCoverageLabel,
+  surgeonMarginShown,
+  surgeonMarginWithheldNote,
 } from "@/lib/case-costing/priced-margin"
 import { contractedMarginNote } from "@/lib/case-costing/reimbursement-display"
 import {
@@ -62,7 +64,11 @@ import {
   procedureAvgMarginPerPricedCase,
   vendorSwitchScenario,
 } from "@/lib/case-costing/surgeon-comparison"
-import { formatCompliancePercent } from "@/lib/case-costing/compliance"
+import {
+  complianceBadgeVariant,
+  formatCompliancePercent,
+} from "@/lib/case-costing/compliance"
+import { savingsOverCasesLabel } from "@/lib/case-costing/case-costing-labels"
 
 const COLORS = [
   "#3b82f6",
@@ -377,7 +383,12 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                             )}
                             {estimatedCoverageSuffix(surgeon.estimatedCases)}
                           </div>
-                          {surgeon.estimatedCases > 0 && (
+                          {surgeonMarginWithheldNote(surgeon.pricedCases) && (
+                            <div className="text-xs text-muted-foreground">
+                              {surgeonMarginWithheldNote(surgeon.pricedCases)}
+                            </div>
+                          )}
+                          {surgeon.estimatedCases > 0 && surgeonMarginShown(surgeon.pricedCases) && (
                             <div className="text-xs text-muted-foreground">
                               {contractedMarginNote({
                                 contractedMarginPct: surgeon.contractedMarginPercent,
@@ -396,11 +407,9 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                             </span>
                           ) : (
                             <Badge
-                              variant={
-                                surgeon.contractComplianceRate >= 90
-                                  ? "default"
-                                  : "secondary"
-                              }
+                              variant={complianceBadgeVariant(
+                                surgeon.contractComplianceRate,
+                              )}
                             >
                               {formatCompliancePercent(surgeon.contractComplianceRate)}
                             </Badge>
@@ -581,12 +590,12 @@ function CompareSurgeonsContent({ facilityId }: { facilityId: string }) {
                           </div>
                           <div>
                             <span className="text-muted-foreground">
-                              Annual Savings ({surgeon.totalCases} cases):
+                              {savingsOverCasesLabel(surgeon.totalCases)}
                             </span>
                             <p className="font-medium text-green-600">
                               $
                               {Math.round(
-                                scenario.annualSavings
+                                scenario.savingsOverCases
                               ).toLocaleString()}
                             </p>
                           </div>

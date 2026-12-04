@@ -1,5 +1,6 @@
 "use client"
 
+import { complianceBand } from "@/lib/case-costing/compliance"
 import { AlertTriangle, Stethoscope } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
@@ -59,7 +60,7 @@ export function CaseCostingHero({
   const estimatedNote = estimatedCasesNote(estimatedCaseCount)
   const contractedOnly = contractedMarginNote({ contractedMarginPct, estimatedCaseCount })
   const complianceTone: "positive" | "negative" | "muted" =
-    onContractPct >= 80 ? "positive" : onContractPct >= 50 ? "muted" : "negative"
+    ({ good: "positive", fair: "muted", poor: "negative" } as const)[complianceBand(onContractPct)]
 
   return (
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">

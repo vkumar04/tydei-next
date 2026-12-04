@@ -16,13 +16,11 @@ export interface RebateOptimizerHeroStats {
 export interface RebateOptimizerHeroProps {
   stats: RebateOptimizerHeroStats
   bestOpportunity: RebateOpportunity | null
-  aiHeadline?: string | null
 }
 
 export function RebateOptimizerHero({
   stats,
   bestOpportunity,
-  aiHeadline,
 }: RebateOptimizerHeroProps) {
   const { totalProjected, totalPotential, highUrgency, contractCount } = stats
 
@@ -40,12 +38,11 @@ export function RebateOptimizerHero({
         : "bg-muted text-muted-foreground"
 
   const headline =
-    aiHeadline ??
-    (totalPotential > 0
+    totalPotential > 0
       ? `Up to ${formatCurrency(totalPotential)} in additional rebates across ${contractCount} contracts.`
       : contractCount > 0
         ? `Tracking ${contractCount} tiered rebate contracts.`
-        : "No tiered rebate contracts to optimize yet.")
+        : "No tiered rebate contracts to optimize yet."
 
   return (
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">

@@ -13,12 +13,6 @@ export interface FacilityRow {
   sharePct: number
 }
 
-export interface SimilarPair {
-  a: string
-  b: string
-  similarity: number
-}
-
 export interface MarketShareStats {
   totalCategories: number
   overallSharePct: number

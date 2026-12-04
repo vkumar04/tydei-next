@@ -90,9 +90,9 @@ export function PerformanceHero({
 
       <div className="mt-8 grid gap-6 border-y py-6 sm:grid-cols-2 lg:grid-cols-4">
         <HeroStat
-          label="Total Spend"
+          label="On-Contract Spend"
           value={formatPerfCurrency(totalActualSpend)}
-          sublabel={`${rangeLabel} · ${spendPct.toFixed(0)}% of ${formatPerfCurrency(totalTargetSpend)} annual target`}
+          sublabel={`${rangeLabel} · matched to your contracts · ${spendPct.toFixed(0)}% of ${formatPerfCurrency(totalTargetSpend)} annual target`}
           tone={spendPct >= 90 ? "positive" : "muted"}
         />
         <HeroStat

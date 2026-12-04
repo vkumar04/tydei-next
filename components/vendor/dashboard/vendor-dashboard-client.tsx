@@ -48,6 +48,7 @@ export function VendorDashboardClient({ vendorId, vendorName }: VendorDashboardC
         activeContracts={statsData?.activeContracts ?? 0}
         totalContracts={statsData?.totalContracts ?? 0}
         submittedForReview={statsData?.submittedForReview}
+        salesBasis={statsData?.salesBasis ?? "purchases"}
         salesTrailing12Mo={statsData?.salesTrailing12Mo ?? 0}
         totalSpend={statsData?.totalSpend ?? 0}
         totalRebates={statsData?.totalRebates ?? 0}

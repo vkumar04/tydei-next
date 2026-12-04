@@ -9,6 +9,7 @@ import {
 import { serialize } from "@/lib/serialize"
 import { isRebateEarnedInWindow } from "@/lib/contracts/rebate-earned-filter"
 import {
+  combineEarnedRateBases,
   earnedRebateRate,
   loadContractsMatchedDailySpend,
   loadContractsMatchedSpend,
@@ -292,14 +293,12 @@ export async function getVendorPerformance(_vendorId?: string): Promise<VendorPe
         to: now,
       })
     : new Map<string, DailySpend[]>()
-  let rateRebate = 0
-  let rateSpend = 0
-  for (const c of earningContracts) {
-    const basis = earnedRebateRate(c.rebates, dailySpend.get(c.id) ?? [], trailing12MoStart, now)
-    rateRebate += basis.rebateEarned
-    rateSpend += basis.periodSpend
-  }
-  const avgRebateRate = rateSpend > 0 ? (rateRebate / rateSpend) * 100 : 0
+  const avgRebateRate =
+    combineEarnedRateBases(
+      earningContracts.map((c) =>
+        earnedRebateRate(c.rebates, dailySpend.get(c.id) ?? [], trailing12MoStart, now),
+      ),
+    ).ratePct ?? 0
 
   const compliance = computeVendorCompliance({
     spend12Mo: totalSpend,

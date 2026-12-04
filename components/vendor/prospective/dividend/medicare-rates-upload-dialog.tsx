@@ -22,7 +22,7 @@ export function MedicareRatesUploadDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Upload Medicare rates"
-      description="Load a CMS ASC rate table. Expected columns: Procedure Group, CPT/HCPCS code, and Rate. Group names are matched to your payor volume case-insensitively; anything not in the file falls back to the built-in CY2025 national rates."
+      description="Load a CMS ASC rate table. Expected columns: Procedure Group, CPT/HCPCS code, and Rate. Group names are matched to your payor volume case-insensitively; anything not in the file falls back to the built-in illustrative default rates, which are not CMS published figures."
       endpoint="/api/import-medicare-rates"
       buildFields={() => (name.trim() ? { name: name.trim() } : null)}
       missingFieldsMessage="Give the rate set a name before importing, e.g. “CY2026 National”."

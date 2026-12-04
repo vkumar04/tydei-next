@@ -28,12 +28,12 @@ export const rebateInsightSchema = z.object({
   rationale: z
     .string()
     .describe(
-      "3-6 sentence reasoning with dollar figures, tier context, and the trade-off",
+      "3-6 sentence reasoning with tier context and the trade-off. Cite only dollar figures that appear in the input; never compute or estimate a new one.",
     ),
   impactDollars: z
     .number()
     .nullable()
-    .describe("Estimated rebate uplift in dollars, or null if not quantifiable"),
+    .describe("Always null: the page shows only computed figures"),
   confidence: rebateInsightConfidenceSchema,
   actionType: rebateInsightActionSchema,
   citedContractIds: z

@@ -37,7 +37,7 @@ export function VendorMarketShareChart({ data }: VendorMarketShareChartProps) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Your Market Share by Category</CardTitle>
+          <CardTitle>Share in Your Categories</CardTitle>
           <CardDescription>
             No spend recorded for this vendor in the last available COG
             window.
@@ -61,7 +61,7 @@ export function VendorMarketShareChart({ data }: VendorMarketShareChartProps) {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Your Market Share by Category</CardTitle>
+          <CardTitle>Share in Your Categories</CardTitle>
           <CardDescription>
             You have{" "}
             <span className="font-semibold text-foreground">
@@ -85,8 +85,8 @@ export function VendorMarketShareChart({ data }: VendorMarketShareChartProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Your Market Share by Category</CardTitle>
-        <CardDescription>Your sales as a share of facility category spend</CardDescription>
+        <CardTitle>Share in Your Categories</CardTitle>
+        <CardDescription>Your sales as a share of facility category spend, by category</CardDescription>
       </CardHeader>
       <CardContent>
         <ResponsiveContainer width="100%" height={280}>

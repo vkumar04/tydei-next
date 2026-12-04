@@ -14,24 +14,14 @@ import type { ContractPeriodRow } from "./report-columns"
 
 interface ReportTrendChartProps {
   data: ContractPeriodRow[]
-  metric: "totalSpend" | "rebateEarned" | "totalVolume"
-  reportType?: string
 }
 
-export function ReportTrendChart({ data, metric, reportType }: ReportTrendChartProps) {
+export function ReportTrendChart({ data }: ReportTrendChartProps) {
   const chartData = data.map((p) => ({
     period: p.periodStart.split("T")[0],
     spend: p.totalSpend,
     rebateEarned: p.rebateEarned,
-    rebateCollected: p.rebateCollected,
-    volume: p.totalVolume,
-    paymentExpected: p.paymentExpected,
-    paymentActual: p.paymentActual,
-    value: p[metric] ?? 0,
   }))
-
-  const isService = reportType === "service" || reportType === "capital"
-  const isTieIn = reportType === "tie_in"
 
   return (
     <div className="h-[300px]">
@@ -57,52 +47,18 @@ export function ReportTrendChart({ data, metric, reportType }: ReportTrendChartP
             }}
           />
           <Legend />
-          {isService ? (
-            <>
-              <Bar
-                dataKey="paymentExpected"
-                name="Expected Payment"
-                fill="var(--chart-2)"
-                radius={[4, 4, 0, 0]}
-              />
-              <Bar
-                dataKey="paymentActual"
-                name="Payments Made"
-                fill="var(--chart-1)"
-                radius={[4, 4, 0, 0]}
-              />
-            </>
-          ) : isTieIn ? (
-            <>
-              <Bar
-                dataKey="spend"
-                name="Monthly Spend"
-                fill="var(--chart-2)"
-                radius={[4, 4, 0, 0]}
-              />
-              <Bar
-                dataKey="rebateEarned"
-                name="Target Spend"
-                fill="var(--chart-1)"
-                radius={[4, 4, 0, 0]}
-              />
-            </>
-          ) : (
-            <>
-              <Bar
-                dataKey="spend"
-                name="Monthly Spend"
-                fill="var(--chart-2)"
-                radius={[4, 4, 0, 0]}
-              />
-              <Bar
-                dataKey="rebateEarned"
-                name="Rebate Earned"
-                fill="var(--chart-1)"
-                radius={[4, 4, 0, 0]}
-              />
-            </>
-          )}
+          <Bar
+            dataKey="spend"
+            name="Monthly Spend"
+            fill="var(--chart-2)"
+            radius={[4, 4, 0, 0]}
+          />
+          <Bar
+            dataKey="rebateEarned"
+            name="Rebate Earned"
+            fill="var(--chart-1)"
+            radius={[4, 4, 0, 0]}
+          />
         </BarChart>
       </ResponsiveContainer>
     </div>

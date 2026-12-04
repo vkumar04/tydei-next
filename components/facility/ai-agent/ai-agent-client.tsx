@@ -6,7 +6,6 @@ import {
   Lock,
   MessageSquare,
   Search,
-  ClipboardList,
 } from "lucide-react"
 import {
   Card,
@@ -16,7 +15,6 @@ import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ChatTab } from "./chat-tab"
 import { DocumentsTab } from "./documents-tab"
-import { ReportsTab } from "./reports-tab"
 
 export interface AIAgentContractOption {
   id: string
@@ -34,9 +32,7 @@ export function AIAgentClient({
   enabled,
   contracts,
 }: AIAgentClientProps) {
-  const [activeTab, setActiveTab] = useState<"chat" | "documents" | "reports">(
-    "chat",
-  )
+  const [activeTab, setActiveTab] = useState<"chat" | "documents">("chat")
 
   if (!enabled) {
     return (
@@ -84,7 +80,7 @@ export function AIAgentClient({
           <div>
             <h1 className="text-2xl font-bold tracking-tight">AI Assistant</h1>
             <p className="text-sm text-muted-foreground">
-              Chat, search documents, or generate reports powered by Claude
+              Chat with Claude or search your documents
             </p>
           </div>
         </div>
@@ -93,7 +89,7 @@ export function AIAgentClient({
       <Tabs
         value={activeTab}
         onValueChange={(v) =>
-          setActiveTab(v as "chat" | "documents" | "reports")
+          setActiveTab(v as "chat" | "documents")
         }
         className="flex-1 flex flex-col overflow-hidden"
       >
@@ -105,10 +101,6 @@ export function AIAgentClient({
           <TabsTrigger value="documents" className="gap-2">
             <Search className="h-4 w-4" />
             Documents
-          </TabsTrigger>
-          <TabsTrigger value="reports" className="gap-2">
-            <ClipboardList className="h-4 w-4" />
-            Reports
           </TabsTrigger>
         </TabsList>
 
@@ -123,9 +115,6 @@ export function AIAgentClient({
           <DocumentsTab facilityId={facilityId} contracts={contracts} />
         </TabsContent>
 
-        <TabsContent value="reports" className="flex-1 overflow-auto mt-0">
-          <ReportsTab contracts={contracts} />
-        </TabsContent>
       </Tabs>
     </div>
   )

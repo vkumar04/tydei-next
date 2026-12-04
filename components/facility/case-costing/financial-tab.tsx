@@ -90,7 +90,7 @@ export function FinancialTab({
               </span>
             </p>
           )}
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-3">
             <Stat
               label="Avg case cost"
               value={formatCurrency(averages?.avgCaseCost ?? 0)}
@@ -123,14 +123,6 @@ export function FinancialTab({
                     : facilityMarginPct > 0
                       ? "warn"
                       : "muted"
-              }
-            />
-            <Stat
-              label="Avg OR time"
-              value={
-                averages?.avgTimeInOrMinutes
-                  ? `${Math.round(averages.avgTimeInOrMinutes)} min`
-                  : "—"
               }
             />
           </div>

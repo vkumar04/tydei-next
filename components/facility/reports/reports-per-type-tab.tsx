@@ -79,29 +79,15 @@ interface ContractRow {
   periods: ContractPeriodRow[]
 }
 
-const TAB_TO_DETAIL_TYPE: Record<PerTypeTab, string> = {
-  usage: "usage",
-  capital: "capital",
-  service: "service",
-  tie_in: "tie_in",
-  grouped: "grouped",
-  pricing: "usage",
-}
-
-const DETAIL_METRIC = "totalSpend" as const
-
 interface ContractAggregate {
   id: string
   name: string
   vendor: string
   totalValue: number
   spend: number
-  volume: number
   rebateEarned: number
   rebateCollected: number
   rebateOutstanding: number
-  paymentExpected: number
-  paymentActual: number
   periodCount: number
 }
 
@@ -148,12 +134,9 @@ export function ReportsPerTypeTab({
         vendor: c.vendor,
         totalValue: c.totalValue,
         spend: periods.reduce((s, p) => s + p.totalSpend, 0),
-        volume: periods.reduce((s, p) => s + p.totalVolume, 0),
         rebateEarned: c.rebateEarnedCanonical,
         rebateCollected: c.rebateCollectedCanonical,
         rebateOutstanding: c.rebateOutstandingCanonical,
-        paymentExpected: periods.reduce((s, p) => s + p.paymentExpected, 0),
-        paymentActual: periods.reduce((s, p) => s + p.paymentActual, 0),
         periodCount: periods.length,
       }
     })
@@ -174,7 +157,6 @@ export function ReportsPerTypeTab({
   }
 
   if (drillDownContract) {
-    const detailType = TAB_TO_DETAIL_TYPE[tab]
     return (
       <div>
         <ReportContractHeader
@@ -198,19 +180,13 @@ export function ReportsPerTypeTab({
           <CardContent>
             <ReportPeriodTable
               periods={drillDownContract.periods}
-              reportType={detailType}
               canonicalTotals={{
                 rebateEarned: drillDownContract.rebateEarnedCanonical,
                 rebateCollected: drillDownContract.rebateCollectedCanonical,
               }}
-              capitalRemainingBalance={drillDownContract.capitalRemainingBalance}
             />
             <div className="mt-6">
-              <ReportTrendChart
-                data={drillDownContract.periods}
-                metric={DETAIL_METRIC}
-                reportType={detailType}
-              />
+              <ReportTrendChart data={drillDownContract.periods} />
             </div>
           </CardContent>
         </Card>
@@ -257,57 +233,57 @@ export function ReportsPerTypeTab({
   )
 }
 
+const REBATE_HEADERS = (
+  <>
+    <th
+      className="px-4 py-3 text-right font-medium"
+      title="Rebates whose pay period ended within the selected range"
+    >
+      Earned in Range
+    </th>
+    <th
+      className="px-4 py-3 text-right font-medium"
+      title="Collected so far on the rebates earned in the selected range"
+    >
+      Collected on Those Rebates
+    </th>
+    <th
+      className="px-4 py-3 text-right font-medium"
+      title="Earned in range minus collected on those rebates"
+    >
+      Uncollected
+    </th>
+  </>
+)
+
+function rebateCells(row: ContractAggregate) {
+  return (
+    <>
+      <td className="px-4 py-3 text-right">{formatCurrency(row.rebateEarned)}</td>
+      <td className="px-4 py-3 text-right">{formatCurrency(row.rebateCollected)}</td>
+      <td className="px-4 py-3 text-right">
+        <OutstandingAmount amount={row.rebateOutstanding} />
+      </td>
+    </>
+  )
+}
+
 function renderHeaders(tab: PerTypeTab) {
   switch (tab) {
     case "usage":
+    case "service":
+    case "tie_in":
       return (
         <>
           <th className="px-4 py-3 text-right font-medium">Spend</th>
-          <th className="px-4 py-3 text-right font-medium">Volume</th>
-          <th
-            className="px-4 py-3 text-right font-medium"
-            title="Rebates whose pay period ended within the selected range"
-          >
-            Earned in Range
-          </th>
-          <th
-            className="px-4 py-3 text-right font-medium"
-            title="Collected so far on the rebates earned in the selected range"
-          >
-            Collected on Those Rebates
-          </th>
-          <th
-            className="px-4 py-3 text-right font-medium"
-            title="Earned in range minus collected on those rebates"
-          >
-            Uncollected
-          </th>
+          {REBATE_HEADERS}
         </>
       )
     case "capital":
       return (
         <>
           <th className="px-4 py-3 text-right font-medium">Contract Value</th>
-          <th className="px-4 py-3 text-right font-medium">Payment Expected</th>
-          <th className="px-4 py-3 text-right font-medium">Payment Actual</th>
-          <th className="px-4 py-3 text-right font-medium">Variance</th>
-        </>
-      )
-    case "service":
-      return (
-        <>
-          <th className="px-4 py-3 text-right font-medium">Payment Expected</th>
-          <th className="px-4 py-3 text-right font-medium">Payment Actual</th>
-          <th className="px-4 py-3 text-right font-medium">Variance</th>
-        </>
-      )
-    case "tie_in":
-      return (
-        <>
-          <th className="px-4 py-3 text-right font-medium">Spend</th>
-          <th className="px-4 py-3 text-right font-medium">Volume</th>
-          <th className="px-4 py-3 text-right font-medium">Rebate Earned</th>
-          <th className="px-4 py-3 text-right font-medium">Payment Actual</th>
+          {REBATE_HEADERS}
         </>
       )
     case "grouped":
@@ -323,7 +299,6 @@ function renderHeaders(tab: PerTypeTab) {
         <>
           <th className="px-4 py-3 text-right font-medium">Spend</th>
           <th className="px-4 py-3 text-right font-medium">Contract Value</th>
-          <th className="px-4 py-3 text-right font-medium">Variance</th>
         </>
       )
   }
@@ -331,69 +306,20 @@ function renderHeaders(tab: PerTypeTab) {
 
 function renderCells(tab: PerTypeTab, row: ContractAggregate) {
   switch (tab) {
-    case "usage": {
-      return (
-        <>
-          <td className="px-4 py-3 text-right">{formatCurrency(row.spend)}</td>
-          <td className="px-4 py-3 text-right">
-            {row.volume.toLocaleString()}
-          </td>
-          <td className="px-4 py-3 text-right">
-            {formatCurrency(row.rebateEarned)}
-          </td>
-          <td className="px-4 py-3 text-right">
-            {formatCurrency(row.rebateCollected)}
-          </td>
-          <td className="px-4 py-3 text-right">
-            <OutstandingAmount amount={row.rebateOutstanding} />
-          </td>
-        </>
-      )
-    }
-    case "capital": {
-      const variance = row.paymentActual - row.paymentExpected
-      return (
-        <>
-          <td className="px-4 py-3 text-right">
-            {formatCurrency(row.totalValue)}
-          </td>
-          <td className="px-4 py-3 text-right">
-            {formatCurrency(row.paymentExpected)}
-          </td>
-          <td className="px-4 py-3 text-right">
-            {formatCurrency(row.paymentActual)}
-          </td>
-          <td className="px-4 py-3 text-right">{formatCurrency(variance)}</td>
-        </>
-      )
-    }
-    case "service": {
-      const variance = row.paymentActual - row.paymentExpected
-      return (
-        <>
-          <td className="px-4 py-3 text-right">
-            {formatCurrency(row.paymentExpected)}
-          </td>
-          <td className="px-4 py-3 text-right">
-            {formatCurrency(row.paymentActual)}
-          </td>
-          <td className="px-4 py-3 text-right">{formatCurrency(variance)}</td>
-        </>
-      )
-    }
+    case "usage":
+    case "service":
     case "tie_in":
       return (
         <>
           <td className="px-4 py-3 text-right">{formatCurrency(row.spend)}</td>
-          <td className="px-4 py-3 text-right">
-            {row.volume.toLocaleString()}
-          </td>
-          <td className="px-4 py-3 text-right">
-            {formatCurrency(row.rebateEarned)}
-          </td>
-          <td className="px-4 py-3 text-right">
-            {formatCurrency(row.paymentActual)}
-          </td>
+          {rebateCells(row)}
+        </>
+      )
+    case "capital":
+      return (
+        <>
+          <td className="px-4 py-3 text-right">{formatCurrency(row.totalValue)}</td>
+          {rebateCells(row)}
         </>
       )
     case "grouped":
@@ -401,22 +327,15 @@ function renderCells(tab: PerTypeTab, row: ContractAggregate) {
         <>
           <td className="px-4 py-3 text-right">{row.periodCount}</td>
           <td className="px-4 py-3 text-right">{formatCurrency(row.spend)}</td>
-          <td className="px-4 py-3 text-right">
-            {formatCurrency(row.rebateEarned)}
-          </td>
+          <td className="px-4 py-3 text-right">{formatCurrency(row.rebateEarned)}</td>
         </>
       )
-    case "pricing": {
-      const variance = row.spend - row.totalValue
+    case "pricing":
       return (
         <>
           <td className="px-4 py-3 text-right">{formatCurrency(row.spend)}</td>
-          <td className="px-4 py-3 text-right">
-            {formatCurrency(row.totalValue)}
-          </td>
-          <td className="px-4 py-3 text-right">{formatCurrency(variance)}</td>
+          <td className="px-4 py-3 text-right">{formatCurrency(row.totalValue)}</td>
         </>
       )
-    }
   }
 }
