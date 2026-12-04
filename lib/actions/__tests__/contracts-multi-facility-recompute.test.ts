@@ -36,6 +36,7 @@ vi.mock("@/lib/db", () => {
       delete: deleteMock,
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       updateManyAndReturn: vi.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
       findUniqueOrThrow: findUniqueOrThrowMock,
       findUnique: findUniqueMock,
       findFirst: findFirstMock,

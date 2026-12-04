@@ -170,13 +170,6 @@ async function materializePending(
   const contract = await prisma.$transaction(
     async (tx) => {
       await raiseStatementTimeout(tx)
-      if (tieInCapitalContractId != null && facilityId) {
-        await recheckTieInCapitalLinkInTransaction(tx, {
-          targetContractId: tieInCapitalContractId,
-          facilityId,
-          vendorId: pending.vendorId,
-        })
-      }
       const contract = await tx.contract.create({
         data: {
           name: pending.contractName,
@@ -422,6 +415,14 @@ async function materializePending(
         throw new StaleReviewError(
           "This submission changed state while it was being approved (someone else approved or withdrew it). No duplicate contract was created — reload and try again.",
         )
+      }
+
+      if (tieInCapitalContractId != null && facilityId) {
+        await recheckTieInCapitalLinkInTransaction(tx, {
+          targetContractId: tieInCapitalContractId,
+          facilityId,
+          vendorId: pending.vendorId,
+        })
       }
 
       return contract

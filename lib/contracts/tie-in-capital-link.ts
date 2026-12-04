@@ -106,11 +106,30 @@ export async function resolveVendorTieInCapitalReference(
 
 type LockingContractClient = Pick<Prisma.TransactionClient, "contract" | "$executeRaw">
 
+export type ContractRowLock = { id: string; mode: "update" | "share" }
+
+export async function lockContractRows(
+  tx: Pick<Prisma.TransactionClient, "$executeRaw">,
+  locks: readonly ContractRowLock[],
+): Promise<void> {
+  const modes = new Map<string, ContractRowLock["mode"]>()
+  for (const lock of locks) {
+    modes.set(lock.id, modes.get(lock.id) === "update" ? "update" : lock.mode)
+  }
+  for (const id of [...modes.keys()].sort()) {
+    if (modes.get(id) === "update") {
+      await tx.$executeRaw`SELECT 1 FROM "contract" WHERE "id" = ${id} FOR UPDATE`
+    } else {
+      await tx.$executeRaw`SELECT 1 FROM "contract" WHERE "id" = ${id} FOR SHARE`
+    }
+  }
+}
+
 export async function recheckTieInCapitalLinkInTransaction(
   tx: LockingContractClient,
   input: Parameters<typeof assertTieInCapitalLinkForFacility>[1],
 ): Promise<string> {
-  await tx.$executeRaw`SELECT 1 FROM "contract" WHERE "id" = ${input.targetContractId} FOR SHARE`
+  await lockContractRows(tx, [{ id: input.targetContractId, mode: "share" }])
   return assertTieInCapitalLinkForFacility(tx, input)
 }
 
@@ -126,8 +145,17 @@ export function capitalChangeStrandsTieInLinks(
 export async function unlinkIncomingTieInLinks(
   tx: LockingContractClient,
   capitalContractId: string,
+  alsoLock: readonly ContractRowLock[] = [],
 ): Promise<string[]> {
-  await tx.$executeRaw`SELECT 1 FROM "contract" WHERE "id" = ${capitalContractId} FOR UPDATE`
+  const linked = await tx.contract.findMany({
+    where: { tieInCapitalContractId: capitalContractId },
+    select: { id: true },
+  })
+  await lockContractRows(tx, [
+    { id: capitalContractId, mode: "update" },
+    ...linked.map((c) => ({ id: c.id, mode: "update" as const })),
+    ...alsoLock,
+  ])
   const cleared = await tx.contract.updateManyAndReturn({
     where: { tieInCapitalContractId: capitalContractId },
     data: { tieInCapitalContractId: null },
@@ -139,7 +167,12 @@ export async function unlinkIncomingTieInLinks(
 export function tieInSiblingContractWhere(capital: {
   id: string
   facilityId: string | null
+  vendorId: string
 }): Prisma.ContractWhereInput {
   if (!capital.facilityId) return { id: { in: [] } }
-  return { tieInCapitalContractId: capital.id, facilityId: capital.facilityId }
+  return {
+    tieInCapitalContractId: capital.id,
+    facilityId: capital.facilityId,
+    vendorId: capital.vendorId,
+  }
 }

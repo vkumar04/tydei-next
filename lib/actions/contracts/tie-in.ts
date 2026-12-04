@@ -23,6 +23,7 @@ import {
 } from "@/lib/contracts/contract-facility-scope"
 import {
   CAPITAL_SPLIT_CONTRACT_SELECT,
+  attachTieInCapitalTargets,
   splitCollectedRebates,
   sumRebateAppliedToCapital,
   type CapitalApplicationContract,
@@ -235,7 +236,11 @@ export async function getContractCapitalSchedule(
         contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
       },
     })
-    allRebates.push(...siblingRebates)
+    allRebates.push(
+      ...attachTieInCapitalTargets(siblingRebates, [
+        { id: contract.id, vendorId: contract.vendorId, facilityId: contract.facilityId },
+      ]),
+    )
     if (contract.rebates.length > 0) {
       allRebates.push(...tagContract(contract.rebates, contract))
     }
@@ -499,7 +504,11 @@ export async function getVendorContractCapitalSchedule(
         contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
       },
     })
-    allRebates.push(...siblingRebates)
+    allRebates.push(
+      ...attachTieInCapitalTargets(siblingRebates, [
+        { id: contract.id, vendorId: contract.vendorId, facilityId: contract.facilityId },
+      ]),
+    )
     if (contract.rebates.length > 0) {
       allRebates.push(...tagContract(contract.rebates, contract))
     }
@@ -577,6 +586,7 @@ const PROJECTION_SELECT = {
   id: true,
   name: true,
   contractType: true,
+  vendorId: true,
   effectiveDate: true,
   expirationDate: true,
   facilityId: true,

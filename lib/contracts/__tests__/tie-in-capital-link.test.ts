@@ -14,6 +14,7 @@ import {
   TIE_IN_REFERENCE_NOT_FOUND_MESSAGE,
   TieInLinkError,
   capitalChangeStrandsTieInLinks,
+  lockContractRows,
   recheckTieInCapitalLinkInTransaction,
   tieInSiblingContractWhere,
   unlinkIncomingTieInLinks,
@@ -202,15 +203,28 @@ describe("resolveVendorTieInCapitalReference (vendor submission)", () => {
 })
 
 describe("tieInSiblingContractWhere (every capital schedule read)", () => {
-  it("reads only tie-ins owned by the capital contract's own facility", () => {
-    expect(tieInSiblingContractWhere({ id: "cap-a", facilityId: "fac-1" })).toEqual({
+  it("reads only tie-ins of the capital contract's own facility and vendor", () => {
+    expect(tieInSiblingContractWhere({ id: "cap-a", facilityId: "fac-1", vendorId: "v-a" })).toEqual({
       tieInCapitalContractId: "cap-a",
       facilityId: "fac-1",
+      vendorId: "v-a",
     })
   })
 
+  it("leaves out a tie-in stranded by an earlier vendor change", () => {
+    const rows: Row[] = [
+      { id: "tie-ok", contractNumber: null, facilityId: "fac-1", vendorId: "v-a", vendorDivisionId: null, contractType: "tie_in", contractFacilities: [] },
+      { id: "tie-stranded", contractNumber: null, facilityId: "fac-1", vendorId: "v-b", vendorDivisionId: null, contractType: "tie_in", contractFacilities: [] },
+    ]
+    const where = tieInSiblingContractWhere({ id: "cap-a", facilityId: "fac-1", vendorId: "v-a" })
+    const linked = rows.map((r) => ({ ...r, tieInCapitalContractId: "cap-a" }))
+    expect(linked.filter((r) => matches(r as Row, where)).map((r) => r.id)).toEqual(["tie-ok"])
+  })
+
   it("reads nothing for a capital contract with no owning facility", () => {
-    expect(tieInSiblingContractWhere({ id: "cap-a", facilityId: null })).toEqual({ id: { in: [] } })
+    expect(tieInSiblingContractWhere({ id: "cap-a", facilityId: null, vendorId: "v-a" })).toEqual({
+      id: { in: [] },
+    })
   })
 })
 
@@ -241,6 +255,10 @@ function lockingTx(rows: Row[]) {
       findFirst: vi.fn(async ({ where }: { where: unknown }) => {
         order.push("read")
         return rows.find((r) => matches(r, where)) ?? null
+      }),
+      findMany: vi.fn(async () => {
+        order.push("find")
+        return [{ id: "tie-1" }]
       }),
       updateManyAndReturn: vi.fn(async () => {
         order.push("clear")
@@ -281,10 +299,10 @@ describe("recheckTieInCapitalLinkInTransaction", () => {
 })
 
 describe("unlinkIncomingTieInLinks", () => {
-  it("locks the capital contract for update, then clears every link to it and returns the ids", async () => {
+  it("locks the capital contract and its linked contracts for update in id order, then clears every link", async () => {
     const { tx, order, raw } = lockingTx([])
     await expect(unlinkIncomingTieInLinks(tx, "cap-a")).resolves.toEqual(["tie-1"])
-    expect(order).toEqual(["update:cap-a", "clear"])
+    expect(order).toEqual(["find", "update:cap-a", "update:tie-1", "clear"])
     expect(raw.contract.updateManyAndReturn).toHaveBeenCalledWith({
       where: { tieInCapitalContractId: "cap-a" },
       data: { tieInCapitalContractId: null },
@@ -321,5 +339,34 @@ describe("tie-in sibling reads go through the helper", () => {
     }
     for (const dir of ["lib", "app", "components", "hooks"]) await walk(path.join(root, dir))
     expect(offenders).toEqual([])
+  })
+})
+
+describe("lockContractRows", () => {
+  it("locks in id order, once per row, with update winning over share", async () => {
+    const { tx, order } = lockingTx([])
+    await lockContractRows(tx, [
+      { id: "c-9", mode: "update" },
+      { id: "c-1", mode: "share" },
+      { id: "c-9", mode: "share" },
+      { id: "c-5", mode: "share" },
+      { id: "c-5", mode: "update" },
+    ])
+    expect(order).toEqual(["share:c-1", "update:c-5", "update:c-9"])
+  })
+
+  it("takes the first lock on the same row for two contracts linking to each other, so they cannot deadlock", async () => {
+    const a = lockingTx([])
+    const b = lockingTx([])
+    await lockContractRows(a.tx, [
+      { id: "cap-x", mode: "update" },
+      { id: "cap-y", mode: "share" },
+    ])
+    await lockContractRows(b.tx, [
+      { id: "cap-y", mode: "update" },
+      { id: "cap-x", mode: "share" },
+    ])
+    expect(a.order[0]?.split(":")[1]).toBe("cap-x")
+    expect(b.order[0]?.split(":")[1]).toBe("cap-x")
   })
 })

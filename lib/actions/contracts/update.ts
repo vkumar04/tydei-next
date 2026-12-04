@@ -30,7 +30,9 @@ import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import {
   assertTieInCapitalLinkForFacility,
   capitalChangeStrandsTieInLinks,
+  lockContractRows,
   recheckTieInCapitalLinkInTransaction,
+  type ContractRowLock,
   TieInLinkError,
   unlinkIncomingTieInLinks,
 } from "@/lib/contracts/tie-in-capital-link"
@@ -261,16 +263,29 @@ async function _updateContractImpl(
         : (data.marketShareCommitmentByCategory as Prisma.InputJsonValue)
 
   const { contract, unlinkedIds } = await prisma.$transaction(async (tx) => {
-    if (typeof nextTieInLink === "string") {
+    const linkTarget = typeof nextTieInLink === "string" ? nextTieInLink : null
+    const rowLocks: ContractRowLock[] = linkTarget
+      ? [
+          { id, mode: "update" },
+          { id: linkTarget, mode: "share" },
+        ]
+      : []
+    let unlinked: string[] = []
+    if (strandsIncomingLinks) unlinked = await unlinkIncomingTieInLinks(tx, id, rowLocks)
+    else await lockContractRows(tx, rowLocks)
+    if (linkTarget) {
+      const current = await tx.contract.findUniqueOrThrow({
+        where: contractOwnershipWhere(id, facility.id),
+        select: { vendorId: true, facilityId: true, tieInCapitalContractId: true },
+      })
       await recheckTieInCapitalLinkInTransaction(tx, {
-        targetContractId: nextTieInLink,
+        targetContractId: linkTarget,
         facilityId: facility.id,
-        vendorId: data.vendorId ?? storedLink.vendorId,
+        vendorId: data.vendorId ?? current.vendorId,
         contractId: id,
-        ownerFacilityId: storedLink.facilityId,
+        ownerFacilityId: current.facilityId,
       })
     }
-    const unlinked = strandsIncomingLinks ? await unlinkIncomingTieInLinks(tx, id) : []
 
     if (data.facilityIds !== undefined) {
       await tx.contractFacility.deleteMany({ where: { contractId: id } })

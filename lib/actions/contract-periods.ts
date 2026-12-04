@@ -46,7 +46,7 @@ async function revalidateCapitalRoutes(contractId: string): Promise<void> {
   try {
     const c = await prisma.contract.findUnique({
       where: { id: contractId },
-      select: { tieInCapitalContractId: true, facilityId: true },
+      select: { tieInCapitalContractId: true, facilityId: true, vendorId: true },
     })
     revalidatePath(`/dashboard/contracts/${contractId}`)
     await invalidateContractAnalytics(contractId)
@@ -56,7 +56,9 @@ async function revalidateCapitalRoutes(contractId: string): Promise<void> {
       await invalidateContractAnalytics(c.tieInCapitalContractId)
     }
     const siblings = await prisma.contract.findMany({
-      where: tieInSiblingContractWhere({ id: contractId, facilityId: c?.facilityId ?? null }),
+      where: c
+        ? tieInSiblingContractWhere({ id: contractId, facilityId: c.facilityId, vendorId: c.vendorId })
+        : { id: { in: [] } },
       select: { id: true },
     })
     for (const s of siblings) {

@@ -921,7 +921,7 @@ never the test.
   (`lib/contracts/rebate-capital-filter.ts`), which wrap the canonical earned
   and collected reducers and return `{ cash, capitalPaydown, total }`; render
   it with `RebateCapitalBreakdown` and keep the combined total visible. The
-  rebate query selects `contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }`. The
+  rebate query selects `contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }` and passes the rows through `loadTieInCapitalTargets`. The
   contract header's "applied to capital · cash rebate" line uses the same rule:
   the capital schedule returns `rebateCapitalSplit` (`splitCollectedRebates`) and
   `TieInRebateSplit` prints it, so a tie-in rebate stays capital paydown even
@@ -938,24 +938,44 @@ never the test.
   case-insensitive, among capital contracts the vendor is primary on, can
   see by division, and the submission's facility owns). Every capital
   schedule read takes siblings through `tieInSiblingContractWhere` (same
-  link, `facilityId` equal to the capital contract's); vendor reads add
-  `contractsPrimaryOwnedByVendor`. A link failure is a `TieInLinkError`;
+  link, and `facilityId` and `vendorId` equal to the capital contract's);
+  vendor reads add `contractsPrimaryOwnedByVendor`. The cash / capital split
+  applies the same rule: `isCapitalAppliedContract` counts a linked contract
+  only when its loaded target (`loadTieInCapitalTargets` on the surface,
+  `attachTieInCapitalTargets` when the target is in hand) has the same
+  vendor and facility, and throws when a linked row's target was never
+  loaded. So a link stranded by an older vendor change is cash on both. A
+  link failure is a `TieInLinkError`;
   approval returns it as `{ ok: false, code: "tie_in_link" }`. An update
   re-checks the link only when the link or the vendor actually changes; a
   vendor change that strands the stored link clears it and returns
-  `tieInCapitalLinkCleared` instead of refusing the save. A write that sets a
-  link re-checks it inside its transaction with
-  `recheckTieInCapitalLinkInTransaction` (a `FOR SHARE` lock on the target).
-  Deleting a contract, or changing a capital contract's vendor or moving its
-  type away from `capital` (`capitalChangeStrandsTieInLinks`), clears every
-  link to it in the same transaction through `unlinkIncomingTieInLinks` (a
-  `FOR UPDATE` lock on the capital contract first, so a concurrent link either
-  lands before and is cleared, or waits and is refused), audits the cleared
-  ids, invalidates those contracts' analytics, and the update returns
-  `tieInLinksUnlinked` for a warning toast (`tieInLinksUnlinkedNotice`). The
-  update audit records every link change as `{ from, to }`. The vendor clears a
-  submission's reference with `tieInContractId: null` or `""`. Guarded by
-  `scanTieInLinkWrites` in `server-action-auth-scope-scanner.test.ts`.
+  `tieInCapitalLinkCleared` instead of refusing the save.
+  - **Row locks.** A new link writer calls
+    `recheckTieInCapitalLinkInTransaction` (a `FOR SHARE` lock on the
+    target, then the full check on `tx`) as the first statement in its
+    transaction. `updateContract` first locks its own row `FOR UPDATE` and
+    the target `FOR SHARE` through `lockContractRows`, which always locks
+    in id order (so two contracts linking to each other cannot deadlock),
+    and re-reads its own vendor and owner inside the transaction. Approval
+    is the one exception: it re-checks as the last statement before commit,
+    because a row lock lasts until commit and approval's transaction is long
+    (up to 120s), which would make a concurrent delete wait past its 30s
+    statement timeout.
+  - **Unlinking.** Deleting a contract, or changing a capital contract's
+    vendor or moving its type away from `capital`
+    (`capitalChangeStrandsTieInLinks`), clears every link to it in the same
+    transaction through `unlinkIncomingTieInLinks`. That function locks the
+    capital contract and the currently linked contracts `FOR UPDATE` in id
+    order, then clears by the link column alone, across facilities, so links
+    from before the facility rule are removed too. A concurrent link either
+    lands first and is cleared, or waits and is refused. The caller audits
+    the cleared ids and invalidates those contracts' analytics, and the
+    update returns `tieInLinksUnlinked` for a warning toast
+    (`tieInLinksUnlinkedNotice`).
+  - The update audit records every link change as `{ from, to }`. The vendor
+    clears a submission's reference with `tieInContractId: null` or `""`.
+    Guarded by `scanTieInLinkWrites` in
+    `server-action-auth-scope-scanner.test.ts`.
 - **A carve-out needs a carve-out term.** Pricing rows may carry a
   `carveOutPercent`, but nothing is carved until the contract has a
   `carve_out` term: every reader goes through `carveOutSpendExclusionFrom` /

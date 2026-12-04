@@ -14,6 +14,7 @@ import { serialize } from "@/lib/serialize"
 import { loadVendorMarketShare } from "@/lib/vendor/market-share"
 import {
   CAPITAL_SPLIT_CONTRACT_SELECT,
+  loadTieInCapitalTargets,
   splitEarnedRebatesLifetime,
 } from "@/lib/contracts/rebate-capital-filter"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
@@ -64,7 +65,7 @@ async function computeVendorDashboardStats(
         payPeriodEnd: true,
         contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
       },
-    }),
+    }).then((rows) => loadTieInCapitalTargets(prisma, rows)),
     prisma.contract.groupBy({
       by: ["facilityId"],
       where: {

@@ -26,6 +26,10 @@ vi.mock("@/lib/db", () => {
       findUniqueOrThrow: findUniqueOrThrowMock,
       delete: deleteMock,
       updateManyAndReturn: updateManyMock,
+      findMany: vi.fn(async () => {
+        order.push("find-linked")
+        return [{ id: "tie-2" }, { id: "tie-1" }]
+      }),
     },
     $executeRaw: lockMock,
   }
@@ -183,10 +187,20 @@ describe("deleteContract clears tie-in links to the deleted contract", () => {
       data: { tieInCapitalContractId: null },
       select: { id: true },
     })
-    expect(order.slice(0, 5)).toEqual(["tx-begin", "lock", "unlink", "delete", "tx-commit"])
-    const lockSql = (lockMock.mock.calls[0]![0] as TemplateStringsArray).join("?")
-    expect(lockSql).toMatch(/FOR UPDATE/)
-    expect(lockMock.mock.calls[0]![1]).toBe("c-1")
+    expect(order.slice(0, 8)).toEqual([
+      "tx-begin",
+      "find-linked",
+      "lock",
+      "lock",
+      "lock",
+      "unlink",
+      "delete",
+      "tx-commit",
+    ])
+    for (const call of lockMock.mock.calls) {
+      expect((call[0] as TemplateStringsArray).join("?")).toMatch(/FOR UPDATE/)
+    }
+    expect(lockMock.mock.calls.map((c) => c[1])).toEqual(["c-1", "tie-1", "tie-2"])
     expect(vi.mocked(logAudit).mock.calls[0]![0]).toMatchObject({
       action: "contract.deleted",
       metadata: { tieInLinksCleared: 2, tieInLinksClearedContractIds: ["tie-1", "tie-2"] },

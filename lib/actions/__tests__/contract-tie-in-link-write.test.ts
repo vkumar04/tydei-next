@@ -9,11 +9,13 @@ const {
   findUniqueOrThrowMock,
   findUniqueMock,
   executeRawMock,
+  linkedMock,
   unlinkMock,
   calls,
   targets,
 } = vi.hoisted(() => ({
   executeRawMock: vi.fn(),
+  linkedMock: vi.fn(),
   unlinkMock: vi.fn(),
   calls: [] as string[],
   findUniqueMock: vi.fn(),
@@ -33,6 +35,7 @@ vi.mock("@/lib/db", () => {
       findUniqueOrThrow: findUniqueOrThrowMock,
       findUnique: findUniqueMock,
       updateManyAndReturn: unlinkMock,
+      findMany: linkedMock,
     },
     $executeRaw: executeRawMock,
     contractFacility: {
@@ -125,6 +128,10 @@ beforeEach(() => {
   })
   unlinkMock.mockImplementation(async () => {
     calls.push("unlink")
+    return []
+  })
+  linkedMock.mockImplementation(async () => {
+    calls.push("find-linked")
     return []
   })
   createMock.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
@@ -271,11 +278,33 @@ describe("updateContract tie-in capital link", () => {
     })
   })
 
-  it("re-checks a new link under a share lock on the target inside the write transaction", async () => {
+  it("locks its own row and the target in id order, then re-checks the link inside the write transaction", async () => {
     storedLink.tieInCapitalContractId = null
     const { updateContract } = await import("@/lib/actions/contracts/update")
     await updateContract("c-1", { tieInCapitalContractId: "cap-a" })
-    expect(calls).toEqual(["check", "lock:share:cap-a", "check", "update"])
+    expect(calls).toEqual([
+      "check",
+      "lock:update:c-1",
+      "lock:share:cap-a",
+      "lock:share:cap-a",
+      "check",
+      "update",
+    ])
+  })
+
+  it("re-reads its own vendor under the lock, so a vendor change committed meanwhile is refused", async () => {
+    storedLink.tieInCapitalContractId = null
+    let reads = 0
+    findUniqueOrThrowMock.mockImplementation(async ({ select }: { select: Record<string, unknown> }) => {
+      if (!("tieInCapitalContractId" in select)) return existingSnapshot
+      reads += 1
+      return reads === 1 ? storedLink : { ...storedLink, vendorId: "v-b" }
+    })
+    const { updateContract } = await import("@/lib/actions/contracts/update")
+    await expect(updateContract("c-1", { tieInCapitalContractId: "cap-a" })).rejects.toThrow(
+      TIE_IN_LINK_OTHER_VENDOR_MESSAGE,
+    )
+    expect(updateMock).not.toHaveBeenCalled()
   })
 
   it("refuses the save when the target stopped being a capital contract before the write", async () => {
@@ -314,6 +343,10 @@ describe("updateContract on a capital contract with incoming tie-in links", () =
       calls.push("unlink")
       return [{ id: "tie-1" }, { id: "tie-2" }]
     })
+    linkedMock.mockImplementation(async () => {
+      calls.push("find-linked")
+      return [{ id: "tie-1" }]
+    })
   })
 
   it.each([
@@ -322,7 +355,7 @@ describe("updateContract on a capital contract with incoming tie-in links", () =
   ])("unlinks every incoming link in the same transaction when %s", async (_label, patch, reason) => {
     const { updateContract } = await import("@/lib/actions/contracts/update")
     const result = await updateContract("cap-a", patch)
-    expect(calls).toEqual(["lock:update:cap-a", "unlink", "update"])
+    expect(calls).toEqual(["find-linked", "lock:update:cap-a", "lock:update:tie-1", "unlink", "update"])
     expect(unlinkMock).toHaveBeenCalledWith({
       where: { tieInCapitalContractId: "cap-a" },
       data: { tieInCapitalContractId: null },

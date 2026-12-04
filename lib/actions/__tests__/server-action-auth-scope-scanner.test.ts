@@ -785,8 +785,8 @@ describe("tie-in capital link writes are checked", () => {
       "  const link = await assertTieInCapitalLinkForFacility(prisma, args)",
       "  await prisma.contract.update({ where: { id }, data: { tieInCapitalContractId: link } })",
       "}",
-      "  async function uncheckedEdit(data: Input) {",
-      "    await prisma.contract.update({ where: { id }, data: { tieInCapitalContractId: data.link } })",
+      "  async function uncheckedEdit(link: string) {",
+      "    await prisma.contract.update({ where: { id }, data: { tieInCapitalContractId: link } })",
       "  }",
     ].join("\n")
     expect(scanTieInLinkWrites("x.ts", indented).map((h) => h.line)).toEqual([6])

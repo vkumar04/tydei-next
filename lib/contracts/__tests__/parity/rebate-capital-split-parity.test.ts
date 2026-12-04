@@ -26,8 +26,11 @@ vi.mock("@/lib/actions/auth", () => ({
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  TIE_IN_CAPITAL_TARGET_NOT_LOADED,
+  attachTieInCapitalTargets,
   isCapitalAppliedContract,
   isCapitalAppliedContractType,
+  loadTieInCapitalTargets,
   splitCollectedRebates,
   splitEarnedRebatesLifetime,
   splitRebatesByCapital,
@@ -49,6 +52,7 @@ import {
 } from "@/lib/dashboard/rebate-agg"
 import { buildReportOverview } from "@/lib/reports/overview-core"
 import { getContractCapitalSchedule } from "@/lib/actions/contracts/tie-in"
+import { tieInSiblingContractWhere } from "@/lib/contracts/tie-in-capital-link"
 
 const TODAY = new Date("2026-12-03T12:00:00Z")
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..")
@@ -159,16 +163,23 @@ describe("cash rebates vs capital paydown split", () => {
   })
 
   it("counts a usage contract linked to a capital contract as capital paydown, as the capital schedule does", () => {
+    const target = { id: "c-capital", vendorId: "v-1", facilityId: "fac-1" }
     const linked = [
       {
-        contract: { contractType: "usage", tieInCapitalContractId: "c-capital" },
+        contract: {
+          contractType: "usage",
+          tieInCapitalContractId: "c-capital",
+          vendorId: "v-1",
+          facilityId: "fac-1",
+          tieInCapitalTarget: target,
+        },
         payPeriodEnd: new Date("2026-03-31"),
         rebateEarned: 900,
         collectionDate: new Date("2026-04-10"),
         rebateCollected: 700,
       },
       {
-        contract: { contractType: "usage", tieInCapitalContractId: null },
+        contract: { contractType: "usage", tieInCapitalContractId: null, vendorId: "v-1", facilityId: "fac-1" },
         payPeriodEnd: new Date("2026-03-31"),
         rebateEarned: 100,
         collectionDate: new Date("2026-04-10"),
@@ -191,9 +202,58 @@ describe("cash rebates vs capital paydown split", () => {
     })
   })
 
+  it("counts a link stranded by a vendor change, or pointing at another facility, as cash on the split and off the schedule", () => {
+    const target = { id: "c-capital", vendorId: "v-1", facilityId: "fac-1" }
+    const rows = [
+      { id: "ok", vendorId: "v-1", facilityId: "fac-1" },
+      { id: "stranded-vendor", vendorId: "v-2", facilityId: "fac-1" },
+      { id: "other-facility", vendorId: "v-1", facilityId: "fac-2" },
+    ].map((c) => ({
+      contractId: c.id,
+      contract: { contractType: "usage", tieInCapitalContractId: "c-capital", vendorId: c.vendorId, facilityId: c.facilityId },
+      collectionDate: new Date("2026-04-10"),
+      rebateCollected: 100,
+    }))
+    const attached = attachTieInCapitalTargets(rows, [target])
+    expect(splitCollectedRebates(attached)).toEqual({ cash: 200, capitalPaydown: 100, total: 300 })
+    const where = tieInSiblingContractWhere(target)
+    const onSchedule = rows.filter(
+      (r) =>
+        r.contract.tieInCapitalContractId === (where as { tieInCapitalContractId: string }).tieInCapitalContractId &&
+        r.contract.vendorId === (where as { vendorId: string }).vendorId &&
+        r.contract.facilityId === (where as { facilityId: string }).facilityId,
+    )
+    expect(onSchedule.map((r) => r.contractId)).toEqual(
+      attached.filter((r) => isCapitalAppliedContract(r.contract)).map((r) => r.contractId),
+    )
+    expect(isCapitalAppliedContract({ ...rows[0]!.contract, tieInCapitalTarget: null })).toBe(false)
+  })
+
+  it("refuses to classify a linked row whose capital target was never loaded", () => {
+    expect(() =>
+      isCapitalAppliedContract({ contractType: "usage", tieInCapitalContractId: "c-capital", vendorId: "v-1", facilityId: "fac-1" }),
+    ).toThrow(TIE_IN_CAPITAL_TARGET_NOT_LOADED)
+  })
+
+  it("loads capital targets only for linked rows that are not themselves capital-applied", async () => {
+    const findMany = vi.fn(async () => [{ id: "c-capital", vendorId: "v-2", facilityId: "fac-1" }])
+    const rows = await loadTieInCapitalTargets({ contract: { findMany } }, [
+      { contract: { contractType: "usage", tieInCapitalContractId: "c-capital", vendorId: "v-1", facilityId: "fac-1" } },
+      { contract: { contractType: "tie_in", tieInCapitalContractId: "c-other", vendorId: "v-1", facilityId: "fac-1" } },
+      { contract: { contractType: "usage", tieInCapitalContractId: null } },
+    ])
+    expect(findMany).toHaveBeenCalledWith({
+      where: { id: { in: ["c-capital"] } },
+      select: { id: true, vendorId: true, facilityId: true },
+    })
+    expect(rows.map((r) => isCapitalAppliedContract(r.contract))).toEqual([false, true, false])
+  })
+
   it("reads sibling rebates into the capital schedule by the same link the split uses", () => {
     const link = readFileSync(join(ROOT, "lib/contracts/tie-in-capital-link.ts"), "utf8")
-    expect(link).toContain("tieInCapitalContractId: capital.id, facilityId: capital.facilityId")
+    expect(link).toContain("tieInCapitalContractId: capital.id")
+    expect(link).toContain("facilityId: capital.facilityId")
+    expect(link).toContain("vendorId: capital.vendorId")
     for (const file of ["lib/actions/contracts/tie-in.ts", "lib/actions/vendor-reports/report-data.ts"]) {
       const src = readFileSync(join(ROOT, file), "utf8")
       expect(src).toContain("tieInSiblingContractWhere(contract)")
@@ -202,6 +262,7 @@ describe("cash rebates vs capital paydown split", () => {
     const filter = readFileSync(join(ROOT, "lib/contracts/rebate-capital-filter.ts"), "utf8")
     expect(filter).toContain("contract.tieInCapitalContractId")
     expect(filter).toContain("tieInCapitalContractId: true")
+    expect(filter).toContain("target.vendorId === contract.vendorId")
   })
 
   it("treats a row without a contract type as cash", () => {
@@ -223,6 +284,7 @@ describe("cash rebates vs capital paydown split", () => {
       const src = readFileSync(join(ROOT, file), "utf8")
       expect(src).toContain(helper)
       expect(src).toContain("contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }")
+      expect(src).toContain("loadTieInCapitalTargets(prisma, rows)")
     }
     const core = readFileSync(join(ROOT, "lib/reports/overview-core.ts"), "utf8")
     expect(core).toContain("splitEarnedRebatesLifetime")
@@ -318,14 +380,20 @@ describe("cash rebates vs capital paydown split", () => {
         {
           collectionDate: new Date("2026-05-10T00:00:00Z"),
           rebateCollected: 700,
-          contract: { contractType: "usage", tieInCapitalContractId: "c-cap" },
+          contract: { contractType: "usage", tieInCapitalContractId: "c-cap", vendorId: "v-1", facilityId: "fac-1" },
         },
       ]
       const result = await getContractCapitalSchedule("c-cap")
       const dashboard = splitCollectedRebates([
         { contract: { contractType: "capital" }, collectionDate: new Date(), rebateCollected: 1_000 },
         {
-          contract: { contractType: "usage", tieInCapitalContractId: "c-cap" },
+          contract: {
+            contractType: "usage",
+            tieInCapitalContractId: "c-cap",
+            vendorId: "v-1",
+            facilityId: "fac-1",
+            tieInCapitalTarget: { id: "c-cap", vendorId: "v-1", facilityId: "fac-1" },
+          },
           collectionDate: new Date(),
           rebateCollected: 700,
         },
@@ -333,7 +401,7 @@ describe("cash rebates vs capital paydown split", () => {
       expect(result.rebateCapitalSplit).toEqual(dashboard)
       expect(result.rebateCapitalSplit).toEqual({ cash: 0, capitalPaydown: 1_700, total: 1_700 })
       expect(db.rebateWhere[0]).toEqual({
-        contract: { tieInCapitalContractId: "c-cap", facilityId: "fac-1" },
+        contract: { tieInCapitalContractId: "c-cap", facilityId: "fac-1", vendorId: "v-1" },
       })
     })
 
