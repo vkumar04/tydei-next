@@ -82,8 +82,10 @@ export function DividendProposalActions({
   onLoad,
   onSaved,
   onDeleted,
+  blockedReason = null,
 }: {
   vendorId: string
+  blockedReason?: string | null
   snapshot: DividendProposalSnapshot
   report: Omit<DividendReportContext, "proposalName">
   currentId: string | null
@@ -171,7 +173,14 @@ export function DividendProposalActions({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <ReadOnlyGuard title="Read-only access can't save proposals">
-        <Button size="sm" variant="default" className="gap-2" onClick={openSaveDialog}>
+        <Button
+          size="sm"
+          variant="default"
+          className="gap-2"
+          onClick={openSaveDialog}
+          disabled={blockedReason !== null}
+          title={blockedReason ?? undefined}
+        >
           <Save className="h-4 w-4" />
           {currentId ? "Save" : "Save proposal"}
         </Button>
@@ -194,7 +203,13 @@ export function DividendProposalActions({
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="sm" variant="outline" className="gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-2"
+            disabled={blockedReason !== null}
+            title={blockedReason ?? undefined}
+          >
             <Download className="h-4 w-4" />
             Export report
           </Button>

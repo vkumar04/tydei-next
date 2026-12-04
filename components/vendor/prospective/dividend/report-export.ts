@@ -19,6 +19,7 @@ export interface DividendReportContext {
   medicareRatesIllustrative?: boolean
   facilityReimbursement: number
   totalSelectedVolume: number
+  rateCoverageNote?: string | null
   impact: PurchaseDividendImpact
 }
 
@@ -198,7 +199,12 @@ export function buildDividendReportHtml(ctx: DividendReportContext): string {
     <div><span>Procedure groups</span><span>${
       ctx.payorGroupNames.length ? esc(ctx.payorGroupNames.join(", ")) : "—"
     }</span></div>
-    <div><span>Selected volume / yr</span><span>${fmtNum(ctx.totalSelectedVolume)}</span></div>
+    <div><span>Selected volume / yr</span><span>${fmtNum(ctx.totalSelectedVolume)}</span></div>${
+      ctx.rateCoverageNote
+        ? `
+    <div data-medicare-rate-coverage><span>Medicare rate coverage</span><span>${esc(ctx.rateCoverageNote)}</span></div>`
+        : ""
+    }
     <div><span>Medicare rate / case${ctx.medicareRatesIllustrative ? " (illustrative)" : ""}</span><span>${ctx.medicareRate ? fmtUSD(ctx.medicareRate) : "—"}</span></div>
     <div><span>% of Medicare</span><span>${ctx.percentOfMedicare}% (${(ctx.percentOfMedicare / 100).toFixed(2)}×)</span></div>
     <div><span>Facility reimbursement / case${ctx.medicareRatesIllustrative ? " (illustrative)" : ""}</span><span>${
@@ -270,6 +276,7 @@ export function buildDividendReportCsv(ctx: DividendReportContext): string {
     ["Reimbursement per case", ctx.purchase.caseReimbursement ?? ""],
     ["Procedure groups", ctx.payorGroupNames.join("; ")],
     ["Selected volume per year", ctx.totalSelectedVolume],
+    ["Medicare rate coverage", ctx.rateCoverageNote ?? ""],
     ["Medicare rate per case", Math.round(ctx.medicareRate)],
     [
       "Medicare rate source",

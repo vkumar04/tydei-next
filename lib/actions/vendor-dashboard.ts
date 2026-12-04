@@ -75,6 +75,7 @@ async function computeVendorDashboardStats(
     prisma.cOGRecord.aggregate({
       where: { vendorId },
       _sum: { extendedPrice: true },
+      _count: { _all: true },
     }),
     prisma.cOGRecord.aggregate({
       where: {
@@ -91,7 +92,7 @@ async function computeVendorDashboardStats(
   const marketSharePercent = marketShare.summary.sharePct
 
   const salesBasis: VendorSalesBasis =
-    vendorCogSpend > 0 ? "purchases" : "contract_value"
+    vendorSpendAgg._count._all > 0 ? "purchases" : "contract_value"
   const lifetimeSales =
     salesBasis === "purchases" ? vendorCogSpend : contractTotals.totalValue
   const salesTrailing12Mo =

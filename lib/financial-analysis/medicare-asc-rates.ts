@@ -201,10 +201,15 @@ export interface MedicareVolumeLine {
 
 export interface MedicareVolumeSplit {
   blendedRate: number
+  totalVolume: number
   ratedVolume: number
   unratedVolume: number
   unratedGroups: string[]
 }
+
+export const MEDICARE_RATE_NEEDED_TITLE = "No verdict: enter a Medicare rate"
+export const MEDICARE_RATE_NEEDED_DETAIL =
+  "None of the selected procedure groups has a Medicare rate, so the incremental cases cannot be priced. Enter a Medicare rate ($/case) or add a rate for a selected group to see the NOI and dividend impact."
 
 export function splitMedicareVolume(
   lines: readonly MedicareVolumeLine[],
@@ -214,23 +219,31 @@ export function splitMedicareVolume(
   if (manualRate != null) {
     return {
       blendedRate: manualRate,
+      totalVolume,
       ratedVolume: totalVolume,
       unratedVolume: 0,
       unratedGroups: [],
     }
   }
-  const rated = lines.filter((l) => l.rate && l.rate.medicareRate > 0)
-  const unrated = lines.filter((l) => !(l.rate && l.rate.medicareRate > 0))
+  const isRated = (l: MedicareVolumeLine) => (l.rate?.medicareRate ?? 0) > 0
+  const rated = lines.filter(isRated)
+  const unrated = lines.filter((l) => !isRated(l))
   const ratedVolume = rated.reduce((s, l) => s + l.volume, 0)
   return {
     blendedRate:
       ratedVolume > 0
-        ? rated.reduce((s, l) => s + l.rate!.medicareRate * l.volume, 0) / ratedVolume
+        ? rated.reduce((s, l) => s + (l.rate?.medicareRate ?? 0) * l.volume, 0) /
+          ratedVolume
         : 0,
+    totalVolume,
     ratedVolume,
     unratedVolume: unrated.reduce((s, l) => s + l.volume, 0),
     unratedGroups: unrated.filter((l) => l.volume > 0).map((l) => l.group),
   }
+}
+
+export function medicareRateMissing(split: MedicareVolumeSplit): boolean {
+  return split.totalVolume > 0 && !(split.ratedVolume > 0 && split.blendedRate > 0)
 }
 
 export function medicarePricedCaseInputs(
@@ -238,16 +251,19 @@ export function medicarePricedCaseInputs(
   facilityReimbursementPerCase: number,
 ): { affectedCases: number; caseReimbursement: number | undefined } {
   return {
-    affectedCases: split.ratedVolume,
-    caseReimbursement:
-      split.ratedVolume > 0 ? facilityReimbursementPerCase : undefined,
+    affectedCases: split.totalVolume,
+    caseReimbursement: medicareRateMissing(split)
+      ? undefined
+      : facilityReimbursementPerCase,
   }
 }
 
-export function unratedCasesLabel(unratedVolume: number): string | null {
-  if (!(unratedVolume > 0)) return null
-  const n = Math.round(unratedVolume)
-  return `${n.toLocaleString("en-US")} ${n === 1 ? "case has" : "cases have"} no rate`
+export function medicareRateCoverageLabel(
+  split: MedicareVolumeSplit,
+): string | null {
+  if (!(split.unratedVolume > 0) || !(split.ratedVolume > 0)) return null
+  const n = (v: number) => Math.round(v).toLocaleString("en-US")
+  return `Rate blend covers ${n(split.ratedVolume)} of ${n(split.totalVolume)} selected cases`
 }
 
 export function effectiveReimbursementPerCase(

@@ -5,9 +5,11 @@ import {
   effectiveReimbursementPerCase,
   createMedicareRateResolver,
   listEffectiveMedicareRates,
+  MEDICARE_RATE_NEEDED_TITLE,
   medicarePricedCaseInputs,
+  medicareRateCoverageLabel,
+  medicareRateMissing,
   splitMedicareVolume,
-  unratedCasesLabel,
   usesIllustrativeMedicareRates,
   NO_DEFAULT_MEDICARE_RATE_LABEL,
   DEFAULT_PERCENT_OF_MEDICARE,
@@ -84,7 +86,7 @@ describe("medicare-asc-rates", () => {
     expect(usesIllustrativeMedicareRates([uploaded, undefined])).toBe(false)
   })
 
-  it("prices only rated volume: an unrated group is not priced at the blend of the others", () => {
+  it("keeps every selected case affected and prices incremental cases at the rated blend only", () => {
     const resolve = createMedicareRateResolver()
     const lines = [
       { group: "Total Knee Replacement", volume: 100, rate: resolve("Total Knee Replacement") },
@@ -92,46 +94,49 @@ describe("medicare-asc-rates", () => {
     ]
     expect(lines[1]!.rate).toBeUndefined()
     const split = splitMedicareVolume(lines)
-    expect(split.blendedRate).toBe(9_450)
-    expect(split.ratedVolume).toBe(100)
-    expect(split.unratedVolume).toBe(50)
-    expect(split.unratedGroups).toEqual(["Shoulder"])
-    expect(unratedCasesLabel(split.unratedVolume)).toBe("50 cases have no rate")
-  })
-
-  it("an only-selected unrated group has no affected cases rather than $0 cases", () => {
-    const split = splitMedicareVolume([{ group: "Shoulder", volume: 80, rate: undefined }])
-    expect(split.ratedVolume).toBe(0)
-    expect(split.unratedVolume).toBe(80)
-    expect(split.blendedRate).toBe(0)
-    expect(medicarePricedCaseInputs(split, 0)).toEqual({
-      affectedCases: 0,
-      caseReimbursement: undefined,
+    expect(split).toMatchObject({
+      blendedRate: 9_450,
+      totalVolume: 150,
+      ratedVolume: 100,
+      unratedVolume: 50,
+      unratedGroups: ["Shoulder"],
     })
-  })
-
-  it("prices incremental cases at the facility reimbursement only when some volume is rated", () => {
-    const split = splitMedicareVolume([
-      { group: "Total Knee Replacement", volume: 100, rate: createMedicareRateResolver()("Total Knee Replacement") },
-      { group: "Shoulder", volume: 50, rate: undefined },
-    ])
+    expect(medicareRateMissing(split)).toBe(false)
     expect(medicarePricedCaseInputs(split, 11_340)).toEqual({
-      affectedCases: 100,
+      affectedCases: 150,
       caseReimbursement: 11_340,
     })
+    expect(medicareRateCoverageLabel(split)).toBe("Rate blend covers 100 of 150 selected cases")
   })
 
-  it("a manual rate prices every selected case", () => {
-    const split = splitMedicareVolume(
-      [
-        { group: "Shoulder", volume: 80, rate: undefined },
-        { group: "Total Knee Replacement", volume: 20, rate: undefined },
-      ],
-      4_000,
-    )
-    expect(split).toEqual({ blendedRate: 4_000, ratedVolume: 100, unratedVolume: 0, unratedGroups: [] })
-    expect(unratedCasesLabel(0)).toBeNull()
-    expect(unratedCasesLabel(1)).toBe("1 case has no rate")
+  it("an only-selected unrated group has no verdict: the rate is missing and never falls back", () => {
+    const split = splitMedicareVolume([{ group: "Shoulder", volume: 80, rate: undefined }])
+    expect(split.ratedVolume).toBe(0)
+    expect(medicareRateMissing(split)).toBe(true)
+    expect(medicarePricedCaseInputs(split, 0)).toEqual({
+      affectedCases: 80,
+      caseReimbursement: undefined,
+    })
+    expect(medicareRateCoverageLabel(split)).toBeNull()
+    expect(MEDICARE_RATE_NEEDED_TITLE).toMatch(/enter a Medicare rate/)
+  })
+
+  it("a manual rate prices every selected case; a manual $0 is still missing", () => {
+    const lines = [
+      { group: "Shoulder", volume: 80, rate: undefined },
+      { group: "Total Knee Replacement", volume: 20, rate: undefined },
+    ]
+    const split = splitMedicareVolume(lines, 4_000)
+    expect(split).toEqual({
+      blendedRate: 4_000,
+      totalVolume: 100,
+      ratedVolume: 100,
+      unratedVolume: 0,
+      unratedGroups: [],
+    })
+    expect(medicareRateCoverageLabel(split)).toBeNull()
+    expect(medicareRateMissing(splitMedicareVolume(lines, 0))).toBe(true)
+    expect(medicareRateMissing(splitMedicareVolume([]))).toBe(false)
   })
 
   it("keeps a label-only override on a group with no default rate visible as 'no default rate'", () => {

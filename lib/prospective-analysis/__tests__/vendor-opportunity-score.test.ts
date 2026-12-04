@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import {
   computeVendorOpportunityScore,
   dimensionShareLabel,
+  roundSharesTo100,
   LEGACY_SAVED_SCORE_LABEL,
   OPPORTUNITY_SCORE_CAPTION,
   savedOpportunityScoreLabel,
@@ -95,7 +96,7 @@ describe("computeVendorOpportunityScore — structure", () => {
     const all = [...r.financial, ...r.strategic]
     expect(all.reduce((s, d) => s + d.sharePct, 0)).toBeCloseTo(100, 6)
     expect(r.financial[0]!.sharePct).toBeCloseTo((15 / 60) * 100, 6)
-    expect(dimensionShareLabel(r.financial[0]!.sharePct)).toBe("25% of score")
+    expect(dimensionShareLabel(r.financial[0]!.shareRounded)).toBe("25% of score")
     const partial = computeVendorOpportunityScore({
       ...baseInput,
       rebateCostPct: null,
@@ -103,6 +104,15 @@ describe("computeVendorOpportunityScore — structure", () => {
       multiBuPenetrationScore: null,
     })
     expect(partial.financial[0]!.sharePct).toBeCloseTo((15 / 35) * 100, 6)
+    const shown = [...partial.financial, ...partial.strategic].map((d) => d.shareRounded)
+    expect(shown.reduce((x, y) => x + y, 0)).toBe(100)
+  })
+
+  it("rounds shares by largest remainder so the printed shares sum to 100", () => {
+    expect(roundSharesTo100([1, 1, 1])).toEqual([34, 33, 33])
+    expect(roundSharesTo100([15, 10, 10])).toEqual([43, 29, 28])
+    expect(roundSharesTo100([15, 10, 5, 10, 10, 10]).reduce((x, y) => x + y, 0)).toBe(100)
+    expect(roundSharesTo100([0, 0])).toEqual([0, 0])
   })
 
   it("labels a legacy saved score, which used the old ten-dimension basis", () => {

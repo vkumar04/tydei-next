@@ -82,12 +82,12 @@ describe("commentary probe — every banned figure shape", () => {
     ["Conversion should reach 60%.", "conversion"],
     ["Likelihood is high at sixty percent.", "spelled number near likelihood"],
     ["We are likely to convert half the volume.", "half near likely"],
-    ["Revenue could hit 7m.", "bare amount with m suffix"],
-    ["Revenue could hit 7mm.", "mm suffix"],
+    ["Revenue could hit 7m dollars.", "m suffix with a currency word"],
+    ["Revenue could hit USD 7mm.", "mm suffix with a currency code"],
+    ["Revenue could hit $900k.", "k suffix with a dollar sign"],
     ["Revenue could hit 3bn.", "bn suffix"],
     ["Revenue could hit 9 million.", "million"],
     ["Revenue could hit 40 thousand.", "thousand"],
-    ["Revenue could hit 900k.", "k suffix"],
     ["That is 70,000 dollars.", "dollars"],
     ["That is USD 3,100,000.", "USD code"],
     ["That is €50,000.", "euro sign"],
@@ -98,8 +98,20 @@ describe("commentary probe — every banned figure shape", () => {
     ["Share rises 3 pct.", "pct"],
     ["Pricing drops 40 bps.", "bps"],
     ["Pricing drops 40 basis points.", "basis points"],
-    ["About 7 in 10 cases move.", "N in 10"],
-    ["About 70 in 100 cases move.", "N in 100"],
+    ["There is a 7 in 10 chance of renewal.", "N in 10 followed by chance"],
+    ["The odds are 70 in 100.", "N in 100 preceded by odds"],
+    ["Spend reaches 1,200,000 next year.", "bare number of a million or more with separators"],
+    ["Share rises 15 per cent.", "per cent"],
+    ["Share rises 15％.", "fullwidth percent sign"],
+    ["Share rises 3 points.", "points after a number"],
+    ["Spine could take two-thirds of the volume.", "two-thirds"],
+    ["Spine could take a third of the volume.", "a third of"],
+    ["Spine volume could double next year.", "double"],
+    ["Spine volume could triple next year.", "triple"],
+    ["Expect a 3x return.", "a multiplier"],
+    ["That is a million dollars.", "a million dollars"],
+    ["Share lands between 5 and 8 percent.", "between X and Y percent"],
+    ["Share lands between 60 and 75 percent.", "between X and Y with one end computed"],
     ["Share rises twenty-five percent.", "spelled number with percent"],
     ["Revenue could hit two million.", "spelled number with scale"],
     ["Revenue could hit one hundred thousand.", "one hundred thousand"],
@@ -109,6 +121,7 @@ describe("commentary probe — every banned figure shape", () => {
     ["Expect a 12 to 30% lift.", "range with to"],
     ["Expect a $2.5M-$9M swing.", "money range"],
     ["Rebate cost is 0.6%.", "0.6% against a computed 0%"],
+    ["Share is 13.5%.", "outside 7.5% of a computed 12.4%"],
   ])("drops: %s (%s)", (sentence) => {
     expect(sentenceIsAllowed(sentence, computed)).toBe(false)
   })
@@ -123,8 +136,26 @@ describe("commentary probe — every banned figure shape", () => {
     ["No one supplier dominates the category.", "pronoun one"],
     ["Lead with SPD financing.", "no figures"],
     ["Move to tier 2 on the Spine contract.", "a tier number"],
+    ["Use 3.5 mm cortical screws on the trauma trays.", "mm as a length, no currency cue"],
+    ["Stock 5 K-wires per tray.", "K-wires, no currency cue"],
+    ["Reaching Tier 2 is likely.", "a tier number next to likely"],
+    ["One likely driver is trauma volume.", "the word one next to likely"],
+    ["This is a win-win across 2 contracts.", "a count next to win"],
+    ["Tier 3 in 10 days is within reach.", "N in 10 with no chance or odds word"],
+    ["Revenue reaches 2,500,000.", "a computed bare amount with separators"],
+    ["Share lands between 60 and 60 percent.", "both ends computed"],
+    ["Double-check the Spine pricing file.", "double-check is not a multiplier"],
   ])("keeps: %s (%s)", (sentence) => {
     expect(sentenceIsAllowed(sentence, computed)).toBe(true)
+  })
+
+  it("drops a sentence naming win probability when the sentence before it has a figure", () => {
+    expect(
+      dropUncomputedFigures("Target share is 60%. That is the win probability.", computed),
+    ).toBe("Target share is 60%.")
+    expect(
+      dropUncomputedFigures("Lead with SPD financing. Win probability depends on the bid.", computed),
+    ).toBe("Lead with SPD financing. Win probability depends on the bid.")
   })
 
   it("converts spelled-out numbers from one to one hundred and half", () => {
@@ -154,6 +185,8 @@ describe("commentary probe — every banned figure shape", () => {
     expect(figureIsComputed({ kind: "pct", value: 0.04 }, pctFigures([0]))).toBe(true)
     expect(figureIsComputed({ kind: "pct", value: 3.5 }, pctFigures([3.46]))).toBe(true)
     expect(figureIsComputed({ kind: "pct", value: 4 }, pctFigures([3]))).toBe(false)
+    expect(figureIsComputed({ kind: "pct", value: 3.3 }, pctFigures([3]))).toBe(false)
+    expect(figureIsComputed({ kind: "pct", value: 3.2 }, pctFigures([3]))).toBe(true)
   })
 })
 

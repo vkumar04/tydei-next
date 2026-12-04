@@ -1008,7 +1008,7 @@ function DimensionColumn({
             <div className="flex items-center justify-between text-sm">
               <span>{d.label}</span>
               <span className="text-xs text-muted-foreground">
-                {dimensionShareLabel(d.sharePct)}
+                {dimensionShareLabel(d.shareRounded)}
               </span>
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">

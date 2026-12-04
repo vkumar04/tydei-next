@@ -329,3 +329,24 @@ describe("illustrative Medicare rates", () => {
     )
   })
 })
+
+describe("Medicare rate coverage", () => {
+  it("carries 'rate blend covers N of M' into the HTML and the CSV", () => {
+    const ctx = {
+      ...makeContext(),
+      rateCoverageNote: "Rate blend covers 3,246 of 5,339 selected cases",
+    }
+    const html = buildDividendReportHtml(ctx)
+    expect(html).toContain("data-medicare-rate-coverage")
+    expect(html).toContain("Rate blend covers 3,246 of 5,339 selected cases")
+    expect(csvMap(buildDividendReportCsv(ctx))["Medicare rate coverage"]).toBe(
+      "Rate blend covers 3,246 of 5,339 selected cases",
+    )
+  })
+
+  it("prints no coverage row when every selected case is rated", () => {
+    const ctx = makeContext()
+    expect(buildDividendReportHtml(ctx)).not.toContain("data-medicare-rate-coverage")
+    expect(csvMap(buildDividendReportCsv(ctx))["Medicare rate coverage"]).toBe("")
+  })
+})

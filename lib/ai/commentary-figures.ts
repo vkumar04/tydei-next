@@ -1,4 +1,4 @@
-export type CommentaryFigureKind = "usd" | "pct"
+export type CommentaryFigureKind = "usd" | "pct" | "ratio"
 
 export interface CommentaryFigure {
   kind: CommentaryFigureKind
@@ -9,7 +9,7 @@ export const AI_COMMENTARY_LABEL = "AI commentary"
 
 export const USD_RELATIVE_TOLERANCE = 0.05
 export const PCT_ABSOLUTE_TOLERANCE = 0.6
-export const PCT_RELATIVE_TOLERANCE = 0.15
+export const PCT_RELATIVE_TOLERANCE = 0.075
 export const PCT_MIN_TOLERANCE = 0.05
 
 const ONES: Record<string, number> = {
@@ -52,37 +52,58 @@ const SPELLED_PATTERN = new RegExp(
   `(?<!\\b(?:no|any|every|some|someone|the|this|that|which)\\s)\\b(?:(?:a|one)[\\s-]+hundred|(${TENS_WORDS})(?:[\\s-]+(${ONES_WORDS}))?|(${ONES_WORDS})|half(?:\\s+an?)?)\\b`,
   "gi",
 )
+const A_SCALE_PATTERN = /\ba\s+(thousand|million|billion)\b/gi
 
 export function spelledNumbersToDigits(text: string): string {
-  return text.replace(SPELLED_PATTERN, (match, tens?: string, unit?: string, ones?: string) => {
-    const lower = match.toLowerCase()
-    if (lower.endsWith("hundred")) return "100"
-    if (lower.startsWith("half")) return "0.5"
-    if (tens) return String(TENS[tens.toLowerCase()]! + (unit ? ONES[unit.toLowerCase()]! : 0))
-    if (ones) return String(ONES[ones.toLowerCase()]!)
-    return match
-  })
+  return text
+    .replace(A_SCALE_PATTERN, (_m, scale: string) => `1 ${scale}`)
+    .replace(SPELLED_PATTERN, (match, tens?: string, unit?: string, ones?: string) => {
+      const lower = match.toLowerCase()
+      if (lower.endsWith("hundred")) return "100"
+      if (lower.startsWith("half")) return "0.5"
+      if (tens) return String(TENS[tens.toLowerCase()]! + (unit ? ONES[unit.toLowerCase()]! : 0))
+      if (ones) return String(ONES[ones.toLowerCase()]!)
+      return match
+    })
 }
 
 const NUM = String.raw`(?:\d[\d,]*(?:\.\d+)?|\.\d+)`
 const RANGE = String.raw`(${NUM})(?:\s*(?:-|–|—|to)\s*(${NUM}))?`
 const CURRENCY_PREFIX = String.raw`(?:\$|€|£|\b(?:USD|EUR|GBP|US\$)\s?)`
-const SCALE = String.raw`(?:thousand|million|billion|mm|bn|[kmb])`
+const ANY_SCALE = String.raw`(?:thousand|million|billion|mm|bn|[kmb])`
+const WORD_SCALE = String.raw`(?:thousand|million|billion|bn)`
+const LETTER_SCALE = String.raw`(?:mm|[kmb])`
 const CURRENCY_WORD = String.raw`(?:dollars?|usd|euros?)`
 
 const PREFIXED_MONEY = new RegExp(
-  String.raw`-?${CURRENCY_PREFIX}\s?${RANGE}(?:\s*(${SCALE})\b)?`,
+  String.raw`-?${CURRENCY_PREFIX}\s?${RANGE}(?:\s*(${ANY_SCALE})\b)?`,
   "gi",
 )
 const SUFFIXED_MONEY = new RegExp(
-  String.raw`(?<![\w$€£.])${RANGE}\s*(?:(${SCALE})\b\s*(?:${CURRENCY_WORD}\b)?|(${CURRENCY_WORD})\b)`,
+  String.raw`(?<![\w$€£.])${RANGE}\s*(?:(${WORD_SCALE})\b|(${LETTER_SCALE})(?=\s*${CURRENCY_WORD}\b))?\s*(${CURRENCY_WORD}\b)?`,
   "gi",
 )
 const PERCENT = new RegExp(
-  String.raw`(?<![\w.])-?${RANGE}\s*(%|percent(?:age)?(?:\s+points?)?\b|pp\b|pct\b|bps\b|basis\s+points?\b)`,
+  String.raw`(?<![\w.])-?${RANGE}\s*(%|percent(?:age)?(?:\s+points?)?\b|pp\b|pct\b|bps\b|basis\s+points?\b|points?\b)`,
   "gi",
 )
-const IN_HUNDRED = new RegExp(String.raw`(?<![\w.])(${NUM})\s+(?:in|out\s+of)\s+(100|10)\b`, "gi")
+const BIG_BARE_NUMBER = /(?<![\w$€£.,])\d{1,3}(?:,\d{3}){2,}(?:\.\d+)?(?![\w,])/g
+const PROBABILITY_CONTEXT = String.raw`(?:chances?|odds|likelihood)`
+const IN_TEN_AFTER = new RegExp(
+  String.raw`(?<![\w.])(${NUM})\s+(?:in|out\s+of)\s+(100|10)\b(?=\s+${PROBABILITY_CONTEXT}\b)`,
+  "gi",
+)
+const IN_TEN_BEFORE = new RegExp(
+  String.raw`\b${PROBABILITY_CONTEXT}\b(?:\W+\w+){0,3}?\W+(${NUM})\s+(?:in|out\s+of)\s+(100|10)\b`,
+  "gi",
+)
+const N_IN_M_WITH_CONTEXT = new RegExp(
+  String.raw`(?:\d+\s+(?:in|out\s+of)\s+\d+\s+${PROBABILITY_CONTEXT}\b|\b${PROBABILITY_CONTEXT}\b(?:\W+\w+){0,3}?\W+\d+\s+(?:in|out\s+of)\s+\d+)`,
+  "i",
+)
+const RATIO_PATTERN =
+  /\b(?:a\s+third\s+of|(?:1|2|one|two)[\s-]+thirds?|(?:a|1|one)[\s-]+quarter\s+of|(?:3|three)[\s-]+quarters|0\.5\s+(?:of|the)|doubl(?:e[sd]?|ing)|tripl(?:e[sd]?|ing)|quadrupl(?:e[sd]?|ing)|twice|thrice|\d+(?:\.\d+)?x)\b(?!-)/gi
+const PROBABILITY_DECIMAL = /(?<![\d.,])0?\.\d+(?![\d,])/
 
 const SCALE_VALUE: Record<string, number> = {
   k: 1e3,
@@ -97,8 +118,16 @@ const SCALE_VALUE: Record<string, number> = {
 
 const PROBABILITY_WORD =
   /\b(?:probabilit(?:y|ies)|odds|chances?|likelihood|likely|win(?:s|ning|nable)?|conversion(?:s)?|convert(?:s|ing)?)\b/i
-const NUMERIC_TOKEN = /(?:\d|\.\d)/
+const PROBABILITY_NOUN =
+  /\b(?:probabilit(?:y|ies)|odds|likelihood|win\s+rate|chances?\s+of\s+(?:winning|closing|success|converting|conversion))\b/i
 const PROXIMITY_WORDS = 6
+
+function normalize(text: string): string {
+  return spelledNumbersToDigits(text)
+    .replace(/％/g, "%")
+    .replace(/\bper\s+cent\b/gi, "percent")
+    .replace(new RegExp(String.raw`\bbetween\s+(${NUM})\s+and\s+(${NUM})`, "gi"), "$1 to $2")
+}
 
 function toNumber(raw: string | undefined): number | null {
   if (raw == null) return null
@@ -118,8 +147,7 @@ function percentValue(value: number, unit: string): number {
   return /^(?:bps|basis)/i.test(unit) ? value / 100 : value
 }
 
-export function figuresIn(text: string): CommentaryFigure[] {
-  const normalized = spelledNumbersToDigits(text)
+function figuresInNormalized(normalized: string): CommentaryFigure[] {
   const out: CommentaryFigure[] = []
   const claimed: [number, number][] = []
   const claim = (m: RegExpMatchArray) => {
@@ -143,28 +171,52 @@ export function figuresIn(text: string): CommentaryFigure[] {
   }
   for (const m of normalized.matchAll(SUFFIXED_MONEY)) {
     if (isClaimed(m)) continue
+    const wordScale = m[3]
+    const letterScale = m[4]
+    const currencyWord = m[5]
+    if (!wordScale && !currencyWord) continue
     claim(m)
-    const scale = scaleOf(m[3])
+    const scale = scaleOf(wordScale ?? letterScale)
     for (const v of rangeValues(m[1], m[2])) out.push({ kind: "usd", value: v * scale })
   }
-  for (const m of normalized.matchAll(IN_HUNDRED)) {
+  for (const m of normalized.matchAll(BIG_BARE_NUMBER)) {
     if (isClaimed(m)) continue
-    const n = toNumber(m[1])
-    const d = toNumber(m[2])
-    if (n != null && d != null && d > 0) out.push({ kind: "pct", value: (n / d) * 100 })
+    claim(m)
+    const v = toNumber(m[0])
+    if (v != null) out.push({ kind: "usd", value: v })
+  }
+  for (const pattern of [IN_TEN_AFTER, IN_TEN_BEFORE]) {
+    for (const m of normalized.matchAll(pattern)) {
+      const n = toNumber(m[1])
+      const d = toNumber(m[2])
+      if (n != null && d != null && d > 0) out.push({ kind: "pct", value: (n / d) * 100 })
+    }
+  }
+  for (const _ratio of normalized.match(RATIO_PATTERN) ?? []) {
+    out.push({ kind: "ratio", value: Number.NaN })
   }
   return out
 }
 
+export function figuresIn(text: string): CommentaryFigure[] {
+  return figuresInNormalized(normalize(text))
+}
+
+function hasFigureToken(normalized: string): boolean {
+  return (
+    figuresInNormalized(normalized).length > 0 ||
+    PROBABILITY_DECIMAL.test(normalized) ||
+    N_IN_M_WITH_CONTEXT.test(normalized)
+  )
+}
+
 export function mentionsProbability(sentence: string): boolean {
-  const words = spelledNumbersToDigits(sentence).split(/\s+/)
+  const words = normalize(sentence).split(/\s+/)
   for (let i = 0; i < words.length; i++) {
     if (!PROBABILITY_WORD.test(words[i] ?? "")) continue
     const from = Math.max(0, i - PROXIMITY_WORDS)
     const to = Math.min(words.length, i + PROXIMITY_WORDS + 1)
-    for (let j = from; j < to; j++) {
-      if (NUMERIC_TOKEN.test(words[j] ?? "")) return true
-    }
+    if (hasFigureToken(words.slice(from, to).join(" "))) return true
   }
   return false
 }
@@ -180,6 +232,7 @@ export function figureIsComputed(
   figure: CommentaryFigure,
   computed: readonly CommentaryFigure[],
 ): boolean {
+  if (figure.kind === "ratio") return false
   const v = Math.abs(figure.value)
   return computed.some((c) => {
     if (c.kind !== figure.kind) return false
@@ -196,8 +249,16 @@ function sentencesOf(text: string): string[] {
 export function sentenceIsAllowed(
   sentence: string,
   computed: readonly CommentaryFigure[],
+  previousSentence: string | null = null,
 ): boolean {
   if (mentionsProbability(sentence)) return false
+  if (
+    previousSentence != null &&
+    PROBABILITY_NOUN.test(sentence) &&
+    hasFigureToken(normalize(previousSentence))
+  ) {
+    return false
+  }
   return figuresIn(sentence).every((f) => figureIsComputed(f, computed))
 }
 
@@ -205,8 +266,9 @@ export function dropUncomputedFigures(
   text: string,
   computed: readonly CommentaryFigure[],
 ): string {
-  return sentencesOf(text)
-    .filter((sentence) => sentenceIsAllowed(sentence, computed))
+  const sentences = sentencesOf(text)
+  return sentences
+    .filter((sentence, i) => sentenceIsAllowed(sentence, computed, sentences[i - 1] ?? null))
     .join(" ")
     .trim()
 }

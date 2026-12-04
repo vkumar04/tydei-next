@@ -20,6 +20,7 @@ export interface ScoreDimension {
   label: string
   weight: number
   sharePct: number
+  shareRounded: number
   score: number
   weightedContribution: number
 }
@@ -46,8 +47,25 @@ export function savedOpportunityScoreLabel(saved: {
     : LEGACY_SAVED_SCORE_LABEL
 }
 
-export function dimensionShareLabel(sharePct: number): string {
-  return `${Math.round(sharePct)}% of score`
+export function roundSharesTo100(shares: readonly number[]): number[] {
+  const total = shares.reduce((s, v) => s + v, 0)
+  if (!(total > 0)) return shares.map(() => 0)
+  const scaled = shares.map((v) => (v / total) * 100)
+  const floors = scaled.map((v) => Math.floor(v))
+  let remaining = 100 - floors.reduce((s, v) => s + v, 0)
+  const order = scaled
+    .map((v, i) => ({ i, rem: v - Math.floor(v) }))
+    .sort((a, b) => b.rem - a.rem || a.i - b.i)
+  for (const { i } of order) {
+    if (remaining <= 0) break
+    floors[i] = (floors[i] ?? 0) + 1
+    remaining -= 1
+  }
+  return floors
+}
+
+export function dimensionShareLabel(shareRounded: number): string {
+  return `${shareRounded}% of score`
 }
 
 export interface VendorOpportunityScore {
@@ -154,9 +172,12 @@ export function computeVendorOpportunityScore(
         )
       : 0
 
+  const rounded = roundSharesTo100(all.map((d) => d.weight))
+  const roundedByKey = new Map(all.map((d, i) => [d.key, rounded[i] ?? 0]))
   const withShare = (d: ScoreDimension): ScoreDimension => ({
     ...d,
     sharePct: totalWeight > 0 ? (d.weight / totalWeight) * 100 : 0,
+    shareRounded: roundedByKey.get(d.key) ?? 0,
   })
 
   return {
@@ -210,6 +231,7 @@ function dim(
     label,
     weight,
     sharePct: 0,
+    shareRounded: 0,
     score: s,
     weightedContribution: (weight * s) / 100,
   }

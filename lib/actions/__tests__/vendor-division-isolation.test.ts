@@ -181,7 +181,7 @@ vi.mock("@/lib/db", () => ({
       aggregate: vi.fn(async () => ({ _count: { _all: 0 }, _sum: { totalValue: null } })),
     },
     cOGRecord: {
-      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: null } })),
+      aggregate: vi.fn(async () => ({ _count: { _all: 0 }, _sum: { extendedPrice: null } })),
       groupBy: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
       findMany: vi.fn(async () => []),
