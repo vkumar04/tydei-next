@@ -98,7 +98,7 @@ export function DividendProposalActions({
   const saveMutation = useSaveDividendProposal()
   const deleteMutation = useDeleteDividendProposal()
   const canMutate = useCanMutate()
-  const division = useDivisionChoice(snapshot.sourceDivisionId)
+  const division = useDivisionChoice(saveOpen, snapshot.sourceDivisionId)
 
   const openSaveDialog = () => {
     setName(currentName ?? report.purchase.productName ?? "New proposal")

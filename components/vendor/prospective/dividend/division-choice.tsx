@@ -17,8 +17,11 @@ export interface DivisionChoice {
   setValue: (id: string) => void
 }
 
-export function useDivisionChoice(preferredId?: string | null): DivisionChoice {
-  const { data } = useMyVendorDivisions()
+export function useDivisionChoice(
+  enabled: boolean,
+  preferredId?: string | null,
+): DivisionChoice {
+  const { data } = useMyVendorDivisions({ enabled })
   const options =
     data?.restricted && data.divisions.length >= 2 ? data.divisions : []
   const [chosen, setChosen] = useState("")

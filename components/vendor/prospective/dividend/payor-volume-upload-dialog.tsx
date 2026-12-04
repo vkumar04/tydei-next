@@ -50,7 +50,7 @@ export function PayorVolumeUploadDialog({
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
-  const division = useDivisionChoice()
+  const division = useDivisionChoice(open)
 
   const canSave = useMemo(
     () =>

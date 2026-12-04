@@ -30,7 +30,7 @@ export function ProformaUploadDialog({
   )
   const [connectedId, setConnectedId] = useState(facilities[0]?.id ?? "")
   const [adhocName, setAdhocName] = useState("")
-  const division = useDivisionChoice()
+  const division = useDivisionChoice(open)
   const divisionField: Record<string, string> = division.value
     ? { vendorDivisionId: division.value }
     : {}
